@@ -506,6 +506,30 @@ class TestSyncAgentRules(unittest.TestCase):
                 f"Found bare 'agent-qa review --staged' without --strict-solo in {path}",
             )
 
+    def test_m15_agents_md_headroom_and_prefix_sha_invariance(self):
+        """M15: AGENTS.md maintains >=150 tokens headroom under 3500 with immutable Section 0-1.1 prefix SHA-256 and zero sync drift."""
+        import hashlib
+
+        agents_path = os.path.join(REPO_ROOT, "AGENTS.md")
+        with open(agents_path, "r", encoding="utf-8") as f:
+            content = f.read()
+
+        partition = CachePrefixEnforcer.partition_prompt(content, auto_isolate_volatile=False)
+        total_est = CachePrefixEnforcer.estimate_tokens(content)
+        prefix_sha = hashlib.sha256(partition["prefix"].encode("utf-8")).hexdigest()
+
+        self.assertGreaterEqual(partition["prefix_tokens"], 1024)
+        self.assertEqual(
+            prefix_sha,
+            "e4d5f9323b9c9d24c9f6c8c9642b8290398270d7c75971855506bf197efb054a",
+            "Immutable Section 0-1.1 prefix bytes must remain identical.",
+        )
+        self.assertEqual(CachePrefixEnforcer.detect_volatile_elements(partition["prefix"]), [])
+        self.assertLessEqual(total_est, 3350, f"Expected safe headroom <=3350 tokens, got {total_est}")
+        self.assertEqual(sar.sync_all(check_only=True), 0)
+        for required_tok in ("BasePage", "/solo", "/teamwork", "super_plan_engine.py", "verify_all.py"):
+            self.assertIn(required_tok, content)
+
 
 if __name__ == "__main__":
     unittest.main()

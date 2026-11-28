@@ -327,6 +327,99 @@ class TestVerifyAllGates(unittest.TestCase):
             resolved_tmp = resolve_impact_test_files(tmpdir, ["tools/FooBar.py"], include_smoke_fallback=False)
             self.assertEqual(resolved_tmp, ["tests/test_foobar.py"])
 
+    def test_m16_commit_pair_base_head_impact_and_ci_checkout_history(self):
+        """M16: base..head selects identical tests on clean checkouts, surfaces missing base SHA, reports 0 on unrelated diff, and CI configures full history."""
+        from tools.core.gates.gate_07_infer_linter import (
+            LAST_GATE_METRICS,
+            collect_impact_diff_files,
+            gate_7_infer_linter,
+            resolve_impact_test_files,
+        )
+
+        # 1. Verify CI workflow checks out full history and wires base/head env into verify_all
+        ci_yml = os.path.join(REPO_ROOT, ".github", "workflows", "ci_quality_gates.yml")
+        with open(ci_yml, "r", encoding="utf-8") as fh:
+            ci_txt = fh.read()
+        self.assertIn("fetch-depth: 0", ci_txt)
+        self.assertIn("SYNAPSE_BASE_SHA", ci_txt)
+        self.assertIn("SYNAPSE_HEAD_SHA", ci_txt)
+
+        # 2. Fixture repo: dirty pre-commit vs clean post-commit base..head select identical affected tests
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.run(["git", "init", "-q"], cwd=tmpdir, check=True)
+            subprocess.run(["git", "config", "user.email", "qa@synapse.local"], cwd=tmpdir, check=True)
+            subprocess.run(["git", "config", "user.name", "Synapse QA"], cwd=tmpdir, check=True)
+            os.makedirs(os.path.join(tmpdir, "tools"), exist_ok=True)
+            os.makedirs(os.path.join(tmpdir, "tests"), exist_ok=True)
+            with open(os.path.join(tmpdir, "tools", "alpha.py"), "w", encoding="utf-8") as f:
+                f.write("def run():\n    return 1\n")
+            with open(os.path.join(tmpdir, "tests", "test_alpha.py"), "w", encoding="utf-8") as f:
+                f.write("def test_alpha():\n    assert True\n")
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as f:
+                f.write("# Init\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=tmpdir, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+
+            # Pre-commit dirty edit
+            with open(os.path.join(tmpdir, "tools", "alpha.py"), "w", encoding="utf-8") as f:
+                f.write("def run():\n    return 2\n")
+            pre_info = collect_impact_diff_files(tmpdir)
+            pre_tests = resolve_impact_test_files(tmpdir, pre_info["diff_files"], include_smoke_fallback=False)
+            self.assertEqual(pre_tests, ["tests/test_alpha.py"])
+
+            # Post-commit clean checkout diffing base..head
+            subprocess.run(["git", "add", "."], cwd=tmpdir, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "change alpha"], cwd=tmpdir, check=True)
+            head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+
+            post_info = collect_impact_diff_files(tmpdir, base_sha=base_sha, head_sha=head_sha)
+            post_tests = resolve_impact_test_files(tmpdir, post_info["diff_files"], include_smoke_fallback=False)
+            self.assertEqual(post_info["mode"], "commit_pair")
+            self.assertEqual(post_tests, pre_tests)
+
+            # 3. Unrelated docs commit selects 0 affected tests explicitly
+            with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as f:
+                f.write("# Updated notes\n")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "docs only"], cwd=tmpdir, check=True)
+            docs_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            docs_info = collect_impact_diff_files(tmpdir, base_sha=head_sha, head_sha=docs_sha)
+            docs_tests = resolve_impact_test_files(tmpdir, docs_info["diff_files"], include_smoke_fallback=False)
+            self.assertEqual(docs_info["diff_files"], ["README.md"])
+            self.assertEqual(docs_tests, [])
+
+            # 4. Missing/unresolvable base SHA surfaces explicit error & blocks gate_7 without smoke fallback
+            bad_info = collect_impact_diff_files(tmpdir, base_sha="deadbeef" * 5, head_sha=docs_sha)
+            self.assertEqual(bad_info["mode"], "unresolvable_base")
+            self.assertIsNotNone(bad_info["error"])
+            self.assertTrue(bad_info["fallback_used"])
+
+            orig_tier = os.environ.get("SYNAPSE_VERIFY_TIER")
+            orig_base = os.environ.get("SYNAPSE_BASE_SHA")
+            orig_head = os.environ.get("SYNAPSE_HEAD_SHA")
+            from unittest.mock import patch
+            try:
+                LAST_GATE_METRICS.clear()
+                os.environ["SYNAPSE_VERIFY_TIER"] = "impact"
+                os.environ["SYNAPSE_BASE_SHA"] = "deadbeef" * 5
+                os.environ["SYNAPSE_HEAD_SHA"] = docs_sha
+                os.environ.pop("SYNAPSE_IMPACT_SMOKE", None)
+                with patch("check_version_sync.check_sync", return_value=(True, {}, "1.0.0")):
+                    passed = gate_7_infer_linter(tmpdir, mode="HUB", fast=False)
+                self.assertFalse(passed)
+                self.assertEqual(LAST_GATE_METRICS.get("gate_7", {}).get("status"), "IMPACT_BASE_ERROR")
+            finally:
+                for k, v in (
+                    ("SYNAPSE_VERIFY_TIER", orig_tier),
+                    ("SYNAPSE_BASE_SHA", orig_base),
+                    ("SYNAPSE_HEAD_SHA", orig_head),
+                ):
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+
 
 if __name__ == "__main__":
     unittest.main()

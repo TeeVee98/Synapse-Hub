@@ -24,6 +24,7 @@ import zipfile
 import tempfile
 import subprocess
 import shutil
+from pathlib import Path
 import pytest
 from tools.core.file_lock import FileLock
 
@@ -550,3 +551,355 @@ def test_publish_workflow_coverage_floor_parity_and_missing_manifest_negative(tm
     stripped_probe = _probe_isolated_registry(str(iso_pkg))
     assert stripped_probe["used_builtin_fallback"] is True
     assert len(stripped_probe["models"]) < 18
+
+
+def test_wheel_from_plan_resolves_client_git_root_from_subdir_worktree_and_rejects_outside_repo(tmp_path):
+    """M2 Red/Green: Installed wheel resolves client git root (root, subdir, linked worktree) without mutating wheel dir."""
+    import hashlib
+
+    def _tree_checksums(root_dir: str) -> dict:
+        sums = {}
+        for dirpath, _, filenames in os.walk(root_dir):
+            if "__pycache__" in dirpath:
+                continue
+            for fn in sorted(filenames):
+                if fn.endswith((".pyc", ".pyo")):
+                    continue
+                fp = os.path.join(dirpath, fn)
+                h = hashlib.sha256()
+                with open(fp, "rb") as fh:
+                    h.update(fh.read())
+                sums[os.path.relpath(fp, root_dir)] = h.hexdigest()
+        return sums
+
+    with FileLock(_WHEEL_LOCK, timeout=120.0):
+        build_dir = os.path.join(REPO_ROOT, "build")
+        if os.path.exists(build_dir):
+            shutil.rmtree(build_dir, ignore_errors=True)
+        wheel_dir = str(tmp_path / "wheels")
+        site_dir = str(tmp_path / "site_packages")
+        os.makedirs(wheel_dir, exist_ok=True)
+        os.makedirs(site_dir, exist_ok=True)
+        res = subprocess.run(
+            [sys.executable, "-m", "pip", "wheel", "--no-deps", "-w", wheel_dir, REPO_ROOT],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        assert res.returncode == 0, f"pip wheel failed:\n{res.stderr}\n{res.stdout}"
+        wheel_path = glob.glob(os.path.join(wheel_dir, "*.whl"))[0]
+        with zipfile.ZipFile(wheel_path, "r") as zf:
+            zf.extractall(site_dir)
+
+    before_pkg_sums = _tree_checksums(site_dir)
+
+    # Create external client git repo with subdirectory and linked worktree
+    client_repo = str(tmp_path / "external_client")
+    os.makedirs(os.path.join(client_repo, "src"), exist_ok=True)
+    os.makedirs(os.path.join(client_repo, "tests"), exist_ok=True)
+    subprocess.run(["git", "init"], cwd=client_repo, capture_output=True, check=True)
+    subprocess.run(["git", "config", "user.name", "ClientDev"], cwd=client_repo, capture_output=True, check=True)
+    subprocess.run(["git", "config", "user.email", "dev@client.local"], cwd=client_repo, capture_output=True, check=True)
+    with open(os.path.join(client_repo, "src", "calc.py"), "w", encoding="utf-8") as fh:
+        fh.write("def inc(v: int) -> int:\n    return v + 1\n")
+    with open(os.path.join(client_repo, "tests", "test_calc.py"), "w", encoding="utf-8") as fh:
+        fh.write(
+            "from src.calc import inc\n"
+            "def test_pos(): assert inc(1) == 2\n"
+            "def test_neg(): assert inc(-2) == -1\n"
+            "def test_bnd(): assert inc(0) == 1\n"
+            "def test_res(): assert inc(10) == 11\n"
+        )
+    plan_rel = ".synapse/plans/client-m2.md"
+    os.makedirs(os.path.join(client_repo, ".synapse", "plans"), exist_ok=True)
+    with open(os.path.join(client_repo, plan_rel), "w", encoding="utf-8") as fh:
+        fh.write(
+            "# Fast-Track Micro-Plan: Client Inc\n\n"
+            "## 1. Affected Files & Blast Radius\n"
+            "| Action | File | Scope |\n|---|---|---|\n"
+            "| `[MODIFY]` | `src/calc.py` (AST: inc) | Increment |\n\n"
+            "## 2. Data Flow & Interface Signatures\n"
+            "```python\ndef inc(v: int) -> int:\n    ...\n```\n\n"
+            "## 3. Atomic Milestones\n"
+            "### Milestone 1: Inc\n"
+            "- **Node ID:** `M1` | **depends_on:** `[]`\n"
+            "- **Compute Tier:** `[Model: Reasoning | Thinking: High]`\n"
+            "- **Write Set:** `['src/calc.py', 'tests/test_calc.py']`\n"
+            "- **Rollback Hook:** `git diff -- src/calc.py tests/test_calc.py`\n"
+            f"- **Pass Gate:** `{sys.executable} -m pytest tests/test_calc.py -q`\n\n"
+            "## 4. Verification Matrix\n"
+            f"`{sys.executable} -m pytest tests/test_calc.py -q`\n"
+        )
+    subprocess.run(["git", "add", "."], cwd=client_repo, capture_output=True, check=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=client_repo, capture_output=True, check=True)
+
+    run_env = os.environ.copy()
+    run_env["PYTHONIOENCODING"] = "utf-8"
+    run_env.pop("PYTHONPATH", None)
+
+    def _invoke_wheel_cli(cli_args: list, cwd_dir: str) -> subprocess.CompletedProcess:
+        runner = (
+            "import sys; "
+            f"sys.path.insert(0, {site_dir!r}); "
+            "from tools.core.cli import main; "
+            f"sys.argv = ['agent-qa'] + {cli_args!r}; "
+            "sys.exit(main())"
+        )
+        return subprocess.run(
+            [sys.executable, "-c", runner],
+            cwd=cwd_dir,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=run_env,
+            timeout=60,
+        )
+
+    # 1. Invoke from client subdirectory using client-root-relative plan path
+    subdir = os.path.join(client_repo, "src")
+    proc_sub = _invoke_wheel_cli(
+        ["solo", "--from-plan", plan_rel, "--allow-replay", "--no-sandbox", "--json"],
+        cwd_dir=subdir,
+    )
+    assert proc_sub.returncode == 0, f"Wheel --from-plan from subdir failed:\n{proc_sub.stdout}\n{proc_sub.stderr}"
+    sub_payload = json.loads(proc_sub.stdout)
+    assert sub_payload["plan_execution"]["passed"] is True
+    assert os.path.realpath(sub_payload["plan_execution"]["decision_log_path"]).startswith(os.path.realpath(client_repo))
+    assert os.path.isfile(os.path.join(client_repo, "decisions.tsv"))
+    assert os.path.isfile(os.path.join(client_repo, "reports", "code_review_receipt.json"))
+
+    # 2. Invoke from a linked git worktree of client_repo
+    wt_dir = str(tmp_path / "client_linked_wt")
+    subprocess.run(["git", "worktree", "add", "-b", "wt-m2", wt_dir], cwd=client_repo, capture_output=True, check=True)
+    proc_wt = _invoke_wheel_cli(
+        ["solo", "--from-plan", plan_rel, "--allow-replay", "--no-sandbox", "--json"],
+        cwd_dir=os.path.join(wt_dir, "src"),
+    )
+    assert proc_wt.returncode == 0, f"Wheel --from-plan from linked worktree failed:\n{proc_wt.stdout}\n{proc_wt.stderr}"
+    wt_payload = json.loads(proc_wt.stdout)
+    assert os.path.realpath(wt_payload["plan_execution"]["decision_log_path"]).startswith(os.path.realpath(wt_dir))
+
+    # 3. Invoke outside any git repo with ambiguous relative plan -> structured error, exit 1
+    outside_dir = str(tmp_path / "outside_non_repo")
+    os.makedirs(outside_dir, exist_ok=True)
+    proc_out = _invoke_wheel_cli(
+        ["solo", "--from-plan", "ambiguous.md", "--json"],
+        cwd_dir=outside_dir,
+    )
+    assert proc_out.returncode != 0
+    out_payload = json.loads(proc_out.stdout)
+    assert out_payload["plan_execution"]["passed"] is False
+    assert out_payload["plan_execution"].get("error")
+
+    # 4. Wheel package directory checksums must remain completely untouched
+    assert _tree_checksums(site_dir) == before_pkg_sums
+
+
+def test_m17_npm_tarball_and_python_wheel_ship_all_ide_workflow_bridges_parity(tmp_path: Path):
+    """M17: Both npm tarball and Python wheel ship byte-identical 7 .agent/skills, 7 .claude/commands, and 7 .windsurf/workflows."""
+    import hashlib
+
+    workflows = ("solo", "review", "super-plan", "debug", "manual", "ship", "teamwork")
+    pack_dir = str(tmp_path / "npm_pack")
+    wheel_dir = str(tmp_path / "wheel_build")
+    os.makedirs(pack_dir, exist_ok=True)
+    os.makedirs(wheel_dir, exist_ok=True)
+
+    # Build npm tarball and Python wheel offline
+    tarball = _pack_npm_tarball(pack_dir)
+    whl_proc = subprocess.run(
+        [sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "-w", wheel_dir, REPO_ROOT],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert whl_proc.returncode == 0, f"pip wheel failed:\n{whl_proc.stderr}\n{whl_proc.stdout}"
+    wheel_path = glob.glob(os.path.join(wheel_dir, "*.whl"))[0]
+
+    expected_assets = (
+        [f".agent/skills/{wf}/SKILL.md" for wf in workflows]
+        + [f".claude/commands/{wf}.md" for wf in workflows]
+        + [f".windsurf/workflows/{wf}.md" for wf in workflows]
+        + ["tools/orchestration/workflow_cli.py", "tools/TOOL_CATALOG.json"]
+    )
+    source_hashes = {
+        rel: hashlib.sha256(open(os.path.join(REPO_ROOT, rel), "rb").read()).hexdigest()
+        for rel in expected_assets
+    }
+
+    with tarfile.open(tarball, "r:gz") as tf:
+        tar_members = {m.name: tf.extractfile(m).read() for m in tf.getmembers() if m.isfile()}
+    assert "package/bin/agent-qa.js" in tar_members
+    for rel, exp_sha in source_hashes.items():
+        arc_key = f"package/{rel}"
+        assert arc_key in tar_members, f"Missing '{arc_key}' in npm tarball"
+        assert hashlib.sha256(tar_members[arc_key]).hexdigest() == exp_sha, f"Byte mismatch in tarball for {rel}"
+
+    with zipfile.ZipFile(wheel_path, "r") as zf:
+        whl_names = set(zf.namelist())
+        ep_files = [n for n in whl_names if n.endswith(".dist-info/entry_points.txt")]
+        assert ep_files, "Missing entry_points.txt in wheel"
+        ep_text = zf.read(ep_files[0]).decode("utf-8", errors="replace")
+        for cli_name in ("agent-qa", "synapse", "synapse-hub", "agent-skills"):
+            assert cli_name in ep_text, f"Missing CLI entrypoint {cli_name} in wheel"
+        for rel, exp_sha in source_hashes.items():
+            assert rel in whl_names, f"Missing '{rel}' in Python wheel"
+            assert hashlib.sha256(zf.read(rel)).hexdigest() == exp_sha, f"Byte mismatch in wheel for {rel}"
+
+
+def test_m18_wheel_and_tarball_clean_client_setup_upgrade_and_seven_cli_smoke(tmp_path: Path):
+    """M18: Both wheel and tarball deploy full workflows idempotently preserving user skills, and all 7 CLI workflows smoke-pass in client root."""
+    workflows = ("super-plan", "solo", "review", "debug", "manual", "ship", "teamwork")
+    npm_bin = shutil.which("npm")
+    assert npm_bin, "npm executable not found in PATH"
+
+    wheel_dir = str(tmp_path / "wheel_pkg")
+    site_dir = str(tmp_path / "wheel_site")
+    pack_dir = str(tmp_path / "tar_pkg")
+    npm_client = str(tmp_path / "npm_client")
+    whl_client = str(tmp_path / "whl_client")
+    for d in (wheel_dir, site_dir, pack_dir, npm_client, whl_client):
+        os.makedirs(d, exist_ok=True)
+
+    # Build wheel + tarball offline
+    whl_res = subprocess.run(
+        [sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "-w", wheel_dir, REPO_ROOT],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert whl_res.returncode == 0, whl_res.stderr
+    with zipfile.ZipFile(glob.glob(os.path.join(wheel_dir, "*.whl"))[0], "r") as zf:
+        zf.extractall(site_dir)
+
+    tarball = _pack_npm_tarball(pack_dir)
+    npm_inst = subprocess.run(
+        [npm_bin, "install", "--offline", "--no-audit", "--no-fund", tarball],
+        cwd=npm_client,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert npm_inst.returncode == 0, npm_inst.stderr
+
+    # Init clean client git repo for wheel CLI
+    for repo in (whl_client, npm_client):
+        os.makedirs(os.path.join(repo, "src"), exist_ok=True)
+        os.makedirs(os.path.join(repo, "tests"), exist_ok=True)
+        if repo == whl_client:
+            with open(os.path.join(repo, "src", "app.py"), "w", encoding="utf-8") as fh:
+                fh.write("def ok() -> int:\n    return 1\n")
+            with open(os.path.join(repo, "tests", "test_app.py"), "w", encoding="utf-8") as fh:
+                fh.write("from src.app import ok\ndef test_p(): assert ok() == 1\ndef test_n(): assert ok() != 0\ndef test_b(): assert isinstance(ok(), int)\n")
+        subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.email", "c@example.com"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.name", "Client"], cwd=repo, check=True)
+
+    plan_rel = ".synapse/plans/m18-client.md"
+    os.makedirs(os.path.join(whl_client, ".synapse", "plans"), exist_ok=True)
+    with open(os.path.join(whl_client, plan_rel), "w", encoding="utf-8") as fh:
+        fh.write(
+            "# Micro-Plan: Client App\n\n"
+            "## 1. Affected Files & Blast Radius\n"
+            "| Action | File | Scope |\n|---|---|---|\n"
+            "| `[MODIFY]` | `src/app.py` (AST: ok) | App helper |\n\n"
+            "## 2. Data Flow & Interface Signatures\n```python\ndef ok() -> int:\n    ...\n```\n\n"
+            "## 3. Atomic Milestones\n### Milestone 1: Ok\n"
+            "- **Node ID:** `M1` | **depends_on:** `[]`\n"
+            "- **Compute Tier:** `[Model: Reasoning | Thinking: High]`\n"
+            "- **Write Set:** `['src/app.py', 'tests/test_app.py']`\n"
+            "- **Rollback Hook:** `git diff -- src/app.py tests/test_app.py`\n"
+            f"- **Pass Gate:** `{sys.executable} -m pytest tests/test_app.py -q`\n\n"
+            "## 4. Verification Matrix\n"
+            f"`{sys.executable} -m pytest tests/test_app.py -q`\n"
+        )
+    subprocess.run(["git", "add", "src", "tests", ".synapse"], cwd=whl_client, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=whl_client, check=True)
+
+    env_whl = os.environ.copy()
+    env_whl["PYTHONIOENCODING"] = "utf-8"
+    env_whl.pop("PYTHONPATH", None)
+
+    def _run_whl(cli_args: list) -> subprocess.CompletedProcess:
+        runner = (
+            "import sys; "
+            f"sys.path.insert(0, {site_dir!r}); "
+            "from tools.core.cli import main; "
+            f"sys.argv = ['agent-qa'] + {cli_args!r}; "
+            "sys.exit(main())"
+        )
+        return subprocess.run(
+            [sys.executable, "-c", runner],
+            cwd=whl_client,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env_whl,
+            timeout=60,
+        )
+
+    # 1. Clean setup via wheel & npm tarball deploys all 7 Claude + Windsurf + Codex workflows
+    res_whl_setup = _run_whl(["setup", whl_client, "--ide", "all", "--no-git-hook"])
+    assert res_whl_setup.returncode == 0, res_whl_setup.stdout + res_whl_setup.stderr
+
+    npm_bin_cli = os.path.join(npm_client, "node_modules", ".bin", "agent-qa")
+    res_npm_setup = subprocess.run(
+        [npm_bin_cli, "setup", npm_client, "--ide", "all", "--no-git-hook"],
+        cwd=npm_client,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert res_npm_setup.returncode == 0, res_npm_setup.stdout + res_npm_setup.stderr
+
+    for repo in (whl_client, npm_client):
+        for wf in workflows:
+            assert os.path.isfile(os.path.join(repo, ".agents", "skills", wf, "SKILL.md")), (repo, wf)
+            assert os.path.isfile(os.path.join(repo, ".claude", "commands", f"{wf}.md")), (repo, wf)
+            assert os.path.isfile(os.path.join(repo, ".windsurf", "workflows", f"{wf}.md")), (repo, wf)
+
+    # 2. Custom user files survive 2nd idempotent setup on wheel client
+    custom_skill = os.path.join(whl_client, ".agents", "skills", "custom-user-skill", "SKILL.md")
+    custom_wf = os.path.join(whl_client, ".windsurf", "workflows", "custom-user-wf.md")
+    os.makedirs(os.path.dirname(custom_skill), exist_ok=True)
+    with open(custom_skill, "w", encoding="utf-8") as fh:
+        fh.write("---\nname: custom-user-skill\n---\n# User skill bytes\n")
+    with open(custom_wf, "w", encoding="utf-8") as fh:
+        fh.write("# User workflow bytes\n")
+
+    res_whl_setup2 = _run_whl(["setup", whl_client, "--ide", "all", "--no-git-hook"])
+    assert res_whl_setup2.returncode == 0, res_whl_setup2.stdout + res_whl_setup2.stderr
+    assert open(custom_skill, "r", encoding="utf-8").read() == "---\nname: custom-user-skill\n---\n# User skill bytes\n"
+    assert open(custom_wf, "r", encoding="utf-8").read() == "# User workflow bytes\n"
+
+    # 3. Smoke --help passes for all 7 workflow CLI commands inside client root
+    for wf in workflows:
+        h_whl = _run_whl([wf, "--help"])
+        assert h_whl.returncode == 0, (wf, h_whl.stderr)
+        h_npm = subprocess.run([npm_bin_cli, wf, "--help"], cwd=npm_client, capture_output=True, text=True, timeout=30)
+        assert h_npm.returncode == 0, (wf, h_npm.stderr)
+
+    # 4. Client-root functional probes: /manual missing input, /ship bad receipt, /solo --from-plan, /teamwork overlap
+    r_man = _run_whl(["manual", "--mode", "full", "--json"])
+    assert r_man.returncode != 0
+
+    bad_receipt = os.path.join(whl_client, "reports", "code_review_receipt.json")
+    os.makedirs(os.path.dirname(bad_receipt), exist_ok=True)
+    with open(bad_receipt, "w", encoding="utf-8") as fh:
+        json.dump({"verdict": "APPROVED", "passed": True, "receipt_hmac": "bad"}, fh)
+    r_ship = _run_whl(["ship", "--repo-root", whl_client, "--review-receipt", bad_receipt, "--json"])
+    assert r_ship.returncode != 0
+
+    r_solo_prep_commit = subprocess.run(["git", "add", "."], cwd=whl_client, check=True)
+    _ = r_solo_prep_commit
+    subprocess.run(["git", "commit", "-q", "-m", "commit onboarded bridges"], cwd=whl_client, check=True)
+
+    r_solo = _run_whl(["solo", "--from-plan", plan_rel, "--allow-replay", "--no-sandbox", "--json"])
+    assert r_solo.returncode == 0, r_solo.stdout + r_solo.stderr
+    assert json.loads(r_solo.stdout)["plan_execution"]["passed"] is True
+
+    overlap_file = os.path.join(whl_client, "overlap.json")
+    with open(overlap_file, "w", encoding="utf-8") as fh:
+        json.dump([{"milestone_id": "M1", "write_set": ["src/app.py"]}, {"milestone_id": "M2", "write_set": ["./src/app.py"]}], fh)
+    r_tw = _run_whl(["teamwork", "--repo-root", whl_client, "--shards-json", overlap_file, "--json"])
+    assert r_tw.returncode != 0

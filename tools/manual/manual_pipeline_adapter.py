@@ -18,7 +18,7 @@ Strict Leaf Invariant:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import glob
 import hashlib
@@ -43,7 +43,7 @@ from tools.lint.manual_tc_linter import (
     parse_xlsx_test_tables,
 )
 from tools.manual.checklist_query import CANONICAL_FIELDS
-from tools.orchestration.goldfish_review import evaluate_spec_content
+from tools.orchestration.goldfish_review import evaluate_spec_content, read_bounded_spec_document
 from tools.orchestration.solo_contracts import (
     _get_receipt_hmac_key,
     _write_json_atomic,
@@ -134,6 +134,7 @@ class ManualSpecInventoryDTO:
     goldfish_score: float
     goldfish_passed: bool
     findings: Tuple[str, ...]
+    requirement_sources: Dict[str, Tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -227,23 +228,15 @@ def _norm_rel(path_str: str, repo_root: str = "") -> str:
     return path_str.replace("\\", "/")
 
 
-def _read_bounded_text(abs_path: str) -> Optional[str]:
-    if not abs_path or not os.path.isfile(abs_path):
-        return None
-    if abs_path.lower().endswith(".docx") and os.path.getsize(abs_path) > 0:
-        try:
-            from tools.manual.requirement_trace import read_docx_text_blocks
+def _read_bounded_text_with_sources(
+    abs_path: str,
+) -> Tuple[Optional[str], Optional[str], List[Tuple[str, str]]]:
+    return read_bounded_spec_document(abs_path, max_bytes=MAX_SPEC_BYTES)
 
-            blocks = read_docx_text_blocks(abs_path)
-            return "\n".join(text for _, text in blocks)[:MAX_SPEC_BYTES]
-        except Exception:
-            return None
-    try:
-        with open(abs_path, "rb") as fh:
-            raw = fh.read(MAX_SPEC_BYTES)
-        return raw.decode("utf-8", errors="replace")
-    except OSError:
-        return None
+
+def _read_bounded_text(abs_path: str) -> Optional[str]:
+    content, _, _ = _read_bounded_text_with_sources(abs_path)
+    return content
 
 
 def _extract_requirement_ids(text: str) -> Tuple[str, ...]:
@@ -331,7 +324,7 @@ def extract_manual_spec_inventory(
     effective_root = repo_root or _REPO_ROOT
     abs_spec = _resolve_path(spec_path, effective_root)
     norm_spec = _norm_rel(spec_path, effective_root)
-    content = _read_bounded_text(abs_spec)
+    content, read_err, line_sources = _read_bounded_text_with_sources(abs_spec)
     if content is None:
         return ManualSpecInventoryDTO(
             spec_path=norm_spec,
@@ -340,12 +333,19 @@ def extract_manual_spec_inventory(
             detected_fields=(),
             goldfish_score=0.0,
             goldfish_passed=False,
-            findings=(f"Specification file not found or unreadable: {norm_spec}",),
+            findings=(read_err or f"Specification file not found or unreadable: {norm_spec}",),
+            requirement_sources={},
         )
 
     spec_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
     gf = evaluate_spec_content(content, filename=os.path.basename(abs_spec), mode="brd")
     req_ids = _extract_requirement_ids(content)
+    req_sources_map: Dict[str, List[str]] = {rid: [] for rid in req_ids}
+    for loc, snippet in line_sources:
+        for rid in _extract_requirement_ids(snippet):
+            if rid in req_sources_map and loc not in req_sources_map[rid]:
+                req_sources_map[rid].append(loc)
+    req_sources = {rid: tuple(locs) for rid, locs in req_sources_map.items()}
     fields = _detect_canonical_fields(content)
     findings = [str(item.get("message", "")) for item in (gf.get("findings") or []) if item.get("message")]
     if not content.strip():
@@ -361,6 +361,7 @@ def extract_manual_spec_inventory(
         goldfish_score=float(gf.get("score", 0.0) or 0.0),
         goldfish_passed=bool(gf.get("passed", False)) and bool(content.strip()),
         findings=tuple(findings),
+        requirement_sources=req_sources,
     )
 
 

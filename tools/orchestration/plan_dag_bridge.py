@@ -26,7 +26,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -36,7 +36,15 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 
 from tools.context.history_processor_pipeline import HistoryTurn
 from tools.core.decision_log import DecisionRowDTO, append_decision_row
-from tools.design.dag_self_healer import DAGNode, SelfHealingDAGExecutor, parse_plan_to_dag
+from tools.design.dag_self_healer import (
+    DAGNode,
+    SelfHealingDAGExecutor,
+    WorkspaceBaseline,
+    _collect_git_workspace_entries,
+    _norm_rel_path,
+    _sha256_file_if_exists,
+    parse_plan_to_dag,
+)
 from tools.lint.plan_schema_sentinel import rollback_path_scoped_detailed
 from tools.orchestration.solo_contracts import (
     _write_json_atomic,
@@ -164,6 +172,18 @@ def _is_tier0_plan(plan_content: str) -> bool:
     return bool(re.search(r"Fast-Track\s+Micro-Plan|Tier\s+0\s+Fast-Track|FAST_TRACK", plan_content, re.IGNORECASE))
 
 
+def _resolve_plan_file_path(plan_path: str, repo_root: str) -> str:
+    """Resolves plan_path relative to client repo_root first before falling back to CWD."""
+    if os.path.isabs(plan_path):
+        return plan_path
+    in_repo = os.path.join(repo_root, plan_path)
+    if os.path.isfile(in_repo):
+        return in_repo
+    if os.path.isfile(plan_path):
+        return os.path.abspath(plan_path)
+    return in_repo
+
+
 def compile_plan_to_solo_specs(
     plan_path: str,
     repo_root: str = _REPO_ROOT,
@@ -175,11 +195,7 @@ def compile_plan_to_solo_specs(
     if not plan_path or not str(plan_path).strip():
         raise ValueError("plan_path must be a non-empty string.")
 
-    resolved_path = (
-        plan_path
-        if os.path.isabs(plan_path) or os.path.isfile(plan_path)
-        else os.path.join(repo_root, plan_path)
-    )
+    resolved_path = _resolve_plan_file_path(plan_path, repo_root)
     if not os.path.isfile(resolved_path):
         raise FileNotFoundError(f"Plan file not found: {resolved_path}")
 
@@ -237,9 +253,66 @@ def compile_plan_to_solo_specs(
 MAX_SAFE_UNAUTHORIZED_ROLLBACK = 10
 
 
-def _rollback_unauthorized_files(unauthorized: List[str], repo_root: str) -> Dict[str, Any]:
+def _rollback_unauthorized_files(
+    unauthorized: List[str],
+    repo_root: str,
+    workspace_baseline: Optional[WorkspaceBaseline] = None,
+    session_owned_paths: Optional[Iterable[str]] = None,
+    expected_owned_hashes: Optional[Dict[str, Optional[str]]] = None,
+) -> Dict[str, Any]:
     """Restores tracked unauthorized files and removes untracked unauthorized files safely within repo_root."""
     filtered = [p for p in unauthorized if p and not p.startswith("SCOPE_GUARD_UNVERIFIABLE:")]
+    if workspace_baseline is not None:
+        owned_set = {
+            _norm_rel_path(p)
+            for p in (session_owned_paths or [])
+            if isinstance(p, str) and p.strip()
+        }
+        exp_hashes = {
+            _norm_rel_path(k): v
+            for k, v in (expected_owned_hashes or {}).items()
+            if isinstance(k, str) and k.strip()
+        }
+        ok_ws, cur_entries, st_err = _collect_git_workspace_entries(repo_root)
+        if not ok_ws:
+            return {
+                "success": False,
+                "aborted_before_write": True,
+                "reverted_files": [],
+                "removed_created_files": [],
+                "reason": f"Rollback aborted before write: {st_err}",
+            }
+        preserved: List[str] = []
+        rollback_candidates: List[str] = []
+        for raw_p in filtered:
+            norm_p = _norm_rel_path(raw_p)
+            base_snap = workspace_baseline.entries.get(norm_p)
+            cur_snap = cur_entries.get(norm_p)
+            if base_snap is not None and cur_snap == base_snap and norm_p not in owned_set:
+                preserved.append(norm_p)
+                continue
+            if norm_p not in owned_set:
+                return {
+                    "success": False,
+                    "aborted_before_write": True,
+                    "preserved_files": preserved,
+                    "reverted_files": [],
+                    "removed_created_files": [],
+                    "reason": f"Rollback aborted before write: missing session ownership for '{norm_p}'.",
+                }
+            if norm_p in exp_hashes:
+                live_sha = _sha256_file_if_exists(os.path.join(repo_root, norm_p))
+                if live_sha != exp_hashes[norm_p]:
+                    return {
+                        "success": False,
+                        "aborted_before_write": True,
+                        "preserved_files": preserved,
+                        "reverted_files": [],
+                        "removed_created_files": [],
+                        "reason": f"Rollback aborted before write: concurrent modification detected on '{norm_p}'.",
+                    }
+            rollback_candidates.append(norm_p)
+        filtered = rollback_candidates
     if len(filtered) > MAX_SAFE_UNAUTHORIZED_ROLLBACK:
         return {
             "success": False,
@@ -702,6 +775,29 @@ def _make_plan_repair_callback(repair_cmd: str, repo_root: str) -> Optional[Call
     return _cb
 
 
+def _reverify_repair_write_set_tests(
+    specs: Sequence[MilestoneExecutionSpecDTO],
+    repo_root: str,
+    resolve_test_adapter: Optional[Any] = None,
+) -> Tuple[bool, List[Dict[str, Any]]]:
+    """Re-runs milestone test commands after a repair callback before re-reviewing."""
+    failures: List[Dict[str, Any]] = []
+    for spec in specs:
+        if not spec.test_cmd:
+            continue
+        if resolve_test_adapter is not None:
+            adapter = resolve_test_adapter(spec.test_cmd)
+            rc, out = adapter.execute(spec.test_cmd, cwd=repo_root)
+        else:
+            argv = shlex.split(spec.test_cmd, posix=(os.name != "nt"))
+            proc = subprocess.run(argv, cwd=repo_root, capture_output=True, text=True, check=False, timeout=120)
+            rc = proc.returncode
+            out = (proc.stdout or "") + "\n" + (proc.stderr or "")
+        if rc != 0:
+            failures.append({"node_id": spec.node_id, "test_cmd": spec.test_cmd, "exit_code": rc, "output_tail": out[-400:]})
+    return len(failures) == 0, failures
+
+
 def _run_bounded_review_repair_loop(
     *,
     evaluate_review_fn: Any,
@@ -715,62 +811,159 @@ def _run_bounded_review_repair_loop(
     initial_exit: int,
     initial_payload: Dict[str, Any],
     receipt_paths: List[str],
+    specs: Sequence[MilestoneExecutionSpecDTO] = (),
+    resolve_test_adapter: Optional[Any] = None,
 ) -> Tuple[int, Dict[str, Any], Dict[str, Any]]:
-    """Runs up to min(max_repair_rounds, 2) bounded /review -> repair rounds and ranks trajectories."""
+    """Runs up to min(max_repair_rounds, 2) bounded /review -> repair rounds with write-set re-verification."""
     from tools.context.history_processor_pipeline import TrajectoryChooser
+    from tools.core.circuit_breaker import LocatorRetryCircuitBreaker
 
     effective_max = min(max(1, int(max_repair_rounds)), 2)
     rev_exit = initial_exit
     rev_payload = initial_payload
     repair_attempts: List[Dict[str, Any]] = []
+    hook_invocations = 0
+    re_reviews_completed = 0
     needs_repair = rev_exit != 0 or not rev_payload.get("passed", False)
-    if needs_repair and repair_callback is not None:
-        for round_idx in range(1, effective_max + 1):
-            if not bool(repair_callback(round_idx, rev_payload)):
-                break
-            rev_exit, rev_payload, _, _ = evaluate_review_fn(
-                repo_dir=repo_root,
-                target="uncommitted",
-                plan_path=plan_path,
-                milestone_id=milestone_id,
-                strict=False,
-                strict_solo=strict_red,
-                decision_log_path=resolved_log,
-            )
-            rev_rcpt = rev_payload.get("receipt_path")
-            if isinstance(rev_rcpt, str) and os.path.isfile(rev_rcpt):
-                receipt_paths.append(rev_rcpt)
-            findings_cnt = int(rev_payload.get("findings_count", 0) or 0)
-            verdict_str = str(rev_payload.get("verdict") or "CHANGES_REQUESTED")
-            passed_now = bool(rev_exit == 0 and rev_payload.get("passed", False))
-            cal_agg = (rev_payload.get("calibrated_review") or {}).get("aggregate_score")
-            base_score = float(cal_agg) if isinstance(cal_agg, (int, float)) else 5.0
-            repair_attempts.append(
-                {
-                    "round_index": round_idx,
-                    "screening_score": max(0.0, 10.0 - float(findings_cnt)),
-                    "verification_score": base_score + (10.0 if passed_now else 0.0) - float(findings_cnt),
-                    "review_verdict": verdict_str,
-                    "findings_count": findings_cnt,
-                }
-            )
-            if passed_now:
-                break
+    breaker_state = os.path.join(repo_root, "reports", "solo_receipts", "repair_breaker_state.json")
+    breaker = LocatorRetryCircuitBreaker(max_failures=2, state_file=breaker_state)
 
-    if not repair_attempts:
+    if not needs_repair:
         return (
             rev_exit,
             rev_payload,
             {
                 "enabled": True,
+                "status": "NOT_NEEDED",
                 "max_rounds": effective_max,
+                "hook_invocations": 0,
+                "re_reviews_completed": 0,
                 "rounds_executed": 0,
                 "chosen_round_index": 0,
-                "final_verdict": str(rev_payload.get("verdict") or "UNKNOWN"),
-                "passed": bool(rev_exit == 0 and rev_payload.get("passed", False)),
+                "final_verdict": str(rev_payload.get("verdict") or "APPROVED"),
+                "passed": True,
                 "attempts": [],
             },
         )
+
+    if repair_callback is None:
+        return (
+            rev_exit,
+            rev_payload,
+            {
+                "enabled": False,
+                "status": "REPAIR_RUNNER_MISSING",
+                "max_rounds": effective_max,
+                "hook_invocations": 0,
+                "re_reviews_completed": 0,
+                "rounds_executed": 0,
+                "chosen_round_index": 0,
+                "final_verdict": str(rev_payload.get("verdict") or "CHANGES_REQUESTED"),
+                "passed": False,
+                "attempts": [],
+                "error": "No repair runner configured (repair_callback/repair_cmd missing).",
+            },
+        )
+
+    status = "REPAIR_EXHAUSTED"
+    error_detail = ""
+    for round_idx in range(1, effective_max + 1):
+        guard = breaker.evaluate_retry_guard("review_repair")
+        if guard.get("tripped"):
+            status = "REPAIR_BREAKER_OPEN"
+            error_detail = str(guard.get("reason") or "Repair circuit breaker open.")
+            break
+
+        hook_invocations += 1
+        try:
+            hook_ok = bool(repair_callback(round_idx, rev_payload))
+        except subprocess.TimeoutExpired as exc:
+            status = "REPAIR_TIMEOUT"
+            error_detail = f"Repair runner timed out: {exc}"
+            breaker.record_failure("review_repair", error_message=error_detail)
+            rev_exit = 1
+            rev_payload = dict(rev_payload, passed=False, verdict="CHANGES_REQUESTED", repair_error=error_detail)
+            break
+        except OSError as exc:
+            status = "REPAIR_COMMAND_FAILED"
+            error_detail = f"Repair runner OS error: {exc}"
+            breaker.record_failure("review_repair", error_message=error_detail)
+            rev_exit = 1
+            rev_payload = dict(rev_payload, passed=False, verdict="CHANGES_REQUESTED", repair_error=error_detail)
+            break
+
+        if not hook_ok:
+            status = "REPAIR_COMMAND_FAILED"
+            error_detail = f"Repair runner returned failure on round {round_idx}."
+            breaker.record_failure("review_repair", error_message=error_detail)
+            break
+
+        if specs:
+            reverify_ok, test_failures = _reverify_repair_write_set_tests(
+                specs, repo_root=repo_root, resolve_test_adapter=resolve_test_adapter
+            )
+            if not reverify_ok:
+                status = "REPAIR_TEST_REVERIFY_FAILED"
+                error_detail = f"Milestone tests failed after repair round {round_idx}: {test_failures}"
+                breaker.record_failure("review_repair", error_message=error_detail)
+                rev_exit = 1
+                rev_payload = dict(
+                    rev_payload,
+                    passed=False,
+                    verdict="CHANGES_REQUESTED",
+                    repair_test_failures=test_failures,
+                )
+                break
+
+        rev_exit, rev_payload, _, _ = evaluate_review_fn(
+            repo_dir=repo_root,
+            target="uncommitted",
+            plan_path=plan_path,
+            milestone_id=milestone_id,
+            strict=False,
+            strict_solo=strict_red,
+            decision_log_path=resolved_log,
+        )
+        re_reviews_completed += 1
+        rev_rcpt = rev_payload.get("receipt_path")
+        if isinstance(rev_rcpt, str) and os.path.isfile(rev_rcpt):
+            receipt_paths.append(rev_rcpt)
+        findings_cnt = int(rev_payload.get("findings_count", 0) or 0)
+        verdict_str = str(rev_payload.get("verdict") or "CHANGES_REQUESTED")
+        passed_now = bool(rev_exit == 0 and rev_payload.get("passed", False))
+        cal_agg = (rev_payload.get("calibrated_review") or {}).get("aggregate_score")
+        base_score = float(cal_agg) if isinstance(cal_agg, (int, float)) else 5.0
+        repair_attempts.append(
+            {
+                "round_index": round_idx,
+                "screening_score": max(0.0, 10.0 - float(findings_cnt)),
+                "verification_score": base_score + (10.0 if passed_now else 0.0) - float(findings_cnt),
+                "review_verdict": verdict_str,
+                "findings_count": findings_cnt,
+            }
+        )
+        if passed_now:
+            breaker.record_success("review_repair")
+            status = "REPAIRED"
+            break
+        breaker.record_failure("review_repair", error_message=f"Review still blocked ({verdict_str})")
+
+    if not repair_attempts:
+        out_rcpt: Dict[str, Any] = {
+            "enabled": True,
+            "status": status,
+            "max_rounds": effective_max,
+            "hook_invocations": hook_invocations,
+            "re_reviews_completed": re_reviews_completed,
+            "rounds_executed": 0,
+            "chosen_round_index": 0,
+            "final_verdict": str(rev_payload.get("verdict") or "UNKNOWN"),
+            "passed": False,
+            "attempts": [],
+        }
+        if error_detail:
+            out_rcpt["error"] = error_detail
+        return rev_exit, rev_payload, out_rcpt
 
     choice = TrajectoryChooser().choose(
         [a["screening_score"] for a in repair_attempts],
@@ -780,14 +973,33 @@ def _run_bounded_review_repair_loop(
     chosen_attempt = repair_attempts[choice.chosen_index]
     receipt = {
         "enabled": True,
+        "status": status,
         "max_rounds": effective_max,
+        "hook_invocations": hook_invocations,
+        "re_reviews_completed": re_reviews_completed,
         "rounds_executed": len(repair_attempts),
         "chosen_round_index": chosen_attempt["round_index"],
         "final_verdict": str(rev_payload.get("verdict") or chosen_attempt["review_verdict"]),
         "passed": bool(rev_exit == 0 and rev_payload.get("passed", False)),
         "attempts": repair_attempts,
     }
+    if error_detail:
+        receipt["error"] = error_detail
     return rev_exit, rev_payload, receipt
+
+
+def _record_newly_owned_paths(
+    owned_paths: Set[str],
+    workspace_baseline: Optional[WorkspaceBaseline],
+    write_set: Sequence[str],
+) -> None:
+    """Records newly created milestone write_set paths absent from initial workspace baseline."""
+    if workspace_baseline is None:
+        return
+    for ws_item in write_set:
+        norm_ws = _norm_rel_path(ws_item)
+        if norm_ws and norm_ws not in workspace_baseline.entries:
+            owned_paths.add(norm_ws)
 
 
 def execute_plan_via_solo(
@@ -808,15 +1020,13 @@ def execute_plan_via_solo(
     repair_callback: Optional[Any] = None,
     repair_cmd: Optional[str] = None,
     profile: str = "auto",
+    workspace_baseline: Optional[WorkspaceBaseline] = None,
+    session_owned_paths: Optional[Iterable[str]] = None,
 ) -> PlanExecutionSummaryDTO:
     """Executes compiled plan milestones sequentially through Red/Green/Mutation/Purple/ScopeGuard/DecisionLog and auto-/review."""
     from tools.manual.manual_pipeline_adapter import detect_plan_profile
 
-    resolved_plan_path = (
-        plan_path
-        if os.path.isabs(plan_path) or os.path.isfile(plan_path)
-        else os.path.join(repo_root, plan_path)
-    )
+    resolved_plan_path = _resolve_plan_file_path(plan_path, repo_root)
     plan_text = ""
     if os.path.isfile(resolved_plan_path):
         with open(resolved_plan_path, "r", encoding="utf-8", errors="replace") as pfh:
@@ -854,6 +1064,11 @@ def execute_plan_via_solo(
     halted_at: Optional[str] = None
     receipt_paths: List[str] = []
     milestone_results: List[Dict[str, Any]] = []
+    owned_paths: Set[str] = {
+        _norm_rel_path(p)
+        for p in (session_owned_paths or [])
+        if isinstance(p, str) and p.strip()
+    }
     observation_turns: List[HistoryTurn] = [
         {"role": "system", "content": f"Plan DAG solo execution: {plan_path}"}
     ]
@@ -875,7 +1090,12 @@ def execute_plan_via_solo(
             rollback_hook=spec.rollback_hook or None,
             pass_gate=spec.pass_gate or None,
         )
-        dag_exec = SelfHealingDAGExecutor(nodes={spec.node_id: dag_node}, repo_root=repo_root)
+        dag_exec = SelfHealingDAGExecutor(
+            nodes={spec.node_id: dag_node},
+            repo_root=repo_root,
+            workspace_baseline=workspace_baseline,
+            session_owned_paths=owned_paths,
+        )
 
         # 1. Scope Guard Pre-Check (cumulative across completed milestones so M2+ never destroy M1 edits)
         if enforce_scope_guard and spec.write_set:
@@ -889,7 +1109,12 @@ def execute_plan_via_solo(
             }
             if not scope_ok:
                 rollback_ws = dag_exec.safe_rollback(dag_node, run_compensating_tx=True)
-                rollback_unauth = _rollback_unauthorized_files(unauthorized, repo_root)
+                rollback_unauth = _rollback_unauthorized_files(
+                    unauthorized,
+                    repo_root,
+                    workspace_baseline=workspace_baseline,
+                    session_owned_paths=owned_paths,
+                )
                 node_result["phases"]["rollback"] = {
                     "write_set_rollback": rollback_ws,
                     "unauthorized_rollback": rollback_unauth,
@@ -1006,6 +1231,7 @@ def execute_plan_via_solo(
         if node_result["passed"]:
             milestones_passed += 1
             completed_write_set.update(spec.write_set)
+            _record_newly_owned_paths(owned_paths, workspace_baseline, spec.write_set)
         else:
             halted_at = spec.node_id
             break
@@ -1055,6 +1281,8 @@ def execute_plan_via_solo(
                 initial_exit=rev_exit,
                 initial_payload=rev_payload,
                 receipt_paths=receipt_paths,
+                specs=specs,
+                resolve_test_adapter=resolve_test_adapter,
             )
         review_result = rev_payload
 

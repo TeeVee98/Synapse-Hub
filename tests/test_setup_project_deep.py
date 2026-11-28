@@ -312,6 +312,30 @@ class TestSetupProjectDeep(unittest.TestCase):
         self.assertTrue(recovered_res["synced"])
         self.assertTrue(custom_skill.is_file())
 
+    def test_m18_idempotent_claude_windsurf_workflow_deployment_preserves_user_files(self):
+        """M18: install_universal_ai_bridges deploys all 7 Claude/Windsurf workflows and preserves custom user files on 2nd run."""
+        workflows = ("super-plan", "solo", "review", "debug", "manual", "ship", "teamwork")
+        self.assertTrue(sp.install_universal_ai_bridges(self.temp_dir, ide="all"))
+
+        for wf in workflows:
+            c_file = Path(self.temp_dir) / ".claude" / "commands" / f"{wf}.md"
+            w_file = Path(self.temp_dir) / ".windsurf" / "workflows" / f"{wf}.md"
+            self.assertTrue(c_file.is_file(), f"Missing deployed Claude command: {c_file}")
+            self.assertTrue(w_file.is_file(), f"Missing deployed Windsurf workflow: {w_file}")
+
+        custom_claude = Path(self.temp_dir) / ".claude" / "commands" / "team-custom-cmd.md"
+        custom_windsurf = Path(self.temp_dir) / ".windsurf" / "workflows" / "team-custom-wf.md"
+        custom_claude.write_text("# My custom Claude command v1\n", encoding="utf-8")
+        custom_windsurf.write_text("# My custom Windsurf workflow v1\n", encoding="utf-8")
+
+        # 2nd deployment must preserve custom files and update/retain managed workflows idempotently
+        self.assertTrue(sp.install_universal_ai_bridges(self.temp_dir, ide="all"))
+        self.assertEqual(custom_claude.read_text(encoding="utf-8"), "# My custom Claude command v1\n")
+        self.assertEqual(custom_windsurf.read_text(encoding="utf-8"), "# My custom Windsurf workflow v1\n")
+        for wf in workflows:
+            self.assertTrue((Path(self.temp_dir) / ".claude" / "commands" / f"{wf}.md").is_file())
+            self.assertTrue((Path(self.temp_dir) / ".windsurf" / "workflows" / f"{wf}.md").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

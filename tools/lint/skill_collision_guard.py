@@ -114,38 +114,61 @@ class SkillCollisionGuard:
         self.skills_dir = skills_dir
         self.threshold = threshold
         self.warn_threshold = warn_threshold
+        self.last_layout_profile: str = "empty"
+        self.last_scanned_files: List[str] = []
+
+    def _load_manifest_descriptions(self) -> Dict[str, str]:
+        """Loads skill descriptions from skills_manifest.json when directory layout is absent."""
+        if self.skills_dir != ".agents/skills":
+            return {}
+        manifest_path = os.path.join(os.getcwd(), "skills_manifest.json")
+        if not os.path.exists(manifest_path):
+            return {}
+        descriptions: Dict[str, str] = {}
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as fp:
+                manifest = json.load(fp)
+            for item in manifest.get("skills", []):
+                full_path = os.path.join(os.getcwd(), item.get("path", ""))
+                if not os.path.exists(full_path):
+                    continue
+                skill_name, desc = self._extract_frontmatter(full_path)
+                if skill_name and desc:
+                    descriptions[skill_name] = desc
+                    self.last_scanned_files.append(full_path.replace("\\", "/"))
+            if descriptions:
+                self.last_layout_profile = "domain_catalog_manifest"
+        except (json.JSONDecodeError, OSError) as err:
+            sys.stderr.write(f"Warning: Failed to load manifest {manifest_path}: {err}\n")
+        return descriptions
 
     def load_descriptions(self) -> Dict[str, str]:
         """Loads all SKILL.md files and extracts their description strings."""
-        descriptions = {}
+        descriptions: Dict[str, str] = {}
+        self.last_scanned_files = []
+        self.last_layout_profile = "empty"
         effective_dir = self.skills_dir
-        if not os.path.exists(effective_dir) and effective_dir == ".agents/skills":
-            if os.path.exists("skills"):
-                effective_dir = "skills"
+        if not os.path.exists(effective_dir) and effective_dir == ".agents/skills" and os.path.exists("skills"):
+            effective_dir = "skills"
 
         if not os.path.exists(effective_dir):
-            manifest_path = os.path.join(os.getcwd(), "skills_manifest.json")
-            if os.path.exists(manifest_path):
-                try:
-                    with open(manifest_path, "r", encoding="utf-8") as fp:
-                        manifest = json.load(fp)
-                    for item in manifest.get("skills", []):
-                        full_path = os.path.join(os.getcwd(), item.get("path", ""))
-                        if os.path.exists(full_path):
-                            skill_name, desc = self._extract_frontmatter(full_path)
-                            if skill_name and desc:
-                                descriptions[skill_name] = desc
-                except (json.JSONDecodeError, OSError) as err:
-                    sys.stderr.write(f"Warning: Failed to load manifest {manifest_path}: {err}\n")
-            return descriptions
+            return self._load_manifest_descriptions()
 
+        scanned_paths: List[str] = []
+        max_rel_depth = 0
         for root, _, files in os.walk(effective_dir):
-            for file in files:
+            for file in sorted(files):
                 if file.lower() == "skill.md":
                     full_path = os.path.join(root, file)
+                    rel_parts = os.path.relpath(full_path, effective_dir).replace("\\", "/").split("/")
+                    max_rel_depth = max(max_rel_depth, len(rel_parts))
+                    scanned_paths.append(full_path)
                     skill_name, desc = self._extract_frontmatter(full_path)
                     if skill_name and desc:
                         descriptions[skill_name] = desc
+        self.last_scanned_files = sorted(p.replace("\\", "/") for p in scanned_paths)
+        if scanned_paths:
+            self.last_layout_profile = "workflow_1level" if max_rel_depth <= 2 else "domain_catalog_2level"
         return descriptions
 
     def load_rules(self, rules_dir: str = ".agents/rules") -> Dict[str, str]:
@@ -269,6 +292,12 @@ def run_guard(
 ) -> int:
     guard = SkillCollisionGuard(skills_dir, threshold=threshold, warn_threshold=warn_threshold)
     passed, findings = guard.audit()
+    if len(guard.last_scanned_files) == 0:
+        passed = False
+        findings.append({
+            "level": "CRITICAL",
+            "message": f"No SKILL.md files found under '{skills_dir}'.",
+        })
 
     if scan_rules:
         r_passed, r_findings = guard.audit_rules(rules_dir=rules_dir)
@@ -278,6 +307,9 @@ def run_guard(
     if output_json:
         print(json.dumps({
             "skills_dir": skills_dir,
+            "layout_profile": guard.last_layout_profile,
+            "scanned_count": len(guard.last_scanned_files),
+            "scanned_files": guard.last_scanned_files,
             "rules_dir": rules_dir if scan_rules else None,
             "scan_rules": scan_rules,
             "passed": passed,

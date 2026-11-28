@@ -1114,3 +1114,110 @@ def test_v21_verification_matrix_and_k_true_tautology_and_polyglot(tmp_path: Pat
     assert len(alpha_hits) == 1, scoped_dto.missing_matrix_tests
 
 
+def test_m3_signed_review_snapshot_digest_and_legacy_compat(tmp_path: Path, monkeypatch):
+    """M3 Red/Green: Binds HMAC review receipt to version, repo identity, scope, base/head, and 1-byte sensitive digest."""
+    import subprocess
+    from tools.orchestration.plan_review_auditor import (
+        compute_review_receipt_hmac,
+        compute_review_snapshot_digest,
+    )
+    from tools.orchestration.senior_code_review import evaluate_review
+
+    secret = "m3-review-snapshot-secret-key-123456"
+    monkeypatch.setenv("SYNAPSE_RECEIPT_HMAC_KEY", secret)
+
+    repo = tmp_path / "m3_repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=str(repo), capture_output=True, check=True)
+    subprocess.run(["git", "config", "user.name", "Tester"], cwd=str(repo), capture_output=True, check=True)
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=str(repo), capture_output=True, check=True)
+
+    _write_file(repo, "a.py", "def fa():\n    return 1\n")
+    _write_file(repo, "b.py", "def fb():\n    return 2\n")
+    _write_file(repo, "to_delete.py", "OLD = 1\n")
+    subprocess.run(["git", "add", "."], cwd=str(repo), capture_output=True, check=True)
+    subprocess.run(["git", "commit", "-m", "base"], cwd=str(repo), capture_output=True, check=True)
+
+    # Create uncommitted changes: tracked edit, deletion, staged edit, and untracked file
+    _write_file(repo, "a.py", "def fa():\n    return 10\n")
+    (repo / "to_delete.py").unlink()
+    _write_file(repo, "b.py", "def fb():\n    return 20\n")
+    subprocess.run(["git", "add", "b.py"], cwd=str(repo), capture_output=True, check=True)
+    _write_file(repo, "new_untracked.py", "X = 1\n")
+
+    # 1. Positive: Snapshot digest distinguishes scopes & captures untracked + deletions
+    d_uncommitted, base_u, head_u = compute_review_snapshot_digest(str(repo), target_scope="uncommitted")
+    d_staged, base_s, head_s = compute_review_snapshot_digest(str(repo), target_scope="staged")
+    assert len(d_uncommitted) == 64 and len(d_staged) == 64
+    assert d_uncommitted != d_staged
+    assert len(head_u) == 40 and base_u == head_u
+
+    # Order-independent stability when untracked file list order varies
+    d_order_a, _, _ = compute_review_snapshot_digest(
+        str(repo), target_scope="uncommitted", untracked_paths=["z.py", "new_untracked.py"]
+    )
+    d_order_b, _, _ = compute_review_snapshot_digest(
+        str(repo), target_scope="uncommitted", untracked_paths=["new_untracked.py", "z.py"]
+    )
+    assert d_order_a == d_order_b
+
+    # 2. Boundary: 1-byte change with same file count changes digest
+    _write_file(repo, "new_untracked.py", "X = 2\n")
+    d_one_byte, _, _ = compute_review_snapshot_digest(str(repo), target_scope="uncommitted")
+    assert d_one_byte != d_uncommitted
+
+    # Deletion state changes digest too
+    _write_file(repo, "to_delete.py", "OLD = 1\n")
+    d_restored, _, _ = compute_review_snapshot_digest(str(repo), target_scope="uncommitted")
+    assert d_restored != d_one_byte
+    (repo / "to_delete.py").unlink()
+
+    # 3. evaluate_review writes v2 signed receipt with snapshot_digest, repo_identity, base/head
+    rcpt_path = repo / "reports" / "code_review_receipt.json"
+    exit_c, payload, _, _ = evaluate_review(
+        repo_dir=str(repo),
+        target="uncommitted",
+        receipt_out=str(rcpt_path),
+        write_receipt=True,
+    )
+    assert exit_c == 0
+    assert payload.get("snapshot_digest")
+    loaded = json.loads(rcpt_path.read_text(encoding="utf-8"))
+    assert loaded.get("receipt_version") == 2
+    assert loaded.get("repo_identity")
+    assert loaded.get("snapshot_digest") == payload["snapshot_digest"]
+    assert verify_review_receipt_hmac(loaded, key=secret.encode("utf-8")) is True
+
+    # 4. Negative: Tampering scope, digest, or repo_identity fails HMAC verification
+    for field, bad_val in (
+        ("target_scope", "staged"),
+        ("snapshot_digest", "0" * 64),
+        ("repo_identity", "f" * 64),
+    ):
+        tampered = dict(loaded)
+        tampered[field] = bad_val
+        assert verify_review_receipt_hmac(tampered, key=secret.encode("utf-8")) is False
+
+    # 5. Backward compat: Legacy v1 receipt (no receipt_version/snapshot_digest) still verifies cleanly for history inspection
+    legacy_payload = {
+        "verdict": "APPROVED",
+        "passed": True,
+        "target_scope": "uncommitted",
+        "files_changed": 1,
+        "must_fix_count": 0,
+        "should_fix_count": 0,
+        "nice_to_have_count": 0,
+        "plan_reconciliation": None,
+        "solo_provenance": None,
+        "caller_compatibility": {
+            "modified_symbols": [],
+            "broken_call_sites": [],
+            "import_cycles": [],
+            "high_fan_in_targets": [],
+            "passed": True,
+        },
+    }
+    legacy_payload["receipt_hmac"] = compute_review_receipt_hmac(legacy_payload, key=secret.encode("utf-8"))
+    assert verify_review_receipt_hmac(legacy_payload, key=secret.encode("utf-8")) is True
+
+

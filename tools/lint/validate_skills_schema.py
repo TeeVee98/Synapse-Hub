@@ -302,6 +302,38 @@ def find_repo_root(start_path: Path) -> Path:
     return current.parents[3] if len(current.parents) >= 4 else current
 
 
+def _validate_code_blocks_meta(file_content: str) -> List[str]:
+    """Validates code block language tags, classifications, and runnable metadata."""
+    errors: List[str] = []
+    for b in classify_code_blocks(file_content):
+        if not b.language.strip():
+            errors.append(f"Line {b.start_line}: Code block missing language identifier tag (bare ```)")
+            continue
+        if b.language.lower() == "mermaid":
+            continue
+        if b.classification not in ("runnable", "pseudocode", "illustrative"):
+            errors.append(
+                f"Line {b.start_line}: Code block not classified. Must be tagged with "
+                "<!-- classification: runnable -->, <!-- classification: pseudocode -->, "
+                "or <!-- classification: illustrative -->"
+            )
+            continue
+        if b.classification == "runnable":
+            missing_meta = []
+            if not b.has_prerequisites:
+                missing_meta.append("# Prerequisites:")
+            if not b.has_test_data:
+                missing_meta.append("# Test Data:")
+            if not b.has_expected_output:
+                missing_meta.append("# Expected Output:")
+            if missing_meta:
+                errors.append(
+                    f"Line {b.start_line}: Runnable code block missing required execution metadata: "
+                    + ", ".join(missing_meta)
+                )
+    return errors
+
+
 def validate_synapse_policy_extensions(
     skill_data: Dict[str, Any],
     file_content: str,
@@ -337,14 +369,15 @@ def validate_synapse_policy_extensions(
     policies = skill_data.get("policies")
     if policies is None:
         errors.append("Missing required field: 'policies'")
-    elif not isinstance(policies, dict):
+    if policies is not None and not isinstance(policies, dict):
         errors.append(f"'policies' must be a dictionary object, got {type(policies).__name__}")
-    else:
+    if isinstance(policies, dict):
         for pol_key, allowed_vals in ALLOWED_POLICIES.items():
             val = policies.get(pol_key)
             if not val:
                 errors.append(f"Missing required policy: 'policies.{pol_key}'")
-            elif val not in allowed_vals:
+                continue
+            if val not in allowed_vals:
                 errors.append(f"Invalid value '{val}' for 'policies.{pol_key}'. Must be one of: {sorted(allowed_vals)}")
 
     # 4. Mandatory examples/ directory check
@@ -365,31 +398,7 @@ def validate_synapse_policy_extensions(
             errors.append(f"Missing required section: '## {sec_title}'")
 
     # 6. Code Block Classification and Language Tag Audit
-    blocks = classify_code_blocks(file_content)
-    for b in blocks:
-        # Ignore mermaid diagrams for code language tag enforcement
-        if not b.language.strip():
-            errors.append(f"Line {b.start_line}: Code block missing language identifier tag (bare ```)")
-        elif b.language.lower() != "mermaid":
-            if b.classification not in ("runnable", "pseudocode", "illustrative"):
-                errors.append(
-                    f"Line {b.start_line}: Code block not classified. Must be tagged with "
-                    "<!-- classification: runnable -->, <!-- classification: pseudocode -->, "
-                    "or <!-- classification: illustrative -->"
-                )
-            elif b.classification == "runnable":
-                missing_meta = []
-                if not b.has_prerequisites:
-                    missing_meta.append("# Prerequisites:")
-                if not b.has_test_data:
-                    missing_meta.append("# Test Data:")
-                if not b.has_expected_output:
-                    missing_meta.append("# Expected Output:")
-                if missing_meta:
-                    errors.append(
-                        f"Line {b.start_line}: Runnable code block missing required execution metadata: "
-                        + ", ".join(missing_meta)
-                    )
+    errors.extend(_validate_code_blocks_meta(file_content))
 
     # 7. GitHub Actions Commit SHA Pinning Check
     for match in GITHUB_ACTION_REGEX.finditer(file_content):
@@ -412,42 +421,58 @@ def validate_synapse_policy_extensions(
 
     # 9. Link and Backtick Reference Resolution
     if check_links:
-        # Markdown links
-        for match in MD_LINK_REGEX.finditer(file_content):
-            target = match.group(2).strip()
-            if target.startswith(("http://", "https://", "mailto:", "#")):
-                continue
-            # Check depth-4 excessive parent traversal link
-            if "../../../../" in target:
-                errors.append(
-                    f"Excessive root-escaping parent traversal in relative link: '{target}'. "
-                    "Use direct or intra-skill relative references"
-                )
-                continue
-            clean_target = target.split("#")[0].split("?")[0].strip()
-            if not clean_target:
-                continue
-            resolved = (skill_dir / clean_target).resolve()
-            if not resolved.exists():
-                errors.append(f"Broken relative link: '{target}' (resolved to non-existent path: {resolved})")
-
-        # Backtick references: check paths matching repository or skill files
-        for match in BACKTICK_PATH_REGEX.finditer(file_content):
-            ref_path = match.group(1).strip()
-            # Skip generated output directories and target project artifacts
-            if any(ref_path.startswith(prefix) for prefix in ("graphify-out/", "reports/", "Reports/", "Keywords/", "build/", "dist/", "Screenshots/", ".sandbox")):
-                continue
-            # Only validate references that target files in known source/config directories
-            if any(ref_path.startswith(prefix) for prefix in (".github/", "templates/")):
-                # Check against repo root
-                resolved_repo_file = (repo_root / ref_path).resolve()
-                if not resolved_repo_file.exists():
-                    errors.append(
-                        f"Broken internal file reference in backticks: '`{ref_path}`' "
-                        f"(resolved to non-existent path: {resolved_repo_file})"
-                    )
+        errors.extend(_validate_domain_skill_links(skill_dir, repo_root, file_content))
 
     return (len(errors) == 0, errors)
+
+
+def _validate_domain_skill_links(skill_dir: Path, repo_root: Path, file_content: str) -> List[str]:
+    """Validates markdown relative links and internal template/CI backtick references for domain skills."""
+    errors: List[str] = []
+    hub_pkg_root = Path(__file__).resolve().parents[2]
+    is_managed_skill_tree = (skill_dir.parent / ".synapse-managed.json").is_file()
+
+    for match in MD_LINK_REGEX.finditer(file_content):
+        target = match.group(2).strip()
+        if target.startswith(("http://", "https://", "mailto:", "#")):
+            continue
+        if "../../../../" in target:
+            errors.append(
+                f"Excessive root-escaping parent traversal in relative link: '{target}'. "
+                "Use direct or intra-skill relative references"
+            )
+            continue
+        clean_target = target.split("#")[0].split("?")[0].strip()
+        if not clean_target:
+            continue
+        resolved = (skill_dir / clean_target).resolve()
+        if not resolved.exists() and is_managed_skill_tree and clean_target.startswith("../"):
+            hub_rel = clean_target
+            while hub_rel.startswith("../"):
+                hub_rel = hub_rel[3:]
+            hub_cand = (hub_pkg_root / hub_rel).resolve()
+            if hub_cand.exists():
+                resolved = hub_cand
+        if not resolved.exists():
+            errors.append(f"Broken relative link: '{target}' (resolved to non-existent path: {resolved})")
+
+    for match in BACKTICK_PATH_REGEX.finditer(file_content):
+        ref_path = match.group(1).strip()
+        if any(ref_path.startswith(prefix) for prefix in ("graphify-out/", "reports/", "Reports/", "Keywords/", "build/", "dist/", "Screenshots/", ".sandbox")):
+            continue
+        if not any(ref_path.startswith(prefix) for prefix in (".github/", "templates/")):
+            continue
+        resolved_repo_file = (repo_root / ref_path).resolve()
+        if not resolved_repo_file.exists() and is_managed_skill_tree:
+            hub_pkg_file = (hub_pkg_root / ref_path).resolve()
+            if hub_pkg_file.exists():
+                resolved_repo_file = hub_pkg_file
+        if not resolved_repo_file.exists():
+            errors.append(
+                f"Broken internal file reference in backticks: '`{ref_path}`' "
+                f"(resolved to non-existent path: {resolved_repo_file})"
+            )
+    return errors
 
 
 def validate_skill(
@@ -517,43 +542,252 @@ def check_handoff_boilerplate_diversity(
     return len(violations) == 0, violations
 
 
-def run_validation(
+def _validate_workflow_links(
+    skill_md_path: Path,
+    skill_dir: Path,
+    repo_root: Path,
+    content: str,
+) -> List[str]:
+    """Validates markdown relative links and internal template/CI backtick paths for workflow skills."""
+    errors: List[str] = []
+    for match in MD_LINK_REGEX.finditer(content):
+        target = match.group(2).strip()
+        if target.startswith(("http://", "https://", "mailto:", "#")):
+            continue
+        clean_target = target.split("#")[0].split("?")[0].strip()
+        if not clean_target:
+            continue
+        resolved = (skill_dir / clean_target).resolve()
+        if not resolved.exists():
+            errors.append(
+                f"Broken relative link in {skill_md_path.as_posix()}: '{target}' "
+                f"(resolved to non-existent path: {resolved})"
+            )
+
+    hub_pkg_root = Path(__file__).resolve().parents[2]
+    is_managed_skill_tree = (skill_dir.parent / ".synapse-managed.json").is_file()
+    for match in BACKTICK_PATH_REGEX.finditer(content):
+        ref_path = match.group(1).strip()
+        if any(ch in ref_path for ch in ("<", ">", "*", "{", "}")):
+            continue
+        if any(ref_path.startswith(p) for p in ("graphify-out/", "reports/", "Reports/", ".synapse/", "build/", "dist/")):
+            continue
+        if not any(ref_path.startswith(p) for p in (".github/", "templates/")):
+            continue
+        resolved_repo_file = (repo_root / ref_path).resolve()
+        if not resolved_repo_file.exists() and is_managed_skill_tree:
+            hub_pkg_file = (hub_pkg_root / ref_path).resolve()
+            if hub_pkg_file.exists():
+                resolved_repo_file = hub_pkg_file
+        if not resolved_repo_file.exists():
+            errors.append(
+                f"Broken internal file reference in {skill_md_path.as_posix()}: '`{ref_path}`'"
+            )
+    return errors
+
+
+def validate_workflow_skill(
+    skill_md_path: Path,
+    check_links: bool = True,
+    layer: str = "all",
+) -> List[str]:
+    """Validates a 1-level workflow SKILL.md (.agent/skills/<name>/SKILL.md) with entrypoint and link integrity checks."""
+    errors: List[str] = []
+    try:
+        content = skill_md_path.read_text(encoding="utf-8")
+    except Exception as e:
+        return [f"Cannot read file: {e}"]
+
+    fm, body, parse_errors = parse_yaml_frontmatter(content)
+    if parse_errors:
+        return parse_errors
+    if fm is None:
+        return ["Failed to parse frontmatter"]
+
+    expected_name = skill_md_path.parent.name
+    actual_name = fm.get("name")
+    skill_dir = skill_md_path.parent.resolve()
+    repo_root = find_repo_root(skill_dir)
+
+    if layer in ("upstream", "all"):
+        if not actual_name or not str(actual_name).strip():
+            errors.append("Missing required field: 'name'")
+        else:
+            name_str = str(actual_name).strip()
+            if name_str != expected_name:
+                errors.append(f"Field 'name' ('{name_str}') does not match directory name ('{expected_name}')")
+            if not SKILL_NAME_REGEX.match(name_str):
+                errors.append(f"Invalid 'name' format: '{name_str}'")
+        desc = fm.get("description")
+        if not desc or not str(desc).strip():
+            errors.append("Missing required field: 'description'")
+        if not re.search(r"^##?\s+", body or "", re.MULTILINE):
+            errors.append("Body missing standard markdown section headings ('## ...')")
+
+    if layer in ("policy", "all"):
+        category = fm.get("category")
+        if not category:
+            errors.append("Missing required field: 'category'")
+        elif category not in ALLOWED_CATEGORIES:
+            errors.append(f"Invalid category '{category}'. Must be one of: {sorted(ALLOWED_CATEGORIES)}")
+
+        version = fm.get("version")
+        if not version:
+            errors.append("Missing required field: 'version'")
+        elif not SEMVER_REGEX.match(str(version).strip("\"'")):
+            errors.append(f"Invalid version format '{version}'. Must conform to SemVer (e.g. '1.0.0')")
+
+        policies = fm.get("policies")
+        if not isinstance(policies, dict):
+            errors.append("Missing or invalid 'policies' block")
+        else:
+            for pol_key, allowed_vals in ALLOWED_POLICIES.items():
+                val = policies.get(pol_key)
+                if not val or val not in allowed_vals:
+                    errors.append(f"Invalid or missing policy 'policies.{pol_key}': {val!r}")
+
+        if f"agent-qa {expected_name}" not in content and f"/{expected_name}" not in content:
+            errors.append(f"Workflow entrypoint missing for '{expected_name}' (expected 'agent-qa {expected_name}')")
+
+        if check_links:
+            errors.extend(_validate_workflow_links(skill_md_path, skill_dir, repo_root, content))
+
+    return errors
+
+
+def _discover_skills_layout(
+    skills_dir: Path,
+    allow_manifest_fallback: bool = False,
+) -> Tuple[str, List[Path]]:
+    """Detects 1-level workflow vs 2-level domain layout under skills_dir without escaping to parent manifests."""
+    domain_files = sorted(skills_dir.glob("*/*/SKILL.md")) if skills_dir.is_dir() else []
+    workflow_files = sorted(skills_dir.glob("*/SKILL.md")) if skills_dir.is_dir() else []
+
+    if domain_files and (not workflow_files or len(domain_files) >= len(workflow_files)):
+        return "domain_catalog_2level", domain_files
+    if workflow_files:
+        return "workflow_1level", workflow_files
+
+    manifest_direct = skills_dir / "skills_manifest.json"
+    if manifest_direct.is_file() and (allow_manifest_fallback or skills_dir.resolve() == find_repo_root(skills_dir).resolve()):
+        import json as _json
+
+        with open(manifest_direct, "r", encoding="utf-8") as f:
+            manifest_data = _json.load(f)
+        manifest_files: List[Path] = []
+        for s in manifest_data.get("skills", []):
+            sp = skills_dir / s.get("path", "")
+            if sp.is_file():
+                manifest_files.append(sp)
+        if manifest_files:
+            return "domain_catalog_2level", sorted(manifest_files)
+
+    return "empty", []
+
+
+def _is_domain_skill_package(skill_md_path: Path) -> bool:
+    """Returns True when a 1-level SKILL.md represents a full domain skill package (examples/ + 'Use when...') rather than a slash workflow."""
+    skill_dir = skill_md_path.parent
+    if skill_dir.parent.name == "skills" and skill_dir.parent.parent.name == ".agent":
+        return False
+    if (skill_dir / "examples").is_dir():
+        return True
+    try:
+        content = skill_md_path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return False
+    fm, _, _ = parse_yaml_frontmatter(content)
+    desc = str((fm or {}).get("description", "")).lower()
+    return "use when" in desc
+
+
+def run_validation_detailed(
     skills_dir: Path,
     check_links: bool = True,
     layer: str = "all",
-) -> Tuple[int, Dict[str, List[str]]]:
-    """Scans all skills under skills_dir and validates each SKILL.md for the given layer."""
+    allow_manifest_fallback: bool = False,
+) -> Dict[str, Any]:
+    """Scans skills_dir using explicit layout profile detection and returns structured validation diagnostics."""
     results: Dict[str, List[str]] = {}
-    skill_files = sorted(skills_dir.glob("*/*/SKILL.md"))
-    if not skill_files:
-        manifest_candidates = [
-            skills_dir / "skills_manifest.json",
-            skills_dir.parent / "skills_manifest.json",
-            skills_dir.parent.parent / "skills_manifest.json",
-        ]
-        for mc in manifest_candidates:
-            if mc.is_file():
-                import json
-                with open(mc, "r", encoding="utf-8") as f:
-                    manifest_data = json.load(f)
-                repo_root = mc.parent
-                for s in manifest_data.get("skills", []):
-                    sp = repo_root / s.get("path", "")
-                    if sp.is_file():
-                        skill_files.append(sp)
-                break
+    layout_profile, skill_files = _discover_skills_layout(
+        skills_dir, allow_manifest_fallback=allow_manifest_fallback
+    )
+
+    if layout_profile == "empty" or not skill_files:
+        results["_discovery"] = [f"No SKILL.md files found under '{skills_dir.as_posix()}'."]
+        return {
+            "skills_dir": skills_dir.as_posix(),
+            "layout_profile": "empty",
+            "layer": layer,
+            "total_skills": 0,
+            "scanned_files": [],
+            "valid_skills": 0,
+            "failed_skills": 1,
+            "passed": False,
+            "failures": results,
+        }
+
+    managed_ids: Optional[set] = None
+    managed_manifest = skills_dir / ".synapse-managed.json"
+    if managed_manifest.is_file():
+        try:
+            m_data = json.loads(managed_manifest.read_text(encoding="utf-8"))
+            if isinstance(m_data, dict) and isinstance(m_data.get("skills"), list):
+                managed_ids = {str(s) for s in m_data["skills"]}
+        except (OSError, ValueError, TypeError):
+            managed_ids = None
+
     for sf in skill_files:
         rel_path = sf.as_posix()
-        errs = validate_skill(sf, check_links=check_links, layer=layer)
+        if managed_ids is not None and sf.parent.name not in managed_ids:
+            # Custom user-authored skill in a managed client .agents/skills dir: validate frontmatter syntax & links without enforcing Hub policy enums.
+            try:
+                u_content = sf.read_text(encoding="utf-8")
+                _u_fm, _u_body, u_errs = parse_yaml_frontmatter(u_content)
+                errs = list(u_errs)
+            except OSError as exc:
+                errs = [f"Cannot read file: {exc}"]
+        elif layout_profile == "workflow_1level" and not _is_domain_skill_package(sf):
+            errs = validate_workflow_skill(sf, check_links=check_links, layer=layer)
+        else:
+            errs = validate_skill(sf, check_links=check_links, layer=layer)
         if errs:
             results[rel_path] = errs
 
-    if layer in ("policy", "all") and skill_files:
+    if layout_profile == "domain_catalog_2level" and layer in ("policy", "all"):
         ok_div, dup_msgs = check_handoff_boilerplate_diversity([str(sf) for sf in skill_files], max_identical=4)
         if not ok_div:
             results["_catalog_boilerplate_check"] = dup_msgs
 
-    return len(skill_files), results
+    total_scanned = len(skill_files)
+    failed_count = len(results)
+    return {
+        "skills_dir": skills_dir.as_posix(),
+        "layout_profile": layout_profile,
+        "layer": layer,
+        "total_skills": total_scanned,
+        "scanned_files": [sf.as_posix() for sf in skill_files],
+        "valid_skills": max(0, total_scanned - failed_count),
+        "failed_skills": failed_count,
+        "passed": failed_count == 0,
+        "failures": results,
+    }
+
+
+def run_validation(
+    skills_dir: Path,
+    check_links: bool = True,
+    layer: str = "all",
+    allow_manifest_fallback: bool = False,
+) -> Tuple[int, Dict[str, List[str]]]:
+    """Scans all skills under skills_dir and validates each SKILL.md for the given layer."""
+    report = run_validation_detailed(
+        skills_dir,
+        check_links=check_links,
+        layer=layer,
+        allow_manifest_fallback=allow_manifest_fallback,
+    )
+    return int(report["total_skills"]), dict(report["failures"])
 
 
 def main() -> int:
@@ -591,6 +825,12 @@ def main() -> int:
         help="Output results in JSON format",
     )
     parser.add_argument(
+        "--use-manifest",
+        action="store_true",
+        default=False,
+        help="Allow fallback to skills_manifest.json when target directory holds manifest",
+    )
+    parser.add_argument(
         "--sync-manifest",
         action="store_true",
         default=False,
@@ -606,10 +846,28 @@ def main() -> int:
     skills_path = Path(args.skills_dir).resolve()
 
     if not skills_path.exists():
-        if (Path.cwd() / "skills_manifest.json").is_file():
+        if args.use_manifest and (Path.cwd() / "skills_manifest.json").is_file():
             skills_path = Path.cwd()
         else:
-            print(f"Error: Skills directory not found at {skills_path}", file=sys.stderr)
+            if args.json:
+                print(
+                    json.dumps(
+                        {
+                            "skills_dir": skills_path.as_posix(),
+                            "layout_profile": "missing",
+                            "layer": args.layer,
+                            "total_skills": 0,
+                            "scanned_files": [],
+                            "valid_skills": 0,
+                            "failed_skills": 1,
+                            "passed": False,
+                            "failures": {"_discovery": [f"Skills directory not found at {skills_path}"]},
+                        },
+                        indent=2,
+                    )
+                )
+            else:
+                print(f"Error: Skills directory not found at {skills_path}", file=sys.stderr)
             return 1
 
     if args.sync_manifest:
@@ -628,25 +886,23 @@ def main() -> int:
             else:
                 print(f"✅ skills_manifest.json is in sync with {skills_path}")
 
-    total_scanned, failures = run_validation(
+    detailed = run_validation_detailed(
         skills_path,
         check_links=args.check_links,
         layer=args.layer,
+        allow_manifest_fallback=args.use_manifest,
     )
+    total_scanned = detailed["total_skills"]
+    failures = detailed["failures"]
 
     if args.json:
-        output_payload = {
-            "total_skills": total_scanned,
-            "layer": args.layer,
-            "valid_skills": total_scanned - len(failures),
-            "failed_skills": len(failures),
-            "passed": len(failures) == 0,
-            "failures": failures,
-        }
-        print(json.dumps(output_payload, indent=2))
-        return 0 if len(failures) == 0 else 1
+        print(json.dumps(detailed, indent=2))
+        return 0 if detailed["passed"] else 1
 
-    print(f"\n🔍 Validating {total_scanned} skills in {skills_path} [Layer: {args.layer}]...")
+    print(
+        f"\n🔍 Validating {total_scanned} skills in {skills_path} "
+        f"[Profile: {detailed['layout_profile']} | Layer: {args.layer}]..."
+    )
     if args.check_links and args.layer in ("policy", "all"):
         print("🔗 Checking relative markdown links and backtick references...")
 

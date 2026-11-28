@@ -71,6 +71,7 @@ tools = [
     "../integrations/**/*",
     "../.agent/skills/**/*",
     "../.claude/commands/*",
+    "../.windsurf/workflows/*",
     "../.agents/rules/*",
     "../.agents/skills/**/*",
     "../.agents/agents/*",

@@ -52,12 +52,17 @@ from tools.lint.humanize_linter import HumanizeLinter
 from tools.orchestration.solo_contracts import AstTautologyAnalyzer
 from tools.core.model_registry import ProviderFamily
 from tools.orchestration.ide_cli_bridge import (
+    CliBridgeFindingDTO,
     CliBridgeRequestDTO,
     CliBridgeResultDTO,
     discover_local_cli_adapters,
     invoke_readonly_cli_audit,
 )
-from tools.orchestration.multi_model_gateway import StdlibGatewayRequestDTO, execute_stdlib_gateway_call
+from tools.orchestration.multi_model_gateway import (
+    StdlibGatewayRequestDTO,
+    execute_stdlib_gateway_call,
+    is_offline_mode,
+)
 from tools.orchestration.peer_review_calibrator import (
     CalibratedPeerReviewer,
     PeerReviewRubricDTO,
@@ -69,6 +74,8 @@ from tools.orchestration.plan_review_auditor import (
     UnifiedReviewReceiptDTO,
     _audit_callers_and_cycles,
     audit_plan_and_solo_execution,
+    compute_repo_identity_hash,
+    compute_review_snapshot_digest,
     compute_review_verdict,
     sign_and_write_review_receipt,
 )
@@ -1248,39 +1255,95 @@ def _dict_to_finding(item: Dict[str, str]) -> Finding:
     )
 
 
+_DEFAULT_CRITICAL_PATHS: Tuple[str, ...] = (
+    "auth",
+    "jwt",
+    "oauth",
+    "security",
+    "schema",
+    "database",
+    "core",
+    "runner",
+    "base_page",
+    "migration",
+    "payment",
+    "transaction",
+    "middleware",
+)
+
+
 def _get_review_automation_policy(repo_dir: str) -> Dict[str, Any]:
-    """Reads workflow_automation review policy from synapse.config.json with offline-safe defaults."""
+    """Reads workflow_automation and planning.critical_paths from synapse.config.json with offline-safe defaults."""
     cfg_path = os.path.join(repo_dir, "synapse.config.json")
+    result: Dict[str, Any] = {
+        "auto_cross_llm_on_critical_path": False,
+        "offline": False,
+        "critical_paths": list(_DEFAULT_CRITICAL_PATHS),
+    }
     if os.path.isfile(cfg_path):
         try:
             with open(cfg_path, "r", encoding="utf-8") as fh:
                 data = json.load(fh)
             wf = data.get("workflow_automation", {})
             if isinstance(wf, dict):
-                return {
-                    "auto_cross_llm_on_critical_path": bool(wf.get("auto_cross_llm_on_critical_path", False)),
-                }
+                result["auto_cross_llm_on_critical_path"] = bool(wf.get("auto_cross_llm_on_critical_path", False))
+                result["offline"] = bool(wf.get("offline", False) or wf.get("offline_only", False))
+            planning = data.get("planning", {})
+            if isinstance(planning, dict) and isinstance(planning.get("critical_paths"), list):
+                cleaned = [str(item).strip().lower() for item in planning["critical_paths"] if str(item).strip()]
+                if cleaned:
+                    result["critical_paths"] = cleaned
         except (OSError, json.JSONDecodeError, TypeError) as exc:
             import logging
 
             logging.getLogger(__name__).debug("Invalid synapse.config.json workflow_automation: %s", exc)
-    return {"auto_cross_llm_on_critical_path": False}
+    return result
 
 
-def _collect_critical_path_reasons(files: Sequence[Any], caller_dto: Any) -> List[str]:
-    """Computes critical-path escalation signals from touched paths and high fan-in call graph targets."""
+def _matches_critical_path_component(file_path: str, keywords: Sequence[str]) -> bool:
+    """Matches critical path keywords on directory/filename components or underscore tokens (never naive substrings)."""
+    norm = str(file_path or "").replace("\\", "/").lower().strip()
+    while norm.startswith("./"):
+        norm = norm[2:]
+    if not norm:
+        return False
+    segments = [seg for seg in norm.split("/") if seg]
+    stems = [os.path.splitext(seg)[0] for seg in segments]
+    tokens: Set[str] = set(segments) | set(stems)
+    for stem in stems:
+        tokens.update(tok for tok in re.split(r"[^a-z0-9]+", stem) if tok)
+
+    for raw_kw in keywords:
+        kw = str(raw_kw or "").strip().lower().strip("/")
+        if not kw:
+            continue
+        if "/" in kw:
+            if f"/{kw}/" in f"/{norm}/" or norm == kw or norm.startswith(kw + "/"):
+                return True
+        elif kw in tokens:
+            return True
+    return False
+
+
+def _collect_critical_path_reasons(
+    files: Sequence[Any],
+    caller_dto: Any,
+    repo_dir: Optional[str] = None,
+) -> List[str]:
+    """Computes critical-path escalation signals from config path components and independent high fan-in call graph targets."""
     target_paths = [
         (item.get("path") if isinstance(item, dict) else getattr(item, "path", None) or getattr(item, "file_path", None) or str(item))
         for item in files
     ]
     crit_keywords = (
-        "auth", "jwt", "oauth", "security", "schema", "migration",
-        "payment", "transaction", "core/", "runner", "middleware",
+        _get_review_automation_policy(repo_dir).get("critical_paths", list(_DEFAULT_CRITICAL_PATHS))
+        if repo_dir
+        else list(_DEFAULT_CRITICAL_PATHS)
     )
     reasons: List[str] = []
     if getattr(caller_dto, "high_fan_in_targets", None):
         reasons.append(f"high fan-in targets detected ({len(caller_dto.high_fan_in_targets)})")
-    matched = [p for p in target_paths if any(kw in str(p).replace("\\", "/").lower() for kw in crit_keywords)]
+    matched = [p for p in target_paths if _matches_critical_path_component(str(p), crit_keywords)]
     if matched:
         reasons.append(f"critical-path files touched: {', '.join(str(p) for p in matched[:4])}")
     return reasons
@@ -1290,11 +1353,83 @@ def _is_cross_llm_enabled(cross_llm: bool) -> bool:
     return cross_llm or os.environ.get("SYNAPSE_CROSS_LLM_AUDIT") == "1"
 
 
+_SEVERITY_ALIASES: Dict[str, str] = {
+    "must fix": "Must fix",
+    "must_fix": "Must fix",
+    "must-fix": "Must fix",
+    "blocker": "Must fix",
+    "critical": "Must fix",
+    "high": "Must fix",
+    "should fix": "Should fix",
+    "should_fix": "Should fix",
+    "should-fix": "Should fix",
+    "medium": "Should fix",
+    "warning": "Should fix",
+    "nice to have": "Nice to have",
+    "nice_to_have": "Nice to have",
+    "nice-to-have": "Nice to have",
+    "low": "Nice to have",
+    "info": "Nice to have",
+}
+
+
+def _parse_gateway_audit_response(raw_content: str) -> Tuple[Tuple[CliBridgeFindingDTO, ...], str, bool]:
+    """Parses structured JSON findings from secondary gateway output; returns (findings, summary, parse_ok)."""
+    text = str(raw_content or "").strip()
+    if not text:
+        return (), "", False
+    if text.startswith("```"):
+        text = "\n".join(ln for ln in text.splitlines() if not ln.strip().startswith("```")).strip()
+    parsed: Any = None
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end > start:
+            try:
+                parsed = json.loads(text[start : end + 1])
+            except ValueError:
+                parsed = None
+    if not isinstance(parsed, dict):
+        return (), str(raw_content or "").strip()[:500], False
+    raw_findings = parsed.get("findings")
+    if not isinstance(raw_findings, list):
+        return (), str(raw_content or "").strip()[:500], False
+
+    findings: List[CliBridgeFindingDTO] = []
+    for item in raw_findings:
+        if not isinstance(item, dict):
+            return (), str(raw_content or "").strip()[:500], False
+        sev_raw = str(item.get("severity", "Should fix")).strip().lower()
+        norm_sev = _SEVERITY_ALIASES.get(sev_raw)
+        title = str(item.get("title") or item.get("message") or item.get("rationale") or "").strip()
+        if not norm_sev or not title:
+            return (), str(raw_content or "").strip()[:500], False
+        try:
+            line_no = max(1, int(item.get("line_no", item.get("line", 1)) or 1))
+        except (TypeError, ValueError):
+            return (), str(raw_content or "").strip()[:500], False
+        findings.append(
+            CliBridgeFindingDTO(
+                severity=norm_sev,
+                category=str(item.get("category", "general")).strip() or "general",
+                title=title,
+                file_path=str(item.get("file_path", item.get("file", "."))).strip() or ".",
+                line_no=line_no,
+                rationale=str(item.get("rationale", item.get("problem", title))).strip(),
+            )
+        )
+    summary = str(parsed.get("summary", "")).strip()
+    return tuple(findings), summary, True
+
+
 def run_cross_llm_semantic_audit(
     diff_text: str,
     repo_root: str,
     cross_llm: bool = False,
     preferred_auditor: Optional[ProviderFamily] = None,
+    offline: bool = False,
 ) -> CliBridgeResultDTO:
     """Opt-in orthogonal Cross-Family Semantic Auditor preferring local CLI Bridge (0 API key cost) before HTTP Gateway."""
     target_prov = ProviderFamily.ANTHROPIC if preferred_auditor is None else preferred_auditor
@@ -1309,6 +1444,18 @@ def run_cross_llm_semantic_audit(
             raw_summary="Cross-LLM audit disabled by default.",
             error_code="CROSS_LLM_DISABLED",
         )
+    policy_offline = bool(_get_review_automation_policy(repo_root).get("offline", False)) if repo_root else False
+    if is_offline_mode(offline or policy_offline):
+        return CliBridgeResultDTO(
+            success=False,
+            cli_binary="",
+            provider=target_prov,
+            model_id="",
+            read_only_enforced=True,
+            findings=(),
+            raw_summary="Cross-LLM audit skipped in offline mode.",
+            error_code="CROSS_LLM_OFFLINE_SKIPPED",
+        )
     if not str(diff_text or "").strip():
         return CliBridgeResultDTO(
             success=True,
@@ -1321,7 +1468,11 @@ def run_cross_llm_semantic_audit(
             error_code=None,
         )
 
-    prompt = "Act as an orthogonal adversarial reviewer; report concrete bugs, security holes, and race conditions."
+    prompt = (
+        "Act as an orthogonal adversarial reviewer; report concrete bugs, security holes, and race conditions. "
+        'Respond ONLY with JSON object {"summary": str, "findings": [{"severity": "Must fix"|"Should fix"|"Nice to have", '
+        '"category": str, "title": str, "file_path": str, "line_no": int, "rationale": str}]}.'
+    )
     excerpt = diff_text[:8000]
     cli_map = discover_local_cli_adapters(preferred_order=(target_prov,))
     if cli_map:
@@ -1347,15 +1498,16 @@ def run_cross_llm_semantic_audit(
         available_providers=(target_prov,) if preferred_auditor is not None else None,
     )
     if gw_res.success:
+        gw_findings, gw_summary, parse_ok = _parse_gateway_audit_response(gw_res.content)
         return CliBridgeResultDTO(
             success=True,
             cli_binary="stdlib_gateway",
             provider=ProviderFamily(gw_res.provider),
             model_id=gw_res.model_id,
             read_only_enforced=True,
-            findings=(),
-            raw_summary=gw_res.content[:500],
-            error_code=None,
+            findings=gw_findings if parse_ok else (),
+            raw_summary=gw_summary or gw_res.content[:500],
+            error_code=None if parse_ok else "CROSS_LLM_UNPARSEABLE_SCHEMA",
         )
     return CliBridgeResultDTO(
         success=False,
@@ -1374,10 +1526,11 @@ def _merge_cross_llm_findings(
     repo_dir: str,
     cross_llm: bool,
     findings: List[Finding],
+    offline: bool = False,
 ) -> Optional[Dict[str, Any]]:
     if not _is_cross_llm_enabled(cross_llm):
         return None
-    sem = run_cross_llm_semantic_audit(diff_text, repo_root=repo_dir, cross_llm=True)
+    sem = run_cross_llm_semantic_audit(diff_text, repo_root=repo_dir, cross_llm=True, offline=offline)
     for item in sem.findings:
         findings.append(
             Finding(
@@ -1391,11 +1544,40 @@ def _merge_cross_llm_findings(
                 if_skipped="Orthogonal reviewer risk flagged across provider boundary.",
             )
         )
+    if sem.error_code == "CROSS_LLM_OFFLINE_SKIPPED":
+        audit_status = "OFFLINE_SKIPPED"
+        verified = False
+        executed = False
+        eff_success = False
+    elif sem.error_code == "CROSS_LLM_DISABLED":
+        audit_status = "NOT_RUN"
+        verified = False
+        executed = False
+        eff_success = False
+    elif sem.error_code == "CROSS_LLM_UNPARSEABLE_SCHEMA":
+        audit_status = "UNPARSEABLE"
+        verified = False
+        executed = True
+        eff_success = False
+    elif not sem.success or sem.error_code is not None:
+        audit_status = "UNAVAILABLE"
+        verified = False
+        executed = False
+        eff_success = False
+    else:
+        audit_status = "COMPLETED"
+        verified = True
+        executed = True
+        eff_success = True
     return {
-        "success": sem.success,
+        "success": eff_success,
+        "verified": verified,
+        "executed": executed,
+        "status": audit_status,
         "provider": sem.provider.value,
         "model_id": sem.model_id,
         "cli_binary": sem.cli_binary,
+        "findings_count": len(sem.findings),
         "error_code": sem.error_code,
     }
 
@@ -1417,6 +1599,7 @@ def evaluate_review(
     profile: str = "auto",
     cross_llm: bool = False,
     peer_reviews: Optional[Sequence[PeerReviewRubricDTO]] = None,
+    offline: bool = False,
 ) -> Tuple[int, Dict[str, Any], str, Optional[Dict[str, Any]]]:
     """Executes diff extraction, AST review, Plan-vs-Solo reconciliation, calibrated peer review, and receipt signing without stdout output."""
     from tools.manual.manual_pipeline_adapter import detect_plan_profile
@@ -1483,25 +1666,21 @@ def evaluate_review(
             findings.append(converted)
             caller_lens_findings.append(converted)
 
-    crit_reasons = _collect_critical_path_reasons(files, caller_dto)
+    crit_reasons = _collect_critical_path_reasons(files, caller_dto, repo_dir=repo_dir)
     review_policy = _get_review_automation_policy(repo_dir)
     policy_cross_llm = bool(crit_reasons) and bool(review_policy.get("auto_cross_llm_on_critical_path", False))
+    effective_offline = bool(offline) or bool(review_policy.get("offline", False)) or is_offline_mode()
     auto_triggered_by_policy = False
     pre_cross_count = len(findings)
     if _is_cross_llm_enabled(cross_llm):
-        cross_llm_summary = _merge_cross_llm_findings(diff_text, repo_dir, cross_llm, findings)
+        cross_llm_summary = _merge_cross_llm_findings(
+            diff_text, repo_dir, True, findings, offline=effective_offline
+        )
     elif policy_cross_llm:
         auto_triggered_by_policy = True
-        if os.environ.get("AGENT_QA_OFFLINE") == "1":
-            cross_llm_summary = {
-                "success": False,
-                "provider": "anthropic",
-                "model_id": "",
-                "cli_binary": "",
-                "error_code": "CROSS_LLM_OFFLINE_SKIPPED",
-            }
-        else:
-            cross_llm_summary = _merge_cross_llm_findings(diff_text, repo_dir, True, findings)
+        cross_llm_summary = _merge_cross_llm_findings(
+            diff_text, repo_dir, True, findings, offline=effective_offline
+        )
     else:
         cross_llm_summary = None
     cross_llm_lens_findings = findings[pre_cross_count:]
@@ -1540,7 +1719,7 @@ def evaluate_review(
                 strengths=("Plan contract alignment and /solo HMAC provenance verified",) if not plan_solo_lens_findings else (),
             )
         )
-    if cross_llm_summary is not None and cross_llm_summary.get("success"):
+    if cross_llm_summary is not None and cross_llm_summary.get("verified"):
         lens_rubrics.append(
             score_review_lens_to_rubric(
                 "cross_llm_reviewer",
@@ -1557,6 +1736,11 @@ def evaluate_review(
     must_count = sum(1 for f in findings if f.severity == "Must fix")
     should_count = sum(1 for f in findings if f.severity == "Should fix")
     nice_count = sum(1 for f in findings if f.severity == "Nice to have")
+
+    snapshot_digest, base_sha, head_sha = compute_review_snapshot_digest(
+        repo_dir, target_scope=target, diff_text=diff_text
+    )
+    repo_identity = compute_repo_identity_hash(repo_dir)
 
     signed_receipt: Optional[UnifiedReviewReceiptDTO] = None
     resolved_receipt_path: Optional[str] = None
@@ -1580,6 +1764,10 @@ def evaluate_review(
             plan_reconciliation=plan_dto,
             solo_provenance=solo_dto,
             caller_compatibility=caller_dto,
+            repo_identity=repo_identity,
+            base_sha=base_sha,
+            head_sha=head_sha,
+            snapshot_digest=snapshot_digest,
         )
 
     report_text = format_report(
@@ -1608,11 +1796,61 @@ def evaluate_review(
             expected_payload={"verdict": verdict, "findings_count": len(findings)},
         )
 
+    cross_llm_status = (
+        str(cross_llm_summary.get("status", "UNKNOWN"))
+        if cross_llm_summary is not None
+        else "NOT_RUN"
+    )
     critical_path_cross_review: Dict[str, Any] = {
         "recommended": bool(crit_reasons),
-        "cross_llm_executed": bool(cross_llm_summary and cross_llm_summary.get("success")),
+        "cross_llm_executed": bool(
+            cross_llm_summary and cross_llm_summary.get("executed", cross_llm_summary.get("success"))
+        ),
+        "cross_llm_verified": bool(cross_llm_summary and cross_llm_summary.get("verified")),
+        "cross_llm_status": cross_llm_status,
         "auto_triggered_by_policy": auto_triggered_by_policy,
         "reasons": crit_reasons,
+    }
+
+    executed_tools: List[str] = ["diff_static_analyzer", "diff_bloat_audit"]
+    if files:
+        executed_tools.append("caller_compatibility_audit")
+    if plan_dto is not None:
+        executed_tools.append("plan_reconciliation_audit")
+    if solo_dto is not None:
+        executed_tools.append("solo_provenance_audit")
+    if cross_llm_summary and cross_llm_summary.get("executed", cross_llm_summary.get("success")):
+        executed_tools.append("cross_llm_semantic_audit")
+    if verify_report and cove_result is not None:
+        executed_tools.append("cove_markdown_verifier")
+
+    verified_outputs: List[str] = ["diff_static_analyzer"]
+    if caller_dto.passed:
+        verified_outputs.append("caller_compatibility_audit")
+    if plan_dto is not None and plan_dto.passed:
+        verified_outputs.append("plan_reconciliation_audit")
+    if solo_dto is not None and solo_dto.passed:
+        verified_outputs.append("solo_provenance_audit")
+    if cross_llm_summary and cross_llm_summary.get("verified"):
+        verified_outputs.append("cross_llm_semantic_audit")
+    if verify_report and cove_result is not None and cove_result.get("status") == "PASS":
+        verified_outputs.append("cove_markdown_verifier")
+
+    tool_execution_summary: Dict[str, Any] = {
+        "recommended_skills": list(context_routing.get("recommended_skills") or []),
+        "recommended_tools": list(context_routing.get("recommended_tools") or []),
+        "executed_tools": executed_tools,
+        "verified_outputs": verified_outputs,
+    }
+    provenance_depth: Dict[str, Any] = {
+        "mode": "strict_solo" if strict_solo else ("strict" if strict else "standard"),
+        "strict_should_fix_enforced": bool(strict),
+        "strict_solo_enforced": bool(strict_solo),
+        "plan_reconciliation_checked": plan_dto is not None,
+        "solo_provenance_checked": solo_dto is not None,
+        "mutation_receipt_required": bool(strict_solo and require_mutation_receipt),
+        "hmac_provenance_verified": bool(solo_dto is not None and getattr(solo_dto, "passed", False)),
+        "caller_graph_checked": bool(files),
     }
 
     payload: Dict[str, Any] = {
@@ -1620,6 +1858,10 @@ def evaluate_review(
         "profile": effective_profile,
         "verdict": verdict,
         "passed": passed,
+        "repo_identity": repo_identity,
+        "base_sha": base_sha,
+        "head_sha": head_sha,
+        "snapshot_digest": snapshot_digest,
         "files_count": len(files),
         "findings_count": len(findings),
         "lines_cuttable": lines_cuttable,
@@ -1632,6 +1874,8 @@ def evaluate_review(
         "calibrated_review": calibrated_review,
         "critical_path_cross_review": critical_path_cross_review,
         "context_routing": context_routing,
+        "tool_execution_summary": tool_execution_summary,
+        "provenance_depth": provenance_depth,
         "repair_handoff_recommended": (verdict == "CHANGES_REQUESTED"),
         "findings": [f.to_dict() for f in findings],
     }
@@ -1665,6 +1909,7 @@ def run_review(
     profile: str = "auto",
     cross_llm: bool = False,
     peer_reviews: Optional[Sequence[PeerReviewRubricDTO]] = None,
+    offline: bool = False,
 ) -> int:
     """Runs the diff extraction, AST review, Plan-vs-Solo reconciliation, calibrated peer review, and signed receipt export."""
     try:
@@ -1683,6 +1928,7 @@ def run_review(
             profile=profile,
             cross_llm=cross_llm,
             peer_reviews=peer_reviews,
+            offline=offline,
         )
     except Exception as err:
         sys.stderr.write(f"❌ Error: Cannot complete review — {err}\n")
@@ -1728,6 +1974,7 @@ def main():
     parser.add_argument("--baseline-files", nargs="*", default=None, help="Pre-existing dirty files to exclude from unplanned scope-creep findings")
     parser.add_argument("--no-receipt", action="store_true", help="Strict zero-write diagnostic mode: skip writing code_review_receipt.json")
     _xlm_arg = parser.add_argument("--cross-llm", action="store_true", help="Enable opt-in orthogonal Cross-Family Semantic Auditor")
+    parser.add_argument("--offline", action="store_true", help="Force offline review mode (skip secondary CLI and HTTP gateway calls)")
     parser.add_argument("--profile", choices=["auto", "code", "manual"], default="auto", help="Review profile: auto (default), code, or manual")
 
     args = parser.parse_args()
@@ -1751,6 +1998,8 @@ def main():
         extra_kwargs["profile"] = args.profile
     if getattr(args, "cross_llm", False):
         extra_kwargs["cross_llm"] = True
+    if getattr(args, "offline", False):
+        extra_kwargs["offline"] = True
     sys.exit(
         run_review(
             args.target_dir,

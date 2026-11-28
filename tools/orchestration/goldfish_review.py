@@ -40,6 +40,7 @@ import sys
 import re
 import json
 import argparse
+from typing import Any, Optional
 
 if hasattr(sys.stdout, 'reconfigure'):
     try:
@@ -331,37 +332,114 @@ def evaluate_spec_content(content: str, filename: str = "", mode: str = "automat
     }
 
 
+def _extract_xlsx_lines(wb: Any, max_bytes: int) -> tuple[str, list[tuple[str, str]]]:
+    """Extracts bounded text lines and sheet/row source tags from an open openpyxl workbook."""
+    lines: list[str] = []
+    sources: list[tuple[str, str]] = []
+    total_chars = 0
+    for sheet_name in wb.sheetnames:
+        ws = wb[sheet_name]
+        for row_idx, row in enumerate(ws.iter_rows(values_only=True), start=1):
+            cells = [str(c).strip() for c in row if c is not None and str(c).strip()]
+            if not cells:
+                continue
+            line_txt = " | ".join(cells)
+            if total_chars + len(line_txt) + 1 > max_bytes:
+                remaining = max(0, max_bytes - total_chars)
+                if remaining > 0:
+                    clipped = line_txt[:remaining]
+                    lines.append(clipped)
+                    sources.append((f"{sheet_name}!R{row_idx}", clipped))
+                return "\n".join(lines), sources
+            lines.append(line_txt)
+            sources.append((f"{sheet_name}!R{row_idx}", line_txt))
+            total_chars += len(line_txt) + 1
+    return "\n".join(lines), sources
+
+
+def _read_xlsx_spec_document(
+    filepath: str,
+    max_bytes: int,
+) -> tuple[Optional[str], Optional[str], list[tuple[str, str]]]:
+    """Reads an .xlsx workbook specification within max_bytes."""
+    try:
+        import openpyxl
+    except ImportError:
+        return None, "Optional Excel reader 'openpyxl' is required to parse .xlsx specifications.", []
+    wb = None
+    try:
+        wb = openpyxl.load_workbook(filepath, read_only=True, data_only=True)
+        text, sources = _extract_xlsx_lines(wb, max_bytes)
+        return text, None, sources
+    except Exception as exc:
+        return None, f"Could not read .xlsx workbook: {exc}", []
+    finally:
+        if wb is not None:
+            try:
+                wb.close()
+            except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+                pass
+
+
+def read_bounded_spec_document(
+    filepath: str,
+    max_bytes: int = 512 * 1024,
+) -> tuple[Optional[str], Optional[str], list[tuple[str, str]]]:
+    """Reads .md, .feature, .docx, or .xlsx specification text within max_bytes with source tags."""
+    if not filepath or not os.path.isfile(filepath):
+        return None, f"File not found: {filepath}", []
+
+    low = filepath.lower()
+    if low.endswith(".xlsx"):
+        return _read_xlsx_spec_document(filepath, max_bytes)
+
+    if low.endswith(".docx") and os.path.getsize(filepath) > 0:
+        try:
+            from tools.manual.requirement_trace import read_docx_text_blocks
+
+            blocks = read_docx_text_blocks(filepath)
+            lines = []
+            sources = []
+            total_chars = 0
+            for loc, txt in blocks:
+                if total_chars + len(txt) + 1 > max_bytes:
+                    break
+                lines.append(txt)
+                sources.append((str(loc), txt))
+                total_chars += len(txt) + 1
+            return "\n".join(lines), None, sources
+        except Exception as exc:
+            return None, f"Could not read .docx document: {exc}", []
+
+    try:
+        with open(filepath, "rb") as f:
+            raw = f.read(max_bytes)
+        try:
+            content = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            content = raw.decode("latin-1")
+    except OSError as exc:
+        return None, f"Could not read file: {exc}", []
+
+    sources = [(f"line:{idx}", ln) for idx, ln in enumerate(content.splitlines(), start=1) if ln.strip()]
+    return content, None, sources
+
+
 def review_file(filepath: str, mode: str = "automation-ready") -> dict:
-    if not os.path.isfile(filepath):
+    content, err, _ = read_bounded_spec_document(filepath)
+    if content is None:
+        status = "ERROR"
+        vec = "File System" if (err and err.startswith("File not found")) else "Encoding"
         return {
             "file": filepath,
             "mode": mode,
             "score": 0,
             "passed": False,
-            "status": "ERROR",
+            "status": status,
             "vector_scores": {},
             "findings_count": 1,
-            "findings": [{"vector": "File System", "severity": "CRITICAL", "message": f"File not found: {filepath}"}]
+            "findings": [{"vector": vec, "severity": "CRITICAL", "message": err or f"Unreadable file: {filepath}"}],
         }
-
-    try:
-        with open(filepath, "r", encoding="utf-8") as f:
-            content = f.read()
-    except UnicodeDecodeError:
-        try:
-            with open(filepath, "r", encoding="latin-1") as f:
-                content = f.read()
-        except Exception as e:
-            return {
-                "file": filepath,
-                "mode": mode,
-                "score": 0,
-                "passed": False,
-                "status": "ERROR",
-                "vector_scores": {},
-                "findings_count": 1,
-                "findings": [{"vector": "Encoding", "severity": "CRITICAL", "message": f"Could not read file: {e}"}]
-            }
 
     return evaluate_spec_content(content, filename=filepath, mode=mode)
 

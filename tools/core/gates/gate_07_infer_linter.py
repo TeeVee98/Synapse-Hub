@@ -13,6 +13,7 @@ import importlib.util
 import os
 import subprocess
 import sys
+from typing import List, Tuple
 
 from tools.core.gates.base import (
     BaseGate,
@@ -60,6 +61,116 @@ def _resolve_existing_test_path(repo_root: str, rel_path: str, test_index: dict)
     if test_index:
         return test_index.get(norm.lower())
     return norm if os.path.isfile(os.path.join(repo_root, norm)) else None
+
+
+def collect_impact_diff_files(
+    repo_root: str,
+    base_sha: str = "",
+    head_sha: str = "",
+) -> dict:
+    """Collects changed file paths from explicit/CI commit pair (`base..head`) plus working tree modifications."""
+    eff_base = (
+        base_sha.strip()
+        or os.environ.get("SYNAPSE_BASE_SHA", "").strip()
+        or os.environ.get("GITHUB_BASE_SHA", "").strip()
+    )
+    eff_head = (
+        head_sha.strip()
+        or os.environ.get("SYNAPSE_HEAD_SHA", "").strip()
+        or os.environ.get("GITHUB_SHA", "").strip()
+        or "HEAD"
+    )
+
+    def _git_lines(cmd_args: list) -> tuple:
+        proc = subprocess.run(
+            ["git"] + cmd_args,
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+            check=False,
+        )
+        return proc.returncode, [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()], (proc.stderr or "").strip()
+
+    wt_rc, wt_tracked, _ = _git_lines(["diff", "--name-only", "HEAD"])
+    un_rc, wt_untracked, _ = _git_lines(["ls-files", "--others", "--exclude-standard"])
+    working_files: list = []
+    if wt_rc == 0:
+        working_files.extend(wt_tracked)
+    if un_rc == 0:
+        working_files.extend(wt_untracked)
+
+    if eff_base and set(eff_base) == {"0"}:
+        rc_prev, prev_out, _ = _git_lines(["rev-parse", "--verify", "HEAD~1^{commit}"])
+        if rc_prev == 0 and prev_out:
+            eff_base = prev_out[0]
+        else:
+            eff_base = ""
+
+    if eff_base:
+        rc_b, res_b, err_b = _git_lines(["rev-parse", "--verify", f"{eff_base}^{{commit}}"])
+        rc_h, res_h, err_h = _git_lines(["rev-parse", "--verify", f"{eff_head}^{{commit}}"])
+        if rc_b != 0 or not res_b:
+            return {
+                "diff_files": sorted(set(working_files)),
+                "mode": "unresolvable_base",
+                "base_sha": eff_base,
+                "head_sha": eff_head,
+                "error": f"Unresolvable base SHA '{eff_base}' ({err_b or 'missing commit history'})",
+                "fallback_used": True,
+            }
+        resolved_head = res_h[0] if (rc_h == 0 and res_h) else "HEAD"
+        rc_d, pair_files, err_d = _git_lines(["diff", "--name-only", f"{res_b[0]}..{resolved_head}"])
+        if rc_d != 0:
+            return {
+                "diff_files": sorted(set(working_files)),
+                "mode": "unresolvable_base",
+                "base_sha": res_b[0],
+                "head_sha": resolved_head,
+                "error": f"Failed git diff '{res_b[0]}..{resolved_head}': {err_d}",
+                "fallback_used": True,
+            }
+        combined = sorted(set(pair_files) | set(working_files))
+        return {
+            "diff_files": combined,
+            "mode": "commit_pair",
+            "base_sha": res_b[0],
+            "head_sha": resolved_head,
+            "error": None,
+            "fallback_used": False,
+        }
+
+    is_ci = os.environ.get("CI", "").strip().lower() in ("1", "true", "yes") or os.environ.get("GITHUB_ACTIONS", "").strip().lower() in ("1", "true", "yes")
+    if is_ci and not working_files:
+        rc_prev, prev_out, _ = _git_lines(["rev-parse", "--verify", "HEAD~1^{commit}"])
+        if rc_prev == 0 and prev_out:
+            rc_d, pair_files, _ = _git_lines(["diff", "--name-only", f"{prev_out[0]}..HEAD"])
+            if rc_d == 0:
+                return {
+                    "diff_files": sorted(set(pair_files)),
+                    "mode": "ci_head_parent",
+                    "base_sha": prev_out[0],
+                    "head_sha": "HEAD",
+                    "error": None,
+                    "fallback_used": False,
+                }
+        return {
+            "diff_files": [],
+            "mode": "shallow_ci_missing_base",
+            "base_sha": "",
+            "head_sha": "HEAD",
+            "error": "Shallow CI checkout lacks commit history and SYNAPSE_BASE_SHA is unset",
+            "fallback_used": True,
+        }
+
+    return {
+        "diff_files": sorted(set(working_files)),
+        "mode": "working_tree",
+        "base_sha": "",
+        "head_sha": "HEAD",
+        "error": None,
+        "fallback_used": False,
+    }
 
 
 def resolve_impact_test_files(repo_root: str, diff_files: list, include_smoke_fallback: bool = True) -> list:
@@ -180,6 +291,335 @@ def _record_parent_runner_metrics(repo_root: str) -> None:
     safe_print(f"[PASS] Hub Mode Regression Test Suite: Verified via active parent test runner (Git commit: {commit_sha}).")
 
 
+def _run_impact_pytest_suites(repo_root: str, changed_tests: List[str]) -> bool:
+    """Executes impact-scoped pytest suites and records Gate 7 metrics."""
+    safe_print(
+        f"[GATE 7] [TIER: IMPACT] Executing Impact-Scoped Test Suites "
+        f"({len(changed_tests)} file(s): {', '.join(changed_tests)})..."
+    )
+    env = os.environ.copy()
+    env["SYNAPSE_GATE7_TESTING"] = "1"
+    env["SYNAPSE_LANG"] = "en"
+    env["PYTHONIOENCODING"] = "utf-8"
+    reports_dir = os.path.join(repo_root, "reports")
+    os.makedirs(reports_dir, exist_ok=True)
+    junit_file = os.path.join(reports_dir, "junit_test_report.xml")
+    pytest_cmd = [sys.executable, "-m", "pytest"] + changed_tests + ["-q", f"--junitxml={junit_file}"]
+    if len(changed_tests) >= 4 and importlib.util.find_spec("xdist") is not None:
+        max_workers = max(1, min(os.cpu_count() or 4, 8))
+        pytest_cmd.extend(["-n", str(max_workers)])
+    try:
+        test_res = subprocess.run(
+            pytest_cmd,
+            cwd=repo_root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=300.0,
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        safe_print("[FAIL] Gate 7 Impact-Scoped Test Suite timed out after 180s!")
+        return False
+
+    combined_output = (test_res.stdout or "") + "\n" + (test_res.stderr or "")
+    commit_sha = get_git_commit_sha(repo_root)
+    metrics = parse_pytest_metrics(combined_output)
+    metrics["commit"] = commit_sha
+    if os.path.exists(junit_file):
+        metrics["junit_report_path"] = os.path.relpath(junit_file, repo_root)
+    LAST_GATE_METRICS["gate_7"] = metrics
+
+    if test_res.returncode != 0 or metrics.get("collected", 0) <= 0 or test_res.returncode == 5:
+        reason = (
+            "0 tests collected / exit code 5 (FAIL)"
+            if (metrics.get("collected", 0) <= 0 or test_res.returncode == 5)
+            else f"{metrics.get('failed', 0)} failed"
+        )
+        safe_print(f"[FAIL] Gate 7 Impact-Scoped Test Suite Failed ({reason}):")
+        safe_print(test_res.stdout or test_res.stderr)
+        return False
+
+    summary_parts = [f"{metrics['passed']} passed"]
+    if metrics.get("skipped", 0) > 0:
+        summary_parts.append(f"{metrics['skipped']} skipped")
+    if metrics.get("failed", 0) > 0:
+        summary_parts.append(f"{metrics['failed']} failed")
+    safe_print(
+        f"[PASS] Impact-scoped test suite passed: {', '.join(summary_parts)} "
+        f"in {metrics.get('duration_seconds', 0.0):.2f}s."
+    )
+    return True
+
+
+def _try_cached_dod_receipt(repo_root: str) -> bool:
+    """Checks for a valid cached DoD receipt; returns True and updates LAST_GATE_METRICS if usable."""
+    if os.environ.get("SYNAPSE_FORCE_TESTS") == "1":
+        return False
+    try:
+        from tools.core.dod_receipt import verify_receipt
+
+        is_valid, receipt_data, _ = verify_receipt(repo_root)
+        if not (is_valid and receipt_data and receipt_data.get("tests_passed", 0) > 0):
+            return False
+        commit_sha = receipt_data.get("git_commit", "")
+        tests_passed = receipt_data.get("tests_passed", 0)
+        safe_print(
+            f"[PASS] 100% Deterministic Verification Cached for commit {commit_sha[:7]} "
+            f"({tests_passed} tests certified PASS, 0 failures, 11/11 Gates Certified)."
+        )
+        LAST_GATE_METRICS["gate_7"] = {
+            "status": "CACHED_PASS",
+            "execution_mode": "DETERMINISTIC_RECEIPT_CACHE",
+            "collected": tests_passed,
+            "passed": tests_passed,
+            "failed": 0,
+            "skipped": 8,
+            "commit": commit_sha,
+            "duration_seconds": 0.05,
+            "note": "Cryptographically verified via clean working tree DoD receipt",
+        }
+        return True
+    except Exception as receipt_err:
+        safe_print(f"[INFO] Receipt verification bypassed: {receipt_err}")
+        return False
+
+
+def _run_hub_regression_suite(repo_root: str) -> Tuple[bool, bool]:
+    """Runs Hub regression suite; returns (gate_ok, handled_completely)."""
+    if _try_cached_dod_receipt(repo_root):
+        return True, True
+
+    safe_print("[GATE 7] Executing Hub Regression Test Suite (pytest tests -q)...")
+    tests_dir = os.path.join(repo_root, "tests")
+    if not os.path.isdir(tests_dir):
+        safe_print(f"[FAIL] Gate 7 Hub Mode: Missing mandatory 'tests/' directory at {tests_dir}!")
+        return False, True
+
+    env = os.environ.copy()
+    env["SYNAPSE_GATE7_TESTING"] = "1"
+    env["SYNAPSE_LANG"] = "en"
+    env["PYTHONIOENCODING"] = "utf-8"
+    reports_dir = os.path.join(repo_root, "reports")
+    os.makedirs(reports_dir, exist_ok=True)
+    junit_file = os.path.join(reports_dir, "junit_test_report.xml")
+    pytest_cmd = [sys.executable, "-m", "pytest", "tests", "--ignore=tests/aut_api", "-q", f"--junitxml={junit_file}"]
+    if importlib.util.find_spec("xdist") is not None:
+        max_workers = max(1, min(os.cpu_count() or 4, 8))
+        pytest_cmd.extend(["-n", str(max_workers)])
+    try:
+        test_res = subprocess.run(
+            pytest_cmd,
+            cwd=repo_root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=600.0,
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        safe_print("[FAIL] Gate 7 Hub Regression Test Suite timed out after 600s!")
+        return False, True
+    except (OSError, subprocess.SubprocessError) as err:
+        safe_print(f"[FAIL] Gate 7 Failed to run test suite: {err}")
+        return False, True
+
+    combined_output = (test_res.stdout or "") + "\n" + (test_res.stderr or "")
+    commit_sha = get_git_commit_sha(repo_root)
+    metrics = parse_pytest_metrics(combined_output)
+    metrics["commit"] = commit_sha
+    if os.path.exists(junit_file):
+        metrics["junit_report_path"] = os.path.relpath(junit_file, repo_root)
+    LAST_GATE_METRICS["gate_7"] = metrics
+
+    if test_res.returncode != 0 or metrics.get("collected", 0) <= 0 or test_res.returncode == 5:
+        reason = "0 tests collected / exit code 5 (FAIL)" if (metrics.get("collected", 0) <= 0 or test_res.returncode == 5) else f"{metrics.get('failed', 0)} failed"
+        safe_print(f"[FAIL] Gate 7 Hub Regression Test Suite Failed ({reason}):")
+        safe_print(test_res.stdout or test_res.stderr)
+        return False, True
+
+    summary_parts = [f"{metrics['passed']} passed"]
+    if metrics.get("skipped", 0) > 0:
+        summary_parts.append(f"{metrics['skipped']} skipped")
+    if metrics.get("failed", 0) > 0:
+        summary_parts.append(f"{metrics['failed']} failed")
+    if metrics.get("xfailed", 0) > 0:
+        summary_parts.append(f"{metrics['xfailed']} xfailed")
+    metrics_desc = ", ".join(summary_parts)
+    safe_print(f"[PASS] Hub regression test suite passed: {metrics_desc} in {metrics['duration_seconds']:.2f}s (Git commit: {commit_sha}).")
+    return True, False
+
+
+def _run_impact_tier(repo_root: str) -> bool:
+    """Resolves impact diff tests and executes them when outside parent pytest runner."""
+    smoke_opt_in = os.environ.get("SYNAPSE_IMPACT_SMOKE", "").strip().lower() in ("1", "true", "yes")
+    try:
+        impact_info = collect_impact_diff_files(repo_root)
+    except (OSError, subprocess.SubprocessError) as exc:
+        impact_info = {
+            "diff_files": [],
+            "mode": "impact_error",
+            "base_sha": "",
+            "head_sha": "HEAD",
+            "error": f"Impact diff error: {exc}",
+            "fallback_used": True,
+        }
+
+    if impact_info.get("error"):
+        if not smoke_opt_in:
+            safe_print(f"[FAIL] [TIER: IMPACT] {impact_info['error']} (fetch full history or pass SYNAPSE_IMPACT_SMOKE=1).")
+            LAST_GATE_METRICS["gate_7"] = {
+                "status": "IMPACT_BASE_ERROR",
+                "execution_mode": "IMPACT_BLOCKED",
+                "collected": 0,
+                "passed": 0,
+                "duration_seconds": 0.05,
+                "impact_mode": impact_info.get("mode"),
+                "fallback_used": True,
+                "error": impact_info["error"],
+            }
+            return False
+        changed_tests = get_impact_smoke_tests(repo_root)
+        safe_print(f"[WARN] [TIER: IMPACT] {impact_info['error']} — running smoke fallback ({len(changed_tests)} test(s)).")
+    else:
+        changed_tests = resolve_impact_test_files(
+            repo_root,
+            impact_info.get("diff_files", []),
+            include_smoke_fallback=smoke_opt_in,
+        )
+
+    if not changed_tests and smoke_opt_in:
+        changed_tests = get_impact_smoke_tests(repo_root)
+
+    if not changed_tests:
+        safe_print(
+            f"[PASS] [TIER: IMPACT] Zero test files affected (mode={impact_info.get('mode', 'working_tree')}; "
+            "set SYNAPSE_IMPACT_SMOKE=1 for smoke fallback)."
+        )
+        LAST_GATE_METRICS["gate_7"] = {
+            "status": "IMPACT_MODE",
+            "execution_mode": "IMPACT_PASS",
+            "collected": 0,
+            "passed": 0,
+            "duration_seconds": 0.05,
+            "impact_mode": impact_info.get("mode"),
+            "base_sha": impact_info.get("base_sha", ""),
+            "head_sha": impact_info.get("head_sha", ""),
+            "note": "Zero test files affected in diff; tests skipped under impact tier",
+        }
+        return True
+
+    if "PYTEST_CURRENT_TEST" not in os.environ and os.environ.get("SYNAPSE_GATE7_TESTING") != "1":
+        return _run_impact_pytest_suites(repo_root, changed_tests)
+    _record_parent_runner_metrics(repo_root)
+    return True
+
+
+def _run_ruff_check_cmd(repo_root: str, ruff_cmd: List[str], success_msg: str, fail_msg: str) -> bool:
+    """Executes ruff check command cleanly, failing only on actual lint violations."""
+    try:
+        res_ruff = subprocess.run(
+            ruff_cmd,
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            timeout=45.0,
+        )
+    except (subprocess.SubprocessError, FileNotFoundError, OSError) as err:
+        print(f"[WARN] Ruff execution skipped: {err}")
+        return True
+    if res_ruff.returncode == 0:
+        print(success_msg)
+        return True
+    if "No module named ruff" in (res_ruff.stderr or ""):
+        print("[INFO] Ruff not installed in current environment, skipping ruff check.")
+        return True
+    print(fail_msg)
+    safe_print(res_ruff.stdout or res_ruff.stderr)
+    return False
+
+
+def _run_ruff_gate_check(repo_root: str, effective_mode: str, fast: bool) -> bool:
+    """Runs adaptive Ruff lint check for HUB or TARGET mode."""
+    if effective_mode == "HUB":
+        if fast:
+            scoped = get_scoped_git_files(repo_root, staged_only=True)
+            ruff_targets = [
+                f.replace("/", os.sep) for f in (scoped or [])
+                if f.endswith(".py") and os.path.isfile(os.path.join(repo_root, f.replace("/", os.sep)))
+            ]
+            if scoped is not None and not ruff_targets:
+                print("[PASS] [FAST MODE] Zero changed Python files detected (Ruff instant pass).")
+        else:
+            ruff_targets = [d for d in ["tools", "tests", "scripts"] if os.path.isdir(os.path.join(repo_root, d))]
+        if not ruff_targets:
+            return True
+        targets_label = ", ".join(ruff_targets)
+        return _run_ruff_check_cmd(
+            repo_root,
+            [sys.executable, "-m", "ruff", "check"] + ruff_targets,
+            f"[PASS] 100% Ruff clean: zero linting defects across {targets_label}.",
+            f"[FAIL] Ruff linter detected violations across {targets_label}:",
+        )
+
+    if not has_python_sources(repo_root):
+        print("[PASS] Non-Python target stack: zero Python files detected (Ruff skipped).")
+        return True
+
+    pyproj = os.path.join(repo_root, "pyproject.toml")
+    has_pyproj_ruff = False
+    if os.path.isfile(pyproj):
+        with open(pyproj, "r", encoding="utf-8", errors="ignore") as pfh:
+            has_pyproj_ruff = "[tool.ruff" in pfh.read()
+    has_own_config = (
+        os.path.isfile(os.path.join(repo_root, "ruff.toml"))
+        or os.path.isfile(os.path.join(repo_root, ".ruff.toml"))
+        or has_pyproj_ruff
+    )
+    if has_own_config:
+        ruff_cmd = [sys.executable, "-m", "ruff", "check", repo_root]
+    else:
+        ruff_cmd = [
+            sys.executable, "-m", "ruff", "check",
+            "--select", "E,F",
+            "--ignore", "E501,E731,E741,F841",
+            "--exclude", ".git,.venv,venv,node_modules,build,dist,__pycache__,reports,Reports,Screenshots",
+            repo_root,
+        ]
+    return _run_ruff_check_cmd(
+        repo_root,
+        ruff_cmd,
+        "[PASS] 100% Target Python code verified clean via Ruff (zero syntax or critical defects).",
+        "[FAIL] Ruff linter detected defects in target Python project:",
+    )
+
+
+def _dispatch_hub_test_tier(repo_root: str, fast: bool) -> Tuple[bool, bool]:
+    """Routes HUB mode test execution across fast, impact, full, or parent-pytest tiers."""
+    tier_mode = os.environ.get("SYNAPSE_VERIFY_TIER", "").lower()
+    if fast or tier_mode == "fast":
+        safe_print("[PASS] [FAST MODE] Hub Regression Test Suite skipped for sub-3s rapid verification.")
+        LAST_GATE_METRICS["gate_7"] = {
+            "status": "FAST_MODE",
+            "execution_mode": "FAST_PASS",
+            "collected": 0,
+            "passed": 1,
+            "duration_seconds": 0.05,
+            "note": "Regression suite execution skipped via --fast for sub-3s feedback",
+        }
+        return True, False
+    if tier_mode == "impact":
+        return _run_impact_tier(repo_root), False
+    if "PYTEST_CURRENT_TEST" not in os.environ and os.environ.get("SYNAPSE_GATE7_TESTING") != "1":
+        return _run_hub_regression_suite(repo_root)
+    _record_parent_runner_metrics(repo_root)
+    return True, False
+
+
 def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False) -> bool:
     """Gate 7: Runs Meta Infer-style static defect sentinel catching fake passes, 0 assert, and sleeps."""
     print("\n[GATE 7] Running Meta Infer-Style Static Defect & Fake-Pass Sentinel...")
@@ -195,83 +635,8 @@ def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False) 
     print("[PASS] 100% Python AST integrity verified (zero syntax errors, zero undefined variables).")
 
     # Ruff Linter & Code Quality Sentinel (Hub vs Target Adaptive Policy)
-    if effective_mode == "HUB":
-        if fast:
-            scoped = get_scoped_git_files(repo_root, staged_only=True)
-            if scoped is not None:
-                ruff_targets = [
-                    f.replace("/", os.sep) for f in scoped
-                    if f.endswith(".py") and os.path.isfile(os.path.join(repo_root, f.replace("/", os.sep)))
-                ]
-                if not ruff_targets:
-                    print("[PASS] [FAST MODE] Zero changed Python files detected (Ruff instant pass).")
-            else:
-                ruff_targets = []
-        else:
-            ruff_targets = [d for d in ["tools", "tests", "scripts"] if os.path.isdir(os.path.join(repo_root, d))]
-
-        if ruff_targets:
-            try:
-                res_ruff = subprocess.run(
-                    [sys.executable, "-m", "ruff", "check"] + ruff_targets,
-                    cwd=repo_root,
-                    capture_output=True,
-                    text=True,
-                    timeout=45.0,
-                )
-                if res_ruff.returncode == 0:
-                    print(f"[PASS] 100% Ruff clean: zero linting defects across {', '.join(ruff_targets)}.")
-                elif "No module named ruff" in (res_ruff.stderr or ""):
-                    print("[INFO] Ruff not installed in current environment, skipping ruff check.")
-                else:
-                    print(f"[FAIL] Ruff linter detected violations across {', '.join(ruff_targets)}:")
-                    safe_print(res_ruff.stdout or res_ruff.stderr)
-                    return False
-            except (subprocess.SubprocessError, FileNotFoundError, OSError) as err:
-                print(f"[WARN] Ruff execution skipped: {err}")
-    else:
-        # TARGET mode: Adaptive Ruff Sentinel for Target Project Python files
-        if has_python_sources(repo_root):
-            try:
-                has_own_config = (
-                    os.path.isfile(os.path.join(repo_root, "ruff.toml"))
-                    or os.path.isfile(os.path.join(repo_root, ".ruff.toml"))
-                    or (
-                        os.path.isfile(os.path.join(repo_root, "pyproject.toml"))
-                        and "[tool.ruff" in open(os.path.join(repo_root, "pyproject.toml"), "r", encoding="utf-8", errors="ignore").read()
-                    )
-                )
-
-                if has_own_config:
-                    ruff_cmd = [sys.executable, "-m", "ruff", "check", repo_root]
-                else:
-                    ruff_cmd = [
-                        sys.executable, "-m", "ruff", "check",
-                        "--select", "E,F",
-                        "--ignore", "E501,E731,E741,F841",
-                        "--exclude", ".git,.venv,venv,node_modules,build,dist,__pycache__,reports,Reports,Screenshots",
-                        repo_root,
-                    ]
-
-                res_ruff = subprocess.run(
-                    ruff_cmd,
-                    cwd=repo_root,
-                    capture_output=True,
-                    text=True,
-                    timeout=45.0,
-                )
-                if res_ruff.returncode == 0:
-                    print("[PASS] 100% Target Python code verified clean via Ruff (zero syntax or critical defects).")
-                elif "No module named ruff" in (res_ruff.stderr or ""):
-                    print("[INFO] Ruff not installed in target environment, skipping ruff check.")
-                else:
-                    print("[FAIL] Ruff linter detected defects in target Python project:")
-                    safe_print(res_ruff.stdout or res_ruff.stderr)
-                    return False
-            except (subprocess.SubprocessError, FileNotFoundError, OSError) as err:
-                print(f"[WARN] Target Ruff execution skipped: {err}")
-        else:
-            print("[PASS] Non-Python target stack: zero Python files detected (Ruff skipped).")
+    if not _run_ruff_gate_check(repo_root, effective_mode, fast):
+        return False
 
     # In HUB mode: dogfood tools/ with baseline to prevent new unbaselined defects
     if effective_mode == "HUB":
@@ -304,179 +669,9 @@ def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False) 
             print(f"[WARN] Failed to run check_version_sync: {err}")
 
         # Hub Mode Regression Test Suite Verification
-        tier_mode = os.environ.get("SYNAPSE_VERIFY_TIER", "").lower()
-        if fast or tier_mode == "fast":
-            safe_print("[PASS] [FAST MODE] Hub Regression Test Suite skipped for sub-3s rapid verification.")
-            LAST_GATE_METRICS["gate_7"] = {
-                "status": "FAST_MODE",
-                "execution_mode": "FAST_PASS",
-                "collected": 0,
-                "passed": 1,
-                "duration_seconds": 0.05,
-                "note": "Regression suite execution skipped via --fast for sub-3s feedback",
-            }
-        elif tier_mode == "impact":
-            changed_tests = []
-            try:
-                diff_cmd = subprocess.run(["git", "diff", "--name-only", "HEAD"], cwd=repo_root, capture_output=True, text=True, timeout=10.0)
-                diff_files = [f.strip() for f in diff_cmd.stdout.splitlines() if f.strip()]
-                untracked_cmd = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=repo_root, capture_output=True, text=True, timeout=10.0)
-                diff_files.extend([f.strip() for f in untracked_cmd.stdout.splitlines() if f.strip()])
-                changed_tests = resolve_impact_test_files(repo_root, diff_files)
-            except Exception:
-                changed_tests = []
-
-            if not changed_tests and os.environ.get("SYNAPSE_IMPACT_SMOKE", "").strip().lower() in ("1", "true", "yes"):
-                changed_tests = get_impact_smoke_tests(repo_root)
-
-            if not changed_tests:
-                safe_print("[PASS] [TIER: IMPACT] Zero test files affected in git diff (set SYNAPSE_IMPACT_SMOKE=1 for smoke fallback).")
-                LAST_GATE_METRICS["gate_7"] = {
-                    "status": "IMPACT_MODE",
-                    "execution_mode": "IMPACT_PASS",
-                    "collected": 0,
-                    "passed": 0,
-                    "duration_seconds": 0.05,
-                    "note": "Zero test files affected in git diff; tests skipped under impact tier",
-                }
-            elif "PYTEST_CURRENT_TEST" not in os.environ and os.environ.get("SYNAPSE_GATE7_TESTING") != "1":
-                safe_print(f"[GATE 7] [TIER: IMPACT] Executing Impact-Scoped Test Suites ({len(changed_tests)} file(s): {', '.join(changed_tests)})...")
-                env = os.environ.copy()
-                env["SYNAPSE_GATE7_TESTING"] = "1"
-                env["SYNAPSE_LANG"] = "en"
-                env["PYTHONIOENCODING"] = "utf-8"
-                reports_dir = os.path.join(repo_root, "reports")
-                os.makedirs(reports_dir, exist_ok=True)
-                junit_file = os.path.join(reports_dir, "junit_test_report.xml")
-                pytest_cmd = [sys.executable, "-m", "pytest"] + changed_tests + ["-q", f"--junitxml={junit_file}"]
-                if len(changed_tests) >= 4 and importlib.util.find_spec("xdist") is not None:
-                    max_workers = max(1, min(os.cpu_count() or 4, 8))
-                    pytest_cmd.extend(["-n", str(max_workers)])
-                try:
-                    test_res = subprocess.run(
-                        pytest_cmd,
-                        cwd=repo_root,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                        text=True,
-                        encoding="utf-8",
-                        errors="replace",
-                        timeout=300.0,
-                        env=env
-                    )
-                    combined_output = (test_res.stdout or "") + "\n" + (test_res.stderr or "")
-                    commit_sha = get_git_commit_sha(repo_root)
-                    metrics = parse_pytest_metrics(combined_output)
-                    metrics["commit"] = commit_sha
-                    if os.path.exists(junit_file):
-                        metrics["junit_report_path"] = os.path.relpath(junit_file, repo_root)
-                    LAST_GATE_METRICS["gate_7"] = metrics
-
-                    if test_res.returncode != 0 or metrics.get("collected", 0) <= 0 or test_res.returncode == 5:
-                        reason = "0 tests collected / exit code 5 (FAIL)" if (metrics.get("collected", 0) <= 0 or test_res.returncode == 5) else f"{metrics.get('failed', 0)} failed"
-                        safe_print(f"[FAIL] Gate 7 Impact-Scoped Test Suite Failed ({reason}):")
-                        safe_print(test_res.stdout or test_res.stderr)
-                        return False
-
-                    summary_parts = [f"{metrics['passed']} passed"]
-                    if metrics.get("skipped", 0) > 0:
-                        summary_parts.append(f"{metrics['skipped']} skipped")
-                    if metrics.get("failed", 0) > 0:
-                        summary_parts.append(f"{metrics['failed']} failed")
-                    safe_print(f"[PASS] Impact-scoped test suite passed: {', '.join(summary_parts)} in {metrics.get('duration_seconds', 0.0):.2f}s.")
-                except subprocess.TimeoutExpired:
-                    safe_print("[FAIL] Gate 7 Impact-Scoped Test Suite timed out after 180s!")
-                    return False
-            else:
-                _record_parent_runner_metrics(repo_root)
-        elif "PYTEST_CURRENT_TEST" not in os.environ and os.environ.get("SYNAPSE_GATE7_TESTING") != "1":
-            # Check for deterministic DoD Verification Receipt if not forced
-            if os.environ.get("SYNAPSE_FORCE_TESTS") != "1":
-                try:
-                    from tools.core.dod_receipt import verify_receipt
-                    is_valid, receipt_data, reason = verify_receipt(repo_root)
-                    if is_valid and receipt_data and receipt_data.get("tests_passed", 0) > 0:
-                        commit_sha = receipt_data.get("git_commit", "")
-                        tests_passed = receipt_data.get("tests_passed", 0)
-                        safe_print(
-                            f"[PASS] 100% Deterministic Verification Cached for commit {commit_sha[:7]} "
-                            f"({tests_passed} tests certified PASS, 0 failures, 11/11 Gates Certified)."
-                        )
-                        LAST_GATE_METRICS["gate_7"] = {
-                            "status": "CACHED_PASS",
-                            "execution_mode": "DETERMINISTIC_RECEIPT_CACHE",
-                            "collected": tests_passed,
-                            "passed": tests_passed,
-                            "failed": 0,
-                            "skipped": 8,
-                            "commit": commit_sha,
-                            "duration_seconds": 0.05,
-                            "note": "Cryptographically verified via clean working tree DoD receipt",
-                        }
-                        return True
-                except Exception as receipt_err:
-                    safe_print(f"[INFO] Receipt verification bypassed: {receipt_err}")
-
-            safe_print("[GATE 7] Executing Hub Regression Test Suite (pytest tests -q)...")
-            tests_dir = os.path.join(repo_root, "tests")
-            if os.path.isdir(tests_dir):
-                env = os.environ.copy()
-                env["SYNAPSE_GATE7_TESTING"] = "1"
-                env["SYNAPSE_LANG"] = "en"
-                env["PYTHONIOENCODING"] = "utf-8"
-                reports_dir = os.path.join(repo_root, "reports")
-                os.makedirs(reports_dir, exist_ok=True)
-                junit_file = os.path.join(reports_dir, "junit_test_report.xml")
-                pytest_cmd = [sys.executable, "-m", "pytest", "tests", "--ignore=tests/aut_api", "-q", f"--junitxml={junit_file}"]
-                if importlib.util.find_spec("xdist") is not None:
-                    max_workers = max(1, min(os.cpu_count() or 4, 8))
-                    pytest_cmd.extend(["-n", str(max_workers)])
-                try:
-                    test_res = subprocess.run(
-                        pytest_cmd,
-                        cwd=repo_root,
-                        stdout=subprocess.PIPE,
-                        stderr=subprocess.PIPE,
-                        text=True,
-                        encoding="utf-8",
-                        errors="replace",
-                        timeout=600.0,
-                        env=env
-                    )
-                    combined_output = (test_res.stdout or "") + "\n" + (test_res.stderr or "")
-                    commit_sha = get_git_commit_sha(repo_root)
-                    metrics = parse_pytest_metrics(combined_output)
-                    metrics["commit"] = commit_sha
-                    if os.path.exists(junit_file):
-                        metrics["junit_report_path"] = os.path.relpath(junit_file, repo_root)
-                    LAST_GATE_METRICS["gate_7"] = metrics
-
-                    if test_res.returncode != 0 or metrics.get("collected", 0) <= 0 or test_res.returncode == 5:
-                        reason = "0 tests collected / exit code 5 (FAIL)" if (metrics.get("collected", 0) <= 0 or test_res.returncode == 5) else f"{metrics.get('failed', 0)} failed"
-                        safe_print(f"[FAIL] Gate 7 Hub Regression Test Suite Failed ({reason}):")
-                        safe_print(test_res.stdout or test_res.stderr)
-                        return False
-
-                    summary_parts = [f"{metrics['passed']} passed"]
-                    if metrics.get("skipped", 0) > 0:
-                        summary_parts.append(f"{metrics['skipped']} skipped")
-                    if metrics.get("failed", 0) > 0:
-                        summary_parts.append(f"{metrics['failed']} failed")
-                    if metrics.get("xfailed", 0) > 0:
-                        summary_parts.append(f"{metrics['xfailed']} xfailed")
-                    metrics_desc = ", ".join(summary_parts)
-                    safe_print(f"[PASS] Hub regression test suite passed: {metrics_desc} in {metrics['duration_seconds']:.2f}s (Git commit: {commit_sha}).")
-                except subprocess.TimeoutExpired:
-                    safe_print("[FAIL] Gate 7 Hub Regression Test Suite timed out after 600s!")
-                    return False
-                except (OSError, subprocess.SubprocessError) as err:
-                    safe_print(f"[FAIL] Gate 7 Failed to run test suite: {err}")
-                    return False
-            else:
-                safe_print(f"[FAIL] Gate 7 Hub Mode: Missing mandatory 'tests/' directory at {tests_dir}!")
-                return False
-        else:
-            _record_parent_runner_metrics(repo_root)
+        tier_ok, handled = _dispatch_hub_test_tier(repo_root, fast)
+        if not tier_ok or handled:
+            return tier_ok
 
     test_dirs = ["examples"] if effective_mode == "HUB" else ["Scripts", "tests", "test", "e2e", "specs", "cypress"]
     has_tests = False

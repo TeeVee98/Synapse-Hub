@@ -99,3 +99,23 @@ def test_workflow_lifecycle_cli_router_json() -> None:
         payload = json.loads(proc.stdout)
         assert payload["is_triggered"] is True
         assert payload["recommended_skill"] == expected_id
+
+
+def test_m19_adr_0035_registered_and_release_contracts() -> None:
+    """M19: ADR-0035 documents workspace ownership, HMAC snapshot receipts, and verification separation, registered in docs/adr/README.md."""
+    adr_dir = REPO_ROOT / "docs" / "adr"
+    adr_file = adr_dir / "ADR-0035-workflow-evidence-and-workspace-ownership.md"
+    readme_file = adr_dir / "README.md"
+
+    assert adr_file.is_file(), f"Missing {adr_file}"
+    raw_bytes = adr_file.read_bytes()
+    assert not raw_bytes.startswith(b"\xef\xbb\xbf"), "ADR-0035 must be UTF-8 No BOM"
+    adr_text = raw_bytes.decode("utf-8")
+    assert "Thế Vị (@TeeVee98)" in adr_text
+    assert "WorkspaceBaseline" in adr_text
+    assert "snapshot_digest" in adr_text
+    assert "recommended" in adr_text.lower() and "executed" in adr_text.lower() and "verified" in adr_text.lower()
+
+    readme_text = readme_file.read_text(encoding="utf-8")
+    assert "ADR-0035-workflow-evidence-and-workspace-ownership.md" in readme_text
+

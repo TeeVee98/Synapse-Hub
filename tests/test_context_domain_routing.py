@@ -169,3 +169,112 @@ def test_context_domain_routing_diff_only_signal_and_paths_exist() -> None:
         assert (REPO_ROOT / s["path"]).is_file(), f"Missing SKILL.md: {s['path']}"
     for t in diff_only["recommended_tools"]:
         assert (REPO_ROOT / t["file"]).is_file(), f"Missing tool file: {t['file']}"
+
+
+def test_m11_section4_balanced_domain_routing_and_false_positive_guards() -> None:
+    """M11: Multi-domain balance, flaky pytest triage, doc/xlsx/scripts non-triggers, slash priority, and catalog validity."""
+    from tools.core.skill_router import (
+        evaluate_skill_first_trigger,
+        load_skills_index,
+        load_tool_catalog,
+        resolve_context_skills_and_tools,
+    )
+
+    valid_skill_ids = {s["id"] for s in load_skills_index(str(REPO_ROOT)).get("skills", []) if isinstance(s, dict)}
+    valid_tool_files = {t["file"] for t in load_tool_catalog(str(REPO_ROOT)).get("tools", []) if isinstance(t, dict)}
+
+    # 1. Web + JWT multi-domain diff retains auth skill and security representation within 3/3 caps
+    mixed = resolve_context_skills_and_tools(
+        task="Harden session JWT validation and Playwright login page test",
+        target_files=["tests/e2e/login.spec.ts", "src/auth/session.py"],
+        diff_text="+ import { expect } from '@playwright/test';\n+ jwt.decode(token, verify=True)",
+        repo_root=str(REPO_ROOT),
+    )
+    assert "01-web-automation" in mixed["matched_domains"]
+    assert "05-security-and-compliance" in mixed["matched_domains"]
+    skill_ids = [s["id"] for s in mixed["recommended_skills"]]
+    assert len(skill_ids) <= 3
+    assert "auth-session-and-cookie-manager" in skill_ids, skill_ids
+    assert any(s["domain"] == "01-web-automation" for s in mixed["recommended_skills"]), mixed["recommended_skills"]
+    assert any(
+        s["domain"] == "05-security-and-compliance" or s["id"] == "auth-session-and-cookie-manager"
+        for s in mixed["recommended_skills"]
+    )
+    assert len(mixed["recommended_tools"]) <= 3
+    assert any("tools/security/" in t["file"] for t in mixed["recommended_tools"]), mixed["recommended_tools"]
+    for s in mixed["recommended_skills"]:
+        assert s["id"] in valid_skill_ids
+    for t in mixed["recommended_tools"]:
+        assert t["file"] in valid_tool_files
+
+    # 2. Flaky pytest failure routes to triage/healing domain and tools
+    flaky_ctx = resolve_context_skills_and_tools(
+        task="Triage flaky pytest checkout failure",
+        target_files=["tests/test_checkout.py"],
+        diff_text="+ FAILED tests/test_checkout.py::test_pay - intermittent timeout",
+        repo_root=str(REPO_ROOT),
+    )
+    assert "06-healing-and-resilience" in flaky_ctx["matched_domains"], flaky_ctx
+    assert any(
+        s["id"] in ("flaky-test-sentinel-and-quarantine", "systematic-debugging", "failure-autopsy-and-healing")
+        for s in flaky_ctx["recommended_skills"]
+    ), flaky_ctx["recommended_skills"]
+    assert any(
+        t["file"] in ("tools/report/pinpoint_failure.py", "tools/lint/flaky_detector.py")
+        for t in flaky_ctx["recommended_tools"]
+    ), flaky_ctx["recommended_tools"]
+
+    flaky_trigger = evaluate_skill_first_trigger(
+        prompt="Triage flaky pytest checkout failure",
+        target_files=["tests/test_checkout.py"],
+        repo_root=str(REPO_ROOT),
+    )
+    assert flaky_trigger["is_triggered"] is True
+    assert flaky_trigger["recommended_skill"] in (
+        "flaky-test-sentinel-and-quarantine",
+        "systematic-debugging",
+        "failure-autopsy-and-healing",
+    ), flaky_trigger
+
+    # 3. Negative false-positive guards: user manual, budget.xlsx, scripts/license.py, README typo
+    for prompt, files in (
+        ("update the user manual", []),
+        ("update the user manual", ["docs/user_manual.md"]),
+        ("Update Q4 budget workbook", ["docs/budget.xlsx"]),
+        ("Fix header in scripts/license.py", ["scripts/license.py"]),
+        ("Fix typo in README", ["README.md"]),
+    ):
+        trig = evaluate_skill_first_trigger(prompt=prompt, target_files=files, repo_root=str(REPO_ROOT))
+        assert trig["is_triggered"] is False, (prompt, files, trig)
+        ctx = resolve_context_skills_and_tools(task=prompt, target_files=files, repo_root=str(REPO_ROOT))
+        assert ctx["matched_domains"] == [], (prompt, files, ctx)
+        assert ctx["recommended_skills"] == [], (prompt, files, ctx)
+        assert ctx["recommended_tools"] == [], (prompt, files, ctx)
+
+    # Contrast: BRD .xlsx with REQ-123 triggers test design / RBT manual testing
+    brd_ctx = resolve_context_skills_and_tools(
+        task="Audit BRD login workbook",
+        target_files=["docs/login_brd.xlsx"],
+        diff_text="REQ-123: User signs in with valid email",
+        repo_root=str(REPO_ROOT),
+    )
+    assert "02-test-design" in brd_ctx["matched_domains"]
+    assert any(s["id"] == "rbt-manual-testing" for s in brd_ctx["recommended_skills"])
+
+    # 4. Explicit slash commands retain priority over domain candidates
+    slash_manual = evaluate_skill_first_trigger(
+        prompt="/manual Audit REQ-123 workbook",
+        target_files=["docs/login_brd.xlsx"],
+        repo_root=str(REPO_ROOT),
+    )
+    assert slash_manual["is_triggered"] is True
+    assert slash_manual["recommended_skill"] == "manual"
+
+    slash_rbt = evaluate_skill_first_trigger(
+        prompt="/rbt-manual-testing Audit REQ-123 workbook",
+        target_files=["docs/login_brd.xlsx"],
+        repo_root=str(REPO_ROOT),
+    )
+    assert slash_rbt["is_triggered"] is True
+    assert slash_rbt["recommended_skill"] == "rbt-manual-testing"
+

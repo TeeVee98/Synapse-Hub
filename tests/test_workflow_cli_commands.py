@@ -129,14 +129,26 @@ def test_workflow_cli_positive(tmp_path: Path) -> None:
     (ship_repo / "reports").mkdir(parents=True)
     (ship_repo / ".synapse" / "plans").mkdir(parents=True)
     (ship_repo / "docs" / "adr").mkdir(parents=True)
-    (ship_repo / "reports" / "code_review_receipt.json").write_text(
-        json.dumps({"verdict": "APPROVED", "passed": True, "must_fix_count": 0}),
-        encoding="utf-8",
-    )
     ephemeral_plan = ship_repo / ".synapse" / "plans" / "demo-upgrade.md"
     ephemeral_plan.write_text(
         "# Standard Plan: Demo Upgrade\n\n## 1. Affected Files & Blast Radius\n- `app.py`\n\n## 3. Atomic Milestones\n- **Node ID:** `M1`\n- **Write Set:** `['app.py']`\n",
         encoding="utf-8",
+    )
+    from tools.orchestration.plan_review_auditor import CallerCompatibilityDTO, sign_and_write_review_receipt
+
+    sign_and_write_review_receipt(
+        receipt_path=str(ship_repo / "reports" / "code_review_receipt.json"),
+        repo_root=str(ship_repo),
+        verdict="APPROVED",
+        passed=True,
+        target_scope="uncommitted",
+        files_changed=0,
+        must_fix_count=0,
+        should_fix_count=0,
+        nice_to_have_count=0,
+        plan_reconciliation=None,
+        solo_provenance=None,
+        caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
     )
     ship_res = run_ship_workflow(
         repo_root=str(ship_repo),
@@ -233,9 +245,21 @@ def test_workflow_cli_boundary_and_dry_run(tmp_path: Path) -> None:
         "# Standard Plan: Dry Plan\n\n## 3. Atomic Milestones\n- **Node ID:** `M1`\n- **Write Set:** `['a.py']`\n",
         encoding="utf-8",
     )
-    (dry_repo / "reports" / "code_review_receipt.json").write_text(
-        json.dumps({"verdict": "APPROVED", "passed": True, "must_fix_count": 0}),
-        encoding="utf-8",
+    from tools.orchestration.plan_review_auditor import CallerCompatibilityDTO, sign_and_write_review_receipt
+
+    sign_and_write_review_receipt(
+        receipt_path=str(dry_repo / "reports" / "code_review_receipt.json"),
+        repo_root=str(dry_repo),
+        verdict="APPROVED",
+        passed=True,
+        target_scope="uncommitted",
+        files_changed=0,
+        must_fix_count=0,
+        should_fix_count=0,
+        nice_to_have_count=0,
+        plan_reconciliation=None,
+        solo_provenance=None,
+        caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
     )
     dry_res = run_ship_workflow(
         repo_root=str(dry_repo),
@@ -277,3 +301,345 @@ def test_workflow_cli_json_entrypoints(tmp_path: Path) -> None:
             check=False,
         )
         assert help_proc.returncode == 0
+
+
+def test_m4_ship_gate_rejects_unsigned_corrupt_stale_or_foreign_receipts(tmp_path: Path, monkeypatch) -> None:
+    """M4 Red/Green: Ship blocks unsigned, list-JSON, bad-type, stale 1-byte diff, and cross-repo receipts with 0 side effects."""
+    from tools.orchestration.plan_review_auditor import (
+        CallerCompatibilityDTO,
+        sign_and_write_review_receipt,
+    )
+    from tools.orchestration.workflow_cli import run_ship_workflow
+
+    monkeypatch.setenv("SYNAPSE_RECEIPT_HMAC_KEY", "m4-ship-gate-test-secret-key")
+
+    def _make_git_repo(name: str) -> Path:
+        repo = tmp_path / name
+        repo.mkdir(parents=True)
+        subprocess.run(["git", "init"], cwd=str(repo), capture_output=True, check=True)
+        subprocess.run(["git", "config", "user.name", "Tester"], cwd=str(repo), capture_output=True, check=True)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=str(repo), capture_output=True, check=True)
+        (repo / "app.py").write_text("X = 1\n", encoding="utf-8")
+        (repo / ".synapse" / "plans").mkdir(parents=True)
+        (repo / ".synapse" / "plans" / "p.md").write_text(
+            "# Plan\n## 3. Atomic Milestones\n- **Node ID:** `M1`\n- **Write Set:** `['app.py']`\n",
+            encoding="utf-8",
+        )
+        subprocess.run(["git", "add", "."], cwd=str(repo), capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), capture_output=True, check=True)
+        (repo / "app.py").write_text("X = 2\n", encoding="utf-8")
+        return repo
+
+    harvest_calls: list[str] = []
+    cleanup_calls: list[str] = []
+
+    def _spy_harvest(*_a, **_kw):
+        harvest_calls.append("harvest")
+        return True, "ok", {}
+
+    def _spy_cleanup(*_a, **_kw):
+        cleanup_calls.append("cleanup")
+        return {"active_count": 0, "removed": [], "skipped": []}
+
+    import tools.design.plan_harvester as ph_mod
+    import tools.orchestration.workflow_cli as wf_mod
+
+    monkeypatch.setattr(ph_mod, "harvest_plan", _spy_harvest)
+    monkeypatch.setattr(wf_mod, "_cleanup_ship_worktrees", _spy_cleanup)
+
+    repo_a = _make_git_repo("repo_a")
+    rcpt_a = repo_a / "reports" / "code_review_receipt.json"
+    rcpt_a.parent.mkdir(parents=True, exist_ok=True)
+
+    # 1. Unsigned / missing HMAC
+    rcpt_a.write_text(json.dumps({"verdict": "APPROVED", "passed": True, "must_fix_count": 0}), encoding="utf-8")
+    res_unsigned = run_ship_workflow(repo_root=str(repo_a), plan_path=".synapse/plans/p.md", skip_verify=True)
+    assert res_unsigned["passed"] is False
+
+    # 2. JSON root is a list instead of dict
+    rcpt_a.write_text("[]", encoding="utf-8")
+    res_list = run_ship_workflow(repo_root=str(repo_a), plan_path=".synapse/plans/p.md", skip_verify=True)
+    assert res_list["passed"] is False
+
+    # 3. Invalid field types
+    rcpt_a.write_text(
+        json.dumps({"receipt_version": 2, "verdict": "APPROVED", "passed": "yes", "must_fix_count": "0", "receipt_hmac": "a" * 64}),
+        encoding="utf-8",
+    )
+    res_bad_types = run_ship_workflow(repo_root=str(repo_a), plan_path=".synapse/plans/p.md", skip_verify=True)
+    assert res_bad_types["passed"] is False
+
+    # 4. Valid signed v2 receipt -> 1-byte post-review change must block even with skip_verify=True
+    sign_and_write_review_receipt(
+        receipt_path=str(rcpt_a),
+        repo_root=str(repo_a),
+        verdict="APPROVED",
+        passed=True,
+        target_scope="uncommitted",
+        files_changed=1,
+        must_fix_count=0,
+        should_fix_count=0,
+        nice_to_have_count=0,
+        plan_reconciliation=None,
+        solo_provenance=None,
+        caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
+    )
+    (repo_a / "app.py").write_text("X = 3\n", encoding="utf-8")
+    res_stale = run_ship_workflow(repo_root=str(repo_a), plan_path=".synapse/plans/p.md", skip_verify=True)
+    assert res_stale["passed"] is False
+
+    # 5. Receipt from repo_b copied into repo_a must be rejected due to repo_identity / snapshot mismatch
+    repo_b = _make_git_repo("repo_b")
+    sign_and_write_review_receipt(
+        receipt_path=str(rcpt_a),
+        repo_root=str(repo_b),
+        verdict="APPROVED",
+        passed=True,
+        target_scope="uncommitted",
+        files_changed=1,
+        must_fix_count=0,
+        should_fix_count=0,
+        nice_to_have_count=0,
+        plan_reconciliation=None,
+        solo_provenance=None,
+        caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
+    )
+    res_foreign = run_ship_workflow(repo_root=str(repo_a), plan_path=".synapse/plans/p.md", skip_verify=True)
+    assert res_foreign["passed"] is False
+
+    # Verify ZERO harvest or cleanup calls occurred across all blocked gates
+    assert len(harvest_calls) == 0
+    assert len(cleanup_calls) == 0
+
+    # 6. Fresh matching receipt passes gate (and CLI exits 1 on blocked vs 0 on valid)
+    sign_and_write_review_receipt(
+        receipt_path=str(rcpt_a),
+        repo_root=str(repo_a),
+        verdict="APPROVED",
+        passed=True,
+        target_scope="uncommitted",
+        files_changed=1,
+        must_fix_count=0,
+        should_fix_count=0,
+        nice_to_have_count=0,
+        plan_reconciliation=None,
+        solo_provenance=None,
+        caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
+    )
+    res_ok = run_ship_workflow(repo_root=str(repo_a), plan_path=".synapse/plans/p.md", skip_verify=True)
+    assert res_ok["passed"] is True
+    assert len(harvest_calls) == 1
+    assert len(cleanup_calls) == 1
+
+
+def test_m5_teamwork_blocks_overlap_and_escapes_before_side_effects(tmp_path: Path, monkeypatch) -> None:
+    """M5 Red/Green: Canonical write-set validation blocks alias/containment/escape before worktree/broker dispatch."""
+    from tools.orchestration.autogen_qa_broker import ActorQaBroker
+    from tools.orchestration.workflow_cli import run_teamwork_workflow
+    from tools.orchestration.worktree_manager import WorktreeManager
+
+    manifest = tmp_path / "shards.json"
+    manifest.write_text(json.dumps(["tests/a.py", "tests/b.py"]), encoding="utf-8")
+
+    # 1. Alias overlap: src/lib.py vs ./src/lib.py with valid manifest & worktree_branch -> 0 side effects
+    wt_calls: list[str] = []
+    msg_calls: list[str] = []
+    orig_wt = WorktreeManager.create_worktree
+    orig_send = ActorQaBroker.send_message
+
+    def _spy_wt(self, branch_name: str, *a, **kw):
+        wt_calls.append(branch_name)
+        return orig_wt(self, branch_name, *a, **kw)
+
+    def _spy_send(self, *a, **kw):
+        msg_calls.append("msg")
+        return orig_send(self, *a, **kw)
+
+    monkeypatch.setattr(WorktreeManager, "create_worktree", _spy_wt)
+    monkeypatch.setattr(ActorQaBroker, "send_message", _spy_send)
+
+    alias_plan = tmp_path / "alias_overlap.md"
+    alias_plan.write_text(
+        "### Milestone 1 [PARALLEL_OK]\n"
+        "- **Node ID:** `M1`\n"
+        "- **Write Set:** `['src/lib.py']`\n"
+        "### Milestone 2 [PARALLEL_OK]\n"
+        "- **Node ID:** `M2`\n"
+        "- **Write Set:** `['./src/lib.py']`\n",
+        encoding="utf-8",
+    )
+    res_alias = run_teamwork_workflow(
+        repo_root=str(tmp_path),
+        plan_path=str(alias_plan),
+        manifest_path=str(manifest),
+        worktree_branch="wt-blocked",
+    )
+    assert res_alias["passed"] is False
+    assert len(wt_calls) == 0
+    assert len(msg_calls) == 0
+
+    # 2. Directory/subpath containment overlap (src vs src/lib.py)
+    dir_plan = tmp_path / "dir_overlap.md"
+    dir_plan.write_text(
+        "### Milestone 1 [PARALLEL_OK]\n"
+        "- **Node ID:** `M1`\n"
+        "- **Write Set:** `['src']`\n"
+        "### Milestone 2 [PARALLEL_OK]\n"
+        "- **Node ID:** `M2`\n"
+        "- **Write Set:** `['src/lib.py']`\n",
+        encoding="utf-8",
+    )
+    res_dir = run_teamwork_workflow(repo_root=str(tmp_path), plan_path=str(dir_plan), manifest_path=str(manifest))
+    assert res_dir["passed"] is False
+    assert len(wt_calls) == 0
+    assert len(msg_calls) == 0
+
+    # 3. Root-escaping path (../outside.py) blocked before side effects
+    esc_plan = tmp_path / "escape.md"
+    esc_plan.write_text(
+        "### Milestone 1 [PARALLEL_OK]\n"
+        "- **Node ID:** `M1`\n"
+        "- **Write Set:** `['../outside.py']`\n",
+        encoding="utf-8",
+    )
+    res_esc = run_teamwork_workflow(repo_root=str(tmp_path), plan_path=str(esc_plan), manifest_path=str(manifest))
+    assert res_esc["passed"] is False
+    assert len(wt_calls) == 0
+    assert len(msg_calls) == 0
+
+    # 4. Disjoint write sets dispatch cleanly and separate dispatch_status from worker completion
+    disjoint_plan = tmp_path / "disjoint.md"
+    disjoint_plan.write_text(
+        "### Milestone 1 [PARALLEL_OK]\n"
+        "- **Node ID:** `M1`\n"
+        "- **Write Set:** `['src/a.py']`\n"
+        "### Milestone 2 [PARALLEL_OK]\n"
+        "- **Node ID:** `M2`\n"
+        "- **Write Set:** `['src/b.py']`\n",
+        encoding="utf-8",
+    )
+    res_ok = run_teamwork_workflow(
+        repo_root=str(tmp_path),
+        plan_path=str(disjoint_plan),
+        manifest_path=str(manifest),
+        shard_count=2,
+    )
+    assert res_ok["passed"] is True
+    assert len(msg_calls) == 2
+    assert res_ok["shard_dispatch"]["dispatch_status"] == "DISPATCHED"
+    assert res_ok["shard_dispatch"]["worker_completion_verified"] is False
+
+    # 5. Broker health alone never asserts worker completion
+    res_health = run_teamwork_workflow(repo_root=str(tmp_path / "health_only"), check_health=True)
+    assert res_health["passed"] is True
+    assert res_health["broker_health"]["worker_completion_verified"] is False
+    assert res_health.get("worker_completion_verified") is False
+
+
+def test_m6_manual_mode_input_and_phase_requirements(tmp_path: Path) -> None:
+    """M6 Red/Green: /manual rejects missing inputs per mode, keeps checklist lookup distinct, and requires all 3 full phases."""
+    brd = tmp_path / "brd.md"
+    brd.write_text(
+        "# BRD\n- AC-01: User logs in with email and password.\n",
+        encoding="utf-8",
+    )
+    tc_good = tmp_path / "tc_good.md"
+    tc_good.write_text(
+        "# Suite\n\n"
+        "| TC ID | REQ ID | Module | Risk Level | Test Title | Pre-Condition | Test Steps | Expected Result | Priority | Test Data | Automatable | Auto Type | Tags |\n"
+        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+        "| TC-01 | AC-01 | Auth | High | Login happy path | Active user | 1. Enter email and password 2. Submit | HTTP 200 session created | P0 | `a@b.com` / `Str0ng!Pass` | Yes | API | @smoke @req-ac-01 |\n"
+        "| TC-02 | AC-01 | Auth | High | Reject empty email | On login | 1. Leave email empty 2. Submit | HTTP 400 required email error | P0 | `email=\"\"` | Yes | API | @negative @boundary @req-ac-01 |\n"
+        "| TC-03 | AC-01 | Auth | High | Reject 7-char short password | On login | 1. Enter 7-char password 2. Submit | HTTP 400 min length password error | P1 | `Abc123!` | Yes | API | @negative @boundary @req-ac-01 |\n",
+        encoding="utf-8",
+    )
+    tc_bad = tmp_path / "tc_bad.md"
+    tc_bad.write_text("# Empty suite\nNo table here.\n", encoding="utf-8")
+
+    # 1. Negative CLI: --mode full with both missing -> exit != 0, missing inputs/phases reported
+    p_both = subprocess.run(
+        [sys.executable, str(WORKFLOW_CLI), "manual", "--repo-root", str(tmp_path), "--mode", "full", "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_both.returncode != 0
+    d_both = json.loads(p_both.stdout)
+    assert d_both["passed"] is False
+    assert d_both.get("missing_phases")
+
+    # 2. Negative CLI: --mode full missing target -> exit != 0
+    p_no_target = subprocess.run(
+        [sys.executable, str(WORKFLOW_CLI), "manual", "--repo-root", str(tmp_path), "--spec", "brd.md", "--mode", "full", "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_no_target.returncode != 0
+    assert json.loads(p_no_target.stdout)["passed"] is False
+
+    # 3. Negative CLI: --mode full missing spec -> exit != 0
+    p_no_spec = subprocess.run(
+        [sys.executable, str(WORKFLOW_CLI), "manual", "--repo-root", str(tmp_path), "--target", "tc_good.md", "--mode", "full", "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_no_spec.returncode != 0
+    assert json.loads(p_no_spec.stdout)["passed"] is False
+
+    # 4. Negative CLI: broken spec path -> exit != 0
+    p_broken = subprocess.run(
+        [sys.executable, str(WORKFLOW_CLI), "manual", "--repo-root", str(tmp_path), "--spec", "nope.md", "--target", "tc_good.md", "--mode", "full", "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_broken.returncode != 0
+
+    # 5. Checklist-only query returns dedicated lookup status and passes
+    p_chk = subprocess.run(
+        [sys.executable, str(WORKFLOW_CLI), "manual", "--repo-root", str(tmp_path), "--fields", "email,otp", "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_chk.returncode == 0
+    d_chk = json.loads(p_chk.stdout)
+    assert d_chk["passed"] is True
+    assert d_chk.get("status") == "CHECKLIST_LOOKUP_ONLY"
+
+    # 6. Full mode with failing target populates all 3 phases and exits non-zero
+    p_bad_full = subprocess.run(
+        [sys.executable, str(WORKFLOW_CLI), "manual", "--repo-root", str(tmp_path), "--spec", "brd.md", "--target", "tc_bad.md", "--mode", "full", "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_bad_full.returncode != 0
+    d_bad_full = json.loads(p_bad_full.stdout)
+    assert "manual_red" in d_bad_full
+    assert "manual_green" in d_bad_full
+    assert "spec_mutation" in d_bad_full
+    assert d_bad_full["passed"] is False
+
+    # 7. Full mode with valid spec + target populates all 3 phases and exits 0
+    p_ok_full = subprocess.run(
+        [sys.executable, str(WORKFLOW_CLI), "manual", "--repo-root", str(tmp_path), "--spec", "brd.md", "--target", "tc_good.md", "--mode", "full", "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_ok_full.returncode == 0, p_ok_full.stdout
+    d_ok_full = json.loads(p_ok_full.stdout)
+    assert d_ok_full["passed"] is True
+    assert d_ok_full["manual_red"]["status"] == "CERTIFIED_RED"
+    assert d_ok_full["manual_green"]["passed"] is True
+    assert d_ok_full["spec_mutation"]["passed"] is True

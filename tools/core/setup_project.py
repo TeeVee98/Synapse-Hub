@@ -745,6 +745,40 @@ def _deploy_or_append_bridge(
     deployed.append(label_appended)
 
 
+def _deploy_managed_workflow_dir(src_dir: str, dst_dir: str) -> list[str]:
+    """Idempotently deploys managed workflow markdown files while preserving custom user-authored files."""
+    if not os.path.isdir(src_dir):
+        return []
+    os.makedirs(dst_dir, exist_ok=True)
+    manifest_file = os.path.join(dst_dir, ".synapse-managed.json")
+    previously_managed: set[str] = set()
+    if os.path.isfile(manifest_file):
+        try:
+            with open(manifest_file, "r", encoding="utf-8") as mf:
+                previously_managed = set(json.load(mf).get("files", []))
+        except (OSError, json.JSONDecodeError, TypeError):
+            previously_managed = set()
+
+    installed: list[str] = []
+    for fname in sorted(os.listdir(src_dir)):
+        if not fname.endswith(".md"):
+            continue
+        src_file = os.path.join(src_dir, fname)
+        dst_file = os.path.join(dst_dir, fname)
+        if not os.path.isfile(src_file):
+            continue
+        if os.path.exists(dst_file) and fname not in previously_managed:
+            continue
+        shutil.copy2(src_file, dst_file)
+        installed.append(fname)
+
+    managed_all = sorted(previously_managed | set(installed))
+    with open(manifest_file, "w", encoding="utf-8", newline="\n") as mf:
+        json.dump({"managed_by": "synapse-hub", "files": managed_all}, mf, indent=2)
+        mf.write("\n")
+    return installed
+
+
 def install_universal_ai_bridges(target_dir, ide="all"):
     """
     Deploys Universal AI Bridge configuration files into the target project workspace
@@ -782,7 +816,7 @@ def install_universal_ai_bridges(target_dir, ide="all"):
             shutil.copy2(src_cr, os.path.join(target_dir, ".cursorrules"))
             deployed.append("Cursor Legacy (.cursorrules)")
 
-    # 2. Claude Code (CLAUDE.md)
+    # 2. Claude Code (CLAUDE.md + .claude/commands/*.md)
     if install_all or ide_choice == "claude":
         _deploy_or_append_bridge(
             src_path=os.path.join(bridges_dir, "CLAUDE.md"),
@@ -792,6 +826,12 @@ def install_universal_ai_bridges(target_dir, ide="all"):
             label_appended="Claude Code (appended to CLAUDE.md)",
             deployed=deployed,
         )
+        claude_cmds = _deploy_managed_workflow_dir(
+            os.path.join(HUB_ROOT, ".claude", "commands"),
+            os.path.join(target_dir, ".claude", "commands"),
+        )
+        if claude_cmds:
+            deployed.append(f"Claude Code (.claude/commands: {len(claude_cmds)} workflows)")
 
     # 3. GitHub Copilot (.github/copilot-instructions.md)
     if install_all or ide_choice == "copilot":
@@ -804,7 +844,7 @@ def install_universal_ai_bridges(target_dir, ide="all"):
             deployed=deployed,
         )
 
-    # 4. Windsurf (.windsurfrules)
+    # 4. Windsurf (.windsurfrules + .windsurf/workflows/*.md)
     if install_all or ide_choice == "windsurf":
         _deploy_or_append_bridge(
             src_path=os.path.join(bridges_dir, "windsurfrules"),
@@ -814,6 +854,12 @@ def install_universal_ai_bridges(target_dir, ide="all"):
             label_appended="Windsurf (appended to .windsurfrules)",
             deployed=deployed,
         )
+        windsurf_wfs = _deploy_managed_workflow_dir(
+            os.path.join(HUB_ROOT, ".windsurf", "workflows"),
+            os.path.join(target_dir, ".windsurf", "workflows"),
+        )
+        if windsurf_wfs:
+            deployed.append(f"Windsurf (.windsurf/workflows: {len(windsurf_wfs)} workflows)")
 
     # 5. OpenAI Codex (AGENTS.md + .codex/config.toml)
     if install_all or ide_choice == "codex":

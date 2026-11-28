@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, field
 from enum import Enum
+import hashlib
 import json
 import os
 import re
@@ -110,6 +111,122 @@ class RollbackExecutionReceipt:
         }
 
 
+@dataclass(frozen=True)
+class WorkspaceEntrySnapshot:
+    """Snapshot of one workspace path across Git index, working tree, and untracked state."""
+
+    path: str
+    index_status: str
+    worktree_status: str
+    index_blob: Optional[str]
+    worktree_sha256: Optional[str]
+
+
+@dataclass(frozen=True)
+class WorkspaceBaseline:
+    """Captured pre-session dirty state across index, working tree, and untracked files."""
+
+    repo_root: str
+    entries: Dict[str, WorkspaceEntrySnapshot] = field(default_factory=dict)
+
+
+def _sha256_file_if_exists(abs_path: str) -> Optional[str]:
+    if not os.path.isfile(abs_path):
+        return None
+    h = hashlib.sha256()
+    with open(abs_path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _norm_rel_path(raw_path: str) -> str:
+    norm = os.path.normpath(raw_path).replace("\\", "/").strip()
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm
+
+
+def _is_ephemeral_status_path(norm_path: str) -> bool:
+    nl = norm_path.replace("\\", "/").strip()
+    while nl.startswith("./"):
+        nl = nl[2:]
+    if not nl:
+        return True
+    norm_parts = nl.rstrip("/").split("/")
+    return (
+        nl.startswith((".git", "docs/adr", ".cache", ".pytest_cache", ".agent_memory", "scratch", "reports/"))
+        or "__pycache__" in norm_parts
+        or nl.endswith((".pyc", ".pyo", ".lock"))
+        or os.path.basename(nl) in ("decisions.tsv", "decisions.tsv.lock")
+    )
+
+
+def _collect_git_workspace_entries(repo_root: str) -> Tuple[bool, Dict[str, WorkspaceEntrySnapshot], str]:
+    """Collects current index, working tree, and untracked entries via git status --porcelain=v1 -z -uall."""
+    if not repo_root or not os.path.isdir(repo_root):
+        return False, {}, f"repo_root does not exist: {repo_root}"
+    try:
+        res_st = subprocess.run(
+            ["git", "status", "--porcelain=v1", "-z", "-uall"],
+            cwd=repo_root,
+            capture_output=True,
+            text=False,
+            check=False,
+        )
+    except Exception as exc:
+        return False, {}, f"{type(exc).__name__}: {exc}"
+    if res_st.returncode != 0:
+        err = res_st.stderr.decode("utf-8", errors="replace").strip()
+        return False, {}, f"git status exited with {res_st.returncode}: {err}"
+
+    entries: Dict[str, WorkspaceEntrySnapshot] = {}
+    records = res_st.stdout.split(b"\x00")
+    idx = 0
+    while idx < len(records):
+        rec = records[idx]
+        idx += 1
+        if not rec or len(rec) < 4:
+            continue
+        rec_str = rec.decode("utf-8", errors="replace")
+        x_stat = rec_str[0]
+        y_stat = rec_str[1]
+        raw_path = rec_str[3:]
+        if x_stat in ("R", "C") and idx < len(records):
+            idx += 1
+        norm_rel = _norm_rel_path(raw_path)
+        if _is_ephemeral_status_path(norm_rel):
+            continue
+        index_blob: Optional[str] = None
+        if x_stat not in (" ", "?", "D"):
+            blob_res = subprocess.run(
+                ["git", "rev-parse", "--verify", f":{norm_rel}"],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if blob_res.returncode == 0:
+                index_blob = blob_res.stdout.strip()
+        work_sha = _sha256_file_if_exists(os.path.join(repo_root, norm_rel))
+        entries[norm_rel] = WorkspaceEntrySnapshot(
+            path=norm_rel,
+            index_status=x_stat,
+            worktree_status=y_stat,
+            index_blob=index_blob,
+            worktree_sha256=work_sha,
+        )
+    return True, entries, ""
+
+
+def capture_workspace_baseline(repo_root: str) -> WorkspaceBaseline:
+    """Captures pre-session Git index, working tree, and untracked state."""
+    ok, entries, err = _collect_git_workspace_entries(repo_root)
+    if not ok:
+        raise RuntimeError(f"Failed to capture workspace baseline: {err}")
+    return WorkspaceBaseline(repo_root=os.path.abspath(repo_root), entries=entries)
+
+
 @dataclass
 class DAGNode:
     node_id: str
@@ -149,11 +266,38 @@ class DAGNode:
 class SelfHealingDAGExecutor:
     """Orchestrates DAG execution, fault triage, compensating rollback, and sub-DAG resplicing."""
 
-    def __init__(self, nodes: Optional[Dict[str, DAGNode]] = None, repo_root: str = _REPO_ROOT):
+    def __init__(
+        self,
+        nodes: Optional[Dict[str, DAGNode]] = None,
+        repo_root: str = _REPO_ROOT,
+        workspace_baseline: Optional[WorkspaceBaseline] = None,
+        session_owned_paths: Optional[Iterable[str]] = None,
+        expected_owned_hashes: Optional[Dict[str, Optional[str]]] = None,
+    ):
         self.nodes: Dict[str, DAGNode] = nodes or {}
         self.repo_root = repo_root
+        self.workspace_baseline = workspace_baseline
+        self.session_owned_paths: Set[str] = {
+            _norm_rel_path(p)
+            for p in (session_owned_paths or [])
+            if isinstance(p, str) and p.strip()
+        }
+        self.expected_owned_hashes: Dict[str, Optional[str]] = {
+            _norm_rel_path(k): v
+            for k, v in (expected_owned_hashes or {}).items()
+            if isinstance(k, str) and k.strip()
+        }
         self.failure_snapshots: List[FailureSnapshot] = []
         self.replan_diagnostics: List[Dict[str, Any]] = []
+
+    def record_session_ownership(self, paths: Iterable[str]) -> None:
+        """Marks paths as session-owned and records current SHA-256 for concurrency verification."""
+        for raw_p in paths:
+            if not isinstance(raw_p, str) or not raw_p.strip():
+                continue
+            norm_p = _norm_rel_path(raw_p)
+            self.session_owned_paths.add(norm_p)
+            self.expected_owned_hashes[norm_p] = _sha256_file_if_exists(os.path.join(self.repo_root, norm_p))
 
     def add_node(self, node: DAGNode) -> None:
         self.nodes[node.node_id] = node
@@ -307,6 +451,33 @@ class SelfHealingDAGExecutor:
 
         return tracked, untracked_created, errors
 
+    def _verify_rollback_ownership(self, node: DAGNode) -> List[str]:
+        """Verifies session ownership and pre-rollback SHA hashes for a node's write_set."""
+        errors: List[str] = []
+        ok_ws, cur_entries, st_err = _collect_git_workspace_entries(self.repo_root)
+        if not ok_ws:
+            return [f"Rollback aborted before write: {st_err}"]
+        for raw_w in node.write_set:
+            norm_w = _norm_rel_path(raw_w)
+            if not norm_w:
+                continue
+            cur_entry = cur_entries.get(norm_w)
+            base_entry = self.workspace_baseline.entries.get(norm_w)
+            if cur_entry is None and base_entry is None:
+                continue
+            if norm_w not in self.session_owned_paths:
+                errors.append(
+                    f"Rollback aborted before write: missing session ownership for '{norm_w}'."
+                )
+                continue
+            if norm_w in self.expected_owned_hashes:
+                live_sha = _sha256_file_if_exists(os.path.join(self.repo_root, norm_w))
+                if live_sha != self.expected_owned_hashes[norm_w]:
+                    errors.append(
+                        f"Rollback aborted before write: concurrent modification detected on '{norm_w}'."
+                    )
+        return errors
+
     def safe_rollback(
         self,
         node: DAGNode,
@@ -323,6 +494,26 @@ class SelfHealingDAGExecutor:
         pre_hashes: Dict[str, str] = {}
         post_hashes: Dict[str, str] = {}
         errors: List[str] = []
+
+        if self.workspace_baseline is not None and node.write_set:
+            errors.extend(self._verify_rollback_ownership(node))
+            if errors:
+                receipt = RollbackExecutionReceipt(
+                    node_id=node.node_id,
+                    compensating_hook_run=False,
+                    compensating_hook_exit_code=None,
+                    git_revert_run=False,
+                    reverted_files=[],
+                    removed_created_files=[],
+                    pre_hashes={},
+                    post_hashes={},
+                    verified_clean=False,
+                    errors=errors,
+                )
+                result = receipt.to_dict()
+                result["aborted_before_write"] = True
+                node.status = NodeStatus.FAILED
+                return result
 
         # 1. Compensating transaction (non-git mutations)
         if run_compensating_tx and node.rollback_hook:
@@ -393,6 +584,25 @@ class SelfHealingDAGExecutor:
         node.status = NodeStatus.FAILED
         return result
 
+    def _collect_untracked_non_ephemeral(self, actual_modified: List[str]) -> Optional[str]:
+        """Appends non-ephemeral untracked files to actual_modified; returns error string on git failure."""
+        res_st = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=self.repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res_st.returncode != 0:
+            return f"SCOPE_GUARD_UNVERIFIABLE: git status exited with {res_st.returncode}: {res_st.stderr.strip()}"
+        for line in res_st.stdout.strip().splitlines():
+            if not line.startswith("?? "):
+                continue
+            nl = line[3:].replace("\\", "/").strip()
+            if nl and not _is_ephemeral_status_path(nl) and nl not in actual_modified:
+                actual_modified.append(nl)
+        return None
+
     def check_scope_guard_violation(
         self,
         node: DAGNode,
@@ -415,51 +625,44 @@ class SelfHealingDAGExecutor:
         if not self.repo_root or not os.path.isdir(self.repo_root):
             return False, [f"SCOPE_GUARD_UNVERIFIABLE: repo_root does not exist: {self.repo_root}"]
 
-        actual_modified: List[str] = []
-        try:
-            res = subprocess.run(
-                ["git", "diff", "--name-only", "HEAD"],
-                cwd=self.repo_root,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if res.returncode != 0:
-                return False, [
-                    f"SCOPE_GUARD_UNVERIFIABLE: git diff exited with {res.returncode}: {res.stderr.strip()}"
-                ]
-            for line in res.stdout.strip().splitlines():
-                nl = line.replace("\\", "/").strip()
-                if nl and not nl.startswith((".git", "docs/adr", ".cache")):
-                    actual_modified.append(nl)
-
-            res_st = subprocess.run(
-                ["git", "status", "--porcelain"],
-                cwd=self.repo_root,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if res_st.returncode != 0:
-                return False, [
-                    f"SCOPE_GUARD_UNVERIFIABLE: git status exited with {res_st.returncode}: {res_st.stderr.strip()}"
-                ]
-            for line in res_st.stdout.strip().splitlines():
-                if line.startswith("?? "):
-                    nl = line[3:].replace("\\", "/").strip()
-                    if not nl:
-                        continue
-                    norm_parts = nl.rstrip("/").split("/")
-                    is_ephemeral = (
-                        nl.startswith((".git", "docs/adr", ".cache", ".pytest_cache", ".agent_memory", "scratch", "reports/"))
-                        or "__pycache__" in norm_parts
-                        or nl.endswith((".pyc", ".pyo", ".lock"))
-                        or os.path.basename(nl) in ("decisions.tsv", "decisions.tsv.lock")
-                    )
-                    if not is_ephemeral and nl not in actual_modified:
+        if self.workspace_baseline is not None:
+            ok_ws, current_entries, st_err = _collect_git_workspace_entries(self.repo_root)
+            if not ok_ws:
+                return False, [f"SCOPE_GUARD_UNVERIFIABLE: {st_err}"]
+            actual_modified = []
+            for norm_f, snap in sorted(current_entries.items()):
+                base_snap = self.workspace_baseline.entries.get(norm_f)
+                if (
+                    base_snap is not None
+                    and snap == base_snap
+                    and norm_f not in self.session_owned_paths
+                ):
+                    continue
+                actual_modified.append(norm_f)
+        else:
+            actual_modified = []
+            try:
+                res = subprocess.run(
+                    ["git", "diff", "--name-only", "HEAD"],
+                    cwd=self.repo_root,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if res.returncode != 0:
+                    return False, [
+                        f"SCOPE_GUARD_UNVERIFIABLE: git diff exited with {res.returncode}: {res.stderr.strip()}"
+                    ]
+                for line in res.stdout.strip().splitlines():
+                    nl = line.replace("\\", "/").strip()
+                    if nl and not nl.startswith((".git", "docs/adr", ".cache")):
                         actual_modified.append(nl)
-        except Exception as exc:
-            return False, [f"SCOPE_GUARD_UNVERIFIABLE: {type(exc).__name__}: {exc}"]
+
+                err_untracked = self._collect_untracked_non_ephemeral(actual_modified)
+                if err_untracked is not None:
+                    return False, [err_untracked]
+            except Exception as exc:
+                return False, [f"SCOPE_GUARD_UNVERIFIABLE: {type(exc).__name__}: {exc}"]
 
         declared_set = {
             os.path.normpath(w).replace("\\", "/") for w in node.write_set

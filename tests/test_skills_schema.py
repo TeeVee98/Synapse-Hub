@@ -227,6 +227,121 @@ class TestSkillsSchema(unittest.TestCase):
         passed = verify_all.gate_9_skill_collision(str(REPO_ROOT), mode="HUB")
         self.assertTrue(passed, "Gate 9 must pass in HUB mode")
 
+    def test_m14_workflow_vs_domain_layouts_broken_links_and_empty_dir_guard(self):
+        """M14: .agent/skills scans exact 7 workflows, skills scans 57, broken link names exact file, empty dir never reports 57/57."""
+        script = REPO_ROOT / "tools" / "lint" / "validate_skills_schema.py"
+        coll_script = REPO_ROOT / "tools" / "lint" / "skill_collision_guard.py"
+
+        # 1. .agent/skills scans exact 7 workflows with workflow_1level profile
+        res_wf = subprocess.run(
+            [sys.executable, str(script), "--skills-dir", ".agent/skills", "--check-links", "--json"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        self.assertEqual(res_wf.returncode, 0, res_wf.stdout + res_wf.stderr)
+        wf_json = json.loads(res_wf.stdout)
+        self.assertEqual(wf_json["total_skills"], 7, wf_json)
+        self.assertEqual(wf_json["layout_profile"], "workflow_1level")
+        self.assertEqual(len(wf_json["scanned_files"]), 7)
+        self.assertTrue(wf_json["passed"])
+
+        # 2. skills scans exact 57 domain skills with domain_catalog_2level profile
+        res_dom = subprocess.run(
+            [sys.executable, str(script), "--skills-dir", "skills", "--check-links", "--json"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        self.assertEqual(res_dom.returncode, 0, res_dom.stdout + res_dom.stderr)
+        dom_json = json.loads(res_dom.stdout)
+        self.assertEqual(dom_json["total_skills"], 57, dom_json)
+        self.assertEqual(dom_json["layout_profile"], "domain_catalog_2level")
+        self.assertTrue(dom_json["passed"])
+
+        # 3. Broken link in workflow fixture fails and names exact workflow file
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_root = Path(tmpdir)
+            wf_dir = tmp_root / ".agent" / "skills" / "demo-wf"
+            wf_dir.mkdir(parents=True)
+            wf_file = wf_dir / "SKILL.md"
+            wf_file.write_text(
+                "---\n"
+                "name: demo-wf\n"
+                "version: 1.0.0\n"
+                "category: verification_and_resilience\n"
+                "description: \"Demo workflow (/demo-wf)\"\n"
+                "policies:\n"
+                "  network: none\n"
+                "  shell: workspace-sandbox\n"
+                "  filesystem: workspace-sandbox\n"
+                "---\n\n"
+                "# /demo-wf\n\n"
+                "Run `agent-qa demo-wf` and inspect [Missing Guide](./missing_guide.md).\n",
+                encoding="utf-8",
+            )
+            res_brk = subprocess.run(
+                [sys.executable, str(script), "--skills-dir", str(tmp_root / ".agent" / "skills"), "--check-links", "--json"],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertNotEqual(res_brk.returncode, 0)
+            brk_json = json.loads(res_brk.stdout)
+            self.assertEqual(brk_json["total_skills"], 1)
+            self.assertFalse(brk_json["passed"])
+            combined_fail = json.dumps(brk_json["failures"])
+            self.assertIn("demo-wf/SKILL.md", combined_fail)
+            self.assertIn("missing_guide.md", combined_fail)
+
+            # 4. Empty directory MUST fail with total_skills=0 (never 57/57 from parent manifest)
+            empty_dir = tmp_root / "empty_skills"
+            empty_dir.mkdir()
+            res_emp = subprocess.run(
+                [sys.executable, str(script), "--skills-dir", str(empty_dir), "--check-links", "--json"],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertNotEqual(res_emp.returncode, 0)
+            emp_json = json.loads(res_emp.stdout)
+            self.assertEqual(emp_json["total_skills"], 0)
+            self.assertFalse(emp_json["passed"])
+
+            # Collision guard on .agent/skills reports 7 scanned files and fails on empty dir instead of 57/57
+            res_cg_wf = subprocess.run(
+                [sys.executable, str(coll_script), "--dir", ".agent/skills", "--threshold", "0.75", "--json"],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertEqual(res_cg_wf.returncode, 0, res_cg_wf.stdout + res_cg_wf.stderr)
+            cg_wf = json.loads(res_cg_wf.stdout)
+            self.assertEqual(cg_wf["scanned_count"], 7)
+
+            res_cg_emp = subprocess.run(
+                [sys.executable, str(coll_script), "--dir", str(empty_dir), "--threshold", "0.75", "--json"],
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=False,
+            )
+            self.assertNotEqual(res_cg_emp.returncode, 0)
+            cg_emp = json.loads(res_cg_emp.stdout)
+            self.assertEqual(cg_emp["scanned_count"], 0)
+            self.assertFalse(cg_emp["passed"])
+
 
 if __name__ == "__main__":
     unittest.main()

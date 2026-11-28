@@ -34,6 +34,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
+_MODULE_REPO_ROOT = _REPO_ROOT
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
@@ -115,37 +116,82 @@ from tools.orchestration.solo_contracts import (
 )
 
 
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+
+
+def _strip_ansi_and_nul(text: str) -> str:
+    return _ANSI_ESCAPE_RE.sub("", text or "").replace("\x00", "")
+
+
+def _extract_test_id_candidates(test_cmd: str, excerpt: str) -> Set[str]:
+    """Extracts normalized test paths and pytest node IDs from test_cmd and failure excerpt."""
+    candidates: Set[str] = set()
+    for blob in (test_cmd or "", excerpt or ""):
+        for raw_tok in re.findall(r"[A-Za-z0-9_.\-/\\]+(?:::[A-Za-z0-9_.\[\]]+)+|[A-Za-z0-9_.\-/\\]+\.(?:py|ts|js|groovy)", blob):
+            norm = raw_tok.replace("\\", "/").strip()
+            while norm.startswith("./"):
+                norm = norm[2:]
+            if norm:
+                candidates.add(norm.lower())
+                if "::" in norm:
+                    candidates.add(norm.split("::", 1)[0].lower())
+                    candidates.add(norm.split("::")[-1].lower())
+    return candidates
+
+
+def _telemetry_record_matches_test(rec_test_id: str, candidates: Set[str]) -> bool:
+    norm_id = (rec_test_id or "").replace("\\", "/").strip().lower()
+    while norm_id.startswith("./"):
+        norm_id = norm_id[2:]
+    if not norm_id or not candidates:
+        return False
+    if norm_id in candidates:
+        return True
+    if "::" in norm_id:
+        file_part = norm_id.split("::", 1)[0]
+        leaf_part = norm_id.split("::")[-1]
+        return file_part in candidates and (leaf_part in candidates or norm_id in candidates)
+    return False
+
+
 def _build_green_failure_triage(runner_name: str, test_cmd: str, failure_excerpt: str) -> Dict[str, Any]:
     """Computes error fingerprint, queries cache_resolver, and classifies flakiness for GREEN_FAILED."""
     from tools.core.cache_resolver import get_failed_fixes, get_flaky_telemetry, query_solution
     from tools.lint.flaky_detector import calculate_flakiness
 
-    excerpt = failure_excerpt or ""
+    excerpt = _strip_ansi_and_nul(failure_excerpt or "")
+    clean_cmd = _strip_ansi_and_nul(test_cmd or "")
     fingerprint = compute_error_fingerprint(runner_name, excerpt)
     cache_sol: Any = None
     failed_fixes: List[Any] = []
     telemetry_matches: List[Any] = []
+    target_candidates = _extract_test_id_candidates(clean_cmd, excerpt)
     with redirect_stdout(io.StringIO()):
         try:
             cache_sol = query_solution(excerpt)
             failed_fixes = list(get_failed_fixes(fingerprint) or [])
             telemetry = get_flaky_telemetry(days=30, min_runs=2, threshold=0.15)
-            if isinstance(telemetry, list):
-                low_cmd = (test_cmd or "").lower()
+            if isinstance(telemetry, list) and target_candidates:
                 telemetry_matches = [
-                    rec for rec in telemetry[:5]
-                    if isinstance(rec, dict) and (not low_cmd or str(rec.get("test_id", "")).lower() in low_cmd)
-                ]
+                    rec for rec in telemetry
+                    if isinstance(rec, dict) and _telemetry_record_matches_test(str(rec.get("test_id", "")), target_candidates)
+                ][:5]
         except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
             cache_sol = None
 
     flaky_cls = calculate_flakiness([False])
     if telemetry_matches:
         flaky_cls["status"] = "FLAKY_HISTORY_FOUND"
+        flaky_cls["evidence_status"] = "FLAKY_HISTORY_FOUND"
         flaky_cls["quarantine"] = True
+    else:
+        flaky_cls["status"] = "NO_DATA"
+        flaky_cls["evidence_status"] = "INSUFFICIENT_HISTORY"
+        flaky_cls["quarantine"] = False
     flaky_cls["telemetry_matches"] = telemetry_matches
     return {
         "error_fingerprint": fingerprint,
+        "evidence_status": flaky_cls["evidence_status"],
         "cache_solution": cache_sol,
         "known_failed_fixes": failed_fixes,
         "flaky_classification": flaky_cls,
@@ -957,7 +1003,11 @@ def record_solo_swarm_event(
     Records a lifecycle event to the hash-chained QaEventStream.
     Safely falls back if stream recording is unavailable.
     """
-    target_stream = stream_path or DEFAULT_EVENT_STREAM_PATH
+    target_stream = stream_path or (
+        os.path.join(repo_root, "reports", "solo_swarm_event_stream.jsonl")
+        if repo_root
+        else DEFAULT_EVENT_STREAM_PATH
+    )
     try:
         os.makedirs(os.path.dirname(os.path.abspath(target_stream)), exist_ok=True)
         es = QaEventStream(repo_root=repo_root or _REPO_ROOT)
@@ -2111,6 +2161,173 @@ def certify_mutation_phase(
     return result
 
 
+def _validate_local_openapi_yaml(abs_spec: str) -> Dict[str, Any]:
+    """Runs a bounded read-only subprocess validation on a local OpenAPI YAML/JSON file."""
+    validator_code = (
+        "import json, sys; "
+        "p = sys.argv[1]; "
+        "txt = open(p, 'r', encoding='utf-8', errors='replace').read(); "
+        "data = None\n"
+        "try:\n"
+        "    data = json.loads(txt)\n"
+        "except ValueError:\n"
+        "    try:\n"
+        "        import yaml\n"
+        "        data = yaml.safe_load(txt)\n"
+        "    except ImportError:\n"
+        "        data = None\n"
+        "if isinstance(data, dict):\n"
+        "    ver = data.get('openapi') or data.get('swagger')\n"
+        "    paths = data.get('paths')\n"
+        "    ok = bool(ver) and isinstance(paths, dict) and len(paths) > 0\n"
+        "    print(json.dumps({'passed': ok, 'version': str(ver or ''), 'paths_count': len(paths) if isinstance(paths, dict) else 0}))\n"
+        "    sys.exit(0 if ok else 1)\n"
+        "lines = [ln for ln in txt.splitlines() if ln.strip() and not ln.strip().startswith('#')]\n"
+        "has_ver = any(ln.lstrip().startswith(('openapi:', 'swagger:')) for ln in lines)\n"
+        "has_paths = any(ln.strip() == 'paths:' for ln in lines)\n"
+        "has_route = any(ln.lstrip().startswith('/') and ':' in ln for ln in lines)\n"
+        "ok = has_ver and has_paths and has_route\n"
+        "print(json.dumps({'passed': ok, 'has_version': has_ver, 'has_paths': has_paths, 'has_route': has_route}))\n"
+        "sys.exit(0 if ok else 1)\n"
+    )
+    proc = subprocess.run(
+        [sys.executable, "-c", validator_code, abs_spec],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    return {
+        "tool": "openapi-local-validator (tools/api/_openapi_parser.py)",
+        "domain": "03-api-and-contracts",
+        "input_file": abs_spec,
+        "exit_code": int(proc.returncode),
+        "passed": proc.returncode == 0,
+        "evidence": (proc.stdout or proc.stderr or "").strip()[:400],
+    }
+
+
+def run_domain_verification_adapters(
+    target_files: Sequence[str],
+    repo_root: str,
+    task: str = "",
+    diff_text: str = "",
+) -> Dict[str, Any]:
+    """Runs read-only local domain verification adapters whose required inputs exist; keeps mutating/network/missing-input tools suggested only."""
+    from tools.core.skill_router import resolve_context_skills_and_tools
+
+    root = os.path.abspath(repo_root)
+    catalog_root = root if os.path.isfile(os.path.join(root, "skills_index.json")) else _MODULE_REPO_ROOT
+    ctx = resolve_context_skills_and_tools(
+        task=task,
+        target_files=list(target_files),
+        diff_text=diff_text,
+        repo_root=catalog_root,
+    )
+    matched_domains = ctx.get("matched_domains") or []
+    recommended_tools = ctx.get("recommended_tools") or []
+    if not matched_domains:
+        return {
+            "passed": True,
+            "context_routing": ctx,
+            "executed_adapters": [],
+            "suggested_tools": [],
+            "executed_count": 0,
+        }
+
+    abs_targets = [
+        (tf if os.path.isabs(tf) else os.path.join(root, tf))
+        for tf in target_files
+        if str(tf).strip()
+    ]
+    existing_targets = [p for p in abs_targets if os.path.isfile(p)]
+    executed: List[Dict[str, Any]] = []
+    suggested: List[Dict[str, Any]] = []
+    ran_api_validator = False
+
+    if "03-api-and-contracts" in matched_domains:
+        openapi_files = [
+            p
+            for p in existing_targets
+            if p.lower().endswith((".yaml", ".yml", ".json"))
+            and ("openapi" in os.path.basename(p).lower() or "swagger" in os.path.basename(p).lower() or "/api/" in p.replace("\\", "/").lower())
+        ]
+        for spec_file in openapi_files[:2]:
+            ran_api_validator = True
+            if spec_file.lower().endswith(".json"):
+                fuzzer_script = os.path.join(_MODULE_REPO_ROOT, "tools", "api", "api_fuzzer.py")
+                proc = subprocess.run(
+                    [sys.executable, fuzzer_script, "--spec", spec_file, "--mode", "passive", "--json"],
+                    cwd=root,
+                    capture_output=True,
+                    text=True,
+                    timeout=20,
+                    check=False,
+                )
+                executed.append(
+                    {
+                        "tool": "openapi-passive-audit (tools/api/api_fuzzer.py)",
+                        "domain": "03-api-and-contracts",
+                        "input_file": os.path.relpath(spec_file, root).replace("\\", "/"),
+                        "exit_code": int(proc.returncode),
+                        "passed": proc.returncode == 0,
+                        "evidence": (proc.stdout or proc.stderr or "").strip()[:400],
+                    }
+                )
+            else:
+                res_oa = _validate_local_openapi_yaml(spec_file)
+                res_oa["input_file"] = os.path.relpath(spec_file, root).replace("\\", "/")
+                executed.append(res_oa)
+        if not openapi_files:
+            suggested.append({"file": "tools/api/api_fuzzer.py", "reason": "missing_required_inputs"})
+
+    if "01-web-automation" in matched_domains:
+        code_files = [p for p in existing_targets if p.lower().endswith((".py", ".ts", ".js", ".groovy"))]
+        linter_script = os.path.join(_MODULE_REPO_ROOT, "tools", "lint", "infer_linter.py")
+        if code_files and os.path.isfile(linter_script):
+            proc = subprocess.run(
+                [sys.executable, linter_script, code_files[0], "--format", "json"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+            executed.append(
+                {
+                    "tool": "tools/lint/infer_linter.py",
+                    "domain": "01-web-automation",
+                    "input_file": os.path.relpath(code_files[0], root).replace("\\", "/"),
+                    "exit_code": int(proc.returncode),
+                    "passed": proc.returncode == 0,
+                    "evidence": (proc.stdout or proc.stderr or "").strip()[:400],
+                }
+            )
+
+    executed_files = {item["tool"] for item in executed}
+    for tool_meta in recommended_tools:
+        t_file = str(tool_meta.get("file", ""))
+        if not t_file or t_file in executed_files:
+            continue
+        if ran_api_validator and t_file == "tools/api/api_drift_sentinel.py":
+            suggested.append({"file": t_file, "reason": "missing_baseline_revision"})
+        elif "auto_heal" in t_file or "mutat" in t_file:
+            suggested.append({"file": t_file, "reason": "mutating_tool_suggested_only"})
+        elif "asvs" in t_file or "fuzzer" in t_file:
+            suggested.append({"file": t_file, "reason": "network_or_live_target_suggested_only"})
+        else:
+            suggested.append({"file": t_file, "reason": "suggested_by_domain_router"})
+
+    overall_passed = all(bool(item.get("passed")) for item in executed)
+    return {
+        "passed": overall_passed,
+        "context_routing": ctx,
+        "executed_adapters": executed,
+        "suggested_tools": suggested,
+        "executed_count": len(executed),
+    }
+
+
 def certify_purple_phase(
     target: str = "uncommitted",
     target_file: str = "",
@@ -2315,6 +2532,20 @@ def certify_purple_phase(
             "error_code": sem_res.error_code,
         }
 
+    domain_tool_evidence = run_domain_verification_adapters(
+        targets_to_audit,
+        repo_root=root,
+        diff_text=diff_text,
+    )
+    if not domain_tool_evidence.get("passed", True):
+        for adp in domain_tool_evidence.get("executed_adapters", []):
+            if not adp.get("passed", True):
+                findings.append({
+                    "severity": "Must fix",
+                    "message": f"Domain validator '{adp.get('tool')}' failed on '{adp.get('input_file')}' (exit={adp.get('exit_code')})",
+                })
+        review_status = "MUST_FIX_DETECTED"
+
     passed = (review_status == "CLEAN") and (spec_review is None or spec_review.get("passed", True))
     verdict = "CERTIFIED_PURPLE" if passed else "PURPLE_AUDIT_WARNINGS"
 
@@ -2337,6 +2568,7 @@ def certify_purple_phase(
     receipt_payload = {
         "cross_model_pairing": cross_model_pairing,
         "cross_llm_audit": cross_llm_audit,
+        "domain_tool_evidence": domain_tool_evidence,
         "status": verdict,
         "certified_at": datetime.now(timezone.utc).isoformat(),
         "target_scope": target,
@@ -2395,6 +2627,7 @@ def certify_purple_phase(
         "submit_review": submit_review,
         "cross_model_pairing": cross_model_pairing,
         "cross_llm_audit": cross_llm_audit,
+        "domain_tool_evidence": domain_tool_evidence,
         "receipt_file": out_receipt,
         "message": (
             "✅ Purple Phase Certified: Zero must-fix code review defects & clean specification."
@@ -3126,6 +3359,124 @@ def select_best_repair_trajectory(
     )
 
 
+def _git_toplevel(start_dir: str) -> Optional[str]:
+    """Returns git worktree top-level directory for start_dir, or None if not in a git repo."""
+    if not start_dir or not os.path.isdir(start_dir):
+        return None
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=start_dir,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if proc.returncode == 0 and proc.stdout.strip():
+        top = os.path.realpath(proc.stdout.strip())
+        if os.path.isdir(top):
+            return top
+    return None
+
+
+def resolve_client_git_root(
+    cwd: Optional[str] = None,
+    plan_path: Optional[str] = None,
+) -> Tuple[Optional[str], Optional[str]]:
+    """Resolves target client Git root from invocation CWD (including subdirs and linked worktrees)."""
+    start_dir = os.path.abspath(cwd or os.getcwd())
+    top = _git_toplevel(start_dir)
+    if top:
+        return top, None
+    if plan_path and str(plan_path).strip():
+        cand = os.path.abspath(plan_path.strip())
+        if os.path.isfile(cand):
+            plan_top = _git_toplevel(os.path.dirname(cand))
+            if plan_top:
+                return plan_top, None
+    return (
+        None,
+        f"Unable to resolve client Git repository root from '{start_dir}' "
+        f"(outside Git repo and plan_path '{plan_path or ''}' is missing or ambiguous).",
+    )
+
+
+def _run_from_plan_cli(
+    args: Any,
+    client_root: Optional[str],
+    client_root_err: Optional[str],
+    manual_profile: bool,
+) -> Tuple[int, Dict[str, Any]]:
+    """Executes the --from-plan bridge CLI path and prints human summary unless --json is set."""
+    from tools.design.dag_self_healer import capture_workspace_baseline
+    from tools.orchestration.plan_dag_bridge import SoloPhaseCallbacks, execute_plan_via_solo
+
+    if client_root is None:
+        err_msg = client_root_err or "Unable to resolve client Git repository root for --from-plan."
+        if not args.json:
+            print(f"\n❌ Plan Execution Error: {err_msg}\n")
+        return 1, {"status": "ERROR", "passed": False, "error": err_msg}
+
+    effective_sandbox = "host" if getattr(args, "no_sandbox", False) else getattr(args, "sandbox", "worktree")
+    effective_strict_red = True if getattr(args, "strict_red", False) else (not bool(getattr(args, "allow_replay", False)))
+    effective_root = client_root
+    cfg_rounds, cfg_repair_cmd = _resolve_workflow_repair_defaults(effective_root)
+    cli_rounds = getattr(args, "max_repair_rounds", None)
+    eff_repair_rounds = min(2, max(0, int(cli_rounds))) if cli_rounds is not None else cfg_rounds
+    eff_repair_cmd = str(getattr(args, "repair_cmd", "") or "").strip() or cfg_repair_cmd
+    eff_repair_hook = _make_cli_repair_hook(eff_repair_cmd, effective_root) if eff_repair_cmd else None
+    try:
+        ws_baseline = capture_workspace_baseline(effective_root)
+    except RuntimeError:
+        ws_baseline = None
+    try:
+        plan_summary = execute_plan_via_solo(
+            plan_path=args.from_plan,
+            repo_root=effective_root,
+            milestone_filter=getattr(args, "milestone", "") or None,
+            decision_log_path=getattr(args, "decision_log", "decisions.tsv") or "decisions.tsv",
+            sandbox_mode=effective_sandbox,
+            recertify_red=bool(getattr(args, "recertify_red", False)),
+            strict_red=effective_strict_red,
+            diff_only_mutation=not bool(getattr(args, "full_file", False)),
+            auto_review=not bool(getattr(args, "no_review", False)),
+            max_repair_rounds=eff_repair_rounds,
+            repair_callback=eff_repair_hook,
+            profile="manual" if manual_profile else "auto",
+            workspace_baseline=ws_baseline,
+            phase_callbacks=SoloPhaseCallbacks(
+                certify_red_phase=certify_red_phase,
+                certify_green_phase=certify_green_phase,
+                certify_mutation_phase=certify_mutation_phase,
+                certify_purple_phase=certify_purple_phase,
+                resolve_test_adapter=resolve_test_adapter,
+            ),
+        )
+    except (FileNotFoundError, ValueError) as exc:
+        if not args.json:
+            print(f"\n❌ Plan Execution Error: {exc}\n")
+        return 1, {"status": "ERROR", "passed": False, "error": str(exc)}
+
+    rc = 0 if plan_summary.passed else 1
+    if not args.json:
+        print("\n======================================================================")
+        print("   CLOSED-LOOP PLAN-TO-SOLO EXECUTION BRIDGE (--from-plan)")
+        print("======================================================================")
+        print(f"  Plan Path        : {plan_summary.plan_path}")
+        print(f"  Status           : {'PASSED' if plan_summary.passed else 'HALTED'}")
+        print(f"  Milestones       : {plan_summary.milestones_passed}/{plan_summary.milestones_total} passed")
+        if plan_summary.halted_at_node:
+            print(f"  Halted At Node   : {plan_summary.halted_at_node}")
+        if plan_summary.review_result:
+            rev = plan_summary.review_result
+            print(f"  Auto /review     : {rev.get('verdict')} (findings={rev.get('findings_count', 0)}, receipt={rev.get('receipt_path', 'N/A')})")
+        print(f"  Decision Log     : {plan_summary.decision_log_path}")
+        print("======================================================================\n")
+    return rc, plan_summary.to_dict()
+
+
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
@@ -3207,12 +3558,16 @@ def main() -> int:
             print("======================================================================\n")
 
     manual_profile = getattr(args, "profile", "code") == "manual"
+    if _REPO_ROOT != _MODULE_REPO_ROOT:
+        client_root, client_root_err = _REPO_ROOT, None
+    else:
+        client_root, client_root_err = resolve_client_git_root(
+            cwd=os.getcwd(),
+            plan_path=getattr(args, "from_plan", None),
+        )
     cwd_abs = os.path.abspath(os.getcwd())
-    manual_root = (
-        cwd_abs
-        if os.path.exists(os.path.join(cwd_abs, ".git"))
-        else _REPO_ROOT
-    )
+    active_repo_root = client_root or (cwd_abs if os.path.exists(os.path.join(cwd_abs, ".git")) else _REPO_ROOT)
+    manual_root = active_repo_root
 
     if args.red:
         if manual_profile:
@@ -3385,6 +3740,7 @@ def main() -> int:
                 threshold=args.threshold,
                 timeout=args.timeout,
                 diff_only=diff_only,
+                repo_root=active_repo_root,
                 mutation_scope="full" if args.full_file else "diff_only",
                 event_stream_path=args.event_stream or None,
                 receipt_path=args.receipt_path if args.receipt_path != DEFAULT_RECEIPT_PATH else None,
@@ -3436,7 +3792,7 @@ def main() -> int:
                 target="uncommitted",
                 target_file=args.target,
                 receipt_path=args.receipt_path if args.receipt_path != DEFAULT_RECEIPT_PATH else None,
-                repo_root=_REPO_ROOT,
+                repo_root=active_repo_root,
                 event_stream_path=args.event_stream or None,
                 oracle_cmd=args.oracle_cmd,
                 cross_llm=bool(getattr(args, "cross_llm", False)),
@@ -3670,60 +4026,15 @@ def main() -> int:
                 print("======================================================================\n")
 
     if args.from_plan:
-        from tools.orchestration.plan_dag_bridge import SoloPhaseCallbacks, execute_plan_via_solo
-
-        effective_sandbox = "host" if getattr(args, "no_sandbox", False) else getattr(args, "sandbox", "worktree")
-        effective_strict_red = True if getattr(args, "strict_red", False) else (not bool(getattr(args, "allow_replay", False)))
-        effective_root = manual_root if manual_profile else _REPO_ROOT
-        cfg_rounds, cfg_repair_cmd = _resolve_workflow_repair_defaults(effective_root)
-        cli_rounds = getattr(args, "max_repair_rounds", None)
-        eff_repair_rounds = max(0, int(cli_rounds)) if cli_rounds is not None else cfg_rounds
-        eff_repair_cmd = str(getattr(args, "repair_cmd", "") or "").strip() or cfg_repair_cmd
-        eff_repair_hook = _make_cli_repair_hook(eff_repair_cmd, effective_root) if eff_repair_cmd else None
-        try:
-            plan_summary = execute_plan_via_solo(
-                plan_path=args.from_plan,
-                repo_root=effective_root,
-                milestone_filter=getattr(args, "milestone", "") or None,
-                decision_log_path=getattr(args, "decision_log", "decisions.tsv") or "decisions.tsv",
-                sandbox_mode=effective_sandbox,
-                recertify_red=bool(getattr(args, "recertify_red", False)),
-                strict_red=effective_strict_red,
-                diff_only_mutation=not bool(getattr(args, "full_file", False)),
-                auto_review=not bool(getattr(args, "no_review", False)),
-                max_repair_rounds=eff_repair_rounds,
-                repair_callback=eff_repair_hook,
-                profile="manual" if manual_profile else "auto",
-                phase_callbacks=SoloPhaseCallbacks(
-                    certify_red_phase=certify_red_phase,
-                    certify_green_phase=certify_green_phase,
-                    certify_mutation_phase=certify_mutation_phase,
-                    certify_purple_phase=certify_purple_phase,
-                    resolve_test_adapter=resolve_test_adapter,
-                ),
-            )
-            results["plan_execution"] = plan_summary.to_dict()
-            if not plan_summary.passed:
-                exit_code = 1
-            if not args.json:
-                print("\n======================================================================")
-                print("   CLOSED-LOOP PLAN-TO-SOLO EXECUTION BRIDGE (--from-plan)")
-                print("======================================================================")
-                print(f"  Plan Path        : {plan_summary.plan_path}")
-                print(f"  Status           : {'PASSED' if plan_summary.passed else 'HALTED'}")
-                print(f"  Milestones       : {plan_summary.milestones_passed}/{plan_summary.milestones_total} passed")
-                if plan_summary.halted_at_node:
-                    print(f"  Halted At Node   : {plan_summary.halted_at_node}")
-                if plan_summary.review_result:
-                    rev = plan_summary.review_result
-                    print(f"  Auto /review     : {rev.get('verdict')} (findings={rev.get('findings_count', 0)}, receipt={rev.get('receipt_path', 'N/A')})")
-                print(f"  Decision Log     : {plan_summary.decision_log_path}")
-                print("======================================================================\n")
-        except (FileNotFoundError, ValueError) as exc:
-            results["plan_execution"] = {"status": "ERROR", "passed": False, "error": str(exc)}
+        plan_rc, plan_payload = _run_from_plan_cli(
+            args=args,
+            client_root=client_root,
+            client_root_err=client_root_err,
+            manual_profile=manual_profile,
+        )
+        results["plan_execution"] = plan_payload
+        if plan_rc != 0:
             exit_code = 1
-            if not args.json:
-                print(f"\n❌ Plan Execution Error: {exc}\n")
 
     if args.json:
         print(json.dumps(results, indent=2))

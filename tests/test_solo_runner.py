@@ -5,6 +5,7 @@
 # Author: Thế Vị (@TeeVee98) | MIT License
 
 import os
+from pathlib import Path
 import sys
 import json
 import tempfile
@@ -2497,6 +2498,92 @@ class TestStandalonePurpleAutoReview:
             assert ok_hook is not None and ok_hook(1, {"verdict": "CHANGES_REQUESTED", "findings_count": 1}) is True
             fail_hook = sr._make_cli_repair_hook(f"{sys.executable} -c 'import sys; sys.exit(1)'", td)
             assert fail_hook is not None and fail_hook(1, {"verdict": "CHANGES_REQUESTED", "findings_count": 1}) is False
+
+
+def test_m8_green_triage_evidence_flaky_id_binding_and_debug_malformed_xml(tmp_path: Path, monkeypatch) -> None:
+    """M8 Red/Green: Green triage avoids premature DETERMINISTIC_FAIL, binds flaky telemetry by test_id, trips on 3rd fail, and /debug rejects bad XML."""
+    import subprocess
+    from tools.core import cache_resolver
+    import tools.orchestration.solo_runner as sr
+
+    # 1. Single failure with empty or ANSI/NUL output yields INSUFFICIENT_HISTORY/NO_DATA (never DETERMINISTIC_FAIL)
+    monkeypatch.setattr(cache_resolver, "get_flaky_telemetry", lambda **_kw: [])
+    t_empty = sr._build_green_failure_triage("pytest", "pytest tests/test_alpha.py", "")
+    assert str(t_empty["error_fingerprint"]).startswith("fp_")
+    assert t_empty["flaky_classification"]["status"] in ("INSUFFICIENT_HISTORY", "NO_DATA")
+    assert t_empty["flaky_classification"]["quarantine"] is False
+
+    t_ansi = sr._build_green_failure_triage(
+        "pytest",
+        "pytest tests/test_alpha.py",
+        "\x1b[31mFAILED tests/test_alpha.py::test_x\x1b[0m\x00\nAssertionError: 1 != 2",
+    )
+    assert str(t_ansi["error_fingerprint"]).startswith("fp_")
+    assert "\x00" not in t_ansi["error_fingerprint"]
+    assert t_ansi["flaky_classification"]["status"] in ("INSUFFICIENT_HISTORY", "NO_DATA")
+
+    # 2. Flaky telemetry binds strictly to matching test_id (unrelated test must not trigger quarantine)
+    monkeypatch.setattr(
+        cache_resolver,
+        "get_flaky_telemetry",
+        lambda **_kw: [{"test_id": "tests/test_unrelated.py::test_flaky", "flaky_ratio": 0.5, "total_runs": 4}],
+    )
+    t_unrel = sr._build_green_failure_triage("pytest", "pytest tests/test_alpha.py", "FAILED tests/test_alpha.py::test_x")
+    assert t_unrel["flaky_classification"]["quarantine"] is False
+    assert t_unrel["flaky_classification"]["telemetry_matches"] == []
+
+    monkeypatch.setattr(
+        cache_resolver,
+        "get_flaky_telemetry",
+        lambda **_kw: [{"test_id": "tests/test_alpha.py::test_x", "flaky_ratio": 0.5, "total_runs": 4}],
+    )
+    t_match = sr._build_green_failure_triage("pytest", "pytest tests/test_alpha.py", "FAILED tests/test_alpha.py::test_x")
+    assert t_match["flaky_classification"]["status"] == "FLAKY_HISTORY_FOUND"
+    assert t_match["flaky_classification"]["quarantine"] is True
+    assert len(t_match["flaky_classification"]["telemetry_matches"]) == 1
+
+    # 3. Green breaker trips on 3rd attempt after 2 failures (empty/ANSI output fixture)
+    repo = tmp_path / "m8_breaker"
+    (repo / "tests").mkdir(parents=True)
+    subprocess.run(["git", "init"], cwd=str(repo), capture_output=True, check=True)
+    subprocess.run(["git", "config", "user.name", "Tester"], cwd=str(repo), capture_output=True, check=True)
+    subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=str(repo), capture_output=True, check=True)
+    (repo / "tests" / "test_ansi.py").write_text(
+        "import sys\ndef test_ansi_fail():\n    sys.stdout.write('\\x1b[31mboom\\x1b[0m\\x00')\n    val = 1 + 1\n    assert val == 3\n",
+        encoding="utf-8",
+    )
+    subprocess.run(["git", "add", "."], cwd=str(repo), capture_output=True, check=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=str(repo), capture_output=True, check=True)
+
+    rcpt = repo / "reports" / "M8_red.json"
+    t_cmd = f"{sys.executable} -m pytest tests/test_ansi.py -q"
+    red_r = sr.certify_red_phase(test_cmd=t_cmd, receipt_path=str(rcpt), cwd=str(repo), target_files=[])
+    assert red_r["passed"] is True
+
+    breaker = sr.LocatorRetryCircuitBreaker(max_failures=2, state_file=str(repo / "breaker_state.json"))
+    g1 = sr.certify_green_phase(test_cmd=t_cmd, receipt_path=str(rcpt), cwd=str(repo), sandbox_mode="host", circuit_breaker=breaker)
+    assert g1["status"] == "GREEN_FAILED"
+    g2 = sr.certify_green_phase(test_cmd=t_cmd, receipt_path=str(rcpt), cwd=str(repo), sandbox_mode="host", circuit_breaker=breaker)
+    assert g2["status"] == "GREEN_FAILED"
+    g3 = sr.certify_green_phase(test_cmd=t_cmd, receipt_path=str(rcpt), cwd=str(repo), sandbox_mode="host", circuit_breaker=breaker)
+    assert g3["status"] == "CIRCUIT_BREAKER_OPEN"
+
+    # 4. /debug CLI with malformed JUnit XML fails closed and never reports CLEAN_NO_FAILURES
+    bad_xml = tmp_path / "broken_junit.xml"
+    bad_xml.write_text("<testsuite><testcase><unclosed", encoding="utf-8")
+    wf_cli = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools", "orchestration", "workflow_cli.py")
+    dbg_proc = subprocess.run(
+        [sys.executable, wf_cli, "debug", "--target-dir", str(tmp_path), "--junit", str(bad_xml), "--json"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert dbg_proc.returncode != 0
+    dbg_json = json.loads(dbg_proc.stdout)
+    assert dbg_json["passed"] is False
+    assert dbg_json["status"] != "CLEAN_NO_FAILURES"
+    assert dbg_json.get("junit_parse_error")
+
 
 
 

@@ -24,7 +24,7 @@ import os
 from pathlib import Path
 import re
 import sys
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from urllib.parse import quote
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -877,6 +877,7 @@ class WorkflowResearchCueDTO:
     local_learnings_count: int
     reason: str
     suggested_queries: Tuple[str, ...] = ()
+    external_research_status: str = "PENDING_EXTERNAL_RESEARCH"
 
 
 _EXTERNAL_RESEARCH_KEYWORDS = (
@@ -906,6 +907,7 @@ def evaluate_external_research_cue(task: str, local_learnings_count: int) -> Wor
             local_learnings_count=int(local_learnings_count),
             reason="Local codebase and documentation chunks produced sufficient evidence.",
             suggested_queries=(),
+            external_research_status="LOCAL_SUFFICIENT",
         )
     matched = [kw for kw in _EXTERNAL_RESEARCH_KEYWORDS if kw in lowered]
     if matched or not clean_task:
@@ -919,12 +921,14 @@ def evaluate_external_research_cue(task: str, local_learnings_count: int) -> Wor
             local_learnings_count=0,
             reason=f"Local research yielded 0 learnings and task references external terms ({', '.join(matched) or 'external dependency'}).",
             suggested_queries=queries,
+            external_research_status="PENDING_EXTERNAL_RESEARCH",
         )
     return WorkflowResearchCueDTO(
         external_research_recommended=True,
         local_learnings_count=0,
         reason="Local research yielded 0 learnings; consider targeted web/doc lookup if external behavior is assumed.",
         suggested_queries=(f"{clean_task[:120]} documentation",),
+        external_research_status="PENDING_EXTERNAL_RESEARCH",
     )
 
 
@@ -971,6 +975,7 @@ def run_pre_plan_research(
             "verified_citations": storm_res.verified_citations,
             "report": storm_res.report,
         },
+        "external_research_status": research_cue.external_research_status,
         "research_cue": asdict(research_cue),
     }
 
@@ -1004,8 +1009,10 @@ def _format_pre_plan_research_block(research_brief: Dict[str, Any]) -> str:
     ]
     if cue.get("external_research_recommended"):
         cue_queries = "; ".join(str(q) for q in (cue.get("suggested_queries") or [])[:3])
+        cue_status = str(cue.get("external_research_status", "PENDING_EXTERNAL_RESEARCH"))
         lines.append(
-            f"- **External Research Cue:** recommended (`{cue.get('reason', 'local evidence empty')}`"
+            f"- **External Research Cue:** pending (`status={cue_status}`; "
+            f"{cue.get('reason', 'local evidence empty')}"
             + (f"; queries: {cue_queries}" if cue_queries else "")
             + ")"
         )
@@ -1524,13 +1531,64 @@ def _derive_task_contract_names(task: str) -> Tuple[str, str, str, str, str]:
     )
 
 
+def _resolve_plan_context_routing(
+    task: str,
+    target_files: Sequence[str],
+    repo_root: str,
+    profile: str = "code",
+    diff_text: str = "",
+) -> Dict[str, Any]:
+    """Resolves domain skill/tool routing with catalog fallback, signal_sources, and profile."""
+    catalog_root = (
+        repo_root
+        if os.path.isfile(os.path.join(repo_root, "skills_index.json"))
+        else _REPO_ROOT
+    )
+    routing = resolve_context_skills_and_tools(
+        task=task,
+        target_files=list(target_files),
+        diff_text=diff_text,
+        repo_root=catalog_root,
+    )
+    signal_sources: List[str] = []
+    if any(str(f).strip() for f in target_files):
+        file_only = resolve_context_skills_and_tools(
+            task="", target_files=list(target_files), diff_text="", repo_root=catalog_root
+        )
+        if file_only.get("matched_domains"):
+            signal_sources.append("files")
+    if str(task or "").strip():
+        task_only = resolve_context_skills_and_tools(
+            task=task, target_files=[], diff_text="", repo_root=catalog_root
+        )
+        if task_only.get("matched_domains"):
+            signal_sources.append("task")
+    if str(diff_text or "").strip():
+        diff_only = resolve_context_skills_and_tools(
+            task="", target_files=[], diff_text=diff_text, repo_root=catalog_root
+        )
+        if diff_only.get("matched_domains"):
+            signal_sources.append("diff")
+    if routing.get("matched_domains") and not signal_sources:
+        signal_sources.append("combined")
+    routing["signal_sources"] = signal_sources
+    routing["profile"] = profile
+    return routing
+
+
 def _format_context_routing_block(context_routing: Dict[str, Any]) -> str:
     """Formats concise domain skill and TOOL_CATALOG pass-gate suggestions only when domains match."""
     skills = context_routing.get("recommended_skills") or []
     tools = context_routing.get("recommended_tools") or []
-    if not skills and not tools:
+    domains = context_routing.get("matched_domains") or []
+    if not skills and not tools and not domains:
         return ""
-    lines = ["\n### Domain Skills & Suggested Gates"]
+    sig_srcs = ", ".join(context_routing.get("signal_sources") or []) or "none"
+    prof = str(context_routing.get("profile", "code"))
+    lines = [
+        "\n### Domain Skills & Suggested Gates",
+        f"- **Matched Domains:** {', '.join(domains) or 'none'} | **Signal Sources:** `{sig_srcs}` | **Profile:** `{prof}`",
+    ]
     for sk in skills:
         lines.append(f"- **Skill:** `{sk.get('id', '')}` (`{sk.get('path', '')}`) — {sk.get('summary', '')}")
     for tl in tools:
@@ -1824,10 +1882,11 @@ def scaffold_super_plan(
         else run_pre_plan_research(task, target_files=list(target_files), repo_root=effective_root)
     )
     research_block = _format_pre_plan_research_block(active_research)
-    context_routing = resolve_context_skills_and_tools(
+    context_routing = _resolve_plan_context_routing(
         task=task,
         target_files=list(target_files),
         repo_root=effective_root,
+        profile=profile,
     )
     context_routing_block = _format_context_routing_block(context_routing)
     input_dto, result_dto, integration_dto, entry_fn, task_snake = _derive_task_contract_names(task)
@@ -2376,6 +2435,12 @@ def run_super_plan_pipeline(
         task, target_files, repo_root=effective_root, profile=profile, host=host
     )
     chosen_tier = tier or computed_tier
+    context_routing = _resolve_plan_context_routing(
+        task=task,
+        target_files=list(target_files),
+        repo_root=effective_root,
+        profile=profile,
+    )
     route_payload = {
         "task": task,
         "profile": profile,
@@ -2383,6 +2448,7 @@ def run_super_plan_pipeline(
         "tier": chosen_tier.value,
         "computed_tier": computed_tier.value,
         "risk_score": metric.risk_score,
+        "context_routing": context_routing,
         "metrics": asdict(metric),
     }
     route_path = _write_stage_json(os.path.join(stage_dir, "01_route.json"), route_payload)
@@ -2479,6 +2545,7 @@ def run_super_plan_pipeline(
         "tier": chosen_tier.value,
         "execution_mode": execution_mode,
         "plan_path": resolved_plan_path,
+        "context_routing": context_routing,
         "tournament": (
             {
                 "selected_branch": tournament_eval["selected_branch"],
@@ -2591,6 +2658,8 @@ def run_super_plan_pipeline(
         "lifecycle_state": final_lifecycle,
         "stage_transitions": stage_transitions,
         "plan_path": resolved_plan_path,
+        "context_routing": context_routing,
+        "external_research_status": research_payload.get("external_research_status", "PENDING_EXTERNAL_RESEARCH"),
         "research": research_payload,
         "tournament": (
             {
@@ -2746,10 +2815,11 @@ def _cli_handle_route(args: argparse.Namespace) -> int:
     concurrency = inspect_workspace_concurrency(target_root, task=args.task)
     clean_topic = " ".join((args.task or "").splitlines()).strip() or "Planning Task"
     novelty_check = asdict(NoveltyCheckedIdeaGenerator(archive=Path(target_root) / "docs" / "adr").evaluate(clean_topic))
-    context_routing = resolve_context_skills_and_tools(
+    context_routing = _resolve_plan_context_routing(
         task=args.task,
         target_files=list(args.files or []),
         repo_root=target_root,
+        profile=profile,
     )
     if args.json:
         print(json.dumps({

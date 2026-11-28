@@ -215,7 +215,19 @@ def _has_credentials_for_spec(spec: ModelSpecDTO) -> bool:
     return spec.provider == ProviderFamily.LOCAL_OPENAI or bool(os.environ.get(spec.auth_env_var, "").strip())
 
 
+def is_offline_mode(offline: bool = False) -> bool:
+    """Returns True when explicit offline mode or AGENT_QA_OFFLINE / SYNAPSE_OFFLINE env vars forbid network sockets."""
+    if offline:
+        return True
+    for var in ("AGENT_QA_OFFLINE", "SYNAPSE_OFFLINE"):
+        if os.environ.get(var, "").strip().lower() in ("1", "true", "yes"):
+            return True
+    return False
+
+
 def _is_gateway_enabled(explicit_flag: bool) -> bool:
+    if is_offline_mode():
+        return False
     env_val = os.environ.get("SYNAPSE_GATEWAY_ENABLED", "").strip().lower()
     return explicit_flag or env_val in ("1", "true", "yes")
 
@@ -280,6 +292,17 @@ def execute_stdlib_gateway_call(
             http_status=0,
             failover_attempts=0,
             error_code="EMPTY_USER_PROMPT",
+        )
+
+    if is_offline_mode():
+        return StdlibGatewayResponseDTO(
+            success=False,
+            provider="none",
+            model_id=request.model_id,
+            content="",
+            http_status=0,
+            failover_attempts=0,
+            error_code="OFFLINE_MODE_ACTIVE",
         )
 
     if not _is_gateway_enabled(request.network_opt_in):
@@ -502,6 +525,8 @@ def stream_stdlib_gateway_call(
     """Executes opt-in stdlib SSE streaming + normalized tool-calling over urllib.request, truncating at stop sequences."""
     if not str(user_prompt or "").strip():
         return [GatewayStreamChunkDTO(delta_text="", done=True, error_code="EMPTY_USER_PROMPT")]
+    if is_offline_mode():
+        return [GatewayStreamChunkDTO(delta_text="", done=True, error_code="OFFLINE_MODE_ACTIVE")]
     if not _is_gateway_enabled(network_opt_in):
         return [GatewayStreamChunkDTO(delta_text="", done=True, error_code="GATEWAY_OPT_IN_REQUIRED")]
 

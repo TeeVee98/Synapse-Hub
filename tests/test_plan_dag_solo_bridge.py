@@ -992,5 +992,230 @@ class TestPlanDagSoloBridge(unittest.TestCase):
             self.assertEqual(summary.repair_receipt["rounds_executed"], 1)
 
 
+class TestM1WorkspaceBaselineOwnershipAndRollback(unittest.TestCase):
+    """M1 4-Scenario Verification: WorkspaceBaseline ownership, pre-existing dirty preservation & conflict abort."""
+
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.mkdtemp()
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    @staticmethod
+    def _sha256(path: str) -> str:
+        import hashlib
+
+        with open(path, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest()
+
+    def _create_dirty_fixture_repo(self) -> tuple[str, str, dict[str, str]]:
+        repo_dir = tempfile.mkdtemp(dir=self.temp_dir)
+        subprocess.run(["git", "init"], cwd=repo_dir, capture_output=True, check=True)
+        subprocess.run(["git", "config", "user.name", "Tester"], cwd=repo_dir, capture_output=True, check=True)
+        subprocess.run(["git", "config", "user.email", "tester@example.com"], cwd=repo_dir, capture_output=True, check=True)
+        os.makedirs(os.path.join(repo_dir, "tests"), exist_ok=True)
+
+        # Committed files for M1, M2, and pre-existing dirty user work
+        with open(os.path.join(repo_dir, "mod_a.py"), "w", encoding="utf-8") as fh:
+            fh.write("def add_one(x: int) -> int:\n    return x + 1\n")
+        with open(os.path.join(repo_dir, "tests", "test_mod_a.py"), "w", encoding="utf-8") as fh:
+            fh.write(
+                "from mod_a import add_one\n"
+                "def test_pos(): assert add_one(1) == 2\n"
+                "def test_neg(): assert add_one(-1) == 0\n"
+                "def test_bnd(): assert add_one(0) == 1\n"
+                "def test_res(): assert add_one(2) == 3\n"
+            )
+        with open(os.path.join(repo_dir, "mod_b.py"), "w", encoding="utf-8") as fh:
+            fh.write("from mod_a import add_one\ndef add_two(x: int) -> int:\n    return add_one(x) + 1\n")
+        with open(os.path.join(repo_dir, "tests", "test_mod_b.py"), "w", encoding="utf-8") as fh:
+            fh.write(
+                "from mod_b import add_two\n"
+                "def test_pos(): assert add_two(1) == 3\n"
+                "def test_neg(): assert add_two(-1) == 1\n"
+                "def test_bnd(): assert add_two(0) == 2\n"
+                "def test_res(): assert add_two(2) == 4\n"
+            )
+        with open(os.path.join(repo_dir, "user_staged.py"), "w", encoding="utf-8") as fh:
+            fh.write("STAGED = 'v0'\n")
+        with open(os.path.join(repo_dir, "user_tracked.py"), "w", encoding="utf-8") as fh:
+            fh.write("TRACKED = 'v0'\n")
+        with open(os.path.join(repo_dir, "other_unauth.py"), "w", encoding="utf-8") as fh:
+            fh.write("AUTH = True\n")
+
+        plan_path = os.path.join(repo_dir, "plan_m1.md")
+        with open(plan_path, "w", encoding="utf-8") as fh:
+            fh.write(
+                "# Plan: M1 Ownership\n\n"
+                "## 3. Atomic Milestones\n\n"
+                "### Milestone 1: Mod A\n"
+                "- **Node ID:** `M1` | **depends_on:** `[]`\n"
+                "- **Compute Tier:** `[Model: Reasoning | Thinking: High]`\n"
+                "- **Write Set:** `['mod_a.py', 'tests/test_mod_a.py']`\n"
+                "- **Rollback Hook:** `git diff -- mod_a.py tests/test_mod_a.py`\n"
+                f"- **Pass Gate:** `{sys.executable} -m pytest tests/test_mod_a.py -q`\n\n"
+                "### Milestone 2: Mod B\n"
+                "- **Node ID:** `M2` | **depends_on:** `[M1]`\n"
+                "- **Compute Tier:** `[Model: Reasoning | Thinking: High]`\n"
+                "- **Write Set:** `['mod_b.py', 'tests/test_mod_b.py']`\n"
+                "- **Rollback Hook:** `git diff -- mod_b.py tests/test_mod_b.py`\n"
+                f"- **Pass Gate:** `{sys.executable} -m pytest tests/test_mod_b.py -q`\n"
+            )
+        subprocess.run(["git", "add", "."], cwd=repo_dir, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "baseline"], cwd=repo_dir, capture_output=True, check=True)
+
+        # Pre-existing user dirty files: 1 staged, 1 tracked-modified, 1 untracked
+        staged_p = os.path.join(repo_dir, "user_staged.py")
+        tracked_p = os.path.join(repo_dir, "user_tracked.py")
+        untracked_p = os.path.join(repo_dir, "user_untracked.py")
+        with open(staged_p, "w", encoding="utf-8") as fh:
+            fh.write("STAGED = 'user_wip_staged'\n")
+        subprocess.run(["git", "add", "user_staged.py"], cwd=repo_dir, capture_output=True, check=True)
+        with open(tracked_p, "w", encoding="utf-8") as fh:
+            fh.write("TRACKED = 'user_wip_unstaged'\n")
+        with open(untracked_p, "w", encoding="utf-8") as fh:
+            fh.write("UNTRACKED = 'user_wip_new'\n")
+
+        hashes = {
+            "user_staged.py": self._sha256(staged_p),
+            "user_tracked.py": self._sha256(tracked_p),
+            "user_untracked.py": self._sha256(untracked_p),
+        }
+        return repo_dir, plan_path, hashes
+
+    def test_m1_positive_dirty_workspace_preserves_user_files_and_runs_m1_m2(self) -> None:
+        """Positive: Pre-existing staged, tracked-modified, and untracked files survive M1->M2 untouched."""
+        from tools.design.dag_self_healer import capture_workspace_baseline
+        from tools.orchestration.plan_dag_bridge import SoloPhaseCallbacks, execute_plan_via_solo
+
+        repo_dir, plan_path, hashes = self._create_dirty_fixture_repo()
+        baseline = capture_workspace_baseline(repo_dir)
+        self.assertIn("user_staged.py", baseline.entries)
+        self.assertIn("user_tracked.py", baseline.entries)
+        self.assertIn("user_untracked.py", baseline.entries)
+
+        class _StubAdapter:
+            def execute(self, cmd, cwd=None):
+                if "test_mod_a" in str(cmd):
+                    with open(os.path.join(repo_dir, "mod_a.py"), "w", encoding="utf-8") as fh:
+                        fh.write("def add_one(x: int) -> int:\n    return x + 1  # m1 edit\n")
+                return 0, "ok"
+
+        def _mut_m1_edit(**_kw):
+            return {"status": "CERTIFIED_MUTATION", "passed": True, "total_generated": 1, "killed": 1, "survived": 0, "mutation_score": 100.0}
+
+        cb = SoloPhaseCallbacks(
+            certify_red_phase=lambda **_kw: {"passed": True},
+            certify_green_phase=lambda **_kw: {"status": "CERTIFIED_GREEN", "passed": True},
+            certify_mutation_phase=_mut_m1_edit,
+            certify_purple_phase=lambda **_kw: {"status": "CERTIFIED_PURPLE", "passed": True, "findings": []},
+            resolve_test_adapter=lambda *_a, **_kw: _StubAdapter(),
+        )
+        summary = execute_plan_via_solo(
+            plan_path=plan_path,
+            repo_root=repo_dir,
+            sandbox_mode="host",
+            auto_review=False,
+            phase_callbacks=cb,
+            workspace_baseline=baseline,
+        )
+        self.assertTrue(summary.passed, f"Expected M1->M2 pass on dirty workspace: {summary.to_dict()}")
+        self.assertEqual(summary.milestones_passed, 2)
+        self.assertIn("# m1 edit", open(os.path.join(repo_dir, "mod_a.py"), encoding="utf-8").read())
+        for rel, expected_sha in hashes.items():
+            full_p = os.path.join(repo_dir, rel)
+            self.assertTrue(os.path.isfile(full_p))
+            self.assertEqual(self._sha256(full_p), expected_sha)
+        st = subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=repo_dir, capture_output=True, text=True, check=True)
+        self.assertIn("M  user_staged.py", st.stdout)
+        self.assertIn(" M user_tracked.py", st.stdout)
+        self.assertIn("?? user_untracked.py", st.stdout)
+
+    def test_m1_negative_forced_scope_violation_preserves_preexisting_files_and_index(self) -> None:
+        """Negative: Forced post-baseline scope violation halts and preserves all 3 pre-existing dirty files."""
+        from tools.design.dag_self_healer import capture_workspace_baseline
+        from tools.orchestration.plan_dag_bridge import SoloPhaseCallbacks, execute_plan_via_solo
+
+        repo_dir, plan_path, hashes = self._create_dirty_fixture_repo()
+        baseline = capture_workspace_baseline(repo_dir)
+        # Simulate unauthorized post-baseline edit outside M1 write_set
+        with open(os.path.join(repo_dir, "other_unauth.py"), "w", encoding="utf-8") as fh:
+            fh.write("AUTH = False\n")
+
+        cb = SoloPhaseCallbacks(
+            certify_red_phase=lambda **_kw: {"passed": True},
+            certify_green_phase=lambda **_kw: {"status": "CERTIFIED_GREEN", "passed": True},
+            certify_mutation_phase=lambda **_kw: {"passed": True, "total_generated": 0, "killed": 0, "survived": 0, "mutation_score": 100.0},
+            certify_purple_phase=lambda **_kw: {"status": "CERTIFIED_PURPLE", "passed": True, "findings": []},
+            resolve_test_adapter=lambda *_a, **_kw: None,
+        )
+        summary = execute_plan_via_solo(
+            plan_path=plan_path,
+            repo_root=repo_dir,
+            sandbox_mode="host",
+            auto_review=False,
+            phase_callbacks=cb,
+            workspace_baseline=baseline,
+            session_owned_paths=["other_unauth.py"],
+        )
+        self.assertFalse(summary.passed)
+        self.assertEqual(summary.halted_at_node, "M1")
+        # Unauthorized session-owned file is rolled back, pre-existing 3 files stay byte-identical
+        self.assertEqual(open(os.path.join(repo_dir, "other_unauth.py"), encoding="utf-8").read(), "AUTH = True\n")
+        for rel, expected_sha in hashes.items():
+            full_p = os.path.join(repo_dir, rel)
+            self.assertTrue(os.path.isfile(full_p))
+            self.assertEqual(self._sha256(full_p), expected_sha)
+        st = subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=repo_dir, capture_output=True, text=True, check=True)
+        self.assertIn("M  user_staged.py", st.stdout)
+        self.assertIn(" M user_tracked.py", st.stdout)
+        self.assertIn("?? user_untracked.py", st.stdout)
+
+    def test_m1_boundary_missing_ownership_or_concurrent_edit_aborts_before_write(self) -> None:
+        """Boundary/Concurrency: Missing ownership or concurrent intervening edit halts rollback before any disk write."""
+        from tools.design.dag_self_healer import DAGNode, SelfHealingDAGExecutor, capture_workspace_baseline
+
+        repo_dir, _, hashes = self._create_dirty_fixture_repo()
+        baseline = capture_workspace_baseline(repo_dir)
+        node = DAGNode(node_id="M1", write_set=["user_tracked.py"])
+
+        # 1. Missing ownership proof when workspace_baseline is active
+        executor_no_owner = SelfHealingDAGExecutor(repo_root=repo_dir, workspace_baseline=baseline)
+        res_missing = executor_no_owner.safe_rollback(node, run_compensating_tx=False)
+        self.assertFalse(res_missing["verified_clean"])
+        self.assertTrue(res_missing.get("aborted_before_write"))
+        self.assertEqual(self._sha256(os.path.join(repo_dir, "user_tracked.py")), hashes["user_tracked.py"])
+
+        # 2. Concurrent intervening modification after baseline even if path was marked owned
+        tracked_p = os.path.join(repo_dir, "user_tracked.py")
+        with open(tracked_p, "w", encoding="utf-8") as fh:
+            fh.write("TRACKED = 'external_concurrent_edit'\n")
+        concurrent_sha = self._sha256(tracked_p)
+        executor_conflict = SelfHealingDAGExecutor(
+            repo_root=repo_dir,
+            workspace_baseline=baseline,
+            session_owned_paths=["user_tracked.py"],
+            expected_owned_hashes={"user_tracked.py": hashes["user_tracked.py"]},
+        )
+        res_conflict = executor_conflict.safe_rollback(node, run_compensating_tx=False)
+        self.assertFalse(res_conflict["verified_clean"])
+        self.assertTrue(res_conflict.get("aborted_before_write"))
+        self.assertEqual(self._sha256(tracked_p), concurrent_sha)
+
+    def test_m1_resilience_clean_baseline_and_nested_untracked_dir(self) -> None:
+        """CLI/Resilience: Baseline detects nested untracked files via -uall and handles clean repos."""
+        from tools.design.dag_self_healer import capture_workspace_baseline
+
+        repo_dir, _, _ = self._create_dirty_fixture_repo()
+        nested_dir = os.path.join(repo_dir, "nested_wip")
+        os.makedirs(nested_dir, exist_ok=True)
+        nested_file = os.path.join(nested_dir, "draft.txt")
+        with open(nested_file, "w", encoding="utf-8") as fh:
+            fh.write("draft\n")
+        baseline = capture_workspace_baseline(repo_dir)
+        self.assertIn("nested_wip/draft.txt", baseline.entries)
+        self.assertEqual(baseline.entries["nested_wip/draft.txt"].worktree_sha256, self._sha256(nested_file))
+
+
 if __name__ == "__main__":
     unittest.main()

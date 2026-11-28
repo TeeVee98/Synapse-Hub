@@ -591,3 +591,120 @@ def test_super_plan_context_domain_routing_integration() -> None:
         repo_root=str(repo_root),
     )
     assert "Domain Skills & Suggested Gates" not in plain_md
+
+
+def test_m12_domain_routing_plan_artifacts_openapi_validator_and_pending_research(tmp_path: Path) -> None:
+    """M12: Plan artifacts persist routing metadata; OpenAPI runs read-only validator; doc typos run 0 domain tools; empty local research stays pending."""
+    from tools.design.super_plan_engine import (
+        PlanningTier,
+        run_pre_plan_research,
+        run_super_plan_pipeline,
+    )
+    from tools.orchestration.solo_runner import certify_purple_phase, run_domain_verification_adapters
+
+    hub_root = Path(__file__).resolve().parents[1]
+
+    # 1. Zero local evidence with external OpenAPI/SDK term marks external research PENDING (never completed)
+    empty_repo = tmp_path / "empty_ext_repo"
+    empty_repo.mkdir(parents=True)
+    brief = run_pre_plan_research(
+        task="Integrate Stripe OAuth SDK with OpenAPI webhook signatures",
+        target_files=["src/billing_stub.py"],
+        repo_root=str(empty_repo),
+    )
+    assert brief["deep_research"]["learnings_count"] == 0
+    assert brief["research_cue"]["external_research_recommended"] is True
+    assert brief["external_research_status"] == "PENDING_EXTERNAL_RESEARCH"
+    assert brief["research_cue"]["external_research_status"] == "PENDING_EXTERNAL_RESEARCH"
+    assert len(brief["research_cue"]["suggested_queries"]) >= 1
+
+    # 2. run_super_plan_pipeline persists router domains, signal_sources, profile, and external_research_status
+    api_repo = tmp_path / "api_plan_repo"
+    _init_temp_git_repo(
+        api_repo,
+        {
+            "api/openapi.yaml": (
+                "openapi: 3.0.3\n"
+                "info:\n"
+                "  title: Orders API\n"
+                "  version: '1.0.0'\n"
+                "paths:\n"
+                "  /api/v1/orders:\n"
+                "    get:\n"
+                "      responses:\n"
+                "        '200':\n"
+                "          description: OK\n"
+            ),
+            "README.md": "# Orders Service\n",
+        },
+    )
+    manifest = run_super_plan_pipeline(
+        task="Validate OpenAPI v3 checkout endpoints",
+        target_files=["api/openapi.yaml"],
+        tier=PlanningTier.TIER_0_FAST,
+        output_dir=str(api_repo / "out_pipe"),
+        plan_output_path=str(api_repo / ".synapse" / "plans" / "api-plan.md"),
+        repo_root=str(api_repo),
+        non_interactive=True,
+        profile="code",
+        decisions={"scope": "openapi", "risk": "low"},
+    )
+    assert manifest["passed"] is True
+    assert "03-api-and-contracts" in manifest["context_routing"]["matched_domains"]
+    assert manifest["context_routing"]["profile"] == "code"
+    assert "files" in manifest["context_routing"]["signal_sources"]
+    assert len(manifest["context_routing"]["recommended_skills"]) <= 3
+    assert len(manifest["context_routing"]["recommended_tools"]) <= 3
+    assert manifest["external_research_status"] in ("PENDING_EXTERNAL_RESEARCH", "LOCAL_SUFFICIENT")
+
+    route_stage = json.loads((api_repo / "out_pipe" / "01_route.json").read_text(encoding="utf-8"))
+    assert "03-api-and-contracts" in route_stage["context_routing"]["matched_domains"]
+
+    # 3. /solo domain verification adapter runs read-only OpenAPI local validator and records exit code + evidence
+    oa_ev = run_domain_verification_adapters(
+        target_files=["api/openapi.yaml"],
+        repo_root=str(api_repo),
+        task="Validate OpenAPI endpoints",
+    )
+    assert oa_ev["passed"] is True
+    assert oa_ev["executed_count"] >= 1
+    assert any(
+        item["exit_code"] == 0 and item["passed"] is True and "openapi" in item["tool"].lower()
+        for item in oa_ev["executed_adapters"]
+    ), oa_ev
+
+    # Invalid OpenAPI YAML must fail local validator with non-zero exit code
+    (api_repo / "api" / "openapi.yaml").write_text("not_an_openapi_doc: true\n", encoding="utf-8")
+    bad_ev = run_domain_verification_adapters(
+        target_files=["api/openapi.yaml"],
+        repo_root=str(api_repo),
+        task="Validate OpenAPI endpoints",
+    )
+    assert bad_ev["passed"] is False
+    assert any(item["exit_code"] != 0 and item["passed"] is False for item in bad_ev["executed_adapters"])
+
+    # 4. Negative: README typo executes 0 extra domain tools in both helper and certify_purple_phase
+    readme_ev = run_domain_verification_adapters(
+        target_files=["README.md"],
+        repo_root=str(api_repo),
+        task="Fix typo in README documentation",
+    )
+    assert readme_ev["passed"] is True
+    assert readme_ev["executed_count"] == 0
+    assert readme_ev["executed_adapters"] == []
+
+    # 5. certify_purple_phase attaches domain_tool_evidence on clean repo without breaking existing flow
+    (api_repo / "api" / "openapi.yaml").write_text(
+        "openapi: 3.0.3\npaths:\n  /api/v1/orders:\n    get:\n      responses:\n        '200':\n          description: OK\n",
+        encoding="utf-8",
+    )
+    purple = certify_purple_phase(
+        target="uncommitted",
+        target_file="README.md",
+        receipt_path=str(api_repo / "purple_m12.json"),
+        repo_root=str(hub_root),
+        check_neuro_symbolic=False,
+    )
+    assert "domain_tool_evidence" in purple
+    assert purple["domain_tool_evidence"]["executed_count"] == 0
+

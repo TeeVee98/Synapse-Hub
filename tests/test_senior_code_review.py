@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from typing import List
 from unittest.mock import patch
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -810,6 +811,276 @@ diff --git a/tests/test_risky.py b/tests/test_risky.py
             full_untracked = get_git_diff(str(root), target="uncommitted")
             self.assertIn("diff --git a/big.py b/big.py", full_untracked)
             self.assertIn("+line2_no_nl\n\\ No newline at end of file\ndiff --git", full_untracked)
+
+    def test_m10_offline_skip_gateway_findings_block_and_unparseable_status(self):
+        import json as _json
+        from tools.core.model_registry import ProviderFamily
+        from tools.orchestration.multi_model_gateway import (
+            StdlibGatewayRequestDTO,
+            StdlibGatewayResponseDTO,
+            execute_stdlib_gateway_call,
+        )
+        from senior_code_review import evaluate_review, run_cross_llm_semantic_audit
+
+        clean_diff = (
+            "diff --git a/src/auth_helper.py b/src/auth_helper.py\n"
+            "--- a/src/auth_helper.py\n"
+            "+++ b/src/auth_helper.py\n"
+            "@@ -1,0 +1,2 @@\n"
+            "+def verify_claim(val: str) -> bool:\n"
+            "+    return bool(val)\n"
+        )
+        bloat_diff = (
+            "diff --git a/src/auth_helper.py b/src/auth_helper.py\n"
+            "--- a/src/auth_helper.py\n"
+            "+++ b/src/auth_helper.py\n"
+            "@@ -1,0 +1,3 @@\n"
+            '+api_key = "hardcoded_secret_123456"\n'
+            "+def verify_claim(val: str) -> bool:\n"
+            "+    return bool(val)\n"
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            (root / ".git").mkdir()
+            (root / "src").mkdir()
+            (root / "src" / "auth_helper.py").write_text(
+                "def verify_claim(val: str) -> bool:\n    return bool(val)\n",
+                encoding="utf-8",
+            )
+            (root / "synapse.config.json").write_text(
+                _json.dumps({"workflow_automation": {"auto_cross_llm_on_critical_path": True}}),
+                encoding="utf-8",
+            )
+
+            cli_calls: List[str] = []
+            gw_calls: List[str] = []
+
+            def _spy_cli(preferred_order=()):
+                cli_calls.append("cli")
+                return {ProviderFamily.ANTHROPIC: "/usr/local/bin/claude"}
+
+            def _spy_gw(req, available_providers=None):
+                gw_calls.append("gw")
+                return StdlibGatewayResponseDTO(
+                    success=True,
+                    provider="openai",
+                    model_id="gpt-6.2-astra",
+                    content=_json.dumps({"summary": "ok", "findings": []}),
+                    http_status=200,
+                    failover_attempts=0,
+                    error_code=None,
+                )
+
+            # 1. Offline mode (AGENT_QA_OFFLINE=1 & explicit --offline): 0 CLI + 0 gateway calls
+            with patch.dict(os.environ, {"AGENT_QA_OFFLINE": "1"}, clear=False), \
+                 patch.object(senior_code_review, "discover_local_cli_adapters", side_effect=_spy_cli), \
+                 patch.object(senior_code_review, "execute_stdlib_gateway_call", side_effect=_spy_gw), \
+                 patch.object(senior_code_review, "get_git_diff", return_value=clean_diff), \
+                 patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(True, [])):
+                # Explicit cross_llm=True + AGENT_QA_OFFLINE=1
+                ec_exp, p_exp, _, _ = evaluate_review(str(root), target="uncommitted", write_receipt=False, cross_llm=True)
+                self.assertEqual(ec_exp, 0)
+                self.assertEqual(p_exp["cross_llm_audit"]["error_code"], "CROSS_LLM_OFFLINE_SKIPPED")
+                self.assertEqual(p_exp["cross_llm_audit"]["status"], "OFFLINE_SKIPPED")
+                self.assertFalse(p_exp["cross_llm_audit"]["verified"])
+
+                # Policy auto-trigger + AGENT_QA_OFFLINE=1
+                ec_pol, p_pol, _, _ = evaluate_review(str(root), target="uncommitted", write_receipt=False, cross_llm=False)
+                self.assertEqual(ec_pol, 0)
+                self.assertEqual(p_pol["cross_llm_audit"]["status"], "OFFLINE_SKIPPED")
+
+                # Direct gateway enforcement in offline env
+                direct_gw = execute_stdlib_gateway_call(
+                    StdlibGatewayRequestDTO(model_id="gpt-6.2-astra", system_prefix="s", user_prompt="u", network_opt_in=True)
+                )
+                self.assertFalse(direct_gw.success)
+                self.assertEqual(direct_gw.error_code, "OFFLINE_MODE_ACTIVE")
+
+            # Explicit offline=True without env var
+            env_clean = {k: v for k, v in os.environ.items() if k not in ("AGENT_QA_OFFLINE", "SYNAPSE_OFFLINE")}
+            with patch.dict(os.environ, env_clean, clear=True), \
+                 patch.object(senior_code_review, "discover_local_cli_adapters", side_effect=_spy_cli), \
+                 patch.object(senior_code_review, "execute_stdlib_gateway_call", side_effect=_spy_gw), \
+                 patch.object(senior_code_review, "get_git_diff", return_value=clean_diff), \
+                 patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(True, [])):
+                off_res = run_cross_llm_semantic_audit(clean_diff, repo_root=str(root), cross_llm=True, offline=True)
+                self.assertFalse(off_res.success)
+                self.assertEqual(off_res.error_code, "CROSS_LLM_OFFLINE_SKIPPED")
+
+            self.assertEqual(cli_calls, [])
+            self.assertEqual(gw_calls, [])
+
+            # 2. Online gateway returning 1 Must fix blocks verdict
+            must_fix_json = _json.dumps({
+                "summary": "Found critical auth bypass",
+                "findings": [
+                    {
+                        "severity": "Must fix",
+                        "category": "security",
+                        "title": "Unchecked auth bypass",
+                        "file_path": "src/auth_helper.py",
+                        "line_no": 2,
+                        "rationale": "Reject empty signatures explicitly.",
+                    }
+                ],
+            })
+            with patch.dict(os.environ, env_clean, clear=True), \
+                 patch.object(senior_code_review, "discover_local_cli_adapters", return_value={}), \
+                 patch.object(
+                     senior_code_review,
+                     "execute_stdlib_gateway_call",
+                     return_value=StdlibGatewayResponseDTO(
+                         success=True,
+                         provider="openai",
+                         model_id="gpt-6.2-astra",
+                         content=must_fix_json,
+                         http_status=200,
+                         failover_attempts=0,
+                         error_code=None,
+                     ),
+                 ), \
+                 patch.object(senior_code_review, "get_git_diff", return_value=clean_diff), \
+                 patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(True, [])):
+                ec_blk, p_blk, _, _ = evaluate_review(str(root), target="uncommitted", write_receipt=False, cross_llm=True)
+                self.assertEqual(ec_blk, 1)
+                self.assertEqual(p_blk["verdict"], "CHANGES_REQUESTED")
+                self.assertEqual(p_blk["cross_llm_audit"]["status"], "COMPLETED")
+                self.assertTrue(p_blk["cross_llm_audit"]["verified"])
+                self.assertTrue(any(f.get("title") == "Unchecked auth bypass" for f in p_blk["findings"]))
+
+            # 3. Unparseable gateway response marks audit unverified while keeping local findings intact
+            (root / "src" / "auth_helper.py").write_text(
+                'api_key = "hardcoded_secret_123456"\ndef verify_claim(val: str) -> bool:\n    return bool(val)\n',
+                encoding="utf-8",
+            )
+            with patch.dict(os.environ, env_clean, clear=True), \
+                 patch.object(senior_code_review, "discover_local_cli_adapters", return_value={}), \
+                 patch.object(
+                     senior_code_review,
+                     "execute_stdlib_gateway_call",
+                     return_value=StdlibGatewayResponseDTO(
+                         success=True,
+                         provider="openai",
+                         model_id="gpt-6.2-astra",
+                         content="{not-valid-json",
+                         http_status=200,
+                         failover_attempts=0,
+                         error_code=None,
+                     ),
+                 ), \
+                 patch.object(senior_code_review, "get_git_diff", return_value=bloat_diff), \
+                 patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(True, [])):
+                ec_unp, p_unp, _, _ = evaluate_review(str(root), target="uncommitted", write_receipt=False, cross_llm=True)
+                self.assertEqual(ec_unp, 1)
+                self.assertEqual(p_unp["cross_llm_audit"]["status"], "UNPARSEABLE")
+                self.assertFalse(p_unp["cross_llm_audit"]["verified"])
+                self.assertFalse(p_unp["critical_path_cross_review"]["cross_llm_verified"])
+                self.assertTrue(any("secret" in f.get("title", "").lower() for f in p_unp["findings"]))
+
+            # 4. Disabled cross-llm records NOT_RUN without cross_llm_audit key
+            with patch.dict(os.environ, {"SYNAPSE_CROSS_LLM_AUDIT": "0"}, clear=False), \
+                 patch.object(senior_code_review, "get_git_diff", return_value="diff --git a/readme.md b/readme.md\n+hi\n"), \
+                 patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(True, [])):
+                (root / "synapse.config.json").write_text(
+                    _json.dumps({"workflow_automation": {"auto_cross_llm_on_critical_path": False}}),
+                    encoding="utf-8",
+                )
+                _, p_off, _, _ = evaluate_review(str(root), target="uncommitted", write_receipt=False, cross_llm=False)
+                self.assertNotIn("cross_llm_audit", p_off)
+                self.assertEqual(p_off["critical_path_cross_review"]["cross_llm_status"], "NOT_RUN")
+
+    def test_m13_critical_paths_config_boundary_fan_in_and_provenance_depth(self):
+        import json as _json
+        from tools.orchestration.plan_review_auditor import CallerCompatibilityDTO
+        from senior_code_review import evaluate_review
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            (root / ".git").mkdir()
+            (root / "src").mkdir()
+            (root / "docs").mkdir()
+            (root / "tests" / "e2e").mkdir(parents=True)
+            (root / "synapse.config.json").write_text(
+                _json.dumps({
+                    "planning": {"critical_paths": ["auth", "database", "base_page"]},
+                    "workflow_automation": {"auto_cross_llm_on_critical_path": False},
+                }),
+                encoding="utf-8",
+            )
+            (root / "src" / "database.py").write_text("def connect():\n    return True\n", encoding="utf-8")
+            (root / "src" / "base_page.py").write_text("class BasePage:\n    pass\n", encoding="utf-8")
+            (root / "docs" / "author.md").write_text("# Author guide\n", encoding="utf-8")
+            (root / "src" / "auth_helper.py").write_text("def check_role(r: str) -> bool:\n    return bool(r)\n", encoding="utf-8")
+            (root / "tests" / "e2e" / "login.spec.ts").write_text("export const x = 1;\n", encoding="utf-8")
+
+            # 1. src/database.py and src/base_page.py match critical_paths; docs/author.md does NOT false-match auth
+            db_diff = "diff --git a/src/database.py b/src/database.py\n--- a/src/database.py\n+++ b/src/database.py\n@@ -1,0 +1,2 @@\n+def connect():\n+    return True\n"
+            bp_diff = "diff --git a/src/base_page.py b/src/base_page.py\n--- a/src/base_page.py\n+++ b/src/base_page.py\n@@ -1,0 +1,2 @@\n+class BasePage:\n+    pass\n"
+            author_diff = "diff --git a/docs/author.md b/docs/author.md\n--- a/docs/author.md\n+++ b/docs/author.md\n@@ -1,0 +1,1 @@\n+# Author guide\n"
+
+            with patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(True, [])):
+                with patch.object(senior_code_review, "get_git_diff", return_value=db_diff):
+                    _, p_db, _, _ = evaluate_review(str(root), target="uncommitted", write_receipt=False)
+                self.assertTrue(p_db["critical_path_cross_review"]["recommended"], p_db["critical_path_cross_review"])
+
+                with patch.object(senior_code_review, "get_git_diff", return_value=bp_diff):
+                    _, p_bp, _, _ = evaluate_review(str(root), target="uncommitted", write_receipt=False)
+                self.assertTrue(p_bp["critical_path_cross_review"]["recommended"], p_bp["critical_path_cross_review"])
+
+                with patch.object(senior_code_review, "get_git_diff", return_value=author_diff):
+                    _, p_auth, _, _ = evaluate_review(str(root), target="uncommitted", write_receipt=False)
+                self.assertFalse(p_auth["critical_path_cross_review"]["recommended"], p_auth["critical_path_cross_review"])
+
+            # Fan-in signal remains independent of path keyword matches
+            fanin_dto = CallerCompatibilityDTO(
+                modified_symbols=("helper",),
+                broken_call_sites=(),
+                import_cycles=(),
+                high_fan_in_targets=(("docs/author.md", 12),),
+                passed=True,
+            )
+            fan_reasons = senior_code_review._collect_critical_path_reasons(
+                [{"path": "docs/author.md"}], fanin_dto, repo_dir=str(root)
+            )
+            self.assertTrue(any("high fan-in" in r for r in fan_reasons), fan_reasons)
+            self.assertFalse(any("critical-path files" in r for r in fan_reasons), fan_reasons)
+
+            # 2. Multi-domain clean diff (0 static findings) still emits security guidance & separates recommended/executed/verified
+            clean_multi_diff = (
+                "diff --git a/tests/e2e/login.spec.ts b/tests/e2e/login.spec.ts\n"
+                "--- a/tests/e2e/login.spec.ts\n"
+                "+++ b/tests/e2e/login.spec.ts\n"
+                "@@ -1,0 +1,1 @@\n"
+                "+export const x = 1;\n"
+                "diff --git a/src/auth_helper.py b/src/auth_helper.py\n"
+                "--- a/src/auth_helper.py\n"
+                "+++ b/src/auth_helper.py\n"
+                "@@ -1,0 +1,2 @@\n"
+                "+def check_role(r: str) -> bool:\n"
+                "+    return bool(r)\n"
+            )
+            with patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(True, [])), \
+                 patch.object(senior_code_review, "get_git_diff", return_value=clean_multi_diff):
+                ec_m, p_m, _, _ = evaluate_review(str(root), target="uncommitted", write_receipt=False, strict=True)
+            self.assertEqual(ec_m, 0)
+            self.assertEqual(p_m["findings_count"], 0)
+            self.assertIn("05-security-and-compliance", p_m["context_routing"]["matched_domains"])
+            self.assertIn("01-web-automation", p_m["context_routing"]["matched_domains"])
+            self.assertTrue(any("tools/security/" in t["file"] for t in p_m["tool_execution_summary"]["recommended_tools"]))
+            self.assertIn("diff_static_analyzer", p_m["tool_execution_summary"]["executed_tools"])
+            self.assertFalse(p_m["provenance_depth"]["solo_provenance_checked"])
+            self.assertTrue(p_m["provenance_depth"]["strict_should_fix_enforced"])
+            self.assertFalse(p_m["provenance_depth"]["strict_solo_enforced"])
+
+            # 3. --strict-solo reports solo_provenance_checked & strict_solo_enforced accurately
+            with patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(True, [])), \
+                 patch.object(senior_code_review, "get_git_diff", return_value=clean_multi_diff):
+                ec_ss, p_ss, _, _ = evaluate_review(str(root), target="uncommitted", write_receipt=False, strict_solo=True)
+            self.assertEqual(ec_ss, 1)
+            self.assertTrue(p_ss["provenance_depth"]["strict_solo_enforced"])
+            self.assertTrue(p_ss["provenance_depth"]["solo_provenance_checked"])
+            self.assertFalse(p_ss["provenance_depth"]["hmac_provenance_verified"])
 
 
 if __name__ == "__main__":

@@ -42,7 +42,7 @@ import sqlite3
 import argparse
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 
 # Enforce UTF-8 stdout encoding
 if hasattr(sys.stdout, 'reconfigure'):
@@ -690,6 +690,30 @@ class ActorQaBroker:
             "subscribers_notified": delivered_count
         }
 
+    def _load_manifest_test_items(
+        self, resolved: str, suite_manifest_path: str, allow_mock: bool
+    ) -> Tuple[List[Any], Optional[Dict[str, Any]]]:
+        """Loads test items from suite manifest; returns (items, error_payload)."""
+        if not os.path.exists(resolved):
+            return [], None
+        try:
+            with open(resolved, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, list):
+                return data, None
+            if isinstance(data, dict):
+                return list(data.get("tests") or data.get("test_cases") or []), None
+            return [], None
+        except Exception as e:
+            sys.stderr.write(f"Notice: Could not parse manifest ({e}).\n")
+            if allow_mock:
+                return [], None
+            return [], {
+                "status": "FAIL",
+                "error": f"Failed to parse manifest: {e}",
+                "manifest": suite_manifest_path,
+            }
+
     def dispatch_shards(self, suite_manifest_path: str, shard_count: int = 4,
                         worker_role: str = "test-runner", allow_mock: bool = False) -> Dict[str, Any]:
         """Partitions test suite items across parallel worker actors.
@@ -701,23 +725,11 @@ class ActorQaBroker:
             if os.path.exists(cand):
                 resolved = cand
 
-        test_items = []
-        if os.path.exists(resolved):
-            try:
-                with open(resolved, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    if isinstance(data, list):
-                        test_items = data
-                    elif isinstance(data, dict):
-                        test_items = data.get("tests") or data.get("test_cases") or []
-            except Exception as e:
-                sys.stderr.write(f"Notice: Could not parse manifest ({e}).\n")
-                if not allow_mock:
-                    return {
-                        "status": "FAIL",
-                        "error": f"Failed to parse manifest: {e}",
-                        "manifest": suite_manifest_path
-                    }
+        test_items, manifest_err = self._load_manifest_test_items(
+            resolved, suite_manifest_path, allow_mock
+        )
+        if manifest_err is not None:
+            return manifest_err
 
         if not test_items:
             if not allow_mock:
@@ -747,6 +759,8 @@ class ActorQaBroker:
 
         return {
             "status": "PASS",
+            "dispatch_status": "DISPATCHED",
+            "worker_completion_verified": False,
             "total_tests": len(test_items),
             "shard_count": shard_count,
             "shards": {w: len(items) for w, items in shards.items()},
@@ -756,9 +770,10 @@ class ActorQaBroker:
     def check_health(self, timeout_sec: float = 300.0) -> Dict[str, Any]:
         """Scans mailboxes for unread backlogs, starvation, and circular deadlock indicators.
         Enforces timeout_sec ceiling on unread message age."""
-        if self._bus_adapter:
-            return self._bus_adapter.check_health()
-        return self.backend.check_health(timeout_sec=timeout_sec)
+        res = self._bus_adapter.check_health() if self._bus_adapter else self.backend.check_health(timeout_sec=timeout_sec)
+        if isinstance(res, dict) and "worker_completion_verified" not in res:
+            res["worker_completion_verified"] = False
+        return res
 
 
 def main():

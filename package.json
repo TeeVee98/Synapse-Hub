@@ -49,6 +49,7 @@
     ".claude/commands",
     ".claude-plugin",
     ".cursor",
+    ".windsurf/workflows",
     "bin",
     "tools",
     "!tools/repo_map.json",

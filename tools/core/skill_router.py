@@ -158,15 +158,32 @@ def get_utterance_router_index() -> CalibratedUtteranceRouterIndex:
     return _UTTERANCE_ROUTER_SINGLETON
 
 
+def _strip_leading_dot_slash(path_str: str) -> str:
+    norm = str(path_str or "").replace("\\", "/")
+    while norm.startswith("./"):
+        norm = norm[2:]
+    return norm
+
+
 # Path to domain mappings
 DOMAIN_PATH_PATTERNS = {
     "01-web-automation": [
-        re.compile(r"^(?:tests/e2e/|Scripts/|cypress/|playwright/|katalon/)", re.IGNORECASE),
-        re.compile(r".*(?:page|screen|locator|pom|browser).*\.(?:py|ts|js|groovy)$", re.IGNORECASE),
+        re.compile(r"^(?:tests/e2e/|cypress/|playwright/|katalon/|pages/)", re.IGNORECASE),
+        re.compile(r"^Scripts/|(?i:^scripts/.*\.groovy$)"),
+        re.compile(
+            r"(?:^|/|_|(?<=[a-z0-9])(?=[A-Z]))(?:base_page|page|locator|pom)(?=[._/-]|(?=[A-Z])|$).*\.(?:py|ts|js|groovy)$"
+            r"|.*\.(?:spec|cy)\.(?:py|ts|js)$",
+            re.IGNORECASE,
+        ),
     ],
     "02-test-design": [
         re.compile(r"^(?:tests/manual/|docs/test-design/|features/)", re.IGNORECASE),
-        re.compile(r".*\.(?:feature|xlsx|csv)$", re.IGNORECASE),
+        re.compile(
+            r".*\.feature$"
+            r"|(?:^|/|[._-])(?:brd|manual(?:_tc|_test)|test[_-]?case[s]?|test[_-]?suite|testcase[s]?|suite|cases|rbt|rtm)"
+            r"(?=[._/-]|$).*\.(?:md|xlsx|csv)$",
+            re.IGNORECASE,
+        ),
     ],
     "03-api-and-contracts": [
         re.compile(r"^(?:tests/api/|swagger/|openapi/|pacts/)", re.IGNORECASE),
@@ -307,7 +324,9 @@ def map_files_to_domains(target_files: List[str]) -> Set[str]:
     """Maps a list of relative or absolute file paths to skill domain IDs."""
     matched_domains: Set[str] = set()
     for fp in target_files:
-        norm_fp = fp.replace("\\", "/").lstrip("./")
+        norm_fp = _strip_leading_dot_slash(fp)
+        if _USER_MANUAL_DOC_RE.search(norm_fp):
+            continue
         for domain, patterns in DOMAIN_PATH_PATTERNS.items():
             if any(p.search(norm_fp) for p in patterns):
                 matched_domains.add(domain)
@@ -340,12 +359,23 @@ def load_tool_catalog(repo_root: str = _REPO_ROOT) -> Dict[str, Any]:
     return {"tools": []}
 
 
+_USER_MANUAL_DOC_RE = re.compile(
+    r"(?:user[-_\s]manual|owner[-_\s]manual|reference[-_\s]manual|user[-_\s]guide)",
+    re.IGNORECASE,
+)
+
+
 _CONTEXT_DOMAIN_CURATION: Tuple[Tuple[str, Tuple[re.Pattern, ...], Tuple[re.Pattern, ...], Tuple[str, ...], Tuple[str, ...]], ...] = (
     (
         "01-web-automation",
         (
-            re.compile(r"^(?:tests/e2e/|pages/|scripts/|cypress/|playwright/|katalon/)", re.IGNORECASE),
-            re.compile(r".*(?:\.spec|\.cy|page|locator|pom).*\.(?:py|ts|js|groovy)$", re.IGNORECASE),
+            re.compile(r"^(?:tests/e2e/|pages/|cypress/|playwright/|katalon/)", re.IGNORECASE),
+            re.compile(r"^Scripts/|(?i:^scripts/.*\.groovy$)"),
+            re.compile(
+                r"(?:^|/|_|(?<=[a-z0-9])(?=[A-Z]))(?:base_page|page|locator|pom)(?=[._/-]|(?=[A-Z])|$).*\.(?:py|ts|js|groovy)$"
+                r"|.*\.(?:spec|cy)\.(?:py|ts|js)$",
+                re.IGNORECASE,
+            ),
         ),
         (
             re.compile(r"(?:@playwright/test|\bplaywright\b|\bpage\.locator\b|\bpage\.getByRole\b|\bBasePage\b|\bcy\.(?:visit|get)\b|\bkatalon\b)", re.IGNORECASE),
@@ -356,8 +386,8 @@ _CONTEXT_DOMAIN_CURATION: Tuple[Tuple[str, Tuple[re.Pattern, ...], Tuple[re.Patt
     (
         "03-api-and-contracts",
         (
-            re.compile(r"^(?:tests/api/|openapi/|swagger/|pacts/)", re.IGNORECASE),
-            re.compile(r".*(?:openapi|swagger|contract|pact|api_drift).*\.(?:py|ts|js|json|ya?ml)$", re.IGNORECASE),
+            re.compile(r"^(?:api/|tests/api/|openapi/|swagger/|pacts/)", re.IGNORECASE),
+            re.compile(r"(?:^|/|[._-])(?:openapi|swagger|contract|pact|api_drift)(?=[._/-]|$).*\.(?:py|ts|js|json|ya?ml)$", re.IGNORECASE),
         ),
         (
             re.compile(r"(?:\bopenapi\b|\bswagger\b|\bpact\b|/api/v\d+|APIRouter\b|@app\.(?:get|post|put|delete)\b)", re.IGNORECASE),
@@ -369,10 +399,10 @@ _CONTEXT_DOMAIN_CURATION: Tuple[Tuple[str, Tuple[re.Pattern, ...], Tuple[re.Patt
         "05-security-and-compliance",
         (
             re.compile(r"^(?:tests/security/|docs/security/|src/auth/|auth/)", re.IGNORECASE),
-            re.compile(r".*(?:asvs|owasp|wcag|dast|security|oauth|jwt_guard|rbac).*\.(?:py|ts|js|json)$", re.IGNORECASE),
+            re.compile(r"(?:^|/|[._-])(?:asvs|owasp|wcag|dast|security|auth|oauth|jwt_guard|jwt|session|rbac)(?=[._/-]|$).*\.(?:py|ts|js|json)$", re.IGNORECASE),
         ),
         (
-            re.compile(r"(?:\bOWASP\b|\bASVS\b|\bIDOR\b|\bBOLA\b|\bWCAG\b|\bjwt\.(?:encode|decode)\b|\boauth2\b|\benforce_rbac\b|\brbac\b)", re.IGNORECASE),
+            re.compile(r"(?:\bOWASP\b|\bASVS\b|\bIDOR\b|\bBOLA\b|\bWCAG\b|\bjwt\b|\boauth2\b|\benforce_rbac\b|\brbac\b)", re.IGNORECASE),
         ),
         ("security-dast-sentinel", "auth-session-and-cookie-manager", "wcag-audit-patterns"),
         ("tools/security/asvs_auditor.py", "tools/security/security_scanner.py", "tools/contrib/wcag_audit.py"),
@@ -381,7 +411,7 @@ _CONTEXT_DOMAIN_CURATION: Tuple[Tuple[str, Tuple[re.Pattern, ...], Tuple[re.Patt
         "04-performance-and-load",
         (
             re.compile(r"^(?:tests/perf/|Reports/perf/|jmeter/|k6/|locust/)", re.IGNORECASE),
-            re.compile(r".*\.(?:jmx|jtl|k6\.js)$|.*(?:load|stress|perf).*\.(?:js|ts|py)$", re.IGNORECASE),
+            re.compile(r".*\.(?:jmx|jtl|k6\.js)$|(?:^|/|[._-])(?:load|stress|perf)(?=[._/-]|$).*\.(?:js|ts|py)$", re.IGNORECASE),
         ),
         (
             re.compile(r"(?:['\"]k6/http['\"]|\bHttpUser\b|\bJMeter\b|\bp95_ms\b|\bload\s+test|\bstress\s+test)", re.IGNORECASE),
@@ -393,7 +423,12 @@ _CONTEXT_DOMAIN_CURATION: Tuple[Tuple[str, Tuple[re.Pattern, ...], Tuple[re.Patt
         "02-test-design",
         (
             re.compile(r"^(?:tests/manual/|docs/test-design/|features/)", re.IGNORECASE),
-            re.compile(r".*(?:brd|manual_tc|testcases|suite).*\.(?:md|xlsx|csv)$|.*\.(?:feature|xlsx)$", re.IGNORECASE),
+            re.compile(
+                r".*\.feature$"
+                r"|(?:^|/|[._-])(?:brd|manual(?:_tc|_test)|test[_-]?case[s]?|test[_-]?suite|testcase[s]?|suite|cases|rbt|rtm)"
+                r"(?=[._/-]|$).*\.(?:md|xlsx|csv)$",
+                re.IGNORECASE,
+            ),
         ),
         (
             re.compile(r"(?:\bISO\s*29119\b|\bBRD\b|\bAC-\d+|\bREQ-\d+|\bYC-\d+|\bScenario:\s)", re.IGNORECASE),
@@ -401,7 +436,48 @@ _CONTEXT_DOMAIN_CURATION: Tuple[Tuple[str, Tuple[re.Pattern, ...], Tuple[re.Patt
         ("rbt-manual-testing", "manual-qa-and-rtm-bridge", "gherkin-to-suite"),
         ("tools/contrib/template_excel_exporter.py", "tools/transpiler/gherkin_suite.py", "tools/orchestration/tot_exploratory_tester.py"),
     ),
+    (
+        "06-healing-and-resilience",
+        (
+            re.compile(r"^(?:tools/heal/|tests/resilience/)", re.IGNORECASE),
+            re.compile(r"(?:^|/|[._-])(?:flaky|quarantine|healing|reflexion|autopsy)(?=[._/-]|$).*\.py$", re.IGNORECASE),
+        ),
+        (
+            re.compile(
+                r"(?:\bflaky\b|\bintermittent\b|\bquarantine\b|\bjunit\b|\bfailure\s+autopsy\b"
+                r"|\b(?:triage|investigate)\b.*\bpytest\b|\bpytest\b.*\b(?:fail|failing|failed|flaky|triage)\b)",
+                re.IGNORECASE,
+            ),
+        ),
+        ("flaky-test-sentinel-and-quarantine", "systematic-debugging", "failure-autopsy-and-healing"),
+        ("tools/report/pinpoint_failure.py", "tools/lint/flaky_detector.py", "tools/heal/auto_heal.py"),
+    ),
 )
+
+
+def _rank_context_domains(
+    target_files: Sequence[str],
+    diff_text: str,
+    task: str,
+) -> List[str]:
+    norm_files = [_strip_leading_dot_slash(f) for f in target_files if str(f).strip()]
+    signal_text = f"{diff_text or ''}\n{task or ''}".strip()
+    scored: List[Tuple[int, int, str]] = []
+    for idx, (domain_id, path_pats, content_pats, _skills, _tools) in enumerate(_CONTEXT_DOMAIN_CURATION):
+        path_hits = sum(
+            1
+            for fp in norm_files
+            if not _USER_MANUAL_DOC_RE.search(fp) and any(pat.search(fp) for pat in path_pats)
+        )
+        diff_hits = sum(1 for pat in content_pats if diff_text and pat.search(diff_text))
+        task_hits = sum(1 for pat in content_pats if task and pat.search(task))
+        total = path_hits * 3 + diff_hits * 2 + task_hits * 2
+        if total == 0 and signal_text and any(pat.search(signal_text) for pat in content_pats):
+            total = 2
+        if total > 0:
+            scored.append((total, -idx, domain_id))
+    scored.sort(reverse=True)
+    return [dom for _tot, _neg_idx, dom in scored]
 
 
 def _match_context_domains(
@@ -409,15 +485,21 @@ def _match_context_domains(
     diff_text: str,
     task: str,
 ) -> List[str]:
-    norm_files = [str(f).replace("\\", "/").lstrip("./") for f in target_files if str(f).strip()]
-    signal_text = f"{diff_text or ''}\n{task or ''}".strip()
-    matched: List[str] = []
-    for domain_id, path_pats, content_pats, _skills, _tools in _CONTEXT_DOMAIN_CURATION:
-        path_hit = any(pat.search(fp) for fp in norm_files for pat in path_pats)
-        content_hit = bool(signal_text and any(pat.search(signal_text) for pat in content_pats))
-        if path_hit or content_hit:
-            matched.append(domain_id)
-    return matched
+    return _rank_context_domains(target_files, diff_text, task)
+
+
+def _score_curated_entry_affinity(key: str, entry: Dict[str, Any], signal_text: str) -> int:
+    if not signal_text:
+        return 0
+    tokens = {
+        tok
+        for tok in re.split(r"[^a-z0-9]+", f"{key} {entry.get('summary', '')} {entry.get('description', '')}".lower())
+        if len(tok) >= 3
+    }
+    sig_words = set(re.findall(r"[a-z0-9]{2,}", signal_text.lower()))
+    if "jwt" in sig_words or "token" in sig_words or "session" in sig_words:
+        sig_words.add("auth")
+    return len(tokens & sig_words)
 
 
 def _collect_curated_items(
@@ -427,19 +509,53 @@ def _collect_curated_items(
     catalog_by_key: Dict[str, Dict[str, Any]],
     limit: int,
     fields: Tuple[str, ...],
+    signal_text: str = "",
 ) -> List[Dict[str, str]]:
-    """Collects bounded, deduplicated skill or tool metadata entries verified against loaded catalogs."""
+    """Collects bounded, domain-balanced, deduplicated skill or tool metadata verified against loaded catalogs."""
+    if limit <= 0 or not domains:
+        return []
     selected: List[Dict[str, str]] = []
+    seen_keys: Set[str] = set()
+    domain_queues: List[List[Tuple[str, Dict[str, Any]]]] = []
     for dom in domains:
         spec = curation_map.get(dom)
         if not spec:
             continue
+        q: List[Tuple[str, Dict[str, Any]]] = []
         for key in spec[curated_idx]:
-            if len(selected) >= limit:
-                return selected
             entry = catalog_by_key.get(key)
             if entry is not None:
-                selected.append({fld: str(entry.get(fld, "")) for fld in fields})
+                q.append((key, entry))
+        if q:
+            domain_queues.append(q)
+
+    # Pass 1: give every matched domain primary representation before single-domain saturation
+    for q in domain_queues:
+        for key, entry in q:
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            selected.append({fld: str(entry.get(fld, "")) for fld in fields})
+            break
+        if len(selected) >= limit:
+            return selected
+
+    # Pass 2: rank remaining candidates across matched domains by task/diff affinity, then round-robin order
+    remaining: List[Tuple[int, int, str, Dict[str, Any]]] = []
+    for dom_idx, q in enumerate(domain_queues):
+        for pos, (key, entry) in enumerate(q):
+            if key in seen_keys:
+                continue
+            aff = _score_curated_entry_affinity(key, entry, signal_text)
+            remaining.append((-aff, pos, key, entry))
+    remaining.sort(key=lambda item: (item[0], item[1], item[2]))
+    for _neg_aff, _pos, key, entry in remaining:
+        if len(selected) >= limit:
+            break
+        if key in seen_keys:
+            continue
+        seen_keys.add(key)
+        selected.append({fld: str(entry.get(fld, "")) for fld in fields})
     return selected
 
 
@@ -478,6 +594,7 @@ def resolve_context_skills_and_tools(
     }
     curation_map = {item[0]: item for item in _CONTEXT_DOMAIN_CURATION}
 
+    signal_text = f"{diff_text or ''}\n{task or ''}".strip()
     dto = ContextDomainRouteDTO(
         matched_domains=tuple(matched_domains),
         recommended_skills=tuple(
@@ -488,6 +605,7 @@ def resolve_context_skills_and_tools(
                 skills_by_id,
                 max(0, int(max_skills)),
                 ("id", "domain", "path", "summary"),
+                signal_text=signal_text,
             )
         ),
         recommended_tools=tuple(
@@ -498,6 +616,7 @@ def resolve_context_skills_and_tools(
                 tools_by_file,
                 max(0, int(max_tools)),
                 ("file", "command", "category", "description"),
+                signal_text=signal_text,
             )
         ),
     )
@@ -592,11 +711,15 @@ def _scan_local_agent_skills_dir(agent_skills_dir: str, by_id: Dict[str, Dict[st
     for entry in entries:
         skill_md = os.path.join(agent_skills_dir, entry, "SKILL.md")
         if os.path.isfile(skill_md) and entry not in by_id:
+            if entry == "manual":
+                triggers = ["manual-qa", "brd", "rbt", "rtm", "iso-29119"]
+            else:
+                triggers = [entry, *entry.split("-")]
             by_id[entry] = {
                 "id": entry,
                 "domain": "10-agent-orchestration",
                 "path": f".agent/skills/{entry}/SKILL.md",
-                "stack_triggers": [entry, *entry.split("-")],
+                "stack_triggers": triggers,
                 "summary": f"Local agent workflow skill: {entry}",
             }
 
@@ -853,10 +976,22 @@ def evaluate_skill_first_trigger(
         explicit_skill = explicit_skill or meta_skill
 
     if files and not matched_domains and not explicit_skill:
-        return _build_exemption_result(
-            intent=intent,
-            exempt_reason=f"Touched files ({len(files)} files) fall outside managed skill domains",
-        )
+        inferred_task_domains = set(_match_context_domains(files, "", raw_prompt))
+        if inferred_task_domains:
+            matched_domains.update(inferred_task_domains)
+            matched_skills = [s for s in all_skills if s.get("domain", "") in matched_domains]
+        else:
+            return _build_exemption_result(
+                intent=intent,
+                exempt_reason=f"Touched files ({len(files)} files) fall outside managed skill domains",
+            )
+
+    if slash_matched is None and _USER_MANUAL_DOC_RE.search(raw_prompt):
+        if not any(kw in raw_prompt.lower() for kw in ("brd", "rbt", "rtm", "iso 29119", "test case")):
+            return _build_exemption_result(
+                intent=intent,
+                exempt_reason="Documentation/user-manual task does not trigger QA workflow",
+            )
 
     prompt_words, expanded_words = _build_prompt_word_sets(norm_dto)
     utterance_matches = get_utterance_router_index().match_routes(norm_dto.canonical_text, top_k=5)

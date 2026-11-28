@@ -318,3 +318,133 @@ def test_review_policy_cross_llm_and_context_routing(tmp_path: Path, monkeypatch
     assert plain_payload["critical_path_cross_review"]["auto_triggered_by_policy"] is False
     assert "cross_llm_audit" not in plain_payload
     assert plain_payload["context_routing"]["matched_domains"] == []
+
+
+def test_m9_repair_accounting_missing_runner_timeout_cap_and_test_reverify(tmp_path: Path) -> None:
+    """M9 Red/Green: Caps 100->2, reports disabled when runner missing, counts failed round 1, blocks on timeout or Red test."""
+    from tools.orchestration.plan_dag_bridge import execute_plan_via_solo
+
+    def _setup_broken_review_repo(name: str):
+        repo = tmp_path / name
+        _init_git_repo(
+            repo,
+            {
+                "src/app.py": "def run() -> int:\n    return 1\n",
+                "tests/test_app.py": "from src.app import run\n\ndef test_run():\n    assert run() == 1\n",
+            },
+        )
+        # Must-fix swallowed exception triggers CHANGES_REQUESTED
+        (repo / "src" / "app.py").write_text(
+            "def run() -> int:\n    try:\n        return 1\n    except Exception:\n        pass\n    return 1\n",
+            encoding="utf-8",
+        )
+        return repo, _write_minimal_plan(repo)
+
+    # 1. Missing runner reports enabled=False and status=REPAIR_RUNNER_MISSING
+    r_none, p_none = _setup_broken_review_repo("missing_runner")
+    s_none = execute_plan_via_solo(
+        plan_path=str(p_none),
+        repo_root=str(r_none),
+        sandbox_mode="host",
+        enforce_scope_guard=False,
+        run_mutation=False,
+        run_purple=False,
+        strict_red=False,
+        auto_review=True,
+        max_repair_rounds=2,
+        repair_callback=None,
+    )
+    assert s_none.passed is False
+    assert s_none.repair_receipt is not None
+    assert s_none.repair_receipt["enabled"] is False
+    assert s_none.repair_receipt["status"] == "REPAIR_RUNNER_MISSING"
+    assert s_none.repair_receipt["hook_invocations"] == 0
+
+    # 2. Requesting 100 rounds executes at most 2; runner returning False on round 1 records hook_invocations == 1
+    r_cap, p_cap = _setup_broken_review_repo("cap_100")
+    invocations = []
+
+    def _always_true(round_idx: int, _payload: dict) -> bool:
+        invocations.append(round_idx)
+        return True
+
+    s_cap = execute_plan_via_solo(
+        plan_path=str(p_cap),
+        repo_root=str(r_cap),
+        sandbox_mode="host",
+        enforce_scope_guard=False,
+        run_mutation=False,
+        run_purple=False,
+        strict_red=False,
+        auto_review=True,
+        max_repair_rounds=100,
+        repair_callback=_always_true,
+    )
+    assert len(invocations) == 2
+    assert s_cap.repair_receipt["hook_invocations"] == 2
+    assert s_cap.repair_receipt["max_rounds"] == 2
+
+    r_false, p_false = _setup_broken_review_repo("false_r1")
+    s_false = execute_plan_via_solo(
+        plan_path=str(p_false),
+        repo_root=str(r_false),
+        sandbox_mode="host",
+        enforce_scope_guard=False,
+        run_mutation=False,
+        run_purple=False,
+        strict_red=False,
+        auto_review=True,
+        max_repair_rounds=2,
+        repair_callback=lambda _r, _p: False,
+    )
+    assert s_false.passed is False
+    assert s_false.repair_receipt["hook_invocations"] == 1
+    assert s_false.repair_receipt["re_reviews_completed"] == 0
+    assert s_false.repair_receipt["status"] == "REPAIR_COMMAND_FAILED"
+
+    # 3. Runner timeout blocks handoff and records REPAIR_TIMEOUT
+    r_to, p_to = _setup_broken_review_repo("timeout_r")
+
+    def _timeout_cb(_r: int, _p: dict) -> bool:
+        raise subprocess.TimeoutExpired(cmd="repair", timeout=1)
+
+    s_to_direct = execute_plan_via_solo(
+        plan_path=str(p_to),
+        repo_root=str(r_to),
+        sandbox_mode="host",
+        enforce_scope_guard=False,
+        run_mutation=False,
+        run_purple=False,
+        strict_red=False,
+        auto_review=True,
+        max_repair_rounds=2,
+        repair_callback=_timeout_cb,
+    )
+    assert s_to_direct.passed is False
+    assert s_to_direct.repair_receipt["status"] == "REPAIR_TIMEOUT"
+    assert s_to_direct.repair_receipt["hook_invocations"] == 1
+
+    # 4. Runner fixes static issue (clean review) BUT breaks unit test -> must block handoff!
+    r_red, p_red = _setup_broken_review_repo("breaks_test")
+
+    def _break_test_cb(_r: int, _p: dict) -> bool:
+        (r_red / "src" / "app.py").write_text("def run() -> int:\n    return 999\n", encoding="utf-8")
+        return True
+
+    s_red = execute_plan_via_solo(
+        plan_path=str(p_red),
+        repo_root=str(r_red),
+        sandbox_mode="host",
+        enforce_scope_guard=False,
+        run_mutation=False,
+        run_purple=False,
+        strict_red=False,
+        auto_review=True,
+        max_repair_rounds=2,
+        repair_callback=_break_test_cb,
+    )
+    assert s_red.passed is False
+    assert s_red.halted_at_node == "REVIEW"
+    assert s_red.repair_receipt["passed"] is False
+    assert s_red.repair_receipt["status"] == "REPAIR_TEST_REVERIFY_FAILED"
+

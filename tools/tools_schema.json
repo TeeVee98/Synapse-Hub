@@ -4314,6 +4314,12 @@
           "required": false,
           "help": "Enable opt-in orthogonal Cross-Family Semantic Auditor"
         },
+        "--offline": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Force offline review mode (skip secondary CLI and HTTP gateway calls)"
+        },
         "--profile": {
           "type": "string",
           "choices": [

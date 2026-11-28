@@ -521,6 +521,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "investigate why tests pass sometimes and fail randomly across CI retries",
             "eliminate static sleeps race conditions and intermittent UI test failures",
             "quarantine unstable flaky test specs and track flake rate recovery",
+            "triage flaky pytest test failures and intermittent timeout instability",
         ),
         utterances_vi=(
             "phát hiện bài test chập chờn lúc pass lúc fail tính điểm flaky và đưa vào cách ly",

@@ -121,6 +121,14 @@ class UnifiedReviewReceiptDTO:
     solo_provenance: Optional[SoloProvenanceAuditDTO]
     caller_compatibility: CallerCompatibilityDTO
     receipt_hmac: str
+    receipt_version: int = 2
+    repo_identity: str = ""
+    base_sha: str = ""
+    head_sha: str = ""
+    snapshot_digest: str = ""
+
+
+REVIEW_RECEIPT_VERSION = 2
 
 
 def _norm_rel(path: str) -> str:
@@ -2447,10 +2455,233 @@ def compute_review_verdict(findings: Sequence[Any], strict: bool = False) -> Tup
     return "APPROVED", True, 0
 
 
+def _is_snapshot_ephemeral(rel_path: str) -> bool:
+    norm = _norm_rel(rel_path)
+    if not norm:
+        return True
+    parts = norm.rstrip("/").split("/")
+    return (
+        norm.startswith(
+            (
+                ".git/",
+                ".synapse/",
+                "reports/",
+                "scratch/",
+                ".cache/",
+                ".pytest_cache/",
+                ".agent_memory/",
+                ".venv/",
+                "venv/",
+                "node_modules/",
+            )
+        )
+        or "__pycache__" in parts
+        or os.path.basename(norm) in ("decisions.tsv", "decisions.tsv.lock")
+    )
+
+
+def _sha256_disk_file(abs_path: str) -> str:
+    if not os.path.isfile(abs_path):
+        return "DELETED"
+    h = hashlib.sha256()
+    with open(abs_path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def compute_repo_identity_hash(repo_root: str) -> str:
+    """Computes deterministic SHA-256 identity for the target repository checkout."""
+    real_root = os.path.realpath(os.path.abspath(repo_root or "."))
+    return hashlib.sha256(real_root.encode("utf-8")).hexdigest()
+
+
+def _read_index_blob_sha(abs_root: str, staged_xy: str, rel_path: str) -> str:
+    """Returns git index blob SHA for staged entries (empty for untracked/unmodified/deleted)."""
+    if staged_xy in (" ", "?", "D"):
+        return ""
+    br = subprocess.run(
+        ["git", "rev-parse", "--verify", f":{rel_path}"],
+        cwd=abs_root,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=5,
+    )
+    return br.stdout.strip() if br.returncode == 0 else ""
+
+
+def _collect_staged_snapshot_entries(abs_root: str) -> Dict[str, Dict[str, str]]:
+    """Collects deterministic status/blob entries for git staged changes."""
+    entries_map: Dict[str, Dict[str, str]] = {}
+    st = subprocess.run(
+        ["git", "diff", "--cached", "--name-status", "-z"],
+        cwd=abs_root,
+        capture_output=True,
+        text=False,
+        check=False,
+        timeout=10,
+    )
+    recs = [r for r in st.stdout.split(b"\x00") if r]
+    idx = 0
+    while idx < len(recs):
+        status = recs[idx].decode("utf-8", errors="replace")
+        idx += 1
+        if idx >= len(recs):
+            break
+        p = _norm_rel(recs[idx].decode("utf-8", errors="replace"))
+        idx += 1
+        if status.startswith(("R", "C")) and idx < len(recs):
+            p = _norm_rel(recs[idx].decode("utf-8", errors="replace"))
+            idx += 1
+        if _is_snapshot_ephemeral(p):
+            continue
+        blob_sha = "DELETED" if status.startswith("D") else (_read_index_blob_sha(abs_root, "M", p) or "DELETED")
+        entries_map[p] = {"status": status, "blob": blob_sha}
+    return entries_map
+
+
+def _collect_uncommitted_snapshot_entries(
+    abs_root: str,
+    untracked_paths: Optional[Sequence[str]] = None,
+) -> Dict[str, Dict[str, str]]:
+    """Collects deterministic status/blob/hash entries for the uncommitted working tree scope."""
+    entries_map: Dict[str, Dict[str, str]] = {}
+    st = subprocess.run(
+        ["git", "status", "--porcelain=v1", "-z", "-uall"],
+        cwd=abs_root,
+        capture_output=True,
+        text=False,
+        check=False,
+        timeout=10,
+    )
+    recs = st.stdout.split(b"\x00")
+    idx = 0
+    while idx < len(recs):
+        rec = recs[idx]
+        idx += 1
+        if not rec or len(rec) < 4:
+            continue
+        rec_s = rec.decode("utf-8", errors="replace")
+        xy = rec_s[:2]
+        p = _norm_rel(rec_s[3:])
+        if xy[0] in ("R", "C") and idx < len(recs):
+            idx += 1
+        if _is_snapshot_ephemeral(p):
+            continue
+        entries_map[p] = {
+            "xy": xy,
+            "index_blob": _read_index_blob_sha(abs_root, xy[0], p),
+            "disk_sha256": _sha256_disk_file(os.path.join(abs_root, p)),
+        }
+    for raw_u in untracked_paths or ():
+        np_u = _norm_rel(str(raw_u))
+        if not np_u or _is_snapshot_ephemeral(np_u) or np_u in entries_map:
+            continue
+        abs_u = os.path.join(abs_root, np_u)
+        if os.path.isfile(abs_u):
+            entries_map[np_u] = {
+                "xy": "??",
+                "index_blob": "",
+                "disk_sha256": _sha256_disk_file(abs_u),
+            }
+    return entries_map
+
+
+def compute_review_snapshot_digest(
+    repo_root: str,
+    target_scope: str = "uncommitted",
+    diff_text: Optional[str] = None,
+    untracked_paths: Optional[Sequence[str]] = None,
+) -> Tuple[str, str, str]:
+    """Computes canonical (snapshot_digest, base_sha, head_sha) for the exact reviewed scope."""
+    abs_root = os.path.abspath(repo_root or ".")
+    scope = (target_scope or "uncommitted").strip()
+    head_sha = ""
+    base_sha = ""
+    in_git = False
+    try:
+        chk = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            cwd=abs_root,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        in_git = chk.returncode == 0 and chk.stdout.strip().lower() == "true"
+    except (OSError, subprocess.SubprocessError):
+        in_git = False
+
+    entries_map: Dict[str, Dict[str, str]] = {}
+    if in_git:
+        hd = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=abs_root,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+        if hd.returncode == 0:
+            head_sha = hd.stdout.strip()
+
+        if scope == "staged":
+            base_sha = head_sha
+            entries_map = _collect_staged_snapshot_entries(abs_root)
+        elif scope == "uncommitted":
+            base_sha = head_sha
+            entries_map = _collect_uncommitted_snapshot_entries(abs_root, untracked_paths)
+        else:
+            ref_target = scope.split("..")[0] if ".." in scope else scope
+            br = subprocess.run(
+                ["git", "rev-parse", ref_target],
+                cwd=abs_root,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=5,
+            )
+            if br.returncode == 0:
+                base_sha = br.stdout.strip()
+            df = subprocess.run(
+                ["git", "diff", "--no-ext-diff", "--binary", scope],
+                cwd=abs_root,
+                capture_output=True,
+                text=False,
+                check=False,
+                timeout=10,
+            )
+            entries_map["__branch_diff__"] = {
+                "diff_sha256": hashlib.sha256(df.stdout).hexdigest(),
+            }
+    else:
+        for root_d, _, files_d in os.walk(abs_root):
+            for fn in sorted(files_d):
+                abs_f = os.path.join(root_d, fn)
+                rel_f = _safe_relpath(abs_f, abs_root)
+                if _is_snapshot_ephemeral(rel_f):
+                    continue
+                entries_map[rel_f] = {"disk_sha256": _sha256_disk_file(abs_f)}
+        if diff_text:
+            entries_map["__diff_text__"] = {
+                "diff_sha256": hashlib.sha256(diff_text.encode("utf-8", errors="replace")).hexdigest(),
+            }
+
+    canonical = {
+        "scope": scope,
+        "base_sha": base_sha,
+        "head_sha": head_sha,
+        "entries": {k: entries_map[k] for k in sorted(entries_map)},
+    }
+    digest = hashlib.sha256(json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    return digest, base_sha, head_sha
+
+
 def compute_review_receipt_hmac(payload: Dict[str, Any], key: Optional[bytes] = None) -> str:
     """Computes canonical HMAC-SHA256 over security-critical UnifiedReviewReceiptDTO fields."""
     secret = key if key is not None else _get_receipt_hmac_key()
-    canonical = {
+    canonical: Dict[str, Any] = {
         "verdict": payload.get("verdict"),
         "passed": payload.get("passed"),
         "target_scope": payload.get("target_scope"),
@@ -2462,17 +2693,132 @@ def compute_review_receipt_hmac(payload: Dict[str, Any], key: Optional[bytes] = 
         "solo_provenance": payload.get("solo_provenance"),
         "caller_compatibility": payload.get("caller_compatibility"),
     }
+    is_v2 = (
+        int(payload.get("receipt_version", 1) or 1) >= REVIEW_RECEIPT_VERSION
+        or any(k in payload for k in ("receipt_version", "repo_identity", "base_sha", "head_sha", "snapshot_digest"))
+    )
+    if is_v2:
+        canonical["receipt_version"] = payload.get("receipt_version", REVIEW_RECEIPT_VERSION)
+        canonical["repo_identity"] = payload.get("repo_identity", "")
+        canonical["base_sha"] = payload.get("base_sha", "")
+        canonical["head_sha"] = payload.get("head_sha", "")
+        canonical["snapshot_digest"] = payload.get("snapshot_digest", "")
     raw = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hmac.new(secret, raw, hashlib.sha256).hexdigest()
 
 
 def verify_review_receipt_hmac(payload: Dict[str, Any], key: Optional[bytes] = None) -> bool:
     """Verifies code_review_receipt.json HMAC using constant-time comparison."""
+    if not isinstance(payload, dict):
+        return False
     actual = payload.get("receipt_hmac")
     if not isinstance(actual, str) or len(actual) != 64:
         return False
     expected = compute_review_receipt_hmac(payload, key=key)
     return hmac.compare_digest(expected, actual)
+
+
+def validate_ship_review_receipt_payload(
+    data: Any,
+    repo_root: str,
+) -> Tuple[bool, Dict[str, Any]]:
+    """Fail-closed validation of code_review_receipt.json schema, HMAC, repo identity, and live snapshot."""
+    if not isinstance(data, dict):
+        return False, {
+            "passed": False,
+            "verdict": "INVALID",
+            "error": "Ship gate blocked: review receipt JSON root must be an object.",
+        }
+
+    verdict = data.get("verdict")
+    passed_val = data.get("passed")
+    must_fix = data.get("must_fix_count")
+    receipt_version = data.get("receipt_version")
+    repo_identity = data.get("repo_identity")
+    target_scope = data.get("target_scope")
+    snapshot_digest = data.get("snapshot_digest")
+
+    if not isinstance(verdict, str) or not isinstance(passed_val, bool):
+        return False, {
+            "passed": False,
+            "verdict": str(verdict) if verdict is not None else "INVALID",
+            "error": "Ship gate blocked: invalid 'verdict' or 'passed' field types in review receipt.",
+        }
+    if not isinstance(must_fix, int) or isinstance(must_fix, bool):
+        return False, {
+            "passed": False,
+            "verdict": verdict,
+            "error": "Ship gate blocked: invalid 'must_fix_count' field type in review receipt.",
+        }
+    if not (verdict == "APPROVED" and passed_val is True and must_fix == 0):
+        return False, {
+            "passed": False,
+            "verdict": verdict,
+            "must_fix_count": must_fix,
+            "error": (
+                f"Ship gate blocked: /review receipt must be APPROVED with passed=true and 0 must_fix findings "
+                f"(found verdict={verdict}, must_fix={must_fix})."
+            ),
+        }
+
+    if not isinstance(receipt_version, int) or isinstance(receipt_version, bool) or receipt_version < REVIEW_RECEIPT_VERSION:
+        return False, {
+            "passed": False,
+            "verdict": verdict,
+            "must_fix_count": must_fix,
+            "error": "Ship gate blocked: legacy or unversioned review receipt missing snapshot provenance; re-run /review.",
+        }
+    if not isinstance(target_scope, str) or not target_scope.strip():
+        return False, {
+            "passed": False,
+            "verdict": verdict,
+            "error": "Ship gate blocked: missing 'target_scope' in review receipt; re-run /review.",
+        }
+    if not isinstance(snapshot_digest, str) or len(snapshot_digest) != 64:
+        return False, {
+            "passed": False,
+            "verdict": verdict,
+            "error": "Ship gate blocked: missing or invalid 'snapshot_digest' in review receipt; re-run /review.",
+        }
+    if not isinstance(repo_identity, str) or len(repo_identity) != 64:
+        return False, {
+            "passed": False,
+            "verdict": verdict,
+            "error": "Ship gate blocked: missing or invalid 'repo_identity' in review receipt; re-run /review.",
+        }
+
+    expected_repo_id = compute_repo_identity_hash(repo_root)
+    if not hmac.compare_digest(repo_identity, expected_repo_id):
+        return False, {
+            "passed": False,
+            "verdict": verdict,
+            "error": "Ship gate blocked: review receipt belongs to a different repository checkout; re-run /review.",
+        }
+
+    key = get_receipt_hmac_key_readonly(repo_root)
+    if key is None or not verify_review_receipt_hmac(data, key=key):
+        return False, {
+            "passed": False,
+            "verdict": verdict,
+            "error": "Ship gate blocked: invalid or missing review receipt HMAC signature; re-run /review.",
+        }
+
+    live_digest, _, _ = compute_review_snapshot_digest(repo_root, target_scope=target_scope.strip())
+    if not hmac.compare_digest(snapshot_digest, live_digest):
+        return False, {
+            "passed": False,
+            "verdict": verdict,
+            "error": "Ship gate blocked: workspace snapshot changed after /review; re-run /review.",
+        }
+
+    return True, {
+        "passed": True,
+        "verdict": verdict,
+        "must_fix_count": must_fix,
+        "receipt_version": receipt_version,
+        "target_scope": target_scope,
+        "snapshot_digest": snapshot_digest,
+    }
 
 
 def _atomic_write_json(path: str, payload: Dict[str, Any]) -> None:
@@ -2507,9 +2853,30 @@ def sign_and_write_review_receipt(
     plan_reconciliation: Optional[PlanReconciliationDTO],
     solo_provenance: Optional[SoloProvenanceAuditDTO],
     caller_compatibility: CallerCompatibilityDTO,
+    receipt_version: int = REVIEW_RECEIPT_VERSION,
+    repo_identity: Optional[str] = None,
+    base_sha: Optional[str] = None,
+    head_sha: Optional[str] = None,
+    snapshot_digest: Optional[str] = None,
 ) -> UnifiedReviewReceiptDTO:
     """Signs UnifiedReviewReceiptDTO with HMAC-SHA256 and atomically writes receipt_path."""
+    eff_repo_id = repo_identity if repo_identity is not None else compute_repo_identity_hash(repo_root)
+    if snapshot_digest is None or base_sha is None or head_sha is None:
+        comp_digest, comp_base, comp_head = compute_review_snapshot_digest(repo_root, target_scope=target_scope)
+        eff_digest = comp_digest if snapshot_digest is None else snapshot_digest
+        eff_base = comp_base if base_sha is None else base_sha
+        eff_head = comp_head if head_sha is None else head_sha
+    else:
+        eff_digest = snapshot_digest
+        eff_base = base_sha
+        eff_head = head_sha
+
     payload: Dict[str, Any] = {
+        "receipt_version": receipt_version,
+        "repo_identity": eff_repo_id,
+        "base_sha": eff_base,
+        "head_sha": eff_head,
+        "snapshot_digest": eff_digest,
         "verdict": verdict,
         "passed": passed,
         "target_scope": target_scope,
@@ -2538,4 +2905,9 @@ def sign_and_write_review_receipt(
         solo_provenance=solo_provenance,
         caller_compatibility=caller_compatibility,
         receipt_hmac=sig,
+        receipt_version=receipt_version,
+        repo_identity=eff_repo_id,
+        base_sha=eff_base,
+        head_sha=eff_head,
+        snapshot_digest=eff_digest,
     )

@@ -655,5 +655,88 @@ def test_manual_adapter_atomicity_and_xlsx_workbook_audit(tmp_path: Path) -> Non
     assert "SHALLOW_TC_DEPTH" not in {f.get("code") for f in rev_exact.findings}
 
 
+def test_m7_xlsx_brd_spec_extraction_sheet_provenance_and_corrupt_rejection(tmp_path: Path) -> None:
+    """M7 Red/Green: Reads multi-sheet XLSX BRD specs with sheet provenance, rejects corrupt/empty XLSX, and passes XLSX target."""
+    import openpyxl
+
+    adapter = _load_adapter()
+    from tools.orchestration.goldfish_review import review_file
+
+    # 1. Positive: Multi-sheet BRD XLSX with REQ-123 and AC-007 on separate sheets
+    brd_xlsx = tmp_path / "brd_spec.xlsx"
+    wb = openpyxl.Workbook()
+    ws1 = wb.active
+    ws1.title = "Overview"
+    ws1.append(["ID", "Requirement", "Expected"])
+    ws1.append(["REQ-123", "User submits valid email and password", "Returns HTTP 200 session"])
+    ws2 = wb.create_sheet("SecurityRules")
+    ws2.append(["ID", "Acceptance Criteria", "Boundary"])
+    ws2.append(["AC-007", "System rejects invalid OTP after 5 attempts", "Locks for 15 minutes HTTP 429"])
+    wb.create_sheet("EmptySheet")
+    wb.save(str(brd_xlsx))
+
+    inv = adapter.extract_manual_spec_inventory(str(brd_xlsx), repo_root=str(tmp_path))
+    assert inv.requirement_ids == ("REQ-123", "AC-007")
+    assert "REQ-123" in inv.requirement_sources
+    assert "AC-007" in inv.requirement_sources
+    assert any("Overview" in loc for loc in inv.requirement_sources["REQ-123"])
+    assert any("SecurityRules" in loc for loc in inv.requirement_sources["AC-007"])
+
+    gf_res = review_file(str(brd_xlsx), mode="brd")
+    assert gf_res["status"] != "ERROR"
+    assert gf_res["score"] > 0
+
+    # 2. Move AC-007 to a third sheet -> still extracted with updated sheet provenance
+    wb2 = openpyxl.Workbook()
+    s1 = wb2.active
+    s1.title = "Overview"
+    s1.append(["REQ-123", "Valid login returns HTTP 200"])
+    s3 = wb2.create_sheet("MovedRules")
+    s3.append(["AC-007", "Reject invalid OTP HTTP 429"])
+    moved_xlsx = tmp_path / "brd_moved.xlsx"
+    wb2.save(str(moved_xlsx))
+    inv_moved = adapter.extract_manual_spec_inventory(str(moved_xlsx), repo_root=str(tmp_path))
+    assert set(inv_moved.requirement_ids) == {"REQ-123", "AC-007"}
+    assert any("MovedRules" in loc for loc in inv_moved.requirement_sources["AC-007"])
+
+    # 3. Negative: Corrupted XLSX cannot certify Red
+    corrupt_xlsx = tmp_path / "corrupt.xlsx"
+    corrupt_xlsx.write_bytes(b"NOT_A_VALID_ZIP_XLSX_BYTES")
+    red_corrupt = adapter.certify_manual_red_phase(str(corrupt_xlsx), milestone_id="M7", repo_root=str(tmp_path))
+    assert red_corrupt.status == "REJECTED_INVALID_SPEC"
+
+    # 4. Negative: Numeric workbook with zero requirements cannot certify Red
+    budget_xlsx = tmp_path / "budget.xlsx"
+    wb_num = openpyxl.Workbook()
+    ws_num = wb_num.active
+    ws_num.append(["Quarter", "Budget"])
+    ws_num.append(["Q1", 150000])
+    wb_num.save(str(budget_xlsx))
+    red_budget = adapter.certify_manual_red_phase(str(budget_xlsx), milestone_id="M7", repo_root=str(tmp_path))
+    assert red_budget.status == "REJECTED_INVALID_SPEC"
+
+    # 5. XLSX as both spec and target manual suite passes Green
+    tc_xlsx = tmp_path / "suite_target.xlsx"
+    wb_tc = openpyxl.Workbook()
+    ws_tc = wb_tc.active
+    ws_tc.title = "TestCases"
+    ws_tc.append(["TC ID", "REQ ID", "Test Title", "Pre-Condition", "Test Steps", "Expected Result", "Priority", "Test Data", "Tags"])
+    ws_tc.append(["TC-01", "REQ-123", "Login with valid email", "Account exists", "1. Enter email 2. Submit", "HTTP 200 session created", "P0", "a@b.com", "@smoke @req-123"])
+    ws_tc.append(["TC-02", "AC-007", "Reject 5 wrong OTP attempts", "Account active", "1. Enter wrong OTP 5x", "HTTP 429 locked 15m", "P0", "otp=000000", "@negative @ac-007"])
+    wb_tc.save(str(tc_xlsx))
+
+    red_ok = adapter.certify_manual_red_phase(str(brd_xlsx), milestone_id="M7_OK", repo_root=str(tmp_path))
+    assert red_ok.status == "CERTIFIED_RED"
+    green_ok = adapter.verify_manual_green_phase(
+        spec_path=str(brd_xlsx),
+        tc_files=(str(tc_xlsx),),
+        milestone_id="M7_OK",
+        repo_root=str(tmp_path),
+    )
+    assert green_ok.passed is True
+    assert set(green_ok.covered_req_ids) == {"REQ-123", "AC-007"}
+
+
+
 
 

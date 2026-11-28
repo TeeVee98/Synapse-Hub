@@ -32,7 +32,11 @@ def _resolve_repo_path(path_value: str, repo_root: str) -> str:
     return os.path.join(os.path.abspath(repo_root), path_value)
 
 
-def _classify_debug_flakiness(test_cmd: str, flaky_runs: int) -> Dict[str, Any]:
+def _classify_debug_flakiness(
+    test_cmd: str,
+    flaky_runs: int,
+    target_test_ids: Tuple[str, ...] = (),
+) -> Dict[str, Any]:
     """Classifies flaky vs deterministic failures using historical SQLite telemetry or bounded repeat runs."""
     from tools.core.cache_resolver import get_flaky_telemetry
     from tools.lint.flaky_detector import calculate_flakiness, run_command
@@ -48,11 +52,18 @@ def _classify_debug_flakiness(test_cmd: str, flaky_runs: int) -> Dict[str, Any]:
         return summary
 
     telemetry = get_flaky_telemetry(days=30, min_runs=2, threshold=0.15)
+    tokens = {t.strip().lower() for t in target_test_ids if t and t.strip()}
+    for tok in re.findall(r"[A-Za-z0-9_.\-/\\]+(?:::[A-Za-z0-9_.\[\]]+)+|[A-Za-z0-9_.\-/\\]+\.(?:py|ts|js|groovy)", test_cmd or ""):
+        tokens.add(tok.replace("\\", "/").lower())
+    matched = [
+        rec for rec in (telemetry if isinstance(telemetry, list) else [])
+        if isinstance(rec, dict) and tokens and str(rec.get("test_id", "")).replace("\\", "/").lower() in tokens
+    ][:5]
     return {
         "source": "historical_telemetry",
-        "status": "NO_DATA" if not telemetry else "FLAKY_HISTORY_FOUND",
-        "quarantine": bool(telemetry),
-        "records": telemetry[:5] if isinstance(telemetry, list) else [],
+        "status": "FLAKY_HISTORY_FOUND" if matched else "NO_DATA",
+        "quarantine": bool(matched),
+        "records": matched,
     }
 
 
@@ -65,6 +76,7 @@ def run_debug_workflow(
     query_cache: bool = True,
 ) -> Dict[str, Any]:
     """Runs root-cause triage across pinpoint_failure, cache_resolver, flaky_detector, and auto_heal."""
+    import xml.etree.ElementTree as ET
     from tools.core.cache_resolver import (
         compute_error_fingerprint,
         get_failed_fixes,
@@ -81,10 +93,36 @@ def run_debug_workflow(
     raw_sig = error_signature.strip() if error_signature else ""
     xml_path = junit_xml if junit_xml else find_latest_report(abs_dir)
     xml_failures: List[Dict[str, Any]] = []
+    junit_parse_error: Optional[str] = None
+    if junit_xml and not os.path.isfile(junit_xml):
+        return {
+            "workflow": "debug",
+            "passed": False,
+            "status": "INVALID_JUNIT_XML",
+            "target_dir": abs_dir,
+            "junit_parse_error": f"JUnit XML file not found: {junit_xml}",
+            "error": f"JUnit XML file not found: {junit_xml}",
+        }
     if xml_path and os.path.isfile(xml_path):
-        with redirect_stdout(io.StringIO()):
-            parsed = parse_failures(xml_path)
-            xml_failures = list(parsed) if isinstance(parsed, list) else []
+        try:
+            ET.parse(xml_path)
+        except (ET.ParseError, OSError) as exc:
+            junit_parse_error = f"Malformed JUnit XML ({xml_path}): {exc}"
+        if junit_parse_error is None:
+            with redirect_stdout(io.StringIO()):
+                parsed = parse_failures(xml_path)
+                xml_failures = list(parsed) if isinstance(parsed, list) else []
+
+    if junit_parse_error and not raw_sig:
+        return {
+            "workflow": "debug",
+            "passed": False,
+            "status": "INVALID_JUNIT_XML",
+            "target_dir": abs_dir,
+            "junit_parse_error": junit_parse_error,
+            "junit_failures_count": 0,
+            "error": junit_parse_error,
+        }
 
     if not raw_sig and xml_failures:
         first_fail = xml_failures[0]
@@ -110,7 +148,12 @@ def run_debug_workflow(
         cache_lookup["solution"] = sol
         cache_lookup["known_failed_fixes"] = list(failed_fixes) if failed_fixes else []
 
-    flaky_triage = _classify_debug_flakiness(test_cmd=test_cmd, flaky_runs=flaky_runs)
+    xml_test_ids = tuple(
+        str(item.get("test_name") or item.get("name") or "")
+        for item in xml_failures
+        if isinstance(item, dict) and (item.get("test_name") or item.get("name"))
+    )
+    flaky_triage = _classify_debug_flakiness(test_cmd=test_cmd, flaky_runs=flaky_runs, target_test_ids=xml_test_ids)
 
     failure_info = (
         {"error_signature": raw_sig, "error_fingerprint": fingerprint, "locations": failed_locations}
@@ -120,13 +163,13 @@ def run_debug_workflow(
     with redirect_stdout(io.StringIO()):
         heal_diag = diagnose_and_plan_heal(
             target_dir=abs_dir,
-            junit_xml_path=xml_path,
+            junit_xml_path=None if junit_parse_error else xml_path,
             failure_info=failure_info,
         )
 
-    return {
+    out_payload: Dict[str, Any] = {
         "workflow": "debug",
-        "passed": True,
+        "passed": junit_parse_error is None,
         "status": "TRIAGED" if (raw_sig or xml_failures) else "CLEAN_NO_FAILURES",
         "target_dir": abs_dir,
         "error_fingerprint": fingerprint,
@@ -136,6 +179,9 @@ def run_debug_workflow(
         "flaky_triage": flaky_triage,
         "auto_heal_diagnosis": heal_diag if isinstance(heal_diag, dict) else {"status": "UNKNOWN"},
     }
+    if junit_parse_error:
+        out_payload["junit_parse_error"] = junit_parse_error
+    return out_payload
 
 
 def _query_checklist_fields(fields_csv: str) -> Dict[str, Any]:
@@ -159,6 +205,31 @@ def _query_checklist_fields(fields_csv: str) -> Dict[str, Any]:
     return {}
 
 
+_MANUAL_MODE_REQUIRED_INPUTS: Dict[str, Tuple[str, ...]] = {
+    "red": ("spec",),
+    "green": ("spec", "target"),
+    "mutation": ("spec", "target"),
+    "full": ("spec", "target"),
+    "audit": ("spec", "target"),
+}
+
+
+def _collect_missing_manual_phases(norm_mode: str, missing_inputs: List[str]) -> List[str]:
+    """Maps missing CLI inputs to blocked manual QA verification phases."""
+    if norm_mode == "full":
+        if "--spec" in missing_inputs:
+            return ["manual_red", "manual_green", "spec_mutation"]
+        if "--target" in missing_inputs:
+            return ["manual_green", "spec_mutation"]
+        return []
+    phase_by_mode = {
+        "red": "manual_red",
+        "green": "manual_green",
+        "mutation": "spec_mutation",
+    }
+    return [phase_by_mode.get(norm_mode, "delivery_audit")]
+
+
 def run_manual_workflow(
     repo_root: str = ".",
     spec_path: Optional[str] = None,
@@ -179,10 +250,41 @@ def run_manual_workflow(
 
     abs_root = os.path.abspath(repo_root or ".")
     norm_mode = (mode or "audit").strip().lower()
-    if norm_mode not in ("audit", "red", "green", "mutation", "full"):
+    if norm_mode not in _MANUAL_MODE_REQUIRED_INPUTS:
         return {"workflow": "manual", "passed": False, "error": f"Unsupported manual mode: {mode}"}
 
     checklist_fields = _query_checklist_fields(fields_csv)
+    if norm_mode == "audit" and not spec_path and not target_path and (fields_csv or "").strip():
+        return {
+            "workflow": "manual",
+            "mode": norm_mode,
+            "status": "CHECKLIST_LOOKUP_ONLY",
+            "repo_root": abs_root,
+            "checklist_fields": checklist_fields,
+            "goldfish_brd": None,
+            "passed": True,
+        }
+
+    req_inputs = _MANUAL_MODE_REQUIRED_INPUTS[norm_mode]
+    missing_inputs: List[str] = []
+    if "spec" in req_inputs and not (spec_path and str(spec_path).strip()):
+        missing_inputs.append("--spec")
+    if "target" in req_inputs and not (target_path and str(target_path).strip()):
+        missing_inputs.append("--target")
+    if missing_inputs:
+        missing_phases = _collect_missing_manual_phases(norm_mode, missing_inputs)
+        return {
+            "workflow": "manual",
+            "mode": norm_mode,
+            "status": "MISSING_REQUIRED_INPUTS",
+            "repo_root": abs_root,
+            "checklist_fields": checklist_fields,
+            "missing_inputs": missing_inputs,
+            "missing_phases": missing_phases,
+            "passed": False,
+            "error": f"Manual mode '{norm_mode}' requires {', '.join(missing_inputs)} (missing phases: {', '.join(missing_phases)}).",
+        }
+
     goldfish_brd: Optional[Dict[str, Any]] = None
     if spec_path:
         abs_spec = _resolve_repo_path(spec_path, abs_root)
@@ -262,11 +364,19 @@ def run_manual_workflow(
         payload["delivery_audit"] = asdict(audit_dto)
         overall_passed = overall_passed and bool(audit_dto.passed)
 
+    if norm_mode == "full":
+        missing_full = [k for k in ("manual_red", "manual_green", "spec_mutation") if k not in payload]
+        if missing_full:
+            payload["missing_phases"] = missing_full
+            overall_passed = False
+
     payload["passed"] = overall_passed
     return payload
 
 
 def _verify_ship_review_receipt(abs_root: str, review_receipt_path: str) -> Tuple[bool, Dict[str, Any]]:
+    from tools.orchestration.plan_review_auditor import validate_ship_review_receipt_payload
+
     receipt_abs = _resolve_repo_path(review_receipt_path, abs_root)
     if not os.path.isfile(receipt_abs):
         return False, {
@@ -286,19 +396,8 @@ def _verify_ship_review_receipt(abs_root: str, review_receipt_path: str) -> Tupl
             "error": f"Failed to read code review receipt: {exc}",
         }
 
-    verdict = str(data.get("verdict", "UNKNOWN"))
-    must_fix = int(data.get("must_fix_count", 0) or 0)
-    passed = bool(verdict == "APPROVED" and data.get("passed") is True and must_fix == 0)
-    gate_info = {
-        "passed": passed,
-        "receipt_path": receipt_abs,
-        "verdict": verdict,
-        "must_fix_count": must_fix,
-    }
-    if not passed:
-        gate_info["error"] = (
-            f"Ship gate blocked: /review receipt must be APPROVED with passed=true and 0 must_fix findings (found verdict={verdict}, must_fix={must_fix})."
-        )
+    passed, gate_info = validate_ship_review_receipt_payload(data, repo_root=abs_root)
+    gate_info["receipt_path"] = receipt_abs
     return passed, gate_info
 
 
@@ -430,8 +529,36 @@ def run_ship_workflow(
     }
 
 
-def _check_disjoint_parallel_write_sets(plan_content: str) -> Tuple[bool, List[Dict[str, Any]]]:
-    """Detects overlapping write-set files across milestones marked [PARALLEL_OK]."""
+def _canonicalize_write_set_path(raw_path: str, abs_root: str) -> Tuple[bool, str, str]:
+    """Normalizes a write-set path relative to abs_root and rejects root escapes."""
+    cleaned = raw_path.strip().replace("\\", "/")
+    if not cleaned:
+        return False, "", "Empty path entry in Write Set."
+    root_real = os.path.realpath(abs_root)
+    if os.path.isabs(cleaned):
+        cand_real = os.path.realpath(cleaned)
+    else:
+        cand_real = os.path.realpath(os.path.join(root_real, cleaned))
+    if cand_real != root_real and not cand_real.startswith(root_real + os.sep):
+        return False, cleaned, f"Write Set path escapes repository root: '{raw_path}'"
+    rel = os.path.relpath(cand_real, root_real).replace("\\", "/")
+    if rel == ".":
+        return False, ".", f"Write Set path resolves to repository root: '{raw_path}'"
+    return True, rel, ""
+
+
+def _paths_overlap_or_contain(path_a: str, path_b: str) -> bool:
+    if path_a == path_b:
+        return True
+    return path_a.startswith(path_b + "/") or path_b.startswith(path_a + "/")
+
+
+def _check_disjoint_parallel_write_sets(
+    plan_content: str,
+    repo_root: str = ".",
+) -> Tuple[bool, List[Dict[str, Any]]]:
+    """Detects escaping, duplicate, or containment-overlapping write sets across [PARALLEL_OK] milestones."""
+    abs_root = os.path.abspath(repo_root or ".")
     milestones: List[Tuple[str, bool, List[str]]] = []
     cur_node: Optional[str] = None
     cur_parallel = False
@@ -450,14 +577,33 @@ def _check_disjoint_parallel_write_sets(plan_content: str) -> Tuple[bool, List[D
             milestones.append((cur_node, cur_parallel, files))
 
     overlaps: List[Dict[str, Any]] = []
-    parallel_nodes = [(n, set(fs)) for n, is_p, fs in milestones if is_p]
+    parallel_nodes: List[Tuple[str, List[str]]] = []
+    for node_id, is_p, raw_files in milestones:
+        if not is_p:
+            continue
+        norm_files: List[str] = []
+        for rf in raw_files:
+            ok_p, norm_p, err_msg = _canonicalize_write_set_path(rf, abs_root)
+            if not ok_p:
+                overlaps.append({"nodes": [node_id], "shared_files": [rf], "error": err_msg})
+                continue
+            norm_files.append(norm_p)
+        parallel_nodes.append((node_id, norm_files))
+
     for i in range(len(parallel_nodes)):
+        node_i, files_i = parallel_nodes[i]
         for j in range(i + 1, len(parallel_nodes)):
-            shared = sorted(parallel_nodes[i][1] & parallel_nodes[j][1])
+            node_j, files_j = parallel_nodes[j]
+            shared = sorted(
+                {
+                    f"{fa}" if fa == fb else f"{fa} <-> {fb}"
+                    for fa in files_i
+                    for fb in files_j
+                    if _paths_overlap_or_contain(fa, fb)
+                }
+            )
             if shared:
-                overlaps.append(
-                    {"nodes": [parallel_nodes[i][0], parallel_nodes[j][0]], "shared_files": shared}
-                )
+                overlaps.append({"nodes": [node_i, node_j], "shared_files": shared})
     return len(overlaps) == 0, overlaps
 
 
@@ -471,24 +617,43 @@ def run_teamwork_workflow(
     check_health: bool = False,
     worktree_branch: str = "",
 ) -> Dict[str, Any]:
-    """Validates disjoint teamwork plans, provisions worktrees, and checks ActorQaBroker health."""
+    """Validates disjoint teamwork plans before side effects, provisions worktrees, and dispatches shards."""
     from tools.design.super_plan_engine import scaffold_super_plan
     from tools.orchestration.autogen_qa_broker import ActorQaBroker
     from tools.orchestration.worktree_manager import WorktreeManager
 
     abs_root = os.path.abspath(repo_root or ".")
-    payload: Dict[str, Any] = {"workflow": "teamwork", "repo_root": abs_root}
+    payload: Dict[str, Any] = {
+        "workflow": "teamwork",
+        "repo_root": abs_root,
+        "dispatch_status": "NOT_DISPATCHED",
+        "worker_completion_verified": False,
+    }
     overall_passed = True
 
     if plan_path:
         plan_abs = _resolve_repo_path(plan_path, abs_root)
         if not os.path.isfile(plan_abs):
-            return {"workflow": "teamwork", "passed": False, "error": f"Teamwork plan not found: {plan_abs}"}
-        with open(plan_abs, "r", encoding="utf-8", errors="replace") as fh:
-            plan_text = fh.read()
-        disjoint_ok, overlaps = _check_disjoint_parallel_write_sets(plan_text)
+            return {
+                **payload,
+                "passed": False,
+                "error": f"Teamwork plan not found: {plan_abs}",
+            }
+        try:
+            with open(plan_abs, "r", encoding="utf-8", errors="strict") as fh:
+                plan_text = fh.read()
+        except (OSError, UnicodeDecodeError) as exc:
+            return {
+                **payload,
+                "passed": False,
+                "error": f"Teamwork plan unreadable: {exc}",
+            }
+        disjoint_ok, overlaps = _check_disjoint_parallel_write_sets(plan_text, repo_root=abs_root)
         payload["dag_partition"] = {"disjoint": disjoint_ok, "overlaps": overlaps}
-        overall_passed = overall_passed and disjoint_ok
+        if not disjoint_ok:
+            payload["passed"] = False
+            payload["error"] = f"Teamwork dispatch blocked before side effects: overlapping or invalid write sets ({overlaps})."
+            return payload
 
     if task.strip():
         plan_md = scaffold_super_plan(
@@ -511,10 +676,13 @@ def run_teamwork_workflow(
     if manifest_path:
         man_abs = _resolve_repo_path(manifest_path, abs_root)
         if not os.path.isfile(man_abs):
-            return {"workflow": "teamwork", "passed": False, "error": f"Shard manifest not found: {man_abs}"}
+            return {**payload, "passed": False, "error": f"Shard manifest not found: {man_abs}"}
         shard_res = broker.dispatch_shards(man_abs, shard_count=max(1, int(shard_count)))
         payload["shard_dispatch"] = shard_res
-        overall_passed = overall_passed and (shard_res.get("status") == "PASS")
+        dispatched_ok = shard_res.get("status") == "PASS"
+        payload["dispatch_status"] = "DISPATCHED" if dispatched_ok else "DISPATCH_FAILED"
+        payload["worker_completion_verified"] = bool(shard_res.get("worker_completion_verified", False))
+        overall_passed = overall_passed and dispatched_ok
 
     if check_health or not (plan_path or task.strip() or manifest_path or worktree_branch.strip()):
         health = broker.check_health()
