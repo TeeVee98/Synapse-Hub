@@ -268,10 +268,10 @@ class SafeASTPythonExecutor:
             return op_fn(left_val, right_val)
 
         if isinstance(node, ast.UnaryOp):
-            op_fn = _UNARY_OPS.get(type(node.op))
-            if op_fn is None:
+            unary_op = _UNARY_OPS.get(type(node.op))
+            if unary_op is None:
                 raise SandboxSecurityError(f"Unary operator '{type(node.op).__name__}' is not allowed.")
-            return op_fn(self._eval(node.operand, env, counter, deadline))
+            return unary_op(self._eval(node.operand, env, counter, deadline))
 
         if isinstance(node, ast.BoolOp):
             if isinstance(node.op, ast.And):

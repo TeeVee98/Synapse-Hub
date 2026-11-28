@@ -545,6 +545,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.print_help()
         return 1
 
+    payload: Dict[str, object]
     with TemporalContextGraph(db_path=args.db_path) as graph:
         if args.command == "add-episode":
             raw_facts = json.loads(args.facts_json)
