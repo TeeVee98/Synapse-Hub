@@ -785,8 +785,8 @@ def _reverify_repair_write_set_tests(
     for spec in specs:
         if not spec.test_cmd:
             continue
-        if resolve_test_adapter is not None:
-            adapter = resolve_test_adapter(spec.test_cmd)
+        adapter = resolve_test_adapter(spec.test_cmd) if resolve_test_adapter is not None else None
+        if adapter is not None:
             rc, out = adapter.execute(spec.test_cmd, cwd=repo_root)
         else:
             argv = shlex.split(spec.test_cmd, posix=(os.name != "nt"))

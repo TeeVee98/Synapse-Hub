@@ -497,7 +497,7 @@ def _run_impact_tier(repo_root: str) -> bool:
 
     if not changed_tests:
         safe_print(
-            f"[PASS] [TIER: IMPACT] Zero test files affected (mode={impact_info.get('mode', 'working_tree')}; "
+            f"[PASS] [TIER: IMPACT] Zero test files affected in git diff (mode={impact_info.get('mode', 'working_tree')}; "
             "set SYNAPSE_IMPACT_SMOKE=1 for smoke fallback)."
         )
         LAST_GATE_METRICS["gate_7"] = {

@@ -78,7 +78,7 @@ Verify before emitting any token in final response across 3 Cognitive Pillars:
 ## 2. RECOMMENDED — Best Practices
 
 1. **POM & Lean:** `BasePage` workflows (<=1 inheritance), no raw selectors *(Manual QA exempt)*; Need->Repo->Stdlib->Native->Dep->1-liner->Min (`shortcut: <limit>, <upgrade>`).
-2. **Ceremonies & Docs:** `Ruling: <decision> — <rationale> — <cost>` on forks; 3-scenario checks; user's language in replies, English code/tests/commits, prefer `*.en.md`.
+2. **Ceremonies & Docs:** `Ruling: <decision> — <rationale> — <cost>` on forks; 3-scenario checks; user's language in replies, English code/tests/commits, prefer `*.en.md` (save 10–25% on technical documentation).
 3. **Hygiene:** Purge dead fixtures; sync `PROJECT_STATE.md`/`project_state.json`; `/compact` >50k; `scratch/` exempt from POM/headers (never promote to `tests/`).
 
 ## 3. SYNAPSE-HUB-ONLY
@@ -94,4 +94,4 @@ Phase 0 -> Phase 1 (`skills_index.json` + `SKILL.md`) -> Phase 2:
 
 ## 5. SPEC-DRIVEN PLANNING (/plan & /super-plan)
 
-Use `.agent/skills/super-plan/SKILL.md` (`tools/design/super_plan_engine.py`): **Tier 0** (<=2), **Tier 1** (3-5), **Tier 2** (>=6 + `docs/adr/`). Emit Blast Radius (`::Symbol`), Interfaces, Atomic DAG (`<=3`/milestone, Rollback), Matrix; default `/solo` (no `swarm` unless `/teamwork`); output `.synapse/plans/<slug>.md` (`--output auto`), isolate dirty work (`agent-qa worktree create --agent-id <slug>`), clean up after DoD.
+Use `.agent/skills/super-plan/SKILL.md` (`super_plan_engine.py`): **Tier 0** (<=2), **Tier 1** (3-5), **Tier 2** (>=6 + `docs/adr/`). Emit Blast Radius (`::Symbol`), Interfaces, Atomic DAG (`<=3`/milestone, Rollback), Matrix; default `/solo` (no `swarm` unless `/teamwork`); save `.synapse/plans/<slug>.md`, isolate via `agent-qa worktree create --agent-id <slug>`, clean post-DoD.

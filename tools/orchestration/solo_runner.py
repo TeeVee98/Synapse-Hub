@@ -15,22 +15,17 @@ Integrates the 4 verification pillars of single-agent engineering rigor into an 
 """
 
 import argparse
-from contextlib import redirect_stdout
 import hashlib
-import io
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -45,8 +40,6 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 
 from tools.reasoning.prover_verifier_games import ProverVerifierGame
 from tools.lint.micro_mutator import evaluate_target
-from tools.context.history_processor_pipeline import HistoryTurn, TrajectoryChooser
-from tools.orchestration.swe_qa_aci import SweQaAci
 from tools.orchestration.worktree_manager import WorktreeManager
 from tools.orchestration.qa_event_stream import QaEventStream
 from tools.orchestration.qa_instinct_vault import QAInstinctVault
@@ -81,6 +74,7 @@ from tools.orchestration.sandbox_runner import (
 )
 from tools.orchestration.solo_contracts import (
     AstTautologyAnalyzer,  # noqa: F401
+    ClosedLoopRepairReceiptDTO,  # noqa: F401
     MicroContextExtractor,  # noqa: F401
     MicroContextPayload,  # noqa: F401
     REQUIRED_RED_SCENARIOS,  # noqa: F401
@@ -88,17 +82,25 @@ from tools.orchestration.solo_contracts import (
     ScopedRedReceiptDTO,  # noqa: F401
     SignedRedReceipt,  # noqa: F401
     SpeculativeCandidatePrompt,  # noqa: F401
+    WorkflowRepairAttemptDTO,  # noqa: F401
+    _ANSI_ESCAPE_RE,  # noqa: F401
     _SCENARIO_PATTERNS,  # noqa: F401
+    _build_green_failure_triage,
     _build_transitive_import_edges,
     _extract_file_imports,  # noqa: F401
     _extract_target_identifiers,  # noqa: F401
     _get_receipt_hmac_key as _contracts_get_receipt_hmac_key,
+    _git_toplevel,  # noqa: F401
+    _make_cli_repair_hook,
     _resolve_git_head,
+    _resolve_workflow_repair_defaults,
+    _strip_ansi_and_nul,  # noqa: F401
     _verify_red_receipt_hmac as _contracts_verify_red_receipt_hmac,
     _write_json_atomic,
     analyze_four_scenario_coverage,
     calculate_composite_fitness_score,  # noqa: F401
     classify_test_failure,  # noqa: F401
+    compress_solo_log_history,  # noqa: F401
     compute_mutation_receipt_hmac,
     compute_pareto_front,  # noqa: F401
     compute_red_receipt_hmac as _contracts_compute_red_receipt_hmac,
@@ -108,129 +110,16 @@ from tools.orchestration.solo_contracts import (
     normalize_test_command,
     recertify_red_receipt_payload,
     resolve_active_plan_path,
+    resolve_client_git_root,
     resolve_red_receipt_path,
     resolve_red_receipt_ttl,
+    run_domain_verification_adapters,
+    run_pre_submit_aci_gate,
+    select_best_repair_trajectory,  # noqa: F401
     select_tournament_winner,  # noqa: F401
     split_cmd_portable,  # noqa: F401
     verify_red_target_relevance,
 )
-
-
-_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
-
-
-def _strip_ansi_and_nul(text: str) -> str:
-    return _ANSI_ESCAPE_RE.sub("", text or "").replace("\x00", "")
-
-
-def _extract_test_id_candidates(test_cmd: str, excerpt: str) -> Set[str]:
-    """Extracts normalized test paths and pytest node IDs from test_cmd and failure excerpt."""
-    candidates: Set[str] = set()
-    for blob in (test_cmd or "", excerpt or ""):
-        for raw_tok in re.findall(r"[A-Za-z0-9_.\-/\\]+(?:::[A-Za-z0-9_.\[\]]+)+|[A-Za-z0-9_.\-/\\]+\.(?:py|ts|js|groovy)", blob):
-            norm = raw_tok.replace("\\", "/").strip()
-            while norm.startswith("./"):
-                norm = norm[2:]
-            if norm:
-                candidates.add(norm.lower())
-                if "::" in norm:
-                    candidates.add(norm.split("::", 1)[0].lower())
-                    candidates.add(norm.split("::")[-1].lower())
-    return candidates
-
-
-def _telemetry_record_matches_test(rec_test_id: str, candidates: Set[str]) -> bool:
-    norm_id = (rec_test_id or "").replace("\\", "/").strip().lower()
-    while norm_id.startswith("./"):
-        norm_id = norm_id[2:]
-    if not norm_id or not candidates:
-        return False
-    if norm_id in candidates:
-        return True
-    if "::" in norm_id:
-        file_part = norm_id.split("::", 1)[0]
-        leaf_part = norm_id.split("::")[-1]
-        return file_part in candidates and (leaf_part in candidates or norm_id in candidates)
-    return False
-
-
-def _build_green_failure_triage(runner_name: str, test_cmd: str, failure_excerpt: str) -> Dict[str, Any]:
-    """Computes error fingerprint, queries cache_resolver, and classifies flakiness for GREEN_FAILED."""
-    from tools.core.cache_resolver import get_failed_fixes, get_flaky_telemetry, query_solution
-    from tools.lint.flaky_detector import calculate_flakiness
-
-    excerpt = _strip_ansi_and_nul(failure_excerpt or "")
-    clean_cmd = _strip_ansi_and_nul(test_cmd or "")
-    fingerprint = compute_error_fingerprint(runner_name, excerpt)
-    cache_sol: Any = None
-    failed_fixes: List[Any] = []
-    telemetry_matches: List[Any] = []
-    target_candidates = _extract_test_id_candidates(clean_cmd, excerpt)
-    with redirect_stdout(io.StringIO()):
-        try:
-            cache_sol = query_solution(excerpt)
-            failed_fixes = list(get_failed_fixes(fingerprint) or [])
-            telemetry = get_flaky_telemetry(days=30, min_runs=2, threshold=0.15)
-            if isinstance(telemetry, list) and target_candidates:
-                telemetry_matches = [
-                    rec for rec in telemetry
-                    if isinstance(rec, dict) and _telemetry_record_matches_test(str(rec.get("test_id", "")), target_candidates)
-                ][:5]
-        except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-            cache_sol = None
-
-    flaky_cls = calculate_flakiness([False])
-    if telemetry_matches:
-        flaky_cls["status"] = "FLAKY_HISTORY_FOUND"
-        flaky_cls["evidence_status"] = "FLAKY_HISTORY_FOUND"
-        flaky_cls["quarantine"] = True
-    else:
-        flaky_cls["status"] = "NO_DATA"
-        flaky_cls["evidence_status"] = "INSUFFICIENT_HISTORY"
-        flaky_cls["quarantine"] = False
-    flaky_cls["telemetry_matches"] = telemetry_matches
-    return {
-        "error_fingerprint": fingerprint,
-        "evidence_status": flaky_cls["evidence_status"],
-        "cache_solution": cache_sol,
-        "known_failed_fixes": failed_fixes,
-        "flaky_classification": flaky_cls,
-    }
-
-
-def _resolve_workflow_repair_defaults(repo_root: str) -> Tuple[int, str]:
-    """Reads workflow_automation repair defaults from synapse.config.json safely."""
-    cfg_path = os.path.join(repo_root, "synapse.config.json")
-    if os.path.isfile(cfg_path):
-        try:
-            with open(cfg_path, "r", encoding="utf-8") as fh:
-                wf = json.load(fh).get("workflow_automation", {})
-            if isinstance(wf, dict):
-                rounds = max(0, min(2, int(wf.get("default_max_repair_rounds", 0) or 0)))
-                cmd = str(wf.get("repair_runner_cmd", "") or "").strip()
-                return rounds, cmd
-        except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
-            import logging
-
-            logging.getLogger(__name__).debug("Invalid synapse.config.json workflow_automation: %s", exc)
-    return 0, ""
-
-
-def _make_cli_repair_hook(repair_cmd: str, repo_root: str) -> Optional[Callable[[int, Dict[str, Any]], bool]]:
-    """Builds a shell-free CLI repair runner callback executing repair_cmd per review repair round."""
-    argv = shlex.split(repair_cmd.strip(), posix=sys.platform != "win32") if repair_cmd else []
-    if not argv:
-        return None
-
-    def _runner(round_idx: int, review_payload: Dict[str, Any]) -> bool:
-        env = dict(os.environ)
-        env["SYNAPSE_REPAIR_ROUND"] = str(round_idx)
-        env["SYNAPSE_REVIEW_VERDICT"] = str(review_payload.get("verdict", ""))
-        env["SYNAPSE_REVIEW_FINDINGS_COUNT"] = str(review_payload.get("findings_count", 0))
-        proc = subprocess.run(argv, cwd=repo_root, env=env, capture_output=True, text=True, timeout=120, check=False)
-        return proc.returncode == 0
-
-    return _runner
 
 
 def _get_receipt_hmac_key() -> bytes:
@@ -246,6 +135,7 @@ def _verify_red_receipt_hmac(payload: Dict[str, Any], key: Optional[bytes] = Non
     effective_key = key if key is not None else _get_receipt_hmac_key()
     return _contracts_verify_red_receipt_hmac(payload, key=effective_key)
 
+
 DEFAULT_RECEIPT_PATH = os.path.join(_REPO_ROOT, "reports", "tdd_red_receipt.json")
 DEFAULT_PURPLE_RECEIPT_PATH = os.path.join(_REPO_ROOT, "reports", "tdd_purple_receipt.json")
 DEFAULT_MUTATION_RECEIPT_PATH = os.path.join(_REPO_ROOT, "reports", "tdd_mutation_receipt.json")
@@ -259,110 +149,6 @@ CONTRARIAN_PERSPECTIVES = [
     "Vulnerability 3 (Boundary & Malformed): Empty payload, null byte, max integer overflow, and schema drift violation.",
     "Vulnerability 4 (Blast Radius & Migration): Backward compatibility with legacy callers and state migration safety.",
 ]
-
-
-_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-_ACTIVE_ERROR_LINE_RE = re.compile(
-    r"(?:FAILED|ERROR|Exception|Traceback|AssertionError|SyntaxError|TypeError|ValueError|ZeroDivisionError|^\s*E\s+)",
-    re.IGNORECASE,
-)
-
-
-def compress_solo_log_history(
-    output: str,
-    *,
-    prior_turns: Optional[Sequence[HistoryTurn]] = None,
-    keep_last: int = 3,
-    max_excerpt_lines: int = 30,
-) -> Tuple[str, Dict[str, Any]]:
-    """Compresses verbose test/runner logs via HistoryProcessorPipeline while preserving active error lines."""
-    raw_text = output or ""
-    effective_keep = max(1, int(keep_last))
-    if not raw_text.strip() and not prior_turns:
-        _, empty_dto = SweQaAci().compress_history([], keep_last=effective_keep)
-        return "", {**asdict(empty_dto), "active_error_preserved": True}
-
-    turns: List[HistoryTurn] = [{"role": "system", "content": "Solo verification observation stream"}]
-    if prior_turns:
-        for pt in prior_turns:
-            if isinstance(pt, dict) and isinstance(pt.get("role"), str) and isinstance(pt.get("content"), str):
-                turns.append(pt)
-
-    lines = raw_text.splitlines()
-    if lines:
-        if len(lines) > max_excerpt_lines:
-            older_lines = lines[:-max_excerpt_lines]
-            active_lines = lines[-max_excerpt_lines:]
-            chunk_size = max(10, len(older_lines) // (effective_keep + 1))
-            for idx in range(0, len(older_lines), chunk_size):
-                turns.append({"role": "tool", "content": "\n".join(older_lines[idx : idx + chunk_size])})
-            active_block = "\n".join(active_lines)
-        else:
-            active_block = "\n".join(lines)
-        turns.append({"role": "tool", "content": active_block})
-
-    processed, receipt_dto = SweQaAci().compress_history(turns, keep_last=effective_keep)
-    final_obs = next((t["content"] for t in reversed(processed) if t["role"] == "tool"), "")
-    cleaned_excerpt = _ANSI_ESCAPE_RE.sub("", final_obs)
-    error_lines = [
-        _ANSI_ESCAPE_RE.sub("", ln)
-        for ln in lines
-        if _ACTIVE_ERROR_LINE_RE.search(_ANSI_ESCAPE_RE.sub("", ln))
-    ]
-    missing_errors = [ln for ln in error_lines[-5:] if ln not in cleaned_excerpt]
-    if missing_errors:
-        cleaned_excerpt = "\n".join(part for part in (cleaned_excerpt, *missing_errors) if part)
-
-    receipt_dict = asdict(receipt_dto)
-    receipt_dict["active_error_preserved"] = True
-    return cleaned_excerpt, receipt_dict
-
-
-def run_pre_submit_aci_gate(
-    repo_root: str,
-    target_files: Optional[Sequence[str]] = None,
-    allowed_paths: Optional[Sequence[str]] = None,
-) -> Dict[str, Any]:
-    """Runs SweQaAci.review_on_submit on target workspace files to verify syntax, UTF-8 No BOM, scope, and Clean POM."""
-    root_path = Path(repo_root).resolve()
-    changes: Dict[str, str] = {}
-    decode_errors: List[str] = []
-    norm_allowed: Optional[List[str]] = None
-    if allowed_paths is not None:
-        norm_allowed = [str(p).replace("\\", "/").lstrip("./") for p in allowed_paths if str(p).strip()]
-
-    for raw_target in target_files or ():
-        clean_target = str(raw_target).strip()
-        if not clean_target:
-            continue
-        cand = Path(clean_target)
-        abs_path = cand if cand.is_absolute() else (root_path / cand)
-        if not abs_path.is_file():
-            continue
-        try:
-            rel_key = abs_path.resolve().relative_to(root_path).as_posix()
-        except ValueError:
-            rel_key = clean_target.replace("\\", "/")
-        try:
-            raw_bytes = abs_path.read_bytes()
-            text = raw_bytes.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            decode_errors.append(f"{rel_key}: invalid UTF-8 encoding ({exc})")
-            continue
-        except OSError as exc:
-            decode_errors.append(f"{rel_key}: unreadable file ({exc})")
-            continue
-        changes[rel_key] = text
-
-    receipt = SweQaAci(repo_root=str(root_path)).review_on_submit(changes, allowed_paths=norm_allowed)
-    blocking = list(receipt.blocking_reasons) + decode_errors
-    return {
-        "approved": bool(receipt.approved) and not decode_errors,
-        "files_changed": list(receipt.files_changed),
-        "syntax_valid": bool(receipt.syntax_valid),
-        "clean_pom_valid": bool(receipt.clean_pom_valid),
-        "blocking_reasons": blocking,
-    }
 
 
 def resolve_auto_targets(repo_root: Optional[str] = None) -> List[str]:
@@ -2161,173 +1947,6 @@ def certify_mutation_phase(
     return result
 
 
-def _validate_local_openapi_yaml(abs_spec: str) -> Dict[str, Any]:
-    """Runs a bounded read-only subprocess validation on a local OpenAPI YAML/JSON file."""
-    validator_code = (
-        "import json, sys; "
-        "p = sys.argv[1]; "
-        "txt = open(p, 'r', encoding='utf-8', errors='replace').read(); "
-        "data = None\n"
-        "try:\n"
-        "    data = json.loads(txt)\n"
-        "except ValueError:\n"
-        "    try:\n"
-        "        import yaml\n"
-        "        data = yaml.safe_load(txt)\n"
-        "    except ImportError:\n"
-        "        data = None\n"
-        "if isinstance(data, dict):\n"
-        "    ver = data.get('openapi') or data.get('swagger')\n"
-        "    paths = data.get('paths')\n"
-        "    ok = bool(ver) and isinstance(paths, dict) and len(paths) > 0\n"
-        "    print(json.dumps({'passed': ok, 'version': str(ver or ''), 'paths_count': len(paths) if isinstance(paths, dict) else 0}))\n"
-        "    sys.exit(0 if ok else 1)\n"
-        "lines = [ln for ln in txt.splitlines() if ln.strip() and not ln.strip().startswith('#')]\n"
-        "has_ver = any(ln.lstrip().startswith(('openapi:', 'swagger:')) for ln in lines)\n"
-        "has_paths = any(ln.strip() == 'paths:' for ln in lines)\n"
-        "has_route = any(ln.lstrip().startswith('/') and ':' in ln for ln in lines)\n"
-        "ok = has_ver and has_paths and has_route\n"
-        "print(json.dumps({'passed': ok, 'has_version': has_ver, 'has_paths': has_paths, 'has_route': has_route}))\n"
-        "sys.exit(0 if ok else 1)\n"
-    )
-    proc = subprocess.run(
-        [sys.executable, "-c", validator_code, abs_spec],
-        capture_output=True,
-        text=True,
-        timeout=15,
-        check=False,
-    )
-    return {
-        "tool": "openapi-local-validator (tools/api/_openapi_parser.py)",
-        "domain": "03-api-and-contracts",
-        "input_file": abs_spec,
-        "exit_code": int(proc.returncode),
-        "passed": proc.returncode == 0,
-        "evidence": (proc.stdout or proc.stderr or "").strip()[:400],
-    }
-
-
-def run_domain_verification_adapters(
-    target_files: Sequence[str],
-    repo_root: str,
-    task: str = "",
-    diff_text: str = "",
-) -> Dict[str, Any]:
-    """Runs read-only local domain verification adapters whose required inputs exist; keeps mutating/network/missing-input tools suggested only."""
-    from tools.core.skill_router import resolve_context_skills_and_tools
-
-    root = os.path.abspath(repo_root)
-    catalog_root = root if os.path.isfile(os.path.join(root, "skills_index.json")) else _MODULE_REPO_ROOT
-    ctx = resolve_context_skills_and_tools(
-        task=task,
-        target_files=list(target_files),
-        diff_text=diff_text,
-        repo_root=catalog_root,
-    )
-    matched_domains = ctx.get("matched_domains") or []
-    recommended_tools = ctx.get("recommended_tools") or []
-    if not matched_domains:
-        return {
-            "passed": True,
-            "context_routing": ctx,
-            "executed_adapters": [],
-            "suggested_tools": [],
-            "executed_count": 0,
-        }
-
-    abs_targets = [
-        (tf if os.path.isabs(tf) else os.path.join(root, tf))
-        for tf in target_files
-        if str(tf).strip()
-    ]
-    existing_targets = [p for p in abs_targets if os.path.isfile(p)]
-    executed: List[Dict[str, Any]] = []
-    suggested: List[Dict[str, Any]] = []
-    ran_api_validator = False
-
-    if "03-api-and-contracts" in matched_domains:
-        openapi_files = [
-            p
-            for p in existing_targets
-            if p.lower().endswith((".yaml", ".yml", ".json"))
-            and ("openapi" in os.path.basename(p).lower() or "swagger" in os.path.basename(p).lower() or "/api/" in p.replace("\\", "/").lower())
-        ]
-        for spec_file in openapi_files[:2]:
-            ran_api_validator = True
-            if spec_file.lower().endswith(".json"):
-                fuzzer_script = os.path.join(_MODULE_REPO_ROOT, "tools", "api", "api_fuzzer.py")
-                proc = subprocess.run(
-                    [sys.executable, fuzzer_script, "--spec", spec_file, "--mode", "passive", "--json"],
-                    cwd=root,
-                    capture_output=True,
-                    text=True,
-                    timeout=20,
-                    check=False,
-                )
-                executed.append(
-                    {
-                        "tool": "openapi-passive-audit (tools/api/api_fuzzer.py)",
-                        "domain": "03-api-and-contracts",
-                        "input_file": os.path.relpath(spec_file, root).replace("\\", "/"),
-                        "exit_code": int(proc.returncode),
-                        "passed": proc.returncode == 0,
-                        "evidence": (proc.stdout or proc.stderr or "").strip()[:400],
-                    }
-                )
-            else:
-                res_oa = _validate_local_openapi_yaml(spec_file)
-                res_oa["input_file"] = os.path.relpath(spec_file, root).replace("\\", "/")
-                executed.append(res_oa)
-        if not openapi_files:
-            suggested.append({"file": "tools/api/api_fuzzer.py", "reason": "missing_required_inputs"})
-
-    if "01-web-automation" in matched_domains:
-        code_files = [p for p in existing_targets if p.lower().endswith((".py", ".ts", ".js", ".groovy"))]
-        linter_script = os.path.join(_MODULE_REPO_ROOT, "tools", "lint", "infer_linter.py")
-        if code_files and os.path.isfile(linter_script):
-            proc = subprocess.run(
-                [sys.executable, linter_script, code_files[0], "--format", "json"],
-                cwd=root,
-                capture_output=True,
-                text=True,
-                timeout=20,
-                check=False,
-            )
-            executed.append(
-                {
-                    "tool": "tools/lint/infer_linter.py",
-                    "domain": "01-web-automation",
-                    "input_file": os.path.relpath(code_files[0], root).replace("\\", "/"),
-                    "exit_code": int(proc.returncode),
-                    "passed": proc.returncode == 0,
-                    "evidence": (proc.stdout or proc.stderr or "").strip()[:400],
-                }
-            )
-
-    executed_files = {item["tool"] for item in executed}
-    for tool_meta in recommended_tools:
-        t_file = str(tool_meta.get("file", ""))
-        if not t_file or t_file in executed_files:
-            continue
-        if ran_api_validator and t_file == "tools/api/api_drift_sentinel.py":
-            suggested.append({"file": t_file, "reason": "missing_baseline_revision"})
-        elif "auto_heal" in t_file or "mutat" in t_file:
-            suggested.append({"file": t_file, "reason": "mutating_tool_suggested_only"})
-        elif "asvs" in t_file or "fuzzer" in t_file:
-            suggested.append({"file": t_file, "reason": "network_or_live_target_suggested_only"})
-        else:
-            suggested.append({"file": t_file, "reason": "suggested_by_domain_router"})
-
-    overall_passed = all(bool(item.get("passed")) for item in executed)
-    return {
-        "passed": overall_passed,
-        "context_routing": ctx,
-        "executed_adapters": executed,
-        "suggested_tools": suggested,
-        "executed_count": len(executed),
-    }
-
-
 def certify_purple_phase(
     target: str = "uncommitted",
     target_file: str = "",
@@ -3302,105 +2921,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-repair-rounds", type=int, default=None, help="Bounded /review -> /solo repair rounds in --from-plan (capped at 2; defaults to synapse.config.json)")
     parser.add_argument("--repair-cmd", type=str, default="", help="Optional shell-free CLI repair runner hook executed per bounded repair round")
     parser.add_argument("--event-stream", type=str, default="", help="Path to cryptographic event stream JSONL log")
-    _xlm_solo = parser.add_argument("--cross-llm", action="store_true", help="Enable opt-in orthogonal Cross-Family Semantic Auditor inside --purple")
+    parser.add_argument("--cross-llm", action="store_true", help="Enable opt-in orthogonal Cross-Family Semantic Auditor inside --purple")
     parser.add_argument("--json", action="store_true", help="Output results in JSON format")
-
     return parser
-
-
-@dataclass(frozen=True)
-class WorkflowRepairAttemptDTO:
-    """Telemetry record for a single bounded /review -> /solo repair attempt."""
-
-    round_index: int
-    screening_score: float
-    verification_score: float
-    review_verdict: str
-    findings_count: int
-
-
-@dataclass(frozen=True)
-class ClosedLoopRepairReceiptDTO:
-    """Audit receipt summarizing bounded /review -> /solo repair trajectory selection."""
-
-    enabled: bool
-    max_rounds: int
-    rounds_executed: int
-    chosen_round_index: int
-    final_verdict: str
-    passed: bool
-    attempts: Tuple[WorkflowRepairAttemptDTO, ...] = ()
-
-
-def select_best_repair_trajectory(
-    attempts: Sequence[WorkflowRepairAttemptDTO],
-    *,
-    top_k: int = 3,
-) -> ClosedLoopRepairReceiptDTO:
-    """Selects the highest-ranked repair attempt using TrajectoryChooser."""
-    attempt_tuple = tuple(attempts)
-    if not attempt_tuple:
-        raise ValueError("attempts must not be empty")
-    choice = TrajectoryChooser().choose(
-        [float(a.screening_score) for a in attempt_tuple],
-        [float(a.verification_score) for a in attempt_tuple],
-        top_k=max(1, int(top_k)),
-    )
-    chosen = attempt_tuple[choice.chosen_index]
-    passed = chosen.review_verdict in ("APPROVED", "APPROVED_WITH_NOTES")
-    return ClosedLoopRepairReceiptDTO(
-        enabled=True,
-        max_rounds=len(attempt_tuple),
-        rounds_executed=len(attempt_tuple),
-        chosen_round_index=chosen.round_index,
-        final_verdict=chosen.review_verdict,
-        passed=passed,
-        attempts=attempt_tuple,
-    )
-
-
-def _git_toplevel(start_dir: str) -> Optional[str]:
-    """Returns git worktree top-level directory for start_dir, or None if not in a git repo."""
-    if not start_dir or not os.path.isdir(start_dir):
-        return None
-    try:
-        proc = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
-            cwd=start_dir,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=5,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if proc.returncode == 0 and proc.stdout.strip():
-        top = os.path.realpath(proc.stdout.strip())
-        if os.path.isdir(top):
-            return top
-    return None
-
-
-def resolve_client_git_root(
-    cwd: Optional[str] = None,
-    plan_path: Optional[str] = None,
-) -> Tuple[Optional[str], Optional[str]]:
-    """Resolves target client Git root from invocation CWD (including subdirs and linked worktrees)."""
-    start_dir = os.path.abspath(cwd or os.getcwd())
-    top = _git_toplevel(start_dir)
-    if top:
-        return top, None
-    if plan_path and str(plan_path).strip():
-        cand = os.path.abspath(plan_path.strip())
-        if os.path.isfile(cand):
-            plan_top = _git_toplevel(os.path.dirname(cand))
-            if plan_top:
-                return plan_top, None
-    return (
-        None,
-        f"Unable to resolve client Git repository root from '{start_dir}' "
-        f"(outside Git repo and plan_path '{plan_path or ''}' is missing or ambiguous).",
-    )
 
 
 def _run_from_plan_cli(
