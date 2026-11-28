@@ -90,11 +90,11 @@ Verify before emitting any token in final response across 3 Cognitive Pillars:
 - **Client (`SYNAPSE_MODE=client`):** Native runners (`npm test`, `pytest`) or `npx @teevee98/synapse-hub`; no `./tools/`.
 - **Hub (`SYNAPSE_MODE=hub`):** Hub only. Release: `bump_version.py` + `hub_publisher.py -y` (no raw `git push`). Gates: `verify_all.py --mode hub [--tier fast|impact]`, `infer_linter.py`, `sync_agent_rules.py`.
 
-## 4. EXECUTION: /solo vs /teamwork
+## 4. EXECUTION: /solo vs /teamwork & Lifecycle
 
 FSM: Phase 0 (model/thinking) -> Phase 1 (`skills_index.json` + `SKILL.md`) -> Phase 2:
 - **Default (`/solo`):** Single-agent sequential `Red->Blue->Purple`. FORBIDDEN to spawn `swarm` workers or parallel subagents unless `/teamwork` or parallel workers are requested.
-- **`/teamwork`:** Parallel workers on disjoint `[PARALLEL_OK]` nodes only when explicitly invoked.
+- **`/teamwork` | `/debug` | `/manual` | `/ship`:** `.agent/skills/{teamwork,debug,manual,ship}/SKILL.md` (opt-in parallel disjoint DAG, root-cause triage, Manual QA ISO 29119-3, post-`/review` closure).
 
 ## 5. SPEC-DRIVEN PLANNING (/plan & /super-plan)
 

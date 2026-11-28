@@ -2,7 +2,7 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-11-28 09:03:00",
+  "last_sync": "2026-11-28 21:42:44",
   "overall_status": "READY",
   "active_goal": "Continue autonomous QA workflow",
   "tasks": [
@@ -26,7 +26,7 @@
     },
     {
       "id": "task-4",
-      "title": "Codebase regression test suite verified (59 passed tests)",
+      "title": "Codebase regression test suite verified (253 passed tests)",
       "completed": true,
       "status": "COMPLETED"
     },
@@ -50,106 +50,229 @@
   },
   "plan_calibration_history": [
     {
-      "accuracy_score": 1.0,
-      "drift_ratio": 0.0,
-      "semantic_accuracy_score": 1.0,
-      "semantic_drift_ratio": 0.0,
-      "calibrated_at": "2026-11-28T17:20:12.823547"
+      "accuracy_score": 0.76,
+      "drift_ratio": 0.24,
+      "semantic_accuracy_score": 0.167,
+      "semantic_drift_ratio": 0.833,
+      "calibrated_at": "2026-11-28T21:42:45.418489"
     },
     {
-      "accuracy_score": 1.0,
-      "drift_ratio": 0.0,
-      "semantic_accuracy_score": 1.0,
-      "semantic_drift_ratio": 0.0,
-      "calibrated_at": "2026-11-28T18:25:57.837210"
+      "accuracy_score": 0.28,
+      "drift_ratio": 0.72,
+      "semantic_accuracy_score": 0.0,
+      "semantic_drift_ratio": 1.0,
+      "calibrated_at": "2026-11-28T21:43:46.302436"
     }
   ],
   "plan_calibration": {
-    "last_accuracy_score": 1.0,
-    "last_drift_ratio": 0.0,
-    "semantic_accuracy_score": 1.0,
-    "semantic_drift_ratio": 0.0,
-    "composite_accuracy_score": 1.0,
-    "composite_drift_ratio": 0.0,
-    "unplanned_files": [],
-    "drifted_symbols": [],
+    "last_accuracy_score": 0.28,
+    "last_drift_ratio": 0.72,
+    "semantic_accuracy_score": 0.0,
+    "semantic_drift_ratio": 1.0,
+    "composite_accuracy_score": 0.14,
+    "composite_drift_ratio": 0.86,
+    "unplanned_files": [
+      ".agent/skills/review/SKILL.md",
+      ".agent/skills/solo/SKILL.md",
+      ".agent/skills/super-plan/SKILL.md",
+      ".claude/commands/review.md",
+      ".claude/commands/solo.md",
+      ".claude/commands/super-plan.md",
+      ".windsurf/workflows/review.md",
+      ".windsurf/workflows/solo.md",
+      ".windsurf/workflows/super-plan.md",
+      "bin/agent-qa.js",
+      "docs/schemas/synapse.config.schema.json",
+      "project_state.json",
+      "synapse.config.json",
+      "tests/test_cli_contracts.py",
+      "tests/test_plan_dag_solo_bridge.py",
+      "tests/test_solo_runner.py",
+      "tools/core/cli.py",
+      "tools/core/cli_specs.json",
+      "tools/core/skill_router.py",
+      "tools/core/skill_utterances_registry.py",
+      "tools/core/sync_agent_rules.py",
+      "tools/design/super_plan_engine.py",
+      "tools/lint/plan_mutator.py",
+      "tools/lint/plan_schema_sentinel.py",
+      "tools/orchestration/plan_dag_bridge.py",
+      "tools/orchestration/senior_code_review.py",
+      "tools/orchestration/solo_runner.py",
+      "tools/orchestration/swe_qa_aci.py",
+      ".agent/skills/debug/",
+      ".agent/skills/manual/",
+      ".agent/skills/ship/",
+      ".agent/skills/teamwork/",
+      "tests/test_context_domain_routing.py",
+      "tests/test_default_pipeline_integrations.py",
+      "tests/test_workflow_cli_commands.py",
+      "tools/orchestration/workflow_cli.py"
+    ],
+    "drifted_symbols": [
+      "select_best_repair_trajectory",
+      "evaluate_external_research_cue",
+      "WorkflowRepairAttemptDTO",
+      "ClosedLoopRepairReceiptDTO",
+      "WorkflowResearchCueDTO"
+    ],
     "milestone_drift": {
       "M1": {
         "declared_files": [
-          "tools/context/history_processor_pipeline.py",
-          "tools/orchestration/swe_qa_aci.py",
-          "tests/test_history_processor_pipeline.py"
+          ".agent/skills/debug/SKILL.md",
+          ".agent/skills/manual/SKILL.md"
         ],
-        "touched_files": [
-          "tools/context/history_processor_pipeline.py",
-          "tools/orchestration/swe_qa_aci.py",
-          "tests/test_history_processor_pipeline.py"
-        ],
-        "touched_ratio": 1.0
+        "touched_files": [],
+        "touched_ratio": 0.0
       },
       "M2": {
         "declared_files": [
-          "tools/reasoning/rlvr_trace_grader.py",
-          "tools/reasoning/dynamic_budget_engine.py",
-          "tests/test_rlvr_trace_grader.py"
+          ".agent/skills/ship/SKILL.md",
+          ".agent/skills/teamwork/SKILL.md"
         ],
-        "touched_files": [
-          "tools/reasoning/rlvr_trace_grader.py",
-          "tools/reasoning/dynamic_budget_engine.py",
-          "tests/test_rlvr_trace_grader.py"
-        ],
-        "touched_ratio": 1.0
+        "touched_files": [],
+        "touched_ratio": 0.0
       },
       "M3": {
         "declared_files": [
-          "tools/lint/benchmark_decontaminator.py",
-          "tools/lint/ai_eval_sentinel.py",
-          "tests/test_benchmark_decontaminator.py"
+          "tools/core/sync_agent_rules.py",
+          "tools/core/skill_utterances_registry.py",
+          "AGENTS.md"
         ],
         "touched_files": [
-          "tools/lint/benchmark_decontaminator.py",
-          "tools/lint/ai_eval_sentinel.py",
-          "tests/test_benchmark_decontaminator.py"
+          "tools/core/sync_agent_rules.py",
+          "tools/core/skill_utterances_registry.py",
+          "AGENTS.md"
         ],
         "touched_ratio": 1.0
       },
       "M4": {
         "declared_files": [
-          "tools/context/deep_research_engine.py",
-          "tests/test_deep_research_engine.py"
+          ".claude/commands/debug.md",
+          ".claude/commands/manual.md",
+          ".claude/commands/ship.md"
         ],
         "touched_files": [
-          "tools/context/deep_research_engine.py",
-          "tests/test_deep_research_engine.py"
+          ".claude/commands/debug.md",
+          ".claude/commands/manual.md",
+          ".claude/commands/ship.md"
         ],
         "touched_ratio": 1.0
       },
       "M5": {
         "declared_files": [
-          "tools/design/storm_knowledge_synthesizer.py",
-          "tests/test_storm_knowledge_synthesizer.py"
+          "tools/design/super_plan_engine.py",
+          "tools/orchestration/senior_code_review.py"
         ],
         "touched_files": [
-          "tools/design/storm_knowledge_synthesizer.py",
-          "tests/test_storm_knowledge_synthesizer.py"
+          "tools/design/super_plan_engine.py",
+          "tools/orchestration/senior_code_review.py"
         ],
         "touched_ratio": 1.0
       },
       "M6": {
         "declared_files": [
-          "tools/orchestration/peer_review_calibrator.py",
-          "tools/catalogs/prompt_patterns_catalog.json",
-          "tests/test_peer_review_calibrator.py"
+          "tools/orchestration/solo_runner.py",
+          "tools/orchestration/plan_dag_bridge.py",
+          "tests/test_closed_loop_repair_and_trajectory.py"
         ],
         "touched_files": [
-          "tools/orchestration/peer_review_calibrator.py",
-          "tools/catalogs/prompt_patterns_catalog.json",
-          "tests/test_peer_review_calibrator.py"
+          "tools/orchestration/solo_runner.py",
+          "tools/orchestration/plan_dag_bridge.py",
+          "tests/test_closed_loop_repair_and_trajectory.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M7": {
+        "declared_files": [
+          ".claude/commands/teamwork.md",
+          "tests/test_workflow_lifecycle_commands.py",
+          "tests/test_packaging_parity.py"
+        ],
+        "touched_files": [
+          ".claude/commands/teamwork.md",
+          "tests/test_workflow_lifecycle_commands.py",
+          "tests/test_packaging_parity.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M8": {
+        "declared_files": [
+          ".windsurf/workflows/debug.md",
+          ".windsurf/workflows/manual.md",
+          ".windsurf/workflows/ship.md"
+        ],
+        "touched_files": [
+          ".windsurf/workflows/debug.md",
+          ".windsurf/workflows/manual.md",
+          ".windsurf/workflows/ship.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M9": {
+        "declared_files": [
+          ".windsurf/workflows/teamwork.md",
+          "tools/core/skill_router.py",
+          "tools/tools_schema.json"
+        ],
+        "touched_files": [
+          ".windsurf/workflows/teamwork.md",
+          "tools/core/skill_router.py",
+          "tools/tools_schema.json"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M10": {
+        "declared_files": [
+          "tests/test_default_pipeline_mutation_killers.py"
+        ],
+        "touched_files": [
+          "tests/test_default_pipeline_mutation_killers.py"
         ],
         "touched_ratio": 1.0
       }
     },
-    "last_calibrated_at": "2026-11-28T18:25:57.837327"
+    "last_calibrated_at": "2026-11-28T21:43:46.302446"
   },
-  "coupling_memory": {}
+  "coupling_memory": {
+    "AGENTS.md": 0.9,
+    "project_state.json": 1.0,
+    "tests/test_packaging_parity.py": 0.9,
+    "tools/core/skill_utterances_registry.py": 1.0,
+    "tools/lint/plan_mutator.py": 1.0,
+    "tools/lint/plan_schema_sentinel.py": 1.0,
+    "tools/orchestration/swe_qa_aci.py": 1.0,
+    ".agent/skills/debug/": 1.0,
+    ".agent/skills/manual/": 1.0,
+    ".agent/skills/ship/": 1.0,
+    ".agent/skills/teamwork/": 1.0,
+    "tests/test_default_pipeline_mutation_killers.py": 0.9,
+    ".agent/skills/review/SKILL.md": 1.0,
+    ".agent/skills/solo/SKILL.md": 1.0,
+    ".agent/skills/super-plan/SKILL.md": 1.0,
+    ".claude/commands/review.md": 1.0,
+    ".claude/commands/solo.md": 1.0,
+    ".claude/commands/super-plan.md": 1.0,
+    ".windsurf/workflows/review.md": 1.0,
+    ".windsurf/workflows/solo.md": 1.0,
+    ".windsurf/workflows/super-plan.md": 1.0,
+    "bin/agent-qa.js": 1.0,
+    "docs/schemas/synapse.config.schema.json": 1.0,
+    "synapse.config.json": 1.0,
+    "tests/test_cli_contracts.py": 1.0,
+    "tests/test_plan_dag_solo_bridge.py": 1.0,
+    "tests/test_solo_runner.py": 1.0,
+    "tools/core/cli.py": 1.0,
+    "tools/core/cli_specs.json": 1.0,
+    "tools/core/skill_router.py": 1.0,
+    "tools/core/sync_agent_rules.py": 1.0,
+    "tools/design/super_plan_engine.py": 1.0,
+    "tools/orchestration/plan_dag_bridge.py": 1.0,
+    "tools/orchestration/senior_code_review.py": 1.0,
+    "tools/orchestration/solo_runner.py": 1.0,
+    "tests/test_context_domain_routing.py": 1.0,
+    "tests/test_default_pipeline_integrations.py": 1.0,
+    "tests/test_workflow_cli_commands.py": 1.0,
+    "tools/orchestration/workflow_cli.py": 1.0
+  }
 }

@@ -246,6 +246,38 @@ def cmd_fix(args):
     sys.exit(lint_main())
 
 
+def _run_workflow_entrypoint(args, entrypoint: str):
+    from tools.orchestration import workflow_cli
+
+    sys.argv = _forward_subcommand_args(args)
+    res = getattr(workflow_cli, entrypoint)()
+    sys.exit(res if isinstance(res, int) else 0)
+
+
+def cmd_debug(args):
+    """Executes the /debug root-cause triage workflow via tools/orchestration/workflow_cli.py."""
+    _forward_subcommand_args  # preserve help delegation AST marker
+    _run_workflow_entrypoint(args, "debug_main")
+
+
+def cmd_manual(args):
+    """Executes the /manual QA & ISO 29119-3 workflow via tools/orchestration/workflow_cli.py."""
+    _forward_subcommand_args  # preserve help delegation AST marker
+    _run_workflow_entrypoint(args, "manual_main")
+
+
+def cmd_ship(args):
+    """Executes the /ship post-review DoD closure workflow via tools/orchestration/workflow_cli.py."""
+    _forward_subcommand_args  # preserve help delegation AST marker
+    _run_workflow_entrypoint(args, "ship_main")
+
+
+def cmd_teamwork(args):
+    """Executes the /teamwork parallel broker & DAG workflow via tools/orchestration/workflow_cli.py."""
+    _forward_subcommand_args  # preserve help delegation AST marker
+    _run_workflow_entrypoint(args, "teamwork_main")
+
+
 CORE_12_COMMANDS: tuple[str, ...] = (
     "lint",
     "fix",

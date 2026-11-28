@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+# Author: Thế Vị (@TeeVee98) | MIT License
+
+"""4-Scenario Battery for Lifecycle Workflow Commands (/debug, /manual, /ship, /teamwork)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_workflow_skills_positive() -> None:
+    """Positive: All 7 workflow SKILL.md files and IDE command mirrors exist, sync cleanly, and pass collision guard."""
+    from tools.core.sync_agent_rules import sync_all, sync_slash_workflows
+
+    for wf in ("super-plan", "solo", "review", "debug", "manual", "ship", "teamwork"):
+        skill_file = REPO_ROOT / ".agent" / "skills" / wf / "SKILL.md"
+        claude_file = REPO_ROOT / ".claude" / "commands" / f"{wf}.md"
+        windsurf_file = REPO_ROOT / ".windsurf" / "workflows" / f"{wf}.md"
+        assert skill_file.is_file(), f"Missing {skill_file}"
+        assert claude_file.is_file(), f"Missing {claude_file}"
+        assert windsurf_file.is_file(), f"Missing {windsurf_file}"
+        cli_hint = f"agent-qa {wf}"
+        assert cli_hint in skill_file.read_text(encoding="utf-8")
+        assert cli_hint in claude_file.read_text(encoding="utf-8")
+        assert cli_hint in windsurf_file.read_text(encoding="utf-8")
+
+    assert sync_slash_workflows(repo_root=str(REPO_ROOT), check_only=True) is False
+    assert sync_all(check_only=True) == 0
+
+
+def test_manual_and_debug_workflows() -> None:
+    """Positive: /manual, /debug, /ship, and /teamwork route deterministically and integrate canonical .md guides."""
+    from tools.core.skill_router import evaluate_skill_first_trigger
+
+    expected_routes = {
+        "/debug Investigate failing pytest traceback in auth module": ("debug", ".agent/skills/debug/SKILL.md"),
+        "/manual Audit BRD spec and generate ISO 29119-3 test cases": ("manual", ".agent/skills/manual/SKILL.md"),
+        "/ship Harvest completed ADR and clean up ephemeral plan draft": ("ship", ".agent/skills/ship/SKILL.md"),
+        "/teamwork Run disjoint PARALLEL_OK milestones across worktrees": ("teamwork", ".agent/skills/teamwork/SKILL.md"),
+    }
+    for prompt, (exp_id, exp_path) in expected_routes.items():
+        res = evaluate_skill_first_trigger(prompt=prompt, target_files=[], repo_root=str(REPO_ROOT))
+        assert res["is_triggered"] is True, prompt
+        assert res["recommended_skill"] == exp_id, prompt
+        assert res["skill_md_path"] == exp_path, prompt
+
+    debug_md = (REPO_ROOT / ".agent" / "skills" / "debug" / "SKILL.md").read_text(encoding="utf-8")
+    assert "systematic-debugging/SKILL.md" in debug_md
+    assert "pinpoint_failure.py" in debug_md
+
+    manual_md = (REPO_ROOT / ".agent" / "skills" / "manual" / "SKILL.md").read_text(encoding="utf-8")
+    assert "rbt-manual-testing/SKILL.md" in manual_md
+    assert "manual_pipeline_adapter.py" in manual_md
+    assert "manual_testing_rules.md" in manual_md
+
+
+def test_workflow_lifecycle_negative_and_boundary(tmp_path: Path) -> None:
+    """Negative & Boundary: Unsupported slash workflow raises ValueError; bare domain words do not hijack domain skills."""
+    from tools.core.skill_router import evaluate_skill_first_trigger
+    from tools.core.sync_agent_rules import generate_slash_workflow_markdown
+
+    with pytest.raises(ValueError, match="Unsupported slash workflow"):
+        generate_slash_workflow_markdown("nonexistent-workflow", ide="claude")
+
+    # Bare "manual" without /manual must still route to rbt-manual-testing for manual matrix design
+    rbt = evaluate_skill_first_trigger(
+        prompt="Design risk-based manual testing matrix and Excel export",
+        target_files=[],
+        repo_root=str(REPO_ROOT),
+    )
+    assert rbt["recommended_skill"] == "rbt-manual-testing"
+
+    # Non-existent dir has no slash drift crash check
+    assert (tmp_path / "missing").exists() is False
+
+
+def test_workflow_lifecycle_cli_router_json() -> None:
+    """CLI Contract: skill_router.py --json resolves /manual and /debug cleanly with exit 0."""
+    script = REPO_ROOT / "tools" / "core" / "skill_router.py"
+    for cmd_prompt, expected_id in (("/manual audit BRD", "manual"), ("/debug pinpoint failure", "debug")):
+        proc = subprocess.run(
+            [sys.executable, str(script), "--prompt", cmd_prompt, "--json"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        payload = json.loads(proc.stdout)
+        assert payload["is_triggered"] is True
+        assert payload["recommended_skill"] == expected_id

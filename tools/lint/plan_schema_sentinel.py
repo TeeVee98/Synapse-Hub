@@ -674,6 +674,7 @@ def validate_plan_content(
     filename: str = "plan.md",
     mode: str = "auto",
     profile: str = "auto",
+    repo_root: Optional[str] = None,
 ) -> Tuple[bool, List[str], Dict[str, Any]]:
     """Validates markdown content against Spec-Driven Planning pillars.
 
@@ -915,7 +916,7 @@ def validate_plan_content(
 
         # Super Mode: AST Pre-flight Grounding (code profile only; manual specs/artifacts are non-AST docs)
         if effective_profile != "manual":
-            ast_result = verify_plan_ast_grounding(content)
+            ast_result = verify_plan_ast_grounding(content, repo_root=repo_root or _REPO_ROOT)
             details["ast_grounding"] = ast_result
             if not ast_result["is_valid"]:
                 if ast_result.get("missing_files"):
@@ -935,7 +936,7 @@ def validate_plan_content(
             details["ast_grounding"] = {"is_valid": True, "skipped_for_manual_profile": True}
     else:
         # Standard mode: record warnings only
-        ast_result = verify_plan_ast_grounding(content)
+        ast_result = verify_plan_ast_grounding(content, repo_root=repo_root or _REPO_ROOT)
         details["ast_grounding"] = ast_result
         if not ast_result["is_valid"]:
             details["warnings"] = []

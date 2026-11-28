@@ -21,9 +21,11 @@ from enum import Enum
 import json
 import math
 import os
+from pathlib import Path
 import re
 import sys
 from typing import Any, Dict, List, Optional, Set, Tuple
+from urllib.parse import quote
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -36,16 +38,20 @@ from tools.lint.plan_mutator import run_plan_mutation_audit
 from tools.lint.plan_quality_loss import evaluate_plan_markdown_loss
 from tools.context.polyglot_ast_parser import parse_polyglot_signatures
 from tools.context.call_graph_indexer import get_or_build_call_graph
+from tools.context.deep_research_engine import DeepResearchTree, EvidenceChunk
 from tools.reasoning.step_back_engine import StepBackEngine
 from tools.reasoning.self_discover_engine import SelfDiscoverEngine
 from tools.reasoning.dynamic_budget_engine import DynamicBudgetEngine
 from tools.design.dag_self_healer import parse_plan_to_dag
 from tools.design.plan_harvester import harvest_plan
+from tools.design.storm_knowledge_synthesizer import StormKnowledgeSynthesizer
 from tools.core.debt_harvester import run_debt_harvest
+from tools.core.skill_router import resolve_context_skills_and_tools
 from tools.core.bilingual_intent_normalizer import (
     is_non_auth_token_context,
     normalize_bilingual_intent,
 )
+from tools.orchestration.peer_review_calibrator import NoveltyCheckedIdeaGenerator
 from tools.orchestration.solo_contracts import (
     build_plan_slug,
     inspect_workspace_concurrency,
@@ -796,6 +802,216 @@ def _format_cognitive_grounding_block(brief: Dict[str, Any]) -> str:
     )
 
 
+def _collect_local_research_chunks(
+    task: str,
+    target_files: Optional[List[str]],
+    effective_root: str,
+    max_chunks: int = 24,
+) -> Tuple[EvidenceChunk, ...]:
+    """Collects bounded local documentation and target-file paragraphs as offline EvidenceChunk records."""
+    root_path = Path(effective_root).resolve()
+    candidates: List[Tuple[str, Path]] = []
+    seen: Set[str] = set()
+
+    def _add_candidate(path: Path) -> None:
+        try:
+            resolved = path.resolve()
+            if not resolved.is_file() or not resolved.is_relative_to(root_path):
+                return
+            rel = resolved.relative_to(root_path).as_posix()
+        except (OSError, ValueError):
+            return
+        if rel not in seen:
+            seen.add(rel)
+            candidates.append((rel, resolved))
+
+    for tf in target_files or []:
+        cand = Path(tf) if os.path.isabs(tf) else (root_path / tf)
+        _add_candidate(cand)
+
+    adr_dir = root_path / "docs" / "adr"
+    if adr_dir.is_dir():
+        for p in sorted(adr_dir.glob("ADR-*.md"))[:40]:
+            _add_candidate(p)
+
+    docs_dir = root_path / "docs"
+    if docs_dir.is_dir():
+        for p in sorted(docs_dir.glob("*.md"))[:20]:
+            _add_candidate(p)
+
+    standards_dir = root_path / "standards"
+    if standards_dir.is_dir():
+        for p in sorted(standards_dir.rglob("*.md"))[:20]:
+            _add_candidate(p)
+
+    task_tokens = tokenize_text(task)
+    scored_chunks: List[Tuple[int, str, EvidenceChunk]] = []
+    for rel, file_path in candidates:
+        try:
+            raw = file_path.read_text(encoding="utf-8", errors="ignore")[:4000]
+        except OSError:
+            continue
+        source_url = f"https://synapse.local/{quote(rel, safe='/')}"
+        paragraphs = [p.strip() for p in re.split(r"\n\s*\n", raw) if len(p.strip()) >= 20]
+        if not paragraphs and raw.strip():
+            paragraphs = [raw.strip()]
+        for idx, para in enumerate(paragraphs[:4], 1):
+            clean_para = " ".join(para.split())[:600]
+            overlap = len(task_tokens & tokenize_text(clean_para)) if task_tokens else 0
+            chunk = EvidenceChunk(
+                chunk_id=f"{rel}#p{idx}",
+                source_url=source_url,
+                text=clean_para,
+            )
+            scored_chunks.append((overlap, chunk.chunk_id, chunk))
+
+    scored_chunks.sort(key=lambda item: (-item[0], item[1]))
+    return tuple(chunk for _, _, chunk in scored_chunks[:max(1, max_chunks)])
+
+
+@dataclass(frozen=True)
+class WorkflowResearchCueDTO:
+    """Recommends external web/doc research when local codebase evidence is empty."""
+
+    external_research_recommended: bool
+    local_learnings_count: int
+    reason: str
+    suggested_queries: Tuple[str, ...] = ()
+
+
+_EXTERNAL_RESEARCH_KEYWORDS = (
+    "sdk",
+    "oauth",
+    "openapi",
+    "stripe",
+    "webhook",
+    "graphql",
+    "grpc",
+    "library",
+    "external api",
+    "third-party",
+    "third party",
+    "documentation",
+    "rfc",
+)
+
+
+def evaluate_external_research_cue(task: str, local_learnings_count: int) -> WorkflowResearchCueDTO:
+    """Triggers an external research recommendation when local evidence is insufficient."""
+    clean_task = " ".join((task or "").split()).strip()
+    lowered = clean_task.lower()
+    if int(local_learnings_count) > 0:
+        return WorkflowResearchCueDTO(
+            external_research_recommended=False,
+            local_learnings_count=int(local_learnings_count),
+            reason="Local codebase and documentation chunks produced sufficient evidence.",
+            suggested_queries=(),
+        )
+    matched = [kw for kw in _EXTERNAL_RESEARCH_KEYWORDS if kw in lowered]
+    if matched or not clean_task:
+        base_query = clean_task[:120] if clean_task else "external integration official documentation"
+        queries = (
+            f"{base_query} official documentation",
+            f"{base_query} best practices security edge cases",
+        )
+        return WorkflowResearchCueDTO(
+            external_research_recommended=True,
+            local_learnings_count=0,
+            reason=f"Local research yielded 0 learnings and task references external terms ({', '.join(matched) or 'external dependency'}).",
+            suggested_queries=queries,
+        )
+    return WorkflowResearchCueDTO(
+        external_research_recommended=True,
+        local_learnings_count=0,
+        reason="Local research yielded 0 learnings; consider targeted web/doc lookup if external behavior is assumed.",
+        suggested_queries=(f"{clean_task[:120]} documentation",),
+    )
+
+
+def run_pre_plan_research(
+    task: str,
+    target_files: Optional[List[str]] = None,
+    repo_root: Optional[str] = None,
+    adr_dir: Optional[str] = None,
+    max_context_words: int = 2000,
+) -> Dict[str, Any]:
+    """Runs offline DeepResearchTree, STORM multi-perspective synthesis, and ADR novelty checking before planning."""
+    effective_root = repo_root or _REPO_ROOT
+    clean_topic = " ".join((task or "").splitlines()).strip() or "Planning Task"
+    resolved_adr_dir = Path(adr_dir) if adr_dir else (Path(effective_root) / "docs" / "adr")
+
+    novelty_dto = NoveltyCheckedIdeaGenerator(archive=resolved_adr_dir).evaluate(clean_topic)
+    chunks = _collect_local_research_chunks(clean_topic, target_files, effective_root)
+    research_res = DeepResearchTree().research(
+        clean_topic,
+        lambda _query: chunks,
+        depth=2,
+        breadth=2,
+        max_context_words=max_context_words,
+    )
+    storm_res = StormKnowledgeSynthesizer().synthesize_from_learnings(
+        clean_topic,
+        research_res.learnings,
+    )
+    citations = sorted({url for item in research_res.learnings for url in item.citations})
+    research_cue = evaluate_external_research_cue(clean_topic, research_res.learnings_count)
+    return {
+        "topic": clean_topic,
+        "novelty": asdict(novelty_dto),
+        "deep_research": {
+            "visited_queries": list(research_res.visited_queries),
+            "learnings_count": research_res.learnings_count,
+            "kept_chunks": research_res.kept_chunks,
+            "words_used": research_res.words_used,
+            "citations": citations,
+        },
+        "storm_synthesis": {
+            "persona_count": storm_res.persona_count,
+            "node_count": storm_res.node_count,
+            "verified_citations": storm_res.verified_citations,
+            "report": storm_res.report,
+        },
+        "research_cue": asdict(research_cue),
+    }
+
+
+def _format_pre_plan_research_block(research_brief: Dict[str, Any]) -> str:
+    """Formats a compact Pre-Plan Research & Novelty Grounding markdown section."""
+    novelty = research_brief.get("novelty", {})
+    deep = research_brief.get("deep_research", {})
+    storm = research_brief.get("storm_synthesis", {})
+    is_novel = bool(novelty.get("is_novel", True))
+    closest = novelty.get("closest_existing_id") or "None"
+    sim = float(novelty.get("max_similarity", 0.0))
+    if is_novel:
+        novelty_line = f"NOVEL (max_similarity=`{sim:.3f}`, closest=`{closest}`)"
+    else:
+        novelty_line = (
+            f"DUPLICATE / OVERLAP WARNING — matches `{closest}` "
+            f"(max_similarity=`{sim:.3f}`; review prior ADR before proceeding)"
+        )
+    citations = deep.get("citations") or []
+    sources_str = ", ".join(f"`{src}`" for src in citations[:5]) if citations else "None (no matching local docs indexed)"
+    cue = research_brief.get("research_cue") or {}
+    lines = [
+        "## Pre-Plan Research & Novelty Grounding",
+        f"- **ADR Novelty Check:** {novelty_line}",
+        f"- **Deep Research Evidence:** learnings=`{deep.get('learnings_count', 0)}` | "
+        f"kept_chunks=`{deep.get('kept_chunks', 0)}` | words_used=`{deep.get('words_used', 0)}`",
+        f"- **STORM Multi-Perspective Synthesis:** personas=`{storm.get('persona_count', 0)}` | "
+        f"nodes=`{storm.get('node_count', 0)}` | verified_citations=`{storm.get('verified_citations', 0)}`",
+        f"- **Cited Sources:** {sources_str}",
+    ]
+    if cue.get("external_research_recommended"):
+        cue_queries = "; ".join(str(q) for q in (cue.get("suggested_queries") or [])[:3])
+        lines.append(
+            f"- **External Research Cue:** recommended (`{cue.get('reason', 'local evidence empty')}`"
+            + (f"; queries: {cue_queries}" if cue_queries else "")
+            + ")"
+        )
+    return "\n".join(lines)
+
+
 _HOST_ALIASES: Dict[str, str] = {
     "antigravity": "antigravity",
     "agy": "antigravity",
@@ -1308,6 +1524,20 @@ def _derive_task_contract_names(task: str) -> Tuple[str, str, str, str, str]:
     )
 
 
+def _format_context_routing_block(context_routing: Dict[str, Any]) -> str:
+    """Formats concise domain skill and TOOL_CATALOG pass-gate suggestions only when domains match."""
+    skills = context_routing.get("recommended_skills") or []
+    tools = context_routing.get("recommended_tools") or []
+    if not skills and not tools:
+        return ""
+    lines = ["\n### Domain Skills & Suggested Gates"]
+    for sk in skills:
+        lines.append(f"- **Skill:** `{sk.get('id', '')}` (`{sk.get('path', '')}`) — {sk.get('summary', '')}")
+    for tl in tools:
+        lines.append(f"- **Domain Gate:** `{tl.get('command', tl.get('file', ''))}` (`{tl.get('file', '')}`)")
+    return "\n".join(lines) + "\n"
+
+
 def _collect_direct_callers_summary(target_files: List[str], repo_root: str) -> Tuple[List[str], bool]:
     """Queries CallGraphIndexer for real direct callers of target_files."""
     try:
@@ -1533,6 +1763,7 @@ def scaffold_super_plan(
     repo_root: Optional[str] = None,
     profile: str = "code",
     host: Optional[str] = None,
+    research_brief: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Generates a task-grounded, TDD-aligned Spec-Driven Super-Plan markdown draft."""
     if execution_mode not in ("solo", "teamwork"):
@@ -1587,6 +1818,18 @@ def scaffold_super_plan(
 
     cognitive_brief = synthesize_cognitive_planning_brief(task, tier)
     cognitive_block = _format_cognitive_grounding_block(cognitive_brief)
+    active_research = (
+        research_brief
+        if research_brief is not None
+        else run_pre_plan_research(task, target_files=list(target_files), repo_root=effective_root)
+    )
+    research_block = _format_pre_plan_research_block(active_research)
+    context_routing = resolve_context_skills_and_tools(
+        task=task,
+        target_files=list(target_files),
+        repo_root=effective_root,
+    )
+    context_routing_block = _format_context_routing_block(context_routing)
     input_dto, result_dto, integration_dto, entry_fn, task_snake = _derive_task_contract_names(task)
 
     # Real Ambiguity Gate telemetry (never hardcodes Resolved when forks remain open)
@@ -1686,13 +1929,17 @@ def scaffold_super_plan(
 
 ---
 
+{research_block}
+
+---
+
 ## 1. Affected Files & Blast Radius
 
 ### Target Files & Structural Anchors
 | Action | File Path & Structural Anchor | Scope & Responsibility |
 |---|---|---|
 {files_table}
-
+{context_routing_block}
 ---
 
 ## 2. Data Flow & Interface Signatures
@@ -1882,13 +2129,17 @@ def {entry_fn}() -> bool:
 
 ---
 
+{research_block}
+
+---
+
 ## 1. Affected Files & Blast Radius
 
 ### Target Files & Structural Anchors
 | Action | File Path & Structural Anchor | Scope & Responsibility |
 |---|---|---|
 {files_table}
-
+{context_routing_block}
 ### Blast Radius & Downstream Dependencies
 - **Direct Callers:** {callers_summary}
 - **Downstream Tests:** `{primary_test_target}` (targeted 4-scenario regression suite).
@@ -2137,6 +2388,26 @@ def run_super_plan_pipeline(
     route_path = _write_stage_json(os.path.join(stage_dir, "01_route.json"), route_payload)
     _record_stage("route", "ROUTED", route_path, True, {"tier": chosen_tier.value, "risk_score": metric.risk_score})
 
+    # Stage 1b: Pre-Plan Research, STORM Citation Synthesis & ADR Novelty Check
+    research_payload = run_pre_plan_research(
+        task=task,
+        target_files=target_files,
+        repo_root=effective_root,
+    )
+    research_path = _write_stage_json(os.path.join(stage_dir, "01b_research.json"), research_payload)
+    _record_stage(
+        "research",
+        "RESEARCHED",
+        research_path,
+        True,
+        {
+            "is_novel": bool(research_payload["novelty"]["is_novel"]),
+            "closest_existing_id": research_payload["novelty"]["closest_existing_id"],
+            "learnings_count": int(research_payload["deep_research"]["learnings_count"]),
+            "verified_citations": int(research_payload["storm_synthesis"]["verified_citations"]),
+        },
+    )
+
     # Stage 2: Ambiguity Gate
     questions = check_ambiguities(task, decisions=decisions, profile=profile)
     unresolved = [q for q in questions if not q.get("resolved_by_invariant", False)]
@@ -2168,6 +2439,7 @@ def run_super_plan_pipeline(
             "lifecycle_state": "AMBIGUITY_BLOCKED",
             "stage_transitions": stage_transitions,
             "plan_path": None,
+            "research": research_payload,
             "tournament": None,
             "stages": [asdict(s) for s in stages],
         }
@@ -2195,6 +2467,7 @@ def run_super_plan_pipeline(
         repo_root=effective_root,
         profile=profile,
         host=host,
+        research_brief=research_payload,
     )
     os.makedirs(os.path.dirname(resolved_plan_path), exist_ok=True)
     with open(resolved_plan_path, "w", encoding="utf-8") as fh:
@@ -2228,7 +2501,7 @@ def run_super_plan_pipeline(
     # Stage 4: Validate (PLAN_VALIDATED vs PLAN_VALIDATION_FAILED)
     val_mode = "standard" if chosen_tier == PlanningTier.TIER_0_FAST else "super"
     val_passed, val_issues, val_details = validate_plan_content(
-        plan_md, filename=resolved_plan_path, mode=val_mode, profile=profile
+        plan_md, filename=resolved_plan_path, mode=val_mode, profile=profile, repo_root=effective_root
     )
     val_state = "PLAN_VALIDATED" if val_passed else "PLAN_VALIDATION_FAILED"
     val_path = _write_stage_json(
@@ -2253,7 +2526,7 @@ def run_super_plan_pipeline(
             "kill_score": 100.0,
         }
     else:
-        mut_report = run_plan_mutation_audit(plan_md, threshold=mutation_threshold)
+        mut_report = run_plan_mutation_audit(plan_md, threshold=mutation_threshold, repo_root=effective_root)
         mut_passed = bool(mut_report.passed)
         mut_payload = asdict(mut_report)
     mut_state = "PLAN_MUTATION_VERIFIED" if mut_passed else "PLAN_MUTATION_FAILED"
@@ -2318,6 +2591,7 @@ def run_super_plan_pipeline(
         "lifecycle_state": final_lifecycle,
         "stage_transitions": stage_transitions,
         "plan_path": resolved_plan_path,
+        "research": research_payload,
         "tournament": (
             {
                 "selected_branch": tournament_eval["selected_branch"],
@@ -2470,6 +2744,13 @@ def _cli_handle_route(args: argparse.Namespace) -> int:
     tier, metric = calculate_risk_routing(args.task, args.files, repo_root=target_root, profile=profile, host=host_arg)
     model_fit = assess_pre_plan_model_fit(tier, host=host_arg, repo_root=target_root)
     concurrency = inspect_workspace_concurrency(target_root, task=args.task)
+    clean_topic = " ".join((args.task or "").splitlines()).strip() or "Planning Task"
+    novelty_check = asdict(NoveltyCheckedIdeaGenerator(archive=Path(target_root) / "docs" / "adr").evaluate(clean_topic))
+    context_routing = resolve_context_skills_and_tools(
+        task=args.task,
+        target_files=list(args.files or []),
+        repo_root=target_root,
+    )
     if args.json:
         print(json.dumps({
             "task": args.task,
@@ -2479,6 +2760,8 @@ def _cli_handle_route(args: argparse.Namespace) -> int:
             "risk_score": metric.risk_score,
             "recommended_model": metric.recommended_model,
             "model_fit": model_fit,
+            "novelty_check": novelty_check,
+            "context_routing": context_routing,
             "suggested_plan_path": concurrency["suggested_plan_path"],
             "concurrency_status": concurrency["concurrency_status"],
             "active_plans": concurrency["active_plans"],
@@ -2505,6 +2788,8 @@ def _cli_handle_route(args: argparse.Namespace) -> int:
         f"HistoryDrift={metric.history_drift}"
     )
     print(f"  -> Recommended Model: {metric.recommended_model}")
+    nov_label = "NOVEL" if novelty_check["is_novel"] else f"OVERLAP ({novelty_check['closest_existing_id']})"
+    print(f"  -> ADR Novelty: {nov_label} (max_similarity={novelty_check['max_similarity']:.3f})")
     print(f"  -> Suggested Plan Path: {concurrency['suggested_plan_path']} ({concurrency['concurrency_status']})")
     if concurrency["concurrency_status"] == "CONCURRENT_SESSION_DETECTED":
         print(f"  -> Isolate Workspace: {concurrency['recommended_worktree_cmd']}")

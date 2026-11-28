@@ -15,17 +15,22 @@ Integrates the 4 verification pillars of single-agent engineering rigor into an 
 """
 
 import argparse
+from contextlib import redirect_stdout
 import hashlib
+import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -39,6 +44,8 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 
 from tools.reasoning.prover_verifier_games import ProverVerifierGame
 from tools.lint.micro_mutator import evaluate_target
+from tools.context.history_processor_pipeline import HistoryTurn, TrajectoryChooser
+from tools.orchestration.swe_qa_aci import SweQaAci
 from tools.orchestration.worktree_manager import WorktreeManager
 from tools.orchestration.qa_event_stream import QaEventStream
 from tools.orchestration.qa_instinct_vault import QAInstinctVault
@@ -108,6 +115,78 @@ from tools.orchestration.solo_contracts import (
 )
 
 
+def _build_green_failure_triage(runner_name: str, test_cmd: str, failure_excerpt: str) -> Dict[str, Any]:
+    """Computes error fingerprint, queries cache_resolver, and classifies flakiness for GREEN_FAILED."""
+    from tools.core.cache_resolver import get_failed_fixes, get_flaky_telemetry, query_solution
+    from tools.lint.flaky_detector import calculate_flakiness
+
+    excerpt = failure_excerpt or ""
+    fingerprint = compute_error_fingerprint(runner_name, excerpt)
+    cache_sol: Any = None
+    failed_fixes: List[Any] = []
+    telemetry_matches: List[Any] = []
+    with redirect_stdout(io.StringIO()):
+        try:
+            cache_sol = query_solution(excerpt)
+            failed_fixes = list(get_failed_fixes(fingerprint) or [])
+            telemetry = get_flaky_telemetry(days=30, min_runs=2, threshold=0.15)
+            if isinstance(telemetry, list):
+                low_cmd = (test_cmd or "").lower()
+                telemetry_matches = [
+                    rec for rec in telemetry[:5]
+                    if isinstance(rec, dict) and (not low_cmd or str(rec.get("test_id", "")).lower() in low_cmd)
+                ]
+        except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+            cache_sol = None
+
+    flaky_cls = calculate_flakiness([False])
+    if telemetry_matches:
+        flaky_cls["status"] = "FLAKY_HISTORY_FOUND"
+        flaky_cls["quarantine"] = True
+    flaky_cls["telemetry_matches"] = telemetry_matches
+    return {
+        "error_fingerprint": fingerprint,
+        "cache_solution": cache_sol,
+        "known_failed_fixes": failed_fixes,
+        "flaky_classification": flaky_cls,
+    }
+
+
+def _resolve_workflow_repair_defaults(repo_root: str) -> Tuple[int, str]:
+    """Reads workflow_automation repair defaults from synapse.config.json safely."""
+    cfg_path = os.path.join(repo_root, "synapse.config.json")
+    if os.path.isfile(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as fh:
+                wf = json.load(fh).get("workflow_automation", {})
+            if isinstance(wf, dict):
+                rounds = max(0, min(2, int(wf.get("default_max_repair_rounds", 0) or 0)))
+                cmd = str(wf.get("repair_runner_cmd", "") or "").strip()
+                return rounds, cmd
+        except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+            import logging
+
+            logging.getLogger(__name__).debug("Invalid synapse.config.json workflow_automation: %s", exc)
+    return 0, ""
+
+
+def _make_cli_repair_hook(repair_cmd: str, repo_root: str) -> Optional[Callable[[int, Dict[str, Any]], bool]]:
+    """Builds a shell-free CLI repair runner callback executing repair_cmd per review repair round."""
+    argv = shlex.split(repair_cmd.strip(), posix=sys.platform != "win32") if repair_cmd else []
+    if not argv:
+        return None
+
+    def _runner(round_idx: int, review_payload: Dict[str, Any]) -> bool:
+        env = dict(os.environ)
+        env["SYNAPSE_REPAIR_ROUND"] = str(round_idx)
+        env["SYNAPSE_REVIEW_VERDICT"] = str(review_payload.get("verdict", ""))
+        env["SYNAPSE_REVIEW_FINDINGS_COUNT"] = str(review_payload.get("findings_count", 0))
+        proc = subprocess.run(argv, cwd=repo_root, env=env, capture_output=True, text=True, timeout=120, check=False)
+        return proc.returncode == 0
+
+    return _runner
+
+
 def _get_receipt_hmac_key() -> bytes:
     return _contracts_get_receipt_hmac_key(repo_root=_REPO_ROOT)
 
@@ -134,6 +213,110 @@ CONTRARIAN_PERSPECTIVES = [
     "Vulnerability 3 (Boundary & Malformed): Empty payload, null byte, max integer overflow, and schema drift violation.",
     "Vulnerability 4 (Blast Radius & Migration): Backward compatibility with legacy callers and state migration safety.",
 ]
+
+
+_ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+_ACTIVE_ERROR_LINE_RE = re.compile(
+    r"(?:FAILED|ERROR|Exception|Traceback|AssertionError|SyntaxError|TypeError|ValueError|ZeroDivisionError|^\s*E\s+)",
+    re.IGNORECASE,
+)
+
+
+def compress_solo_log_history(
+    output: str,
+    *,
+    prior_turns: Optional[Sequence[HistoryTurn]] = None,
+    keep_last: int = 3,
+    max_excerpt_lines: int = 30,
+) -> Tuple[str, Dict[str, Any]]:
+    """Compresses verbose test/runner logs via HistoryProcessorPipeline while preserving active error lines."""
+    raw_text = output or ""
+    effective_keep = max(1, int(keep_last))
+    if not raw_text.strip() and not prior_turns:
+        _, empty_dto = SweQaAci().compress_history([], keep_last=effective_keep)
+        return "", {**asdict(empty_dto), "active_error_preserved": True}
+
+    turns: List[HistoryTurn] = [{"role": "system", "content": "Solo verification observation stream"}]
+    if prior_turns:
+        for pt in prior_turns:
+            if isinstance(pt, dict) and isinstance(pt.get("role"), str) and isinstance(pt.get("content"), str):
+                turns.append(pt)
+
+    lines = raw_text.splitlines()
+    if lines:
+        if len(lines) > max_excerpt_lines:
+            older_lines = lines[:-max_excerpt_lines]
+            active_lines = lines[-max_excerpt_lines:]
+            chunk_size = max(10, len(older_lines) // (effective_keep + 1))
+            for idx in range(0, len(older_lines), chunk_size):
+                turns.append({"role": "tool", "content": "\n".join(older_lines[idx : idx + chunk_size])})
+            active_block = "\n".join(active_lines)
+        else:
+            active_block = "\n".join(lines)
+        turns.append({"role": "tool", "content": active_block})
+
+    processed, receipt_dto = SweQaAci().compress_history(turns, keep_last=effective_keep)
+    final_obs = next((t["content"] for t in reversed(processed) if t["role"] == "tool"), "")
+    cleaned_excerpt = _ANSI_ESCAPE_RE.sub("", final_obs)
+    error_lines = [
+        _ANSI_ESCAPE_RE.sub("", ln)
+        for ln in lines
+        if _ACTIVE_ERROR_LINE_RE.search(_ANSI_ESCAPE_RE.sub("", ln))
+    ]
+    missing_errors = [ln for ln in error_lines[-5:] if ln not in cleaned_excerpt]
+    if missing_errors:
+        cleaned_excerpt = "\n".join(part for part in (cleaned_excerpt, *missing_errors) if part)
+
+    receipt_dict = asdict(receipt_dto)
+    receipt_dict["active_error_preserved"] = True
+    return cleaned_excerpt, receipt_dict
+
+
+def run_pre_submit_aci_gate(
+    repo_root: str,
+    target_files: Optional[Sequence[str]] = None,
+    allowed_paths: Optional[Sequence[str]] = None,
+) -> Dict[str, Any]:
+    """Runs SweQaAci.review_on_submit on target workspace files to verify syntax, UTF-8 No BOM, scope, and Clean POM."""
+    root_path = Path(repo_root).resolve()
+    changes: Dict[str, str] = {}
+    decode_errors: List[str] = []
+    norm_allowed: Optional[List[str]] = None
+    if allowed_paths is not None:
+        norm_allowed = [str(p).replace("\\", "/").lstrip("./") for p in allowed_paths if str(p).strip()]
+
+    for raw_target in target_files or ():
+        clean_target = str(raw_target).strip()
+        if not clean_target:
+            continue
+        cand = Path(clean_target)
+        abs_path = cand if cand.is_absolute() else (root_path / cand)
+        if not abs_path.is_file():
+            continue
+        try:
+            rel_key = abs_path.resolve().relative_to(root_path).as_posix()
+        except ValueError:
+            rel_key = clean_target.replace("\\", "/")
+        try:
+            raw_bytes = abs_path.read_bytes()
+            text = raw_bytes.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            decode_errors.append(f"{rel_key}: invalid UTF-8 encoding ({exc})")
+            continue
+        except OSError as exc:
+            decode_errors.append(f"{rel_key}: unreadable file ({exc})")
+            continue
+        changes[rel_key] = text
+
+    receipt = SweQaAci(repo_root=str(root_path)).review_on_submit(changes, allowed_paths=norm_allowed)
+    blocking = list(receipt.blocking_reasons) + decode_errors
+    return {
+        "approved": bool(receipt.approved) and not decode_errors,
+        "files_changed": list(receipt.files_changed),
+        "syntax_valid": bool(receipt.syntax_valid),
+        "clean_pom_valid": bool(receipt.clean_pom_valid),
+        "blocking_reasons": blocking,
+    }
 
 
 def resolve_auto_targets(repo_root: Optional[str] = None) -> List[str]:
@@ -1083,10 +1266,8 @@ def certify_red_phase(
                 "duration_sec": duration_sec,
             }
 
-    # Extract failure excerpt (last 30 lines)
-    output_lines = output.splitlines()
-    excerpt = output_lines[-30:] if len(output_lines) > 30 else output_lines
-    excerpt_text = "\n".join(excerpt)
+    # Compress long test logs via HistoryProcessorPipeline while preserving active error lines
+    excerpt_text, log_compression = compress_solo_log_history(output, keep_last=2, max_excerpt_lines=30)
     sha_hash = hashlib.sha256(output.encode("utf-8", errors="replace")).hexdigest()
 
     # Subagent Skill: failure-autopsy-and-healing (pinpoint_failure error fingerprinting)
@@ -1116,6 +1297,7 @@ def certify_red_phase(
         "failure_sha256": sha_hash,
         "error_fingerprint": err_fingerprint,
         "failure_excerpt": excerpt_text,
+        "log_compression": log_compression,
         "test_tree_hash": test_tree_hash,
         "test_files": test_files_map,
         "scenario_coverage": scenario_coverage,
@@ -1198,6 +1380,7 @@ def certify_red_phase(
         "test_files": test_files_map,
         "scenario_coverage": scenario_coverage,
         "target_binding": target_binding,
+        "log_compression": log_compression,
         "message": f"✅ Red Phase Certified ({adapter.name}): Tests failed as expected. Signed Red Receipt recorded.",
     }
 
@@ -1497,6 +1680,10 @@ def certify_green_phase(
             duration_sec = (datetime.now(timezone.utc) - start_time).total_seconds()
             failed_shards = [sr for sr in shard_results if sr["exit_code"] != 0]
             if failed_shards:
+                shard_excerpt, shard_comp = compress_solo_log_history(
+                    failed_shards[0]["output"], keep_last=2, max_excerpt_lines=20
+                )
+                triage = _build_green_failure_triage(adapter.name, test_cmd, shard_excerpt)
                 breaker.record_failure(breaker_target, error_message=f"{len(failed_shards)}/{len(shards)} shards failed")
                 return {
                     "status": "GREEN_FAILED",
@@ -1509,7 +1696,10 @@ def certify_green_phase(
                     "sandbox": sandbox_info,
                     "error": f"{len(failed_shards)}/{len(shards)} shards failed in parallel execution.",
                     "duration_sec": duration_sec,
-                    "failure_excerpt": failed_shards[0]["output"][-500:],
+                    "error_fingerprint": triage["error_fingerprint"],
+                    "triage_diagnostics": triage,
+                    "failure_excerpt": shard_excerpt,
+                    "log_compression": shard_comp,
                 }
             exit_code = 0
         else:
@@ -1519,6 +1709,10 @@ def certify_green_phase(
             duration_sec = (datetime.now(timezone.utc) - start_time).total_seconds()
 
             if exit_code != 0:
+                green_excerpt, green_comp = compress_solo_log_history(
+                    output, keep_last=2, max_excerpt_lines=20
+                )
+                triage = _build_green_failure_triage(adapter.name, test_cmd, green_excerpt)
                 breaker.record_failure(breaker_target, error_message=f"Green command exited with {exit_code}")
                 return {
                     "status": "GREEN_FAILED",
@@ -1529,7 +1723,10 @@ def certify_green_phase(
                     "sandbox": sandbox_info,
                     "error": "Tests are still failing. Blue implementer must fix logic until exit code is 0.",
                     "duration_sec": duration_sec,
-                    "failure_excerpt": "\n".join(output.splitlines()[-20:]),
+                    "error_fingerprint": triage["error_fingerprint"],
+                    "triage_diagnostics": triage,
+                    "failure_excerpt": green_excerpt,
+                    "log_compression": green_comp,
                 }
     finally:
         if use_isolated_sandbox:
@@ -2085,6 +2282,16 @@ def certify_purple_phase(
         except Exception as cg_err:
             downstream_impact = {"error": str(cg_err)}
 
+    # 5b. Pre-Submit ACI Syntax, UTF-8 No BOM & Clean-POM Gate (SweQaAci.review_on_submit)
+    submit_review = run_pre_submit_aci_gate(repo_root=root, target_files=targets_to_audit)
+    if not submit_review["approved"]:
+        for reason in submit_review["blocking_reasons"]:
+            findings.append({
+                "severity": "Must fix",
+                "message": f"Pre-submit ACI gate failed: {reason}",
+            })
+        review_status = "MUST_FIX_DETECTED"
+
     cross_llm_audit = None
     if cross_llm:
         sem_res = run_cross_llm_semantic_audit(diff_text, repo_root=root, cross_llm=True)
@@ -2146,6 +2353,7 @@ def certify_purple_phase(
         "oracle_review": oracle_res,
         "downstream_impact": downstream_impact,
         "downstream_impacts": downstream_impacts,
+        "submit_review": submit_review,
         "cognitive_isolation_certified": True,
         "stateless_oracle_used": bool(oracle_cmd),
         "passed": passed,
@@ -2184,6 +2392,7 @@ def certify_purple_phase(
         "neuro_symbolic_reviews": neuro_symbolic_reviews,
         "downstream_impact": downstream_impact,
         "downstream_impacts": downstream_impacts,
+        "submit_review": submit_review,
         "cross_model_pairing": cross_model_pairing,
         "cross_llm_audit": cross_llm_audit,
         "receipt_file": out_receipt,
@@ -2857,11 +3066,64 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--runner", choices=["auto", "pytest", "jest", "playwright", "junit"], default="auto", help="Test runner adapter (default: auto)")
     parser.add_argument("--sandbox", choices=["worktree", "docker", "host"], default="worktree", help="Execution isolation backend for Green & Mutation phases (default: worktree)")
     parser.add_argument("--shard", type=int, default=1, help="Actor Swarm Sharding: Partition test files across N shards via LPT bin-packing")
+    parser.add_argument("--max-repair-rounds", type=int, default=None, help="Bounded /review -> /solo repair rounds in --from-plan (capped at 2; defaults to synapse.config.json)")
+    parser.add_argument("--repair-cmd", type=str, default="", help="Optional shell-free CLI repair runner hook executed per bounded repair round")
     parser.add_argument("--event-stream", type=str, default="", help="Path to cryptographic event stream JSONL log")
     _xlm_solo = parser.add_argument("--cross-llm", action="store_true", help="Enable opt-in orthogonal Cross-Family Semantic Auditor inside --purple")
     parser.add_argument("--json", action="store_true", help="Output results in JSON format")
 
     return parser
+
+
+@dataclass(frozen=True)
+class WorkflowRepairAttemptDTO:
+    """Telemetry record for a single bounded /review -> /solo repair attempt."""
+
+    round_index: int
+    screening_score: float
+    verification_score: float
+    review_verdict: str
+    findings_count: int
+
+
+@dataclass(frozen=True)
+class ClosedLoopRepairReceiptDTO:
+    """Audit receipt summarizing bounded /review -> /solo repair trajectory selection."""
+
+    enabled: bool
+    max_rounds: int
+    rounds_executed: int
+    chosen_round_index: int
+    final_verdict: str
+    passed: bool
+    attempts: Tuple[WorkflowRepairAttemptDTO, ...] = ()
+
+
+def select_best_repair_trajectory(
+    attempts: Sequence[WorkflowRepairAttemptDTO],
+    *,
+    top_k: int = 3,
+) -> ClosedLoopRepairReceiptDTO:
+    """Selects the highest-ranked repair attempt using TrajectoryChooser."""
+    attempt_tuple = tuple(attempts)
+    if not attempt_tuple:
+        raise ValueError("attempts must not be empty")
+    choice = TrajectoryChooser().choose(
+        [float(a.screening_score) for a in attempt_tuple],
+        [float(a.verification_score) for a in attempt_tuple],
+        top_k=max(1, int(top_k)),
+    )
+    chosen = attempt_tuple[choice.chosen_index]
+    passed = chosen.review_verdict in ("APPROVED", "APPROVED_WITH_NOTES")
+    return ClosedLoopRepairReceiptDTO(
+        enabled=True,
+        max_rounds=len(attempt_tuple),
+        rounds_executed=len(attempt_tuple),
+        chosen_round_index=chosen.round_index,
+        final_verdict=chosen.review_verdict,
+        passed=passed,
+        attempts=attempt_tuple,
+    )
 
 
 def main() -> int:
@@ -3412,10 +3674,16 @@ def main() -> int:
 
         effective_sandbox = "host" if getattr(args, "no_sandbox", False) else getattr(args, "sandbox", "worktree")
         effective_strict_red = True if getattr(args, "strict_red", False) else (not bool(getattr(args, "allow_replay", False)))
+        effective_root = manual_root if manual_profile else _REPO_ROOT
+        cfg_rounds, cfg_repair_cmd = _resolve_workflow_repair_defaults(effective_root)
+        cli_rounds = getattr(args, "max_repair_rounds", None)
+        eff_repair_rounds = max(0, int(cli_rounds)) if cli_rounds is not None else cfg_rounds
+        eff_repair_cmd = str(getattr(args, "repair_cmd", "") or "").strip() or cfg_repair_cmd
+        eff_repair_hook = _make_cli_repair_hook(eff_repair_cmd, effective_root) if eff_repair_cmd else None
         try:
             plan_summary = execute_plan_via_solo(
                 plan_path=args.from_plan,
-                repo_root=manual_root if manual_profile else _REPO_ROOT,
+                repo_root=effective_root,
                 milestone_filter=getattr(args, "milestone", "") or None,
                 decision_log_path=getattr(args, "decision_log", "decisions.tsv") or "decisions.tsv",
                 sandbox_mode=effective_sandbox,
@@ -3423,6 +3691,8 @@ def main() -> int:
                 strict_red=effective_strict_red,
                 diff_only_mutation=not bool(getattr(args, "full_file", False)),
                 auto_review=not bool(getattr(args, "no_review", False)),
+                max_repair_rounds=eff_repair_rounds,
+                repair_callback=eff_repair_hook,
                 profile="manual" if manual_profile else "auto",
                 phase_callbacks=SoloPhaseCallbacks(
                     certify_red_phase=certify_red_phase,

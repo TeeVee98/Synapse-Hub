@@ -806,10 +806,11 @@ def _gen_codex_config_template(): return generate_codex_config_toml(is_template=
 
 
 def generate_slash_workflow_markdown(workflow: str, ide: str = "claude") -> str:
-    """Generates Hub/Enterprise slash command or workflow Markdown for /super-plan, /solo, and /review."""
+    """Generates Hub/Enterprise slash command or workflow Markdown for all 7 workflow commands."""
     wf = (workflow or "").strip().lower()
-    if wf not in ("super-plan", "solo", "review"):
-        raise ValueError(f"Unsupported slash workflow '{workflow}'. Expected 'super-plan', 'solo', or 'review'.")
+    supported = ("super-plan", "solo", "review", "debug", "manual", "ship", "teamwork")
+    if wf not in supported:
+        raise ValueError(f"Unsupported slash workflow '{workflow}'. Expected one of: {', '.join(supported)}.")
     target_ide = (ide or "claude").strip().lower()
     if target_ide not in ("claude", "windsurf"):
         raise ValueError(f"Unsupported IDE target '{ide}'. Expected 'claude' or 'windsurf'.")
@@ -828,16 +829,17 @@ def generate_slash_workflow_markdown(workflow: str, ide: str = "claude") -> str:
 > **Unified CLI:** `agent-qa super-plan` (or `python3 tools/design/super_plan_engine.py`)
 
 ## Workflow Steps
-1. **Risk-Routing, Slugged Path & Worktree Check:** Read target files and run `agent-qa super-plan route --task "<task>" --files <files...> --json` to get a collision-free `suggested_plan_path` (`.synapse/plans/<slug>.md`). If `concurrency_status == "CONCURRENT_SESSION_DETECTED"`, isolate into a worktree via `agent-qa worktree create --agent-id <slug> --plan <plan_path>` before editing code.
-2. **Ambiguity Gate:** Run `agent-qa super-plan ambiguity-check --task "<task>" --json` and resolve architectural forks before drafting.
-3. **Execution DAG & Typed Manifests:** Export to the unique `.synapse/plans/<slug>.md` (`--output auto`) with `<= 3`-file atomic milestones, `depends_on`, `Write Set`, `Rollback Hook`, and `Pass Gate`. Default execution mode is Single-Agent sequential `/solo` (no `swarm` workers unless `/teamwork` is explicitly requested).
-4. **Mechanical Validation & 12-Mutant Red-Teaming:** Run `agent-qa lint-plan --file <plan_path> --mode super` and `agent-qa plan-mutate --file <plan_path> --threshold 90.0`.
-5. **Clean Handoff & Post-DoD Cleanup:** Hand off `<plan_path>` to `/solo` (`agent-qa solo --from-plan <plan_path>`), and remove the finished `.synapse/plans/<slug>.md` draft (plus any ephemeral worktree) after DoD harvest.
+1. **Risk-Routing, Context Auto-Routing & Worktree Check:** Read target files and run `agent-qa super-plan route --task "<task>" --files <files...> --json` to get `suggested_plan_path` (`.synapse/plans/<slug>.md`) and automatic `context_routing` domain skill/tool suggestions (`skills_index.json` + `tools/TOOL_CATALOG.json`). If `concurrency_status == "CONCURRENT_SESSION_DETECTED"`, isolate into a worktree via `agent-qa worktree create --agent-id <slug> --plan <plan_path>` before editing code.
+2. **Pre-Plan Research & Novelty Grounding:** Automatically runs offline `DeepResearchTree`, `StormKnowledgeSynthesizer`, and `NoveltyCheckedIdeaGenerator` against `docs/adr/` (flagging external docs lookup if local evidence is insufficient).
+3. **Ambiguity Gate:** Run `agent-qa super-plan ambiguity-check --task "<task>" --json` and resolve architectural forks before drafting.
+4. **Execution DAG & Typed Manifests:** Export to the unique `.synapse/plans/<slug>.md` (`--output auto`) with `<= 3`-file atomic milestones, `depends_on`, `Write Set`, `Rollback Hook`, and `Pass Gate` (auto-attaching domain skills/tools only when matching domain signals exist). Default execution mode is Single-Agent sequential `/solo` (no `swarm` workers unless `/teamwork` is explicitly requested).
+5. **Mechanical Validation & 12-Mutant Red-Teaming:** Run `agent-qa lint-plan --file <plan_path> --mode super` and `agent-qa plan-mutate --file <plan_path> --threshold 90.0`.
+6. **Clean Handoff & Post-DoD Cleanup:** Hand off `<plan_path>` to `/solo` (`agent-qa solo --from-plan <plan_path>`), and close via `agent-qa ship` after `/review` passes.
 """
 
     if wf == "review":
         return f"""{frontmatter}{HEADER_TEMPLATE}
-# /review — Closed-Loop Post-Code Adversarial Reviewer (v2.0)
+# /review — Closed-Loop Post-Code Adversarial Reviewer (v2.1)
 
 > **Attribution:** Synapse Hub by Thế Vị (@TeeVee98) | MIT License
 > **Canonical Skill:** `.agent/skills/review/SKILL.md`
@@ -852,9 +854,68 @@ def generate_slash_workflow_markdown(workflow: str, ide: str = "claude") -> str:
    `agent-qa review --plan <plan_path> --strict-solo --json`
 2. **Milestone-Scoped Audit:** Scope reconciliation to a single milestone write set and receipt:
    `agent-qa review --plan <plan_path> --milestone M1 --strict --json`
-3. **Ad-Hoc Diff / PR Review (6-Pillar AST + 4-Angle `simplify`):**
-   `agent-qa review --staged` (or `agent-qa review --branch main --output-md reports/code_review.md --verify-cove`)
-4. **Verdict & Signed Receipt:** Inspect `reports/code_review_receipt.json` (`APPROVED` / `APPROVED_WITH_NOTES` / `CHANGES_REQUESTED`) and hand any `Must fix` blockers back to `/solo`.
+3. **Ad-Hoc Diff / PR Review & Context Routing:** Run `agent-qa review --staged` (or `agent-qa review --branch main --output-md reports/code_review.md --verify-cove`); automatically emits `context_routing` domain suggestions from diff/paths and applies `synapse.config.json::workflow_automation.auto_cross_llm_on_critical_path` (offline-safe fallback).
+4. **Calibrated Rubric, Dissent & Signed Receipt:** Score active lenses on the unified 10-dimension rubric, pinpoint reviewer dissent, inspect `reports/code_review_receipt.json`, and hand `CHANGES_REQUESTED` blockers back to `/solo` (or close via `agent-qa ship` on `APPROVED`).
+"""
+
+    if wf == "debug":
+        return f"""{frontmatter}{HEADER_TEMPLATE}
+# /debug — Systematic Root-Cause Triage & Surgical Repair
+
+> **Attribution:** Synapse Hub by Thế Vị (@TeeVee98) | MIT License
+> **Canonical Skill:** `.agent/skills/debug/SKILL.md`
+> **Unified CLI:** `agent-qa debug` (or `python3 tools/orchestration/workflow_cli.py debug`)
+> **Integrated Guides:** `skills/06-healing-and-resilience/systematic-debugging/SKILL.md`, `skills/06-healing-and-resilience/failure-autopsy-and-healing/SKILL.md`
+
+## Workflow Steps
+1. **Pinpoint & Cache Lookup:** Run `agent-qa debug --error "<trace>" --json` (orchestrating `tools/report/pinpoint_failure.py`, `tools/core/cache_resolver.py`, `tools/lint/flaky_detector.py`, and `tools/heal/auto_heal.py`).
+2. **Guided Diagnosis:** Review extracted `error_fingerprint`, known failed fixes, and flaky classification before editing source files.
+3. **Red Reproduction & Minimal Fix:** Reproduce with a failing test (`agent-qa solo --red`), apply minimal fix (`swe_qa_aci.py surgical-edit`), certify Green + Purple, and finish via `/review`.
+"""
+
+    if wf == "manual":
+        return f"""{frontmatter}{HEADER_TEMPLATE}
+# /manual — Dedicated Manual QA, RBT & ISO 29119-3 Workflow
+
+> **Attribution:** Synapse Hub by Thế Vị (@TeeVee98) | MIT License
+> **Canonical Skill:** `.agent/skills/manual/SKILL.md`
+> **Unified CLI:** `agent-qa manual` (or `python3 tools/orchestration/workflow_cli.py manual`)
+> **Integrated Guides:** `skills/02-test-design/rbt-manual-testing/SKILL.md`, `skills/02-test-design/manual-qa-and-rtm-bridge/SKILL.md`, `testing/manual/manual_testing_rules.md`
+
+## Workflow Steps
+1. **Spec Audit & 25-Field Surface:** Run `agent-qa manual --spec <brd.md> --fields email,otp --mode audit --json` (invoking `goldfish_review.py --mode brd` and `checklist_query.py`) and scaffold via `agent-qa super-plan scaffold --profile manual`.
+2. **Lock Spec & Author Atomic TCs:** Run `agent-qa solo --profile manual --red --spec <brd.md>`, author atomic 13-column ISO 29119-3 TCs (`.md`/`.xlsx`), and verify via `manual_tc_linter.py` + `requirement_trace.py` + `agent-qa solo --profile manual --green`.
+3. **Spec-Mutation & Manual Review:** Enforce `>= 80%` bilingual Spec-Mutation (`--profile manual --mutation`) and run `agent-qa review --profile manual --strict-solo`.
+"""
+
+    if wf == "ship":
+        return f"""{frontmatter}{HEADER_TEMPLATE}
+# /ship — Post-Review Closure, ADR Harvesting & Workspace Cleanup
+
+> **Attribution:** Synapse Hub by Thế Vị (@TeeVee98) | MIT License
+> **Canonical Skill:** `.agent/skills/ship/SKILL.md`
+> **Unified CLI:** `agent-qa ship` (or `python3 tools/orchestration/workflow_cli.py ship`)
+> **Integrated Standards:** `standards/qa-process/plan-protocol.md`, `standards/qa-process/solo-protocol.md`
+
+## Workflow Steps
+1. **Verify Approval & DoD Gates:** Run `agent-qa ship --plan <plan_path> --json` — fails closed unless `reports/code_review_receipt.json` is `APPROVED` (`passed=true`, `must_fix_count=0`), then runs `verify_all.py --mode hub --tier impact` and `debt_harvester.py`.
+2. **Harvest ADR & Memory:** Runs `plan_harvester.py` against `<plan_path>` to record High-Impact ADRs under `docs/adr/` and archive the `.synapse/task_graph.db` snapshot.
+3. **Workspace Cleanup:** Safely removes finished `.synapse/plans/<slug>.md` draft and cleans up specified secondary git worktrees via `tools/orchestration/worktree_manager.py`.
+"""
+
+    if wf == "teamwork":
+        return f"""{frontmatter}{HEADER_TEMPLATE}
+# /teamwork — Opt-In Multi-Agent Parallel Execution
+
+> **Attribution:** Synapse Hub by Thế Vị (@TeeVee98) | MIT License
+> **Canonical Skill:** `.agent/skills/teamwork/SKILL.md`
+> **Unified CLI:** `agent-qa teamwork` (or `python3 tools/orchestration/workflow_cli.py teamwork`)
+> **Integrated Guides:** `skills/10-agent-orchestration/actor-qa-swarm/SKILL.md`, `standards/qa-process/plan-protocol.md`
+
+## Workflow Steps
+1. **Disjoint DAG Check:** Run `agent-qa teamwork --plan <plan_path> --check-health --json` or `agent-qa super-plan scaffold --execution-mode teamwork` to verify zero overlapping `Write Set` paths across `[PARALLEL_OK]` nodes.
+2. **Isolated Worktrees & Actor Broker:** Provision separate git worktrees (`worktree_manager.py`), balance shards (`matrix_sharder.py` / `synapse_grid.py`), and dispatch/monitor events via `autogen_qa_broker.py`.
+3. **Combined `/review` & `/ship`:** Merge verified worker outputs and run `agent-qa review --plan <plan_path> --strict-solo` before closing via `agent-qa ship`.
 """
 
     return f"""{frontmatter}{HEADER_TEMPLATE}
@@ -870,40 +931,56 @@ def generate_slash_workflow_markdown(workflow: str, ide: str = "claude") -> str:
 
 ## Workflow Steps
 1. **Pre-Execution 3-Line Contract:** State Goal, Won't Do, and Done When.
-2. **Phase 1 (Red QA):** Write 4-scenario failing tests and certify:
+2. **Phase 1 (Red QA):** Write 4-scenario failing tests and certify (long logs auto-compressed while keeping active errors):
    `agent-qa solo --red --milestone M1 --require-four-scenarios --test-cmd "python3 -m pytest tests/<target>.py"`
    (Use `--recertify-red` when updating Red tests with cryptographic lineage.)
-3. **Phase 2 (Blue Dev):** Implement minimal complete code without weakening Red assertions and certify:
+3. **Phase 2 (Blue Dev):** Implement minimal complete code without weakening Red assertions and certify (`GREEN_FAILED` attaches `triage_diagnostics` from `cache_resolver` + `flaky_detector`):
    `agent-qa solo --green --milestone M1 --test-cmd "python3 -m pytest tests/<target>.py"`
-4. **Phase 3 (Purple Auditor):** Run live mutation (`>= 80%`) and Purple audit (standalone `--purple` auto-runs `/review --strict-solo`; pass `--milestone <ID>` for milestone receipts or `--no-review` to opt out):
+4. **Phase 3 (Purple Auditor & Pre-Submit ACI Gate):** Run live mutation (`>= 80%`) and Purple audit (auto-runs syntax/UTF-8/Clean-POM submit check and `/review --strict-solo`):
    `agent-qa solo --mutation --target <source.py> --test-cmd "python3 -m pytest tests/<target>.py" --threshold 80.0`
    `agent-qa solo --purple --json`
-5. **Closed-Loop Plan Execution & Auto-`/review`:** Execute validated plan DAGs end-to-end with Scope Guard, `decisions.tsv`, and automatic post-`/solo` `/review` reconciliation (`--no-review` to opt out); isolate via `agent-qa worktree create --agent-id <slug>` if another task is active in the workspace:
+5. **Closed-Loop Plan Execution & Auto-`/review`:** Execute validated plan DAGs sequentially with Scope Guard, `decisions.tsv`, config-driven `--max-repair-rounds` (`synapse.config.json::workflow_automation`), `--repair-cmd` hook, and automatic post-`/solo` `/review` reconciliation (`--no-review` to opt out); isolate via `agent-qa worktree create --agent-id <slug>` if another task is active in the workspace:
    `agent-qa solo --from-plan <plan_path> --json`
-6. **Phase 4 (Automatic `/review` Handoff):** After standalone `/solo` finishes Phase 3, `solo_runner.py --purple` automatically runs `/review --strict-solo` (pass `--milestone <ID>` for milestone receipts, or `--no-review` at CLI to opt out); when invoking `/review` directly in standalone mode, run `agent-qa review --plan <plan.md> --strict-solo --json` or `agent-qa review --staged --strict-solo --json` (add `--milestone <ID>` if using milestone receipts) before reporting done.
+6. **Phase 4 (Automatic `/review` Handoff & `/ship`):** After standalone `/solo` finishes Phase 3, `solo_runner.py --purple` automatically runs `/review --strict-solo` before closing via `agent-qa ship`.
 """
 
 
 def _gen_claude_cmd_super_plan(): return generate_slash_workflow_markdown("super-plan", ide="claude")
 def _gen_claude_cmd_solo(): return generate_slash_workflow_markdown("solo", ide="claude")
 def _gen_claude_cmd_review(): return generate_slash_workflow_markdown("review", ide="claude")
+def _gen_claude_cmd_debug(): return generate_slash_workflow_markdown("debug", ide="claude")
+def _gen_claude_cmd_manual(): return generate_slash_workflow_markdown("manual", ide="claude")
+def _gen_claude_cmd_ship(): return generate_slash_workflow_markdown("ship", ide="claude")
+def _gen_claude_cmd_teamwork(): return generate_slash_workflow_markdown("teamwork", ide="claude")
 def _gen_windsurf_wf_super_plan(): return generate_slash_workflow_markdown("super-plan", ide="windsurf")
 def _gen_windsurf_wf_solo(): return generate_slash_workflow_markdown("solo", ide="windsurf")
 def _gen_windsurf_wf_review(): return generate_slash_workflow_markdown("review", ide="windsurf")
+def _gen_windsurf_wf_debug(): return generate_slash_workflow_markdown("debug", ide="windsurf")
+def _gen_windsurf_wf_manual(): return generate_slash_workflow_markdown("manual", ide="windsurf")
+def _gen_windsurf_wf_ship(): return generate_slash_workflow_markdown("ship", ide="windsurf")
+def _gen_windsurf_wf_teamwork(): return generate_slash_workflow_markdown("teamwork", ide="windsurf")
 
 
 SLASH_WORKFLOW_GENERATORS = [
     (".claude/commands/super-plan.md", _gen_claude_cmd_super_plan),
     (".claude/commands/solo.md", _gen_claude_cmd_solo),
     (".claude/commands/review.md", _gen_claude_cmd_review),
+    (".claude/commands/debug.md", _gen_claude_cmd_debug),
+    (".claude/commands/manual.md", _gen_claude_cmd_manual),
+    (".claude/commands/ship.md", _gen_claude_cmd_ship),
+    (".claude/commands/teamwork.md", _gen_claude_cmd_teamwork),
     (".windsurf/workflows/super-plan.md", _gen_windsurf_wf_super_plan),
     (".windsurf/workflows/solo.md", _gen_windsurf_wf_solo),
     (".windsurf/workflows/review.md", _gen_windsurf_wf_review),
+    (".windsurf/workflows/debug.md", _gen_windsurf_wf_debug),
+    (".windsurf/workflows/manual.md", _gen_windsurf_wf_manual),
+    (".windsurf/workflows/ship.md", _gen_windsurf_wf_ship),
+    (".windsurf/workflows/teamwork.md", _gen_windsurf_wf_teamwork),
 ]
 
 
 def sync_slash_workflows(repo_root: str = REPO_ROOT, check_only: bool = False) -> bool:
-    """Synchronizes /super-plan, /solo, and /review slash workflows for Claude Code and Windsurf."""
+    """Synchronizes all 7 workflow slash commands for Claude Code and Windsurf."""
     drift = False
     for rel_path, gen_fn in SLASH_WORKFLOW_GENERATORS:
         full_path = os.path.join(repo_root, rel_path)

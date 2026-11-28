@@ -405,8 +405,24 @@ def mutant_invalid_compute_tier(plan_content: str) -> Tuple[Optional[bool], str]
     return False, "SURVIVED: Invalid Compute Tier went undetected."
 
 
-def run_plan_mutation_audit(plan_content: str, threshold: float = 90.0) -> PlanMutationReportDTO:
+def run_plan_mutation_audit(
+    plan_content: str,
+    threshold: float = 90.0,
+    repo_root: Optional[str] = None,
+) -> PlanMutationReportDTO:
     """Executes the mechanical 12-mutant battery and computes non-vacuous Plan Kill Score."""
+    from tools.lint import plan_schema_sentinel as _pss
+
+    prev_root = _pss._REPO_ROOT
+    if repo_root:
+        _pss._REPO_ROOT = repo_root
+    try:
+        return _run_plan_mutation_audit_body(plan_content, threshold=threshold)
+    finally:
+        _pss._REPO_ROOT = prev_root
+
+
+def _run_plan_mutation_audit_body(plan_content: str, threshold: float = 90.0) -> PlanMutationReportDTO:
     from tools.lint.plan_schema_sentinel import validate_plan_content
 
     # 0. Baseline verification: The unmutated plan MUST pass validation

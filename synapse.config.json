@@ -26,6 +26,12 @@
     "adr_high_impact_only": true,
     "default_mode": "super"
   },
+  "workflow_automation": {
+    "default_max_repair_rounds": 1,
+    "repair_runner_cmd": "",
+    "auto_cross_llm_on_critical_path": false,
+    "ship_require_approved_receipt": true
+  },
   "model_router": {
     "models": {
       "flash_lite": "gemini-3.8-flash",

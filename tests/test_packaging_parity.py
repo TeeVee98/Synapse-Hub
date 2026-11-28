@@ -295,14 +295,14 @@ def _pack_npm_tarball(pack_dir: str) -> str:
 
 
 def test_npm_tarball_installs_catalog_and_workflow_skills_clean_client():
-    """Positive: Packed npm .tgz ships .agent/skills & .claude/commands and installs all 57+3 skills."""
+    """Positive: Packed npm .tgz ships .agent/skills & .claude/commands and installs all 57+7 skills."""
     npm_bin = shutil.which("npm")
     assert npm_bin, "npm executable not found in PATH"
     with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
         tarball = _pack_npm_tarball(pack_dir)
         with tarfile.open(tarball, "r:gz") as tf:
             names = set(tf.getnames())
-        for wf in ("solo", "review", "super-plan"):
+        for wf in ("solo", "review", "super-plan", "debug", "manual", "ship", "teamwork"):
             assert f"package/.agent/skills/{wf}/SKILL.md" in names, f"Missing workflow skill {wf} in tarball"
             assert f"package/.claude/commands/{wf}.md" in names, f"Missing Claude command {wf} in tarball"
 
@@ -326,7 +326,7 @@ def test_npm_tarball_installs_catalog_and_workflow_skills_clean_client():
         assert setup_res.returncode == 0, f"agent-qa setup failed:\n{setup_res.stderr}\n{setup_res.stdout}"
 
         skills_dir = os.path.join(client_dir, ".agents", "skills")
-        for wf in ("solo", "review", "super-plan"):
+        for wf in ("solo", "review", "super-plan", "debug", "manual", "ship", "teamwork"):
             assert os.path.isfile(os.path.join(skills_dir, wf, "SKILL.md")), f"Workflow {wf} not installed in client"
         with open(os.path.join(REPO_ROOT, "skills_index.json"), "r", encoding="utf-8") as idx_fp:
             catalog_ids = [item["id"] for item in json.load(idx_fp)["skills"]]
@@ -376,7 +376,7 @@ def test_npm_tarball_upgrade_preserves_user_owned_skill_bytes():
         assert upgrade.returncode == 0
         with open(user_skill_file, "rb") as ufp:
             assert ufp.read() == expected_bytes
-        for wf in ("solo", "review", "super-plan"):
+        for wf in ("solo", "review", "super-plan", "debug", "manual", "ship", "teamwork"):
             assert os.path.isfile(os.path.join(client_dir, ".agents", "skills", wf, "SKILL.md"))
 
 
@@ -411,7 +411,7 @@ def test_npm_manifest_and_publish_workflow_tarball_contract():
 
 
 def test_wheel_packages_workflow_skills_parity():
-    """Positive & Boundary: Built Python wheel contains solo, review, and super-plan workflow SKILL.md files."""
+    """Positive & Boundary: Built Python wheel contains all 7 workflow SKILL.md files."""
     with FileLock(_WHEEL_LOCK, timeout=120.0):
         build_dir = os.path.join(REPO_ROOT, "build")
         if os.path.exists(build_dir):
@@ -428,7 +428,7 @@ def test_wheel_packages_workflow_skills_parity():
             assert len(wheels) == 1
             with zipfile.ZipFile(wheels[0], "r") as zf:
                 namelist = zf.namelist()
-            for wf in ("solo", "review", "super-plan"):
+            for wf in ("solo", "review", "super-plan", "debug", "manual", "ship", "teamwork"):
                 assert any(n.endswith(f".agent/skills/{wf}/SKILL.md") for n in namelist), (
                     f"Wheel missing .agent/skills/{wf}/SKILL.md"
                 )

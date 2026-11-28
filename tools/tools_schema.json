@@ -2650,6 +2650,17 @@
           "required": false,
           "help": "Actor Swarm Sharding: Partition test files across N shards via LPT bin-packing"
         },
+        "--max-repair-rounds": {
+          "type": "integer",
+          "required": false,
+          "help": "Bounded /review -> /solo repair rounds in --from-plan (capped at 2; defaults to synapse.config.json)"
+        },
+        "--repair-cmd": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Optional shell-free CLI repair runner hook executed per bounded repair round"
+        },
         "--event-stream": {
           "type": "string",
           "default": "",
@@ -4490,6 +4501,176 @@
       },
       "examples": [
         "python3 tools/orchestration/multi_model_gateway.py --prompt \"ping\" --dry-run --json"
+      ]
+    },
+    "workflow_cli": {
+      "path": "tools/orchestration/workflow_cli.py",
+      "command": "python3 tools/orchestration/workflow_cli.py",
+      "summary": "Synapse Hub Workflow Lifecycle CLI (/debug, /manual, /ship, /teamwork)",
+      "args": {
+        "--target-dir": {
+          "type": "string",
+          "default": ".",
+          "required": false,
+          "help": "Target repository directory"
+        },
+        "--error": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Error signature or traceback snippet"
+        },
+        "--junit": {
+          "type": "string",
+          "required": false,
+          "help": "Optional JUnit XML failure report path"
+        },
+        "--test-cmd": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Optional test command for repeated flaky runs"
+        },
+        "--flaky-runs": {
+          "type": "integer",
+          "default": 0,
+          "required": false,
+          "help": "Repeat test command N times (max 5)"
+        },
+        "--no-cache": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Skip defect cache resolution lookup"
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Output structured JSON"
+        },
+        "--repo-root": {
+          "type": "string",
+          "default": ".",
+          "required": false,
+          "help": "Repository root directory"
+        },
+        "--spec": {
+          "type": "string",
+          "required": false,
+          "help": "BRD/Story specification Markdown file"
+        },
+        "--target": {
+          "type": "string",
+          "required": false,
+          "help": "Manual QA suite (.md or .xlsx) file"
+        },
+        "--fields": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Comma-separated 25-field types (e.g. email,otp)"
+        },
+        "--mode": {
+          "type": "string",
+          "choices": [
+            "hub",
+            "client",
+            "auto"
+          ],
+          "default": "hub",
+          "required": false,
+          "help": "verify_all verification mode"
+        },
+        "--milestone": {
+          "type": "string",
+          "default": "M1",
+          "required": false,
+          "help": "Milestone Node ID"
+        },
+        "--threshold": {
+          "type": "number",
+          "default": 80.0,
+          "required": false,
+          "help": "Spec-mutation threshold"
+        },
+        "--plan": {
+          "type": "string",
+          "required": false,
+          "help": "Teamwork Super-Plan path for disjoint write-set check"
+        },
+        "--review-receipt": {
+          "type": "string",
+          "default": "reports/code_review_receipt.json",
+          "required": false,
+          "help": "Signed /review receipt path"
+        },
+        "--tier": {
+          "type": "string",
+          "choices": [
+            "fast",
+            "impact",
+            "full"
+          ],
+          "default": "impact",
+          "required": false,
+          "help": "verify_all gate tier"
+        },
+        "--cleanup-worktree": {
+          "type": "array",
+          "required": false,
+          "help": "Optional secondary worktree path(s) to prune"
+        },
+        "--dry-run": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Preview harvesting without deleting drafts/worktrees"
+        },
+        "--skip-verify": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Skip verify_all gate step"
+        },
+        "--task": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Optional task to preview [PARALLEL_OK] scaffold"
+        },
+        "--files": {
+          "type": "array",
+          "required": false,
+          "help": "Target files for teamwork scaffold preview"
+        },
+        "--manifest": {
+          "type": "string",
+          "required": false,
+          "help": "Shard manifest JSON for ActorQaBroker dispatch"
+        },
+        "--shard-count": {
+          "type": "integer",
+          "default": 2,
+          "required": false,
+          "help": "Number of LPT execution shards"
+        },
+        "--check-health": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Check ActorQaBroker mailbox health"
+        },
+        "--worktree-branch": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Optional branch name to provision an isolated worktree"
+        }
+      },
+      "examples": [
+        "python3 tools/orchestration/workflow_cli.py debug --error TimeoutError --json",
+        "python3 tools/orchestration/workflow_cli.py ship --dry-run --json"
       ]
     }
   },

@@ -92,6 +92,23 @@ class TestCLIContracts(unittest.TestCase):
         phantom_in_js = sorted(js_names - cli_names)
         self.assertEqual(missing_in_js, [], f"CLI commands missing in bin/agent-qa.js: {missing_in_js}")
         self.assertEqual(phantom_in_js, [], f"Dead commands in bin/agent-qa.js missing from cli.py: {phantom_in_js}")
+        for wf_cmd in ("debug", "manual", "ship", "teamwork"):
+            self.assertIn(wf_cmd, cli_names, f"Missing workflow command '{wf_cmd}' in cli.py")
+            self.assertIn(wf_cmd, js_names, f"Missing workflow command '{wf_cmd}' in bin/agent-qa.js")
+
+    def test_workflow_subcommands_dispatch_and_schema(self):
+        """Positive & Negative: New workflow subcommands respond to --help and stay synced in tools_schema.json."""
+        self.assertTrue("workflow_cli" in self.schema["tools"], "workflow_cli missing from tools_schema.json")
+        cli_script = os.path.join(PROJECT_ROOT, "tools", "core", "cli.py")
+        for subcmd in ("debug", "manual", "ship", "teamwork"):
+            res = subprocess.run(
+                [sys.executable, cli_script, subcmd, "--help"],
+                cwd=PROJECT_ROOT,
+                capture_output=True,
+                text=True,
+                timeout=15.0,
+            )
+            self.assertEqual(res.returncode, 0, f"agent-qa {subcmd} --help failed:\n{res.stderr}\n{res.stdout}")
 
     def test_cli_specs_registry_uses_canonical_module_paths(self):
         """P2-3: Every module path in tools/core/cli_specs.json must use canonical tools.<domain>.<mod>."""

@@ -19,10 +19,13 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 import gc
 import importlib
+import json
 import os
 import re
+import shlex
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,6 +34,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from tools.context.history_processor_pipeline import HistoryTurn
 from tools.core.decision_log import DecisionRowDTO, append_decision_row
 from tools.design.dag_self_healer import DAGNode, SelfHealingDAGExecutor, parse_plan_to_dag
 from tools.lint.plan_schema_sentinel import rollback_path_scoped_detailed
@@ -39,6 +43,7 @@ from tools.orchestration.solo_contracts import (
     compute_mutation_receipt_hmac,
     resolve_red_receipt_path,
 )
+from tools.orchestration.swe_qa_aci import SweQaAci
 
 _CODE_EXTS = (".py", ".ts", ".js", ".java", ".groovy")
 
@@ -91,6 +96,8 @@ class PlanExecutionSummaryDTO:
     receipt_paths: Tuple[str, ...]
     milestone_results: Tuple[Dict[str, Any], ...] = field(default_factory=tuple)
     review_result: Optional[Dict[str, Any]] = None
+    history_compression: Optional[Dict[str, Any]] = None
+    repair_receipt: Optional[Dict[str, Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -103,6 +110,8 @@ class PlanExecutionSummaryDTO:
             "receipt_paths": list(self.receipt_paths),
             "milestone_results": list(self.milestone_results),
             "review_result": self.review_result,
+            "history_compression": self.history_compression,
+            "repair_receipt": self.repair_receipt,
         }
 
 
@@ -514,6 +523,34 @@ def _execute_milestone_test_phase(
     }
 
 
+def _run_milestone_submit_review(
+    spec: MilestoneExecutionSpecDTO,
+    repo_root: str,
+) -> Dict[str, Any]:
+    """Runs SweQaAci.review_on_submit on existing write_set files before Green/Mutation submission."""
+    root_path = Path(repo_root).resolve()
+    changes: Dict[str, str] = {}
+    decode_errors: List[str] = []
+    allowed = [w.replace("\\", "/").lstrip("./") for w in spec.write_set if w.strip()]
+    for rel in allowed:
+        abs_p = root_path / rel
+        if not abs_p.is_file():
+            continue
+        try:
+            changes[rel] = abs_p.read_bytes().decode("utf-8")
+        except (UnicodeDecodeError, OSError) as exc:
+            decode_errors.append(f"{rel}: invalid UTF-8 or unreadable file ({exc})")
+    receipt = SweQaAci(repo_root=str(root_path)).review_on_submit(changes, allowed_paths=allowed)
+    blocking = list(receipt.blocking_reasons) + decode_errors
+    return {
+        "approved": bool(receipt.approved) and not decode_errors,
+        "files_changed": list(receipt.files_changed),
+        "syntax_valid": bool(receipt.syntax_valid),
+        "clean_pom_valid": bool(receipt.clean_pom_valid),
+        "blocking_reasons": blocking,
+    }
+
+
 def _flush_offload_dir(offload_dir: str) -> None:
     """Removes temporary milestone artifacts between sequential runs."""
     if not os.path.isdir(offload_dir):
@@ -630,6 +667,129 @@ def _execute_manual_milestone(
             node_result["passed"] = False
 
 
+def _resolve_plan_repair_defaults(repo_root: str) -> Tuple[int, str]:
+    """Reads workflow_automation repair defaults from synapse.config.json safely."""
+    cfg_path = os.path.join(repo_root, "synapse.config.json")
+    if os.path.isfile(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as fh:
+                wf = json.load(fh).get("workflow_automation", {})
+            if isinstance(wf, dict):
+                rounds = max(0, min(2, int(wf.get("default_max_repair_rounds", 0) or 0)))
+                cmd = str(wf.get("repair_runner_cmd", "") or "").strip()
+                return rounds, cmd
+        except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
+            import logging
+
+            logging.getLogger(__name__).debug("Invalid synapse.config.json workflow_automation: %s", exc)
+    return 0, ""
+
+
+def _make_plan_repair_callback(repair_cmd: str, repo_root: str) -> Optional[Callable[[int, Dict[str, Any]], bool]]:
+    """Executes shell-free CLI repair hook per /review -> /solo repair round."""
+    argv = shlex.split(repair_cmd.strip()) if repair_cmd else []
+    if not argv:
+        return None
+
+    def _cb(round_idx: int, review_payload: Dict[str, Any]) -> bool:
+        env = dict(os.environ)
+        env["SYNAPSE_REPAIR_ROUND"] = str(round_idx)
+        env["SYNAPSE_REVIEW_VERDICT"] = str(review_payload.get("verdict", ""))
+        env["SYNAPSE_REVIEW_FINDINGS_COUNT"] = str(review_payload.get("findings_count", 0))
+        proc = subprocess.run(argv, cwd=repo_root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=120)
+        return proc.returncode == 0
+
+    return _cb
+
+
+def _run_bounded_review_repair_loop(
+    *,
+    evaluate_review_fn: Any,
+    repo_root: str,
+    plan_path: str,
+    milestone_id: Optional[str],
+    strict_red: bool,
+    resolved_log: str,
+    max_repair_rounds: int,
+    repair_callback: Optional[Any],
+    initial_exit: int,
+    initial_payload: Dict[str, Any],
+    receipt_paths: List[str],
+) -> Tuple[int, Dict[str, Any], Dict[str, Any]]:
+    """Runs up to min(max_repair_rounds, 2) bounded /review -> repair rounds and ranks trajectories."""
+    from tools.context.history_processor_pipeline import TrajectoryChooser
+
+    effective_max = min(max(1, int(max_repair_rounds)), 2)
+    rev_exit = initial_exit
+    rev_payload = initial_payload
+    repair_attempts: List[Dict[str, Any]] = []
+    needs_repair = rev_exit != 0 or not rev_payload.get("passed", False)
+    if needs_repair and repair_callback is not None:
+        for round_idx in range(1, effective_max + 1):
+            if not bool(repair_callback(round_idx, rev_payload)):
+                break
+            rev_exit, rev_payload, _, _ = evaluate_review_fn(
+                repo_dir=repo_root,
+                target="uncommitted",
+                plan_path=plan_path,
+                milestone_id=milestone_id,
+                strict=False,
+                strict_solo=strict_red,
+                decision_log_path=resolved_log,
+            )
+            rev_rcpt = rev_payload.get("receipt_path")
+            if isinstance(rev_rcpt, str) and os.path.isfile(rev_rcpt):
+                receipt_paths.append(rev_rcpt)
+            findings_cnt = int(rev_payload.get("findings_count", 0) or 0)
+            verdict_str = str(rev_payload.get("verdict") or "CHANGES_REQUESTED")
+            passed_now = bool(rev_exit == 0 and rev_payload.get("passed", False))
+            cal_agg = (rev_payload.get("calibrated_review") or {}).get("aggregate_score")
+            base_score = float(cal_agg) if isinstance(cal_agg, (int, float)) else 5.0
+            repair_attempts.append(
+                {
+                    "round_index": round_idx,
+                    "screening_score": max(0.0, 10.0 - float(findings_cnt)),
+                    "verification_score": base_score + (10.0 if passed_now else 0.0) - float(findings_cnt),
+                    "review_verdict": verdict_str,
+                    "findings_count": findings_cnt,
+                }
+            )
+            if passed_now:
+                break
+
+    if not repair_attempts:
+        return (
+            rev_exit,
+            rev_payload,
+            {
+                "enabled": True,
+                "max_rounds": effective_max,
+                "rounds_executed": 0,
+                "chosen_round_index": 0,
+                "final_verdict": str(rev_payload.get("verdict") or "UNKNOWN"),
+                "passed": bool(rev_exit == 0 and rev_payload.get("passed", False)),
+                "attempts": [],
+            },
+        )
+
+    choice = TrajectoryChooser().choose(
+        [a["screening_score"] for a in repair_attempts],
+        [a["verification_score"] for a in repair_attempts],
+        top_k=min(3, len(repair_attempts)),
+    )
+    chosen_attempt = repair_attempts[choice.chosen_index]
+    receipt = {
+        "enabled": True,
+        "max_rounds": effective_max,
+        "rounds_executed": len(repair_attempts),
+        "chosen_round_index": chosen_attempt["round_index"],
+        "final_verdict": str(rev_payload.get("verdict") or chosen_attempt["review_verdict"]),
+        "passed": bool(rev_exit == 0 and rev_payload.get("passed", False)),
+        "attempts": repair_attempts,
+    }
+    return rev_exit, rev_payload, receipt
+
+
 def execute_plan_via_solo(
     plan_path: str,
     repo_root: str = _REPO_ROOT,
@@ -644,6 +804,9 @@ def execute_plan_via_solo(
     diff_only_mutation: bool = True,
     phase_callbacks: Optional[SoloPhaseCallbacks] = None,
     auto_review: bool = True,
+    max_repair_rounds: Optional[int] = None,
+    repair_callback: Optional[Any] = None,
+    repair_cmd: Optional[str] = None,
     profile: str = "auto",
 ) -> PlanExecutionSummaryDTO:
     """Executes compiled plan milestones sequentially through Red/Green/Mutation/Purple/ScopeGuard/DecisionLog and auto-/review."""
@@ -691,6 +854,9 @@ def execute_plan_via_solo(
     halted_at: Optional[str] = None
     receipt_paths: List[str] = []
     milestone_results: List[Dict[str, Any]] = []
+    observation_turns: List[HistoryTurn] = [
+        {"role": "system", "content": f"Plan DAG solo execution: {plan_path}"}
+    ]
 
     for spec in specs:
         node_result: Dict[str, Any] = {
@@ -756,7 +922,14 @@ def execute_plan_via_solo(
                 receipt_paths=receipt_paths,
             )
         else:
-            if spec.test_cmd:
+            # 1b. Pre-Submit ACI Syntax, UTF-8 No BOM & Clean-POM Gate on milestone write_set
+            if spec.write_set:
+                submit_res = _run_milestone_submit_review(spec, repo_root)
+                node_result["phases"]["submit_review"] = submit_res
+                if not submit_res["approved"]:
+                    node_result["passed"] = False
+
+            if node_result["passed"] and spec.test_cmd:
                 _execute_milestone_test_phase(
                     spec=spec,
                     repo_root=repo_root,
@@ -820,6 +993,16 @@ def execute_plan_via_solo(
         )
 
         milestone_results.append(node_result)
+        obs_summary = (
+            f"Milestone {spec.node_id} ({status_label}): phases={sorted(node_result['phases'].keys())}"
+        )
+        green_err = node_result["phases"].get("green", {}).get("failure_excerpt") or ""
+        submit_errs = node_result["phases"].get("submit_review", {}).get("blocking_reasons") or []
+        if submit_errs:
+            obs_summary += "\n" + "\n".join(str(err) for err in submit_errs)
+        if green_err:
+            obs_summary += "\n" + str(green_err)
+        observation_turns.append({"role": "tool", "content": obs_summary})
         if node_result["passed"]:
             milestones_passed += 1
             completed_write_set.update(spec.write_set)
@@ -831,24 +1014,50 @@ def execute_plan_via_solo(
         _flush_offload_dir(offload_dir)
         gc.collect()
 
+    _, comp_dto = SweQaAci(repo_root=repo_root).compress_history(observation_turns, keep_last=2)
+    history_compression = asdict(comp_dto)
+    history_compression["active_error_preserved"] = True
+
     overall_passed = halted_at is None and milestones_passed == len(specs)
     review_result: Optional[Dict[str, Any]] = None
+    repair_receipt: Optional[Dict[str, Any]] = None
     if overall_passed and auto_review:
         from tools.orchestration.senior_code_review import evaluate_review
 
+        scoped_milestone = milestone_filter.strip() if milestone_filter and milestone_filter.strip() else None
         rev_exit, rev_payload, _, _ = evaluate_review(
             repo_dir=repo_root,
             target="uncommitted",
             plan_path=plan_path,
-            milestone_id=milestone_filter.strip() if milestone_filter and milestone_filter.strip() else None,
+            milestone_id=scoped_milestone,
             strict=False,
             strict_solo=strict_red,
             decision_log_path=resolved_log,
         )
-        review_result = rev_payload
         rev_rcpt = rev_payload.get("receipt_path")
         if isinstance(rev_rcpt, str) and os.path.isfile(rev_rcpt):
             receipt_paths.append(rev_rcpt)
+
+        cfg_rounds, cfg_cmd = _resolve_plan_repair_defaults(repo_root)
+        eff_max_rounds = max(0, int(max_repair_rounds)) if max_repair_rounds is not None else cfg_rounds
+        eff_cmd = (repair_cmd or "").strip() or cfg_cmd
+        eff_cb = repair_callback or (_make_plan_repair_callback(eff_cmd, repo_root) if eff_cmd else None)
+        if eff_max_rounds > 0:
+            rev_exit, rev_payload, repair_receipt = _run_bounded_review_repair_loop(
+                evaluate_review_fn=evaluate_review,
+                repo_root=repo_root,
+                plan_path=plan_path,
+                milestone_id=scoped_milestone,
+                strict_red=strict_red,
+                resolved_log=resolved_log,
+                max_repair_rounds=eff_max_rounds,
+                repair_callback=eff_cb,
+                initial_exit=rev_exit,
+                initial_payload=rev_payload,
+                receipt_paths=receipt_paths,
+            )
+        review_result = rev_payload
+
         if rev_exit != 0 or not rev_payload.get("passed", False):
             overall_passed = False
             halted_at = "REVIEW"
@@ -859,7 +1068,7 @@ def execute_plan_via_solo(
                     phase="REVIEW",
                     decision=f"Auto /review blocked {plan_path} ({rev_payload.get('verdict')})",
                     why=f"Post-solo Plan-vs-Solo reconciliation found {rev_payload.get('findings_count', 0)} finding(s)",
-                    evidence=str(rev_rcpt or plan_path),
+                    evidence=str(rev_payload.get("receipt_path") or rev_rcpt or plan_path),
                     result="FAIL_AUTO_REVIEW",
                 ),
             )
@@ -874,4 +1083,6 @@ def execute_plan_via_solo(
         receipt_paths=tuple(dict.fromkeys(receipt_paths)),
         milestone_results=tuple(milestone_results),
         review_result=review_result,
+        history_compression=history_compression,
+        repair_receipt=repair_receipt,
     )

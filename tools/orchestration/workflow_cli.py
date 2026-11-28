@@ -1,0 +1,692 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+# Author: Thế Vị (@TeeVee98) | MIT License
+
+"""CLI Orchestrator for /debug, /manual, /ship, and /teamwork workflow subcommands."""
+
+from __future__ import annotations
+
+import argparse
+from contextlib import redirect_stdout
+from dataclasses import asdict
+import io
+import json
+import os
+import re
+import sys
+from typing import Any, Dict, List, Optional, Tuple
+
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+_TOOLS_ROOT = os.path.dirname(_SCRIPT_DIR)
+_REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
+for _p in (_REPO_ROOT, _TOOLS_ROOT):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+
+def _resolve_repo_path(path_value: str, repo_root: str) -> str:
+    if os.path.isabs(path_value):
+        return path_value
+    return os.path.join(os.path.abspath(repo_root), path_value)
+
+
+def _classify_debug_flakiness(test_cmd: str, flaky_runs: int) -> Dict[str, Any]:
+    """Classifies flaky vs deterministic failures using historical SQLite telemetry or bounded repeat runs."""
+    from tools.core.cache_resolver import get_flaky_telemetry
+    from tools.lint.flaky_detector import calculate_flakiness, run_command
+
+    runs: List[bool] = []
+    if flaky_runs > 0 and test_cmd.strip():
+        capped_runs = min(int(flaky_runs), 5)
+        for _ in range(capped_runs):
+            rc, _out, _err, _ms = run_command(test_cmd, timeout=60)
+            runs.append(rc == 0)
+        summary = calculate_flakiness(runs)
+        summary["source"] = "repeat_runs"
+        return summary
+
+    telemetry = get_flaky_telemetry(days=30, min_runs=2, threshold=0.15)
+    return {
+        "source": "historical_telemetry",
+        "status": "NO_DATA" if not telemetry else "FLAKY_HISTORY_FOUND",
+        "quarantine": bool(telemetry),
+        "records": telemetry[:5] if isinstance(telemetry, list) else [],
+    }
+
+
+def run_debug_workflow(
+    target_dir: str = ".",
+    error_signature: str = "",
+    junit_xml: Optional[str] = None,
+    test_cmd: str = "",
+    flaky_runs: int = 0,
+    query_cache: bool = True,
+) -> Dict[str, Any]:
+    """Runs root-cause triage across pinpoint_failure, cache_resolver, flaky_detector, and auto_heal."""
+    from tools.core.cache_resolver import (
+        compute_error_fingerprint,
+        get_failed_fixes,
+        query_solution,
+    )
+    from tools.heal.auto_heal import diagnose_and_plan_heal
+    from tools.report.pinpoint_failure import (
+        extract_failed_locations,
+        find_latest_report,
+        parse_failures,
+    )
+
+    abs_dir = os.path.abspath(target_dir) if target_dir else os.path.abspath(".")
+    raw_sig = error_signature.strip() if error_signature else ""
+    xml_path = junit_xml if junit_xml else find_latest_report(abs_dir)
+    xml_failures: List[Dict[str, Any]] = []
+    if xml_path and os.path.isfile(xml_path):
+        with redirect_stdout(io.StringIO()):
+            parsed = parse_failures(xml_path)
+            xml_failures = list(parsed) if isinstance(parsed, list) else []
+
+    if not raw_sig and xml_failures:
+        first_fail = xml_failures[0]
+        raw_sig = next(
+            (str(first_fail[k]) for k in ("message", "error", "test_name") if first_fail.get(k)),
+            "",
+        )
+
+    failed_locations = extract_failed_locations(raw_sig) if raw_sig else []
+    anchor = failed_locations[0] if failed_locations else ""
+    err_type = raw_sig.split(":", 1)[0].strip() if ":" in raw_sig else "RuntimeFailure"
+    fingerprint = compute_error_fingerprint(err_type, raw_sig, anchor) if raw_sig else ""
+
+    cache_lookup: Dict[str, Any] = {
+        "enabled": bool(query_cache),
+        "solution": None,
+        "known_failed_fixes": [],
+    }
+    if query_cache and raw_sig:
+        with redirect_stdout(io.StringIO()):
+            sol = query_solution(raw_sig)
+            failed_fixes = get_failed_fixes(fingerprint)
+        cache_lookup["solution"] = sol
+        cache_lookup["known_failed_fixes"] = list(failed_fixes) if failed_fixes else []
+
+    flaky_triage = _classify_debug_flakiness(test_cmd=test_cmd, flaky_runs=flaky_runs)
+
+    failure_info = (
+        {"error_signature": raw_sig, "error_fingerprint": fingerprint, "locations": failed_locations}
+        if raw_sig
+        else None
+    )
+    with redirect_stdout(io.StringIO()):
+        heal_diag = diagnose_and_plan_heal(
+            target_dir=abs_dir,
+            junit_xml_path=xml_path,
+            failure_info=failure_info,
+        )
+
+    return {
+        "workflow": "debug",
+        "passed": True,
+        "status": "TRIAGED" if (raw_sig or xml_failures) else "CLEAN_NO_FAILURES",
+        "target_dir": abs_dir,
+        "error_fingerprint": fingerprint,
+        "failed_locations": failed_locations,
+        "junit_failures_count": len(xml_failures),
+        "cache_lookup": cache_lookup,
+        "flaky_triage": flaky_triage,
+        "auto_heal_diagnosis": heal_diag if isinstance(heal_diag, dict) else {"status": "UNKNOWN"},
+    }
+
+
+def _query_checklist_fields(fields_csv: str) -> Dict[str, Any]:
+    from tools.manual.checklist_query import query_checklist
+
+    raw_fields = [f.strip() for f in (fields_csv or "").split(",") if f.strip()]
+    if not raw_fields:
+        return {}
+    result = query_checklist(fields=raw_fields)
+    if not isinstance(result, dict):
+        return {}
+    raw_items = result.get("fields", [])
+    if isinstance(raw_items, dict):
+        return dict(raw_items)
+    if isinstance(raw_items, list):
+        return {
+            str(item.get("code", "")): item
+            for item in raw_items
+            if isinstance(item, dict) and item.get("code")
+        }
+    return {}
+
+
+def run_manual_workflow(
+    repo_root: str = ".",
+    spec_path: Optional[str] = None,
+    target_path: Optional[str] = None,
+    fields_csv: str = "",
+    mode: str = "audit",
+    milestone_id: str = "M1",
+    threshold: float = 80.0,
+) -> Dict[str, Any]:
+    """Runs Manual QA BRD audit, 25-field checklist query, RTM audit, and spec mutation."""
+    from tools.manual.manual_pipeline_adapter import (
+        audit_manual_delivery,
+        certify_manual_red_phase,
+        run_spec_mutation_audit,
+        verify_manual_green_phase,
+    )
+    from tools.orchestration.goldfish_review import review_file
+
+    abs_root = os.path.abspath(repo_root or ".")
+    norm_mode = (mode or "audit").strip().lower()
+    if norm_mode not in ("audit", "red", "green", "mutation", "full"):
+        return {"workflow": "manual", "passed": False, "error": f"Unsupported manual mode: {mode}"}
+
+    checklist_fields = _query_checklist_fields(fields_csv)
+    goldfish_brd: Optional[Dict[str, Any]] = None
+    if spec_path:
+        abs_spec = _resolve_repo_path(spec_path, abs_root)
+        if not os.path.isfile(abs_spec):
+            return {
+                "workflow": "manual",
+                "passed": False,
+                "mode": norm_mode,
+                "checklist_fields": checklist_fields,
+                "error": f"Spec file not found: {abs_spec}",
+            }
+        with redirect_stdout(io.StringIO()):
+            goldfish_brd = review_file(abs_spec, mode="brd")
+
+    if target_path:
+        abs_target = _resolve_repo_path(target_path, abs_root)
+        if not os.path.isfile(abs_target):
+            return {
+                "workflow": "manual",
+                "passed": False,
+                "mode": norm_mode,
+                "checklist_fields": checklist_fields,
+                "goldfish_brd": goldfish_brd,
+                "error": f"Target manual suite not found: {abs_target}",
+            }
+
+    payload: Dict[str, Any] = {
+        "workflow": "manual",
+        "mode": norm_mode,
+        "repo_root": abs_root,
+        "checklist_fields": checklist_fields,
+        "goldfish_brd": goldfish_brd,
+    }
+    overall_passed = True
+
+    if norm_mode in ("red", "full") and spec_path:
+        red_dto = certify_manual_red_phase(
+            spec_path=spec_path,
+            milestone_id=milestone_id,
+            repo_root=abs_root,
+        )
+        red_res = asdict(red_dto)
+        payload["manual_red"] = red_res
+        overall_passed = overall_passed and (red_dto.status == "CERTIFIED_RED")
+
+    if norm_mode in ("green", "full") and spec_path and target_path:
+        green_dto = verify_manual_green_phase(
+            spec_path=spec_path,
+            tc_files=(target_path,),
+            milestone_id=milestone_id,
+            repo_root=abs_root,
+        )
+        green_res = asdict(green_dto)
+        payload["manual_green"] = green_res
+        overall_passed = overall_passed and bool(green_dto.passed)
+
+    if norm_mode in ("mutation", "full") and spec_path and target_path:
+        mut_dto = run_spec_mutation_audit(
+            spec_path=spec_path,
+            tc_files=(target_path,),
+            repo_root=abs_root,
+            threshold=threshold,
+            milestone_id=milestone_id,
+        )
+        mut_res = asdict(mut_dto)
+        payload["spec_mutation"] = mut_res
+        overall_passed = overall_passed and bool(mut_dto.passed)
+
+    if norm_mode == "audit" and spec_path and target_path:
+        audit_dto = audit_manual_delivery(
+            repo_root=abs_root,
+            plan_path=None,
+            changed_files=(spec_path, target_path),
+            spec_path=spec_path,
+            milestone_id=milestone_id,
+        )
+        payload["delivery_audit"] = asdict(audit_dto)
+        overall_passed = overall_passed and bool(audit_dto.passed)
+
+    payload["passed"] = overall_passed
+    return payload
+
+
+def _verify_ship_review_receipt(abs_root: str, review_receipt_path: str) -> Tuple[bool, Dict[str, Any]]:
+    receipt_abs = _resolve_repo_path(review_receipt_path, abs_root)
+    if not os.path.isfile(receipt_abs):
+        return False, {
+            "passed": False,
+            "receipt_path": receipt_abs,
+            "verdict": "MISSING",
+            "error": f"Missing mandatory code review receipt at '{receipt_abs}'. Run /review first.",
+        }
+    try:
+        with open(receipt_abs, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, json.JSONDecodeError) as exc:
+        return False, {
+            "passed": False,
+            "receipt_path": receipt_abs,
+            "verdict": "INVALID",
+            "error": f"Failed to read code review receipt: {exc}",
+        }
+
+    verdict = str(data.get("verdict", "UNKNOWN"))
+    must_fix = int(data.get("must_fix_count", 0) or 0)
+    passed = bool(verdict == "APPROVED" and data.get("passed") is True and must_fix == 0)
+    gate_info = {
+        "passed": passed,
+        "receipt_path": receipt_abs,
+        "verdict": verdict,
+        "must_fix_count": must_fix,
+    }
+    if not passed:
+        gate_info["error"] = (
+            f"Ship gate blocked: /review receipt must be APPROVED with passed=true and 0 must_fix findings (found verdict={verdict}, must_fix={must_fix})."
+        )
+    return passed, gate_info
+
+
+def _cleanup_ship_worktrees(
+    abs_root: str,
+    cleanup_worktrees: Optional[List[str]],
+    dry_run: bool,
+) -> Dict[str, Any]:
+    from tools.orchestration.worktree_manager import WorktreeManager
+
+    mgr = WorktreeManager(repo_root=abs_root)
+    active = mgr.list_worktrees()
+    removed: List[str] = []
+    skipped: List[Dict[str, str]] = []
+    registered_paths = {os.path.realpath(wt.get("path", "")) for wt in active if wt.get("path")}
+    root_real = os.path.realpath(abs_root)
+
+    for raw_wt in cleanup_worktrees or []:
+        wt_real = os.path.realpath(_resolve_repo_path(raw_wt, abs_root))
+        if wt_real == root_real or root_real.startswith(wt_real + os.sep):
+            skipped.append({"path": wt_real, "reason": "Protected primary repository root"})
+            continue
+        if wt_real not in registered_paths:
+            skipped.append({"path": wt_real, "reason": "Not a registered secondary git worktree"})
+            continue
+        if dry_run:
+            skipped.append({"path": wt_real, "reason": "Skipped in dry-run mode"})
+            continue
+        with redirect_stdout(io.StringIO()):
+            ok, msg = mgr.cleanup_worktree(wt_real)
+        if ok:
+            removed.append(wt_real)
+        else:
+            skipped.append({"path": wt_real, "reason": msg})
+
+    return {
+        "active_count": len(active),
+        "removed": removed,
+        "skipped": skipped,
+    }
+
+
+def run_ship_workflow(
+    repo_root: str = ".",
+    plan_path: Optional[str] = None,
+    review_receipt_path: str = "reports/code_review_receipt.json",
+    verify_mode: str = "hub",
+    verify_tier: str = "impact",
+    cleanup_worktrees: Optional[List[str]] = None,
+    dry_run: bool = False,
+    skip_verify: bool = False,
+) -> Dict[str, Any]:
+    """Enforces APPROVED review receipt, DoD gates, debt/plan harvesting, and ephemeral cleanup."""
+    from tools.core.debt_harvester import run_debt_harvest
+    from tools.core.verify_all import run_all_gates_detailed
+    from tools.design.plan_harvester import harvest_plan
+
+    abs_root = os.path.abspath(repo_root or ".")
+    gate_ok, review_gate = _verify_ship_review_receipt(abs_root, review_receipt_path)
+    if not gate_ok:
+        return {
+            "workflow": "ship",
+            "passed": False,
+            "dry_run": bool(dry_run),
+            "review_gate": review_gate,
+            "error": review_gate.get("error", "Review gate blocked."),
+        }
+
+    verify_summary: Dict[str, Any] = {"skipped": bool(skip_verify), "passed": True}
+    if not skip_verify:
+        with redirect_stdout(io.StringIO()):
+            v_code, v_detail = run_all_gates_detailed(
+                repo_root=abs_root,
+                mode=(verify_mode or "hub").upper(),
+                tier=verify_tier or "impact",
+            )
+        verify_summary = {"skipped": False, "exit_code": v_code, "passed": v_code == 0, "detail": v_detail}
+        if v_code != 0:
+            return {
+                "workflow": "ship",
+                "passed": False,
+                "dry_run": bool(dry_run),
+                "review_gate": review_gate,
+                "verify_summary": verify_summary,
+                "error": f"DoD verification failed with exit code {v_code}; aborted harvest/cleanup.",
+            }
+
+    debt_res = run_debt_harvest(abs_root, as_json=True, return_payload=True)
+
+    plan_harvest_info: Optional[Dict[str, Any]] = None
+    if plan_path:
+        plan_abs = _resolve_repo_path(plan_path, abs_root)
+        adr_dir = os.path.join(abs_root, "docs", "adr")
+        with redirect_stdout(io.StringIO()):
+            h_ok, h_msg, h_data = harvest_plan(
+                plan_path=plan_abs,
+                output_dir=adr_dir,
+                dry_run=dry_run,
+                repo_root=abs_root,
+                cleanup_ephemeral=not dry_run,
+            )
+        plan_harvest_info = {
+            "passed": bool(h_ok),
+            "message": h_msg,
+            **(h_data if isinstance(h_data, dict) else {}),
+        }
+        if not h_ok:
+            return {
+                "workflow": "ship",
+                "passed": False,
+                "dry_run": bool(dry_run),
+                "review_gate": review_gate,
+                "verify_summary": verify_summary,
+                "debt_harvest": debt_res,
+                "plan_harvest": plan_harvest_info,
+                "error": h_msg,
+            }
+
+    wt_cleanup = _cleanup_ship_worktrees(abs_root, cleanup_worktrees, dry_run=dry_run)
+    return {
+        "workflow": "ship",
+        "passed": True,
+        "dry_run": bool(dry_run),
+        "review_gate": review_gate,
+        "verify_summary": verify_summary,
+        "debt_harvest": debt_res,
+        "plan_harvest": plan_harvest_info,
+        "worktree_cleanup": wt_cleanup,
+    }
+
+
+def _check_disjoint_parallel_write_sets(plan_content: str) -> Tuple[bool, List[Dict[str, Any]]]:
+    """Detects overlapping write-set files across milestones marked [PARALLEL_OK]."""
+    milestones: List[Tuple[str, bool, List[str]]] = []
+    cur_node: Optional[str] = None
+    cur_parallel = False
+    for line in plan_content.splitlines():
+        if line.lstrip().startswith("### "):
+            cur_parallel = "[PARALLEL_OK]" in line
+            cur_node = None
+            continue
+        m_node = re.search(r"Node\s+ID\*{0,2}:\*{0,2}\s*`?([A-Za-z0-9_-]+)`?", line, re.IGNORECASE)
+        if m_node:
+            cur_node = m_node.group(1)
+            continue
+        m_ws = re.search(r"Write\s+Set\*{0,2}:\*{0,2}\s*`?(\[[^\]]*\])`?", line, re.IGNORECASE)
+        if m_ws and cur_node is not None:
+            files = re.findall(r"['\"]([^'\"]+)['\"]", m_ws.group(1))
+            milestones.append((cur_node, cur_parallel, files))
+
+    overlaps: List[Dict[str, Any]] = []
+    parallel_nodes = [(n, set(fs)) for n, is_p, fs in milestones if is_p]
+    for i in range(len(parallel_nodes)):
+        for j in range(i + 1, len(parallel_nodes)):
+            shared = sorted(parallel_nodes[i][1] & parallel_nodes[j][1])
+            if shared:
+                overlaps.append(
+                    {"nodes": [parallel_nodes[i][0], parallel_nodes[j][0]], "shared_files": shared}
+                )
+    return len(overlaps) == 0, overlaps
+
+
+def run_teamwork_workflow(
+    repo_root: str = ".",
+    plan_path: Optional[str] = None,
+    task: str = "",
+    target_files: Optional[List[str]] = None,
+    manifest_path: Optional[str] = None,
+    shard_count: int = 2,
+    check_health: bool = False,
+    worktree_branch: str = "",
+) -> Dict[str, Any]:
+    """Validates disjoint teamwork plans, provisions worktrees, and checks ActorQaBroker health."""
+    from tools.design.super_plan_engine import scaffold_super_plan
+    from tools.orchestration.autogen_qa_broker import ActorQaBroker
+    from tools.orchestration.worktree_manager import WorktreeManager
+
+    abs_root = os.path.abspath(repo_root or ".")
+    payload: Dict[str, Any] = {"workflow": "teamwork", "repo_root": abs_root}
+    overall_passed = True
+
+    if plan_path:
+        plan_abs = _resolve_repo_path(plan_path, abs_root)
+        if not os.path.isfile(plan_abs):
+            return {"workflow": "teamwork", "passed": False, "error": f"Teamwork plan not found: {plan_abs}"}
+        with open(plan_abs, "r", encoding="utf-8", errors="replace") as fh:
+            plan_text = fh.read()
+        disjoint_ok, overlaps = _check_disjoint_parallel_write_sets(plan_text)
+        payload["dag_partition"] = {"disjoint": disjoint_ok, "overlaps": overlaps}
+        overall_passed = overall_passed and disjoint_ok
+
+    if task.strip():
+        plan_md = scaffold_super_plan(
+            task=task.strip(),
+            target_files=list(target_files) if target_files else None,
+            execution_mode="teamwork",
+            repo_root=abs_root,
+        )
+        payload["scaffolded_plan_preview"] = plan_md[:400]
+
+    if worktree_branch.strip():
+        mgr = WorktreeManager(repo_root=abs_root)
+        ok, wt_res = mgr.create_worktree(worktree_branch.strip())
+        payload["worktree_created"] = {"ok": ok, "result": wt_res}
+        overall_passed = overall_passed and ok
+
+    broker_state = os.path.join(abs_root, ".synapse", "actor_broker.db")
+    broker = ActorQaBroker(state_file=broker_state)
+
+    if manifest_path:
+        man_abs = _resolve_repo_path(manifest_path, abs_root)
+        if not os.path.isfile(man_abs):
+            return {"workflow": "teamwork", "passed": False, "error": f"Shard manifest not found: {man_abs}"}
+        shard_res = broker.dispatch_shards(man_abs, shard_count=max(1, int(shard_count)))
+        payload["shard_dispatch"] = shard_res
+        overall_passed = overall_passed and (shard_res.get("status") == "PASS")
+
+    if check_health or not (plan_path or task.strip() or manifest_path or worktree_branch.strip()):
+        health = broker.check_health()
+        payload["broker_health"] = health
+        overall_passed = overall_passed and (health.get("status") == "PASS")
+
+    payload["passed"] = overall_passed
+    return payload
+
+
+def _emit_output(payload: Dict[str, Any], as_json: bool) -> int:
+    if as_json:
+        print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
+    else:
+        status_label = "PASS" if payload.get("passed") else "FAIL"
+        print(f"[{status_label}] /{payload.get('workflow', 'workflow')} completed.")
+        if payload.get("error"):
+            print(f"  Error: {payload['error']}")
+    return 0 if payload.get("passed") else 1
+
+
+def _add_debug_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--target-dir", default=".", help="Target repository directory")
+    p.add_argument("--error", default="", help="Error signature or traceback snippet")
+    p.add_argument("--junit", default=None, help="Optional JUnit XML failure report path")
+    p.add_argument("--test-cmd", default="", help="Optional test command for repeated flaky runs")
+    p.add_argument("--flaky-runs", type=int, default=0, help="Repeat test command N times (max 5)")
+    p.add_argument("--no-cache", action="store_true", help="Skip defect cache resolution lookup")
+    p.add_argument("--json", action="store_true", help="Output structured JSON")
+
+
+def _add_manual_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--repo-root", default=".", help="Repository root directory")
+    p.add_argument("--spec", default=None, help="BRD/Story specification Markdown file")
+    p.add_argument("--target", default=None, help="Manual QA suite (.md or .xlsx) file")
+    p.add_argument("--fields", default="", help="Comma-separated 25-field types (e.g. email,otp)")
+    p.add_argument("--mode", choices=["audit", "red", "green", "mutation", "full"], default="audit", help="Manual workflow stage")
+    p.add_argument("--milestone", default="M1", help="Milestone Node ID")
+    p.add_argument("--threshold", type=float, default=80.0, help="Spec-mutation threshold")
+    p.add_argument("--json", action="store_true", help="Output structured JSON")
+
+
+def _add_ship_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--repo-root", default=".", help="Repository root directory")
+    p.add_argument("--plan", default=None, help="Executed Super-Plan path to harvest and clean up")
+    p.add_argument("--review-receipt", default="reports/code_review_receipt.json", help="Signed /review receipt path")
+    p.add_argument("--mode", choices=["hub", "client", "auto"], default="hub", help="verify_all verification mode")
+    p.add_argument("--tier", choices=["fast", "impact", "full"], default="impact", help="verify_all gate tier")
+    p.add_argument("--cleanup-worktree", nargs="*", default=None, help="Optional secondary worktree path(s) to prune")
+    p.add_argument("--dry-run", action="store_true", help="Preview harvesting without deleting drafts/worktrees")
+    p.add_argument("--skip-verify", action="store_true", help="Skip verify_all gate step")
+    p.add_argument("--json", action="store_true", help="Output structured JSON")
+
+
+def _add_teamwork_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--repo-root", default=".", help="Repository root directory")
+    p.add_argument("--plan", default=None, help="Teamwork Super-Plan path for disjoint write-set check")
+    p.add_argument("--task", default="", help="Optional task to preview [PARALLEL_OK] scaffold")
+    p.add_argument("--files", nargs="*", default=None, help="Target files for teamwork scaffold preview")
+    p.add_argument("--manifest", default=None, help="Shard manifest JSON for ActorQaBroker dispatch")
+    p.add_argument("--shard-count", type=int, default=2, help="Number of LPT execution shards")
+    p.add_argument("--check-health", action="store_true", help="Check ActorQaBroker mailbox health")
+    p.add_argument("--worktree-branch", default="", help="Optional branch name to provision an isolated worktree")
+    p.add_argument("--json", action="store_true", help="Output structured JSON")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Builds the unified workflow_cli ArgumentParser supporting debug, manual, ship, and teamwork."""
+    parser = argparse.ArgumentParser(description="Synapse-Hub Workflow Lifecycle CLI")
+    subparsers = parser.add_subparsers(dest="subcommand", help="Workflow subcommand")
+    _add_debug_args(subparsers.add_parser("debug", help="Root-cause triage via pinpoint, cache, flaky & auto-heal"))
+    _add_manual_args(subparsers.add_parser("manual", help="Manual QA BRD audit, 25-field query & spec mutation"))
+    _add_ship_args(subparsers.add_parser("ship", help="Verify APPROVED receipt, DoD gates, harvest ADR & cleanup"))
+    _add_teamwork_args(subparsers.add_parser("teamwork", help="Verify disjoint DAG, worktrees & ActorQaBroker health"))
+    return parser
+
+
+def _dispatch_parsed(args: argparse.Namespace) -> int:
+    cmd = getattr(args, "subcommand", None)
+    if cmd == "debug":
+        payload = run_debug_workflow(
+            target_dir=args.target_dir,
+            error_signature=args.error,
+            junit_xml=args.junit,
+            test_cmd=args.test_cmd,
+            flaky_runs=args.flaky_runs,
+            query_cache=not args.no_cache,
+        )
+        return _emit_output(payload, bool(args.json))
+    if cmd == "manual":
+        payload = run_manual_workflow(
+            repo_root=args.repo_root,
+            spec_path=args.spec,
+            target_path=args.target,
+            fields_csv=args.fields,
+            mode=args.mode,
+            milestone_id=args.milestone,
+            threshold=args.threshold,
+        )
+        return _emit_output(payload, bool(args.json))
+    if cmd == "ship":
+        payload = run_ship_workflow(
+            repo_root=args.repo_root,
+            plan_path=args.plan,
+            review_receipt_path=args.review_receipt,
+            verify_mode=args.mode,
+            verify_tier=args.tier,
+            cleanup_worktrees=args.cleanup_worktree,
+            dry_run=args.dry_run,
+            skip_verify=args.skip_verify,
+        )
+        return _emit_output(payload, bool(args.json))
+    if cmd == "teamwork":
+        payload = run_teamwork_workflow(
+            repo_root=args.repo_root,
+            plan_path=args.plan,
+            task=args.task,
+            target_files=args.files,
+            manifest_path=args.manifest,
+            shard_count=args.shard_count,
+            check_health=args.check_health,
+            worktree_branch=args.worktree_branch,
+        )
+        return _emit_output(payload, bool(args.json))
+    return 1
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    """Unified workflow CLI entrypoint."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not args.subcommand:
+        parser.print_help()
+        return 1
+    return _dispatch_parsed(args)
+
+
+def debug_main(argv: Optional[List[str]] = None) -> int:
+    """Direct entrypoint for `agent-qa debug`."""
+    p = argparse.ArgumentParser(prog="agent-qa debug", description="Systematic root-cause triage (/debug)")
+    _add_debug_args(p)
+    args = p.parse_args(argv if argv is not None else sys.argv[1:])
+    args.subcommand = "debug"
+    return _dispatch_parsed(args)
+
+
+def manual_main(argv: Optional[List[str]] = None) -> int:
+    """Direct entrypoint for `agent-qa manual`."""
+    p = argparse.ArgumentParser(prog="agent-qa manual", description="Dedicated Manual QA & ISO 29119-3 (/manual)")
+    _add_manual_args(p)
+    args = p.parse_args(argv if argv is not None else sys.argv[1:])
+    args.subcommand = "manual"
+    return _dispatch_parsed(args)
+
+
+def ship_main(argv: Optional[List[str]] = None) -> int:
+    """Direct entrypoint for `agent-qa ship`."""
+    p = argparse.ArgumentParser(prog="agent-qa ship", description="Post-review DoD closure & cleanup (/ship)")
+    _add_ship_args(p)
+    args = p.parse_args(argv if argv is not None else sys.argv[1:])
+    args.subcommand = "ship"
+    return _dispatch_parsed(args)
+
+
+def teamwork_main(argv: Optional[List[str]] = None) -> int:
+    """Direct entrypoint for `agent-qa teamwork`."""
+    p = argparse.ArgumentParser(prog="agent-qa teamwork", description="Opt-in parallel execution & broker (/teamwork)")
+    _add_teamwork_args(p)
+    args = p.parse_args(argv if argv is not None else sys.argv[1:])
+    args.subcommand = "teamwork"
+    return _dispatch_parsed(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

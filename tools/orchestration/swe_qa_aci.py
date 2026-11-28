@@ -218,7 +218,7 @@ class SweQaAci:
         is_test_script = any(part in file_path.lower() for part in ["tests/", "scripts/", ".spec.", ".test."])
         if is_test_script:
             forbidden = [
-                (r'//[\w*@\[\]]+', "Raw XPath (//...)"),
+                (r'(?<!:)//[\w*@\[\]]+', "Raw XPath (//...)"),
                 (r'xpath=', "Explicit xpath= locator"),
                 (r'css=', "Explicit css= locator"),
                 (r'findTestObject\(', "Katalon findTestObject in script"),

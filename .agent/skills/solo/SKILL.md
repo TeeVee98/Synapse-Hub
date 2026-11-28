@@ -71,12 +71,13 @@ Before creating Red tests or editing files, state in 3 concise lines:
 ### 🔵 Phase 2: Blue Team — Senior Developer Persona (Pillar 2)
 1. **Strict Invariant:** Do NOT modify or relax the test assertions authored in Phase 1 (`test_tree_hash` is cryptographically verified; milestone-scoped mode allows ancestor commit progression as long as `test_tree_hash` remains intact).
 2. Implement the minimum complete code (Lean Senior Dev / 7-Rung Ladder & Clean POM).
-3. Certify the Green Phase mechanically:
+3. Certify the Green Phase mechanically (failures automatically attach `triage_diagnostics` with `compute_error_fingerprint`, `cache_resolver` lookup, and `flaky_detector` classification):
    ```bash
    agent-qa solo --green --milestone M1 \
      --test-cmd "python3 -m pytest tests/<target_test>.py" --json
    ```
 4. **Mandatory Green Check:** Verify `status: CERTIFIED_GREEN` with exit code `0`.
+   For `--from-plan`, bounded `/review -> /solo` repair uses `synapse.config.json::workflow_automation.default_max_repair_rounds` (overridable via `--max-repair-rounds`) and `--repair-cmd` CLI hooks.
 
 ---
 
@@ -88,8 +89,10 @@ Before creating Red tests or editing files, state in 3 concise lines:
      --test-cmd "python3 -m pytest tests/<test_file>.py" --threshold 80.0 --json
    ```
    *If score `< 80.0%`, strengthen test assertions until mutants are killed.*
-2. **Auto-Target Purple Audit & Quality Gates:**
-   `--purple` automatically resolves changed source targets via `resolve_auto_targets()` when `--target` is omitted so Neuro-Symbolic acyclicity and Call-Graph blast-radius checks always run, and in standalone CLI mode automatically triggers `/review --strict-solo` (pass `--milestone <ID>` for milestone-scoped receipts, or `--no-review` to opt out):
+2. **Auto-Target Purple Audit, Log Compression & Pre-Submit ACI Gate:**
+   - **Automatic Log Compression (`HistoryProcessorPipeline` / `SweQaAci.compress_history`):** `--red`, `--green` failures, and `--from-plan` automatically compress verbose runner logs, eliding superseded `DEBUG:`/chatter turns while strictly preserving active failure tracebacks (`log_compression` / `history_compression` receipts).
+   - **Automatic Pre-Submit ACI Syntax & Clean-POM Gate (`SweQaAci.review_on_submit`):** `--purple` and `--from-plan` automatically verify modified target files for valid Python/JSON/JS/TS/Groovy syntax, UTF-8 No BOM encoding, write-set scope, and Clean POM compliance before submission (`submit_review`), blocking on any syntax or BOM defect.
+   - `--purple` automatically resolves changed source targets via `resolve_auto_targets()` when `--target` is omitted so Neuro-Symbolic acyclicity and Call-Graph blast-radius checks always run, and in standalone CLI mode automatically triggers `/review --strict-solo` (pass `--milestone <ID>` for milestone-scoped receipts, or `--no-review` to opt out):
    ```bash
    agent-qa solo --purple --json
    # Or with milestone-scoped standalone receipt:

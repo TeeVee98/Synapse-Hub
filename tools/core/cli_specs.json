@@ -190,6 +190,26 @@
       "main",
       "contrib"
     ],
+    "cmd_debug": [
+      "tools.orchestration.workflow_cli",
+      "debug_main",
+      "core"
+    ],
+    "cmd_manual": [
+      "tools.orchestration.workflow_cli",
+      "manual_main",
+      "core"
+    ],
+    "cmd_ship": [
+      "tools.orchestration.workflow_cli",
+      "ship_main",
+      "core"
+    ],
+    "cmd_teamwork": [
+      "tools.orchestration.workflow_cli",
+      "teamwork_main",
+      "core"
+    ],
     "cmd_decouple_config": [
       "tools.core.config_decoupler",
       "main",
@@ -5231,6 +5251,46 @@
         "$vi": "Chay kiem thu dot bien ke hoach 12-mutant (Cam bien Red-Teaming Giai doan 4)"
       },
       "handler": "cmd_plan_mutate"
+    },
+    {
+      "name": "debug",
+      "group": "testing_and_execution",
+      "args": [],
+      "help": {
+        "$en": "Run /debug root-cause triage across pinpoint_failure, cache_resolver, flaky_detector & auto_heal",
+        "$vi": "Chay quy trinh truy vet nguyen nhan goc /debug (pinpoint, cache, flaky, auto_heal)"
+      },
+      "handler": "cmd_debug"
+    },
+    {
+      "name": "manual",
+      "group": "testing_and_execution",
+      "args": [],
+      "help": {
+        "$en": "Run /manual BRD audit, 25-field checklist query, RTM check & bilingual spec mutation",
+        "$vi": "Chay quy trinh Manual QA /manual (BRD audit, 25-field checklist, RTM, spec mutation)"
+      },
+      "handler": "cmd_manual"
+    },
+    {
+      "name": "ship",
+      "group": "platform_and_tools",
+      "args": [],
+      "help": {
+        "$en": "Run /ship post-review DoD verification, debt/plan harvesting & safe ephemeral cleanup",
+        "$vi": "Chay quy trinh dong goi /ship (kiem tra APPROVED receipt, verify_all, harvest & don dep)"
+      },
+      "handler": "cmd_ship"
+    },
+    {
+      "name": "teamwork",
+      "group": "platform_and_tools",
+      "args": [],
+      "help": {
+        "$en": "Run /teamwork disjoint DAG validation, worktree setup & ActorQaBroker health check",
+        "$vi": "Chay quy trinh da tac tu /teamwork (kiem tra DAG doc lap, worktree & ActorQaBroker)"
+      },
+      "handler": "cmd_teamwork"
     }
   ]
 }

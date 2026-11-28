@@ -112,6 +112,16 @@
           }
         }
       }
+    },
+    "workflow_automation": {
+      "type": "object",
+      "description": "Default offline-safe automation policies for 7-command /super-plan, /solo, /review, and /ship workflows",
+      "properties": {
+        "default_max_repair_rounds": { "type": "integer", "minimum": 0, "maximum": 2, "default": 1 },
+        "repair_runner_cmd": { "type": "string", "default": "" },
+        "auto_cross_llm_on_critical_path": { "type": "boolean", "default": false },
+        "ship_require_approved_receipt": { "type": "boolean", "default": true }
+      }
     }
   },
   "required": ["version", "quality_gates"]

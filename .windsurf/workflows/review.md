@@ -8,7 +8,7 @@ description: Synapse-Hub /review workflow (Single-Agent Spec-Driven Control Plan
 <!-- [CACHE-ANCHOR: ROOT-PREFIX-v4.8]                                               -->
 <!-- ============================================================================== -->
 
-# /review — Closed-Loop Post-Code Adversarial Reviewer (v2.0)
+# /review — Closed-Loop Post-Code Adversarial Reviewer (v2.1)
 
 > **Attribution:** Synapse Hub by Thế Vị (@TeeVee98) | MIT License
 > **Canonical Skill:** `.agent/skills/review/SKILL.md`
@@ -23,6 +23,5 @@ description: Synapse-Hub /review workflow (Single-Agent Spec-Driven Control Plan
    `agent-qa review --plan <plan_path> --strict-solo --json`
 2. **Milestone-Scoped Audit:** Scope reconciliation to a single milestone write set and receipt:
    `agent-qa review --plan <plan_path> --milestone M1 --strict --json`
-3. **Ad-Hoc Diff / PR Review (6-Pillar AST + 4-Angle `simplify`):**
-   `agent-qa review --staged` (or `agent-qa review --branch main --output-md reports/code_review.md --verify-cove`)
-4. **Verdict & Signed Receipt:** Inspect `reports/code_review_receipt.json` (`APPROVED` / `APPROVED_WITH_NOTES` / `CHANGES_REQUESTED`) and hand any `Must fix` blockers back to `/solo`.
+3. **Ad-Hoc Diff / PR Review & Context Routing:** Run `agent-qa review --staged` (or `agent-qa review --branch main --output-md reports/code_review.md --verify-cove`); automatically emits `context_routing` domain suggestions from diff/paths and applies `synapse.config.json::workflow_automation.auto_cross_llm_on_critical_path` (offline-safe fallback).
+4. **Calibrated Rubric, Dissent & Signed Receipt:** Score active lenses on the unified 10-dimension rubric, pinpoint reviewer dissent, inspect `reports/code_review_receipt.json`, and hand `CHANGES_REQUESTED` blockers back to `/solo` (or close via `agent-qa ship` on `APPROVED`).

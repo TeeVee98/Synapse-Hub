@@ -20,7 +20,7 @@ Skill-First is triggered ONLY when:
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import json
 import os
 import re
@@ -326,6 +326,188 @@ def load_skills_index(repo_root: str = _REPO_ROOT) -> Dict[str, Any]:
     return {"skills": []}
 
 
+def load_tool_catalog(repo_root: str = _REPO_ROOT) -> Dict[str, Any]:
+    """Loads tools/TOOL_CATALOG.json with offline-safe fallback."""
+    cat_path = os.path.join(repo_root, "tools", "TOOL_CATALOG.json")
+    if os.path.isfile(cat_path):
+        try:
+            with open(cat_path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if isinstance(data, dict) and isinstance(data.get("tools"), list):
+                return data
+        except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+            pass
+    return {"tools": []}
+
+
+_CONTEXT_DOMAIN_CURATION: Tuple[Tuple[str, Tuple[re.Pattern, ...], Tuple[re.Pattern, ...], Tuple[str, ...], Tuple[str, ...]], ...] = (
+    (
+        "01-web-automation",
+        (
+            re.compile(r"^(?:tests/e2e/|pages/|scripts/|cypress/|playwright/|katalon/)", re.IGNORECASE),
+            re.compile(r".*(?:\.spec|\.cy|page|locator|pom).*\.(?:py|ts|js|groovy)$", re.IGNORECASE),
+        ),
+        (
+            re.compile(r"(?:@playwright/test|\bplaywright\b|\bpage\.locator\b|\bpage\.getByRole\b|\bBasePage\b|\bcy\.(?:visit|get)\b|\bkatalon\b)", re.IGNORECASE),
+        ),
+        ("clean-pom-crafter", "playwright-webapp-testing", "e2e-testing-patterns"),
+        ("tools/lint/infer_linter.py", "tools/heal/auto_heal.py"),
+    ),
+    (
+        "03-api-and-contracts",
+        (
+            re.compile(r"^(?:tests/api/|openapi/|swagger/|pacts/)", re.IGNORECASE),
+            re.compile(r".*(?:openapi|swagger|contract|pact|api_drift).*\.(?:py|ts|js|json|ya?ml)$", re.IGNORECASE),
+        ),
+        (
+            re.compile(r"(?:\bopenapi\b|\bswagger\b|\bpact\b|/api/v\d+|APIRouter\b|@app\.(?:get|post|put|delete)\b)", re.IGNORECASE),
+        ),
+        ("api-spec-to-e2e-matrix", "consumer-driven-contract-testing", "api-network-mocking-interception"),
+        ("tools/api/api_drift_sentinel.py", "tools/api/contract_validator.py", "tools/api/generate_api_matrix.py"),
+    ),
+    (
+        "05-security-and-compliance",
+        (
+            re.compile(r"^(?:tests/security/|docs/security/|src/auth/|auth/)", re.IGNORECASE),
+            re.compile(r".*(?:asvs|owasp|wcag|dast|security|oauth|jwt_guard|rbac).*\.(?:py|ts|js|json)$", re.IGNORECASE),
+        ),
+        (
+            re.compile(r"(?:\bOWASP\b|\bASVS\b|\bIDOR\b|\bBOLA\b|\bWCAG\b|\bjwt\.(?:encode|decode)\b|\boauth2\b|\benforce_rbac\b|\brbac\b)", re.IGNORECASE),
+        ),
+        ("security-dast-sentinel", "auth-session-and-cookie-manager", "wcag-audit-patterns"),
+        ("tools/security/asvs_auditor.py", "tools/security/security_scanner.py", "tools/contrib/wcag_audit.py"),
+    ),
+    (
+        "04-performance-and-load",
+        (
+            re.compile(r"^(?:tests/perf/|Reports/perf/|jmeter/|k6/|locust/)", re.IGNORECASE),
+            re.compile(r".*\.(?:jmx|jtl|k6\.js)$|.*(?:load|stress|perf).*\.(?:js|ts|py)$", re.IGNORECASE),
+        ),
+        (
+            re.compile(r"(?:['\"]k6/http['\"]|\bHttpUser\b|\bJMeter\b|\bp95_ms\b|\bload\s+test|\bstress\s+test)", re.IGNORECASE),
+        ),
+        ("backend-load-and-stress-patterns", "web-vitals-and-performance-profiler"),
+        ("tools/perf/benchmark_perf_runner.py", "tools/perf/jtl_analyzer.py", "tools/perf/slow_test_profiler.py"),
+    ),
+    (
+        "02-test-design",
+        (
+            re.compile(r"^(?:tests/manual/|docs/test-design/|features/)", re.IGNORECASE),
+            re.compile(r".*(?:brd|manual_tc|testcases|suite).*\.(?:md|xlsx|csv)$|.*\.(?:feature|xlsx)$", re.IGNORECASE),
+        ),
+        (
+            re.compile(r"(?:\bISO\s*29119\b|\bBRD\b|\bAC-\d+|\bREQ-\d+|\bYC-\d+|\bScenario:\s)", re.IGNORECASE),
+        ),
+        ("rbt-manual-testing", "manual-qa-and-rtm-bridge", "gherkin-to-suite"),
+        ("tools/contrib/template_excel_exporter.py", "tools/transpiler/gherkin_suite.py", "tools/orchestration/tot_exploratory_tester.py"),
+    ),
+)
+
+
+def _match_context_domains(
+    target_files: Sequence[str],
+    diff_text: str,
+    task: str,
+) -> List[str]:
+    norm_files = [str(f).replace("\\", "/").lstrip("./") for f in target_files if str(f).strip()]
+    signal_text = f"{diff_text or ''}\n{task or ''}".strip()
+    matched: List[str] = []
+    for domain_id, path_pats, content_pats, _skills, _tools in _CONTEXT_DOMAIN_CURATION:
+        path_hit = any(pat.search(fp) for fp in norm_files for pat in path_pats)
+        content_hit = bool(signal_text and any(pat.search(signal_text) for pat in content_pats))
+        if path_hit or content_hit:
+            matched.append(domain_id)
+    return matched
+
+
+def _collect_curated_items(
+    domains: Sequence[str],
+    curation_map: Dict[str, Any],
+    curated_idx: int,
+    catalog_by_key: Dict[str, Dict[str, Any]],
+    limit: int,
+    fields: Tuple[str, ...],
+) -> List[Dict[str, str]]:
+    """Collects bounded, deduplicated skill or tool metadata entries verified against loaded catalogs."""
+    selected: List[Dict[str, str]] = []
+    for dom in domains:
+        spec = curation_map.get(dom)
+        if not spec:
+            continue
+        for key in spec[curated_idx]:
+            if len(selected) >= limit:
+                return selected
+            entry = catalog_by_key.get(key)
+            if entry is not None:
+                selected.append({fld: str(entry.get(fld, "")) for fld in fields})
+    return selected
+
+
+@dataclass(frozen=True)
+class ContextDomainRouteDTO:
+    """Bounded domain skill & TOOL_CATALOG recommendations from target files and diff snippets."""
+
+    matched_domains: Tuple[str, ...]
+    recommended_skills: Tuple[Dict[str, str], ...]
+    recommended_tools: Tuple[Dict[str, str], ...]
+
+
+def resolve_context_skills_and_tools(
+    task: str = "",
+    target_files: Optional[List[str]] = None,
+    diff_text: str = "",
+    repo_root: str = _REPO_ROOT,
+    max_skills: int = 3,
+    max_tools: int = 3,
+) -> Dict[str, Any]:
+    """Detects engineering domains from files/diff and attaches matching SKILL.md and TOOL_CATALOG tools."""
+    files_list = list(target_files) if target_files else []
+    matched_domains = _match_context_domains(files_list, diff_text, task)
+    if not matched_domains:
+        return {"matched_domains": [], "recommended_skills": [], "recommended_tools": []}
+
+    skills_by_id = {
+        str(s["id"]): s
+        for s in load_skills_index(repo_root).get("skills", [])
+        if isinstance(s, dict) and s.get("id")
+    }
+    tools_by_file = {
+        str(t["file"]): t
+        for t in load_tool_catalog(repo_root).get("tools", [])
+        if isinstance(t, dict) and t.get("file")
+    }
+    curation_map = {item[0]: item for item in _CONTEXT_DOMAIN_CURATION}
+
+    dto = ContextDomainRouteDTO(
+        matched_domains=tuple(matched_domains),
+        recommended_skills=tuple(
+            _collect_curated_items(
+                matched_domains,
+                curation_map,
+                3,
+                skills_by_id,
+                max(0, int(max_skills)),
+                ("id", "domain", "path", "summary"),
+            )
+        ),
+        recommended_tools=tuple(
+            _collect_curated_items(
+                matched_domains,
+                curation_map,
+                4,
+                tools_by_file,
+                max(0, int(max_tools)),
+                ("file", "command", "category", "description"),
+            )
+        ),
+    )
+    payload = asdict(dto)
+    payload["matched_domains"] = list(dto.matched_domains)
+    payload["recommended_skills"] = list(dto.recommended_skills)
+    payload["recommended_tools"] = list(dto.recommended_tools)
+    return payload
+
+
 META_WORKFLOW_SKILLS: List[Dict[str, Any]] = [
     {
         "id": "super-plan",
@@ -487,7 +669,7 @@ def _find_explicit_skill(
     prompt_lower = raw_prompt.lower()
     for s in all_skills:
         sid = str(s.get("id", ""))
-        if not sid or sid in ("solo", "review"):
+        if not sid or sid in ("solo", "review", "debug", "manual", "ship", "teamwork"):
             continue
         if re.search(rf"(?<![a-z0-9\-]){re.escape(sid)}(?![a-z0-9\-])", prompt_lower):
             return s

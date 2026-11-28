@@ -899,6 +899,98 @@ class TestPlanDagSoloBridge(unittest.TestCase):
         self.assertEqual(waiver_dto.survived, 0)
         self.assertTrue(verify_mutation_receipt_hmac(waiver_payload, repo_root=repo_dir))
 
+    def test_config_default_repair_rounds_and_cli_repair_cmd_hook(self):
+        """M8: execute_plan_via_solo reads default_max_repair_rounds from synapse.config.json and runs repair_cmd."""
+        import json
+        from tools.orchestration.plan_dag_bridge import (
+            _resolve_plan_repair_defaults,
+            execute_plan_via_solo,
+        )
+
+        with tempfile.TemporaryDirectory() as td:
+            self.assertEqual(_resolve_plan_repair_defaults(td), (0, ""))
+            with open(os.path.join(td, "synapse.config.json"), "w", encoding="utf-8") as cf:
+                json.dump({"workflow_automation": {"default_max_repair_rounds": -3}}, cf)
+            self.assertEqual(_resolve_plan_repair_defaults(td), (0, ""))
+            with open(os.path.join(td, "synapse.config.json"), "w", encoding="utf-8") as cf:
+                json.dump({"workflow_automation": {}}, cf)
+            self.assertEqual(_resolve_plan_repair_defaults(td), (0, ""))
+
+            subprocess.run(["git", "init", "-q"], cwd=td, check=True)
+            subprocess.run(["git", "config", "user.email", "qa@synapse.local"], cwd=td, check=True)
+            subprocess.run(["git", "config", "user.name", "Synapse QA"], cwd=td, check=True)
+            os.makedirs(os.path.join(td, "src"), exist_ok=True)
+            os.makedirs(os.path.join(td, "tests"), exist_ok=True)
+            with open(os.path.join(td, "src", "app.py"), "w", encoding="utf-8") as af:
+                af.write("def val() -> int:\n    return 1\n")
+            with open(os.path.join(td, "tests", "test_app.py"), "w", encoding="utf-8") as tf:
+                tf.write("from src.app import val\n\ndef test_val():\n    assert val() == 1\n")
+            with open(os.path.join(td, "fix_hook.py"), "w", encoding="utf-8") as hf:
+                hf.write(
+                    "import os, pathlib\n"
+                    "assert os.environ.get('SYNAPSE_REPAIR_ROUND') == '1'\n"
+                    "pathlib.Path('src/app.py').write_text('def val() -> int:\\n    return 1\\n', encoding='utf-8')\n"
+                )
+            with open(os.path.join(td, "synapse.config.json"), "w", encoding="utf-8") as cf:
+                json.dump(
+                    {
+                        "workflow_automation": {
+                            "default_max_repair_rounds": 1,
+                            "repair_runner_cmd": f"{sys.executable} fix_hook.py",
+                        }
+                    },
+                    cf,
+                )
+            subprocess.run(["git", "add", "."], cwd=td, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=td, check=True)
+
+            # Dirty Must-fix swallowed error so initial /review returns CHANGES_REQUESTED
+            with open(os.path.join(td, "src", "app.py"), "w", encoding="utf-8") as af:
+                af.write("def val() -> int:\n    try:\n        return 1\n    except Exception:\n        pass\n    return 1\n")
+
+            plan_file = os.path.join(td, "plan.md")
+            with open(plan_file, "w", encoding="utf-8") as pf:
+                pf.write(
+                    "# Fast-Track Micro-Plan: Repair Hook Check\n\n"
+                    "## 1. Affected Files & Blast Radius\n"
+                    "| Action | File Path & Structural Anchor | Scope & Responsibility |\n"
+                    "|---|---|---|\n"
+                    "| `[MODIFY]` | `src/app.py` (L1-L2) | Core |\n\n"
+                    "## 2. Data Flow & Interface Signatures\n"
+                    "```python\ndef val() -> int:\n    ...\n```\n\n"
+                    "## 3. Atomic Milestones (Execution DAG)\n"
+                    "### Milestone 1: Core\n"
+                    "- **Node ID:** `M1` | **depends_on:** `[]`\n"
+                    "- **Write Set:** `['src/app.py', 'tests/test_app.py']`\n"
+                    "- **Rollback Hook:** `git checkout -- src/app.py`\n"
+                    f"- **Pass Gate:** `{sys.executable} -m pytest tests/test_app.py -q`\n\n"
+                    "## 4. Verification Matrix\n"
+                    "| ID | Test Scenario | Input | Expected | Verification Command |\n"
+                    "|---|---|---|---|---|\n"
+                    f"| **TC-01** | Pos | valid | 1 | `{sys.executable} -m pytest tests/test_app.py -q` |\n"
+                )
+
+            cfg_rounds, cfg_cmd = _resolve_plan_repair_defaults(td)
+            self.assertEqual(cfg_rounds, 1)
+            self.assertIn("fix_hook.py", cfg_cmd)
+
+            summary = execute_plan_via_solo(
+                plan_path=plan_file,
+                repo_root=td,
+                sandbox_mode="host",
+                enforce_scope_guard=False,
+                run_mutation=False,
+                run_purple=False,
+                strict_red=False,
+                auto_review=True,
+                max_repair_rounds=None,
+                repair_cmd=None,
+            )
+            self.assertTrue(summary.passed)
+            self.assertIsNotNone(summary.repair_receipt)
+            self.assertTrue(summary.repair_receipt["passed"])
+            self.assertEqual(summary.repair_receipt["rounds_executed"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,76 @@
+---
+name: manual
+version: 1.0.0
+category: test_automation_and_execution
+description: "Dedicated Manual QA & ISO/IEC/IEEE 29119-3 workflow (/manual): audit BRD specs, query 25-field validation rules, design atomic RBT test matrices, lint Markdown/Excel suites, verify 100% REQ/AC RTM coverage, and run bilingual spec-mutation."
+policies:
+  network: none
+  shell: workspace-sandbox
+  filesystem: workspace-sandbox
+---
+
+<!--
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+# Author: Thế Vị (@TeeVee98) | MIT License
+-->
+
+# /manual (Dedicated Manual QA, RBT & ISO 29119-3 Workflow)
+
+> **Core Objective:** Provide Manual QA engineers a single first-class `/manual` slash workflow that orchestrates BRD spec auditing, 25-field checklists, ISO 29119-3 test case authoring (`.md` / `.xlsx`), RTM traceability, and bilingual Spec-Mutation without memorizing `--profile manual` CLI flags.
+> **Unified CLI:** `agent-qa manual` (`python3 tools/orchestration/workflow_cli.py manual`)
+> **Canonical `.md` Standards Integrated:** `skills/02-test-design/rbt-manual-testing/SKILL.md` | `skills/02-test-design/manual-qa-and-rtm-bridge/SKILL.md` | `skills/02-test-design/review-spec/SKILL.md` | `testing/manual/manual_testing_rules.md`
+
+---
+
+## 1. Trigger & Activation
+
+- **Trigger Clause:** Use when auditing a BRD/User Story specification, generating ISO 29119-3 manual test suites (Markdown or Excel `.xlsx`), checking 25-field validation coverage, or signing off Manual QA RTM coverage.
+- **Activation Scope:** Top-level `/manual` workflow for `test_automation_and_execution`.
+
+---
+
+## 2. Non-Goals & Boundary Constraints
+
+- **What NOT to do:**
+  - Do NOT compress multi-screen BRD workflows into coarse single-row requirements; enforce 1-condition = 1-TC atomicity.
+  - Do NOT use vague oracles (`works properly`, `as expected`, `nhu mong doi`) or skip boundary pairs (`N` vs `N+1`).
+  - Do NOT apply Python/Playwright AST or POM code rules to non-code manual QA `.md`/`.xlsx` deliverables.
+- **Sibling Skill Boundaries:**
+  - `skills/02-test-design/rbt-manual-testing/SKILL.md` and `testing/manual/manual_testing_rules.md` define domain test design rules; `/manual` orchestrates the end-to-end `/super-plan` -> `/solo` -> `/review` manual profile pipeline automatically.
+
+---
+
+## 3. Ordered Execution Workflow
+
+1. **Stage 1 — Spec Audit & 25-Field Surface Discovery:**
+   - Inspect the BRD/story via `tools/orchestration/goldfish_review.py` (`--mode brd --json`) and extract applicable field validation rules via `tools/manual/checklist_query.py`.
+   - Plan milestones cleanly using `tools/design/super_plan_engine.py` (`--profile manual`) so every screen/AC is decomposed across happy, negative, boundary, RBAC/IDOR, and concurrency axes.
+   <!-- classification: illustrative -->
+   ```bash
+   python3 tools/orchestration/goldfish_review.py <brd_spec.md> --mode brd --json
+   python3 tools/manual/checklist_query.py --fields email,otp,number --json
+   python3 tools/design/super_plan_engine.py scaffold --profile manual --task "<manual_task>" --files <brd_spec.md> <tc_suite.md> --output auto --json
+   ```
+2. **Stage 2 — Lock Spec Scope (Manual Red) & Author Atomic Test Suite (Manual Green):**
+   - Lock `spec_hash` and `AC-`/`REQ-`/`YC-` IDs via `tools/orchestration/solo_runner.py` (`--profile manual --red --spec <brd_spec.md> --milestone M1 --json`).
+   - Author atomic 13-column ISO 29119-3 test cases (`.md` or `.xlsx` via `tools/contrib/template_excel_exporter.py`) following `testing/manual/manual_testing_rules.md` and `skills/02-test-design/rbt-manual-testing/SKILL.md`.
+   - Verify 100% RTM traceability and linter hygiene via `tools/lint/manual_tc_linter.py`, `tools/manual/requirement_trace.py`, and `solo_runner.py --profile manual --green`.
+3. **Stage 3 — Bilingual Spec-Mutation (`>= 80%`) & Zero-Trust Manual Review:**
+   - Run bilingual fault injection via `solo_runner.py --profile manual --mutation --spec <brd_spec.md> --target <tc_suite.md> --threshold 80.0 --json` (`tools/manual/manual_pipeline_adapter.py`).
+   - Close with `tools/orchestration/senior_code_review.py --profile manual --plan <plan_path> --strict-solo --json`.
+
+---
+
+## 4. Verification Points & DoD
+
+1. `goldfish_review.py --mode brd` passes and all Dev/BA ambiguities are logged with deterministic temporary assumptions (`@qa-xx`).
+2. `manual_tc_linter.py` passes with zero vague oracles, zero compound test cases, and Golden Ratio compliance.
+3. `manual_pipeline_adapter.py` certifies 100% REQ/AC RTM coverage, zero orphan TCs, Spec-Mutation kill score `>= 80.0%`, and `APPROVED` manual `/review` receipt.
+
+---
+
+## 5. Handoff Protocol
+
+- On `APPROVED` manual `/review` receipt, export final `.xlsx` workbook if requested (`tools/contrib/template_excel_exporter.py`) or run `/ship` to harvest and clean up temporary plan drafts.

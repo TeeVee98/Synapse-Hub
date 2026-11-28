@@ -2438,6 +2438,66 @@ class TestStandalonePurpleAutoReview:
             assert "auto_review" not in payload_plan
             assert payload_plan["plan_execution"]["passed"] is False
 
+    def test_green_failure_triage_diagnostics_and_repair_cmd_flag(self, monkeypatch):
+        """M7: Failing --green attaches cache_resolver + flaky_detector triage_diagnostics; CLI exposes --repair-cmd."""
+        import tools.orchestration.solo_runner as sr
+
+        with tempfile.TemporaryDirectory() as td:
+            self._setup_git_repo(td, monkeypatch)
+            test_file = os.path.join(td, "tests", "test_fail.py")
+            os.makedirs(os.path.dirname(test_file), exist_ok=True)
+            with open(os.path.join(td, "src", "calc.py"), "w", encoding="utf-8") as cfh:
+                cfh.write("def add(a: int, b: int) -> int:\n    return a + b\n")
+            with open(test_file, "w", encoding="utf-8") as fh:
+                fh.write("from src.calc import add\n\ndef test_always_fails():\n    assert add(1, 2) == 99\n")
+
+            receipt_file = os.path.join(td, "reports", "red_M7.json")
+            red_res = sr.certify_red_phase(
+                test_cmd="python3 -m pytest tests/test_fail.py",
+                receipt_path=receipt_file,
+                cwd=td,
+                target_files=[],
+            )
+            assert red_res["status"] == "CERTIFIED_RED"
+
+            green_fail = sr.certify_green_phase(
+                test_cmd="python3 -m pytest tests/test_fail.py",
+                receipt_path=receipt_file,
+                cwd=td,
+                sandbox_mode="host",
+            )
+            assert green_fail["status"] == "GREEN_FAILED"
+            assert green_fail["passed"] is False
+            assert str(green_fail["error_fingerprint"]).startswith("fp_")
+            triage = green_fail["triage_diagnostics"]
+            assert triage["error_fingerprint"] == green_fail["error_fingerprint"]
+            assert "cache_solution" in triage
+            assert isinstance(triage["known_failed_fixes"], list)
+            flaky_cls = triage["flaky_classification"]
+            assert flaky_cls["status"] in ("NO_DATA", "DETERMINISTIC_FAIL", "MILD_FLAKE", "SEVERE_FLAKE", "FLAKY_HISTORY_FOUND")
+            assert isinstance(flaky_cls["quarantine"], bool)
+
+            parser = sr.build_parser()
+            help_txt = parser.format_help()
+            assert "--repair-cmd" in help_txt
+            parsed = parser.parse_args(["--from-plan", "plan.md"])
+            assert parsed.max_repair_rounds is None
+
+            assert sr._resolve_workflow_repair_defaults(td) == (0, "")
+            with open(os.path.join(td, "synapse.config.json"), "w", encoding="utf-8") as cf:
+                json.dump(
+                    {"workflow_automation": {"default_max_repair_rounds": 2, "repair_runner_cmd": f"{sys.executable} -c 'import sys; sys.exit(0)'"}},
+                    cf,
+                )
+            rounds, r_cmd = sr._resolve_workflow_repair_defaults(td)
+            assert rounds == 2
+            assert "sys.exit(0)" in r_cmd
+            assert sr._make_cli_repair_hook("", td) is None
+            ok_hook = sr._make_cli_repair_hook(r_cmd, td)
+            assert ok_hook is not None and ok_hook(1, {"verdict": "CHANGES_REQUESTED", "findings_count": 1}) is True
+            fail_hook = sr._make_cli_repair_hook(f"{sys.executable} -c 'import sys; sys.exit(1)'", td)
+            assert fail_hook is not None and fail_hook(1, {"verdict": "CHANGES_REQUESTED", "findings_count": 1}) is False
+
 
 
 

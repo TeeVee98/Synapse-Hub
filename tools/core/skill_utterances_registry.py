@@ -1011,7 +1011,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         confidence_threshold=0.40,
     ),
-    # --- Local .agent/skills Meta-Workflows (3) ---
+    # --- Local .agent/skills Meta-Workflows (7) ---
     SkillRouteSpec(
         skill_id="super-plan",
         domain="10-agent-orchestration",
@@ -1062,6 +1062,74 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "kiểm duyệt khép kín sau lập trình và xuất biên lai đánh giá có chữ ký",
         ),
         confidence_threshold=0.40,
+    ),
+    SkillRouteSpec(
+        skill_id="debug",
+        domain="06-healing-and-resilience",
+        utterances_en=(
+            "run /debug root cause triage pinpoint failure trace and minimal regression fix",
+            "investigate failing pytest traceback isolate flaky error and repair root cause",
+            "triage stack trace via pinpoint_failure and auto_heal before proposing patch",
+            "reproduce bug with Red test fix root cause minimally and verify clean diff",
+        ),
+        utterances_vi=(
+            "chạy /debug điều tra nguyên nhân gốc lỗi stack trace và vá lỗi tối thiểu",
+            "truy vết lỗi kiểm thử đang fail phân loại flaky và sửa đúng gốc rễ",
+            "phân tích dấu vết lỗi bằng pinpoint_failure và tra cứu bộ nhớ lỗi cũ",
+            "tái hiện lỗi bằng test đỏ sửa gọn nguyên nhân gốc rồi kiểm duyệt lại",
+        ),
+        confidence_threshold=0.42,
+    ),
+    SkillRouteSpec(
+        skill_id="manual",
+        domain="02-test-design",
+        utterances_en=(
+            "run /manual workflow for BRD spec audit ISO 29119-3 and RTM coverage",
+            "execute /manual QA pipeline with goldfish_review manual_tc_linter and spec-mutation",
+            "run /manual user story requirements checklist_query 25-field audit and RTM",
+            "verify /manual QA delivery AC REQ traceability and bilingual fault mutation",
+        ),
+        utterances_vi=(
+            "chạy luồng /manual kiểm tra tài liệu BRD viết test case ISO 29119-3 và phủ RTM",
+            "thực thi quy trình /manual kiểm thử thủ công bằng goldfish_review và manual_tc_linter",
+            "chạy /manual kiểm duyệt đặc tả nghiệp vụ áp dụng checklist 25 trường",
+            "đo độ phủ yêu cầu AC REQ và chạy đột biến đặc tả cho luồng /manual",
+        ),
+        confidence_threshold=0.45,
+    ),
+    SkillRouteSpec(
+        skill_id="ship",
+        domain="10-agent-orchestration",
+        utterances_en=(
+            "run /ship post-review closure harvest ADR archive memory and cleanup worktrees",
+            "finalize approved changes verify DoD gates harvest debt and remove plan draft",
+            "close completed task run verify_all plan_harvester and clean temporary branches",
+            "archive finished plan snapshot into ADR and prepare repository for merge",
+        ),
+        utterances_vi=(
+            "chạy /ship đóng công việc sau khi review đạt lưu ADR và dọn nháp kế hoạch",
+            "hoàn tất thay đổi chạy cổng DoD thu hoạch nợ kỹ thuật và xóa worktree tạm",
+            "đóng chu trình bằng verify_all và plan_harvester sẵn sàng gộp nhánh",
+            "lưu lại quyết định kiến trúc vào docs/adr và dọn dẹp sạch workspace",
+        ),
+        confidence_threshold=0.42,
+    ),
+    SkillRouteSpec(
+        skill_id="teamwork",
+        domain="10-agent-orchestration",
+        utterances_en=(
+            "run /teamwork opt-in parallel multi-agent execution across disjoint worktrees",
+            "shard PARALLEL_OK plan milestones across isolated workers via autogen_qa_broker",
+            "orchestrate parallel test matrix and disjoint worker branches before /review",
+            "coordinate multi-worker swarm execution with zero overlapping write sets",
+        ),
+        utterances_vi=(
+            "chạy /teamwork điều phối nhiều agent song song trên các worktree tách biệt",
+            "chia các cột mốc PARALLEL_OK độc lập cho nhiều worker qua autogen_qa_broker",
+            "phân mảnh bộ test lớn chạy song song và gộp nhánh kiểm duyệt lại",
+            "chạy đa tác tử song song có kiểm soát xung đột tập file ghi",
+        ),
+        confidence_threshold=0.42,
     ),
 )
 

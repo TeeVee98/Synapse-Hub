@@ -58,6 +58,10 @@ from tools.orchestration.ide_cli_bridge import (
     invoke_readonly_cli_audit,
 )
 from tools.orchestration.multi_model_gateway import StdlibGatewayRequestDTO, execute_stdlib_gateway_call
+from tools.orchestration.peer_review_calibrator import (
+    CalibratedPeerReviewer,
+    PeerReviewRubricDTO,
+)
 from tools.orchestration.plan_review_auditor import (
     CallerCompatibilityDTO,
     PlanReconciliationDTO,
@@ -952,6 +956,138 @@ def verify_markdown_report(
         }
 
 
+_CALLER_AUDIT_CODES = frozenset({
+    "SYNTAX_ERROR",
+    "BROKEN_DOWNSTREAM_CALLER",
+    "CIRCULAR_IMPORT_DETECTED",
+    "HIGH_FAN_IN_TARGET",
+    "CALLER_SCAN_TRUNCATED",
+})
+_RUBRIC_DIMENSIONS = (
+    "originality",
+    "quality",
+    "clarity",
+    "significance",
+    "soundness",
+    "presentation",
+    "contribution",
+)
+
+
+def score_review_lens_to_rubric(
+    reviewer_id: str,
+    lens_findings: Sequence[Finding],
+    *,
+    confidence: int = 4,
+    extra_penalties: int = 0,
+    strengths: Sequence[str] = (),
+) -> PeerReviewRubricDTO:
+    """Maps a single review lens's concrete findings deterministically onto the 10-dimension ICLR rubric."""
+    must_fix = [f for f in lens_findings if f.severity == "Must fix"]
+    should_fix = [f for f in lens_findings if f.severity == "Should fix"]
+    nice_to_have = [f for f in lens_findings if f.severity == "Nice to have"]
+
+    must_n = len(must_fix)
+    should_n = len(should_fix)
+    nice_n = len(nice_to_have)
+    penalties = max(0, int(extra_penalties))
+
+    soundness = max(1, min(4, 4 - must_n * 2 - (1 if should_n >= 2 else 0)))
+    quality = max(1, min(4, 4 - must_n - min(2, should_n) - (1 if penalties > 0 else 0)))
+    clarity = max(1, min(4, 4 - (1 if nice_n >= 2 else 0) - (1 if penalties > 0 else 0)))
+    presentation = max(1, min(4, 4 - (1 if nice_n >= 1 else 0) - (1 if penalties > 0 else 0)))
+    originality = max(1, min(4, 3 if must_n == 0 else 2))
+    significance = max(1, min(4, 3 if must_n == 0 else 2))
+    contribution = max(1, min(4, 4 - must_n - (1 if should_n > 0 else 0)))
+    overall = max(1, min(10, 9 - must_n * 3 - should_n * 1 - min(2, nice_n // 2) - penalties))
+    bounded_conf = max(1, min(5, int(confidence)))
+    decision = "Accept" if (must_n == 0 and overall >= 7) else "Reject"
+
+    weaknesses = tuple(dict.fromkeys(f.title.strip() for f in (*must_fix, *should_fix, *nice_to_have) if f.title.strip()))[:8]
+    resolved_strengths = tuple(strengths) if strengths else (
+        (f"{reviewer_id}: zero blocking findings detected",) if must_n == 0 else ()
+    )
+    return PeerReviewRubricDTO(
+        reviewer_id=reviewer_id,
+        originality=originality,
+        quality=quality,
+        clarity=clarity,
+        significance=significance,
+        soundness=soundness,
+        presentation=presentation,
+        contribution=contribution,
+        overall=overall,
+        confidence=bounded_conf,
+        decision=decision,
+        strengths=resolved_strengths,
+        weaknesses=weaknesses,
+    )
+
+
+def synthesize_calibrated_peer_review(
+    rubrics: Sequence[PeerReviewRubricDTO],
+    *,
+    acceptance_threshold: float = 7.0,
+    minimum_confidence: int = 3,
+) -> Dict[str, Any]:
+    """Calibrates multi-reviewer rubrics, synthesizes consensus, and pinpoints exact reviewer dissent."""
+    calibrator = CalibratedPeerReviewer(
+        acceptance_threshold=acceptance_threshold,
+        minimum_confidence=minimum_confidence,
+    )
+    calibrated = tuple(calibrator.calibrate(r) for r in rubrics)
+    meta = calibrator.synthesize_meta_review(calibrated)
+
+    accepting = [r.reviewer_id for r in calibrated if r.decision == "Accept"]
+    rejecting = [r.reviewer_id for r in calibrated if r.decision == "Reject"]
+    highest = max(calibrated, key=lambda r: (r.overall, r.confidence))
+    lowest = min(calibrated, key=lambda r: (r.overall, -r.confidence))
+    overall_spread = highest.overall - lowest.overall
+
+    dimension_disagreements: List[Dict[str, Any]] = []
+    for dim in _RUBRIC_DIMENSIONS:
+        dim_scores = {r.reviewer_id: int(getattr(r, dim)) for r in calibrated}
+        lo, hi = min(dim_scores.values()), max(dim_scores.values())
+        if hi - lo >= 2:
+            dimension_disagreements.append({
+                "dimension": dim,
+                "min": lo,
+                "max": hi,
+                "spread": hi - lo,
+                "scores": dim_scores,
+            })
+    if overall_spread >= 3:
+        dimension_disagreements.append({
+            "dimension": "overall",
+            "min": lowest.overall,
+            "max": highest.overall,
+            "spread": overall_spread,
+            "scores": {r.reviewer_id: r.overall for r in calibrated},
+        })
+
+    dissenting_weaknesses: List[str] = []
+    for r in calibrated:
+        if r.decision == "Reject" or (meta.dissent_detected and r.overall == lowest.overall):
+            for w in r.weaknesses:
+                if w not in dissenting_weaknesses:
+                    dissenting_weaknesses.append(w)
+
+    return {
+        "rubrics": [asdict(r) for r in calibrated],
+        "meta_review": asdict(meta),
+        "dissent_details": {
+            "dissent_detected": meta.dissent_detected,
+            "accepting_reviewers": accepting,
+            "rejecting_reviewers": rejecting,
+            "overall_spread": overall_spread,
+            "highest_reviewer": {"reviewer_id": highest.reviewer_id, "overall": highest.overall},
+            "lowest_reviewer": {"reviewer_id": lowest.reviewer_id, "overall": lowest.overall},
+            "dimension_disagreements": dimension_disagreements,
+            "dissenting_weaknesses": dissenting_weaknesses,
+        },
+    }
+
+
 def format_report(
     findings: List[Finding],
     files: List[Dict[str, Any]],
@@ -961,6 +1097,7 @@ def format_report(
     solo_provenance: Optional[SoloProvenanceAuditDTO] = None,
     caller_compatibility: Optional[CallerCompatibilityDTO] = None,
     verdict: Optional[str] = None,
+    calibrated_review: Optional[Dict[str, Any]] = None,
 ) -> str:
     """Renders the senior code review report in plain, pragmatic markdown."""
     must_fix = [f for f in findings if f.severity == "Must fix"]
@@ -1062,6 +1199,37 @@ def format_report(
             v_issue = violation.get("issue", "Monolithic rewrite detected")
             lines.append(f"- **{v_file}**: {v_issue}")
 
+    if calibrated_review is not None:
+        meta = calibrated_review.get("meta_review", {})
+        dissent = calibrated_review.get("dissent_details", {})
+        rubrics = calibrated_review.get("rubrics", [])
+        lines.extend([
+            "",
+            "### 🎯 Calibrated Peer Review & Consensus",
+            f"- **Calibrated Decision:** `{meta.get('calibrated_decision', 'Reject')}` | "
+            f"**Confidence-Weighted Overall:** `{meta.get('confidence_weighted_overall', 0.0):.2f}/10` | "
+            f"**Mean Overall:** `{meta.get('mean_overall', 0.0):.2f}/10` | "
+            f"**Reviewers:** `{meta.get('reviewer_count', 0)}`",
+        ])
+        for rub in rubrics:
+            lines.append(
+                f"  - `{rub.get('reviewer_id')}`: decision=`{rub.get('decision')}`, "
+                f"overall=`{rub.get('overall')}/10`, soundness=`{rub.get('soundness')}/4`, "
+                f"quality=`{rub.get('quality')}/4`, confidence=`{rub.get('confidence')}/5`"
+            )
+        if meta.get("dissent_detected"):
+            acc = ", ".join(dissent.get("accepting_reviewers") or []) or "None"
+            rej = ", ".join(dissent.get("rejecting_reviewers") or []) or "None"
+            spread = dissent.get("overall_spread", 0)
+            lines.append(
+                f"- **Dissent Detected:** Accept=[{acc}] vs Reject=[{rej}] (overall spread=`{spread}`)"
+            )
+            for dd in dissent.get("dimension_disagreements") or []:
+                scores_txt = ", ".join(f"{k}={v}" for k, v in sorted(dd.get("scores", {}).items()))
+                lines.append(
+                    f"  - Disagree on `{dd.get('dimension')}` (spread=`{dd.get('spread')}`): {scores_txt}"
+                )
+
     return "\n".join(lines)
 
 
@@ -1078,6 +1246,44 @@ def _dict_to_finding(item: Dict[str, str]) -> Finding:
         fix=item.get("fix", ""),
         if_skipped=item.get("if_skipped", ""),
     )
+
+
+def _get_review_automation_policy(repo_dir: str) -> Dict[str, Any]:
+    """Reads workflow_automation review policy from synapse.config.json with offline-safe defaults."""
+    cfg_path = os.path.join(repo_dir, "synapse.config.json")
+    if os.path.isfile(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            wf = data.get("workflow_automation", {})
+            if isinstance(wf, dict):
+                return {
+                    "auto_cross_llm_on_critical_path": bool(wf.get("auto_cross_llm_on_critical_path", False)),
+                }
+        except (OSError, json.JSONDecodeError, TypeError) as exc:
+            import logging
+
+            logging.getLogger(__name__).debug("Invalid synapse.config.json workflow_automation: %s", exc)
+    return {"auto_cross_llm_on_critical_path": False}
+
+
+def _collect_critical_path_reasons(files: Sequence[Any], caller_dto: Any) -> List[str]:
+    """Computes critical-path escalation signals from touched paths and high fan-in call graph targets."""
+    target_paths = [
+        (item.get("path") if isinstance(item, dict) else getattr(item, "path", None) or getattr(item, "file_path", None) or str(item))
+        for item in files
+    ]
+    crit_keywords = (
+        "auth", "jwt", "oauth", "security", "schema", "migration",
+        "payment", "transaction", "core/", "runner", "middleware",
+    )
+    reasons: List[str] = []
+    if getattr(caller_dto, "high_fan_in_targets", None):
+        reasons.append(f"high fan-in targets detected ({len(caller_dto.high_fan_in_targets)})")
+    matched = [p for p in target_paths if any(kw in str(p).replace("\\", "/").lower() for kw in crit_keywords)]
+    if matched:
+        reasons.append(f"critical-path files touched: {', '.join(str(p) for p in matched[:4])}")
+    return reasons
 
 
 def _is_cross_llm_enabled(cross_llm: bool) -> bool:
@@ -1210,8 +1416,9 @@ def evaluate_review(
     write_receipt: bool = True,
     profile: str = "auto",
     cross_llm: bool = False,
+    peer_reviews: Optional[Sequence[PeerReviewRubricDTO]] = None,
 ) -> Tuple[int, Dict[str, Any], str, Optional[Dict[str, Any]]]:
-    """Executes diff extraction, AST review, Plan-vs-Solo reconciliation, and receipt signing without stdout output."""
+    """Executes diff extraction, AST review, Plan-vs-Solo reconciliation, calibrated peer review, and receipt signing without stdout output."""
     from tools.manual.manual_pipeline_adapter import detect_plan_profile
 
     repo_dir = os.path.abspath(repo_dir)
@@ -1226,7 +1433,8 @@ def evaluate_review(
     diff_text = get_git_diff(repo_dir, target)
 
     files = parse_diff(diff_text)
-    findings, lines_cuttable = analyze_diff(files, repo_dir)
+    diff_findings, lines_cuttable = analyze_diff(files, repo_dir)
+    findings: List[Finding] = list(diff_findings)
     diff_audit = audit_diff_bloat(repo_dir, target=target)
     bloat_violations = diff_audit["diff_bloat_violations"]
 
@@ -1239,6 +1447,8 @@ def evaluate_review(
         high_fan_in_targets=(),
         passed=True,
     )
+    caller_lens_findings: List[Finding] = []
+    plan_solo_lens_findings: List[Finding] = []
     changed_paths = [f["path"] for f in files]
     if plan_path or milestone_id or strict_solo or effective_profile == "manual":
         plan_dto, solo_dto, caller_dto, audit_findings = audit_plan_and_solo_execution(
@@ -1253,7 +1463,13 @@ def evaluate_review(
             baseline_files=baseline_files,
             profile=effective_profile,
         )
-        findings.extend(_dict_to_finding(item) for item in audit_findings)
+        for item in audit_findings:
+            converted = _dict_to_finding(item)
+            findings.append(converted)
+            if item.get("code") in _CALLER_AUDIT_CODES:
+                caller_lens_findings.append(converted)
+            else:
+                plan_solo_lens_findings.append(converted)
     elif files:
         caller_findings: List[Dict[str, str]] = []
         caller_dto = _audit_callers_and_cycles(
@@ -1262,9 +1478,80 @@ def evaluate_review(
             diff_text=diff_text,
             findings=caller_findings,
         )
-        findings.extend(_dict_to_finding(item) for item in caller_findings)
+        for item in caller_findings:
+            converted = _dict_to_finding(item)
+            findings.append(converted)
+            caller_lens_findings.append(converted)
 
-    cross_llm_summary = _merge_cross_llm_findings(diff_text, repo_dir, cross_llm, findings)
+    crit_reasons = _collect_critical_path_reasons(files, caller_dto)
+    review_policy = _get_review_automation_policy(repo_dir)
+    policy_cross_llm = bool(crit_reasons) and bool(review_policy.get("auto_cross_llm_on_critical_path", False))
+    auto_triggered_by_policy = False
+    pre_cross_count = len(findings)
+    if _is_cross_llm_enabled(cross_llm):
+        cross_llm_summary = _merge_cross_llm_findings(diff_text, repo_dir, cross_llm, findings)
+    elif policy_cross_llm:
+        auto_triggered_by_policy = True
+        if os.environ.get("AGENT_QA_OFFLINE") == "1":
+            cross_llm_summary = {
+                "success": False,
+                "provider": "anthropic",
+                "model_id": "",
+                "cli_binary": "",
+                "error_code": "CROSS_LLM_OFFLINE_SKIPPED",
+            }
+        else:
+            cross_llm_summary = _merge_cross_llm_findings(diff_text, repo_dir, True, findings)
+    else:
+        cross_llm_summary = None
+    cross_llm_lens_findings = findings[pre_cross_count:]
+
+    from tools.core.skill_router import resolve_context_skills_and_tools
+
+    catalog_root = repo_dir if os.path.isfile(os.path.join(repo_dir, "skills_index.json")) else _REPO_ROOT
+    context_routing = resolve_context_skills_and_tools(
+        target_files=changed_paths,
+        diff_text=diff_text,
+        repo_root=catalog_root,
+    )
+
+    # Unified 10-dimension ICLR peer-review calibration & dissent localization across active lenses
+    lens_rubrics: List[PeerReviewRubricDTO] = [
+        score_review_lens_to_rubric(
+            "diff_static_reviewer",
+            diff_findings,
+            confidence=4 if files else 3,
+            extra_penalties=len(bloat_violations),
+            strengths=("6-pillar AST & 4-angle simplify diff passed",) if not diff_findings and not bloat_violations else (),
+        ),
+        score_review_lens_to_rubric(
+            "caller_architecture_reviewer",
+            caller_lens_findings,
+            confidence=4 if files else 3,
+            strengths=("Downstream callers & import graph verified acyclic",) if caller_dto.passed and not caller_lens_findings else (),
+        ),
+    ]
+    if plan_dto is not None or solo_dto is not None:
+        lens_rubrics.append(
+            score_review_lens_to_rubric(
+                "plan_provenance_reviewer",
+                plan_solo_lens_findings,
+                confidence=5,
+                strengths=("Plan contract alignment and /solo HMAC provenance verified",) if not plan_solo_lens_findings else (),
+            )
+        )
+    if cross_llm_summary is not None and cross_llm_summary.get("success"):
+        lens_rubrics.append(
+            score_review_lens_to_rubric(
+                "cross_llm_reviewer",
+                cross_llm_lens_findings,
+                confidence=4,
+                strengths=("Orthogonal cross-family audit raised zero blockers",) if not cross_llm_lens_findings else (),
+            )
+        )
+    if peer_reviews:
+        lens_rubrics.extend(peer_reviews)
+    calibrated_review = synthesize_calibrated_peer_review(lens_rubrics)
 
     verdict, passed, exit_code = compute_review_verdict(findings, strict=strict)
     must_count = sum(1 for f in findings if f.severity == "Must fix")
@@ -1304,6 +1591,7 @@ def evaluate_review(
         solo_provenance=solo_dto,
         caller_compatibility=caller_dto,
         verdict=verdict,
+        calibrated_review=calibrated_review,
     )
     exported_md_path: Optional[str] = None
     if output_md and str(output_md).strip():
@@ -1320,6 +1608,13 @@ def evaluate_review(
             expected_payload={"verdict": verdict, "findings_count": len(findings)},
         )
 
+    critical_path_cross_review: Dict[str, Any] = {
+        "recommended": bool(crit_reasons),
+        "cross_llm_executed": bool(cross_llm_summary and cross_llm_summary.get("success")),
+        "auto_triggered_by_policy": auto_triggered_by_policy,
+        "reasons": crit_reasons,
+    }
+
     payload: Dict[str, Any] = {
         "target": target,
         "profile": effective_profile,
@@ -1334,6 +1629,10 @@ def evaluate_review(
         "plan_reconciliation": asdict(plan_dto) if plan_dto else None,
         "solo_provenance": asdict(solo_dto) if solo_dto else None,
         "caller_compatibility": asdict(caller_dto),
+        "calibrated_review": calibrated_review,
+        "critical_path_cross_review": critical_path_cross_review,
+        "context_routing": context_routing,
+        "repair_handoff_recommended": (verdict == "CHANGES_REQUESTED"),
         "findings": [f.to_dict() for f in findings],
     }
     if cross_llm_summary is not None:
@@ -1364,8 +1663,10 @@ def run_review(
     baseline_files: Optional[Sequence[str]] = None,
     write_receipt: bool = True,
     profile: str = "auto",
+    cross_llm: bool = False,
+    peer_reviews: Optional[Sequence[PeerReviewRubricDTO]] = None,
 ) -> int:
-    """Runs the diff extraction, AST review, Plan-vs-Solo reconciliation, and signed receipt export."""
+    """Runs the diff extraction, AST review, Plan-vs-Solo reconciliation, calibrated peer review, and signed receipt export."""
     try:
         exit_code, payload, report_text, cove_result = evaluate_review(
             repo_dir=repo_dir,
@@ -1380,6 +1681,8 @@ def run_review(
             baseline_files=baseline_files,
             write_receipt=write_receipt,
             profile=profile,
+            cross_llm=cross_llm,
+            peer_reviews=peer_reviews,
         )
     except Exception as err:
         sys.stderr.write(f"❌ Error: Cannot complete review — {err}\n")
