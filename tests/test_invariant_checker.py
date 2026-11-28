@@ -44,6 +44,28 @@ class TestInvariantCheckerNegative:
         assert report["violations_count"] >= 1
         assert report["violations"][0]["rule"] == 1
 
+    def test_repo_wide_rules_scope_managed_worktrees_to_their_own_checkout(self, tmp_path):
+        worktree = tmp_path / ".synapse" / "worktrees" / "branch"
+        sibling = tmp_path / ".synapse" / "worktrees-backup"
+        source = tmp_path / "src" / "worktrees"
+        for directory in (worktree, sibling, source):
+            directory.mkdir(parents=True)
+            (directory / "sample.py").write_bytes(
+                b"\xef\xbb\xbf# BEGIN " + b"RSA PRIVATE KEY\n"
+            )
+
+        for rule in (1, 5):
+            report, code = evaluate_invariants(repo_root=str(tmp_path), rule_scope=rule)
+            assert code == 1
+            assert {entry["file"] for entry in report["violations"]} == {
+                str((directory / "sample.py").relative_to(tmp_path))
+                for directory in (sibling, source)
+            }
+
+            report, code = evaluate_invariants(repo_root=str(worktree), rule_scope=rule)
+            assert code == 1
+            assert [entry["file"] for entry in report["violations"]] == ["sample.py"]
+
     def test_static_sleep_detected_in_tests(self, tmp_path):
         tests_dir = tmp_path / "tests"
         tests_dir.mkdir()

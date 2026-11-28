@@ -41,6 +41,7 @@ def _parse_add_argument_call(
     node: ast.Call,
     module_constants: Dict[str, Any],
     module_dict_keys: Dict[str, List[Any]],
+    module_sequences: Dict[str, List[Any]],
 ) -> Optional[Tuple[str, Dict[str, Any]]]:
     """Extracts (canonical_arg_name, metadata) from an argparse add_argument AST Call."""
     arg_names = [
@@ -85,6 +86,16 @@ def _parse_add_argument_call(
                 choices_val = [
                     elt.value for elt in kw.value.elts if isinstance(elt, ast.Constant)
                 ]
+            elif isinstance(kw.value, ast.Name):
+                choices_val = module_sequences.get(kw.value.id)
+            elif (
+                isinstance(kw.value, ast.Call)
+                and isinstance(kw.value.func, ast.Name)
+                and kw.value.func.id == "list"
+                and len(kw.value.args) == 1
+                and isinstance(kw.value.args[0], ast.Name)
+            ):
+                choices_val = module_sequences.get(kw.value.args[0].id)
             elif (
                 isinstance(kw.value, ast.Call)
                 and isinstance(kw.value.func, ast.Name)
@@ -157,6 +168,7 @@ def extract_ast_subparsers(
 
     module_constants: Dict[str, Any] = {}
     module_dict_keys: Dict[str, List[Any]] = {}
+    module_sequences: Dict[str, List[Any]] = {}
     for stmt in tree.body:
         target_name = None
         val_node = None
@@ -169,6 +181,10 @@ def extract_ast_subparsers(
         if target_name and val_node is not None:
             if isinstance(val_node, ast.Constant):
                 module_constants[target_name] = val_node.value
+            elif isinstance(val_node, (ast.List, ast.Tuple)) and all(
+                isinstance(item, ast.Constant) for item in val_node.elts
+            ):
+                module_sequences[target_name] = [item.value for item in val_node.elts]
             elif isinstance(val_node, ast.Dict):
                 keys = [k.value for k in val_node.keys if isinstance(k, ast.Constant)]
                 if len(keys) == len(val_node.keys):
@@ -202,7 +218,7 @@ def extract_ast_subparsers(
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == "add_argument"
         ):
-            parsed = _parse_add_argument_call(node, module_constants, module_dict_keys)
+            parsed = _parse_add_argument_call(node, module_constants, module_dict_keys, module_sequences)
             if not parsed:
                 continue
             canonical, meta = parsed

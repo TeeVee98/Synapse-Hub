@@ -4672,6 +4672,640 @@
         "python3 tools/orchestration/workflow_cli.py debug --error TimeoutError --json",
         "python3 tools/orchestration/workflow_cli.py ship --dry-run --json"
       ]
+    },
+    "deep_research_engine": {
+      "path": "tools/context/deep_research_engine.py",
+      "command": "python3 tools/context/deep_research_engine.py",
+      "summary": "Build a cited offline research report from a JSON query and evidence chunks on stdin",
+      "args": {
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Print the research report as JSON"
+        }
+      }
+    },
+    "symbol_code_editor": {
+      "path": "tools/context/symbol_code_editor.py",
+      "command": "python3 tools/context/symbol_code_editor.py",
+      "summary": "Inspect Python symbol outlines and look up symbols in a repository",
+      "args": {
+        "--repo-root": {
+          "type": "string",
+          "required": false,
+          "help": "Repository root. Defaults to the current working directory."
+        }
+      },
+      "subcommands": {
+        "overview": {
+          "args": {
+            "--file": {
+              "type": "string",
+              "required": true
+            },
+            "--depth": {
+              "type": "integer",
+              "default": 2,
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        },
+        "find": {
+          "args": {
+            "--name-path": {
+              "type": "string",
+              "required": true
+            },
+            "--file": {
+              "type": "string",
+              "required": false
+            },
+            "--include-body": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        }
+      }
+    },
+    "task_graph_memory": {
+      "path": "tools/core/task_graph_memory.py",
+      "command": "python3 tools/core/task_graph_memory.py",
+      "summary": "Manage a persistent task dependency graph and export snapshots",
+      "args": {
+        "--db": {
+          "type": "string",
+          "default": ".synapse/task_graph.db",
+          "required": false,
+          "help": "Path to SQLite task graph database"
+        }
+      },
+      "subcommands": {
+        "add": {
+          "args": {
+            "--id": {
+              "type": "string",
+              "required": true
+            },
+            "--title": {
+              "type": "string",
+              "required": true
+            },
+            "--complexity": {
+              "type": "integer",
+              "default": 3,
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        },
+        "edge": {
+          "args": {
+            "--from": {
+              "type": "string",
+              "required": true
+            },
+            "--to": {
+              "type": "string",
+              "required": true
+            },
+            "--type": {
+              "type": "string",
+              "choices": [
+                "blocks",
+                "discovered_from",
+                "waits_for",
+                "related"
+              ],
+              "default": "blocks",
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        },
+        "ready": {
+          "args": {
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        },
+        "status": {
+          "args": {
+            "--id": {
+              "type": "string",
+              "required": true
+            },
+            "--state": {
+              "type": "string",
+              "choices": [
+                "open",
+                "in_progress",
+                "done",
+                "blocked",
+                "cancelled"
+              ],
+              "required": true
+            },
+            "--version": {
+              "type": "integer",
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        },
+        "snapshot": {
+          "args": {
+            "--out": {
+              "type": "string",
+              "default": ".synapse/task_graph_snapshot.jsonl",
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        }
+      }
+    },
+    "storm_knowledge_synthesizer": {
+      "path": "tools/design/storm_knowledge_synthesizer.py",
+      "command": "python3 -m tools.design.storm_knowledge_synthesizer",
+      "summary": "Synthesize a cited report from a JSON topic, sources, and outline on stdin",
+      "args": {
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Print the report and interview ledger as JSON"
+        }
+      }
+    },
+    "benchmark_decontaminator": {
+      "path": "tools/lint/benchmark_decontaminator.py",
+      "command": "python3 tools/lint/benchmark_decontaminator.py",
+      "summary": "Detect source and benchmark corpus overlap from JSON on stdin",
+      "args": {
+        "--ngram-size": {
+          "type": "integer",
+          "default": 8,
+          "required": false
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Print matches as JSON"
+        }
+      }
+    },
+    "llm_council_engine": {
+      "path": "tools/orchestration/llm_council_engine.py",
+      "command": "python3 tools/orchestration/llm_council_engine.py",
+      "summary": "Adjudicate offline candidate responses or combine planning observations",
+      "args": {},
+      "subcommands": {
+        "adjudicate": {
+          "args": {
+            "--candidates-file": {
+              "type": "string",
+              "required": true
+            },
+            "--min-passes": {
+              "type": "integer",
+              "default": 2,
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        },
+        "plansearch": {
+          "args": {
+            "--observation": {
+              "type": "array",
+              "required": true
+            },
+            "--max-pairs": {
+              "type": "integer",
+              "default": 6,
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        }
+      }
+    },
+    "peer_review_calibrator": {
+      "path": "tools/orchestration/peer_review_calibrator.py",
+      "command": "python3 tools/orchestration/peer_review_calibrator.py",
+      "summary": "Inspect prompt patterns and evaluate a proposed idea against the ADR archive",
+      "args": {
+        "--catalog": {
+          "type": "string",
+          "required": false,
+          "help": "Prompt patterns file. Defaults to tools/catalogs/prompt_patterns_catalog.json in the Hub checkout."
+        },
+        "--adr-dir": {
+          "type": "string",
+          "required": false,
+          "help": "ADR archive directory. Defaults to docs/adr in the Hub checkout."
+        },
+        "--idea-title": {
+          "type": "string",
+          "required": false
+        },
+        "--idea-summary": {
+          "type": "string",
+          "default": "",
+          "required": false
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Print catalog and optional novelty receipt as JSON"
+        }
+      }
+    },
+    "graph_of_thoughts": {
+      "path": "tools/reasoning/graph_of_thoughts.py",
+      "command": "python3 tools/reasoning/graph_of_thoughts.py",
+      "summary": "Analyze a user-supplied story and aggregate its highest-ranked reasoning branches",
+      "args": {
+        "--story": {
+          "type": "string",
+          "required": true,
+          "help": "Story or problem statement to analyze"
+        },
+        "--top-k": {
+          "type": "integer",
+          "default": 2,
+          "required": false,
+          "help": "Top branches to aggregate"
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false
+        }
+      }
+    },
+    "rlvr_trace_grader": {
+      "path": "tools/reasoning/rlvr_trace_grader.py",
+      "command": "python3 tools/reasoning/rlvr_trace_grader.py",
+      "summary": "Grade a reasoning trace read from stdin against an optional expected answer",
+      "args": {
+        "--expected-answer": {
+          "type": "string",
+          "required": false
+        },
+        "--max-length": {
+          "type": "integer",
+          "default": 1024,
+          "required": false
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Print the grade as JSON"
+        }
+      }
+    },
+    "sequential_thinking_engine": {
+      "path": "tools/reasoning/sequential_thinking_engine.py",
+      "command": "python3 tools/reasoning/sequential_thinking_engine.py",
+      "summary": "Record a reasoning step, evaluate a debug checkpoint, or prune candidate branches",
+      "args": {},
+      "subcommands": {
+        "think": {
+          "args": {
+            "--session": {
+              "type": "string",
+              "default": "default",
+              "required": false
+            },
+            "--thought": {
+              "type": "string",
+              "required": true
+            },
+            "--number": {
+              "type": "integer",
+              "default": 1,
+              "required": false
+            },
+            "--total": {
+              "type": "integer",
+              "default": 1,
+              "required": false
+            },
+            "--branch-id": {
+              "type": "string",
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        },
+        "ulysses": {
+          "args": {
+            "--session": {
+              "type": "string",
+              "default": "default",
+              "required": false
+            },
+            "--iteration": {
+              "type": "integer",
+              "default": 1,
+              "required": false
+            },
+            "--max-iterations": {
+              "type": "integer",
+              "default": 2,
+              "required": false
+            },
+            "--elapsed": {
+              "type": "number",
+              "default": 0.0,
+              "required": false
+            },
+            "--budget": {
+              "type": "number",
+              "default": 180.0,
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        },
+        "beam": {
+          "args": {
+            "--candidates-json": {
+              "type": "string",
+              "required": true
+            },
+            "--width": {
+              "type": "integer",
+              "default": 2,
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        }
+      }
+    },
+    "structured_reasoning_engine": {
+      "path": "tools/reasoning/structured_reasoning_engine.py",
+      "command": "python3 tools/reasoning/structured_reasoning_engine.py",
+      "summary": "Challenge a claim, check confidence transitions, or select elicitation methods",
+      "args": {},
+      "subcommands": {
+        "challenge": {
+          "args": {
+            "--claim": {
+              "type": "string",
+              "required": true
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        },
+        "confidence": {
+          "args": {
+            "--prev": {
+              "type": "string",
+              "choices": [
+                "exploring",
+                "low",
+                "medium",
+                "high",
+                "very_high",
+                "almost_certain",
+                "certain"
+              ],
+              "required": true
+            },
+            "--next": {
+              "type": "string",
+              "choices": [
+                "exploring",
+                "low",
+                "medium",
+                "high",
+                "very_high",
+                "almost_certain",
+                "certain"
+              ],
+              "required": true
+            },
+            "--evidence": {
+              "type": "integer",
+              "default": 0,
+              "required": false
+            },
+            "--unknowns": {
+              "type": "integer",
+              "default": 0,
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        },
+        "elicit": {
+          "args": {
+            "--direction": {
+              "type": "string",
+              "choices": [
+                "wrong",
+                "missing",
+                "premise",
+                "future",
+                "other-side",
+                "simplify"
+              ],
+              "required": false
+            },
+            "--tier": {
+              "type": "string",
+              "choices": [
+                "core",
+                "more"
+              ],
+              "default": "core",
+              "required": false
+            },
+            "--count": {
+              "type": "integer",
+              "default": 3,
+              "required": false
+            },
+            "--spread": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            },
+            "--all": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        }
+      }
+    },
+    "temporal_context_graph": {
+      "path": "tools/reasoning/temporal_context_graph.py",
+      "command": "python3 tools/reasoning/temporal_context_graph.py",
+      "summary": "Ingest, query, and summarize facts in a persistent point-in-time context graph",
+      "args": {
+        "--db-path": {
+          "type": "string",
+          "default": ".synapse/temporal_context_graph.db",
+          "required": false,
+          "help": "SQLite DB path"
+        }
+      },
+      "subcommands": {
+        "add-episode": {
+          "args": {
+            "--source": {
+              "type": "string",
+              "required": true
+            },
+            "--content": {
+              "type": "string",
+              "required": true
+            },
+            "--reference-time": {
+              "type": "string",
+              "required": true
+            },
+            "--facts-json": {
+              "type": "string",
+              "default": "[]",
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        },
+        "query": {
+          "args": {
+            "--query": {
+              "type": "string",
+              "default": "",
+              "required": false
+            },
+            "--as-of": {
+              "type": "string",
+              "required": false
+            },
+            "--mode": {
+              "type": "string",
+              "choices": [
+                "local",
+                "global",
+                "hybrid"
+              ],
+              "default": "hybrid",
+              "required": false
+            },
+            "--limit": {
+              "type": "integer",
+              "default": 20,
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        },
+        "communities": {
+          "args": {
+            "--as-of": {
+              "type": "string",
+              "required": false
+            },
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        },
+        "stats": {
+          "args": {
+            "--json": {
+              "type": "boolean",
+              "default": false,
+              "required": false
+            }
+          }
+        }
+      }
     }
   },
   "excluded_internal_tools": {
@@ -4692,6 +5326,10 @@
       "classification": "internal_helper"
     },
     "tools/context/high_density_encoder.py": {
+      "category": "context",
+      "classification": "internal_helper"
+    },
+    "tools/context/history_processor_pipeline.py": {
       "category": "context",
       "classification": "internal_helper"
     },
@@ -5083,6 +5721,14 @@
       "category": "orchestration",
       "classification": "internal_helper"
     },
+    "tools/orchestration/self_improve_harness.py": {
+      "category": "orchestration",
+      "classification": "internal_helper"
+    },
+    "tools/orchestration/sop_workflow_runtime.py": {
+      "category": "orchestration",
+      "classification": "internal_helper"
+    },
     "tools/orchestration/swe_qa_aci.py": {
       "category": "orchestration",
       "classification": "internal_helper"
@@ -5189,6 +5835,10 @@
     },
     "tools/report/trend_analytics.py": {
       "category": "report",
+      "classification": "internal_helper"
+    },
+    "tools/runtime/code_action_executor.py": {
+      "category": "runtime",
       "classification": "internal_helper"
     },
     "tools/security/asvs_auditor.py": {

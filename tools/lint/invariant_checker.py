@@ -19,7 +19,7 @@ import json
 import os
 import re
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -36,13 +36,22 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 
+def _walk_checkout(repo_root: str, ignored_dirs: set[str]) -> Iterator[Tuple[str, List[str]]]:
+    """Walk one checkout and prune the directory that holds separate managed worktrees."""
+    synapse_dir = os.path.join(repo_root, ".synapse")
+    for root, dirs, files in os.walk(repo_root):
+        dirs[:] = [d for d in dirs if d not in ignored_dirs and not d.startswith(".sandbox")]
+        if root == synapse_dir and "worktrees" in dirs:
+            dirs.remove("worktrees")
+        yield root, files
+
+
 def check_rule_1_utf8(repo_root: str) -> List[Dict[str, Any]]:
     """Invariant 1: Zero BOM bytes across repo files."""
     violations: List[Dict[str, Any]] = []
     bom = b"\xef\xbb\xbf"
     ignored_dirs = {".git", ".mypy_cache", ".pytest_cache", ".ruff_cache", "node_modules", "reference_repos", "allure-report"}
-    for root, dirs, files in os.walk(repo_root):
-        dirs[:] = [d for d in dirs if d not in ignored_dirs and not d.startswith(".sandbox")]
+    for root, files in _walk_checkout(repo_root, ignored_dirs):
         for f in files:
             if f.endswith((".py", ".ts", ".js", ".json", ".md", ".groovy", ".yaml", ".yml")):
                 p = os.path.join(root, f)
@@ -158,8 +167,7 @@ def check_rule_5_credentials(repo_root: str) -> List[Dict[str, Any]]:
         "tests/test_git_pre_commit_guard.py",
         "tools/core/author_integrity.py",
     }
-    for root, dirs, files in os.walk(repo_root):
-        dirs[:] = [d for d in dirs if d not in ignored_dirs and not d.startswith(".sandbox")]
+    for root, files in _walk_checkout(repo_root, ignored_dirs):
         for f in files:
             if f.endswith((".py", ".ts", ".json", ".md", ".env", ".yaml", ".yml")):
                 p = os.path.join(root, f)
