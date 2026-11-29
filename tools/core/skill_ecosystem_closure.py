@@ -13,7 +13,7 @@ from typing import Dict, Tuple
 
 from tools.core.skill_canonical_digest import validate_lockfile_integrity
 from tools.core.skillspector import scan_skills_catalog
-from tools.lint.validate_skills_schema import _validate_domain_skill_links, _validate_workflow_links
+from tools.lint.lint_ai_docs import check_markdown_relative_links
 
 
 @dataclass(frozen=True)
@@ -72,8 +72,8 @@ def verify_skill_ecosystem_closure(repo_root: str, expected_domains: Tuple[str, 
     if set(routes) != set(paths).union(p.parent.name for p in workflows) or len(routes) != len(set(routes)):
         raise ValueError("Registered routes disagree with installed skills and workflows")
 
-    errors = sum(len(_validate_domain_skill_links(p.parent, root, p.read_text(encoding="utf-8"))) for p in skills)
-    errors += sum(len(_validate_workflow_links(p, p.parent, root, p.read_text(encoding="utf-8"))) for p in workflows)
+    documents = [p.relative_to(root).as_posix() for p in skills + workflows]
+    broken_links = check_markdown_relative_links(str(root), documents)
     locked, _ = validate_lockfile_integrity(str(root), enforce_content_hash=True)
     removed = tuple(sorted(_RETIRED.difference(paths)))
     added = tuple(sorted(_ADDED.intersection(paths)))
@@ -82,6 +82,6 @@ def verify_skill_ecosystem_closure(repo_root: str, expected_domains: Tuple[str, 
     return SkillRemediationSyncDTO(
         indexed_skill_count=len(paths), registered_route_count=len(routes),
         deleted_skill_ids=removed, created_skill_ids=added, lockfile_verified=locked,
-        broken_links_count=errors, sk_risk_score=scan_skills_catalog(root).risk_score,
+        broken_links_count=len(broken_links), sk_risk_score=scan_skills_catalog(root).risk_score,
         catalog_deltas=deltas,
     )
