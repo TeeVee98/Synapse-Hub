@@ -53,9 +53,14 @@ flowchart LR
 
 2. **Pre-Commit Surgical Editing (`surgical-edit`):**
    - Validates that target chunks exist uniquely in the file.
-   - Runs pre-commit AST syntax validation (Python `ast.parse` and bracket balance).
+   - Runs **tiered pre-commit syntax verification** reporting explicit `syntax_check_level` and `ast_validation` codes:
+     - `.py`: Python `ast.parse` (`syntax_check_level: "ast_parser"`, `ast_validation: "SYNTAX_VALID"` / `"SYNTAX_INVALID"`).
+     - `.json`: JSON parser `json.loads` (`syntax_check_level: "json_parser"`, `ast_validation: "SYNTAX_VALID"` / `"SYNTAX_INVALID"`).
+     - `.js` / `.mjs` / `.cjs`: `node --check` on a unique temp file with a 5s timeout when Node is available (`syntax_check_level: "node_check"`, rejects invalid syntax such as `const = 1;`).
+     - `.ts` / `.tsx` / `.groovy` / `.java` (or `.js` when Node is absent): bracket balance only (`syntax_check_level: "bracket_balance_only"`, `ast_validation: "BRACKET_BALANCE_ONLY"` — never emits `"SYNTAX_VALID"` from delimiter balancing alone; run `tsc --noEmit` / project compiler for full TypeScript type/syntax guarantees).
    - Enforces **Clean POM**: strictly rejects raw XPath / CSS selectors if editing test scripts (`tests/`, `Scripts/`).
    - Guarantees 100% UTF-8 No BOM across all file writes.
+   - See [`examples/surgical_code_window_walkthrough.md`](examples/surgical_code_window_walkthrough.md) for a step-by-step windowing and surgical-edit walkthrough.
 
 3. **Distilled Execution (`run-distilled`):**
    - Intercepts test runner stdout/stderr and extracts the head 25 lines and tail 25 lines.

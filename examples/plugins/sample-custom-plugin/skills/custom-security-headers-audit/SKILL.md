@@ -1,6 +1,6 @@
 ---
 name: custom-security-headers-audit
-description: Audits web endpoints for mandatory HTTP security headers (CSP, HSTS, X-Content-Type-Options) with compliance grading.
+description: Audits a JSON map of HTTP response headers for presence and non-empty values across 5 mandatory security headers (HSTS, X-Content-Type-Options, X-Frame-Options, CSP, Referrer-Policy).
 version: 1.0.0
 category: verification_and_resilience
 ---
@@ -8,22 +8,23 @@ category: verification_and_resilience
 # Custom Security Headers Audit Skill
 
 ## Overview
-Evaluates target web applications and API gateways against OWASP ASVS v4.0 Section 14 (Configuration) security header requirements.
+Audits a local JSON fixture of captured HTTP response headers against 5 mandatory OWASP ASVS security headers and fails closed when the input file is missing or unreadable.
 
 ## Key Capabilities
-- Evaluates Content-Security-Policy (CSP) strength.
-- Verifies Strict-Transport-Security (HSTS) with preloading.
-- Asserts presence of `X-Content-Type-Options: nosniff`.
-- Asserts presence of `X-Frame-Options: DENY` or `SAMEORIGIN`.
-- Checks Referrer-Policy and Permissions-Policy.
+- Checks presence and non-empty string values for 5 headers: `Strict-Transport-Security`, `X-Content-Type-Options`, `X-Frame-Options`, `Content-Security-Policy`, and `Referrer-Policy`.
+- Flags absent headers as `MISSING` and blank/whitespace values as `EMPTY_VALUE`.
+- Fails closed with exit code `2` and `status: "INPUT_ERROR"` on stderr when `--headers` is missing, unreadable, or invalid JSON (zero mock fallback).
 
 ## Usage
-Execute the bundled audit tool against an endpoint or mock response headers:
+Execute the bundled audit tool from the plugin root directory against a captured headers JSON fixture:
 
+<!-- classification: illustrative -->
 ```bash
-python tools/custom_security_headers.py --headers examples/audit_fixture.json --report report.json
+python3 tools/custom_security_headers.py \
+  --headers skills/custom-security-headers-audit/examples/audit_fixture.json \
+  --report report.json
 ```
 
 ## Evidence & Verification
-- Emits structured JSON and Markdown audit reports with CVSS severity rankings.
-- Zero external runtime dependencies (relies purely on standard library).
+- Emits a structured JSON audit report (`score`, `status`, `missing_headers`, `empty_value_headers`, `fixture_source`, `findings`) with rule severity labels (`HIGH`, `MEDIUM`, `LOW`).
+- Zero external runtime dependencies (relies purely on the Python standard library).

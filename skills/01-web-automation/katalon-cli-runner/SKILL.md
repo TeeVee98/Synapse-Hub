@@ -67,22 +67,46 @@ print('[PASS] Pre-flight passed: 100% UTF-8 No BOM')
 ### License Recovery & Process Cleanup
 
 1. **License Expiration Handling:** When `License quota exceeded` occurs, halt batch retries immediately and switch to Playwright live validation or local GUI.
-2. **Zombie Chromedriver & Java Process Termination:**
+2. **Run-Scoped Process Group & PID Tree Termination (Safe for Concurrent CI Agents):**
+   - Never run unscoped host-wide kills (such as host-wide `pkill` by process name or unfiltered `Stop-Process`), which can terminate sibling CI jobs sharing the same host.
+   - Always launch Katalon in an isolated process group or tracked child process tree and clean up strictly that run's PGID/PID on exit, error, or timeout:
 <!-- classification: illustrative -->
 ```powershell
-   # Windows process cleanup
-   Get-Process -Name "chromedriver", "katalon" -ErrorAction SilentlyContinue | Stop-Process -Force
+   # Windows: Track run-owned child PID and terminate only its process tree in a finally block
+   $proc = Start-Process -FilePath "katalonc" -ArgumentList @("-noSplash", "-runMode=console", "-projectPath=$PWD\project.prj") -PassThru -NoNewWindow
+   try {
+       $proc.WaitForExit()
+   } finally {
+       if ($proc -and -not $proc.HasExited) {
+           taskkill /PID $proc.Id /T /F
+       }
+   }
 ```
 <!-- classification: illustrative -->
 ```bash
-   # Unix process cleanup
-   pkill -f chromedriver || true
-   pkill -f katalon || true
+   # POSIX (macOS/Linux): Launch Katalon in a dedicated process group and clean up only -$PGID on EXIT/INT/TERM
+   setsid katalonc -noSplash -runMode=console \
+     -projectPath="$(pwd)/project.prj" \
+     -retry=0 \
+     -testSuitePath="Test Suites/TS_SmokeTest" \
+     -browserType="Chrome (headless)" \
+     -executionProfile="default" \
+     -apiKey="$KATALON_API_KEY" &
+   KATALON_PGID=$!
+   cleanup_katalon_run() {
+     kill -- -$KATALON_PGID 2>/dev/null || true
+     wait "$KATALON_PGID" 2>/dev/null || true
+     kill -KILL -- -$KATALON_PGID 2>/dev/null || true
+   }
+   trap cleanup_katalon_run EXIT INT TERM
+   wait "$KATALON_PGID"
 ```
 
 ---
 
 ### Standard Headless Execution Commands
+
+For the full catalog of KRE CLI flags, Gradle wrappers, and execution profile overrides, see [`references/runner_commands.md`](references/runner_commands.md). For Groovy Keyword structure and Katalon API signatures used inside suites, consult [`references/groovy-patterns.md`](references/groovy-patterns.md) and [`references/katalon-api.md`](references/katalon-api.md).
 
 <!-- classification: illustrative -->
 ```bash
@@ -142,7 +166,7 @@ katalonc -noSplash -runMode=console \
 
 1. Katalon execution command builds with valid CLI parameters and dynamic retry count.
 2. Pre-flight environment validation confirms binary and license availability.
-3. Process cleanup traps terminate hanging child processes on exit.
+3. Run-scoped process cleanup traps terminate only the current run's PGID/PID tree on exit, error, or timeout without impacting sibling jobs.
 
 ---
 

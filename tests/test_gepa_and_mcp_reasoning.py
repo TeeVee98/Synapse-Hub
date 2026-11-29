@@ -196,3 +196,77 @@ def test_gepa_cli_json_flags() -> None:
     data = json.loads(res.stdout)
     assert data["status"] == "PASS"
     assert "mutated_instruction" in data
+
+
+def test_m4_assertion_optimizer_tune_cmd_and_example_alignment(capsys, monkeypatch) -> None:
+    """Positive, Boundary & CLI: assertion_optimizer.run_tune_cmd reads real MIPRO keys; example matches --trials 20."""
+    import argparse
+    from tools.heal import assertion_optimizer
+
+    # Human-readable stdout mode
+    args_text = argparse.Namespace(trials=5, json=False)
+    rc_text = assertion_optimizer.run_tune_cmd(args_text)
+    out_text = capsys.readouterr().out
+    assert rc_text == 0
+    assert "Heuristic Screening Score: 96.0%" in out_text
+    assert "UNMEASURED" in out_text
+    assert "SCREENED_ONLY" in out_text
+    assert "Few-Shot Demos           : 3" in out_text
+    inst_lines = [line for line in out_text.splitlines() if line.startswith("Instruction")]
+    assert inst_lines and len(inst_lines[0].split(":", 1)[1].strip()) > 10
+
+    # JSON mode
+    args_json = argparse.Namespace(trials=5, json=True)
+    rc_json = assertion_optimizer.run_tune_cmd(args_json)
+    payload = json.loads(capsys.readouterr().out)
+    assert rc_json == 0
+    assert payload["heuristic_screening_score"] > 0.0
+    assert payload["mutation_status"] == "UNMEASURED"
+    assert payload["compiled_prompt"]["instruction"].strip() != ""
+    assert len(payload["compiled_prompt"]["demonstrations"]) >= 1
+
+    # Boundary: null compiled_prompt, null score, and null demonstrations fall back safely without crash
+    class _NullTuner:
+        def compile_module(self, signature_name: str, trials: int = 20):
+            return {
+                "heuristic_screening_score": None,
+                "mutation_status": "UNMEASURED",
+                "certification": "SCREENED_ONLY",
+                "compiled_prompt": None,
+            }
+
+    monkeypatch.setattr(assertion_optimizer.mipro_assertion_tuner, "MiproAssertionTuner", _NullTuner)
+    assert assertion_optimizer.run_tune_cmd(argparse.Namespace(trials=1, json=False)) == 0
+    null_out = capsys.readouterr().out
+    assert "Heuristic Screening Score: 0.0%" in null_out
+    assert "Few-Shot Demos           : 0" in null_out
+
+    class _NoneDemosTuner:
+        def compile_module(self, signature_name: str, trials: int = 20):
+            return {
+                "heuristic_screening_score": 0.5,
+                "mutation_status": "UNMEASURED",
+                "certification": "SCREENED_ONLY",
+                "compiled_prompt": {"instruction": "Verify status", "demonstrations": None},
+            }
+
+    monkeypatch.setattr(assertion_optimizer.mipro_assertion_tuner, "MiproAssertionTuner", _NoneDemosTuner)
+    assert assertion_optimizer.run_tune_cmd(argparse.Namespace(trials=1, json=False)) == 0
+    half_out = capsys.readouterr().out
+    assert "Heuristic Screening Score: 50.0%" in half_out
+    assert "Few-Shot Demos           : 0" in half_out
+
+    # Example doc alignment with default --trials 20 and illustrative labeling
+    example_doc = (
+        Path(__file__).resolve().parents[1]
+        / "skills"
+        / "11-ai-and-prompting"
+        / "mipro-prompt-compiler"
+        / "examples"
+        / "dspy_assertion_optimizer_case.md"
+    )
+    doc_text = example_doc.read_text(encoding="utf-8")
+    assert "--trials 20" in doc_text
+    assert "Trial 22" not in doc_text
+    assert "illustrative" in doc_text.lower()
+    assert "SCREENED_ONLY" in doc_text

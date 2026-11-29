@@ -39,7 +39,7 @@ import json
 import time
 import argparse
 from dataclasses import asdict, dataclass
-from typing import Dict, Any, List, Optional, Sequence, Tuple
+from typing import Dict, Any, List, Literal, Optional, Sequence, Tuple
 
 # Enforce UTF-8 stdout encoding
 if hasattr(sys.stdout, 'reconfigure'):
@@ -48,6 +48,19 @@ if hasattr(sys.stdout, 'reconfigure'):
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
+
+
+@dataclass(frozen=True)
+class MiproCompileReceiptDTO:
+    status: Literal["PASS", "FAIL"]
+    module: str
+    measurement_kind: Literal["heuristic_screening", "live_mutation"]
+    heuristic_screening_score: float
+    applicable_mutants: int
+    killed_mutants: int
+    mutation_score: Optional[float]
+    mutation_status: Literal["MEASURED", "UNMEASURED"]
+    certification: Literal["APPROVED", "SCREENED_ONLY", "REJECTED"]
 
 
 CANDIDATE_INSTRUCTIONS = [
@@ -107,46 +120,85 @@ class MiproAssertionTuner:
 
     def evaluate_with_mutator(self, target_file: str, instruction: str) -> Dict[str, Any]:
         """
-        Directly connects to tools/lint/micro_mutator.py, using AST mutation score
-        (threshold >= 80%) as an objective mathematical loss metric.
+        Directly connects to tools/lint/micro_mutator.py, using real AST mutation score
+        (threshold >= 80%, applicable_mutants > 0) as a fail-closed objective metric.
         """
         analyze_file: Any = None
+        evaluate_target_fn: Any = None
         try:
             import tools.lint.micro_mutator as _mm
             analyze_file = getattr(_mm, "analyze_file", None)
+            evaluate_target_fn = getattr(_mm, "evaluate_target", None)
         except ImportError:
             try:
                 import lint.micro_mutator as _mm_local  # type: ignore[import-not-found]
                 analyze_file = getattr(_mm_local, "analyze_file", None)
+                evaluate_target_fn = getattr(_mm_local, "evaluate_target", None)
             except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
                 analyze_file = None
+                evaluate_target_fn = None
 
         resolved = os.path.join(self.repo_root, target_file) if not os.path.isabs(target_file) else target_file
-        if analyze_file and os.path.exists(resolved):
-            mutants = analyze_file(resolved)
-            total = len(mutants)
-            caught = sum(1 for m in mutants if m.get("caught", False))
-            score = round((caught / total) if total > 0 else 0.85, 3)
+        if (analyze_file or evaluate_target_fn) and os.path.exists(resolved):
+            if analyze_file:
+                mutants = analyze_file(resolved)
+                total = len(mutants)
+                caught = sum(1 for m in mutants if m.get("caught", False))
+            else:
+                eval_rep = evaluate_target_fn(resolved)
+                total = int(eval_rep.get("total_mutants", 0) or 0)
+                caught = int(eval_rep.get("killed_mutants", 0) or 0)
+            if total == 0:
+                return {
+                    "status": "FAIL",
+                    "target_file": target_file,
+                    "measurement_kind": "live_mutation",
+                    "applicable_mutants": 0,
+                    "killed_mutants": 0,
+                    "total_mutants": 0,
+                    "caught_mutants": 0,
+                    "mutation_score": None,
+                    "mutation_status": "UNMEASURED",
+                    "certification": "REJECTED",
+                    "instruction": instruction,
+                    "error": "Zero applicable mutants generated; mutation score is UNMEASURED.",
+                }
+            score = round(caught / total, 3)
+            passed = score >= 0.80
             return {
-                "status": "PASS" if score >= 0.80 else "FAIL",
+                "status": "PASS" if passed else "FAIL",
                 "target_file": target_file,
+                "measurement_kind": "live_mutation",
+                "applicable_mutants": total,
+                "killed_mutants": caught,
                 "total_mutants": total,
                 "caught_mutants": caught,
                 "mutation_score": score,
-                "instruction": instruction
+                "mutation_status": "MEASURED",
+                "certification": "APPROVED" if passed else "REJECTED",
+                "instruction": instruction,
             }
-        else:
-            score, tokens = self.evaluate_candidate(instruction, DEFAULT_FEW_SHOT_POOL[:2])
-            return {
-                "status": "PASS" if score >= 0.80 else "FAIL",
-                "target_file": target_file,
-                "mutation_score": score,
-                "instruction": instruction
-            }
+
+        screening_score, _tokens = self.evaluate_candidate(instruction, DEFAULT_FEW_SHOT_POOL[:2])
+        return {
+            "status": "FAIL",
+            "target_file": target_file,
+            "measurement_kind": "heuristic_screening",
+            "heuristic_screening_score": screening_score,
+            "applicable_mutants": 0,
+            "killed_mutants": 0,
+            "total_mutants": 0,
+            "caught_mutants": 0,
+            "mutation_score": None,
+            "mutation_status": "UNMEASURED",
+            "certification": "SCREENED_ONLY",
+            "instruction": instruction,
+            "error": f"Target file or micro_mutator unavailable ({target_file}); mutation score UNMEASURED.",
+        }
 
     def compile_module(self, signature_name: str, trials: int = 20,
                        out_module: Optional[str] = None) -> Dict[str, Any]:
-        """Runs iterative search over instruction and demonstration configurations."""
+        """Runs iterative offline heuristic screening over instruction and demonstration configurations."""
         start_time = time.time()
         best_trial = None
         best_score = 0.0
@@ -163,11 +215,11 @@ class MiproAssertionTuner:
 
             trial_logs.append({
                 "trial": t_idx,
-                "score": score,
+                "heuristic_screening_score": score,
                 "tokens": tokens
             })
 
-            # Objective: Maximize score; if tied, minimize token footprint
+            # Objective: Maximize heuristic screening score; if tied, minimize token footprint
             if score > best_score or (score == best_score and tokens < best_tokens):
                 best_score = score
                 best_tokens = tokens
@@ -184,10 +236,16 @@ class MiproAssertionTuner:
         compiled_doc = {
             "status": "PASS",
             "module": signature_name,
+            "measurement_kind": "heuristic_screening",
             "optimization_trials": trials,
             "best_trial_id": best_trial,
-            "baseline_mutation_score": baseline_score,
-            "optimized_mutation_score": best_score,
+            "baseline_screening_score": baseline_score,
+            "heuristic_screening_score": best_score,
+            "applicable_mutants": 0,
+            "killed_mutants": 0,
+            "mutation_score": None,
+            "mutation_status": "UNMEASURED",
+            "certification": "SCREENED_ONLY",
             "estimated_token_footprint": best_tokens,
             "token_reduction_percent": max(0.0, token_reduction_pct),
             "compiled_prompt": best_config,
@@ -204,7 +262,7 @@ class MiproAssertionTuner:
         return compiled_doc
 
     def evaluate(self, module_path: str) -> Dict[str, Any]:
-        """Evaluates a compiled module on a verification testset."""
+        """Evaluates a compiled module; refuses APPROVED unless live mutation score is MEASURED with applicable_mutants > 0."""
         resolved = os.path.join(self.repo_root, module_path) if not os.path.isabs(module_path) else module_path
         if not os.path.exists(resolved):
             return {"status": "FAIL", "error": f"Compiled module file not found: {module_path}"}
@@ -215,15 +273,45 @@ class MiproAssertionTuner:
         except Exception as e:
             return {"status": "FAIL", "error": str(e)}
 
-        score = data.get("optimized_mutation_score", 0.0)
-        passed = score >= 0.85
+        module_name = data.get("module", "unknown")
+        measurement_kind = data.get("measurement_kind", "heuristic_screening")
+        heuristic_score = data.get("heuristic_screening_score")
+        applicable_mutants = int(data.get("applicable_mutants", 0) or 0)
+        killed_mutants = int(data.get("killed_mutants", 0) or 0)
+        mutation_status = data.get("mutation_status", "UNMEASURED")
+        mutation_score = data.get("mutation_score")
 
+        if (
+            mutation_status != "MEASURED"
+            or applicable_mutants <= 0
+            or not isinstance(mutation_score, (int, float))
+        ):
+            return {
+                "status": "FAIL",
+                "module": module_name,
+                "measurement_kind": measurement_kind,
+                "heuristic_screening_score": heuristic_score,
+                "applicable_mutants": applicable_mutants,
+                "killed_mutants": killed_mutants,
+                "mutation_score": None,
+                "mutation_status": "UNMEASURED",
+                "min_target_score": 0.85,
+                "certification": "SCREENED_ONLY",
+                "error": "Module only has offline heuristic screening; run live mutation verification (applicable_mutants > 0) before APPROVED.",
+            }
+
+        passed = float(mutation_score) >= 0.85
         return {
             "status": "PASS" if passed else "FAIL",
-            "module": data.get("module", "unknown"),
-            "mutation_score": score,
+            "module": module_name,
+            "measurement_kind": "live_mutation",
+            "heuristic_screening_score": heuristic_score,
+            "applicable_mutants": applicable_mutants,
+            "killed_mutants": killed_mutants,
+            "mutation_score": round(float(mutation_score), 3),
+            "mutation_status": "MEASURED",
             "min_target_score": 0.85,
-            "certification": "APPROVED" if passed else "REJECTED"
+            "certification": "APPROVED" if passed else "REJECTED",
         }
 
 

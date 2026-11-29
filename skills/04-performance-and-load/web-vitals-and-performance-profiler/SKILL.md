@@ -82,34 +82,60 @@ test('audit navigation timing level 2 and ttfb on dashboard', async ({ page }) =
 });
 ```
 
-### Pattern B: Measuring Interaction to Next Paint (INP) via PerformanceObserver
+### Pattern B: Measuring Lab Interaction Latency (INP Proxy) via PerformanceObserver
 <!-- classification: illustrative -->
 ```typescript
-test('audit interaction to next paint (INP) on button click', async ({ page, checkoutPage }) => {
+test('audit lab interaction latency (INP proxy) on button click', async ({ page, checkoutPage }) => {
   await checkoutPage.open();
   await page.waitForLoadState('domcontentloaded');
 
-  // Inject W3C PerformanceObserver tracking event durations
+  // Inject W3C PerformanceObserver tracking observed event counts, interaction IDs, and max duration (null initially)
   await page.evaluate(() => {
-    (window as any).__maxEventDuration = 0;
+    (window as any).__labInpState = {
+      observedCount: 0,
+      interactionIds: [] as number[],
+      maxDuration: null as number | null,
+    };
     const observer = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        const duration = (entry as any).duration;
-        if (duration > (window as any).__maxEventDuration) {
-          (window as any).__maxEventDuration = duration;
+      const state = (window as any).__labInpState;
+      for (const entry of list.getEntries() as any[]) {
+        if (typeof entry.duration === 'number') {
+          state.observedCount += 1;
+          if (entry.interactionId) {
+            state.interactionIds.push(entry.interactionId);
+          }
+          if (state.maxDuration === null || entry.duration > state.maxDuration) {
+            state.maxDuration = entry.duration;
+          }
         }
       }
     });
     observer.observe({ type: 'event', buffered: true, durationThreshold: 16 } as any);
   });
 
-  // Perform realistic user interaction via Clean POM and await double animation frame paint
+  // Perform realistic user interaction via Clean POM and wait boundedly for at least one observed event entry
   await checkoutPage.submitOrder();
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.waitForFunction(
+    () => ((window as any).__labInpState?.observedCount ?? 0) > 0,
+    { timeout: 3000 }
+  ).catch(() => {});
 
-  const maxInp = await page.evaluate(() => (window as any).__maxEventDuration || 0);
-  console.log(`[CORE WEB VITALS] Measured INP: ${maxInp}ms`);
-  expect(maxInp).toBeLessThan(200); // Google/W3C INP budget <= 200ms
+  const inp = await page.evaluate(() => (window as any).__labInpState as {
+    observedCount: number;
+    interactionIds: number[];
+    maxDuration: number | null;
+  });
+
+  // Fail closed: zero observed entries MUST NOT default to 0ms and pass
+  if (!inp || inp.observedCount === 0 || inp.maxDuration === null) {
+    throw new Error('UNMEASURED_INP: PerformanceObserver captured 0 interaction entries (fail-closed)');
+  }
+
+  expect(inp.observedCount).toBeGreaterThan(0);
+  console.log(
+    `[LAB INTERACTION LATENCY] maxDuration=${inp.maxDuration}ms | samples=${inp.observedCount} | interactions=${inp.interactionIds.length} | method=PerformanceObserver(event)`
+  );
+  expect(inp.maxDuration).toBeLessThan(200); // Lab interaction latency budget <= 200ms
 });
 ```
 
@@ -178,8 +204,8 @@ Before reporting or acting on any performance delta (PR before/after, regression
 
 ## 4. Verification Points & DoD
 
-1. Performance measurements capture LCP, CLS, and INP against standard thresholds (Good, Needs Work, Poor).
-2. Network and CPU throttling profiles simulate realistic target user conditions.
+1. Performance measurements capture LCP, CLS, and lab interaction latency (INP proxy with `observedCount > 0`; fails closed with `UNMEASURED_INP` on zero entries).
+2. Network and CPU throttling profiles simulate realistic target user conditions and report measurement method + sample count.
 3. Performance telemetry logs specific DOM element culprits for LCP and CLS.
 
 ---

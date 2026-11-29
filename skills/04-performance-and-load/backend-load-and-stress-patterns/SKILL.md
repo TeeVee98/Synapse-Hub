@@ -72,14 +72,21 @@ synapse analyze-jtl results.jtl --warmup-sec 30 --cooldown-sec 10 --sla-p95 500 
 ### Option B: k6 Production Load Testing (with Kill-Switch & Arrival Rate)
 Execute high-concurrency production load tests with arrival-rate executors, user pooling, and automatic kill-switches.
 
+> **Required k6 Summary Export Configuration (`summaryTrendStats`):** k6 omits `p(99)` from `--summary-export` by default. Always pass `--summary-trend-stats="avg,min,med,max,p(90),p(95),p(99)"` (or configure `options.summaryTrendStats` in your k6 script). `tools/perf/k6_analyzer.py` fails closed (`Missing required percentile p(99) in k6 summary`, rendering `N/A (missing)` and exit code `1`) whenever a configured SLA threshold targets an omitted percentile instead of defaulting to `0.0 ms`.
+
 <!-- classification: illustrative -->
 ```bash
-# Execute k6 test suite with environment variables
-k6 run -e BASE_URL=http://localhost:8080 examples/perf-backend-suite/k6/k6_load_test.js
+# Execute k6 test suite with environment variables and explicit p(99) summaryTrendStats
+k6 run -e BASE_URL=http://localhost:8080 \
+  --summary-trend-stats="avg,min,med,max,p(90),p(95),p(99)" \
+  --summary-export=summary.json \
+  examples/perf-backend-suite/k6/k6_load_test.js
 
-# Run soak/endurance test and evaluate SLA gate
-k6 run --summary-export=summary.json examples/perf-backend-suite/k6/k6_soak_test.js
-python tools/perf/k6_analyzer.py summary.json --sla-p95 500 --max-error-rate 1.0
+# Run soak/endurance test and evaluate SLA gate (fail-closed on missing p(95)/p(99))
+k6 run --summary-trend-stats="avg,min,med,max,p(90),p(95),p(99)" \
+  --summary-export=summary.json \
+  examples/perf-backend-suite/k6/k6_soak_test.js
+python3 tools/perf/k6_analyzer.py summary.json --sla-p95 500 --sla-p99 1000 --max-error-rate 1.0
 ```
 
 👉 **Full Implementation Script:** Refer to [**k6 Load Testing Template (`references/k6_load_template.js`)**](references/k6_load_template.js) for arrival-rate scenarios, SLA thresholds (`P95 < 500ms`, `P99 < 1000ms`), and per-VU session isolation.

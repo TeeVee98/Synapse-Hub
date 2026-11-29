@@ -104,12 +104,19 @@ def run_tune_cmd(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
     else:
+        compiled = res.get("compiled_prompt") or {}
+        screening_score = float(res.get("heuristic_screening_score", 0.0) or 0.0)
+        mutation_status = res.get("mutation_status", "UNMEASURED")
+        certification = res.get("certification", "SCREENED_ONLY")
+        instruction = compiled.get("instruction", "")
+        demos = compiled.get("demonstrations") or []
         print("====================================================================")
         print("       BAYESIAN ASSERTION INSTRUCTION TUNING RESULTS")
         print("====================================================================")
-        print(f"Optimal Score: {res.get('best_score', 0):.2f}%")
-        print(f"Instruction  : {res.get('best_instruction', '')}")
-        print(f"Few-Shot Demos: {len(res.get('best_demonstrations', []))}")
+        print(f"Heuristic Screening Score: {screening_score * 100:.1f}%")
+        print(f"Mutation Status          : {mutation_status} ({certification})")
+        print(f"Instruction              : {instruction}")
+        print(f"Few-Shot Demos           : {len(demos)}")
         print("====================================================================")
     return 0
 

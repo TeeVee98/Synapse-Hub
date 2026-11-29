@@ -38,9 +38,12 @@ import sys
 import re
 import json
 import ast
+import shutil
 import subprocess
+import tempfile
 import argparse
-from typing import Dict, Any, Optional, Tuple
+from dataclasses import dataclass
+from typing import Dict, Any, Literal, Optional, Tuple
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -51,6 +54,14 @@ from tools.context.history_processor_pipeline import (
     HistoryTurn,
     SubmitReviewReceiptDTO,
 )
+
+
+@dataclass(frozen=True)
+class AciSyntaxVerdictDTO:
+    passed: bool
+    validation_level: Literal["ast_parser", "json_parser", "node_check", "bracket_balance_only"]
+    validation_code: Literal["SYNTAX_VALID", "SYNTAX_INVALID", "BRACKET_BALANCE_ONLY"]
+    detail: str
 
 # Enforce UTF-8 stdout encoding
 if hasattr(sys.stdout, 'reconfigure'):
@@ -114,7 +125,7 @@ class SweQaAci:
                 except json.JSONDecodeError as error:
                     syntax_valid = False
                     reasons.append(f"{name}: invalid JSON ({error})")
-            elif suffix in {".py", ".ts", ".js", ".tsx", ".jsx", ".groovy", ".java"}:
+            elif suffix in {".py", ".ts", ".js", ".mjs", ".cjs", ".tsx", ".jsx", ".groovy", ".java"}:
                 valid, message = self.validate_syntax(content, name)
                 if not valid:
                     syntax_valid = False
@@ -171,20 +182,12 @@ class SweQaAci:
         }
         return result
 
-    def validate_syntax(self, content: str, file_path: str) -> Tuple[bool, str]:
-        """Validates AST syntax based on file extension."""
-        ext = file_path.rsplit(".", 1)[-1].lower() if "." in file_path else ""
-        if ext == "py":
-            try:
-                ast.parse(content)
-                return True, "SYNTAX_VALID"
-            except SyntaxError as e:
-                return False, f"Python SyntaxError at line {e.lineno}: {e.msg}"
-
-        # Lightweight balance check for JS/TS/Groovy
+    @staticmethod
+    def _check_bracket_balance(content: str) -> Tuple[bool, str]:
+        """Lightweight balanced-delimiter verification (not a full language parser)."""
         brackets = {'(': ')', '{': '}', '[': ']'}
-        stack = []
-        in_string = False
+        closing = set(brackets.values())
+        stack: list[str] = []
         quote_char = ''
         escape = False
 
@@ -195,23 +198,92 @@ class SweQaAci:
             if char == '\\':
                 escape = True
                 continue
+            if quote_char:
+                if char == quote_char:
+                    quote_char = ''
+                continue
             if char in ("'", '"', '`'):
-                if not in_string:
-                    in_string = True
-                    quote_char = char
-                elif quote_char == char:
-                    in_string = False
-            elif not in_string:
-                if char in brackets:
-                    stack.append(brackets[char])
-                elif char in brackets.values():
-                    if not stack or stack.pop() != char:
-                        return False, f"Unbalanced bracket '{char}' detected"
+                quote_char = char
+                continue
+            if char in brackets:
+                stack.append(brackets[char])
+            elif char in closing and (not stack or stack.pop() != char):
+                return False, f"Unbalanced bracket '{char}' detected"
 
         if stack:
             return False, f"Unclosed bracket: expected '{stack[-1]}'"
 
-        return True, "SYNTAX_VALID"
+        return True, "BRACKET_BALANCE_ONLY"
+
+    @staticmethod
+    def _run_node_syntax_check(node_bin: str, content: str, ext: str) -> AciSyntaxVerdictDTO:
+        """Runs `node --check` on a unique temporary file with a 5s timeout."""
+        tmp_path: Optional[str] = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w", suffix=f".{ext}", delete=False, encoding="utf-8", newline="\n"
+            ) as tf:
+                tf.write(content)
+                tmp_path = tf.name
+            proc = subprocess.run(
+                [node_bin, "--check", tmp_path],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=5.0,
+            )
+            if proc.returncode == 0:
+                return AciSyntaxVerdictDTO(True, "node_check", "SYNTAX_VALID", "SYNTAX_VALID")
+            err_msg = (proc.stderr or proc.stdout or "node --check syntax error").strip()
+            first_line = err_msg.splitlines()[-1] if err_msg else "node --check failed"
+            return AciSyntaxVerdictDTO(False, "node_check", "SYNTAX_INVALID", first_line)
+        except subprocess.TimeoutExpired:
+            return AciSyntaxVerdictDTO(
+                False, "node_check", "SYNTAX_INVALID", "node --check timed out after 5.0s"
+            )
+        finally:
+            if tmp_path:
+                Path(tmp_path).unlink(missing_ok=True)
+
+    def validate_syntax_detailed(self, content: str, file_path: str) -> AciSyntaxVerdictDTO:
+        """Runs tiered syntax verification distinguishing real parsers from bracket balancing."""
+        ext = file_path.rsplit(".", 1)[-1].lower() if "." in file_path else ""
+        if ext == "py":
+            try:
+                ast.parse(content)
+                return AciSyntaxVerdictDTO(True, "ast_parser", "SYNTAX_VALID", "SYNTAX_VALID")
+            except SyntaxError as e:
+                return AciSyntaxVerdictDTO(
+                    False, "ast_parser", "SYNTAX_INVALID", f"Python SyntaxError at line {e.lineno}: {e.msg}"
+                )
+
+        if ext == "json":
+            try:
+                json.loads(content)
+                return AciSyntaxVerdictDTO(True, "json_parser", "SYNTAX_VALID", "SYNTAX_VALID")
+            except json.JSONDecodeError as e:
+                return AciSyntaxVerdictDTO(
+                    False, "json_parser", "SYNTAX_INVALID", f"JSONDecodeError at line {e.lineno}: {e.msg}"
+                )
+
+        if ext in ("js", "mjs", "cjs"):
+            node_bin = shutil.which("node")
+            if node_bin:
+                return self._run_node_syntax_check(node_bin, content, ext)
+
+        balanced, detail = self._check_bracket_balance(content)
+        if not balanced:
+            return AciSyntaxVerdictDTO(False, "bracket_balance_only", "SYNTAX_INVALID", detail)
+        return AciSyntaxVerdictDTO(True, "bracket_balance_only", "BRACKET_BALANCE_ONLY", "BRACKET_BALANCE_ONLY")
+
+    def validate_syntax(self, content: str, file_path: str) -> Tuple[bool, str]:
+        """Validates syntax based on file extension; never claims SYNTAX_VALID from bracket balancing."""
+        verdict = self.validate_syntax_detailed(content, file_path)
+        if verdict.passed:
+            return True, verdict.validation_code
+        return False, verdict.detail
 
     def check_clean_pom(self, file_path: str, replacement_chunk: str) -> Tuple[bool, str]:
         """Verifies Clean POM invariants: no raw selectors in test script files."""
@@ -285,14 +357,19 @@ class SweQaAci:
         new_content = norm_orig.replace(norm_target, norm_replacement, 1)
 
         # Pre-commit syntax validation
+        ast_validation_code = "SKIPPED"
+        syntax_check_level = "skipped"
         if validate_syntax:
-            syn_ok, syn_msg = self.validate_syntax(new_content, file_path)
-            if not syn_ok:
+            verdict = self.validate_syntax_detailed(new_content, file_path)
+            ast_validation_code = verdict.validation_code
+            syntax_check_level = verdict.validation_level
+            if not verdict.passed:
                 return {
                     "status": "FAIL",
                     "file": file_path,
-                    "error": f"Pre-commit AST syntax check failed: {syn_msg}",
-                    "ast_validation": "SYNTAX_INVALID"
+                    "error": f"Pre-commit syntax check failed ({verdict.validation_level}): {verdict.detail}",
+                    "ast_validation": verdict.validation_code,
+                    "syntax_check_level": verdict.validation_level,
                 }
 
         # Write back cleanly with 100% UTF-8 No BOM
@@ -311,7 +388,8 @@ class SweQaAci:
                 "start": start_line,
                 "end": end_line
             },
-            "ast_validation": "SYNTAX_VALID",
+            "ast_validation": ast_validation_code,
+            "syntax_check_level": syntax_check_level,
             "utf8_nobom_verified": True,
             "clean_pom_verified": True,
             "diff_summary": diff_summary

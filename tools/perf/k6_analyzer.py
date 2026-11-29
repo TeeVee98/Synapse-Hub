@@ -31,7 +31,28 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 import json
 import math
 import argparse
+from dataclasses import dataclass
 from typing import Dict, List, Any, Optional, Tuple
+
+
+@dataclass(frozen=True)
+class K6LatencyMetricsDTO:
+    total_requests: int
+    failed_requests: int
+    error_rate_pct: float
+    latency_avg: Optional[float]
+    latency_med: Optional[float]
+    latency_p90: Optional[float]
+    latency_p95: Optional[float]
+    latency_p99: Optional[float]
+    missing_metrics: Tuple[str, ...]
+
+
+def _fmt_ms(value: Optional[float]) -> str:
+    """Formats a latency value in ms, rendering N/A (missing) instead of 0.0 ms when absent."""
+    if value is None:
+        return "N/A (missing)"
+    return f"{value} ms"
 
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -126,6 +147,7 @@ def _parse_k6_jsonl_stream(content: str) -> Dict[str, Any]:
         "latency_p90": round(calc_percentile(90.0), 2),
         "latency_p95": round(calc_percentile(95.0), 2),
         "latency_p99": round(calc_percentile(99.0), 2),
+        "missing_metrics": [],
         "achieved_arrival_rate": None,
         "dropped_iterations": 0,
         "recovery_p95_ms": None,
@@ -176,17 +198,35 @@ def _extract_from_metrics_dict(data: Dict[str, Any], raw_text: str = "") -> Dict
     error_rate = float(fail_values.get("value", fail_values.get("rate", 0.0))) * 100.0
     fails = int(fail_values.get("passes", 0)) if "passes" in fail_values else int(total_reqs * (error_rate / 100.0))
 
+    missing_metrics: List[str] = []
+
+    def _opt_metric(*keys: str, canonical: str) -> Optional[float]:
+        for k in keys:
+            if k in dur_values and dur_values[k] is not None:
+                return round(float(dur_values[k]), 2)
+        missing_metrics.append(canonical)
+        return None
+
+    latency_min = _opt_metric("min", canonical="min")
+    latency_max = _opt_metric("max", canonical="max")
+    latency_avg = _opt_metric("avg", canonical="avg")
+    latency_med = _opt_metric("med", "p(50)", canonical="med")
+    latency_p90 = _opt_metric("p(90)", canonical="p(90)")
+    latency_p95 = _opt_metric("p(95)", canonical="p(95)")
+    latency_p99 = _opt_metric("p(99)", canonical="p(99)")
+
     return {
         "total_requests": total_reqs,
         "failed_requests": fails,
         "error_rate_pct": round(error_rate, 3),
-        "latency_min": round(float(dur_values.get("min", 0.0)), 2),
-        "latency_max": round(float(dur_values.get("max", 0.0)), 2),
-        "latency_avg": round(float(dur_values.get("avg", 0.0)), 2),
-        "latency_med": round(float(dur_values.get("med", dur_values.get("p(50)", 0.0))), 2),
-        "latency_p90": round(float(dur_values.get("p(90)", 0.0)), 2),
-        "latency_p95": round(float(dur_values.get("p(95)", 0.0)), 2),
-        "latency_p99": round(float(dur_values.get("p(99)", 0.0)), 2),
+        "latency_min": latency_min,
+        "latency_max": latency_max,
+        "latency_avg": latency_avg,
+        "latency_med": latency_med,
+        "latency_p90": latency_p90,
+        "latency_p95": latency_p95,
+        "latency_p99": latency_p99,
+        "missing_metrics": missing_metrics,
         "achieved_arrival_rate": achieved_arrival_rate,
         "dropped_iterations": dropped_iterations,
         "recovery_p95_ms": recovery_p95_ms,
@@ -215,20 +255,32 @@ def evaluate_sla(
     if int(metrics.get("total_requests", 0)) <= 0:
         violations.append("No HTTP request samples recorded (total_requests <= 0)")
 
-    if sla_p95 is not None and metrics["latency_p95"] > sla_p95:
-        violations.append(
-            f"P95 latency breached: {metrics['latency_p95']}ms > SLA limit {sla_p95}ms"
-        )
+    if sla_p95 is not None:
+        lat_p95 = metrics.get("latency_p95")
+        if lat_p95 is None:
+            violations.append("Missing required percentile p(95) in k6 summary")
+        elif lat_p95 > sla_p95:
+            violations.append(
+                f"P95 latency breached: {lat_p95}ms > SLA limit {sla_p95}ms"
+            )
 
-    if sla_p99 is not None and metrics["latency_p99"] > sla_p99:
-        violations.append(
-            f"P99 latency breached: {metrics['latency_p99']}ms > SLA limit {sla_p99}ms"
-        )
+    if sla_p99 is not None:
+        lat_p99 = metrics.get("latency_p99")
+        if lat_p99 is None:
+            violations.append("Missing required percentile p(99) in k6 summary")
+        elif lat_p99 > sla_p99:
+            violations.append(
+                f"P99 latency breached: {lat_p99}ms > SLA limit {sla_p99}ms"
+            )
 
-    if sla_avg is not None and metrics["latency_avg"] > sla_avg:
-        violations.append(
-            f"Average latency breached: {metrics['latency_avg']}ms > SLA limit {sla_avg}ms"
-        )
+    if sla_avg is not None:
+        lat_avg = metrics.get("latency_avg")
+        if lat_avg is None:
+            violations.append("Missing required metric avg in k6 summary")
+        elif lat_avg > sla_avg:
+            violations.append(
+                f"Average latency breached: {lat_avg}ms > SLA limit {sla_avg}ms"
+            )
 
     if metrics["error_rate_pct"] > max_error_rate:
         violations.append(
@@ -272,12 +324,12 @@ def format_markdown_report(metrics: Dict[str, Any], violations: List[str]) -> st
         "### Latency Percentiles (Response Times)",
         "| Metric | Measured Value | SLA Budget Status |",
         "| :--- | :--- | :--- |",
-        f"| **Average Latency** | `{metrics['latency_avg']} ms` | Informational |",
-        f"| **Median (P50)** | `{metrics['latency_med']} ms` | Baseline |",
-        f"| **90th Percentile (P90)** | `{metrics['latency_p90']} ms` | Expected Nominal |",
-        f"| **95th Percentile (P95)** | `{metrics['latency_p95']} ms` | Target SLA |",
-        f"| **99th Percentile (P99)** | `{metrics['latency_p99']} ms` | Tail Latency Cap |",
-        f"| **Max Recorded** | `{metrics['latency_max']} ms` | Peak Spike |",
+        f"| **Average Latency** | `{_fmt_ms(metrics.get('latency_avg'))}` | Informational |",
+        f"| **Median (P50)** | `{_fmt_ms(metrics.get('latency_med'))}` | Baseline |",
+        f"| **90th Percentile (P90)** | `{_fmt_ms(metrics.get('latency_p90'))}` | Expected Nominal |",
+        f"| **95th Percentile (P95)** | `{_fmt_ms(metrics.get('latency_p95'))}` | Target SLA |",
+        f"| **99th Percentile (P99)** | `{_fmt_ms(metrics.get('latency_p99'))}` | Tail Latency Cap |",
+        f"| **Max Recorded** | `{_fmt_ms(metrics.get('latency_max'))}` | Peak Spike |",
         "",
     ]
     if violations:
@@ -320,11 +372,11 @@ def main():
     print("=" * 68)
     print(f"  Total Requests : {metrics['total_requests']}")
     print(f"  Error Rate     : {metrics['error_rate_pct']}% ({metrics['failed_requests']} failed)")
-    print(f"  P50 (Median)   : {metrics['latency_med']} ms")
-    print(f"  P90 Latency    : {metrics['latency_p90']} ms")
-    print(f"  P95 Latency    : {metrics['latency_p95']} ms (SLA limit: {args.sla_p95} ms)")
-    print(f"  P99 Latency    : {metrics['latency_p99']} ms (SLA limit: {args.sla_p99} ms)")
-    print(f"  Avg Latency    : {metrics['latency_avg']} ms")
+    print(f"  P50 (Median)   : {_fmt_ms(metrics.get('latency_med'))}")
+    print(f"  P90 Latency    : {_fmt_ms(metrics.get('latency_p90'))}")
+    print(f"  P95 Latency    : {_fmt_ms(metrics.get('latency_p95'))} (SLA limit: {args.sla_p95} ms)")
+    print(f"  P99 Latency    : {_fmt_ms(metrics.get('latency_p99'))} (SLA limit: {args.sla_p99} ms)")
+    print(f"  Avg Latency    : {_fmt_ms(metrics.get('latency_avg'))}")
     print("=" * 68)
 
     if passed:

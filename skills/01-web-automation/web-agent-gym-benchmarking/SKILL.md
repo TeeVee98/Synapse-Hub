@@ -46,21 +46,21 @@ flowchart TD
     subgraph GymHarness["BrowserGym Evaluation Harness (tools/orchestration/browsergym_eval.py)"]
         Tasks["Standardized Tasks<br/>ecommerce_order, crm_lead_create, filter_data_grid"]
         Execution["Headless Playwright Execution<br/>Sub-200ms latency per action step"]
-        DualVerify["Dual Verification Oracle<br/>1. DOM/AOM state inspection<br/>2. Underlying DB record verification"]
-        Certify["Certification Decision<br/>Success >= 90% & Latency < 200ms -> APPROVED"]
+        DualVerify["Dual Verification Oracle<br/>1. DOM/AOM state inspection<br/>2. Underlying SQLite DB count check"]
+        Certify["Certification Decision<br/>Simulated -> SIMULATED_ONLY (never APPROVED)<br/>Live Observed (DOM + DB + <=200ms) -> APPROVED"]
     end
 ```
 
-1. **Standardized Tasks:**
-   - Pre-packaged enterprise scenarios covering forms, checkout modals, dropdowns, and data grids.
-   - Evaluates whether the web agent can navigate without deadlocks or infinite loops.
+1. **Execution Mode Separation (Fail-Closed Truth Anchor):**
+   - **Simulated Dry-Run (default):** Estimates task step profiles offline without launching a browser or querying a database. Emits `execution_mode: "simulated"`, `certification: "SIMULATED_ONLY"`, `observed_dom_checks: 0`, `observed_db_checks: 0`, and `database_assertion_pass_rate: null`. Never emits `APPROVED`.
+   - **Live-Observed Certification (`--live-browser --base-url <url> --db-path <sqlite>`):** Executes real Playwright actions against `--base-url`, verifies DOM oracles, and executes read-only `SELECT COUNT(*)` queries against `--db-path`. Fails closed (`execution_mode: "unavailable"` / `certification: "UNAVAILABLE"` or `certification: "REJECTED"`) whenever Playwright, the target URL, a DOM oracle, or a DB row assertion fails.
 
 2. **Ground-Truth Dual Verification:**
    - A pass is NOT granted merely because a UI toast says "Success".
-   - The harness validates the database mutation (`SELECT COUNT(*) FROM orders WHERE ...`).
+   - Live certification validates both DOM state (`observed_dom_checks > 0`) and database mutations (`observed_db_checks > 0`, `database_assertion_pass_rate == 1.0`).
 
 3. **PageClass Certification:**
-   - Static and dynamic audit of newly synthesized Page Classes.
+   - Static audit of newly synthesized Page Classes.
    - Rejects Page Classes containing `findTestObject`, raw XPaths, or static `Thread.sleep` calls.
 
 ---
@@ -71,15 +71,24 @@ Autonomous commands via `tools/orchestration/browsergym_eval.py`:
 
 <!-- classification: illustrative -->
 ```bash
-# 1. Run full benchmark suite in headless mode
-python tools/orchestration/browsergym_eval.py run-suite \
+# 1. Run offline simulated dry-run (emits certification: SIMULATED_ONLY, never APPROVED)
+python3 tools/orchestration/browsergym_eval.py run-suite \
   --tasks "ecommerce_order,crm_lead_create,filter_data_grid" \
   --headless \
   --timeout-sec 30 \
-  --report-out reports/browsergym_benchmark.json
+  --report-out reports/browsergym_dryrun.json
 
-# 2. Evaluate and certify a Page Class
-python tools/orchestration/browsergym_eval.py evaluate-pageclass \
+# 2. Run live-observed certification against local app + SQLite fixture (fail-closed)
+python3 tools/orchestration/browsergym_eval.py run-suite \
+  --tasks "ecommerce_order" \
+  --headless \
+  --live-browser \
+  --base-url "http://127.0.0.1:4173" \
+  --db-path "fixtures/gym.sqlite" \
+  --report-out reports/browsergym_live.json
+
+# 3. Evaluate and certify a Page Class
+python3 tools/orchestration/browsergym_eval.py evaluate-pageclass \
   --page-class src/pages/OrderManagementPage.ts
 ```
 
@@ -87,7 +96,8 @@ python tools/orchestration/browsergym_eval.py evaluate-pageclass \
 
 ### Strict Operating Invariants
 
-- **Headless Latency Ceiling:** Average action step latency must remain below **200ms**.
+- **No Simulated Certification:** Simulated runs MUST return `certification: "SIMULATED_ONLY"` and `database_assertion_pass_rate: null`.
+- **Headless Latency Ceiling:** Live observed average action step latency must remain below **200ms**.
 - **No Static Sleep:** Any Page Class with `sleep()` calls is automatically flagged as `REJECTED`.
 - **Clean POM:** Strictly prohibits hardcoded selectors outside Page Classes.
 
@@ -95,9 +105,9 @@ python tools/orchestration/browsergym_eval.py evaluate-pageclass \
 
 ## 4. Verification Points & DoD
 
-1. Benchmark tasks execute in isolated sandbox browser environments.
-2. Run provenance (timestamp, model, task ID, steps taken, success rate) is recorded.
-3. Output benchmark metrics parse into valid structured JSON.
+1. Simulated runs emit `execution_mode: "simulated"` and `certification: "SIMULATED_ONLY"`; only live DOM + DB runs can emit `APPROVED`.
+2. Missing Playwright runtime, unreachable `--base-url`, or missing DB rows fail closed with non-zero exit code.
+3. Output benchmark metrics parse into valid structured JSON with observed check counters.
 
 ---
 

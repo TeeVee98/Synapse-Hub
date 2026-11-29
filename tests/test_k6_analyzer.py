@@ -308,6 +308,98 @@ class TestK6Analyzer(unittest.TestCase):
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
 
+    def test_k6_missing_p99_negative_fails_closed_instead_of_zero_default(self):
+        """Negative & CLI: Missing p(99) must remain None, fail SLA, render N/A (missing), and exit 1."""
+        audit_fixture = {
+            "metrics": {
+                "http_req_duration": {"values": {"avg": 55.0, "med": 50.0, "p(90)": 90.0, "p(95)": 100.0}},
+                "http_req_failed": {"values": {"rate": 0.0}},
+                "http_reqs": {"values": {"count": 10, "rate": 5.0}},
+            }
+        }
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tf:
+            json.dump(audit_fixture, tf)
+            tmp_path = tf.name
+        try:
+            metrics = k6_analyzer.parse_k6_summary(tmp_path)
+            self.assertIsNone(metrics["latency_p99"])
+            self.assertIn("p(99)", metrics["missing_metrics"])
+
+            passed, violations = k6_analyzer.evaluate_sla(metrics, sla_p95=500.0, sla_p99=1000.0)
+            self.assertFalse(passed)
+            self.assertTrue(any("p(99)" in v.lower() and "missing" in v.lower() for v in violations))
+
+            md = k6_analyzer.format_markdown_report(metrics, violations)
+            self.assertIn("N/A (missing)", md)
+            self.assertNotIn("| **99th Percentile (P99)** | `0.0 ms`", md)
+
+            proc = subprocess.run(
+                [sys.executable, os.path.join(PROJECT_ROOT, "tools", "perf", "k6_analyzer.py"), tmp_path],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 1)
+            self.assertIn("N/A (missing)", proc.stdout)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    def test_k6_missing_p99_positive_passes_when_disabled_or_present(self):
+        """Positive: Omitted p(99) passes when sla_p99=None; present p(99)=250 passes default SLA."""
+        no_p99 = k6_analyzer._extract_from_metrics_dict(
+            {
+                "metrics": {
+                    "http_req_duration": {"values": {"avg": 55.0, "p(95)": 100.0}},
+                    "http_req_failed": {"values": {"rate": 0.0}},
+                    "http_reqs": {"values": {"count": 10}},
+                }
+            }
+        )
+        passed_disabled, violations_disabled = k6_analyzer.evaluate_sla(
+            no_p99, sla_p95=500.0, sla_p99=None
+        )
+        self.assertTrue(passed_disabled, f"Unexpected violations: {violations_disabled}")
+
+        with_p99 = k6_analyzer._extract_from_metrics_dict(
+            {
+                "metrics": {
+                    "http_req_duration": {"values": {"avg": 55.0, "p(95)": 100.0, "p(99)": 250.0}},
+                    "http_req_failed": {"values": {"rate": 0.0}},
+                    "http_reqs": {"values": {"count": 10}},
+                }
+            }
+        )
+        self.assertEqual(with_p99["latency_p99"], 250.0)
+        self.assertNotIn("p(99)", with_p99["missing_metrics"])
+        passed_full, violations_full = k6_analyzer.evaluate_sla(with_p99, sla_p95=500.0, sla_p99=1000.0)
+        self.assertTrue(passed_full, f"Unexpected violations: {violations_full}")
+
+    def test_k6_boundary_empty_latency_dict_fails_without_type_error(self):
+        """Boundary: Empty http_req_duration yields None latencies and explicit missing SLA violations."""
+        empty_metrics = k6_analyzer._extract_from_metrics_dict(
+            {
+                "metrics": {
+                    "http_req_duration": {"values": {}},
+                    "http_req_failed": {"values": {"rate": 0.0}},
+                    "http_reqs": {"values": {"count": 5}},
+                }
+            }
+        )
+        for key in ("latency_avg", "latency_med", "latency_p90", "latency_p95", "latency_p99"):
+            self.assertIsNone(empty_metrics[key])
+        self.assertIn("p(95)", empty_metrics["missing_metrics"])
+        self.assertIn("p(99)", empty_metrics["missing_metrics"])
+        self.assertIn("avg", empty_metrics["missing_metrics"])
+
+        passed, violations = k6_analyzer.evaluate_sla(
+            empty_metrics, sla_p95=500.0, sla_p99=1000.0, sla_avg=200.0
+        )
+        self.assertFalse(passed)
+        self.assertTrue(any("p(95)" in v.lower() for v in violations))
+        self.assertTrue(any("p(99)" in v.lower() for v in violations))
+        self.assertTrue(any("avg" in v.lower() for v in violations))
+
 
 if __name__ == "__main__":
     unittest.main()
