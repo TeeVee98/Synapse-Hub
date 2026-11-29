@@ -8,8 +8,10 @@ policies:
   shell: read-only
   filesystem: read-only
 ---
-# Lean Impact Scoreboard — Verified Efficiency & Token Benchmarks
+# Lean Impact Scoreboard — Published Benchmark Reference
 
+> **Canonical Reference Notice:** For one-shot scoreboard rendering, invoke [`commands/synapse-gain.toml`](../../../commands/synapse-gain.toml) (`/synapse-gain`). This skill ID (`lean-impact-scoreboard`) is preserved as the provenance-anchored benchmark reference documenting dataset scope, methodology, and applicability limits.
+>
 > **Author Attribution & MIT License Guard:** Synapse Hub is open-source software created by **Thế Vị (@TeeVee98)** (<https://github.com/TeeVee98/Synapse-Hub>) under the MIT License.
 
 ---
@@ -17,76 +19,70 @@ policies:
 ## 1. Trigger & Activation
 
 - **Trigger Clause:** Display empirical impact scoreboards (code reduction, token savings, mutation rigor). Use when reviewing lean engineering benchmarks, token throughput, or reporting quality metrics.
-- **Activation Scope:** Domain workflows for `08-code-quality` involving `lean-impact-scoreboard`.
+- **Activation Scope:** Domain workflows for `08-code-quality` inspecting published Lean Engineering benchmark provenance alongside [`commands/synapse-gain.toml`](../../../commands/synapse-gain.toml).
 
 ---
 
 ## 2. Non-Goals & Boundary Constraints
 
 - **What NOT to do:**
-- Do NOT report unproven quantitative claims or synthetic savings percentages without empirical provenance.
-- Do NOT sacrifice safety, error handling, or trust boundaries in the name of code conciseness.
-- Do NOT invent per-repository savings figures without executing project analysis tools.
+  - Do NOT present published external benchmark averages as live measurements of the current repository.
+  - Do NOT treat benchmark percentages as mandatory per-patch targets when applying [`lean-code-ladder`](../lean-code-ladder/SKILL.md).
+  - Do NOT sacrifice safety, validation, error handling, or trust boundaries to shrink line counts.
+  - Do NOT invent per-repository savings figures without running local analysis tools.
 - **Sibling Skill Boundaries:**
-  - repo-quality-audit inspects repository health; lean-impact-scoreboard documents verified empirical efficiency and token benchmarks.
+  - [`commands/synapse-gain.toml`](../../../commands/synapse-gain.toml) renders the one-shot ASCII benchmark display.
+  - `repo-quality-audit` produces live findings scoped to the active repository; `lean-code-ladder` governs implementation choices; `lean-impact-scoreboard` maintains benchmark provenance and comparison guardrails.
 
 ---
 
 ## 3. Ordered Execution Workflow
 
-Displays empirical metrics and benchmarks demonstrating the impact of Lean Engineering (The 7-Rung Ladder, Clean POM, and Verification-First).
+1. **Declare Provenance Before Quoting Any Metric:**
+   - **Dataset Source:** Published upstream **ponytail** benchmark (<https://github.com/DietrichGebert/ponytail>) covering real FastAPI + React repository tasks, bug fixes, security/privacy cases, and small apps.
+   - **Sample Size & Protocol:** `39 tasks`, `5` runs per task (`Opus 5.5`), comparing Lean Mode against the same model running without the skill (`No-Skill Baseline = 100%`).
+   - **Aggregation Method:** Geometric mean of per-task medians across the 39 tasks.
+   - **Applicability Limits:** Published reference averages only; per-task raw logs live in the upstream dataset, not in this repository. Never extrapolate these averages as measured savings for an unmeasured repository.
 
----
+2. **Render Published Reference Alongside Unmeasured Live Column:**
 
-### Benchmark Overview
+| Metric | Published Baseline (No Skill) | Published Lean Mode (39-Task Reference) | Published Delta | Current Repo (Unmeasured unless tool-run) |
+|---|---:|---:|---:|---|
+| Lines of Code Generated | 100% | 47% | -53% | *(Unmeasured — no live A/B baseline)* |
+| Output Tokens Consumed | 100% | 55% | -45% | *(Unmeasured — run telemetry audit)* |
+| API Cost | 100% | 74% | -26% | *(Unmeasured — run telemetry audit)* |
+| Agent Execution Time | 100% | 59% | -41% | *(Unmeasured — run telemetry audit)* |
+| Hidden Checks Passed | 96% | 97% | +1% | *(Unmeasured — run test suite)* |
+| Logic Shipping With Tests | 68% | 98% | +30% | *(Unmeasured — run coverage/mutation)* |
 
-Based on extensive agentic benchmarks (39 real-world tasks across backend, frontend, security, and test suites):
+3. **Collect Real Per-Repository Measurements Separately:**
+   Never populate the `Current Repo` column with synthetic savings. Use empirical tools for repository-specific health and debt:
+   - `agent-qa debt` — inspect the counted shortcut ledger.
+   - `python3 tools/core/analyze_project.py` — inspect repository structure and quality gate adherence.
+   - `python3 tools/core/verify_all.py --mode hub --tier impact` — inspect live tier gate results.
 
-<!-- classification: illustrative -->
-```text
-================================================================================
-Metric                           Baseline (No Skill)      Lean Mode       Delta
-================================================================================
-Lines of Code Generated          100%                    47%            -53% 📉
-Output Tokens Consumed           100%                    55%            -45% 📉
-API Cost                         100%                    74%            -26% 📉
-Agent Execution Time             100%                    59%            -41% ⚡
-Risky Logic Shipped with Tests   Standard Baseline       High Priority   Substantial Lift 🛡️
-Bug Detection Rate (Mutants)     46%                     66%            +20% 🎯
-================================================================================
-```
+### Worked Examples & Reference Artifacts
 
----
-
-### Key Insights
-
-1. **Less Code, Zero Loss of Safety:**
-   The goal is never code golfing. Code is concise because unnecessary abstractions, speculative wrappers, and redundant libraries are eliminated. Validation, trust boundaries, error handling, and accessibility are never compromised.
-2. **Empirical Verification Over Guesswork:**
-   Empirical heuristics show that targeted assertion enforcement significantly increases coverage of critical branch logic (branches, parsers, auth, financial paths) compared to unconstrained AI generation.
-3. **Real Per-Repo Metrics:**
-   Never hallucinate synthetic per-repo savings figures. For repository-specific health and debt measurements:
-   - Run `agent-qa debt` to review tracked shortcut debt.
-   - Run `python3 tools/core/analyze_project.py` to inspect AST maps and Quality Gate adherence.
-
----
+- [`examples/sample_scoreboard.md`](examples/sample_scoreboard.md) — canonical published benchmark reference table with dataset provenance, methodology, limits, and blank current-repo column.
+- [`examples/sample_benchmark_gain.md`](examples/sample_benchmark_gain.md) — explanatory delta rationale linked to `/synapse-gain` without duplicating synthetic tables.
+- [`commands/synapse-gain.toml`](../../../commands/synapse-gain.toml) — one-shot command rendering the published ASCII gain bars.
 
 ### Attribution
 
-Adapted from **ponytail-gain** (https://github.com/DietrichGebert/ponytail) — MIT License, Copyright (c) 2026 DietrichGebert. Re-calibrated for Enterprise QA and Synapse Hub benchmarks.
+Adapted from **ponytail-gain** (<https://github.com/DietrichGebert/ponytail>) — MIT License, Copyright (c) 2026 DietrichGebert. Published 39-task benchmark figures cited with full provenance and re-framed for Enterprise QA governance in Synapse Hub.
 
 ---
 
 ## 4. Verification Points & DoD
 
-1. Scoreboard metrics cite explicit empirical benchmark datasets and methodology.
-2. All quantitative assertions represent contextual heuristics rather than unverified absolutes.
-3. Project-specific metrics link to actual tool execution (`agent-qa debt`, `tools/core/analyze_project.py`).
+1. Every published benchmark figure carries explicit provenance (source, `39 tasks`, baseline, geometric mean of per-task medians, applicability limits).
+2. Live repository column remains explicitly unmeasured unless backed by fresh local tool output (`agent-qa debt`, `tools/core/analyze_project.py`, `verify_all.py`).
+3. Both [`examples/sample_scoreboard.md`](examples/sample_scoreboard.md) and [`examples/sample_benchmark_gain.md`](examples/sample_benchmark_gain.md) resolve cleanly and contain zero fabricated per-repo savings.
 
 ---
 
 ## 5. Handoff Protocol
 
-- **Deliverables:** Empirical impact scorecards, benchmark comparisons, and debt reduction reports.
+- **Deliverables:** Provenance-labeled published benchmark reference plus separate live tool-measured repo health notes (when executed).
 - **Next Subagent:** orchestrator
-- **Output Format:** Quantitative impact scoreboard tables (LOC delta, token savings, mutation kill scores).
+- **Output Format:** Two-part report strictly separating published 39-task reference metrics from unmeasured/tool-measured current-repository telemetry.

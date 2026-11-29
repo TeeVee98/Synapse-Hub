@@ -28,7 +28,7 @@ policies:
 - Do NOT skip the lower rungs of the 7-rung ladder; use existing code and language stdlib first.
 - Do NOT sacrifice validation, trust boundaries, error handling, or security for code brevity.
 - **Sibling Skill Boundaries:**
-  - surgical-coding-principles limits diff surface; lean-code-ladder dictates what minimal solution level to build.
+  - `surgical-coding-principles` is a backward-compatible redirect alias pointing here; `lean-code-ladder` is the single canonical owner of both the 7-rung reuse-first ladder and the Four Surgical Principles + Pre-Diff Self-Check.
 
 ---
 
@@ -128,26 +128,44 @@ const response = await page.request.get('/api/v1/health', { maxRetries: 2 });
 
 | Sibling | Owns | Hand-off |
 |---|---|---|
-| `surgical-coding-principles` | Diff discipline (every line traces to the request) | Canonicalized under `lean-code-ladder`; principles keep diff clean |
+| `surgical-coding-principles` | Backward-compatible redirect alias to this skill | All normative surgical-diff rules and Pre-Diff Self-Check live canonically in `lean-code-ladder` |
 | `code-refactoring-refactor-clean` | Deliberate SOLID refactors of existing debt | Refactoring is not ladder work; only new/changed code descends the ladder |
 | `clean-pom-crafter` | Page Class architecture and locator tiers | Ladder applies inside and around Page Classes, not to their architecture contract |
 
-### The Four Surgical Principles (Integrated from surgical-coding-principles)
+### The Four Surgical Principles (Canonical Owner — Merged from `surgical-coding-principles`)
 
-1. **Think Before Coding:** State assumptions explicitly, verify callers, and clarify ambiguity before writing edits.
-2. **Simplicity First:** Avoid premature abstractions or speculative flags. The simplest working implementation is best.
-3. **Surgical Changes:** Keep diffs tight and scoped. Every modified line must trace directly to the task requirement.
-4. **Goal-Driven Execution:** Validate against concrete success criteria and pass quality gates before completing.
+1. **Think Before Coding:** State assumptions explicitly, surface ambiguity, and verify every caller before editing. Before editing non-trivial code outside `/super-plan`, state a **Pre-Execution 3-Line Contract** (**Goal**, **Won't Do**, **Done When**).
+2. **Simplicity First:** Write the minimum code that solves the stated problem. Avoid speculative options, single-use wrappers, or unrequested configurability.
+3. **Surgical Changes:** Touch only what the request requires. Do not reformat untouched lines or refactor unrelated code. Remove imports/variables made unused by your own edit (orphan rule), while leaving pre-existing dead code untouched unless asked. **Test:** every changed line must trace directly to the request.
+4. **Goal-Driven Execution:** Convert each step into a verifiable success criterion and run real checks (`tools/core/test_impact.py --git-diff`, `tools/lint/infer_linter.py`, and tier-appropriate `tools/core/verify_all.py`) until verified.
 
-### Reference Documentation
+#### Multi-Caller Completeness Example ("Minimal" Applies to Complete Behavior)
 
+When renaming or tightening a shared signature such as `formatOrderCode(prefix, seq)` that has two callers (`CheckoutPage.submitOrder` and `InvoicePage.exportCsv`), a minimal complete diff MUST update both callers plus their targeted test, rather than patching only one caller or adding a backward-compat wrapper nobody asked for.
+
+### Line-by-Line Pre-Diff Self-Check
+
+Before handing back any change, verify every box:
+
+- [ ] Assumptions and scope boundaries were stated before editing
+- [ ] Solution stopped at the lowest working rung of the 7-rung ladder with zero speculative abstractions
+- [ ] Every changed line in `git diff` traces directly to the user's request (no drive-by reformatting)
+- [ ] All affected callers, fixtures, and tests were updated together (complete behavior)
+- [ ] Orphans introduced by this change were removed; pre-existing unrelated dead code was left untouched
+- [ ] Success criteria were verified with fresh command output
+
+### Worked Examples & Reference Documentation
+
+- [`examples/ladder_walkthrough.md`](examples/ladder_walkthrough.md) — step-by-step descent through the 7-rung ladder on a login assertion change.
+- [`../surgical-coding-principles/examples/surgical_vs_scope_creep.md`](../surgical-coding-principles/examples/surgical_vs_scope_creep.md) — GOOD surgical diff vs BAD drive-by scope creep and assumption surfacing.
 - `python3 tools/lint/infer_linter.py` — fake-pass scan for the new logic.
 - `python3 tools/core/test_impact.py --git-diff` — confirm the lean diff still covers all impacted tests.
 - `python3 tools/lint/micro_mutator.py` — Gate 8 mutation floor (>= 80%) for non-trivial new logic.
 
 ### Attribution
 
-Adapted from **ponytail** (https://github.com/DietrichGebert/ponytail) — MIT License, Copyright (c) 2026 DietrichGebert. The lazy-senior ladder, completeness rules, and never-cut floor are re-scoped for enterprise test automation in Synapse Hub; wording, structure, and examples modified.
+- Adapted from **ponytail** (<https://github.com/DietrichGebert/ponytail>) — MIT License, Copyright (c) 2026 DietrichGebert. The lazy-senior ladder, completeness rules, and never-cut floor are re-scoped for enterprise test automation in Synapse Hub; wording, structure, and examples modified.
+- Surgical coding principles adapted from **andrej-karpathy-skills** (<https://github.com/multica-ai/andrej-karpathy-skills>) — MIT License (declared in repository `plugin.json`), by forrestchang, derived from Andrej Karpathy's published observations on LLM coding pitfalls. Pre-Execution 3-Line Contract adapted from Lauren Tan (`@poteto`) (`in-your-own-words`, MIT License).
 
 ---
 

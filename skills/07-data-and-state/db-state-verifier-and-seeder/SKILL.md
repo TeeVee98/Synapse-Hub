@@ -51,7 +51,7 @@ policies:
 
 ### Standard SQL Query & State Assertion Patterns
 
-### Pattern A: PostgreSQL / MySQL Record Persistence Assertion
+### Pattern A: PostgreSQL / MySQL Record Persistence Assertion (Guaranteed Cleanup on Failure)
 <!-- classification: illustrative -->
 ```python
 import os
@@ -64,53 +64,66 @@ def assert_record_created(unique_code: str, expected_status: str = "ACTIVE"):
         user=os.getenv("DB_USER", "postgres"),
         password=os.getenv("DB_PASS", "")
     )
-    cursor = conn.cursor()
-    cursor.execute("SELECT id, status, is_deleted FROM business_entities WHERE code = %s", (unique_code,))
-    row = cursor.fetchone()
-    
-    assert row is not None, f"Database assertion failed: Record with code {unique_code} not found!"
-    assert row[1] == expected_status, f"Expected status {expected_status}, but found {row[1]}"
-    assert row[2] is False, "Record flagged as deleted prematurely"
-    
-    conn.close()
-    print(f"[PASS] Verified database persistence for code: {unique_code}")
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT id, status, is_deleted FROM business_entities WHERE code = %s",
+                (unique_code,),
+            )
+            row = cursor.fetchone()
+
+        assert row is not None, f"Database assertion failed: Record with code {unique_code} not found!"
+        assert row[1] == expected_status, f"Expected status {expected_status}, but found {row[1]}"
+        assert row[2] is False, "Record flagged as deleted prematurely"
+        print(f"[PASS] Verified database persistence for code: {unique_code}")
+    finally:
+        # Always closes the connection even when an assertion fails (prevents pool exhaustion)
+        conn.close()
 ```
+
+> **Failure-Cleanup Verification:** Passing an intentional wrong `expected_status` must still raise the original `AssertionError` while returning the open DB connection count to baseline.
 
 ### Pattern B: Idempotent SQL Teardown Cleanup
 <!-- classification: illustrative -->
 ```python
 def teardown_test_entity(unique_code: str):
-    conn = psycopg2.connect(...)
-    cursor = conn.cursor()
-    cursor.execute("DELETE FROM business_entities WHERE code = %s", (unique_code,))
-    conn.commit()
-    conn.close()
+    conn = psycopg2.connect(
+        host=os.getenv("DB_HOST", "localhost"),
+        database=os.getenv("DB_NAME", "qa_db"),
+        user=os.getenv("DB_USER", "postgres"),
+        password=os.getenv("DB_PASS", "")
+    )
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("DELETE FROM business_entities WHERE code = %s", (unique_code,))
+        conn.commit()
+    finally:
+        conn.close()
 ```
 
 ---
 
 ### Standard NoSQL Patterns (MongoDB & Redis)
 
-### Pattern C: MongoDB Document Mutation & JSON Schema Assertion
+### Pattern C: MongoDB Document Mutation & JSON Schema Assertion (Context-Managed Client)
 <!-- classification: illustrative -->
 ```python
 import os
 from pymongo import MongoClient
 
 def assert_mongo_document_persisted(order_id: str, expected_item_count: int):
-    client = MongoClient(os.getenv("MONGO_URI", "mongodb://localhost:27017"))
-    db = client[os.getenv("MONGO_DB", "orders_db")]
-    collection = db["customer_orders"]
-
-    doc = collection.find_one({"orderId": order_id})
-    assert doc is not None, f"MongoDB error: Order {order_id} not found!"
-    assert len(doc.get("items", [])) == expected_item_count, f"Item count mismatch in doc: {doc}"
-    assert doc.get("paymentStatus") == "CONFIRMED", "Payment status is not CONFIRMED"
-
-    # Cleanup teardown
-    collection.delete_one({"orderId": order_id})
-    client.close()
-    print(f"[PASS] Verified and cleaned MongoDB document: {order_id}")
+    with MongoClient(os.getenv("MONGO_URI", "mongodb://localhost:27017")) as client:
+        db = client[os.getenv("MONGO_DB", "orders_db")]
+        collection = db["customer_orders"]
+        try:
+            doc = collection.find_one({"orderId": order_id})
+            assert doc is not None, f"MongoDB error: Order {order_id} not found!"
+            assert len(doc.get("items", [])) == expected_item_count, f"Item count mismatch in doc: {doc}"
+            assert doc.get("paymentStatus") == "CONFIRMED", "Payment status is not CONFIRMED"
+            print(f"[PASS] Verified MongoDB document: {order_id}")
+        finally:
+            # Always clean up fixture and release socket even when assertions fail
+            collection.delete_one({"orderId": order_id})
 ```
 
 ### Pattern D: Redis Cache Expiry & Invalidation Verification
@@ -121,9 +134,12 @@ import redis
 
 def assert_cache_invalidated(cache_key: str):
     r = redis.Redis.from_url(os.getenv("REDIS_URL", "redis://localhost:6379/0"))
-    val = r.get(cache_key)
-    assert val is None, f"Cache leak error: Key '{cache_key}' should have been invalidated after mutation!"
-    print(f"[PASS] Verified Redis cache eviction for key: {cache_key}")
+    try:
+        val = r.get(cache_key)
+        assert val is None, f"Cache leak error: Key '{cache_key}' should have been invalidated after mutation!"
+        print(f"[PASS] Verified Redis cache eviction for key: {cache_key}")
+    finally:
+        r.close()
 ```
 
 ---

@@ -51,18 +51,31 @@ flowchart TD
     D --> E["<b>5. Graduation DoD Gate</b><br/>Must achieve 10/10 consecutive passes<br/>Graduates back to main"]
 ```
 
-### Phase 2: Flakiness Scoring Formula & Classification
+### Phase 2: Flakiness Scoring Formula & Exhaustive Classification
 
 $$P = \frac{\text{Passed Executions}}{N} \times 100\% \quad \text{where } N \ge 5$$
 
-$$\text{Flip Rate} = \frac{\text{Status Transitions (Pass} \leftrightarrow \text{Fail)}}{N - 1} \times 100\%$$
+$$\text{Flip Rate} = \frac{\text{Status Transitions } T \text{ (Pass} \leftrightarrow \text{Fail)}}{N - 1} \times 100\%$$
 
-| Health Tier | Pass Rate ($P$) | Flip Count ($N=5$) | Action Required | Pipeline Impact |
-| :--- | :--- | :--- | :--- | :--- |
-| **STABLE (Green)** | $100\%$ | 0 flips | Kept in standard regression suite | Blocks PR on real bug |
-| **MILD FLAKE** | $80\% \le P < 100\%$ | 1 - 2 flips | Log warning; monitor over 24 hours | Kept in suite with watchpoint |
-| **SEVERE FLAKE** | $P < 80\%$ | $\ge 2$ flips | **Immediate Quarantine Tagging (`@quarantine`)** | Excluded from PR merge blocker |
-| **DEAD TEST / BROKEN**| $0\%$ | 0 flips | File critical AUT/Test bug defect | Regular test failure |
+The decision table below is **mutually exclusive and collectively exhaustive** for every $N < 5$ run and all $2^5 = 32$ binary `P`/`F` outcome sequences at $N = 5$:
+
+| Health Tier | Sample Size ($N$) | Pass Rate ($P$) | Transitions ($T$) | $N=5$ Coverage | Action Required | Pipeline Impact |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`INSUFFICIENT_DATA`** | $N < 5$ | Any | Any | All $N \in \{0..4\}$ (e.g., `P`, `F`) | Collect at least 5 runs before issuing a health/flake verdict | Neutral; no quarantine or stability claim |
+| **`HEALTHY` (`STABLE`)** | $N \ge 5$ | $P = 100\%$ | $T = 0$ | 1 / 32 (`PPPPP`) | Keep in standard regression suite | Blocks PR on real bug |
+| **`MILD_FLAKE`** | $N \ge 5$ | $80\% \le P < 100\%$ | $T \ge 1$ | 5 / 32 (`FPPPP`, `PFPPP`, `PPFPP`, `PPPFP`, `PPPPF`) | Log warning; monitor over 24 hours | Kept in suite with watchpoint |
+| **`REGRESSION_OR_FLAKY_INVESTIGATE`** | $N \ge 5$ | $0\% < P < 80\%$ | $T = 1$ | 6 / 32 (`PPPFF`, `PPFFF`, `PFFFF`, `FFPPP`, `FFFPP`, `FFFFP`) | Single-transition regime shift (regression onset or environment recovery); investigate root cause via `systematic-debugging` before quarantining | Hold verdict until root cause is separated from oscillation |
+| **`SEVERE_FLAKE`** | $N \ge 5$ | $0\% < P < 80\%$ | $T \ge 2$ | 19 / 32 (all oscillating $P \in \{20\%,40\%,60\%\}$ runs) | **Immediate Quarantine Tagging (`@quarantine`)** | Excluded from PR merge blocker |
+| **`DEAD`** | $N \ge 5$ | $P = 0\%$ | $T = 0$ | 1 / 32 (`FFFFF`) | File critical AUT/Test bug defect | Regular deterministic failure |
+
+#### Exhaustive 32-Sequence Partition Reference ($N = 5$)
+
+- **`HEALTHY` (1):** `PPPPP`
+- **`MILD_FLAKE` (5):** `FPPPP`, `PFPPP`, `PPFPP`, `PPPFP`, `PPPPF`
+- **`REGRESSION_OR_FLAKY_INVESTIGATE` (6):** `PPPFF`, `PPFFF`, `PFFFF`, `FFPPP`, `FFFPP`, `FFFFP`
+- **`SEVERE_FLAKE` (19):** `PPFPF`, `PPFFP`, `PFPPF`, `PFPFP`, `PFFPP`, `FPPPF`, `FPPFP`, `FPFPP`, `PFPFF`, `PFFPF`, `PFFFP`, `FPPFF`, `FPFPF`, `FPFFP`, `FFPPF`, `FFPFP`, `FPFFF`, `FFPFF`, `FFFPF`
+- **`DEAD` (1):** `FFFFF`
+- **Total:** $1 + 5 + 6 + 19 + 1 = 32$ (zero unclassified sequences; every sequence maps to exactly one tier).
 
 ### Phase 3: Quarantine Tagging & Execution Strategies
 

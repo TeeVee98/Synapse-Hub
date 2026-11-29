@@ -28,7 +28,7 @@ policies:
 - Do NOT accept claims of correctness without terminal execution output and exit code 0.
 - Do NOT relax assertions or disable test cases to achieve passing status.
 - **Sibling Skill Boundaries:**
-  - antigravity-test-sentinel enforces gate locks; verification-before-completion establishes the evidence-based Claim -> Evidence verification matrix.
+  - `verification-before-completion` is the single canonical owner of Claim -> Evidence verdict rules (including dynamic gate counts and zero-test-collection rejection); `antigravity-test-sentinel` is the Antigravity host status-header adapter formatting those verified receipts.
 
 ---
 
@@ -63,14 +63,16 @@ Skipping any step is lying, not verifying.
 
 | Claim | Requires | Not Sufficient |
 |---|---|---|
-| Tests pass | Test command output in this session: 0 failures | Previous run, "should pass" |
-| 10 Quality Gates pass | `python3 tools/core/verify_all.py --mode hub` output: 10/10 | Gates passing last week |
+| Tests pass | Test command output in this session: `collected > 0`, `0` failures, exit code `0` | Previous run, "should pass", or `0 tests collected` with exit code `0` |
+| Quality gates pass | Fresh `python3 tools/core/verify_all.py --mode hub [--tier fast\|impact\|full]` receipt quoting `{tier, selected_gates, executed_gates, passed_gates, failed_gates, skipped_gates}` with `failed_gates == 0` and `executed_gates > 0` | Gates passing last week, or copying a hardcoded `10/10` label that does not match the tier executed |
 | No fake passes | `python3 tools/lint/infer_linter.py` output: 0 findings | "Assertions look fine" |
-| Mutation floor met | `python3 tools/lint/micro_mutator.py` score >= 80% | Tests exist, so "they must kill mutants" |
-| Bug fixed | Reproduction test passes now | Code changed, assumed fixed |
+| Mutation floor met | `python3 tools/lint/micro_mutator.py` score >= 80% with positive mutant denominator | Tests exist, so "they must kill mutants" |
+| Bug fixed | Reproduction test passes now after watched failure | Code changed, assumed fixed |
 | Regression test works | Red-green cycle verified (watched fail, then pass) | Test passes once |
 | Subagent finished | Its diff inspected + its claims re-verified independently | Agent reports "success" |
 | Requirements met | Line-by-line checklist against the original request | Tests passing |
+
+> **Zero-Test Rejection Rule:** If a test runner exits with code `0` while reporting `0 tests collected` / `0 passed` (for example, due to an overly narrow `-k` filter or wrong path), NEVER claim tests passed. Record `NO_TESTS_COLLECTED` and rerun with a verified test selector.
 
 ### Red Flags — STOP
 
@@ -95,11 +97,11 @@ Skipping any step is lying, not verifying.
 
 ### Key Patterns
 
-**Tests:** run command, quote `N/N pass`, then claim "all tests pass". Never "looks correct".
+**Tests:** run command, verify `collected > 0`, quote `N/N passed` and exit code `0`, then claim "all tests pass". Never treat `0 tests collected` with exit `0` as a pass, and never say "looks correct".
 
 **Regression (TDD red-green):** write test, run (MUST FAIL), apply fix, run (passes), quote both runs. A regression test without a watched failure is unproven.
 
-**Quality gates:** `python3 tools/core/verify_all.py --mode hub` fresh output with the 10/10 line quoted — required before any "task done" statement in swarm Stage 5.
+**Quality gates:** run `python3 tools/core/verify_all.py --mode hub --tier <tier>` (e.g., `impact` or full default) and quote the live receipt tuple: command, `tier`, `selected_gates`, `executed_gates`, `passed_gates`, `failed_gates`, and `skipped_gates`. Never fabricate or hardcode a fixed denominator when a tier selects a subset or skips non-applicable gates.
 
 **Subagent delegation:** agent reports success, orchestrator inspects the diff and re-runs the decisive command before relaying any success upward.
 
@@ -115,15 +117,16 @@ Applies to exact phrases, paraphrases, synonyms, and any communication implying 
 
 | Sibling | Owns | Hand-off |
 |---|---|---|
-| `antigravity-test-sentinel` | Hard completion blocking until tests and gates pass | The sentinel is the enforcement gate; this skill is the evidence protocol the agent follows to pass it honestly |
+| `antigravity-test-sentinel` | Antigravity host status-header adapter & completion lock | Delegates all verdict semantics here; formats live `{tier, selected_gates, executed_gates, passed_gates, failed_gates, skipped_gates}` counts from runner receipts |
 | `test-driven-development` | RED-GREEN-REFACTOR cycle | GREEN verification output feeds the evidence quoted here |
 | `systematic-debugging` | Root-cause investigation | Phase 4 fix verification uses this protocol for its "fixed" claim |
 
 ### Reference Documentation
 
-- `python3 tools/core/verify_all.py --mode hub` — the 10-gate acceptance command for hub work.
+- `python3 tools/core/verify_all.py --mode hub [--tier fast|impact]` — tier-aware quality-gate acceptance runner returning live selected/executed/passed/failed/skipped gate counts.
 - `python3 tools/lint/infer_linter.py` — fake-pass scan required before any "tests are honest" claim.
 - [Evidence log example (`evidence_log_example.md`)](examples/evidence_log_example.md): claim/evidence pairing for a swarm task closure.
+- [Antigravity Sentinel host adapter (`antigravity-test-sentinel`)](../antigravity-test-sentinel/SKILL.md): host status header rendering from live verification receipts.
 
 ### Attribution
 

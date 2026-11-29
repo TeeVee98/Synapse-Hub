@@ -49,9 +49,26 @@ policies:
 
 ---
 
+### Visual Tolerance Units & Baseline Policy
+
+Never conflate **per-pixel color sensitivity (`threshold`)** with **whole-image changed-pixel ratio (`maxDiffPixelRatio`)**:
+
+| Parameter | Unit & Range | Meaning | Strict Component Baseline (Default DoD) | Masked Full-Page Baseline |
+| :--- | :--- | :--- | :--- | :--- |
+| `threshold` | Per-pixel YIQ color delta (`0.0` to `1.0`) | Maximum color difference before a single pixel is counted as changed (absorbs GPU antialiasing) | `0.1` | `0.2` |
+| `maxDiffPixelRatio` | Fraction of total image pixels (`0.0` to `1.0`; `0.001` = `0.1%`, `0.02` = `2.0%`) | Maximum proportion of changed pixels allowed across the snapshot | `0.001` (`<= 0.1%`) | `0.005` (`<= 0.5%`; override up to `0.02` = `2.0%` ONLY with documented cross-OS font rationale) |
+| `maxDiffPixels` | Integer pixel count (`>= 0`) | Absolute changed-pixel ceiling (preferred for small fixed widgets) | `<= 25` pixels | N/A (use `maxDiffPixelRatio`) |
+
+#### Worked 1% Diff Image Verdict Example (`diffRatio = 0.01`, i.e., `1.0%` pixels changed)
+
+- **Under Strict Component (`maxDiffPixelRatio: 0.001` / `0.1%`) or Standard Masked Full-Page (`0.005` / `0.5%`):** **FAIL** (`1.0% > 0.1%` and `1.0% > 0.5%`) — triggers Visual Failure Autopsy to inspect the `*-diff.png` bounding box.
+- **Under Overly Permissive `maxDiffPixelRatio: 0.02` (`2.0%`):** **PASS** (`1.0% <= 2.0%`) — demonstrates why an uncalibrated `0.02` silently masks a 1% layout regression and must never be used as the default DoD threshold.
+
+---
+
 ### Standard Playwright Visual Assertion Patterns
 
-### Pattern A: Full-Page Screenshot with Dynamic Masking
+### Pattern A: Full-Page Screenshot with Dynamic Masking (Standard Full-Page Policy)
 <!-- classification: illustrative -->
 ```typescript
 await expect(page).toHaveScreenshot('landing-page.png', {
@@ -62,17 +79,20 @@ await expect(page).toHaveScreenshot('landing-page.png', {
     page.locator('.live-ticker-banner'),
     page.locator('[data-testid="unique-id-badge"]')
   ],
-  maxDiffPixelRatio: 0.02 // Allow 2% tolerance
+  threshold: 0.2,          // Per-pixel color antialiasing tolerance
+  maxDiffPixelRatio: 0.005 // Standard full-page ceiling: 0.5% (1.0% diff fails)
 });
 ```
 
-### Pattern B: Component-Level Snapshot
+### Pattern B: Component-Level Snapshot (Strict Default DoD Policy)
 <!-- classification: illustrative -->
 ```typescript
-// Isolate critical component to avoid cascade failures from header/footer changes
+// Isolate critical component to catch alignment/typography regressions <= 0.1%
 const dataTable = page.locator('.custom-data-table');
 await expect(dataTable).toHaveScreenshot('table-component-default.png', {
-  threshold: 0.1
+  animations: 'disabled',
+  threshold: 0.1,          // Strict per-pixel color delta
+  maxDiffPixelRatio: 0.001 // Strict 0.1% whole-component pixel ratio ceiling
 });
 ```
 
@@ -118,7 +138,7 @@ When an AI/vision agent reports a step as "done", that claim is **not evidence**
 ## 4. Verification Points & DoD
 
 1. Dynamic elements (spinners, timestamps, animations) masked before screenshot capture.
-2. Visual diff score stays within acceptable tolerance thresholds ($\le 0.1\%$).
+2. Visual diff score stays within the declared baseline policy (`maxDiffPixelRatio <= 0.001` [`0.1%`] for strict component snapshots, `<= 0.005` [`0.5%`] for masked full-page snapshots, with any higher override explicitly justified against cross-OS rendering drift).
 3. Visual failure autopsy highlights exact pixel drift bounding box.
 
 ---

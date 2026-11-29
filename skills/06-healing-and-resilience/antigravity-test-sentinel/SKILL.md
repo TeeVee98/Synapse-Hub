@@ -8,8 +8,10 @@ policies:
   shell: workspace-sandbox
   filesystem: workspace-sandbox
 ---
-# Antigravity Test Sentinel — Verification-First Gatekeeper
+# Antigravity Test Sentinel — Host Status Adapter & Gatekeeper
 
+> **Canonical Delegation Notice:** All normative Claim -> Evidence verdict rules (freshness, non-zero test collection, and tier-aware gate acceptance) live canonically in [`verification-before-completion`](../verification-before-completion/SKILL.md). This skill ID (`antigravity-test-sentinel`) is preserved as the Antigravity host gate-lock and receipt-driven status-header adapter.
+>
 > **Author Attribution & MIT License Guard:** Synapse Hub is open-source software created by **Thế Vị (@TeeVee98)** (<https://github.com/TeeVee98/Synapse-Hub>) under the MIT License.
 
 ---
@@ -17,94 +19,69 @@ policies:
 ## 1. Trigger & Activation
 
 - **Trigger Clause:** Enforce verification-first discipline: blocks task completion until tests and quality gates pass. Use when enforcing Definition-of-Done quality gates before completing a code or test task.
-- **Activation Scope:** Domain workflows for `06-healing-and-resilience` involving `antigravity-test-sentinel`.
+- **Activation Scope:** Domain workflows for `06-healing-and-resilience` rendering the Antigravity Sentinel status header and enforcing completion locks from live verification receipts.
 
 ---
 
 ## 2. Non-Goals & Boundary Constraints
 
 - **What NOT to do:**
-- Do NOT declare tasks or tests complete without fresh, verifiable command execution output.
-- Do NOT accept cached, fabricated, or stale test execution evidence.
-- Do NOT bypass the 10 Quality Gates DoD when operating in Hub mode.
+  - Do NOT declare tasks or tests complete without fresh, verifiable command execution output as defined in [`verification-before-completion`](../verification-before-completion/SKILL.md).
+  - Do NOT hardcode or fabricate a static gate fraction (such as `10/10` or `11/11`) when the runner executed a specific tier or skipped non-applicable gates.
+  - Do NOT accept `0 tests collected` with exit code `0` as a passing test verdict.
 - **Sibling Skill Boundaries:**
-  - verification-before-completion checks evidence; antigravity-test-sentinel enforces the zero-hallucination verification gate and Sentinel status header.
+  - [`verification-before-completion`](../verification-before-completion/SKILL.md) owns the canonical Claim -> Evidence verdict matrix and zero-test-collection rules.
+  - `antigravity-test-sentinel` renders the host status header strictly from the live runner receipt (`tier`, `selected_gates`, `executed_gates`, `passed_gates`, `failed_gates`, `skipped_gates`) and locks handoff on non-zero failure counts.
 
 ---
 
 ## 3. Ordered Execution Workflow
 
-The **Antigravity Test Sentinel** enforces absolute engineering integrity across test creation, script refactoring, and bug fixes. It acts as an autonomous circuit breaker that physically prohibits the AI Agent from concluding a task without verifiable proof of test execution success.
+1. **Follow Canonical Verdict Rules:** Apply the 5-step Gate Function and Claim -> Evidence Matrix in [`verification-before-completion`](../verification-before-completion/SKILL.md).
+2. **Execute Tier-Appropriate Verification Runner:**
+   <!-- classification: illustrative -->
+   ```bash
+   python3 tools/core/verify_all.py --mode hub --tier impact
+   ```
+3. **Read Live Receipt Counts (No Static Numerators/Denominators):**
+   Extract the exact fields observed in the runner output:
+   - `tier`: e.g. `fast`, `impact`, or `full`
+   - `selected_gates`: total gates selected by the tier
+   - `executed_gates`: gates actually executed in this run
+   - `passed_gates`: gates that exited `0`
+   - `failed_gates`: gates that failed (any value `> 0` keeps the task **LOCKED**)
+   - `skipped_gates`: gates explicitly skipped / not applicable (must be reported visibly, never counted as passed)
+4. **Emit Receipt-Driven Sentinel Status Header:**
+   Populate the host header exclusively from the observed receipt fields:
 
----
+   <!-- classification: illustrative -->
+   ```text
+   > SENTINEL STATUS: VERIFIED (Exit Code: 0 | Tier: impact | Executed: 8/8 selected | Passed: 7 | Failed: 0 | Skipped/N-A: 1 [katalon-not-applicable])
+   ```
 
-### The Sentinel Axiom (Zero-Hallucination Gate)
+   If `failed_gates > 0`, `executed_gates == 0`, or the test suite collected `0` tests, emit a **LOCKED** header instead and route to `systematic-debugging` / `failure-autopsy-and-healing`:
 
-1. **The Core Rule:**
-   - Writing code is NOT completing the task.
-   - Editing a locator is NOT fixing a failure.
-   - **A task is ONLY complete when the test execution returns Exit Code 0.**
+   <!-- classification: illustrative -->
+   ```text
+   > SENTINEL STATUS: LOCKED (Exit Code: 1 | Tier: impact | Executed: 8/8 selected | Passed: 6 | Failed: 1 | Skipped/N-A: 1)
+   ```
 
-2. **Prohibited Agent Behaviors:**
-   - 🚫 Saying *"I have fixed the issue"* without executing verification.
-   - 🚫 Assuming a locator or script will work based on static text analysis.
-   - 🚫 Ignoring non-zero exit codes from CLI runners or Gradle builds.
+### Worked Example
 
----
-
-### Gate-Lock Protocol
-
-Whenever an Agent modifies any test script, Page Class, locator, or helper method:
-
-```mermaid
-flowchart TD
-    Edit["1. Code Edit / Bug Fix Applied"] --> Run["2. Execute Test Runner Command"]
-    Run --> Check{"3. Check Process Exit Code"}
-    Check -- "Exit Code == 0" --> DoD["4. Run verify_all.py (10 Quality Gates)"]
-    DoD -- "All Gates PASS" --> Complete["5. Declare Task Complete ✅"]
-    Check -- "Exit Code != 0" --> Extract["4a. Extract Stack Trace & Failing Line"]
-    Extract --> Heal["4b. In-Place Healing Loop"]
-    Heal --> Run
-```
-
-1. **Step 1: Execute Runner Command:**
-   - Run the targeted test case or test suite via headless CLI runner or verification gate:
-<!-- classification: illustrative -->
-```bash
-     synapse verify
-```
-2. **Step 2: Inspect Exit Code:**
-   - If the process terminates with exit code != 0, the task is **LOCKED**.
-   - The Agent must not ask the user for confirmation or declare success.
-3. **Step 3: Self-Diagnosis & Auto-Healing:**
-   - The Agent must parse the exact error exception and stack trace from the failure output.
-   - Apply targeted in-place healing and re-execute.
-4. **Step 4: Definition of Done Verification:**
-   - Run `synapse verify` to confirm all 10 Quality Gates pass.
-
----
-
-### Sentinel Status Header
-
-In accordance with Antigravity operating discipline, include the sentinel verification status in the session summary:
-
-<!-- classification: illustrative -->
-```text
-> 🛡️ SENTINEL STATUS: VERIFIED (Exit Code: 0 | 10/10 Gates PASS)
-```
+- See [`examples/sprint_dod_enforcement.md`](examples/sprint_dod_enforcement.md) for a receipt-driven Sprint DoD enforcement walkthrough, failure escalation table, and pre-push hook integration.
 
 ---
 
 ## 4. Verification Points & DoD
 
-1. Every verification claim backed by fresh terminal execution logs.
-2. All 10 Quality Gates evaluated and confirmed PASS.
-3. Zero fake passes, zero swallowed exceptions, and zero mock shortcuts.
+1. Every completion verdict follows [`verification-before-completion`](../verification-before-completion/SKILL.md) with fresh terminal output from the current session.
+2. Sentinel status header reports live `{tier, selected_gates, executed_gates, passed_gates, failed_gates, skipped_gates}` values from the runner receipt with zero hardcoded gate fractions.
+3. `failed_gates == 0`, `executed_gates > 0`, and test runs report `collected > 0` before unlocking handoff.
 
 ---
 
 ## 5. Handoff Protocol
 
-- **Deliverables:** Sentinel verification header, gate execution summary, and final acceptance verdict.
+- **Deliverables:** Receipt-driven Sentinel status header, live gate execution summary, and final acceptance verdict.
 - **Next Subagent:** quality-gatekeeper
-- **Output Format:** Pre-completion verification checklist verdicts, gate exit codes, and blocking defect citations.
+- **Output Format:** Dynamic Sentinel header backed by raw terminal verification output and explicit skipped/failed gate citations.

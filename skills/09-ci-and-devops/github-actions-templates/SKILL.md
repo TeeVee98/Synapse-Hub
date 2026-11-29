@@ -78,14 +78,20 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run Sharded Playwright Tests
-        run: npx playwright test --shard=${{ matrix.shard }}
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
+          PLAYWRIGHT_JUNIT_OUTPUT_NAME: test-results/junit-shard-${{ strategy.job-index }}.xml
+        run: npx playwright test --shard=${{ matrix.shard }} --reporter=list,html,junit
 
       - name: Upload Test Report & Screenshots
         if: always()
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
         with:
           name: playwright-report-shard-${{ strategy.job-index }}
-          path: playwright-report/
+          path: |
+            playwright-report/
+            test-results/junit-shard-${{ strategy.job-index }}.xml
+          if-no-files-found: error
           retention-days: 14
 ```
 

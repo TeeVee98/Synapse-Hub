@@ -90,21 +90,45 @@ def validate_excel_report(file_path: str, expected_min_rows: int = 1):
     print(f"[PASS] Successfully verified {len(df)} rows in {file_path}")
 ```
 
-### Pattern B: CSV Chunk Streaming (For Big Data Exports > 100k Rows)
+### Pattern B: CSV Chunk Streaming with Explicit Row-Count & Key Oracle (For Big Data Exports > 100k Rows)
 <!-- classification: illustrative -->
 ```python
 import csv
+from typing import Optional, Set
 
-def validate_large_csv_stream(file_path: str, expected_header: list):
+def validate_large_csv_stream(
+    file_path: str,
+    expected_header: list,
+    expected_count: Optional[int] = None,
+    expected_keys: Optional[Set[str]] = None,
+    key_column: str = "ID",
+):
+    if expected_count is None and expected_keys is None:
+        raise ValueError("Provide expected_count or expected_keys so header-only CSVs cannot pass silently.")
+
     row_count = 0
-    with open(file_path, mode='r', encoding='utf-8') as f:
+    seen_keys: Set[str] = set()
+    with open(file_path, mode="r", encoding="utf-8", newline="") as f:
         reader = csv.reader(f)
-        header = next(reader)
+        header = next(reader, None)
         assert header == expected_header, f"CSV Header mismatch: {header}"
+        key_idx = header.index(key_column) if expected_keys is not None else -1
+
         for row in reader:
             row_count += 1
             assert len(row) == len(header), f"Malformed row at line {row_count}"
+            if key_idx >= 0:
+                seen_keys.add(row[key_idx])
+
+    if expected_count is not None:
+        assert row_count == expected_count, f"CSV row count mismatch: expected {expected_count}, got {row_count}"
+    if expected_keys is not None:
+        assert seen_keys == expected_keys, f"CSV key mismatch: missing={expected_keys - seen_keys}, extra={seen_keys - expected_keys}"
     print(f"[PASS] Verified {row_count} streamed CSV rows without memory overflow.")
+
+# Boundary verification on a header-only CSV ("ID,Customer Name,Total Amount,Status\n"):
+# 1. Valid empty filter export -> validate_large_csv_stream(empty_csv, headers, expected_count=0)  -> PASS
+# 2. Missing exported records  -> validate_large_csv_stream(empty_csv, headers, expected_count=1)  -> FAIL (AssertionError)
 ```
 
 ### Pattern C: PDF Document Text & Metadata Extraction

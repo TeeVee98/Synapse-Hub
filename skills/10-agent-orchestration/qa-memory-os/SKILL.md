@@ -72,35 +72,42 @@ flowchart TD
 
 ### CLI Tool Usage
 
-Autonomous commands via `tools/core/test_memory_os.py`:
+Autonomous commands via `tools/core/test_memory_os.py` (**`--db-path <db>` is a top-level option and MUST precede the subcommand**):
 
 <!-- classification: illustrative -->
 ```bash
-# 1. Initialize memory OS database
-python tools/core/test_memory_os.py init --db-path .agent_memory/qa_memory.db
+# 1. Initialize an isolated memory OS database
+python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db init
 
-# 2. Update active session state in Core Memory
-python tools/core/test_memory_os.py update-core \
+# 2. Update active session metadata in Core Memory (scrubbed references only)
+python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db update-core \
   --block auth_state \
   --data '{"token_expiry": "2026-11-05T00:00:00Z", "storage_state": "storage_state.json"}'
 
-# 3. Store locator mutation in Archival Memory scoped by version
-python tools/core/test_memory_os.py archival-insert \
+# 3. Read back Core Memory block from the same DB
+python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db get-core \
+  --block auth_state
+
+# 4. Store locator mutation in Archival Memory scoped by AUT version
+python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db archival-insert \
   --key LOCATOR_MUTATION \
   --payload '{"page": "CheckoutPage", "old": "#submit-btn", "new": "button[data-testid=submit]"}' \
   --aut-version "v2.1" \
   --tags "checkout,submit,button"
 
-# 4. Search archival memory with semantic token matching
-python tools/core/test_memory_os.py archival-search \
+# 5. Search archival memory with semantic token matching (isolated to the specified DB)
+python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db archival-search \
   --query "Checkout submit button locator history" \
   --aut-version "v2.1" \
   --top-k 3 \
   --json
 
-# 5. Run garbage collection and secret scrubbing
-python tools/core/test_memory_os.py gc --scrub-secrets --max-age-days 30
+# 6. Run garbage collection and secret scrubbing on the target DB
+python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db gc \
+  --scrub-secrets --max-age-days 30
 ```
+
+> **Database Isolation Check:** Writing records to `--db-path /tmp/db_a.sqlite` must never leak into queries executed with `--db-path /tmp/db_b.sqlite`. Auth login and server-side token revocation belong to `auth-session-and-cookie-manager`; `qa-memory-os` only stores scrubbed session metadata and prunes local DB rows.
 
 ---
 
@@ -122,7 +129,7 @@ flowchart LR
 ### Strict Operating Invariants
 
 - **Zero Plaintext Secrets:** Automatic regex masking for passwords, bearer tokens, and private keys (`[MASKED_SECRET]`). Only non-sensitive metadata (hash reference, expiry timestamp, role) may be persisted.
-- **Session Cleanup Protocol:** Ephemeral storage state files and expired memory blocks must be purged during teardown via GC daemon (`tools/core/test_memory_os.py gc --scrub-secrets`).
+- **Session Cleanup Protocol:** Expired memory blocks and local session metadata must be purged during teardown via GC daemon (`python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db gc --scrub-secrets`). Server-side token revocation is handled by `auth-session-and-cookie-manager`.
 - **Memory File Ceiling:** DB size strictly maintained under **50MB**.
 - **Version Isolation:** Never apply archival locator patches across different incompatible AUT major versions.
 

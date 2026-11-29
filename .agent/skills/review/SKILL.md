@@ -74,6 +74,54 @@ Every `/review` pass checks whether the diff can be made smaller and clearer wit
 
 ## Verdict & Handoff Protocol
 
-- **`APPROVED` (Exit `0`):** Zero `Must fix`, `Should fix`, or `Nice to have` findings, with Plan alignment and `/solo` provenance verified. Ready to harvest (`agent-qa harvest-plan`) or merge.
-- **`APPROVED_WITH_NOTES` (Exit `0`, or Exit `1` under `--strict`):** Zero `Must fix` blockers. Advisory `Should fix` or `Nice to have` items documented with concrete minimal fixes.
-- **`CHANGES_REQUESTED` (Exit `1`):** One or more `Must fix` blockers (or `Should fix` under `--strict`). Hand findings back to `/solo` for targeted fixes and re-run `/review` until certified.
+- **`APPROVED` (Exit `0`):** Zero `Must fix`, `Should fix`, or `Nice to have` findings, with Plan alignment and `/solo` provenance verified. Ready to harvest (`agent-qa harvest-plan`) or `/ship`.
+- **`APPROVED_WITH_NOTES` (Exit `0` in `normal` mode only):** Zero `Must fix` blockers; advisory `Should fix` or `Nice to have` items documented with concrete minimal fixes.
+- **`CHANGES_REQUESTED` (Exit `1`):** One or more `Must fix` blockers in `normal` mode, OR any `Must fix` / `Should fix` finding under `--strict`. Hand findings back to `/solo` and re-run `/review` until certified; `/ship` MUST stay blocked even if `must_fix == 0` under `--strict`.
+
+### Machine-Readable Strict vs. Normal Mode Contract
+
+Callers (such as `/ship`) must read `mode`, `verdict`, `must_fix`, `should_fix`, and `diff_hash` together rather than relying solely on exit code or `must_fix == 0`:
+
+| Mode | Finding Profile | `verdict` | `exit_code` | `/ship` Permitted? |
+|---|---|---|---:|---|
+| `normal` | `must_fix: 0, should_fix: 0` | `APPROVED` | `0` | Yes (if `diff_hash` matches) |
+| `normal` | `must_fix: 0, should_fix: 1` | `APPROVED_WITH_NOTES` | `0` | Yes (with notes logged, if `diff_hash` matches) |
+| `--strict` | `must_fix: 0, should_fix: 1` | `CHANGES_REQUESTED` | `1` | **No — blocked by `--strict` policy despite `must_fix == 0`** |
+| `normal` / `--strict` | `must_fix >= 1` | `CHANGES_REQUESTED` | `1` | **No — must fix blockers first** |
+
+<!-- classification: illustrative -->
+```json
+{
+  "normal_mode_same_finding": {
+    "mode": "normal",
+    "verdict": "APPROVED_WITH_NOTES",
+    "exit_code": 0,
+    "counts": { "must_fix": 0, "should_fix": 1, "nice_to_have": 0 },
+    "ship_allowed": true
+  },
+  "strict_mode_same_finding": {
+    "mode": "strict",
+    "verdict": "CHANGES_REQUESTED",
+    "exit_code": 1,
+    "counts": { "must_fix": 0, "should_fix": 1, "nice_to_have": 0 },
+    "ship_allowed": false
+  }
+}
+```
+
+### Stale-Commit Receipt Rejection Example
+
+If a receipt was signed on commit `a1b2c3d` (`diff_hash: sha256:1111...`) and the workspace later moved to commit `e4f5a6b` (`diff_hash: sha256:9999...`), downstream handoff MUST reject the receipt as stale:
+
+<!-- classification: illustrative -->
+```json
+{
+  "status": "REJECTED",
+  "reason_code": "STALE_REVIEW_RECEIPT",
+  "receipt_git_head": "a1b2c3d",
+  "current_git_head": "e4f5a6b",
+  "receipt_diff_hash": "sha256:1111aaaa",
+  "current_diff_hash": "sha256:9999ffff",
+  "action": "Re-run `agent-qa review --plan <plan_path> --strict-solo --json` on the current diff before `/ship`."
+}
+```

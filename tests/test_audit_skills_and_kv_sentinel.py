@@ -22,6 +22,7 @@ from dataclasses import FrozenInstanceError
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -86,6 +87,27 @@ class TestAuditSkillsAndKVSentinel(unittest.TestCase):
         ok, msg = validate_lockfile_integrity(REPO_ROOT, enforce_content_hash=True)
         self.assertTrue(ok, msg)
         self.assertIn("57/57 skills verified", msg)
+
+    def test_positive_skillspector_surgical_canonical_link_resolution(self):
+        """Positive: surgical-coding-principles canonical link resolves to lean-code-ladder/SKILL.md with 0 findings."""
+        skill_dir = os.path.join(REPO_ROOT, "skills", "08-code-quality", "surgical-coding-principles")
+        skill_md = os.path.join(skill_dir, "SKILL.md")
+        with open(skill_md, "r", encoding="utf-8") as fh:
+            content = fh.read()
+
+        self.assertNotIn("standards/coding-standards/lean-code-ladder/SKILL.md", content)
+        match = re.search(r"\[[^\]]+\]\(([^)]*lean-code-ladder/SKILL\.md)\)", content)
+        self.assertIsNotNone(match, "Missing Markdown canonical link to lean-code-ladder/SKILL.md")
+        resolved = os.path.normpath(os.path.join(skill_dir, match.group(1)))
+        expected = os.path.normpath(
+            os.path.join(REPO_ROOT, "skills", "08-code-quality", "lean-code-ladder", "SKILL.md")
+        )
+        self.assertEqual(resolved, expected)
+        self.assertTrue(os.path.isfile(resolved), f"Canonical target does not exist: {resolved}")
+
+        report = scan_target(skill_dir)
+        self.assertEqual(report.risk_score, 0)
+        self.assertEqual(len(report.findings), 0)
 
     def test_positive_check_latest_passing_record_and_cli_json(self):
         """Positive: --check-latest evaluates passing 90.0% telemetry record and exits 0."""

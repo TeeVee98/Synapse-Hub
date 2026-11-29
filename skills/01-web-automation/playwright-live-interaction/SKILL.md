@@ -50,9 +50,28 @@ flowchart LR
     C --> D["4. Codify Clean POM<br/>Package into Page Classes"]
 ```
 
-1. **Flow Discovery:** Probe accessibility tree (`locator.ariaSnapshot()`) or DOM to extract live URLs, menus, and dialogs.
-2. **Script Generation:** Test selectors live (`await page.locator(...).count() > 0`). Codify when selectors demonstrate high-confidence, sub-second response.
-3. **In-Place Debugging:** When step $N$ fails, keep browser paused at that step. Use `page.evaluate()` to diagnose disabled buttons or obscuring overlays. Fix in place.
+1. **Flow Discovery (Candidate Discovery Only):** Probe the accessibility tree (`locator.ariaSnapshot()`) or DOM to discover candidate nodes (`count() > 0` confirms candidate presence only — it is **never** sufficient to accept a locator).
+2. **Strict Locator Acceptance (`count() === 1`) & Post-Click Verification:** Scope candidates to a semantic container (such as a `dialog`, `region`, or `form`) and require `await expect(target).toHaveCount(1)` before accepting or codifying the locator into a Page Class, then verify the observable post-click state change.
+
+<!-- classification: illustrative -->
+```typescript
+// Fixture: page has two "Save" buttons (toolbar + modal dialog)
+const allSaveButtons = page.getByRole('button', { name: 'Save' });
+const candidateCount = await allSaveButtons.count(); // Discovery: returns 2 (ambiguous -> reject)
+expect(candidateCount).toBeGreaterThan(1);
+
+// Strict acceptance: scope to the active dialog and require exactly 1 match
+const dialog = page.getByRole('dialog', { name: 'Edit Record' });
+const dialogSaveButton = dialog.getByRole('button', { name: 'Save' });
+await expect(dialogSaveButton).toHaveCount(1);
+
+// Act & verify post-click state change
+await dialogSaveButton.click();
+await expect(dialog).toBeHidden();
+await expect(page.getByRole('status')).toContainText('Saved');
+```
+
+3. **In-Place Debugging:** When step $N$ fails, keep the browser paused at that step. Use `page.evaluate()` to diagnose disabled buttons or obscuring overlays. Fix in place.
 
 ### Phase 2: Action Mapping Matrix (Playwright Live Code ↔ Clean POM)
 
@@ -66,15 +85,17 @@ flowchart LR
 
 ### Phase 3: Observe → Act → Extract Triad
 
-1. **Observe before acting:** Snapshot current state (`window.__qa.ariaSnapshot()`) and select targets from evidence.
+1. **Observe before acting:** Snapshot current state (`window.__qa.ariaSnapshot()`) using the compact format in [**Compact Accessibility Snapshots**](references/compact_accessibility_snapshots.md) and select targets strictly from evidence.
 2. **Act on one primitive at a time:** Click, fill, or press with atomic batching via `window.__qa.batch()`.
 3. **Extract to assert:** Extract resulting state back out of the page and assert on actual values.
 
 ### Phase 4: Implementation References
 
+- [**Compact Accessibility Snapshots**](references/compact_accessibility_snapshots.md): Token-efficient AOM inspection format for Phase 3 Observe steps.
 - [**20 Complete UI Recipes**](references/recipes.md): Code recipes for Auth, Data Tables, Dropdowns, Modals, Confirm Dialogs, File Upload, Calendar, MultiSelect, Stale Retries, Form Audit, Smart Action Batching, and Self-Healing Locators.
 - **Runtime Browser Helper (`tools/browser_helpers.js`):** Unified JavaScript module providing `window.__qa` (`batch`, `audit`, `heal`, `clickSafe`, `exportSession`).
 - [**5 Superpowers & 5 AI Paradigms**](references/advanced_superpowers.md): Zero-Second Auth (`session.json`), Direct API Seeding, AOM Snapshots, Multi-Context Dual Role, Route Mocking, Self-Healing Locators, Fuzzing, CDP Profiling.
+- [**Swarm Orchestration (Project Case Study)**](references/swarm_orchestration.md): Historical project-specific case study (259-test migration); for general Hub multi-agent coordination, use `/teamwork` instead.
 
 ---
 

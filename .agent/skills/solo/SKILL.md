@@ -120,8 +120,8 @@ Before creating Red tests or editing files, state in 3 concise lines:
 ---
 
 ### 🔍 Phase 4: Automatic Closed-Loop `/review` Handoff (Mandatory Post-`/solo` Gate)
-1. **Automatic Post-`/solo` Invocation:** Immediately after `/solo` finishes all milestones (or after Phase 3 in standalone single-target mode), **automatically run `/review` in strict read-only DIAGNOSTIC mode** before claiming completion:
-   - Plan-driven `/solo`: `agent-qa solo --from-plan <plan.md>` automatically invokes `evaluate_review(..., strict_solo=strict_red)` at the end of the DAG (unless `--no-review` is explicitly passed). In agent-driven execution, also run:
+1. **Automatic Post-`/solo` Invocation:** Immediately after `/solo` finishes all milestones (or after Phase 3 in standalone single-target mode), ensure a fresh signed review receipt exists in strict read-only DIAGNOSTIC mode before claiming completion:
+   - Plan-driven `/solo`: `agent-qa solo --from-plan <plan.md>` automatically invokes `evaluate_review(..., strict_solo=strict_red)` at the end of the DAG (unless `--no-review` is explicitly passed). If `--no-review` was used or no matching receipt exists for the current diff, run:
      ```bash
      agent-qa review --plan <plan.md> --strict-solo --json
      ```
@@ -132,6 +132,15 @@ Before creating Red tests or editing files, state in 3 concise lines:
      agent-qa review --milestone <ID> --strict-solo --json
      agent-qa review --staged --strict-solo --json
      ```
-2. **Closed-Loop Verdict Handling:**
-   - If `/review` returns `APPROVED` or `APPROVED_WITH_NOTES` (zero `Must fix` blockers) with signed `reports/code_review_receipt.json`, deliver the completed solution with verified terminal proof and Adversarial Code Audit Receipt.
-   - If `/review` returns `CHANGES_REQUESTED`, fix the reported `Must fix` findings in `/solo` and re-run `/review` until zero blockers remain.
+2. **Review-Receipt Reuse & Interrupted-Milestone Resume Decision Table:**
+   Avoid emitting duplicate review receipts on an unchanged diff and never reuse a stale receipt after post-review edits. To resume after an interrupted milestone, inspect `reports/solo_receipts/` and re-invoke `agent-qa solo --from-plan <plan.md> --milestone M<k> --strict-red --json` from the first uncertified milestone.
+
+   | Workspace & Receipt State | Receipt Validity | Required Action |
+   |---|---|---|
+   | **Unreviewed (no `reports/code_review_receipt.json`)** | Missing | Run `agent-qa review --plan <plan.md> --strict-solo --json` (or standalone `--strict-solo`) to generate a signed receipt. |
+   | **Signed receipt matches active `plan_path`, milestone scope, `git_head`, and `diff_hash`** | Fresh & Valid | **Reuse** the existing signed `reports/code_review_receipt.json` directly for handoff or `/ship` (do not overwrite with a redundant run). |
+   | **Diff changed after review (`git_head` or `diff_hash` mismatch)** | `STALE_REVIEW_RECEIPT` | Invalidate the prior receipt and re-run `/review` against the updated diff before handoff or `/ship`. |
+
+3. **Closed-Loop Verdict Handling:**
+   - If `/review` returns `APPROVED` (or `APPROVED_WITH_NOTES` in `normal` mode with `must_fix == 0`) with a diff-matched signed `reports/code_review_receipt.json`, deliver the completed solution with verified terminal proof and Adversarial Code Audit Receipt.
+   - If `/review` returns `CHANGES_REQUESTED` (including `--strict` rejection on `Should fix` when `must_fix == 0`), fix the reported findings in `/solo` and re-run `/review` until certified.

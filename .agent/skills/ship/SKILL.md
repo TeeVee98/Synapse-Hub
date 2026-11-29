@@ -34,7 +34,8 @@ policies:
 ## 2. Non-Goals & Boundary Constraints
 
 - **What NOT to do:**
-  - Do NOT run `/ship` if `/review` returned `CHANGES_REQUESTED` or any `Must fix` blocker remains unresolved.
+  - Do NOT run `/ship` if `/review` returned `CHANGES_REQUESTED`, if any `Must fix` blocker remains unresolved, or if `--strict` mode rejected the run due to `Should fix` findings (having `0 Must fix` NEVER bypasses a `--strict` `CHANGES_REQUESTED` verdict).
+  - Do NOT accept a stale `reports/code_review_receipt.json` whose `plan_path`, `git_head`, or `diff_hash` does not match the current workspace diff.
   - Do NOT execute `git push --force`, `git reset --hard`, or `git clean -f`; use path-scoped cleanup only.
   - Do NOT strip author attribution or overwrite unrelated dirty files outside task scope.
 - **Sibling Skill Boundaries:**
@@ -44,8 +45,12 @@ policies:
 
 ## 3. Ordered Execution Workflow
 
-1. **Step 1 — Verify Review Approval & Final DoD Gates:**
-   - Confirm `reports/code_review_receipt.json` shows `APPROVED` (or zero `Must fix` findings).
+1. **Step 1 — Verify Diff-Matched Review Receipt, Mode Policy & Final DoD Gates:**
+   - Before harvesting or deleting any draft/worktree, inspect `reports/code_review_receipt.json` and enforce BOTH checks:
+     1. **Snapshot & HMAC Freshness:** Valid HMAC signature AND receipt `plan_path`, `git_head`, and `diff_hash` match the current workspace diff (reject stale receipts from earlier commits).
+     2. **Mode-Aware Verdict Gate:**
+        - `normal` mode: permit `APPROVED` (`exit_code: 0`) or `APPROVED_WITH_NOTES` (`exit_code: 0`, `must_fix: 0`).
+        - `--strict` mode: permit **only** `APPROVED` (`exit_code: 0`). A `--strict` verdict of `CHANGES_REQUESTED` (`exit_code: 1`) **blocks `/ship` even when `must_fix == 0`** (keep the plan draft and worktree intact until `/solo` resolves the blocking `Should fix` findings and `/review` re-certifies).
    - Run impact/full DoD verification (`tools/core/verify_all.py`) and debt scan (`tools/core/debt_harvester.py`).
    <!-- classification: illustrative -->
    ```bash

@@ -58,67 +58,134 @@ Engineering standards for automated, continuous Web Content Accessibility Guidel
 
 ### Playwright Automated Accessibility Testing Patterns
 
-### Pattern A: Integrating `@axe-core/playwright` for Comprehensive Audits
+### Pattern A: Integrating `@axe-core/playwright` with Logged Exclusions
 <!-- classification: illustrative -->
 ```typescript
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
-test('verify WCAG 2.2 Level AA compliance on dashboard', async ({ page, dashboardPage }) => {
+test('verify WCAG 2.2 Level AA compliance on dashboard', async ({ page, dashboardPage }, testInfo) => {
   await dashboardPage.open();
   await page.waitForLoadState('domcontentloaded');
 
-  const accessibilityScanResults = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .exclude('.legacy-third-party-widget') // Explicitly scoped exclusion
-    .analyze();
+  const excludedSelectors = [
+    { selector: '.legacy-third-party-widget', reason: 'Vendor iframe tracked under A11Y-412; audited manually' },
+  ];
+
+  let builder = new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']);
+  for (const entry of excludedSelectors) {
+    builder = builder.exclude(entry.selector);
+  }
+  const accessibilityScanResults = await builder.analyze();
+
+  // Always record excluded selectors and rationale in the audit attachment/log
+  await testInfo.attach('axe-exclusions.json', {
+    body: JSON.stringify({ excludedSelectors, scannedUrl: page.url() }, null, 2),
+    contentType: 'application/json',
+  });
 
   expect(accessibilityScanResults.violations).toEqual([]);
 });
 ```
 
-### Pattern B: Modal Keyboard Focus Trap and Escape Verification
+### Pattern B: Modal Keyboard Focus Trap (`Tab` / `Shift+Tab` Wrap) and Escape Verification
 <!-- classification: illustrative -->
 ```typescript
-test('modal dialog traps keyboard focus and closes on Escape', async ({ page }) => {
+test('modal dialog traps keyboard focus on Tab/Shift+Tab and closes on Escape', async ({ page }) => {
   await page.goto('/settings');
-  await page.getByRole('button', { name: 'Edit Profile' }).click();
+  const trigger = page.getByRole('button', { name: 'Edit Profile' });
+  await trigger.click();
 
   const modal = page.getByRole('dialog', { name: 'Edit Profile' });
   await expect(modal).toBeVisible();
 
-  // Verify focus shifts into modal
-  await expect(modal.getByRole('textbox', { name: 'Username' })).toBeFocused();
+  const firstFocusable = modal.getByRole('textbox', { name: 'Username' });
+  const lastFocusable = modal.getByRole('button', { name: 'Save Changes' });
+
+  // Verify initial focus shifts into modal
+  await expect(firstFocusable).toBeFocused();
+
+  // Reverse wrap: Shift+Tab from first control wraps to last control inside modal
+  await page.keyboard.press('Shift+Tab');
+  await expect(lastFocusable).toBeFocused();
+
+  // Forward wrap: Tab from last control wraps back to first control inside modal
+  await page.keyboard.press('Tab');
+  await expect(firstFocusable).toBeFocused();
 
   // Press Escape and verify focus returns to trigger
   await page.keyboard.press('Escape');
   await expect(modal).toBeHidden();
-  await expect(page.getByRole('button', { name: 'Edit Profile' })).toBeFocused();
+  await expect(trigger).toBeFocused();
 });
 ```
 
-### Pattern C: WCAG 2.5.8 Target Size ($24 \times 24\text{px}$) Assertion
-> **WCAG 2.5.8 Exceptions:** Targets under $24 \times 24\text{px}$ pass if sufficient spacing (offset) ensures a 24px diameter circle centered on the target does not intersect another target/circle, or if the target is inline within a block of text, user-agent controlled, or essential.
+### Pattern C: WCAG 2.5.8 Target Size ($24 \times 24\text{px}$) with Spacing Exception
+> **WCAG 2.5.8 Exceptions:** Targets under $24 \times 24\text{px}$ pass if sufficient spacing (offset) ensures a 24px diameter circle centered on the undersized target does not intersect another target's bounding box or another undersized target's 24px circle, or if the target is inline within a block of text, user-agent controlled, or essential. Mark exempted targets explicitly or route uncertain cases to manual verification.
+>
+> **Two Small-Target Verification Fixtures:**
+> - **Fixture 1 (Pass via Spacing Exception):** Isolated `18x18px` close icon with `>= 24px` center-to-center distance from all neighbors -> recorded as `PASS_SPACING_EXCEPTION`.
+> - **Fixture 2 (Fail WCAG 2.5.8):** Two adjacent `18x18px` action icons with a `4px` gap (`22px` center-to-center < `24px`) -> fails with intersecting neighbor citation.
 <!-- classification: illustrative -->
 ```typescript
-test('all interactive buttons satisfy WCAG 2.5.8 24x24px target size', async ({ page }) => {
+type TargetBox = { index: number; x: number; y: number; width: number; height: number; inline: boolean };
+
+function circleIntersectsBox(cx: number, cy: number, radius: number, box: TargetBox): boolean {
+  const nearestX = Math.max(box.x, Math.min(cx, box.x + box.width));
+  const nearestY = Math.max(box.y, Math.min(cy, box.y + box.height));
+  const dx = cx - nearestX;
+  const dy = cy - nearestY;
+  return dx * dx + dy * dy < radius * radius;
+}
+
+test('interactive targets satisfy WCAG 2.5.8 size or 24px spacing exception', async ({ page }) => {
   await page.goto('/checkout');
-  const buttons = page.locator('button, a.btn, input[type="submit"]');
-  const count = await buttons.count();
+  const controls = page.locator('button, a.btn, input[type="submit"]');
+  const count = await controls.count();
+  const boxes: TargetBox[] = [];
 
   for (let i = 0; i < count; i++) {
-    const btn = buttons.nth(i);
-    if (await btn.isVisible()) {
-      const box = await btn.boundingBox();
-      expect(box, `Button #${i} must have layout box`).not.toBeNull();
-      if (box) {
-        expect(box.width, `Button #${i} width ${box.width}px < 24px`).toBeGreaterThanOrEqual(24);
-        expect(box.height, `Button #${i} height ${box.height}px < 24px`).toBeGreaterThanOrEqual(24);
-      }
+    const el = controls.nth(i);
+    if (await el.isVisible()) {
+      const box = await el.boundingBox();
+      expect(box, `Control #${i} must have layout box`).not.toBeNull();
+      const inline = await el.evaluate((node) => getComputedStyle(node).display === 'inline');
+      if (box) boxes.push({ index: i, ...box, inline });
     }
   }
+
+  const spacingExceptions: number[] = [];
+  const failures: string[] = [];
+  for (const current of boxes) {
+    if (current.width >= 24 && current.height >= 24) continue;
+    if (current.inline) {
+      spacingExceptions.push(current.index);
+      continue;
+    }
+    const cx = current.x + current.width / 2;
+    const cy = current.y + current.height / 2;
+    const collides = boxes.some((other) => {
+      if (other.index === current.index) return false;
+      if (circleIntersectsBox(cx, cy, 12, other)) return true;
+      if (other.width < 24 || other.height < 24) {
+        const ocx = other.x + other.width / 2;
+        const ocy = other.y + other.height / 2;
+        return Math.hypot(cx - ocx, cy - ocy) < 24;
+      }
+      return false;
+    });
+    if (collides) {
+      failures.push(`Control #${current.index} (${current.width}x${current.height}px) violates WCAG 2.5.8 spacing`);
+    } else {
+      spacingExceptions.push(current.index);
+    }
+  }
+  expect(failures, `WCAG 2.5.8 violations (spacing exceptions logged: ${spacingExceptions.join(', ')})`).toEqual([]);
 });
 ```
+
+> **Extended Manual & Keyboard Playbook:** For full screen-reader verification, focus-order walkthroughs, and manual WCAG 2.2 checklists beyond axe-core, consult [`resources/implementation-playbook.md`](resources/implementation-playbook.md).
 
 ### Pattern D: Playwright Native Accessibility Object Model (AOM) Snapshot
 <!-- classification: illustrative -->

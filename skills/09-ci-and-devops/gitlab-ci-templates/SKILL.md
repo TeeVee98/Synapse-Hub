@@ -30,6 +30,7 @@ policies:
   - Do NOT hardcode credentials, private tokens, or license keys in `.gitlab-ci.yml`; inject exclusively via GitLab CI/CD masked/protected variables (`$KATALON_API_KEY`, `$CI_JOB_TOKEN`).
   - Do NOT configure unlimited artifact retention; always set `expire_in: 7 days` (or max 14 days) to avoid saturating runner storage.
   - Do NOT leave runner processes hanging; always specify job-level `timeout: 30m`.
+  - Do NOT use unpinned mutable container tags (`:latest`); pin explicit container image versions for reproducible CI runs.
 - **Sibling Skill Boundaries:**
   - `github-actions-templates`: Owns GitHub Actions workflows (`.github/workflows/*.yml`).
   - `gitlab-ci-templates` (this skill): Owns GitLab CI/CD pipeline definitions (`.gitlab-ci.yml`).
@@ -69,10 +70,12 @@ test:playwright:
   image: mcr.microsoft.com/playwright:v1.49.0-noble
   <<: *npm-cache
   parallel: 4
+  variables:
+    PLAYWRIGHT_JUNIT_OUTPUT_NAME: test-results/junit-shard-${CI_NODE_INDEX}.xml
   before_script:
     - npm ci --cache .npm --prefer-offline
   script:
-    - npx playwright test --shard=${CI_NODE_INDEX}/${CI_NODE_TOTAL}
+    - npx playwright test --shard=${CI_NODE_INDEX}/${CI_NODE_TOTAL} --reporter=list,junit
   artifacts:
     when: always
     expire_in: 7 days
@@ -80,12 +83,12 @@ test:playwright:
       - playwright-report/
       - test-results/
     reports:
-      junit: test-results/results.xml
+      junit: test-results/junit-shard-${CI_NODE_INDEX}.xml
 
-# Katalon Runtime Engine (KRE) Headless Execution
+# Katalon Runtime Engine (KRE) Headless Execution (pinned image tag, never :latest)
 test:katalon:
   stage: test
-  image: katalonstudio/katalon:latest
+  image: katalonstudio/katalon:9.7.3
   rules:
     - if: '$KATALON_API_KEY'
   script:

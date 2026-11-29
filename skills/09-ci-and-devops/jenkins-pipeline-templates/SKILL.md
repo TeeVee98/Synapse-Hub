@@ -71,12 +71,12 @@ pipeline {
             parallel {
                 stage('Playwright E2E Shard 1') {
                     steps {
-                        sh 'npx playwright test --shard=1/2'
+                        sh 'PLAYWRIGHT_JUNIT_OUTPUT_NAME=reports/playwright-shard-1.xml npx playwright test --shard=1/2 --reporter=list,junit'
                     }
                 }
                 stage('Playwright E2E Shard 2') {
                     steps {
-                        sh 'npx playwright test --shard=2/2'
+                        sh 'PLAYWRIGHT_JUNIT_OUTPUT_NAME=reports/playwright-shard-2.xml npx playwright test --shard=2/2 --reporter=list,junit'
                     }
                 }
                 stage('Katalon KRE Suite') {
@@ -101,8 +101,21 @@ pipeline {
 
     post {
         always {
-            junit testResults: '**/reports/*.xml, **/JUnit_Report.xml', allowEmptyResults: true
-            archiveArtifacts artifacts: 'playwright-report/**, Screenshots/FAILED_*.png', allowEmptyArchive: true, fingerprint: true
+            // Verify every mandatory Playwright shard emitted its JUnit XML before cleanup
+            sh '''
+                COUNT=$(ls -1 reports/playwright-shard-*.xml 2>/dev/null | wc -l)
+                if [ "$COUNT" -ne 2 ]; then
+                    echo "[ERROR] Expected 2 Playwright shard JUnit reports, found $COUNT" >&2
+                    exit 1
+                fi
+            '''
+            junit testResults: 'reports/playwright-shard-*.xml', allowEmptyResults: false
+            script {
+                // Only permit empty results when the optional Katalon stage was intentionally skipped
+                def katalonSkipped = (env.RUN_KATALON != 'true')
+                junit testResults: '**/JUnit_Report.xml', allowEmptyResults: katalonSkipped
+            }
+            archiveArtifacts artifacts: 'reports/playwright-shard-*.xml, playwright-report/**, Screenshots/FAILED_*.png', allowEmptyArchive: false, fingerprint: true
             cleanWs deleteDirs: true, notFailBuild: true
         }
     }

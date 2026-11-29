@@ -80,8 +80,8 @@ flowchart TD
 1. **Create the failing test case first** — the reproduction is the RED test (see `test-driven-development`).
 2. **Implement a single fix** at the identified root cause. No "while I'm here" improvements, no bundled refactoring.
 3. **Verify the fix** — test passes, full suite still green, claim backed by output per `verification-before-completion`.
-4. **If the fix does not work:** STOP. Count attempts. Fewer than 3 → return to Phase 1 with the new information.
-5. **If 3+ fixes failed:** question the architecture, not the code — each fix revealing a new problem elsewhere is the signature of a wrong pattern. Discuss with the user before a fourth attempt.
+4. **Same-Target Circuit Breaker (`synapse.config.json::circuit_breaker.max_fix_attempts`, default `2`):** If the fix does not work on the **same target** (same locator, symbol, or failing step), STOP and check the attempt count. After `1` failed attempt (`< max_fix_attempts`), return to Phase 1 with the new evidence for at most one refined attempt. After **`2` consecutive failed attempts on the same target**, trip the Hub Circuit Breaker (`AGENTS.md` Invariant 13 / `/debug`): execute path-scoped rollback, archive diagnostic evidence, and STOP editing — escalate to the user instead of attempting a 3rd blind patch.
+5. **Cross-Component Architectural Escalation:** Testing a *new* hypothesis at a *different* component boundary is distinct from retrying the same target. If 3+ distinct cross-component hypotheses fail — or each fix reveals a new failure in a different layer — stop patching and question the underlying architecture with the user before making further changes.
 
 ### Repeat-Mistake Structural Elimination Ladder
 
@@ -111,7 +111,7 @@ Escalation order: `failure-analyst` performs the autopsy; `quality-gatekeeper` r
 - Adding multiple changes and running tests together
 - "Skip the test, I'll manually verify"
 - Proposing solutions before tracing the data flow
-- "One more fix attempt" after 2+ failures
+- "One more fix attempt" on the same target after hitting `circuit_breaker.max_fix_attempts` (default `2`)
 - Each fix revealing a new problem in a different place (architecture question)
 
 ### When Investigation Finds No Root Cause

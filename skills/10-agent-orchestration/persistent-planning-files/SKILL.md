@@ -25,10 +25,11 @@ policies:
 
 - **What NOT to do:**
 - Do NOT rely on ephemeral conversational context for critical project decisions and plans.
-- Do NOT overwrite or delete append-only sections in persistent briefings (`BRIEFING.md`).
+- Do NOT overwrite or delete append-only sections in persistent planning files (`task_plan.md`, `findings.md`, `progress.md`).
+- Do NOT duplicate a validated Super-Plan DAG from `.synapse/plans/<slug>.md`; link to its canonical path instead.
 - Do NOT place project source code or test scripts inside agent state directories (`.agents/teamwork/`).
 - **Sibling Skill Boundaries:**
-  - qa-memory-os manages episodic SQLite memory; persistent-planning-files maintains durable markdown state files (`task.md`, `progress.md`, `BRIEFING.md`).
+  - `qa-memory-os` manages episodic SQLite memory; `/super-plan` owns formal execution DAGs under `.synapse/plans/<slug>.md`; `persistent-planning-files` maintains the canonical 3-file disk-backed working memory (`task_plan.md`, `findings.md`, `progress.md`).
 
 ---
 
@@ -49,34 +50,36 @@ flowchart LR
 - Conversational to-do lists die with `/clear`, compaction, and crashes. Files on disk do not.
 - Anything important gets written to disk **immediately**, not "later".
 
-### The Three Files (in the task's project directory)
+### The Three Canonical Files (in the task's project directory)
 
-| File | Purpose | When to Update |
-|---|---|---|
-| `task_plan.md` | Phases, decisions, Next Step anchor | After each phase |
-| `findings.md` | Research results, discoveries, evidence | After ANY discovery |
-| `progress.md` | Session log, test results, errors | Throughout the session |
+| File | Owner | Purpose | When to Update |
+|---|---|---|---|
+| `task_plan.md` | Orchestrator / Active Agent | Phases, decisions, `## Next Step` anchor, and pointer to `.synapse/plans/<slug>.md` (when DAG-managed) | After each phase |
+| `findings.md` | Orchestrator / Active Agent | Research results, discoveries, evidence | After ANY discovery |
+| `progress.md` | Orchestrator / Active Agent | Session log, test results, errors | Throughout the session |
+
+> **Super-Plan DAG Pointer Rule:** When `/super-plan` already generated a validated execution DAG at `.synapse/plans/<slug>.md`, record its relative path inside `task_plan.md` as the single source of truth for milestones instead of copying or forking a second plan.
 
 Phase format is canonical and must be preserved: `### Phase N: <Name>` followed by exactly one `**Status:** pending`, `**Status:** in_progress`, or `**Status:** complete` line. A plain checklist is not trackable state.
 
 ### Critical Rules
 
-1. **Create the plan first.** Never start a complex task without `task_plan.md`. Non-negotiable.
+1. **Create the plan first.** Never start a complex task without `task_plan.md` (or a pointer to `.synapse/plans/<slug>.md`). Non-negotiable.
 2. **The 2-Action Rule.** After every 2 view/browser/search operations, immediately save key findings to `findings.md`. This is what prevents visual or DOM evidence from being lost.
 3. **Read before decide.** Re-read the plan file before major decisions; it keeps the goal inside the attention window.
 4. **Update after act.** Completing any phase means: flip its status, log errors encountered, note files created/modified, and refresh the `## Next Step` anchor so it names the single next action.
 5. **Log ALL errors** into the plan file's error table — this builds knowledge and prevents repetition.
-6. **Never repeat a failure.** `if action_failed: next_action != same_action`. Track attempts and mutate the approach (see the 3-Strike protocol, section 4).
+6. **Never repeat a failure.** `if action_failed: next_action != same_action`. Track same-target attempts against Hub's 2-attempt circuit breaker (`synapse.config.json::circuit_breaker.max_fix_attempts`).
 7. **One plan owner.** In swarm runs, the `orchestrator` owns `task_plan.md` and shared summaries; workers report through their own ledgers and never rewrite the shared plan.
 
-### The 3-Strike Error Protocol
+### Hub-Aligned Circuit-Breaker Error Protocol
 
-| Attempt | Response |
+| Same-Target Attempt | Response |
 |:---:|---|
-| 1 | Diagnose and fix: read the error carefully, identify root cause, apply a targeted fix |
-| 2 | Alternative approach: same error means different method — never repeat the exact failing action |
-| 3 | Broader rethink: question assumptions, search for solutions, consider updating the plan |
-| After 3 | Escalate to the user: explain what was tried, share the specific error, ask for guidance |
+| 1 | Diagnose and fix: read the error carefully, identify root cause, apply a targeted fix, log in `progress.md` |
+| 2 | Alternative approach: same target error requires a different strategy — never repeat the exact failing action |
+| After 2 (Same Target) | **Trip Hub Circuit Breaker (`synapse.config.json::circuit_breaker.max_fix_attempts`, default `2`):** execute path-scoped rollback, record full evidence in `findings.md`, STOP editing that target, and escalate to the user |
+| Cross-Component Escalation (3+ Distinct Hypotheses) | If investigating separate component boundaries fails 3+ times, pause and re-evaluate the architecture with the user before updating `task_plan.md` |
 
 ### Read vs Write Decision Matrix
 
@@ -106,7 +109,7 @@ State management is solid only when these are answerable from the files:
 Before declaring the task done:
 
 1. Every phase in `task_plan.md` reports `**Status:** complete`.
-2. The final verification command was run fresh in this session: `python3 tools/core/verify_all.py --mode hub` (11/11 gates) — or the task-specific test command with its output quoted.
+2. The final verification command was run fresh in this session: `python3 tools/core/verify_all.py --mode hub --tier impact` (reporting live selected/executed/passed/failed gate counts) — or the task-specific test command with its output quoted.
 3. "Done" claims cite real command output, never memory of an earlier run (pair with `verification-before-completion`).
 
 ### Data Boundary
@@ -157,6 +160,6 @@ Adapted from **planning-with-files** (https://github.com/OthmanAdi/planning-with
 
 ## 5. Handoff Protocol
 
-- **Deliverables:** Durable planning files (`task.md`, `progress.md`, `BRIEFING.md`, `handoff.md`).
+- **Deliverables:** Canonical durable planning files (`task_plan.md`, `findings.md`, `progress.md`) plus pointer to `.synapse/plans/<slug>.md` when DAG-managed.
 - **Next Subagent:** orchestrator
-- **Output Format:** Synchronized `task_plan.md`, `findings.md`, and `progress.md` state-persistence files.
+- **Output Format:** Synchronized `task_plan.md`, `findings.md`, and `progress.md` state-persistence files ready for a fresh session to resume at the exact `## Next Step` anchor.

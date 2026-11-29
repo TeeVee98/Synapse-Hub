@@ -14,11 +14,12 @@ Provides a 3-tier persistent memory operating system for test automation:
   4. Memory Hygiene: Garbage collection and secret scrubbing (zero plaintext tokens/passwords).
 
 Usage:
-  python tools/test_memory_os.py init --db-path .agent_memory/qa_memory.db
-  python tools/test_memory_os.py update-core --block auth_state --data '{"token_expiry": "..."}'
-  python tools/test_memory_os.py archival-insert --key LOCATOR_MUTATION --payload '{"page": "LoginPage", ...}' --aut-version "v2.1"
-  python tools/test_memory_os.py archival-search --query "Login submit button" --aut-version "v2.1" --json
-  python tools/test_memory_os.py gc --scrub-secrets --max-age-days 30
+  python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db init
+  python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db update-core --block auth_state --data '{"token_expiry": "..."}'
+  python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db get-core --block auth_state
+  python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db archival-insert --key LOCATOR_MUTATION --payload '{"page": "LoginPage", ...}' --aut-version "v2.1"
+  python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db archival-search --query "Login submit button" --aut-version "v2.1" --json
+  python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db gc --scrub-secrets --max-age-days 30
 """
 import os
 import sys
