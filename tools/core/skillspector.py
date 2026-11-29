@@ -544,6 +544,26 @@ ALL_TEXT_PATTERN_GROUPS = [
 # Specialized Analyzers
 # ---------------------------------------------------------------------------
 
+_WORKFLOW_LINK = re.compile(
+    r"\[[^\]\n]+\]\((?P<path>(?:\.\.?/)*\.agent/(?P<peer>skills/[a-z0-9_-]+/SKILL\.md))\)"
+)
+
+
+def _workflow_link_spans(file_path: str, content: str) -> set[tuple[int, int]]:
+    """Identify link destinations that point to a workflow shipped with this Hub."""
+    source = Path(file_path)
+    if source.suffix.lower() not in (".md", ".markdown"):
+        return set()
+    spans = set()
+    workflow_root = Path(_REPO_ROOT) / ".agent"
+    for link in _WORKFLOW_LINK.finditer(content):
+        expected = workflow_root / link["peer"]
+        destination = source.parent / link["path"]
+        if destination.resolve() == expected and expected.is_file():
+            spans.add(link.span("peer"))
+    return spans
+
+
 def scan_text_patterns(file_path: str, content: str) -> List[Finding]:
     """Scans textual content using compiled regexes with prohibition context gating."""
     findings: List[Finding] = []
@@ -562,12 +582,16 @@ def scan_text_patterns(file_path: str, content: str) -> List[Finding]:
                 return idx
         return len(line_offsets)
 
+    workflow_links = _workflow_link_spans(file_path, content)
     for category, pattern_group in ALL_TEXT_PATTERN_GROUPS:
         for regex, rule_id, severity, confidence in pattern_group:
             for match in regex.finditer(content):
                 start, end = match.start(), match.end()
                 # Apply Prohibition Context Guard
                 if is_in_prohibition_context(content, start, end):
+                    continue
+
+                if rule_id == "AS3" and match.span() in workflow_links:
                     continue
 
                 # Rule AS3 tuning: allow workflow files (*.md in /workflows/) to orchestrate skills
@@ -1536,7 +1560,7 @@ def main() -> int:
     else:
         print(output_text)
 
-    if args.strict and report.recommendation == Recommendation.DO_NOT_INSTALL:
+    if args.strict and report.severity in (Severity.HIGH, Severity.CRITICAL):
         return 1
     return 0
 
