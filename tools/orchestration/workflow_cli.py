@@ -468,6 +468,13 @@ def _ship_dod_hmac(payload: Dict[str, Any], key: bytes) -> str:
     return hmac.new(key, raw, hashlib.sha256).hexdigest()
 
 
+def _has_complete_ship_dod(detail: Any) -> bool:
+    if not isinstance(detail, dict) or detail.get("verification_completeness") != "FULL_DOD":
+        return False
+    summary = detail.get("summary")
+    return isinstance(summary, dict) and summary.get("skipped") == 0
+
+
 def _read_ship_dod_evidence(
     path: str, repo_root: str, snapshot_digest: str, mode: str, tier: str,
 ) -> Optional[Dict[str, Any]]:
@@ -483,9 +490,10 @@ def _read_ship_dod_evidence(
         scope = (item["repo_root"], item["snapshot_digest"], item["mode"], item["tier"])
         if scope != (os.path.realpath(repo_root), snapshot_digest, mode, tier):
             return None
-        if item["verification"]["passed"] is not True:
+        verification = item["verification"]
+        if verification["passed"] is not True or not _has_complete_ship_dod(verification.get("detail")):
             return None
-        return {**item["verification"], "status": "VERIFIED_REUSED"}
+        return {**verification, "status": "VERIFIED_REUSED"}
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -533,7 +541,12 @@ def run_ship_workflow(
                 mode=mode,
                 tier=tier,
             )
-        verify_summary = {"skipped": False, "exit_code": v_code, "passed": v_code == 0, "detail": v_detail, "status": "VERIFIED" if v_code == 0 else "FAILED"}
+        complete = _has_complete_ship_dod(v_detail)
+        status = "FAILED" if v_code != 0 else ("VERIFIED" if complete else "PARTIAL")
+        verify_summary = {
+            "skipped": False, "exit_code": v_code, "detail": v_detail, "status": status,
+            "passed": None if status == "PARTIAL" else v_code == 0,
+        }
         if v_code != 0:
             return {
                 "workflow": "ship",
@@ -550,6 +563,13 @@ def run_ship_workflow(
             "workflow": "ship", "passed": False, "dry_run": bool(dry_run),
             "review_gate": latest_gate, "verify_summary": verify_summary,
             "error": "Approved review scope changed during DoD verification.",
+        }
+
+    if dod_evidence_out and verify_summary["status"] == "PARTIAL":
+        return {
+            "workflow": "ship", "passed": False, "dry_run": bool(dry_run),
+            "review_gate": review_gate, "verify_summary": verify_summary,
+            "error": "Complete DoD verification is required to sign evidence.",
         }
 
     if dod_evidence_out and verify_summary["status"] == "VERIFIED":

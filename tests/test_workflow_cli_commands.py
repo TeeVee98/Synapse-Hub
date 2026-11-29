@@ -932,7 +932,7 @@ def test_m14_ship_reuses_only_signed_dod_evidence_for_same_scope(tmp_path, monke
 
     def verify(**kwargs):
         calls.append(kwargs)
-        return 0, {"all_passed": True}
+        return 0, {"all_passed": True, "verification_completeness": "FULL_DOD", "summary": {"skipped": 0}}
 
     monkeypatch.setattr(verify_all, "run_all_gates_detailed", verify)
     path = "reports/dod.json"
@@ -947,6 +947,29 @@ def test_m14_ship_reuses_only_signed_dod_evidence_for_same_scope(tmp_path, monke
     doc["hmac"] = "0" * 64
     artifact.write_text(json.dumps(doc), encoding="utf-8")
     assert not run_ship_workflow(root, dry_run=True, dod_evidence=path)["passed"]
+
+
+def test_m14_ship_distinguishes_partial_dod_from_signed_proof(tmp_path, monkeypatch):
+    from tools.core import verify_all
+    from tools.orchestration import workflow_cli
+
+    monkeypatch.setattr(workflow_cli, "_verify_ship_review_receipt", lambda *a: (True, {"snapshot_digest": "approved"}))
+    status = {"all_passed": True, "verification_completeness": "FULL_DOD", "summary": {"skipped": 1}}
+    monkeypatch.setattr(verify_all, "run_all_gates_detailed", lambda **kwargs: (0, status))
+    path = "reports/incomplete-dod.json"
+    result = workflow_cli.run_ship_workflow(str(tmp_path), dry_run=True, dod_evidence_out=path)
+    assert result["passed"] is False
+    assert result["verify_summary"]["status"] == "PARTIAL"
+    assert result["verify_summary"]["passed"] is None
+    assert not (tmp_path / path).exists()
+    preview = workflow_cli.run_ship_workflow(str(tmp_path), dry_run=True)
+    assert preview["passed"] is True
+    assert preview["verify_summary"]["status"] == "PARTIAL"
+    status.update(verification_completeness="PARTIAL_FAST_TIER", summary={"skipped": 0})
+    fast = workflow_cli.run_ship_workflow(str(tmp_path), dry_run=True, verify_tier="fast", dod_evidence_out=path)
+    assert not fast["passed"]
+    assert fast["verify_summary"]["status"] == "PARTIAL"
+    assert not (tmp_path / path).exists()
 
 
 def test_m14_harvest_requires_existing_plan_and_preserves_read_only_preview(tmp_path):
