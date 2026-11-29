@@ -9,6 +9,7 @@ Scans for and rejects machine-specific absolute filepaths in code.
 """
 
 import os
+import subprocess
 from typing import List, Tuple
 
 from tools.core.gates.base import (
@@ -33,6 +34,17 @@ def gate_2_path_portability(repo_root: str, mode: str = "AUTO", fast: bool = Fal
         "PROJECT_HEALTH_REPORT.md", "PROJECT_STATE.md", "AUDIT_REPORT.md"
     }
     violations: List[Tuple[str, int, str]] = []
+
+    git_pointer = False
+    if os.path.isfile(os.path.join(repo_root, ".git")):
+        try:
+            repository = subprocess.run(
+                ["git", "rev-parse", "--is-inside-work-tree"], cwd=repo_root,
+                capture_output=True, text=True, check=False, timeout=5,
+            )
+            git_pointer = repository.returncode == 0 and repository.stdout.strip() == "true"
+        except (OSError, subprocess.SubprocessError):
+            git_pointer = False
 
     files_to_check = None
     if fast:
@@ -78,6 +90,8 @@ def gate_2_path_portability(repo_root: str, mode: str = "AUTO", fast: bool = Fal
                     continue
                 full_path = os.path.join(root, f)
                 rel_path = os.path.relpath(full_path, repo_root)
+                if git_pointer and rel_path == ".git":
+                    continue
 
                 # Skip historical documentation, gitignore, or temporary coverage files
                 if "FINAL_REPORT.md" in rel_path or ".gitignore" in rel_path or ".coverage" in rel_path:

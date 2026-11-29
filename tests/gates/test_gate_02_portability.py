@@ -52,3 +52,45 @@ class TestGate02Portability(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_m12_positive_negative_boundary_and_cli_linked_checkout_git_pointer_is_metadata_only(tmp_path, monkeypatch):
+    import re
+    import subprocess
+
+    from tools.core.gates import gate_02_portability as portability
+
+    root = tmp_path / "source repo"
+    root.mkdir()
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=True)
+
+    git("init", "-q")
+    git("-c", "user.email=qa@example.test", "-c", "user.name=QA",
+        "commit", "--allow-empty", "-qm", "base")
+    checkout = tmp_path / "linked checkout"
+    git("worktree", "add", "-q", "--detach", str(checkout), "HEAD")
+    monkeypatch.setattr(portability, "FORBIDDEN_PATH_PATTERNS", [(re.compile(r"^gitdir: "), "fixture path")])
+    assert (checkout / ".git").is_file()
+    assert portability.gate_2_path_portability(str(checkout), mode="HUB")
+    (checkout / "config.txt").write_text("gitdir: machine-specific fixture\n", encoding="utf-8")
+    assert not portability.gate_2_path_portability(str(checkout), mode="HUB")
+
+
+def test_m12_invalid_pointer_and_git_failure_are_not_exempt(tmp_path, monkeypatch):
+    import re
+    from types import SimpleNamespace
+
+    from tools.core.gates import gate_02_portability as portability
+
+    (tmp_path / ".git").write_text("gitdir: invalid fixture\n", encoding="utf-8")
+    monkeypatch.setattr(portability, "FORBIDDEN_PATH_PATTERNS", [(re.compile(r"^gitdir: "), "fixture path")])
+    monkeypatch.setattr(portability.subprocess, "run", lambda *a, **kw: SimpleNamespace(returncode=0, stdout="false"))
+    assert not portability.gate_2_path_portability(str(tmp_path), mode="HUB")
+
+    def missing_git(*args, **kwargs):
+        raise FileNotFoundError("git is missing")
+
+    monkeypatch.setattr(portability.subprocess, "run", missing_git)
+    assert not portability.gate_2_path_portability(str(tmp_path), mode="HUB")
