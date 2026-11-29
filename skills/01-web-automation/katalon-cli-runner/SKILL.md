@@ -162,6 +162,8 @@ katalonc -noSplash -runMode=console \
 
 ---
 
+After a KRE run produces Allure results, build the HTML report with `tools/report/generate_allure_report.py --results-dir allure-results --report-dir allure-report`. Archive the report alongside the original JUnit XML and retain the KRE exit status.
+
 ## 4. Verification Points & DoD
 
 1. Katalon execution command builds with valid CLI parameters and dynamic retry count.

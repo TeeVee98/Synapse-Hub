@@ -130,8 +130,8 @@ Cannot check all boxes? The cycle was skipped — start over.
 |---|---|---|
 | `systematic-debugging` | Root-cause investigation of failures | Phase 4 hands the reproduced bug to this skill as the RED test |
 | `verification-before-completion` | Evidence protocol for completion claims | This skill's GREEN check feeds the evidence that protocol quotes |
-| `antigravity-test-sentinel` | Hard completion blocking on gates | The sentinel enforces what this skill produces (fresh, watched, honest tests) |
-| `surgical-coding-principles` | Diff discipline | Goal-Driven Execution (principle 4) is operationalized by this cycle |
+| `verification-before-completion` | Hard completion blocking on gates | The sentinel enforces what this skill produces (fresh, watched, honest tests) |
+| `lean-code-ladder` | Diff discipline | Check existing implementations before adding a new abstraction |
 
 ### Reference Documentation
 
@@ -144,6 +144,8 @@ Cannot check all boxes? The cycle was skipped — start over.
 Adapted from **superpowers** skill `test-driven-development` (https://github.com/obra/superpowers) — MIT License, Copyright (c) 2025 Jesse Vincent. The Iron Law, RED-GREEN-REFACTOR cycle, and rationalization table are re-scoped for enterprise QA automation in Synapse Hub; wording, structure, and examples modified.
 
 ---
+
+Use `tools/heal/assertion_optimizer.py eval` to inspect a test assertion and `tools/heal/ast_assertion_optimizer.py` to identify surviving mutations. Add an observable assertion for the missed behavior and rerun the same test and mutation target.
 
 ## 4. Verification Points & DoD
 
