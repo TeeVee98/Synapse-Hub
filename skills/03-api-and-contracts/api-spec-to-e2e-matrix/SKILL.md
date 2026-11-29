@@ -127,6 +127,8 @@ agent-qa analyze-newman report.json --max-failures 0 --sla-avg 500 --markdown pr
 
 ---
 
+Generate pairwise combinations of valid parameter partitions with `tools/api/pairwise_generator.py`. Convert a sanitized HAR fixture into replay cases with `tools/transpiler/traffic_session_converter.py`. Run the configured business-flow smoke suite through `tools/api/e2e_flow_prober.py` and record which matrix cases the suite actually exercises.
+
 ## 4. Verification Points & DoD
 
 1. All endpoints and HTTP methods mapped to positive, boundary, and negative test scenarios.

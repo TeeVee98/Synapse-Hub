@@ -112,6 +112,8 @@ describe('Authentication Journey', () => {
 
 ---
 
+Use `tools/perf/mobile_resilience_sentinel.py` to review the Android manifest or iOS plist for the tested build. Add a device interruption to the Maestro or Detox flow, resume it, and assert the saved state before continuing.
+
 ## 4. Verification Points & DoD
 
 1. **Declarative Syntax:** Maestro YAML flows and Detox specs pass syntax and linter checks.
