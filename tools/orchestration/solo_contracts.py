@@ -267,8 +267,8 @@ def split_cmd_portable(cmd: Any) -> List[str]:
         return []
 
     norm_cmd = re.sub(
-        r'([A-Za-z]:[\\/][^ \t"\'\r\n]+)',
-        lambda m: m.group(1).replace("\\", "/"),
+        r'"([A-Za-z]:[^"\r\n]+)"|([A-Za-z]:[\\/][^ \t"\'\r\n]+)',
+        lambda m: ('"' + m.group(1).replace("\\", "/") + '"') if m.group(1) else m.group(2).replace("\\", "/"),
         cmd_str,
     )
     first_part = norm_cmd.split(None, 1)[0]
@@ -1436,7 +1436,7 @@ def _resolve_workflow_repair_defaults(repo_root: str) -> Tuple[int, str]:
 
 def _make_cli_repair_hook(repair_cmd: str, repo_root: str) -> Optional[Callable[[int, Dict[str, Any]], bool]]:
     """Builds a shell-free CLI repair runner callback executing repair_cmd per review repair round."""
-    argv = shlex.split(repair_cmd.strip(), posix=sys.platform != "win32") if repair_cmd else []
+    argv = split_cmd_portable(repair_cmd.strip()) if repair_cmd else []
     if not argv:
         return None
 

@@ -81,7 +81,16 @@ class TestGate07InferLinter(unittest.TestCase):
         mock_git = MagicMock(returncode=0, stdout="", stderr="")
         mock_pytest = MagicMock(returncode=0, stdout="3 passed in 0.50s\n", stderr="")
 
-        with patch.dict(os.environ, {"SYNAPSE_VERIFY_TIER": "impact", "SYNAPSE_IMPACT_SMOKE": "1"}, clear=False), \
+        clean_ci_env = {
+            "CI": "",
+            "GITHUB_ACTIONS": "",
+            "SYNAPSE_BASE_SHA": "",
+            "SYNAPSE_HEAD_SHA": "",
+            "GITHUB_BASE_SHA": "",
+            "GITHUB_SHA": "",
+        }
+
+        with patch.dict(os.environ, {**clean_ci_env, "SYNAPSE_VERIFY_TIER": "impact", "SYNAPSE_IMPACT_SMOKE": "1"}, clear=False), \
              patch("tools.core.gates.gate_07_infer_linter.subprocess.run") as mock_run:
             def _side_effect(cmd, *args, **kwargs):
                 if cmd and cmd[0] == "git":
@@ -105,7 +114,7 @@ class TestGate07InferLinter(unittest.TestCase):
 
         # When diff ALREADY matches a test, SYNAPSE_IMPACT_SMOKE=1 must preserve the matched test rather than replacing it
         mock_git_changed = MagicMock(returncode=0, stdout="tests/test_infer_linter.py\n", stderr="")
-        with patch.dict(os.environ, {"SYNAPSE_VERIFY_TIER": "impact", "SYNAPSE_IMPACT_SMOKE": "1"}, clear=False), \
+        with patch.dict(os.environ, {**clean_ci_env, "SYNAPSE_VERIFY_TIER": "impact", "SYNAPSE_IMPACT_SMOKE": "1"}, clear=False), \
              patch("tools.core.gates.gate_07_infer_linter.subprocess.run") as mock_run:
             mock_run.side_effect = lambda cmd, *a, **kw: mock_git_changed if (cmd and cmd[0] == "git") else mock_pytest
             orig_pytest_env = os.environ.pop("PYTEST_CURRENT_TEST", None)
@@ -123,7 +132,7 @@ class TestGate07InferLinter(unittest.TestCase):
             self.assertFalse(any("tests/test_dod_receipt.py" in call for call in pytest_calls))
 
         # Clean tree without SYNAPSE_IMPACT_SMOKE prints skip banner and reports passed=0 honestly
-        with patch.dict(os.environ, {"SYNAPSE_VERIFY_TIER": "impact", "SYNAPSE_IMPACT_SMOKE": "0"}, clear=False), \
+        with patch.dict(os.environ, {**clean_ci_env, "SYNAPSE_VERIFY_TIER": "impact", "SYNAPSE_IMPACT_SMOKE": "0"}, clear=False), \
              patch("tools.core.gates.gate_07_infer_linter.safe_print") as mock_print, \
              patch("tools.core.gates.gate_07_infer_linter.subprocess.run") as mock_run:
             mock_run.side_effect = lambda cmd, *a, **kw: mock_git if (cmd and cmd[0] == "git") else mock_pytest
@@ -152,7 +161,7 @@ class TestGate07InferLinter(unittest.TestCase):
             ]),
             stderr="",
         )
-        with patch.dict(os.environ, {"SYNAPSE_VERIFY_TIER": "impact"}, clear=False), \
+        with patch.dict(os.environ, {**clean_ci_env, "SYNAPSE_VERIFY_TIER": "impact"}, clear=False), \
              patch("tools.core.gates.gate_07_infer_linter.importlib.util.find_spec", return_value=object()), \
              patch("tools.core.gates.gate_07_infer_linter.subprocess.run") as mock_run:
             mock_run.side_effect = lambda cmd, *a, **kw: many_git if (cmd and cmd[0] == "git") else mock_pytest

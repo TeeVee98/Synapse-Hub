@@ -278,10 +278,26 @@ def test_manifest_fallback_resolution_and_error_handling():
         assert "Skills manifest could not be located" in err_text or "Ensure Synapse Hub" in err_text
 
 
+def _resolve_npm_bin() -> str:
+    """Resolves npm executable cross-platform (preferring npm.cmd on Windows)."""
+    npm_bin = (
+        shutil.which("npm.cmd") or shutil.which("npm")
+        if sys.platform == "win32"
+        else shutil.which("npm")
+    )
+    assert npm_bin, "npm executable not found in PATH"
+    return npm_bin
+
+
+def _resolve_local_cli_bin(client_dir: str) -> str:
+    """Resolves locally installed agent-qa wrapper cross-platform (.cmd on Windows)."""
+    name = "agent-qa.cmd" if sys.platform == "win32" else "agent-qa"
+    return os.path.join(client_dir, "node_modules", ".bin", name)
+
+
 def _pack_npm_tarball(pack_dir: str) -> str:
     """Packs the repository npm tarball into pack_dir and returns the .tgz path."""
-    npm_bin = shutil.which("npm")
-    assert npm_bin, "npm executable not found in PATH"
+    npm_bin = _resolve_npm_bin()
     res = subprocess.run(
         [npm_bin, "pack", "--pack-destination", pack_dir],
         cwd=REPO_ROOT,
@@ -297,8 +313,7 @@ def _pack_npm_tarball(pack_dir: str) -> str:
 
 def test_npm_tarball_installs_catalog_and_workflow_skills_clean_client():
     """Positive: Packed npm .tgz ships .agent/skills & .claude/commands and installs all 57+7 skills."""
-    npm_bin = shutil.which("npm")
-    assert npm_bin, "npm executable not found in PATH"
+    npm_bin = _resolve_npm_bin()
     with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
         tarball = _pack_npm_tarball(pack_dir)
         with tarfile.open(tarball, "r:gz") as tf:
@@ -316,7 +331,7 @@ def test_npm_tarball_installs_catalog_and_workflow_skills_clean_client():
         )
         assert inst.returncode == 0, f"npm install tarball failed:\n{inst.stderr}\n{inst.stdout}"
 
-        cli_bin = os.path.join(client_dir, "node_modules", ".bin", "agent-qa")
+        cli_bin = _resolve_local_cli_bin(client_dir)
         setup_res = subprocess.run(
             [cli_bin, "setup", client_dir, "--ide", "codex", "--no-git-hook"],
             cwd=client_dir,
@@ -337,8 +352,7 @@ def test_npm_tarball_installs_catalog_and_workflow_skills_clean_client():
 
 def test_npm_tarball_upgrade_preserves_user_owned_skill_bytes():
     """Boundary & Resilience: Repeat setup and upgrade from tarball preserve user-owned skill bytes."""
-    npm_bin = shutil.which("npm")
-    assert npm_bin, "npm executable not found in PATH"
+    npm_bin = _resolve_npm_bin()
     with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
         tarball = _pack_npm_tarball(pack_dir)
         inst = subprocess.run(
@@ -349,7 +363,7 @@ def test_npm_tarball_upgrade_preserves_user_owned_skill_bytes():
             timeout=120,
         )
         assert inst.returncode == 0
-        cli_bin = os.path.join(client_dir, "node_modules", ".bin", "agent-qa")
+        cli_bin = _resolve_local_cli_bin(client_dir)
 
         first = subprocess.run(
             [cli_bin, "setup", client_dir, "--ide", "codex", "--no-git-hook"],
@@ -750,8 +764,7 @@ def test_m17_npm_tarball_and_python_wheel_ship_all_ide_workflow_bridges_parity(t
 def test_m18_wheel_and_tarball_clean_client_setup_upgrade_and_seven_cli_smoke(tmp_path: Path):
     """M18: Both wheel and tarball deploy full workflows idempotently preserving user skills, and all 7 CLI workflows smoke-pass in client root."""
     workflows = ("super-plan", "solo", "review", "debug", "manual", "ship", "teamwork")
-    npm_bin = shutil.which("npm")
-    assert npm_bin, "npm executable not found in PATH"
+    npm_bin = _resolve_npm_bin()
 
     wheel_dir = str(tmp_path / "wheel_pkg")
     site_dir = str(tmp_path / "wheel_site")
@@ -842,7 +855,7 @@ def test_m18_wheel_and_tarball_clean_client_setup_upgrade_and_seven_cli_smoke(tm
     res_whl_setup = _run_whl(["setup", whl_client, "--ide", "all", "--no-git-hook"])
     assert res_whl_setup.returncode == 0, res_whl_setup.stdout + res_whl_setup.stderr
 
-    npm_bin_cli = os.path.join(npm_client, "node_modules", ".bin", "agent-qa")
+    npm_bin_cli = _resolve_local_cli_bin(npm_client)
     res_npm_setup = subprocess.run(
         [npm_bin_cli, "setup", npm_client, "--ide", "all", "--no-git-hook"],
         cwd=npm_client,

@@ -370,7 +370,11 @@ def _evaluate_codex_native_receipt(
             resolved = os.path.realpath(
                 skill_path if os.path.isabs(skill_path) else os.path.join(real_root, skill_path)
             )
-            if os.path.commonpath([real_root, resolved]) != real_root or not os.path.isfile(resolved):
+            try:
+                within_root = os.path.commonpath([real_root, resolved]) == real_root
+            except ValueError:
+                within_root = False
+            if not within_root or not os.path.isfile(resolved):
                 receipt_issues.append(f"Workflow '{wf}' does not resolve to project skill: {skill_path}")
 
     if receipt_issues:

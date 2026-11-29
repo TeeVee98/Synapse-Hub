@@ -22,7 +22,6 @@ import importlib
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -50,6 +49,7 @@ from tools.orchestration.solo_contracts import (
     _write_json_atomic,
     compute_mutation_receipt_hmac,
     resolve_red_receipt_path,
+    split_cmd_portable,
 )
 from tools.orchestration.swe_qa_aci import SweQaAci
 
@@ -760,7 +760,7 @@ def _resolve_plan_repair_defaults(repo_root: str) -> Tuple[int, str]:
 
 def _make_plan_repair_callback(repair_cmd: str, repo_root: str) -> Optional[Callable[[int, Dict[str, Any]], bool]]:
     """Executes shell-free CLI repair hook per /review -> /solo repair round."""
-    argv = shlex.split(repair_cmd.strip()) if repair_cmd else []
+    argv = split_cmd_portable(repair_cmd.strip()) if repair_cmd else []
     if not argv:
         return None
 
@@ -789,7 +789,7 @@ def _reverify_repair_write_set_tests(
         if adapter is not None:
             rc, out = adapter.execute(spec.test_cmd, cwd=repo_root)
         else:
-            argv = shlex.split(spec.test_cmd, posix=(os.name != "nt"))
+            argv = split_cmd_portable(spec.test_cmd)
             proc = subprocess.run(argv, cwd=repo_root, capture_output=True, text=True, check=False, timeout=120)
             rc = proc.returncode
             out = (proc.stdout or "") + "\n" + (proc.stderr or "")
