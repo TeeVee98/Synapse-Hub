@@ -58,7 +58,7 @@ agent-qa review --branch main --output-md reports/code_review.md --verify-cove
 | **5. Beyond-the-Diff Callers & Cycles** | Multi-line `def` AST + `HEAD` + `CallGraphIndexer` + `DependencyCycleSolver` | Multi-line `def` signature breaks on imported receivers (`file:line`), `.py` & `pkg/__init__.py` circular imports, `fan_in >= 15` untested | Broken caller / Cycle: `Must fix`, High fan-in untested: `Should fix`, Scan cap note: `Nice to have` |
 | **6. 6-Pillar AST + 4-Angle `simplify`** | Unified diff (tracked + untracked) + touched file AST | Multi-line swallowed exceptions, mutable defaults, `shell=True`/`eval`/`exec`, static sleeps, `time.time()` timeouts, body-edited nesting (`> 4`), unused imports, `OutputDiffSentinel` scoped to `target`, factual `--verify-cove` claim-vs-disk check | Security/Swallowed/Mutable/Fake pass: `Must fix`, Flaky/Nesting/Clock: `Should fix`, Unused import/Dead comments/Slop: `Nice to have` |
 | **6b. Calibrated Peer Review & Dissent** | Active audit lenses (`diff_static_reviewer`, `caller_architecture_reviewer`, optional `plan_provenance_reviewer`, `cross_llm_reviewer`, and external `peer_reviews`) | Deterministic 10-dimension ICLR rubric scoring via `CalibratedPeerReviewer`, confidence-weighted `synthesize_meta_review()`, policy-driven critical-path `--cross-llm` (`synapse.config.json::workflow_automation.auto_cross_llm_on_critical_path`, offline-safe), `context_routing` diff domain suggestions, and explicit `dissent_details` | Emitted automatically in `calibrated_review`, `context_routing`, & `### 🎯 Calibrated Peer Review & Consensus` |
-| **7. Signed Review Receipt** | Aggregated verdict + local HMAC key | Atomic write of HMAC-signed `reports/code_review_receipt.json` (`--receipt-out`) | `APPROVED` (`0`), `APPROVED_WITH_NOTES` (`0`, or `1` under `--strict`), `CHANGES_REQUESTED` (`1`) |
+| **7. Signed Review Receipt** | Aggregated verdict + local HMAC key | Atomic write of HMAC-signed `reports/code_review_receipt.json` (`--receipt-out`) | `APPROVED` (`0`), `APPROVED_WITH_NOTES` (`0`), `CHANGES_REQUESTED` (`1`) |
 
 ---
 
@@ -75,19 +75,20 @@ Every `/review` pass checks whether the diff can be made smaller and clearer wit
 ## Verdict & Handoff Protocol
 
 - **`APPROVED` (Exit `0`):** Zero `Must fix`, `Should fix`, or `Nice to have` findings, with Plan alignment and `/solo` provenance verified. Ready to harvest (`agent-qa harvest-plan`) or `/ship`.
-- **`APPROVED_WITH_NOTES` (Exit `0` in `normal` mode only):** Zero `Must fix` blockers; advisory `Should fix` or `Nice to have` items documented with concrete minimal fixes.
+- **`APPROVED_WITH_NOTES` (Exit `0`):** Normal review can approve with advisory findings. Strict review can approve with notes when every finding is `Nice to have`.
 - **`CHANGES_REQUESTED` (Exit `1`):** One or more `Must fix` blockers in `normal` mode, OR any `Must fix` / `Should fix` finding under `--strict`. Hand findings back to `/solo` and re-run `/review` until certified; `/ship` MUST stay blocked even if `must_fix == 0` under `--strict`.
 
 ### Machine-Readable Strict vs. Normal Mode Contract
 
-Callers (such as `/ship`) must read `mode`, `verdict`, `must_fix`, `should_fix`, and `diff_hash` together rather than relying solely on exit code or `must_fix == 0`:
+The ship gate requires verdict `APPROVED`, `passed=true`, zero `Must fix` findings and a signed receipt matching the live repository snapshot. Review exit zero also covers advisory findings.
 
-| Mode | Finding Profile | `verdict` | `exit_code` | `/ship` Permitted? |
+| Mode | Finding profile | Verdict | Review exit | Ship eligible? |
 |---|---|---|---:|---|
-| `normal` | `must_fix: 0, should_fix: 0` | `APPROVED` | `0` | Yes (if `diff_hash` matches) |
-| `normal` | `must_fix: 0, should_fix: 1` | `APPROVED_WITH_NOTES` | `0` | Yes (with notes logged, if `diff_hash` matches) |
-| `--strict` | `must_fix: 0, should_fix: 1` | `CHANGES_REQUESTED` | `1` | **No — blocked by `--strict` policy despite `must_fix == 0`** |
-| `normal` / `--strict` | `must_fix >= 1` | `CHANGES_REQUESTED` | `1` | **No — must fix blockers first** |
+| Normal or strict | No findings | `APPROVED` | `0` | Yes, with a current signed receipt |
+| Normal | `Should fix`, zero `Must fix` | `APPROVED_WITH_NOTES` | `0` | No |
+| Strict | `Should fix`, zero `Must fix` | `CHANGES_REQUESTED` | `1` | No |
+| Normal or strict | Only `Nice to have` | `APPROVED_WITH_NOTES` | `0` | No |
+| Normal or strict | At least one `Must fix` | `CHANGES_REQUESTED` | `1` | No |
 
 <!-- classification: illustrative -->
 ```json
@@ -97,7 +98,7 @@ Callers (such as `/ship`) must read `mode`, `verdict`, `must_fix`, `should_fix`,
     "verdict": "APPROVED_WITH_NOTES",
     "exit_code": 0,
     "counts": { "must_fix": 0, "should_fix": 1, "nice_to_have": 0 },
-    "ship_allowed": true
+    "ship_allowed": false
   },
   "strict_mode_same_finding": {
     "mode": "strict",

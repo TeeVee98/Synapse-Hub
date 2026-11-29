@@ -18,7 +18,7 @@ policies:
 
 # /ship (Post-Review Closure, ADR Harvesting & Workspace Cleanup)
 
-> **Core Objective:** Close the engineering lifecycle cleanly after `/review` returns `APPROVED` (or `APPROVED_WITH_NOTES` with zero blockers): verify final DoD gates, harvest technical debt and ADRs, archive plan memory, and remove ephemeral plan drafts and worktrees.
+> **Core Objective:** Close the engineering lifecycle cleanly after `/review` returns `APPROVED`: verify final DoD gates, harvest technical debt and ADRs, archive plan memory, and remove ephemeral plan drafts and worktrees.
 > **Unified CLI:** `agent-qa ship` (`python3 tools/orchestration/workflow_cli.py ship`)
 > **Canonical `.md` Standards Integrated:** `standards/qa-process/plan-protocol.md` | `standards/qa-process/solo-protocol.md` | `AGENTS.md`
 
@@ -47,10 +47,17 @@ policies:
 
 1. **Step 1 — Verify Diff-Matched Review Receipt, Mode Policy & Final DoD Gates:**
    - Before harvesting or deleting any draft/worktree, inspect `reports/code_review_receipt.json` and enforce BOTH checks:
-     1. **Snapshot & HMAC Freshness:** Valid HMAC signature AND receipt `plan_path`, `git_head`, and `diff_hash` match the current workspace diff (reject stale receipts from earlier commits).
-     2. **Mode-Aware Verdict Gate:**
-        - `normal` mode: permit `APPROVED` (`exit_code: 0`) or `APPROVED_WITH_NOTES` (`exit_code: 0`, `must_fix: 0`).
-        - `--strict` mode: permit **only** `APPROVED` (`exit_code: 0`). A `--strict` verdict of `CHANGES_REQUESTED` (`exit_code: 1`) **blocks `/ship` even when `must_fix == 0`** (keep the plan draft and worktree intact until `/solo` resolves the blocking `Should fix` findings and `/review` re-certifies).
+     1. **Snapshot and HMAC:** Check the signature, repository identity and live snapshot digest for the receipt's review scope.
+     2. **Verdict:** Require `APPROVED` with `passed=true` and zero `Must fix` findings.
+
+| Mode | Finding profile | Verdict | Review exit | Ship eligible? |
+|---|---|---|---:|---|
+| Normal or strict | No findings | `APPROVED` | `0` | Yes, with a current signed receipt |
+| Normal | `Should fix`, zero `Must fix` | `APPROVED_WITH_NOTES` | `0` | No |
+| Strict | `Should fix`, zero `Must fix` | `CHANGES_REQUESTED` | `1` | No |
+| Normal or strict | Only `Nice to have` | `APPROVED_WITH_NOTES` | `0` | No |
+| Normal or strict | At least one `Must fix` | `CHANGES_REQUESTED` | `1` | No |
+
    - Run impact/full DoD verification (`tools/core/verify_all.py`) and debt scan (`tools/core/debt_harvester.py`).
    <!-- classification: illustrative -->
    ```bash

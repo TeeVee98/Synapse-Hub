@@ -119,3 +119,39 @@ def test_m19_adr_0035_registered_and_release_contracts() -> None:
     readme_text = readme_file.read_text(encoding="utf-8")
     assert "ADR-0035-workflow-evidence-and-workspace-ownership.md" in readme_text
 
+
+
+def test_review_to_ship_verdict_contract_matches_skills_and_ide_commands(tmp_path):
+    from tools.core.sync_agent_rules import generate_slash_workflow_markdown
+    from tools.orchestration.plan_review_auditor import (
+        CallerCompatibilityDTO, compute_review_verdict, sign_and_write_review_receipt,
+    )
+    from tools.orchestration.workflow_cli import run_ship_workflow
+
+    for finding, strict, expected_verdict, expected_exit, ship_pass in (
+        ("Should fix", False, "APPROVED_WITH_NOTES", 0, False),
+        ("Should fix", True, "CHANGES_REQUESTED", 1, False),
+        ("Nice to have", True, "APPROVED_WITH_NOTES", 0, False),
+        (None, True, "APPROVED", 0, True),
+    ):
+        findings = [{"severity": finding}] if finding else []
+        verdict, passed, exit_code = compute_review_verdict(findings, strict=strict)
+        assert (verdict, exit_code) == (expected_verdict, expected_exit)
+        sign_and_write_review_receipt(
+            receipt_path=str(tmp_path / "reports/code_review_receipt.json"), repo_root=str(tmp_path),
+            verdict=verdict, passed=passed, target_scope="uncommitted", files_changed=0, must_fix_count=0,
+            should_fix_count=int(finding == "Should fix"), nice_to_have_count=int(finding == "Nice to have"),
+            plan_reconciliation=None, solo_provenance=None,
+            caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
+        )
+        result = run_ship_workflow(repo_root=str(tmp_path), dry_run=True, skip_verify=True)
+        assert result["passed"] is ship_pass
+
+    review = (REPO_ROOT / ".agent/skills/review/SKILL.md").read_text(encoding="utf-8")
+    ship = (REPO_ROOT / ".agent/skills/ship/SKILL.md").read_text(encoding="utf-8")
+    for skill in (review, ship):
+        table = [line for line in skill.splitlines() if line.startswith("|") and "`0` | No |" in line]
+        assert sum("APPROVED_WITH_NOTES" in row for row in table) == 2
+        assert any("`APPROVED` | `0` | Yes" in line for line in skill.splitlines())
+    for ide in ("claude", "windsurf"):
+        assert "is `APPROVED`" in generate_slash_workflow_markdown("ship", ide)
