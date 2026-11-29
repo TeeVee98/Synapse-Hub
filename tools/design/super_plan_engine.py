@@ -1510,8 +1510,10 @@ def _is_test_target(path: str) -> bool:
 
 
 def _scaffold_pass_gate(paths: List[str], repo_root: str) -> str:
-    python = "python" if os.name == "nt" else "python3"
+    python = "python3"
     if os.name == "nt":
+        executable = (sys.executable or "python").replace("\\", "/")
+        python = f'"{executable}"'
         paths = [path.replace("\\", "/") for path in paths]
     if all(path.lower().endswith(".py") for path in paths):
         tests = [path for path in paths if _is_test_target(path)]

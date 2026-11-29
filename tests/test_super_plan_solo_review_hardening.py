@@ -780,23 +780,27 @@ def test_windows_scaffold_positive_negative_boundary_cli(monkeypatch, tmp_path):
     from tools.design import super_plan_engine as planner
 
     monkeypatch.setattr(planner, "os", SimpleNamespace(name="nt", path=os.path))
+    monkeypatch.setattr(planner, "sys", SimpleNamespace(executable=r"C:\QA Tools\Scripts\python.exe"))
+    interpreter = "C:/QA Tools/Scripts/python.exe"
     validator = tmp_path / "tools/lint/validate_skills_schema.py"
     validator.parent.mkdir(parents=True)
     validator.touch()
     root = str(tmp_path)
 
     assert split(planner._scaffold_pass_gate([r"source dir\module.py"], root)) == [
-        "python", "-m", "py_compile", "source dir/module.py", "-q",
+        interpreter, "-m", "py_compile", "source dir/module.py", "-q",
     ]
     assert split(planner._scaffold_pass_gate([r"tests\test_example.py"], root)) == [
-        "python", "-m", "pytest", "tests/test_example.py", "-q",
+        interpreter, "-m", "pytest", "tests/test_example.py", "-q",
     ]
     assert split(planner._scaffold_pass_gate([r"skill dir\sample\SKILL.md"], root)) == [
-        "python", "tools/lint/validate_skills_schema.py", "--skills-dir", "skill dir", "--json",
+        interpreter, "tools/lint/validate_skills_schema.py", "--skills-dir", "skill dir", "--json",
     ]
 
     validator.unlink()
     assert planner._scaffold_pass_gate([r"skill dir\sample\SKILL.md"], root) == "<<FILL:verification_command>>"
     assert planner._scaffold_pass_gate(["artifact.bin"], root) == "<<FILL:verification_command>>"
+    monkeypatch.setattr(planner, "sys", SimpleNamespace(executable=""))
+    assert split(planner._scaffold_pass_gate(["tests/test_example.py"], root))[0] == "python"
     monkeypatch.setattr(planner, "os", SimpleNamespace(name="posix", path=os.path))
     assert split(planner._scaffold_pass_gate(["tests/test_example.py"], root))[0] == "python3"
