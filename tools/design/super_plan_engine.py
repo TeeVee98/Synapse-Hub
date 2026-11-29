@@ -2982,7 +2982,8 @@ def _cli_handle_scaffold(args: argparse.Namespace) -> int:
 
 def _cli_handle_validate(args: argparse.Namespace) -> int:
     if not os.path.isfile(args.file):
-        print(f"Error: File not found: {args.file}")
+        message = f"File not found: {args.file}"
+        print(json.dumps({"passed": False, "issues": [message]}) if args.json else f"Error: {message}")
         return 1
     with open(args.file, "r", encoding="utf-8", errors="replace") as fh:
         content = fh.read()
