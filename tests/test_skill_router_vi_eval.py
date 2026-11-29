@@ -828,3 +828,12 @@ def test_vi_eval_cli_resilience_json_contract():
         data = json.loads(proc.stdout)
         assert data["is_triggered"] is expected_triggered, (prompt_text, data)
         assert data["recommended_skill"] == expected_skill, (prompt_text, data)
+
+
+def test_vi_adjacent_tasks_keep_their_specific_routes():
+    prompt = "Thu thập chú thích shortcut vào sổ nợ kỹ thuật"
+    expected = "technical-debt-harvester"
+    assert evaluate_skill_first_trigger(prompt)["recommended_skill"] == expected
+    for spec in SKILL_ROUTE_SPECS:
+        assert evaluate_skill_first_trigger("/" + spec.skill_id)["recommended_skill"] == spec.skill_id
+    assert evaluate_skill_first_trigger(prompt)["recommended_skill"] == expected

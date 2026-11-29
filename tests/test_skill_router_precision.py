@@ -963,3 +963,23 @@ def test_wave2_m3_registry64_cli_slash_and_paraphrase_resilience():
 
 
 
+
+
+def test_registry_english_qa_imperatives_and_review_ownership():
+    from tools.core.skill_utterances_registry import SKILL_ROUTE_SPECS, get_skill_route_spec
+
+    results = {
+        spec.skill_id: evaluate_skill_first_trigger(spec.utterances_en[0])["recommended_skill"]
+        for spec in SKILL_ROUTE_SPECS
+    }
+    misses = [sid for sid, result in results.items() if sid != result]
+    assert len(misses) <= 4, misses
+    spec = get_skill_route_spec("senior-code-review")
+    for prompt in (spec.utterances_en[0], spec.utterances_vi[0]):
+        assert evaluate_skill_first_trigger(prompt)["recommended_skill"] == spec.skill_id
+    assert evaluate_skill_first_trigger("/review pull request diff")["recommended_skill"] == "review"
+    for verb in ("transform", "benchmark", "compile", "stress-test", "intercept", "stub",
+                 "inject", "orchestrate", "enforce", "require", "apply", "display", "harvest",
+                 "record", "persist"):
+        assert classify_intent(f"Please {verb} the fixture") == "ACTION"
+        assert classify_intent(f"What does {verb} mean?") == "INQUIRY"
