@@ -35,6 +35,7 @@
 | [ADR-0033-reasoning-architecture-upgrade-from-12-reference-repositories.md](./ADR-0033-reasoning-architecture-upgrade-from-12-reference-repositories.md) | Reasoning Architecture Upgrade from 12 Reference Repositories | Accepted (DoD Certified) | 2026-11-28 |
 | [ADR-0034-deep-research-rlvr-evaluation-aci-history-compression-calibrated-peer-review-upgrade-from-10-ai-research-repositories.md](./ADR-0034-deep-research-rlvr-evaluation-aci-history-compression-calibrated-peer-review-upgrade-from-10-ai-research-repositories.md) | Deep Research, RLVR Evaluation, ACI History Compression & Calibrated Peer Review Upgrade from 10 AI Research Repositories | Accepted (DoD Certified) | 2026-11-28 |
 | [ADR-0035-workflow-evidence-and-workspace-ownership.md](./ADR-0035-workflow-evidence-and-workspace-ownership.md) | Hardened 7-Workflow Gates, Workspace Ownership & Snapshot-Bound Evidence | Accepted (DoD Certified) | 2026-11-28 |
+| [ADR-0036-skill-truthfulness-and-usage-telemetry.md](./ADR-0036-skill-truthfulness-and-usage-telemetry.md) | Skill & Tool Output Truthfulness and Usage Telemetry Contracts | Accepted (DoD Certified) | 2026-11-29 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*

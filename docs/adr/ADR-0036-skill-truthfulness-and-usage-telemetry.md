@@ -7,7 +7,7 @@
 
 # ADR-0036: Skill & Tool Output Truthfulness and Usage Telemetry Contracts
 
-- **Status:** Accepted (Wave 1 Implemented)
+- **Status:** Accepted (DoD Certified)
 - **Date:** 2026-11-29
 - **Source Plan:** `.synapse/plans/skill-audit-wave1-truthfulness.md`
 - **Deciders:** Synapse Hub Autonomous Agent Core & Engineering Team
