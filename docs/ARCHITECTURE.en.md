@@ -3,7 +3,7 @@
 [🇻🇳 Tiếng Việt](ARCHITECTURE.md) | [🇬🇧 English Edition](ARCHITECTURE.en.md)
 
 > **Scope:** Enterprise Multi-Agent QA Hub  
-> **Version:** `4.11.0` | **Status:** Active / Production Standard
+> **Version:** `5.0.0` | **Status:** Active / Production Standard
 
 ---
 
