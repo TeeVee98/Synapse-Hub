@@ -485,9 +485,15 @@ def main():
     # 7d. tools/contrib/vpat_exporter.py (User-Agent version)
     update_file("tools/contrib/vpat_exporter.py", r'(Synapse-Hub-VPAT/)[0-9]+\.[0-9]+\.[0-9]+', rf"\g<1>{new_ver}", args.dry_run)
 
-    # 8. docs/ARCHITECTURE.md & docs/ARCHITECTURE.en.md
+    # 8. docs/ARCHITECTURE.md, docs/ARCHITECTURE.en.md & docs/CLIENT_SUPPORT_MATRIX.md
     update_file("docs/ARCHITECTURE.md", r'(>\s*\*\*Version:\*\*\s*`)[^`]+(`)', rf"\g<1>{new_ver}\g<2>", args.dry_run)
     update_file("docs/ARCHITECTURE.en.md", r'(>\s*\*\*Version:\*\*\s*`)[^`]+(`)', rf"\g<1>{new_ver}\g<2>", args.dry_run)
+    update_file(
+        "docs/CLIENT_SUPPORT_MATRIX.md",
+        r'(\|\s*\*\*[^*]+\*\*\s*\|\s*\*\*(?:Verified|Configuration Only|Pending)\*\*\s*\|\s*`)[0-9]+\.[0-9]+\.[0-9]+(`)',
+        rf"\g<1>{new_ver}\g<2>",
+        args.dry_run,
+    )
 
     # 8b. editors/vscode/README.md and root READMEs vsix links (guarded by artifact existence)
     update_vsix_links(new_ver, dry_run=args.dry_run)
