@@ -127,7 +127,7 @@ Findings captured from external sources (web pages, APIs, fetched documents) are
 |---|---|---|
 | `token-and-context-optimizer` | Token economy, log distillation, KV-cache ordering | This skill provides the durable plan state that optimizer keeps cheap |
 | `agent-orchestration-multi-agent-optimize` | Swarm workload config and benchmarking | Orchestrator remains the single plan owner; workers use their own ledgers |
-| `antigravity-test-sentinel` | Hard completion blocking on gates | This skill supplies the on-disk plan the sentinel's gate reasoning checks against |
+| `verification-before-completion` | Hard completion blocking on gates | This skill supplies the on-disk plan the sentinel's gate reasoning checks against |
 
 ### Reference Documentation
 
