@@ -32,10 +32,12 @@
 | [ADR-0029-manual-qa-pipeline-profile.md](./ADR-0029-manual-qa-pipeline-profile.md) | Manual QA Pipeline Profile (`--profile manual`) for `/super-plan`, `/solo`, and `/review` | Accepted | 2026-11-27 |
 | [ADR-0030-multi-model-orchestration-architecture.md](./ADR-0030-multi-model-orchestration-architecture.md) | Hybrid Multi-Model Orchestration & Cross-Family Adversarial Pairing | Accepted | Unknown |
 | [ADR-0031-release-readiness-evidence.md](./ADR-0031-release-readiness-evidence.md) | ADR-0031-release-readiness-evidence.md | Accepted | Unknown |
+| [ADR-0032-v411-release-acceptance-hardening.md](./ADR-0032-v411-release-acceptance-hardening.md) | ADR-0032-v411-release-acceptance-hardening.md | Accepted | Unknown |
 | [ADR-0033-reasoning-architecture-upgrade-from-12-reference-repositories.md](./ADR-0033-reasoning-architecture-upgrade-from-12-reference-repositories.md) | Reasoning Architecture Upgrade from 12 Reference Repositories | Accepted (DoD Certified) | 2026-11-28 |
 | [ADR-0034-deep-research-rlvr-evaluation-aci-history-compression-calibrated-peer-review-upgrade-from-10-ai-research-repositories.md](./ADR-0034-deep-research-rlvr-evaluation-aci-history-compression-calibrated-peer-review-upgrade-from-10-ai-research-repositories.md) | Deep Research, RLVR Evaluation, ACI History Compression & Calibrated Peer Review Upgrade from 10 AI Research Repositories | Accepted (DoD Certified) | 2026-11-28 |
 | [ADR-0035-workflow-evidence-and-workspace-ownership.md](./ADR-0035-workflow-evidence-and-workspace-ownership.md) | Hardened 7-Workflow Gates, Workspace Ownership & Snapshot-Bound Evidence | Accepted (DoD Certified) | 2026-11-28 |
 | [ADR-0036-skill-truthfulness-and-usage-telemetry.md](./ADR-0036-skill-truthfulness-and-usage-telemetry.md) | Skill & Tool Output Truthfulness and Usage Telemetry Contracts | Accepted (DoD Certified) | 2026-11-29 |
+| [ADR-0037-wave3a-skill-cluster-consolidation-and-integrity.md](./ADR-0037-wave3a-skill-cluster-consolidation-and-integrity.md) | Wave 3A Skill Cluster Consolidation, Alias Retention, and Contract Integrity | Accepted (DoD Certified) | 2026-11-29 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*
