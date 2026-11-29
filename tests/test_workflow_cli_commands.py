@@ -1049,7 +1049,7 @@ def test_windows_debug_positive_negative_boundary_cli(monkeypatch, tmp_path):
     monkeypatch.setattr(flaky_detector, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(flaky_detector, "os", SimpleNamespace(path=ntpath))
     python = r"C:\Program Files\Python\python.exe"
-    pytest_exe = r"C:\Workspace Tools\Scripts\pytest.exe"
+    pytest_exe = r"C:\QA Tools\Scripts\pytest.exe"
 
     def run(argv, **kwargs):
         assert kwargs["cwd"] == str(tmp_path)
