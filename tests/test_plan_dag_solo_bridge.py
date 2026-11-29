@@ -1219,3 +1219,30 @@ class TestM1WorkspaceBaselineOwnershipAndRollback(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_solo_negative_unknown_dependency_is_rejected_at_public_cli(tmp_path):
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from tools.orchestration.plan_dag_bridge import compile_plan_to_solo_specs
+
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    plan = tmp_path / "plan.md"
+    header = "### Milestone 1\n- **Node ID:** `M1` | **depends_on:** `[{dependency}]`\n- **Write Set:** `['a.py']`\n"
+    root = Path(__file__).resolve().parents[1]
+    plan.write_text(header.format(dependency="M404"), encoding="utf-8")
+    run = subprocess.run(
+        [sys.executable, str(root / "tools/orchestration/solo_runner.py"), "--from-plan", str(plan), "--json"],
+        cwd=tmp_path, capture_output=True, text=True, check=False,
+    )
+    assert run.returncode == 1
+    assert "M404" in json.loads(run.stdout)["plan_execution"]["error"]
+    assert not (tmp_path / "reports/solo_receipts").exists()
+
+    plan.write_text(header.format(dependency="M2") + (
+        "### Milestone 2\n- **Node ID:** `M2` | **depends_on:** `[]`\n- **Write Set:** `['b.py']`\n"
+    ), encoding="utf-8")
+    assert [item.node_id for item in compile_plan_to_solo_specs(str(plan), str(tmp_path))] == ["M2", "M1"]

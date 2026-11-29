@@ -143,9 +143,10 @@ def _topological_order(nodes: Dict[str, DAGNode]) -> List[DAGNode]:
 
     for nid, node in nodes.items():
         for dep in node.depends_on:
-            if dep in nodes:
-                in_degree[nid] += 1
-                dependents[dep].append(nid)
+            if dep not in nodes:
+                raise ValueError(f"Milestone '{nid}' depends on unknown milestone '{dep}'.")
+            in_degree[nid] += 1
+            dependents[dep].append(nid)
 
     queue: List[str] = [nid for nid in nodes if in_degree[nid] == 0]
     ordered: List[DAGNode] = []
