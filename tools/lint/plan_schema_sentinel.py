@@ -607,15 +607,10 @@ def _validate_super_dag_integrity(
     execution_graph: Dict[str, List[str]] = {nid: [] for nid in node_ids}
     for nid, deps in dag_graph.items():
         for dep in deps:
-            matched_known = [
-                known for known in node_ids
-                if dep.lower() in known.lower() or known.lower() in dep.lower()
-            ]
-            if not matched_known and not dep.startswith("Milestone"):
+            if dep not in node_ids:
                 issues.append(f"DAG Node '{nid}' depends on unknown milestone '{dep}'.")
                 continue
-            for known in matched_known:
-                execution_graph[known].append(nid)
+            execution_graph[dep].append(nid)
 
     cycles = detect_dag_cycles(dag_graph)
     details["dag_cycles"] = cycles
@@ -757,6 +752,8 @@ def validate_plan_content(
         # Parse DAG Node ID and depends_on
         node_match = re.search(r"Node\s*ID.*?:[\s*`'\"]*([a-zA-Z0-9_\-]+)", block, re.IGNORECASE)
         node_id = node_match.group(1) if node_match else f"M{idx}"
+        if node_id in node_ids:
+            issues.append(f'Duplicate milestone ID: {node_id}')
         node_ids.add(node_id)
         details["dag_nodes"].append(node_id)
 

@@ -300,6 +300,8 @@ class SelfHealingDAGExecutor:
             self.expected_owned_hashes[norm_p] = _sha256_file_if_exists(os.path.join(self.repo_root, norm_p))
 
     def add_node(self, node: DAGNode) -> None:
+        if node.node_id in self.nodes:
+            raise ValueError(f'Duplicate milestone ID: {node.node_id}')
         self.nodes[node.node_id] = node
 
     def get_ready_nodes(self) -> List[DAGNode]:

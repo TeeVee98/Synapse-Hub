@@ -114,3 +114,47 @@ We will write unit tests to verify the feature works properly.
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_m1_duplicate_node_is_rejected_by_lint_and_runtime():
+    from tools.design.dag_self_healer import parse_plan_to_dag
+
+    plan = "### Milestone 1\n- **Node ID:** `M1` | **depends_on:** `[]`\n" * 2
+    passed, issues, _ = validate_plan_content(plan, "fixture.md", mode="super")
+    assert not passed
+    assert any("Duplicate" in message and "M1" in message for message in issues)
+    with unittest.TestCase().assertRaisesRegex(ValueError, "Duplicate.*M1"):
+        parse_plan_to_dag(plan)
+
+
+def test_m1_cli_boundary_reference_does_not_match_longer_node():
+    plan = (
+        "### Milestone 1\n- **Node ID:** `M10` | **depends_on:** `[]`\n"
+        "### Milestone 2\n- **Node ID:** `M2` | **depends_on:** `[M1]`\n"
+    )
+    passed, issues, _ = validate_plan_content(plan, "fixture.md", mode="super")
+    assert not passed
+    assert any("unknown milestone 'M1'" in message for message in issues)
+
+
+def test_m1_positive_forward_reference_retains_exact_dependency():
+    from tools.design.dag_self_healer import parse_plan_to_dag
+
+    plan = (
+        "### Milestone 1\n- **Node ID:** `M1` | **depends_on:** `[M10]`\n"
+        "### Milestone 2\n- **Node ID:** `M10` | **depends_on:** `[]`\n"
+    )
+    dag = parse_plan_to_dag(plan)
+    assert dag.nodes["M1"].depends_on == ["M10"]
+
+
+def test_m1_valid_parallel_markers_with_dependency_are_sequenced():
+    plan = (
+        "### Milestone 1 [PARALLEL_OK]\n- **Node ID:** `M2` | **depends_on:** `[M10]`\n"
+        "- **Write Set:** `['demo.py']`\n"
+        "### Milestone 2 [PARALLEL_OK]\n- **Node ID:** `M10` | **depends_on:** `[]`\n"
+        "- **Write Set:** `['demo.py']`\n"
+    )
+    _, issues, details = validate_plan_content(plan, "fixture.md", mode="super")
+    assert details["dag_nodes"] == ["M2", "M10"]
+    assert not any("Duplicate" in message or "Collision" in message for message in issues)
