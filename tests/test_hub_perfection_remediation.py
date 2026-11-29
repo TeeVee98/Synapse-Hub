@@ -461,13 +461,15 @@ def test_m10_m12_scoreboard_relocation_and_trigger_hygiene():
     old_path = os.path.join(REPO_ROOT, "skills", "04-performance-and-load", "lean-impact-scoreboard", "SKILL.md")
     new_path = os.path.join(REPO_ROOT, "skills", "08-code-quality", "lean-impact-scoreboard", "SKILL.md")
     assert not os.path.exists(old_path)
-    assert os.path.isfile(new_path)
+    assert not os.path.exists(new_path)
+    assert Path(REPO_ROOT, "docs/BENCHMARK_GAIN.md").is_file()
+    assert Path(REPO_ROOT, "commands/synapse-gain.toml").is_file()
 
     idx_data = json.loads(Path(REPO_ROOT, "skills_index.json").read_text(encoding="utf-8"))
     by_id = {item["id"]: item for item in idx_data["skills"]}
 
-    assert by_id["lean-impact-scoreboard"]["domain"] == "08-code-quality"
-    assert "perf" not in by_id["lean-impact-scoreboard"]["stack_triggers"]
+    assert "lean-impact-scoreboard" not in by_id
+    assert by_id["observability-and-chaos-qa"]["domain"] == "04-performance-and-load"
     assert "security" not in by_id["wcag-audit-patterns"]["stack_triggers"]
     assert "rag" not in by_id["auth-session-and-cookie-manager"]["stack_triggers"]
     assert "rag" not in by_id["gherkin-to-suite"]["stack_triggers"]

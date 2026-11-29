@@ -235,61 +235,49 @@ class TestWave3SkillIntegrity(unittest.TestCase):
             self.assertTrue(os.path.isfile(db_path))
 
     def test_positive_consolidation_clusters_links_attribution_and_no_hardcoded_10_of_10(self):
-        """Positive: all 3 consolidation clusters preserve IDs, links, attribution, and dynamic gate rules."""
+        """Positive: all 3 consolidation clusters retire aliases and preserve canonical content, links, attribution, and dynamic gate rules."""
         # Cluster 1: surgical-coding-principles -> lean-code-ladder
         surgical_dir = REPO_ROOT / "skills" / "08-code-quality" / "surgical-coding-principles"
-        surgical_text = (surgical_dir / "SKILL.md").read_text(encoding="utf-8")
-        ladder_text = (
-            REPO_ROOT / "skills" / "08-code-quality" / "lean-code-ladder" / "SKILL.md"
-        ).read_text(encoding="utf-8")
-
-        self.assertNotIn("standards/coding-standards/lean-code-ladder/SKILL.md", surgical_text)
-        self.assertIn("../lean-code-ladder/SKILL.md", surgical_text)
-        self.assertIn("examples/ladder_walkthrough.md", ladder_text)
-        self.assertIn("../surgical-coding-principles/examples/surgical_vs_scope_creep.md", ladder_text)
-
-        scan = scan_target(str(surgical_dir))
+        self.assertFalse(surgical_dir.exists())
+        ladder = surgical_dir.parent / "lean-code-ladder"
+        ladder_text = (ladder / "SKILL.md").read_text(encoding="utf-8")
+        for name in ("ladder_walkthrough.md", "surgical_vs_scope_creep.md"):
+            self.assertIn(f"(examples/{name})", ladder_text)
+            self.assertTrue((ladder / "examples" / name).is_file())
         check_dto = SkillConsolidationCheckDTO(
-            alias_skill_id="surgical-coding-principles",
-            canonical_skill_id="lean-code-ladder",
-            canonical_target_exists=(surgical_dir / ".." / "lean-code-ladder" / "SKILL.md").resolve().is_file(),
-            skillspector_risk_score=scan.risk_score,
-            attribution_preserved=(
-                "Thế Vị (@TeeVee98)" in surgical_text
-                and "andrej-karpathy-skills" in surgical_text
-                and "Thế Vị (@TeeVee98)" in ladder_text
-                and "DietrichGebert" in ladder_text
-            ),
+            alias_skill_id=surgical_dir.name,
+            canonical_skill_id=ladder.name,
+            canonical_target_exists=(ladder / "SKILL.md").is_file(),
+            skillspector_risk_score=scan_target(str(ladder)).risk_score,
+            attribution_preserved=all(name in ladder_text for name in (
+                "Thế Vị (@TeeVee98)", "andrej-karpathy-skills", "DietrichGebert",
+            )),
         )
         self.assertTrue(check_dto.canonical_target_exists)
         self.assertEqual(check_dto.skillspector_risk_score, 0)
         self.assertTrue(check_dto.attribution_preserved)
 
-        # Cluster 2: antigravity-test-sentinel -> verification-before-completion
-        sentinel_text = (
-            REPO_ROOT / "skills" / "06-healing-and-resilience" / "antigravity-test-sentinel" / "SKILL.md"
-        ).read_text(encoding="utf-8")
-        verify_text = (
-            REPO_ROOT / "skills" / "06-healing-and-resilience" / "verification-before-completion" / "SKILL.md"
-        ).read_text(encoding="utf-8")
-        self.assertNotIn("10/10 Gates PASS", sentinel_text)
-        self.assertNotIn("10/10 line quoted", verify_text)
-        self.assertIn("examples/sprint_dod_enforcement.md", sentinel_text)
+        healing = REPO_ROOT / "skills" / "06-healing-and-resilience"
+        self.assertFalse((healing / "antigravity-test-sentinel").exists())
+        owner = healing / "verification-before-completion"
+        verify_text = (owner / "SKILL.md").read_text(encoding="utf-8")
+        for state in ("VERIFIED", "LOCKED"):
+            self.assertIn(f"SENTINEL STATUS: {state}", verify_text)
+        self.assertNotIn("10/10 Gates PASS", verify_text)
         self.assertIn("NO_TESTS_COLLECTED", verify_text)
+        for name in ("sprint_dod_enforcement.md", "dod_gate_policy.json"):
+            self.assertIn(f"(examples/{name})", verify_text)
+            self.assertTrue((owner / "examples" / name).is_file())
 
-        # Cluster 3: lean-impact-scoreboard <-> commands/synapse-gain.toml
-        scoreboard_text = (
-            REPO_ROOT / "skills" / "08-code-quality" / "lean-impact-scoreboard" / "SKILL.md"
-        ).read_text(encoding="utf-8")
-        self.assertIn("commands/synapse-gain.toml", scoreboard_text)
-        self.assertIn("examples/sample_scoreboard.md", scoreboard_text)
-        self.assertIn("examples/sample_benchmark_gain.md", scoreboard_text)
-        self.assertIn("Current Repo (Unmeasured unless tool-run)", scoreboard_text)
-        self.assertIn("DietrichGebert", scoreboard_text)
-        self.assertIn("Thế Vị (@TeeVee98)", scoreboard_text)
+        self.assertFalse((ladder.parent / "lean-impact-scoreboard").exists())
+        scoreboard = (REPO_ROOT / "docs/BENCHMARK_GAIN.md").read_text(encoding="utf-8")
+        self.assertTrue((REPO_ROOT / "commands/synapse-gain.toml").is_file())
+        for marker in ("commands/synapse-gain.toml", "39 tasks", "geometric mean",
+                       "Current Repo (Unmeasured unless tool-run)", "DietrichGebert", "Thế Vị (@TeeVee98)"):
+            self.assertIn(marker, scoreboard)
 
     def test_positive_wave3a_remaining_fixes_and_aggregate_integrity_report(self):
-        """Positive: remaining Wave 3A fixes, zero broken links, and 57/57 lockfile verification hold."""
+        """Positive: remaining Wave 3A fixes, zero broken links, and 58/58 lockfile verification hold."""
         pw_live = (
             REPO_ROOT / "skills" / "01-web-automation" / "playwright-live-interaction" / "SKILL.md"
         ).read_text(encoding="utf-8")
@@ -330,17 +318,17 @@ class TestWave3SkillIntegrity(unittest.TestCase):
 
         ok, msg = validate_lockfile_integrity(str(REPO_ROOT), enforce_content_hash=True)
         self.assertTrue(ok, msg)
-        self.assertIn("57/57 skills verified", msg)
+        self.assertIn("58/58 skills verified", msg)
 
         report_dto = Wave3IntegrityReportDTO(
             flaky_sequences_covered=32,
             synthetic_json_blocks_valid=True,
             memory_os_cli_isolated=True,
             broken_links_count=0,
-            lockfile_skills_verified=57,
+            lockfile_skills_verified=58,
         )
         self.assertEqual(report_dto.flaky_sequences_covered, 32)
-        self.assertEqual(report_dto.lockfile_skills_verified, 57)
+        self.assertEqual(report_dto.lockfile_skills_verified, 58)
 
     def test_negative_flaky_n1_returns_insufficient_data(self):
         """Negative: sequences shorter than 5 runs return INSUFFICIENT_DATA."""
@@ -412,21 +400,39 @@ class TestWave3SkillIntegrity(unittest.TestCase):
         solo_text = (REPO_ROOT / ".agent" / "skills" / "solo" / "SKILL.md").read_text(encoding="utf-8")
 
         self.assertNotIn("(or zero `Must fix` findings)", ship_text)
-        self.assertIn("blocks `/ship` even when `must_fix == 0`", ship_text)
-        self.assertIn("STALE_REVIEW_RECEIPT", review_text)
+        self.assertIn("Require `APPROVED`", ship_text)
         self.assertIn("STALE_REVIEW_RECEIPT", solo_text)
+        modes = json.loads(_extract_fenced_blocks(review_text, "json")[0])
+        from tools.orchestration.plan_review_auditor import (
+            CallerCompatibilityDTO, sign_and_write_review_receipt, validate_ship_review_receipt_payload,
+        )
+        for key, verdict in (("normal_mode_same_finding", "APPROVED_WITH_NOTES"),
+                             ("strict_mode_same_finding", "CHANGES_REQUESTED")):
+            example = modes[key]
+            self.assertFalse(example["ship_allowed"])
+            self.assertEqual(example["counts"]["must_fix"], 0)
+            self.assertEqual(example["verdict"], verdict)
+            ok, _ = validate_ship_review_receipt_payload(
+                {"verdict": verdict, "passed": example["exit_code"] == 0, "must_fix_count": 0},
+                repo_root=str(REPO_ROOT),
+            )
+            self.assertFalse(ok)
 
-        review_json_blocks = _extract_fenced_blocks(review_text, "json")
-        self.assertGreaterEqual(len(review_json_blocks), 2)
-        strict_example = json.loads(review_json_blocks[0])
-        self.assertTrue(strict_example["normal_mode_same_finding"]["ship_allowed"])
-        self.assertFalse(strict_example["strict_mode_same_finding"]["ship_allowed"])
-        self.assertEqual(strict_example["strict_mode_same_finding"]["counts"]["must_fix"], 0)
-        self.assertEqual(strict_example["strict_mode_same_finding"]["verdict"], "CHANGES_REQUESTED")
-
-        stale_example = json.loads(review_json_blocks[1])
-        self.assertEqual(stale_example["status"], "REJECTED")
-        self.assertEqual(stale_example["reason_code"], "STALE_REVIEW_RECEIPT")
+        with tempfile.TemporaryDirectory() as td:
+            subprocess.run(["git", "init", "-q", td], check=True)
+            probe = Path(td, "fixture.txt")
+            probe.write_text("before", encoding="utf-8")
+            receipt = Path(td, ".git", "review.json")
+            sign_and_write_review_receipt(
+                str(receipt), td, "APPROVED", True, "uncommitted", 1, 0, 0, 0,
+                None, None, CallerCompatibilityDTO((), (), (), (), True),
+            )
+            payload = json.loads(receipt.read_text(encoding="utf-8"))
+            self.assertTrue(validate_ship_review_receipt_payload(payload, td)[0])
+            probe.write_text("after", encoding="utf-8")
+            ok, reason = validate_ship_review_receipt_payload(payload, td)
+            self.assertFalse(ok)
+            self.assertIn("snapshot changed", reason["error"])
 
     def test_boundary_empty_header_only_csv_expected_0_vs_1(self):
         """Boundary: header-only CSV passes with expected_count=0, fails with expected_count=1."""
@@ -460,7 +466,7 @@ class TestWave3SkillIntegrity(unittest.TestCase):
 
     def test_cli_schema_and_link_validator_domain_and_workflow_skills(self):
         """CLI & Gate: validate_skills_schema --check-links passes for both skills/ and .agent/skills/."""
-        for rel_dir, expected_total in (("skills", 57), (".agent/skills", 7)):
+        for rel_dir, expected_total in (("skills", 58), (".agent/skills", 7)):
             proc = subprocess.run(
                 [
                     sys.executable,
