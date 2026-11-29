@@ -24,7 +24,17 @@ policies:
 
 ---
 
-## ⚡ Stage 1: Dynamic Risk-Routing, Coupling Memory & AST Structural Recon
+## 1. Trigger & Activation
+
+Use when a change needs an explicit dependency graph, write sets and verifiable acceptance criteria.
+
+## 2. Non-Goals & Boundary Constraints
+
+Planning produces a reviewable plan. Implementation begins after handoff to the selected execution workflow.
+
+## 3. Ordered Execution Workflow
+
+### Stage 1. Dynamic Risk-Routing, Coupling Memory & AST Structural Recon
 
 > **Governing Invariant:** *"Read First – Plan Later"* (AGENTS.md §5). Strictly forbid guessing code structure or inventing interfaces without physical inspection.
 
@@ -55,7 +65,7 @@ policies:
 
 ---
 
-## 🛑 Stage 2: Negation-Aware Ambiguity Gate & Orthogonal Tournament
+### Stage 2. Negation-Aware Ambiguity Gate & Orthogonal Tournament
 
 1. **Negation-Aware Fork Resolution (`agent-qa super-plan ambiguity-check --task "<task>" --json`):**
    - Recognizes explicit exclusions and positive anchors (e.g., `"in-memory cache, no redis"` positively selects `in_memory` and excludes `redis` -> `resolved_by_invariant=true`; whereas `"add a cache, no redis"` excludes `redis` but still leaves `in_memory` vs `sqlite` -> exits `3` (`UNRESOLVED_FORK`) in fail-closed mode until confirmed).
@@ -66,7 +76,7 @@ policies:
 
 ---
 
-## 🏗️ Stage 3: N-File Execution DAG & Typed Interface Manifests
+### Stage 3. N-File Execution DAG & Typed Interface Manifests
 
 1. **Dynamic N-File Partitioning & Execution Modes:**
    - `agent-qa super-plan scaffold` pairs matching source/test targets into TDD-aligned milestones (`<= 3` files per milestone), each with bold/backtick `Node ID`, `depends_on`, `Compute Tier`, `Write Set`, `Typed Interface Manifest` (`consumes`/`produces`), `Circuit Breaker`, `Rollback Hook`, and executable `Pass Gate`.
@@ -78,7 +88,9 @@ policies:
 
 ---
 
-## 🔍 Stage 4: Non-Vacuous 12-Mutant Plan Audit & Plan-Domain Loss Gate
+## 4. Verification Points & DoD
+
+### Stage 4. Non-Vacuous 12-Mutant Plan Audit & Plan-Domain Loss Gate
 
 1. **Non-Vacuous 12-Mutant Battery (`agent-qa plan-mutate --file <plan_path> --threshold 90.0 --json`):**
    - Executes 12 structural mutants with an `applicable_mutants` denominator (zero free kills for missing constructs, genuine sentinel-verified `: Any` widening mutant, generic parallel write-set collision injection).
@@ -90,12 +102,15 @@ policies:
 
 ---
 
-## 🚀 Stage 5: Closed-Loop `/solo --from-plan` Handoff, Self-Healing & Harvesting
+## 5. Handoff Protocol
+
+### Stage 5. Closed-Loop `/solo --from-plan` Handoff, Self-Healing & Harvesting
 
 1. **Mandatory Disk Export & Execution Model Recommendation:**
    - Write the finalized plan to the unique gitignored path `.synapse/plans/<slug>.md` returned by `route` (or `agent-qa super-plan scaffold --output auto`; auto-increments `-2`, `-3` on collision so concurrent sessions never overwrite each other) unless the user explicitly specifies another filename.
    - Display a **`Recommended Execution Model & Thinking Level`** block recommending one Primary Executor model/thinking level for the single `/solo` session (with optional escalation notes only for `/teamwork`).
    - Provide the ready-to-use closed-loop handoff command referencing the exact exported `<plan_path>`:
+     <!-- classification: illustrative -->
      ```bash
      # Interactive single-agent handoff:
      # "Read <plan_path> and execute sequentially via /solo (single-agent mode, no swarm workers)"

@@ -23,7 +23,11 @@ policies:
 
 ---
 
-## Strict Read-Only Diagnostic Boundary
+## 1. Trigger & Activation
+
+Use after implementation to compare the code, tests and signed receipts against the approved plan.
+
+## 2. Non-Goals & Boundary Constraints
 
 - **Zero Auto-Edits:** `/review` operates in strict **DIAGNOSTIC (read-only)** mode. NEVER modify user source code, tests, or plans during `/review`.
 - **Read-Only Key Lookup & Optional Zero-Write Mode:** HMAC verification uses `get_receipt_hmac_key_readonly()` so `/review` never generates `.git/synapse_receipt_hmac.key` on disk during read-only inspection. Signed review receipts (`reports/code_review_receipt.json`) are written when `--plan`, `--strict-solo`, or `--receipt-out` is passed; pass `--no-receipt` for strict zero-write diagnostics, and `--baseline-files <files...>` to exclude known pre-existing dirty files from unplanned scope-creep findings.
@@ -33,10 +37,13 @@ policies:
 
 ---
 
-## 7-Layer Closed-Loop Audit Protocol
+## 3. Ordered Execution Workflow
+
+### Seven-layer audit
 
 When `/review` is invoked, run the deterministic auditor first, then synthesize findings with exact `file:line`, failure scenario, and minimal fix:
 
+<!-- classification: illustrative -->
 ```bash
 # Formal closed-loop audit reconciling /solo against /super-plan (.synapse/plans/<slug>.md or implementation_plan.md)
 agent-qa review --plan <plan_path> --strict-solo --json
@@ -62,7 +69,9 @@ agent-qa review --branch main --output-md reports/code_review.md --verify-cove
 
 ---
 
-## 4-Angle `simplify` Cleanup Lenses
+## 4. Verification Points & DoD
+
+### Four cleanup checks
 
 Every `/review` pass checks whether the diff can be made smaller and clearer without changing behavior:
 1. **Reuse First:** Flag duplicate helpers that re-implement existing `tools/` or stdlib utilities.
@@ -72,7 +81,7 @@ Every `/review` pass checks whether the diff can be made smaller and clearer wit
 
 ---
 
-## Verdict & Handoff Protocol
+## 5. Handoff Protocol
 
 - **`APPROVED` (Exit `0`):** Zero `Must fix`, `Should fix`, or `Nice to have` findings, with Plan alignment and `/solo` provenance verified. Ready to harvest (`agent-qa harvest-plan`) or `/ship`.
 - **`APPROVED_WITH_NOTES` (Exit `0`):** Normal review can approve with advisory findings. Strict review can approve with notes when every finding is `Nice to have`.

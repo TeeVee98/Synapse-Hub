@@ -62,7 +62,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/02-test-design/architecture-decision-records/SKILL.md",
       "skillPath": "skills/02-test-design/architecture-decision-records/SKILL.md",
-      "skillFolderHash": "579e2b0c120cd40761b85442e8e4450b06ae34adbbc562517c852c2d86754d5e",
+      "skillFolderHash": "f8a10d45a133f70e3f112fc99191427f2b5f35ede07a9a9206b6e65366fc97dd",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -98,7 +98,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/01-web-automation/clean-pom-crafter/SKILL.md",
       "skillPath": "skills/01-web-automation/clean-pom-crafter/SKILL.md",
-      "skillFolderHash": "28e78e99b995fb4f6cf3053acafc7dbb9869cf5a0bb4fdd6e5dded1e28d76a04",
+      "skillFolderHash": "fa3452263bfdccb7c04f516b08bd4292cf2a38897dbcab50889d51931366124e",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -152,7 +152,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/06-healing-and-resilience/failure-autopsy-and-healing/SKILL.md",
       "skillPath": "skills/06-healing-and-resilience/failure-autopsy-and-healing/SKILL.md",
-      "skillFolderHash": "9a53b48f4705930b7d9b2dfc0b6cf9a33b8c6c7cf8e7c154755cf06e472287a7",
+      "skillFolderHash": "af8d2e2aba9d2ff03300ed383b95e16a14d632c8890cb39bd0a26e1c842e0ed7",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -305,7 +305,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/10-agent-orchestration/persistent-planning-files/SKILL.md",
       "skillPath": "skills/10-agent-orchestration/persistent-planning-files/SKILL.md",
-      "skillFolderHash": "2fbf70a99ecc766d2ffe27b73cf3781a3d580fbfef35908b9f38f62ccf3e5ea1",
+      "skillFolderHash": "61633c684672605b1298f5680c2ef88e72cf66b4a64954617ed9e86a46ee5eae",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -359,7 +359,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/08-code-quality/repo-quality-audit/SKILL.md",
       "skillPath": "skills/08-code-quality/repo-quality-audit/SKILL.md",
-      "skillFolderHash": "71f0bbd61ad69acfea7694ce18a1f3d44a64c4654d2957db237ec9d300d65e22",
+      "skillFolderHash": "8dd9bbc953768b69b18351cde94a28802b0298c1176d35b5190ca32af5c118e7",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
