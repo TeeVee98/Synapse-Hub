@@ -106,6 +106,15 @@ def test_positive_normalizer_vietnamese_race_and_slash_extraction():
     assert slash_solo.slash_skill == "solo"
 
 
+def test_normalizer_preserves_raw_diacritic_evidence_after_nfc_composition():
+    from tools.core.bilingual_intent_normalizer import normalize_bilingual_intent
+
+    # NFC composes o-tilde plus an acute accent into U+1E4D.
+    assert normalize_bilingual_intent("\u00f5\u0301").has_vietnamese
+    # A decomposed tilde is first recognizable on the canonical input.
+    assert normalize_bilingual_intent("o\u0303").has_vietnamese
+
+
 def test_negative_normalizer_english_passthrough_and_non_slash_paths():
     """Negative: Pure English preserves tokens cleanly; paths and URLs do not trigger false slash_skill."""
     from tools.core.bilingual_intent_normalizer import normalize_bilingual_intent
