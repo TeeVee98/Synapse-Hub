@@ -47,6 +47,7 @@
     "!.agents/teamwork/**",
     "!.agents/teamwork",
     ".claude/commands",
+    "commands",
     ".claude-plugin",
     ".cursor",
     ".windsurf/workflows",

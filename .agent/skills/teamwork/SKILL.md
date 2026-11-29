@@ -46,6 +46,7 @@ policies:
 
 1. **Step 1 — Verify Disjoint DAG Partitioning (`[PARALLEL_OK]`):**
    - Generate or validate the plan with `--execution-mode teamwork` (`tools/design/super_plan_engine.py`) and confirm via `tools/design/dag_self_healer.py` and `tools/lint/plan_schema_sentinel.py` that parallel nodes have zero write-set overlap.
+   - Before creating a worktree, confirm at least one eligible `[PARALLEL_OK]` node. If the count is zero, execute the plan sequentially via `/solo`.
 2. **Step 2 — Provision Isolated Worktrees & Shard Matrix:**
    - Provision one isolated git worktree per worker via `tools/orchestration/worktree_manager.py`.
    - Partition large test suites with LPT bin-packing (`tools/orchestration/matrix_sharder.py`, `tools/orchestration/synapse_grid.py`) and coordinate worker events via `tools/orchestration/autogen_qa_broker.py`.
