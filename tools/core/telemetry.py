@@ -37,15 +37,20 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 
 import os
 import sys
+import argparse
 import json
 import time
 import secrets
 import logging
 import contextvars
+from collections import defaultdict
+from uuid import uuid4
 from datetime import datetime, timezone
-from dataclasses import dataclass
-from typing import Dict, Any, Optional, Generator, List
+from dataclasses import asdict, dataclass
+from typing import Dict, Any, Optional, Generator, List, Literal, Tuple, get_args
 from contextlib import contextmanager
+
+from tools.core.file_lock import FileLock
 
 # W3C Constants
 W3C_VERSION = "00"
@@ -382,6 +387,19 @@ DEFAULT_SESSION_LEDGER = os.path.join(
 )
 
 
+ObservationTriState = Literal["observed_true", "observed_false", "unobserved"]
+SkillOutcomeState = Literal["PASS", "FAIL", "unobserved"]
+OBSERVATION_FIELDS = ("skill_recommended", "skill_read", "output_check_completed")
+
+
+def _validate_observations(row: Dict[str, Any]) -> None:
+    for field in OBSERVATION_FIELDS:
+        if row[field] not in get_args(ObservationTriState):
+            raise ValueError(f"Invalid observation for {field}: {row[field]!r}")
+    if row["skill_outcome"] not in get_args(SkillOutcomeState):
+        raise ValueError(f"Invalid skill_outcome: {row['skill_outcome']!r}")
+
+
 @dataclass
 class SessionTelemetryRecord:
     session_id: str
@@ -403,121 +421,184 @@ class SessionTelemetryRecord:
     tokens_per_bug: int
     elapsed_seconds: float
 
+    skill_id: Optional[str] = None
+    skill_version: Optional[str] = None
+    release_window: Optional[str] = None
+    skill_recommended: ObservationTriState = "unobserved"
+    skill_read: ObservationTriState = "unobserved"
+    output_check_completed: ObservationTriState = "unobserved"
+    skill_outcome: SkillOutcomeState = "unobserved"
+
+    def __post_init__(self) -> None:
+        _validate_observations(vars(self))
+
     def to_dict(self) -> Dict[str, Any]:
-        return {
-            "session_id": self.session_id,
-            "timestamp": self.timestamp,
-            "model": self.model,
-            "platform": self.platform,
-            "task_type": self.task_type,
-            "stack": self.stack,
-            "turns": self.turns,
-            "input_tokens": self.input_tokens,
-            "output_tokens": self.output_tokens,
-            "cached_tokens": self.cached_tokens,
-            "cache_hit_ratio": self.cache_hit_ratio,
-            "raw_log_bytes": self.raw_log_bytes,
-            "distilled_log_bytes": self.distilled_log_bytes,
-            "distillation_reduction_pct": self.distillation_reduction_pct,
-            "test_outcome": self.test_outcome,
-            "bug_resolved": self.bug_resolved,
-            "tokens_per_bug": self.tokens_per_bug,
-            "elapsed_seconds": self.elapsed_seconds,
-        }
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class SkillUsageMetricDTO:
+    skill_id: str
+    skill_version: Optional[str]
+    applicable_observed_tasks: int
+    used_tasks: int
+    usage_rate: Optional[float]
+    output_checked_runs: int
+    output_passed_runs: int
+    output_pass_rate: Optional[float]
+    unobserved_steps_count: int
+    observation_coverage: float
+
+
+@dataclass(frozen=True)
+class SkillUsageWindowReportDTO:
+    release_window: Optional[str]
+    total_sessions: int
+    sessions_with_skill_telemetry: int
+    observation_coverage: float
+    overall_used_numerator: int
+    overall_applicable_denominator: int
+    overall_usage_rate: Optional[float]
+    overall_pass_numerator: int
+    overall_checked_denominator: int
+    overall_output_pass_rate: Optional[float]
+    unobserved_steps_count: int
+    per_skill: Tuple[SkillUsageMetricDTO, ...]
+
+
+def _load_ledger(target: str) -> List[Dict[str, Any]]:
+    """Read under the caller's exclusive lock so quarantine cannot move a newer write."""
+    try:
+        with open(target, encoding="utf-8") as stream:
+            data = json.loads(stream.read().strip() or "[]")
+        if not isinstance(data, list):
+            raise ValueError("Expected a telemetry record list")
+        return [row for row in data if isinstance(row, dict)]
+    except FileNotFoundError:
+        return []
+    except ValueError as error:
+        backup = f"{target}.corrupted.{time.time_ns()}"
+        os.replace(target, backup)
+        sys.stderr.write(f"Quarantined invalid telemetry ledger to {backup}: {error}\n")
+        return []
+
+
+def _read_ledger(ledger_file: Optional[str]) -> List[Dict[str, Any]]:
+    target = os.fspath(ledger_file or DEFAULT_SESSION_LEDGER)
+    if not os.path.exists(target):
+        return []
+    with FileLock(target + ".lock", timeout=10.0):
+        return _load_ledger(target)
+
+
+def _append_record(row: Dict[str, Any], ledger_file: Optional[str]) -> None:
+    target = os.fspath(ledger_file or DEFAULT_SESSION_LEDGER)
+    with FileLock(target + ".lock", timeout=10.0):
+        records = _load_ledger(target)
+        records.append(row)
+        tmp_target = f"{target}.tmp.{uuid4().hex}"
+        try:
+            with open(tmp_target, "x", encoding="utf-8") as stream:
+                json.dump(records, stream, indent=2, ensure_ascii=False)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(tmp_target, target)
+        finally:
+            if os.path.exists(tmp_target):
+                os.unlink(tmp_target)
 
 
 def record_session_telemetry(
     record: SessionTelemetryRecord,
     ledger_file: Optional[str] = None,
 ) -> None:
-    """Appends a closed-loop session telemetry record to the JSON ledger with file locking and atomic replace."""
-    target_path = ledger_file or DEFAULT_SESSION_LEDGER
-    os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
-    lock_path = target_path + ".lock"
+    """Append one session atomically."""
+    _append_record(record.to_dict(), ledger_file)
 
-    ctx: Any
-    try:
-        from tools.core.file_lock import FileLock
-        ctx = FileLock(lock_path, timeout=10.0)
-    except ImportError:
-        import contextlib
-        ctx = contextlib.nullcontext()
 
-    with ctx:
-        records: List[Dict[str, Any]] = []
-        if os.path.exists(target_path):
-            try:
-                with open(target_path, "r", encoding="utf-8") as f:
-                    content = f.read().strip()
-                    if content:
-                        loaded = json.loads(content)
-                        records = loaded if isinstance(loaded, list) else []
-            except (OSError, json.JSONDecodeError) as err:
-                backup_path = f"{target_path}.corrupted.{int(time.time())}"
-                try:
-                    import shutil
-                    shutil.copy2(target_path, backup_path)
-                    sys.stderr.write(f"Warning: Corrupted telemetry ledger detected. Quarantined to {backup_path}: {err}\n")
-                except OSError as copy_err:
-                    sys.stderr.write(f"Notice: Failed to quarantine corrupted ledger: {copy_err}\n")
-                records = []
+def record_skill_telemetry_event(
+    skill_id: str, *, skill_version: Optional[str] = None, task_type: Optional[str] = None,
+    release_window: Optional[str] = None, skill_recommended: ObservationTriState = "unobserved",
+    skill_read: ObservationTriState = "unobserved", output_check_completed: ObservationTriState = "unobserved",
+    skill_outcome: SkillOutcomeState = "unobserved", ledger_file: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Append skill-only evidence without inventing token or MTTR samples."""
+    if not isinstance(skill_id, str) or not skill_id.strip():
+        raise ValueError("skill_id must be nonempty")
+    row = {
+        "record_type": "skill_usage", "session_id": uuid4().hex,
+        "timestamp": datetime.now(timezone.utc).isoformat(), "task_type": task_type,
+        "skill_id": skill_id, "skill_version": skill_version, "release_window": release_window,
+        "skill_recommended": skill_recommended, "skill_read": skill_read,
+        "output_check_completed": output_check_completed, "skill_outcome": skill_outcome,
+    }
+    _validate_observations(row)
+    _append_record(row, ledger_file)
+    return row
 
-        records.append(record.to_dict())
 
-        # Atomic write to avoid partial writes or corrupted json on interruption
-        tmp_target = f"{target_path}.tmp.{os.getpid()}.{time.time()}"
-        with open(tmp_target, "w", encoding="utf-8") as f:
-            json.dump(records, f, indent=2, ensure_ascii=False)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(tmp_target, target_path)
+def _observed_steps(row: Dict[str, Any]) -> int:
+    observed = sum(row.get(key) in ("observed_true", "observed_false") for key in OBSERVATION_FIELDS)
+    return observed + (row.get("skill_outcome") in ("PASS", "FAIL"))
+
+
+def _skill_metric(skill_id: str, version: Optional[str], rows: List[Dict[str, Any]]) -> SkillUsageMetricDTO:
+    # A recommendation makes a task applicable. An unknown read supplies no usage sample.
+    applicable = [row for row in rows if row.get("skill_recommended") == "observed_true"
+                  and row.get("skill_read") in ("observed_true", "observed_false")]
+    used = sum(row["skill_read"] == "observed_true" for row in applicable)
+    checked = [row for row in rows if row.get("output_check_completed") == "observed_true"]
+    passed = sum(row.get("skill_outcome") == "PASS" for row in checked)
+    observed = [_observed_steps(row) for row in rows]
+    return SkillUsageMetricDTO(
+        skill_id, version, len(applicable), used, used / len(applicable) if applicable else None,
+        len(checked), passed, passed / len(checked) if checked else None,
+        4 * len(rows) - sum(observed), sum(bool(n) for n in observed) / len(rows),
+    )
+
+
+def _skill_usage_report(records: List[Dict[str, Any]], release_window: Optional[str]) -> Dict[str, Any]:
+    rows = [row for row in records if release_window is None or row.get("release_window") == release_window]
+    groups = defaultdict(list)
+    observed_sessions = 0
+    missing_steps = 0
+    for row in rows:
+        skill_id = row.get("skill_id")
+        if not isinstance(skill_id, str) or not skill_id.strip():
+            missing_steps += 4
+            continue
+        version = row.get("skill_version")
+        groups[(skill_id, version if isinstance(version, str) else None)].append(row)
+        observed_sessions += bool(_observed_steps(row))
+
+    metrics = tuple(_skill_metric(key[0], key[1], items) for key, items in groups.items())
+    applicable = sum(metric.applicable_observed_tasks for metric in metrics)
+    used = sum(metric.used_tasks for metric in metrics)
+    checked = sum(metric.output_checked_runs for metric in metrics)
+    passed = sum(metric.output_passed_runs for metric in metrics)
+    return asdict(SkillUsageWindowReportDTO(
+        release_window, len(rows), observed_sessions, observed_sessions / len(rows) if rows else 0.0,
+        used, applicable, used / applicable if applicable else None,
+        passed, checked, passed / checked if checked else None,
+        missing_steps + sum(metric.unobserved_steps_count for metric in metrics), metrics,
+    ))
+
+
+def get_skill_usage_report(ledger_file: Optional[str] = None, release_window: Optional[str] = None) -> Dict[str, Any]:
+    """Report one sample per recorded task/run. Sessions with any observed skill step count toward coverage."""
+    return _skill_usage_report(_read_ledger(ledger_file), release_window)
 
 
 def get_telemetry_summary(ledger_file: Optional[str] = None) -> Dict[str, Any]:
-    """Computes median/P90 tokens per resolved bug, MTTR, and compression statistics."""
-    target_path = ledger_file or DEFAULT_SESSION_LEDGER
-    if not os.path.exists(target_path):
-        return {
-            "sample_size": 0,
-            "resolved_bugs": 0,
-            "median_tokens_per_bug": 0,
-            "p90_tokens_per_bug": 0,
-            "mttr_seconds": 0.0,
-            "avg_cache_hit_ratio": 0.0,
-            "avg_distillation_reduction_pct": 0.0,
-        }
+    """Return the all-time session summary for existing consumers."""
+    return get_telemetry_summary_for_window(ledger_file, None)
 
-    ctx: Any
-    try:
-        from tools.core.file_lock import FileLock
-        ctx = FileLock(target_path + ".lock", timeout=5.0, shared=True)
-    except ImportError:
-        import contextlib
-        ctx = contextlib.nullcontext()
 
-    records: List[Dict[str, Any]] = []
-    with ctx:
-        if os.path.exists(target_path):
-            try:
-                with open(target_path, "r", encoding="utf-8") as f:
-                    content = f.read().strip()
-                    if content:
-                        loaded = json.loads(content)
-                        records = loaded if isinstance(loaded, list) else []
-            except (OSError, json.JSONDecodeError):
-                records = []
-
-    if not records:
-        return {
-            "sample_size": 0,
-            "resolved_bugs": 0,
-            "median_tokens_per_bug": 0,
-            "p90_tokens_per_bug": 0,
-            "mttr_seconds": 0.0,
-            "avg_cache_hit_ratio": 0.0,
-            "avg_distillation_reduction_pct": 0.0,
-        }
-
+def get_telemetry_summary_for_window(ledger_file: Optional[str], release_window: Optional[str]) -> Dict[str, Any]:
+    """Compute token/MTTR statistics and skill observations from one consistent snapshot."""
+    records = _read_ledger(ledger_file)
+    skill_usage = _skill_usage_report(records, release_window)
+    records = [row for row in records if row.get("record_type") != "skill_usage"]
     resolved = [r for r in records if r.get("bug_resolved")]
     tokens_per_bug = sorted([r.get("tokens_per_bug", 0) for r in resolved])
     durations = [r.get("elapsed_seconds", 0.0) for r in resolved]
@@ -538,6 +619,7 @@ def get_telemetry_summary(ledger_file: Optional[str] = None) -> Dict[str, Any]:
         return vals[min(idx, len(vals) - 1)]
 
     return {
+        "skill_usage": skill_usage,
         "sample_size": len(records),
         "resolved_bugs": len(resolved),
         "median_tokens_per_bug": int(_median(tokens_per_bug)),
@@ -546,3 +628,38 @@ def get_telemetry_summary(ledger_file: Optional[str] = None) -> Dict[str, Any]:
         "avg_cache_hit_ratio": round(sum(cache_ratios) / max(1, len(cache_ratios)), 3),
         "avg_distillation_reduction_pct": round(sum(distill_pcts) / max(1, len(distill_pcts)), 2),
     }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Record and report observed skill usage.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    record = commands.add_parser("record-skill-usage", help="Append one task/run observation")
+    report = commands.add_parser("skill-usage-report", help="Report skill usage and output checks")
+    for command in (record, report):
+        command.add_argument("--ledger", help="Session telemetry ledger path")
+        command.add_argument("--release-window", help="Release window label")
+        command.add_argument("--json", action="store_true", help="Emit machine-readable JSON")
+    record.add_argument("--skill-id", required=True)
+    record.add_argument("--skill-version")
+    record.add_argument("--task-type")
+    for flag in ("--recommended", "--read", "--output-checked"):
+        record.add_argument(flag, choices=get_args(ObservationTriState), default="unobserved")
+    record.add_argument("--outcome", choices=get_args(SkillOutcomeState), default="unobserved")
+    args = parser.parse_args()
+    if args.command == "record-skill-usage":
+        try:
+            result = record_skill_telemetry_event(
+                args.skill_id, skill_version=args.skill_version, task_type=args.task_type,
+                release_window=args.release_window, skill_recommended=args.recommended, skill_read=args.read,
+                output_check_completed=args.output_checked, skill_outcome=args.outcome, ledger_file=args.ledger,
+            )
+        except ValueError as error:
+            parser.error(str(error))
+    else:
+        result = get_skill_usage_report(args.ledger, args.release_window)
+    print(json.dumps(result, indent=None if args.json else 2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -7,7 +7,9 @@
 tests/test_token_estimator.py — Tests for Unified Polyglot BPE Token Estimator
 """
 
+import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -112,6 +114,7 @@ class TestTokenEstimator(unittest.TestCase):
                 tokens_per_bug=16200,
                 elapsed_seconds=32.5,
             )
+            self.assertEqual(rec.to_dict()["skill_read"], "unobserved")
             record_session_telemetry(rec, ledger_file=temp_ledger)
             summary = get_telemetry_summary(ledger_file=temp_ledger)
 
@@ -236,6 +239,53 @@ class TestTokenEstimator(unittest.TestCase):
 
             tokens = count_tokens("Hello world from unit test fallback!")
             self.assertGreater(tokens, 0)
+
+
+def test_router_telemetry_cli_positive_and_read_only(tmp_path, monkeypatch):
+    from tools.core import skill_router, telemetry
+
+    ledger = tmp_path / "ledger.json"
+    monkeypatch.setattr(telemetry, "DEFAULT_SESSION_LEDGER", str(ledger))
+    prompt = "/solo implement feature"
+    assert skill_router.evaluate_skill_first_trigger(prompt)["recommended_skill"] == "solo"
+    assert list(tmp_path.iterdir()) == []
+    cmd = [sys.executable, "tools/core/skill_router.py", "--prompt", prompt,
+           "--ledger", str(ledger), "--release-window", "r4", "--json"]
+    subprocess.run(cmd, check=True, capture_output=True)
+    assert list(tmp_path.iterdir()) == []
+    result = subprocess.run(cmd + ["--record-telemetry"], check=True, capture_output=True)
+    row, = json.loads(ledger.read_text(encoding="utf-8"))
+    assert json.loads(result.stdout)["recommended_skill"] == row["skill_id"] == "solo"
+    assert row["skill_version"] == "2.0.0" and row["release_window"] == "r4"
+    assert row["task_type"] == "ACTION"
+    assert row["skill_recommended"] == "observed_true"
+    assert row["skill_read"] == row["output_check_completed"] == row["skill_outcome"] == "unobserved"
+    assert telemetry.get_telemetry_summary(str(ledger))["sample_size"] == 0
+
+
+def test_skill_version_boundary_missing_and_invalid(tmp_path):
+    from tools.core import skill_router
+
+    path = tmp_path / "SKILL.md"
+    assert skill_router.resolve_skill_version(str(path)) is None
+    path.write_text("---\nname: example\n---\nversion: 9.9.9\n", encoding="utf-8")
+    assert skill_router.resolve_skill_version(str(path)) is None
+    path.write_text("---\nversion: '2.1.0'\n---\n", encoding="utf-8")
+    assert skill_router.resolve_skill_version(str(path)) == "2.1.0"
+
+
+def test_token_cli_skill_usage_empty_and_observed(tmp_path):
+    ledger = tmp_path / "ledger.json"
+    cmd = [sys.executable, "tools/core/count_tokens.py", "--telemetry-summary",
+           "--ledger", str(ledger), "--release-window", "spring"]
+    empty = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    assert "0/0 (unobserved)" in empty
+    row = {"skill_id": "solo", "release_window": "spring", "skill_recommended": "observed_true",
+           "skill_read": "observed_true", "output_check_completed": "observed_true", "skill_outcome": "FAIL"}
+    ledger.write_text(json.dumps([row, {"release_window": "spring"}]), encoding="utf-8")
+    result = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    assert "1/1 (100.0%)" in result and "0/1 (0.0%)" in result
+    assert "1/2 (50.0%)" in result and "spring" in result
 
 
 if __name__ == "__main__":

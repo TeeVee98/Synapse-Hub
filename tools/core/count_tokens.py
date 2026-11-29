@@ -1333,6 +1333,8 @@ def main():
     parser.add_argument("--pricing", choices=list(PRICING_TABLE.keys()), default=None, help="Model pricing basis (default: auto-detected from transcript)")
     parser.add_argument("--json", action="store_true", help="Output machine-readable JSON format")
     parser.add_argument("--otel", "--opentelemetry", action="store_true", dest="otel", help="Export session spans formatted according to OpenTelemetry GenAI Semantic Conventions")
+    parser.add_argument("--ledger", help="Session telemetry ledger for --telemetry-summary")
+    parser.add_argument("--release-window", help="Filter skill usage in --telemetry-summary")
     parser.add_argument("--telemetry-summary", action="store_true", help="Display closed-loop MTTR and Tokens-per-Bug telemetry summary")
     parser.add_argument("--file", type=str, help="Direct path to any transcript JSONL file")
 
@@ -1348,10 +1350,10 @@ def main():
     # Telemetry summary mode (MTTR & Token/Bug closed-loop ledger)
     if args.telemetry_summary:
         try:
-            from tools.core.telemetry import get_telemetry_summary
+            from tools.core.telemetry import get_telemetry_summary_for_window
         except ImportError:
-            from core.telemetry import get_telemetry_summary
-        summary = get_telemetry_summary()
+            from core.telemetry import get_telemetry_summary_for_window
+        summary = get_telemetry_summary_for_window(args.ledger, args.release_window)
         if args.json:
             print(json.dumps(summary, indent=2, ensure_ascii=False))
         else:
@@ -1365,6 +1367,15 @@ def main():
             print(f"  Mean Time To Resolution (MTTR): {summary['mttr_seconds']}s")
             print(f"  Average Cache Hit Ratio       : {summary['avg_cache_hit_ratio'] * 100:.1f}%")
             print(f"  Average Log Distillation Red. : {summary['avg_distillation_reduction_pct']}%")
+            usage = summary["skill_usage"]
+            print(f"  Skill observations ({usage['release_window'] or 'all windows'})")
+            for label, numerator, denominator, rate in (
+                ("Usage", "overall_used_numerator", "overall_applicable_denominator", "overall_usage_rate"),
+                ("Output pass", "overall_pass_numerator", "overall_checked_denominator", "overall_output_pass_rate"),
+                ("Coverage", "sessions_with_skill_telemetry", "total_sessions", "observation_coverage"),
+            ):
+                percent = f"{usage[rate]:.1%}" if usage[rate] is not None else "unobserved"
+                print(f"  {label}: {usage[numerator]}/{usage[denominator]} ({percent})")
             print("════════════════════════════════════════════════════════════════════")
         return
 

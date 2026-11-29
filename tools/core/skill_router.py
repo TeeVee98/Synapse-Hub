@@ -1192,8 +1192,31 @@ def evaluate_skill_first_trigger(
     }
 
 
+def resolve_skill_version(skill_md_path: Optional[str]) -> Optional[str]:
+    """Read the Hub's top-level SemVer scalar from a delimited YAML header."""
+    if not skill_md_path:
+        return None
+    try:
+        with open(skill_md_path, encoding="utf-8") as stream:
+            if stream.readline().rstrip() != "---":
+                return None
+            version = None
+            for line in stream:
+                if line.rstrip() == "---":
+                    return version
+                match = re.fullmatch(r"""version:[ \t]*(["']?)(\d+\.\d+\.\d+)\1(?:[ \t]+#.*)?""", line.rstrip())
+                if match:
+                    version = match.group(2)
+    except (OSError, UnicodeError):
+        return None
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Context-Aware Skill Router (Rule 7 Mechanical Sensor)")
+    parser.add_argument("--record-telemetry", action="store_true", help="Append the observed recommendation")
+    parser.add_argument("--ledger", "--ledger-file", dest="ledger_file", help="Skill telemetry ledger path")
+    parser.add_argument("--release-window", help="Release window for the observation")
     parser.add_argument("--prompt", required=True, help="User request or task prompt")
     parser.add_argument("--files", nargs="*", default=[], help="Target or touched file paths")
     parser.add_argument("--micro-fix", action="store_true", help="Flag as single-line micro-fix")
@@ -1207,6 +1230,16 @@ def main() -> int:
         is_single_line_hotfix=args.micro_fix,
         repo_root=args.repo_root,
     )
+
+    if args.record_telemetry and result.get("recommended_skill"):
+        from tools.core.telemetry import record_skill_telemetry_event
+
+        path = result.get("skill_md_path")
+        record_skill_telemetry_event(
+            result["recommended_skill"], skill_version=resolve_skill_version(os.path.join(args.repo_root, path) if path else None),
+            task_type=result["intent"], release_window=args.release_window, ledger_file=args.ledger_file,
+            skill_recommended="observed_true",
+        )
 
     if args.json:
         print(json.dumps(result, indent=2))

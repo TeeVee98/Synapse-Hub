@@ -9,6 +9,10 @@ Unit tests for tools/core/telemetry.py (Structured Observability & OpenTelemetry
 
 import json
 import logging
+
+import pytest
+
+from tools.core import telemetry
 import unittest
 from tools.core.telemetry import (
     generate_trace_id,
@@ -192,6 +196,76 @@ class TestTelemetry(unittest.TestCase):
         self.assertEqual(data["level"], "WARNING")  # Not spoofed!
         self.assertEqual(data["tenant_id"], "cust_123")
         self.assertEqual(data["attributes"]["level"], "CRITICAL_SPOOFED")
+
+
+LEGACY_ARGS = ("session", "now", "model", "platform", "qa", "python", 1, 2, 3, 4,
+               0.5, 6, 7, 0.8, "PASS", False, 9, 10.0)
+
+
+class TestSessionRecord:
+    def test_boundary_legacy_positional_defaults(self):
+        row = telemetry.SessionTelemetryRecord(*LEGACY_ARGS).to_dict()
+        assert tuple(row.values())[:18] == LEGACY_ARGS
+        for key in ("skill_id", "skill_version", "release_window"):
+            assert row[key] is None
+        for key in ("skill_recommended", "skill_read", "output_check_completed", "skill_outcome"):
+            assert row[key] == "unobserved"
+
+    def test_positive_json_round_trip(self):
+        record = telemetry.SessionTelemetryRecord(
+            *LEGACY_ARGS, skill_id="solo", skill_version="2", release_window="w4",
+            skill_recommended="observed_true", skill_read="observed_false",
+            output_check_completed="observed_true", skill_outcome="FAIL",
+        )
+        encoded = json.loads(json.dumps(record.to_dict()))
+        assert encoded["skill_read"] == "observed_false"
+        assert telemetry.SessionTelemetryRecord(**encoded) == record
+
+    @pytest.mark.parametrize("key", ["skill_read", "skill_recommended", "output_check_completed", "skill_outcome"])
+    @pytest.mark.parametrize("invalid", [None, True, "unknown"])
+    def test_negative_invalid_enum(self, key, invalid):
+        with pytest.raises(ValueError, match=key):
+            telemetry.SessionTelemetryRecord(*LEGACY_ARGS, **{key: invalid})
+
+
+def test_skill_window_mixed_observations(tmp_path):
+    ledger = tmp_path / "ledger.json"
+    base = {"skill_id": "solo", "skill_version": "1", "release_window": "spring",
+            "skill_recommended": "observed_true"}
+    rows = [
+        dict(base, skill_read="observed_true", output_check_completed="observed_true", skill_outcome="PASS"),
+        dict(base, skill_read="observed_false", output_check_completed="observed_true", skill_outcome="FAIL"),
+        base, dict(base, skill_version="2", skill_recommended="unobserved"),
+        dict(base, release_window="summer", skill_read="observed_true"),
+        {"session_id": "legacy"},
+    ]
+    ledger.write_text(json.dumps(rows), encoding="utf-8")
+    report = telemetry.get_skill_usage_report(str(ledger), "spring")
+    assert report["total_sessions"] == 4
+    assert report["sessions_with_skill_telemetry"] == 3
+    assert report["observation_coverage"] == 0.75
+    assert (report["overall_used_numerator"], report["overall_applicable_denominator"],
+            report["overall_usage_rate"]) == (1, 2, 0.5)
+    assert (report["overall_pass_numerator"], report["overall_checked_denominator"],
+            report["overall_output_pass_rate"]) == (1, 2, 0.5)
+    one, two = report["per_skill"]
+    assert (one["skill_id"], one["skill_version"], one["used_tasks"],
+            one["applicable_observed_tasks"], one["usage_rate"]) == ("solo", "1", 1, 2, 0.5)
+    assert (one["output_passed_runs"], one["output_checked_runs"], one["output_pass_rate"]) == (1, 2, 0.5)
+    assert (one["unobserved_steps_count"], one["observation_coverage"]) == (3, 1.0)
+    assert two["skill_version"] == "2" and two["usage_rate"] is None
+    assert report["unobserved_steps_count"] == 7
+    overall = telemetry.get_skill_usage_report(str(ledger))
+    assert overall["total_sessions"] == 6
+    assert overall["observation_coverage"] == 4 / 6
+    assert telemetry.get_telemetry_summary(str(ledger))["skill_usage"]["overall_usage_rate"] == 2 / 3
+
+
+def test_skill_window_boundary_zero_denominators(tmp_path):
+    report = telemetry.get_skill_usage_report(str(tmp_path / "missing"))
+    assert report["overall_usage_rate"] is None
+    assert report["overall_output_pass_rate"] is None
+    assert report["observation_coverage"] == 0.0
 
 
 if __name__ == "__main__":
