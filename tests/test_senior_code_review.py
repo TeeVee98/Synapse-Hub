@@ -1158,8 +1158,15 @@ def test_m4_reports_unreadable_untracked_and_tracked_binary(tmp_path, monkeypatc
     monkeypatch.setattr(review, "open", open_fixture, raising=False)
     rc, result, _, _ = review.evaluate_review(str(tmp_path), write_receipt=False, offline=True)
     assert rc == 1
-    statuses = {item["path"]: item["status"] for item in result["diff_coverage"]}
-    assert statuses == {"asset.bin": "BINARY", "locked.txt": "UNREADABLE"}
+    coverage = {item["path"]: item for item in result["diff_coverage"]}
+    assert {path: item["status"] for path, item in coverage.items()} == {
+        "asset.bin": "BINARY", "locked.txt": "UNREADABLE",
+    }
+    oid = subprocess.check_output(
+        ["git", "rev-parse", ":asset.bin"], cwd=tmp_path, text=True,
+    ).strip()
+    assert coverage["asset.bin"]["blob_oid"] == oid
+    assert any(oid in finding["what_is"] for finding in result["findings"])
 
 
 
@@ -1202,3 +1209,26 @@ def test_review_bounded_cache_exclusion_does_not_hide_binary_sources(tmp_path):
     assert {item["path"]: item["status"] for item in result["diff_coverage"]} == {
         "asset.bin": "BINARY", "tests/__pycache__/fixture.pyc": "EXCLUDED_BY_SCOPE",
     }
+
+
+
+def test_m4_tracked_spaced_path_is_analyzed_under_its_own_name(tmp_path):
+    import subprocess
+
+    from tools.orchestration.senior_code_review import get_git_diff, parse_diff
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, capture_output=True, check=True)
+
+    git("init", "-q")
+    path = tmp_path / "has spaces.py"
+    path.write_text("VALUE = 1\n", encoding="utf-8")
+    git("add", path.name)
+    git("-c", "user.email=qa@example.test", "-c", "user.name=QA", "commit", "-qm", "base")
+    path.write_text("VALUE = 2\n", encoding="utf-8")
+    coverage = []
+    patch = get_git_diff(str(tmp_path), dispositions=coverage)
+    entry, = coverage
+    file_diff, = parse_diff(patch)
+    assert entry.path == file_diff["path"] == path.name
+    assert file_diff["added_lines"] == [(1, "VALUE = 2")]

@@ -151,6 +151,18 @@ class DiffCoverageEntry:
     path: str
     status: str
     previous_path: Optional[str] = None
+    blob_oid: Optional[str] = None
+
+
+def _review_blob_oid(repo_dir: str, path: str) -> Optional[str]:
+    try:
+        return subprocess.check_output(
+            ["git", "hash-object", "--no-filters", "--", path], cwd=repo_dir,
+            encoding="ascii", stderr=subprocess.PIPE, timeout=10,
+        ).strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        sys.stderr.write(f"[SENIOR-REVIEW] Cannot identify binary blob for {path}: {exc}\n")
+        return None
 
 
 def _read_untracked_review_path(repo_dir: str, rel: str, limit: int) -> Tuple[str, bytes, int]:
@@ -204,7 +216,8 @@ def build_untracked_file_diff(
             continue
         status, raw_bytes, total_bytes = _read_untracked_review_path(repo_dir, rel, max_bytes)
         if dispositions is not None:
-            dispositions.append(DiffCoverageEntry(rel, status))
+            blob_oid = _review_blob_oid(repo_dir, rel) if status == "BINARY" else None
+            dispositions.append(DiffCoverageEntry(rel, status, blob_oid=blob_oid))
         if status not in ("REVIEWED", "PARTIAL"):
             continue
         text = raw_bytes.decode("utf-8", errors="replace")
@@ -235,9 +248,9 @@ def build_untracked_file_diff(
 
 
 def _tracked_diff_coverage(repo_dir: str, args: List[str]) -> List[DiffCoverageEntry]:
-    def fields(flag: str) -> List[str]:
+    def fields(*flags: str) -> List[str]:
         return subprocess.check_output(
-            ["git", "diff", flag, "-z", *args], cwd=repo_dir,
+            ["git", "diff", *flags, "-z", *args], cwd=repo_dir,
             encoding="utf-8", errors="replace", timeout=30,
         ).split("\x00")
 
@@ -254,10 +267,11 @@ def _tracked_diff_coverage(repo_dir: str, args: List[str]) -> List[DiffCoverageE
             binary.add(path)
 
     coverage = []
-    paths = iter(fields("--name-status"))
-    for code in paths:
-        if not code:
+    paths = iter(fields("--raw", "--no-abbrev"))
+    for record in paths:
+        if not record:
             continue
+        _, _, old_oid, new_oid, code = record.split()
         path = next(paths)
         previous_path = None
         if code.startswith(("R", "C")):
@@ -265,7 +279,12 @@ def _tracked_diff_coverage(repo_dir: str, args: List[str]) -> List[DiffCoverageE
         status = "BINARY" if path in binary else {
             "D": "DELETED", "R": "RENAMED", "C": "COPIED",
         }.get(code[0], "REVIEWED")
-        coverage.append(DiffCoverageEntry(path, status, previous_path))
+        blob_oid = None
+        if status == "BINARY":
+            blob_oid = old_oid if code == "D" else new_oid
+            if not blob_oid.strip("0"):
+                blob_oid = _review_blob_oid(repo_dir, path)
+        coverage.append(DiffCoverageEntry(path, status, previous_path, blob_oid))
     return coverage
 
 
@@ -348,7 +367,7 @@ def parse_diff(diff_text: str) -> List[Dict[str, Any]]:
     current_hunk_line = 0
     in_hunk = False
 
-    file_header_re = re.compile(r'^diff --git ("a/.+?"|a/\S+) ("b/.+?"|b/\S+)$')
+    file_header_re = re.compile(r'^diff --git ("a/.+?"|a/.+?) ("b/.+?"|b/.+)$')
     hunk_header_re = re.compile(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@')
 
     for line in diff_text.splitlines():
@@ -363,8 +382,14 @@ def parse_diff(diff_text: str) -> List[Dict[str, Any]]:
             in_hunk = False
             continue
 
+        if line.startswith("diff --git "):
+            current_file = None
+            in_hunk = False
+            continue
         if not current_file:
             continue
+        if not in_hunk and line.startswith(("+++ b/", '+++ "b/')):
+            current_file["path"] = _unquote_git_path(line[4:])
 
         hm = hunk_header_re.match(line)
         if hm:
@@ -1731,7 +1756,10 @@ def evaluate_review(
             findings.append(Finding(
                 severity="Must fix", title=f"Review coverage incomplete: {item.status}",
                 file_path=item.path, line_no=1,
-                what_is="Git lists the path in the review scope.",
+                what_is=(
+                    f"Git lists blob {item.blob_oid} in the review scope."
+                    if item.blob_oid else "Git lists the path in the review scope."
+                ),
                 problem="Its content could not be verified by the text review.",
                 fix="Restore readable review evidence or submit the binary in a dedicated reviewed change.",
                 if_skipped="Approval would cover content without review evidence.",
