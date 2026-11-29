@@ -182,9 +182,9 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
             try:
                 with open(kp, "r", encoding="utf-8") as kf:
                     k_obj = json.load(kf)
-                    if isinstance(k_obj, dict) and "metadata" in k_obj:
-                        meta = k_obj["metadata"]
-                        break
+                if isinstance(k_obj, dict) and "metadata" in k_obj:
+                    meta = k_obj["metadata"]
+                    break
             except (OSError, json.JSONDecodeError) as err:
                 logger.debug("Could not read k6 metadata: %s", err)
 
@@ -261,39 +261,40 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
             except Exception as exc:
                 print(f"[FAIL] Gate 10 Performance Sentinel REJECTED: Failed to execute performance benchmark: {exc}")
                 return False
-        elif not jtl_candidates and not k6_candidates and is_hub_mode and not require_fresh:
-            skip_metrics = {
-                "status": "SKIPPED_NO_LOAD_ARTIFACT",
-                "execution_mode": "SKIPPED_NO_LOAD_ARTIFACT",
-                "evaluation_type": "NO_LOAD_ARTIFACT",
-                "is_fresh_measurement": False,
-                "is_stale": False,
-                "staleness_reason": None,
-                "generated_at": None,
-                "commit": get_git_commit_sha(repo_root),
-                "command": "N/A",
-                "fixture_environment": {},
-                "passed": True,
-                "sla_p95_ms": sla_p95,
-                "max_error_rate_pct": max_error_rate,
-                "max_p95_regression_pct": max_p95_regression_pct,
-                "warmup_sec": warmup_sec,
-                "cooldown_sec": cooldown_sec,
-                "tiered_sla": tiered_sla,
-                "evaluated_artifacts": [],
-            }
-            set_gate_metric("gate_10", skip_metrics)
-            print("[SKIPPED] Hub Mode: No real HTTP load test artifact in reports/perf/ (synthetic CPU masquerade disabled).")
-            return True
-        elif is_stale and not explicit_require_fresh_false and not is_hub_mode:
-            print(f"[FAIL] Gate 10 Performance Sentinel REJECTED: {staleness_reason} (Client/Target mode requires fresh load test artifacts; synthetic CPU fallback disabled).")
-            return False
-        elif require_fresh:
-            print(f"[FAIL] Gate 10 Performance Sentinel REJECTED: {staleness_reason or 'Fresh benchmark required but not generated.'} (Stale artifact not accepted as new measurement)")
-            return False
-        elif not jtl_candidates and not k6_candidates:
-            print(f"[FAIL] Gate 10 Performance Sentinel REJECTED: No active perf runs found in reports/perf/ for mode={effective_mode} (Fail-closed).")
-            return False
+        else:
+            if not jtl_candidates and not k6_candidates and is_hub_mode and not require_fresh:
+                skip_metrics = {
+                    "status": "SKIPPED_NO_LOAD_ARTIFACT",
+                    "execution_mode": "SKIPPED_NO_LOAD_ARTIFACT",
+                    "evaluation_type": "NO_LOAD_ARTIFACT",
+                    "is_fresh_measurement": False,
+                    "is_stale": False,
+                    "staleness_reason": None,
+                    "generated_at": None,
+                    "commit": get_git_commit_sha(repo_root),
+                    "command": "N/A",
+                    "fixture_environment": {},
+                    "passed": True,
+                    "sla_p95_ms": sla_p95,
+                    "max_error_rate_pct": max_error_rate,
+                    "max_p95_regression_pct": max_p95_regression_pct,
+                    "warmup_sec": warmup_sec,
+                    "cooldown_sec": cooldown_sec,
+                    "tiered_sla": tiered_sla,
+                    "evaluated_artifacts": [],
+                }
+                set_gate_metric("gate_10", skip_metrics)
+                print("[SKIPPED] Hub Mode: No real HTTP load test artifact in reports/perf/ (synthetic CPU masquerade disabled).")
+                return True
+            if is_stale and not explicit_require_fresh_false and not is_hub_mode:
+                print(f"[FAIL] Gate 10 Performance Sentinel REJECTED: {staleness_reason} (Client/Target mode requires fresh load test artifacts; synthetic CPU fallback disabled).")
+                return False
+            if require_fresh:
+                print(f"[FAIL] Gate 10 Performance Sentinel REJECTED: {staleness_reason or 'Fresh benchmark required but not generated.'} (Stale artifact not accepted as new measurement)")
+                return False
+            if not jtl_candidates and not k6_candidates:
+                print(f"[FAIL] Gate 10 Performance Sentinel REJECTED: No active perf runs found in reports/perf/ for mode={effective_mode} (Fail-closed).")
+                return False
 
     if jtl_candidates:
         try:
