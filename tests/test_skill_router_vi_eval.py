@@ -7,7 +7,7 @@
 """Independent Held-Out Vietnamese Evaluation & Confusion Matrix Suite (Wave 2 M5).
 
 Evaluates the bilingual skill router on a completely fresh, held-out Vietnamese paraphrase
-corpus covering all 11 domains (57 skills) and 7 local .agent/skills workflows (64 routes),
+corpus covering all 11 domains (58 skills) and 7 local .agent/skills workflows (65 routes),
 paired with inquiry controls, unknown /slash commands, empty/boundary inputs, and
 file-less vs file-present comparisons. None of the positive task prompts are copied
 verbatim from docs/reports/skill-audit-2026-11-29.vi.md.
@@ -35,7 +35,7 @@ from tools.core.skill_utterances_registry import SKILL_ROUTE_SPECS
 
 
 # ==============================================================================
-# INDEPENDENT HELD-OUT VIETNAMESE PARAPHRASE CORPUS (64 POSITIVE + 11 CONTROLS)
+# INDEPENDENT HELD-OUT VIETNAMESE PARAPHRASE CORPUS (65 POSITIVE + 11 CONTROLS)
 # ==============================================================================
 
 HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
@@ -194,7 +194,7 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         target_files=("docs/test-design/exploratory_charter.md",),
         domain="02-test-design",
     ),
-    # --- 03-api-and-contracts (3) ---
+    # --- 03-api-and-contracts (4) ---
     ViEvalCaseDTO(
         case_id="VI-API-01",
         prompt="Chặn request GraphQL và tạo stub phản hồi lỗi 503 để kiểm tra giao diện lúc mạng gặp sự cố",
@@ -222,7 +222,16 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         target_files=("pacts/web-orders.json",),
         domain="03-api-and-contracts",
     ),
-    # --- 04-performance-and-load (2) ---
+    ViEvalCaseDTO(
+        case_id="VI-API-04",
+        prompt="Kiểm tra hợp đồng protobuf của dịch vụ gRPC và lỗi từng trường khi truy vấn GraphQL",
+        expected_skill="graphql-and-grpc-testing",
+        acceptable_siblings=(),
+        expected_intent="ACTION",
+        target_files=("tests/contracts/service.proto",),
+        domain="03-api-and-contracts",
+    ),
+    # --- 04-performance-and-load (3) ---
     ViEvalCaseDTO(
         case_id="VI-PERF-01",
         prompt="Chạy kịch bản stress test tăng tải bằng k6 và Locust để đo p95 latency cùng giới hạn chịu tải backend",
@@ -239,6 +248,15 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         acceptable_siblings=(),
         expected_intent="DIAGNOSTIC",
         target_files=("tests/perf/checkout_cwv.js",),
+        domain="04-performance-and-load",
+    ),
+    ViEvalCaseDTO(
+        case_id="VI-PERF-03",
+        prompt="Kiểm tra trace và cảnh báo sau gián đoạn chaos trong dịch vụ",
+        expected_skill="observability-and-chaos-qa",
+        acceptable_siblings=(),
+        expected_intent="DIAGNOSTIC",
+        target_files=("tests/resilience/chaos_checks.py",),
         domain="04-performance-and-load",
     ),
     # --- 05-security-and-compliance (3) ---
@@ -269,7 +287,7 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         target_files=("tests/security/wcag_modal.ts",),
         domain="05-security-and-compliance",
     ),
-    # --- 06-healing-and-resilience (9) ---
+    # --- 06-healing-and-resilience (8) ---
     ViEvalCaseDTO(
         case_id="VI-HEAL-01",
         prompt="Khoanh vùng dòng bị gãy trong kịch bản test, tạo các bản vá nhỏ ứng viên rồi chọn bản vá đạt chuẩn",
@@ -277,15 +295,6 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         acceptable_siblings=("failure-autopsy-and-healing",),
         expected_intent="ACTION",
         target_files=("tools/heal/patch_candidate.py",),
-        domain="06-healing-and-resilience",
-    ),
-    ViEvalCaseDTO(
-        case_id="VI-HEAL-02",
-        prompt="Chặn xác nhận hoàn thành trên Antigravity nếu cổng kiểm định DoD chưa xanh đầy đủ",
-        expected_skill="antigravity-test-sentinel",
-        acceptable_siblings=("verification-before-completion",),
-        expected_intent="ACTION",
-        target_files=("tests/resilience/sentinel_gate.py",),
         domain="06-healing-and-resilience",
     ),
     ViEvalCaseDTO(
@@ -337,7 +346,7 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         case_id="VI-HEAL-08",
         prompt="Đối chiếu lại toàn bộ tuyên bố xong việc với đầu ra lệnh terminal mới chạy và mã thoát 0",
         expected_skill="verification-before-completion",
-        acceptable_siblings=("antigravity-test-sentinel",),
+        acceptable_siblings=(),
         expected_intent="DIAGNOSTIC",
         target_files=("tests/resilience/verify_claim.py",),
         domain="06-healing-and-resilience",
@@ -351,7 +360,7 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         target_files=("tests/resilience/visual_diff.py",),
         domain="06-healing-and-resilience",
     ),
-    # --- 07-data-and-state (3) ---
+    # --- 07-data-and-state (4) ---
     ViEvalCaseDTO(
         case_id="VI-DATA-01",
         prompt="Nạp bản ghi mẫu vào PostgreSQL, xác minh thay đổi trạng thái trong database rồi rollback dọn sạch",
@@ -379,7 +388,16 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         target_files=("tests/data/synthetic_factory.py",),
         domain="07-data-and-state",
     ),
-    # --- 08-code-quality (8) ---
+    ViEvalCaseDTO(
+        case_id="VI-DATA-04",
+        prompt="Kiểm tra định dạng ngày theo locale và bố cục khi đổi ngôn ngữ",
+        expected_skill="localization-and-i18n-qa",
+        acceptable_siblings=(),
+        expected_intent="DIAGNOSTIC",
+        target_files=("tests/ui/locale.spec.ts",),
+        domain="07-data-and-state",
+    ),
+    # --- 08-code-quality (6) ---
     ViEvalCaseDTO(
         case_id="VI-QUAL-01",
         prompt="Tái cấu trúc hàm xử lý đơn hàng lồng nhau sâu theo chuẩn SOLID mà vẫn bảo toàn hành vi cũ",
@@ -402,18 +420,9 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         case_id="VI-QUAL-03",
         prompt="Áp dụng thang mã tinh gọn 7 bậc để tận dụng thư viện chuẩn Python stdlib thay vì viết helper thừa",
         expected_skill="lean-code-ladder",
-        acceptable_siblings=("surgical-coding-principles",),
-        expected_intent="ACTION",
-        target_files=("tools/lint/lean_check.py",),
-        domain="08-code-quality",
-    ),
-    ViEvalCaseDTO(
-        case_id="VI-QUAL-04",
-        prompt="Xuất bảng điểm tác động so sánh mức giảm dòng mã, tiết kiệm token và điểm đột biến trước sau",
-        expected_skill="lean-impact-scoreboard",
         acceptable_siblings=(),
         expected_intent="ACTION",
-        target_files=("tools/lint/scoreboard_metrics.py",),
+        target_files=("tools/lint/lean_check.py",),
         domain="08-code-quality",
     ),
     ViEvalCaseDTO(
@@ -432,15 +441,6 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         acceptable_siblings=("review",),
         expected_intent="DIAGNOSTIC",
         target_files=("tools/lint/diff_inspector.py",),
-        domain="08-code-quality",
-    ),
-    ViEvalCaseDTO(
-        case_id="VI-QUAL-07",
-        prompt="Thu hẹp bản vá phẫu thuật đúng phạm vi yêu cầu và rà soát từng dòng trong diff không sửa lan",
-        expected_skill="surgical-coding-principles",
-        acceptable_siblings=("lean-code-ladder",),
-        expected_intent="ACTION",
-        target_files=("tools/lint/patch_guard.py",),
         domain="08-code-quality",
     ),
     ViEvalCaseDTO(
@@ -526,7 +526,7 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         target_files=("tools/orchestration/memory_store.py",),
         domain="10-agent-orchestration",
     ),
-    # --- 11-ai-and-prompting (4) ---
+    # --- 11-ai-and-prompting (5) ---
     ViEvalCaseDTO(
         case_id="VI-AI-01",
         prompt="Chuyển yêu cầu thô sơ của đội QA thành meta-prompt có vai trò, ràng buộc và mẫu đầu ra chuẩn",
@@ -561,6 +561,15 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         acceptable_siblings=(),
         expected_intent="ACTION",
         target_files=("prompts/context_budget.md",),
+        domain="11-ai-and-prompting",
+    ),
+    ViEvalCaseDTO(
+        case_id="VI-AI-05",
+        prompt="Đánh giá độ trung thực của câu trả lời RAG so với tài liệu truy xuất",
+        expected_skill="ai-rag-and-llm-eval",
+        acceptable_siblings=(),
+        expected_intent="ACTION",
+        target_files=("tests/eval/retrieval.py",),
         domain="11-ai-and-prompting",
     ),
     # --- Local .agent/skills Workflows (7) ---
@@ -714,14 +723,15 @@ def evaluate_vi_router_corpus(
 
 
 # ==============================================================================
-# 1. POSITIVE SCENARIOS (HELD-OUT CORPUS, FILE-LESS VS FILE-PRESENT, 64/64 SLASH)
+# 1. POSITIVE SCENARIOS (HELD-OUT CORPUS, FILE-LESS VS FILE-PRESENT, 65/65 SLASH)
 # ==============================================================================
 
 
 def test_vi_eval_positive_held_out_fileless_and_file_present_thresholds():
     """Positive (M5): Independent held-out VI paraphrases meet exact >= 0.75 and effective >= 0.88."""
-    assert len(HELD_OUT_POSITIVE_CASES) == 64
-    assert len({c.expected_skill for c in HELD_OUT_POSITIVE_CASES}) == 64
+    assert len(HELD_OUT_POSITIVE_CASES) == 65
+    assert {c.expected_skill for c in HELD_OUT_POSITIVE_CASES} == {s.skill_id for s in SKILL_ROUTE_SPECS}
+    assert len({c.case_id for c in HELD_OUT_POSITIVE_CASES}) == 65
 
     all_cases = HELD_OUT_POSITIVE_CASES + HELD_OUT_CONTROL_CASES
     summary_fileless = evaluate_vi_router_corpus(all_cases, use_target_files=False)
@@ -741,9 +751,9 @@ def test_vi_eval_positive_held_out_fileless_and_file_present_thresholds():
     assert summary_fileless.false_abstentions <= 2, summary_fileless
 
 
-def test_vi_eval_positive_all_64_slash_routes():
-    """Positive (M5): All 64 /<id> slash commands resolve deterministically with 100% accuracy."""
-    assert len(SKILL_ROUTE_SPECS) == 64
+def test_vi_eval_positive_all_65_slash_routes():
+    """Positive (M5): All 65 /<id> slash commands resolve deterministically with 100% accuracy."""
+    assert len(SKILL_ROUTE_SPECS) == 65
     for spec in SKILL_ROUTE_SPECS:
         res = evaluate_skill_first_trigger(prompt=f"/{spec.skill_id}", target_files=[], repo_root=REPO_ROOT)
         assert res["is_triggered"] is True, spec.skill_id
