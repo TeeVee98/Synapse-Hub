@@ -310,10 +310,21 @@ _IMPERATIVE_DIAGNOSTIC_LEAD = re.compile(
     re.IGNORECASE,
 )
 
-_QA_ACTION_VERBS = (
-    r"transform|benchmark|compile|stress-test|intercept|stub|inject|orchestrate|enforce|"
-    r"require|apply|display|harvest|record|persist|thu\s+(?:thập|thap)"
+@dataclass(frozen=True)
+class RouterAuditFixSpecDTO:
+    added_en_action_verbs: Tuple[str, ...]
+    disambiguated_skill_ids: Tuple[str, ...]
+    stateless_cache_reset: bool = True
+
+
+ROUTER_AUDIT_SPEC = RouterAuditFixSpecDTO(
+    added_en_action_verbs=(
+        "transform", "benchmark", "compile", "stress-test", "intercept", "stub", "inject",
+        "orchestrate", "enforce", "require", "apply", "display", "harvest", "record", "persist",
+    ),
+    disambiguated_skill_ids=("senior-code-review", "review", "security-dast-sentinel"),
 )
+_QA_ACTION_VERBS = "|".join(ROUTER_AUDIT_SPEC.added_en_action_verbs) + r"|thu\s+(?:thập|thap)"
 
 ACTION_PATTERNS = [
     re.compile(
@@ -376,6 +387,10 @@ _VI_DIACRITIC_PRESENT_RE = re.compile(
 
 
 def classify_intent(prompt: str) -> str:
+    return classify_intent_stateless(prompt)
+
+
+def classify_intent_stateless(prompt: str) -> Literal["ACTION", "DIAGNOSTIC", "INQUIRY"]:
     """Classifies user prompt intent into ACTION, DIAGNOSTIC, or INQUIRY."""
     p = (prompt or "").strip()
     if not p:
