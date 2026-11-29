@@ -634,6 +634,7 @@ def run_teamwork_workflow(
     shard_count: int = 2,
     check_health: bool = False,
     worktree_branch: str = "",
+    run_status: str = "",
 ) -> Dict[str, Any]:
     """Validates disjoint teamwork plans before side effects, provisions worktrees, and dispatches shards."""
     from tools.design.super_plan_engine import scaffold_super_plan
@@ -650,6 +651,18 @@ def run_teamwork_workflow(
     overall_passed = True
 
     plan_digest = ''
+    broker_state = os.path.join(abs_root, ".synapse", "actor_broker.db")
+    if run_status:
+        if not os.path.isfile(broker_state):
+            return {**payload, "passed": False, "error": "Teamwork run database not found"}
+        from tools.orchestration.plan_review_auditor import get_receipt_hmac_key_readonly
+
+        status = ActorQaBroker(state_file=broker_state).get_run_status(
+            run_status, abs_root, key=get_receipt_hmac_key_readonly(abs_root),
+        )
+        review_ok, _ = _verify_ship_review_receipt(abs_root, "reports/code_review_receipt.json") if status["worker_completion_verified"] else (False, {})
+        return {**payload, **status, "integration_ready": review_ok, "passed": review_ok}
+
     if plan_path:
         plan_abs = _resolve_repo_path(plan_path, abs_root)
         if not os.path.isfile(plan_abs):
@@ -701,7 +714,6 @@ def run_teamwork_workflow(
         if not ok:
             return {**payload, 'passed': False, 'error': str(wt_res)}
 
-    broker_state = os.path.join(abs_root, ".synapse", "actor_broker.db")
     broker = ActorQaBroker(state_file=broker_state)
 
     if man_abs:
@@ -778,6 +790,7 @@ def _add_teamwork_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--check-health", action="store_true", help="Check ActorQaBroker mailbox health")
     p.add_argument("--worktree-branch", default="", help="Optional branch name to provision an isolated worktree")
     p.add_argument("--json", action="store_true", help="Output structured JSON")
+    p.add_argument("--run-status", default="", help="Inspect signed worker results for an assigned run")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -836,6 +849,7 @@ def _dispatch_parsed(args: argparse.Namespace) -> int:
             shard_count=args.shard_count,
             check_health=args.check_health,
             worktree_branch=args.worktree_branch,
+            run_status=args.run_status,
         )
         return _emit_output(payload, bool(args.json))
     return 1

@@ -307,3 +307,99 @@ def test_redis_storage_backend_missing_package_error():
             RedisStorageBackend(redis_url="redis://nonexistent-host:6379/0")
 
 
+
+
+def test_m10_positive_negative_boundary_and_resilience_worker_results(tmp_path, monkeypatch):
+    """The broker reports real test-process failures separately from recoverable worker progress."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from tools.orchestration.autogen_qa_broker import ActorQaBroker
+
+    key = b"worker-fixture-key"
+    root = Path(tmp_path)
+    manifest = root / "manifest.json"
+    manifest.write_text('["test_first.py","test_second.py"]', encoding="utf-8")
+    (root / "test_first.py").write_text("def test_fixture():\n    assert len('foo') == 3\n", encoding="utf-8")
+    second = root / "test_second.py"
+    second.write_text("def test_fixture():\n    assert len('bar') == 4\n", encoding="utf-8")
+    broker = ActorQaBroker(state_file=str(root / "broker.db"))
+    run_id = broker.dispatch_shards(str(manifest), shard_count=2)["run_id"]
+    assert broker.get_run_status(run_id, str(root), key=key)["status"] == "QUEUED"
+
+    def worker(number, test):
+        actor = f"test-runner:worker_{number}"
+        broker.record_worker_result(run_id, actor, str(root), key=key)
+        child = subprocess.run([sys.executable, "-m", "pytest", "-q", test], cwd=root, capture_output=True, check=False)
+        broker.record_worker_result(run_id, actor, str(root), key=key, returncode=child.returncode, output=child.stdout + child.stderr)
+        return child.returncode
+
+    assert worker(1, "test_first.py") == 0
+    assert worker(2, "test_second.py") == 1
+    failed = broker.get_run_status(run_id, str(root), key=key)
+    assert failed["status"] == "FAILED" and not failed["worker_completion_verified"]
+    second.write_text("def test_fixture():\n    assert len('bar') == 3\n", encoding="utf-8")
+    assert worker(2, "test_second.py") == 0
+    done = broker.get_run_status(run_id, str(root), key=key)
+    assert done["status"] == "COMPLETED" and done["worker_completion_verified"]
+    assert sorted(done["shards"]) == ["test-runner:worker_1", "test-runner:worker_2"]
+    assert broker.get_run_status("missing", str(root))["status"] == "UNKNOWN_RUN"
+
+
+def test_m10_cli_needs_current_review_and_rejects_unverified_worker_messages(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    from tools.orchestration.plan_review_auditor import CallerCompatibilityDTO, sign_and_write_review_receipt
+    from tools.orchestration.workflow_cli import build_parser, run_teamwork_workflow
+
+    key = b"status-fixture-key"
+    monkeypatch.setenv("SYNAPSE_RECEIPT_HMAC_KEY", key.decode())
+    assert build_parser().parse_args(["teamwork", "--run-status", "run"]).run_status == "run"
+    repo = str(tmp_path)
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('["test_fixture.py"]', encoding="utf-8")
+    missing = run_teamwork_workflow(repo, run_status="missing")
+    assert missing["passed"] is False
+    assert missing["worker_completion_verified"] is False
+    cli = Path(__file__).resolve().parents[1] / "tools/orchestration/workflow_cli.py"
+    missing_cli = subprocess.run(
+        [sys.executable, str(cli), "teamwork", "--repo-root", repo, "--run-status", "missing", "--json"],
+        capture_output=True, text=True, check=False,
+    )
+    assert missing_cli.returncode == 1
+    assert "run database not found" in missing_cli.stdout
+    run = run_teamwork_workflow(repo, manifest_path=manifest.name, shard_count=1)
+    run_id = run["shard_dispatch"]["run_id"]
+    queued = run_teamwork_workflow(repo, run_status=run_id)
+    assert queued["status"] == "QUEUED" and queued["integration_ready"] is False
+    assert queued["passed"] is False
+    broker = ActorQaBroker(state_file=str(tmp_path / ".synapse/actor_broker.db"))
+    actor = "test-runner:worker_1"
+    mailbox = f"teamwork:{run_id}"
+    broker.send_message(actor, mailbox, "TEAMWORK_RESULT", "not a receipt")
+    broker.send_message(actor, mailbox, "TEAMWORK_RESULT", {"result": True, "hmac": "no"})
+    assert broker.get_run_status(run_id, repo, timeout_sec=0, key=key)["status"] == "TIMED_OUT"
+    broker.record_worker_result(run_id, actor, repo, key=key)
+    assert broker.get_run_status(run_id, repo, key=key)["status"] == "RUNNING"
+    broker.record_worker_result(run_id, actor, repo, key=key, returncode=0, output=b"pytest fixture")
+    signed = broker.fetch_messages(mailbox, "TEAMWORK_RESULT", mark_read=False)[-1]["payload"]
+    signed["result"]["returncode"] = 1
+    broker.send_message(actor, mailbox, "TEAMWORK_RESULT", signed)
+    ready = run_teamwork_workflow(repo, run_status=run_id)
+    assert ready["worker_completion_verified"] and not ready["integration_ready"]
+    assert not ready["passed"]
+    assert not any(row["read"] for row in broker.fetch_messages(mailbox, mark_read=False))
+
+    receipt = tmp_path / "reports/code_review_receipt.json"
+    sign_and_write_review_receipt(
+        str(receipt), repo_root=repo, verdict="APPROVED", passed=True, target_scope="uncommitted",
+        files_changed=0, must_fix_count=0, should_fix_count=0, nice_to_have_count=0,
+        plan_reconciliation=None, solo_provenance=None,
+        caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
+    )
+    ready = run_teamwork_workflow(repo, run_status=run_id)
+    assert ready["passed"] and ready["integration_ready"]
+    assert broker.get_run_status(run_id, repo)["worker_completion_verified"] is False

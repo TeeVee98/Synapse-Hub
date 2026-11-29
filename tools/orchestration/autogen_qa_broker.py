@@ -37,6 +37,7 @@ import os
 import sys
 import json
 import hashlib
+import hmac
 import time
 import uuid
 import sqlite3
@@ -785,6 +786,79 @@ class ActorQaBroker:
             "shards": {w: len(items) for w, items in shards.items()},
             "dispatched_to_role": worker_role
         }
+
+    def _run_assignments(self, run_id: str) -> Dict[str, Dict[str, Any]]:
+        return {
+            actor: item
+            for actor, messages in self.state.get("mailboxes", {}).items()
+            for item in messages
+            if item.get("topic") == "ASSIGN_SHARD"
+            and isinstance(item.get("payload"), dict)
+            and item["payload"].get("run_id") == run_id
+        }
+
+    @staticmethod
+    def _sign_worker_result(result: Dict[str, Any], key: bytes) -> str:
+        return hmac.new(key, json.dumps(result, sort_keys=True).encode(), hashlib.sha256).hexdigest()
+
+    def record_worker_result(
+        self, run_id: str, actor: str, repo_root: str, *, key: bytes,
+        returncode: Optional[int] = None, output: bytes = b"",
+    ) -> Dict[str, Any]:
+        """Records a signed progress or test-process result for an assigned worker."""
+        assignment = self._run_assignments(run_id).get(actor)
+        if assignment is None:
+            raise ValueError("Worker is not assigned to this run")
+        result = {
+            "run_id": run_id, "actor": actor, "assignment_id": assignment["id"],
+            "repo_root": os.path.realpath(repo_root), "returncode": returncode,
+            "output_digest": hashlib.sha256(output).hexdigest(),
+        }
+        signature = self._sign_worker_result(result, key)
+        return self.send_message(
+            actor, f"teamwork:{run_id}", "TEAMWORK_RESULT",
+            {"result": result, "hmac": signature},
+        )
+
+    def get_run_status(self, run_id: str, repo_root: str, timeout_sec: float = 300.0, *, key: Optional[bytes] = None) -> Dict[str, Any]:
+        """Verifies current signed result evidence independently of queue health."""
+        assignments = self._run_assignments(run_id)
+        if not assignments:
+            return {"run_id": run_id, "status": "UNKNOWN_RUN", "worker_completion_verified": False, "shards": {}}
+        results = self.fetch_messages(f"teamwork:{run_id}", "TEAMWORK_RESULT", mark_read=False)
+        verified = {}
+        for message in results:
+            payload = message.get("payload")
+            if not key or not isinstance(payload, dict):
+                continue
+            result, signature = payload.get("result"), payload.get("hmac")
+            if not isinstance(result, dict) or not isinstance(signature, str):
+                continue
+            actor = result.get("actor")
+            if (
+                actor in assignments and result.get("run_id") == run_id
+                and result.get("repo_root") == os.path.realpath(repo_root)
+                and result.get("assignment_id") == assignments[actor]["id"]
+                and hmac.compare_digest(signature, self._sign_worker_result(result, key))
+            ):
+                verified[actor] = (result.get("returncode"), message["timestamp"])
+
+        shards = {}
+        now = datetime.now(timezone.utc)
+        for actor, assignment in assignments.items():
+            code, stamp = verified.get(actor, (None, assignment["timestamp"]))
+            if code is None:
+                age = (now - datetime.fromisoformat(stamp)).total_seconds()
+                status = "TIMED_OUT" if age > timeout_sec else ("RUNNING" if actor in verified else "QUEUED")
+            else:
+                status = "COMPLETED" if code == 0 else "FAILED"
+            shards[actor] = {"status": status, "returncode": code}
+        states = {shard["status"] for shard in shards.values()}
+        completed = states == {"COMPLETED"}
+        for state in ("FAILED", "TIMED_OUT", "RUNNING", "QUEUED", "COMPLETED"):
+            if state in states:
+                break
+        return {"run_id": run_id, "status": state, "worker_completion_verified": completed, "shards": shards}
 
     def check_health(self, timeout_sec: float = 300.0) -> Dict[str, Any]:
         """Scans mailboxes for unread backlogs, starvation, and circular deadlock indicators.
