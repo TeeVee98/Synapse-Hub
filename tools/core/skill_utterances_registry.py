@@ -5,9 +5,9 @@
 # Author: Thế Vị (@TeeVee98) | MIT License
 
 """
-tools/core/skill_utterances_registry.py — 64-Route Bilingual Utterance Registry
+tools/core/skill_utterances_registry.py — 65-Route Bilingual Utterance Registry
 -------------------------------------------------------------------------------
-Immutable semantic-router style Route specifications covering all 57 indexed skills
+Immutable semantic-router style Route specifications covering all 58 indexed skills
 in skills_index.json plus 7 local .agent/skills workflows (super-plan, solo, review,
 debug, manual, ship, teamwork) with curated English and natural Vietnamese utterances
 and calibrated confidence thresholds.
