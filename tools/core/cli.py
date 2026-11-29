@@ -138,22 +138,33 @@ def _resolve_manifest_path(repo_root: Optional[str] = None) -> Optional[str]:
         res_load_err = str(res_err)
     return None
 
-def cmd_version(args):
-    """Displays the current hub version, skill catalog count, and license information."""
-    manifest_path = _resolve_manifest_path()
-    version = "5.0.0"
-    manifest_skills = 56
-    if manifest_path and os.path.exists(manifest_path):
+def _read_catalog_metadata(path):
+    """Read catalog metadata when a distribution includes the file."""
+    if path:
         try:
-            import json
-            with open(manifest_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                version = data.get("version", version)
-                manifest_skills = data.get("totalSkills", manifest_skills)
-        except (OSError, json.JSONDecodeError) as json_err:
-            manifest_err = str(json_err)
+            with open(path, encoding="utf-8") as stream:
+                data = json.load(stream)
+            if isinstance(data, dict):
+                return data
+        except (OSError, ValueError) as error:
+            print(f"Catalog metadata unavailable at {path}: {error}", file=sys.stderr)
+    return {}
+
+
+def cmd_version(args):
+    """Display the current Hub version and available catalog metadata."""
+    catalog = _read_catalog_metadata(_resolve_manifest_path())
+    version = catalog.get("version", "5.0.0")
+    skills = catalog.get("skills")
+    count = catalog.get("totalSkills", "unknown")
+    if not isinstance(skills, list) and count == "unknown":
+        skills = _read_catalog_metadata(os.path.join(REPO_ROOT, "skills_index.json")).get("skills")
+    if isinstance(skills, list):
+        count = len(skills)
+    profiles = catalog.get("profiles")
+    profile_count = len(profiles) if isinstance(profiles, dict) else "unknown"
     print(f"Agent-QA Hub CLI v{version}")
-    print(f"Catalog: {manifest_skills} Standardized Skills | 9 Subagent Swarm Profiles")
+    print(f"Catalog: {count} Standardized Skills | {profile_count} Profiles")
     print("Created by: Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>")
     print("License   : MIT (Attribution Required)")
 
