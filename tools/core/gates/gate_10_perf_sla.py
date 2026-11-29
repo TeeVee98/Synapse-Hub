@@ -13,6 +13,7 @@ import glob
 import json
 import logging
 import os
+import subprocess
 import sys
 import time
 from typing import Any, Dict, List
@@ -182,6 +183,23 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
                 is_stale = True
                 staleness_reason = f"Artifact is {age_hours:.1f}h old (exceeds {max_age_hours:.1f}h threshold)"
 
+    real_http = meta.get("fixture_environment", {}).get("benchmark_kind") == "http_loopback"
+    if real_http:
+        try:
+            head = subprocess.check_output(
+                ["git", "rev-parse", "HEAD"], cwd=repo_root, text=True, timeout=5,
+            ).strip()
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"[FAIL] Cannot bind HTTP load evidence to Git: {exc}")
+            return False
+        if is_stale or meta.get("commit") != head:
+            print("[FAIL] HTTP load evidence is stale or belongs to a different commit.")
+            return False
+        if not isinstance(meta.get("sample_count"), int) or meta["sample_count"] < 1:
+            print("[FAIL] HTTP load evidence is missing its sample count.")
+            return False
+        fresh_benchmark_run = True
+
     effective_mode = (mode or "AUTO").upper()
     if effective_mode == "AUTO":
         from tools.core.gates.base import detect_repo_mode
@@ -192,7 +210,7 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
         perf_top_cfg.get("require_fresh") is False
         or perf_cfg.get("require_fresh") is False
     )
-    if is_stale or require_fresh or (not jtl_candidates and not k6_candidates):
+    if not real_http and (is_stale or require_fresh or (not jtl_candidates and not k6_candidates)):
         if is_hub_mode:
             auto_bench = bool(cfg.get("performance", {}).get("auto_benchmark_fallback", False))
         else:
@@ -332,6 +350,19 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
             p95 = float(dur.get("p(95)", 0.0))
             err_rate = float(metrics.get("http_req_failed", {}).get("values", {}).get("rate", 0.0)) * 100.0
 
+            if real_http:
+                from math import isfinite
+
+                p99 = float(dur.get("p(99)", float("inf")))
+                if not isfinite(p99) or p99 > sla_p99:
+                    all_passed = False
+                    print(f"[FAIL] HTTP P99 latency exceeded SLA in {rel_path}.")
+                    continue
+                measured = metrics.get("http_reqs", {}).get("values", {}).get("count")
+                if measured != meta["sample_count"]:
+                    all_passed = False
+                    print(f"[FAIL] HTTP sample count does not match metadata in {rel_path}.")
+                    continue
             violations = []
             if p95 > sla_p95:
                 violations.append(f"P95 Latency SLA Breached: {p95:.1f}ms > {sla_p95}ms")

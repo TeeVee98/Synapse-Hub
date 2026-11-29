@@ -42,6 +42,10 @@ import random
 import platform
 import argparse
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, build_opener
 from datetime import datetime, timezone
 from typing import Dict, Any
 
@@ -59,16 +63,48 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFAULT_REPORTS_DIR = os.path.join(REPO_ROOT, "reports", "perf")
 
 
+class _LoopbackRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _measure_http(url: str) -> tuple[float, int, int, int]:
+    started = time.perf_counter()
+    timestamp = time.time_ns() // 1_000_000
+    opener = build_opener(ProxyHandler({}), _LoopbackRedirectHandler())
+    try:
+        with opener.open(url, timeout=2) as response:
+            status, total_bytes = response.status, len(response.read(65536))
+    except HTTPError as exc:
+        status, total_bytes = exc.code, 0
+    except (OSError, URLError):
+        status, total_bytes = 0, 0
+    return (time.perf_counter() - started) * 1000, status, total_bytes, timestamp
+
+
 def run_benchmark(
     iterations: int = 100,
     concurrency: int = 4,
     target_sla_p95: float = 500.0,
     target_sla_p99: float = 1000.0,
-    output_dir: str = DEFAULT_REPORTS_DIR
+    output_dir: str = DEFAULT_REPORTS_DIR,
+    http_url: str = "",
+    repo_root: str = REPO_ROOT,
 ) -> Dict[str, Any]:
     """
     Executes micro-benchmark iterations measuring actual execution latency of local operations.
     """
+    if iterations < 1 or concurrency < 1:
+        raise ValueError("iterations and concurrency must be positive")
+    http_samples = []
+    if http_url:
+        parsed = urlsplit(http_url)
+        if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "::1"} or parsed.username:
+            raise ValueError("HTTP benchmark requires a loopback HTTP endpoint")
+        if iterations > 1000 or concurrency > 32:
+            raise ValueError("HTTP benchmark exceeds the bounded iteration or concurrency limit")
+        with ThreadPoolExecutor(max_workers=concurrency) as pool:
+            http_samples = list(pool.map(_measure_http, [http_url] * iterations))
     os.makedirs(output_dir, exist_ok=True)
     records = []
     base_time = int(time.time() * 1000)
@@ -85,23 +121,27 @@ def run_benchmark(
         elapsed_s = time.perf_counter() - t0
         elapsed_ms = max(0.1, round(elapsed_s * 1000, 3))
 
+        status, response_bytes = 200, len(serialized)
         timestamp = base_time + (i * 15)
+        if http_samples:
+            elapsed_ms, status, response_bytes, timestamp = http_samples[i]
+        success = 200 <= status < 300
 
         records.append({
             "timeStamp": timestamp,
             "elapsed": max(1, int(elapsed_ms)),
-            "label": "LOCAL_CPU_JSON_SERIALIZE" if i % 2 == 0 else "LOCAL_CPU_JSON_DESERIALIZE",
-            "responseCode": "200",
-            "responseMessage": "OK",
+            "label": "LOOPBACK_HTTP" if http_url else ("LOCAL_CPU_JSON_SERIALIZE" if i % 2 == 0 else "LOCAL_CPU_JSON_DESERIALIZE"),
+            "responseCode": str(status),
+            "responseMessage": "OK" if success else "HTTP request failed",
             "threadName": f"benchmark-thread-{i % concurrency + 1}",
             "dataType": "text",
-            "success": "true",
+            "success": str(success).lower(),
             "failureMessage": "",
-            "bytes": len(serialized),
+            "bytes": response_bytes,
             "sentBytes": 128,
             "grpThreads": concurrency,
             "allThreads": concurrency,
-            "URL": "local://benchmark/json_serde",
+            "URL": http_url or "local://benchmark/json_serde",
             "Latency": max(1, int(elapsed_ms)),
             "IdleTime": 0,
             "Connect": 0
@@ -167,7 +207,7 @@ def run_benchmark(
             }
         },
         "root_group": {
-            "name": "synapse_synthetic_perf_benchmark",
+            "name": "synapse_http_loopback" if http_url else "synapse_synthetic_perf_benchmark",
             "path": "",
             "id": "root"
         }
@@ -175,7 +215,7 @@ def run_benchmark(
     commit_sha = "unversioned"
     try:
         out = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, stderr=subprocess.DEVNULL
+            ["git", "rev-parse", "HEAD"], cwd=repo_root, stderr=subprocess.DEVNULL
         )
         commit_sha = out.decode("utf-8").strip()
     except (OSError, subprocess.SubprocessError) as err:
@@ -188,6 +228,7 @@ def run_benchmark(
     metadata = {
         "generated_at": now_iso,
         "commit": commit_sha,
+        "sample_count": n,
         "command": cmd_str,
         "evaluation_type": "RUN_FRESH_BENCHMARK",
         "is_fresh_measurement": True,
@@ -197,9 +238,11 @@ def run_benchmark(
             "cpu_count": os.cpu_count() or 1,
             "concurrency": concurrency,
             "iterations": n,
-            "benchmark_kind": "local_cpu_microbenchmark"
+            "benchmark_kind": "http_loopback" if http_url else "local_cpu_microbenchmark"
         }
     }
+    if http_url:
+        metadata["command"] += f" --http-url {http_url}"
     k6_data["metadata"] = metadata
 
     with open(k6_path, "w", encoding="utf-8") as f:
@@ -238,6 +281,7 @@ def main() -> int:
     parser.add_argument("--output-dir", type=str, default=DEFAULT_REPORTS_DIR, help="Output directory for reports")
     parser.add_argument("--sla-p95", type=float, default=500.0, help="SLA P95 threshold in ms")
     parser.add_argument("--sla-p99", type=float, default=1000.0, help="SLA P99 threshold in ms")
+    parser.add_argument("--http-url", default="", help="Measure a loopback HTTP URL")
     parser.add_argument("--json", action="store_true", help="Print summary in JSON format")
     args = parser.parse_args()
 
@@ -246,7 +290,8 @@ def main() -> int:
         concurrency=args.concurrency,
         target_sla_p95=args.sla_p95,
         target_sla_p99=args.sla_p99,
-        output_dir=args.output_dir
+        output_dir=args.output_dir,
+        http_url=args.http_url,
     )
 
     if args.json:
