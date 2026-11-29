@@ -18,6 +18,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 import gc
+import hashlib
+import hmac
 import importlib
 import json
 import os
@@ -46,7 +48,9 @@ from tools.design.dag_self_healer import (
 )
 from tools.lint.plan_schema_sentinel import rollback_path_scoped_detailed
 from tools.orchestration.solo_contracts import (
+    _get_receipt_hmac_key,
     _write_json_atomic,
+    get_receipt_hmac_key_readonly,
     compute_mutation_receipt_hmac,
     resolve_red_receipt_path,
     split_cmd_portable,
@@ -638,25 +642,83 @@ def _flush_offload_dir(offload_dir: str) -> None:
         pass
 
 
-def _collect_ancestor_write_set(
-    node_id: str,
-    spec_by_id: Dict[str, MilestoneExecutionSpecDTO],
-) -> Set[str]:
-    """Collects transitive write_set paths of declared depends_on ancestors for cumulative Scope Guard checks."""
-    collected: Set[str] = set()
+@dataclass(frozen=True)
+class VerifiedMilestoneEvidence:
+    node_id: str
+    plan_digest: str
+    write_set_digest: str
+    receipt_references: tuple[str, ...]
+
+
+def _ancestor_specs(node_id: str, spec_by_id: Dict[str, MilestoneExecutionSpecDTO]) -> List[MilestoneExecutionSpecDTO]:
     visited: Set[str] = set()
-    stack = list(spec_by_id[node_id].depends_on) if node_id in spec_by_id else []
+    stack = list(spec_by_id[node_id].depends_on)
     while stack:
         dep_id = stack.pop()
-        if dep_id in visited:
-            continue
-        visited.add(dep_id)
-        dep_spec = spec_by_id.get(dep_id)
-        if dep_spec is None:
-            continue
-        collected.update(dep_spec.write_set)
-        stack.extend(dep_spec.depends_on)
-    return collected
+        if dep_id not in visited:
+            visited.add(dep_id)
+            stack.extend(spec_by_id[dep_id].depends_on)
+    return [spec for key, spec in spec_by_id.items() if key in visited]
+
+
+def _fingerprint_paths(root: Path, paths: Iterable[str]) -> str:
+    entries = []
+    for raw_path in sorted(set(paths)):
+        path = (root / raw_path).resolve()
+        if not path.is_relative_to(root):
+            raise ValueError(f"Milestone evidence path escapes repository: {raw_path}")
+        entries.append((raw_path, _sha256_file_if_exists(str(path))))
+    return hashlib.sha256(json.dumps(entries).encode()).hexdigest()
+
+
+def _resume_signature(payload: Dict[str, Any], key: bytes) -> str:
+    return hmac.new(key, json.dumps(payload, sort_keys=True).encode(), hashlib.sha256).hexdigest()
+
+
+def _resume_path(root: Path, plan_digest: str, node_id: str) -> Path:
+    digest = hashlib.sha256(f"{plan_digest}:{node_id}".encode()).hexdigest()
+    return root / "reports" / "solo_receipts" / f"resume-{digest}.json"
+
+
+def _resume_evidence(
+    root: Path, plan_digest: str, spec: MilestoneExecutionSpecDTO, receipts: Optional[List[str]] = None,
+) -> Optional[VerifiedMilestoneEvidence]:
+    path = _resume_path(root, plan_digest, spec.node_id)
+    if receipts is not None:
+        references = tuple(sorted({Path(file).resolve().relative_to(root).as_posix() for file in receipts}))
+        evidence = VerifiedMilestoneEvidence(
+            spec.node_id, plan_digest, _fingerprint_paths(root, spec.write_set), references,
+        )
+        if not references:
+            return None
+        payload = {
+            **asdict(evidence), "repo_root": str(root),
+            "receipts_digest": _fingerprint_paths(root, references),
+        }
+        signature = _resume_signature(payload, _get_receipt_hmac_key(str(root)))
+        _write_json_atomic(str(path), {"payload": payload, "hmac": signature})
+        return evidence
+
+    try:
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        payload = stored["payload"]
+        key = get_receipt_hmac_key_readonly(str(root))
+        if not key or not hmac.compare_digest(stored["hmac"], _resume_signature(payload, key)):
+            return None
+        evidence = VerifiedMilestoneEvidence(
+            payload["node_id"], payload["plan_digest"], payload["write_set_digest"],
+            tuple(payload["receipt_references"]),
+        )
+        if (
+            payload["repo_root"] == str(root)
+            and evidence.node_id == spec.node_id and evidence.plan_digest == plan_digest
+            and evidence.write_set_digest == _fingerprint_paths(root, spec.write_set)
+            and payload["receipts_digest"] == _fingerprint_paths(root, evidence.receipt_references)
+        ):
+            return evidence
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return None
 
 
 def _extract_manual_spec_from_plan(plan_content: str) -> str:
@@ -1045,13 +1107,20 @@ def execute_plan_via_solo(
     all_specs = compile_plan_to_solo_specs(plan_path, repo_root=repo_root, profile=effective_profile)
     spec_by_id = {s.node_id: s for s in all_specs}
     specs = all_specs
+    resume_root = Path(repo_root).resolve()
+    resume_digest = hashlib.sha256(json.dumps([
+        plan_text, effective_profile, run_mutation, run_purple, diff_only_mutation,
+    ]).encode()).hexdigest()
     completed_write_set: Set[str] = set()
     if milestone_filter and milestone_filter.strip():
         filt = milestone_filter.strip()
         specs = [s for s in all_specs if s.node_id == filt]
         if not specs:
             raise ValueError(f"Milestone '{filt}' not found in plan '{plan_path}'.")
-        completed_write_set.update(_collect_ancestor_write_set(filt, spec_by_id))
+        for ancestor in _ancestor_specs(filt, spec_by_id):
+            if strict_red and _resume_evidence(resume_root, resume_digest, ancestor) is None:
+                raise ValueError(f"Cannot resume {filt}: prerequisite {ancestor.node_id} lacks current verification.")
+            completed_write_set.update(ancestor.write_set)
 
     resolved_log = (
         decision_log_path
@@ -1075,6 +1144,8 @@ def execute_plan_via_solo(
     ]
 
     for spec in specs:
+        recovered = _resume_evidence(resume_root, resume_digest, spec) if strict_red and not recertify_red else None
+        first_receipt = len(receipt_paths)
         node_result: Dict[str, Any] = {
             "node_id": spec.node_id,
             "title": spec.title,
@@ -1135,6 +1206,17 @@ def execute_plan_via_solo(
                     ),
                 )
                 break
+
+        if recovered is not None:
+            milestone_results.append({
+                "node_id": spec.node_id, "title": spec.title, "write_set": list(spec.write_set),
+                "test_cmd": spec.test_cmd, "passed": True,
+                "phases": {"resume": {"status": "RESUMED_VERIFIED"}},
+            })
+            receipt_paths.extend(str(resume_root / file) for file in recovered.receipt_references)
+            completed_write_set.update(spec.write_set)
+            milestones_passed += 1
+            continue
 
         # 2. Milestone-Scoped Red / Green / Mutation / Purple Verification
         if effective_profile == "manual":
@@ -1230,6 +1312,8 @@ def execute_plan_via_solo(
             obs_summary += "\n" + str(green_err)
         observation_turns.append({"role": "tool", "content": obs_summary})
         if node_result["passed"]:
+            if strict_red:
+                _resume_evidence(resume_root, resume_digest, spec, receipt_paths[first_receipt:])
             milestones_passed += 1
             completed_write_set.update(spec.write_set)
             _record_newly_owned_paths(owned_paths, workspace_baseline, spec.write_set)

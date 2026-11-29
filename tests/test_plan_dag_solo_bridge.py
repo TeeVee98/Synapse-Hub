@@ -1246,3 +1246,78 @@ def test_solo_negative_unknown_dependency_is_rejected_at_public_cli(tmp_path):
         "### Milestone 2\n- **Node ID:** `M2` | **depends_on:** `[]`\n- **Write Set:** `['b.py']`\n"
     ), encoding="utf-8")
     assert [item.node_id for item in compile_plan_to_solo_specs(str(plan), str(tmp_path))] == ["M2", "M1"]
+
+
+def test_m3_resume_rejects_stale_prerequisites_and_reuses_verified_work(tmp_path):
+    from pathlib import Path
+
+    import pytest
+
+    from tools.orchestration.plan_dag_bridge import execute_plan_via_solo
+    from tools.orchestration.solo_runner import certify_red_phase
+
+    fixture = TestPlanDagSoloBridge()
+    fixture.temp_dir = str(tmp_path)
+    repo, plan = fixture._create_two_milestone_repo()
+    options = dict(repo_root=repo, sandbox_mode="host", strict_red=True,
+                   run_purple=False, run_mutation=False, auto_review=False)
+
+    with pytest.raises(ValueError, match="prerequisite.*M1"):
+        execute_plan_via_solo(plan, milestone_filter="M2", **options)
+
+    source = Path(repo) / "mod_a.py"
+    correct = source.read_bytes()
+    source.write_text("def add_positive(x, y):\n    return 0\n", encoding="utf-8")
+    red = certify_red_phase(
+        f"{sys.executable} -m pytest tests/test_mod_a.py -q",
+        cwd=repo, milestone_id="M1", require_four_scenarios=True,
+    )
+    assert red["status"] == "CERTIFIED_RED"
+    source.write_bytes(correct)
+    first = execute_plan_via_solo(plan, milestone_filter="M1", **options)
+    assert first.passed
+    decisions = (Path(repo) / "decisions.tsv").read_bytes()
+    resumed = execute_plan_via_solo(plan, milestone_filter="M1", **options)
+    assert resumed.passed
+    assert resumed.milestone_results[0]["phases"]["resume"]["status"] == "RESUMED_VERIFIED"
+    assert (Path(repo) / "decisions.tsv").read_bytes() == decisions
+
+    source.write_bytes(correct + b"\n# Changed after verification\n")
+    with pytest.raises(ValueError, match="prerequisite.*M1"):
+        execute_plan_via_solo(plan, milestone_filter="M2", **options)
+
+
+def test_m3_resume_rejects_invalid_receipt_signature_and_checks_transitive_dependencies(tmp_path):
+    import json
+    from dataclasses import FrozenInstanceError, replace
+    from pathlib import Path
+
+    import pytest
+
+    from tools.orchestration import plan_dag_bridge as bridge
+
+    fixture = TestPlanDagSoloBridge()
+    fixture.temp_dir = str(tmp_path)
+    repo, plan = fixture._create_two_milestone_repo()
+    root = Path(repo).resolve()
+    first, second = bridge.compile_plan_to_solo_specs(plan, repo)
+    third = replace(second, node_id="M3", depends_on=("M2",))
+    assert [node.node_id for node in bridge._ancestor_specs("M3", {
+        node.node_id: node for node in (first, second, third)
+    })] == ["M1", "M2"]
+
+    receipt = root / "phase.json"
+    receipt.write_text('{"status":"CERTIFIED_GREEN"}', encoding="utf-8")
+    evidence = bridge._resume_evidence(root, "plan", first, [str(receipt)])
+    with pytest.raises(FrozenInstanceError):
+        evidence.node_id = "changed"
+    assert bridge._resume_evidence(root, "plan", first) == evidence
+    saved = bridge._resume_path(root, "plan", first.node_id)
+    doc = json.loads(saved.read_text(encoding="utf-8"))
+    doc["hmac"] = "0" * 64
+    saved.write_text(json.dumps(doc), encoding="utf-8")
+    assert bridge._resume_evidence(root, "plan", first) is None
+
+    bridge._resume_evidence(root, "plan", first, [str(receipt)])
+    receipt.write_text('{"status":"CHANGED"}', encoding="utf-8")
+    assert bridge._resume_evidence(root, "plan", first) is None
