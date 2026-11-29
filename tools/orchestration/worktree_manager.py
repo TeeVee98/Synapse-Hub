@@ -24,7 +24,6 @@ import os
 import sys
 import io
 import stat
-import shutil
 import subprocess
 import argparse
 import logging

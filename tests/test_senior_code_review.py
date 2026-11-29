@@ -1181,3 +1181,24 @@ def test_m4_staged_rename_keeps_both_paths(tmp_path):
     entry, = coverage
     assert entry.status == "RENAMED"
     assert (entry.previous_path, entry.path) == ("first.txt", "second.txt")
+
+
+def test_review_bounded_cache_exclusion_does_not_hide_binary_sources(tmp_path):
+    import subprocess
+
+    from tools.orchestration.senior_code_review import evaluate_review
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(tmp_path), *args], capture_output=True, check=True)
+
+    git("init", "-q")
+    git("-c", "user.email=qa@example.test", "-c", "user.name=QA", "commit", "--allow-empty", "-qm", "base")
+    cache = tmp_path / "tests/__pycache__"
+    cache.mkdir(parents=True)
+    (cache / "fixture.pyc").write_bytes(b"test\x00cache")
+    (tmp_path / "asset.bin").write_bytes(b"test\x00asset")
+    rc, result, _, _ = evaluate_review(str(tmp_path), offline=True, write_receipt=False)
+    assert rc == 1
+    assert {item["path"]: item["status"] for item in result["diff_coverage"]} == {
+        "asset.bin": "BINARY", "tests/__pycache__/fixture.pyc": "EXCLUDED_BY_SCOPE",
+    }

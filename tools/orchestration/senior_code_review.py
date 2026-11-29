@@ -76,6 +76,7 @@ from tools.orchestration.plan_review_auditor import (
     audit_plan_and_solo_execution,
     compute_repo_identity_hash,
     compute_review_snapshot_digest,
+    _is_snapshot_ephemeral,
     compute_review_verdict,
     sign_and_write_review_receipt,
 )
@@ -152,6 +153,25 @@ class DiffCoverageEntry:
     previous_path: Optional[str] = None
 
 
+def _read_untracked_review_path(repo_dir: str, rel: str, limit: int) -> Tuple[str, bytes, int]:
+    if rel.startswith(_SKIP_UNTRACKED_PREFIXES) or _is_snapshot_ephemeral(rel):
+        return "EXCLUDED_BY_SCOPE", b"", 0
+    path = os.path.join(repo_dir, rel)
+    if os.path.islink(path) or (os.path.exists(path) and not os.path.isfile(path)):
+        return "UNREADABLE", b"", 0
+    try:
+        with open(path, "rb") as file:
+            size = os.fstat(file.fileno()).st_size
+            content = file.read(limit)
+    except FileNotFoundError:
+        return "VANISHED", b"", 0
+    except OSError:
+        return "UNREADABLE", b"", 0
+    if b"\x00" in content[:8192]:
+        return "BINARY", content, size
+    return ("PARTIAL" if len(content) < size else "REVIEWED"), content, size
+
+
 def build_untracked_file_diff(
     repo_dir: str,
     max_bytes: int = 262144,
@@ -182,26 +202,7 @@ def build_untracked_file_diff(
     for rel in ls_res.stdout.split("\x00"):
         if not rel:
             continue
-        abs_p = os.path.join(repo_dir, rel)
-        status = "REVIEWED"
-        if rel.startswith(_SKIP_UNTRACKED_PREFIXES):
-            status = "EXCLUDED_BY_SCOPE"
-        elif os.path.islink(abs_p) or (os.path.exists(abs_p) and not os.path.isfile(abs_p)):
-            status = "UNREADABLE"
-        else:
-            try:
-                with open(abs_p, "rb") as fh:
-                    total_bytes = os.fstat(fh.fileno()).st_size
-                    raw_bytes = fh.read(max_bytes)
-            except FileNotFoundError:
-                status = "VANISHED"
-            except OSError:
-                status = "UNREADABLE"
-            else:
-                if b"\x00" in raw_bytes[:8192]:
-                    status = "BINARY"
-                elif len(raw_bytes) < total_bytes:
-                    status = "PARTIAL"
+        status, raw_bytes, total_bytes = _read_untracked_review_path(repo_dir, rel, max_bytes)
         if dispositions is not None:
             dispositions.append(DiffCoverageEntry(rel, status))
         if status not in ("REVIEWED", "PARTIAL"):
@@ -1850,7 +1851,7 @@ def evaluate_review(
     calibrated_review = synthesize_calibrated_peer_review(lens_rubrics)
 
     snapshot_digest, base_sha, head_sha = compute_review_snapshot_digest(
-        repo_dir, target_scope=target, diff_text=diff_text
+        repo_dir, target_scope=target
     )
     if initial_snapshot != (snapshot_digest, base_sha, head_sha):
         findings.append(Finding(

@@ -4639,6 +4639,18 @@
           "required": false,
           "help": "Skip verify_all gate step"
         },
+        "--dod-evidence": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Reuse a signed DoD result for the same review snapshot"
+        },
+        "--dod-evidence-out": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Save the verified DoD result for the current review snapshot"
+        },
         "--task": {
           "type": "string",
           "default": "",
@@ -4672,6 +4684,12 @@
           "default": "",
           "required": false,
           "help": "Optional branch name to provision an isolated worktree"
+        },
+        "--run-status": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Inspect signed worker results for an assigned run"
         }
       },
       "examples": [

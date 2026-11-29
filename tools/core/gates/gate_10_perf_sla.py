@@ -66,6 +66,17 @@ def evaluate_baseline_regression(
     return delta_pct <= max_regression_pct, round(delta_pct, 2)
 
 
+def _http_summary_error(metrics, duration, sample_count, max_p99):
+    from math import isfinite
+
+    p99 = float(duration.get("p(99)", float("inf")))
+    if not isfinite(p99) or p99 > max_p99:
+        return "HTTP P99 latency exceeded SLA"
+    if metrics.get("http_reqs", {}).get("values", {}).get("count") != sample_count:
+        return "HTTP sample count does not match metadata"
+    return ""
+
+
 def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
     """Gate 10: Performance & SLA Sentinel: Ingests perf test results (.jtl, k6_summary.json) and enforces SLA thresholds."""
     print("\n[GATE 10] Running Performance & SLA Sentinel...")
@@ -351,17 +362,10 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
             err_rate = float(metrics.get("http_req_failed", {}).get("values", {}).get("rate", 0.0)) * 100.0
 
             if real_http:
-                from math import isfinite
-
-                p99 = float(dur.get("p(99)", float("inf")))
-                if not isfinite(p99) or p99 > sla_p99:
+                mismatch = _http_summary_error(metrics, dur, meta["sample_count"], sla_p99)
+                if mismatch:
                     all_passed = False
-                    print(f"[FAIL] HTTP P99 latency exceeded SLA in {rel_path}.")
-                    continue
-                measured = metrics.get("http_reqs", {}).get("values", {}).get("count")
-                if measured != meta["sample_count"]:
-                    all_passed = False
-                    print(f"[FAIL] HTTP sample count does not match metadata in {rel_path}.")
+                    print(f"[FAIL] {mismatch} in {rel_path}.")
                     continue
             violations = []
             if p95 > sla_p95:

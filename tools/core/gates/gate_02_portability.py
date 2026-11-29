@@ -10,13 +10,22 @@ Scans for and rejects machine-specific absolute filepaths in code.
 
 import os
 import subprocess
-from typing import List, Tuple
+from typing import Iterable, List, Tuple
 
 from tools.core.gates.base import (
     BaseGate,
     FORBIDDEN_PATH_PATTERNS,
     get_scoped_git_files,
 )
+
+
+def _path_violations(rel_path: str, lines: Iterable[str]) -> List[Tuple[str, int, str]]:
+    return [
+        (rel_path, number, description)
+        for number, line in enumerate(lines, 1)
+        for pattern, description in FORBIDDEN_PATH_PATTERNS
+        if pattern.search(line)
+    ]
 
 
 def gate_2_path_portability(repo_root: str, mode: str = "AUTO", fast: bool = False) -> bool:
@@ -73,10 +82,7 @@ def gate_2_path_portability(repo_root: str, mode: str = "AUTO", fast: bool = Fal
                 continue
             try:
                 with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
-                    for line_no, line in enumerate(fp, 1):
-                        for pattern, desc in FORBIDDEN_PATH_PATTERNS:
-                            if pattern.search(line):
-                                violations.append((rel_path, line_no, desc))
+                    violations.extend(_path_violations(rel_path, fp))
             except (OSError, PermissionError):
                 continue
     else:
