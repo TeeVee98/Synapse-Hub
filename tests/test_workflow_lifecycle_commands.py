@@ -235,3 +235,17 @@ def test_workflow_handoff_decision_is_indexed():
     folder = REPO_ROOT / "docs/adr"
     assert (folder / adr).is_file()
     assert f"(./{adr})" in (folder / "README.md").read_text(encoding="utf-8")
+
+
+def test_m16_release_adr_records_verified_scope_and_is_indexed():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    adr = "ADR-0042-seven-workflow-release-evidence.md"
+    directory = root / "docs/adr"
+    assert (directory / adr).is_file()
+    text = (directory / adr).read_text(encoding="utf-8")
+    assert "ADR-0041" in text
+    assert "Windows" in text and "loopback" in text
+    assert "SKIPPED" in text and "snapshot" in text
+    assert f"(./{adr})" in (directory / "README.md").read_text(encoding="utf-8")
