@@ -74,9 +74,7 @@ RESET = "\033[0m"
 
 def pytest_run_error(command: str, exit_code: int) -> Optional[str]:
     """Returns an infrastructure outcome for known pytest exit codes."""
-    from tools.orchestration.solo_contracts import split_cmd_portable
-
-    args = split_cmd_portable(command)
+    args = shlex.split(command)
     executable = os.path.basename(args[0]).lower() if args else ""
     is_pytest = executable in {"pytest", "pytest.exe", "py.test"}
     is_python_module = any(args[i:i+2] == ["-m", "pytest"] for i in range(len(args)))
