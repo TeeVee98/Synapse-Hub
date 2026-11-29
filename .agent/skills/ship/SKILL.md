@@ -35,7 +35,7 @@ policies:
 
 - **What NOT to do:**
   - Do NOT run `/ship` if `/review` returned `CHANGES_REQUESTED`, if any `Must fix` blocker remains unresolved, or if `--strict` mode rejected the run due to `Should fix` findings (having `0 Must fix` NEVER bypasses a `--strict` `CHANGES_REQUESTED` verdict).
-  - Do NOT accept a stale `reports/code_review_receipt.json` whose `plan_path`, `git_head`, or `diff_hash` does not match the current workspace diff.
+  - Do NOT accept a stale `reports/code_review_receipt.json` whose repository identity or snapshot digest differs from the live repository and review scope.
   - Do NOT execute `git push --force`, `git reset --hard`, or `git clean -f`; use path-scoped cleanup only.
   - Do NOT strip author attribution or overwrite unrelated dirty files outside task scope.
 - **Sibling Skill Boundaries:**

@@ -110,19 +110,6 @@ The ship gate requires verdict `APPROVED`, `passed=true`, zero `Must fix` findin
 }
 ```
 
-### Stale-Commit Receipt Rejection Example
+### Stale receipt after a workspace edit
 
-If a receipt was signed on commit `a1b2c3d` (`diff_hash: sha256:1111...`) and the workspace later moved to commit `e4f5a6b` (`diff_hash: sha256:9999...`), downstream handoff MUST reject the receipt as stale:
-
-<!-- classification: illustrative -->
-```json
-{
-  "status": "REJECTED",
-  "reason_code": "STALE_REVIEW_RECEIPT",
-  "receipt_git_head": "a1b2c3d",
-  "current_git_head": "e4f5a6b",
-  "receipt_diff_hash": "sha256:1111aaaa",
-  "current_diff_hash": "sha256:9999ffff",
-  "action": "Re-run `agent-qa review --plan <plan_path> --strict-solo --json` on the current diff before `/ship`."
-}
-```
+Ship recomputes the snapshot digest for the signed review scope. If the digests differ, the JSON contains a blocked `review_gate` with `passed: false` and a message to rerun review. The prior verdict remains visible in the gate result.
