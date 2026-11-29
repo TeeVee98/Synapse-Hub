@@ -146,6 +146,8 @@ _RAW_PHRASE_LEXICON: Dict[str, Tuple[str, ...]] = {
     "gia lap api": ("mock", "intercept", "network", "api", "stub"),
     "gia lap": ("mock", "stub"),
     "chan mang": ("intercept", "network", "mock", "route"),
+    "chan request": ("intercept", "network", "mock", "route", "api"),
+    "tao stub": ("mock", "stub", "network", "api"),
     "sai lech schema": ("schema", "drift", "contract", "api"),
     "luoc do": ("schema", "contract"),
     # Performance / Load / Latency / SLA
@@ -201,11 +203,28 @@ _RAW_PHRASE_LEXICON: Dict[str, Tuple[str, ...]] = {
     "du lieu": ("data",),
     "don dep": (),
     "tap tin": ("file", "files"),
+    "tep excel": ("files", "file", "excel", "report", "validator", "schema"),
+    "file excel": ("files", "file", "excel", "report", "validator", "schema"),
+    "tep csv": ("files", "file", "csv", "report", "validator", "schema"),
+    "file csv": ("files", "file", "csv", "report", "validator", "schema"),
+    "tep pdf": ("files", "file", "pdf", "report", "validator"),
+    "file pdf": ("files", "file", "pdf", "report", "validator"),
+    "tieu de cot": ("files", "report", "validator", "schema", "column"),
+    "bang tinh": ("files", "excel", "report", "validator"),
+    "du lieu thuc": ("files", "report", "validator"),
     "do chi so": ("measure", "perf", "cwv"),
     "chi so": ("metrics",),
     "du lieu gia": ("synthetic", "data", "generator"),
     "tao du lieu gia": ("generate", "synthetic", "data", "generator"),
-    "tao du lieu": ("generate", "synthetic", "data"),
+    "du lieu tong hop": ("synthetic", "data", "generator"),
+    "du lieu ngau nhien": ("synthetic", "data", "generator"),
+    "gia tri bien": ("boundary", "synthetic", "data", "generator"),
+    "sat bien": ("boundary", "synthetic", "data", "generator"),
+    "ma rieng": ("unique", "idempotent", "synthetic", "generator"),
+    "tao du lieu": ("data",),
+    "ban ghi": ("database", "db", "state", "record"),
+    "trang thai ban ghi": ("database", "db", "state", "verifier", "record"),
+    "rollback sau test": ("database", "db", "rollback", "teardown", "state"),
     "sua loi": ("fix",),
     "va loi": ("fix", "patch"),
     "ra soat": ("audit", "scan"),
@@ -213,6 +232,136 @@ _RAW_PHRASE_LEXICON: Dict[str, Tuple[str, ...]] = {
     "thiet ke": ("design", "create"),
     "sinh ma tran": ("generate", "matrix"),
     "tao ma tran": ("generate", "matrix"),
+    # Mobile, Web Agent Gym, E2E & POM
+    "trinh doc man hinh": ("accessibility", "wcag", "a11y", "aria"),
+    "lop man hinh": ("mobile", "som", "screen", "appium"),
+    "man hinh di dong": ("mobile", "som", "screen", "appium"),
+    "ung dung di dong": ("mobile", "app", "appium"),
+    "di dong": ("mobile",),
+    "da trinh duyet": ("multi_browser", "e2e", "automation", "playwright"),
+    "quy tac retry": ("retry", "governance", "e2e", "automation"),
+    "agent duyet web": ("web", "agent", "benchmark", "browsergym"),
+    "cham diem agent": ("benchmark", "agent", "web", "browsergym"),
+    "duyet web": ("web", "browser", "benchmark"),
+    "nhieu nhiem vu": ("benchmark", "tasks", "gym"),
+    # Test Design: ADR, RTM, BRD, Exploratory
+    "quyet dinh kien truc": ("adr", "architecture", "decision", "design"),
+    "quyet dinh ky thuat": ("adr", "architecture", "decision", "design"),
+    "ghi quyet dinh": ("adr", "architecture", "decision", "design"),
+    "phuong an da can nhac": ("adr", "alternatives", "decision", "architecture"),
+    "bao cao ket thuc": ("manual", "rtm", "exit", "report", "bridge"),
+    "dot test thu cong": ("manual", "rtm", "execution", "iso_29119"),
+    "kiem thu thu cong": ("manual", "test", "design"),
+    "ket qua thuc thi": ("execution", "rtm", "manual", "bridge"),
+    "truy vet yeu cau": ("rtm", "traceability", "manual", "bridge"),
+    "dieu khoan mo ho": ("spec", "brd", "ambiguity", "review"),
+    "diem mo ho": ("spec", "ambiguity", "review"),
+    "dac ta yeu cau": ("spec", "brd", "requirement", "design"),
+    "tai lieu yeu cau": ("spec", "brd", "requirement", "design"),
+    "kiem thu kham pha": ("exploratory", "tot", "design"),
+    "kiem thu tham do": ("exploratory", "tot", "design"),
+    "nhanh kiem thu": ("exploratory", "tot", "branch"),
+    # Performance / Load vs CWV
+    "tang tai": ("load", "stress", "perf", "ramp"),
+    "kich ban tang tai": ("load", "stress", "perf", "k6"),
+    "kiem thu ap luc": ("stress", "load", "perf"),
+    "ty le loi": ("error", "rate", "sla", "perf"),
+    "mang cham": ("throttling", "perf", "cwv", "latency"),
+    "giat bo cuc": ("cls", "cwv", "perf", "vitals"),
+    "hien thi noi dung": ("lcp", "cwv", "perf", "vitals"),
+    # Healing, Resilience, Triage, TDD, Visual
+    "dinh vi dong hong": ("agentless", "repair", "localization", "patch"),
+    "ban va nho": ("agentless", "repair", "patch", "minimal"),
+    "xep hang ban va": ("agentless", "repair", "patch", "candidate"),
+    "khoa ban giao": ("antigravity", "sentinel", "verification", "dod"),
+    "kiem tra dod": ("dod", "sentinel", "verification", "gate"),
+    "anh failed": ("autopsy", "failure", "triage", "screenshot"),
+    "anh chup loi": ("autopsy", "failure", "triage", "screenshot"),
+    "buoc test hong": ("autopsy", "failure", "triage", "healing"),
+    "cach ly": ("quarantine", "flaky", "resilience"),
+    "tro lai regression": ("quarantine", "flaky", "graduation", "resilience"),
+    "cay accessibility": ("aom", "locator", "self_healing", "resilience"),
+    "cay tro nang": ("aom", "locator", "self_healing", "resilience"),
+    "phuc hoi locator": ("self_healing", "locator", "aom", "heal"),
+    "locator bi doi ten": ("self_healing", "locator", "aom", "heal"),
+    "truy nguoc": ("debugging", "systematic", "triage", "root_cause"),
+    "tung gia thuyet": ("debugging", "systematic", "hypothesis", "triage"),
+    "lap gia thuyet": ("debugging", "hypothesis", "triage"),
+    "nguyen nhan loi": ("debugging", "root_cause", "triage"),
+    "test do": ("tdd", "red", "failing", "resilience"),
+    "test xanh": ("tdd", "green", "passing", "resilience"),
+    "so sanh screenshot": ("visual", "regression", "screenshot", "baseline"),
+    "anh giao dien": ("visual", "regression", "screenshot", "baseline"),
+    "che dong ho": ("visual", "masking", "baseline", "sentinel"),
+    "che vung dong": ("visual", "masking", "baseline", "sentinel"),
+    "hoi quy hinh anh": ("visual", "regression", "baseline", "sentinel"),
+    "tuyen bo hoan thanh": ("verification", "completion", "evidence"),
+    # Code Quality
+    "do thi goi ham": ("ast", "call_graph", "impact", "graphify"),
+    "ban kinh anh huong": ("blast_radius", "ast", "impact", "graphify"),
+    "chon test can chay": ("ast", "impact", "graphify", "scope"),
+    "tai su dung thu vien": ("lean", "ladder", "stdlib", "reuse"),
+    "thu vien chuan": ("lean", "ladder", "stdlib", "reuse"),
+    "thang ma tinh gon": ("lean", "ladder", "stdlib", "quality"),
+    "bang so sanh token": ("scoreboard", "metrics", "lean", "impact"),
+    "so sanh token": ("scoreboard", "metrics", "lean", "impact"),
+    "do phuc tap": ("scoreboard", "metrics", "complexity", "impact"),
+    "bang diem tac dong": ("scoreboard", "metrics", "lean", "impact"),
+    "toan repository": ("repo", "repository", "quality", "audit"),
+    "toan repo": ("repo", "repository", "quality", "audit"),
+    "chat luong toan": ("repo", "quality", "audit"),
+    "xep hang phat hien": ("repo", "quality", "audit", "findings"),
+    "doc diff": ("review", "diff", "senior", "quality"),
+    "loi logic": ("review", "logic", "senior", "quality"),
+    "thieu test": ("review", "coverage", "senior", "quality"),
+    "truoc khi merge": ("review", "merge", "senior", "quality"),
+    "thu hep patch": ("surgical", "minimal", "scope", "coding"),
+    "tung dong trong diff": ("surgical", "minimal", "scope", "diff"),
+    "dung yeu cau": ("surgical", "scope", "minimal"),
+    "chu thich shortcut": ("debt", "shortcut", "harvester", "quality"),
+    "so no ky thuat": ("debt", "ledger", "harvester", "quality"),
+    "no ky thuat": ("debt", "harvester", "quality"),
+    # Agent Orchestration & Prompting
+    "phan shard": ("swarm", "actor", "shard", "mailbox", "orchestration"),
+    "dan tac tu": ("swarm", "actor", "orchestration"),
+    "chi phi token": ("multi_agent", "optimize", "throughput", "orchestration"),
+    "can bang workload": ("multi_agent", "optimize", "workload", "orchestration"),
+    "nhat ky su kien": ("event", "stream", "jsonl", "sha256", "orchestration"),
+    "dong su kien": ("event", "stream", "sha256", "orchestration"),
+    "mat context": ("persistent", "planning", "markdown", "orchestration"),
+    "ky uc qa": ("memory", "core", "recall", "archival", "orchestration"),
+    "bo nho phan tang": ("memory", "core", "recall", "archival", "orchestration"),
+    "tang core": ("memory", "core", "recall", "archival", "orchestration"),
+    "yeu cau tho": ("meta_prompt", "prompting", "prompt", "template"),
+    "mau dau ra": ("meta_prompt", "prompting", "schema", "prompt"),
+    "toi uu prompt": ("mipro", "prompting", "compiler", "optimize"),
+    "cua so ma nguon": ("aci", "window", "editing", "prompting"),
+    "chinh dung mot doan": ("aci", "surgical_edit", "editing", "prompting"),
+    "rut gon log": ("token", "context", "optimizer", "distill", "prompting"),
+    "tiet kiem token": ("token", "context", "optimizer", "prompting"),
+    "giu traceback": ("token", "context", "optimizer", "traceback", "prompting"),
+    # 7 Local Hub Workflows
+    "tai hien loi": ("debug", "reproduce", "triage", "traceback"),
+    "sua toi thieu": ("debug", "minimal", "patch", "triage"),
+    "quy trinh qa thu cong": ("manual", "workflow", "brd", "rtm", "rbt", "iso_29119"),
+    "luong qa thu cong": ("manual", "workflow", "brd", "rtm", "rbt", "iso_29119"),
+    "dot bien dac ta": ("manual", "spec_mutation", "brd", "rtm", "rbt"),
+    "doi soat receipt": ("review", "receipt", "hmac", "verdict", "provenance"),
+    "doi soat bien lai": ("review", "receipt", "hmac", "verdict", "provenance"),
+    "bien lai red green": ("review", "receipt", "provenance"),
+    "test that bai do": ("tdd", "red", "failing", "resilience"),
+    "dua verdict": ("review", "verdict", "receipt", "provenance"),
+    "verdict danh gia": ("review", "verdict", "provenance"),
+    "dong cong viec": ("ship", "closure", "worktree", "adr", "cleanup"),
+    "sau phe duyet": ("ship", "closure", "approved", "cleanup"),
+    "thu don worktree": ("ship", "worktree", "cleanup", "closure"),
+    "luu adr": ("ship", "adr", "archive", "closure"),
+    "thuc thi tuan tu": ("solo", "sequential", "milestone", "from_plan"),
+    "don tac tu": ("solo", "single_agent", "red", "green", "mutation"),
+    "thay doi nhieu module": ("super_plan", "plan", "milestone", "blast_radius", "dag"),
+    "chia milestone": ("super_plan", "plan", "milestone", "dag"),
+    "trien khai song song": ("teamwork", "parallel", "worktree", "disjoint"),
+    "worktree tach biet": ("teamwork", "parallel", "worktree", "disjoint"),
 }
 
 PHRASE_LEXICON: Mapping[str, Tuple[str, ...]] = MappingProxyType(_RAW_PHRASE_LEXICON)
@@ -237,26 +386,54 @@ _UNACCENTED_VI_MARKERS: frozenset[str] = frozenset({
 
 # English domain anchors that disambiguate mixed VI/EN prompts even if Vietnamese words are colloquial
 _KNOWN_EN_DOMAIN_TOKENS: frozenset[str] = frozenset({
-    "api", "auth", "authentication", "authorization", "autopsy", "aom", "ast",
-    "backpressure", "bdd", "cache", "concurrency", "concurrent", "contract",
-    "cookie", "csv", "cwv", "cypress", "database", "dast", "db", "deadlock", "dom", "e2e",
-    "endpoint", "excel", "file", "files", "flaky", "fuzz", "fuzzer", "gate", "gherkin", "graphql",
-    "groovy", "har", "heal", "healing", "http", "idempotent", "invariant",
-    "jmeter", "jmx", "jtl", "junit", "jwt", "k6", "katalon", "latency", "lcp", "lint",
-    "linter", "load", "locator", "lock", "locust", "matrix", "migration", "mock",
-    "mutant", "mutation", "mutex", "network", "newman", "oauth", "openapi",
-    "owasp", "pact", "page", "payment", "pdf", "perf", "performance", "playwright",
-    "pom", "postman", "pytest", "quarantine", "queue", "race", "rca", "redis",
-    "refactor", "refresh", "rollback", "schema", "security", "selector",
-    "selenium", "session", "sla", "sleep", "sqlite", "status", "stress", "stub",
-    "swagger", "sync", "test", "thread", "throughput", "timeout", "token",
-    "transaction", "transpile", "transpiler", "utf", "verify", "wcag", "xpath",
+    "aci", "actor", "adr", "allure", "api", "appium", "archival", "ast",
+    "auth", "authentication", "authorization", "autopsy", "aom", "axe",
+    "backpressure", "baseline", "bats", "bdd", "brd", "browsergym", "cache",
+    "cls", "concurrency", "concurrent", "contract", "cookie", "csv", "cwv",
+    "cypress", "database", "dast", "db", "deadlock", "detox", "diff", "dod",
+    "dom", "e2e", "endpoint", "excel", "file", "files", "flaky", "fuzz",
+    "fuzzer", "gate", "gherkin", "graphify", "graphql", "groovy", "har",
+    "heal", "healing", "http", "idempotent", "inp", "invariant", "jenkins",
+    "jenkinsfile", "jmeter", "jmx", "jsonl", "jtl", "junit", "jwt", "k6",
+    "katalon", "latency", "lcp", "lint", "linter", "load", "locator", "lock",
+    "locust", "maestro", "mailbox", "matrix", "migration", "milestone", "mipro",
+    "mock", "mongodb", "mutant", "mutation", "mutex", "mysql", "network",
+    "newman", "oauth", "openapi", "owasp", "pact", "page", "payment", "pdf",
+    "perf", "performance", "playwright", "pom", "postgres", "postgresql",
+    "postman", "pytest", "quarantine", "queue", "race", "rbt", "rca", "receipt",
+    "redis", "refactor", "refresh", "rollback", "rtm", "schema", "scoreboard",
+    "screenshot", "security", "selector", "selenium", "session", "sha256",
+    "shard", "sharding", "ship", "sla", "sleep", "solo", "som", "sqlite",
+    "status", "stress", "stub", "swagger", "sync", "teamwork", "test", "thread",
+    "throughput", "timeout", "token", "traceback", "transaction", "transpile",
+    "transpiler", "ttfb", "utf", "verify", "wcag", "worktree", "xpath",
 })
 
 # English colloquial synonym expansions (kept narrow so pure English semantics never drift)
 _EN_COLLOQUIAL_EXPANSIONS: Mapping[str, Tuple[str, ...]] = MappingProxyType({
     "double click": ("double", "double_click", "duplicate", "idempotent"),
     "page object": ("pom", "page", "locator"),
+    "page class": ("pom", "page", "locator"),
+    "screen object": ("mobile", "som", "appium", "screen"),
+    "react native": ("mobile", "maestro", "detox"),
+    "browsergym": ("web", "agent", "gym", "benchmark"),
+    "adr": ("architecture", "decision", "design"),
+    "jenkinsfile": ("jenkins", "pipeline", "ci"),
+    "call graph": ("ast", "call_graph", "impact", "graphify"),
+    "actor mailbox": ("actor", "swarm", "mailbox", "orchestration"),
+    "sha 256": ("sha256", "event", "stream", "orchestration"),
+    "jsonl": ("jsonl", "event", "stream", "orchestration"),
+    "surgical edit": ("aci", "editing", "surgical_edit", "prompting"),
+    "stack trace": ("debug", "traceback", "triage"),
+    "red green mutation": ("solo", "red", "green", "mutation"),
+    "few shot": ("mipro", "prompting", "compiler"),
+    "p95": ("latency", "sla", "perf", "load"),
+    "p99": ("latency", "sla", "perf", "load"),
+    "lcp": ("lcp", "cwv", "perf", "vitals"),
+    "inp": ("inp", "cwv", "perf", "vitals"),
+    "cls": ("cls", "cwv", "perf", "vitals"),
+    "ttfb": ("ttfb", "cwv", "perf", "vitals"),
+    "web vitals": ("cwv", "perf", "vitals"),
     "end to end": ("e2e",),
     "root cause": ("rca", "autopsy"),
     "same time": (),
@@ -323,6 +500,50 @@ _AUTH_TOKEN_CONTEXT_RE = re.compile(
     r"xac\s+thuc|dang\s+nhap|phien)\b",
     re.IGNORECASE,
 )
+_MOBILE_UI_CONTEXT_RE = re.compile(
+    r"\b(?:appium|ios|android|screen\s+object|lop\s+man\s+hinh|man\s+hinh\s+di\s+dong|maestro|detox|react\s+native|som)\b",
+    re.IGNORECASE,
+)
+_AUTH_SESSION_STRONG_RE = re.compile(
+    r"\b(?:cookie|jwt|token|storagestate|phien|vai\s+tro|oauth|oauth2|sso|bearer|rot\s+phien|het\s+han)\b",
+    re.IGNORECASE,
+)
+_CWV_PERF_CONTEXT_RE = re.compile(
+    r"\b(?:lcp|inp|cls|ttfb|web\s+vitals|cwv|mang\s+cham|toc\s+do\s+tai\s+trang|cdp)\b",
+    re.IGNORECASE,
+)
+_API_MOCK_STRONG_RE = re.compile(
+    r"\b(?:graphql|500|503|429|stub|route|endpoint|api)\b",
+    re.IGNORECASE,
+)
+_DB_SEED_CONTEXT_RE = re.compile(
+    r"\b(?:postgresql|postgres|mysql|sqlite|mongodb|database|csdl|ban\s+ghi|rollback|sql|nosql)\b",
+    re.IGNORECASE,
+)
+_SYNTHETIC_DATA_CONTEXT_RE = re.compile(
+    r"\b(?:du\s+lieu\s+gia|ngau\s+nhien|tong\s+hop|sat\s+bien|gia\s+tri\s+bien|ma\s+rieng|faker|synthetic)\b",
+    re.IGNORECASE,
+)
+_FILE_REPORT_CONTEXT_RE = re.compile(
+    r"\b(?:excel|xlsx|csv|pdf|tieu\s+de\s+cot|bang\s+tinh|bao\s+cao|tep|tai\s+ve)\b",
+    re.IGNORECASE,
+)
+_SPEC_BRD_CONTEXT_RE = re.compile(
+    r"\b(?:brd|user\s+story|user\s+stories|gherkin|dac\s+ta|dieu\s+khoan\s+mo\s+ho|tai\s+lieu\s+yeu\s+cau|acceptance\s+criteria)\b",
+    re.IGNORECASE,
+)
+_DEBUG_HYPOTHESIS_CONTEXT_RE = re.compile(
+    r"\b(?:gia\s+thuyet|truy\s+nguoc|nguyen\s+nhan|hypothesis|root\s+cause|rca|debug)\b",
+    re.IGNORECASE,
+)
+_SOLO_EXEC_CONTEXT_RE = re.compile(
+    r"\b(?:thuc\s+thi\s+tuan\s+tu|red\s+green\s+mutation|don\s+tac\s+tu|solo_runner|from\s+plan)\b",
+    re.IGNORECASE,
+)
+_PLAN_CREATE_CONTEXT_RE = re.compile(
+    r"\b(?:lap\s+ke\s+hoach|len\s+ke\s+hoach|tao\s+ke\s+hoach|blast\s+radius|chia\s+milestone|super\s+plan|verdict|doi\s+soat)\b",
+    re.IGNORECASE,
+)
 _APP_FORM_NON_QA_RE = re.compile(
     r"\b(?:form|dang\s+ky|dau\s+vao|input\s+validation|signup|register)\b",
     re.IGNORECASE,
@@ -333,7 +554,8 @@ _TEARDOWN_CONTEXT_RE = re.compile(
 )
 _QA_SIGNAL_RE = re.compile(
     r"\b(?:test|tests|testing|qa|fixture|fixtures|seed|seeder|synthetic|mock|playwright|cypress|"
-    r"selenium|pytest|k6|jmeter|openapi|swagger|wcag|a11y|flaky|locator|mutation|verify_all|skill)\b",
+    r"selenium|pytest|k6|jmeter|openapi|swagger|wcag|a11y|flaky|locator|mutation|verify_all|skill|"
+    r"maestro|detox|appium|katalon|bats|pact|locust|gherkin|bdd|allure|junit|rbt|rtm|brd|browsergym|e2e|pom|som)\b",
     re.IGNORECASE,
 )
 
@@ -367,6 +589,55 @@ RDR_HOMONYM_RULES: Tuple[RDRExceptionRuleDTO, ...] = (
         negative_context_pattern=_NON_AUTH_TOKEN_CONTEXT_RE.pattern,
         override_tokens=("token",),
         conflict_tag="token_homonym_conflict",
+    ),
+    RDRExceptionRuleDTO(
+        ngram="dang nhap",
+        default_tokens=("login", "auth", "session"),
+        positive_context_pattern=_MOBILE_UI_CONTEXT_RE.pattern,
+        negative_context_pattern=_AUTH_SESSION_STRONG_RE.pattern,
+        override_tokens=("login",),
+    ),
+    RDRExceptionRuleDTO(
+        ngram="gia lap mang",
+        default_tokens=("mock", "intercept", "network", "route", "stub"),
+        positive_context_pattern=_CWV_PERF_CONTEXT_RE.pattern,
+        negative_context_pattern=_API_MOCK_STRONG_RE.pattern,
+        override_tokens=("network", "throttling", "perf", "cwv"),
+    ),
+    RDRExceptionRuleDTO(
+        ngram="tao du lieu",
+        default_tokens=("data",),
+        positive_context_pattern=_DB_SEED_CONTEXT_RE.pattern,
+        negative_context_pattern=_SYNTHETIC_DATA_CONTEXT_RE.pattern,
+        override_tokens=("database", "db", "seed", "state"),
+    ),
+    RDRExceptionRuleDTO(
+        ngram="du lieu",
+        default_tokens=("data",),
+        positive_context_pattern=_FILE_REPORT_CONTEXT_RE.pattern,
+        negative_context_pattern=_SYNTHETIC_DATA_CONTEXT_RE.pattern,
+        override_tokens=("tabular", "files", "report"),
+    ),
+    RDRExceptionRuleDTO(
+        ngram="ra soat",
+        default_tokens=("audit", "scan"),
+        positive_context_pattern=_SPEC_BRD_CONTEXT_RE.pattern,
+        negative_context_pattern=None,
+        override_tokens=("review", "spec", "brd", "design"),
+    ),
+    RDRExceptionRuleDTO(
+        ngram="kiem chung",
+        default_tokens=("verification", "verify"),
+        positive_context_pattern=_DEBUG_HYPOTHESIS_CONTEXT_RE.pattern,
+        negative_context_pattern=None,
+        override_tokens=("hypothesis", "debugging", "triage"),
+    ),
+    RDRExceptionRuleDTO(
+        ngram="ke hoach",
+        default_tokens=("plan", "roadmap", "design"),
+        positive_context_pattern=_SOLO_EXEC_CONTEXT_RE.pattern,
+        negative_context_pattern=_PLAN_CREATE_CONTEXT_RE.pattern,
+        override_tokens=("solo", "milestone", "execution"),
     ),
 )
 
@@ -545,7 +816,12 @@ def _normalize_bilingual_intent_cached(text: str) -> NormalizedIntentDTO:
         )
 
     slash_skill = extract_slash_skill(stripped)
-    analysis = canonicalize_vietnamese_orthography(stripped, restore_diacritics=False)
+    has_raw_diacritics = bool(_VIETNAMESE_DIACRITIC_RE.search(stripped))
+    analysis = canonicalize_vietnamese_orthography(
+        stripped,
+        restore_diacritics=False,
+        expand_guarded_telex=not has_raw_diacritics,
+    )
     canonical_input = analysis.canonical_nfc_text or stripped
     has_diacritics = bool(_VIETNAMESE_DIACRITIC_RE.search(canonical_input))
     folded = strip_vietnamese_diacritics(canonical_input)

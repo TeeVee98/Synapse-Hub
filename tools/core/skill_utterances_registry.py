@@ -5,11 +5,12 @@
 # Author: Thế Vị (@TeeVee98) | MIT License
 
 """
-tools/core/skill_utterances_registry.py — 60-Skill Bilingual Utterance Registry
+tools/core/skill_utterances_registry.py — 64-Route Bilingual Utterance Registry
 -------------------------------------------------------------------------------
 Immutable semantic-router style Route specifications covering all 57 indexed skills
-in skills_index.json plus 3 local .agent/skills workflows (solo, super-plan, review)
-with curated English and natural Vietnamese utterances and calibrated thresholds.
+in skills_index.json plus 7 local .agent/skills workflows (super-plan, solo, review,
+debug, manual, ship, teamwork) with curated English and natural Vietnamese utterances
+and calibrated confidence thresholds.
 """
 
 from __future__ import annotations
@@ -78,6 +79,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         utterances_vi=(
             "xây dựng lớp trang Clean POM kế thừa BasePage theo kiến trúc phẳng",
             "tái cấu trúc bộ chọn CSS XPath rời rạc vào mô hình trang Page Object",
+            "tách locator khỏi file spec thành Page Class dùng chung cho Playwright",
             "tạo Page Class chuẩn hóa thao tác giao diện không dùng raw selector",
             "chuẩn hóa mô hình trang POM cho kịch bản Playwright và Cypress",
         ),
@@ -93,7 +95,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "structure end-to-end checkout flow automation across Chromium WebKit Firefox",
         ),
         utterances_vi=(
-            "thiết kế kiến trúc kiểm thử E2E đa trình duyệt và chia mảnh chạy song song",
+            "thiết kế kiến trúc kiểm thử E2E đa trình duyệt có sharding và quy tắc retry cho CI",
             "cấu hình bộ kiểm thử end-to-end chạy trên nhiều trình duyệt với cơ chế thử lại",
             "xây dựng kịch bản kiểm thử tự động E2E cho luồng thanh toán và đặt hàng",
             "tổ chức bộ test Playwright Cypress quy mô lớn có phân mảnh song song",
@@ -145,11 +147,12 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         utterances_vi=(
             "xây dựng kiểm thử di động Screen Object Model SOM với Appium cho iOS Android",
+            "tạo lớp Screen Object Appium cho màn hình đăng nhập trên iOS và Android",
             "tự động hóa ứng dụng di động Android và iOS bằng Appium",
             "thiết kế lớp màn hình SOM và thao tác chạm vuốt trên thiết bị di động",
             "cấu trúc mã kiểm thử mobile Appium chuẩn hóa cho cả hai hệ điều hành",
         ),
-        confidence_threshold=0.42,
+        confidence_threshold=0.40,
     ),
     SkillRouteSpec(
         skill_id="mobile-maestro-detox-patterns",
@@ -162,6 +165,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         utterances_vi=(
             "viết luồng kiểm thử di động YAML bằng Maestro và kiểm thử Detox cho React Native",
+            "viết flow Maestro cho luồng đăng ký và thao tác trên ứng dụng React Native",
             "tự động hóa ứng dụng React Native bằng Maestro và kiểm thử hộp xám Detox",
             "tạo kịch bản test giao diện mobile khai báo bằng Maestro flow",
             "cấu hình testID và đồng bộ hóa kiểm thử di động với Detox",
@@ -212,12 +216,12 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "compare web agent selector resilience and success rate benchmarks",
         ),
         utterances_vi=(
-            "đánh giá hiệu quả web agent và lớp trang trên bộ chuẩn Web Agent Gym",
+            "đánh giá hiệu quả web agent và lớp trang trên bộ chuẩn Web Agent Gym BrowserGym",
+            "chấm điểm agent duyệt web trên nhiều nhiệm vụ bằng BrowserGym benchmark",
             "chạy benchmark đo tỷ lệ hoàn thành và độ trễ của tác tử tự động hóa web",
             "so sánh độ chính xác bộ kiểm thử agent trên các trang mẫu doanh nghiệp",
-            "kiểm chuẩn khả năng tương tác web tự động bằng harness benchmark",
         ),
-        confidence_threshold=0.42,
+        confidence_threshold=0.40,
     ),
     # --- 02-test-design (6) ---
     SkillRouteSpec(
@@ -231,9 +235,9 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         utterances_vi=(
             "viết tài liệu ghi nhận quyết định kiến trúc ADR theo chuẩn markdown",
+            "ghi quyết định kỹ thuật kèm các phương án đã cân nhắc vào tài liệu ADR",
             "ghi lại bối cảnh phương án đánh đổi và hệ quả thiết kế vào file ADR",
             "tạo tài liệu ADR đánh số để lưu trữ quyết định kỹ thuật hệ thống",
-            "tài liệu hóa lý do chọn kiến trúc và các phương án bị loại bỏ",
         ),
         confidence_threshold=0.42,
     ),
@@ -265,6 +269,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         utterances_vi=(
             "thực hiện kiểm thử thủ công theo chuẩn ISO 29119 báo cáo lỗi và ma trận truy vết RTM",
+            "lập báo cáo kết thúc đợt test thủ công và nối kết quả thực thi với ma trận RTM",
             "lập bảng truy vết yêu cầu RTM và chọn ca kiểm thử phù hợp để tự động hóa",
             "viết báo cáo lỗi thủ công đầy đủ bước tái hiện và đánh giá cổng phát hành",
             "quản lý quy trình kiểm thử manual QA và liên kết yêu cầu nghiệm thu",
@@ -299,6 +304,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         utterances_vi=(
             "rà soát và phản biện tài liệu đặc tả yêu cầu BRD user story trước khi lập trình",
+            "kiểm tra tài liệu đặc tả BRD tìm điều khoản mơ hồ trước khi đội QA thiết kế test",
             "kiểm tra mâu thuẫn và lỗ hổng biên trong bản đặc tả nghiệp vụ",
             "đánh giá tính đầy đủ và khả năng kiểm thử của đặc tả tính năng",
             "phát hiện điểm mơ hồ và thiếu sót trong tài liệu yêu cầu sản phẩm",
@@ -386,11 +392,12 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         utterances_vi=(
             "chạy kiểm thử chịu tải áp lực và độ bền SLA cho backend bằng k6 Locust JMeter",
+            "lập kịch bản tăng tải bằng k6 hoặc Locust đo độ trễ p95 và tỷ lệ lỗi hệ thống API",
             "mô phỏng lưu lượng truy cập đồng thời cao để tìm điểm nghẽn cổ chai và quá tải",
             "đo thông lượng p95 latency và giới hạn chịu tải máy chủ khi tăng tải đột biến",
             "thiết kế kịch bản load test và stress test bằng k6 hoặc JMeter",
         ),
-        confidence_threshold=0.40,
+        confidence_threshold=0.38,
     ),
     SkillRouteSpec(
         skill_id="web-vitals-and-performance-profiler",
@@ -403,6 +410,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         utterances_vi=(
             "đo chỉ số hiệu năng Core Web Vitals LCP CLS INP và biểu đồ mạng qua CDP",
+            "đo lường LCP và INP trên giao diện thanh toán khi giả lập mạng chậm 3G",
             "kiểm tra vì sao trang web tải chậm bị giật bố cục CLS và LCP quá cao",
             "phân tích hiệu năng tải trang frontend và tối ưu các chỉ số Web Vitals",
             "đo tốc độ hiển thị nội dung chính và độ trễ tương tác trang web",
@@ -559,6 +567,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         utterances_vi=(
             "điều tra nguyên nhân gốc một cách bài bản qua bốn giai đoạn trước khi sửa mã",
+            "truy ngược luồng dữ liệu kiểm chứng từng giả thuyết để tìm nguyên nhân gốc của lỗi",
             "gỡ lỗi sự cố phức tạp bằng cách tái hiện lập giả thuyết và kiểm chứng bằng chứng",
             "phân tích nguyên nhân gốc RCA có hệ thống thay vì sửa mò theo cảm tính",
             "khoanh vùng chính xác nguồn gốc lỗi bằng kịch bản tái hiện tối giản",
@@ -576,11 +585,11 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         utterances_vi=(
             "áp dụng chu trình phát triển hướng kiểm thử TDD đỏ xanh tái cấu trúc nghiêm ngặt",
-            "viết bài test thất bại trước để xác nhận đỏ rồi mới cài đặt mã tối thiểu cho xanh",
-            "thực hành TDD đảm bảo mọi tính năng mới đều có test bảo vệ ngay từ đầu",
-            "tái cấu trúc mã nguồn an toàn dưới sự kiểm chứng liên tục của bộ unit test",
+            "viết bài test thất bại đỏ trước khi sửa hàm logic rồi mới refactor khi test xanh",
+            "viết test đỏ trước khi sửa mã nguồn rồi refactor an toàn lúc test xanh",
+            "thực hành TDD viết bài test đỏ thất bại trước rồi cài đặt tối thiểu cho xanh",
         ),
-        confidence_threshold=0.40,
+        confidence_threshold=0.38,
     ),
     SkillRouteSpec(
         skill_id="verification-before-completion",
@@ -628,6 +637,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         utterances_vi=(
             "nạp dữ liệu mẫu cơ sở dữ liệu SQL NoSQL kiểm tra trạng thái bản ghi và dọn dẹp sau khi test",
+            "khởi tạo dữ liệu thử nghiệm PostgreSQL kiểm tra trạng thái bản ghi và rollback sau khi chạy",
             "xác minh dữ liệu thay đổi trong database và thực hiện teardown dọn fixture tự động",
             "kiểm tra tính toàn vẹn giao dịch bảng cơ sở dữ liệu sau khi chạy luồng kiểm thử",
             "khởi tạo dữ liệu seed cô lập trong DB và xóa sạch sau khi kết thúc bài test",
@@ -645,6 +655,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         utterances_vi=(
             "kiểm tra cấu trúc schema và tính toàn vẹn dữ liệu bảng trong file Excel CSV PDF tải về",
+            "xác minh dữ liệu thực và tiêu đề cột trong tệp Excel hoặc CSV báo cáo xuất ra",
             "xác minh cột tiêu đề số dòng và tổng tiền trong báo cáo xuất Excel và CSV",
             "xuất báo cáo Excel và CSV và kiểm định định dạng bảng tính",
             "đối chiếu nội dung file PDF tải xuống và kiểm tra định dạng bảng tính xuất ra",
@@ -782,6 +793,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         utterances_vi=(
             "áp dụng nguyên tắc sửa mã phẫu thuật tối giản suy nghĩ trước khi code và giữ chặt phạm vi",
+            "thu hẹp patch đúng phạm vi yêu cầu và rà soát từng dòng trong diff để tránh sửa lan",
             "chỉnh sửa đúng vùng mã mục tiêu không động chạm các dòng không liên quan",
             "ưu tiên sự đơn giản và hướng mục tiêu rõ ràng trong mọi thao tác sửa code",
             "giữ git diff gọn sạch tuyệt đối theo đúng phạm vi yêu cầu",
@@ -851,6 +863,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         utterances_vi=(
             "tạo Jenkins Declarative Pipeline Jenkinsfile cho các giai đoạn kiểm thử song song và Katalon KRE",
+            "viết Jenkinsfile chạy Katalon song song rồi dọn sạch workspace sau build",
             "cấu hình Jenkins lưu báo cáo JUnit Allure và chạy trên các node agent",
             "viết Jenkinsfile bằng Groovy điều phối các tầng kiểm thử tự động",
             "thiết lập pipeline Jenkins chạy test tự động có giới hạn thời gian và dọn dẹp",
@@ -1024,6 +1037,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         utterances_vi=(
             "lập kế hoạch triển khai chi tiết theo đặc tả kèm đồ thị cột mốc DAG và ma trận kiểm thử",
+            "lập kế hoạch thay đổi nhiều module phân rã milestone và đánh giá blast radius",
             "chạy /super-plan phân tích bán kính ảnh hưởng rủi ro và cổng xử lý mơ hồ",
             "thiết kế bản vẽ kiến trúc implementation_plan.md với hợp đồng giao diện rõ ràng",
             "lên kế hoạch kỹ thuật phân rã các cột mốc nguyên tử có cơ chế hoàn tác",
@@ -1040,6 +1054,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "execute --from-plan DAG milestones sequentially with adversarial self-audit",
         ),
         utterances_vi=(
+            "thực thi tuần tự các milestone trong kế hoạch theo chế độ đơn tác tử xuất receipt Red Green Mutation",
             "thực thi tuần tự các cột mốc trong implementation_plan.md bằng /solo không dùng swarm",
             "chạy vòng lặp kiểm chứng đơn tác tử Red Green Mutation Purple với biên lai HMAC",
             "thực hiện lập trình hướng test đơn luồng và kiểm thử đột biến đạt trên 80 phần trăm",
@@ -1057,12 +1072,13 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "execute closed-loop /review producing signed code_review_receipt.json verdict",
         ),
         utterances_vi=(
+            "đối soát biên lai receipt Red Green của nhánh bản vá với kế hoạch và đưa ra verdict đánh giá",
             "chạy /review phản biện sau khi code đối chiếu diff và biên lai HMAC với kế hoạch",
             "rà soát kết quả thực thi /solo tìm lỗi sai lệch hợp đồng và cơ hội đơn giản hóa mã",
             "thực hiện đánh giá mã nguồn chỉ đọc nghiêm ngặt kiểm tra biên lai và hàm gọi xuôi dòng",
             "kiểm duyệt khép kín sau lập trình và xuất biên lai đánh giá có chữ ký",
         ),
-        confidence_threshold=0.40,
+        confidence_threshold=0.38,
     ),
     SkillRouteSpec(
         skill_id="debug",
@@ -1074,29 +1090,30 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "reproduce bug with Red test fix root cause minimally and verify clean diff",
         ),
         utterances_vi=(
+            "tái hiện lỗi từ stack trace sửa tối thiểu nguyên nhân gốc rồi bàn giao bản vá cho review",
             "chạy /debug điều tra nguyên nhân gốc lỗi stack trace và vá lỗi tối thiểu",
             "truy vết lỗi kiểm thử đang fail phân loại flaky và sửa đúng gốc rễ",
             "phân tích dấu vết lỗi bằng pinpoint_failure và tra cứu bộ nhớ lỗi cũ",
             "tái hiện lỗi bằng test đỏ sửa gọn nguyên nhân gốc rồi kiểm duyệt lại",
         ),
-        confidence_threshold=0.42,
+        confidence_threshold=0.40,
     ),
     SkillRouteSpec(
         skill_id="manual",
         domain="02-test-design",
         utterances_en=(
-            "run /manual workflow for BRD spec audit ISO 29119-3 and RTM coverage",
-            "execute /manual QA pipeline with goldfish_review manual_tc_linter and spec-mutation",
-            "run /manual user story requirements checklist_query 25-field audit and RTM",
-            "verify /manual QA delivery AC REQ traceability and bilingual fault mutation",
+            "run manual QA workflow for BRD spec audit ISO 29119-3 RTM coverage and spec_mutation",
+            "execute manual QA workflow pipeline with goldfish_review manual_tc_linter and spec_mutation",
+            "run manual workflow BRD requirements checklist 25-field audit RTM and spec_mutation",
+            "verify manual QA workflow delivery BRD AC REQ RTM traceability and bilingual spec_mutation",
         ),
         utterances_vi=(
-            "chạy luồng /manual kiểm tra tài liệu BRD viết test case ISO 29119-3 và phủ RTM",
-            "thực thi quy trình /manual kiểm thử thủ công bằng goldfish_review và manual_tc_linter",
-            "chạy /manual kiểm duyệt đặc tả nghiệp vụ áp dụng checklist 25 trường",
-            "đo độ phủ yêu cầu AC REQ và chạy đột biến đặc tả cho luồng /manual",
+            "chạy quy trình QA thủ công từ duyệt BRD lập bộ test kiểm tra ma trận RTM và đột biến đặc tả",
+            "khởi chạy luồng QA thủ công hoàn chỉnh từ kiểm duyệt BRD ma trận RTM tới đột biến đặc tả",
+            "thực thi quy trình QA thủ công kiểm duyệt BRD viết test case ISO 29119-3 kiểm tra RTM và đột biến đặc tả",
+            "kiểm duyệt đặc tả BRD áp dụng checklist 25 trường đo độ phủ ma trận RTM và đột biến đặc tả",
         ),
-        confidence_threshold=0.45,
+        confidence_threshold=0.38,
     ),
     SkillRouteSpec(
         skill_id="ship",
@@ -1108,12 +1125,13 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "archive finished plan snapshot into ADR and prepare repository for merge",
         ),
         utterances_vi=(
+            "đóng công việc sau khi review phê duyệt lưu quyết định ADR và thu dọn worktree đã merge",
             "chạy /ship đóng công việc sau khi review đạt lưu ADR và dọn nháp kế hoạch",
             "hoàn tất thay đổi chạy cổng DoD thu hoạch nợ kỹ thuật và xóa worktree tạm",
             "đóng chu trình bằng verify_all và plan_harvester sẵn sàng gộp nhánh",
             "lưu lại quyết định kiến trúc vào docs/adr và dọn dẹp sạch workspace",
         ),
-        confidence_threshold=0.42,
+        confidence_threshold=0.40,
     ),
     SkillRouteSpec(
         skill_id="teamwork",
@@ -1125,12 +1143,13 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "coordinate multi-worker swarm execution with zero overlapping write sets",
         ),
         utterances_vi=(
+            "điều phối nhiều agent triển khai song song các milestone độc lập trên worktree tách biệt",
             "chạy /teamwork điều phối nhiều agent song song trên các worktree tách biệt",
             "chia các cột mốc PARALLEL_OK độc lập cho nhiều worker qua autogen_qa_broker",
             "phân mảnh bộ test lớn chạy song song và gộp nhánh kiểm duyệt lại",
             "chạy đa tác tử song song có kiểm soát xung đột tập file ghi",
         ),
-        confidence_threshold=0.42,
+        confidence_threshold=0.40,
     ),
 )
 

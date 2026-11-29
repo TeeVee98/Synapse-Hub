@@ -278,3 +278,192 @@ def test_m11_section4_balanced_domain_routing_and_false_positive_guards() -> Non
     assert slash_rbt["is_triggered"] is True
     assert slash_rbt["recommended_skill"] == "rbt-manual-testing"
 
+
+def test_wave2_m4_fileless_vs_file_present_fusion_positive() -> None:
+    """Positive (M4): Bilingual utterance fusion keeps file-present routing aligned with specific VI intent."""
+    from tools.core.skill_router import evaluate_skill_first_trigger, get_utterance_router_index
+
+    idx = get_utterance_router_index()
+    # raw_query parameter enables dual-leg bilingual scoring without diluting VI utterances
+    raw_vi = "Tách locator khỏi file spec thành Page Class dùng chung cho Playwright"
+    bilingual_hits = idx.match_routes(
+        f"{raw_vi} pom page locator playwright",
+        top_k=5,
+        raw_query=raw_vi,
+    )
+    assert bilingual_hits
+    assert bilingual_hits[0].skill_id == "clean-pom-crafter"
+
+    # File-less vs domain-matched target_files parity across distinct sibling skills
+    parity_cases = (
+        (
+            "Mở trình duyệt đang chạy và kiểm tra trực tiếp locator Playwright cho nút lưu",
+            ["tests/e2e/checkout.spec.ts"],
+            "playwright-live-interaction",
+        ),
+        (
+            "Đo chỉ số LCP và INP trên trang thanh toán khi giả lập mạng chậm 3G",
+            ["tests/perf/checkout_perf.js"],
+            "web-vitals-and-performance-profiler",
+        ),
+        (
+            "Khởi tạo dữ liệu thử nghiệm PostgreSQL, kiểm tra trạng thái bản ghi rồi rollback sau test",
+            ["tests/data/seed_orders.py"],
+            "db-state-verifier-and-seeder",
+        ),
+        (
+            "Cách ly các bài test flaky trên CI và đặt tiêu chí tốt nghiệp đưa lại regression",
+            ["tests/resilience/test_ci_stability.py"],
+            "flaky-test-sentinel-and-quarantine",
+        ),
+        (
+            "Viết Jenkinsfile chạy song song bộ test Katalon rồi dọn workspace sau build",
+            ["jenkins/Jenkinsfile.groovy"],
+            "jenkins-pipeline-templates",
+        ),
+    )
+    for prompt_text, target_files, expected_skill in parity_cases:
+        res_fileless = evaluate_skill_first_trigger(
+            prompt=prompt_text, target_files=[], repo_root=str(REPO_ROOT)
+        )
+        res_with_files = evaluate_skill_first_trigger(
+            prompt=prompt_text, target_files=target_files, repo_root=str(REPO_ROOT)
+        )
+        assert res_fileless["recommended_skill"] == expected_skill, (prompt_text, res_fileless)
+        assert res_with_files["recommended_skill"] == expected_skill, (
+            f"File-present drifted: expected {expected_skill}, got {res_with_files['recommended_skill']} for {prompt_text}"
+        )
+
+
+def test_wave2_m4_fileless_vs_file_present_negative_exemptions() -> None:
+    """Negative (M4): Out-of-domain files and conceptual VI inquiries stay exempt; explicit slash beats files."""
+    from tools.core.skill_router import evaluate_skill_first_trigger
+
+    out_of_scope = evaluate_skill_first_trigger(
+        prompt="Cập nhật ghi chú phát hành trong tài liệu",
+        target_files=["CHANGELOG.md"],
+        repo_root=str(REPO_ROOT),
+    )
+    assert out_of_scope["is_triggered"] is False
+    assert out_of_scope["recommended_skill"] is None
+
+    inq_with_file = evaluate_skill_first_trigger(
+        prompt="Clean POM là gì?",
+        target_files=["pages/LoginPage.ts"],
+        repo_root=str(REPO_ROOT),
+    )
+    assert inq_with_file["intent"] == "INQUIRY"
+    assert inq_with_file["is_triggered"] is False
+
+    slash_over_file = evaluate_skill_first_trigger(
+        prompt="/ship Đóng công việc và thu dọn worktree",
+        target_files=["pages/LoginPage.ts"],
+        repo_root=str(REPO_ROOT),
+    )
+    assert slash_over_file["is_triggered"] is True
+    assert slash_over_file["recommended_skill"] == "ship"
+
+
+def test_wave2_m4_fileless_vs_file_present_boundary_and_cli() -> None:
+    """Boundary & CLI (M4): Empty raw_query stays safe and CLI --files --json preserves domain-aligned skill."""
+    import json
+    import subprocess
+    import sys
+    from tools.core.skill_router import get_utterance_router_index
+
+    idx = get_utterance_router_index()
+    assert idx.match_routes("", raw_query="") == []
+    assert idx.match_routes("   ", raw_query=None) == []
+
+    script = REPO_ROOT / "tools" / "core" / "skill_router.py"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--prompt",
+            "Đo chỉ số LCP và INP trên trang thanh toán khi giả lập mạng chậm 3G",
+            "--files",
+            "tests/perf/checkout_perf.js",
+            "--json",
+        ],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        timeout=15,
+        encoding="utf-8",
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout)
+    assert data["is_triggered"] is True
+    assert data["recommended_skill"] == "web-vitals-and-performance-profiler"
+
+
+def test_wave2_m4_mutation_hardening_dual_leg_intent_and_file_ranker() -> None:
+    """Mutation-hardening (M4): Exercises dual-leg fallback, inquiry non-diagnostic guard, and _rank_file_matched_candidates."""
+    from unittest.mock import patch
+    from tools.core.skill_router import (
+        BoundedRouteMatchDTO,
+        _rank_file_matched_candidates,
+        classify_intent,
+        get_utterance_router_index,
+    )
+
+    idx = get_utterance_router_index()
+    # 1. Dual-leg fallback when canonical query matches nothing but raw_query matches a VI utterance
+    raw_only = idx.match_routes(
+        "zzzz_unmatched_token_xyz",
+        top_k=5,
+        raw_query="Tách locator ra khỏi file spec thành Page Class dùng chung cho Playwright",
+    )
+    assert raw_only and raw_only[0].skill_id == "clean-pom-crafter"
+
+    # When raw_query is None or identical to query, _score_query_docs runs exactly once
+    with patch.object(idx, "_score_query_docs", wraps=idx._score_query_docs) as spy:
+        idx.match_routes("Playwright", raw_query=None)
+        assert spy.call_count == 1
+        idx.match_routes("Playwright", raw_query="Playwright")
+        assert spy.call_count == 2
+
+    # 2. Non-conceptual read-only inquiry verbs without diagnostic verbs stay INQUIRY
+    assert classify_intent("Show me the files in this folder") == "INQUIRY"
+    assert classify_intent("List all available test suites") == "INQUIRY"
+
+    # classify_intent uses canonical_nfc_text and passes restore_diacritics=False
+    class _FakeAnalysis:
+        canonical_nfc_text = "viết test mới"
+
+    with patch("tools.core.skill_router.canonicalize_vietnamese_orthography", return_value=_FakeAnalysis()) as mock_can:
+        assert classify_intent("noop placeholder") == "ACTION"
+        assert mock_can.call_args.kwargs.get("restore_diacritics") is False
+
+    # 3. _rank_file_matched_candidates boundary math for rm=None, sub-threshold rm, and qualified rm
+    skill_a = {"id": "alpha-skill", "domain": "01-web-automation", "stack_triggers": [], "summary": ""}
+    skill_b = {"id": "beta-skill", "domain": "01-web-automation", "stack_triggers": [], "summary": ""}
+    skill_c = {"id": "gamma-skill", "domain": "01-web-automation", "stack_triggers": [], "summary": ""}
+
+    rm_low = BoundedRouteMatchDTO("beta-skill", "01-web-automation", 0.10, 0.30, ("low",))
+    rm_high = BoundedRouteMatchDTO("gamma-skill", "01-web-automation", 0.25, 0.70, ("high",))
+
+    ranked_none, score_none, conf_none, utts_none = _rank_file_matched_candidates([skill_a], set(), set(), {})
+    assert ranked_none[0]["id"] == "alpha-skill"
+    assert score_none == 0.0
+    assert conf_none == 0.0
+    assert utts_none == []
+
+    ranked_low, score_low, conf_low, _ = _rank_file_matched_candidates(
+        [skill_a, skill_b], set(), set(), {"beta-skill": rm_low}
+    )
+    assert ranked_low[0]["id"] == "beta-skill"
+    assert score_low == round(0.30 * 3.0, 4)
+    assert conf_low == 0.30
+
+    ranked_high, score_high, conf_high, utts_high = _rank_file_matched_candidates(
+        [skill_a, skill_b, skill_c], set(), set(), {"beta-skill": rm_low, "gamma-skill": rm_high}
+    )
+    assert ranked_high[0]["id"] == "gamma-skill"
+    assert score_high == round(0.70 * 10.0, 4)
+    assert conf_high == 0.70
+    assert utts_high == ["high"]
+
+
+

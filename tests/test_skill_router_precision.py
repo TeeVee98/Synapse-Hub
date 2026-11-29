@@ -603,3 +603,363 @@ def test_boundary_and_cli_hybrid_router_calibrated_json_contract():
     assert isinstance(data["matched_utterances"], list)
     assert len(data["matched_utterances"]) >= 1
 
+
+# ==============================================================================
+# 6. WAVE 2 M1 — VIETNAMESE ACTION & DIAGNOSTIC INTENT CLASSIFICATION
+# ==============================================================================
+
+
+def test_wave2_m1_vi_intent_positive_action_and_diagnostic():
+    """Positive (M1): Natural Vietnamese action & diagnostic task verbs classify out of INQUIRY."""
+    action_prompts = (
+        "Tách các selector rời rạc trong spec thành lớp Page Object dùng chung",
+        "Tach locator ra khoi file test thanh Page Class cho Playwright",
+        "Chấm điểm agent duyệt web qua bộ kịch bản benchmark nhiều bước",
+        "Ghi lại quyết định chuyển đổi test runner vào tài liệu ADR",
+        "Lập báo cáo tổng kết đợt kiểm thử thủ công nối sang ma trận RTM",
+        "Định vị dòng hỏng trong Page Class rồi đề xuất bản vá nhỏ",
+        "Khóa bàn giao tác vụ khi cổng chất lượng DoD chưa vượt qua",
+        "Cách ly bài test chập chờn trên CI và đặt điều kiện quay lại suite",
+        "Cach ly test flaky tren CI va dat dieu kien phuc hoi",
+        "So sánh ảnh giao diện với baseline và che vùng thời gian động",
+        "Mở cửa sổ mã nguồn giới hạn và chỉnh sửa bằng surgical-edit",
+        "Rút gọn log terminal dài để tiết kiệm token mà vẫn giữ traceback",
+        "Rut gon log build dai de tiet kiem token",
+        "Thu hẹp patch đúng phạm vi yêu cầu và rà soát từng dòng thay đổi",
+        "Đóng công việc sau khi review đạt, lưu ADR và thu dọn worktree",
+        "Lưu ký ức QA theo ba tầng core, recall và archival để tra cứu lại",
+        "Phân shard bộ kiểm thử qua actor mailbox cho các worker xử lý",
+        "Chia danh sách test thành các shard chạy song song trên CI",
+        "Khởi động ứng dụng web local rồi chạy bộ kiểm thử Playwright",
+        "Tái hiện lỗi từ stack trace rồi vá gọn nguyên nhân gốc",
+    )
+    for prompt_text in action_prompts:
+        got = classify_intent(prompt_text)
+        assert got in ("ACTION", "DIAGNOSTIC"), f"Expected ACTION/DIAGNOSTIC, got {got} for: {prompt_text}"
+
+    diagnostic_prompts = (
+        "Đọc diff nhánh hiện tại để tìm lỗi logic và thiếu test trước khi merge",
+        "Doc diff nhanh hien tai de tim loi logic truoc khi merge",
+        "Đối soát receipt Red Green của bản vá với kế hoạch triển khai",
+        "Doi soat receipt Red Green voi ke hoach truoc khi chap thuan",
+        "Đối chiếu tuyên bố hoàn thành với log chạy lệnh mới nhất",
+        "Truy ngược luồng dữ liệu và kiểm chứng từng giả thuyết lỗi",
+        "Truy nguoc luong du lieu de tim nguyen nhan loi",
+    )
+    for prompt_text in diagnostic_prompts:
+        got = classify_intent(prompt_text)
+        assert got == "DIAGNOSTIC", f"Expected DIAGNOSTIC, got {got} for: {prompt_text}"
+
+
+def test_wave2_m1_vi_intent_negative_inquiry_controls():
+    """Negative (M1): Conceptual EN/VI inquiries remain strictly INQUIRY and never trigger a skill."""
+    inquiry_prompts = (
+        "What is a test?",
+        "How does Clean POM work?",
+        "Playwright là gì?",
+        "Clean POM hoạt động như thế nào?",
+        "Giải thích cách tách locator ra khỏi spec trong Playwright",
+        "Tại sao cần cách ly test flaky trên CI?",
+        "ADR la gi va khi nao nen ghi?",
+        "So sánh Clean POM và Screen Object Model là gì?",
+        "Thuật toán rút gọn ngữ cảnh hoạt động như thế nào?",
+    )
+    for prompt_text in inquiry_prompts:
+        assert classify_intent(prompt_text) == "INQUIRY", f"Expected INQUIRY for: {prompt_text}"
+        res = evaluate_skill_first_trigger(prompt=prompt_text, target_files=[], repo_root=REPO_ROOT)
+        assert res["intent"] == "INQUIRY", prompt_text
+        assert res["is_triggered"] is False, prompt_text
+        assert res["recommended_skill"] is None, prompt_text
+
+
+def test_wave2_m1_vi_intent_boundary_empty_whitespace_and_diacritics():
+    """Boundary (M1): Empty, whitespace, punctuation, and NFD decomposed Vietnamese never crash."""
+    import unicodedata
+
+    for sample in ("", "   ", "???", "..."):
+        assert classify_intent(sample) == "INQUIRY"
+
+    nfd_prompt = unicodedata.normalize("NFD", "Tách locator ra khỏi spec thành Page Class")
+    assert classify_intent(nfd_prompt) == "ACTION"
+
+
+def test_wave2_m1_vi_intent_cli_json_resilience():
+    """CLI (M1): skill_router.py --json reports accurate intent for expanded VI verbs and inquiries."""
+    script = os.path.join(REPO_ROOT, "tools", "core", "skill_router.py")
+    for prompt_text, expected_intent in (
+        ("Cách ly bài test flaky trên CI và đặt điều kiện quay lại suite", "ACTION"),
+        ("Đọc diff nhánh hiện tại tìm lỗi logic trước khi merge", "DIAGNOSTIC"),
+        ("Playwright là gì?", "INQUIRY"),
+    ):
+        proc = subprocess.run(
+            [sys.executable, script, "--prompt", prompt_text, "--json"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            encoding="utf-8",
+        )
+        assert proc.returncode == 0, proc.stderr
+        payload = json.loads(proc.stdout)
+        assert payload["intent"] == expected_intent, (prompt_text, payload)
+
+
+# ==============================================================================
+# 7. WAVE 2 M2 — BILINGUAL DOMAIN LEXICON & POLYSEMY DISAMBIGUATION
+# ==============================================================================
+
+
+def test_wave2_m2_lexicon_positive_domain_mappings_and_disambiguation():
+    """Positive (M2): Underrepresented VI QA/workflow domains map to discriminative EN tokens cleanly."""
+    from tools.core.bilingual_intent_normalizer import normalize_bilingual_intent
+
+    # Mobile login screen with Appium must NOT inject auth/session tokens
+    mobile_dto = normalize_bilingual_intent(
+        "Tạo Screen Object cho màn hình đăng nhập iOS bằng Appium"
+    )
+    assert "login" in mobile_dto.canonical_tokens
+    assert "auth" not in mobile_dto.canonical_tokens
+    assert "session" not in mobile_dto.canonical_tokens
+
+    # Maestro signup flow on React Native must NOT trigger app_validation_vs_qa_data
+    maestro_dto = normalize_bilingual_intent(
+        "Viết flow Maestro cho luồng đăng ký tài khoản ứng dụng React Native"
+    )
+    assert "app_validation_vs_qa_data" not in maestro_dto.context_conflicts
+    assert "maestro" in maestro_dto.matched_domain_tokens
+
+    # CWV slow-network throttling must NOT inject API route mocking tokens
+    cwv_dto = normalize_bilingual_intent(
+        "Đo chỉ số LCP và INP trên trang giỏ hàng khi giả lập mạng chậm"
+    )
+    assert "mock" not in cwv_dto.canonical_tokens
+    assert "cwv" in cwv_dto.canonical_tokens or "perf" in cwv_dto.canonical_tokens
+
+    # PostgreSQL test data seeding must NOT inject synthetic generator tokens
+    db_dto = normalize_bilingual_intent(
+        "Tạo dữ liệu PostgreSQL rồi kiểm tra trạng thái bản ghi và rollback sau test"
+    )
+    assert "synthetic" not in db_dto.canonical_tokens
+    assert "database" in db_dto.canonical_tokens or "seed" in db_dto.canonical_tokens
+
+    # Excel column validation must map to files/report rather than synthetic data
+    excel_dto = normalize_bilingual_intent(
+        "Kiểm tra dữ liệu thực và tiêu đề cột trong tệp Excel tải về"
+    )
+    assert "files" in excel_dto.canonical_tokens
+    assert "report" in excel_dto.canonical_tokens
+
+    # Jenkinsfile, k6 ramp-up load, BRD spec review, call graph, event stream, workflows
+    domain_checks = (
+        ("Viết Jenkinsfile chạy suite song song và dọn workspace", {"jenkins", "pipeline"}),
+        ("Lập kịch bản tăng tải k6 đo p95 và tỷ lệ lỗi", {"load", "perf"}),
+        ("Rà soát BRD tìm điều khoản mơ hồ trước khi viết test", {"spec", "brd"}),
+        ("Phân tích call graph để chọn test cần chạy khi sửa module", {"ast", "impact"}),
+        ("Ghi nhật ký sự kiện JSONL nối bằng SHA-256 và kiểm tra checkpoint", {"event", "stream", "sha256"}),
+        ("Đóng công việc sau phê duyệt, lưu ADR rồi thu dọn worktree", {"ship", "worktree"}),
+        ("Đối soát receipt Red Green của bản vá với kế hoạch và đưa verdict", {"review", "receipt"}),
+        ("Triển khai song song các milestone trên worktree tách biệt", {"teamwork", "worktree"}),
+    )
+    for sample, expected_any in domain_checks:
+        dto = normalize_bilingual_intent(sample)
+        assert expected_any.issubset(set(dto.canonical_tokens)), (sample, dto.canonical_tokens)
+
+
+def test_wave2_m2_lexicon_negative_homonym_and_auth_preservation():
+    """Negative (M2): Genuine auth/mock/app-form prompts retain their original disambiguation guards."""
+    from tools.core.bilingual_intent_normalizer import normalize_bilingual_intent
+
+    auth_dto = normalize_bilingual_intent("Quản lý cookie phiên đăng nhập hết hạn JWT")
+    assert "auth" in auth_dto.canonical_tokens
+    assert "session" in auth_dto.canonical_tokens
+
+    mock_dto = normalize_bilingual_intent("Giả lập mạng trả lỗi 503 cho API thanh toán")
+    assert "mock" in mock_dto.canonical_tokens
+
+    form_dto = normalize_bilingual_intent("Sửa hàm kiểm tra dữ liệu đầu vào form đăng ký")
+    assert "app_validation_vs_qa_data" in form_dto.context_conflicts
+
+    # Accented Vietnamese preserves English 'test' (no Telex 'tét' mangling) and keeps restore_diacritics=False
+    from tools.core import bilingual_intent_normalizer as bin_mod
+
+    bin_mod._normalize_bilingual_intent_cached.cache_clear()
+    with patch(
+        "tools.core.bilingual_intent_normalizer.canonicalize_vietnamese_orthography",
+        wraps=bin_mod.canonicalize_vietnamese_orthography,
+    ) as spy_can:
+        tdd_dto = normalize_bilingual_intent("Viết test đỏ trước khi sửa hàm rồi refactor khi test xanh")
+        assert spy_can.call_args.kwargs.get("restore_diacritics") is False
+        assert spy_can.call_args.kwargs.get("expand_guarded_telex") is False
+    assert "tdd" in tdd_dto.canonical_tokens
+    assert "test" in tdd_dto.canonical_tokens
+
+
+def test_wave2_m2_lexicon_boundary_empty_and_long_input():
+    """Boundary (M2): Empty, non-string, and oversized inputs stay bounded without exception."""
+    from tools.core.bilingual_intent_normalizer import MAX_INPUT_CHARS, normalize_bilingual_intent
+
+    assert normalize_bilingual_intent("").canonical_tokens == ()
+    assert normalize_bilingual_intent(None).canonical_tokens == ()  # type: ignore[arg-type]
+    huge = ("kiểm tra tệp excel " * 1000)
+    dto = normalize_bilingual_intent(huge)
+    assert len(dto.canonical_text) >= MAX_INPUT_CHARS - 20
+
+
+def test_wave2_m2_lexicon_cli_json_resilience():
+    """CLI (M2): bilingual_intent_normalizer.py --json emits structured tokens with exit code 0."""
+    script = os.path.join(REPO_ROOT, "tools", "core", "bilingual_intent_normalizer.py")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            script,
+            "--text",
+            "Viết Jenkinsfile chạy Katalon rồi dọn workspace",
+            "--json",
+        ],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        encoding="utf-8",
+    )
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert "jenkins" in payload["canonical_tokens"]
+    assert "pipeline" in payload["canonical_tokens"]
+
+
+# ==============================================================================
+# 8. WAVE 2 M3 — 64-ROUTE REGISTRY HEADER & CONTRASTIVE UTTERANCE DISAMBIGUATION
+# ==============================================================================
+
+
+def test_wave2_m3_registry64_positive_header_and_contrastive_pairs():
+    """Positive (M3): Registry declares 64 routes accurately and disambiguates contrastive VI paraphrases."""
+    from tools.core import skill_utterances_registry as reg
+
+    assert len(reg.SKILL_ROUTE_SPECS) == 64
+    doc = reg.__doc__ or ""
+    assert "64" in doc, f"Registry docstring must declare 64 routes: {doc}"
+    assert "60-Skill" not in doc, f"Stale 60-Skill header remains: {doc}"
+    assert "3 local .agent/skills" not in doc, f"Stale 3 workflows count remains: {doc}"
+    assert "7 local .agent/skills" in doc or "7 .agent/skills" in doc
+
+    contrastive_paraphrases = (
+        (
+            "Xây dựng lớp Screen Object Appium cho màn hình đăng nhập trên iOS và Android",
+            "mobile-appium-som",
+        ),
+        (
+            "Kiểm tra tài liệu đặc tả BRD để bắt các điều khoản mơ hồ trước lúc thiết kế test",
+            "review-spec",
+        ),
+        (
+            "Tạo kịch bản tăng tải bằng k6 để đo độ trễ p95 và tỷ lệ lỗi hệ thống API",
+            "backend-load-and-stress-patterns",
+        ),
+        (
+            "Đo lường LCP và INP trên giao diện đặt hàng khi giả lập mạng chậm 3G",
+            "web-vitals-and-performance-profiler",
+        ),
+        (
+            "Khởi tạo bản ghi thử nghiệm PostgreSQL, kiểm tra trạng thái DB rồi rollback sau khi chạy",
+            "db-state-verifier-and-seeder",
+        ),
+        (
+            "Xác minh dữ liệu từng cột và tiêu đề bảng trong tệp Excel báo cáo xuất ra",
+            "file-and-report-validator",
+        ),
+        (
+            "Cấu hình Jenkinsfile chạy bộ test Katalon song song rồi dọn sạch workspace",
+            "jenkins-pipeline-templates",
+        ),
+        (
+            "Viết bài test thất bại đỏ trước khi sửa logic tính chiết khấu rồi mới refactor lúc test xanh",
+            "test-driven-development",
+        ),
+        (
+            "Truy ngược luồng xử lý và kiểm chứng lần lượt từng giả thuyết để tìm nguyên nhân gốc",
+            "systematic-debugging",
+        ),
+        (
+            "Thu hẹp phạm vi patch đúng yêu cầu và kiểm tra từng dòng trong diff để tránh sửa lan",
+            "surgical-coding-principles",
+        ),
+        (
+            "Khởi chạy luồng QA thủ công hoàn chỉnh từ kiểm duyệt BRD, ma trận RTM tới đột biến đặc tả",
+            "manual",
+        ),
+        (
+            "Đối soát biên lai Red Green của nhánh sửa đổi với kế hoạch và đưa ra verdict đánh giá",
+            "review",
+        ),
+        (
+            "Đóng tác vụ sau khi review phê duyệt, lưu quyết định ADR và thu dọn worktree tạm",
+            "ship",
+        ),
+        (
+            "Chạy tuần tự từng milestone của kế hoạch theo chu trình đơn tác tử xuất receipt Red Green Mutation",
+            "solo",
+        ),
+        (
+            "Điều phối nhiều agent cùng triển khai song song các milestone độc lập trên worktree tách biệt",
+            "teamwork",
+        ),
+    )
+    for prompt_text, expected_skill in contrastive_paraphrases:
+        res = evaluate_skill_first_trigger(prompt=prompt_text, target_files=[], repo_root=REPO_ROOT)
+        assert res["is_triggered"] is True, (prompt_text, res)
+        assert res["recommended_skill"] == expected_skill, (
+            f"Expected {expected_skill}, got {res['recommended_skill']} for: {prompt_text}"
+        )
+
+
+def test_wave2_m3_registry64_negative_unknown_spec_and_no_duplicates():
+    """Negative (M3): Unknown specs return None; all 64 routes are unique and populated."""
+    from tools.core import skill_utterances_registry as reg
+
+    assert reg.get_skill_route_spec("") is None
+    assert reg.get_skill_route_spec("does-not-exist-route") is None
+    ids = [spec.skill_id for spec in reg.SKILL_ROUTE_SPECS]
+    assert len(ids) == len(set(ids)) == 64
+    for spec in reg.SKILL_ROUTE_SPECS:
+        assert len(spec.utterances_en) >= 3, spec.skill_id
+        assert len(spec.utterances_vi) >= 3, spec.skill_id
+
+
+def test_wave2_m3_registry64_boundary_all_64_slash_commands():
+    """Boundary (M3): Every single one of the 64 /<id> slash commands routes with exact precision."""
+    from tools.core import skill_utterances_registry as reg
+
+    for spec in reg.SKILL_ROUTE_SPECS:
+        res = evaluate_skill_first_trigger(
+            prompt=f"/{spec.skill_id}",
+            target_files=[],
+            repo_root=REPO_ROOT,
+        )
+        assert res["is_triggered"] is True, spec.skill_id
+        assert res["recommended_skill"] == spec.skill_id, (spec.skill_id, res["recommended_skill"])
+
+
+def test_wave2_m3_registry64_cli_slash_and_paraphrase_resilience():
+    """CLI (M3): CLI resolves /teamwork and contrastive VI TDD paraphrase cleanly with exit code 0."""
+    script = os.path.join(REPO_ROOT, "tools", "core", "skill_router.py")
+    for prompt_text, expected_skill in (
+        ("/teamwork", "teamwork"),
+        ("Viết test đỏ trước khi sửa hàm tính thuế rồi refactor khi test xanh", "test-driven-development"),
+    ):
+        proc = subprocess.run(
+            [sys.executable, script, "--prompt", prompt_text, "--json"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            encoding="utf-8",
+        )
+        assert proc.returncode == 0, proc.stderr
+        payload = json.loads(proc.stdout)
+        assert payload["recommended_skill"] == expected_skill, (prompt_text, payload)
+
+
+
+

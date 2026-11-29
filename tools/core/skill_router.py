@@ -26,7 +26,7 @@ import os
 import re
 import sys
 import threading
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _TOOLS_ROOT = os.path.dirname(_SCRIPT_DIR)
@@ -71,6 +71,35 @@ class SkillRouteVerdictDTO:
     matched_utterances: Tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class ViEvalCaseDTO:
+    """Single held-out Vietnamese router evaluation case contract (Wave 2)."""
+
+    case_id: str
+    prompt: str
+    expected_skill: Optional[str]
+    acceptable_siblings: Tuple[str, ...]
+    expected_intent: Literal["ACTION", "DIAGNOSTIC", "INQUIRY"]
+    target_files: Tuple[str, ...]
+    domain: str
+
+
+@dataclass(frozen=True)
+class ViRouterEvalSummaryDTO:
+    """Aggregated Vietnamese router evaluation metrics and confusion pairs (Wave 2)."""
+
+    total_cases: int
+    exact_hits: int
+    acceptable_sibling_hits: int
+    wrong_skill_hits: int
+    false_abstentions: int
+    true_negative_rejections: int
+    exact_accuracy: float
+    effective_accuracy: float
+    per_domain_exact: Dict[str, float]
+    confusion_pairs: Tuple[Tuple[str, str, int], ...]
+
+
 MIN_FILELESS_CONFIDENCE_SCORE: int = 4
 MIN_UTTERANCE_RAW_SCORE: float = 0.17
 
@@ -105,23 +134,43 @@ class CalibratedUtteranceRouterIndex:
         anchor_labels = [1 if s >= 0.15 else 0 for s in anchor_scores]
         self.calibrator = ScoreCalibrator.fit(anchor_scores, anchor_labels, method="platt")
 
-    def match_routes(self, query: str, top_k: int = 5) -> List[BoundedRouteMatchDTO]:
-        """Scores bilingual routes in [0, 1] via top-k utterance aggregation + char-ngram typo leg."""
-        if not (query or "").strip():
-            return []
-        bm25_hits = self.index.score_bounded(query)
+    def _score_query_docs(self, q_text: str) -> Dict[str, float]:
+        """Scores indexed utterance docs for a single query leg in [0, 1]."""
+        bm25_hits = self.index.score_bounded(q_text)
         if not bm25_hits:
-            return []
-
-        q_ngrams = char_ngrams(strip_vietnamese_diacritics(query))
-        per_skill: Dict[str, List[Tuple[float, str]]] = {}
+            return {}
+        q_ngrams = char_ngrams(strip_vietnamese_diacritics(q_text))
+        doc_scores: Dict[str, float] = {}
         for doc_id, bm25_sc in bm25_hits:
             if bm25_sc <= 0.0:
                 continue
             d_ng = self.doc_ngrams.get(doc_id, set())
             union = len(q_ngrams | d_ng)
             jaccard = (len(q_ngrams & d_ng) / union) if union else 0.0
-            fused = min(max(0.80 * bm25_sc + 0.20 * jaccard, 0.0), 1.0)
+            doc_scores[doc_id] = min(max(0.80 * bm25_sc + 0.20 * jaccard, 0.0), 1.0)
+        return doc_scores
+
+    def match_routes(
+        self,
+        query: str,
+        top_k: int = 5,
+        raw_query: Optional[str] = None,
+    ) -> List[BoundedRouteMatchDTO]:
+        """Scores bilingual routes in [0, 1] via dual-leg (canonical + raw) utterance aggregation."""
+        q_clean = (query or "").strip()
+        if not q_clean:
+            return []
+        doc_scores = self._score_query_docs(q_clean)
+        raw_clean = (raw_query or "").strip()
+        if raw_clean and raw_clean != q_clean:
+            for doc_id, raw_sc in self._score_query_docs(raw_clean).items():
+                if raw_sc > doc_scores.get(doc_id, 0.0):
+                    doc_scores[doc_id] = raw_sc
+        if not doc_scores:
+            return []
+
+        per_skill: Dict[str, List[Tuple[float, str]]] = {}
+        for doc_id, fused in doc_scores.items():
             sid = self.doc_to_skill[doc_id]
             per_skill.setdefault(sid, []).append((fused, self.doc_to_utterance[doc_id]))
 
@@ -230,6 +279,13 @@ INQUIRY_PATTERNS = [
     re.compile(r"^\s*(?:show|display|list|find|search|survey|diff)\b", re.IGNORECASE),
 ]
 
+_CONCEPTUAL_INQUIRY_GUARD_RE = re.compile(
+    r"\b(?:what\s+is|how\s+does|how\s+do|explain|tell\s+me\s+about|"
+    r"là\s+gì|như\s+thế\s+nào|giải\s+thích|tại\s+sao|"
+    r"la\s+gi|nhu\s+the\s+nao|giai\s+thich|tai\s+sao|hoat\s+dong\s+sao)\b",
+    re.IGNORECASE,
+)
+
 DIAGNOSTIC_PATTERNS = [
     re.compile(
         r"\b(?:audit|scan|doctor|diagnos(?:e|tic)|verify-all|verify|validate|check-invariants|lint|analyze|triage|health-check|"
@@ -238,12 +294,21 @@ DIAGNOSTIC_PATTERNS = [
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:kiểm\s+tra|kiểm\s+chứng|đo\s+lường|đo|rà\s+soát|đánh\s+giá|phát\s+hiện|điều\s+tra|khám\s+nghiệm|phân\s+tích|quét|"
-        r"kiem\s+tra|kiem\s+chung|do\s+luong|do\s+(?:chi\s+so|hieu\s+nang|toc\s+do)|ra\s+soat|danh\s+gia|"
-        r"phat\s+hien|dieu\s+tra|kham\s+nghiem|phan\s+tich|quet)\b",
+        r"\b(?:kiểm\s+tra|kiểm\s+chứng|kiểm\s+định|kiểm\s+toán|đo\s+lường|đo|rà\s+soát|đánh\s+giá|phát\s+hiện|điều\s+tra|khám\s+nghiệm|phân\s+tích|quét|"
+        r"khảo\s+sát|phản\s+biện|đọc\s+diff|đối\s+soát|đối\s+chiếu|truy\s+ngược|truy\s+vết|"
+        r"kiem\s+tra|kiem\s+chung|kiem\s+dinh|kiem\s+toan|do\s+luong|do\s+(?:chi\s+so|hieu\s+nang|toc\s+do)|ra\s+soat|danh\s+gia|"
+        r"phat\s+hien|dieu\s+tra|kham\s+nghiem|phan\s+tich|quet|khao\s+sat|phan\s+bien|"
+        r"doc\s+diff|doi\s+soat|doi\s+chieu|truy\s+nguoc|truy\s+vet)\b",
         re.IGNORECASE,
     ),
 ]
+
+_IMPERATIVE_DIAGNOSTIC_LEAD = re.compile(
+    r"^\s*(?:please\s+|hãy\s+|hay\s+)?(?:"
+    r"đọc\s+diff|đối\s+soát|đối\s+chiếu|truy\s+ngược|truy\s+vết|kiểm\s+định|kiểm\s+toán|khảo\s+sát|phản\s+biện|"
+    r"doc\s+diff|doi\s+soat|doi\s+chieu|truy\s+nguoc|truy\s+vet|kiem\s+dinh|kiem\s+toan|khao\s+sat|phan\s+bien)\b",
+    re.IGNORECASE,
+)
 
 ACTION_PATTERNS = [
     re.compile(
@@ -253,10 +318,18 @@ ACTION_PATTERNS = [
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:thực\s+hiện|viết|sửa|tạo|nâng\s+cấp|triển\s+khai|chạy|vá\s+lỗi|thiết\s+kế|sinh|giả\s+lập|chuyển\s+đổi|chuyển|xuất|tự\s+sửa|"
+        r"\b(?:thực\s+hiện|thực\s+thi|viết|sửa|tạo|nâng\s+cấp|triển\s+khai|chạy|vá\s+lỗi|thiết\s+kế|sinh|giả\s+lập|chuyển\s+đổi|chuyển|xuất|tự\s+sửa|"
         r"xây\s+dựng|quản\s+lý|cấu\s+hình|làm\s+lại|làm\s+giùm|sửa\s+giùm|sửa\s+giúp|chỉnh\s+giúp|xử\s+lý|khắc\s+phục|tối\s+ưu|"
-        r"thuc\s+hien|viet|sua|tao|nang\s+cap|trien\s+khai|chay|va\s+loi|thiet\s+ke|gia\s+lap|chuyen\s+doi|chuyen|xuat|tu\s+sua|"
-        r"xay\s+dung|quan\s+ly|cau\s+hinh|lam\s+lai|lam\s+gium|sua\s+gium|sua\s+giup|chinh\s+giup|xu\s+ly|khac\s+phuc|toi\s+uu)\b",
+        r"tách|chấm\s+điểm|ghi|lập|định\s+vị|khóa|cách\s+ly|so\s+sánh|mở|rút\s+gọn|thu\s+hẹp|đóng|lưu|"
+        r"gom|soạn|biên\s+dịch|biến|chặn|tổng\s+hợp|áp\s+dụng|điều\s+phối|đồng\s+bộ|nạp|bật|thiết\s+lập|"
+        r"phân\s+(?:shard|mảnh|bổ|tách|chia)|chia|khởi\s+động|tái\s+hiện|thu\s+dọn|phục\s+hồi|khoanh\s+vùng|"
+        r"thuc\s+hien|thuc\s+thi|viet|sua|tao|nang\s+cap|trien\s+khai|chay|va\s+loi|thiet\s+ke|gia\s+lap|chuyen\s+doi|chuyen|xuat|tu\s+sua|"
+        r"xay\s+dung|quan\s+ly|cau\s+hinh|lam\s+lai|lam\s+gium|sua\s+gium|sua\s+giup|chinh\s+giup|xu\s+ly|khac\s+phuc|toi\s+uu|"
+        r"tach|cham\s+diem|ghi|lap\s+(?:bao\s+cao|ke\s+hoach|kich\s+ban|bang|so|ma\s+tran|gia\s+thuyet)|"
+        r"dinh\s+vi|khoa|cach\s+ly|so\s+sanh|mo\s+(?:cua\s+so|trinh\s+duyet|file|tep|ma\s+nguon)|"
+        r"gom|soan|bien\s+dich|chan\s+(?:request|mang|xac\s+nhan|ban\s+giao)|tong\s+hop|ap\s+dung|dieu\s+phoi|dong\s+bo|nap\s+(?:du\s+lieu|ban\s+ghi)|thiet\s+lap|"
+        r"rut\s+gon|thu\s+hep|dong\s+(?:cong\s+viec|chu\s+trinh|tac\s+vu|nhanh|worktree)|luu|"
+        r"phan\s+(?:shard|manh|bo|tach|chia)|chia|khoi\s+dong|tai\s+hien|thu\s+don|phuc\s+hoi|khoanh\s+vung)\b",
         re.IGNORECASE,
     ),
 ]
@@ -264,8 +337,16 @@ ACTION_PATTERNS = [
 IMPERATIVE_ACTION_LEAD = re.compile(
     r"^\s*(?:please\s+|hãy\s+|hay\s+)?(?:implement|create|refactor|fix|add|write|author|build|update|delete|modify|bump|publish|release|generate|design|mock|heal|transpile|export|convert|redo|rework|improve|"
     r"make\s+(?:the|this|that|it)|"
-    r"thực\s+hiện|viết|sửa|tạo|vá\s+lỗi|thiết\s+kế|sinh|giả\s+lập|chuyển\s+đổi|chuyển|xuất|tự\s+sửa|làm\s+lại|làm\s+giùm|xử\s+lý|khắc\s+phục|tối\s+ưu|"
-    r"thuc\s+hien|viet|sua|tao|va\s+loi|thiet\s+ke|gia\s+lap|chuyen\s+doi|chuyen|xuat|tu\s+sua|lam\s+lai|lam\s+gium|xu\s+ly|khac\s+phuc|toi\s+uu)\b",
+    r"thực\s+hiện|thực\s+thi|viết|sửa|tạo|vá\s+lỗi|thiết\s+kế|sinh|giả\s+lập|chuyển\s+đổi|chuyển|xuất|tự\s+sửa|làm\s+lại|làm\s+giùm|xử\s+lý|khắc\s+phục|tối\s+ưu|"
+    r"tách|chấm\s+điểm|ghi|lập|định\s+vị|khóa|cách\s+ly|so\s+sánh|mở|rút\s+gọn|thu\s+hẹp|đóng|lưu|"
+    r"gom|soạn|biên\s+dịch|biến|chặn|tổng\s+hợp|áp\s+dụng|điều\s+phối|đồng\s+bộ|nạp|bật|thiết\s+lập|"
+    r"phân\s+(?:shard|mảnh|bổ|tách|chia)|chia|khởi\s+động|tái\s+hiện|thu\s+dọn|phục\s+hồi|khoanh\s+vùng|"
+    r"thuc\s+hien|thuc\s+thi|viet|sua|tao|va\s+loi|thiet\s+ke|gia\s+lap|chuyen\s+doi|chuyen|xuat|tu\s+sua|lam\s+lai|lam\s+gium|xu\s+ly|khac\s+phuc|toi\s+uu|"
+    r"tach|cham\s+diem|ghi|lap\s+(?:bao\s+cao|ke\s+hoach|kich\s+ban|bang|so|ma\s+tran|gia\s+thuyet)|"
+    r"dinh\s+vi|khoa|cach\s+ly|so\s+sanh|mo\s+(?:cua\s+so|trinh\s+duyet|file|tep|ma\s+nguon)|"
+    r"gom|soan|bien\s+dich|chan\s+(?:request|mang|xac\s+nhan|ban\s+giao)|tong\s+hop|ap\s+dung|dieu\s+phoi|dong\s+bo|nap\s+(?:du\s+lieu|ban\s+ghi)|thiet\s+lap|"
+    r"rut\s+gon|thu\s+hep|dong\s+(?:cong\s+viec|chu\s+trinh|tac\s+vu|nhanh|worktree)|luu|"
+    r"phan\s+(?:shard|manh|bo|tach|chia)|chia|khoi\s+dong|tai\s+hien|thu\s+don|phuc\s+hoi|khoanh\s+vung)\b",
     re.IGNORECASE,
 )
 
@@ -283,18 +364,36 @@ _VI_SYMPTOM_DIAGNOSTIC_RE = re.compile(
 )
 
 
+_VI_DIACRITIC_PRESENT_RE = re.compile(
+    r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]",
+    re.IGNORECASE,
+)
+
+
 def classify_intent(prompt: str) -> str:
     """Classifies user prompt intent into ACTION, DIAGNOSTIC, or INQUIRY."""
     p = (prompt or "").strip()
     if not p:
         return "INQUIRY"
-    canonical_p = canonicalize_vietnamese_orthography(p, restore_diacritics=False).canonical_nfc_text or p
+    has_raw_diacritics = bool(_VI_DIACRITIC_PRESENT_RE.search(p))
+    canonical_p = (
+        canonicalize_vietnamese_orthography(
+            p,
+            restore_diacritics=False,
+            expand_guarded_telex=not has_raw_diacritics,
+        ).canonical_nfc_text
+        or p
+    )
     folded = strip_vietnamese_diacritics(canonical_p)
     targets = (canonical_p, folded)
+    is_conceptual_inquiry = any(_CONCEPTUAL_INQUIRY_GUARD_RE.search(t) for t in targets)
 
-    # 1. Explicit leading imperative mutation verb always routes to ACTION
-    if any(IMPERATIVE_ACTION_LEAD.search(t) for t in targets):
-        return "ACTION"
+    # 1. Explicit leading imperative mutation or diagnostic verb (unless framed as conceptual inquiry)
+    if not is_conceptual_inquiry:
+        if any(IMPERATIVE_ACTION_LEAD.search(t) for t in targets):
+            return "ACTION"
+        if any(_IMPERATIVE_DIAGNOSTIC_LEAD.search(t) for t in targets):
+            return "DIAGNOSTIC"
 
     # 1b. Explicit /review or post-code review requests route to DIAGNOSTIC (read-only)
     if _REVIEW_INTENT_RE.search(p) and not _REVIEW_SPEC_GUARD_RE.search(p):
@@ -302,7 +401,7 @@ def classify_intent(prompt: str) -> str:
 
     # 2. Explicit conceptual/read-only inquiry framing takes precedence over incidental verbs
     if any(pat.search(t) for t in targets for pat in INQUIRY_PATTERNS):
-        if any(pat.search(t) for t in targets for pat in DIAGNOSTIC_PATTERNS):
+        if not is_conceptual_inquiry and any(pat.search(t) for t in targets for pat in DIAGNOSTIC_PATTERNS):
             return "DIAGNOSTIC"
         return "INQUIRY"
 
@@ -884,6 +983,36 @@ def _rank_fileless_candidates(
     return [item[3] for item in qualified[:5]], round(top_fused, 4), round(min(effective_conf, 1.0), 6), utts
 
 
+def _rank_file_matched_candidates(
+    matched_skills: Sequence[Dict[str, Any]],
+    prompt_words: Set[str],
+    expanded_words: Set[str],
+    route_by_id: Dict[str, BoundedRouteMatchDTO],
+) -> Tuple[List[Dict[str, Any]], float, float, List[str]]:
+    """Ranks domain-matched skills by fusing lexical overlap with calibrated utterance confidence."""
+    scored: List[Tuple[float, int, float, Dict[str, Any], Optional[BoundedRouteMatchDTO]]] = []
+    for skill in matched_skills:
+        sid = str(skill.get("id", ""))
+        lex = _score_skill_lexical(skill, prompt_words, expanded_words)
+        rm = route_by_id.get(sid)
+        spec = get_skill_route_spec(sid)
+        threshold = spec.confidence_threshold if spec else 0.42
+        conf = rm.calibrated_confidence if rm is not None else 0.0
+        raw_utt = rm.raw_bounded_score if rm is not None else 0.0
+        utt_qualified = rm is not None and raw_utt >= MIN_UTTERANCE_RAW_SCORE and conf >= threshold
+        utt_bonus = (conf * 10.0) if utt_qualified else (conf * 3.0 if rm is not None else 0.0)
+        scored.append((float(lex) + utt_bonus, lex, conf, skill, rm))
+    scored.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
+    top_fused, top_lex, top_conf, _top_skill, top_rm = scored[0]
+    cal_conf = (
+        top_rm.calibrated_confidence
+        if top_rm is not None
+        else min(round(top_lex / 10.0, 6), 0.99)
+    )
+    utts = list(top_rm.matched_utterances) if top_rm is not None else []
+    return [item[3] for item in scored], round(top_fused, 4), round(min(cal_conf, 1.0), 6), utts
+
+
 def _resolve_skill_md_path(recommended_skill: Optional[Dict[str, Any]], repo_root: str) -> Optional[str]:
     """Resolves SKILL.md path from skills_index entry or falls back to skills_manifest.json."""
     if not recommended_skill:
@@ -994,7 +1123,11 @@ def evaluate_skill_first_trigger(
             )
 
     prompt_words, expanded_words = _build_prompt_word_sets(norm_dto)
-    utterance_matches = get_utterance_router_index().match_routes(norm_dto.canonical_text, top_k=5)
+    utterance_matches = get_utterance_router_index().match_routes(
+        norm_dto.canonical_text,
+        top_k=5,
+        raw_query=raw_prompt,
+    )
     route_by_id: Dict[str, BoundedRouteMatchDTO] = {m.skill_id: m for m in utterance_matches}
     context_conflicts: List[str] = list(norm_dto.context_conflicts) if not files else []
 
@@ -1009,11 +1142,9 @@ def evaluate_skill_first_trigger(
         if matched_skills and matched_skills[0].get("domain"):
             matched_domains.add(str(matched_skills[0]["domain"]))
     elif matched_skills:
-        matched_skills.sort(key=lambda s: _score_skill_lexical(s, prompt_words, expanded_words), reverse=True)
-        top_score = float(_score_skill_lexical(matched_skills[0], prompt_words, expanded_words))
-        top_rm = route_by_id.get(str(matched_skills[0].get("id", "")))
-        calibrated_conf = top_rm.calibrated_confidence if top_rm is not None else min(round(top_score / 10.0, 6), 0.99)
-        matched_utts = list(top_rm.matched_utterances) if top_rm is not None else []
+        matched_skills, top_score, calibrated_conf, matched_utts = _rank_file_matched_candidates(
+            matched_skills, prompt_words, expanded_words, route_by_id
+        )
 
     recommended_skill = explicit_skill or (matched_skills[0] if matched_skills else None)
     if explicit_skill is not None:
