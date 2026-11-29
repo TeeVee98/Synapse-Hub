@@ -1089,6 +1089,9 @@ if __name__ == "__main__":
 
 def test_review_untracked_coverage_at_byte_boundary(tmp_path):
     import subprocess
+    from dataclasses import FrozenInstanceError
+
+    import pytest
 
     from tools.orchestration.senior_code_review import build_untracked_file_diff, evaluate_review
 
@@ -1103,7 +1106,12 @@ def test_review_untracked_coverage_at_byte_boundary(tmp_path):
         path.write_bytes(b"#" * size)
         rc, payload, markdown, _ = evaluate_review(str(tmp_path), write_receipt=False, offline=True)
         item, = payload["untracked_diff_coverage"]
-        assert 'diff --git "a/fixture caf\u00e9.txt" "b/fixture caf\u00e9.txt"' in build_untracked_file_diff(str(tmp_path))
+        coverage = []
+        diff = build_untracked_file_diff(str(tmp_path), coverage=coverage)
+        assert 'diff --git "a/fixture caf\u00e9.txt" "b/fixture caf\u00e9.txt"' in diff
+        entry, = coverage
+        with pytest.raises(FrozenInstanceError):
+            entry.truncated = False
         assert item["path"] == "fixture caf\u00e9.txt"
         assert payload["files_count"] == 1
         assert item["total_bytes"] == size

@@ -126,7 +126,7 @@ class UntrackedFileDiffDTO:
     truncated: bool
 
 
-@dataclass
+@dataclass(frozen=True)
 class _UntrackedDiffCoverage:
     rel_path: str
     truncated: bool
