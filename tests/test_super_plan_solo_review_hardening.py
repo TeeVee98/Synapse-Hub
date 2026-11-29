@@ -770,3 +770,33 @@ def test_m2_cli_preserves_last_quoted_argument(tmp_path):
     assert dag.nodes["M1"].pass_gate == command
     report = dag.run_dag_live(enforce_scope_guard=False)
     assert dag.nodes["M1"].status.value == "SUCCESS", report
+
+
+def test_windows_scaffold_positive_negative_boundary_cli(monkeypatch, tmp_path):
+    """Windows uses its Python launcher for compile, pytest, and skill gates."""
+    from shlex import split
+    from types import SimpleNamespace
+
+    from tools.design import super_plan_engine as planner
+
+    monkeypatch.setattr(planner, "os", SimpleNamespace(name="nt", path=os.path))
+    validator = tmp_path / "tools/lint/validate_skills_schema.py"
+    validator.parent.mkdir(parents=True)
+    validator.touch()
+    root = str(tmp_path)
+
+    assert split(planner._scaffold_pass_gate([r"source dir\module.py"], root)) == [
+        "python", "-m", "py_compile", "source dir/module.py", "-q",
+    ]
+    assert split(planner._scaffold_pass_gate([r"tests\test_example.py"], root)) == [
+        "python", "-m", "pytest", "tests/test_example.py", "-q",
+    ]
+    assert split(planner._scaffold_pass_gate([r"skill dir\sample\SKILL.md"], root)) == [
+        "python", "tools/lint/validate_skills_schema.py", "--skills-dir", "skill dir", "--json",
+    ]
+
+    validator.unlink()
+    assert planner._scaffold_pass_gate([r"skill dir\sample\SKILL.md"], root) == "<<FILL:verification_command>>"
+    assert planner._scaffold_pass_gate(["artifact.bin"], root) == "<<FILL:verification_command>>"
+    monkeypatch.setattr(planner, "os", SimpleNamespace(name="posix", path=os.path))
+    assert split(planner._scaffold_pass_gate(["tests/test_example.py"], root))[0] == "python3"

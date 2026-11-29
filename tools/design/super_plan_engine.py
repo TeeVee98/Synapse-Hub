@@ -1510,20 +1510,20 @@ def _is_test_target(path: str) -> bool:
 
 
 def _scaffold_pass_gate(paths: List[str], repo_root: str) -> str:
-    # Use one portable command format for the gate and its executor.
-    if os.name == 'nt':
+    python = "python" if os.name == "nt" else "python3"
+    if os.name == "nt":
         paths = [path.replace("\\", "/") for path in paths]
     if all(path.lower().endswith(".py") for path in paths):
         tests = [path for path in paths if _is_test_target(path)]
         module = "pytest" if tests else "py_compile"
         targets = " ".join(shlex.quote(path) for path in tests or paths)
-        return f"python3 -m {module} {targets} -q"
+        return f"{python} -m {module} {targets} -q"
 
     if len(paths) == 1 and os.path.basename(paths[0]) == "SKILL.md":
         validator = "tools/lint/validate_skills_schema.py"
         if os.path.isfile(os.path.join(repo_root, validator)):
             skill_dir = os.path.dirname(os.path.dirname(paths[0])) or "."
-            return f"python3 {validator} --skills-dir {shlex.quote(skill_dir)} --json"
+            return f"{python} {validator} --skills-dir {shlex.quote(skill_dir)} --json"
 
     return "<<FILL:verification_command>>"
 
