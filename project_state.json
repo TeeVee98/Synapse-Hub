@@ -47,5 +47,120 @@
     "state_anchor_version": "1.1.0",
     "rolling_window_limit": 8,
     "machine_legible": true
-  }
+  },
+  "plan_calibration_history": [
+    {
+      "accuracy_score": 1.0,
+      "drift_ratio": 0.0,
+      "semantic_accuracy_score": 1.0,
+      "semantic_drift_ratio": 0.0,
+      "calibrated_at": "2026-11-29T17:27:11.920628"
+    }
+  ],
+  "plan_calibration": {
+    "last_accuracy_score": 1.0,
+    "last_drift_ratio": 0.0,
+    "semantic_accuracy_score": 1.0,
+    "semantic_drift_ratio": 0.0,
+    "composite_accuracy_score": 1.0,
+    "composite_drift_ratio": 0.0,
+    "unplanned_files": [],
+    "drifted_symbols": [],
+    "milestone_drift": {
+      "M1": {
+        "declared_files": [
+          "tools/orchestration/workflow_cli.py",
+          "tests/test_workflow_cli_commands.py"
+        ],
+        "touched_files": [
+          "tools/orchestration/workflow_cli.py",
+          "tests/test_workflow_cli_commands.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M2": {
+        "declared_files": [
+          "tools/orchestration/plan_dag_bridge.py",
+          "tests/test_plan_dag_solo_bridge.py"
+        ],
+        "touched_files": [
+          "tools/orchestration/plan_dag_bridge.py",
+          "tests/test_plan_dag_solo_bridge.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M3": {
+        "declared_files": [
+          "tools/orchestration/senior_code_review.py",
+          "tests/test_senior_code_review.py"
+        ],
+        "touched_files": [
+          "tools/orchestration/senior_code_review.py",
+          "tests/test_senior_code_review.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M4": {
+        "declared_files": [
+          "tools/orchestration/workflow_cli.py",
+          "tools/lint/flaky_detector.py",
+          "tests/test_workflow_cli_commands.py"
+        ],
+        "touched_files": [
+          "tools/orchestration/workflow_cli.py",
+          "tools/lint/flaky_detector.py",
+          "tests/test_workflow_cli_commands.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M5": {
+        "declared_files": [
+          "tools/orchestration/workflow_cli.py",
+          "tests/test_workflow_cli_commands.py"
+        ],
+        "touched_files": [
+          "tools/orchestration/workflow_cli.py",
+          "tests/test_workflow_cli_commands.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M6": {
+        "declared_files": [
+          "tools/design/super_plan_engine.py",
+          "tests/test_super_plan_solo_review_hardening.py"
+        ],
+        "touched_files": [
+          "tools/design/super_plan_engine.py",
+          "tests/test_super_plan_solo_review_hardening.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M7": {
+        "declared_files": [
+          ".agent/skills/review/SKILL.md",
+          ".agent/skills/ship/SKILL.md",
+          "tests/test_workflow_lifecycle_commands.py"
+        ],
+        "touched_files": [
+          ".agent/skills/review/SKILL.md",
+          ".agent/skills/ship/SKILL.md",
+          "tests/test_workflow_lifecycle_commands.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M8": {
+        "declared_files": [
+          "tests/test_workflow_lifecycle_commands.py",
+          "docs/adr/ADR-0041-seven-workflow-handoffs.md",
+          "docs/adr/README.md"
+        ],
+        "touched_files": [
+          "tests/test_workflow_lifecycle_commands.py"
+        ],
+        "touched_ratio": 0.333
+      }
+    },
+    "last_calibrated_at": "2026-11-29T17:27:11.920635"
+  },
+  "coupling_memory": {}
 }
