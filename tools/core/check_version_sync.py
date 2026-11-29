@@ -321,13 +321,14 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
 
 
 from skill_canonical_digest import (
+    TOTAL_REGISTERED_SKILLS,
     validate_lockfile_integrity,
     update_skills_lockfile,
 )
 
 
 def check_docs_as_code(repo_root: str) -> Tuple[bool, List[str]]:
-    """Verifies Docs-as-Code consistency: skill count (57) and tool catalog count (166)."""
+    """Verifies Docs-as-Code consistency: registered skill count and tool catalog count (166)."""
     violations = []
 
     # 1. Skills count in skills_manifest.json and skills_index.json
@@ -337,8 +338,8 @@ def check_docs_as_code(repo_root: str) -> Tuple[bool, List[str]]:
             try:
                 with open(p, "r", encoding="utf-8") as f:
                     cnt = len(json.load(f).get("skills", []))
-                    if cnt != 57:
-                        violations.append(f"{cand} declared {cnt} skills (expected 57)")
+                    if cnt != TOTAL_REGISTERED_SKILLS:
+                        violations.append(f"{cand} declared {cnt} skills (expected {TOTAL_REGISTERED_SKILLS})")
             except Exception as e:
                 violations.append(f"Error reading {cand}: {e}")
 
@@ -362,8 +363,8 @@ def check_docs_as_code(repo_root: str) -> Tuple[bool, List[str]]:
             try:
                 with open(rpath, "r", encoding="utf-8") as f:
                     content = f.read()
-                    if "57" not in content or "166" not in content:
-                        violations.append(f"{rname} scale declaration does not match 57 skills and 166 tools")
+                    if not re.search(rf"\b{TOTAL_REGISTERED_SKILLS}\s+(?:Standardized QA Skills|Kỹ năng QA)\b", content, re.I) or "166" not in content:
+                        violations.append(f"{rname} scale declaration does not match {TOTAL_REGISTERED_SKILLS} skills and 166 tools")
             except Exception as e:
                 violations.append(f"Error reading {rname}: {e}")
 
@@ -400,7 +401,7 @@ def check_sync(repo_root: str, expected_version: Optional[str] = None) -> Tuple[
     if not lock_ok:
         return False, versions, f"Lockfile integrity verification failed: {lock_msg}"
 
-    # Enforce Docs-as-Code inventory parity (57 skills, 166 tools)
+    # Enforce Docs-as-Code inventory parity for skills and tools
     docs_ok, docs_viols = check_docs_as_code(repo_root)
     if not docs_ok:
         return False, versions, f"Docs-as-code parity failed: {'; '.join(docs_viols)}"
@@ -462,7 +463,7 @@ def main() -> int:
 
     docs_ok, docs_viols = check_docs_as_code(args.repo_root)
     docs_status = "[MATCH]" if docs_ok else "[MISMATCH]"
-    docs_msg = "57 Skills, 166 Tools inventory verified across manifests & README" if docs_ok else "; ".join(docs_viols)
+    docs_msg = f"{TOTAL_REGISTERED_SKILLS} Skills, 166 Tools inventory verified across manifests & README" if docs_ok else "; ".join(docs_viols)
     print(f"  {docs_status:<11} {'Docs-as-Code Parity':<26} -> {docs_msg}")
     if not docs_ok:
         all_matched = False
