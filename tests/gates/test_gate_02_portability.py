@@ -50,16 +50,21 @@ class TestGate02Portability(unittest.TestCase):
         self.assertFalse(gate_2_path_portability(self.temp_dir, mode="TARGET"))
 
 
-    def test_worktree_metadata_and_source_paths(self):
+    def test_review_receipt_metadata_and_source_paths(self):
         local = "/" + "home" + "/developer/repo"
-        for name in (".git", "decisions.tsv"):
-            with open(os.path.join(self.temp_dir, name), "w", encoding="utf-8") as stream:
-                stream.write(local)
+        header = "ts\tphase\tdecision\twhy\tevidence\tresult\n"
+        row = f"now\tREVIEW\tverified\tpost-code audit\t{local}/reports/code_review_receipt.json\tPASS\n"
+        log = os.path.join(self.temp_dir, "decisions.tsv")
+        with open(log, "w", encoding="utf-8") as stream:
+            stream.write(header + row)
         self.assertTrue(gate_2_path_portability(self.temp_dir))
-        nested = os.path.join(self.temp_dir, "fixtures")
-        os.mkdir(nested)
-        with open(os.path.join(nested, "decisions.tsv"), "w", encoding="utf-8") as stream:
-            stream.write(local)
+        with open(log, "a", encoding="utf-8") as stream:
+            stream.write(row.replace("post-code audit", local))
+        self.assertFalse(gate_2_path_portability(self.temp_dir))
+
+    def test_invalid_git_pointer_is_still_scanned(self):
+        with open(os.path.join(self.temp_dir, ".git"), "w", encoding="utf-8") as stream:
+            stream.write("gitdir: /" + "home/developer/stale")
         self.assertFalse(gate_2_path_portability(self.temp_dir))
 
 
