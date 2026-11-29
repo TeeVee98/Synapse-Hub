@@ -115,7 +115,7 @@ def test_wheel_smoke_in_isolated_environment():
                 f"stdout: {run_res.stdout}\nstderr: {run_res.stderr}"
             )
             assert "Agent-QA Hub CLI v" in run_res.stdout
-            assert "Catalog: 57 Standardized Skills" in run_res.stdout
+            assert "Catalog: 58 Standardized Skills" in run_res.stdout
             assert "Thế Vị (@TeeVee98)" in run_res.stdout
 
             # 4. Execute `tools.cli:main skills --list-profiles`
@@ -268,7 +268,7 @@ def test_manifest_fallback_resolution_and_error_handling():
     resolved = skill_profiles.resolve_manifest_path(REPO_ROOT)
     assert resolved is not None and os.path.isfile(resolved)
     mf = skill_profiles.load_manifest(resolved)
-    assert mf.get("totalSkills") == 57
+    assert mf.get("totalSkills") == 58
 
     # 2. In a directory with no manifest, raises FileNotFoundError with clear actionable instructions
     with tempfile.TemporaryDirectory() as empty_dir:
@@ -312,12 +312,13 @@ def _pack_npm_tarball(pack_dir: str) -> str:
 
 
 def test_npm_tarball_installs_catalog_and_workflow_skills_clean_client():
-    """Positive: Packed npm .tgz ships .agent/skills & .claude/commands and installs all 57+7 skills."""
+    """Positive: Packed npm .tgz ships .agent/skills & .claude/commands and installs all 58+7 skills."""
     npm_bin = _resolve_npm_bin()
     with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
         tarball = _pack_npm_tarball(pack_dir)
         with tarfile.open(tarball, "r:gz") as tf:
             names = set(tf.getnames())
+            assert "package/commands/synapse-gain.toml" in names
         for wf in ("solo", "review", "super-plan", "debug", "manual", "ship", "teamwork"):
             assert f"package/.agent/skills/{wf}/SKILL.md" in names, f"Missing workflow skill {wf} in tarball"
             assert f"package/.claude/commands/{wf}.md" in names, f"Missing Claude command {wf} in tarball"
@@ -400,6 +401,7 @@ def test_npm_manifest_and_publish_workflow_tarball_contract():
     with open(os.path.join(REPO_ROOT, "package.json"), "r", encoding="utf-8") as pkg_fp:
         pkg = json.load(pkg_fp)
     files_list = pkg.get("files", [])
+    assert "commands" in files_list
     assert any(p in files_list for p in (".agent", ".agent/skills")), "package.json missing .agent/skills"
     assert any(p in files_list for p in (".claude", ".claude/commands")), "package.json missing .claude/commands"
 
