@@ -145,10 +145,18 @@ class ReportClaimVerificationDTO:
     discrepancies: Tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class DiffCoverageEntry:
+    path: str
+    status: str
+    previous_path: Optional[str] = None
+
+
 def build_untracked_file_diff(
     repo_dir: str,
     max_bytes: int = 262144,
     coverage: Optional[List[_UntrackedDiffCoverage]] = None,
+    dispositions: Optional[List[DiffCoverageEntry]] = None,
 ) -> str:
     """Synthesizes unified diff chunks for untracked non-ignored files in a git repo."""
     try:
@@ -161,25 +169,42 @@ def build_untracked_file_diff(
             errors="ignore",
             timeout=10.0,
         )
-    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+    except (OSError, subprocess.SubprocessError) as exc:
+        if dispositions is not None:
+            raise RuntimeError("Cannot enumerate untracked review paths") from exc
         return ""
-    if ls_res.returncode != 0 or not ls_res.stdout.strip():
+    if ls_res.returncode != 0:
+        if dispositions is not None:
+            raise RuntimeError("Cannot enumerate untracked review paths")
         return ""
 
     chunks: List[str] = []
     for rel in ls_res.stdout.split("\x00"):
-        if not rel or rel.startswith(_SKIP_UNTRACKED_PREFIXES):
+        if not rel:
             continue
         abs_p = os.path.join(repo_dir, rel)
-        if not os.path.isfile(abs_p):
-            continue
-        try:
-            with open(abs_p, "rb") as fh:
-                total_bytes = os.fstat(fh.fileno()).st_size
-                raw_bytes = fh.read(max_bytes)
-        except OSError:
-            continue
-        if b"\x00" in raw_bytes[:8192]:
+        status = "REVIEWED"
+        if rel.startswith(_SKIP_UNTRACKED_PREFIXES):
+            status = "EXCLUDED_BY_SCOPE"
+        elif os.path.islink(abs_p) or (os.path.exists(abs_p) and not os.path.isfile(abs_p)):
+            status = "UNREADABLE"
+        else:
+            try:
+                with open(abs_p, "rb") as fh:
+                    total_bytes = os.fstat(fh.fileno()).st_size
+                    raw_bytes = fh.read(max_bytes)
+            except FileNotFoundError:
+                status = "VANISHED"
+            except OSError:
+                status = "UNREADABLE"
+            else:
+                if b"\x00" in raw_bytes[:8192]:
+                    status = "BINARY"
+                elif len(raw_bytes) < total_bytes:
+                    status = "PARTIAL"
+        if dispositions is not None:
+            dispositions.append(DiffCoverageEntry(rel, status))
+        if status not in ("REVIEWED", "PARTIAL"):
             continue
         text = raw_bytes.decode("utf-8", errors="replace")
         lines = text.splitlines()
@@ -208,11 +233,47 @@ def build_untracked_file_diff(
     return "".join(chunks)
 
 
+def _tracked_diff_coverage(repo_dir: str, args: List[str]) -> List[DiffCoverageEntry]:
+    def fields(flag: str) -> List[str]:
+        return subprocess.check_output(
+            ["git", "diff", flag, "-z", *args], cwd=repo_dir,
+            encoding="utf-8", errors="replace", timeout=30,
+        ).split("\x00")
+
+    binary = set()
+    stats = iter(fields("--numstat"))
+    for item in stats:
+        if not item:
+            continue
+        added, removed, path = item.split("\t", 2)
+        if not path:
+            next(stats)
+            path = next(stats)
+        if added == removed == "-":
+            binary.add(path)
+
+    coverage = []
+    paths = iter(fields("--name-status"))
+    for code in paths:
+        if not code:
+            continue
+        path = next(paths)
+        previous_path = None
+        if code.startswith(("R", "C")):
+            previous_path, path = path, next(paths)
+        status = "BINARY" if path in binary else {
+            "D": "DELETED", "R": "RENAMED", "C": "COPIED",
+        }.get(code[0], "REVIEWED")
+        coverage.append(DiffCoverageEntry(path, status, previous_path))
+    return coverage
+
+
 def get_git_diff(
     repo_dir: str,
     target: str = "uncommitted",
     *,
     untracked_coverage: Optional[List[_UntrackedDiffCoverage]] = None,
+    dispositions: Optional[List[DiffCoverageEntry]] = None,
 ) -> str:
     """Retrieves git diff based on target: uncommitted (HEAD + untracked), staged, or branch/ref."""
     cmd = ["git", "diff", "HEAD"]
@@ -255,8 +316,10 @@ def get_git_diff(
             sys.stderr.write(f"[SENIOR-REVIEW] Error running git diff: {err_msg}\n")
             raise RuntimeError(f"git diff failed: {err_msg}")
         diff_out = res.stdout
+        if dispositions is not None:
+            dispositions.extend(_tracked_diff_coverage(repo_dir, cmd[2:]))
         if target == "uncommitted":
-            untracked_diff = build_untracked_file_diff(repo_dir, coverage=untracked_coverage)
+            untracked_diff = build_untracked_file_diff(repo_dir, coverage=untracked_coverage, dispositions=dispositions)
             if untracked_diff:
                 if diff_out and not diff_out.endswith("\n"):
                     diff_out += "\n"
@@ -1642,7 +1705,10 @@ def evaluate_review(
     effective_profile = detect_plan_profile(plan_text, explicit_profile=profile)
 
     untracked_coverage: List[_UntrackedDiffCoverage] = []
-    diff_text = get_git_diff(repo_dir, target, untracked_coverage=untracked_coverage)
+    dispositions: List[DiffCoverageEntry] = []
+    diff_text = get_git_diff(
+        repo_dir, target, untracked_coverage=untracked_coverage, dispositions=dispositions,
+    )
 
     files = parse_diff(diff_text)
     diff_findings, lines_cuttable = analyze_diff(files, repo_dir)
@@ -1656,6 +1722,16 @@ def evaluate_review(
                 problem="The remaining text was outside the review scope.",
                 fix="Stage the file and rerun review on a scope that covers its full diff.",
                 if_skipped="Approval would cover text that the reviewer did not inspect.",
+            ))
+    for item in dispositions:
+        if item.status in {"BINARY", "VANISHED", "UNREADABLE"}:
+            findings.append(Finding(
+                severity="Must fix", title=f"Review coverage incomplete: {item.status}",
+                file_path=item.path, line_no=1,
+                what_is="Git lists the path in the review scope.",
+                problem="Its content could not be verified by the text review.",
+                fix="Restore readable review evidence or submit the binary in a dedicated reviewed change.",
+                if_skipped="Approval would cover content without review evidence.",
             ))
     diff_audit = audit_diff_bloat(repo_dir, target=target)
     bloat_violations = diff_audit["diff_bloat_violations"]
@@ -1901,6 +1977,7 @@ def evaluate_review(
 
     payload: Dict[str, Any] = {
         "target": target,
+        "diff_coverage": [asdict(item) for item in dispositions],
         "untracked_diff_coverage": [
             {
                 "path": item.rel_path,

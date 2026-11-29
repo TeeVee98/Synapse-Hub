@@ -1117,6 +1117,8 @@ def test_review_untracked_coverage_at_byte_boundary(tmp_path):
         assert item["total_bytes"] == size
         assert item["reviewed_bytes"] == min(size, 262144)
         assert item["truncated"] is (size > 262144)
+        disposition, = payload["diff_coverage"]
+        assert disposition["status"] == ("PARTIAL" if size > 262144 else "REVIEWED")
         if size > 262144:
             assert rc == 1
             assert payload["verdict"] == "CHANGES_REQUESTED"
@@ -1128,5 +1130,54 @@ def test_review_untracked_coverage_at_byte_boundary(tmp_path):
 
     path.write_bytes(b"\x00\xff")
     rc, payload, _, _ = evaluate_review(str(tmp_path), write_receipt=False, offline=True)
-    assert rc == 0
+    assert rc == 1
     assert payload["untracked_diff_coverage"] == []
+
+
+def test_m4_reports_unreadable_untracked_and_tracked_binary(tmp_path, monkeypatch):
+    import subprocess
+    import builtins
+
+    from tools.orchestration import senior_code_review as review
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(tmp_path), *args], capture_output=True, check=True)
+
+    git("init", "-q")
+    git("-c", "user.email=qa@example.test", "-c", "user.name=QA", "commit", "--allow-empty", "-qm", "base")
+    (tmp_path / "locked.txt").write_text("unreadable fixture", encoding="utf-8")
+    (tmp_path / "asset.bin").write_bytes(b"\x00\x01")
+    git("add", "asset.bin")
+    real_open = builtins.open
+
+    def open_fixture(path, *args, **kwargs):
+        if os.fspath(path) == str(tmp_path / "locked.txt"):
+            raise PermissionError("fixture denied access")
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(review, "open", open_fixture, raising=False)
+    rc, result, _, _ = review.evaluate_review(str(tmp_path), write_receipt=False, offline=True)
+    assert rc == 1
+    statuses = {item["path"]: item["status"] for item in result["diff_coverage"]}
+    assert statuses == {"asset.bin": "BINARY", "locked.txt": "UNREADABLE"}
+
+
+
+def test_m4_staged_rename_keeps_both_paths(tmp_path):
+    import subprocess
+
+    from tools.orchestration.senior_code_review import get_git_diff
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(tmp_path), *args], capture_output=True, check=True)
+
+    git("init", "-q")
+    (tmp_path / "first.txt").write_text("rename fixture", encoding="utf-8")
+    git("add", "first.txt")
+    git("-c", "user.email=qa@example.test", "-c", "user.name=QA", "commit", "-qm", "base")
+    git("mv", "first.txt", "second.txt")
+    coverage = []
+    get_git_diff(str(tmp_path), "staged", dispositions=coverage)
+    entry, = coverage
+    assert entry.status == "RENAMED"
+    assert (entry.previous_path, entry.path) == ("first.txt", "second.txt")
