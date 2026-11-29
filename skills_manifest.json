@@ -267,12 +267,8 @@
     },
     "full": {
       "name": "Complete Enterprise Hub",
-      "description": "All 57 skills enabled across context optimization, multi-agent swarms, performance, and architecture.",
-      "skills": [
-        "a",
-        "l",
-        "l"
-      ]
+      "description": "All 58 skills enabled across context optimization, multi-agent swarms, performance, and architecture.",
+      "skills": "all"
     },
     "playwright": {
       "name": "Playwright Framework Profile",
