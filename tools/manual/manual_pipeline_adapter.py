@@ -622,7 +622,7 @@ def _length_boundary_inputs(rule: str) -> Set[int]:
     return lower | upper
 
 
-def _matches_length_boundary(row: Dict[str, str], candidates: Set[int]) -> bool:
+def _matches_length_boundary(row: Dict[str, str], candidates: Optional[Set[int]]) -> bool:
     if not candidates:
         return True
     observed = {int(value) for value in _OBSERVED_LENGTH.findall(row.get("observed_input", ""))}
@@ -654,22 +654,23 @@ def _execute_spec_mutation_audit(
     evidence: Dict[str, Tuple[str, ...]] = {}
 
     for mutant_id, req_id, required_tokens in mutants:
+        is_boundary = mutant_id.startswith("M_BOUNDARY_INVERT")
+        length_inputs = length_boundaries.get(req_id) if is_boundary else None
+        outcome_tokens = (
+            (*required_tokens, "429", "locked", "het han", "khoa tai khoan")
+            if is_boundary else required_tokens
+        )
         witnesses = []
         for row in rows:
             oracle = row.get("expected", "").strip()
             if not oracle or any(vague in oracle for vague in _VAGUE_ORACLE_TOKENS):
                 continue
             if req_id:
-                if req_id not in _row_req_ids(row):
+                if req_id not in _row_req_ids(row) or not _matches_length_boundary(row, length_inputs):
                     continue
-                tokens = required_tokens
-                if mutant_id.startswith("M_BOUNDARY_INVERT"):
-                    if not _matches_length_boundary(row, length_boundaries.get(req_id, set())):
-                        continue
-                    tokens = (*tokens, "429", "locked", "het han", "khoa tai khoan")
                 detected = (
-                    any(token in oracle for token in tokens)
-                    if tokens else len(oracle) >= 15 or bool(re.search(r"\b[1-5]\d\d\b", oracle))
+                    any(token in oracle for token in outcome_tokens)
+                    if outcome_tokens else len(oracle) >= 15 or bool(re.search(r"\b[1-5]\d\d\b", oracle))
                 )
             else:
                 aliases = _field_aliases(required_tokens[0])
