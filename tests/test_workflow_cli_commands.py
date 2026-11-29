@@ -804,3 +804,83 @@ def test_m6_debug_recognizes_only_pytest_infrastructure_exit_codes():
     assert pytest_run_error("python3 -m unittest", 5) is None
     assert pytest_run_error("custom-runner", 5) is None
     assert pytest_run_error("", 5) is None
+
+
+def test_m9_teamwork_rejects_bad_manifest_and_provisioning_before_dispatch(tmp_path, monkeypatch):
+    from tools.orchestration.autogen_qa_broker import ActorQaBroker
+    from tools.orchestration.workflow_cli import run_teamwork_workflow
+    from tools.orchestration.worktree_manager import WorktreeManager
+
+    attempts = []
+    monkeypatch.setattr(WorktreeManager, "create_worktree", lambda *a: (attempts.append("create") or False, "fixture refusal"))
+    monkeypatch.setattr(ActorQaBroker, "dispatch_shards", lambda *a, **k: {"status": "PASS", "unexpected": True})
+
+    manifest = tmp_path / "shards.json"
+    for contents in ("{bad", "[]", '{"tests":"test.py"}'):
+        manifest.write_text(contents, encoding="utf-8")
+        result = run_teamwork_workflow(str(tmp_path), manifest_path="shards.json", worktree_branch="fixture")
+        assert not result["passed"]
+        assert result["dispatch_status"] == "NOT_DISPATCHED"
+        assert not attempts and not (tmp_path / ".synapse/actor_broker.db").exists()
+
+    manifest.write_text('["test_a.py", "test_b.py"]', encoding="utf-8")
+    result = run_teamwork_workflow(str(tmp_path), manifest_path="shards.json", worktree_branch="fixture")
+    assert not result["passed"]
+    assert result["dispatch_status"] == "NOT_DISPATCHED"
+    assert attempts == ["create"]
+    assert not (tmp_path / ".synapse/actor_broker.db").exists()
+
+
+def test_m9_teamwork_retries_do_not_duplicate_assignments(tmp_path):
+    from tools.orchestration.autogen_qa_broker import ActorQaBroker
+    from tools.orchestration.workflow_cli import run_teamwork_workflow
+
+    (tmp_path / "shards.json").write_text('["test_a.py", "test_b.py"]', encoding="utf-8")
+    first = run_teamwork_workflow(str(tmp_path), manifest_path="shards.json")
+    retry = run_teamwork_workflow(str(tmp_path), manifest_path="shards.json")
+    assert first["passed"] and retry["passed"]
+    assert first["shard_dispatch"]["run_id"] == retry["shard_dispatch"]["run_id"]
+    broker = ActorQaBroker(state_file=str(tmp_path / ".synapse/actor_broker.db"))
+    for worker in ("worker_1", "worker_2"):
+        messages = broker.fetch_messages(f"test-runner:{worker}", topic="ASSIGN_SHARD", mark_read=False)
+        assert len(messages) == 1
+        assert messages[0]["payload"]["run_id"] == first["shard_dispatch"]["run_id"]
+
+
+def test_m9_teamwork_manifest_variants_and_frozen_preflight_items(tmp_path):
+    from tools.orchestration.autogen_qa_broker import ActorQaBroker, read_shard_manifest
+    from tools.orchestration.workflow_cli import run_teamwork_workflow
+
+    manifest = tmp_path / "cases.json"
+    manifest.write_text('{"test_cases":[{"path":"sample.py","label":"case"}]}', encoding="utf-8")
+    items = read_shard_manifest(str(manifest))
+    assert items == [{"path": "sample.py", "label": "case"}]
+    first = run_teamwork_workflow(str(tmp_path), manifest_path=manifest.name, shard_count=0)
+    assert first["passed"] and first["shard_dispatch"]["shard_count"] == 1
+    manifest.write_text('{"tests":[{"label":"case","path":"sample.py"}]}', encoding="utf-8")
+    retry = run_teamwork_workflow(str(tmp_path), manifest_path=manifest.name, shard_count=0)
+    assert retry["shard_dispatch"]["run_id"] == first["shard_dispatch"]["run_id"]
+
+    broker = ActorQaBroker(state_file=str(tmp_path / "manual.db"))
+    manifest.write_text("invalid now", encoding="utf-8")
+    assert broker.dispatch_shards(str(manifest), shard_count=1, preflight_items=items)["status"] == "PASS"
+    assert broker.dispatch_shards(str(manifest), shard_count=1)["status"] == "FAIL"
+    assert broker.dispatch_shards(str(manifest), shard_count=1, allow_mock=True)["status"] == "PASS"
+
+
+def test_m9_teamwork_missing_manifest_and_changed_plan_identity(tmp_path):
+    from tools.orchestration.workflow_cli import run_teamwork_workflow
+
+    missing = run_teamwork_workflow(str(tmp_path), manifest_path="absent.json")
+    assert missing["passed"] is False
+    assert missing["dispatch_status"] == "NOT_DISPATCHED"
+
+    (tmp_path / "shards.json").write_text('["sample.py"]', encoding="utf-8")
+    plan = tmp_path / "parallel.md"
+    heading = "### Milestone 1 [PARALLEL_OK]\n- **Node ID:** `M1`\n"
+    plan.write_text(heading + "- **Write Set:** `['first.py']`\n", encoding="utf-8")
+    a = run_teamwork_workflow(str(tmp_path), plan_path=plan.name, manifest_path="shards.json")
+    plan.write_text(heading + "- **Write Set:** `['second.py']`\n", encoding="utf-8")
+    b = run_teamwork_workflow(str(tmp_path), plan_path=plan.name, manifest_path="shards.json")
+    assert a["passed"] and b["passed"]
+    assert a["shard_dispatch"]["run_id"] != b["shard_dispatch"]["run_id"]

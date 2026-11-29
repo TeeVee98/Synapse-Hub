@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import ast
 from contextlib import redirect_stdout
 from dataclasses import asdict
@@ -636,7 +637,7 @@ def run_teamwork_workflow(
 ) -> Dict[str, Any]:
     """Validates disjoint teamwork plans before side effects, provisions worktrees, and dispatches shards."""
     from tools.design.super_plan_engine import scaffold_super_plan
-    from tools.orchestration.autogen_qa_broker import ActorQaBroker
+    from tools.orchestration.autogen_qa_broker import ActorQaBroker, read_shard_manifest
     from tools.orchestration.worktree_manager import WorktreeManager
 
     abs_root = os.path.abspath(repo_root or ".")
@@ -648,6 +649,7 @@ def run_teamwork_workflow(
     }
     overall_passed = True
 
+    plan_digest = ''
     if plan_path:
         plan_abs = _resolve_repo_path(plan_path, abs_root)
         if not os.path.isfile(plan_abs):
@@ -665,6 +667,7 @@ def run_teamwork_workflow(
                 "passed": False,
                 "error": f"Teamwork plan unreadable: {exc}",
             }
+        plan_digest = hashlib.sha256(plan_text.encode('utf-8')).hexdigest()
         disjoint_ok, overlaps = _check_disjoint_parallel_write_sets(plan_text, repo_root=abs_root)
         payload["dag_partition"] = {"disjoint": disjoint_ok, "overlaps": overlaps}
         if not disjoint_ok:
@@ -673,8 +676,14 @@ def run_teamwork_workflow(
             return payload
 
     man_abs = _resolve_repo_path(manifest_path, abs_root) if manifest_path else None
-    if man_abs and not os.path.isfile(man_abs):
-        return {**payload, "passed": False, "error": f"Shard manifest not found: {man_abs}"}
+    items = None
+    if man_abs:
+        if not os.path.isfile(man_abs):
+            return {**payload, "passed": False, "error": f"Shard manifest not found: {man_abs}"}
+        try:
+            items = read_shard_manifest(man_abs)
+        except (OSError, ValueError) as exc:
+            return {**payload, "passed": False, "error": f"Invalid shard manifest: {exc}"}
 
     if task.strip():
         plan_md = scaffold_super_plan(
@@ -689,13 +698,17 @@ def run_teamwork_workflow(
         mgr = WorktreeManager(repo_root=abs_root)
         ok, wt_res = mgr.create_worktree(worktree_branch.strip())
         payload["worktree_created"] = {"ok": ok, "result": wt_res}
-        overall_passed = overall_passed and ok
+        if not ok:
+            return {**payload, 'passed': False, 'error': str(wt_res)}
 
     broker_state = os.path.join(abs_root, ".synapse", "actor_broker.db")
     broker = ActorQaBroker(state_file=broker_state)
 
     if man_abs:
-        shard_res = broker.dispatch_shards(man_abs, shard_count=max(1, int(shard_count)))
+        shard_res = broker.dispatch_shards(
+            man_abs, shard_count=max(1, int(shard_count)), preflight_items=items,
+            run_key=f"{plan_digest}:{worktree_branch.strip()}",
+        )
         payload["shard_dispatch"] = shard_res
         dispatched_ok = shard_res.get("status") == "PASS"
         payload["dispatch_status"] = "DISPATCHED" if dispatched_ok else "DISPATCH_FAILED"

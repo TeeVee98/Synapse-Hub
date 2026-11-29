@@ -36,6 +36,7 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 import os
 import sys
 import json
+import hashlib
 import time
 import uuid
 import sqlite3
@@ -172,6 +173,7 @@ class SQLiteStorageBackend(StorageBackend):
                 """
                 INSERT INTO messages (id, from_actor, to_actor, topic, payload, timestamp, created_at, read)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+                ON CONFLICT(id) DO NOTHING
                 """,
                 (msg_id, from_actor, to_actor, topic, payload_str, now_iso, now_epoch)
             )
@@ -563,6 +565,18 @@ class RedisStorageBackend(StorageBackend):
         }
 
 
+def read_shard_manifest(path: str) -> List[Any]:
+    """Loads an explicitly supplied manifest before any broker side effects."""
+    with open(path, encoding="utf-8") as manifest:
+        document = json.load(manifest)
+    items = document.get("tests") or document.get("test_cases") if isinstance(document, dict) else document
+    if not isinstance(items, list) or not items:
+        raise ValueError("Shard manifest must contain a nonempty list of test items")
+    if any(not (isinstance(item, str) and item.strip() or isinstance(item, dict) and item) for item in items):
+        raise ValueError("Shard manifest contains an invalid test item")
+    return items
+
+
 class ActorQaBroker:
     """
     Asynchronous Actor Message Broker & Sharding Dispatcher.
@@ -620,7 +634,7 @@ class ActorQaBroker:
             return self._bus_adapter.get_state()
         return self.backend.get_state()
 
-    def send_message(self, from_actor: str, to_actor: str, topic: str, payload: Any) -> Dict[str, Any]:
+    def send_message(self, from_actor: str, to_actor: str, topic: str, payload: Any, *, message_id: Optional[str] = None) -> Dict[str, Any]:
         """Sends a message to an actor's mailbox with atomic persistence."""
         if self._bus_adapter:
             return self._bus_adapter.send_message(from_actor, to_actor, topic, payload)
@@ -628,7 +642,7 @@ class ActorQaBroker:
         now_dt = datetime.now(timezone.utc)
         now_iso = now_dt.isoformat()
         now_epoch = now_dt.timestamp()
-        msg_id = f"msg_{uuid.uuid4().hex[:12]}"
+        msg_id = message_id or f"msg_{uuid.uuid4().hex[:12]}"
         payload_str = json.dumps(payload) if not isinstance(payload, str) else payload
 
         self.backend.save_message(msg_id, from_actor, to_actor, topic, payload_str, now_iso, now_epoch)
@@ -697,14 +711,8 @@ class ActorQaBroker:
         if not os.path.exists(resolved):
             return [], None
         try:
-            with open(resolved, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if isinstance(data, list):
-                return data, None
-            if isinstance(data, dict):
-                return list(data.get("tests") or data.get("test_cases") or []), None
-            return [], None
-        except Exception as e:
+            return read_shard_manifest(resolved), None
+        except (OSError, ValueError) as e:
             sys.stderr.write(f"Notice: Could not parse manifest ({e}).\n")
             if allow_mock:
                 return [], None
@@ -715,7 +723,8 @@ class ActorQaBroker:
             }
 
     def dispatch_shards(self, suite_manifest_path: str, shard_count: int = 4,
-                        worker_role: str = "test-runner", allow_mock: bool = False) -> Dict[str, Any]:
+                        worker_role: str = "test-runner", allow_mock: bool = False, *,
+                        preflight_items: Optional[List[Any]] = None, run_key: str = "") -> Dict[str, Any]:
         """Partitions test suite items across parallel worker actors.
         Fails closed if the manifest is missing unless allow_mock is explicitly True."""
         resolved = suite_manifest_path
@@ -725,8 +734,9 @@ class ActorQaBroker:
             if os.path.exists(cand):
                 resolved = cand
 
-        test_items, manifest_err = self._load_manifest_test_items(
-            resolved, suite_manifest_path, allow_mock
+        test_items, manifest_err = (
+            (preflight_items, None) if preflight_items is not None else
+            self._load_manifest_test_items(resolved, suite_manifest_path, allow_mock)
         )
         if manifest_err is not None:
             return manifest_err
@@ -748,18 +758,27 @@ class ActorQaBroker:
             worker_id = f"worker_{(idx % shard_count) + 1}"
             shards[worker_id].append(item)
 
+        run_id = hashlib.sha256(json.dumps(
+            [run_key, worker_role, shards], sort_keys=True,
+        ).encode()).hexdigest()
+
         # Notify workers via messages
         for worker_id, items in shards.items():
             self.send_message(
                 from_actor="orchestrator",
                 to_actor=f"{worker_role}:{worker_id}",
                 topic="ASSIGN_SHARD",
-                payload={"shard_id": worker_id, "test_count": len(items), "tests": items}
+                payload={
+                    "run_id": run_id, "shard_id": worker_id,
+                    "test_count": len(items), "tests": items,
+                },
+                message_id=f"assign-{run_id}-{worker_id}",
             )
 
         return {
             "status": "PASS",
             "dispatch_status": "DISPATCHED",
+            "run_id": run_id,
             "worker_completion_verified": False,
             "total_tests": len(test_items),
             "shard_count": shard_count,
