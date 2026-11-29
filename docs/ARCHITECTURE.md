@@ -17,7 +17,7 @@ Kho lưu trữ `Synapse Hub` hoạt động theo mô hình **Hub & Spoke**: tron
 ```mermaid
 flowchart TD
     subgraph Hub["Synapse Hub (Bộ Não Trung Tâm)"]
-        Catalog["57 Standardized Skills (.agents/skills)"]
+        Catalog["58 Standardized Skills (.agents/skills)"]
         Rules["Bộ Quy Tắc Cốt Lõi (.agents/rules)"]
         Tools["Bộ Công Cụ Python Zero-Token (tools/)"]
         Swarm["9 Subagent Chuyên Biệt (.agents/agents)"]
@@ -43,7 +43,7 @@ flowchart TD
 
 ## 2. 4 Phân Tầng Kỹ Năng Trong Hub (4-Tier Skill Stratification)
 
-57 kỹ năng QA trong Hub được phân chia thành 4 tầng rõ rệt:
+58 kỹ năng QA trong Hub được phân chia thành 4 tầng rõ rệt:
 
 
 ```mermaid

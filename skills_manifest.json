@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "Synapse-Hub",
   "version": "5.0.0",
-  "description": "Unified Catalog of 57 Skills across 11 Domain Packages for Enterprise QA AI Agents.",
-  "totalSkills": 57,
+  "description": "Unified Catalog of 58 Skills across 11 Domain Packages for Enterprise QA AI Agents.",
+  "totalSkills": 58,
   "domains": {
     "01-web-automation": {
       "id": "01-web-automation",
@@ -39,7 +39,8 @@
       "skills": [
         "api-spec-to-e2e-matrix",
         "api-network-mocking-interception",
-        "consumer-driven-contract-testing"
+        "consumer-driven-contract-testing",
+        "graphql-and-grpc-testing"
       ]
     },
     "04-performance-and-load": {
@@ -47,7 +48,8 @@
       "label": "Performance & Load",
       "skills": [
         "backend-load-and-stress-patterns",
-        "web-vitals-and-performance-profiler"
+        "web-vitals-and-performance-profiler",
+        "observability-and-chaos-qa"
       ]
     },
     "05-security-and-compliance": {
@@ -68,7 +70,6 @@
         "flaky-test-sentinel-and-quarantine",
         "agentless-qa-repair",
         "visual-regression-sentinel",
-        "antigravity-test-sentinel",
         "verification-before-completion",
         "systematic-debugging",
         "test-driven-development"
@@ -80,7 +81,8 @@
       "skills": [
         "db-state-verifier-and-seeder",
         "synthetic-test-data-generator",
-        "file-and-report-validator"
+        "file-and-report-validator",
+        "localization-and-i18n-qa"
       ]
     },
     "08-code-quality": {
@@ -90,11 +92,9 @@
         "senior-code-review",
         "code-refactoring-refactor-clean",
         "lean-code-ladder",
-        "surgical-coding-principles",
         "technical-debt-harvester",
         "repo-quality-audit",
-        "graphify-impact-analyzer",
-        "lean-impact-scoreboard"
+        "graphify-impact-analyzer"
       ]
     },
     "09-ci-and-devops": {
@@ -122,7 +122,8 @@
         "token-and-context-optimizer",
         "meta-prompt-crafter",
         "mipro-prompt-compiler",
-        "qa-aci-interface"
+        "qa-aci-interface",
+        "ai-rag-and-llm-eval"
       ]
     }
   },
@@ -139,14 +140,12 @@
         "failure-autopsy-and-healing",
         "e2e-testing-patterns",
         "auth-session-and-cookie-manager",
-        "antigravity-test-sentinel",
         "agentless-qa-repair",
         "flaky-test-sentinel-and-quarantine",
         "token-and-context-optimizer",
         "synthetic-test-data-generator",
         "web-agent-gym-benchmarking",
         "lam-script-generator",
-        "surgical-coding-principles",
         "bats-testing-patterns",
         "katalon-cli-runner",
         "mobile-appium-som",
@@ -160,7 +159,8 @@
         "github-actions-templates",
         "gitlab-ci-templates",
         "jenkins-pipeline-templates",
-        "mobile-maestro-detox-patterns"
+        "mobile-maestro-detox-patterns",
+        "localization-and-i18n-qa"
       ]
     },
     "perf-and-load": {
@@ -173,7 +173,9 @@
         "db-state-verifier-and-seeder",
         "agent-orchestration-multi-agent-optimize",
         "actor-qa-swarm",
-        "mipro-prompt-compiler"
+        "mipro-prompt-compiler",
+        "observability-and-chaos-qa",
+        "ai-rag-and-llm-eval"
       ]
     },
     "api-security": {
@@ -186,7 +188,8 @@
         "security-dast-sentinel",
         "skillspector-security-guard",
         "file-and-report-validator",
-        "db-state-verifier-and-seeder"
+        "db-state-verifier-and-seeder",
+        "graphql-and-grpc-testing"
       ]
     },
     "enterprise-rbt": {
@@ -204,7 +207,6 @@
         "senior-code-review",
         "technical-debt-harvester",
         "graphify-impact-analyzer",
-        "lean-impact-scoreboard",
         "persistent-planning-files",
         "meta-prompt-crafter",
         "manual-qa-and-rtm-bridge"
@@ -232,7 +234,6 @@
         "playwright-live-interaction",
         "self-healing-locator",
         "failure-autopsy-and-healing",
-        "antigravity-test-sentinel",
         "synthetic-test-data-generator",
         "flaky-test-sentinel-and-quarantine"
       ]
@@ -248,8 +249,7 @@
         "auth-session-and-cookie-manager",
         "visual-regression-sentinel",
         "wcag-audit-patterns",
-        "web-vitals-and-performance-profiler",
-        "antigravity-test-sentinel"
+        "web-vitals-and-performance-profiler"
       ]
     },
     "api-perf": {
@@ -268,7 +268,11 @@
     "full": {
       "name": "Complete Enterprise Hub",
       "description": "All 57 skills enabled across context optimization, multi-agent swarms, performance, and architecture.",
-      "skills": "all"
+      "skills": [
+        "a",
+        "l",
+        "l"
+      ]
     },
     "playwright": {
       "name": "Playwright Framework Profile",
@@ -279,7 +283,6 @@
         "playwright-live-interaction",
         "self-healing-locator",
         "failure-autopsy-and-healing",
-        "antigravity-test-sentinel",
         "e2e-testing-patterns",
         "visual-regression-sentinel",
         "auth-session-and-cookie-manager",
@@ -297,7 +300,6 @@
         "clean-pom-crafter",
         "self-healing-locator",
         "failure-autopsy-and-healing",
-        "antigravity-test-sentinel",
         "synthetic-test-data-generator",
         "api-spec-to-e2e-matrix",
         "api-network-mocking-interception",
@@ -314,7 +316,6 @@
         "e2e-testing-patterns",
         "self-healing-locator",
         "failure-autopsy-and-healing",
-        "antigravity-test-sentinel",
         "synthetic-test-data-generator",
         "api-network-mocking-interception",
         "visual-regression-sentinel"
@@ -330,7 +331,6 @@
         "lam-script-generator",
         "self-healing-locator",
         "failure-autopsy-and-healing",
-        "antigravity-test-sentinel",
         "synthetic-test-data-generator",
         "flaky-test-sentinel-and-quarantine"
       ]
@@ -702,24 +702,6 @@
       }
     },
     {
-      "id": "lean-impact-scoreboard",
-      "name": "Lean Impact Scoreboard",
-      "domain": "08-code-quality",
-      "category": "architecture_and_analysis",
-      "path": "skills/08-code-quality/lean-impact-scoreboard/SKILL.md",
-      "summary": "Display empirical impact scoreboards (code reduction, token savings, mutation rigor). Use when reviewing lean engineering benchmarks, token throughput, or reporting quality metrics.",
-      "version": "1.1.0",
-      "profiles": [
-        "full"
-      ],
-      "description": "Display empirical impact scoreboards (code reduction, token savings, mutation rigor). Use when reviewing lean engineering benchmarks, token throughput, or reporting quality metrics.",
-      "policies": {
-        "network": "none",
-        "shell": "read-only",
-        "filesystem": "read-only"
-      }
-    },
-    {
       "id": "security-dast-sentinel",
       "name": "Security DAST Sentinel",
       "domain": "05-security-and-compliance",
@@ -859,24 +841,6 @@
       "description": "Run pixel and layout shift visual regression checks with anti-flake masking. Use when comparing screenshots for visual regressions with anti-flake masking.",
       "policies": {
         "network": "localhost-only",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "antigravity-test-sentinel",
-      "name": "Antigravity Test Sentinel",
-      "domain": "06-healing-and-resilience",
-      "category": "verification_and_resilience",
-      "path": "skills/06-healing-and-resilience/antigravity-test-sentinel/SKILL.md",
-      "summary": "Enforce verification-first discipline: blocks task completion until tests and quality gates pass.",
-      "version": "2.0.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Enforce verification-first discipline: blocks task completion until tests and quality gates pass. Use when enforcing Definition-of-Done quality gates before completing a code or test task.",
-      "policies": {
-        "network": "none",
         "shell": "workspace-sandbox",
         "filesystem": "workspace-sandbox"
       }
@@ -1043,24 +1007,6 @@
         "network": "none",
         "shell": "workspace-sandbox",
         "filesystem": "read-only"
-      }
-    },
-    {
-      "id": "surgical-coding-principles",
-      "name": "Surgical Coding Principles",
-      "domain": "08-code-quality",
-      "category": "architecture_and_analysis",
-      "path": "skills/08-code-quality/surgical-coding-principles/SKILL.md",
-      "summary": "Enforce Think Before Coding, Simplicity First, Surgical Changes, and Goal-Driven Execution on every code change.",
-      "version": "1.0.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Enforce four behavioral principles (Think Before Coding, Simplicity First, Surgical Changes, Goal-Driven Execution) when writing or modifying test automation code. Use when implementing Page Classes, editing test scripts, or changing hub tools to prevent assumption drift and over-engineering.",
-      "policies": {
-        "network": "none",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
       }
     },
     {
@@ -1371,6 +1317,78 @@
       "description": "Manual QA execution standards (ISO/IEC/IEEE 29119-2/3), bug reporting standards, automation candidate selection (ISTQB CTAL-TAE v2.0), RTM traceability bridge, and release go/no-go gates. Use when executing manual QA, logging bugs, selecting automation candidates, or converting manual test cases to automation scripts with RTM tags.",
       "policies": {
         "network": "none",
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
+      }
+    },
+    {
+      "id": "observability-and-chaos-qa",
+      "name": "Observability and recovery under fault injection",
+      "domain": "04-performance-and-load",
+      "category": "verification_and_resilience",
+      "path": "skills/04-performance-and-load/observability-and-chaos-qa/SKILL.md",
+      "summary": "Verify telemetry correlation and recovery objectives",
+      "version": "1.0.0",
+      "profiles": [
+        "perf-and-load"
+      ],
+      "description": "Verify telemetry correlation and recovery objectives. Use when testing service signals, fault windows, alert delivery or recovery time.",
+      "policies": {
+        "network": "none",
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
+      }
+    },
+    {
+      "id": "ai-rag-and-llm-eval",
+      "name": "Evaluate retrieval and grounded answers",
+      "domain": "11-ai-and-prompting",
+      "category": "verification_and_resilience",
+      "path": "skills/11-ai-and-prompting/ai-rag-and-llm-eval/SKILL.md",
+      "summary": "Evaluate retrieval relevance and answer faithfulness against a frozen evidence set",
+      "version": "1.0.0",
+      "profiles": [
+        "perf-and-load"
+      ],
+      "description": "Evaluate retrieval relevance and answer faithfulness against a frozen evidence set. Use when comparing RAG responses, missing evidence or abstention behavior.",
+      "policies": {
+        "network": "none",
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
+      }
+    },
+    {
+      "id": "localization-and-i18n-qa",
+      "name": "Verify locale-specific presentation",
+      "domain": "07-data-and-state",
+      "category": "verification_and_resilience",
+      "path": "skills/07-data-and-state/localization-and-i18n-qa/SKILL.md",
+      "summary": "Check date, currency, layout expansion and locale fallback",
+      "version": "1.0.0",
+      "profiles": [
+        "core-web-qa"
+      ],
+      "description": "Check date, currency, layout expansion and locale fallback. Use when verifying internationalized UI and locale-dependent formatting.",
+      "policies": {
+        "network": "none",
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
+      }
+    },
+    {
+      "id": "graphql-and-grpc-testing",
+      "name": "GraphQL and gRPC contract verification",
+      "domain": "03-api-and-contracts",
+      "category": "verification_and_resilience",
+      "path": "skills/03-api-and-contracts/graphql-and-grpc-testing/SKILL.md",
+      "summary": "Verify GraphQL null propagation and protobuf compatibility",
+      "version": "1.0.0",
+      "profiles": [
+        "api-security"
+      ],
+      "description": "Verify GraphQL null propagation and protobuf compatibility. Use when checking typed query results, RPC deadlines, streaming termination or status codes.",
+      "policies": {
+        "network": "localhost-only",
         "shell": "workspace-sandbox",
         "filesystem": "workspace-sandbox"
       }
