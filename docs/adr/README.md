@@ -38,6 +38,7 @@
 | [ADR-0035-workflow-evidence-and-workspace-ownership.md](./ADR-0035-workflow-evidence-and-workspace-ownership.md) | Hardened 7-Workflow Gates, Workspace Ownership & Snapshot-Bound Evidence | Accepted (DoD Certified) | 2026-11-28 |
 | [ADR-0036-skill-truthfulness-and-usage-telemetry.md](./ADR-0036-skill-truthfulness-and-usage-telemetry.md) | Skill & Tool Output Truthfulness and Usage Telemetry Contracts | Accepted (DoD Certified) | 2026-11-29 |
 | [ADR-0037-wave3a-skill-cluster-consolidation-and-integrity.md](./ADR-0037-wave3a-skill-cluster-consolidation-and-integrity.md) | Wave 3A Skill Cluster Consolidation, Alias Retention, and Contract Integrity | Accepted (DoD Certified) | 2026-11-29 |
+| [ADR-0038-wave2-vietnamese-intent-and-bilingual-router-precision.md](./ADR-0038-wave2-vietnamese-intent-and-bilingual-router-precision.md) | Wave 2 Vietnamese Intent Detection, Bilingual Router Disambiguation, and Held-Out Evaluation | Accepted (DoD Certified) | 2026-11-29 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*
