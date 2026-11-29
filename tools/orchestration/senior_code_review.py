@@ -126,6 +126,14 @@ class UntrackedFileDiffDTO:
     truncated: bool
 
 
+@dataclass
+class _UntrackedDiffCoverage:
+    rel_path: str
+    truncated: bool
+    reviewed_bytes: int
+    total_bytes: int
+
+
 @dataclass(frozen=True)
 class ReportClaimVerificationDTO:
     """Factual claim-vs-disk verification summary for exported Markdown review reports."""
@@ -137,11 +145,15 @@ class ReportClaimVerificationDTO:
     discrepancies: Tuple[str, ...]
 
 
-def build_untracked_file_diff(repo_dir: str, max_bytes: int = 262144) -> str:
+def build_untracked_file_diff(
+    repo_dir: str,
+    max_bytes: int = 262144,
+    coverage: Optional[List[_UntrackedDiffCoverage]] = None,
+) -> str:
     """Synthesizes unified diff chunks for untracked non-ignored files in a git repo."""
     try:
         ls_res = subprocess.run(
-            ["git", "ls-files", "--others", "--exclude-standard"],
+            ["git", "ls-files", "-z", "--others", "--exclude-standard"],
             cwd=repo_dir,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -155,8 +167,7 @@ def build_untracked_file_diff(repo_dir: str, max_bytes: int = 262144) -> str:
         return ""
 
     chunks: List[str] = []
-    for raw_rel in ls_res.stdout.splitlines():
-        rel = raw_rel.strip().replace("\\", "/")
+    for rel in ls_res.stdout.split("\x00"):
         if not rel or rel.startswith(_SKIP_UNTRACKED_PREFIXES):
             continue
         abs_p = os.path.join(repo_dir, rel)
@@ -164,6 +175,7 @@ def build_untracked_file_diff(repo_dir: str, max_bytes: int = 262144) -> str:
             continue
         try:
             with open(abs_p, "rb") as fh:
+                total_bytes = os.fstat(fh.fileno()).st_size
                 raw_bytes = fh.read(max_bytes)
         except OSError:
             continue
@@ -171,13 +183,24 @@ def build_untracked_file_diff(repo_dir: str, max_bytes: int = 262144) -> str:
             continue
         text = raw_bytes.decode("utf-8", errors="replace")
         lines = text.splitlines()
+        if coverage is not None:
+            coverage.append(_UntrackedDiffCoverage(
+                rel_path=rel,
+                truncated=len(raw_bytes) < total_bytes,
+                reviewed_bytes=len(raw_bytes), total_bytes=total_bytes,
+            ))
         if not lines:
             continue
+        source = f"a/{rel}"
+        destination = f"b/{rel}"
+        if any(char.isspace() or char in ('"', "\\") for char in rel):
+            source = json.dumps(source, ensure_ascii=False)
+            destination = json.dumps(destination, ensure_ascii=False)
         header = (
-            f"diff --git a/{rel} b/{rel}\n"
+            f"diff --git {source} {destination}\n"
             "new file mode 100644\n"
             "--- /dev/null\n"
-            f"+++ b/{rel}\n"
+            f"+++ {destination}\n"
             f"@@ -0,0 +1,{len(lines)} @@\n"
         )
         body = "\n".join(f"+{ln}" for ln in lines)
@@ -185,7 +208,12 @@ def build_untracked_file_diff(repo_dir: str, max_bytes: int = 262144) -> str:
     return "".join(chunks)
 
 
-def get_git_diff(repo_dir: str, target: str = "uncommitted") -> str:
+def get_git_diff(
+    repo_dir: str,
+    target: str = "uncommitted",
+    *,
+    untracked_coverage: Optional[List[_UntrackedDiffCoverage]] = None,
+) -> str:
     """Retrieves git diff based on target: uncommitted (HEAD + untracked), staged, or branch/ref."""
     cmd = ["git", "diff", "HEAD"]
     if target == "staged":
@@ -228,7 +256,7 @@ def get_git_diff(repo_dir: str, target: str = "uncommitted") -> str:
             raise RuntimeError(f"git diff failed: {err_msg}")
         diff_out = res.stdout
         if target == "uncommitted":
-            untracked_diff = build_untracked_file_diff(repo_dir)
+            untracked_diff = build_untracked_file_diff(repo_dir, coverage=untracked_coverage)
             if untracked_diff:
                 if diff_out and not diff_out.endswith("\n"):
                     diff_out += "\n"
@@ -1613,11 +1641,22 @@ def evaluate_review(
             plan_text = open(rp_abs, "r", encoding="utf-8", errors="replace").read()
     effective_profile = detect_plan_profile(plan_text, explicit_profile=profile)
 
-    diff_text = get_git_diff(repo_dir, target)
+    untracked_coverage: List[_UntrackedDiffCoverage] = []
+    diff_text = get_git_diff(repo_dir, target, untracked_coverage=untracked_coverage)
 
     files = parse_diff(diff_text)
     diff_findings, lines_cuttable = analyze_diff(files, repo_dir)
     findings: List[Finding] = list(diff_findings)
+    for item in untracked_coverage:
+        if item.truncated:
+            findings.append(Finding(
+                severity="Must fix", title="Untracked diff truncated",
+                file_path=item.rel_path, line_no=1,
+                what_is=f"Reviewed {item.reviewed_bytes} of {item.total_bytes} bytes.",
+                problem="The remaining text was outside the review scope.",
+                fix="Stage the file and rerun review on a scope that covers its full diff.",
+                if_skipped="Approval would cover text that the reviewer did not inspect.",
+            ))
     diff_audit = audit_diff_bloat(repo_dir, target=target)
     bloat_violations = diff_audit["diff_bloat_violations"]
 
@@ -1781,6 +1820,13 @@ def evaluate_review(
         verdict=verdict,
         calibrated_review=calibrated_review,
     )
+    if untracked_coverage:
+        coverage_lines = [
+            f"- {item.rel_path!r}: {item.reviewed_bytes}/{item.total_bytes} bytes reviewed"
+            for item in untracked_coverage
+        ]
+        report_text += "\n\n## Untracked diff coverage\n\n" + "\n".join(coverage_lines)
+
     exported_md_path: Optional[str] = None
     if output_md and str(output_md).strip():
         out_path = Path(output_md)
@@ -1855,6 +1901,15 @@ def evaluate_review(
 
     payload: Dict[str, Any] = {
         "target": target,
+        "untracked_diff_coverage": [
+            {
+                "path": item.rel_path,
+                "reviewed_bytes": item.reviewed_bytes,
+                "total_bytes": item.total_bytes,
+                "truncated": item.truncated,
+            }
+            for item in untracked_coverage
+        ],
         "profile": effective_profile,
         "verdict": verdict,
         "passed": passed,

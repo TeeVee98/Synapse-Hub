@@ -1085,3 +1085,40 @@ diff --git a/tests/test_risky.py b/tests/test_risky.py
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_review_untracked_coverage_at_byte_boundary(tmp_path):
+    import subprocess
+
+    from tools.orchestration.senior_code_review import build_untracked_file_diff, evaluate_review
+
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(
+        ["git", "-C", str(tmp_path), "-c", "user.email=qa@example.test", "-c", "user.name=QA",
+         "commit", "--allow-empty", "-qm", "fixture"],
+        check=True,
+    )
+    path = tmp_path / "fixture caf\u00e9.txt"
+    for size in (262143, 262144, 262145):
+        path.write_bytes(b"#" * size)
+        rc, payload, markdown, _ = evaluate_review(str(tmp_path), write_receipt=False, offline=True)
+        item, = payload["untracked_diff_coverage"]
+        assert 'diff --git "a/fixture caf\u00e9.txt" "b/fixture caf\u00e9.txt"' in build_untracked_file_diff(str(tmp_path))
+        assert item["path"] == "fixture caf\u00e9.txt"
+        assert payload["files_count"] == 1
+        assert item["total_bytes"] == size
+        assert item["reviewed_bytes"] == min(size, 262144)
+        assert item["truncated"] is (size > 262144)
+        if size > 262144:
+            assert rc == 1
+            assert payload["verdict"] == "CHANGES_REQUESTED"
+            finding, = payload["findings"]
+            assert finding["line"] == 1
+            assert "Untracked diff truncated" in markdown
+        else:
+            assert rc == 0
+
+    path.write_bytes(b"\x00\xff")
+    rc, payload, _, _ = evaluate_review(str(tmp_path), write_receipt=False, offline=True)
+    assert rc == 0
+    assert payload["untracked_diff_coverage"] == []
