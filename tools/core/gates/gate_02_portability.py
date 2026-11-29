@@ -28,20 +28,57 @@ def _path_violations(rel_path: str, lines: Iterable[str]) -> List[Tuple[str, int
     ]
 
 
+_IGNORED_DIRS = {
+    ".git", ".gradle", "node_modules", "allure-results", "Screenshots",
+    "Reports", "reports", "TestReports", "testreports", "Libs", ".settings", "graphify-out",
+    "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".cache", "agent_qa.egg-info", "synapse_hub.egg-info",
+    "dist", "build", "claude-ecosystem-repos", "external_repos", "reference_repos", "teamwork", ".synapse", ".sandbox_snapshots"
+}
+_IGNORED_FILES = {
+    ".project", ".classpath", ".DS_Store", "memory_cache.db",
+    "verify_all.py", "git_pre_commit_guard.py", "agent_canary.py", "repo_map.txt", "repo_map.json",
+    "PROJECT_HEALTH_REPORT.md", "PROJECT_STATE.md", "AUDIT_REPORT.md"
+}
+
+
+_IGNORED_SUFFIXES = (
+    ".pyc", ".db", ".png", ".jpg", ".zip", ".tar", ".gz", ".xlsx", ".class",
+    ".prefs", ".synapse_mutator_bak", ".bak",
+)
+
+
+def _skip_directory(name: str) -> bool:
+    return name in _IGNORED_DIRS or name.endswith(".egg-info") or name.startswith(
+        ("synapse_hub-", "synapse-hub-", ".temp-"),
+    )
+
+
+def _walk_source_paths(repo_root: str) -> Iterable[str]:
+    for root, dirs, files in os.walk(repo_root):
+        dirs[:] = [directory for directory in dirs if not _skip_directory(directory)]
+        for filename in files:
+            yield os.path.relpath(os.path.join(root, filename), repo_root)
+
+
+def _scan_portability_path(repo_root: str, rel_path: str) -> List[Tuple[str, int, str]]:
+    parts = rel_path.replace(os.sep, "/").split("/")
+    if any(_skip_directory(part) for part in parts[:-1]):
+        return []
+    name = parts[-1]
+    if name in _IGNORED_FILES or name.startswith(".temp-") or name.endswith(_IGNORED_SUFFIXES):
+        return []
+    if any(token in rel_path for token in ("FINAL_REPORT.md", ".gitignore", ".coverage")):
+        return []
+    try:
+        with open(os.path.join(repo_root, *parts), "r", encoding="utf-8", errors="ignore") as file:
+            return _path_violations(rel_path, file)
+    except OSError:
+        return []
+
+
 def gate_2_path_portability(repo_root: str, mode: str = "AUTO", fast: bool = False) -> bool:
     """Gate 2: Scans for and rejects machine-specific absolute filepaths in code."""
     print("\n[GATE 2] Checking Path Portability (Zero absolute machine paths in repo sources)...")
-    ignored_dirs = {
-        ".git", ".gradle", "node_modules", "allure-results", "Screenshots",
-        "Reports", "reports", "TestReports", "testreports", "Libs", ".settings", "graphify-out",
-        "__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".cache", "agent_qa.egg-info", "synapse_hub.egg-info",
-        "dist", "build", "claude-ecosystem-repos", "external_repos", "reference_repos", "teamwork", ".synapse", ".sandbox_snapshots"
-    }
-    ignored_files = {
-        ".project", ".classpath", ".DS_Store", "memory_cache.db",
-        "verify_all.py", "git_pre_commit_guard.py", "agent_canary.py", "repo_map.txt", "repo_map.json",
-        "PROJECT_HEALTH_REPORT.md", "PROJECT_STATE.md", "AUDIT_REPORT.md"
-    }
     violations: List[Tuple[str, int, str]] = []
 
     git_pointer = False
@@ -55,62 +92,16 @@ def gate_2_path_portability(repo_root: str, mode: str = "AUTO", fast: bool = Fal
         except (OSError, subprocess.SubprocessError):
             git_pointer = False
 
-    files_to_check = None
-    if fast:
-        scoped = get_scoped_git_files(repo_root, staged_only=True)
-        if scoped is not None:
-            files_to_check = scoped
-            if not files_to_check:
-                print("[PASS] [FAST MODE] Zero staged/changed files detected. Gate 2 instant pass.")
-                return True
+    files_to_check = get_scoped_git_files(repo_root, staged_only=True) if fast else None
+    if files_to_check is not None and not files_to_check:
+        print("[PASS] [FAST MODE] Zero staged/changed files detected. Gate 2 instant pass.")
+        return True
 
-    if files_to_check is not None:
-        # Fast path: only iterate scoped git files (zero os.walk)
-        for rel_path in files_to_check:
-            parts = rel_path.split("/")
-            if any(p in ignored_dirs or p.endswith(".egg-info") or p.startswith(("synapse_hub-", "synapse-hub-", ".temp-")) for p in parts[:-1]):
-                continue
-            filename = parts[-1]
-            if filename.startswith(".temp-") or filename in ignored_files or filename.endswith(
-                (".pyc", ".db", ".png", ".jpg", ".zip", ".tar", ".gz", ".xlsx", ".class", ".prefs", ".synapse_mutator_bak", ".bak")
-            ):
-                continue
-            if "FINAL_REPORT.md" in rel_path or ".gitignore" in rel_path or ".coverage" in rel_path:
-                continue
-            full_path = os.path.join(repo_root, *parts)
-            if not os.path.isfile(full_path):
-                continue
-            try:
-                with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
-                    violations.extend(_path_violations(rel_path, fp))
-            except (OSError, PermissionError):
-                continue
-    else:
-        # Full scan via os.walk
-        for root, dirs, files in os.walk(repo_root):
-            dirs[:] = [d for d in dirs if d not in ignored_dirs and not d.endswith(".egg-info") and not d.startswith(("synapse_hub-", "synapse-hub-", ".temp-"))]
-            for f in files:
-                if f.startswith(".temp-") or f in ignored_files or f.endswith(
-                    (".pyc", ".db", ".png", ".jpg", ".zip", ".tar", ".gz", ".xlsx", ".class", ".prefs", ".synapse_mutator_bak", ".bak")
-                ):
-                    continue
-                full_path = os.path.join(root, f)
-                rel_path = os.path.relpath(full_path, repo_root)
-                if git_pointer and rel_path == ".git":
-                    continue
-
-                # Skip historical documentation, gitignore, or temporary coverage files
-                if "FINAL_REPORT.md" in rel_path or ".gitignore" in rel_path or ".coverage" in rel_path:
-                    continue
-
-                try:
-                    with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
-                        for line_no, line in enumerate(fp, 1):
-                            for pattern, desc in FORBIDDEN_PATH_PATTERNS:
-                                if pattern.search(line):
-                                    violations.append((rel_path, line_no, desc))
-                except (OSError, PermissionError):
-                    continue
+    candidates = files_to_check if files_to_check is not None else _walk_source_paths(repo_root)
+    for rel_path in candidates:
+        if git_pointer and rel_path == ".git":
+            continue
+        violations.extend(_scan_portability_path(repo_root, rel_path))
 
     if violations:
         print(f"[FAIL] {len(violations)} forbidden machine paths found:")

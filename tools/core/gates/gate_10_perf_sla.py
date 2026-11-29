@@ -77,6 +77,25 @@ def _http_summary_error(metrics, duration, sample_count, max_p99):
     return ""
 
 
+def _run_cpu_benchmark(repo_root):
+    try:
+        from tools.perf.benchmark_perf_runner import run_benchmark
+    except ImportError:
+        sys.path.insert(0, os.path.join(repo_root, "tools"))
+        from perf.benchmark_perf_runner import run_benchmark
+    return run_benchmark(iterations=50, output_dir=os.path.join(repo_root, "reports", "perf"))
+
+
+def _load_jtl_analyzer():
+    try:
+        from tools.perf.jtl_analyzer import parse_jtl, evaluate_sla, evaluate_tiered_sampler_sla
+    except ImportError:
+        if SCRIPT_DIR not in sys.path:
+            sys.path.insert(0, SCRIPT_DIR)
+        from jtl_analyzer import parse_jtl, evaluate_sla, evaluate_tiered_sampler_sla
+    return parse_jtl, evaluate_sla, evaluate_tiered_sampler_sla
+
+
 def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
     """Gate 10: Performance & SLA Sentinel: Ingests perf test results (.jtl, k6_summary.json) and enforces SLA thresholds."""
     print("\n[GATE 10] Running Performance & SLA Sentinel...")
@@ -231,13 +250,7 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
             trigger_reason = f"Stale artifact detected ({staleness_reason})" if is_stale else ("Fresh benchmark required" if require_fresh else "No existing perf run found")
             print(f"[GATE 10] [HUB CLI MICROBENCHMARK] {trigger_reason}. Triggering local CPU microbenchmark runner...")
             try:
-                try:
-                    from tools.perf.benchmark_perf_runner import run_benchmark
-                except ImportError:
-                    sys.path.insert(0, os.path.join(repo_root, "tools"))
-                    from perf.benchmark_perf_runner import run_benchmark
-                out_dir = os.path.join(repo_root, "reports", "perf")
-                bench_res = run_benchmark(iterations=50, output_dir=out_dir)
+                bench_res = _run_cpu_benchmark(repo_root)
                 jtl_candidates = [bench_res["jtl_file"]]
                 k6_candidates = [bench_res["k6_file"]]
                 meta = bench_res.get("metadata", {})
@@ -282,17 +295,11 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
             print(f"[FAIL] Gate 10 Performance Sentinel REJECTED: No active perf runs found in reports/perf/ for mode={effective_mode} (Fail-closed).")
             return False
 
-    parse_jtl = evaluate_sla = evaluate_tiered_sampler_sla = None
     if jtl_candidates:
         try:
-            try:
-                from tools.perf.jtl_analyzer import parse_jtl, evaluate_sla, evaluate_tiered_sampler_sla
-            except ImportError:
-                if SCRIPT_DIR not in sys.path:
-                    sys.path.insert(0, SCRIPT_DIR)
-                from jtl_analyzer import parse_jtl, evaluate_sla, evaluate_tiered_sampler_sla
-        except Exception as e:
-            print(f"[FAIL] Gate 10 Performance Sentinel REJECTED: jtl_analyzer unavailable ({e}) (Fail-closed).")
+            parse_jtl, evaluate_sla, evaluate_tiered_sampler_sla = _load_jtl_analyzer()
+        except ImportError as exc:
+            print(f"[FAIL] Gate 10 Performance Sentinel REJECTED: jtl_analyzer unavailable ({exc}) (Fail-closed).")
             return False
 
     all_passed = True
