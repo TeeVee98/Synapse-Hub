@@ -64,7 +64,7 @@ import sys
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Literal, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if hasattr(sys.stdout, "reconfigure"):
@@ -544,6 +544,15 @@ ALL_TEXT_PATTERN_GROUPS = [
 # Specialized Analyzers
 # ---------------------------------------------------------------------------
 
+@dataclass(frozen=True)
+class SkillSpectorScopeRuleDTO:
+    rule_id: Literal["AS3"]
+    allow_agent_workflow_rel_links: bool
+    disallow_peer_domain_snooping: bool = True
+
+
+AS3_SCOPE_RULE = SkillSpectorScopeRuleDTO(rule_id="AS3", allow_agent_workflow_rel_links=True)
+
 _WORKFLOW_LINK = re.compile(
     r"\[[^\]\n]+\]\((?P<path>(?:\.\.?/)*\.agent/(?P<peer>skills/[a-z0-9_-]+/SKILL\.md))\)"
 )
@@ -582,7 +591,7 @@ def scan_text_patterns(file_path: str, content: str) -> List[Finding]:
                 return idx
         return len(line_offsets)
 
-    workflow_links = _workflow_link_spans(file_path, content)
+    workflow_links = _workflow_link_spans(file_path, content) if AS3_SCOPE_RULE.allow_agent_workflow_rel_links else set()
     for category, pattern_group in ALL_TEXT_PATTERN_GROUPS:
         for regex, rule_id, severity, confidence in pattern_group:
             for match in regex.finditer(content):
@@ -591,7 +600,7 @@ def scan_text_patterns(file_path: str, content: str) -> List[Finding]:
                 if is_in_prohibition_context(content, start, end):
                     continue
 
-                if rule_id == "AS3" and match.span() in workflow_links:
+                if rule_id == AS3_SCOPE_RULE.rule_id and match.span() in workflow_links:
                     continue
 
                 # Rule AS3 tuning: allow workflow files (*.md in /workflows/) to orchestrate skills
