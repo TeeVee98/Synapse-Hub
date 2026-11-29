@@ -47,6 +47,8 @@ policies:
 
 ---
 
+For a DOM-less control, capture a marked screenshot with `tools/heal/visual_som_helper.py` and verify the target in the active Playwright page with `tools/heal/live_visual_healer.py`. Feed the failing selector, error and observed accessibility snapshot to `tools/heal/auto_heal_reflexion.py` and rerun the original assertion.
+
 ## 4. Verification Points & DoD
 
 1. The verified candidate matches exactly one element in the intended container and preserves its original role, name, and action outcome. Record any supported changes to the accessible name.
