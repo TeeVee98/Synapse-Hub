@@ -745,3 +745,28 @@ def test_scaffold_gate_cli_accepts_python_and_skill_paths_and_rejects_invalid_sk
 
     skill.write_text("invalid frontmatter\n", encoding="utf-8")
     assert execute(skill_gate).returncode == 1
+
+
+def test_m2_cli_preserves_last_quoted_argument(tmp_path):
+    from pathlib import Path
+    import shlex
+
+    from tools.design.dag_self_healer import parse_plan_to_dag
+
+    folder = tmp_path / "test dir"
+    folder.mkdir()
+    (folder / "value.txt").write_text("expected", encoding="utf-8")
+    runner = tmp_path / "gate.py"
+    runner.write_text(
+        'import sys\nfrom pathlib import Path\n'
+        'sys.exit(0 if Path(sys.argv[1]).read_text() == "expected" else 1)\n',
+        encoding="utf-8",
+    )
+    command = f"{shlex.quote(Path(sys.executable).as_posix())} gate.py 'test dir/value.txt'"
+    dag = parse_plan_to_dag(
+        "### Milestone 1\n- **Node ID:** `M1`\n"
+        f"- **Pass Gate:** `{command}`\n", repo_root=str(tmp_path)
+    )
+    assert dag.nodes["M1"].pass_gate == command
+    report = dag.run_dag_live(enforce_scope_guard=False)
+    assert dag.nodes["M1"].status.value == "SUCCESS", report

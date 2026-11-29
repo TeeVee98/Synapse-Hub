@@ -1510,7 +1510,9 @@ def _is_test_target(path: str) -> bool:
 
 
 def _scaffold_pass_gate(paths: List[str], repo_root: str) -> str:
-    # Render a pass gate for an atomic group with one verification strategy.
+    # Use one portable command format for the gate and its executor.
+    if os.name == 'nt':
+        paths = [path.replace("\\", "/") for path in paths]
     if all(path.lower().endswith(".py") for path in paths):
         tests = [path for path in paths if _is_test_target(path)]
         module = "pytest" if tests else "py_compile"

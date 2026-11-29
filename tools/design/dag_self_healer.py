@@ -850,11 +850,9 @@ class SelfHealingDAGExecutor:
                 self._halt_on_scope_violation(node, unauthorized, scope_guard_violations)
                 return True
 
-        cmd_args = (
-            shlex.split(node.pass_gate, posix=(os.name != "nt"))
-            if isinstance(node.pass_gate, str)
-            else node.pass_gate
-        )
+        from tools.orchestration.solo_contracts import split_cmd_portable
+
+        cmd_args = split_cmd_portable(node.pass_gate)
         res = subprocess.run(cmd_args, cwd=self.repo_root, capture_output=True, text=True, check=False)
         if res.returncode != 0:
             self._recover_failed_node(node, res, recovered_nodes)
@@ -977,7 +975,7 @@ def parse_plan_to_dag(plan_content: str, repo_root: str = _REPO_ROOT) -> SelfHea
             block,
             re.IGNORECASE,
         )
-        pass_gate = m_gate.group(1).strip("`*\"' ") if m_gate else None
+        pass_gate = m_gate.group(1).strip() if m_gate else None
         if pass_gate == "":
             pass_gate = None
 
