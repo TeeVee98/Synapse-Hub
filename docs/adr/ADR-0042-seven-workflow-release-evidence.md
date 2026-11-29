@@ -7,7 +7,7 @@
 
 # ADR-0042: Release evidence for the seven workflows
 
-- **Status:** Accepted
+- **Status:** Accepted (DoD Certified)
 - **Date:** 2026-11-29
 - **Related decision:** [ADR-0041](./ADR-0041-seven-workflow-handoffs.md)
 
@@ -21,3 +21,13 @@
 ## Local evidence
 
 The macOS checkout exercised real local pytest worker processes and the HTTP loopback fixture. The CI configuration defines Linux and Windows jobs that will produce separate evidence when the candidate runs remotely.
+
+<!-- closure-id: c14b74ffe3d27ac3fa596164d091f6c6fd887b6ac4da72e6a5e8f8bb8dea151f -->
+
+## Closure evidence
+
+- Strict review approved the complete 31-file candidate `3517c28` with no findings and verified /solo provenance for M1–M16.
+- Hub Impact DoD passed on the candidate with 10 direct passes, 1 heuristic pass, 0 skipped gates, and 255 tests. The milestone receipts record live mutation separately.
+- Gate 10 measured 60 loopback HTTP requests at concurrency 4. P95 was 15 ms and the error rate was 0%. This evidence covers the local fixture.
+- The installed CLI acceptance suite passed on macOS. Linux and Windows remain configured CI lanes awaiting execution evidence.
+- Plan calibration records the reviewed commit range and archives one memory snapshot under this decision's closure ID.

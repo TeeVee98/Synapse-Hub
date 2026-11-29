@@ -55,6 +55,14 @@
       "semantic_accuracy_score": 1.0,
       "semantic_drift_ratio": 0.0,
       "calibrated_at": "2026-11-29T17:27:11.920628"
+    },
+    {
+      "closure_id": "c14b74ffe3d27ac3fa596164d091f6c6fd887b6ac4da72e6a5e8f8bb8dea151f",
+      "accuracy_score": 1.0,
+      "drift_ratio": 0.0,
+      "semantic_accuracy_score": 1.0,
+      "semantic_drift_ratio": 0.0,
+      "calibrated_at": "2026-11-29T19:32:15.725510"
     }
   ],
   "plan_calibration": {
@@ -69,98 +77,201 @@
     "milestone_drift": {
       "M1": {
         "declared_files": [
+          "tools/design/dag_self_healer.py",
+          "tools/lint/plan_schema_sentinel.py",
+          "tests/test_plan_schema_sentinel.py"
+        ],
+        "touched_files": [
+          "tools/design/dag_self_healer.py",
+          "tools/lint/plan_schema_sentinel.py",
+          "tests/test_plan_schema_sentinel.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M10": {
+        "declared_files": [
+          "tools/orchestration/autogen_qa_broker.py",
           "tools/orchestration/workflow_cli.py",
+          "tests/test_autogen_qa_broker.py"
+        ],
+        "touched_files": [
+          "tools/orchestration/autogen_qa_broker.py",
+          "tools/orchestration/workflow_cli.py",
+          "tests/test_autogen_qa_broker.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M11": {
+        "declared_files": [
+          "tools/orchestration/worktree_manager.py",
+          "tests/test_worktree_manager.py"
+        ],
+        "touched_files": [
+          "tools/orchestration/worktree_manager.py",
+          "tests/test_worktree_manager.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M12": {
+        "declared_files": [
+          "tools/core/gates/gate_02_portability.py",
+          "tests/gates/test_gate_02_portability.py"
+        ],
+        "touched_files": [
+          "tools/core/gates/gate_02_portability.py",
+          "tests/gates/test_gate_02_portability.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M13": {
+        "declared_files": [
+          "tools/perf/benchmark_perf_runner.py",
+          "tools/core/gates/gate_10_perf_sla.py",
+          "tests/gates/test_gate_10_perf_sla.py"
+        ],
+        "touched_files": [
+          "tools/perf/benchmark_perf_runner.py",
+          "tools/core/gates/gate_10_perf_sla.py",
+          "tests/gates/test_gate_10_perf_sla.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M14": {
+        "declared_files": [
+          "tools/orchestration/workflow_cli.py",
+          "tools/design/plan_harvester.py",
           "tests/test_workflow_cli_commands.py"
         ],
         "touched_files": [
           "tools/orchestration/workflow_cli.py",
+          "tools/design/plan_harvester.py",
           "tests/test_workflow_cli_commands.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M15": {
+        "declared_files": [
+          ".github/workflows/ci_quality_gates.yml",
+          "tests/test_workflow_release_acceptance.py",
+          "tools/design/super_plan_engine.py"
+        ],
+        "touched_files": [
+          ".github/workflows/ci_quality_gates.yml",
+          "tests/test_workflow_release_acceptance.py",
+          "tools/design/super_plan_engine.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M16": {
+        "declared_files": [
+          "docs/adr/ADR-0042-seven-workflow-release-evidence.md",
+          "docs/adr/README.md",
+          "tests/test_workflow_lifecycle_commands.py"
+        ],
+        "touched_files": [
+          "docs/adr/ADR-0042-seven-workflow-release-evidence.md",
+          "docs/adr/README.md",
+          "tests/test_workflow_lifecycle_commands.py"
         ],
         "touched_ratio": 1.0
       },
       "M2": {
         "declared_files": [
-          "tools/orchestration/plan_dag_bridge.py",
-          "tests/test_plan_dag_solo_bridge.py"
+          "tools/design/super_plan_engine.py",
+          "tools/design/dag_self_healer.py",
+          "tests/test_super_plan_solo_review_hardening.py"
         ],
         "touched_files": [
-          "tools/orchestration/plan_dag_bridge.py",
-          "tests/test_plan_dag_solo_bridge.py"
+          "tools/design/super_plan_engine.py",
+          "tools/design/dag_self_healer.py",
+          "tests/test_super_plan_solo_review_hardening.py"
         ],
         "touched_ratio": 1.0
       },
       "M3": {
         "declared_files": [
-          "tools/orchestration/senior_code_review.py",
-          "tests/test_senior_code_review.py"
+          "tools/orchestration/plan_dag_bridge.py",
+          "tests/test_plan_dag_solo_bridge.py"
         ],
         "touched_files": [
-          "tools/orchestration/senior_code_review.py",
-          "tests/test_senior_code_review.py"
+          "tools/orchestration/plan_dag_bridge.py",
+          "tests/test_plan_dag_solo_bridge.py"
         ],
         "touched_ratio": 1.0
       },
       "M4": {
         "declared_files": [
-          "tools/orchestration/workflow_cli.py",
-          "tools/lint/flaky_detector.py",
-          "tests/test_workflow_cli_commands.py"
+          "tools/orchestration/senior_code_review.py",
+          "tests/test_senior_code_review.py"
         ],
         "touched_files": [
-          "tools/orchestration/workflow_cli.py",
-          "tools/lint/flaky_detector.py",
-          "tests/test_workflow_cli_commands.py"
+          "tools/orchestration/senior_code_review.py",
+          "tests/test_senior_code_review.py"
         ],
         "touched_ratio": 1.0
       },
       "M5": {
         "declared_files": [
-          "tools/orchestration/workflow_cli.py",
-          "tests/test_workflow_cli_commands.py"
+          "tools/orchestration/senior_code_review.py",
+          "tools/orchestration/plan_review_auditor.py",
+          "tests/test_review_plan_solo_reconciliation.py"
         ],
         "touched_files": [
-          "tools/orchestration/workflow_cli.py",
-          "tests/test_workflow_cli_commands.py"
+          "tools/orchestration/senior_code_review.py",
+          "tests/test_review_plan_solo_reconciliation.py"
         ],
-        "touched_ratio": 1.0
+        "touched_ratio": 0.667
       },
       "M6": {
         "declared_files": [
-          "tools/design/super_plan_engine.py",
-          "tests/test_super_plan_solo_review_hardening.py"
+          "tools/orchestration/workflow_cli.py",
+          "tools/lint/flaky_detector.py",
+          "tests/test_workflow_cli_commands.py"
         ],
         "touched_files": [
-          "tools/design/super_plan_engine.py",
-          "tests/test_super_plan_solo_review_hardening.py"
+          "tools/orchestration/workflow_cli.py",
+          "tools/lint/flaky_detector.py",
+          "tests/test_workflow_cli_commands.py"
         ],
         "touched_ratio": 1.0
       },
       "M7": {
         "declared_files": [
-          ".agent/skills/review/SKILL.md",
-          ".agent/skills/ship/SKILL.md",
-          "tests/test_workflow_lifecycle_commands.py"
+          "tools/manual/manual_pipeline_adapter.py",
+          "tests/test_manual_pipeline_adapter.py"
         ],
         "touched_files": [
-          ".agent/skills/review/SKILL.md",
-          ".agent/skills/ship/SKILL.md",
-          "tests/test_workflow_lifecycle_commands.py"
+          "tools/manual/manual_pipeline_adapter.py",
+          "tests/test_manual_pipeline_adapter.py"
         ],
         "touched_ratio": 1.0
       },
       "M8": {
         "declared_files": [
-          "tests/test_workflow_lifecycle_commands.py",
-          "docs/adr/ADR-0041-seven-workflow-handoffs.md",
-          "docs/adr/README.md"
+          "tools/manual/manual_pipeline_adapter.py",
+          "tests/test_manual_pipeline_adapter.py"
         ],
         "touched_files": [
-          "tests/test_workflow_lifecycle_commands.py"
+          "tools/manual/manual_pipeline_adapter.py",
+          "tests/test_manual_pipeline_adapter.py"
         ],
-        "touched_ratio": 0.333
+        "touched_ratio": 1.0
+      },
+      "M9": {
+        "declared_files": [
+          "tools/orchestration/workflow_cli.py",
+          "tools/orchestration/autogen_qa_broker.py",
+          "tests/test_workflow_cli_commands.py"
+        ],
+        "touched_files": [
+          "tools/orchestration/workflow_cli.py",
+          "tools/orchestration/autogen_qa_broker.py",
+          "tests/test_workflow_cli_commands.py"
+        ],
+        "touched_ratio": 1.0
       }
     },
-    "last_calibrated_at": "2026-11-29T17:27:11.920635"
+    "last_calibrated_at": "2026-11-29T19:32:15.725526"
   },
   "coupling_memory": {}
 }
