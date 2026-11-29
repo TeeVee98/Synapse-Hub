@@ -155,3 +155,83 @@ def test_review_to_ship_verdict_contract_matches_skills_and_ide_commands(tmp_pat
         assert any("`APPROVED` | `0` | Yes" in line for line in skill.splitlines())
     for ide in ("claude", "windsurf"):
         assert "is `APPROVED`" in generate_slash_workflow_markdown("ship", ide)
+
+
+def test_public_cli_workflow_handoffs_in_disposable_repo(tmp_path):
+    import json
+    import os
+    import subprocess
+    import sys
+
+    from tools.orchestration.plan_dag_bridge import compile_plan_to_solo_specs
+
+    def git(*args):
+        subprocess.run(["git", *args], cwd=tmp_path, capture_output=True, check=True)
+
+    def cli(*args):
+        env = {**os.environ, "SYNAPSE_OFFLINE": "1", "PYTHONPATH": str(REPO_ROOT)}
+        output = subprocess.run(
+            [sys.executable, "-m", "tools.core.cli", *args, "--json"],
+            cwd=tmp_path, env=env, capture_output=True, text=True, check=False,
+        )
+        assert output.stdout, output.stderr
+        return output.returncode, json.loads(output.stdout)
+
+    git("init", "-q")
+    git("config", "user.name", "QA")
+    git("config", "user.email", "qa@example.test")
+    (tmp_path / ".gitignore").write_text(".synapse/\nreports/\n", encoding="utf-8")
+    app = tmp_path / "app.py"
+    app.write_text("VALUE = 1\n", encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "fixture")
+    app.write_text("VALUE = 2\n", encoding="utf-8")
+
+    plan = tmp_path / ".synapse/plans/fixture.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text(
+        "# Fixture\n## 1. Affected Files & Blast Radius\n- `app.py`\n"
+        "## 3. Atomic Milestones\n### Milestone 1: Fixture\n"
+        "- **Node ID:** `M1` | **depends_on:** `[]`\n"
+        "- **Write Set:** `['app.py']`\n- **Pass Gate:** `python3 -m py_compile app.py`\n",
+        encoding="utf-8",
+    )
+    rc, route = cli("super-plan", "route", "--repo-root", str(tmp_path), "--task", "Verify the fixture", "--files", "app.py")
+    assert rc == 0
+    assert route["tier"]
+    assert [spec.node_id for spec in compile_plan_to_solo_specs(str(plan), str(tmp_path))] == ["M1"]
+    rc, solo = cli("solo", "--from-plan", str(plan), "--milestone", "M404")
+    assert rc == 1
+    assert "M404" in solo["plan_execution"]["error"]
+
+    receipt = tmp_path / "reports/code_review_receipt.json"
+    rc, review = cli("review", str(tmp_path), "--receipt-out", str(receipt))
+    assert rc == 0
+    assert review["verdict"] == "APPROVED"
+    signed = receipt.read_bytes()
+    snapshot = plan.read_bytes()
+    rc, ship = cli("ship", "--repo-root", str(tmp_path), "--plan", str(plan), "--dry-run", "--skip-verify")
+    assert rc == 0
+    assert ship["review_gate"]["snapshot_digest"] == review["snapshot_digest"]
+    assert ship["plan_harvest"]["passed"] is True
+    app.write_text("VALUE = 3\n", encoding="utf-8")
+    rc, ship = cli("ship", "--repo-root", str(tmp_path), "--plan", str(plan), "--dry-run", "--skip-verify")
+    assert rc == 1
+    assert "snapshot changed" in ship["review_gate"]["error"]
+    assert receipt.read_bytes() == signed
+    assert plan.read_bytes() == snapshot
+
+    rc, manual = cli("manual", "--fields", "email")
+    assert (rc, manual["status"]) == (0, "CHECKLIST_LOOKUP_ONLY")
+    rc, debug = cli("debug", "--no-cache")
+    assert (rc, debug["status"]) == (0, "CLEAN_NO_FAILURES")
+    rc, teamwork = cli("teamwork", "--plan", str(plan))
+    assert (rc, teamwork["dispatch_status"]) == (1, "NOT_DISPATCHED")
+    assert not (tmp_path / ".synapse/actor_broker.db").exists()
+
+
+def test_workflow_handoff_decision_is_indexed():
+    adr = "ADR-0041-seven-workflow-handoffs.md"
+    folder = REPO_ROOT / "docs/adr"
+    assert (folder / adr).is_file()
+    assert f"(./{adr})" in (folder / "README.md").read_text(encoding="utf-8")
