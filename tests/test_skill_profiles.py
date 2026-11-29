@@ -68,7 +68,7 @@ class TestSkillProfiles(unittest.TestCase):
         """Verifies that 100% of the 56 skills are covered across the 4 core profiles with zero orphaned skills."""
         manifest = skill_profiles.load_manifest()
         all_skills = {s["id"] for s in manifest.get("skills", [])}
-        self.assertEqual(len(all_skills), 57, "Catalog must declare exactly 57 skills")
+        self.assertEqual(len(all_skills), 58, "Catalog must declare exactly 58 skills")
 
         core_keys = ["core-web-qa", "perf-and-load", "api-security", "enterprise-rbt"]
         union_skills = set()

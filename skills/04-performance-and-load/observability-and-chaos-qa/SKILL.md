@@ -22,16 +22,37 @@ Backend load profiling owns throughput and sustained-load limits. This workflow 
 
 ## 3. Ordered Execution Workflow
 
-1. Define the normal success rate, expected alert and recovery deadline before the drill. Assign a correlation identifier to each observation.
-2. Run `tools/perf/observability_tester.py --sample` to inspect the sample signal checks. Record missing trace or log fields separately from a service fault.
-3. Run the deterministic sample in `tools/perf/chaos_resilience_probe.py --sample`. For a real drill, use an isolated fixture with an agreed stop condition and record the fault start, removal and first healthy observation.
+1. Define the normal success rate, expected alert, and recovery deadline (RTO/RPO) before the drill. Assign a correlation identifier (`trace_id` / `request_id`) to each observation and reject unbounded blast-radius targets outside isolated sandboxes.
+2. Run `tools/perf/observability_tester.py --sample` to inspect OpenTelemetry trace/log hygiene and separate missing telemetry fields (`TRACE_GAP`) from service faults (`SERVICE_ERROR`).
+3. Run the deterministic sample or a bounded chaos drill with `tools/perf/chaos_resilience_probe.py`. Record fault start, fault removal, circuit-breaker trip/recovery transitions, and the first healthy recovery observation.
+4. Confirm secret/token redaction across emitted spans and structured error logs so fallback retries never leak credentials (`AGENTS.md` Invariant 5).
+
+<!-- classification: illustrative -->
+```bash
+# 1. Inspect OpenTelemetry trace & log hygiene baseline
+python3 tools/perf/observability_tester.py --sample
+
+# 2. Run deterministic chaos resilience sample or bounded circuit-breaker drill
+python3 tools/perf/chaos_resilience_probe.py --sample
+python3 tools/perf/chaos_resilience_probe.py \
+  --scenario gateway_outage_circuit_breaker \
+  --service checkout-api \
+  --blast-radius "staging-isolated" \
+  --target-rto 5 \
+  --max-error-rate 1.0 \
+  --min-availability 99.0 \
+  --out-json reports/chaos_probe.json
+```
 
 See the [worked case](examples/worked_case.md).
 
 ## 4. Verification Points & DoD
 
-Compare recovery duration to the declared deadline. A missing end timestamp leaves recovery unverified.
+1. Compare observed recovery duration to the declared RTO/RPO deadline (a missing recovery timestamp fails verification).
+2. Confirm trace correlation IDs propagate across service boundaries without secret leakage.
 
 ## 5. Handoff Protocol
 
-Deliver the event timeline, signal gaps, recovery measurement and verdict to the performance engineer.
+- **Deliverables:** Event timeline, trace/log hygiene report (`reports/chaos_probe.json`), recovery measurement, and SLA verdict.
+- **Next Subagent:** perf-engineer
+- **Output Format:** Structured JSON telemetry and timeline Markdown report with RTO/RPO pass/fail assertions.

@@ -219,7 +219,7 @@ TASK_TYPE_CONFIGS: Dict[str, Dict[str, Any]] = {
         "rules": ["systematic-debugging.md"],
         "primary_skills": ["api-spec-to-e2e-matrix", "api-network-mocking-interception"],
         "secondary_skills": ["consumer-driven-contract-testing"],
-        "default_token_cap": 6000,
+        "default_token_cap": 7000,
     },
     "perf": {
         "rules": ["performance_testing_rules.md"],

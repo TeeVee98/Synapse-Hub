@@ -178,9 +178,10 @@ Use this format when the requested scope is document review or when active autho
 ## 4. Verification Points & DoD
 
 1. Passive-only reviews record the evidence scope, findings, and untested checks using the format above.
-2. Any authorized runtime assessment records its separate scope, consent, and checks actually executed. Validate the target against the configured allowlist and consent grant before any active activity.
-3. Record sensitive-data exposure findings for the evidence examined and redact identifiers in the report.
+2. Any authorized runtime assessment records its separate scope, consent, and checks actually executed. Validate the target against the configured allowlist (`tools/security/pentest_scope_guard.py --validate-url <url> --json`) and consent grant before any active activity.
+3. Record sensitive-data exposure findings for the evidence examined, scan Python/NPM dependencies (`tools/security/security_scanner.py --strict --json`), and redact identifiers in the report.
 4. Document finding severity and remediation with evidence appropriate to the review mode.
+5. Generate an SPDX 2.3 Software Bill of Materials (`tools/report/generate_sbom.py`) for dependency supply-chain traceability when releasing or auditing third-party packages.
 
 ---
 

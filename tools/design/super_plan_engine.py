@@ -1527,6 +1527,13 @@ def _scaffold_pass_gate(paths: List[str], repo_root: str) -> str:
             skill_dir = os.path.dirname(os.path.dirname(paths[0])) or "."
             return f"{python} {validator} --skills-dir {shlex.quote(skill_dir)} --json"
 
+    if all(path.lower().endswith((".yaml", ".yml", ".json")) for path in paths):
+        if len(paths) == 1 and paths[0].lower().endswith(".json"):
+            return f"{python} -c \"import json, pathlib; json.loads(pathlib.Path({paths[0]!r}).read_text(encoding='utf-8'))\""
+        if len(paths) == 1:
+            return f"{python} -c \"import pathlib; text = pathlib.Path({paths[0]!r}).read_text(encoding='utf-8').strip(); assert text\""
+        return f"{python} -c \"import pathlib; [pathlib.Path(p).read_text(encoding='utf-8') for p in {paths!r}]\""
+
     return "<<FILL:verification_command>>"
 
 

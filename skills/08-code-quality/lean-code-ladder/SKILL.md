@@ -161,6 +161,12 @@ Before handing back any change, verify every box:
 - `python3 tools/core/test_impact.py --git-diff` — confirm the lean diff still covers all impacted tests.
 - `python3 tools/lint/micro_mutator.py` — Gate 8 mutation floor (>= 80%) for non-trivial new logic.
 
+<!-- classification: illustrative -->
+```bash
+python3 tools/lint/infer_linter.py
+python3 tools/core/test_impact.py --git-diff
+```
+
 ### Attribution
 
 - Adapted from **ponytail** (<https://github.com/DietrichGebert/ponytail>) — MIT License, Copyright (c) 2026 DietrichGebert. The lazy-senior ladder, completeness rules, and never-cut floor are re-scoped for enterprise test automation in Synapse Hub; wording, structure, and examples modified.

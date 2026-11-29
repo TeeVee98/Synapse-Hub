@@ -54,6 +54,12 @@ Adapted from **webapp-testing** in anthropics/skills (https://github.com/anthrop
 
 Run the project smoke test through `tools/core/agent_runner.py` with a timeout and retain its exit status. Use `tools/design/mechanical_ui_gate.py` on rendered HTML fixtures to check overflow and contrast alongside browser assertions.
 
+<!-- classification: illustrative -->
+```bash
+python3 tools/core/agent_runner.py pytest -q tests/e2e/
+python3 tools/design/mechanical_ui_gate.py --help
+```
+
 ## 4. Verification Points & DoD
 
 1. Server process and health token are verified before browser launch. The lifecycle wrapper tears down its owned process group in `finally`.

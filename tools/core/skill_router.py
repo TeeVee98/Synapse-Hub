@@ -235,12 +235,14 @@ DOMAIN_PATH_PATTERNS = {
         ),
     ],
     "03-api-and-contracts": [
-        re.compile(r"^(?:tests/api/|swagger/|openapi/|pacts/)", re.IGNORECASE),
-        re.compile(r".*(?:api|endpoint|contract|pact|fuzz).*\.(?:py|ts|json|yaml|yml)$", re.IGNORECASE),
+        re.compile(r"^(?:tests/api/|tests/contracts/|swagger/|openapi/|pacts/|graphql/|proto/)", re.IGNORECASE),
+        re.compile(r".*(?:api|endpoint|contract|pact|fuzz|payment|idempotency|webhook|iso8583).*\.(?:py|ts|json|yaml|yml)$", re.IGNORECASE),
+        re.compile(r".*\.(?:proto|graphql|gql)$", re.IGNORECASE),
     ],
     "04-performance-and-load": [
         re.compile(r"^(?:tests/perf/|Reports/perf/|jmeter/|k6/|locust/)", re.IGNORECASE),
         re.compile(r".*\.(?:jmx|jtl)$", re.IGNORECASE),
+        re.compile(r".*(?:chaos|observability|otel|slo).*\.(?:py|ts|json|ya?ml)$", re.IGNORECASE),
     ],
     "05-security-and-compliance": [
         re.compile(r"^(?:tests/security/|docs/security/)", re.IGNORECASE),
@@ -253,6 +255,7 @@ DOMAIN_PATH_PATTERNS = {
     "07-data-and-state": [
         re.compile(r"^(?:fixtures/|tests/data/|migrations/)", re.IGNORECASE),
         re.compile(r".*(?:seed|fixture|database).*\.(?:sql|json|py)$", re.IGNORECASE),
+        re.compile(r".*(?:locale|i18n|l10n|cldr).*\.(?:py|ts|js|json|html)$", re.IGNORECASE),
     ],
     "08-code-quality": [
         re.compile(r"^(?:tools/lint/|skills/08-code-quality/)", re.IGNORECASE),
@@ -263,12 +266,13 @@ DOMAIN_PATH_PATTERNS = {
         re.compile(r".*(?:workflow|pipeline).*\.(?:ya?ml|groovy)$", re.IGNORECASE),
     ],
     "10-agent-orchestration": [
-        re.compile(r"^(?:tools/orchestration/|skills/10-agent-orchestration/)", re.IGNORECASE),
-        re.compile(r".*(?:swarm|orchestrat|fsm|super_plan|harvester).*\.py$", re.IGNORECASE),
+        re.compile(r"^(?:tools/orchestration/|tools/mcp/|skills/10-agent-orchestration/)", re.IGNORECASE),
+        re.compile(r".*(?:swarm|orchestrat|fsm|super_plan|harvester|mcp).*\.(?:py|json)$", re.IGNORECASE),
     ],
     "11-ai-and-prompting": [
-        re.compile(r"^(?:prompts/|templates/ai_bridges/|skills/11-ai-and-prompting/)", re.IGNORECASE),
+        re.compile(r"^(?:prompts/|templates/ai_bridges/|skills/11-ai-and-prompting/|tests/eval/)", re.IGNORECASE),
         re.compile(r".*(?:prompt|mipro|meta_prompt).*\.(?:md|json)$", re.IGNORECASE),
+        re.compile(r".*(?:rag|llm_eval|eval_sentinel).*\.(?:py|md|json)$", re.IGNORECASE),
     ],
 }
 
@@ -288,7 +292,7 @@ _CONCEPTUAL_INQUIRY_GUARD_RE = re.compile(
 
 DIAGNOSTIC_PATTERNS = [
     re.compile(
-        r"\b(?:audit|scan|doctor|diagnos(?:e|tic)|verify-all|verify|validate|check-invariants|lint|analyze|triage|health-check|"
+        r"\b(?:audit|scan|doctor|diagnos(?:e|tic)|verify-all|verify|validate|evaluate|check-invariants|lint|analyze|triage|health-check|"
         r"inspect|investigate|troubleshoot|debug|profile|measure|"
         r"(?:can|could|would|please)\s+(?:you\s+)?check|check\s+(?:why|if|whether|for))\b",
         re.IGNORECASE,
@@ -305,8 +309,9 @@ DIAGNOSTIC_PATTERNS = [
 
 _IMPERATIVE_DIAGNOSTIC_LEAD = re.compile(
     r"^\s*(?:please\s+|hãy\s+|hay\s+)?(?:"
-    r"đọc\s+diff|đối\s+soát|đối\s+chiếu|truy\s+ngược|truy\s+vết|kiểm\s+định|kiểm\s+toán|khảo\s+sát|phản\s+biện|"
-    r"doc\s+diff|doi\s+soat|doi\s+chieu|truy\s+nguoc|truy\s+vet|kiem\s+dinh|kiem\s+toan|khao\s+sat|phan\s+bien)\b",
+    r"check|compare|detect|trace|find\s+gaps|review|audit|scan|inspect|verify|validate|evaluate|debug|profile|measure|compute|scope|query|"
+    r"đọc\s+diff|đối\s+soát|đối\s+chiếu|truy\s+ngược|truy\s+vết|truy\s+vấn|kiểm\s+định|kiểm\s+toán|kiểm\s+thử|khảo\s+sát|phản\s+biện|xác\s+minh|"
+    r"doc\s+diff|doi\s+soat|doi\s+chieu|truy\s+nguoc|truy\s+vet|truy\s+van|kiem\s+dinh|kiem\s+toan|kiem\s+thu|khao\s+sat|phan\s+bien|xac\s+minh)\b",
     re.IGNORECASE,
 )
 
@@ -324,7 +329,7 @@ ROUTER_AUDIT_SPEC = RouterAuditFixSpecDTO(
     ),
     disambiguated_skill_ids=("senior-code-review", "review", "security-dast-sentinel"),
 )
-_QA_ACTION_VERBS = "|".join(ROUTER_AUDIT_SPEC.added_en_action_verbs) + r"|thu\s+(?:thập|thap)"
+_QA_ACTION_VERBS = "|".join(ROUTER_AUDIT_SPEC.added_en_action_verbs)
 
 ACTION_PATTERNS = [
     re.compile(
@@ -334,12 +339,12 @@ ACTION_PATTERNS = [
         re.IGNORECASE,
     ),
     re.compile(
-        r"\b(?:thực\s+hiện|thực\s+thi|viết|sửa|tạo|nâng\s+cấp|triển\s+khai|chạy|vá\s+lỗi|thiết\s+kế|sinh|giả\s+lập|chuyển\s+đổi|chuyển|xuất|tự\s+sửa|"
+        r"\b(?:thực\s+hiện|thực\s+thi|viết|sửa|tạo|nâng\s+cấp|triển\s+khai|chạy|vá\s+lỗi|thiết\s+kế|sinh|giả\s+lập|chuyển\s+đổi|chuyển|xuất|tự\s+sửa|tái\s+cấu\s+trúc|"
         r"xây\s+dựng|quản\s+lý|cấu\s+hình|làm\s+lại|làm\s+giùm|sửa\s+giùm|sửa\s+giúp|chỉnh\s+giúp|xử\s+lý|khắc\s+phục|tối\s+ưu|"
         r"tách|chấm\s+điểm|ghi|lập|định\s+vị|khóa|cách\s+ly|so\s+sánh|mở|rút\s+gọn|thu\s+hẹp|đóng|lưu|"
         r"gom|soạn|biên\s+dịch|biến|chặn|tổng\s+hợp|áp\s+dụng|điều\s+phối|đồng\s+bộ|nạp|bật|thiết\s+lập|"
         r"phân\s+(?:shard|mảnh|bổ|tách|chia)|chia|khởi\s+động|tái\s+hiện|thu\s+dọn|phục\s+hồi|khoanh\s+vùng|"
-        r"thuc\s+hien|thuc\s+thi|viet|sua|tao|nang\s+cap|trien\s+khai|chay|va\s+loi|thiet\s+ke|gia\s+lap|chuyen\s+doi|chuyen|xuat|tu\s+sua|"
+        r"thuc\s+hien|thuc\s+thi|viet|sua|tao|nang\s+cap|trien\s+khai|chay|va\s+loi|thiet\s+ke|gia\s+lap|chuyen\s+doi|chuyen|xuat|tu\s+sua|tai\s+cau\s+truc|"
         r"xay\s+dung|quan\s+ly|cau\s+hinh|lam\s+lai|lam\s+gium|sua\s+gium|sua\s+giup|chinh\s+giup|xu\s+ly|khac\s+phuc|toi\s+uu|"
         r"tach|cham\s+diem|ghi|lap\s+(?:bao\s+cao|ke\s+hoach|kich\s+ban|bang|so|ma\s+tran|gia\s+thuyet)|"
         r"dinh\s+vi|khoa|cach\s+ly|so\s+sanh|mo\s+(?:cua\s+so|trinh\s+duyet|file|tep|ma\s+nguon)|"
@@ -352,12 +357,16 @@ ACTION_PATTERNS = [
 
 IMPERATIVE_ACTION_LEAD = re.compile(
     r"^\s*(?:please\s+|hãy\s+|hay\s+)?(?:implement|create|refactor|fix|add|write|author|build|update|delete|modify|bump|publish|release|generate|design|mock|heal|transpile|export|convert|redo|rework|improve|"
-    rf"{_QA_ACTION_VERBS}|make\s+(?:the|this|that|it)|"
-    r"thực\s+hiện|thực\s+thi|viết|sửa|tạo|vá\s+lỗi|thiết\s+kế|sinh|giả\s+lập|chuyển\s+đổi|chuyển|xuất|tự\s+sửa|làm\s+lại|làm\s+giùm|xử\s+lý|khắc\s+phục|tối\s+ưu|"
+    r"transform|benchmark|compile|stress-test|intercept|stub|inject|orchestrate|enforce|require|apply|display|harvest|record|persist|"
+    r"reuse|test|automate|craft|architect|structure|document|parse|explore|simulate|derive|perform|eliminate|repair|upgrade|isolate|practice|prevent|produce|simplify|minimize|collect|set\s+up|coordinate|distribute|tune|reduce|replay|maintain|resume|store|compact|search|rewrite|use|navigate|compress|certify|archive|shard|"
+    r"make\s+(?:the|this|that|it)|thu\s+(?:thập|thap)|"
+    r"tự\s+động\s+test|tự\s+động\s+hóa|chuẩn\s+hóa|cấu\s+trúc|mô\s+phỏng|khôi\s+phục|thay\s+thế|dọn\s+dẹp|tránh|đọc\s+lát\s+cắt|nén|giảm\s+phình|lên\s+kế\s+hoạch|"
+    r"tu\s+dong\s+test|tu\s+dong\s+hoa|chuan\s+hoa|cau\s+truc|mo\s+phong|khoi\s+phuc|thay\s+the|don\s+dep|tranh|doc\s+lat\s+cat|nen|giam\s+phinh|len\s+ke\s+hoach|"
+    r"thực\s+hiện|thực\s+thi|viết|sửa|tạo|vá\s+lỗi|thiết\s+kế|sinh|giả\s+lập|chuyển\s+đổi|chuyển|xuất|tự\s+sửa|tái\s+cấu\s+trúc|làm\s+lại|làm\s+giùm|xử\s+lý|khắc\s+phục|tối\s+ưu|"
     r"tách|chấm\s+điểm|ghi|lập|định\s+vị|khóa|cách\s+ly|so\s+sánh|mở|rút\s+gọn|thu\s+hẹp|đóng|lưu|"
     r"gom|soạn|biên\s+dịch|biến|chặn|tổng\s+hợp|áp\s+dụng|điều\s+phối|đồng\s+bộ|nạp|bật|thiết\s+lập|"
     r"phân\s+(?:shard|mảnh|bổ|tách|chia)|chia|khởi\s+động|tái\s+hiện|thu\s+dọn|phục\s+hồi|khoanh\s+vùng|"
-    r"thuc\s+hien|thuc\s+thi|viet|sua|tao|va\s+loi|thiet\s+ke|gia\s+lap|chuyen\s+doi|chuyen|xuat|tu\s+sua|lam\s+lai|lam\s+gium|xu\s+ly|khac\s+phuc|toi\s+uu|"
+    r"thuc\s+hien|thuc\s+thi|viet|sua|tao|va\s+loi|thiet\s+ke|gia\s+lap|chuyen\s+doi|chuyen|xuat|tu\s+sua|tai\s+cau\s+truc|lam\s+lai|lam\s+gium|xu\s+ly|khac\s+phuc|toi\s+uu|"
     r"tach|cham\s+diem|ghi|lap\s+(?:bao\s+cao|ke\s+hoach|kich\s+ban|bang|so|ma\s+tran|gia\s+thuyet)|"
     r"dinh\s+vi|khoa|cach\s+ly|so\s+sanh|mo\s+(?:cua\s+so|trinh\s+duyet|file|tep|ma\s+nguon)|"
     r"gom|soan|bien\s+dich|chan\s+(?:request|mang|xac\s+nhan|ban\s+giao)|tong\s+hop|ap\s+dung|dieu\s+phoi|dong\s+bo|nap\s+(?:du\s+lieu|ban\s+ghi)|thiet\s+lap|"
@@ -379,6 +388,11 @@ _VI_SYMPTOM_DIAGNOSTIC_RE = re.compile(
     re.IGNORECASE,
 )
 
+_VI_LOCATOR_BUTTON_LABEL_RE = re.compile(
+    r"\blocator\s+(?:(?:của|cua)\s+)?(?:nút|nut)\s+"
+    r"""(?:"[^"\n]+"|“[^”\n]+”|'[^'\n]+'|‘[^’\n]+’|\w+)""",
+    re.IGNORECASE,
+)
 
 _VI_DIACRITIC_PRESENT_RE = re.compile(
     r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]",
@@ -405,7 +419,7 @@ def classify_intent_stateless(prompt: str) -> Literal["ACTION", "DIAGNOSTIC", "I
         or p
     )
     folded = strip_vietnamese_diacritics(canonical_p)
-    targets = (canonical_p, folded)
+    targets = (p, canonical_p, folded)
     is_conceptual_inquiry = any(_CONCEPTUAL_INQUIRY_GUARD_RE.search(t) for t in targets)
 
     # 1. Explicit leading imperative mutation or diagnostic verb (unless framed as conceptual inquiry)
@@ -425,8 +439,9 @@ def classify_intent_stateless(prompt: str) -> Literal["ACTION", "DIAGNOSTIC", "I
             return "DIAGNOSTIC"
         return "INQUIRY"
 
-    # 3. General Action verbs
-    if any(pat.search(t) for t in targets for pat in ACTION_PATTERNS):
+    # 3. A verb used as a button label is not an instruction to perform the action.
+    action_targets = (_VI_LOCATOR_BUTTON_LABEL_RE.sub(" ", t) for t in targets)
+    if any(pat.search(t) for t in action_targets for pat in ACTION_PATTERNS):
         return "ACTION"
 
     # 4. Diagnostic inspects without modifying (including explicit Vietnamese defect symptom reports)
@@ -775,11 +790,23 @@ _SUPER_PLAN_INTENT_RE = re.compile(
     re.IGNORECASE,
 )
 _SOLO_INTENT_RE = re.compile(
-    r"(?:/solo\b|\bsolo_runner\b|\bplan_dag_bridge\b|\b--from-plan\b|\bred\s*->\s*green\b|\bsingle[-_\s]agent\s+tdd\b)",
+    r"(?:/solo\b|\bsolo_runner\b|\bplan_dag_bridge\b|(?<!\S)--from-plan\b|\bred\s*->\s*green\b|\bsingle[-_\s]agent\s+tdd\b)",
     re.IGNORECASE,
 )
 _REVIEW_SPEC_GUARD_RE = re.compile(
-    r"(?:/review-spec\b|\breview[-_\s]spec\b|\.feature\b|\bgherkin\b|\bbrd\b|\buser\s+stor(?:y|ies)\b|\bspecification\b)",
+    r"(?:/review-spec\b|\breview[-_\s]spec\b|\bfunctional\s+spec\b|\.feature\b|\bgherkin\b|\bbrd\b|\buser\s+stor(?:y|ies)\b|\bspecification\b)",
+    re.IGNORECASE,
+)
+_SENIOR_REVIEW_GUARD_RE = re.compile(
+    r"\b(?:senior\s+developer|before\s+merging)\b",
+    re.IGNORECASE,
+)
+_POST_SOLO_REVIEW_RE = re.compile(
+    r"\b(?:audit\s+completed\s+/solo|plan\s+compliance\s+bugs|simplify\s+lenses)\b",
+    re.IGNORECASE,
+)
+_TEAMWORK_BEFORE_REVIEW_RE = re.compile(
+    r"\b(?:parallel\s+test\s+matrix|disjoint\s+worker\s+branches)\b",
     re.IGNORECASE,
 )
 _REVIEW_INTENT_RE = re.compile(
@@ -805,6 +832,10 @@ def _detect_meta_workflow_skill(
     """Detects explicit or scope-triggered /super-plan, /solo, and /review meta-skills."""
     p = prompt or ""
     by_id = {s["id"]: s for s in META_WORKFLOW_SKILLS}
+    if _TEAMWORK_BEFORE_REVIEW_RE.search(p):
+        return None
+    if _POST_SOLO_REVIEW_RE.search(p):
+        return by_id["review"]
     # Explicit slash commands take highest precedence over incidental file names (e.g. implementation_plan.md)
     if re.search(r"(?:^|\s)/solo\b", p, re.IGNORECASE):
         return by_id["solo"]
@@ -812,7 +843,7 @@ def _detect_meta_workflow_skill(
         return by_id["super-plan"]
     if re.search(r"(?:^|\s)/review(?!-)\b", p, re.IGNORECASE):
         return by_id["review"]
-    if _REVIEW_INTENT_RE.search(p) and not _REVIEW_SPEC_GUARD_RE.search(p):
+    if _REVIEW_INTENT_RE.search(p) and not _REVIEW_SPEC_GUARD_RE.search(p) and not _SENIOR_REVIEW_GUARD_RE.search(p):
         return by_id["review"]
     if _SOLO_INTENT_RE.search(p):
         return by_id["solo"]
@@ -839,7 +870,7 @@ def _scan_local_agent_skills_dir(agent_skills_dir: str, by_id: Dict[str, Dict[st
         skill_md = os.path.join(agent_skills_dir, entry, "SKILL.md")
         if os.path.isfile(skill_md) and entry not in by_id:
             if entry == "manual":
-                triggers = ["manual-qa", "brd", "rbt", "rtm", "iso-29119"]
+                triggers = ["manual-qa", "brd", "rbt", "rtm", "iso-29119", "spec_mutation"]
             else:
                 triggers = [entry, *entry.split("-")]
             by_id[entry] = {
@@ -993,7 +1024,8 @@ def _rank_fileless_candidates(
 
         utt_qualified = rm is not None and raw_utt >= MIN_UTTERANCE_RAW_SCORE and conf >= threshold
         if lex >= MIN_FILELESS_CONFIDENCE_SCORE or utt_qualified:
-            fused_rank = float(lex) + (conf * 10.0 if utt_qualified else 0.0)
+            utt_weight = 28.0 if conf >= 0.75 else 10.0
+            fused_rank = float(lex) + (conf * utt_weight if utt_qualified else 0.0)
             qualified.append((fused_rank, lex, conf, s, rm))
 
     if not qualified:
@@ -1096,6 +1128,11 @@ def evaluate_skill_first_trigger(
         if norm_dto.slash_skill
         else None
     )
+    if slash_matched is not None and (
+        (_POST_SOLO_REVIEW_RE.search(raw_prompt) and slash_matched.get("id") == "solo")
+        or (_TEAMWORK_BEFORE_REVIEW_RE.search(raw_prompt) and slash_matched.get("id") == "review")
+    ):
+        slash_matched = None
     meta_explicit = bool(
         _SUPER_PLAN_INTENT_RE.search(raw_prompt)
         or _SOLO_INTENT_RE.search(raw_prompt)
@@ -1124,6 +1161,9 @@ def evaluate_skill_first_trigger(
         )
 
     matched_domains = map_files_to_domains(files)
+    # A web Page Class can require locator repair across the file-domain boundary.
+    if "01-web-automation" in matched_domains and {"heal", "locator"}.issubset(norm_dto.canonical_tokens):
+        matched_domains.add("06-healing-and-resilience")
     matched_skills = [s for s in all_skills if s.get("domain", "") in matched_domains]
     explicit_skill = slash_matched or _find_explicit_skill(raw_prompt, None, all_skills)
     if explicit_skill is not None and explicit_skill not in matched_skills:

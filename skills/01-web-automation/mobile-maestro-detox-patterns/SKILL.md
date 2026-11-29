@@ -126,5 +126,5 @@ Use `tools/perf/mobile_resilience_sentinel.py` to review the Android manifest or
 ## 5. Handoff Protocol
 
 - **Deliverables:** Declarative `.maestro/*.yaml` flows, Detox E2E specs, and configuration blueprints.
-- **Next Subagent:** Pass to `test-runner` for simulator/emulator execution or `quality-gatekeeper` for acceptance.
+- **Next Subagent:** test-runner / quality-gatekeeper
 - **Output Format:** Clean YAML/TypeScript adhering to mobile automation standards.

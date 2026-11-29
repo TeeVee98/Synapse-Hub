@@ -124,5 +124,5 @@ For Hub CI, add a verification job after test execution. Run `python3 tools/core
 ## 5. Handoff Protocol
 
 - **Deliverables:** Production-ready `.gitlab-ci.yml` definitions and reusable job templates.
-- **Next Subagent:** Pass to `test-runner` for runner validation or `quality-gatekeeper` for CI/CD acceptance.
+- **Next Subagent:** test-runner / quality-gatekeeper
 - **Output Format:** Valid GitLab CI/CD YAML specification adhering to enterprise security baselines.

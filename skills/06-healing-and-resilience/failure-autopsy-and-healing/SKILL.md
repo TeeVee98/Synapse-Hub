@@ -28,7 +28,8 @@ policies:
 - Do NOT inject brittle positional XPaths as healed locators.
 - Do NOT mask underlying application bugs as locator failures.
 - **Sibling Skill Boundaries:**
-  - agentless-qa-repair executes rapid minimal diff patching; failure-autopsy-and-healing conducts comprehensive failure analysis and AOM locator healing.
+  - `failure-autopsy-and-healing` owns full failure diagnosis, triage, AND the integrated Agentless 3-phase patch workflow (`localization -> candidate synthesis -> minimal diff validation`).
+  - `self-healing-locator` owns interactive live AOM subtree diffing when repairing changed UI selectors.
 
 ---
 
@@ -94,11 +95,15 @@ flowchart LR
 
 ---
 
-### Boundary vs `self-healing-locator` & `agentless-qa-repair` (Canonical Consolidation)
+### Merged Agentless 3-Phase Patching & AOM Healing
 
-- **Unified Healing Pipeline:** This skill serves as the canonical entry point for all failure diagnosis and self-healing operations.
-- **Patch selection:** After classifying the failure as test drift, use the [agentless patch-ranking recipe](../agentless-qa-repair/SKILL.md) to evaluate the candidate changes.
-- **Semantic AOM Diffing (Integrated from self-healing-locator):** When failure is attributed to locator drift, perform Accessibility Object Model (AOM) semantic diffing using the 6-tier hierarchy (`getByRole` -> `getByLabel` -> `getByTestId` -> semantic CSS) with live browser verification.
+- **Unified Healing Pipeline:** This skill is the canonical entry point for all failure diagnosis, 3-phase agentless patching, and self-healing operations (see [worked 3-phase repair workflow](examples/three_phase_repair_workflow.md)).
+- **3-Phase Agentless Mode (`tools/heal/agentless_patcher.py` & `tools/core/repo_map.py`):** Cross-reference the generated repository map (`python3 tools/core/repo_map.py`), restrict edits to the failing 5–10 line span within a `< 2,500` token budget, verify each patch candidate preserves target identity and negative assertions, and enforce Clean POM (redirecting selector fixes to Page Classes):
+  <!-- classification: illustrative -->
+  ```bash
+  python3 tools/heal/agentless_patcher.py heal-failure --error-log reports/failed_run.log --repo-map reports/repo_map.txt --max-candidates 3
+  ```
+- **Semantic AOM Diffing:** When failure is attributed to locator drift, coordinate with [`self-healing-locator`](../self-healing-locator/SKILL.md) using the 6-tier hierarchy (`getByRole` -> `getByLabel` -> `getByTestId` -> semantic CSS) and live browser verification.
 
 ---
 

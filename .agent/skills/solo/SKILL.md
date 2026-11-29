@@ -21,7 +21,14 @@ policies:
 > **Core Objective:** Give a single AI Agent the multi-perspective rigor, adversarial testing depth, and quality consistency of a full engineering team while preserving context coherence, zero Git conflicts, and optimal token efficiency.
 > **Unified CLI:** `agent-qa solo` (`python3 tools/orchestration/solo_runner.py`) | **Plan Bridge:** `tools/orchestration/plan_dag_bridge.py`
 
-## 🚫 Strict Single-Agent Execution Boundary
+## 1. Trigger & Activation
+
+- **Trigger Clause:** Execute tasks or validated Super-Plans (`.synapse/plans/<slug>.md`) via the 4-Pillar Single-Agent Verification Loop (`Red -> Blue -> Purple -> /review`) with milestone-scoped HMAC receipts and live mutation testing (`>= 80%`).
+- **Activation Scope:** Top-level `/solo` execution workflow for `verification_and_resilience` (default execution mode for `/super-plan`).
+
+---
+
+## 2. Non-Goals & Boundary Constraints (`Strict Single-Agent Execution Boundary`)
 
 - **One Session, One Agent:** `/solo` executes **exclusively within the single active agent session**, running milestones and verification phases sequentially (`Red -> Blue -> Purple`).
 - **No Worker Spawning:** It is **STRICTLY FORBIDDEN** to spawn `swarm` workers (`swarm` tool `action: "add"`), launch parallel subagents, or fan out worktrees across agents when executing via `/solo` (or whenever the user did not invoke `/teamwork` or explicitly request parallel workers).
@@ -30,7 +37,7 @@ policies:
 
 ---
 
-## ⚡ Ordered Execution Workflow
+## 3. Ordered Execution Workflow
 
 When `/solo` is invoked for a task or a validated Super-Plan (`.synapse/plans/<slug>.md` or legacy `implementation_plan.md`), execute these steps sequentially:
 - **Concurrent Session Isolation:** If another active plan or uncommitted diff from another task exists in the current workspace, isolate into a dedicated git worktree first (`agent-qa worktree create --agent-id <slug>`) before editing files.
@@ -126,7 +133,15 @@ Before creating Red tests or editing files, state in 3 concise lines:
 
 ---
 
-### 🔍 Phase 4: Automatic Closed-Loop `/review` Handoff (Mandatory Post-`/solo` Gate)
+## 4. Verification Points & DoD
+
+1. Every milestone produces cryptographic Red (`CERTIFIED_RED` with `require-four-scenarios`) and Green (`CERTIFIED_GREEN`) HMAC receipts without modifying Phase 1 test assertions (`test_tree_hash` verified).
+2. Purple Team mutation score achieves `>= 80.0%` over applicable mutants (`applicable_mutants > 0`), and `SweQaAci.review_on_submit` + `infer_linter.py` + `verify_all.py` pass cleanly.
+3. Strict `decisions.tsv` trail passes `decision_log.py --audit --strict --json`.
+
+---
+
+## 5. Handoff Protocol (Automatic Closed-Loop `/review` Gate)
 1. **Automatic Post-`/solo` Invocation:** Immediately after `/solo` finishes all milestones (or after Phase 3 in standalone single-target mode), ensure a fresh signed review receipt exists in strict read-only DIAGNOSTIC mode before claiming completion:
    - Plan-driven `/solo`: `agent-qa solo --from-plan <plan.md>` automatically invokes `evaluate_review(..., strict_solo=strict_red)` at the end of the DAG (unless `--no-review` is explicitly passed). If `--no-review` was used or no matching receipt exists for the current diff, run:
      <!-- classification: illustrative -->

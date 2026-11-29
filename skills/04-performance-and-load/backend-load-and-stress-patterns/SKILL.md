@@ -141,7 +141,7 @@ Before claiming a throughput/latency improvement or regression from `k6`, `JMete
 6. **Does it matter?** Measure end-to-end user journey impact, not only isolated micro-endpoints.
 7. **Did it even happen?** Verify requests hit the real backend and mutated/returned expected payloads inside the timed window.
 
-*Paired with [`web-vitals-and-performance-profiler`](../web-vitals-and-performance-profiler/SKILL.md) for frontend CWV empirical vetting.*
+*Paired with [`web-vitals-and-performance-profiler`](../web-vitals-and-performance-profiler/SKILL.md) for frontend CWV empirical vetting, `tools/perf/benchmark_perf_runner.py` for local latency baselines (`--sla-p95`, `--sla-p99`), `tools/perf/jtl_analyzer.py` for JMeter `.jtl` SLA gating, `tools/contrib/generate_jmx_plan.py` for OpenAPI-driven JMX/Locust generation, and `tools/perf/slow_test_profiler.py` for pinpointing slowest JUnit test bottlenecks.*
 
 ### Attribution
 

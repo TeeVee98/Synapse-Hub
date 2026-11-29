@@ -787,7 +787,7 @@ java.lang.NullPointerException: Element not found
         with open(manifest_path, "r", encoding="utf-8") as f:
             manifest = json.load(f)
         skills = manifest.get("skills", [])
-        self.assertEqual(len(skills), 57)
+        self.assertEqual(len(skills), 58)
         for s in skills:
             desc = s.get("description", "")
             self.assertTrue(bool(desc and desc.strip()), f"Skill '{s.get('id')}' is missing description")
@@ -891,10 +891,10 @@ java.lang.NullPointerException: Element not found
                 os.path.join(".agents", "skills", "11-ai-and-prompting", "token-and-context-optimizer", "SKILL.md"),
             ),
             (
-                os.path.join("skills", "06-healing-and-resilience", "agentless-qa-repair", "SKILL.md"),
-                os.path.join("testing", "healing-resilience", "agentless-qa-repair", "SKILL.md"),
-                os.path.join("automation", "healing", "agentless-qa-repair", "SKILL.md"),
-                os.path.join(".agents", "skills", "06-healing-and-resilience", "agentless-qa-repair", "SKILL.md"),
+                os.path.join("skills", "06-healing-and-resilience", "failure-autopsy-and-healing", "SKILL.md"),
+                os.path.join("testing", "healing-resilience", "failure-autopsy-and-healing", "SKILL.md"),
+                os.path.join("automation", "healing", "failure-autopsy-and-healing", "SKILL.md"),
+                os.path.join(".agents", "skills", "06-healing-and-resilience", "failure-autopsy-and-healing", "SKILL.md"),
             ),
         ]:
             found_path = next((p for p in candidate_paths if os.path.exists(os.path.join(REPO_ROOT, p))), None)

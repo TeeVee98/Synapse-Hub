@@ -56,6 +56,13 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+try:
+    from tools.lint.vi_routing_mutants import generate_vi_routing_mutants
+except ImportError:
+    try:
+        from vi_routing_mutants import generate_vi_routing_mutants
+    except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
+        generate_vi_routing_mutants = None
 from typing import List, Dict, Any, Tuple, Optional, Set
 
 
@@ -635,6 +642,77 @@ def generate_mutants_for_code(
     target_lines: Optional[Set[int]] = None,
     assertion_map: Optional[Any] = None,
 ) -> List[Dict[str, Any]]:
+    """Combine routing-data and syntactic operators within the existing per-file budget."""
+    syntactic = _generate_syntactic_mutants(code, file_path, target_lines, assertion_map)
+    routing = (
+        generate_vi_routing_mutants(code, file_path, target_lines, limit=max(10, 20 - len(syntactic)))
+        if generate_vi_routing_mutants is not None
+        else []
+    )
+    return (routing + syntactic)[:20]
+
+
+def _should_skip_arithmetic_mutant(line: str, start: int, end: int, desc: str) -> bool:
+    """Return True when an arithmetic operator match is inside string concatenation/logging."""
+    if not desc.startswith("Arithmetic Inversion"):
+        return False
+    left = line[:start].rstrip()
+    right = line[end:].lstrip()
+    if left.endswith(('"', "'")) or right.startswith(('"', "'")):
+        return True
+    has_string_call = re.search(r'\b(?:String|str|println|print|log|logInfo|comment|append)\b', line, re.IGNORECASE)
+    return bool(has_string_call and ("'" in line or '"' in line))
+
+
+def _generate_line_rule_mutants(
+    lines: List[str],
+    line_idx: int,
+    file_path: str,
+    start_id: int,
+    max_remaining: int,
+) -> List[Dict[str, Any]]:
+    """Apply MUTATION_RULES across a single active line up to max_remaining mutants."""
+    line = lines[line_idx]
+    generated: List[Dict[str, Any]] = []
+    mutant_id = start_id
+    for pattern, replacement, desc in MUTATION_RULES:
+        for m in re.finditer(pattern, line):
+            start, end = m.span()
+            if is_inside_quotes(line, start) or is_inside_comment(line, start):
+                continue
+            if _should_skip_arithmetic_mutant(line, start, end, desc):
+                continue
+            mutated_line = line[:start] + replacement + line[end:]
+            mutated_lines = list(lines)
+            mutated_lines[line_idx] = mutated_line
+            mutated_code = "".join(mutated_lines)
+            if file_path.endswith((".py", ".pyw")):
+                try:
+                    compile(mutated_code, file_path, "exec")
+                except SyntaxError:
+                    continue
+            generated.append({
+                "id": f"MUT-{mutant_id:04d}",
+                "file": file_path,
+                "line": line_idx + 1,
+                "original_snippet": line.strip(),
+                "mutated_snippet": mutated_line.strip(),
+                "description": desc,
+                "mutated_code": mutated_code,
+                "status": "SURVIVED",
+            })
+            mutant_id += 1
+            if len(generated) >= max_remaining:
+                return generated
+    return generated
+
+
+def _generate_syntactic_mutants(
+    code: str,
+    file_path: str = "",
+    target_lines: Optional[Set[int]] = None,
+    assertion_map: Optional[Any] = None,
+) -> List[Dict[str, Any]]:
     """
     Generates single-point syntactic mutants from source code string.
     Each mutant represents exactly one atomic fault injection.
@@ -723,51 +801,17 @@ def generate_mutants_for_code(
             if len(mutants) >= 20:
                 return mutants
 
-        for pattern, replacement, desc in MUTATION_RULES:
-            matches = list(re.finditer(pattern, line))
-            for m in matches:
-                start, end = m.span()
-                # Skip mutations occurring inside string literals or inline comments
-                if is_inside_quotes(line, start) or is_inside_comment(line, start):
-                    continue
-
-                # Skip arithmetic mutation on string concatenations
-                if desc.startswith("Arithmetic Inversion"):
-                    left = line[:start].rstrip()
-                    right = line[end:].lstrip()
-                    if left.endswith(('"', "'")) or right.startswith(('"', "'")):
-                        continue
-                    if re.search(r'\b(?:String|str|println|print|log|logInfo|comment|append)\b', line, re.IGNORECASE):
-                        if "'" in line or '"' in line:
-                            continue
-
-                mutated_line = line[:start] + replacement + line[end:]
-                mutated_lines = list(lines)
-                mutated_lines[line_idx] = mutated_line
-                mutated_code = "".join(mutated_lines)
-
-                # Syntax guard for Python: ensure mutant produces valid Python syntax
-                if file_path.endswith((".py", ".pyw")):
-                    try:
-                        compile(mutated_code, file_path, "exec")
-                    except SyntaxError:
-                        continue
-
-                mutants.append({
-                    "id": f"MUT-{mutant_id:04d}",
-                    "file": file_path,
-                    "line": line_idx + 1,
-                    "original_snippet": line.strip(),
-                    "mutated_snippet": mutated_line.strip(),
-                    "description": desc,
-                    "mutated_code": mutated_code,
-                    "status": "SURVIVED"
-                })
-                mutant_id += 1
-
-                # Cap per file to avoid combinatorial explosion
-                if len(mutants) >= 20:
-                    return mutants
+        line_mutants = _generate_line_rule_mutants(
+            lines,
+            line_idx,
+            file_path,
+            start_id=mutant_id,
+            max_remaining=20 - len(mutants),
+        )
+        mutants.extend(line_mutants)
+        mutant_id += len(line_mutants)
+        if len(mutants) >= 20:
+            return mutants
 
     return mutants
 
@@ -1035,6 +1079,89 @@ def evaluate_mutants_statically(
     return mutants, score
 
 
+def _has_valid_mutant_syntax(mutant: Dict[str, Any], file_path: str) -> bool:
+    """Validate Python or polyglot mutant syntax before dynamic execution."""
+    mutated_code = mutant["mutated_code"]
+    if file_path.endswith((".py", ".pyw")):
+        try:
+            compile(mutated_code, file_path, "exec")
+        except SyntaxError:
+            mutant["status"] = "INVALID_SYNTAX"
+            mutant["reason"] = "Mutant generated invalid Python syntax; discarded to prevent false killed verdict"
+            return False
+        return True
+    if not file_path.endswith((".js", ".jsx", ".ts", ".tsx", ".groovy")):
+        return True
+    b_diff = mutated_code.count("{") - mutated_code.count("}")
+    p_diff = mutated_code.count("(") - mutated_code.count(")")
+    k_diff = mutated_code.count("[") - mutated_code.count("]")
+    if b_diff != 0 or p_diff != 0 or k_diff != 0:
+        mutant["status"] = "INVALID_SYNTAX"
+        mutant["reason"] = f"Mutant generated unbalanced syntax delimiters (braces: {b_diff}, parens: {p_diff}, brackets: {k_diff}); discarded"
+        return False
+    return True
+
+
+def _apply_mutant_subprocess_outcome(m: Dict[str, Any], proc: subprocess.CompletedProcess) -> Tuple[int, int]:
+    """Update mutant status from subprocess returncode and return (killed_delta, valid_delta)."""
+    if proc.returncode == 0:
+        m["status"] = "SURVIVED"
+        m["reason"] = "Dynamic test suite passed unconditionally: missing assertion for this mutant."
+        return 0, 0
+    stdout_str = proc.stdout or ""
+    stderr_str = proc.stderr or ""
+    fail_cat, is_valid_kill, reason_detail = classify_test_failure(stdout_str, stderr_str, proc.returncode)
+    if is_valid_kill:
+        m["status"] = "KILLED"
+        m["reason"] = f"Dynamic test caught mutant: {reason_detail}"
+        return 1, 0
+    if fail_cat == "SYNTAX_ERROR":
+        m["status"] = "INVALID_SYNTAX"
+        m["reason"] = f"Mutant produced syntax error in runtime; discarded from denominator ({reason_detail})"
+        return 0, -1
+    if fail_cat == "IMPORT_OR_CRASH":
+        m["status"] = "INCONCLUSIVE_CRASH"
+        m["reason"] = f"Test suite crashed with environment/import error; discarded ({reason_detail})"
+        return 0, -1
+    m["status"] = "SURVIVED"
+    m["reason"] = f"Test failure inconclusive ({fail_cat}): {reason_detail}"
+    return 0, 0
+
+
+def _evaluate_single_mutant_subprocess(
+    m: Dict[str, Any],
+    shadow_file: str,
+    mut_cmd_args: List[str],
+    use_shell: bool,
+    timeout: float,
+    mut_env: Dict[str, str],
+    target_cwd: str,
+) -> Tuple[int, int]:
+    """Write mutated code to shadow_file and run the test command with timeout handling."""
+    with open(shadow_file, "w", encoding="utf-8") as f:
+        f.write(m["mutated_code"])
+    try:
+        proc = subprocess.run(
+            mut_cmd_args,
+            shell=use_shell,
+            capture_output=True,
+            timeout=int(timeout),
+            text=True,
+            env=mut_env,
+            cwd=target_cwd,
+        )
+        return _apply_mutant_subprocess_outcome(m, proc)
+    except subprocess.TimeoutExpired:
+        # F16: Inconclusive timeout does not count as killed
+        m["status"] = "TIMED_OUT"
+        m["reason"] = f"Mutant execution timed out (> {int(timeout)}s): inconclusive assertion sensitivity"
+        return 0, 0
+    except Exception as e:
+        m["status"] = "SURVIVED"
+        m["reason"] = f"Test execution error: {e}"
+        return 0, 0
+
+
 def evaluate_mutants_dynamically(
     file_path: str,
     code: str,
@@ -1162,13 +1289,18 @@ def evaluate_mutants_dynamically(
             site_custom = os.path.join(shadow_root, "sitecustomize.py")
             with open(site_custom, "w", encoding="utf-8") as sc:
                 sc.write(
-                    "import importlib.abc, importlib.util, sys\n"
+                    "import importlib.abc, importlib.machinery, importlib.util, sys\n"
                     f"_TARGETS = {set(target_mod_names)!r}\n"
                     f"_SHADOW = {shadow_file!r}\n"
+                    f"_ORIGINAL = {abs_path!r}\n"
+                    "class _SynapseShadowLoader(importlib.machinery.SourceFileLoader):\n"
+                    "    def get_code(self, fullname):\n"
+                    "        return self.source_to_code(self.get_data(_SHADOW), _ORIGINAL)\n"
                     "class _SynapseShadowFinder(importlib.abc.MetaPathFinder):\n"
                     "    def find_spec(self, fullname, path, target=None):\n"
                     "        if fullname in _TARGETS:\n"
-                    "            return importlib.util.spec_from_file_location(fullname, _SHADOW)\n"
+                    "            loader = _SynapseShadowLoader(fullname, _ORIGINAL)\n"
+                    "            return importlib.util.spec_from_file_location(fullname, _ORIGINAL, loader=loader)\n"
                     "        return None\n"
                     "sys.meta_path.insert(0, _SynapseShadowFinder())\n"
                 )
@@ -1177,24 +1309,8 @@ def evaluate_mutants_dynamically(
 
         for m in mutants:
             mutated_code = m["mutated_code"]
-
-            # F14: Syntax validation for Python & Polyglot - discard invalid syntactic mutants
-            if file_path.endswith((".py", ".pyw")):
-                try:
-                    compile(mutated_code, file_path, "exec")
-                except SyntaxError:
-                    m["status"] = "INVALID_SYNTAX"
-                    m["reason"] = "Mutant generated invalid Python syntax; discarded to prevent false killed verdict"
-                    continue
-            elif file_path.endswith((".js", ".jsx", ".ts", ".tsx", ".groovy")):
-                # Lightweight AST/CST check: ensure balanced braces, parens and brackets
-                b_diff = mutated_code.count("{") - mutated_code.count("}")
-                p_diff = mutated_code.count("(") - mutated_code.count(")")
-                k_diff = mutated_code.count("[") - mutated_code.count("]")
-                if b_diff != 0 or p_diff != 0 or k_diff != 0:
-                    m["status"] = "INVALID_SYNTAX"
-                    m["reason"] = f"Mutant generated unbalanced syntax delimiters (braces: {b_diff}, parens: {p_diff}, brackets: {k_diff}); discarded"
-                    continue
+            if not _has_valid_mutant_syntax(m, file_path):
+                continue
 
             valid_mutants_count += 1
 
@@ -1212,49 +1328,17 @@ def evaluate_mutants_dynamically(
                     equivalent_mutants_count += 1
                     continue
 
-            with open(shadow_file, "w", encoding="utf-8") as f:
-                f.write(mutated_code)
-
-            try:
-                proc = subprocess.run(
-                    mut_cmd_args,
-                    shell=use_shell,
-                    capture_output=True,
-                    timeout=int(timeout),
-                    text=True,
-                    env=mut_env,
-                    cwd=target_cwd
-                )
-                if proc.returncode != 0:
-                    stdout_str = proc.stdout or ""
-                    stderr_str = proc.stderr or ""
-                    fail_cat, is_valid_kill, reason_detail = classify_test_failure(stdout_str, stderr_str, proc.returncode)
-                    if is_valid_kill:
-                        m["status"] = "KILLED"
-                        m["reason"] = f"Dynamic test caught mutant: {reason_detail}"
-                        killed_count += 1
-                    else:
-                        if fail_cat == "SYNTAX_ERROR":
-                            m["status"] = "INVALID_SYNTAX"
-                            m["reason"] = f"Mutant produced syntax error in runtime; discarded from denominator ({reason_detail})"
-                            valid_mutants_count -= 1
-                        elif fail_cat == "IMPORT_OR_CRASH":
-                            m["status"] = "INCONCLUSIVE_CRASH"
-                            m["reason"] = f"Test suite crashed with environment/import error; discarded ({reason_detail})"
-                            valid_mutants_count -= 1
-                        else:
-                            m["status"] = "SURVIVED"
-                            m["reason"] = f"Test failure inconclusive ({fail_cat}): {reason_detail}"
-                else:
-                    m["status"] = "SURVIVED"
-                    m["reason"] = "Dynamic test suite passed unconditionally: missing assertion for this mutant."
-            except subprocess.TimeoutExpired:
-                # F16: Inconclusive timeout does not count as killed
-                m["status"] = "TIMED_OUT"
-                m["reason"] = f"Mutant execution timed out (> {int(timeout)}s): inconclusive assertion sensitivity"
-            except Exception as e:
-                m["status"] = "SURVIVED"
-                m["reason"] = f"Test execution error: {e}"
+            killed_delta, valid_delta = _evaluate_single_mutant_subprocess(
+                m,
+                shadow_file=shadow_file,
+                mut_cmd_args=mut_cmd_args,
+                use_shell=use_shell,
+                timeout=timeout,
+                mut_env=mut_env,
+                target_cwd=target_cwd,
+            )
+            killed_count += killed_delta
+            valid_mutants_count += valid_delta
 
     total_eval = valid_mutants_count - equivalent_mutants_count
     if total_eval <= 0:

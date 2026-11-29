@@ -93,7 +93,8 @@ For two workers and file durations of `[10, 1, 10, 1]` seconds, round-robin puts
 
 ### Verification & Safety Guidelines
 
-- Always establish baseline metrics before applying workflow changes.
+- Always measure baseline metrics (`tools/orchestration/synapse_qa_bench.py --json`) before applying workflow changes.
+- Monitor runaway turn/token loops via `tools/orchestration/runaway_stopper.py --turns <N> --tokens <T> --json`, and separate static behavior vs persona layers via `tools/core/distill_skill.py`.
 - Ensure subagent dynamic test data uses unique runtime IDs (`AUTO_<timestamp>_<agentId>`).
 - Enforce automated teardown for all creation actions dispatched by subagents.
 

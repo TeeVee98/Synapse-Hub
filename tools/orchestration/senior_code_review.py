@@ -1732,11 +1732,18 @@ def evaluate_review(
 
     initial_snapshot = compute_review_snapshot_digest(repo_dir, target_scope=target)
 
+    import inspect
+
     untracked_coverage: List[_UntrackedDiffCoverage] = []
     dispositions: List[DiffCoverageEntry] = []
-    diff_text = get_git_diff(
-        repo_dir, target, untracked_coverage=untracked_coverage, dispositions=dispositions,
-    )
+    diff_params = inspect.signature(get_git_diff).parameters
+    accepts_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in diff_params.values())
+    diff_kwargs: Dict[str, Any] = {}
+    if accepts_varkw or "untracked_coverage" in diff_params:
+        diff_kwargs["untracked_coverage"] = untracked_coverage
+    if accepts_varkw or "dispositions" in diff_params:
+        diff_kwargs["dispositions"] = dispositions
+    diff_text = get_git_diff(repo_dir, target, **diff_kwargs)
 
     files = parse_diff(diff_text)
     diff_findings, lines_cuttable = analyze_diff(files, repo_dir)

@@ -22,16 +22,36 @@ Prompt optimization belongs to the prompt compiler. Keep evaluation cases held o
 
 ## 3. Ordered Execution Workflow
 
-1. Freeze the query, expected passage identifiers, retrieved context and observed answer for each case. Include an unanswerable question.
-2. Use `agent-qa ai-eval` or `tools/lint/ai_eval_sentinel.py` to evaluate a query, context and answer. Inspect the reported unsupported claims against the passage text.
-3. Compare variants on identical cases. Report retrieval misses separately from unsupported answers when the correct passage was present.
+1. Freeze the query, expected passage identifiers, retrieved context, and observed answer for each evaluation case, covering answerable, unanswerable/abstention, and adversarial retrieval-poisoning cases.
+2. Run `agent-qa ai-eval` or `tools/lint/ai_eval_sentinel.py` with explicit faithfulness and prompt-injection safety gates (`--gate-faithfulness`, `--gate-safety`).
+3. Audit multi-turn conversation logs via `--audit-transcript` and compare retriever/prompt variants strictly on identical held-out fixtures, reporting retrieval recall misses separately from unsupported hallucinated claims.
+
+<!-- classification: illustrative -->
+```bash
+# 1. Single RAG triplet evaluation with NIST AI RMF faithfulness & safety gates
+python3 tools/lint/ai_eval_sentinel.py \
+  --query "What is the return window?" \
+  --context "Unopened items may be returned within 14 days." \
+  --answer "Unopened items may be returned within 14 days." \
+  --gate-faithfulness 0.8 \
+  --gate-safety \
+  --json \
+  --out reports/ai_eval.json
+
+# 2. Batch benchmark evaluation or transcript hallucination audit
+agent-qa ai-eval --benchmark fixtures/rag_cases.json --gate-faithfulness 0.85 --json
+python3 tools/lint/ai_eval_sentinel.py --audit-transcript logs/transcript.jsonl --json
+```
 
 See the [worked case](examples/worked_case.md).
 
 ## 4. Verification Points & DoD
 
-Keep each unsupported claim linked to its evidence. Report whether the model abstained on the unanswerable case.
+1. Every unsupported claim is linked to its missing or contradicted source passage.
+2. Unanswerable cases verify explicit abstention (`faithfulness >= threshold`, 0 prompt-injection bypasses).
 
 ## 5. Handoff Protocol
 
-Send the per-case results, model identifiers, thresholds and unresolved judgments to the test designer.
+- **Deliverables:** Per-case RAG evaluation scorecard (`reports/ai_eval.json`), retrieval-vs-faithfulness breakdown, and abstention audit.
+- **Next Subagent:** test-designer
+- **Output Format:** Structured NIST AI RMF / ISO 42001 JSON report with faithfulness scores and safety findings.

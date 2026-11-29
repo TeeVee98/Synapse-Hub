@@ -144,5 +144,5 @@ For a Hub checkout, add a declarative verification stage after tests. Run `pytho
 ## 5. Handoff Protocol
 
 - **Deliverables:** Production-ready `Jenkinsfile` pipeline definitions and reusable stage libraries.
-- **Next Subagent:** Pass to `test-runner` for local runner execution or `quality-gatekeeper` for CI/CD pipeline acceptance.
+- **Next Subagent:** test-runner / quality-gatekeeper
 - **Output Format:** Valid Jenkins Declarative Pipeline Groovy syntax.

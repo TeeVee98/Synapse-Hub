@@ -144,6 +144,13 @@ When the user returns with suboptimal output from the target AI (for example, th
 1. **Diagnose Root Cause:** Identify whether drift stemmed from missing context, ambiguous constraints, lack of negative examples, or unstructured formatting.
 2. **Issue Refined Patch:** Provide the updated prompt inside a clean code block.
 3. **Changelog Summary:** Briefly highlight the exact 1-2 changes made to resolve the drift.
+4. **Automated Signature & Draft Verification (`tools/orchestration/typed_prompt_signatures.py`, `tools/ai/cove_verifier.py`):** Check declarative prompt signatures and run Chain-of-Verification against draft outputs before deployment.
+
+<!-- classification: illustrative -->
+```bash
+python3 tools/orchestration/typed_prompt_signatures.py --check
+python3 tools/ai/cove_verifier.py --draft-file prompts/draft_prompt.md --json
+```
 
 ### Attribution
 

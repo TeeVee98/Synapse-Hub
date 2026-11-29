@@ -5330,6 +5330,58 @@
           }
         }
       }
+    },
+    "graphql_grpc_probe": {
+      "path": "tools/api/graphql_grpc_probe.py",
+      "command": "python3 tools/api/graphql_grpc_probe.py",
+      "summary": "GraphQL Null-Propagation, gRPC Deadline & Protobuf Wire Compatibility Verifier",
+      "args": {
+        "--graphql": {
+          "type": "string",
+          "required": false,
+          "help": "GraphQL response payload JSON string or file path"
+        },
+        "--grpc": {
+          "type": "string",
+          "required": false,
+          "help": "gRPC deadline cases JSON list or file path"
+        },
+        "--wire-diff": {
+          "type": "array",
+          "required": false,
+          "nargs": 2,
+          "help": "Two proto JSON schema files"
+        },
+        "--stream": {
+          "type": "string",
+          "required": false,
+          "help": "Stream frame events JSON list or file path"
+        },
+        "--max-depth": {
+          "type": "integer",
+          "default": 8,
+          "required": false,
+          "help": "Maximum GraphQL query nesting depth"
+        },
+        "--close-code": {
+          "type": "integer",
+          "default": 1000,
+          "required": false,
+          "help": "Expected stream terminal close code"
+        },
+        "--sample": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Run built-in deterministic verification fixture"
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit JSON verdict report"
+        }
+      }
     }
   },
   "excluded_internal_tools": {

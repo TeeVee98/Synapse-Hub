@@ -133,7 +133,8 @@ EOF
 }
 ```
 
-### Pattern C: File Creation & Mutation Verification
+### Pattern C: File Creation & Mutation Verification (Target-Repo Illustrative Paths)
+*(Note: `./scripts/*.sh` paths below illustrate example shell scripts in a target repository being tested with Bats, not internal Synapse Hub scripts.)*
 <!-- classification: illustrative -->
 ```bash
 @test "script generates valid JSON report on completion" {

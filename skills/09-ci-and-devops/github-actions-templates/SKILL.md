@@ -118,5 +118,5 @@ For a Hub checkout, add a required CI step that runs `python3 tools/core/verify_
 ## 5. Handoff Protocol
 
 - **Deliverables:** Production-ready `.github/workflows/*.yml` workflow definitions and example templates in `examples/`.
-- **Next Subagent:** Pass to `test-runner` for local execution or `quality-gatekeeper` for CI/CD integration acceptance.
+- **Next Subagent:** test-runner / quality-gatekeeper
 - **Output Format:** Valid GitHub Actions YAML syntax adhering to enterprise security baselines.

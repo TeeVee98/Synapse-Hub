@@ -621,7 +621,7 @@ class TestAuditRemediationE2ETier3(unittest.TestCase):
             manifest_data = json.load(f)
 
         manifest_skills = {s["id"] for s in manifest_data.get("skills", [])}
-        self.assertEqual(len(manifest_skills), 57, "skills_manifest.json must contain exactly 57 skills")
+        self.assertEqual(len(manifest_skills), 58, "skills_manifest.json must contain exactly 58 skills")
 
 
 class TestAuditRemediationE2ETier4(unittest.TestCase):

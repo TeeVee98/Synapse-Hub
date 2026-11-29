@@ -32,8 +32,8 @@ policies:
   - Do NOT use absolute positional XPaths (`//tbody/tr[1]/td[6]/button[2]`) or dynamic hash classes (`.p-element-1n2xyz`).
   - Do NOT read monolithic Page Class files (> 100KB) into LLM context; use line-range reads or `tools/heal/lookup_xpath.py`.
 - **Sibling Skill Boundaries:**
-  - `clean-pom-crafter` (this skill): Focuses on the **Page Class Layer** — designing `BasePage` subclasses, enforcing locator hierarchy, and encapsulating UI selectors.
-  - `lam-script-generator`: Focuses on the **Test Script Workflow Layer** — transforming User Stories into business workflow test scripts (`TC-xxx`) calling Page Classes.
+  - `clean-pom-crafter` (this skill): Owns the **Page Class Layer** AND **User Story -> Clean POM Script Synthesis** (absorbed from deprecated `lam-script-generator`), designing `BasePage` subclasses, enforcing locator hierarchy, and translating Acceptance Criteria into business workflow scripts calling Page Classes.
+  - `gherkin-to-suite`: Compiles existing `.feature` files deterministically into Universal IR before feeding workflows here.
   - `playwright-live-interaction`: Probes live DOM/AOM to discover verified selector contracts.
 
 ---
@@ -124,9 +124,18 @@ Before authoring tests or Page Classes, verify the **4-Question Gate**:
 3. **Primary Boundary:** Owned by primary contract boundary without duplicate tests?
 4. **Zero Test-Only Seams:** No synthetic flags or test-only wrappers in Page Classes?
 
-### Phase 8: LAM Method Handoff
+### Phase 8: Story-to-POM Synthesis & Proven-vs-Owed Traceability (Integrated)
 
-[lam-script-generator](../lam-script-generator/SKILL.md) maps acceptance criteria to actions. For a missing Page Class method, accept a handoff with the AC, method signature, precondition, and observable postcondition. For example, AC-01 requests `CheckoutPage.submitOrder()` with a populated cart and an enabled checkout action. Successful submission exposes the order reference. Implement the method using the locator hierarchy above and return its signature and verified outcome to LAM.
+When translating a User Story or Acceptance Criteria (see [worked user story](examples/user_story_sample.md)) into Clean POM automation scripts:
+1. Extract atomic workflow steps (`Login -> Navigate -> Mutate Dynamic Entity -> Assert -> Teardown`) tagged with `AC-xx`.
+2. Inspect existing Page Classes first via `tools/context/pom_assertion_indexer.py` / `tools/transpiler/omni_parser.py` and generate steps via `tools/contrib/generate_tc_from_story.py` (use `tools/transpiler/omni_emitter.py` when emitting across stacks).
+3. Maintain **Proven-vs-Owed** traceability: mark an `AC-xx` row `Proven` only when backed by a passing test referencing an existing Page Class method; keep missing Page Class methods marked `Owed` until implemented under `BasePage`.
+
+<!-- classification: illustrative -->
+```bash
+python3 tools/transpiler/omni_parser.py --dir pages/ --json
+python3 tools/contrib/generate_tc_from_story.py --story docs/story.md --json
+```
 
 ---
 
@@ -141,6 +150,6 @@ Before authoring tests or Page Classes, verify the **4-Question Gate**:
 
 ## 5. Handoff Protocol
 
-- **Deliverables:** Clean POM Page Classes extending `BasePage` with encapsulated locators and business methods.
-- **Next Subagent:** Pass to `lam-script-generator` for test script authoring or `test-runner` for execution.
-- **Output Format:** Clean Page Class source file (`.ts`, `.groovy`, `.py`) with complete method docstrings.
+- **Deliverables:** Clean POM Page Classes extending `BasePage`, Proven-vs-Owed AC scripts, and encapsulated locators.
+- **Next Subagent:** test-runner / quality-gatekeeper
+- **Output Format:** Clean Page Class source file (`.ts`, `.groovy`, `.py`) with complete method docstrings and traceability ledger.

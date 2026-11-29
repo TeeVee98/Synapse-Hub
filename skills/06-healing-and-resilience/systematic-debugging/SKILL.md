@@ -28,7 +28,7 @@ policies:
 - Do NOT make multiple speculative changes simultaneously; test one hypothesis at a time.
 - Do NOT modify out-of-scope files or write dummy bypasses to force test passes.
 - **Sibling Skill Boundaries:**
-  - agentless-qa-repair and failure-autopsy handle automated patch synthesis; systematic-debugging governs human-agent scientific diagnostic protocol.
+  - `failure-autopsy-and-healing` handles automated log triage and 3-phase patch synthesis; `systematic-debugging` governs human-agent scientific diagnostic protocol.
 
 ---
 

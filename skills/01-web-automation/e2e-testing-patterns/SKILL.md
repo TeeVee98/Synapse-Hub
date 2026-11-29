@@ -191,7 +191,7 @@ For local suites, provision the verified run URL and teardown through [playwrigh
 
 ---
 
-After collecting coverage from the application under test, run `tools/report/coverage_reporter.py` on the JSON or XML report. Use the line and branch floors with `--check` and retain the coverage summary with the shard results.
+After collecting coverage from the application under test, run `tools/report/coverage_reporter.py` on the JSON or XML report and aggregate summary reports with `tools/report/generate_test_reports.py`. Use the line and branch floors with `--check` and retain the coverage summary with the shard results.
 
 ## 4. Verification Points & DoD
 

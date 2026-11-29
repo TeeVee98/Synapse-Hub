@@ -60,7 +60,7 @@ def get_hub_metadata() -> Dict[str, Any]:
     """Retrieves version and catalog count from skills_manifest.json."""
     manifest_path = os.path.join(HUB_ROOT, "skills_manifest.json")
     meta = {
-        "version": "5.0.0",
+        "version": "5.0.1",
         "totalSkills": 57,
         "author": "Thế Vị (@TeeVee98)",
         "repo": "https://github.com/TeeVee98/Synapse-Hub"

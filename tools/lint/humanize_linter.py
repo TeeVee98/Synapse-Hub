@@ -50,6 +50,22 @@ def masked(text: str, keep: List[bool]) -> str:
     return "".join(char if char in "\r\n" or keep[i] else " " for i, char in enumerate(text))
 
 
+_NON_PROSE_SPAN_PATTERNS = (
+    re.compile(r"(?<=\]\()[^)\r\n]+(?=\))"),
+    re.compile(r"https?://[^\s)\]]+"),
+    re.compile(r"(?<![a-zA-Z0-9_])[\w./\-]+\.(?:md|py|ts|tsx|js|jsx|json|ya?ml|groovy|toml|sh|csv|xlsx)(?![a-zA-Z0-9_])", re.IGNORECASE),
+    re.compile(r"(?<![a-zA-Z0-9\-])[a-z0-9]+(?:-[a-z0-9]+){2,}(?![a-zA-Z0-9\-])", re.IGNORECASE),
+)
+
+
+def _mask_non_prose_tokens(text: str, keep: List[bool]) -> None:
+    """Mask link targets, file paths, URLs, and multi-segment kebab-case slugs without altering offsets."""
+    for pattern in _NON_PROSE_SPAN_PATTERNS:
+        for match in pattern.finditer(text):
+            for idx in range(match.start(), match.end()):
+                keep[idx] = False
+
+
 def md_text(text: str) -> str:
     """Mask fenced and inline Markdown code without changing source offsets."""
     keep = [True] * len(text)
@@ -86,6 +102,7 @@ def md_text(text: str) -> str:
             continue
         keep[i : close + len(delimiter)] = [False] * (close + len(delimiter) - i)
         i = close + len(delimiter)
+    _mask_non_prose_tokens(text, keep)
     return masked(text, keep)
 
 

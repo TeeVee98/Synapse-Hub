@@ -139,15 +139,12 @@ A successful compilation can still have `gaps`. This excerpt shows an invalid-ch
 
 ---
 
-### Boundary vs `lam-script-generator` and `clean-pom-crafter`
+### Boundary vs `clean-pom-crafter`
 
 - **This skill** = deterministic `.feature` → test matrix/IR compiler (0 LLM
   tokens). Prefer it whenever BDD specs already exist.
-- **`lam-script-generator`** is the LLM-reasoning path for stories that are NOT
-  in Gherkin form; feed this skill's Universal IR to it when codification needs
-  story-level reasoning.
-- **`clean-pom-crafter`** receives the matrix/IR from either path and owns all
-  Page Class + locator decisions — this skill never emits raw selectors.
+- **`clean-pom-crafter`** receives the matrix/IR or raw User Stories/ACs and owns all
+  Page Class + locator + Business Workflow script decisions — this skill never emits raw selectors.
 
 ---
 

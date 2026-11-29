@@ -75,6 +75,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "refactor raw CSS and XPath selectors into reusable Page Object methods",
             "enforce single-level BasePage inheritance for Playwright and Cypress POM",
             "craft modular Page Class encapsulating UI workflows without raw locators",
+            "transform user stories and acceptance criteria into Clean POM automation scripts",
         ),
         utterances_vi=(
             "xây dựng lớp trang Clean POM kế thừa BasePage theo kiến trúc phẳng",
@@ -82,6 +83,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "tách locator khỏi file spec thành Page Class dùng chung cho Playwright",
             "tạo Page Class chuẩn hóa thao tác giao diện không dùng raw selector",
             "chuẩn hóa mô hình trang POM cho kịch bản Playwright và Cypress",
+            "biến user story và tiêu chí nghiệm thu thành script gọi Clean POM",
         ),
         confidence_threshold=0.42,
     ),
@@ -120,21 +122,19 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         confidence_threshold=0.42,
     ),
     SkillRouteSpec(
-        skill_id="lam-script-generator",
-        domain="01-web-automation",
+        skill_id="concurrency-and-payment-interop-qa",
+        domain="03-api-and-contracts",
         utterances_en=(
-            "transform user stories and acceptance criteria into Clean POM automation scripts",
-            "generate Playwright automation code from acceptance criteria and test scenarios",
-            "convert business requirements into executable Clean POM test scripts",
-            "author automated UI test scripts from Jira user stories",
+            "verify idempotency keys webhook replay defense and ISO 8583 payment gateway interop",
+            "test double-submit race conditions concurrent balance deductions and idempotency conflicts",
+            "reject mutated payload retries and expired HMAC webhook signatures",
         ),
         utterances_vi=(
-            "chuyển đổi user story và tiêu chí nghiệm thu thành kịch bản tự động Clean POM",
-            "sinh mã kiểm thử tự động từ yêu cầu nghiệp vụ và kịch bản chấp nhận",
-            "biến đặc tả câu chuyện người dùng thành script test giao diện tự động",
-            "tạo kịch bản automation theo chuẩn POM từ tài liệu nghiệm thu",
+            "kiểm thử idempotency key chống gửi trùng webhook replay và giao thức thanh toán ISO 8583",
+            "kiểm tra tranh chấp đồng thời double-submit và hoàn tác giao dịch cổng thanh toán",
+            "từ chối retry sai lệch payload hoặc chữ ký HMAC webhook hết hạn",
         ),
-        confidence_threshold=0.42,
+        confidence_threshold=0.40,
     ),
     SkillRouteSpec(
         skill_id="mobile-appium-som",
@@ -499,35 +499,18 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
     ),
     # --- 06-healing-and-resilience (8) ---
     SkillRouteSpec(
-        skill_id="agentless-qa-repair",
-        domain="06-healing-and-resilience",
-        utterances_en=(
-            "repair broken test scripts and Page Classes using localization patch and validation",
-            "fix failing automated test suite with 3-phase agentless fault localization",
-            "generate candidate repair patches for broken QA test files and validate fixes",
-            "localize root fault line in broken test script and apply verified minimal patch",
-        ),
-        utterances_vi=(
-            "sửa kịch bản kiểm thử và lớp trang bị hỏng theo 3 bước định vị vá lỗi và xác minh",
-            "tự động khoanh vùng dòng lỗi trong bài test và tạo bản vá sửa lỗi chính xác",
-            "khôi phục bộ kiểm thử tự động đang gãy mà không làm hỏng ca test khác",
-            "định vị nguyên nhân hỏng test script và kiểm chứng lại bản sửa lỗi",
-        ),
-        confidence_threshold=0.42,
-    ),
-    SkillRouteSpec(
         skill_id="failure-autopsy-and-healing",
         domain="06-healing-and-resilience",
         utterances_en=(
             "triage test failures from JUnit XML stack traces screenshots and heal broken selectors",
             "perform failure autopsy distinguishing product bugs from stale UI locators",
             "analyze CI failure artifacts logs and screenshots to pinpoint root cause",
-            "inspect JUnit XML failure reports and auto-triage broken automation runs",
+            "inspect JUnit XML failure reports and apply 3-phase agentless patch repairs",
         ),
         utterances_vi=(
             "khám nghiệm lỗi kiểm thử từ JUnit XML ảnh chụp màn hình và phân loại nguyên nhân",
             "phân tích log lỗi CI phân biệt lỗi sản phẩm thật với lỗi hỏng bộ chọn giao diện",
-            "truy vết báo cáo thất bại tự động từ XML và ảnh chụp lỗi để khắc phục",
+            "truy vết báo cáo thất bại tự động từ XML và vá lỗi 3 pha ít tốn token",
             "tổng hợp và chẩn đoán nguyên nhân các ca kiểm thử bị fail trên pipeline",
         ),
         confidence_threshold=0.40,
@@ -894,6 +877,21 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "đánh giá hiệu suất điều phối agent theo từng bậc mô hình tính toán",
         ),
         confidence_threshold=0.42,
+    ),
+    SkillRouteSpec(
+        skill_id="mcp-server-and-bridge-qa",
+        domain="10-agent-orchestration",
+        utterances_en=(
+            "audit MCP stdio JSON-RPC server framing DOCX Excel bridges and traversal bounds",
+            "verify MCP tool schemas invalid frame handling and clean EOF shutdown",
+            "check OpenXML DOCX and XLSX bridge path boundaries without host leaks",
+        ),
+        utterances_vi=(
+            "kiểm định máy chủ MCP stdio JSON-RPC và cầu nối tài liệu DOCX Excel fail-closed",
+            "kiểm tra lỗi path traversal đóng gói OpenXML và tắt tiến trình MCP khi EOF",
+            "xác minh schema công cụ MCP và phản hồi lỗi chuẩn JSON-RPC 2.0",
+        ),
+        confidence_threshold=0.40,
     ),
     SkillRouteSpec(
         skill_id="event-stream-qa-orchestrator",

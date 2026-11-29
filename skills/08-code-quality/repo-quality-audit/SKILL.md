@@ -97,6 +97,13 @@ Before diagnosing defects:
 - `python3 tools/core/analyze_project.py` — 5-in-1 automated health audit and AST repo map.
 - `python3 tools/core/verify_all.py` — 11 Quality Gates DoD gatekeeper.
 - `python3 tools/core/debt_harvester.py` — Scan repository for unaddressed shortcut debt.
+- `python3 tools/context/trace_data_flow.py` — Verify entity setup/teardown hygiene across test scripts.
+
+<!-- classification: illustrative -->
+```bash
+python3 tools/core/analyze_project.py
+python3 tools/context/trace_data_flow.py tests/
+```
 
 ---
 

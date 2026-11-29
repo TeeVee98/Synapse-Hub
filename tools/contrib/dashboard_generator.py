@@ -1377,7 +1377,7 @@ def _build_target_translations(
         "th_step_status": "Trạng Thái",
         "th_step_details": "Chi Tiết Kỹ Thuật (OTel & AST)",
 
-        "footer_text": "Báo cáo được khởi tạo tự động bởi Synapse-Hub v5.0.0 &bull; Bản quyền &copy; Thế Vị (@TeeVee98) &bull; Chuẩn Clean POM & Kiểm Thử Tự Chủ",
+        "footer_text": "Báo cáo được khởi tạo tự động bởi Synapse-Hub v5.0.1 &bull; Bản quyền &copy; Thế Vị (@TeeVee98) &bull; Chuẩn Clean POM & Kiểm Thử Tự Chủ",
     }
 
     translations_en = {
@@ -1455,7 +1455,7 @@ def _build_target_translations(
         "th_step_status": "Status",
         "th_step_details": "Technical Details (OTel & AST)",
 
-        "footer_text": "Generated automatically by Synapse-Hub v5.0.0 &bull; Copyright &copy; Thế Vị (@TeeVee98) &bull; Clean POM & Autonomous Testing",
+        "footer_text": "Generated automatically by Synapse-Hub v5.0.1 &bull; Copyright &copy; Thế Vị (@TeeVee98) &bull; Clean POM & Autonomous Testing",
     }
 
     _inject_gate_translations(translations_vi, translations_en, gates)
@@ -1872,7 +1872,8 @@ SKILL_DESCRIPTIONS_VI: Dict[str, str] = {
     "github-actions-templates": "Tạo workflow GitHub Actions chuẩn doanh nghiệp cho bộ test tự động và CI/CD pipeline.",
     "graphify-impact-analyzer": "Phân tích phạm vi ảnh hưởng của thay đổi code và khoanh vùng các test case liên quan qua AST.",
     "katalon-cli-runner": "Thực thi runner kiểm thử Katalon và Gradle ở chế độ headless kèm tự động dọn dẹp driver.",
-    "lam-script-generator": "Chuyển hóa User Story và tiêu chí chấp nhận (AC) thành kịch bản kiểm thử Clean POM tự động.",
+    "concurrency-and-payment-interop-qa": "Kiểm thử idempotency key, chống webhook replay, tranh chấp đồng thời và giao thức thanh toán ISO 8583.",
+    "mcp-server-and-bridge-qa": "Kiểm định máy chủ MCP JSON-RPC 2.0 stdio, cầu nối DOCX/XLSX và chặn lỗi path traversal fail-closed.",
     "lean-code-ladder": "Áp dụng thang 7 bậc tái sử dụng code: giải pháp tối thiểu hoàn chỉnh, tránh over-engineering.",
     "persistent-planning-files": "Lưu trữ kế hoạch công việc và tiến độ ra 3 file markdown để bảo toàn trạng thái qua các phiên.",
     "playwright-live-interaction": "Thăm dò DOM/AOM trực tiếp và kiểm chứng selector dưới 200ms bằng headless Playwright.",
@@ -1894,7 +1895,6 @@ SKILL_DESCRIPTIONS_VI: Dict[str, str] = {
     "senior-code-review": "Đánh giá mã nguồn theo 6 trụ cột (lỗi logic, bảo mật, đồng thời, độ phủ test, hiệu năng và rác).",
     "repo-quality-audit": "Kiểm toán chất lượng toàn diện kho mã nguồn: bắt lỗi, bảo mật, điểm nghẽn và mã thừa thải.",
     "technical-debt-harvester": "Gom toàn bộ chú thích shortcut: trong code thành sổ cái theo dõi nợ kỹ thuật doanh nghiệp.",
-    "agentless-qa-repair": "Sửa chữa test hỏng và Page Class theo luồng 3 pha Agentless: định vị, sinh bản vá và xác thực diff tối thiểu.",
     "qa-aci-interface": "Giao diện Agent-Computer Interface an toàn giúp kiểm tra code 40-50 dòng, sửa phẫu thuật và nén test.",
     "qa-memory-os": "Hệ điều hành bộ nhớ 3 tầng cho kiểm thử: Bộ nhớ lõi, Nhật ký bước chạy và Kho ngữ nghĩa lâu dài.",
     "event-stream-qa-orchestrator": "Điều phối EventStream bất biến ghi nhận dòng thời gian thao tác với chuỗi hash SHA-256 có thể rollback.",
@@ -1949,7 +1949,7 @@ def _build_hub_translations(
     """Builds bilingual dictionaries for Hub Dashboard."""
     translations_vi = {
         "header_title": "Bảng Điều Hành Chất Lượng Doanh Nghiệp",
-        "header_subtitle": "Synapse-Hub v5.0.0 &bull; Hệ Sinh Thái Kiểm Thử AI Agent Tự Chủ",
+        "header_subtitle": "Synapse-Hub v5.0.1 &bull; Hệ Sinh Thái Kiểm Thử AI Agent Tự Chủ",
         "nav_welcome": "Giới Thiệu",
         "meta_mode": "🏷️ Chế độ: <strong>HỆ SINH THÁI QA HUB</strong>",
         "meta_gen": f"🕒 Khởi tạo: <strong>{now_str}</strong>",
@@ -2019,12 +2019,12 @@ def _build_hub_translations(
         "th_sk_ver": "Phiên Bản",
         "th_sk_cap": "Khả Năng Nghiệp Vụ Cốt Lõi",
 
-        "footer_text": "Bảng Điều Hành Chất Lượng Doanh Nghiệp &bull; Synapse-Hub v5.0.0 &bull; Bản quyền &copy; Thế Vị (@TeeVee98) &bull; Hệ Thống Kiểm Thử AI Agent Tự Chủ",
+        "footer_text": "Bảng Điều Hành Chất Lượng Doanh Nghiệp &bull; Synapse-Hub v5.0.1 &bull; Bản quyền &copy; Thế Vị (@TeeVee98) &bull; Hệ Thống Kiểm Thử AI Agent Tự Chủ",
     }
 
     translations_en = {
         "header_title": "Enterprise QA Executive Dashboard",
-        "header_subtitle": "Synapse-Hub v5.0.0 &bull; Autonomous AI Agent Testing Ecosystem",
+        "header_subtitle": "Synapse-Hub v5.0.1 &bull; Autonomous AI Agent Testing Ecosystem",
         "nav_welcome": "Welcome",
         "meta_mode": "🏷️ Mode: <strong>QA HUB ECOSYSTEM</strong>",
         "meta_gen": f"🕒 Generated: <strong>{now_str}</strong>",
@@ -2094,7 +2094,7 @@ def _build_hub_translations(
         "th_sk_ver": "Version",
         "th_sk_cap": "Core Capabilities",
 
-        "footer_text": "Enterprise QA Executive Dashboard &bull; Synapse-Hub v5.0.0 &bull; Copyright &copy; Thế Vị (@TeeVee98) &bull; Autonomous AI Agent Testing Ecosystem",
+        "footer_text": "Enterprise QA Executive Dashboard &bull; Synapse-Hub v5.0.1 &bull; Copyright &copy; Thế Vị (@TeeVee98) &bull; Autonomous AI Agent Testing Ecosystem",
     }
 
     _inject_gate_translations(translations_vi, translations_en, gates)

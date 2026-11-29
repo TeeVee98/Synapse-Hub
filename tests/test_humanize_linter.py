@@ -152,6 +152,32 @@ class TestHumanizeLinter(unittest.TestCase):
         self.assertIn("i apologize for the confusion", issue_texts)
         self.assertIn("great question", issue_texts)
 
+    def test_markdown_links_filenames_and_kebab_slugs_not_flagged(self):
+        """Positive, Negative, Boundary & CLI: mask Markdown link targets, filenames, URLs, and multi-segment slugs without hiding real slop."""
+        clean_md = (
+            "See [skill-ecosystem-comprehensive-audit-2026-11-29.vi.md]"
+            "(../../docs/reports/skill-ecosystem-comprehensive-audit-2026-11-29.vi.md), "
+            "[agent-orchestration-multi-agent-optimize]"
+            "(../../skills/10-agent-orchestration/agent-orchestration-multi-agent-optimize/SKILL.md), "
+            "and https://example.com/comprehensive-optimize."
+        )
+        self.assertEqual(self.linter.lint_text(clean_md), [])
+        self.assertEqual(self.linter.lint_text(""), [])
+        self.assertEqual(len(self.linter.lint_text("We use game-changing optimize text.")), 2)
+
+        mixed_issues = self.linter.lint_text("See https://example.com/comprehensive then leverage this.")
+        self.assertEqual([i.matched_text.lower() for i in mixed_issues], ["leverage"])
+
+        script_path = tools.resolve_tool_path("humanize_linter.py")
+        res = subprocess.run(
+            [sys.executable, str(script_path), "--text", clean_md, "--strict", "--json"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(res.returncode, 0)
+        self.assertTrue(json.loads(res.stdout)["clean"])
+
 
 if __name__ == "__main__":
     unittest.main()

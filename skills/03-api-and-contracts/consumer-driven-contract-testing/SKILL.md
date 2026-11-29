@@ -195,5 +195,5 @@ Compare released and proposed OpenAPI files with `tools/api/api_drift_sentinel.p
 - **Deliverables:**
   - Broker-verified Pact contract JSON (`pacts/<consumer>-<provider>.json`) with the consumer version, verified provider version, and broker verification result or URL. Record the target environment and corresponding `can-i-deploy` result for release handoff.
   - OpenAPI verification report and breaking changes diff summary.
-- **Next Subagent:** Pass contract artifacts to `api-engineer` for provider stub generation or `quality-gatekeeper` for CI/CD promotion gate clearance.
+- **Next Subagent:** api-engineer / quality-gatekeeper
 - **Output Format:** Pact JSON with versioned broker verification evidence.

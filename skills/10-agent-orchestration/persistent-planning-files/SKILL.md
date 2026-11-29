@@ -144,6 +144,12 @@ For unattended or multi-phase runs, keep a single append-only TSV trail (never e
 2. **Evidence Must Resolve:** Every `evidence` cell must point to a real commit SHA, `file:line`, or command output/artifact path — never prose.
 3. **Transcript Self-Audit:** Before handing back, run `python3 tools/core/decision_log.py --log decisions.tsv --audit --strict --json` (or `agent-qa decision-log --log decisions.tsv --audit --strict --json`) and verify every logged row has non-empty fields matching actual session actions.
 
+<!-- classification: illustrative -->
+```bash
+python3 tools/core/project_state.py status --json
+python3 tools/core/decision_log.py --log decisions.tsv --audit --strict --json
+```
+
 ### Attribution
 
 Adapted from **planning-with-files** (https://github.com/OthmanAdi/planning-with-files) — MIT License, Copyright (c) 2026 Ahmad Adi. The 3-file pattern, 2-Action Rule, 3-Strike protocol, and completion-gate concept are re-scoped as a conventions-only skill for Synapse Hub (no lifecycle hooks or scripts from the source are used); wording and examples modified. Append-only TSV Decision & Evidence Trail adapted from Lauren Tan (`@poteto`) (`show-me-your-work`, MIT License).

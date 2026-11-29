@@ -111,5 +111,5 @@ await expect(page.getByRole('status')).toContainText('Saved');
 ## 5. Handoff Protocol
 
 - **Deliverables:** Verified locator contracts, AOM accessibility snapshots, and in-place debug notes.
-- **Next Subagent:** Pass verified locators to `pom-crafter` for Page Class codification or `failure-analyst` for root-cause healing.
+- **Next Subagent:** pom-crafter / failure-analyst
 - **Output Format:** Clean POM selector map and interactive action sequence log.

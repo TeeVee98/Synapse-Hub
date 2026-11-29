@@ -160,5 +160,5 @@ Before removing the `@quarantine` tag and restoring a test to the main PR suite:
 ## 5. Handoff Protocol
 
 - **Deliverables:** Updated test file with `@quarantine` tag added or removed, flakiness detection log, and `reports/quarantine_board.json`.
-- **Next Subagent:** Pass quarantined tests to `failure-analyst` for root-cause diagnosis or to `quality-gatekeeper` for graduation sign-off.
+- **Next Subagent:** failure-analyst / quality-gatekeeper
 - **Output Format:** JSON flakiness report with pass rate and flip count metrics.

@@ -8,6 +8,9 @@ import os
 import sys
 import tempfile
 import shutil
+from pathlib import Path
+
+import pytest
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS_DIR = os.path.join(ROOT_DIR, "tools")
@@ -21,6 +24,48 @@ from micro_mutator import (
 )
 from test_impact import get_impacted_test_files
 from tools.lint.equivalent_mutant_filter import EquivalentMutantDetector
+
+
+@pytest.mark.parametrize(("module", "mutation_id", "case_id"), [
+    ("bilingual_intent_normalizer", "VI:cay tro nang", "VI-WEB-09"),
+    ("bilingual_intent_normalizer", "VI:cong kiem dinh", "VI-GATE-VERIFY"),
+    ("bilingual_intent_normalizer", "VI:kham nghiem log", "VI-HEAL-03"),
+    ("bilingual_intent_normalizer", "VI:kiem toan suc khoe", "VI-QUAL-05"),
+    ("skill_router", "VI:manual-spec-mutation", "VI-WF-02"),
+    ("skill_router", "VI:collection-imperative", "VI-DEBT-COLLECT"),
+])
+def test_vi_mutator_replays_historical_fault(module, mutation_id, case_id):
+    path = Path(ROOT_DIR, "tools", "core", module + ".py")
+    source = path.read_text(encoding="utf-8")
+    selected = [m for m in generate_mutants_for_code(source, path.name) if m["id"] == mutation_id]
+    assert len(selected) == 1, mutation_id
+    node = f"tests/test_skill_router_vi_eval.py::test_vi_routing_mutation_regression[{case_id}]"
+    result, score = evaluate_mutants_dynamically(str(path), source, selected, ["pytest", "-q", node])
+    assert result[0]["status"] == "KILLED", result[0].get("reason")
+    assert score == 100
+
+
+def test_vi_mutator_pristine_shadow_preserves_router_resources():
+    path = Path(ROOT_DIR, "tools/core/skill_router.py")
+    source = path.read_text(encoding="utf-8")
+    unchanged = [{"id": "control", "mutated_code": source}]
+    command = ["python", "-c",
+               "from tools.core.skill_router import evaluate_skill_first_trigger as route; "
+               "assert route('/manual')['recommended_skill'] == 'manual'"]
+    result, score = evaluate_mutants_dynamically(str(path), source, unchanged, command, filter_equivalent=False)
+    assert result[0]["status"] == "SURVIVED", result[0].get("reason")
+    assert score == 0
+
+
+def test_vi_mutator_scopes_new_multiline_vocabulary_entries():
+    code = '_RAW_PHRASE_LEXICON = {\n "new phrase": (\n  "probe",\n ), "other": ("gate",),\n}\n'
+    mutants = generate_mutants_for_code(code, "bilingual_intent_normalizer.py", target_lines={3})
+    assert [m["id"] for m in mutants] == ["VI:new phrase"]
+    namespace = {}
+    exec(mutants[0]["mutated_code"], namespace)
+    assert namespace["_RAW_PHRASE_LEXICON"] == {"other": ("gate",)}
+    assert not generate_mutants_for_code(code, "bilingual_intent_normalizer.py", target_lines=set())
+    assert not generate_mutants_for_code(code, "unrelated.py", target_lines={3})
 
 
 def test_syntactic_mutant_generation_operators():

@@ -564,7 +564,10 @@ def _workflow_link_spans(file_path: str, content: str) -> set[tuple[int, int]]:
     if source.suffix.lower() not in (".md", ".markdown"):
         return set()
     spans = set()
-    workflow_root = Path(_REPO_ROOT) / ".agent"
+    repo_root = globals().get("_REPO_ROOT") or os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    )
+    workflow_root = Path(repo_root) / ".agent"
     for link in _WORKFLOW_LINK.finditer(content):
         expected = workflow_root / link["peer"]
         destination = source.parent / link["path"]

@@ -106,6 +106,7 @@ flowchart TD
 - **Check:** For a failure buried in a long log, keep the exception header, failing file and line, and artifact path. Compare retained bytes and confirm a reviewer can recover the original location.
 - **Enforcement:**
   - Invoke `python tools/context/context_slicer.py <file>` or `python tools/context/context_slicer.py --diff` (or `agent-qa slice`).
+  - Audit cross-platform token usage & savings with `tools/core/count_tokens.py --current --json`, `tools/context/token_telemetry.py --report --json`, and `tools/context/benchmark_swarm_context.py --json`.
   - Start with the rules applicable to the AST node. Add the caller or exception span only when it changes how the finding is interpreted.
   - Keeps subagent turns ultra-lean, eliminating context rot and preserving LLM attention U-curve fidelity.
 

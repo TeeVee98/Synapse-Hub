@@ -7,6 +7,7 @@
 ## Phase 1: Failure Localization (0 LLM Tokens)
 
 Parse JUnit XML and trace stack frames to isolate the exact failing line:
+<!-- classification: illustrative -->
 ```bash
 python tools/heal/agentless_patcher.py localize --junit Reports/junit.xml
 ```
@@ -22,6 +23,7 @@ python tools/heal/agentless_patcher.py localize --junit Reports/junit.xml
 ## Phase 2: Candidate Patch Synthesis
 
 Generate the minimal semantic patch targeting the localized line:
+<!-- classification: illustrative -->
 ```diff
 - assert invoice['total'] == 120.0
 + assert round(invoice['total'], 2) == 120.00
@@ -32,6 +34,7 @@ Generate the minimal semantic patch targeting the localized line:
 ## Phase 3: Minimal Diff Validation & Rollback Guard
 
 Execute targeted test runner within a reversible sandbox:
+<!-- classification: illustrative -->
 ```bash
 python tools/heal/agentless_patcher.py verify --patch candidate_fix.diff --test-cmd "pytest tests/e2e/test_billing.py"
 ```

@@ -189,7 +189,7 @@ agent-qa update
 ---
 
 ### 3. `tools/core/verify_all.py`
-- **Purpose:** Supreme Definition of Done (DoD) verification gate running all 10 Quality Gates (including Syntactic Micro-Mutation >= 80% and SLA Sentinel) prior to completing tasks or git commits. Supports dual operational modes (`hub` vs `target`) and dynamic target project resolution.
+- **Purpose:** Supreme Definition of Done (DoD) verification gate running all 11 Quality Gates (including Syntactic Micro-Mutation >= 80% and SLA Sentinel) prior to completing tasks or git commits. Supports dual operational modes (`hub` vs `target`) and dynamic target project resolution.
 - **CLI Syntax:**
   ```bash
   # Auto-detection (automatically targets CWD if inside a test project, otherwise falls back to QA Hub)
@@ -311,7 +311,7 @@ agent-qa update
 ---
 
 ### 11. `tools/core/analyze_project.py`
-- **Purpose:** Comprehensive 5-in-1 Project Health & AST Intelligence Suite. Aggregates environment checks (`check_env`), Page Class AST mapping (`repo_map`), Static Defect Sentinel (`infer_linter`), Teardown Data Flow (`trace_data_flow`), and 10 Quality Gates (`verify_all`). Generates `reports/PROJECT_HEALTH_REPORT.md` and synchronizes all AI data context in < 1 second.
+- **Purpose:** Full 5-in-1 Project Health & AST Intelligence Suite. Aggregates environment checks (`check_env`), Page Class AST mapping (`repo_map`), Static Defect Sentinel (`infer_linter`), Teardown Data Flow (`trace_data_flow`), and 11 Quality Gates (`verify_all`). Generates `reports/PROJECT_HEALTH_REPORT.md` and synchronizes all AI data context in < 1 second.
 - **Trigger:** Whenever user says: "analyze project", "re-analyze project", "audit project", or during initial project onboarding.
 - **CLI Syntax:**
   ```bash
@@ -596,7 +596,7 @@ agent-qa update
 ---
 
 ### 28. `tools/contrib/dashboard_generator.py` (Standalone Executive HTML Dashboard)
-- **Purpose:** Compiles project health metrics, 10 Quality Gates status, AST repository maps, benchmark results, and skills inventory into a single, dependency-free, modern HTML dashboard (`PROJECT_DASHBOARD.html`).
+- **Purpose:** Compiles project health metrics, 11 Quality Gates status, AST repository maps, benchmark results, and skills inventory into a single, dependency-free, modern HTML dashboard (`PROJECT_DASHBOARD.html`).
 - **Trigger Condition:** On-demand when presenting project status to stakeholders, QA leads, or managers, or after completing project analysis/audits.
 - **CLI Syntax:**
   ```bash
@@ -1269,7 +1269,7 @@ agent-qa update
 ---
 
 ### 78. `tools/contrib/ui_server.py` (Interactive QA Mission Control UI Server)
-- **Purpose:** Fast lightweight HTTP server providing an interactive browser UI for running audits, inspecting 10 Quality Gates, viewing test matrices, and monitoring swarm state.
+- **Purpose:** Fast lightweight HTTP server providing an interactive browser UI for running audits, inspecting 11 Quality Gates, viewing test matrices, and monitoring swarm state.
 - **Trigger Condition:** User requests "ui", "mission control", or visual web interface for Synapse Hub.
 - **CLI Syntax:**
   ```bash

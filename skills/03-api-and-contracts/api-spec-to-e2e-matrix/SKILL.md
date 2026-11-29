@@ -123,6 +123,7 @@ agent-qa export-postman --domain ecommerce -o ecom_col.json
 # 5. Execute Newman & Enforce CI/CD Quality Gate
 newman run postman_collection.json -e postman_env.json -d test_data.csv -r cli,json --reporter-json-export report.json
 agent-qa analyze-newman report.json --max-failures 0 --sla-avg 500 --markdown pr_report.md
+# (Direct script equivalent: python3 tools/perf/newman_analyzer.py report.json --max-failures 0 --sla-avg 500 --markdown pr_report.md)
 ```
 
 ---

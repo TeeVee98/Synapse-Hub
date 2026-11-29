@@ -22,6 +22,8 @@ import subprocess
 import sys
 from typing import Any, Callable, Dict, Optional, Sequence, Tuple
 
+import pytest
+
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
@@ -62,7 +64,7 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         case_id="VI-WEB-03",
         prompt="Gom toàn bộ CSS selector rời rạc từ bài test sang lớp Page Object kế thừa BasePage",
         expected_skill="clean-pom-crafter",
-        acceptable_siblings=("lam-script-generator",),
+        acceptable_siblings=(),
         expected_intent="ACTION",
         target_files=("pages/CheckoutPage.ts",),
         domain="01-web-automation",
@@ -83,15 +85,6 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         acceptable_siblings=(),
         expected_intent="ACTION",
         target_files=("katalon/run_suite.groovy",),
-        domain="01-web-automation",
-    ),
-    ViEvalCaseDTO(
-        case_id="VI-WEB-06",
-        prompt="Biến user story đăng ký gói dịch vụ và tiêu chí nghiệm thu thành script gọi Clean POM",
-        expected_skill="lam-script-generator",
-        acceptable_siblings=("clean-pom-crafter",),
-        expected_intent="ACTION",
-        target_files=("pages/SubscriptionPage.ts",),
         domain="01-web-automation",
     ),
     ViEvalCaseDTO(
@@ -231,6 +224,15 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         target_files=("tests/contracts/service.proto",),
         domain="03-api-and-contracts",
     ),
+    ViEvalCaseDTO(
+        case_id="VI-API-05",
+        prompt="Kiểm thử idempotency key chống gửi trùng webhook replay và giao thức thanh toán ISO 8583",
+        expected_skill="concurrency-and-payment-interop-qa",
+        acceptable_siblings=(),
+        expected_intent="ACTION",
+        target_files=("tests/api/payment_idempotency.py",),
+        domain="03-api-and-contracts",
+    ),
     # --- 04-performance-and-load (3) ---
     ViEvalCaseDTO(
         case_id="VI-PERF-01",
@@ -287,16 +289,7 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         target_files=("tests/security/wcag_modal.ts",),
         domain="05-security-and-compliance",
     ),
-    # --- 06-healing-and-resilience (8) ---
-    ViEvalCaseDTO(
-        case_id="VI-HEAL-01",
-        prompt="Khoanh vùng dòng bị gãy trong kịch bản test, tạo các bản vá nhỏ ứng viên rồi chọn bản vá đạt chuẩn",
-        expected_skill="agentless-qa-repair",
-        acceptable_siblings=("failure-autopsy-and-healing",),
-        expected_intent="ACTION",
-        target_files=("tools/heal/patch_candidate.py",),
-        domain="06-healing-and-resilience",
-    ),
+    # --- 06-healing-and-resilience (7) ---
     ViEvalCaseDTO(
         case_id="VI-HEAL-03",
         prompt="Khám nghiệm log JUnit XML và ảnh chụp màn hình FAILED để phân biệt lỗi sản phẩm với lỗi locator",
@@ -526,6 +519,15 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         target_files=("tools/orchestration/memory_store.py",),
         domain="10-agent-orchestration",
     ),
+    ViEvalCaseDTO(
+        case_id="VI-ORCH-06",
+        prompt="Kiểm định máy chủ MCP stdio JSON-RPC và cầu nối tài liệu DOCX Excel fail-closed",
+        expected_skill="mcp-server-and-bridge-qa",
+        acceptable_siblings=(),
+        expected_intent="DIAGNOSTIC",
+        target_files=("tools/mcp/mcp_server.py",),
+        domain="10-agent-orchestration",
+    ),
     # --- 11-ai-and-prompting (5) ---
     ViEvalCaseDTO(
         case_id="VI-AI-01",
@@ -728,7 +730,7 @@ def evaluate_vi_router_corpus(
 
 
 def test_vi_eval_positive_held_out_fileless_and_file_present_thresholds():
-    """Positive (M5): Independent held-out VI paraphrases meet exact >= 0.75 and effective >= 0.88."""
+    """Every labeled Vietnamese task must keep its exact route in both modes."""
     assert len(HELD_OUT_POSITIVE_CASES) == 65
     assert {c.expected_skill for c in HELD_OUT_POSITIVE_CASES} == {s.skill_id for s in SKILL_ROUTE_SPECS}
     assert len({c.case_id for c in HELD_OUT_POSITIVE_CASES}) == 65
@@ -737,18 +739,11 @@ def test_vi_eval_positive_held_out_fileless_and_file_present_thresholds():
     summary_fileless = evaluate_vi_router_corpus(all_cases, use_target_files=False)
     summary_with_files = evaluate_vi_router_corpus(all_cases, use_target_files=True)
 
-    assert summary_fileless.total_cases == len(all_cases)
-    assert summary_fileless.exact_accuracy >= 0.75, summary_fileless
-    assert summary_fileless.effective_accuracy >= 0.88, summary_fileless
-    assert summary_fileless.true_negative_rejections == len(HELD_OUT_CONTROL_CASES), summary_fileless
-
-    assert summary_with_files.exact_accuracy >= 0.75, summary_with_files
-    assert summary_with_files.effective_accuracy >= 0.88, summary_with_files
-    assert summary_with_files.true_negative_rejections == len(HELD_OUT_CONTROL_CASES), summary_with_files
-
-    # Every domain + workflows must be represented in per_domain_exact
-    assert len(summary_fileless.per_domain_exact) == 12
-    assert summary_fileless.false_abstentions <= 2, summary_fileless
+    for mode, summary in (("fileless", summary_fileless), ("with files", summary_with_files)):
+        assert summary.total_cases == len(all_cases)
+        assert len(summary.per_domain_exact) == 12
+        assert summary.exact_hits == len(HELD_OUT_POSITIVE_CASES), (mode, summary.confusion_pairs)
+        assert summary.true_negative_rejections == len(HELD_OUT_CONTROL_CASES), mode
 
 
 def test_vi_eval_positive_all_65_slash_routes():
@@ -758,6 +753,42 @@ def test_vi_eval_positive_all_65_slash_routes():
         res = evaluate_skill_first_trigger(prompt=f"/{spec.skill_id}", target_files=[], repo_root=REPO_ROOT)
         assert res["is_triggered"] is True, spec.skill_id
         assert res["recommended_skill"] == spec.skill_id, (spec.skill_id, res["recommended_skill"])
+
+
+@pytest.mark.parametrize("case_id", [
+    "VI-WEB-09", "VI-GATE-VERIFY", "VI-API-04", "VI-PERF-03", "VI-HEAL-03", "VI-DATA-04", "VI-QUAL-05", "VI-AI-05", "VI-WF-02", "VI-DEBT-COLLECT",
+])
+def test_vi_routing_mutation_regression(case_id):
+    if case_id == "VI-DEBT-COLLECT":
+        prompt = "Thu thập chú thích shortcut vào sổ nợ kỹ thuật"
+        expected = "technical-debt-harvester"
+    elif case_id == "VI-GATE-VERIFY":
+        prompt = "Chặn hoàn tất tác vụ nếu các cổng kiểm định chất lượng chưa pass"
+        expected = "verification-before-completion"
+    else:
+        case = next(case for case in HELD_OUT_POSITIVE_CASES if case.case_id == case_id)
+        prompt, expected = case.prompt, case.expected_skill
+    result = evaluate_skill_first_trigger(prompt, repo_root=REPO_ROOT)
+    assert result["recommended_skill"] == expected, (case_id, result["recommended_skill"])
+
+
+def test_vi_adjacent_locator_and_workflow_prompts_keep_their_routes():
+    cases = (
+        ("Kiểm tra locator nút Lưu, không sửa locator", "playwright-live-interaction"),
+        ("Kiểm tra cây accessibility trên trang đang mở", "playwright-live-interaction"),
+        ("Sửa locator bị đổi tên bằng cách so sánh cây trợ năng", "self-healing-locator"),
+        ("Thu thập chú thích shortcut vào sổ nợ kỹ thuật", "technical-debt-harvester"),
+        ("Lập RTM và xuất báo cáo kết thúc đợt test thủ công", "manual-qa-and-rtm-bridge"),
+    )
+    for prompt, expected_skill in cases:
+        result = evaluate_skill_first_trigger(prompt)
+        assert result["recommended_skill"] == expected_skill, (prompt, result["recommended_skill"])
+
+
+def test_vi_page_class_inspection_stays_in_the_web_domain():
+    result = evaluate_skill_first_trigger("Kiểm tra locator nút Lưu", ["pages/OrderPage.ts"], repo_root=REPO_ROOT)
+    assert result["recommended_skill"] == "playwright-live-interaction"
+    assert "06-healing-and-resilience" not in result["matched_domains"]
 
 
 # ==============================================================================

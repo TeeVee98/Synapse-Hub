@@ -186,6 +186,7 @@ Standardized framework for managing and recording Exploratory Testing sessions (
 #### F. Debrief & Follow-ups
 - **Debrief Notes:** Summary of post-session review between Tester and QA Lead.
 - **Next Actions:** Propose follow-up charters or promote high-value scenarios into regression suites via `rbt-manual-testing` / `pom-crafter`.
+- **Enterprise ALM/TMS 2-Way Sync:** Synchronize stories, defects, and JUnit execution results with Jira/Xray/Zephyr/TestRail via `tools/contrib/jira_sync.py` and `tools/contrib/tms_sync_bridge.py` (`--dry-run` before mutating remote trackers).
 
 ---
 
@@ -203,5 +204,5 @@ Standardized framework for managing and recording Exploratory Testing sessions (
 ## 5. Handoff Protocol
 
 - **Deliverables:** Bug incident reports, RTM traceability matrices, candidate selection ledgers, and release sign-off checklists.
-- **Next Subagent:** `pom-crafter` (for automation synthesis) or `quality-gatekeeper` (for release gate validation).
+- **Next Subagent:** pom-crafter / quality-gatekeeper
 - **Output Format:** Markdown bug reports, Excel RTM matrices, and tagged test automation specifications.

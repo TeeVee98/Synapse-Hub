@@ -138,5 +138,5 @@ Phase 5 (One Safety Fact & 5-Level Empirical Proof Ladder) adapted from Lauren T
 ## 5. Handoff Protocol
 
 - **Deliverables:** Impacted test suite list, blast radius classification report (`examples/dependency_blast_radius.json`), and updated knowledge graph.
-- **Next Subagent:** Pass the list of impacted test files to `test-runner` for targeted execution or `quality-gatekeeper` for change validation.
+- **Next Subagent:** test-runner / quality-gatekeeper
 - **Output Format:** JSON list of affected test files and summary markdown.

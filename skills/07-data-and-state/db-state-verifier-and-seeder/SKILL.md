@@ -173,6 +173,7 @@ Scan all tables for orphan records carrying test prefixes (`AUTO_`, `TEST_`). By
 ```bash
 # Preview orphan records without deleting (safe default):
 python tools/core/db_sandbox.py audit
+python3 tools/context/trace_data_flow.py tests/
 
 # Explicitly apply destructive purge:
 python tools/core/db_sandbox.py audit --apply

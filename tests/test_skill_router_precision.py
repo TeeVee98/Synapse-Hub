@@ -16,6 +16,7 @@ Covers:
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
+from itertools import product
 import json
 import os
 import subprocess
@@ -41,6 +42,30 @@ from tools.core.skill_router import (
 # ==============================================================================
 # 1. POSITIVE SCENARIOS
 # ==============================================================================
+
+
+def test_vietnamese_save_locator_inspection_routes_to_live_probe():
+    prompts = (
+        "kiểm tra locator nút Lưu",
+        "Mở trình duyệt đang chạy và kiểm tra trực tiếp locator Playwright của nút lưu.",
+    )
+    for prompt, files in product(prompts, ([], ["pages/OrderPage.ts"])):
+        result = evaluate_skill_first_trigger(prompt, target_files=files)
+        assert result["is_triggered"], prompt
+        assert result["recommended_skill"] == "playwright-live-interaction", prompt
+    assert classify_intent(prompts[0]) == "DIAGNOSTIC"
+
+
+def test_vietnamese_save_locator_repair_routes_to_healing():
+    prompts = (
+        "sửa locator nút Lưu",
+        "Locator nút Lưu bị hỏng sau khi đổi giao diện. Sửa locator trong Page Class.",
+    )
+    for prompt, files in product(prompts, ([], ["pages/OrderPage.ts"])):
+        result = evaluate_skill_first_trigger(prompt, target_files=files)
+        assert result["is_triggered"], prompt
+        assert result["intent"] == "ACTION", prompt
+        assert result["recommended_skill"] == "self-healing-locator", prompt
 
 
 def test_turn1_and_slash_skill_routing_positive():

@@ -38,7 +38,7 @@ class TestSkillsSchemaAndProgressiveDisclosure(unittest.TestCase):
             skills_dir = Path(REPO_ROOT)
         total_scanned, failures = run_validation(skills_dir, check_links=True)
         self.assertEqual(failures, {}, f"Skill schema validation failed: {failures}")
-        self.assertEqual(total_scanned, 57, "Must validate exactly 57 skills")
+        self.assertEqual(total_scanned, 58, "Must validate exactly 58 skills")
 
     def test_negative_control_rejects_invalid_frontmatter(self):
         """Negative test: schema validator must reject missing required fields or invalid types."""

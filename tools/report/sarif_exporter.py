@@ -6,7 +6,7 @@
 """
 tools/report/sarif_exporter.py — Standardized OASIS SARIF v2.1.0 Exporter
 -------------------------------------------------------------------------
-Exports Synapse Hub 10 Quality Gates, infer_linter, and security audit
+Exports Synapse Hub 11 Quality Gates, infer_linter, and security audit
 findings into OASIS SARIF v2.1.0 format for direct ingestion into GitHub
 Code Scanning, GitLab SAST, and DevSecOps pipelines.
 
@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 
 SARIF_SCHEMA_V2_1_0 = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/cos01/schemas/sarif-schema-2.1.0.json"
 TOOL_NAME = "Synapse-Hub-Quality-Sentinel"
-TOOL_VERSION = "5.0.0"
+TOOL_VERSION = "5.0.1"
 TOOL_INFORMATION_URI = "https://github.com/TeeVee98/Synapse-Hub"
 
 # CWE mappings for common QA defects
