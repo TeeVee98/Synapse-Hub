@@ -97,6 +97,35 @@ def is_test_script(file_path: str) -> bool:
 
     return False
 
+
+def find_hub_polluting_files(staged_files: List[str]) -> List[str]:
+    """Identify target-project business test files mistakenly staged inside Synapse-Hub."""
+    polluting_files: List[str] = []
+    for f in staged_files:
+        norm = f.replace("\\", "/")
+        norm_lower = norm.lower()
+
+        # Scratchpad sandbox exemption for rapid prototyping / POCs
+        if norm_lower.startswith("scratch/") or "/scratch/" in norm_lower:
+            continue
+
+        # Reference example suites (e.g. examples/playwright-crm-suite) are official Hub assets
+        if norm_lower.startswith("examples/"):
+            continue
+
+        # Katalon Scripts/ is case-sensitive or .groovy to avoid collision with Hub's scripts/
+        is_katalon_script = norm.startswith("Scripts/") or (
+            norm_lower.startswith("scripts/") and norm_lower.endswith(".groovy")
+        )
+        is_forbidden_prefix = is_katalon_script or any(
+            p.lower() != "scripts/" and norm_lower.startswith(p.lower())
+            for p in FORBIDDEN_HUB_PREFIXES
+        )
+        is_hub_internal_path = norm_lower.startswith(("tests/", "tools/"))
+        if is_forbidden_prefix or (is_test_script(f) and not is_hub_internal_path):
+            polluting_files.append(f)
+    return polluting_files
+
 def run_cmd(cmd, timeout: float = 60.0):
     if isinstance(cmd, str):
         cmd = shlex.split(cmd)
@@ -210,8 +239,8 @@ def check_scripts_clean_pom(files):
         if not os.path.exists(f):
             continue
         norm = f.replace("\\", "/")
-        # In Hub repository, ignore Hub's internal unit/functional test suite (tests/test_*.py)
-        if is_hub and norm.startswith("tests/"):
+        # In Hub repository, ignore Hub's internal unit tests (tests/) and CLI tools (tools/)
+        if is_hub and norm.startswith(("tests/", "tools/")):
             continue
         if is_test_script(f):
             try:
@@ -547,28 +576,7 @@ def main():
     # 0. Hub Pollution Guard (When committing inside Synapse-Hub)
     is_hub = os.path.exists("skills_manifest.json") and os.path.isdir(".agents")
     if is_hub:
-        polluting_files = []
-        for f in staged_files:
-            norm = f.replace("\\", "/")
-            norm_lower = norm.lower()
-
-            # Scratchpad sandbox exemption for rapid prototyping / POCs
-            if norm_lower.startswith("scratch/") or "/scratch/" in norm_lower:
-                continue
-
-            # Reference example suites (e.g. examples/playwright-crm-suite) are official Hub assets
-            if norm_lower.startswith("examples/"):
-                continue
-
-            # Katalon Scripts/ is case-sensitive or .groovy to avoid collision with Hub's scripts/
-            is_katalon_script = norm.startswith("Scripts/") or (norm_lower.startswith("scripts/") and norm_lower.endswith(".groovy"))
-            is_forbidden_prefix = is_katalon_script or any(
-                p.lower() != "scripts/" and norm_lower.startswith(p.lower())
-                for p in FORBIDDEN_HUB_PREFIXES
-            )
-            is_hub_internal_test = norm_lower.startswith("tests/")
-            if is_forbidden_prefix or (is_test_script(f) and not is_hub_internal_test):
-                polluting_files.append(f)
+        polluting_files = find_hub_polluting_files(staged_files)
         if polluting_files:
             print("❌ [PRE-COMMIT BLOCKED] Target project business test files detected in Synapse-Hub:")
             for pf in polluting_files:

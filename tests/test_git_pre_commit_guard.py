@@ -239,6 +239,29 @@ class TestGitPreCommitGuard(unittest.TestCase):
             self.assertEqual(len(violations), 1)
             self.assertEqual(violations[0][2], "/h" + "ome/")
 
+    def test_hub_pollution_guard_allows_hub_tools_and_blocks_target_tests(self):
+        # Positive: Hub internal CLI tools (tools/core/test_*.py), Hub tests/, and examples/ are allowed
+        allowed = [
+            "tools/core/test_memory_os.py",
+            "tools/core/test_impact.py",
+            "tests/test_wave3_skill_integrity.py",
+            "examples/playwright-crm-suite/tests/login.spec.ts",
+            "scratch/test_probe.py",
+        ]
+        self.assertEqual(git_pre_commit_guard.find_hub_polluting_files(allowed), [])
+
+        # Negative: target-project business test files remain blocked
+        polluting = [
+            "e2e/checkout.spec.ts",
+            "Scripts/TC-01.groovy",
+            "test_checkout.py",
+            "cypress/e2e/app.cy.ts",
+        ]
+        self.assertEqual(git_pre_commit_guard.find_hub_polluting_files(polluting), polluting)
+
+        # Boundary: empty list
+        self.assertEqual(git_pre_commit_guard.find_hub_polluting_files([]), [])
+
 
 if __name__ == "__main__":
     unittest.main()
