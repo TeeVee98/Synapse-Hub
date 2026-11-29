@@ -146,6 +146,8 @@ Reference quarantine registry schema (see `examples/quarantine_registry.json` an
 
 ---
 
+Use `tools/report/trend_analytics.py` to record a quality snapshot after each run. Compare its summary across runs before changing a quarantine decision; retain the failing attempts as evidence.
+
 ## 4. Verification Points & DoD
 
 Before removing the `@quarantine` tag and restoring a test to the main PR suite:

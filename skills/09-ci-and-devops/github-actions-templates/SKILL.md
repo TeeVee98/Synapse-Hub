@@ -104,6 +104,8 @@ jobs:
 
 ---
 
+For a Hub checkout, add a required CI step that runs `python3 tools/core/verify_all.py --mode hub --tier impact`, followed by `python3 tools/core/skillspector.py --scan-skills --strict --format json`. Preserve the exit status of each step and retain the scan as a workflow artifact.
+
 ## 4. Verification Points & DoD
 
 1. **Syntax Validation:** Workflow passes YAML linting and GitHub Actions schema checks.
