@@ -31,3 +31,10 @@ The macOS checkout exercised real local pytest worker processes and the HTTP loo
 - Gate 10 measured 60 loopback HTTP requests at concurrency 4. P95 was 15 ms and the error rate was 0%. This evidence covers the local fixture.
 - The installed CLI acceptance suite passed on macOS. Linux and Windows remain configured CI lanes awaiting execution evidence.
 - Plan calibration records the reviewed commit range and archives one memory snapshot under this decision's closure ID.
+
+## Windows command portability follow-up
+
+- Generated Windows Python gates use the quoted interpreter that created the plan. This selects the active virtual environment for compilation, pytest, and skill validation. Regenerate the gate after moving the plan to a machine with a different interpreter path.
+- Debug uses the same Windows argument parsing for execution and pytest exit-code classification. It removes surrounding executable quotes, preserves literal backslashes, and selects bare executable names from PATH before starting the child process.
+- Candidate `e9a8b3a` passed the local Ubuntu 24.04 and Windows 11 acceptance runs with 58 source tests, 23 installed-client tests, and 36 supplemental tests on each VM. The three previously failing Windows cases passed. GitHub-hosted lanes were outside this run.
+- Fresh strict review found zero issues and verified the signed solo evidence. The final Hub Impact check on the reviewed candidate passed 11 gates with no skips, including one heuristic gate.
