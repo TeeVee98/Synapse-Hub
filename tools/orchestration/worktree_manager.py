@@ -50,7 +50,7 @@ def _atexit_cleanup_handler():
     mgr = WorktreeManager()
     for path in list(_AUTO_CLEANUP_PATHS):
         try:
-            mgr.cleanup_worktree(path, force=True)
+            mgr.cleanup_worktree(path)
         except Exception as exc:
             logger.debug("Atexit cleanup error for %s: %s", path, exc)
 
@@ -227,28 +227,30 @@ class WorktreeManager:
 
     def cleanup_worktree(self, target_dir: str, force: bool = False) -> Tuple[bool, str]:
         """Safely removes an agent worktree and prunes git worktree metadata."""
-        target_dir = os.path.abspath(target_dir)
-        _AUTO_CLEANUP_PATHS.discard(target_dir)
+        requested = os.path.abspath(target_dir)
+        target_dir = os.path.realpath(requested)
+        if target_dir == os.path.realpath(self.repo_root):
+            return False, "Cannot remove the active repository worktree."
+        worktree = next((entry for entry in self.list_worktrees()
+                         if os.path.realpath(entry.get("path", "")) == target_dir), None)
+        if worktree is None:
+            return False, f"Not a registered Git worktree: {target_dir}"
+        if not force:
+            head = worktree.get("head")
+            if not head or run_git(["merge-base", "--is-ancestor", head, "HEAD"], cwd=self.repo_root)[0] != 0:
+                return False, "Worktree commit is not merged into the active branch."
+            code, dirty, error = run_git(["status", "--porcelain=v1"], cwd=target_dir)
+            if code != 0 or dirty:
+                return False, error or "Worktree has uncommitted changes."
 
-        # 1. Run git worktree remove
-        remove_args = ["worktree", "remove", target_dir]
+        remove_args = ["worktree", "remove"]
         if force:
             remove_args.append("--force")
-
-        code, out, err = run_git(remove_args, cwd=self.repo_root)
-
-        # 2. If git removed it or if physical directory remains, clean up
-        if os.path.exists(target_dir):
-            try:
-                if sys.version_info >= (3, 12):
-                    shutil.rmtree(target_dir, onexc=lambda f, p, e: _remove_readonly(f, p, e))
-                else:
-                    shutil.rmtree(target_dir, onerror=_remove_readonly)
-            except Exception as e:
-                return False, f"Directory cleanup error: {e}"
-
-        # 3. Prune worktree metadata
-        run_git(["worktree", "prune"], cwd=self.repo_root)
+        code, _, err = run_git([*remove_args, target_dir], cwd=self.repo_root)
+        if code != 0:
+            return False, err or f"Git refused worktree removal: {target_dir}"
+        _AUTO_CLEANUP_PATHS.discard(requested)
+        _AUTO_CLEANUP_PATHS.discard(target_dir)
         return True, f"Cleaned up worktree at: {target_dir}"
 
 
