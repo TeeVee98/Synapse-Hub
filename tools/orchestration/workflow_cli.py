@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import ast
 from contextlib import redirect_stdout
 from dataclasses import asdict
@@ -442,7 +443,8 @@ def _cleanup_ship_worktrees(
             skipped.append({"path": wt_real, "reason": "Protected primary repository root"})
             continue
         if wt_real not in registered_paths:
-            skipped.append({"path": wt_real, "reason": "Not a registered secondary git worktree"})
+            if os.path.exists(wt_real):
+                skipped.append({"path": wt_real, "reason": "Not a registered secondary git worktree"})
             continue
         if dry_run:
             skipped.append({"path": wt_real, "reason": "Skipped in dry-run mode"})
@@ -461,6 +463,33 @@ def _cleanup_ship_worktrees(
     }
 
 
+def _ship_dod_hmac(payload: Dict[str, Any], key: bytes) -> str:
+    raw = json.dumps(payload, sort_keys=True).encode()
+    return hmac.new(key, raw, hashlib.sha256).hexdigest()
+
+
+def _read_ship_dod_evidence(
+    path: str, repo_root: str, snapshot_digest: str, mode: str, tier: str,
+) -> Optional[Dict[str, Any]]:
+    from tools.orchestration.plan_review_auditor import get_receipt_hmac_key_readonly
+
+    try:
+        with open(_resolve_repo_path(path, repo_root), encoding="utf-8") as artifact:
+            envelope = json.load(artifact)
+        item = envelope["payload"]
+        key = get_receipt_hmac_key_readonly(repo_root)
+        if not key or not hmac.compare_digest(envelope["hmac"], _ship_dod_hmac(item, key)):
+            return None
+        scope = (item["repo_root"], item["snapshot_digest"], item["mode"], item["tier"])
+        if scope != (os.path.realpath(repo_root), snapshot_digest, mode, tier):
+            return None
+        if item["verification"]["passed"] is not True:
+            return None
+        return {**item["verification"], "status": "VERIFIED_REUSED"}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def run_ship_workflow(
     repo_root: str = ".",
     plan_path: Optional[str] = None,
@@ -470,6 +499,8 @@ def run_ship_workflow(
     cleanup_worktrees: Optional[List[str]] = None,
     dry_run: bool = False,
     skip_verify: bool = False,
+    dod_evidence: str = "",
+    dod_evidence_out: str = "",
 ) -> Dict[str, Any]:
     """Enforces APPROVED review receipt, DoD gates, debt/plan harvesting, and ephemeral cleanup."""
     from tools.core.debt_harvester import run_debt_harvest
@@ -487,15 +518,22 @@ def run_ship_workflow(
             "error": review_gate.get("error", "Review gate blocked."),
         }
 
-    verify_summary: Dict[str, Any] = {"skipped": bool(skip_verify), "passed": True}
-    if not skip_verify:
+    verify_summary: Dict[str, Any] = {"skipped": bool(skip_verify), "passed": None, "status": "SKIPPED"}
+    mode = (verify_mode or "hub").upper()
+    tier = verify_tier or "impact"
+    if dod_evidence:
+        verified = _read_ship_dod_evidence(dod_evidence, abs_root, review_gate["snapshot_digest"], mode, tier)
+        if verified is None:
+            return {"workflow": "ship", "passed": False, "review_gate": review_gate, "error": "DoD evidence is invalid or stale."}
+        verify_summary = verified
+    elif not skip_verify:
         with redirect_stdout(io.StringIO()):
             v_code, v_detail = run_all_gates_detailed(
                 repo_root=abs_root,
-                mode=(verify_mode or "hub").upper(),
-                tier=verify_tier or "impact",
+                mode=mode,
+                tier=tier,
             )
-        verify_summary = {"skipped": False, "exit_code": v_code, "passed": v_code == 0, "detail": v_detail}
+        verify_summary = {"skipped": False, "exit_code": v_code, "passed": v_code == 0, "detail": v_detail, "status": "VERIFIED" if v_code == 0 else "FAILED"}
         if v_code != 0:
             return {
                 "workflow": "ship",
@@ -506,9 +544,33 @@ def run_ship_workflow(
                 "error": f"DoD verification failed with exit code {v_code}; aborted harvest/cleanup.",
             }
 
+    rechecked, latest_gate = _verify_ship_review_receipt(abs_root, review_receipt_path)
+    if not rechecked or latest_gate.get("snapshot_digest") != review_gate.get("snapshot_digest"):
+        return {
+            "workflow": "ship", "passed": False, "dry_run": bool(dry_run),
+            "review_gate": latest_gate, "verify_summary": verify_summary,
+            "error": "Approved review scope changed during DoD verification.",
+        }
+
+    if dod_evidence_out and verify_summary["status"] == "VERIFIED":
+        from tools.core.file_lock import locked_write
+        from tools.orchestration.plan_review_auditor import _get_receipt_hmac_key
+
+        proof = {
+            "repo_root": os.path.realpath(abs_root), "snapshot_digest": review_gate["snapshot_digest"],
+            "mode": mode, "tier": tier, "verification": verify_summary,
+        }
+        try:
+            out = _resolve_repo_path(dod_evidence_out, abs_root)
+            document = {"payload": proof, "hmac": _ship_dod_hmac(proof, _get_receipt_hmac_key(abs_root))}
+            locked_write(out, json.dumps(document, indent=2) + "\n")
+        except OSError as exc:
+            return {"workflow": "ship", "passed": False, "error": f"Could not persist verified DoD evidence: {exc}"}
+
     debt_res = run_debt_harvest(abs_root, as_json=True, return_payload=True)
 
     plan_harvest_info: Optional[Dict[str, Any]] = None
+    plan_abs = None
     if plan_path:
         plan_abs = _resolve_repo_path(plan_path, abs_root)
         adr_dir = os.path.join(abs_root, "docs", "adr")
@@ -518,7 +580,8 @@ def run_ship_workflow(
                 output_dir=adr_dir,
                 dry_run=dry_run,
                 repo_root=abs_root,
-                cleanup_ephemeral=not dry_run,
+                cleanup_ephemeral=False,
+                status="Accepted (DoD Certified)" if verify_summary["passed"] is True else "Accepted (DoD not verified)",
             )
         plan_harvest_info = {
             "passed": bool(h_ok),
@@ -538,9 +601,22 @@ def run_ship_workflow(
             }
 
     wt_cleanup = _cleanup_ship_worktrees(abs_root, cleanup_worktrees, dry_run=dry_run)
+    cleanup_error = None
+    if not dry_run and wt_cleanup.get("skipped"):
+        cleanup_error = "Requested worktree cleanup was refused."
+    if not cleanup_error and not dry_run and plan_abs and plan_harvest_info:
+        from tools.design.plan_harvester import _is_ephemeral_synapse_plan
+
+        if _is_ephemeral_synapse_plan(plan_abs):
+            try:
+                os.remove(plan_abs)
+                plan_harvest_info["cleaned_up_plan"] = True
+            except OSError as exc:
+                cleanup_error = f"Cannot remove harvested draft: {exc}"
     return {
         "workflow": "ship",
-        "passed": True,
+        "passed": cleanup_error is None,
+        **({"error": cleanup_error} if cleanup_error else {}),
         "dry_run": bool(dry_run),
         "review_gate": review_gate,
         "verify_summary": verify_summary,
@@ -778,6 +854,8 @@ def _add_ship_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--dry-run", action="store_true", help="Preview harvesting without deleting drafts/worktrees")
     p.add_argument("--skip-verify", action="store_true", help="Skip verify_all gate step")
     p.add_argument("--json", action="store_true", help="Output structured JSON")
+    p.add_argument("--dod-evidence", default="", help="Reuse a signed DoD result for the same review snapshot")
+    p.add_argument("--dod-evidence-out", default="", help="Save the verified DoD result for the current review snapshot")
 
 
 def _add_teamwork_args(p: argparse.ArgumentParser) -> None:
@@ -837,6 +915,8 @@ def _dispatch_parsed(args: argparse.Namespace) -> int:
             cleanup_worktrees=args.cleanup_worktree,
             dry_run=args.dry_run,
             skip_verify=args.skip_verify,
+            dod_evidence=args.dod_evidence,
+            dod_evidence_out=args.dod_evidence_out,
         )
         return _emit_output(payload, bool(args.json))
     if cmd == "teamwork":

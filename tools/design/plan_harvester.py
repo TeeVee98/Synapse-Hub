@@ -18,8 +18,10 @@ import argparse
 import datetime
 import glob
 import hashlib
+import sqlite3
 import json
 import os
+from pathlib import Path
 import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
@@ -385,7 +387,7 @@ def calibrate_plan_against_git(plan_content: str, repo_root: str = _REPO_ROOT) -
     }
 
 
-def update_project_state_calibration(calibration: Dict[str, Any], repo_root: str = _REPO_ROOT) -> None:
+def update_project_state_calibration(calibration: Dict[str, Any], repo_root: str = _REPO_ROOT, closure_id: str = "") -> None:
     """Updates project_state.json with plan accuracy metrics and prunes stale historical entries."""
     state_file = os.path.join(repo_root, "project_state.json")
     if os.path.isfile(state_file):
@@ -395,7 +397,10 @@ def update_project_state_calibration(calibration: Dict[str, Any], repo_root: str
 
             # Decay and prune calibration history (keep max 20 entries)
             history = data.get("plan_calibration_history", [])
+            if closure_id and any(entry.get('closure_id') == closure_id for entry in history):
+                return
             history.append({
+                **({'closure_id': closure_id} if closure_id else {}),
                 "accuracy_score": calibration["accuracy_score"],
                 "drift_ratio": calibration["drift_ratio"],
                 "semantic_accuracy_score": calibration.get("semantic_accuracy_score", 1.0),
@@ -431,10 +436,13 @@ def update_project_state_calibration(calibration: Dict[str, Any], repo_root: str
                 decayed_memory[uf] = 1.0
 
             data["coupling_memory"] = decayed_memory
-            with open(state_file, "w", encoding="utf-8") as fh:
-                json.dump(data, fh, indent=2)
-        except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-            pass
+            from tools.core.file_lock import locked_write
+
+            locked_write(state_file, json.dumps(data, indent=2) + "\n")
+        except (OSError, ValueError, TypeError):
+            if closure_id:
+                raise
+            return
 
 
 def update_adr_readme(adr_dir: str) -> None:
@@ -534,6 +542,27 @@ def harvest_plan(
     cleanup_ephemeral: bool = True,
 ) -> Tuple[bool, str, Dict[str, Any]]:
     """Harvests an implementation plan into an ADR markdown file."""
+    from tools.core.file_lock import FileLock
+
+    try:
+        if dry_run:
+            return _harvest_plan_locked(plan_path, output_dir, dry_run, status, force, repo_root, cleanup_ephemeral)
+        with FileLock(os.path.join(repo_root, ".synapse", "plan-harvest")):
+            return _harvest_plan_locked(plan_path, output_dir, dry_run, status, force, repo_root, cleanup_ephemeral)
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as exc:
+        return False, f"Plan harvest failed: {exc}", {}
+
+
+def _harvest_plan_locked(
+    plan_path: str,
+    output_dir: str,
+    dry_run: bool,
+    status: str,
+    force: bool,
+    repo_root: str,
+    cleanup_ephemeral: bool,
+) -> Tuple[bool, str, Dict[str, Any]]:
+    """Harvests an implementation plan into an ADR markdown file."""
     if not os.path.isfile(plan_path):
         return False, f"Plan file not found: {plan_path}", {}
 
@@ -544,18 +573,10 @@ def harvest_plan(
     calibration = calibrate_plan_against_git(content, repo_root=repo_root)
     next_idx = get_next_adr_index(output_dir)
 
+    closure_id = hashlib.sha256(content.encode("utf-8")).hexdigest()
     if not dry_run:
-        update_project_state_calibration(calibration, repo_root=repo_root)
-        try:
-            archive_completed_plan_memory(
-                plan_slug=slugify(parsed.get("title", "plan")),
-                title=parsed.get("title", "plan"),
-                calibration=calibration,
-                repo_root=repo_root,
-            )
-        except Exception as exc:
-            import logging
-            logging.getLogger(__name__).debug("TaskGraphMemory snapshot archive skipped (non-fatal): %s", exc)
+        calibration = _archive_harvest_once(parsed["title"], calibration, closure_id, repo_root)
+        update_project_state_calibration(calibration, repo_root=repo_root, closure_id=closure_id)
 
     def _maybe_cleanup_ephemeral() -> bool:
         if not dry_run and cleanup_ephemeral and _is_ephemeral_synapse_plan(plan_path):
@@ -586,12 +607,19 @@ def harvest_plan(
     slug = slugify(parsed["title"])
     filename = f"ADR-{next_idx:04d}-{slug}.md"
     target_path = os.path.join(output_dir, filename)
-
-    adr_content = format_adr(next_idx, parsed, plan_path, status=status, calibration=calibration)
+    marker = f"<!-- closure-id: {closure_id} -->"
 
     if not dry_run:
-        with open(target_path, "w", encoding="utf-8") as f:
-            f.write(adr_content)
+        matching = next((path for path in sorted(glob.glob(os.path.join(output_dir, "ADR-*.md")))
+                         if marker in Path(path).read_text(encoding="utf-8")), None)
+        if matching:
+            target_path = matching
+            filename = os.path.basename(matching)
+            next_idx = int(filename.split("-", 2)[1])
+        else:
+            adr_content = format_adr(next_idx, parsed, plan_path, status=status, calibration=calibration)
+            with open(target_path, "w", encoding="utf-8") as f:
+                f.write(f"{marker}\n{adr_content}")
         update_adr_readme(output_dir)
     cleaned = _maybe_cleanup_ephemeral()
 
@@ -607,6 +635,28 @@ def harvest_plan(
         "calibration": calibration,
     }
     return True, f"Harvested ADR-{next_idx:04d} into {filename}", result_data
+
+
+def _archive_harvest_once(
+    title: str, calibration: Dict[str, Any], closure_id: str, repo_root: str,
+) -> Dict[str, Any]:
+    """Returns the original calibration when retrying an interrupted harvest."""
+    from tools.core.task_graph_memory import TaskGraphMemory
+
+    db_path = os.path.join(repo_root, ".synapse", "task_graph.db")
+    slug = slugify(title)
+    with TaskGraphMemory(db_path=db_path) as memory:
+        rows = memory._conn.execute(
+            "SELECT payload_json FROM memory_snapshots WHERE plan_slug = ? ORDER BY snapshot_id DESC",
+            (slug,),
+        ).fetchall()
+        for row in rows:
+            previous = json.loads(row["payload_json"])
+            if previous.get("closure_id") == closure_id:
+                return previous
+        recorded = {**calibration, "closure_id": closure_id}
+        memory.archive_plan_snapshot(slug, f"Harvested plan '{title}'", recorded)
+    return recorded
 
 
 def archive_completed_plan_memory(

@@ -884,3 +884,131 @@ def test_m9_teamwork_missing_manifest_and_changed_plan_identity(tmp_path):
     b = run_teamwork_workflow(str(tmp_path), plan_path=plan.name, manifest_path="shards.json")
     assert a["passed"] and b["passed"]
     assert a["shard_dispatch"]["run_id"] != b["shard_dispatch"]["run_id"]
+
+
+def test_m14_harvest_keeps_draft_and_reuses_persisted_memory_after_index_failure(tmp_path, monkeypatch):
+    import sqlite3
+
+    from tools.design import plan_harvester
+
+    (tmp_path / "project_state.json").write_text("{}", encoding="utf-8")
+    plans = tmp_path / ".synapse/plans"
+    plans.mkdir(parents=True)
+    plan = plans / "closure.md"
+    plan.write_text("# Plan: Closure fixture\n\nArchitectural-Impact: High\n", encoding="utf-8")
+    output = tmp_path / "docs/adr"
+    real_update = plan_harvester.update_adr_readme
+
+    def fail_index(*args):
+        raise OSError("fixture index failure")
+
+    monkeypatch.setattr(plan_harvester, "update_adr_readme", fail_index)
+    ok, error, _ = plan_harvester.harvest_plan(str(plan), str(output), repo_root=str(tmp_path))
+    assert not ok and "fixture index failure" in error and plan.exists()
+    monkeypatch.setattr(plan_harvester, "update_adr_readme", real_update)
+    ok, _, result = plan_harvester.harvest_plan(str(plan), str(output), repo_root=str(tmp_path))
+    assert ok and result["cleaned_up_plan"] and not plan.exists()
+    assert len(list(output.glob("ADR-*.md"))) == 1
+    with sqlite3.connect(tmp_path / ".synapse/task_graph.db") as db:
+        assert db.execute("SELECT COUNT(*) FROM memory_snapshots").fetchone() == (1,)
+    state = json.loads((tmp_path / "project_state.json").read_text(encoding="utf-8"))
+    assert len(state["plan_calibration_history"]) == 1
+
+
+def test_m14_ship_reuses_only_signed_dod_evidence_for_same_scope(tmp_path, monkeypatch):
+    from tools.core import verify_all
+    from tools.orchestration.plan_review_auditor import CallerCompatibilityDTO, sign_and_write_review_receipt
+    from tools.orchestration.workflow_cli import run_ship_workflow
+
+    root = str(tmp_path)
+    sign_and_write_review_receipt(
+        str(tmp_path / "reports/code_review_receipt.json"), repo_root=root,
+        verdict="APPROVED", passed=True, target_scope="uncommitted", files_changed=0,
+        must_fix_count=0, should_fix_count=0, nice_to_have_count=0,
+        plan_reconciliation=None, solo_provenance=None,
+        caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
+    )
+    calls = []
+
+    def verify(**kwargs):
+        calls.append(kwargs)
+        return 0, {"all_passed": True}
+
+    monkeypatch.setattr(verify_all, "run_all_gates_detailed", verify)
+    path = "reports/dod.json"
+    first = run_ship_workflow(root, dry_run=True, dod_evidence_out=path)
+    assert first["passed"] and first["verify_summary"]["status"] == "VERIFIED"
+    retry = run_ship_workflow(root, dry_run=True, dod_evidence=path)
+    assert retry["passed"] and retry["verify_summary"]["status"] == "VERIFIED_REUSED"
+    assert len(calls) == 1
+    assert not run_ship_workflow(root, dry_run=True, dod_evidence=path, verify_tier="full")["passed"]
+    artifact = tmp_path / path
+    doc = json.loads(artifact.read_text(encoding="utf-8"))
+    doc["hmac"] = "0" * 64
+    artifact.write_text(json.dumps(doc), encoding="utf-8")
+    assert not run_ship_workflow(root, dry_run=True, dod_evidence=path)["passed"]
+
+
+def test_m14_harvest_requires_existing_plan_and_preserves_read_only_preview(tmp_path):
+    from tools.design.plan_harvester import harvest_plan
+
+    output = tmp_path / "adr"
+    missing = tmp_path / "missing.md"
+    assert not (tmp_path / ".synapse").exists()
+    assert harvest_plan(str(missing), str(output), dry_run=True, repo_root=str(tmp_path))[0] is False
+    assert not (tmp_path / ".synapse").exists()
+    assert harvest_plan(str(missing), str(output), repo_root=str(tmp_path))[0] is False
+    assert (tmp_path / ".synapse").is_dir()
+    existing = tmp_path / "plan.md"
+    existing.write_text("# Plan: Simple fixture\n", encoding="utf-8")
+    assert harvest_plan(str(existing), str(output), dry_run=True, repo_root=str(tmp_path))[0]
+    assert not output.exists() and not (tmp_path / ".synapse/task_graph.db").exists()
+
+
+def test_m14_ship_stops_on_scope_change_or_refused_cleanup(tmp_path, monkeypatch):
+    from tools.core import verify_all
+    from tools.orchestration import workflow_cli
+
+    answers = iter([
+        (True, {"snapshot_digest": "before"}),
+        (True, {"snapshot_digest": "after"}),
+    ])
+    monkeypatch.setattr(workflow_cli, "_verify_ship_review_receipt", lambda *a: next(answers))
+
+    def failure(**kwargs):
+        assert kwargs["mode"] == "HUB"
+        return 1, {"all_passed": False}
+
+    def success(**kwargs):
+        assert kwargs["mode"] == "HUB"
+        return 0, {"all_passed": True}
+
+    monkeypatch.setattr(verify_all, "run_all_gates_detailed", failure)
+    failed = workflow_cli.run_ship_workflow(str(tmp_path), verify_mode="")
+    assert failed["passed"] is False
+    assert failed["verify_summary"]["skipped"] is False
+
+    answers = iter([(True, {"snapshot_digest": "before"}), (True, {"snapshot_digest": "after"})])
+    monkeypatch.setattr(verify_all, "run_all_gates_detailed", success)
+    moved = workflow_cli.run_ship_workflow(str(tmp_path), verify_mode="")
+    assert moved["passed"] is False
+    assert "changed" in moved["error"]
+
+    monkeypatch.setattr(workflow_cli, "_verify_ship_review_receipt", lambda *a: (True, {"snapshot_digest": "scope"}))
+    unregistered = tmp_path / "unregistered"
+    unregistered.mkdir()
+    plan = tmp_path / ".synapse/plans/retry.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# Plan: Retry fixture\n", encoding="utf-8")
+    denied = workflow_cli.run_ship_workflow(
+        str(tmp_path), plan_path=str(plan), cleanup_worktrees=[str(unregistered)], skip_verify=True,
+        dod_evidence_out="reports/skip.json",
+    )
+    assert denied["passed"] is False
+    assert denied["worktree_cleanup"]["skipped"][0]["path"] == str(unregistered.resolve())
+    assert plan.exists() and unregistered.exists()
+    assert not (tmp_path / "reports/skip.json").exists()
+    retry = workflow_cli.run_ship_workflow(str(tmp_path), plan_path=str(plan), skip_verify=True)
+    assert retry["passed"]
+    assert retry["verify_summary"]["status"] == "SKIPPED"
+    assert retry["verify_summary"]["passed"] is None
