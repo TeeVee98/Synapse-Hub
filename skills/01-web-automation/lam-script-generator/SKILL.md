@@ -51,6 +51,8 @@ policies:
 
 ---
 
+Pass the story and target module to `tools/contrib/generate_tc_from_story.py`; review the generated steps against the acceptance criteria. Use the emitters in `tools/transpiler/omni_emitter.py` when the same intermediate representation must target a second supported stack.
+
 ## 4. Verification Points & DoD
 
 1. Generated scripts call strictly Page Class methods (zero raw locators).
