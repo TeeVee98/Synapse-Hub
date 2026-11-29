@@ -135,6 +135,8 @@ When an AI/vision agent reports a step as "done", that claim is **not evidence**
 
 ---
 
+Generate consistent masks for dynamic regions with `tools/design/smart_visual_masker.py` before capturing both images. Compare baseline and current canvas renders with `tools/design/visual_diff_canvas.py`. Check rendered layout and contrast separately with `tools/design/mechanical_ui_gate.py` so a mask cannot hide a layout regression.
+
 ## 4. Verification Points & DoD
 
 1. Dynamic elements (spinners, timestamps, animations) masked before screenshot capture.

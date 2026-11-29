@@ -200,6 +200,8 @@ The visible pending row also establishes that the page remained usable offline. 
 
 ---
 
+Generate a framework-specific route fixture with `tools/api/network_mock_shield.py` and assert the UI outcome for the chosen response. Before checking in a recorded HAR, sanitize it and run the orphan check with `tools/api/vcr_cassette_guard.py`.
+
 ## 4. Verification Points & DoD
 
 1. Mock routes match exact URL patterns, HTTP methods, and status codes.
