@@ -34,6 +34,7 @@ def gate_2_path_portability(repo_root: str, mode: str = "AUTO", fast: bool = Fal
     }
     violations: List[Tuple[str, int, str]] = []
 
+    root_metadata = {".git", "decisions.tsv"}
     files_to_check = None
     if fast:
         scoped = get_scoped_git_files(repo_root, staged_only=True)
@@ -46,6 +47,8 @@ def gate_2_path_portability(repo_root: str, mode: str = "AUTO", fast: bool = Fal
     if files_to_check is not None:
         # Fast path: only iterate scoped git files (zero os.walk)
         for rel_path in files_to_check:
+            if rel_path in root_metadata:
+                continue
             parts = rel_path.split("/")
             if any(p in ignored_dirs or p.endswith(".egg-info") or p.startswith(("synapse_hub-", "synapse-hub-", ".temp-")) for p in parts[:-1]):
                 continue
@@ -72,6 +75,8 @@ def gate_2_path_portability(repo_root: str, mode: str = "AUTO", fast: bool = Fal
         for root, dirs, files in os.walk(repo_root):
             dirs[:] = [d for d in dirs if d not in ignored_dirs and not d.endswith(".egg-info") and not d.startswith(("synapse_hub-", "synapse-hub-", ".temp-"))]
             for f in files:
+                if root == repo_root and f in root_metadata:
+                    continue
                 if f.startswith(".temp-") or f in ignored_files or f.endswith(
                     (".pyc", ".db", ".png", ".jpg", ".zip", ".tar", ".gz", ".xlsx", ".class", ".prefs", ".synapse_mutator_bak", ".bak")
                 ):

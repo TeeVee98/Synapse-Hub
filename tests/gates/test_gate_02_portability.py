@@ -50,5 +50,18 @@ class TestGate02Portability(unittest.TestCase):
         self.assertFalse(gate_2_path_portability(self.temp_dir, mode="TARGET"))
 
 
+    def test_worktree_metadata_and_source_paths(self):
+        local = "/" + "home" + "/developer/repo"
+        for name in (".git", "decisions.tsv"):
+            with open(os.path.join(self.temp_dir, name), "w", encoding="utf-8") as stream:
+                stream.write(local)
+        self.assertTrue(gate_2_path_portability(self.temp_dir))
+        nested = os.path.join(self.temp_dir, "fixtures")
+        os.mkdir(nested)
+        with open(os.path.join(nested, "decisions.tsv"), "w", encoding="utf-8") as stream:
+            stream.write(local)
+        self.assertFalse(gate_2_path_portability(self.temp_dir))
+
+
 if __name__ == "__main__":
     unittest.main()
