@@ -44,6 +44,7 @@ Before creating Red tests or editing files, state in 3 concise lines:
 ### 🛑 Phase 0: AST-Grounded Prover-Verifier Debate (Pillar 4)
 *If the task involves architectural forks or high-risk design decisions:*
 1. Run the AST-grounded Prover-Verifier debate engine (labels `[AST-Heuristic]` vs `[External-Oracle]`):
+   <!-- classification: illustrative -->
    ```bash
    agent-qa solo --proposal "<task_proposal>" --rounds 3 --json
    ```
@@ -55,11 +56,13 @@ Before creating Red tests or editing files, state in 3 concise lines:
 1. **Strict Invariant:** Do NOT write any functional implementation code.
 2. Draft full unit/integration test suites covering **4 mandatory scenarios** (Positive, Negative, Boundary, CLI/Resilience).
 3. Certify the Red Phase mechanically with milestone-scoped HMAC receipts (`reports/solo_receipts/<milestone>_red.json`):
+   <!-- classification: illustrative -->
    ```bash
    agent-qa solo --red --milestone M1 --require-four-scenarios --ttl 1800 \
      --test-cmd "python3 -m pytest tests/<target_test>.py" --json
    ```
 4. **Audited Red Recertification (`--recertify-red`):** If a Red test must be refined before implementation, re-certify with cryptographic lineage (`recertified_from_hmac`):
+   <!-- classification: illustrative -->
    ```bash
    agent-qa solo --red --milestone M1 --require-four-scenarios --recertify-red \
      --test-cmd "python3 -m pytest tests/<target_test>.py" --json
@@ -72,6 +75,7 @@ Before creating Red tests or editing files, state in 3 concise lines:
 1. **Strict Invariant:** Do NOT modify or relax the test assertions authored in Phase 1 (`test_tree_hash` is cryptographically verified; milestone-scoped mode allows ancestor commit progression as long as `test_tree_hash` remains intact).
 2. Implement the minimum complete code (Lean Senior Dev / 7-Rung Ladder & Clean POM).
 3. Certify the Green Phase mechanically (failures automatically attach `triage_diagnostics` with `compute_error_fingerprint`, `cache_resolver` lookup, and `flaky_detector` classification):
+   <!-- classification: illustrative -->
    ```bash
    agent-qa solo --green --milestone M1 \
      --test-cmd "python3 -m pytest tests/<target_test>.py" --json
@@ -84,6 +88,7 @@ Before creating Red tests or editing files, state in 3 concise lines:
 ### 🟣 Phase 3: Purple Team — Tech Lead & Mutation Auditor (Pillar 3)
 1. **Live Dynamic Mutation Testing (Pillar 3):**
    Run the mutation testing sentinel targeting the **source file** to ensure assertion sensitivity `>= 80.0%`:
+   <!-- classification: illustrative -->
    ```bash
    agent-qa solo --mutation --target <source_file.py> \
      --test-cmd "python3 -m pytest tests/<test_file>.py" --threshold 80.0 --json
@@ -93,6 +98,7 @@ Before creating Red tests or editing files, state in 3 concise lines:
    - **Automatic Log Compression (`HistoryProcessorPipeline` / `SweQaAci.compress_history`):** `--red`, `--green` failures, and `--from-plan` automatically compress verbose runner logs, eliding superseded `DEBUG:`/chatter turns while strictly preserving active failure tracebacks (`log_compression` / `history_compression` receipts).
    - **Automatic Pre-Submit ACI Syntax & Clean-POM Gate (`SweQaAci.review_on_submit`):** `--purple` and `--from-plan` automatically verify modified target files for valid Python/JSON/JS/TS/Groovy syntax, UTF-8 No BOM encoding, write-set scope, and Clean POM compliance before submission (`submit_review`), blocking on any syntax or BOM defect.
    - `--purple` automatically resolves changed source targets via `resolve_auto_targets()` when `--target` is omitted so Neuro-Symbolic acyclicity and Call-Graph blast-radius checks always run, and in standalone CLI mode automatically triggers `/review --strict-solo` (pass `--milestone <ID>` for milestone-scoped receipts, or `--no-review` to opt out):
+   <!-- classification: illustrative -->
    ```bash
    agent-qa solo --purple --json
    # Or with milestone-scoped standalone receipt:
@@ -102,6 +108,7 @@ Before creating Red tests or editing files, state in 3 concise lines:
    ```
 3. **Closed-Loop Plan Verification Bridge (`--from-plan`):**
    `agent-qa solo --from-plan` is a **deterministic milestone verifier & gate orchestrator** (it does not synthesize code; the agent writes Red tests and implementation per milestone, then invokes `--from-plan` to verify). It compiles a validated Super-Plan Markdown DAG sequentially across milestones with **cumulative ancestor Scope Guard** enforcement (preserving completed earlier milestone edits across M1 -> M2 -> ... while enforcing `/` path-segment boundary matching and path-scoped rollback on unauthorized edits), O(1) memory flushing, strict `decisions.tsv` audit logging, and **automatic post-`/solo` `/review` verification**:
+   <!-- classification: illustrative -->
    ```bash
    # Recommended per-milestone loop: write Red tests -> certify --red -> implement -> verify milestone:
    agent-qa solo --from-plan <plan_path> --milestone M1 --strict-red --json
@@ -122,10 +129,12 @@ Before creating Red tests or editing files, state in 3 concise lines:
 ### 🔍 Phase 4: Automatic Closed-Loop `/review` Handoff (Mandatory Post-`/solo` Gate)
 1. **Automatic Post-`/solo` Invocation:** Immediately after `/solo` finishes all milestones (or after Phase 3 in standalone single-target mode), ensure a fresh signed review receipt exists in strict read-only DIAGNOSTIC mode before claiming completion:
    - Plan-driven `/solo`: `agent-qa solo --from-plan <plan.md>` automatically invokes `evaluate_review(..., strict_solo=strict_red)` at the end of the DAG (unless `--no-review` is explicitly passed). If `--no-review` was used or no matching receipt exists for the current diff, run:
+     <!-- classification: illustrative -->
      ```bash
      agent-qa review --plan <plan.md> --strict-solo --json
      ```
    - Standalone `/solo` (no plan): `agent-qa solo --purple` automatically invokes `evaluate_review(..., strict_solo=True)` (pass `--milestone <ID>` when using milestone receipts, or `--no-review` at CLI to opt out). When running `/review` directly in standalone mode, enforce `--strict-solo`:
+     <!-- classification: illustrative -->
      ```bash
      agent-qa review --strict-solo --json
      # Or scope to a milestone receipt / staged diff:
@@ -142,5 +151,5 @@ Before creating Red tests or editing files, state in 3 concise lines:
    | **Diff changed after review (`git_head` or `diff_hash` mismatch)** | `STALE_REVIEW_RECEIPT` | Invalidate the prior receipt and re-run `/review` against the updated diff before handoff or `/ship`. |
 
 3. **Closed-Loop Verdict Handling:**
-   - If `/review` returns `APPROVED` (or `APPROVED_WITH_NOTES` in `normal` mode with `must_fix == 0`) with a diff-matched signed `reports/code_review_receipt.json`, deliver the completed solution with verified terminal proof and Adversarial Code Audit Receipt.
+   - If `/review` returns `APPROVED` with a diff-matched signed `reports/code_review_receipt.json`, proceed to ship closure with verified terminal proof and the Adversarial Code Audit Receipt. An `APPROVED_WITH_NOTES` verdict is advisory. Address the findings and obtain a fresh `APPROVED` receipt before closure.
    - If `/review` returns `CHANGES_REQUESTED` (including `--strict` rejection on `Should fix` when `must_fix == 0`), fix the reported findings in `/solo` and re-run `/review` until certified.

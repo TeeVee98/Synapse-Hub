@@ -61,7 +61,7 @@ stateDiagram-v2
 
 ### Standard Lightweight ADR Format
 
-Create decision records inside `docs/adr/ADR-XXXX-<title>.md`. Start with the [worked ADR template](examples/0001-record-architecture-decisions.md) and complete every section before applying the checklist below.
+Create decision records inside `docs/adr/ADR-00XX-<slug>.md`. For decisions captured in a verified plan, use `tools/design/plan_harvester.py` to allocate the next four-digit ADR number. Start with the [worked ADR template](examples/0001-record-architecture-decisions.md) and complete every section before applying the checklist below.
 
 <!-- classification: illustrative -->
 ```markdown
@@ -106,6 +106,6 @@ Enforce a 2-tier Clean Page Object Model:
 
 ## 5. Handoff Protocol
 
-- **Deliverables:** Structured ADR document (`docs/adr/NNNN-*.md`) and updated ADR index.
+- **Deliverables:** Structured ADR document (`docs/adr/ADR-00XX-<slug>.md`) and updated ADR index.
 - **Next Subagent:** orchestrator
-- **Output Format:** Numbered Markdown ADR files (`docs/adr/ADR-xxxx-*.md`) with context, rulings, and consequences.
+- **Output Format:** Numbered Markdown ADR files (`docs/adr/ADR-00XX-<slug>.md`) with context, rulings, and consequences.
