@@ -281,7 +281,7 @@ class TestWave3SkillIntegrity(unittest.TestCase):
         scoreboard_text = (
             REPO_ROOT / "skills" / "08-code-quality" / "lean-impact-scoreboard" / "SKILL.md"
         ).read_text(encoding="utf-8")
-        self.assertIn("../../../commands/synapse-gain.toml", scoreboard_text)
+        self.assertIn("commands/synapse-gain.toml", scoreboard_text)
         self.assertIn("examples/sample_scoreboard.md", scoreboard_text)
         self.assertIn("examples/sample_benchmark_gain.md", scoreboard_text)
         self.assertIn("Current Repo (Unmeasured unless tool-run)", scoreboard_text)

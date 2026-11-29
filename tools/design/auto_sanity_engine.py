@@ -495,7 +495,7 @@ const {{ chromium }} = pw;
         env["NODE_PATH"] = os.pathsep.join(paths)
 
         try:
-            res = subprocess.run(["node", "-e", runner_js], capture_output=True, text=True, env=env, timeout=6)
+            res = subprocess.run(["node", "-e", runner_js], capture_output=True, text=True, env=env, timeout=20)
             if res.returncode == 0 and res.stdout.strip():
                 lines = [line.strip() for line in res.stdout.splitlines() if line.strip().startswith("{")]
                 if lines:
