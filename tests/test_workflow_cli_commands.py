@@ -643,3 +643,34 @@ def test_m6_manual_mode_input_and_phase_requirements(tmp_path: Path) -> None:
     assert d_ok_full["manual_red"]["status"] == "CERTIFIED_RED"
     assert d_ok_full["manual_green"]["passed"] is True
     assert d_ok_full["spec_mutation"]["passed"] is True
+
+
+def test_teamwork_eligibility_boundary_and_negative_before_side_effects(tmp_path, monkeypatch):
+    from tools.orchestration import autogen_qa_broker, worktree_manager
+    from tools.orchestration.workflow_cli import run_teamwork_workflow
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError("Preflight must finish before creating worktrees or opening the broker")
+
+    monkeypatch.setattr(worktree_manager.WorktreeManager, "create_worktree", unexpected)
+    monkeypatch.setattr(autogen_qa_broker, "ActorQaBroker", unexpected)
+    plan = tmp_path / "team.md"
+    node = "### Milestone 1 [PARALLEL_OK]\n- **Node ID:** `M1`\n"
+    cases = [
+        (node.replace(" [PARALLEL_OK]", "") + "- **Write Set:** `['a.py']`\n", None, "Plan has no"),
+        (node, None, "nonempty Write Set"),
+        (node + "- **Write Set:** `['a.py', broken]`\n", None, "nonempty Write Set"),
+        (node + "- **Write Set:** `[]`\n", None, "nonempty Write Set"),
+        (node + "- **Write Set:** `['a.py']`\n", "missing.json", "manifest not found"),
+    ]
+    for content, manifest, error in cases:
+        plan.write_text(content, encoding="utf-8")
+        result = run_teamwork_workflow(
+            repo_root=str(tmp_path), plan_path="team.md",
+            manifest_path=manifest, worktree_branch="preflight",
+        )
+        assert result["passed"] is False
+        assert result["dispatch_status"] == "NOT_DISPATCHED"
+        assert error in result["error"]
+        if error == "nonempty Write Set":
+            assert result["dag_partition"]["overlaps"][0]["nodes"] == ["M1"]

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 from contextlib import redirect_stdout
 from dataclasses import asdict
 import io
@@ -559,27 +560,22 @@ def _check_disjoint_parallel_write_sets(
 ) -> Tuple[bool, List[Dict[str, Any]]]:
     """Detects escaping, duplicate, or containment-overlapping write sets across [PARALLEL_OK] milestones."""
     abs_root = os.path.abspath(repo_root or ".")
-    milestones: List[Tuple[str, bool, List[str]]] = []
-    cur_node: Optional[str] = None
-    cur_parallel = False
-    for line in plan_content.splitlines():
-        if line.lstrip().startswith("### "):
-            cur_parallel = "[PARALLEL_OK]" in line
-            cur_node = None
-            continue
-        m_node = re.search(r"Node\s+ID\*{0,2}:\*{0,2}\s*`?([A-Za-z0-9_-]+)`?", line, re.IGNORECASE)
-        if m_node:
-            cur_node = m_node.group(1)
-            continue
-        m_ws = re.search(r"Write\s+Set\*{0,2}:\*{0,2}\s*`?(\[[^\]]*\])`?", line, re.IGNORECASE)
-        if m_ws and cur_node is not None:
-            files = re.findall(r"['\"]([^'\"]+)['\"]", m_ws.group(1))
-            milestones.append((cur_node, cur_parallel, files))
-
     overlaps: List[Dict[str, Any]] = []
     parallel_nodes: List[Tuple[str, List[str]]] = []
-    for node_id, is_p, raw_files in milestones:
-        if not is_p:
+    _, *sections = re.split(r"^\s{0,3}#{2,6}[ \t]+", plan_content, flags=re.MULTILINE)
+    for section in sections:
+        heading, _, body = section.partition("\n")
+        if "[PARALLEL_OK]" not in heading:
+            continue
+        node = re.search(r"Node\s+ID\*{0,2}:\*{0,2}\s*`?([A-Za-z0-9_-]+)", body)
+        write_set = re.search(r"Write\s+Set\*{0,2}:\*{0,2}[ \t]*(.+)", body)
+        node_id = node.group(1) if node else heading
+        try:
+            raw_files = ast.literal_eval(write_set.group(1).strip().strip("`")) if write_set else None
+        except (SyntaxError, ValueError):
+            raw_files = None
+        if not node or not isinstance(raw_files, list) or not raw_files or not all(isinstance(path, str) for path in raw_files):
+            overlaps.append({"nodes": [node_id], "shared_files": [], "error": "Expected a node ID and a nonempty Write Set list of paths."})
             continue
         norm_files: List[str] = []
         for rf in raw_files:
@@ -604,6 +600,8 @@ def _check_disjoint_parallel_write_sets(
             )
             if shared:
                 overlaps.append({"nodes": [node_i, node_j], "shared_files": shared})
+    if not parallel_nodes and not overlaps:
+        overlaps.append({"nodes": [], "shared_files": [], "error": "Plan has no [PARALLEL_OK] milestones."})
     return len(overlaps) == 0, overlaps
 
 
@@ -655,6 +653,10 @@ def run_teamwork_workflow(
             payload["error"] = f"Teamwork dispatch blocked before side effects: overlapping or invalid write sets ({overlaps})."
             return payload
 
+    man_abs = _resolve_repo_path(manifest_path, abs_root) if manifest_path else None
+    if man_abs and not os.path.isfile(man_abs):
+        return {**payload, "passed": False, "error": f"Shard manifest not found: {man_abs}"}
+
     if task.strip():
         plan_md = scaffold_super_plan(
             task=task.strip(),
@@ -673,10 +675,7 @@ def run_teamwork_workflow(
     broker_state = os.path.join(abs_root, ".synapse", "actor_broker.db")
     broker = ActorQaBroker(state_file=broker_state)
 
-    if manifest_path:
-        man_abs = _resolve_repo_path(manifest_path, abs_root)
-        if not os.path.isfile(man_abs):
-            return {**payload, "passed": False, "error": f"Shard manifest not found: {man_abs}"}
+    if man_abs:
         shard_res = broker.dispatch_shards(man_abs, shard_count=max(1, int(shard_count)))
         payload["shard_dispatch"] = shard_res
         dispatched_ok = shard_res.get("status") == "PASS"
