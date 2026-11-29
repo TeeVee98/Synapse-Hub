@@ -23,6 +23,7 @@ import math
 import os
 from pathlib import Path
 import re
+import shlex
 import sys
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from urllib.parse import quote
@@ -1508,6 +1509,23 @@ def _is_test_target(path: str) -> bool:
     )
 
 
+def _scaffold_pass_gate(paths: List[str], repo_root: str) -> str:
+    # Render a pass gate for an atomic group with one verification strategy.
+    if all(path.lower().endswith(".py") for path in paths):
+        tests = [path for path in paths if _is_test_target(path)]
+        module = "pytest" if tests else "py_compile"
+        targets = " ".join(shlex.quote(path) for path in tests or paths)
+        return f"python3 -m {module} {targets} -q"
+
+    if len(paths) == 1 and os.path.basename(paths[0]) == "SKILL.md":
+        validator = "tools/lint/validate_skills_schema.py"
+        if os.path.isfile(os.path.join(repo_root, validator)):
+            skill_dir = os.path.dirname(os.path.dirname(paths[0])) or "."
+            return f"python3 {validator} --skills-dir {shlex.quote(skill_dir)} --json"
+
+    return "<<FILL:verification_command>>"
+
+
 def _derive_task_contract_names(task: str) -> Tuple[str, str, str, str, str]:
     """Derives task-grounded DTO & operation names instead of generic ExecutionInputDTO boilerplate."""
     slug = build_plan_slug(task or "")
@@ -1644,8 +1662,15 @@ def _partition_tdd_milestones(target_files: List[str]) -> List[List[str]]:
         if tf not in used_tests:
             ordered.append(tf)
 
-    # Partition paired (source, test) slices into ceil(N / 2) atomic milestones (<= 2 files each, within <= 3 budget)
-    return [ordered[i : i + 2] for i in range(0, len(ordered), 2)]
+    # Keep Python pairs together and give other targets their own verification gate.
+    chunks = []
+    for i in range(0, len(ordered), 2):
+        pair = ordered[i : i + 2]
+        if all(path.lower().endswith(".py") for path in pair):
+            chunks.append(pair)
+        else:
+            chunks.extend([path] for path in pair)
+    return chunks
 
 
 def _extract_target_ast_anchor(full_path: str, task_tokens: Set[str]) -> Tuple[str, str]:
@@ -1957,17 +1982,14 @@ def scaffold_super_plan(
         else f"tests/test_{task_snake}.py"
     )
 
-    # Tier 0 Fast-Track Micro-Plan: includes ALL target_files in Write Set (source + test)
-    if tier == PlanningTier.TIER_0_FAST and not tournament:
-        t0_files = list(target_files[:3])
+    # Fast track can use one gate when all inputs share a verification strategy.
+    t0_files = list(target_files[:3])
+    can_use_single_gate = len(t0_files) == 1 or all(path.lower().endswith(".py") for path in t0_files)
+    if tier == PlanningTier.TIER_0_FAST and not tournament and can_use_single_gate:
         t0_files_csv = ", ".join(f"`{fp}`" for fp in t0_files)
-        t0_ws_repr = "[" + ", ".join(f"'{fp}'" for fp in t0_files) + "]"
-        t0_rollback = " ".join(t0_files)
-        t0_gate = (
-            f"python3 -m pytest {' '.join(existing_test_targets)} -q"
-            if existing_test_targets
-            else f"python3 -m py_compile {' '.join(t0_files)}"
-        )
+        t0_ws_repr = repr(t0_files)
+        t0_rollback = " ".join(shlex.quote(path) for path in t0_files)
+        t0_gate = _scaffold_pass_gate(t0_files, effective_root)
         return f"""<!--
 # SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
 # SPDX-License-Identifier: MIT
@@ -2054,27 +2076,19 @@ def {entry_fn}() -> bool:
     if len(target_files) <= 2:
         f1 = target_files[0]
         f2 = target_files[1] if len(target_files) > 1 else f"tests/test_{task_snake}.py"
-        if not is_teamwork and len(target_files) == 2 and _is_test_target(f2) and not _is_test_target(f1):
+        if not is_teamwork and len(target_files) == 2 and f1.lower().endswith(".py") and f2.lower().endswith(".py") and _is_test_target(f2) and not _is_test_target(f1):
             # TDD order: Test Harness & Contract first (M1), Core Implementation & Regression second (M2)
             m1_file, m2_file = f2, f1
             m1_title = "Test Harness & Interface Contract (Red-First)"
-            m1_gate = f"python3 -m pytest {m1_file} -q"
+            m1_gate = _scaffold_pass_gate([m1_file], effective_root)
             m2_title = "Core Business Logic & Regression Verification"
-            m2_gate = f"python3 -m pytest {m1_file} -q"
+            m2_gate = _scaffold_pass_gate([m1_file], effective_root)
         else:
             m1_file, m2_file = f1, f2
             m1_title = "Interfaces, Types & Test Harness"
-            m1_gate = (
-                f"python3 -m pytest {m1_file} -q"
-                if _is_test_target(m1_file)
-                else f"python3 -m py_compile {m1_file}"
-            )
+            m1_gate = _scaffold_pass_gate([m1_file], effective_root)
             m2_title = "Core Business Logic & Unit Tests"
-            m2_gate = (
-                f"python3 -m pytest {m2_file} -q"
-                if _is_test_target(m2_file)
-                else f"python3 -m py_compile {m2_file}"
-            )
+            m2_gate = _scaffold_pass_gate([m2_file], effective_root)
 
         m2_deps = "[]" if is_teamwork else "[M1]"
         m2_consumes = "[]" if is_teamwork else f'[{{"contract": "{result_dto}"}}]'
@@ -2126,12 +2140,7 @@ def {entry_fn}() -> bool:
             files_csv = ", ".join(f"`{fp}`" for fp in chunk)
             write_set_repr = "[" + ", ".join(f"'{fp}'" for fp in chunk) + "]"
             rollback_targets = " ".join(chunk)
-            test_candidates = [fp for fp in chunk if _is_test_target(fp)]
-            pass_gate = (
-                f"python3 -m pytest {' '.join(test_candidates)} -q"
-                if test_candidates
-                else f"python3 -m py_compile {' '.join(chunk)}"
-            )
+            pass_gate = _scaffold_pass_gate(chunk, effective_root)
             produces_contract = (
                 result_dto
                 if is_first

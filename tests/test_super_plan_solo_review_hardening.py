@@ -693,3 +693,55 @@ def execute_operation(input_data: ExecutionInputDTO) -> ExecutionResultDTO:
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_scaffold_gate_cli_accepts_python_and_skill_paths_and_rejects_invalid_skill(tmp_path):
+    import shlex
+    from pathlib import Path
+
+    from tools.design.dag_self_healer import parse_plan_to_dag
+    from tools.design.super_plan_engine import PlanningTier, scaffold_super_plan
+
+    source_root = Path(__file__).resolve().parents[1]
+    skill = tmp_path / ".agent/skills/sample/SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text(
+        "---\nname: sample\ndescription: Verify the fixture gate\nversion: 1.0.0\n"
+        "category: verification_and_resilience\npolicies:\n  network: none\n  shell: read-only\n"
+        "  filesystem: read-only\n---\n\n# Sample\n\n`agent-qa sample`\n",
+        encoding="utf-8",
+    )
+    tool = tmp_path / "tools/lint/validate_skills_schema.py"
+    tool.parent.mkdir(parents=True)
+    shutil.copy2(source_root / tool.relative_to(tmp_path), tool)
+    py = tmp_path / "src dir/answer.py"
+    py.parent.mkdir()
+    py.write_text("value = 42\n", encoding="utf-8")
+    test = tmp_path / "tests/test_answer.py"
+    test.parent.mkdir()
+    test.write_text("def test_value():\n    assert len(str(42)) == 2\n", encoding="utf-8")
+
+    def gates(paths, tier):
+        plan = scaffold_super_plan(task="Check the fixture gates", target_files=paths, tier=tier, repo_root=str(tmp_path))
+        return [node.pass_gate for node in parse_plan_to_dag(plan, repo_root=str(tmp_path)).nodes.values()]
+
+    def execute(cmd):
+        return subprocess.run(shlex.split(cmd), cwd=tmp_path, capture_output=True, text=True, check=False)
+
+    py_gate, = gates([str(py.relative_to(tmp_path))], PlanningTier.TIER_0_FAST)
+    assert "py_compile" in py_gate
+    assert execute(py_gate).returncode == 0
+    skill_gate, = gates([str(skill.relative_to(tmp_path))], PlanningTier.TIER_0_FAST)
+    assert "validate_skills_schema.py" in skill_gate
+    result = execute(skill_gate)
+    assert result.returncode == 0, result.stdout + result.stderr
+    mixed = gates([str(py.relative_to(tmp_path)), str(test.relative_to(tmp_path)), str(skill.relative_to(tmp_path))], PlanningTier.TIER_2_DEEP)
+    assert len(mixed) == 2
+    assert any("pytest" in cmd for cmd in mixed)
+    assert any("validate_skills_schema.py" in cmd for cmd in mixed)
+    assert all(execute(cmd).returncode == 0 for cmd in mixed)
+    missing, = gates(["artifact.bin"], PlanningTier.TIER_0_FAST)
+    assert "FILL:verification_command" in missing
+
+    skill.write_text("invalid frontmatter\n", encoding="utf-8")
+    assert execute(skill_gate).returncode == 1
