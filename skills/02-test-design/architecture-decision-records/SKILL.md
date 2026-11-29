@@ -61,7 +61,7 @@ stateDiagram-v2
 
 ### Standard Lightweight ADR Format
 
-Create decision records inside `docs/adr/ADR-XXXX-<title>.md`:
+Create decision records inside `docs/adr/ADR-XXXX-<title>.md`. Start with the [worked ADR template](examples/0001-record-architecture-decisions.md) and complete every section before applying the checklist below.
 
 <!-- classification: illustrative -->
 ```markdown
@@ -82,7 +82,8 @@ Enforce a 2-tier Clean Page Object Model:
 ### Consequences
 - **Positive:** Zero locator duplication, modular self-healing, faster onboarding.
 - **Negative:** Requires refactoring legacy tests to encapsulate DOM calls into Page Classes.
-- **Compliance:** Enforced in CI via `tools/core/verify_all.py` (Gate 3).
+- **Revisit trigger:** Reassess if drivers require repeated inheritance exceptions.
+- **Superseded by:** Pending. Link the replacement only when one is accepted.
 ```
 
 ---
@@ -99,7 +100,7 @@ Enforce a 2-tier Clean Page Object Model:
 
 1. ADR file created in `docs/adr/` with standard lightweight format (Title, Status, Context, Decision, Consequences).
 2. Status transitions adhere to ADR lifecycle state machine.
-3. Consequences section explicitly lists tradeoffs and negative side effects.
+3. Consequences record a positive outcome, a cost or tradeoff, a revisit trigger, and a superseding ADR reference or pending marker.
 
 ---
 

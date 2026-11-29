@@ -108,11 +108,15 @@ python tools/orchestration/autogen_qa_broker.py check-health
 
 ---
 
+### Deduplicate reassigned shard results
+
+Keep an active attempt per `shard_id` and make finalization atomic. Reassigning shard `checkout-2` from worker A to B advances `attempt_id` from 1 to 2. Accept B's result for attempt 2 once. If A's late result arrives for attempt 1, retain it as a stale diagnostic event and leave the accepted result, coverage, and counts unchanged. Treat repeated delivery for attempt 2 as a replay of the already finalized result. This is the consumer's aggregation contract.
+
 ## 4. Verification Points & DoD
 
 1. Subagents maintain isolated state directories and strictly bounded role assignments.
 2. Messages between agents follow structured context, content, and action contracts.
-3. Execution finishes within allocated token budget and concurrency limits.
+3. Execution stays within budget and concurrency limits. Aggregation accepts one final outcome per shard and ignores duplicate or superseded attempts.
 
 ---
 

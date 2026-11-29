@@ -163,17 +163,29 @@ For systems with integrated LLMs, tool-calling agents, or MCP servers, inspect:
 
 ---
 
+### Passive-only report
+
+Use this format when the requested scope is document review or when active authorization is unavailable. Review supplied contracts and captured artifacts offline.
+
+| Field | Example |
+|---|---|
+| Mode and scope | Passive-only review of the supplied API contract and redacted header captures for the specified endpoints and build. |
+| Evidence reviewed | Contract revision, operation IDs, capture timestamps, and source artifact links. |
+| Findings | Documented inconsistencies with evidence references and proposed remediations. |
+| Untested checks | Runtime access controls, redirect behavior, and other checks requiring interaction. Mark them untested and record the scope or authorization reason. |
+| Verdict | Passive review complete for the listed artifacts. Record missing evidence as a coverage gap. |
+
 ## 4. Verification Points & DoD
 
-1. Target endpoints verified against `PentestScopeGuard` allowlist (`synapse.config.json::security.allowed_pentest_hosts`) and valid `ConsentGrant`.
-2. Security audit covers passive OpenAPI contract checks plus active non-destructive probes (BOLA/IDOR, CORS, HTTP security headers, SQL/stacktrace error disclosure, and redirect SSRF containment) at ASVS Level 1 baseline.
-3. Zero unmasked PAN leaks or stored CVVs detected across test logs and responses (`tools/security/regulatory_compliance.py --gate`).
-4. Findings categorized by CVSS v3.1/v4.0 severity vector with sanitized reproduction `curl` commands and remediation guidance.
+1. Passive-only reviews record the evidence scope, findings, and untested checks using the format above.
+2. Any authorized runtime assessment records its separate scope, consent, and checks actually executed. Validate the target against the configured allowlist and consent grant before any active activity.
+3. Record sensitive-data exposure findings for the evidence examined and redact identifiers in the report.
+4. Document finding severity and remediation with evidence appropriate to the review mode.
 
 ---
 
 ## 5. Handoff Protocol
 
-- **Deliverables:** DAST vulnerability audit reports, HTTP security header scorecards, and sanitized reproduction `curl` commands.
+- **Deliverables:** Passive review or authorized runtime assessment report with a coverage statement, evidence references, and remediation guidance.
 - **Next Subagent:** quality-gatekeeper
-- **Output Format:** Sanitized SARIF/JSON vulnerability findings, CVSS v4.0 severity vectors, and reproducible curl/Playwright DAST evidence.
+- **Output Format:** Passive scope and findings in Markdown or structured JSON. Use sanitized SARIF/JSON for observed runtime findings.

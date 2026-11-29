@@ -57,7 +57,7 @@ All Page Classes across frameworks **MUST** follow this standardized 6-tier loca
 1. **Tier 1 — User-Facing Accessible Semantics & ARIA:** `getByRole('button', { name: 'Submit' })`, `getByLabel('Username')`, `[role][aria-label]`.
 2. **Tier 2 — Dedicated Test Attributes (n8n standard):** `[data-testid]`, `[data-test]`, `[data-cy]`, `getByTestId('btn-submit')`. *Invariant:* Test IDs MUST be discrete, single tokens in `kebab-case` or `snake_case` without whitespace (e.g. `data-testid="submit-order-btn"`, never `"submit order btn"`), guaranteeing deterministic CSS & AOM matching.
 3. **Tier 3 — Form Semantics & Field Controls:** `input[name]`, `[formcontrolname]`, `getByPlaceholder('Search')`.
-4. **Tier 4 — Stable Visual Text & Anchors:** `getByText('Confirm')`, `button:has-text("Xác nhận")`.
+4. **Tier 4 — Stable Visual Text & Anchors:** `getByText('Confirm')`, `button:has-text("Confirm")`.
 5. **Tier 5 — Scoped Resilient Structural CSS:** `.modal-card input.search`, `.form-group .item-input`.
 6. **Tier 6 — Scoped Relative XPath (Last Resort):** `//div[contains(@class, 'card')]//button[contains(., 'Confirm')]` (absolute positional XPaths strictly forbidden).
 
@@ -124,13 +124,9 @@ Before authoring tests or Page Classes, verify the **4-Question Gate**:
 3. **Primary Boundary:** Owned by primary contract boundary without duplicate tests?
 4. **Zero Test-Only Seams:** No synthetic flags or test-only wrappers in Page Classes?
 
-### Phase 8: Story-to-Script LAM Generation (Integrated from lam-script-generator)
+### Phase 8: LAM Method Handoff
 
-When transforming user stories into runnable tests:
-1. **World Model Decomposition:** Parse requirements into atomic user action sequences.
-2. **Action Engine Mapping:** Map actions to methods in existing Clean POM Page Classes (`LoginPage`).
-3. **Dynamic Idempotency:** Inject dynamic timestamps/unique codes (`BasePage.uniqueCode("AUTO_")` or `AUTO_${Date.now()}`) with mandatory teardown.
-4. **Pure Script Synthesis:** Synthesize test scripts calling Page Class methods exclusively (0 raw selectors).
+[lam-script-generator](../lam-script-generator/SKILL.md) maps acceptance criteria to actions. For a missing Page Class method, accept a handoff with the AC, method signature, precondition, and observable postcondition. For example, AC-01 requests `CheckoutPage.submitOrder()` with a populated cart and an enabled checkout action. Successful submission exposes the order reference. Implement the method using the locator hierarchy above and return its signature and verified outcome to LAM.
 
 ---
 

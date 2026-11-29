@@ -47,7 +47,7 @@ flowchart LR
     Act --> Obs["record-event<br/>OBSERVATION_DOM / ASSERTION"]
     Obs --> Check["Checkpoint Anchor<br/>CHECKPOINT_PRE_SUBMIT"]
     Check --> Verify["verify-stream<br/>Cryptographic Audit"]
-    Verify --> Rollback["rollback<br/>Rewind to Checkpoint"]
+    Verify --> Rollback["rollback<br/>Record logical checkpoint rewind"]
 ```
 
 1. **Immutable Event Logging (`record-event`):**
@@ -55,8 +55,9 @@ flowchart LR
    - Continuous SHA-256 hash chaining prevents unobserved event injection or tampering.
 
 2. **Reversible Checkpointing (`rollback`):**
-   - In conjunction with GoEx LIFO undo stack (`tools/heal/reversible_sandbox.py`), enables restoring the browser or data state when an unexpected crash occurs.
-   - Appends a `ROLLBACK_EXECUTED` event to the stream without destroying the audit trail.
+   - The file-backed stream appends a `ROLLBACK_EXECUTED` event containing checkpoint metadata. An event bus adapter delegates to its configured backend. Both require separate application-level evidence for external undo.
+   - Record `checkpoint_logged` after checking the new event and hash chain. Set `external_state_verified` only after a scoped undo adapter executes and an independent read confirms the expected state. These are handoff fields.
+   - For example, logging a checkpoint rewind after a test inserts a row yields `checkpoint_logged: true` and `external_state_verified: false` until a cleanup adapter removes that row and a query confirms its absence.
 
 3. **Cryptographic Verification (`verify-stream`):**
    - Verifies hash continuity from genesis to latest event.

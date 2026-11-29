@@ -67,7 +67,9 @@ policies:
 ```python
 # Multi-agent workload partition example
 def shard_test_workload(suite_files: list, max_agents: int = 4) -> list:
-    """Partitions test cases across parallel subagents to minimize total execution wall-clock time."""
+    """Distribute similar-cost files across a positive number of workers."""
+    if max_agents <= 0:
+        raise ValueError("max_agents must be at least 1")
     shards = [[] for _ in range(max_agents)]
     for idx, test_file in enumerate(suite_files):
         shards[idx % max_agents].append(test_file)
@@ -75,6 +77,8 @@ def shard_test_workload(suite_files: list, max_agents: int = 4) -> list:
 ```
 
 ---
+
+For two workers and file durations of `[10, 1, 10, 1]` seconds, round-robin puts 20 seconds on the first worker and 2 on the second. Longest Processing Time first (LPT) assigns 11 seconds to each. These makespans exclude dispatch and worktree setup. Measure those costs separately on the same suite before comparing wall-clock time. For duration-weighted sharding, use the [LPT workflow in /teamwork](../../../.agent/skills/teamwork/SKILL.md).
 
 ### Token & Latency Governance
 

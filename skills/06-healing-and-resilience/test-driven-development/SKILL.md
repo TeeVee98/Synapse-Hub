@@ -45,7 +45,7 @@ Specialized skill for writing test-automation and tool code test-first: write th
 NO PRODUCTION CODE WITHOUT A FAILING TEST FIRST
 ```
 
-- Code written before the test is deleted — not kept "as reference", not "adapted while writing tests". Delete means delete; implement fresh from the tests.
+- To restart test-first work, set aside only a recoverable agent-authored draft from this task. Use a clean baseline or isolated checkout to demonstrate Red for existing code. Preserve user changes, shared work, and the original Git index.
 - "Violating the letter of the rules is violating the spirit of the rules." Thinking "skip TDD just this once" is rationalization, not judgment.
 
 ### The Cycle

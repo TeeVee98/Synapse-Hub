@@ -50,10 +50,30 @@ policies:
    - Separate flaky timing issues from deterministic bugs via `tools/lint/flaky_detector.py`.
    <!-- classification: illustrative -->
    ```bash
-   python3 tools/report/pinpoint_failure.py --help
-   python3 tools/core/cache_resolver.py query "<error_signature>"
-   python3 tools/lint/flaky_detector.py --help
+   fixture=$(mktemp)
+   cat > "$fixture" <<'XML'
+   <testsuite name="checkout" tests="1" failures="1">
+     <testcase classname="checkout" name="test_invoice_total" file="tests/test_invoice.py" line="12">
+       <failure message="expected 45.00, observed 42.00">AssertionError: expected 45.00, observed 42.00</failure>
+     </testcase>
+   </testsuite>
+   XML
+   agent-qa debug --junit "$fixture" --error 'File "tests/test_invoice.py", line 12: AssertionError: expected 45.00, observed 42.00' --no-cache --json
+   rm -f "$fixture"
    ```
+   Expected triage excerpt for a clean telemetry store (the fixture contains a failure).
+
+   <!-- classification: illustrative -->
+   ```json
+   {
+     "status": "TRIAGED",
+     "failed_locations": ["tests/test_invoice.py:12"],
+     "junit_failures_count": 1,
+     "flaky_triage": {"status": "NO_DATA"}
+   }
+   ```
+
+   For a stale cache hit, compare the cached build and affected symbol with the current checkout. If a build 41 entry suggests an old locator patch, rerun the current invoice test and check whether the failure is still locator-related. A visible total of 42.00 against an expected 45.00 points to the calculation path. Use fresh reproductions to check whether the failure is deterministic and choose the patch.
 2. **Phase 2 — Guided Auto-Heal Diagnosis:**
    - Run `tools/heal/auto_heal.py` to classify failure category (`ASSERTION_MISMATCH`, `LOCATOR_TIMEOUT`, `SYNTAX`, `SCHEMA_DRIFT`) and retrieve bounded context slices.
    - Follow the 4-phase Iron Law in `skills/06-healing-and-resilience/systematic-debugging/SKILL.md` (trace data flow backward; fix source, never symptom).

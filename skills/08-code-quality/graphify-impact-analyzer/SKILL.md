@@ -117,7 +117,8 @@ Listing callers via AST grep is only the start; grep misses JSON payloads, DB sc
    - *Level 3:* Traced the failure path step-by-step showing it cannot reach.
    - *Level 4:* Executed a small test/script calling the real code and failing loud on breakage.
    - *Level 5:* Reproduced/verified inside the running app.
-3. **Separate Confirmed Risks from Cleared Paths:** Cite `file:line` for every cleared path and attach the repro/verification command before merge.
+3. **Account for dynamic callers:** Inspect plugin registration, dependency injection, reflection, and configuration references separately. In a fixture with one direct import and one scheduler registration, compare the graph against both known callers. If the registration edge is unresolved, include the scheduler or subsystem integration suites and record the uncertainty in the handoff.
+4. **Record confirmed risks and cleared paths:** Cite `file:line` for every cleared path and attach the verification command and output before merge.
 
 ### Attribution
 
@@ -128,7 +129,7 @@ Phase 5 (One Safety Fact & 5-Level Empirical Proof Ladder) adapted from Lauren T
 ## 4. Verification Points & DoD
 
 1. **AST Graph Integrity:** `graphify-out/graph.json` exists, parses as valid JSON, and reflects current workspace state.
-2. **Blast Radius Accuracy:** Impact analysis accurately identifies callers and dependent test suites of touched files.
+2. **Blast Radius Coverage:** Report verified callers, unresolved dynamic paths, and the resulting expansion of test scope.
 3. **Artifact Resolution:** Visualizer files (`graphify-out/Agent-Skill-callflow.html`, `graphify-out/graph.html`) resolve cleanly.
 4. **Tool Command Exit Code:** `synapse impact` executes with exit code 0.
 

@@ -39,13 +39,17 @@ policies:
 
 ## 3. Ordered Execution Workflow
 
+### Shared login scenario
+
+Run both fixtures after a prior authenticated session. Reset app state, verify the login screen before supplying the injected test account, submit, and assert that Product Catalog opens. Choose a separate warm-start scenario when persistence is the behavior under test.
+
 ### Phase 1: Maestro Declarative Flow Pattern
 
-Maestro executes declarative YAML test flows with built-in tolerance for animations and network delays.
+Maestro executes declarative YAML test flows with built-in tolerance for animations and network delays. Use clearState for an isolated login fixture.
 
 <!-- classification: illustrative -->
 ```yaml
-# .maestro/login_checkout_flow.yaml
+# .maestro/login_flow.yaml
 appId: com.example.app
 ---
 - launchApp:
@@ -56,32 +60,26 @@ appId: com.example.app
 
 # Input credentials using accessible labels or testIDs
 - tapOn: "Email Address"
-- inputText: "tester.auto@example.com"
+- inputText: "${TEST_EMAIL}"
 
 - tapOn: "Password"
-- inputText: "SecurePass123!"
+- inputText: "${TEST_PASSWORD}"
 
 - hideKeyboard
 
 - tapOn:
-    id: "btn_login"
+    id: "btn_submit"
 
 # Dynamic smart synchronization
 - extendedWaitUntil:
     visible: "Product Catalog"
     timeout: 10000
 
-# Perform search and add to cart
-- tapOn: "Search Products"
-- inputText: "Wireless Headphones"
-- tapOn: "Add to Cart"
-
-- assertVisible: "Item added to cart"
 ```
 
 ### Phase 2: Detox Gray-Box Automation Pattern
 
-Detox runs in-process synchronization with the React Native bridge to eliminate timing flakiness.
+Detox synchronizes with the React Native bridge. Launching a new instance restarts the process while retaining persisted state. Use delete: true to reinstall for the clean login fixture. If the app persists credentials in a platform store that survives reinstall, clear those credentials with a test fixture before checking the login screen.
 
 <!-- classification: illustrative -->
 ```typescript
@@ -89,23 +87,19 @@ Detox runs in-process synchronization with the React Native bridge to eliminate 
 import { by, device, element, expect } from 'detox';
 
 describe('Authentication Journey', () => {
-  beforeAll(async () => {
-    await device.launchApp({ newInstance: true });
-  });
-
   beforeEach(async () => {
-    await device.reloadReactNative();
+    await device.launchApp({ newInstance: true, delete: true });
   });
 
-  it('should authenticate user and display home dashboard', async () => {
+  it('opens Product Catalog after login', async () => {
     await expect(element(by.id('login_screen'))).toBeVisible();
 
-    await element(by.id('input_email')).typeText('tester.auto@example.com');
-    await element(by.id('input_password')).typeText('SecurePass123!\n');
+    await element(by.id('input_email')).typeText(process.env.TEST_EMAIL!);
+    await element(by.id('input_password')).typeText(process.env.TEST_PASSWORD! + '\n');
 
     await element(by.id('btn_submit')).tap();
 
-    await expect(element(by.text('Dashboard'))).toBeVisible();
+    await expect(element(by.text('Product Catalog'))).toBeVisible();
   });
 });
 ```
@@ -123,7 +117,7 @@ describe('Authentication Journey', () => {
 1. **Declarative Syntax:** Maestro YAML flows and Detox specs pass syntax and linter checks.
 2. **Accessibility-First:** 100% of selectors target testIDs, accessibility labels, or semantic text.
 3. **Zero Static Sleeps:** Flow execution relies entirely on native gray-box synchronization or `extendedWaitUntil`.
-4. **Idempotency:** Test runs start with isolated app state (`clearState: true` or `newInstance: true`).
+4. **Idempotency:** Cold login scenarios reset persisted app state and verify the login screen before entering credentials. A process restart alone exercises warm app state.
 
 ---
 

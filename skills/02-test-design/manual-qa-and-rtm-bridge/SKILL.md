@@ -50,7 +50,7 @@ Every logged defect must contain all 6 mandatory fields:
 
 #### B. Regression Selection & UAT Sign-off
 - **Regression Selection:** On any code change, execute at minimum: (1) System-wide P0 Smoke suite + (2) All test cases in the modified module + (3) Dependent critical flows (Auth, Payment, DB state).
-- **UAT / Test Cycle Sign-off:** Record total Executed / Passed / Failed / Blocked test cases and the approved Known Issues register before closing the cycle.
+- **UAT / Test Cycle Sign-off:** Record execution totals by environment, distinct test case and requirement coverage, and the approved Known Issues register before closing the cycle.
 
 ### 2. Manual -> Automation Bridge (ISTQB CTAL-TAE v2.0)
 #### A. Automation Candidate Selection Gate
@@ -66,7 +66,8 @@ When `pom-crafter` or `tools/design/testcase_transpiler.py` converts Manual TCs 
   - Playwright/Cypress: `test('[REQ-102][TC-045] ...', { tag: ['@P0', '@REQ-102', '@TC-045'] }, ...)`
   - Pytest: `@pytest.mark.req("REQ-102")` and `@pytest.mark.tc("TC-045")`
   - Appium/Katalon: Header metadata/comment `@TC_ID: TC-045 | @REQ_ID: REQ-102` at the top of the test case.
-- **1-to-1 Traceability:** Each `TC_ID` maps to one explicit test function/spec so CI/CD reports can compute requirement coverage % per `REQ_ID`.
+- **Traceability across configurations:** Preserve the same `TC_ID` and `REQ_ID` through parameterized test executions. Count execution rows by case and environment. Deduplicate test case and requirement IDs for coverage.
+- **Example:** TC-045 for REQ-102 passes in Chromium and fails in Firefox with BUG-317. Record 2 executions, 1 unique TC, and 1 REQ. Mark the case result mixed and link BUG-317 to the Firefox execution, TC-045, and REQ-102. Require each mandatory environment to pass for release sign-off.
 
 ##### Playwright RTM Example:
 <!-- classification: illustrative -->

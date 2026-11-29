@@ -61,9 +61,12 @@ policies:
 
 ## 4. Verification Points & DoD
 
-1. Every parallel worker operated in an isolated worktree on strictly disjoint `Write Set` targets (0 merge write-set collisions).
-2. `autogen_qa_broker.py check-health` confirms zero deadlocks and every milestone passed Red/Green/Mutation gates.
-3. Combined integration diff passes `senior_code_review.py --strict-solo` (`APPROVED`) before cleanup.
+| Gate | Required evidence |
+|---|---|
+| Worktree isolation | Every worker stayed within its disjoint write set and the integration had zero write-set collisions. |
+| Broker health | `autogen_qa_broker.py check-health` reports zero deadlocks. |
+| Per-milestone receipts | Each milestone has valid signed Red, Green, and Mutation receipts for its scope. A missing Mutation receipt leaves that milestone pending even when the broker is healthy. |
+| Integration review | The combined diff receives `APPROVED` from `senior_code_review.py --strict-solo` before cleanup. |
 
 ---
 

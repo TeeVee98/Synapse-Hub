@@ -102,10 +102,11 @@ flowchart TD
 ---
 
 ### Protocol 6: Level 4 AST-Aware Micro-Context Slicing (`tools/context/context_slicer.py`)
-- **Rule:** Before editing or synthesizing code for a target file, slice targeted micro-context (< 100 tokens) rather than injecting monolithic rule documents.
+- **Rule:** Start with the target symbol or failing span. Expand to the smallest additional range when a definition, caller contract, or exception header is missing. Follow the [context engineering guide](references/context_engineering_guide.md) when setting the budget for retrieval and evidence.
+- **Check:** For a failure buried in a long log, keep the exception header, failing file and line, and artifact path. Compare retained bytes and confirm a reviewer can recover the original location.
 - **Enforcement:**
   - Invoke `python tools/context/context_slicer.py <file>` or `python tools/context/context_slicer.py --diff` (or `agent-qa slice`).
-  - Slices only the exact behavioral invariants applicable to the AST node (Clean POM Page Class, Test Suite, Fixture, or Senior Dev).
+  - Start with the rules applicable to the AST node. Add the caller or exception span only when it changes how the finding is interpreted.
   - Keeps subagent turns ultra-lean, eliminating context rot and preserving LLM attention U-curve fidelity.
 
 ---

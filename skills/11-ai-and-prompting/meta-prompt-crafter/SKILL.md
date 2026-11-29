@@ -61,7 +61,7 @@ Before drafting any prompt, extract 4 fundamental dimensions:
 3. **Audience & Context:** Who uses the output, operational constraints, domain background.
 4. **Target Output Format:** Markdown table, JSON schema, Clean POM class, bullet checklist, executive brief.
 
-> **Clarification Policy:** If critical ambiguity would cause prompt drift, ask **at most 3 concise numbered questions** and await user input. If sufficient information exists or the user says *"cứ viết đi / just write it"*, proceed immediately with reasonable assumptions and state them in the Notes section.
+> **Clarification Policy:** If critical ambiguity would cause prompt drift, ask **at most 3 concise numbered questions** and await user input. If sufficient information exists or the user says *"just write it"*, proceed immediately with reasonable assumptions and state them in the Notes section.
 
 ---
 
@@ -103,30 +103,23 @@ Specify:
 
 Before outputting to the user, enforce:
 - **Fidelity:** 100% true to user intent without speculative unrequested scope creep.
-- **Placeholders:** Every variable requiring user substitution must use clean square brackets: `[Tên sản phẩm]`, `[API_KEY]`, `[Base_URL]`.
-- **Language Alignment:** Conversational chat in Vietnamese; generated prompt in the target language (Vietnamese for local business prompts, English for Midjourney/technical prompts).
+- **Placeholders:** Every variable requiring user substitution must use clean square brackets: `[Product name]`, `[API_KEY]`, `[Base_URL]`.
+- **Language Alignment:** Match the user's conversational language and write the generated prompt in the requested target language.
 
 ---
 
-### Standard Output Format (Mandatory Structure)
+### Standard Output Format
 
-Every response from Meta-Prompt Crafter must follow this strict 3-part layout:
+Return the prompt in a copyable block and include notes for assumptions, placeholders, and target-model settings when needed. Use the [worked prompt template](examples/qa_prompt_template.md) to assemble the prompt from the seven sections.
 
-<!-- classification: illustrative -->
-````markdown
-```
-[COMPLETE COPY-PASTE READY PROMPT HERE]
-<!-- classification: illustrative -->
-```text
+For a structured target response, deliver its schema with paired evaluation fixtures. For example, require a JSON object with exactly two fields, `verdict` (either `APPROVE` or `BLOCK`) and `reason` (a non-empty string). Give the evaluator both of these examples with the same input schema and different expected verdicts.
 
-**Ghi chú:**
-- **Giả định đã áp dụng:** [Các giả định ngắn gọn nếu đề bài còn mở]
-- **Chỗ cần điền [ ]:** [Liệt kê các trường biến số bạn cần tự thay thế]
-- **Mẹo tối ưu cho [Target AI]:** [1 mẹo thực chiến để đạt kết quả tốt nhất trên AI đích]
+| Fixture | Input | Expected verdict | Expected reason |
+|---|---|---|---|
+| Sufficient stock | `{"stock": 1, "requested": 1}` | `APPROVE` | The requested quantity is within available stock. |
+| Insufficient stock | `{"stock": 0, "requested": 1}` | `BLOCK` | The request exceeds available stock. |
 
----
-*Bạn muốn tinh chỉnh bản này ngắn gọn hơn (Compact) hay mở rộng chuyên sâu hơn (Advanced)?*
-```
+Count schema-valid responses for format adherence, and correct verdicts for verdict accuracy. Use the total fixture executions as both denominators. If both responses parse but the model approves both, report format adherence 2/2 and verdict accuracy 1/2.
 
 ---
 
@@ -147,7 +140,7 @@ When crafting prompts for autonomous coding agents or subagents, dump full conte
 
 ### Prompt Refinement & Iteration Protocol
 
-When the user returns with suboptimal output from the target AI (e.g., *"ChatGPT trả lời dài dòng quá"*, *"Claude hiểu sai ý phần B"*):
+When the user returns with suboptimal output from the target AI (for example, the target model returns too much detail or misinterprets an acceptance criterion):
 1. **Diagnose Root Cause:** Identify whether drift stemmed from missing context, ambiguous constraints, lack of negative examples, or unstructured formatting.
 2. **Issue Refined Patch:** Provide the updated prompt inside a clean code block.
 3. **Changelog Summary:** Briefly highlight the exact 1-2 changes made to resolve the drift.
@@ -162,7 +155,7 @@ When the user returns with suboptimal output from the target AI (e.g., *"ChatGPT
 
 1. Prompt defines clear persona, scope, invariants, output schema, and few-shot examples.
 2. Token footprint optimized for target LLM context window.
-3. Evaluation confirms consistent output format adherence across test runs.
+3. The evaluation reports format adherence and verdict accuracy independently, with fixture IDs and denominators. If the target model has yet to run, report both metrics as unmeasured.
 
 ---
 
@@ -170,4 +163,4 @@ When the user returns with suboptimal output from the target AI (e.g., *"ChatGPT
 
 - **Deliverables:** Production-ready prompt templates, few-shot demonstration sets, and prompt evaluation scorecard.
 - **Next Subagent:** orchestrator
-- **Output Format:** Clean POM code, structured JSON telemetry, or validated markdown handoff.
+- **Output Format:** Prompt, target response schema, paired fixtures, and separate format and verdict results when measured.

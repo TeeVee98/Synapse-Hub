@@ -90,10 +90,11 @@ All mobile Screen classes **MUST** adhere to this 5-tier selector priority:
      driver.executeScript("mobile: scroll", params);
 ```
 3. **Keyboard Management:**
-   - Always dismiss the virtual on-screen keyboard prior to invoking taps or asserting UI state to avoid click interception:
+   - Before a tap, dismiss the keyboard only when it is visible and occluding the target and the scenario permits dismissal. Wait for the target to become interactable after dismissal.
+   - If the keyboard is already hidden, proceed directly. If keyboard visibility is the expected state, assert that it is visible and preserve it during the check.
 <!-- classification: illustrative -->
 ```java
-     if (driver.isKeyboardShown()) {
+     if (mayDismissKeyboard && targetIsOccluded && driver.isKeyboardShown()) {
          driver.hideKeyboard();
      }
 ```

@@ -191,7 +191,7 @@ pact-broker can-i-deploy \
 ## 5. Handoff Protocol
 
 - **Deliverables:**
-  - Signed Pact contract JSON (`pacts/<consumer>-<provider>.json`).
+  - Broker-verified Pact contract JSON (`pacts/<consumer>-<provider>.json`) with the consumer version, verified provider version, and broker verification result or URL. Record the target environment and corresponding `can-i-deploy` result for release handoff.
   - OpenAPI verification report and breaking changes diff summary.
 - **Next Subagent:** Pass contract artifacts to `api-engineer` for provider stub generation or `quality-gatekeeper` for CI/CD promotion gate clearance.
-- **Output Format:** Machine-readable JSON contract with SemVer compatibility tag.
+- **Output Format:** Pact JSON with versioned broker verification evidence.

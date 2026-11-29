@@ -39,12 +39,14 @@ policies:
 
 1. **World Model (Requirements -> Action Sequence):**
    - Extract atomic steps from User Stories / Acceptance Criteria (`Login -> Navigate -> Mutate Dynamic Entity -> Assert -> Teardown`).
+   - Use the [worked user story](examples/user_story_sample.md) to identify each acceptance criterion and its observable outcome.
    - Attach the AC identifier (`AC-xx`) to every generated test case.
 2. **Action Engine (Zero-Selector Delegation to `clean-pom-crafter`):**
    - Map steps strictly to existing Page Class business methods (`LoginPage.login()`, `DomainPage.createRecord()`).
    - Inject dynamic timestamps (`BasePage.uniqueCode("AUTO_")`) and automated teardown cleanup.
 3. **Proven-vs-Owed Traceability Check:**
-   - Every AC must map to at least one passing test (`Proven`); unmapped criteria remain `Owed` until covered.
+   - **Draft handoff:** Record every AC with its planned method, test ID, and status. Keep missing methods, unrun tests, and failing tests marked `Owed`.
+   - **Completion:** Mark an AC `Proven` after a passing test establishes its outcome. For example, report AC-01 as `Proven` with the passing TC-01 result and its CI artifact link, and AC-02 as `Owed` while `CartPage.removeItem()` is missing. Return the draft to the Page Class owner for AC-02.
    - Reconcile stale scripts whenever acceptance criteria change.
 
 ---
@@ -53,7 +55,7 @@ policies:
 
 1. Generated scripts call strictly Page Class methods (zero raw locators).
 2. Test entities use dynamic timestamped codes (`BasePage.uniqueCode()`) with teardown cleanup.
-3. Every Acceptance Criterion is traced as `Proven` and runs deterministically offline.
+3. A completion verdict requires every acceptance criterion to be `Proven` with a linked passing result. A draft may carry explicit `Owed` rows.
 
 ---
 

@@ -50,9 +50,9 @@ policies:
 4. **Security & Credential Hygiene:**
    - **No Plaintext Tokens in Logs:** Avoid logging or storing raw plaintext JWT tokens, session cookies, or credentials in test logs, execution traces, or memory stores. Persist only non-sensitive metadata: SHA-256 hash reference, expiry epoch, and role.
    - **Session Lifecycle & Mandatory Cleanup:**
-     1. *Provisioning:* Authenticate once per role in setup fixtures; save ephemeral session files to `.auth/<role>_state.json`.
+     1. *Provisioning:* Authenticate once per role in setup fixtures; save ephemeral session files to `.auth/<runId>/<role>.json`. Allocate a fresh UUID in the launcher and share it with setup, fixtures, and teardown. Use the [multi-role matrix](examples/multi_role_auth_matrix.md) to select roles and permissions. Substitute the run-scoped paths for the example paths.
      2. *In-Flight Validation:* Validate session freshness before execution; trigger token auto-refresh when near expiry.
-     3. *Teardown & Purge:* Automatically remove ephemeral session files (`.auth/`) during test teardown or CI post-actions; invalidate tokens post-run to prevent leakage.
+     3. *Teardown & Purge:* Revoke this run’s sessions through the provider when supported and record the server response or the unavailable revocation capability. Always remove this run’s directory in teardown, including after setup or test failure. Local deletion leaves server sessions subject to the provider’s expiry policy.
    - **Gitignore Protection:** Always add `.auth/` and `*storageState*.json` to `.gitignore` to prevent committing live credentials to version control.
 
 ---
@@ -62,10 +62,26 @@ policies:
 ### Pattern A: Generating and Reusing Storage State
 <!-- classification: illustrative -->
 ```typescript
-// 1. One-time Setup fixture (e.g. auth.setup.ts)
-import { test as setup, expect } from '@playwright/test';
+// auth-path.ts (shared by setup, tests, and teardown)
+import path from 'node:path';
 
-const adminFile = '.auth/admin_state.json';
+export function authRunDirectory() {
+  const runId = process.env.AUTH_RUN_ID;
+  if (!runId || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(runId)) {
+    throw new Error('AUTH_RUN_ID must be the UUID allocated by the launcher');
+  }
+  return path.resolve('.auth', runId);
+}
+
+export function authStatePath(role: 'admin' | 'staff' | 'manager') {
+  return path.join(authRunDirectory(), role + '.json');
+}
+
+// auth.setup.ts
+import { test as setup } from '@playwright/test';
+import { authStatePath } from './auth-path';
+
+const adminFile = authStatePath('admin');
 
 setup('authenticate as admin', async ({ page }) => {
   await page.goto('/login');
@@ -83,8 +99,9 @@ setup('authenticate as admin', async ({ page }) => {
 ```typescript
 // Reusing authenticated session without loading login form
 import { test } from '@playwright/test';
+import { authStatePath } from './auth-path';
 
-test.use({ storageState: '.auth/admin_state.json' });
+test.use({ storageState: authStatePath('admin') });
 
 test('access protected admin table directly', async ({ page }) => {
   await page.goto('/admin/users'); // Opens already logged in
@@ -95,15 +112,17 @@ test('access protected admin table directly', async ({ page }) => {
 ### Pattern C: Multi-Context Dual Role Testing (Maker vs Checker)
 <!-- classification: illustrative -->
 ```typescript
+import { authStatePath } from './auth-path';
+
 test('dual-role transaction approval', async ({ browser }) => {
   // Context 1: Staff creates proposal
-  const staffContext = await browser.newContext({ storageState: '.auth/staff_state.json' });
+  const staffContext = await browser.newContext({ storageState: authStatePath('staff') });
   const staffPage = await staffContext.newPage();
   await staffPage.goto('/proposals/new');
   // ... submit proposal ...
 
   // Context 2: Manager reviews and approves
-  const managerContext = await browser.newContext({ storageState: '.auth/manager_state.json' });
+  const managerContext = await browser.newContext({ storageState: authStatePath('manager') });
   const managerPage = await managerContext.newPage();
   await managerPage.goto('/proposals/pending');
   // ... approve proposal ...
@@ -113,21 +132,25 @@ test('dual-role transaction approval', async ({ browser }) => {
 ### Pattern D: Automated Session Teardown & Invalidation
 <!-- classification: illustrative -->
 ```typescript
-// auth.teardown.ts / global teardown fixture
+// auth.teardown.ts / setup project's teardown project
 import { test as teardown } from '@playwright/test';
-import fs from 'fs';
-import path from 'path';
+import { rm } from 'node:fs/promises';
+import { authRunDirectory } from './auth-path';
+import { revokeRunSessions } from './provider-fixture';
 
-teardown('purge ephemeral session states', async () => {
-  const authDir = path.resolve('.auth');
-  if (fs.existsSync(authDir)) {
-    fs.rmSync(authDir, { recursive: true, force: true });
-    console.log('[AUTH-CLEANUP] Purged ephemeral auth states from .auth/');
+teardown('revoke and purge this run’s sessions', async () => {
+  const directory = authRunDirectory();
+  try {
+    await revokeRunSessions(directory); // Provider adapter records the outcome.
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });
 ```
 
 ---
+
+Start runs A and B in the same checkout with separate launcher IDs and provider sessions. Fail A after login, verify its state files are removed, and make an authenticated request with B's saved state to confirm B is still usable.
 
 ## 4. Verification Points & DoD
 

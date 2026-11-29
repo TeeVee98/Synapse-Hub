@@ -30,27 +30,27 @@ policies:
 - Do NOT accept patch candidates that violate Clean POM or introduce speculative refactoring.
 - Do NOT apply patches without verifying test execution passes with exit code 0.
 - **Sibling Skill Boundaries:**
-  - failure-autopsy-and-healing performs deep diagnostic autopsies; agentless-qa-repair applies single-pass 3-phase minimal diff repair.
+  - [failure-autopsy-and-healing](../failure-autopsy-and-healing/SKILL.md) owns diagnosis and decides whether repair is appropriate. Use this recipe to rank patch candidates once the autopsy identifies test drift.
 
 ---
 
 ## 3. Ordered Execution Workflow
 
 > **Paradigm Attribution:** Inspired by **UIUC OpenAutoCoder Agentless**.  
-> **Core Principle:** The best fix is the smallest working diff without round-trip chat loops. Heuristic guidelines target rapid resolution of common test automation defects with a focused 3-stage pipeline under compact token budgets.
+> **Core Principle:** Verify the original target and behavior first, then minimize the patch among candidates that preserve the contract.
 
 ---
 
 ### The 3-Phase Deterministic Pipeline
 
-Rather than spawning multi-turn swarm conversations that cost 40,000–80,000 tokens per failure, `agentless-qa-repair` executes in three deterministic stages:
+Use the [worked repair flow](examples/three_phase_repair_workflow.md) to carry the autopsy's evidence through candidate generation and validation.
 
 ```mermaid
 flowchart LR
     Fail["Test Failure (Stacktrace)"] --> P1["Phase 1: Localization<br/>Pinpoint file & line span"]
     P1 --> P2["Phase 2: Candidate Gen<br/>Synthesize 3 minimal patches"]
     P2 --> P3["Phase 3: Validation & Gate<br/>Syntax + Clean POM + Diff"]
-    P3 --> Winner["Apply Shortest Winning Diff (<10s)"]
+    P3 --> Winner["Apply verified candidate with smallest diff"]
 ```
 
 1. **Phase 1 (Localization):**
@@ -58,15 +58,21 @@ flowchart LR
    - Cross-references the generated repository map (`python tools/core/repo_map.py`) or repository structure.
    - Restricts focus strictly to the enclosing method and 5–10 line span.
 
-2. **Phase 2 (Parallel Candidate Synthesis):**
+2. **Phase 2 (Candidate Synthesis):**
    - Candidate 1: Semantic ARIA role locator (`getByRole('button', { name: '...' })`).
    - Candidate 2: Resilient test identifier (`getByTestId('...')`).
    - Candidate 3: Smart wait / DOM-ready synchronization wrapper (`waitForLoadState('domcontentloaded')` + targeted visibility assertion).
 
 3. **Phase 3 (Validation & Selection):**
-   - Checks AST syntax validity (Python `ast.parse` or JS/TS/Groovy bracket balance).
-   - Enforces **Clean POM**: strictly rejects raw XPath / CSS injected into test script files.
-   - Selects the shortest valid diff that clears all checks.
+   - Use the language parser or compiler for syntax checks and enforce Clean POM.
+   - Record each candidate's target identity, original assertion result, negative regression result, and changed lines. Reject target or assertion drift before ranking.
+
+   | Candidate | Target identity | Original assertion | Negative regression | Diff and disposition |
+   |---|---|---|---|---|
+   | Global Save button | Matches a different form | Could pass for the wrong form | Fails the two-form fixture | 1 line, rejected |
+   | Save button inside checkout dialog | Matches the original action | Passes after the save | Correctly rejects an invalid order | 2 lines, eligible |
+
+   - Use changed-line count to break ties between equally verified candidates. Escalate when evidence cannot confirm the original behavior.
 
 ---
 
@@ -98,7 +104,7 @@ python tools/heal/agentless_patcher.py generate-candidates \
 
 - **Token Budget Ceiling:** Must stay under **2,500 tokens** per repair cycle.
 - **Zero Raw Selectors in Test Scripts:** If the failing file is located in `tests/`, `Scripts/`, or matches `*.spec.ts`, the fix must redirect selector adjustments into the corresponding Page Class extending `BasePage`.
-- **Minimal Working Diff:** Always choose the patch with the fewest altered lines that passes verification.
+- **Verified patch:** Keep the autopsy's target, assertions, and negative result in the handoff. Record an unresolved repair when no candidate satisfies them.
 
 ---
 

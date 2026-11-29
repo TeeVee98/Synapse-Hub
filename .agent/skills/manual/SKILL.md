@@ -35,7 +35,7 @@ policies:
 
 - **What NOT to do:**
   - Do NOT compress multi-screen BRD workflows into coarse single-row requirements; enforce 1-condition = 1-TC atomicity.
-  - Do NOT use vague oracles (`works properly`, `as expected`, `nhu mong doi`) or skip boundary pairs (`N` vs `N+1`).
+  - Do NOT use vague oracles (`works properly`, `as expected`) or skip boundary pairs (`N` vs `N+1`).
   - Do NOT apply Python/Playwright AST or POM code rules to non-code manual QA `.md`/`.xlsx` deliverables.
 - **Sibling Skill Boundaries:**
   - `skills/02-test-design/rbt-manual-testing/SKILL.md` and `testing/manual/manual_testing_rules.md` define domain test design rules; `/manual` orchestrates the end-to-end `/super-plan` -> `/solo` -> `/review` manual profile pipeline automatically.
@@ -55,7 +55,8 @@ policies:
    ```
 2. **Stage 2 — Lock Spec Scope (Manual Red) & Author Atomic Test Suite (Manual Green):**
    - Lock `spec_hash` and `AC-`/`REQ-`/`YC-` IDs via `tools/orchestration/solo_runner.py` (`--profile manual --red --spec <brd_spec.md> --milestone M1 --json`).
-   - Author atomic 13-column ISO 29119-3 test cases (`.md` or `.xlsx` via `tools/contrib/template_excel_exporter.py`) following `testing/manual/manual_testing_rules.md` and `skills/02-test-design/rbt-manual-testing/SKILL.md`.
+   - Author atomic 13-column workflow output with `REQ ID` immediately after `TC ID`, so exports can filter on an explicit requirement. Follow the [shared RBT table contract](../../../skills/02-test-design/rbt-manual-testing/SKILL.md#standard-table-output-specification).
+   - For 12-column legacy intake, preserve the submitted table and extract requirement tags per TC. TC-045 tagged `@REQ-102` can carry `REQ-102` into the explicit column. Report TC-046 with no tag as missing REQ and repair that row before green certification. Convert the accepted cases to 13 columns when producing workflow output.
    - Verify 100% RTM traceability and linter hygiene via `tools/lint/manual_tc_linter.py`, `tools/manual/requirement_trace.py`, and `solo_runner.py --profile manual --green`.
 3. **Stage 3 — Bilingual Spec-Mutation (`>= 80%`) & Zero-Trust Manual Review:**
    - Run bilingual fault injection via `solo_runner.py --profile manual --mutation --spec <brd_spec.md> --target <tc_suite.md> --threshold 80.0 --json` (`tools/manual/manual_pipeline_adapter.py`).

@@ -40,7 +40,8 @@ policies:
 1. **Extract Compact AOM Subtree (`<= 500` tokens):**
    Run a bounded DOM/AOM probe around the active container (`.p-dialog, .modal-content, form` or `document.body`) returning `{tag, role, name, label, testId}` attributes, or run `tools/heal/heuristic_locator_matcher.py` offline.
 2. **Rank & Verify Live Uniqueness:**
-   Evaluate replacement candidates via `clean-pom-crafter`'s 6-Tier Locator Hierarchy (prefer ARIA Role/Label and `data-testid`) and assert `count === 1` via `playwright-live-interaction`.
+   Capture the original role, accessible name, enclosing container, and action postcondition from the failed case and its specification. Apply the locator hierarchy within that container and verify exactly one live match, the intended action, and its original postcondition. For duplicate Save buttons, verify the checkout dialog's button and the resulting checkout state.
+   If candidates tie or a decisive signal is missing, escalate with the candidate evidence and the missing signal before changing the locator.
 3. **Patch Page Class Only:**
    Update the encapsulated locator inside the target Page Class (`BasePage` subclass) — never in test scripts — and re-verify execution.
 
@@ -48,7 +49,7 @@ policies:
 
 ## 4. Verification Points & DoD
 
-1. Healed selector matches the single target element with $\ge 80\%$ confidence.
+1. The verified candidate matches exactly one element in the intended container and preserves its original role, name, and action outcome. Record any supported changes to the accessible name.
 2. Locator update strictly preserves Clean POM encapsulation inside Page Classes.
 3. Verification run passes cleanly using dynamic smart waits.
 

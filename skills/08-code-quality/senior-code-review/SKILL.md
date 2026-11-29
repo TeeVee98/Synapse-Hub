@@ -73,7 +73,7 @@ Lean still matters: every extra line must be read, tested, and fixed later.
 
 ### 4. Missing Tests
 - New non-trivial logic (branch, loop, parser, auth check, payment/money path) lacking a test that fails when broken.
-- Every bug fix must include a regression test proving the fix.
+- Require regression evidence for every bug fix. Reuse an existing test when the same test fails on the baseline for the reported defect and passes on the patch. Record the test ID, input, baseline failure reason, and passing result. Follow the [sample review walkthrough](examples/sample_review_walkthrough.md) when documenting the finding and the evidence.
 
 ### 5. Speed & Latency
 - Bottlenecks in hot paths and repeated iterations.

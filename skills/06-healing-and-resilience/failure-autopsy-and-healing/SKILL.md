@@ -42,10 +42,11 @@ Specialized skill for diagnosing batch test execution failures across automated 
 
 ```mermaid
 flowchart LR
-    A["1. Detect FAILED TC"] --> B["2. Inspect Screenshots/FAILED_*.png"]
-    B --> C["3. Parse JUnit_Report.xml"]
-    C --> D["4. Heal Page Class in-place"]
-    D --> E["5. Re-run suite: 100% PASS"]
+    A["1. Identify failed run, test and attempt"] --> B["2. Match screenshot, XML and trace"]
+    B --> C["3. Classify the cause"]
+    C --> D["Repair verified test drift and rerun"]
+    C --> E["Report product defect and preserve failing test"]
+    C --> F["Record environmental blocker"]
 ```
 
 1. **Zero-Token Triage:** Pinpoint failed line and cause instantly (<50 tokens):
@@ -54,10 +55,9 @@ flowchart LR
    python tools/report/pinpoint_failure.py
    # or bash skills/06-healing-and-resilience/failure-autopsy-and-healing/scripts/triage_failures.sh
 ```
-2. **Visual Autopsy:** Inspect the latest error screenshot to immediately detect: disabled buttons, missing required fields, UI overlaps, or obscuring modal backdrops.
-3. **XML Parsing:** Extract stacktrace and exception messages from `Reports/<Timestamp>/JUnit_Report.xml` or Playwright test results.
-4. **In-Place Healing:** Update the corresponding Page Class in `Keywords/<project_namespace>/pages/` or `pages/`.
-5. **Regression Guard:** Verify 100% UTF-8 No BOM and re-run the targeted suite to confirm 100% Pass.
+2. **Correlate artifacts:** Join XML, screenshots, and traces using `run_id`, `test_id`, and `attempt_id` from the reporter or CI artifact index. Record missing artifacts and investigate within the matching attempt. Follow the [investigation protocol](references/qa_investigation_protocol.md) when assembling the evidence.
+3. **Classify:** For example, two checkout attempts show a timeout. TC-041 has a renamed button and an intact business outcome in its trace. TC-042 shows the button accepted and the order missing. Route TC-041 to [repair and re-verification](examples/closed_loop_healing_walkthrough.md). Keep TC-042 red and file a product defect with its run, attempt, assertion, and observed state.
+4. **Repair verified test drift:** Apply the smallest semantics-preserving Page Class change, keep the original assertion, and rerun the targeted case. Record a failed or inconclusive rerun as such.
 
 ---
 
@@ -98,7 +98,7 @@ flowchart LR
 ### Boundary vs `self-healing-locator` & `agentless-qa-repair` (Canonical Consolidation)
 
 - **Unified Healing Pipeline:** This skill serves as the canonical entry point for all failure diagnosis and self-healing operations.
-- **Agentless Minimal-Diff Repair (Integrated from agentless-qa-repair):** Localize failing line via `tools/report/pinpoint_failure.py`, synthesize candidate fix, and apply minimal diff patching directly to the target Page Class without multi-agent chat overhead.
+- **Patch selection:** After classifying the failure as test drift, use the [agentless patch-ranking recipe](../agentless-qa-repair/SKILL.md) to evaluate the candidate changes.
 - **Semantic AOM Diffing (Integrated from self-healing-locator):** When failure is attributed to locator drift, perform Accessibility Object Model (AOM) semantic diffing using the 6-tier hierarchy (`getByRole` -> `getByLabel` -> `getByTestId` -> semantic CSS) with live browser verification.
 
 ---

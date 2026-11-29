@@ -91,24 +91,45 @@ teardown() {
 ```
 
 ### Pattern B: Mocking Destructive CLI Tools
+
+Use the [implementation playbook](resources/implementation-playbook.md) when setting up isolated CLI fixtures. This example assumes the documented meaning of two retries is one initial call plus up to two retries.
+
 <!-- classification: illustrative -->
 ```bash
-@test "mock curl API failure triggers automatic retry loop" {
-  MOCK_DIR="${TEST_DIR}/bin"
-  mkdir -p "$MOCK_DIR"
+install_curl_mock() {
+  export MOCK_CALL_LOG="$TEST_DIR/curl-calls"
+  local mock_dir="$TEST_DIR/bin"
+  mkdir -p "$mock_dir"
 
-  # Create mock curl returning HTTP 503
-  cat << 'EOF' > "${MOCK_DIR}/curl"
+  cat <<'EOF' > "$mock_dir/curl"
 #!/bin/bash
+echo call >> "$MOCK_CALL_LOG"
+calls=$(wc -l < "$MOCK_CALL_LOG")
+if [[ -n "${MOCK_SUCCEED_ON:-}" ]] && [[ "$calls" -eq "$MOCK_SUCCEED_ON" ]]; then
+  printf '%s\n' '{"items":[]}'
+  exit 0
+fi
 echo "HTTP/1.1 503 Service Unavailable" >&2
 exit 22
 EOF
-  chmod +x "${MOCK_DIR}/curl"
+  chmod +x "$mock_dir/curl"
+  export PATH="$mock_dir:$PATH"
+}
 
-  # Prepend mock path
-  PATH="${MOCK_DIR}:${PATH}" run ./scripts/sync_data.sh --retries 2
+@test "sync stops after the configured retry budget" {
+  install_curl_mock
+  run ./scripts/sync_data.sh --retries 2
   [ "$status" -ne 0 ]
-  [[ "$output" =~ "Retry attempt 2 failed" ]]
+  [[ "$output" == *"Retry attempt 2 failed"* ]]
+  [ "$(wc -l < "$MOCK_CALL_LOG")" -eq 3 ]
+}
+
+@test "sync recovers on the second call and stops retrying" {
+  install_curl_mock
+  export MOCK_SUCCEED_ON=2
+  run ./scripts/sync_data.sh --retries 2
+  [ "$status" -eq 0 ]
+  [ "$(wc -l < "$MOCK_CALL_LOG")" -eq 2 ]
 }
 ```
 

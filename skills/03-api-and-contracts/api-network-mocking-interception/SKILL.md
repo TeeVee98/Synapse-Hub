@@ -151,21 +151,43 @@ await page.route('**/api/v1/orders/submit', async (route) => {
 ```
 
 ### Pattern F: Sudden Offline Disconnection & Reconnection
+
+This illustrative scenario uses a Drafts Page Class and a fixture client with independent connectivity. The server retains the client-generated identifier so retries can be checked against persisted records.
+
 <!-- classification: illustrative -->
 ```typescript
-// 1. Cut network abruptly
-await context.setOffline(true);
-await page.click('[data-testid="nav-reports"]').catch(() => {});
+const draftId = crypto.randomUUID();
+const title = 'Offline draft ' + draftId;
+await draftPage.open();
 
-// 2. Assert Zero White Screen of Death (WSOD) & Offline alert
-const bodyContent = await page.evaluate(() => document.body.innerText.trim());
-expect(bodyContent.length, 'Page must not be blank').toBeGreaterThan(20);
+try {
+  await context.setOffline(true);
+  await draftPage.saveLocalDraft({ draftId, title });
+  const row = draftPage.rowFor(draftId);
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText(title);
+  await expect(row).toContainText('Pending sync');
+  expect(await draftStore.findByClientId(draftId)).toEqual([]);
 
-// 3. Restore connectivity
-await context.setOffline(false);
-await page.reload();
-await expect(page.locator('h1')).toBeVisible();
+  await context.setOffline(false);
+  await expect(row).toContainText('Synced');
+  await draftPage.reload();
+  await expect(draftPage.rowFor(draftId)).toHaveCount(1);
+  await expect(draftPage.rowFor(draftId)).toContainText(title);
+  await expect.poll(async () => {
+    const documents = await draftStore.findByClientId(draftId);
+    return documents.map(({ clientDraftId, title }) => ({ clientDraftId, title }));
+  }).toEqual([{ clientDraftId: draftId, title }]);
+} finally {
+  try {
+    await context.setOffline(false);
+  } finally {
+    await draftStore.removeIfPresent(draftId);
+  }
+}
 ```
+
+The visible pending row also establishes that the page remained usable offline. For a retry scenario, have the fixture drop the first sync acknowledgment and record the repeated request with the same draft ID before asserting the single persisted record.
 
 ---
 

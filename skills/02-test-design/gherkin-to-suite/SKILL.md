@@ -104,9 +104,25 @@ Exit codes: `0` = compiled (warnings allowed) · `1` = parse/authoring errors
 | `G3-THIN_EXAMPLES` | Examples table has < 2 rows | Add boundary + negative rows (empty, max length, special chars) |
 | *(error)* Unresolved `<param>` | Example header does not cover a used parameter | Fix the header typo or remove the parameter |
 
+A successful compilation can still have `gaps`. This excerpt shows an invalid-checkout scenario that reaches a submission step without asserting an outcome.
+
+<!-- classification: illustrative -->
+```json
+{
+  "gaps": [
+    {
+      "severity": "WARNING",
+      "rule": "G1-MISSING_ASSERTION",
+      "target": "TC-001",
+      "message": "Case has no Then/assert step - add an observable outcome assertion."
+    }
+  ]
+}
+```
+
 ### Limitations (Honest Scope)
 
-- Supports English Gherkin keywords by default and native Vietnamese Gherkin (`# language: vi` — `Tính năng`, `Bối cảnh`, `Kịch bản`, `Khung kịch bản`, `Dữ liệu`, `Cho biết`/`Giả sử`, `Khi`, `Thì`, `Và`, `Nhưng`); other `# language:` locales fall back to English keywords.
+- Supports English Gherkin by default and Vietnamese Gherkin when declared with `# language: vi`. Other locales fall back to English keywords.
 - NL→IR mapping is deterministic keyword heuristics — best-effort, not an LLM
   semantic parser; unmapped phrasing degrades to `CUSTOM_CALL` with the original
   text preserved so nothing is silently lost.
@@ -138,7 +154,7 @@ Exit codes: `0` = compiled (warnings allowed) · `1` = parse/authoring errors
 ## 4. Verification Points & DoD
 
 1. Gherkin scenarios follow declarative business language (zero technical locators).
-2. Test matrix covers positive, negative, and edge-case boundary scenarios.
+2. The handoff records the gap count and `CUSTOM_CALL` count, and identifies affected cases and steps that still require an assertion or mapping. An exit code of 0 establishes compilation. Claim proven coverage only with passing execution evidence.
 3. Generated test skeletons adhere to Clean POM method mapping.
 
 ---

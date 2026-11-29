@@ -58,7 +58,14 @@ flowchart TD
 
 2. **Multi-Hypothesis RCA:**
    - Evaluates competing defect hypotheses (`DOM_TIMEOUT`, `ASYNC_RACE`, `DB_LOCK`, `BACKEND_500`, `STALE_SELECTOR`).
-   - Replaces guesswork with evidence-based diagnosis ranked by confidence scores.
+   - Use confidence to prioritize experiments. Record what would distinguish competing hypotheses before drawing conclusions.
+
+   | Hypothesis | Supporting observation | Refuting observation | Discriminating experiment |
+   |---|---|---|---|
+   | DOM hydration timeout | The app shell loaded but checkout stayed hidden. | The control was visible before the failed action. | Capture DOM visibility and network response times on the same trace. |
+   | Backend stall | Checkout stayed hidden while the order request was pending. | The request completed before the UI stall. | Replay against a local fixture returning the same response immediately and compare when the control appears. |
+
+   - At the end of the timebox, report inconclusive if evidence cannot distinguish the remaining hypotheses. Hand off the observations, the timebox, and the next experiment.
 
 ---
 

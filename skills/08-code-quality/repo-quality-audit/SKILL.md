@@ -68,9 +68,7 @@ Before diagnosing defects:
 
 ### Reporting Structure
 
-1. **Overview & Assumptions:**
-   - What this codebase does
-   - The operational load assumed
+1. **Overview & Assumptions:** Record the operational context, sampled paths and checks, unsampled areas, and why the sample was prioritized. Use the [audit walkthrough](examples/sample_audit_walkthrough.md) to plan the observations.
 2. **Ranked Findings (Max 20, ordered by severity):**
    - **Must fix (Blockers):** Bugs causing data loss, security CVEs, unhandled crashes.
    - **Should fix (Reliability):** Concurrency races, missing regression tests, flaky waits.
@@ -78,7 +76,8 @@ Before diagnosing defects:
 3. **Verdict & Lean Metric:**
    - **Verdict:** "Fix #1 first: [Summary of top priority issue]"
    - **Lean Savings Potential:** Potential reduction in lines of code (`-N lines`) and unused dependencies (`-M dependencies`).
-   - **Not Checked:** Explicitly state any submodules or third-party assets omitted.
+   - **Coverage:** Limit the verdict to sampled areas. Record total findings, findings shown, and the truncated count. For example, 27 findings total and 20 shown leaves 7 in the full ledger.
+   - Use the [sample audit report](examples/sample_repo_audit.md) to structure the handoff, and include coverage and truncation fields from this workflow.
 
 #### Audit Finding Format Template
 
@@ -110,7 +109,7 @@ Adapted from **ponytail-audit** (https://github.com/DietrichGebert/ponytail) —
 ## 4. Verification Points & DoD
 
 1. Codebase mapped via AST / repo_map before auditing.
-2. Audit covers architecture, Clean POM separation, test coverage, security, and technical debt.
+2. The report identifies the sampled checks and scope for architecture, Clean POM, coverage, security, and debt.
 3. Findings prioritized by severity with actionable remediation steps.
 
 ---

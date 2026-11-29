@@ -37,11 +37,11 @@ policies:
 
 ## 3. Ordered Execution Workflow
 
-1. **Decision Tree:** If the target is static HTML, inspect HTML directly; if dynamic and already running, probe via `playwright-live-interaction`; otherwise run the lifecycle contract below.
+1. **Entry conditions:** Inspect static HTML directly. Send read-only reconnaissance on an existing dynamic instance to [playwright-live-interaction](../playwright-live-interaction/SKILL.md). Use the lifecycle below for a run-owned local process when executing the suite.
 2. **Server Lifecycle Contract:**
-   - **Spawn:** Launch frontend/backend commands using dynamically allocated ports (or isolated checkout worktree state so parallel runs never fight shared user-data dirs).
-   - **Doctor Preflight:** Run a read-only check before driving (`process up`, expected build/version, port owned by this run, auth valid) so stale bundles never produce false evidence.
-   - **Readiness Poll:** Poll health endpoints/TCP ports until ready (`domcontentloaded` + targeted selector / `wait_for_url` in the test).
+   - **Spawn:** Select a loopback port for the run. Require strict port binding in the child so a bind conflict causes an exit. Pass `SYNAPSE_HEALTH_TOKEN` as a fresh per-run challenge to the child and configure the health handler to return it as `{"token":"<run token>"}`.
+   - **Doctor Preflight:** Require a live child plus HTTP 200 with the matching token from the configured health endpoint. On a busy port, child exit, wrong token, or readiness deadline, abort before browser launch. Validate credentials or build metadata separately when the suite depends on them.
+   - **Readiness Poll:** Pass the verified loopback URL to Playwright. In the browser, wait for `domcontentloaded` and an observable element or URL required by the journey.
    - **Execute:** Run headless Playwright tests following `e2e-testing-patterns` & `clean-pom-crafter` (Reference: [server_lifecycle_playwright.py](examples/server_lifecycle_playwright.py)). For user-POV feature coverage, map journeys using `templates/verification/FEATURE_MAP_TEMPLATE.md` (`Sub-features`, `How to get to it (user POV)`, `Driving it`, `Gotchas`).
    - **Unconditional Evidence-Preserving Cleanup:** Terminate server process groups inside `finally` even on failure (kill only PIDs started by this run, never by global process name), and preserve proof artifacts (traces, screenshots, logs) outside scratch cleanup paths.
 3. **Failure Triage:** Distill verbose console/network logs with `tools/core/distill_log.py` before reporting.
@@ -54,7 +54,7 @@ Adapted from **webapp-testing** in anthropics/skills (https://github.com/anthrop
 
 ## 4. Verification Points & DoD
 
-1. Local server readiness verified before browser launch and terminated in `finally`.
+1. Server process and health token are verified before browser launch. The lifecycle wrapper tears down its owned process group in `finally`.
 2. Headless `1920x1080` Playwright run completes with trace/screenshot capture on failure and exit code 0.
 3. Zero static sleeps; prohibit unconditional `networkidle` calls in lifecycle or test code.
 

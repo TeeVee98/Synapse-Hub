@@ -128,40 +128,40 @@ await expect(page.getByText('Order Created')).toBeVisible();
 ```
 
 ### Pattern D: Concurrent Session Testing & Race Condition Automation
+
+Use the [implementation playbook](resources/implementation-playbook.md) to configure test fixtures and capture failure artifacts. This example assumes the test environment exposes an inventory fixture that removes the SKU and its associated orders after the scenario.
+
 <!-- classification: illustrative -->
 ```typescript
-// test/concurrency/race_condition.spec.ts
-import { test, expect } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { test, expect } from '../fixtures/inventory';
 import { CheckoutPage } from '../pages/checkout.page';
 
-test('Concurrent checkout on last remaining stock enforces zero overselling', async ({ browser }) => {
-  // Launch 2 distinct browser contexts with separate isolated sessions
-  const contextA = await browser.newContext();
-  const contextB = await browser.newContext();
-  const pageA = await contextA.newPage();
-  const pageB = await contextB.newPage();
+test('Concurrent checkout on last remaining stock enforces zero overselling', async ({
+  browser, baseURL, inventory,
+}) => {
+  const sku = 'AUTO_' + randomUUID();
+  const contexts = [];
+  try {
+    await inventory.seed({ sku, stock: 1 });
+    contexts.push(await browser.newContext({ baseURL }));
+    contexts.push(await browser.newContext({ baseURL }));
+    const checkouts = await Promise.all(contexts.map(async context => {
+      const checkout = new CheckoutPage(await context.newPage());
+      await checkout.openForSku(sku);
+      return checkout;
+    }));
+    const outcomes = await Promise.all(checkouts.map(checkout => checkout.completeOrder()));
 
-  const checkoutA = new CheckoutPage(pageA);
-  const checkoutB = new CheckoutPage(pageB);
-
-  await Promise.all([
-    pageA.goto('/checkout?item=LAST_ITEM_1'),
-    pageB.goto('/checkout?item=LAST_ITEM_1')
-  ]);
-
-  // Synchronize rapid simultaneous submission
-  const [resA, resB] = await Promise.all([
-    checkoutA.completeOrder(),
-    checkoutB.completeOrder()
-  ]);
-
-  // Exactly 1 order succeeds (200/201), concurrent attempt is rejected (409 Conflict)
-  const outcomes = [resA, resB];
-  expect(outcomes.filter(o => o.status === 201).length).toBe(1);
-  expect(outcomes.filter(o => o.status === 409).length).toBe(1);
-
-  await contextA.close();
-  await contextB.close();
+    expect(outcomes.map(result => result.status).sort()).toEqual([201, 409]);
+    expect(await inventory.orderCount(sku)).toBe(1);
+  } finally {
+    try {
+      await Promise.all(contexts.map(context => context.close()));
+    } finally {
+      await inventory.removeIfPresent(sku);
+    }
+  }
 });
 ```
 
@@ -178,12 +178,9 @@ npx playwright test --shard=1/4 --reporter=html,junit:results.xml
 
 ---
 
-### Managed Webapp Server Lifecycle (Integrated from playwright-webapp-testing)
-When tests run against local dynamic web applications:
-1. **Spawn Server:** Start local dev server in background with dynamic port allocation to prevent port collisions.
-2. **Poll Readiness:** Dynamic polling loop against health endpoint or port availability before dispatching browser.
-3. **Headless Execution:** Run Playwright headless suites at standard 1920x1080 resolution.
-4. **Guaranteed Teardown:** Execute process cleanup in `finally` / teardown block so 0 background processes linger.
+### Managed Webapp Server Lifecycle
+
+For local suites, provision the verified run URL and teardown through [playwright-webapp-testing](../playwright-webapp-testing/SKILL.md). Feed that URL into the suite's baseURL and keep business data setup and assertions in the suite.
 
 ---
 

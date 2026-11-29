@@ -78,26 +78,16 @@ Before scoring the 5 Elephant-Goldfish vectors, perform a rapid intake gate on t
 
 ### Five Verification Vectors (Goldfish Protocol)
 
-1. **Comprehension & System Boundaries (20%):**
-   - Explicit Actor/Role definition.
-   - Clear Preconditions and Initial State.
-   - Well-defined Target Scope (no vague "works fine" or "system operates normally").
+Use the rubric below to read the CLI's `vector_scores`. Automation-ready mode uses five axes. BRD mode substitutes Business Rules for Data Independence and leaves Implementation Target out. Apply the [decision rubric](examples/pocock_grilling_decision_rubric.md) when classifying a semantic blocker.
 
-2. **Dynamic Data & Idempotent Teardown (20%):**
-   - Mandatory dynamic timestamps or random prefixes (`AUTO_`, `uniqueCode`) to eliminate database primary key collisions.
-   - Explicit post-test cleanup or automated Teardown step for every data-creation path.
-
-3. **Assertion Rigor & Truth Anchor (25%):**
-   - Concrete, deterministic expected results instead of tautological assertions.
-   - Zero-Fake-Pass guarantee: explicit UI state changes, status codes, or database assertions.
-
-4. **Boundary & Negative Scenarios (20%):**
-   - Invalid input values, boundary overflows, and unauthorized access attempts.
-   - Explicit error message and validation feedback assertions.
-
-5. **Concrete Implementation Targets (15%):**
-   - Concrete Page Class mappings or API endpoint routes.
-   - Clean POM Flat Architecture compliance (locators belongs in Page Classes, not test scripts).
+| Verification axis | `vector_scores` key | Automation-ready max | BRD max | Evidence |
+|---|---|---:|---:|---|
+| Comprehension and system boundaries | `Comprehension` | 20 | 25 | Title, actor or role, preconditions, target scope |
+| Dynamic data and idempotent teardown | `Data Independence` | 20 | Omitted | Unique test data and cleanup |
+| Business rules | `Business Rules` | Omitted | 25 | Concrete requirements and decision rules |
+| Assertion rigor | `Assertion Rigor` | 25 | 25 | Observable, deterministic outcomes |
+| Boundary and negative scenarios | `Boundary Coverage` | 20 | 25 | Boundary values, invalid input, explicit error outcomes |
+| Implementation targets | `Implementation Target` | 15 | Omitted | Named Page Class methods, API endpoints, or UI targets |
 
 #### Conditional Gate — Vector 6: Concurrency & Race Condition Readiness (Auto-Triggered Only)
 - **Trigger:** Activate ONLY when the spec involves financial/balance changes, limited stock/slots/vouchers, shared multi-user mutations, state-machine transitions, or retryable APIs. Skip automatically for read-only or simple single-user CRUD specs.
@@ -111,15 +101,15 @@ Before scoring the 5 Elephant-Goldfish vectors, perform a rapid intake gate on t
 ### Autonomous Execution Workflow
 
 1. Ingest specification file (`.md`, `.feature`, or story text).
-2. Run `python tools/orchestration/goldfish_review.py <spec_file>`.
-3. If review score is `< 80/100` or blocking gaps are found, report specific missing vectors to the user or orchestrator.
-4. Once verified ($\ge 80/100$), proceed with Clean POM test script codification.
+2. Run `python tools/orchestration/goldfish_review.py <spec_file> --json`. Select `--mode brd` for a business requirements document.
+3. Record score, mode, and tool findings. Check open business blockers independently and record the final readiness verdict. For example, Goldfish scores checkout 89/100, but the spec fails to define what happens after a payment commits and the response times out. Record the readiness verdict as `BLOCKED` and ask the requirement owner for the retry rule.
+4. Proceed to codification when the configured threshold is met and all blockers are resolved. Use the [sample spec review](examples/sample_spec_review.md) to write the handoff.
 
 ---
 
 ## 4. Verification Points & DoD
 
-1. Requirements audited across all 5 vectors (Ambiguity, Testability, Completeness, Consistency, Boundary).
+1. Requirements are audited against the scored vectors and weights for the selected mode. The readiness verdict includes open semantic blockers.
 2. Ambiguities documented with specific clarifying questions and risk ratings.
 3. Specification readiness verdict issued (APPROVED, BLOCKED, or REVISE).
 

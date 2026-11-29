@@ -95,6 +95,10 @@ agent-qa debt --output DEBT_LEDGER.md
 
 ---
 
+Read the [sample debt ledger](examples/sample_debt_ledger.md) for a simplified view of CLI records. Current Markdown output includes owner and SLA columns and follows scan order. Tracked status means the entry has an upgrade trigger.
+
+When the task asks for a retirement roadmap, annotate operational risk after export. The [narrative ledger example](examples/sample_ledger_output.md) illustrates an annotated handoff. For example, investigate an in-memory payment deduplication limit before a cache limit that affects only optional search latency. Record the payment impact and affected callers as the reason for the ranking.
+
 ### Attribution
 
 Adapted from **ponytail-debt** (https://github.com/DietrichGebert/ponytail) — MIT License, Copyright (c) 2026 DietrichGebert. Re-architected with native Python tooling for Synapse Hub.
@@ -105,7 +109,7 @@ Adapted from **ponytail-debt** (https://github.com/DietrichGebert/ponytail) — 
 
 1. All deliberate simplifications adhere to `shortcut: <the limit>, <when to upgrade>` syntax.
 2. Automated debt scan parses all active shortcuts across the repository.
-3. Debt ledger prioritizes items by operational risk and upgrade urgency.
+3. The CLI ledger records parsed markers and missing triggers. A requested retirement roadmap records its operational risk and upgrade urgency rationale separately.
 
 ---
 

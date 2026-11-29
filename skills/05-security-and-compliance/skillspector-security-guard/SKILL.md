@@ -90,9 +90,9 @@ synapse skillspector --scan-skills --strict
 
 ## 4. Verification Points & DoD
 
-1. All skills pass permission and policy boundary enforcement (network, shell, filesystem).
-2. Zero high-entropy secrets or private credentials discovered in skill files.
-3. Manifest and skill frontmatter policies align with least-privilege standards.
+1. **Static findings** record scanner results and affected paths for the files examined, including secret handling, dangerous sinks, and prompt issues.
+2. **Declared policies** record network, shell, and filesystem settings from manifests and frontmatter and the outcome of the least-privilege review.
+3. **Observed runtime enforcement** records the host, capabilities tested, expected restrictions, and actual outcomes. Set it to `not_checked` for a scanner-only run.
 
 ---
 
@@ -100,4 +100,4 @@ synapse skillspector --scan-skills --strict
 
 - **Deliverables:** Skill security audit report, policy violation logs, and remediation patches.
 - **Next Subagent:** quality-gatekeeper
-- **Output Format:** SARIF/JSON 71-vector security audit verdicts, AST sink findings, and policy compliance scorecards.
+- **Output Format:** SARIF/JSON static findings, declared policies, and an explicit runtime enforcement status with evidence when measured.

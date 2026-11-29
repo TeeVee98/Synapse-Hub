@@ -87,7 +87,7 @@ policies:
    - Generate dedicated, isolated validation test cases for each input field (do not merge disparate field validations into a single catch-all test case).
 5. **Step 5: Standard ISO 29119-3 Table, QUICK Exit Criteria & Metadata Export:**
    - Adhere strictly to canonical [manual_testing_rules.md](../../../testing/manual/manual_testing_rules.md).
-   - Format test cases into the standardized 12-column (or 13-column with explicit `REQ ID`) Markdown table conforming to ISO/IEC/IEEE 29119-3, embedding `@REQ-xxx` traceability tags on 100% of rows.
+   - Apply the [shared table contract](#standard-table-output-specification). Use the [checkout walkthrough](examples/checkout_rbt_manual_suite.md) to author the suite and the [checkout regression fixture](examples/checkout_rbt_manual_testcases.md) to check legacy intake.
    - Verify QUICK-Mode Exit Criteria (`check_quick_exit_criteria`): at least 1 Happy Path, 1 Negative Path, and 1 Boundary/Whitespace case before completion.
    - Populate automation metadata: `Automatable` (`Yes`/`No`/`Partial`), `Auto Type` (`UI`/`API`/`Unit`/`N/A`), `@Tags` (`@Smoke`, `@Regression`, `@CriticalPath`, `@REQ-xxx`).
    - Append the mandatory `## Ambiguity & Assumptions Log` section to the test suite deliverable.
@@ -102,7 +102,7 @@ flowchart TD
     S2 --> S3["<b>Stage 3: Decomposition</b><br/>Module hierarchy & dependencies"]
     S3 --> S4["<b>Stage 4: Traceability & Gap</b><br/>RTM & High-Level Scenarios (Checkpoint)"]
     S4 --> S5["<b>Stage 5: Test Case Authoring</b><br/>Risk Scoring (H/M/L) + 25 Field Types"]
-    S5 --> S6["<b>Stage 6: Template Mapping</b><br/>12-column table + Automation tags"]
+    S5 --> S6["<b>Stage 6: Template Mapping</b><br/>Shared 12/13-column contract + automation tags"]
 ```
 
 ### Stage 1: Context & Framing
@@ -166,7 +166,7 @@ When `Data Integrity Gate = ON`, generate targeted cases for applicable vectors:
 - Field-Level Validation: Generate dedicated test cases for each input field.
 
 ### Stage 6: Template Mapping & Automation Metadata
-- Assemble all test cases into the standard 12-column Markdown table.
+- Use the [shared table contract](#standard-table-output-specification) to format the suite. Follow the [checkout walkthrough](examples/checkout_rbt_manual_suite.md) for a 13-column handoff and use the [regression fixture](examples/checkout_rbt_manual_testcases.md) when validating legacy 12-column intake.
 - Populate automation metadata: `Automatable` (`Yes`/`No`/`Partial`), `Auto Type` (`UI`/`API`/`Unit`/`N/A`), `@Tags` (`@Smoke`, `@Regression`, `@CriticalPath`).
 
 ---
@@ -183,20 +183,31 @@ Field-level validation rules cover positive, boundary/negative (BVA), and securi
 
 ### Standard Table Output Specification
 
-All generated test cases must adhere to the 12-column Markdown specification:
+Use the [Hub contract](../../../testing/manual/manual_testing_rules.md) in QUICK and FULL mode. The legacy layout has 12 columns and places each requirement ID in `Tags` as `@REQ-<id>`. The explicit layout inserts `REQ ID` immediately after `TC ID` for 13 columns. Every row requires a requirement link. Flag a missing or conflicting ID by test case ID during RTM validation.
+
+Record the numeric score in the separate risk-assessment matrix's `RPN` column. Compute it as probability multiplied by impact and link the case to its scored feature or risk entry. Keep the qualitative `Risk Level` in the test case table and preserve the 12/13-column layout.
+
+Equivalent rows for legacy intake and explicit RTM output follow.
 
 <!-- classification: illustrative -->
 ```markdown
 | TC ID | Module | Risk Level | Test Title | Pre-Condition | Test Steps | Expected Result | Priority | Test Data | Automatable | Auto Type | Tags |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| CRM_CUST_TC_001 | Customer | High | Verify create customer with valid data | 1. User logged in as Admin<br>2. On Customer page | 1. Click "New Customer"<br>2. Fill all mandatory fields<br>3. Click "Save" | 1. Alert "Customer added successfully"<br>2. Record visible in customer table | High | Company="AutoCorp", Phone="+123456789" | Yes | UI | @Smoke, @Regression |
+| CRM_CUST_TC_001 | Customer | High | Verify create customer with valid data | 1. User logged in as Admin<br>2. On Customer page | 1. Click "New Customer"<br>2. Fill all mandatory fields<br>3. Click "Save" | 1. Alert "Customer added successfully"<br>2. Record visible in customer table | High | Company="AutoCorp", Phone="+123456789" | Yes | UI | @Smoke, @REQ-101 |
+```
+
+<!-- classification: illustrative -->
+```markdown
+| TC ID | REQ ID | Module | Risk Level | Test Title | Pre-Condition | Test Steps | Expected Result | Priority | Test Data | Automatable | Auto Type | Tags |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| CRM_CUST_TC_001 | REQ-101 | Customer | High | Verify create customer with valid data | 1. User logged in as Admin<br>2. On Customer page | 1. Click "New Customer"<br>2. Fill all mandatory fields<br>3. Click "Save" | 1. Alert "Customer added successfully"<br>2. Record visible in customer table | High | Company="AutoCorp", Phone="+123456789" | Yes | UI | @Smoke |
 ```
 
 > **Formatting Invariants:**
 > - Numbered test steps and expected results must use `<br>` for multi-line formatting inside table cells.
 > - `Risk Level`: `High`, `Medium`, `Low`.
 > - `Priority`: `Critical` (`P0`), `High` (`P1`), `Medium` (`P2`), `Low` (`P3`) — canonical `Critical/High/Medium/Low` labels map 1:1 to `P0/P1/P2/P3` for `manual_tc_linter.py` and `template_excel_exporter.py` compatibility.
-> - **RTM Traceability (`@REQ-xxx` / Optional 13th Column):** Include requirement traceability tags (`@REQ-101`, `@Smoke`) inside the `Tags` column, or optionally insert a dedicated 13th `REQ ID` column immediately after `TC ID` (`| TC ID | REQ ID | Module | ... |`) — both layouts are verified natively by `manual_tc_linter.py`.
+> - Run the manual test case linter for table and test-content checks, then run the manual workflow's RTM gate for requirement coverage and orphan test cases.
 
 ---
 
@@ -235,7 +246,7 @@ Synapse-Hub embeds an automated 3-tier verification pipeline guaranteeing 100% Z
    ```
 
 2. **Triple-Filter Linter Gate (`tools/lint/manual_tc_linter.py`):**
-   - **Filter 1 (Completeness Guard):** Enforces 12 standard columns and eliminates speculative language (`HOẶC`, `tùy backend`).
+   - **Filter 1 (Completeness Guard):** Checks the standard table columns and flags speculative oracles such as “depends on the backend.” Use the RTM gate to check requirement links.
    - **Filter 2 (Deduplication):** Flags semantic duplication (> 85% similarity) to eliminate test bloat.
    - **Filter 3 (Golden Ratio Enforcement):** Guarantees at least 15–20% Security & Resilience vectors (40% Happy / 40% Negative / 20% Security).
 
@@ -262,7 +273,7 @@ Synapse-Hub embeds an automated 3-tier verification pipeline guaranteeing 100% Z
 
 ## 4. Verification Points & DoD
 
-1. Every test case carries explicit Risk Priority Number (RPN = Impact x Likelihood).
+1. Every test case is linked to a numeric RPN in the risk-assessment matrix and to a requirement through the shared 12/13-column contract.
 2. Test steps include preconditions, concrete test data, and verifiable expected outcomes.
 3. Every test suite document includes a mandatory `## Ambiguity & Assumptions Log` table (required deliverable across all modes, including QUICK Mode and FULL RBT Mode).
 4. Test process conforms to ISO/IEC/IEEE 29119-2/3 and meets TMMi Level 3+ maturity requirements (`agent-qa tmmi --gate-level 3`).
@@ -272,6 +283,6 @@ Synapse-Hub embeds an automated 3-tier verification pipeline guaranteeing 100% Z
 
 ## 5. Handoff Protocol
 
-- **Deliverables:** Risk-based manual test suite documents (conforming to 12/13-column ISO 29119-3 layout with `@REQ-xxx` RTM tags and mandatory `## Ambiguity & Assumptions Log` section) and Excel-compatible test case matrices.
+- **Deliverables:** Risk-based manual test suite documents (conforming to 12/13-column ISO 29119-3 layout with requirement links and the mandatory `## Ambiguity & Assumptions Log` section) and Excel-compatible test case matrices.
 - **Next Subagent:** test-designer
 - **Output Format:** 12/13-column ISO 29119-3 Markdown test matrices, `.xlsx` TestRail/Xray exports, and RPN risk-traceability logs.

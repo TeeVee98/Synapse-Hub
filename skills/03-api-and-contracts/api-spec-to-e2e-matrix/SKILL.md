@@ -68,13 +68,14 @@ For every field defined in the endpoint schema, generate targeted edge cases:
 
 ### Negative Scenario Validation Checklist
 
-Every negative test case must assert two distinct layers:
-1. **API Layer Assertion:**
-   - Verify HTTP Status Code is appropriately 400, 401, 403, 404, or 422.
-   - Verify error payload contains expected error codes and localization messages.
-2. **UI / Toast Notification Layer Assertion:**
-   - Verify that the web UI displays the appropriate red toast notification (e.g. *"Dữ liệu không hợp lệ"* or *"Mã đã tồn tại"*).
-   - Verify that the form remains open and input fields preserve user state without losing entered data.
+Add `Observation layer` and `Expectation source` to each matrix row. Assert the documented status and error schema for an API-only request, plus the relevant persisted state. Follow a UI path when the product exposes one and assert its confirmed feedback and form behavior.
+
+| Scenario | Observation layer | Expectation source | Assertions |
+|---|---|---|---|
+| Submit an invalid customer code through the API | API and persisted state | OpenAPI-derived response contract and business-confirmed write policy | HTTP 422 with code `INVALID_CUSTOMER_CODE` and zero new rows for the test identifier. |
+| Submit the same invalid code through the customer form | API, persisted state, and UI | Same API contract plus a business-confirmed UI acceptance criterion | Same HTTP and write assertions. The form displays “Enter a valid customer code” and preserves entered fields. |
+
+Record the document section or requirement ID supporting each expectation. Mark undocumented obligations as requiring confirmation before treating them as pass criteria.
 
 ---
 
