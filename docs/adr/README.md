@@ -40,6 +40,7 @@
 | [ADR-0037-wave3a-skill-cluster-consolidation-and-integrity.md](./ADR-0037-wave3a-skill-cluster-consolidation-and-integrity.md) | Wave 3A Skill Cluster Consolidation, Alias Retention, and Contract Integrity | Accepted (DoD Certified) | 2026-11-29 |
 | [ADR-0038-wave2-vietnamese-intent-and-bilingual-router-precision.md](./ADR-0038-wave2-vietnamese-intent-and-bilingual-router-precision.md) | Wave 2 Vietnamese Intent Detection, Bilingual Router Disambiguation, and Held-Out Evaluation | Accepted (DoD Certified) | 2026-11-29 |
 | [ADR-0039-wave-3b-skill-contracts-and-contextual-documentation-links.md](./ADR-0039-wave-3b-skill-contracts-and-contextual-documentation-links.md) | Wave 3B Skill Contracts and Contextual Documentation Links | Accepted (DoD Certified) | 2026-11-29 |
+| [ADR-0040-wave4-observed-skill-usage.md](./ADR-0040-wave4-observed-skill-usage.md) | Observed Skill Usage by Release Window | Accepted (DoD Certified) | 2026-11-29 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*
