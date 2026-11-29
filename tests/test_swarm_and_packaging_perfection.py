@@ -147,6 +147,23 @@ class TestPurpleAuditorHardening:
             assert res["passed"] is False
             assert res["status"] == "PURPLE_AUDIT_WARNINGS"
 
+    def test_purple_empty_uncommitted_diff_fails_even_with_auto_resolved_history(self, tmp_path, monkeypatch):
+        import tools.orchestration.solo_runner as sr
+
+        fake_receipt = str(tmp_path / "purple_empty_history.json")
+        monkeypatch.setattr(sr, "resolve_auto_targets", lambda repo_root=None: ["tools/orchestration/solo_runner.py"])
+        monkeypatch.setattr(sr, "get_git_diff", lambda r, t: "")
+        res = certify_purple_phase(
+            target="uncommitted",
+            target_file="",
+            receipt_path=fake_receipt,
+            check_neuro_symbolic=False,
+        )
+        assert res["files_analyzed"] == 0
+        assert res["passed"] is False
+        assert res["status"] == "PURPLE_AUDIT_WARNINGS"
+        assert any("No modified files detected" in f.get("message", "") for f in res["findings"])
+
     def test_purple_downstream_blast_radius(self, tmp_path):
         fake_receipt = str(tmp_path / "purple_receipt.json")
         res = certify_purple_phase(

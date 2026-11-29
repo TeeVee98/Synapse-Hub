@@ -1972,6 +1972,7 @@ def certify_purple_phase(
     # Auto-resolve changed source targets when explicit targets are omitted so Neuro-Symbolic & Call-Graph run
     auto_resolved_targets: List[str] = []
     targets_to_audit: List[str] = []
+    has_explicit_target = bool(target_files or (target_file and str(target_file).strip()))
     if target_files:
         for tf in target_files:
             clean_tf = str(tf).strip()
@@ -2008,7 +2009,7 @@ def certify_purple_phase(
         has_must_fix = any(finding.get("severity") == "Must fix" for finding in findings)
         if has_must_fix:
             review_status = "MUST_FIX_DETECTED"
-        elif files_analyzed == 0 and not effective_target_file:
+        elif files_analyzed == 0 and not has_explicit_target:
             review_status = "EMPTY_SCOPE_WARNING"
             findings.append({
                 "severity": "Warning",
