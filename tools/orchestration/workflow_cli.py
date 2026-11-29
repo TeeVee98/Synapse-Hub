@@ -37,6 +37,7 @@ def _classify_debug_flakiness(
     test_cmd: str,
     flaky_runs: int,
     target_test_ids: Tuple[str, ...] = (),
+    target_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Classifies flaky vs deterministic failures using historical SQLite telemetry or bounded repeat runs."""
     from tools.core.cache_resolver import get_flaky_telemetry
@@ -46,11 +47,20 @@ def _classify_debug_flakiness(
     if flaky_runs > 0 and test_cmd.strip():
         capped_runs = min(int(flaky_runs), 5)
         for _ in range(capped_runs):
-            rc, _out, _err, _ms = run_command(test_cmd, timeout=60)
+            try:
+                rc, _, error, _ = run_command(test_cmd, timeout=60, cwd=target_dir)
+            except (OSError, ValueError) as exc:
+                return {**calculate_flakiness(runs), "source": "repeat_runs", "status": "RUN_ERROR", "error": str(exc)}
+            if rc < 0:
+                return {
+                    **calculate_flakiness(runs), "source": "repeat_runs",
+                    "status": "RUN_ERROR", "error": error or f"Runner exited with signal {-rc}",
+                }
             runs.append(rc == 0)
         summary = calculate_flakiness(runs)
-        summary["source"] = "repeat_runs"
-        return summary
+        if len(runs) == 1:
+            summary["status"] = "INSUFFICIENT_OBSERVATIONS"
+        return {**summary, "source": "repeat_runs"}
 
     telemetry = get_flaky_telemetry(days=30, min_runs=2, threshold=0.15)
     tokens = {t.strip().lower() for t in target_test_ids if t and t.strip()}
@@ -154,7 +164,12 @@ def run_debug_workflow(
         for item in xml_failures
         if isinstance(item, dict) and (item.get("test_name") or item.get("name"))
     )
-    flaky_triage = _classify_debug_flakiness(test_cmd=test_cmd, flaky_runs=flaky_runs, target_test_ids=xml_test_ids)
+    flaky_triage = _classify_debug_flakiness(test_cmd, flaky_runs, xml_test_ids, target_dir=abs_dir)
+    if flaky_triage["status"] == "RUN_ERROR":
+        return {
+            "workflow": "debug", "passed": False, "status": "REPEAT_RUN_ERROR",
+            "target_dir": abs_dir, "error": flaky_triage["error"], "flaky_triage": flaky_triage,
+        }
 
     failure_info = (
         {"error_signature": raw_sig, "error_fingerprint": fingerprint, "locations": failed_locations}

@@ -674,3 +674,61 @@ def test_teamwork_eligibility_boundary_and_negative_before_side_effects(tmp_path
         assert error in result["error"]
         if error == "nonempty Write Set":
             assert result["dag_partition"]["overlaps"][0]["nodes"] == ["M1"]
+
+
+def test_debug_repeat_runs_in_target_and_bounds_classification(tmp_path):
+    import shlex
+
+    from tools.orchestration.workflow_cli import run_debug_workflow
+
+    runner = tmp_path / "repeat.py"
+    runner.write_text(
+        "from pathlib import Path\n"
+        "marker = Path('seen')\n"
+        "if marker.exists():\n"
+        "    raise SystemExit(0)\n"
+        "marker.touch()\n"
+        "raise SystemExit(1)\n",
+        encoding="utf-8",
+    )
+    kwargs = {
+        "target_dir": str(tmp_path), "error_signature": "fixture",
+        "test_cmd": f"{shlex.quote(sys.executable)} repeat.py", "query_cache": False,
+    }
+    single = run_debug_workflow(**kwargs, flaky_runs=1)
+    assert single["flaky_triage"]["status"] == "INSUFFICIENT_OBSERVATIONS"
+    assert single["flaky_triage"]["failures"] == 1
+    assert (tmp_path / "seen").exists()
+    (tmp_path / "seen").unlink()
+    repeated = run_debug_workflow(**kwargs, flaky_runs=2)
+    assert repeated["flaky_triage"]["status"] == "SEVERE_FLAKE"
+    assert repeated["flaky_triage"]["flips"] == 1
+
+
+def test_debug_missing_runner_is_structured_cli_error(tmp_path):
+    result = subprocess.run(
+        [sys.executable, str(WORKFLOW_CLI), "debug", "--target-dir", str(tmp_path),
+         "--test-cmd", str(tmp_path / "absent-runner"), "--flaky-runs", "2", "--no-cache", "--json"],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 1
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "REPEAT_RUN_ERROR"
+    assert payload["flaky_triage"]["status"] == "RUN_ERROR"
+    assert payload["flaky_triage"]["total"] == 0
+
+
+def test_debug_timeout_preserves_runner_error_without_classifying(tmp_path, monkeypatch):
+    from tools.lint import flaky_detector
+    from tools.orchestration.workflow_cli import run_debug_workflow
+
+    def timed_out(cmd, timeout, cwd=None):
+        assert cwd == str(tmp_path.resolve())
+        assert timeout == 60
+        return -1, "", "Execution timed out", 10.0
+
+    monkeypatch.setattr(flaky_detector, "run_command", timed_out)
+    result = run_debug_workflow(str(tmp_path), test_cmd="test-runner", flaky_runs=2)
+    assert result["passed"] is False
+    assert result["error"] == "Execution timed out"
+    assert result["flaky_triage"]["total"] == 0

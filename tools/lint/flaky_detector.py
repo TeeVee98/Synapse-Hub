@@ -72,7 +72,7 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 
-def run_command(cmd: str, timeout: int = 300) -> Tuple[int, str, str, float]:
+def run_command(cmd: str, timeout: int = 300, cwd: Optional[str] = None) -> Tuple[int, str, str, float]:
     """Executes a command safely without shell=True and returns (returncode, stdout, stderr, elapsed_ms)."""
     start = time.time()
     try:
@@ -82,6 +82,7 @@ def run_command(cmd: str, timeout: int = 300) -> Tuple[int, str, str, float]:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            cwd=cwd,
             timeout=timeout
         )
         elapsed_ms = round((time.time() - start) * 1000, 2)
