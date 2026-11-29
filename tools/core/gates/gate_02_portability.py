@@ -103,11 +103,13 @@ def gate_2_path_portability(repo_root: str, mode: str = "AUTO", fast: bool = Fal
             continue
         violations.extend(_scan_portability_path(repo_root, rel_path))
 
-    if any(path == "decisions.tsv" for path, _, _ in violations):
-        receipt_lines = _local_review_evidence_lines(repo_root)
-        violations = [v for v in violations if v[0] != "decisions.tsv" or v[1] not in receipt_lines]
-
     if violations:
+        if any(path == "decisions.tsv" for path, _, _ in violations):
+            receipt_lines = _local_review_evidence_lines(repo_root)
+            violations = [v for v in violations if v[0] != "decisions.tsv" or v[1] not in receipt_lines]
+            if not violations:
+                print("[PASS] All machine paths belong to generated review receipts.")
+                return True
         print(f"[FAIL] {len(violations)} forbidden machine paths found:")
         for rel_path, line_no, term in violations:
             print(f"   - {rel_path}:{line_no} contains '{term}'")
