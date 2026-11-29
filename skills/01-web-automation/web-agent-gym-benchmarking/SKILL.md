@@ -28,7 +28,7 @@ policies:
 - Do NOT report synthetic benchmark metrics without recording task provenance and execution metadata.
 - Do NOT alter baseline benchmark scorecards without empirical run data.
 - **Sibling Skill Boundaries:**
-  - Use `/synapse-gain` for the [published benchmark reference](../../../docs/BENCHMARK_GAIN.md); web-agent-gym-benchmarking executes the live navigation evaluation benchmarks.
+  - Use `/synapse-gain` for the [published benchmark reference](https://github.com/TeeVee98/Synapse-Hub/blob/main/docs/BENCHMARK_GAIN.md); web-agent-gym-benchmarking executes the live navigation evaluation benchmarks.
 
 ---
 
