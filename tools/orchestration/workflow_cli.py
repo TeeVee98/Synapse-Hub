@@ -200,25 +200,15 @@ def run_debug_workflow(
     return out_payload
 
 
-def _query_checklist_fields(fields_csv: str) -> Dict[str, Any]:
+def _query_checklist_fields(fields_csv: str) -> Tuple[Dict[str, Any], List[str]]:
     from tools.manual.checklist_query import query_checklist
 
     raw_fields = [f.strip() for f in (fields_csv or "").split(",") if f.strip()]
     if not raw_fields:
-        return {}
+        return {}, []
     result = query_checklist(fields=raw_fields)
-    if not isinstance(result, dict):
-        return {}
-    raw_items = result.get("fields", [])
-    if isinstance(raw_items, dict):
-        return dict(raw_items)
-    if isinstance(raw_items, list):
-        return {
-            str(item.get("code", "")): item
-            for item in raw_items
-            if isinstance(item, dict) and item.get("code")
-        }
-    return {}
+    fields = {item["code"]: item for item in result["fields"]}
+    return fields, result["invalid_fields"]
 
 
 _MANUAL_MODE_REQUIRED_INPUTS: Dict[str, Tuple[str, ...]] = {
@@ -269,16 +259,20 @@ def run_manual_workflow(
     if norm_mode not in _MANUAL_MODE_REQUIRED_INPUTS:
         return {"workflow": "manual", "passed": False, "error": f"Unsupported manual mode: {mode}"}
 
-    checklist_fields = _query_checklist_fields(fields_csv)
-    if norm_mode == "audit" and not spec_path and not target_path and (fields_csv or "").strip():
+    checklist_fields, invalid_fields = _query_checklist_fields(fields_csv)
+    if norm_mode == "audit" and not spec_path and not target_path and (checklist_fields or invalid_fields):
+        status = "CHECKLIST_LOOKUP_ONLY"
+        if invalid_fields:
+            status = "CHECKLIST_PARTIAL_MATCH" if checklist_fields else "CHECKLIST_NO_MATCH"
         return {
             "workflow": "manual",
             "mode": norm_mode,
-            "status": "CHECKLIST_LOOKUP_ONLY",
+            "status": status,
             "repo_root": abs_root,
             "checklist_fields": checklist_fields,
+            "invalid_fields": invalid_fields,
             "goldfish_brd": None,
-            "passed": True,
+            "passed": not invalid_fields,
         }
 
     req_inputs = _MANUAL_MODE_REQUIRED_INPUTS[norm_mode]
@@ -295,6 +289,7 @@ def run_manual_workflow(
             "status": "MISSING_REQUIRED_INPUTS",
             "repo_root": abs_root,
             "checklist_fields": checklist_fields,
+            "invalid_fields": invalid_fields,
             "missing_inputs": missing_inputs,
             "missing_phases": missing_phases,
             "passed": False,
@@ -310,6 +305,7 @@ def run_manual_workflow(
                 "passed": False,
                 "mode": norm_mode,
                 "checklist_fields": checklist_fields,
+                "invalid_fields": invalid_fields,
                 "error": f"Spec file not found: {abs_spec}",
             }
         with redirect_stdout(io.StringIO()):
@@ -323,6 +319,7 @@ def run_manual_workflow(
                 "passed": False,
                 "mode": norm_mode,
                 "checklist_fields": checklist_fields,
+                "invalid_fields": invalid_fields,
                 "goldfish_brd": goldfish_brd,
                 "error": f"Target manual suite not found: {abs_target}",
             }
@@ -332,6 +329,7 @@ def run_manual_workflow(
         "mode": norm_mode,
         "repo_root": abs_root,
         "checklist_fields": checklist_fields,
+        "invalid_fields": invalid_fields,
         "goldfish_brd": goldfish_brd,
     }
     overall_passed = True

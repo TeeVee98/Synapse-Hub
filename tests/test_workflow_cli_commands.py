@@ -732,3 +732,28 @@ def test_debug_timeout_preserves_runner_error_without_classifying(tmp_path, monk
     assert result["passed"] is False
     assert result["error"] == "Execution timed out"
     assert result["flaky_triage"]["total"] == 0
+
+
+def test_manual_lookup_unknown_and_partial_fields_cli(tmp_path):
+    from tools.orchestration.workflow_cli import run_manual_workflow
+
+    unknown = "no_such_field_xyz"
+    for fields, expected_status, matches, invalid, passed in (
+        ("e-mail", "CHECKLIST_LOOKUP_ONLY", {"email"}, [], True),
+        (unknown, "CHECKLIST_NO_MATCH", set(), [unknown], False),
+        (f"email,{unknown}", "CHECKLIST_PARTIAL_MATCH", {"email"}, [unknown], False),
+        ("   ", "MISSING_REQUIRED_INPUTS", set(), [], False),
+        (" , , ", "MISSING_REQUIRED_INPUTS", set(), [], False),
+    ):
+        result = run_manual_workflow(repo_root=str(tmp_path), fields_csv=fields)
+        assert result["status"] == expected_status
+        assert result["passed"] is passed
+        assert set(result["checklist_fields"]) == matches
+        assert result["invalid_fields"] == invalid
+
+    result = subprocess.run(
+        [sys.executable, str(WORKFLOW_CLI), "manual", "--fields", unknown, "--json"],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["invalid_fields"] == [unknown]
