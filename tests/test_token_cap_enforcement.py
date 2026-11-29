@@ -253,9 +253,10 @@ class TestMultiPrimarySkillPruningOrder(unittest.TestCase):
     """
 
     def test_multi_primary_skills_retained_under_default_cap(self):
-        """Under default 6,000 cap, api, perf, and security retain all primary skills."""
+        """Under configured default cap, api, perf, and security retain all primary skills."""
         for t_type in ("api", "perf", "security"):
-            res = route_rules(".", task_type=t_type, token_cap=6000)
+            default_cap = TASK_TYPE_CONFIGS[t_type].get("default_token_cap", 6000)
+            res = route_rules(".", task_type=t_type, token_cap=default_cap)
             expected_primary = TASK_TYPE_CONFIGS[t_type]["primary_skills"]
             retained = res["recommended_skills"]
             pruned = res["pruned_skills"]
@@ -269,7 +270,7 @@ class TestMultiPrimarySkillPruningOrder(unittest.TestCase):
             for ss in expected_secondary:
                 self.assertIn(ss, pruned, f"Secondary skill '{ss}' should have been pruned first for task_type '{t_type}'!")
 
-            self.assertLessEqual(res["hydration_contracts"]["full_hydration"]["routed_tokens"], 6000)
+            self.assertLessEqual(res["hydration_contracts"]["full_hydration"]["routed_tokens"], default_cap)
 
     def test_non_core_rules_pruned_before_primary_skills(self):
         """When tokens exceed cap after dropping secondary skills, non-core rules are pruned before primary skills."""

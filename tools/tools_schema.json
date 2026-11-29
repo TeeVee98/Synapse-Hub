@@ -5591,6 +5591,10 @@
       "category": "core",
       "classification": "internal_helper"
     },
+    "tools/core/telemetry.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
     "tools/core/test_impact.py": {
       "category": "core",
       "classification": "internal_helper"

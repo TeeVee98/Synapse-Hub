@@ -10,7 +10,7 @@ policies:
 ---
 # Lean Impact Scoreboard — Published Benchmark Reference
 
-> **Canonical Reference Notice:** For one-shot scoreboard rendering, invoke [`commands/synapse-gain.toml`](../../../commands/synapse-gain.toml) (`/synapse-gain`). This skill ID (`lean-impact-scoreboard`) is preserved as the provenance-anchored benchmark reference documenting dataset scope, methodology, and applicability limits.
+> **Canonical Reference Notice:** For one-shot scoreboard rendering, invoke `commands/synapse-gain.toml` (`/synapse-gain`). This skill ID (`lean-impact-scoreboard`) is preserved as the provenance-anchored benchmark reference documenting dataset scope, methodology, and applicability limits.
 >
 > **Author Attribution & MIT License Guard:** Synapse Hub is open-source software created by **Thế Vị (@TeeVee98)** (<https://github.com/TeeVee98/Synapse-Hub>) under the MIT License.
 
@@ -19,7 +19,7 @@ policies:
 ## 1. Trigger & Activation
 
 - **Trigger Clause:** Display empirical impact scoreboards (code reduction, token savings, mutation rigor). Use when reviewing lean engineering benchmarks, token throughput, or reporting quality metrics.
-- **Activation Scope:** Domain workflows for `08-code-quality` inspecting published Lean Engineering benchmark provenance alongside [`commands/synapse-gain.toml`](../../../commands/synapse-gain.toml).
+- **Activation Scope:** Domain workflows for `08-code-quality` inspecting published Lean Engineering benchmark provenance alongside `commands/synapse-gain.toml`.
 
 ---
 
@@ -31,7 +31,7 @@ policies:
   - Do NOT sacrifice safety, validation, error handling, or trust boundaries to shrink line counts.
   - Do NOT invent per-repository savings figures without running local analysis tools.
 - **Sibling Skill Boundaries:**
-  - [`commands/synapse-gain.toml`](../../../commands/synapse-gain.toml) renders the one-shot ASCII benchmark display.
+  - `commands/synapse-gain.toml` renders the one-shot ASCII benchmark display.
   - `repo-quality-audit` produces live findings scoped to the active repository; `lean-code-ladder` governs implementation choices; `lean-impact-scoreboard` maintains benchmark provenance and comparison guardrails.
 
 ---
@@ -65,7 +65,7 @@ policies:
 
 - [`examples/sample_scoreboard.md`](examples/sample_scoreboard.md) — canonical published benchmark reference table with dataset provenance, methodology, limits, and blank current-repo column.
 - [`examples/sample_benchmark_gain.md`](examples/sample_benchmark_gain.md) — explanatory delta rationale linked to `/synapse-gain` without duplicating synthetic tables.
-- [`commands/synapse-gain.toml`](../../../commands/synapse-gain.toml) — one-shot command rendering the published ASCII gain bars.
+- `commands/synapse-gain.toml` — one-shot command rendering the published ASCII gain bars.
 
 ### Attribution
 

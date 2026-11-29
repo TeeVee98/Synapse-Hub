@@ -876,7 +876,11 @@ java.lang.NullPointerException: Element not found
         self.assertIsNotNone(vbc_path)
         with open(os.path.join(REPO_ROOT, vbc_path), "r", encoding="utf-8") as f:
             vbc_text = f.read()
-        self.assertIn("10-gate acceptance command", vbc_text)
+        self.assertTrue(
+            "10-gate acceptance command" in vbc_text
+            or "tier-aware quality-gate acceptance runner" in vbc_text,
+            "verification-before-completion must document the hub quality-gate acceptance runner",
+        )
         self.assertNotIn("9-gate acceptance command", vbc_text)
 
         # repo_map.txt generated via python tools/repo_map.py

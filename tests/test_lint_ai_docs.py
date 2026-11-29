@@ -282,7 +282,7 @@ class TestLintAiDocsRelativeLinks(unittest.TestCase):
             "09-ci-and-devops",
         )
         ref_pat = re.compile(
-            r"(?:tools/[a-zA-Z0-9_./-]+|automation/[a-zA-Z0-9_./-]+|testing/[a-zA-Z0-9_./-]+|\.agents/skills/[a-zA-Z0-9_./-]+|skills/[0-9]+-[a-zA-Z0-9_./-]+)"
+            r"(?<![a-zA-Z0-9_/-])(?:tools/[a-zA-Z0-9_./-]+|automation/[a-zA-Z0-9_./-]+|testing/[a-zA-Z0-9_./-]+|\.agents/skills/[a-zA-Z0-9_./-]+|skills/[0-9]+-[a-zA-Z0-9_./-]+)"
         )
         wait_pat = re.compile(r"networkidle|wait_for_timeout|waitForTimeout")
         missing_refs = []

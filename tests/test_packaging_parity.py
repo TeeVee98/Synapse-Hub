@@ -709,6 +709,23 @@ def test_wheel_from_plan_resolves_client_git_root_from_subdir_worktree_and_rejec
     assert _tree_checksums(site_dir) == before_pkg_sums
 
 
+def _build_wheel_locked(wheel_dir: str, no_build_isolation: bool = False) -> str:
+    """Builds a wheel under _WHEEL_LOCK so parallel xdist workers do not collide on REPO_ROOT/build."""
+    cmd = [sys.executable, "-m", "pip", "wheel", "--no-deps"]
+    if no_build_isolation:
+        cmd.append("--no-build-isolation")
+    cmd.extend(["-w", wheel_dir, REPO_ROOT])
+    with FileLock(_WHEEL_LOCK, timeout=120.0):
+        build_dir = os.path.join(REPO_ROOT, "build")
+        if os.path.exists(build_dir):
+            shutil.rmtree(build_dir, ignore_errors=True)
+        whl_proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        assert whl_proc.returncode == 0, f"pip wheel failed:\n{whl_proc.stderr}\n{whl_proc.stdout}"
+        wheels = glob.glob(os.path.join(wheel_dir, "*.whl"))
+        assert len(wheels) == 1, f"Expected 1 wheel, found: {wheels}"
+        return wheels[0]
+
+
 def test_m17_npm_tarball_and_python_wheel_ship_all_ide_workflow_bridges_parity(tmp_path: Path):
     """M17: Both npm tarball and Python wheel ship byte-identical 7 .agent/skills, 7 .claude/commands, and 7 .windsurf/workflows."""
     import hashlib
@@ -721,14 +738,7 @@ def test_m17_npm_tarball_and_python_wheel_ship_all_ide_workflow_bridges_parity(t
 
     # Build npm tarball and Python wheel offline
     tarball = _pack_npm_tarball(pack_dir)
-    whl_proc = subprocess.run(
-        [sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "-w", wheel_dir, REPO_ROOT],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert whl_proc.returncode == 0, f"pip wheel failed:\n{whl_proc.stderr}\n{whl_proc.stdout}"
-    wheel_path = glob.glob(os.path.join(wheel_dir, "*.whl"))[0]
+    wheel_path = _build_wheel_locked(wheel_dir, no_build_isolation=True)
 
     expected_assets = (
         [f".agent/skills/{wf}/SKILL.md" for wf in workflows]
@@ -775,14 +785,8 @@ def test_m18_wheel_and_tarball_clean_client_setup_upgrade_and_seven_cli_smoke(tm
         os.makedirs(d, exist_ok=True)
 
     # Build wheel + tarball offline
-    whl_res = subprocess.run(
-        [sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "-w", wheel_dir, REPO_ROOT],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert whl_res.returncode == 0, whl_res.stderr
-    with zipfile.ZipFile(glob.glob(os.path.join(wheel_dir, "*.whl"))[0], "r") as zf:
+    wheel_path = _build_wheel_locked(wheel_dir, no_build_isolation=True)
+    with zipfile.ZipFile(wheel_path, "r") as zf:
         zf.extractall(site_dir)
 
     tarball = _pack_npm_tarball(pack_dir)

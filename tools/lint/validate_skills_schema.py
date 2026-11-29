@@ -426,6 +426,24 @@ def validate_synapse_policy_extensions(
     return (len(errors) == 0, errors)
 
 
+def _resolve_managed_parent_link(
+    clean_target: str,
+    skill_dir: Path,
+    hub_pkg_root: Path,
+    is_managed_skill_tree: bool,
+) -> Path:
+    """Resolves a relative link in a skill dir, falling back to hub_pkg_root for managed client trees."""
+    resolved = (skill_dir / clean_target).resolve()
+    if not resolved.exists() and is_managed_skill_tree and clean_target.startswith("../"):
+        hub_rel = clean_target
+        while hub_rel.startswith("../"):
+            hub_rel = hub_rel[3:]
+        hub_cand = (hub_pkg_root / hub_rel).resolve()
+        if hub_cand.exists():
+            return hub_cand
+    return resolved
+
+
 def _validate_domain_skill_links(skill_dir: Path, repo_root: Path, file_content: str) -> List[str]:
     """Validates markdown relative links and internal template/CI backtick references for domain skills."""
     errors: List[str] = []
@@ -445,14 +463,7 @@ def _validate_domain_skill_links(skill_dir: Path, repo_root: Path, file_content:
         clean_target = target.split("#")[0].split("?")[0].strip()
         if not clean_target:
             continue
-        resolved = (skill_dir / clean_target).resolve()
-        if not resolved.exists() and is_managed_skill_tree and clean_target.startswith("../"):
-            hub_rel = clean_target
-            while hub_rel.startswith("../"):
-                hub_rel = hub_rel[3:]
-            hub_cand = (hub_pkg_root / hub_rel).resolve()
-            if hub_cand.exists():
-                resolved = hub_cand
+        resolved = _resolve_managed_parent_link(clean_target, skill_dir, hub_pkg_root, is_managed_skill_tree)
         if not resolved.exists():
             errors.append(f"Broken relative link: '{target}' (resolved to non-existent path: {resolved})")
 
@@ -550,6 +561,8 @@ def _validate_workflow_links(
 ) -> List[str]:
     """Validates markdown relative links and internal template/CI backtick paths for workflow skills."""
     errors: List[str] = []
+    hub_pkg_root = Path(__file__).resolve().parents[2]
+    is_managed_skill_tree = (skill_dir.parent / ".synapse-managed.json").is_file()
     for match in MD_LINK_REGEX.finditer(content):
         target = match.group(2).strip()
         if target.startswith(("http://", "https://", "mailto:", "#")):
@@ -557,15 +570,13 @@ def _validate_workflow_links(
         clean_target = target.split("#")[0].split("?")[0].strip()
         if not clean_target:
             continue
-        resolved = (skill_dir / clean_target).resolve()
+        resolved = _resolve_managed_parent_link(clean_target, skill_dir, hub_pkg_root, is_managed_skill_tree)
         if not resolved.exists():
             errors.append(
                 f"Broken relative link in {skill_md_path.as_posix()}: '{target}' "
                 f"(resolved to non-existent path: {resolved})"
             )
 
-    hub_pkg_root = Path(__file__).resolve().parents[2]
-    is_managed_skill_tree = (skill_dir.parent / ".synapse-managed.json").is_file()
     for match in BACKTICK_PATH_REGEX.finditer(content):
         ref_path = match.group(1).strip()
         if any(ch in ref_path for ch in ("<", ">", "*", "{", "}")):
