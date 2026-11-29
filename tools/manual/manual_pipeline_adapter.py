@@ -91,6 +91,15 @@ _BOUNDARY_TRIGGERS = (
     "khong hop le", "sai dinh dang", "bo trong", "de trong", "vuot qua",
     "do dai", "toi thieu", "toi da", "tu choi", "ngan hon",
 )
+_MIN_LENGTH = re.compile(
+    r"\b(?:shorter than|at least|min(?:imum)?(?: length(?: of)?)?|toi thieu|ngan hon)"
+    r"\s+(\d+)\s+(?:characters?|chars?|ky tu)\b"
+)
+_MAX_LENGTH = re.compile(
+    r"\b(?:longer than|at most|max(?:imum)?(?: length(?: of)?)?|toi da|dai hon)"
+    r"\s+(\d+)\s+(?:characters?|chars?|ky tu)\b"
+)
+_OBSERVED_LENGTH = re.compile(r"\b(\d+)(?:\s+|-)(?:characters?|chars?|ky tu)\b")
 _RBAC_TRIGGERS = (
     "rbac", "idor", "403", "forbidden", "denied", "role", "permission",
     "khong co quyen", "cam truy cap", "trai phep", "phan quyen",
@@ -462,6 +471,7 @@ def _extract_tc_rows(abs_files: Sequence[str]) -> List[Dict[str, str]]:
                         "req_raw": req_raw,
                         "tags": tags,
                         "expected": _fold_vi_ascii(expected),
+                        "observed_input": _fold_vi_ascii(f"{data} {steps}"),
                         "source": f"{os.path.basename(abs_f)}:{row.get('__sheet_name__', '')}:{row.get('__line_number__', 0)}",
                         "blob": _fold_vi_ascii(f"{title} {steps} {expected} {data} {tags}"),
                     }
@@ -604,6 +614,21 @@ def _build_spec_mutants(
     return mutants
 
 
+def _length_boundary_inputs(rule: str) -> Set[int]:
+    """Return the first invalid values for explicitly declared inclusive length limits."""
+    rule = _fold_vi_ascii(rule)
+    lower = {int(value) - 1 for value in _MIN_LENGTH.findall(rule) if int(value) > 0}
+    upper = {int(value) + 1 for value in _MAX_LENGTH.findall(rule)}
+    return lower | upper
+
+
+def _matches_length_boundary(row: Dict[str, str], candidates: Set[int]) -> bool:
+    if not candidates:
+        return True
+    observed = {int(value) for value in _OBSERVED_LENGTH.findall(row.get("observed_input", ""))}
+    return bool(candidates.intersection(observed))
+
+
 def _execute_spec_mutation_audit(
     spec_path: str,
     tc_files: Tuple[str, ...],
@@ -621,6 +646,9 @@ def _execute_spec_mutation_audit(
     rows = _extract_tc_rows(abs_tc_files)
 
     mutants = _build_spec_mutants(inv, spec_text)
+    length_boundaries = {
+        rid: _length_boundary_inputs(rule) for rid, rule in _extract_req_lines(spec_text).items()
+    }
     total = len(mutants)
     survived: List[str] = []
     evidence: Dict[str, Tuple[str, ...]] = {}
@@ -636,6 +664,8 @@ def _execute_spec_mutation_audit(
                     continue
                 tokens = required_tokens
                 if mutant_id.startswith("M_BOUNDARY_INVERT"):
+                    if not _matches_length_boundary(row, length_boundaries.get(req_id, set())):
+                        continue
                     tokens = (*tokens, "429", "locked", "het han", "khoa tai khoan")
                 detected = (
                     any(token in oracle for token in tokens)

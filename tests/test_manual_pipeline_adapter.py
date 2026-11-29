@@ -790,6 +790,10 @@ def test_m8_manual_mutation_uses_expected_outcomes_not_title_keywords(tmp_path):
     assert "M_BOUNDARY_INVERT::AC-01" in weak.survived_mutants
     assert weak.killed_mutants == 0
 
+    suite.write_text(head + "| TC-1 | AC-01 | Size limit | Submit input | HTTP 400 rejects input over max length | 42 chars | @boundary |\n")
+    far = adapter.run_spec_mutation_audit(str(spec), (str(suite),), repo_root=str(tmp_path))
+    assert "M_BOUNDARY_INVERT::AC-01" in far.survived_mutants
+
     suite.write_text(head + "| TC-1 | AC-01 | Size limit | Submit input | HTTP 400 rejects input over max length | 9 chars | @boundary |\n")
     strong = adapter.run_spec_mutation_audit(str(spec), (str(suite),), repo_root=str(tmp_path))
     assert strong.passed
