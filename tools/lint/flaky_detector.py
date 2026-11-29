@@ -37,6 +37,7 @@ import json
 import sqlite3
 import time
 import shlex
+import shutil
 import argparse
 import subprocess
 import xml.etree.ElementTree as ET
@@ -72,9 +73,18 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 
+def _split_runner_command(command: str) -> List[str]:
+    if sys.platform != "win32":
+        return shlex.split(command)
+    return [
+        token[1:-1] if token.startswith(('"', "'")) else token
+        for token in shlex.split(command, posix=False)
+    ]
+
+
 def pytest_run_error(command: str, exit_code: int) -> Optional[str]:
     """Returns an infrastructure outcome for known pytest exit codes."""
-    args = shlex.split(command)
+    args = _split_runner_command(command)
     executable = os.path.basename(args[0]).lower() if args else ""
     is_pytest = executable in {"pytest", "pytest.exe", "py.test"}
     is_python_module = any(args[i:i+2] == ["-m", "pytest"] for i in range(len(args)))
@@ -92,7 +102,11 @@ def run_command(cmd: str, timeout: int = 300, cwd: Optional[str] = None) -> Tupl
     """Executes a command safely without shell=True and returns (returncode, stdout, stderr, elapsed_ms)."""
     start = time.time()
     try:
-        args = shlex.split(cmd, posix=sys.platform != "win32")
+        args = _split_runner_command(cmd)
+        if not args or not args[0]:
+            raise ValueError("Runner command must specify an executable")
+        if sys.platform == "win32" and not os.path.dirname(args[0]):
+            args[0] = shutil.which(args[0]) or args[0]
         res = subprocess.run(
             args,
             stdout=subprocess.PIPE,

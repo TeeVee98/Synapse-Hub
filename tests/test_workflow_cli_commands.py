@@ -1035,3 +1035,81 @@ def test_m14_ship_stops_on_scope_change_or_refused_cleanup(tmp_path, monkeypatch
     assert retry["passed"]
     assert retry["verify_summary"]["status"] == "SKIPPED"
     assert retry["verify_summary"]["passed"] is None
+
+
+def test_windows_debug_positive_negative_boundary_cli(monkeypatch, tmp_path):
+    """Quoted commands preserve Windows paths and empty arguments without a shell."""
+    import ntpath
+    from types import SimpleNamespace
+
+    import pytest
+
+    from tools.lint import flaky_detector
+
+    monkeypatch.setattr(flaky_detector, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(flaky_detector, "os", SimpleNamespace(path=ntpath))
+    python = r"C:\Program Files\Python\python.exe"
+    pytest_exe = r"C:\Workspace Tools\Scripts\pytest.exe"
+
+    def run(argv, **kwargs):
+        assert kwargs["cwd"] == str(tmp_path)
+        assert kwargs["timeout"] == 12
+        assert not kwargs.get("shell")
+        assert argv == [python, "-m", "pytest", r"tests\with space.py", r"tests\plain.py", ""]
+        return subprocess.CompletedProcess(argv, 5, "no tests ran", "")
+
+    command = f'"{python}" -m pytest "tests\\with space.py" tests\\plain.py ""'
+    with monkeypatch.context() as context:
+        context.setattr(flaky_detector.subprocess, "run", run)
+        code, stdout, stderr, elapsed = flaky_detector.run_command(command, timeout=12, cwd=str(tmp_path))
+        assert (code, stdout, stderr) == (5, "no tests ran", "")
+        assert elapsed >= 0
+    assert flaky_detector.pytest_run_error(command, 5) == "pytest collected no tests"
+    assert flaky_detector.pytest_run_error(f'"{pytest_exe}"', 4) == "pytest usage error"
+    assert flaky_detector.pytest_run_error(f'"{pytest_exe}"', 1) is None
+    assert flaky_detector.pytest_run_error("  ", 5) is None
+    with pytest.raises(ValueError):
+        flaky_detector.run_command('  ', cwd=str(tmp_path))
+    with pytest.raises(ValueError, match="must specify an executable"):
+        flaky_detector.run_command('"" -m pytest', cwd=str(tmp_path))
+    with pytest.raises(ValueError):
+        flaky_detector.run_command('"unclosed', cwd=str(tmp_path))
+
+
+def test_windows_debug_resilience_resolves_unqualified_executable_on_path(monkeypatch):
+    """An explicit PATH resolution selects the virtualenv interpreter when available."""
+    from types import SimpleNamespace
+
+    from tools.lint import flaky_detector
+
+    monkeypatch.setattr(flaky_detector, "sys", SimpleNamespace(platform="win32"))
+    python = r"C:\virtual env\Scripts\python.exe"
+    expected = {"python": python, "missing": None}
+    calls = []
+    monkeypatch.setattr("shutil.which", lambda name: expected[name])
+
+    def run(argv, **kwargs):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "fixture", "")
+
+    monkeypatch.setattr(flaky_detector.subprocess, "run", run)
+    assert flaky_detector.run_command("python -m pytest")[0] == 0
+    assert flaky_detector.run_command("missing -m pytest")[0] == 0
+    assert flaky_detector.run_command("python")[0] == 0
+    assert calls == [[python, "-m", "pytest"], ["missing", "-m", "pytest"], [python]]
+
+
+def test_windows_debug_repair_preserves_posix_command_escaping(monkeypatch):
+    """The Windows repair keeps POSIX escapes and executable resolution unchanged."""
+    from types import SimpleNamespace
+
+    from tools.lint import flaky_detector
+
+    monkeypatch.setattr(flaky_detector, "sys", SimpleNamespace(platform="linux"))
+
+    def run(argv, **kwargs):
+        assert argv == ["python3", "-c", 'print("hello")']
+        return subprocess.CompletedProcess(argv, 0, "hello", "")
+
+    monkeypatch.setattr(flaky_detector.subprocess, "run", run)
+    assert flaky_detector.run_command(r'python3 -c "print(\"hello\")"')[:3] == (0, "hello", "")
