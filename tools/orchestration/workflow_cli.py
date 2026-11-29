@@ -41,7 +41,7 @@ def _classify_debug_flakiness(
 ) -> Dict[str, Any]:
     """Classifies flaky vs deterministic failures using historical SQLite telemetry or bounded repeat runs."""
     from tools.core.cache_resolver import get_flaky_telemetry
-    from tools.lint.flaky_detector import calculate_flakiness, run_command
+    from tools.lint.flaky_detector import calculate_flakiness, pytest_run_error, run_command
 
     runs: List[bool] = []
     if flaky_runs > 0 and test_cmd.strip():
@@ -55,6 +55,12 @@ def _classify_debug_flakiness(
                 return {
                     **calculate_flakiness(runs), "source": "repeat_runs",
                     "status": "RUN_ERROR", "error": error or f"Runner exited with signal {-rc}",
+                }
+            runner_error = pytest_run_error(test_cmd, rc)
+            if runner_error:
+                return {
+                    **calculate_flakiness(runs), "source": "repeat_runs",
+                    "status": "RUN_ERROR", "error": runner_error, "runner_exit_code": rc,
                 }
             runs.append(rc == 0)
         summary = calculate_flakiness(runs)
@@ -102,17 +108,17 @@ def run_debug_workflow(
 
     abs_dir = os.path.abspath(target_dir) if target_dir else os.path.abspath(".")
     raw_sig = error_signature.strip() if error_signature else ""
-    xml_path = junit_xml if junit_xml else find_latest_report(abs_dir)
+    xml_path = _resolve_repo_path(junit_xml, abs_dir) if junit_xml else find_latest_report(abs_dir)
     xml_failures: List[Dict[str, Any]] = []
     junit_parse_error: Optional[str] = None
-    if junit_xml and not os.path.isfile(junit_xml):
+    if junit_xml and xml_path and not os.path.isfile(xml_path):
         return {
             "workflow": "debug",
             "passed": False,
             "status": "INVALID_JUNIT_XML",
             "target_dir": abs_dir,
-            "junit_parse_error": f"JUnit XML file not found: {junit_xml}",
-            "error": f"JUnit XML file not found: {junit_xml}",
+            "junit_parse_error": f"JUnit XML file not found: {xml_path}",
+            "error": f"JUnit XML file not found: {xml_path}",
         }
     if xml_path and os.path.isfile(xml_path):
         try:

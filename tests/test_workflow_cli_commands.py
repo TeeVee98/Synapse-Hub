@@ -757,3 +757,50 @@ def test_manual_lookup_unknown_and_partial_fields_cli(tmp_path):
     )
     assert result.returncode == 1
     assert json.loads(result.stdout)["invalid_fields"] == [unknown]
+
+
+def test_m6_debug_pytest_no_collection_is_runner_error(tmp_path):
+    from tools.orchestration.workflow_cli import run_debug_workflow
+
+    payload = run_debug_workflow(
+        str(tmp_path), test_cmd=f'"{sys.executable}" -m pytest -q',
+        flaky_runs=2, query_cache=False,
+    )
+    assert payload["passed"] is False
+    assert payload["flaky_triage"]["status"] == "RUN_ERROR"
+    assert payload["flaky_triage"]["total"] == 0
+    assert "no tests" in payload["flaky_triage"]["error"].lower()
+
+
+def test_m6_debug_reports_true_failure_and_resolves_relative_junit_from_target(tmp_path):
+    import shlex
+
+    from tools.orchestration.workflow_cli import run_debug_workflow
+
+    (tmp_path / "test_fixture.py").write_text(
+        'def test_bounds():\n    assert len("fixture") == 2\n', encoding="utf-8",
+    )
+    (tmp_path / "result.xml").write_text(
+        '<testsuite><testcase classname="test_fixture" name="test_bounds">'
+        '<failure message="unexpected boundary"/></testcase></testsuite>', encoding="utf-8",
+    )
+    payload = run_debug_workflow(
+        str(tmp_path), junit_xml="result.xml",
+        test_cmd=f"{shlex.quote(sys.executable)} -m pytest -q",
+        flaky_runs=2, query_cache=False,
+    )
+    assert payload["passed"] is True
+    assert payload["junit_failures_count"] == 1
+    assert payload["flaky_triage"]["status"] == "DETERMINISTIC_FAIL"
+    assert payload["flaky_triage"]["failures"] == 2
+
+
+def test_m6_debug_recognizes_only_pytest_infrastructure_exit_codes():
+    from tools.lint.flaky_detector import pytest_run_error
+
+    assert pytest_run_error("pytest tests", 2) == "pytest was interrupted or could not collect tests"
+    assert pytest_run_error("python3 -m pytest -q", 5) == "pytest collected no tests"
+    assert pytest_run_error("pytest tests", 1) is None
+    assert pytest_run_error("python3 -m unittest", 5) is None
+    assert pytest_run_error("custom-runner", 5) is None
+    assert pytest_run_error("", 5) is None

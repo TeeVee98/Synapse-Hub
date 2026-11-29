@@ -72,6 +72,24 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 
+def pytest_run_error(command: str, exit_code: int) -> Optional[str]:
+    """Returns an infrastructure outcome for known pytest exit codes."""
+    from tools.orchestration.solo_contracts import split_cmd_portable
+
+    args = split_cmd_portable(command)
+    executable = os.path.basename(args[0]).lower() if args else ""
+    is_pytest = executable in {"pytest", "pytest.exe", "py.test"}
+    is_python_module = any(args[i:i+2] == ["-m", "pytest"] for i in range(len(args)))
+    if not (is_pytest or is_python_module):
+        return None
+    return {
+        2: "pytest was interrupted or could not collect tests",
+        3: "pytest internal error",
+        4: "pytest usage error",
+        5: "pytest collected no tests",
+    }.get(exit_code)
+
+
 def run_command(cmd: str, timeout: int = 300, cwd: Optional[str] = None) -> Tuple[int, str, str, float]:
     """Executes a command safely without shell=True and returns (returncode, stdout, stderr, elapsed_ms)."""
     start = time.time()
