@@ -331,42 +331,44 @@ def check_docs_as_code(repo_root: str) -> Tuple[bool, List[str]]:
     """Verifies Docs-as-Code consistency: registered skill count and tool catalog count (166)."""
     violations = []
 
-    # 1. Skills count in skills_manifest.json and skills_index.json
-    for cand in ("skills_manifest.json", "skills_index.json"):
-        p = os.path.join(repo_root, cand)
-        if os.path.exists(p):
-            try:
-                with open(p, "r", encoding="utf-8") as f:
-                    cnt = len(json.load(f).get("skills", []))
-                    if cnt != TOTAL_REGISTERED_SKILLS:
-                        violations.append(f"{cand} declared {cnt} skills (expected {TOTAL_REGISTERED_SKILLS})")
-            except Exception as e:
-                violations.append(f"Error reading {cand}: {e}")
+    for name in ("skills_manifest.json", "skills_index.json"):
+        path = os.path.join(repo_root, name)
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as stream:
+                count = len(json.load(stream).get("skills", []))
+        except Exception as exc:
+            violations.append(f"Error reading {name}: {exc}")
+            continue
+        if count != TOTAL_REGISTERED_SKILLS:
+            violations.append(f"{name} declared {count} skills (expected {TOTAL_REGISTERED_SKILLS})")
 
-    # 2. Tools count in tools/TOOL_CATALOG.json
     catalog_path = os.path.join(repo_root, "tools", "TOOL_CATALOG.json")
     if os.path.exists(catalog_path):
         try:
-            with open(catalog_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                tools_list = data.get("tools", data) if isinstance(data, dict) else data
-                cnt = len(tools_list)
-                if cnt != 166:
-                    violations.append(f"tools/TOOL_CATALOG.json declared {cnt} tools (expected 166)")
-        except Exception as e:
-            violations.append(f"Error reading TOOL_CATALOG.json: {e}")
+            with open(catalog_path, encoding="utf-8") as stream:
+                catalog = json.load(stream)
+            tools = catalog.get("tools", catalog) if isinstance(catalog, dict) else catalog
+            count = len(tools)
+            if count != 166:
+                violations.append(f"tools/TOOL_CATALOG.json declared {count} tools (expected 166)")
+        except Exception as exc:
+            violations.append(f"Error reading TOOL_CATALOG.json: {exc}")
 
-    # 3. README scale declarations
-    for rname in ("README.md", "README.en.md"):
-        rpath = os.path.join(repo_root, rname)
-        if os.path.exists(rpath):
-            try:
-                with open(rpath, "r", encoding="utf-8") as f:
-                    content = f.read()
-                    if not re.search(rf"\b{TOTAL_REGISTERED_SKILLS}\s+(?:Standardized QA Skills|Kỹ năng QA)\b", content, re.I) or "166" not in content:
-                        violations.append(f"{rname} scale declaration does not match {TOTAL_REGISTERED_SKILLS} skills and 166 tools")
-            except Exception as e:
-                violations.append(f"Error reading {rname}: {e}")
+    skills_pattern = rf"\b{TOTAL_REGISTERED_SKILLS}\s+(?:Standardized QA Skills|Kỹ năng QA)\b"
+    for name in ("README.md", "README.en.md"):
+        path = os.path.join(repo_root, name)
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as stream:
+                content = stream.read()
+        except Exception as exc:
+            violations.append(f"Error reading {name}: {exc}")
+            continue
+        if not re.search(skills_pattern, content, re.I) or "166" not in content:
+            violations.append(f"{name} scale declaration does not match {TOTAL_REGISTERED_SKILLS} skills and 166 tools")
 
     return len(violations) == 0, violations
 
