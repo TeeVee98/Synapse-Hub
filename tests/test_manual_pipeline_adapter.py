@@ -740,3 +740,36 @@ def test_m7_xlsx_brd_spec_extraction_sheet_provenance_and_corrupt_rejection(tmp_
 
 
 
+
+
+def test_m7_manual_rtm_rejects_unknown_link_alongside_known_link(tmp_path, monkeypatch):
+    from tools.manual import manual_pipeline_adapter as adapter
+
+    spec = tmp_path / "spec.md"
+    suite = tmp_path / "suite.md"
+    spec.write_text("- AC-01: Return a receipt for a valid request.\n", encoding="utf-8")
+    suite.write_text("# Suite\n", encoding="utf-8")
+    monkeypatch.setattr(adapter, "lint_test_case_file", lambda *a, **k: {"has_test_cases": True, "passed": True})
+    monkeypatch.setattr(adapter, "_extract_tc_rows", lambda *a: [
+        {"tc_id": "TC-1", "req_raw": "AC-01, AC-99", "blob": "Returns a receipt", "source": "Cases!12"}
+    ])
+    result = adapter.verify_manual_green_phase(str(spec), (str(suite),), "M7", str(tmp_path))
+    assert result.covered_req_ids == ("AC-01",)
+    assert result.passed is False
+    assert result.unknown_requirement_links == (("TC-1", "AC-99", "Cases!12"),)
+
+
+def test_m7_manual_duplicate_declaration_requires_reconciliation(tmp_path):
+    from tools.manual import manual_pipeline_adapter as adapter
+
+    spec = tmp_path / "spec.md"
+    spec.write_text(
+        "- AC-01: Return a receipt for a valid request.\n"
+        "- Reference AC-01 in the checkout flow.\n"
+        "- AC-01: Refuse all receipt generation.\n",
+        encoding="utf-8",
+    )
+    inventory = adapter.extract_manual_spec_inventory(str(spec), str(tmp_path))
+    assert inventory.conflicting_requirement_ids == ("AC-01",)
+    assert inventory.requirement_sources["AC-01"] == ("line:1", "line:2", "line:3")
+    assert adapter.certify_manual_red_phase(str(spec), "M7", str(tmp_path)).status == "REJECTED_INVALID_SPEC"

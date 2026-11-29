@@ -135,6 +135,7 @@ class ManualSpecInventoryDTO:
     goldfish_passed: bool
     findings: Tuple[str, ...]
     requirement_sources: Dict[str, Tuple[str, ...]] = field(default_factory=dict)
+    conflicting_requirement_ids: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -166,6 +167,7 @@ class ManualCoverageAuditDTO:
     field_checklist_gaps: Tuple[str, ...]
     passed: bool
     compound_tc_warnings: Tuple[str, ...] = ()
+    unknown_requirement_links: Tuple[Tuple[str, str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -353,6 +355,21 @@ def extract_manual_spec_inventory(
     elif not req_ids:
         findings.append("No structured requirement IDs (AC-xx, REQ-xx, BR-xx) found in specification.")
 
+    declarations: Dict[str, Set[str]] = {}
+    for _, snippet in line_sources:
+        match = re.match(
+            r"^\s*(?:[-*+]\s+|#{1,6}\s+|\d+[.)]\s+)?[*`]*"
+            r"((?:AC|REQ|BR|FR|NFR|US|YC)[-_]\d+[A-Za-z0-9_-]*)[*`]*\s*[:\\|]\s*(.+)$",
+            snippet, flags=re.IGNORECASE,
+        )
+        if match:
+            rid = match.group(1).upper().replace("_", "-")
+            rule = " ".join(match.group(2).split()).casefold()
+            declarations.setdefault(rid, set()).add(rule)
+    conflicts = tuple(rid for rid, rules in declarations.items() if len(rules) > 1)
+    for rid in conflicts:
+        findings.append(f"Conflicting declarations for {rid}: {', '.join(req_sources.get(rid, ()))}")
+
     return ManualSpecInventoryDTO(
         spec_path=norm_spec,
         spec_hash=spec_hash,
@@ -362,6 +379,7 @@ def extract_manual_spec_inventory(
         goldfish_passed=bool(gf.get("passed", False)) and bool(content.strip()),
         findings=tuple(findings),
         requirement_sources=req_sources,
+        conflicting_requirement_ids=conflicts,
     )
 
 
@@ -377,7 +395,8 @@ def certify_manual_red_phase(
     effective_root = repo_root or _REPO_ROOT
     inv = extract_manual_spec_inventory(spec_path, repo_root=effective_root)
     certified_at = datetime.now(timezone.utc).isoformat()
-    status = "CERTIFIED_RED" if (inv.spec_hash and inv.requirement_ids) else "REJECTED_INVALID_SPEC"
+    valid_spec = inv.spec_hash and inv.requirement_ids and not inv.conflicting_requirement_ids
+    status = "CERTIFIED_RED" if valid_spec else "REJECTED_INVALID_SPEC"
 
     payload: Dict[str, Any] = {
         "milestone_id": milestone_id,
@@ -441,6 +460,7 @@ def _extract_tc_rows(abs_files: Sequence[str]) -> List[Dict[str, str]]:
                         "tc_id": tc_id,
                         "req_raw": req_raw,
                         "tags": tags,
+                        "source": f"{os.path.basename(abs_f)}:{row.get('__sheet_name__', '')}:{row.get('__line_number__', 0)}",
                         "blob": _fold_vi_ascii(f"{title} {steps} {expected} {data} {tags}"),
                     }
                 )
@@ -493,6 +513,7 @@ def verify_manual_green_phase(
     spec_req_set = set(inv.requirement_ids)
     covered_set: Set[str] = set()
     orphan_tcs: List[str] = []
+    unknown_links: List[Tuple[str, str, str]] = []
 
     for row in rows:
         linked = _row_req_ids(row)
@@ -500,6 +521,7 @@ def verify_manual_green_phase(
             if spec_req_set:
                 orphan_tcs.append(row["tc_id"])
             continue
+        unknown_links.extend((row["tc_id"], rid, row.get("source", "")) for rid in linked if rid not in spec_req_set)
         matched_known = [rid for rid in linked if rid in spec_req_set]
         if matched_known:
             covered_set.update(matched_known)
@@ -527,6 +549,8 @@ def verify_manual_green_phase(
         and linter_all_passed
         and len(uncovered_ordered) == 0
         and len(orphan_tcs) == 0
+        and not unknown_links
+        and not inv.conflicting_requirement_ids
     )
     return ManualCoverageAuditDTO(
         test_case_files=norm_tc_files,
@@ -539,6 +563,7 @@ def verify_manual_green_phase(
         field_checklist_gaps=tuple(field_gaps),
         passed=passed,
         compound_tc_warnings=tuple(compound_warnings),
+        unknown_requirement_links=tuple(unknown_links),
     )
 
 
