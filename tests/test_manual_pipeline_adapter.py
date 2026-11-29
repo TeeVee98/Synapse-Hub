@@ -773,3 +773,46 @@ def test_m7_manual_duplicate_declaration_requires_reconciliation(tmp_path):
     assert inventory.conflicting_requirement_ids == ("AC-01",)
     assert inventory.requirement_sources["AC-01"] == ("line:1", "line:2", "line:3")
     assert adapter.certify_manual_red_phase(str(spec), "M7", str(tmp_path)).status == "REJECTED_INVALID_SPEC"
+
+
+def test_m8_manual_mutation_uses_expected_outcomes_not_title_keywords(tmp_path):
+    from tools.manual import manual_pipeline_adapter as adapter
+
+    spec = tmp_path / "spec.md"
+    suite = tmp_path / "suite.md"
+    spec.write_text("- AC-01: Reject input longer than 8 characters.\n", encoding="utf-8")
+    head = (
+        "| TC ID | REQ ID | Title | Steps | Expected Result | Test Data | Tags |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
+    )
+    suite.write_text(head + "| TC-1 | AC-01 | Negative boundary | Reject input | Works properly | 9 chars | @boundary |\n")
+    weak = adapter.run_spec_mutation_audit(str(spec), (str(suite),), repo_root=str(tmp_path))
+    assert "M_BOUNDARY_INVERT::AC-01" in weak.survived_mutants
+    assert weak.killed_mutants == 0
+
+    suite.write_text(head + "| TC-1 | AC-01 | Size limit | Submit input | HTTP 400 rejects input over max length | 9 chars | @boundary |\n")
+    strong = adapter.run_spec_mutation_audit(str(spec), (str(suite),), repo_root=str(tmp_path))
+    assert strong.passed
+    assert strong.kill_evidence["M_BOUNDARY_INVERT::AC-01"] == ("TC-1",)
+
+
+def test_m8_manual_requires_field_and_failure_oracle_in_the_same_case(tmp_path):
+    from tools.manual import manual_pipeline_adapter as adapter
+
+    spec = tmp_path / "spec.md"
+    suite = tmp_path / "suite.md"
+    spec.write_text("- AC-01: Reject invalid email addresses.\n", encoding="utf-8")
+    head = (
+        "| TC ID | REQ ID | Title | Steps | Expected Result | Test Data | Tags |\n"
+        "| --- | --- | --- | --- | --- | --- | --- |\n"
+    )
+    cases = [
+        ("Check name field", "HTTP 400 denies the request", False, True),
+        ("Check email field", "A receipt appears with a tracking reference", False, False),
+        ("Check email field", "HTTP 400 denies the request", True, True),
+    ]
+    for title, expected, field_killed, boundary_killed in cases:
+        suite.write_text(head + f"| TC-1 | AC-01 | {title} | Submit input | {expected} | - | - |\n", encoding="utf-8")
+        result = adapter.run_spec_mutation_audit(str(spec), (str(suite),), repo_root=str(tmp_path))
+        assert ("M_FIELD_FAULT::email" in result.kill_evidence) is field_killed
+        assert ("M_BOUNDARY_INVERT::AC-01" in result.kill_evidence) is boundary_killed

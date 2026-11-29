@@ -97,8 +97,8 @@ _RBAC_TRIGGERS = (
     "nguoi dung khac", "tai khoan khac",
 )
 _LOCKOUT_TRIGGERS = (
-    "otp", "expired", "lock", "429", "attempt", "rate",
-    "khoa tai khoan", "tam khoa", "het han", "qua so lan",
+    "otp", "lock", "429", "attempt", "rate",
+    "khoa tai khoan", "tam khoa", "qua so lan",
     "nhap sai qua", "nhap sai lien tiep", "ma xac thuc",
 )
 _RACE_TRIGGERS = (
@@ -182,6 +182,7 @@ class SpecMutationResultDTO:
     passed: bool
     survived_mutants: Tuple[str, ...]
     receipt_hmac: str
+    kill_evidence: Dict[str, Tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -460,6 +461,7 @@ def _extract_tc_rows(abs_files: Sequence[str]) -> List[Dict[str, str]]:
                         "tc_id": tc_id,
                         "req_raw": req_raw,
                         "tags": tags,
+                        "expected": _fold_vi_ascii(expected),
                         "source": f"{os.path.basename(abs_f)}:{row.get('__sheet_name__', '')}:{row.get('__line_number__', 0)}",
                         "blob": _fold_vi_ascii(f"{title} {steps} {expected} {data} {tags}"),
                     }
@@ -620,33 +622,39 @@ def _execute_spec_mutation_audit(
 
     mutants = _build_spec_mutants(inv, spec_text)
     total = len(mutants)
-    killed = 0
     survived: List[str] = []
+    evidence: Dict[str, Tuple[str, ...]] = {}
 
     for mutant_id, req_id, required_tokens in mutants:
-        if req_id:
-            matching_rows = [r for r in rows if req_id in _row_req_ids(r)]
-            if not required_tokens:
-                is_killed = any(
-                    len(r["blob"].strip()) >= 15 and not any(v in r["blob"] for v in _VAGUE_ORACLE_TOKENS)
-                    for r in matching_rows
+        witnesses = []
+        for row in rows:
+            oracle = row.get("expected", "").strip()
+            if not oracle or any(vague in oracle for vague in _VAGUE_ORACLE_TOKENS):
+                continue
+            if req_id:
+                if req_id not in _row_req_ids(row):
+                    continue
+                tokens = required_tokens
+                if mutant_id.startswith("M_BOUNDARY_INVERT"):
+                    tokens = (*tokens, "429", "locked", "het han", "khoa tai khoan")
+                detected = (
+                    any(token in oracle for token in tokens)
+                    if tokens else len(oracle) >= 15 or bool(re.search(r"\b[1-5]\d\d\b", oracle))
                 )
             else:
-                is_killed = any(any(tok in r["blob"] for tok in required_tokens) for r in matching_rows)
-        else:
-            field_key = required_tokens[0]
-            aliases = _field_aliases(field_key)
-            is_killed = any(
-                any(a.lower() in r["blob"] for a in aliases if len(a) >= 3)
-                and any(tok in r["blob"] for tok in (*_NEG_BOUNDARY_TOKENS, *_LOCKOUT_TOKENS, *_RBAC_TOKENS))
-                for r in rows
-            )
-
-        if is_killed:
-            killed += 1
+                aliases = _field_aliases(required_tokens[0])
+                detected = (
+                    any(alias.lower() in row["blob"] for alias in aliases if len(alias) >= 3)
+                    and any(token in oracle for token in (*_NEG_BOUNDARY_TOKENS, *_LOCKOUT_TOKENS, *_RBAC_TOKENS))
+                )
+            if detected:
+                witnesses.append(row["tc_id"])
+        if witnesses:
+            evidence[mutant_id] = tuple(dict.fromkeys(witnesses))
         else:
             survived.append(mutant_id)
 
+    killed = len(evidence)
     kill_score = round((killed / total) * 100.0, 2) if total > 0 else 0.0
     passed = total > 0 and kill_score >= float(threshold)
 
@@ -660,6 +668,7 @@ def _execute_spec_mutation_audit(
         "killed": killed,
         "survived": len(survived),
         "survived_mutants": survived,
+        "kill_evidence": evidence,
         "targets_evaluated": [inv.spec_path] if inv.spec_path else [],
     }
     if milestone_id:
@@ -689,6 +698,7 @@ def _execute_spec_mutation_audit(
         passed=passed,
         survived_mutants=tuple(survived),
         receipt_hmac=sig,
+        kill_evidence=evidence,
     )
 
 
