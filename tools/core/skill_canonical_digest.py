@@ -53,6 +53,7 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 import os
 import json
 import hashlib
+from pathlib import Path
 from typing import Tuple, List, Dict, Any
 
 # Files and directories excluded from canonical hash calculation
@@ -81,7 +82,7 @@ EXCLUDED_DIRNAMES = frozenset({
     ".hg",
 })
 
-TOTAL_REGISTERED_SKILLS = 57
+TOTAL_REGISTERED_SKILLS = 58
 
 
 def resolve_contained_skill_path(repo_root: str, skill_path: str) -> str:
@@ -253,12 +254,18 @@ def validate_lockfile_integrity(repo_root: str, enforce_content_hash: bool = Tru
             if s_hash.lower() != computed_hash.lower():
                 return False, f"Skill '{s_name}' content hash mismatch: expected {computed_hash}, found in lockfile {s_hash}"
 
+    disk_skills = {p.parent.name: p for p in Path(repo_root, "skills").glob("*/*/SKILL.md")}
+    if disk_skills.keys() != skills.keys():
+        return False, "Registered skill IDs differ between the lockfile and disk"
+    for skill_id, expected_file in disk_skills.items():
+        if Path(repo_root, skills[skill_id]["skillPath"]).resolve() != expected_file.resolve():
+            return False, f"Lockfile path belongs to a different skill: {skill_id}"
     return True, f"{len(skills)}/{TOTAL_REGISTERED_SKILLS} skills verified with valid paths & content SHA-256 hashes"
 
 
 def update_skills_lockfile(repo_root: str) -> Tuple[bool, str]:
     """
-    Recalculates canonical SHA-256 hashes for all 57 skills and writes to skills-lock.json & .skill-lock.json.
+    Stores the registered skill folder hashes in skills-lock.json.
     Ensures deterministic output: generating twice on the same tree produces byte-identical files.
     """
     canonical_lock = os.path.join(repo_root, "skills-lock.json")

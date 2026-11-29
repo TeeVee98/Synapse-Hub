@@ -6,7 +6,7 @@
 tests/test_skill_hash_lock.py — Regression & Content Integrity Tests for Canonical Skill Hashes
 ------------------------------------------------------------------------------------------------
 Comprehensive tests verifying the deterministic canonicalization contract:
-  1. All 53 registered skills in skills-lock.json match their live folder content SHA-256 hash.
+  1. All indexed skills in skills-lock.json match their live folder content SHA-256 hash.
   2. Byte-for-byte parity synchronization between skills-lock.json and .skill-lock.json.
   3. Fake 64-hex hash fails validation (format-only check is rejected).
   4. Single byte alteration in SKILL.md fails validation.
@@ -68,11 +68,13 @@ def _link_skills_into_td(td):
 class TestSkillHashLockIntegrity(unittest.TestCase):
     """Test suite for canonical skill folder digest computation and verification."""
 
-    def test_all_56_skills_match_canonical_hashes(self):
+    def test_all_indexed_skills_match_canonical_hashes(self):
         """Positive test: all skills in the repository must match their content SHA-256."""
         ok, msg = validate_lockfile_integrity(REPO_ROOT, enforce_content_hash=True)
         self.assertTrue(ok, f"Lockfile integrity verification failed: {msg}")
-        self.assertIn("57/57 skills verified with valid paths & content SHA-256 hashes", msg)
+        with open(os.path.join(REPO_ROOT, "skills_index.json"), encoding="utf-8") as index:
+            count = len(json.load(index)["skills"])
+        self.assertIn(f"{count}/{count} skills verified with valid paths & content SHA-256 hashes", msg)
 
     def test_lockfile_parity_synchronized(self):
         """Canonical skills-lock.json must exist and duplicate .skill-lock.json must be absent."""
@@ -339,8 +341,12 @@ class TestSkillHashLockIntegrity(unittest.TestCase):
         manifest_ids = {s["id"] for s in manifest_data.get("skills", [])}
         lock_ids = set(lock_data.get("skills", {}).keys())
 
-        self.assertEqual(len(manifest_ids), 57, f"Expected 57 manifest skills, got {len(manifest_ids)}")
-        self.assertEqual(len(lock_ids), 57, f"Expected 57 lock skills, got {len(lock_ids)}")
+        with open(os.path.join(REPO_ROOT, "skills_index.json"), encoding="utf-8") as index:
+            indexed = json.load(index)["skills"]
+        indexed_ids = {entry["id"] for entry in indexed}
+        self.assertEqual(len(indexed_ids), len(indexed), "Duplicate skill ID in index")
+        self.assertEqual(len(manifest_ids), len(manifest_data["skills"]), "Duplicate skill ID in manifest")
+        self.assertEqual(indexed_ids, manifest_ids)
         self.assertEqual(manifest_ids, lock_ids, "Manifest and lockfile must have identical skill ID sets")
 
 

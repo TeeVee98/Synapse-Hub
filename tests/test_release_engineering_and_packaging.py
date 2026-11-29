@@ -10,7 +10,7 @@ Acceptance verification for Task 7: Release Engineering, Distribution Parity,
 and Clean Onboarding:
   1. Build wheel & npm tarball, install into isolated temp envs outside checkout.
   2. Prove zero imports from source checkout when installed via pip wheel.
-  3. Verify resource parity across Python wheel and NPM tarball (56 skills, 14 rules, 9 subagents).
+  3. Verify resource parity across Python wheel and NPM tarball (58 skills, 15 rules, 9 subagents).
   4. Verify dynamic CLI command list generated from subparsers registry.
   5. Verify elimination of brittle static test/gate/command numbers.
   6. Verify CHANGELOG clearly separates [Unreleased] from published [4.1.4].
@@ -18,6 +18,7 @@ and Clean Onboarding:
 
 import json
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import sys
@@ -49,52 +50,20 @@ class TestReleaseEngineeringAndPackaging(unittest.TestCase):
     def setUpClass(cls):
         """Builds Python wheel and sdist distributions once for test class."""
         with FileLock(_WHEEL_LOCK, timeout=120.0):
-            cls.dist_dir = os.path.join(REPO_ROOT, "dist")
-            os.makedirs(cls.dist_dir, exist_ok=True)
-            existing_whls = [f for f in os.listdir(cls.dist_dir) if f.endswith(".whl") and f"synapse_hub-{CURRENT_VERSION}" in f]
-            existing_sdists = [f for f in os.listdir(cls.dist_dir) if f.endswith(".tar.gz") and f"synapse_hub-{CURRENT_VERSION}" in f]
-            if not (existing_whls and existing_sdists):
-                build_dir = os.path.join(REPO_ROOT, "build")
-                if os.path.exists(build_dir):
-                    shutil.rmtree(build_dir, ignore_errors=True)
-                for item in os.listdir(REPO_ROOT):
-                    if item.endswith(".egg-info") or item.startswith(("synapse_hub-", "synapse-hub-")):
-                        target = os.path.join(REPO_ROOT, item)
-                        if os.path.isdir(target):
-                            shutil.rmtree(target, ignore_errors=True)
-                # Build wheel and sdist using setuptools / build
-                cmd = [sys.executable, "-m", "build", "--wheel", "--sdist", "--no-isolation"]
-                res = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True)
-                if res.returncode != 0:
-                    raise RuntimeError(f"Distribution build failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
-                # Immediately clean up leftover build staging and egg-info from REPO_ROOT
-                for item in os.listdir(REPO_ROOT):
-                    if item.endswith(".egg-info") or item.startswith(("synapse_hub-", "synapse-hub-")):
-                        target = os.path.join(REPO_ROOT, item)
-                        if os.path.isdir(target):
-                            shutil.rmtree(target, ignore_errors=True)
-
-        whl_files = [
-            os.path.join(cls.dist_dir, f)
-            for f in os.listdir(cls.dist_dir)
-            if f.endswith(".whl") and f"synapse_hub-{CURRENT_VERSION}" in f
-        ]
-        if not whl_files:
-            whl_files = [os.path.join(cls.dist_dir, f) for f in os.listdir(cls.dist_dir) if f.endswith(".whl")]
-        if not whl_files:
-            raise FileNotFoundError(f"Built wheel not found in {cls.dist_dir}")
-        cls.wheel_path = sorted(whl_files, key=os.path.getmtime)[-1]
-
-        sdist_files = [
-            os.path.join(cls.dist_dir, f)
-            for f in os.listdir(cls.dist_dir)
-            if f.endswith(".tar.gz") and f"synapse_hub-{CURRENT_VERSION}" in f
-        ]
-        if not sdist_files:
-            sdist_files = [os.path.join(cls.dist_dir, f) for f in os.listdir(cls.dist_dir) if f.endswith(".tar.gz")]
-        if not sdist_files:
-            raise FileNotFoundError(f"Built sdist not found in {cls.dist_dir}")
-        cls.sdist_path = sorted(sdist_files, key=os.path.getmtime)[-1]
+            output = tempfile.TemporaryDirectory()
+            cls.addClassCleanup(output.cleanup)
+            build_dir = Path(REPO_ROOT, "build")
+            if build_dir.exists():
+                shutil.rmtree(build_dir)
+            cmd = [
+                sys.executable, "-m", "build", "--wheel", "--sdist",
+                "--no-isolation", "--outdir", output.name,
+            ]
+            res = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True)
+            if res.returncode:
+                raise RuntimeError(f"Distribution build failed:\n{res.stdout}\n{res.stderr}")
+            (cls.wheel_path,) = Path(output.name).glob(f"synapse_hub-{CURRENT_VERSION}-*.whl")
+            (cls.sdist_path,) = Path(output.name).glob(f"synapse_hub-{CURRENT_VERSION}.tar.gz")
 
     @classmethod
     def tearDownClass(cls):
@@ -106,7 +75,7 @@ class TestReleaseEngineeringAndPackaging(unittest.TestCase):
                     shutil.rmtree(target, ignore_errors=True)
 
     def test_wheel_contains_all_capabilities_and_zero_teamwork(self):
-        """Verifies wheel packages 56 skills, 14 rules, 9 subagents, and excludes teamwork scratch."""
+        """Verifies wheel packages 58 skills, 15 rules, 9 subagents, and excludes teamwork scratch."""
         with zipfile.ZipFile(self.wheel_path, "r") as z:
             names = z.namelist()
 
@@ -114,11 +83,13 @@ class TestReleaseEngineeringAndPackaging(unittest.TestCase):
             self.assertIn("skills_manifest.json", names, "skills_manifest.json missing from wheel")
             self.assertIn("AGENTS.md", names, "AGENTS.md missing from wheel")
 
-            # 2. 57 Domain Skills + 7 Workflow Skills (.agent/skills/) with SKILL.md
+            # 2. 58 Domain Skills + 7 Workflow Skills (.agent/skills/) with SKILL.md
             skills = [n for n in names if n.endswith("/SKILL.md") and "claude-ecosystem-repos" not in n]
             domain_skills = [n for n in skills if not n.startswith(".agent/skills/")]
             workflow_skills = [n for n in skills if n.startswith(".agent/skills/")]
-            self.assertEqual(len(domain_skills), 57, f"Expected 57 domain skills in wheel, found {len(domain_skills)}")
+            self.assertEqual(len(domain_skills), 58, f"Expected 58 domain skills in wheel, found {len(domain_skills)}")
+            with open(os.path.join(REPO_ROOT, "skills_index.json"), encoding="utf-8") as index:
+                self.assertEqual(set(domain_skills), {row["path"] for row in json.load(index)["skills"]})
             self.assertEqual(len(workflow_skills), 7, f"Expected 7 workflow skills in wheel, found {len(workflow_skills)}")
 
             # 3. 15 Core Rules
@@ -160,7 +131,7 @@ class TestReleaseEngineeringAndPackaging(unittest.TestCase):
             # 2. Test CLI entrypoint skills list
             s_res = subprocess.run([agent_qa_bin, "skills"], cwd=external_workdir, capture_output=True, text=True)
             self.assertEqual(s_res.returncode, 0)
-            self.assertIn("57", s_res.stdout)
+            self.assertRegex(s_res.stdout, r"(?m)^full\s+Complete Enterprise Hub\s+58\s")
 
             # 3. Test Python import in external process with strict source isolation check
             probe_script = f"""
@@ -181,7 +152,7 @@ assert os.path.isfile(os.path.join(repo_root, "skills_manifest.json")), f"Manife
 
 # Verify manifest discovery
 manifest = token_estimator._get_skills_manifest(repo_root)
-assert len(manifest) == 57, f"Expected 57 skills from manifest, got {{len(manifest)}}"
+assert len(manifest) == 58, f"Expected 58 skills from manifest, got {{len(manifest)}}"
 
 # Verify full routing & hydration in isolated venv
 route_result = rules_router.route_rules(os.getcwd(), task_type="api")
@@ -216,7 +187,7 @@ venv_site_packages = {repr(site_packages_hint)}
             self.assertIn("ISOLATED_INSTALL_VERIFIED_SUCCESS", probe_res.stdout)
 
     def test_sdist_contains_all_capabilities_and_zero_teamwork(self):
-        """Verifies sdist tarball packages 56 skills, 14 rules, 9 subagents, and excludes teamwork scratch and pycache."""
+        """Verifies sdist tarball packages 58 skills, 15 rules, 9 subagents, and excludes teamwork scratch and pycache."""
         import tarfile
         with tarfile.open(self.sdist_path, "r:gz") as t:
             names = t.getnames()
@@ -228,11 +199,13 @@ venv_site_packages = {repr(site_packages_hint)}
             self.assertIn("skills_manifest.json", stripped, "skills_manifest.json missing from sdist")
             self.assertIn("AGENTS.md", stripped, "AGENTS.md missing from sdist")
 
-            # 2. 57 Domain Skills + 7 Workflow Skills (.agent/skills/) with SKILL.md
+            # 2. 58 Domain Skills + 7 Workflow Skills (.agent/skills/) with SKILL.md
             skills = [n for n in stripped if n.endswith("/SKILL.md") and not any(x in n for x in ("claude-ecosystem-repos", "examples/"))]
             domain_skills = [n for n in skills if not n.startswith(".agent/skills/")]
             workflow_skills = [n for n in skills if n.startswith(".agent/skills/")]
-            self.assertEqual(len(domain_skills), 57, f"Expected 57 domain skills in sdist, found {len(domain_skills)}")
+            self.assertEqual(len(domain_skills), 58, f"Expected 58 domain skills in sdist, found {len(domain_skills)}")
+            with open(os.path.join(REPO_ROOT, "skills_index.json"), encoding="utf-8") as index:
+                self.assertEqual(set(domain_skills), {row["path"] for row in json.load(index)["skills"]})
             self.assertEqual(len(workflow_skills), 7, f"Expected 7 workflow skills in sdist, found {len(workflow_skills)}")
 
             # 3. 15 Core Rules
@@ -276,7 +249,7 @@ venv_site_packages = {repr(site_packages_hint)}
             # 2. Test CLI entrypoint skills list
             s_res = subprocess.run([agent_qa_bin, "skills"], cwd=external_workdir, capture_output=True, text=True)
             self.assertEqual(s_res.returncode, 0)
-            self.assertIn("57", s_res.stdout)
+            self.assertRegex(s_res.stdout, r"(?m)^full\s+Complete Enterprise Hub\s+58\s")
 
             # 3. Test Python import in external process with strict source isolation check
             probe_script = f"""
@@ -297,7 +270,7 @@ assert os.path.isfile(os.path.join(repo_root, "skills_manifest.json")), f"Manife
 
 # Verify manifest discovery
 manifest = token_estimator._get_skills_manifest(repo_root)
-assert len(manifest) == 57, f"Expected 57 skills from manifest, got {{len(manifest)}}"
+assert len(manifest) == 58, f"Expected 58 skills from manifest, got {{len(manifest)}}"
 
 # Verify full routing & hydration in isolated venv
 route_result = rules_router.route_rules(os.getcwd(), task_type="api")
@@ -356,7 +329,7 @@ venv_site_packages = {repr(site_packages_hint)}
             version_res = subprocess.run([node_bin, "bin/agent-qa.js", "version"], cwd=pkg_root, capture_output=True, text=True)
             self.assertEqual(version_res.returncode, 0, f"agent-qa.js version failed: {version_res.stderr}")
             self.assertIn(CURRENT_VERSION, version_res.stdout)
-            self.assertIn("57 Standardized Skills", version_res.stdout)
+            self.assertIn("58 Standardized Skills", version_res.stdout)
 
             # 2. Verify skills & rules present
             has_legacy = os.path.isdir(os.path.join(pkg_root, ".agents", "skills"))
@@ -404,10 +377,10 @@ venv_site_packages = {repr(site_packages_hint)}
         self.assertNotIn("58+", i18n.MESSAGES["en"]["tip_all"])
         self.assertNotIn("58+", i18n.MESSAGES["vi"]["tip_all"])
 
-        # 2. welcome_page fallback totalSkills must match current manifest (57)
+        # 2. welcome_page totalSkills must match current manifest (58)
         from tools.contrib import welcome_page
         meta = welcome_page.get_hub_metadata()
-        self.assertEqual(meta["totalSkills"], 57)
+        self.assertEqual(meta["totalSkills"], 58)
 
         # 3. README.md & README.en.md badges should not contain hardcoded 1001+ tests
         for fname in ("README.md", "README.en.md"):

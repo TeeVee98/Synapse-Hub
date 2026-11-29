@@ -28,7 +28,7 @@ policies:
 - Do NOT accept claims of correctness without terminal execution output and exit code 0.
 - Do NOT relax assertions or disable test cases to achieve passing status.
 - **Sibling Skill Boundaries:**
-  - `verification-before-completion` is the single canonical owner of Claim -> Evidence verdict rules (including dynamic gate counts and zero-test-collection rejection); `antigravity-test-sentinel` is the Antigravity host status-header adapter formatting those verified receipts.
+  - `verification-before-completion` is the single canonical owner of Claim -> Evidence verdict rules (including dynamic gate counts and zero-test-collection rejection).
 
 ---
 
@@ -117,7 +117,6 @@ Applies to exact phrases, paraphrases, synonyms, and any communication implying 
 
 | Sibling | Owns | Hand-off |
 |---|---|---|
-| `antigravity-test-sentinel` | Antigravity host status-header adapter & completion lock | Delegates all verdict semantics here; formats live `{tier, selected_gates, executed_gates, passed_gates, failed_gates, skipped_gates}` counts from runner receipts |
 | `test-driven-development` | RED-GREEN-REFACTOR cycle | GREEN verification output feeds the evidence quoted here |
 | `systematic-debugging` | Root-cause investigation | Phase 4 fix verification uses this protocol for its "fixed" claim |
 
@@ -126,13 +125,30 @@ Applies to exact phrases, paraphrases, synonyms, and any communication implying 
 - `python3 tools/core/verify_all.py --mode hub [--tier fast|impact]` — tier-aware quality-gate acceptance runner returning live selected/executed/passed/failed/skipped gate counts.
 - `python3 tools/lint/infer_linter.py` — fake-pass scan required before any "tests are honest" claim.
 - [Evidence log example (`evidence_log_example.md`)](examples/evidence_log_example.md): claim/evidence pairing for a swarm task closure.
-- [Antigravity Sentinel host adapter (`antigravity-test-sentinel`)](../antigravity-test-sentinel/SKILL.md): host status header rendering from live verification receipts.
 
 ### Attribution
 
 Adapted from **superpowers** skill `verification-before-completion` (https://github.com/obra/superpowers) — MIT License, Copyright (c) 2025 Jesse Vincent. The Iron Law, gate function, claim-evidence matrix, and rationalization table are re-scoped for enterprise QA automation in Synapse Hub; wording, structure, and hub tooling modified.
 
 ---
+
+### Host completion status
+
+Populate the host header exclusively from the observed receipt fields:
+
+   <!-- classification: illustrative -->
+   ```text
+   > SENTINEL STATUS: VERIFIED (Exit Code: 0 | Tier: impact | Executed: 8/8 selected | Passed: 7 | Failed: 0 | Skipped/N-A: 1 [katalon-not-applicable])
+   ```
+
+   If `failed_gates > 0`, `executed_gates == 0`, or the test suite collected `0` tests, emit a **LOCKED** header instead and route to `systematic-debugging` / `failure-autopsy-and-healing`:
+
+   <!-- classification: illustrative -->
+   ```text
+   > SENTINEL STATUS: LOCKED (Exit Code: 1 | Tier: impact | Executed: 8/8 selected | Passed: 6 | Failed: 1 | Skipped/N-A: 1)
+   ```
+
+Use the [sprint walkthrough](examples/sprint_dod_enforcement.md) and [gate policy](examples/dod_gate_policy.json) to interpret the live receipt.
 
 ## 4. Verification Points & DoD
 

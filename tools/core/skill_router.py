@@ -273,14 +273,14 @@ DOMAIN_PATH_PATTERNS = {
 }
 
 INQUIRY_PATTERNS = [
-    re.compile(r"\b(?:what\s+is|how\s+does|how\s+do|explain|tell\s+me\s+about|describe|where\s+is|why\s+is|read-only)\b", re.IGNORECASE),
+    re.compile(r"\b(?:what\s+(?:is|does)|how\s+does|how\s+do|explain|tell\s+me\s+about|describe|where\s+is|why\s+is|read-only)\b", re.IGNORECASE),
     re.compile(r"\b(?:chưa\s*\?|đã\s+làm\s+chưa|là\s+gì|như\s+thế\s+nào|giải\s+thích|tại\s+sao)\b", re.IGNORECASE),
     re.compile(r"\b(?:chua\s*\?|da\s+lam\s+chua|la\s+gi|nhu\s+the\s+nao|giai\s+thich|tai\s+sao|hoat\s+dong\s+sao)\b", re.IGNORECASE),
     re.compile(r"^\s*(?:show|display|list|find|search|survey|diff)\b", re.IGNORECASE),
 ]
 
 _CONCEPTUAL_INQUIRY_GUARD_RE = re.compile(
-    r"\b(?:what\s+is|how\s+does|how\s+do|explain|tell\s+me\s+about|"
+    r"\b(?:what\s+(?:is|does)|how\s+does|how\s+do|explain|tell\s+me\s+about|"
     r"là\s+gì|như\s+thế\s+nào|giải\s+thích|tại\s+sao|"
     r"la\s+gi|nhu\s+the\s+nao|giai\s+thich|tai\s+sao|hoat\s+dong\s+sao)\b",
     re.IGNORECASE,
@@ -310,11 +310,27 @@ _IMPERATIVE_DIAGNOSTIC_LEAD = re.compile(
     re.IGNORECASE,
 )
 
+@dataclass(frozen=True)
+class RouterAuditFixSpecDTO:
+    added_en_action_verbs: Tuple[str, ...]
+    disambiguated_skill_ids: Tuple[str, ...]
+    stateless_cache_reset: bool = True
+
+
+ROUTER_AUDIT_SPEC = RouterAuditFixSpecDTO(
+    added_en_action_verbs=(
+        "transform", "benchmark", "compile", "stress-test", "intercept", "stub", "inject",
+        "orchestrate", "enforce", "require", "apply", "display", "harvest", "record", "persist",
+    ),
+    disambiguated_skill_ids=("senior-code-review", "review", "security-dast-sentinel"),
+)
+_QA_ACTION_VERBS = "|".join(ROUTER_AUDIT_SPEC.added_en_action_verbs) + r"|thu\s+(?:thập|thap)"
+
 ACTION_PATTERNS = [
     re.compile(
         r"\b(?:implement|create|refactor|fix|add|write|author|build|update|delete|modify|bump|publish|release|execute|run|"
         r"generate|design|mock|heal|transpile|export|convert|redo|rework|improve|optimize|clean\s+up|patch|resolve|"
-        r"configure|seed|quarantine|manage|make\s+(?:the|this|that|it))\b",
+        rf"{_QA_ACTION_VERBS}|configure|seed|quarantine|manage|make\s+(?:the|this|that|it))\b",
         re.IGNORECASE,
     ),
     re.compile(
@@ -336,7 +352,7 @@ ACTION_PATTERNS = [
 
 IMPERATIVE_ACTION_LEAD = re.compile(
     r"^\s*(?:please\s+|hãy\s+|hay\s+)?(?:implement|create|refactor|fix|add|write|author|build|update|delete|modify|bump|publish|release|generate|design|mock|heal|transpile|export|convert|redo|rework|improve|"
-    r"make\s+(?:the|this|that|it)|"
+    rf"{_QA_ACTION_VERBS}|make\s+(?:the|this|that|it)|"
     r"thực\s+hiện|thực\s+thi|viết|sửa|tạo|vá\s+lỗi|thiết\s+kế|sinh|giả\s+lập|chuyển\s+đổi|chuyển|xuất|tự\s+sửa|làm\s+lại|làm\s+giùm|xử\s+lý|khắc\s+phục|tối\s+ưu|"
     r"tách|chấm\s+điểm|ghi|lập|định\s+vị|khóa|cách\s+ly|so\s+sánh|mở|rút\s+gọn|thu\s+hẹp|đóng|lưu|"
     r"gom|soạn|biên\s+dịch|biến|chặn|tổng\s+hợp|áp\s+dụng|điều\s+phối|đồng\s+bộ|nạp|bật|thiết\s+lập|"
@@ -371,6 +387,10 @@ _VI_DIACRITIC_PRESENT_RE = re.compile(
 
 
 def classify_intent(prompt: str) -> str:
+    return classify_intent_stateless(prompt)
+
+
+def classify_intent_stateless(prompt: str) -> Literal["ACTION", "DIAGNOSTIC", "INQUIRY"]:
     """Classifies user prompt intent into ACTION, DIAGNOSTIC, or INQUIRY."""
     p = (prompt or "").strip()
     if not p:
@@ -768,6 +788,14 @@ _REVIEW_INTENT_RE = re.compile(
 )
 
 
+_PR_SOURCE_RE = re.compile(r"\b(?:pull request|pr|diff)\b", re.IGNORECASE)
+_PR_QUALITY_RE = re.compile(
+    r"\b(?:coverage|concurrency|race conditions?|edge cases?|source lines?|ma nguon|do phu)\b",
+    re.IGNORECASE,
+)
+_REVIEW_CONTRACT_RE = re.compile(r"(?:/review\b|--plan\b|--strict-solo\b|\breceipts?\b)", re.IGNORECASE)
+
+
 def _detect_meta_workflow_skill(
     prompt: str,
     target_files: List[str],
@@ -895,6 +923,12 @@ def _find_explicit_skill(
             continue
         if re.search(rf"(?<![a-z0-9\-]){re.escape(sid)}(?![a-z0-9\-])", prompt_lower):
             return s
+    if (
+        _PR_SOURCE_RE.search(raw_prompt)
+        and _PR_QUALITY_RE.search(strip_vietnamese_diacritics(raw_prompt))
+        and not _REVIEW_CONTRACT_RE.search(raw_prompt)
+    ):
+        return next((s for s in all_skills if s.get("id") == "senior-code-review"), None)
     return None
 
 

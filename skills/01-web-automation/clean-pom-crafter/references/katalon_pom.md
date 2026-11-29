@@ -150,5 +150,5 @@ assert outcomes.any { it.error?.contains("Conflict") || it.error?.contains("409"
 
 - [**Standard Clean POM Groovy Methods (`pom_patterns.groovy`)**](pom_patterns.groovy): Reusable enterprise methods for two-phase search, edit, delete with confirmation dialogs, and Angular change detection.
 - [**Standard Test Script Template (`../examples/standard_test_case.groovy`)**](../examples/standard_test_case.groovy): End-to-end 7-step test script demonstrating login, navigation, data preparation, creation, search, edit, and cleanup.
-- [**Katalon CLI Runner Skill**](../../../katalon/katalon-cli-runner/SKILL.md): Headless Katalon execution, process management, and JUnit report processing.
+- [**Katalon CLI Runner Skill**](../../katalon-cli-runner/SKILL.md): Headless Katalon execution, process management, and JUnit report processing.
 - **Groovy Script Validator (`tools/lint/validate_groovy_scripts.py`):** Pre-check Groovy syntax, brackets, and lonely backslashes before CI execution.

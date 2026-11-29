@@ -1850,8 +1850,11 @@ CATEGORY_TRANSLATIONS = {
 }
 
 SKILL_DESCRIPTIONS_VI: Dict[str, str] = {
+    "localization-and-i18n-qa": "Kiểm tra ngày, tiền tệ và bố cục giao diện theo từng ngôn ngữ.",
+    "ai-rag-and-llm-eval": "Đánh giá kết quả truy xuất và độ trung thực của câu trả lời theo nguồn.",
+    "graphql-and-grpc-testing": "Kiểm tra lỗi GraphQL, thời hạn gRPC và tính tương thích của protobuf.",
+    "observability-and-chaos-qa": "Đối chiếu trace, cảnh báo và thời gian phục hồi khi dịch vụ gián đoạn.",
     "agent-orchestration-multi-agent-optimize": "Điều phối, benchmark và phân bổ tải kiểm thử đa agent nhằm tối ưu thông lượng token.",
-    "antigravity-test-sentinel": "Chốt chặn kiểm định Verification-First: ngăn hoàn tất tác vụ khi test hoặc cổng chất lượng chưa đạt.",
     "api-network-mocking-interception": "Chặn bắt lưu lượng HTTP/GraphQL, giả lập route và tiêm lỗi chaos mạng.",
     "api-spec-to-e2e-matrix": "Tự động sinh ma trận kiểm thử tích cực, biên và tiêu cực từ đặc tả OpenAPI.",
     "architecture-decision-records": "Ghi nhận, chuẩn hóa và duy trì các bản ghi quyết định kiến trúc kỹ thuật (ADR).",
@@ -1878,7 +1881,6 @@ SKILL_DESCRIPTIONS_VI: Dict[str, str] = {
     "security-dast-sentinel": "Kiểm tra bảo mật động: OWASP Top 10, tiêu đề an ninh, IDOR và chống rò rỉ token nhạy cảm.",
     "skillspector-security-guard": "Kiểm toán kỹ năng AI và cấu hình MCP theo 71 vector lỗ hổng lấy cảm hứng từ NVIDIA SkillSpector.",
     "self-healing-locator": "Tự phục hồi locator bằng so sánh ngữ nghĩa AOM theo phân cấp Role, Label và TestId.",
-    "surgical-coding-principles": "Tuân thủ 4 nguyên tắc phẫu thuật code: Tư duy trước khi viết, Đơn giản trước, Thay đổi tối thiểu, Đúng mục tiêu.",
     "synthetic-test-data-generator": "Tạo dữ liệu kiểm thử giả định chuẩn biên, đảm bảo tính duy nhất và không gây trùng lặp DB.",
     "systematic-debugging": "Điều tra nguyên nhân gốc rễ qua 4 pha kỷ luật trước khi đề xuất bất kỳ bản vá nào cho lỗi.",
     "test-driven-development": "Thực thi chu trình RED-GREEN-REFACTOR: không viết code khi chưa có bài test thất bại được chứng thực.",
@@ -1892,7 +1894,6 @@ SKILL_DESCRIPTIONS_VI: Dict[str, str] = {
     "senior-code-review": "Đánh giá mã nguồn theo 6 trụ cột (lỗi logic, bảo mật, đồng thời, độ phủ test, hiệu năng và rác).",
     "repo-quality-audit": "Kiểm toán chất lượng toàn diện kho mã nguồn: bắt lỗi, bảo mật, điểm nghẽn và mã thừa thải.",
     "technical-debt-harvester": "Gom toàn bộ chú thích shortcut: trong code thành sổ cái theo dõi nợ kỹ thuật doanh nghiệp.",
-    "lean-impact-scoreboard": "Hiển thị bảng điểm định lượng: tỷ lệ giảm mã thừa, tiết kiệm token và độ nghiêm ngặt assert.",
     "agentless-qa-repair": "Sửa chữa test hỏng và Page Class theo luồng 3 pha Agentless: định vị, sinh bản vá và xác thực diff tối thiểu.",
     "qa-aci-interface": "Giao diện Agent-Computer Interface an toàn giúp kiểm tra code 40-50 dòng, sửa phẫu thuật và nén test.",
     "qa-memory-os": "Hệ điều hành bộ nhớ 3 tầng cho kiểm thử: Bộ nhớ lõi, Nhật ký bước chạy và Kho ngữ nghĩa lâu dài.",
@@ -1904,6 +1905,11 @@ SKILL_DESCRIPTIONS_VI: Dict[str, str] = {
     "review-spec": "Thử tải đặc tả yêu cầu, User Story và file feature theo mô hình Elephant-Goldfish bắt lỗi mơ hồ trước khi code.",
     "mobile-appium-som": "Chuẩn Screen Object Model (SOM) và tự động hóa ứng dụng di động iOS/Android với Appium.",
 }
+
+
+def _skill_descriptions(skill: Dict[str, Any]) -> tuple[str, str]:
+    english = skill.get("summary") or skill.get("description", "Enterprise QA skill")
+    return english, SKILL_DESCRIPTIONS_VI.get(skill.get("id", ""), english)
 
 
 def _build_hub_skills_table(skills: List[Dict[str, Any]], default_lang: str = "vi") -> str:
@@ -1918,8 +1924,7 @@ def _build_hub_skills_table(skills: List[Dict[str, Any]], default_lang: str = "v
         cat_initial = cat_vi if default_lang == "vi" else cat_en
 
         sver = s.get("version", "1.0.0")
-        desc_en = s.get("summary") or s.get("description", "Enterprise QA skill")
-        desc_vi = SKILL_DESCRIPTIONS_VI.get(sid, desc_en)
+        desc_en, desc_vi = _skill_descriptions(s)
         desc_initial = desc_vi if default_lang == "vi" else desc_en
 
         skills_rows_html.append(f"""
@@ -2095,12 +2100,11 @@ def _build_hub_translations(
     _inject_gate_translations(translations_vi, translations_en, gates)
     if skills:
         for i, s in enumerate(skills):
-            sid = s.get("id", "")
             raw_cat = s.get("category", "general")
             translations_vi[f"sk_{i}_cat"] = CATEGORY_TRANSLATIONS["vi"].get(raw_cat, raw_cat.replace("_", " ").title())
             translations_en[f"sk_{i}_cat"] = CATEGORY_TRANSLATIONS["en"].get(raw_cat, raw_cat.replace("_", " ").title())
-            desc_en = s.get("summary") or s.get("description", "Enterprise QA skill")
-            translations_vi[f"sk_{i}_desc"] = SKILL_DESCRIPTIONS_VI.get(sid, desc_en)
+            desc_en, desc_vi = _skill_descriptions(s)
+            translations_vi[f"sk_{i}_desc"] = desc_vi
             translations_en[f"sk_{i}_desc"] = desc_en
     return translations_vi, translations_en
 

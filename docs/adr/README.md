@@ -43,6 +43,7 @@
 | [ADR-0040-wave4-observed-skill-usage.md](./ADR-0040-wave4-observed-skill-usage.md) | Observed Skill Usage by Release Window | Accepted (DoD Certified) | 2026-11-29 |
 | [ADR-0041-seven-workflow-handoffs.md](./ADR-0041-seven-workflow-handoffs.md) | Evidence at the seven workflow handoffs | Accepted (DoD Certified) | 2026-11-29 |
 | [ADR-0042-seven-workflow-release-evidence.md](./ADR-0042-seven-workflow-release-evidence.md) | Release evidence for the seven workflows | Accepted (DoD Certified) | 2026-11-29 |
+| [ADR-0043-skill-ecosystem-audit-remediation.md](./ADR-0043-skill-ecosystem-audit-remediation.md) | Skill ecosystem audit remediation | Accepted (DoD Certified) | 2026-11-29 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*

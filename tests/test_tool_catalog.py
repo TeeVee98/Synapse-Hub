@@ -84,7 +84,7 @@ class TestToolCatalog(unittest.TestCase):
         with open(skills_idx_path, "r", encoding="utf-8") as f:
             skills_idx = json.load(f)
         skills_list = skills_idx.get("skills", [])
-        self.assertEqual(len(skills_list), 57, f"Expected 57 skills in skills_index.json, got {len(skills_list)}")
+        self.assertEqual(len(skills_list), 58, f"Expected 58 skills in skills_index.json, got {len(skills_list)}")
 
         combined_sz = tool_sz + skills_sz
         # skills_index.json now embeds direct physical path + 100-char summaries to eliminate the 58.6 KB skills_manifest.json hop

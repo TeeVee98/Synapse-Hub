@@ -102,6 +102,8 @@ agent-qa ai-eval --query "..." --context "..." --answer "..." --gate-faithfulnes
 
 ---
 
+Apply the [RAG evaluation workflow](../ai-rag-and-llm-eval/SKILL.md) to held-out cases before promoting a tuned prompt.
+
 ## 4. Verification Points & DoD
 
 1. Offline `compile-module` emits `heuristic_screening_score` with `mutation_status: "UNMEASURED"` and `certification: "SCREENED_ONLY"`.

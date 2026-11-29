@@ -63,215 +63,485 @@
       "semantic_accuracy_score": 1.0,
       "semantic_drift_ratio": 0.0,
       "calibrated_at": "2026-11-29T19:32:15.725510"
+    },
+    {
+      "closure_id": "b5ad7510c8e750d928f1be6cd4fe28b5ac18fe4a53b2c224c2045ec06bdea319",
+      "accuracy_score": 1.0,
+      "drift_ratio": 0.0,
+      "semantic_accuracy_score": 0.5,
+      "semantic_drift_ratio": 0.5,
+      "calibrated_at": "2026-11-29T20:35:25.968713"
     }
   ],
   "plan_calibration": {
     "last_accuracy_score": 1.0,
     "last_drift_ratio": 0.0,
-    "semantic_accuracy_score": 1.0,
-    "semantic_drift_ratio": 0.0,
-    "composite_accuracy_score": 1.0,
-    "composite_drift_ratio": 0.0,
+    "semantic_accuracy_score": 0.5,
+    "semantic_drift_ratio": 0.5,
+    "composite_accuracy_score": 0.75,
+    "composite_drift_ratio": 0.25,
     "unplanned_files": [],
-    "drifted_symbols": [],
+    "drifted_symbols": [
+      "classify_intent_stateless (signature hash drift: planned d545a937, got 6d18099d)",
+      "verify_skill_ecosystem_closure (signature hash drift: planned 1e4e8789, got 027af1dd)",
+      "signatures"
+    ],
     "milestone_drift": {
       "M1": {
         "declared_files": [
-          "tools/design/dag_self_healer.py",
-          "tools/lint/plan_schema_sentinel.py",
-          "tests/test_plan_schema_sentinel.py"
+          "tools/core/skill_router.py",
+          "tests/test_skill_router_precision.py",
+          "tests/test_skill_router_vi_eval.py"
         ],
         "touched_files": [
-          "tools/design/dag_self_healer.py",
-          "tools/lint/plan_schema_sentinel.py",
-          "tests/test_plan_schema_sentinel.py"
+          "tools/core/skill_router.py",
+          "tests/test_skill_router_precision.py",
+          "tests/test_skill_router_vi_eval.py"
         ],
         "touched_ratio": 1.0
       },
-      "M10": {
+      "M2a": {
         "declared_files": [
-          "tools/orchestration/autogen_qa_broker.py",
-          "tools/orchestration/workflow_cli.py",
-          "tests/test_autogen_qa_broker.py"
+          "tools/core/skillspector.py",
+          "tests/test_skillspector.py"
         ],
         "touched_files": [
-          "tools/orchestration/autogen_qa_broker.py",
-          "tools/orchestration/workflow_cli.py",
-          "tests/test_autogen_qa_broker.py"
+          "tools/core/skillspector.py",
+          "tests/test_skillspector.py"
         ],
         "touched_ratio": 1.0
       },
-      "M11": {
+      "M2b": {
         "declared_files": [
-          "tools/orchestration/worktree_manager.py",
-          "tests/test_worktree_manager.py"
+          "tools/core/cli.py",
+          "docs/AGENT_ROLES.md",
+          "tests/test_cli_catalog_roles.py"
         ],
         "touched_files": [
-          "tools/orchestration/worktree_manager.py",
-          "tests/test_worktree_manager.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M12": {
-        "declared_files": [
-          "tools/core/gates/gate_02_portability.py",
-          "tests/gates/test_gate_02_portability.py"
-        ],
-        "touched_files": [
-          "tools/core/gates/gate_02_portability.py",
-          "tests/gates/test_gate_02_portability.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M13": {
-        "declared_files": [
-          "tools/perf/benchmark_perf_runner.py",
-          "tools/core/gates/gate_10_perf_sla.py",
-          "tests/gates/test_gate_10_perf_sla.py"
-        ],
-        "touched_files": [
-          "tools/perf/benchmark_perf_runner.py",
-          "tools/core/gates/gate_10_perf_sla.py",
-          "tests/gates/test_gate_10_perf_sla.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M14": {
-        "declared_files": [
-          "tools/orchestration/workflow_cli.py",
-          "tools/design/plan_harvester.py",
-          "tests/test_workflow_cli_commands.py"
-        ],
-        "touched_files": [
-          "tools/orchestration/workflow_cli.py",
-          "tools/design/plan_harvester.py",
-          "tests/test_workflow_cli_commands.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M15": {
-        "declared_files": [
-          ".github/workflows/ci_quality_gates.yml",
-          "tests/test_workflow_release_acceptance.py",
-          "tools/design/super_plan_engine.py"
-        ],
-        "touched_files": [
-          ".github/workflows/ci_quality_gates.yml",
-          "tests/test_workflow_release_acceptance.py",
-          "tools/design/super_plan_engine.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M16": {
-        "declared_files": [
-          "docs/adr/ADR-0042-seven-workflow-release-evidence.md",
-          "docs/adr/README.md",
-          "tests/test_workflow_lifecycle_commands.py"
-        ],
-        "touched_files": [
-          "docs/adr/ADR-0042-seven-workflow-release-evidence.md",
-          "docs/adr/README.md",
-          "tests/test_workflow_lifecycle_commands.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M2": {
-        "declared_files": [
-          "tools/design/super_plan_engine.py",
-          "tools/design/dag_self_healer.py",
-          "tests/test_super_plan_solo_review_hardening.py"
-        ],
-        "touched_files": [
-          "tools/design/super_plan_engine.py",
-          "tools/design/dag_self_healer.py",
-          "tests/test_super_plan_solo_review_hardening.py"
+          "tools/core/cli.py",
+          "docs/AGENT_ROLES.md",
+          "tests/test_cli_catalog_roles.py"
         ],
         "touched_ratio": 1.0
       },
       "M3": {
         "declared_files": [
-          "tools/orchestration/plan_dag_bridge.py",
-          "tests/test_plan_dag_solo_bridge.py"
+          "skills/01-web-automation/clean-pom-crafter/references/katalon_pom.md",
+          "skills/06-healing-and-resilience/failure-autopsy-and-healing/SKILL.md",
+          "skills/08-code-quality/repo-quality-audit/examples/sample_audit_walkthrough.md"
         ],
         "touched_files": [
-          "tools/orchestration/plan_dag_bridge.py",
-          "tests/test_plan_dag_solo_bridge.py"
+          "skills/01-web-automation/clean-pom-crafter/references/katalon_pom.md",
+          "skills/06-healing-and-resilience/failure-autopsy-and-healing/SKILL.md",
+          "skills/08-code-quality/repo-quality-audit/examples/sample_audit_walkthrough.md"
         ],
         "touched_ratio": 1.0
       },
       "M4": {
         "declared_files": [
-          "tools/orchestration/senior_code_review.py",
-          "tests/test_senior_code_review.py"
+          ".agent/skills/solo/SKILL.md",
+          "skills/08-code-quality/repo-quality-audit/SKILL.md",
+          "skills/02-test-design/architecture-decision-records/SKILL.md"
         ],
         "touched_files": [
-          "tools/orchestration/senior_code_review.py",
-          "tests/test_senior_code_review.py"
+          ".agent/skills/solo/SKILL.md",
+          "skills/08-code-quality/repo-quality-audit/SKILL.md",
+          "skills/02-test-design/architecture-decision-records/SKILL.md"
         ],
         "touched_ratio": 1.0
       },
       "M5": {
         "declared_files": [
-          "tools/orchestration/senior_code_review.py",
-          "tools/orchestration/plan_review_auditor.py",
-          "tests/test_review_plan_solo_reconciliation.py"
+          "skills/10-agent-orchestration/persistent-planning-files/examples/task_plan_example.md",
+          "package.json",
+          ".agent/skills/teamwork/SKILL.md"
         ],
         "touched_files": [
-          "tools/orchestration/senior_code_review.py",
-          "tests/test_review_plan_solo_reconciliation.py"
+          "skills/10-agent-orchestration/persistent-planning-files/examples/task_plan_example.md",
+          "package.json",
+          ".agent/skills/teamwork/SKILL.md"
         ],
-        "touched_ratio": 0.667
+        "touched_ratio": 1.0
       },
       "M6": {
         "declared_files": [
-          "tools/orchestration/workflow_cli.py",
-          "tools/lint/flaky_detector.py",
-          "tests/test_workflow_cli_commands.py"
+          ".agent/skills/review/SKILL.md",
+          ".agent/skills/super-plan/SKILL.md",
+          "skills-lock.json"
         ],
         "touched_files": [
-          "tools/orchestration/workflow_cli.py",
-          "tools/lint/flaky_detector.py",
-          "tests/test_workflow_cli_commands.py"
+          ".agent/skills/review/SKILL.md",
+          ".agent/skills/super-plan/SKILL.md",
+          "skills-lock.json"
         ],
         "touched_ratio": 1.0
       },
       "M7": {
         "declared_files": [
-          "tools/manual/manual_pipeline_adapter.py",
-          "tests/test_manual_pipeline_adapter.py"
+          "skills/03-api-and-contracts/api-network-mocking-interception/SKILL.md",
+          "skills/03-api-and-contracts/consumer-driven-contract-testing/SKILL.md",
+          "skills/06-healing-and-resilience/visual-regression-sentinel/SKILL.md"
         ],
         "touched_files": [
-          "tools/manual/manual_pipeline_adapter.py",
-          "tests/test_manual_pipeline_adapter.py"
+          "skills/03-api-and-contracts/api-network-mocking-interception/SKILL.md",
+          "skills/03-api-and-contracts/consumer-driven-contract-testing/SKILL.md",
+          "skills/06-healing-and-resilience/visual-regression-sentinel/SKILL.md"
         ],
         "touched_ratio": 1.0
       },
       "M8": {
         "declared_files": [
-          "tools/manual/manual_pipeline_adapter.py",
-          "tests/test_manual_pipeline_adapter.py"
+          "skills/01-web-automation/auth-session-and-cookie-manager/SKILL.md",
+          "skills/04-performance-and-load/web-vitals-and-performance-profiler/SKILL.md",
+          "skills/06-healing-and-resilience/self-healing-locator/SKILL.md"
         ],
         "touched_files": [
-          "tools/manual/manual_pipeline_adapter.py",
-          "tests/test_manual_pipeline_adapter.py"
+          "skills/01-web-automation/auth-session-and-cookie-manager/SKILL.md",
+          "skills/04-performance-and-load/web-vitals-and-performance-profiler/SKILL.md",
+          "skills/06-healing-and-resilience/self-healing-locator/SKILL.md"
         ],
         "touched_ratio": 1.0
       },
       "M9": {
         "declared_files": [
-          "tools/orchestration/workflow_cli.py",
-          "tools/orchestration/autogen_qa_broker.py",
-          "tests/test_workflow_cli_commands.py"
+          "skills/03-api-and-contracts/api-spec-to-e2e-matrix/SKILL.md",
+          "skills/01-web-automation/mobile-appium-som/SKILL.md",
+          "skills/01-web-automation/mobile-maestro-detox-patterns/SKILL.md"
         ],
         "touched_files": [
-          "tools/orchestration/workflow_cli.py",
-          "tools/orchestration/autogen_qa_broker.py",
-          "tests/test_workflow_cli_commands.py"
+          "skills/03-api-and-contracts/api-spec-to-e2e-matrix/SKILL.md",
+          "skills/01-web-automation/mobile-appium-som/SKILL.md",
+          "skills/01-web-automation/mobile-maestro-detox-patterns/SKILL.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M10": {
+        "declared_files": [
+          "skills/06-healing-and-resilience/test-driven-development/SKILL.md",
+          "skills/01-web-automation/e2e-testing-patterns/SKILL.md",
+          "skills/01-web-automation/katalon-cli-runner/SKILL.md"
+        ],
+        "touched_files": [
+          "skills/06-healing-and-resilience/test-driven-development/SKILL.md",
+          "skills/01-web-automation/e2e-testing-patterns/SKILL.md",
+          "skills/01-web-automation/katalon-cli-runner/SKILL.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M11": {
+        "declared_files": [
+          "skills/06-healing-and-resilience/flaky-test-sentinel-and-quarantine/SKILL.md",
+          "skills/02-test-design/tot-exploratory-testing/SKILL.md",
+          "skills/09-ci-and-devops/github-actions-templates/SKILL.md"
+        ],
+        "touched_files": [
+          "skills/06-healing-and-resilience/flaky-test-sentinel-and-quarantine/SKILL.md",
+          "skills/02-test-design/tot-exploratory-testing/SKILL.md",
+          "skills/09-ci-and-devops/github-actions-templates/SKILL.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M12": {
+        "declared_files": [
+          "skills/09-ci-and-devops/gitlab-ci-templates/SKILL.md",
+          "skills/09-ci-and-devops/jenkins-pipeline-templates/SKILL.md"
+        ],
+        "touched_files": [
+          "skills/09-ci-and-devops/gitlab-ci-templates/SKILL.md",
+          "skills/09-ci-and-devops/jenkins-pipeline-templates/SKILL.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M13": {
+        "declared_files": [
+          "skills/01-web-automation/lam-script-generator/SKILL.md",
+          "skills/01-web-automation/playwright-webapp-testing/SKILL.md",
+          "skills/06-healing-and-resilience/agentless-qa-repair/SKILL.md"
+        ],
+        "touched_files": [
+          "skills/01-web-automation/lam-script-generator/SKILL.md",
+          "skills/01-web-automation/playwright-webapp-testing/SKILL.md",
+          "skills/06-healing-and-resilience/agentless-qa-repair/SKILL.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M14": {
+        "declared_files": [
+          "skills/08-code-quality/lean-code-ladder/examples/surgical_vs_scope_creep.md",
+          "skills/08-code-quality/lean-code-ladder/SKILL.md",
+          "skills/08-code-quality/code-refactoring-refactor-clean/SKILL.md"
+        ],
+        "touched_files": [
+          "skills/08-code-quality/lean-code-ladder/examples/surgical_vs_scope_creep.md",
+          "skills/08-code-quality/lean-code-ladder/SKILL.md",
+          "skills/08-code-quality/code-refactoring-refactor-clean/SKILL.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M15": {
+        "declared_files": [
+          "skills/06-healing-and-resilience/verification-before-completion/examples/sprint_dod_enforcement.md",
+          "skills/06-healing-and-resilience/verification-before-completion/examples/dod_gate_policy.json",
+          "skills/06-healing-and-resilience/verification-before-completion/SKILL.md"
+        ],
+        "touched_files": [
+          "skills/06-healing-and-resilience/verification-before-completion/examples/sprint_dod_enforcement.md",
+          "skills/06-healing-and-resilience/verification-before-completion/examples/dod_gate_policy.json",
+          "skills/06-healing-and-resilience/verification-before-completion/SKILL.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M16": {
+        "declared_files": [
+          "docs/BENCHMARK_GAIN.md",
+          "skills/01-web-automation/web-agent-gym-benchmarking/SKILL.md",
+          "skills/10-agent-orchestration/persistent-planning-files/SKILL.md"
+        ],
+        "touched_files": [
+          "docs/BENCHMARK_GAIN.md",
+          "skills/01-web-automation/web-agent-gym-benchmarking/SKILL.md",
+          "skills/10-agent-orchestration/persistent-planning-files/SKILL.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M17": {
+        "declared_files": [
+          "skills/08-code-quality/surgical-coding-principles/SKILL.md",
+          "skills/08-code-quality/surgical-coding-principles/examples/surgical_vs_scope_creep.md"
+        ],
+        "touched_files": [
+          "skills/08-code-quality/surgical-coding-principles/SKILL.md"
+        ],
+        "touched_ratio": 0.5
+      },
+      "M18": {
+        "declared_files": [
+          "skills/06-healing-and-resilience/antigravity-test-sentinel/SKILL.md",
+          "skills/06-healing-and-resilience/antigravity-test-sentinel/examples/sprint_dod_enforcement.md",
+          "skills/06-healing-and-resilience/antigravity-test-sentinel/examples/dod_gate_policy.json"
+        ],
+        "touched_files": [
+          "skills/06-healing-and-resilience/antigravity-test-sentinel/SKILL.md"
+        ],
+        "touched_ratio": 0.333
+      },
+      "M19": {
+        "declared_files": [
+          "skills/08-code-quality/lean-impact-scoreboard/SKILL.md",
+          "skills/08-code-quality/lean-impact-scoreboard/examples/sample_benchmark_gain.md",
+          "skills/08-code-quality/lean-impact-scoreboard/examples/sample_scoreboard.md"
+        ],
+        "touched_files": [
+          "skills/08-code-quality/lean-impact-scoreboard/SKILL.md",
+          "skills/08-code-quality/lean-impact-scoreboard/examples/sample_benchmark_gain.md"
+        ],
+        "touched_ratio": 0.667
+      },
+      "M20a": {
+        "declared_files": [
+          "skills/04-performance-and-load/observability-and-chaos-qa/SKILL.md",
+          "skills/04-performance-and-load/observability-and-chaos-qa/examples/worked_case.md"
+        ],
+        "touched_files": [
+          "skills/04-performance-and-load/observability-and-chaos-qa/SKILL.md",
+          "skills/04-performance-and-load/observability-and-chaos-qa/examples/worked_case.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M20b": {
+        "declared_files": [
+          "skills/11-ai-and-prompting/ai-rag-and-llm-eval/SKILL.md",
+          "skills/11-ai-and-prompting/ai-rag-and-llm-eval/examples/worked_case.md",
+          "skills/11-ai-and-prompting/mipro-prompt-compiler/SKILL.md"
+        ],
+        "touched_files": [
+          "skills/11-ai-and-prompting/ai-rag-and-llm-eval/SKILL.md",
+          "skills/11-ai-and-prompting/ai-rag-and-llm-eval/examples/worked_case.md",
+          "skills/11-ai-and-prompting/mipro-prompt-compiler/SKILL.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M21a": {
+        "declared_files": [
+          "skills/07-data-and-state/localization-and-i18n-qa/SKILL.md",
+          "skills/07-data-and-state/localization-and-i18n-qa/examples/worked_case.md",
+          "skills/07-data-and-state/synthetic-test-data-generator/SKILL.md"
+        ],
+        "touched_files": [
+          "skills/07-data-and-state/localization-and-i18n-qa/SKILL.md",
+          "skills/07-data-and-state/localization-and-i18n-qa/examples/worked_case.md",
+          "skills/07-data-and-state/synthetic-test-data-generator/SKILL.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M21b": {
+        "declared_files": [
+          "skills/03-api-and-contracts/graphql-and-grpc-testing/SKILL.md",
+          "skills/03-api-and-contracts/graphql-and-grpc-testing/examples/worked_case.md"
+        ],
+        "touched_files": [
+          "skills/03-api-and-contracts/graphql-and-grpc-testing/SKILL.md",
+          "skills/03-api-and-contracts/graphql-and-grpc-testing/examples/worked_case.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M22": {
+        "declared_files": [
+          "skills_index.json",
+          "skills_manifest.json",
+          "tools/core/skill_utterances_registry.py"
+        ],
+        "touched_files": [
+          "skills_index.json",
+          "skills_manifest.json",
+          "tools/core/skill_utterances_registry.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M22b": {
+        "declared_files": [
+          "docs/ARCHITECTURE.md",
+          "docs/ARCHITECTURE.en.md"
+        ],
+        "touched_files": [
+          "docs/ARCHITECTURE.md",
+          "docs/ARCHITECTURE.en.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M22c": {
+        "declared_files": [
+          "README.md",
+          "README.en.md"
+        ],
+        "touched_files": [
+          "README.md",
+          "README.en.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M22d": {
+        "declared_files": [
+          "tools/core/skill_canonical_digest.py",
+          "tools/core/check_version_sync.py",
+          "tests/test_release_catalog_inventory.py"
+        ],
+        "touched_files": [
+          "tools/core/skill_canonical_digest.py",
+          "tools/core/check_version_sync.py",
+          "tests/test_release_catalog_inventory.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M23": {
+        "declared_files": [
+          "tools/contrib/dashboard_generator.py",
+          "skills-lock.json",
+          "tests/test_audit_skills_and_kv_sentinel.py"
+        ],
+        "touched_files": [
+          "tools/contrib/dashboard_generator.py",
+          "skills-lock.json",
+          "tests/test_audit_skills_and_kv_sentinel.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M24": {
+        "declared_files": [
+          "tests/test_wave3_skill_integrity.py",
+          "tests/test_hub_perfection_remediation.py",
+          "tests/test_audit_10_of_10_excellence.py"
+        ],
+        "touched_files": [
+          "tests/test_wave3_skill_integrity.py",
+          "tests/test_hub_perfection_remediation.py",
+          "tests/test_audit_10_of_10_excellence.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M24b": {
+        "declared_files": [
+          "tools/core/skill_utterances_registry.py",
+          "tests/test_skills_schema.py",
+          "tests/test_tool_catalog.py"
+        ],
+        "touched_files": [
+          "tools/core/skill_utterances_registry.py",
+          "tests/test_skills_schema.py",
+          "tests/test_tool_catalog.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M25": {
+        "declared_files": [
+          "tests/test_skill_router_precision.py",
+          "tests/test_skill_hash_lock.py",
+          "tests/test_packaging_parity.py"
+        ],
+        "touched_files": [
+          "tests/test_skill_router_precision.py",
+          "tests/test_skill_hash_lock.py",
+          "tests/test_packaging_parity.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M25a": {
+        "declared_files": [
+          "tools/core/gates/gate_02_portability.py",
+          "tests/gates/test_gate_02_portability.py"
+        ],
+        "touched_files": [
+          "tools/core/gates/gate_02_portability.py",
+          "tests/gates/test_gate_02_portability.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M25b": {
+        "declared_files": [
+          "tools/core/skill_router.py",
+          "tests/test_router_audit_contract.py"
+        ],
+        "touched_files": [
+          "tools/core/skill_router.py",
+          "tests/test_router_audit_contract.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M25c": {
+        "declared_files": [
+          "tools/core/skillspector.py",
+          "tests/test_scope_rule_contract.py"
+        ],
+        "touched_files": [
+          "tools/core/skillspector.py",
+          "tests/test_scope_rule_contract.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M25d": {
+        "declared_files": [
+          "tools/core/skill_ecosystem_closure.py",
+          "tests/test_skill_ecosystem_closure.py"
+        ],
+        "touched_files": [
+          "tools/core/skill_ecosystem_closure.py",
+          "tests/test_skill_ecosystem_closure.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M26": {
+        "declared_files": [
+          "tests/test_skill_router_vi_eval.py",
+          "tests/test_release_engineering_and_packaging.py"
+        ],
+        "touched_files": [
+          "tests/test_skill_router_vi_eval.py",
+          "tests/test_release_engineering_and_packaging.py"
         ],
         "touched_ratio": 1.0
       }
     },
-    "last_calibrated_at": "2026-11-29T19:32:15.725526"
+    "last_calibrated_at": "2026-11-29T20:35:25.968726"
   },
   "coupling_memory": {}
 }

@@ -52,8 +52,7 @@ flowchart LR
 1. **Zero-Token Triage:** Pinpoint failed line and cause instantly (<50 tokens):
 <!-- classification: illustrative -->
 ```bash
-   python tools/report/pinpoint_failure.py
-   # or bash skills/06-healing-and-resilience/failure-autopsy-and-healing/scripts/triage_failures.sh
+   python3 tools/report/pinpoint_failure.py reports/junit.xml
 ```
 2. **Correlate artifacts:** Join XML, screenshots, and traces using `run_id`, `test_id`, and `attempt_id` from the reporter or CI artifact index. Record missing artifacts and investigate within the matching attempt. Follow the [investigation protocol](references/qa_investigation_protocol.md) when assembling the evidence.
 3. **Classify:** For example, two checkout attempts show a timeout. TC-041 has a renamed button and an intact business outcome in its trace. TC-042 shows the button accepted and the order missing. Route TC-041 to [repair and re-verification](examples/closed_loop_healing_walkthrough.md). Keep TC-042 red and file a product defect with its run, attempt, assertion, and observed state.
@@ -91,7 +90,7 @@ flowchart LR
 
 - [**Diagnostic & Healing Matrix (`healing_matrix.md`)**](references/healing_matrix.md): Concrete code prescriptions for disabled buttons, boundary overlaps, `ElementClickInterceptedException`, `StaleElementReferenceException`, and 4 flaky test root causes.
 - **Fast-Fix Triad & Runtime Helper (`tools/browser_helpers.js`):** In-browser diagnosis engine via `window.__qa` (`audit`, `heal`, `clickSafe`, `hud`).
-- **Automated Triage Script:** `python tools/report/pinpoint_failure.py` and `scripts/triage_failures.sh`.
+- Use `tools/heal/auto_heal_reflexion.py` with the failure signature, selector and AOM snapshot to evaluate a repair. Pass a verified old/new locator pair to `tools/heal/ci_healing_hook.py` for a CI patch and rerun the failing case.
 
 ---
 

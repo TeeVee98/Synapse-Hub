@@ -110,6 +110,8 @@ test:katalon:
 
 ---
 
+For Hub CI, add a verification job after test execution. Run `python3 tools/core/verify_all.py --mode hub --tier impact` in its script and publish the generated reports with `artifacts: when: always`. Require the job to pass before the release stage.
+
 ## 4. Verification Points & DoD
 
 1. **Syntax Validation:** `.gitlab-ci.yml` passes GitLab CI Lint API validation.

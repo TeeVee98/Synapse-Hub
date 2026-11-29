@@ -28,7 +28,7 @@ policies:
 - Do NOT refactor code without existing passing tests protecting the behavior boundary.
 - Do NOT perform uncontrolled 'while I'm here' cleanups across untouched files.
 - **Sibling Skill Boundaries:**
-  - surgical-coding-principles restricts where to touch; code-refactoring-refactor-clean executes behavior-preserving structure improvements.
+  - [lean-code-ladder](../lean-code-ladder/SKILL.md) defines the patch scope; code-refactoring-refactor-clean executes behavior-preserving structure improvements.
 
 ---
 

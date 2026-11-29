@@ -829,17 +829,17 @@ def test_wave2_m2_lexicon_cli_json_resilience():
 
 
 # ==============================================================================
-# 8. WAVE 2 M3 — 64-ROUTE REGISTRY HEADER & CONTRASTIVE UTTERANCE DISAMBIGUATION
+# 8. WAVE 2 M3 — 65-ROUTE REGISTRY HEADER & CONTRASTIVE UTTERANCE DISAMBIGUATION
 # ==============================================================================
 
 
-def test_wave2_m3_registry64_positive_header_and_contrastive_pairs():
-    """Positive (M3): Registry declares 64 routes accurately and disambiguates contrastive VI paraphrases."""
+def test_wave2_m3_registry65_positive_header_and_contrastive_pairs():
+    """Positive (M3): Registry declares 65 routes accurately and disambiguates contrastive VI paraphrases."""
     from tools.core import skill_utterances_registry as reg
 
-    assert len(reg.SKILL_ROUTE_SPECS) == 64
+    assert len(reg.SKILL_ROUTE_SPECS) == 65
     doc = reg.__doc__ or ""
-    assert "64" in doc, f"Registry docstring must declare 64 routes: {doc}"
+    assert "65" in doc, f"Registry docstring must declare 65 routes: {doc}"
     assert "60-Skill" not in doc, f"Stale 60-Skill header remains: {doc}"
     assert "3 local .agent/skills" not in doc, f"Stale 3 workflows count remains: {doc}"
     assert "7 local .agent/skills" in doc or "7 .agent/skills" in doc
@@ -882,8 +882,12 @@ def test_wave2_m3_registry64_positive_header_and_contrastive_pairs():
             "systematic-debugging",
         ),
         (
-            "Thu hẹp phạm vi patch đúng yêu cầu và kiểm tra từng dòng trong diff để tránh sửa lan",
-            "surgical-coding-principles",
+            "Áp dụng thang mã tinh gọn cho bản vá, tái sử dụng helper hiện có trước khi thêm gói ngoài",
+            "lean-code-ladder",
+        ),
+        (
+            "Kiểm tra hợp đồng protobuf trên gRPC và lỗi từng trường trong GraphQL",
+            "graphql-and-grpc-testing",
         ),
         (
             "Khởi chạy luồng QA thủ công hoàn chỉnh từ kiểm duyệt BRD, ma trận RTM tới đột biến đặc tả",
@@ -914,21 +918,21 @@ def test_wave2_m3_registry64_positive_header_and_contrastive_pairs():
         )
 
 
-def test_wave2_m3_registry64_negative_unknown_spec_and_no_duplicates():
-    """Negative (M3): Unknown specs return None; all 64 routes are unique and populated."""
+def test_wave2_m3_registry65_negative_unknown_spec_and_no_duplicates():
+    """Negative (M3): Unknown specs return None; all 65 routes are unique and populated."""
     from tools.core import skill_utterances_registry as reg
 
     assert reg.get_skill_route_spec("") is None
     assert reg.get_skill_route_spec("does-not-exist-route") is None
     ids = [spec.skill_id for spec in reg.SKILL_ROUTE_SPECS]
-    assert len(ids) == len(set(ids)) == 64
+    assert len(ids) == len(set(ids)) == 65
     for spec in reg.SKILL_ROUTE_SPECS:
         assert len(spec.utterances_en) >= 3, spec.skill_id
         assert len(spec.utterances_vi) >= 3, spec.skill_id
 
 
-def test_wave2_m3_registry64_boundary_all_64_slash_commands():
-    """Boundary (M3): Every single one of the 64 /<id> slash commands routes with exact precision."""
+def test_wave2_m3_registry65_boundary_all_65_slash_commands():
+    """Boundary (M3): Every single one of the 65 /<id> slash commands routes with exact precision."""
     from tools.core import skill_utterances_registry as reg
 
     for spec in reg.SKILL_ROUTE_SPECS:
@@ -941,7 +945,7 @@ def test_wave2_m3_registry64_boundary_all_64_slash_commands():
         assert res["recommended_skill"] == spec.skill_id, (spec.skill_id, res["recommended_skill"])
 
 
-def test_wave2_m3_registry64_cli_slash_and_paraphrase_resilience():
+def test_wave2_m3_registry65_cli_slash_and_paraphrase_resilience():
     """CLI (M3): CLI resolves /teamwork and contrastive VI TDD paraphrase cleanly with exit code 0."""
     script = os.path.join(REPO_ROOT, "tools", "core", "skill_router.py")
     for prompt_text, expected_skill in (
@@ -963,3 +967,23 @@ def test_wave2_m3_registry64_cli_slash_and_paraphrase_resilience():
 
 
 
+
+
+def test_registry_english_qa_imperatives_and_review_ownership():
+    from tools.core.skill_utterances_registry import SKILL_ROUTE_SPECS, get_skill_route_spec
+
+    results = {
+        spec.skill_id: evaluate_skill_first_trigger(spec.utterances_en[0])["recommended_skill"]
+        for spec in SKILL_ROUTE_SPECS
+    }
+    misses = [sid for sid, result in results.items() if sid != result]
+    assert len(misses) <= 4, misses
+    spec = get_skill_route_spec("senior-code-review")
+    for prompt in (spec.utterances_en[0], spec.utterances_vi[0]):
+        assert evaluate_skill_first_trigger(prompt)["recommended_skill"] == spec.skill_id
+    assert evaluate_skill_first_trigger("/review pull request diff")["recommended_skill"] == "review"
+    for verb in ("transform", "benchmark", "compile", "stress-test", "intercept", "stub",
+                 "inject", "orchestrate", "enforce", "require", "apply", "display", "harvest",
+                 "record", "persist"):
+        assert classify_intent(f"Please {verb} the fixture") == "ACTION"
+        assert classify_intent(f"What does {verb} mean?") == "INQUIRY"

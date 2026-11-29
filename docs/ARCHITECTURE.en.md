@@ -16,7 +16,7 @@ The `Synapse-Hub` repository functions as a centralized **Intelligence Core (Hub
 ```mermaid
 flowchart TD
     subgraph Hub["Synapse Hub (Intelligence Core)"]
-        Catalog["57 Standardized Skills (.agents/skills)"]
+        Catalog["58 Standardized Skills (.agents/skills)"]
         Rules["Core Architectural Rules (.agents/rules)"]
         Tools["Zero-Token Python Engine (tools/)"]
         Swarm["9 Specialized Subagents (.agents/agents)"]
@@ -42,7 +42,7 @@ flowchart TD
 
 ## 2. Four-Tier Skill Stratification
 
-The 57 skills in the hub are structured into four progressive operational tiers:
+The 58 skills in the hub are structured into four progressive operational tiers:
 
 
 ```mermaid

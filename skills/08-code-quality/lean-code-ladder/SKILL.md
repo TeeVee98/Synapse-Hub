@@ -28,7 +28,7 @@ policies:
 - Do NOT skip the lower rungs of the 7-rung ladder; use existing code and language stdlib first.
 - Do NOT sacrifice validation, trust boundaries, error handling, or security for code brevity.
 - **Sibling Skill Boundaries:**
-  - `surgical-coding-principles` is a backward-compatible redirect alias pointing here; `lean-code-ladder` is the single canonical owner of both the 7-rung reuse-first ladder and the Four Surgical Principles + Pre-Diff Self-Check.
+  - This skill owns the 7-rung reuse-first ladder and the Four Surgical Principles + Pre-Diff Self-Check.
 
 ---
 
@@ -128,11 +128,10 @@ const response = await page.request.get('/api/v1/health', { maxRetries: 2 });
 
 | Sibling | Owns | Hand-off |
 |---|---|---|
-| `surgical-coding-principles` | Backward-compatible redirect alias to this skill | All normative surgical-diff rules and Pre-Diff Self-Check live canonically in `lean-code-ladder` |
 | `code-refactoring-refactor-clean` | Deliberate SOLID refactors of existing debt | Refactoring is not ladder work; only new/changed code descends the ladder |
 | `clean-pom-crafter` | Page Class architecture and locator tiers | Ladder applies inside and around Page Classes, not to their architecture contract |
 
-### The Four Surgical Principles (Canonical Owner — Merged from `surgical-coding-principles`)
+### The Four Surgical Principles
 
 1. **Think Before Coding:** State assumptions explicitly, surface ambiguity, and verify every caller before editing. Before editing non-trivial code outside `/super-plan`, state a **Pre-Execution 3-Line Contract** (**Goal**, **Won't Do**, **Done When**).
 2. **Simplicity First:** Write the minimum code that solves the stated problem. Avoid speculative options, single-use wrappers, or unrequested configurability.
@@ -157,7 +156,7 @@ Before handing back any change, verify every box:
 ### Worked Examples & Reference Documentation
 
 - [`examples/ladder_walkthrough.md`](examples/ladder_walkthrough.md) — step-by-step descent through the 7-rung ladder on a login assertion change.
-- [`../surgical-coding-principles/examples/surgical_vs_scope_creep.md`](../surgical-coding-principles/examples/surgical_vs_scope_creep.md) — GOOD surgical diff vs BAD drive-by scope creep and assumption surfacing.
+- [`examples/surgical_vs_scope_creep.md`](examples/surgical_vs_scope_creep.md) — GOOD surgical diff vs BAD drive-by scope creep and assumption surfacing.
 - `python3 tools/lint/infer_linter.py` — fake-pass scan for the new logic.
 - `python3 tools/core/test_impact.py --git-diff` — confirm the lean diff still covers all impacted tests.
 - `python3 tools/lint/micro_mutator.py` — Gate 8 mutation floor (>= 80%) for non-trivial new logic.

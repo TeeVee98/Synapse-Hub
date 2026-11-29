@@ -122,6 +122,8 @@ All mobile Screen classes **MUST** adhere to this 5-tier selector priority:
 
 ---
 
+Select an interruption from `tools/perf/mobile_resilience_sentinel.py --sample` and apply it during a screen transition. Verify the active screen, user input and pending submission after resume. Keep the observed device result with the Appium trace.
+
 ## 4. Verification Points & DoD
 
 1. Screen classes extend BaseScreen and encapsulate native mobile locators (AccessibilityID / UIAutomator).

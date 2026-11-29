@@ -229,6 +229,8 @@ export const BUFFER_STRESS_PAYLOADS = [
 
 ---
 
+Use [localization and i18n QA](../localization-and-i18n-qa/SKILL.md) to verify presentation of the same generated values across locales.
+
 ## 4. Verification Points & DoD
 
 1. Generated data includes realistic edge cases (Unicode, boundary lengths, special characters).

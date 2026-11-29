@@ -5,9 +5,9 @@
 # Author: Thế Vị (@TeeVee98) | MIT License
 
 """
-tools/core/skill_utterances_registry.py — 64-Route Bilingual Utterance Registry
+tools/core/skill_utterances_registry.py — 65-Route Bilingual Utterance Registry
 -------------------------------------------------------------------------------
-Immutable semantic-router style Route specifications covering all 57 indexed skills
+Immutable semantic-router style Route specifications covering all 58 indexed skills
 in skills_index.json plus 7 local .agent/skills workflows (super-plan, solo, review,
 debug, manual, ship, teamwork) with curated English and natural Vietnamese utterances
 and calibrated confidence thresholds.
@@ -328,7 +328,21 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         confidence_threshold=0.42,
     ),
-    # --- 03-api-and-contracts (3) ---
+    # --- 03-api-and-contracts (4) ---
+    SkillRouteSpec(
+        skill_id="graphql-and-grpc-testing",
+        domain="03-api-and-contracts",
+        utterances_en=(
+            "Verify GraphQL resolver errors and gRPC protobuf contracts",
+            "Check partial GraphQL data and error paths on nullable fields",
+            "Validate gRPC deadlines streaming status and protobuf compatibility",
+        ),
+        utterances_vi=(
+            "Kiểm tra lỗi resolver GraphQL và hợp đồng protobuf của gRPC",
+            "Đối chiếu dữ liệu GraphQL trả về một phần với đường dẫn lỗi",
+            "Kiểm tra thời hạn RPC và mã trạng thái cuối luồng gRPC",
+        ),
+    ),
     SkillRouteSpec(
         skill_id="api-network-mocking-interception",
         domain="03-api-and-contracts",
@@ -380,7 +394,21 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         confidence_threshold=0.40,
     ),
-    # --- 04-performance-and-load (2) ---
+    # --- 04-performance-and-load (3) ---
+    SkillRouteSpec(
+        skill_id="observability-and-chaos-qa",
+        domain="04-performance-and-load",
+        utterances_en=(
+            "Verify trace correlation and recovery time during a chaos experiment",
+            "Measure recovery after a dependency fault using correlated spans",
+            "Inspect missing telemetry signals during a recovery drill",
+        ),
+        utterances_vi=(
+            "Kiểm tra tương quan trace và thời gian phục hồi sau thử nghiệm chaos",
+            "Đo thời gian phục hồi dịch vụ sau gián đoạn có kiểm soát",
+            "Đối chiếu cảnh báo với telemetry và các span của giao dịch",
+        ),
+    ),
     SkillRouteSpec(
         skill_id="backend-load-and-stress-patterns",
         domain="04-performance-and-load",
@@ -469,7 +497,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         confidence_threshold=0.38,
     ),
-    # --- 06-healing-and-resilience (9) ---
+    # --- 06-healing-and-resilience (8) ---
     SkillRouteSpec(
         skill_id="agentless-qa-repair",
         domain="06-healing-and-resilience",
@@ -484,23 +512,6 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "tự động khoanh vùng dòng lỗi trong bài test và tạo bản vá sửa lỗi chính xác",
             "khôi phục bộ kiểm thử tự động đang gãy mà không làm hỏng ca test khác",
             "định vị nguyên nhân hỏng test script và kiểm chứng lại bản sửa lỗi",
-        ),
-        confidence_threshold=0.42,
-    ),
-    SkillRouteSpec(
-        skill_id="antigravity-test-sentinel",
-        domain="06-healing-and-resilience",
-        utterances_en=(
-            "enforce verification-first discipline blocking task completion until quality gates pass",
-            "guard against fake passes skipped assertions and unverified done claims",
-            "run mandatory test sentinel verification gate before claiming completion",
-            "enforce truth anchor policy rejecting empty tests and swallowed exceptions",
-        ),
-        utterances_vi=(
-            "thực thi kỷ luật kiểm chứng trước khi hoàn thành và chặn báo cáo xong giả",
-            "ngăn chặn test rỗng bỏ qua assertion và nuốt ngoại lệ trong mã kiểm thử",
-            "chạy cổng kiểm soát chất lượng bắt buộc trước khi xác nhận hoàn tất tác vụ",
-            "đảm bảo mọi thay đổi đều vượt qua kiểm tra tự động trung thực",
         ),
         confidence_threshold=0.42,
     ),
@@ -625,7 +636,21 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         confidence_threshold=0.40,
     ),
-    # --- 07-data-and-state (3) ---
+    # --- 07-data-and-state (4) ---
+    SkillRouteSpec(
+        skill_id="localization-and-i18n-qa",
+        domain="07-data-and-state",
+        utterances_en=(
+            "Verify locale formatting for dates currency and translated layouts",
+            "Check CLDR number formats and locale fallback",
+            "Generate expanded pseudo-localized labels and inspect clipping",
+        ),
+        utterances_vi=(
+            "Kiểm tra định dạng ngày và tiền tệ theo locale với CLDR",
+            "Đối chiếu cách hiển thị ngày giữa các ngôn ngữ",
+            "Kiểm tra bản địa hóa giao diện và nhãn dịch bị cắt",
+        ),
+    ),
     SkillRouteSpec(
         skill_id="db-state-verifier-and-seeder",
         domain="07-data-and-state",
@@ -679,7 +704,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         confidence_threshold=0.40,
     ),
-    # --- 08-code-quality (8) ---
+    # --- 08-code-quality (6) ---
     SkillRouteSpec(
         skill_id="code-refactoring-refactor-clean",
         domain="08-code-quality",
@@ -732,23 +757,6 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         confidence_threshold=0.42,
     ),
     SkillRouteSpec(
-        skill_id="lean-impact-scoreboard",
-        domain="08-code-quality",
-        utterances_en=(
-            "display empirical impact scoreboard tracking code reduction token savings and mutation rigor",
-            "generate metrics dashboard summarizing lines removed latency gains and test scores",
-            "report lean engineering impact measurements and verification telemetry",
-            "compare before-and-after token budget and mutation score improvements",
-        ),
-        utterances_vi=(
-            "hiển thị bảng điểm tác động thực nghiệm đo mức giảm mã tiết kiệm token và điểm đột biến",
-            "tổng hợp báo cáo chỉ số hiệu quả kỹ thuật trước và sau khi tối ưu",
-            "theo dõi số liệu đo lường độ tinh gọn mã nguồn và chất lượng kiểm thử",
-            "xuất bảng thống kê tiết kiệm ngữ cảnh và tỷ lệ tiêu diệt đột biến",
-        ),
-        confidence_threshold=0.42,
-    ),
-    SkillRouteSpec(
         skill_id="repo-quality-audit",
         domain="08-code-quality",
         utterances_en=(
@@ -779,24 +787,6 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "thực hiện phản biện mã nguồn như kỹ sư trưởng trước khi hợp nhất nhánh",
             "rà soát diff mã nguồn tìm lỗi tinh vi xung đột luồng và thiếu kiểm thử",
             "kiểm tra chất lượng code rủi ro bảo mật và tính tương thích ngược của bản sửa",
-        ),
-        confidence_threshold=0.42,
-    ),
-    SkillRouteSpec(
-        skill_id="surgical-coding-principles",
-        domain="08-code-quality",
-        utterances_en=(
-            "apply surgical minimal diff edits thinking before coding with strict scope discipline",
-            "make targeted surgical code modifications without touching unrelated lines",
-            "enforce simplicity first and goal-driven coding principles on edits",
-            "keep git diffs minimal clean and strictly scoped to the task contract",
-        ),
-        utterances_vi=(
-            "áp dụng nguyên tắc sửa mã phẫu thuật tối giản suy nghĩ trước khi code và giữ chặt phạm vi",
-            "thu hẹp patch đúng phạm vi yêu cầu và rà soát từng dòng trong diff để tránh sửa lan",
-            "chỉnh sửa đúng vùng mã mục tiêu không động chạm các dòng không liên quan",
-            "ưu tiên sự đơn giản và hướng mục tiêu rõ ràng trong mọi thao tác sửa code",
-            "giữ git diff gọn sạch tuyệt đối theo đúng phạm vi yêu cầu",
         ),
         confidence_threshold=0.42,
     ),
@@ -956,7 +946,21 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         confidence_threshold=0.42,
     ),
-    # --- 11-ai-and-prompting (4) ---
+    # --- 11-ai-and-prompting (5) ---
+    SkillRouteSpec(
+        skill_id="ai-rag-and-llm-eval",
+        domain="11-ai-and-prompting",
+        utterances_en=(
+            "Evaluate RAG retrieval relevance and LLM answer faithfulness",
+            "Verify grounded answers against retrieved passages",
+            "Check abstention on unanswerable questions in a held-out RAG corpus",
+        ),
+        utterances_vi=(
+            "Đánh giá độ trung thực của câu trả lời RAG so với ngữ cảnh truy xuất",
+            "Kiểm tra câu trả lời LLM có dẫn chứng từ đoạn văn hay không",
+            "Đo độ liên quan của tài liệu truy xuất cho bộ câu hỏi RAG",
+        ),
+    ),
     SkillRouteSpec(
         skill_id="meta-prompt-crafter",
         domain="11-ai-and-prompting",

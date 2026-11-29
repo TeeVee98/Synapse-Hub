@@ -8,7 +8,7 @@
 tests/test_audit_skills_and_kv_sentinel.py — 4-Scenario Regression Suite for Audit Remediation
 -----------------------------------------------------------------------------------------------
 Covers:
-  - M1: Hermetic skill isolation (surgical-coding-principles AS3 == 0) & skills-lock.json parity.
+  - M1: Hermetic skill isolation (lean-code-ladder AS3 == 0) & skills-lock.json parity.
   - M2: KV-Cache Sentinel --check-latest / --strict CLI & check_latest_telemetry() contract.
   - M2: Normalized transcript token denominator (input_tokens + cache_read_tokens) in audit_transcript_file().
   - Scenarios: Positive, Negative, Boundary, Concurrency, and CLI Flags (--json, --strict, --transcript).
@@ -77,8 +77,8 @@ class TestAuditSkillsAndKVSentinel(unittest.TestCase):
     """4-scenario regression suite for hermetic skills and KV-cache sentinel contracts."""
 
     def test_positive_skillspector_zero_findings_and_lockfile_integrity(self):
-        """Positive: surgical-coding-principles passes SkillSpector with 0 findings and lockfile matches."""
-        skill_dir = os.path.join(REPO_ROOT, "skills", "08-code-quality", "surgical-coding-principles")
+        """Positive: lean-code-ladder passes SkillSpector with 0 findings and lockfile matches."""
+        skill_dir = os.path.join(REPO_ROOT, "skills", "08-code-quality", "lean-code-ladder")
         report = scan_target(skill_dir)
         self.assertEqual(report.risk_score, 0)
         self.assertEqual(len(report.findings), 0)
@@ -86,28 +86,44 @@ class TestAuditSkillsAndKVSentinel(unittest.TestCase):
 
         ok, msg = validate_lockfile_integrity(REPO_ROOT, enforce_content_hash=True)
         self.assertTrue(ok, msg)
-        self.assertIn("57/57 skills verified", msg)
+        self.assertIn("58/58 skills verified", msg)
 
     def test_positive_skillspector_surgical_canonical_link_resolution(self):
-        """Positive: surgical-coding-principles canonical link resolves to lean-code-ladder/SKILL.md with 0 findings."""
-        skill_dir = os.path.join(REPO_ROOT, "skills", "08-code-quality", "surgical-coding-principles")
+        """Positive: lean-code-ladder canonical link resolves to the migrated surgical example with 0 findings."""
+        skill_dir = os.path.join(REPO_ROOT, "skills", "08-code-quality", "lean-code-ladder")
         skill_md = os.path.join(skill_dir, "SKILL.md")
         with open(skill_md, "r", encoding="utf-8") as fh:
             content = fh.read()
 
-        self.assertNotIn("standards/coding-standards/lean-code-ladder/SKILL.md", content)
-        match = re.search(r"\[[^\]]+\]\(([^)]*lean-code-ladder/SKILL\.md)\)", content)
-        self.assertIsNotNone(match, "Missing Markdown canonical link to lean-code-ladder/SKILL.md")
-        resolved = os.path.normpath(os.path.join(skill_dir, match.group(1)))
-        expected = os.path.normpath(
-            os.path.join(REPO_ROOT, "skills", "08-code-quality", "lean-code-ladder", "SKILL.md")
-        )
-        self.assertEqual(resolved, expected)
-        self.assertTrue(os.path.isfile(resolved), f"Canonical target does not exist: {resolved}")
+        match = re.search(r"\[[^\]]+\]\((examples/surgical_vs_scope_creep\.md)\)", content)
+        self.assertIsNotNone(match, "The ladder must link to the migrated worked example")
+        resolved = os.path.join(skill_dir, match.group(1))
+        self.assertTrue(os.path.isfile(resolved), resolved)
+        self.assertFalse(os.path.isdir(os.path.join(skill_dir, "..", "surgical-coding-principles")))
 
         report = scan_target(skill_dir)
         self.assertEqual(report.risk_score, 0)
         self.assertEqual(len(report.findings), 0)
+
+    def test_dashboard_catalog_translations_follow_registered_skills(self):
+        from tools.contrib.dashboard_generator import SKILL_DESCRIPTIONS_VI, _build_hub_skills_table
+
+        with open(os.path.join(REPO_ROOT, "skills_manifest.json"), encoding="utf-8") as stream:
+            skills = json.load(stream)["skills"]
+        ids = {s["id"] for s in skills}
+        new_ids = {"localization-and-i18n-qa", "graphql-and-grpc-testing",
+                   "ai-rag-and-llm-eval", "observability-and-chaos-qa"}
+        self.assertTrue(new_ids <= ids)
+        for sid in new_ids:
+            skill = next(item for item in skills if item["id"] == sid)
+            text = SKILL_DESCRIPTIONS_VI[sid]
+            self.assertNotEqual(text, skill["summary"])
+            self.assertIn(text, _build_hub_skills_table([skill]))
+            self.assertIn(skill["summary"], _build_hub_skills_table([skill], "en"))
+        self.assertIn("Description only", _build_hub_skills_table([{"description": "Description only"}], "en"))
+        self.assertIn("Enterprise QA skill", _build_hub_skills_table([{}], "en"))
+        retired = {"antigravity-test-sentinel", "lean-impact-scoreboard", "surgical-coding-principles"}
+        self.assertTrue(retired.isdisjoint(SKILL_DESCRIPTIONS_VI))
 
     def test_positive_check_latest_passing_record_and_cli_json(self):
         """Positive: --check-latest evaluates passing 90.0% telemetry record and exits 0."""

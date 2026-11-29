@@ -9,7 +9,7 @@
 
 This document defines the authoritative personas, capability boundaries, tool access permissions, and non-goals for autonomous AI agents operating within Synapse Hub.
 
-All agents must adhere strictly to the **14 Universal Invariants** defined in [`docs/INVARIANTS.md`](INVARIANTS.md) and [`AGENTS.md`](../AGENTS.md).
+All agents must adhere strictly to the **17 Universal Invariants** defined in [`docs/INVARIANTS.md`](INVARIANTS.md) and [`AGENTS.md`](../AGENTS.md).
 
 ```mermaid
 flowchart TD
@@ -82,7 +82,7 @@ flowchart TD
   - Triage failed test executions using `pinpoint_failure.py`.
   - Isolate root causes across locator drift, network race conditions, AUT backend defects, or schema mutations.
   - Propose verified healing patches using `heuristic_locator_matcher.py`.
-  - Enforce Invariant 13 Circuit Breaker: trip `LocatorRetryCircuitBreaker` after 3 consecutive failures.
+  - Enforce Invariant 13 Circuit Breaker: trip `LocatorRetryCircuitBreaker` after 2 consecutive failures.
 - **Permitted Tools:** `pinpoint_failure.py`, `distill_log.py`, `heuristic_locator_matcher.py`, `cove_verifier.py`.
 - **Non-Goals:** Never use catch-and-swallow exceptions (`pass`, dummy suppression `_ = err`) or delete assertions to manufacture a fake pass.
 
@@ -96,13 +96,19 @@ flowchart TD
   - Enforce monotonic quality ratchets via `ratchet_sentinel.py` (defects can only decrease, score only increase).
   - Verify zero contract drift between `argparse` and `tools_schema.json` via `cli_schema_sentinel.py`.
   - Verify zero temporary debug prints via `debug_crumbs.py --check`.
-  - Verify 100% adherence to all 14 invariants via `invariant_checker.py --json`.
+  - Verify 100% adherence to all 17 invariants via `invariant_checker.py --json`.
 - **Permitted Tools:** `tools/core/verify_all.py`, `tools/lint/ratchet_sentinel.py`, `tools/lint/cli_schema_sentinel.py`, `tools/core/debug_crumbs.py`, `tools/lint/invariant_checker.py`.
 - **Non-Goals:** Never approve a release when any gate fails; never bypass author integrity or MIT License provenance checks.
 
 ---
 
-## 7. Role Matrix & Touchpoint Summary
+## 7. Specialist roles
+
+- The **test designer** (`test-designer`) converts acceptance criteria into risk-based cases, traceability records and coverage gaps for the test runner.
+- The **API engineer** (`api-engineer`) verifies API contracts, provider fixtures and request boundaries against the published schema.
+- The **performance engineer** (`perf-engineer`) defines load profiles, records latency and resource baselines, and compares measurements with service objectives.
+
+## 8. Role Matrix & Touchpoint Summary
 
 | Role | Stage | Primary Guides | Primary Sensors | Key Invariant Enforced |
 |---|---|---|---|---|
@@ -110,5 +116,8 @@ flowchart TD
 | `live-explorer` | 1: DISCOVERY | `playwright-live-interaction` | Live DOM/AOM telemetry | Real element verification |
 | `pom-crafter` | 2: SYNTHESIS | `clean-pom-crafter`, `BasePage` | `infer_linter.py` | Clean POM / Flat Architecture |
 | `test-runner` | 3: EXECUTION | `agent_runner.py` | Exit code, JUnit XML | Watch-trap prevention & Timeout safety |
-| `failure-analyst`| 4: AUTOPSY | `pinpoint_failure.py` | Autopsy triage report | Circuit Breaker (max 3 retries) |
+| `failure-analyst`| 4: AUTOPSY | `pinpoint_failure.py` | Autopsy triage report | Circuit Breaker (2 consecutive failures) |
 | `quality-gatekeeper`| 5: DOD | `INVARIANTS.md`, `verify_all.py` | 11 Quality Gates, `ratchet_sentinel.py` | 100% DoD Compliance & Truth Anchor |
+| `test-designer` | Test design | Acceptance criteria, risk matrix | Requirements coverage | Traceable cases |
+| `api-engineer` | Contract verification | Provider schema, consumer contracts | Contract checks | Reproducible fixtures |
+| `perf-engineer` | Performance verification | Workload profile, service objectives | Load reports | Measured performance budgets |

@@ -179,6 +179,8 @@ pact-broker can-i-deploy \
 
 ---
 
+Compare released and proposed OpenAPI files with `tools/api/api_drift_sentinel.py` before provider verification. Use `tools/api/spec_drift_sentinel.py` to trace a changed operation to test code. For the explorer-to-POM handoff, validate the discovery JSON with `tools/api/contract_validator.py`.
+
 ## 4. Verification Points & DoD
 
 1. **Consumer Contract Generation:** Pact contract file (`pacts/*.json`) is generated and contains valid JSON with no missing fields or unresolved `{ ... }` truncations.

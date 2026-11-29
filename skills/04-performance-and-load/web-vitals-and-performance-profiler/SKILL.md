@@ -202,6 +202,8 @@ Before reporting or acting on any performance delta (PR before/after, regression
 
 ---
 
+Capture baseline and post-interaction heap snapshots after repeating the same navigation. Compare them with `tools/perf/heap_leak_analyzer.py` using `--t0` and `--t1`. Report retained growth and detached nodes alongside the Web Vitals measurements.
+
 ## 4. Verification Points & DoD
 
 1. Performance measurements capture LCP, CLS, and lab interaction latency (INP proxy with `observedCount > 0`; fails closed with `UNMEASURED_INP` on zero entries).

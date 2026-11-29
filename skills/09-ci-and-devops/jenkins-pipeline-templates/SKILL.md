@@ -130,6 +130,8 @@ pipeline {
 
 ---
 
+For a Hub checkout, add a declarative verification stage after tests. Run `python3 tools/core/verify_all.py --mode hub --tier impact` on the build agent. Archive its reports in the post action so a failed gate retains its diagnostics.
+
 ## 4. Verification Points & DoD
 
 1. **Syntax Validation:** `Jenkinsfile` adheres to Declarative Pipeline syntax and passes Jenkinsfile linter.

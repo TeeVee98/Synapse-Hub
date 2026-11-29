@@ -108,6 +108,8 @@ python tools/heal/agentless_patcher.py generate-candidates \
 
 ---
 
+Use this three-phase patch mode after [failure autopsy](../failure-autopsy-and-healing/SKILL.md) has isolated test drift. Pass the failing trace into localization, rank the candidate patches, and return the smallest validated change plus its rerun evidence to the autopsy owner.
+
 ## 4. Verification Points & DoD
 
 1. Failing code localized to enclosing method and tight line span.
