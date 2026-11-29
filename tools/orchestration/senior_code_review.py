@@ -1704,6 +1704,8 @@ def evaluate_review(
             plan_text = open(rp_abs, "r", encoding="utf-8", errors="replace").read()
     effective_profile = detect_plan_profile(plan_text, explicit_profile=profile)
 
+    initial_snapshot = compute_review_snapshot_digest(repo_dir, target_scope=target)
+
     untracked_coverage: List[_UntrackedDiffCoverage] = []
     dispositions: List[DiffCoverageEntry] = []
     diff_text = get_git_diff(
@@ -1847,14 +1849,24 @@ def evaluate_review(
         lens_rubrics.extend(peer_reviews)
     calibrated_review = synthesize_calibrated_peer_review(lens_rubrics)
 
+    snapshot_digest, base_sha, head_sha = compute_review_snapshot_digest(
+        repo_dir, target_scope=target, diff_text=diff_text
+    )
+    if initial_snapshot != (snapshot_digest, base_sha, head_sha):
+        findings.append(Finding(
+            severity="Must fix", title="Review scope changed during inspection",
+            file_path=".", line_no=1,
+            what_is="The review snapshot changed after the initial inventory.",
+            problem="The findings describe a moving workspace.",
+            fix="Rerun review after the scoped files settle.",
+            if_skipped="The signature would attest changes not covered by the review.",
+        ))
+
     verdict, passed, exit_code = compute_review_verdict(findings, strict=strict)
     must_count = sum(1 for f in findings if f.severity == "Must fix")
     should_count = sum(1 for f in findings if f.severity == "Should fix")
     nice_count = sum(1 for f in findings if f.severity == "Nice to have")
 
-    snapshot_digest, base_sha, head_sha = compute_review_snapshot_digest(
-        repo_dir, target_scope=target, diff_text=diff_text
-    )
     repo_identity = compute_repo_identity_hash(repo_dir)
 
     signed_receipt: Optional[UnifiedReviewReceiptDTO] = None

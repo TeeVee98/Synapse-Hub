@@ -1221,3 +1221,31 @@ def test_m3_signed_review_snapshot_digest_and_legacy_compat(tmp_path: Path, monk
     assert verify_review_receipt_hmac(legacy_payload, key=secret.encode("utf-8")) is True
 
 
+
+
+def test_m5_review_rejects_workspace_change_during_analysis(tmp_path, monkeypatch):
+    import subprocess
+
+    from tools.orchestration import senior_code_review as review
+
+    def git(*args):
+        subprocess.run(["git", "-C", str(tmp_path), *args], capture_output=True, check=True)
+
+    git("init", "-q")
+    file = tmp_path / "app.py"
+    file.write_text("VALUE = 1\n", encoding="utf-8")
+    git("add", "app.py")
+    git("-c", "user.email=qa@example.test", "-c", "user.name=QA", "commit", "-qm", "base")
+    file.write_text("VALUE = 2\n", encoding="utf-8")
+    original = review.analyze_diff
+
+    def moving_diff(files, repo_dir):
+        file.write_text("VALUE = 3\n", encoding="utf-8")
+        return original(files, repo_dir)
+
+    monkeypatch.setattr(review, "analyze_diff", moving_diff)
+    rc, payload, _, _ = review.evaluate_review(str(tmp_path), write_receipt=True, offline=True)
+    assert rc == 1
+    assert payload["verdict"] == "CHANGES_REQUESTED"
+    finding, = [item for item in payload["findings"] if item["title"] == "Review scope changed during inspection"]
+    assert (finding["file"], finding["line"]) == (".", 1)
