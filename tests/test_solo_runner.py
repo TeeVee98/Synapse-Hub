@@ -2622,6 +2622,23 @@ def test_scope_resilience_checker_error_is_observable(tmp_path, monkeypatch):
     assert "Cannot read predicate" in result["formal_contracts"]["error"]
 
 
+def test_unknown_contract_status_fails_closed_in_purple_receipt(tmp_path, monkeypatch):
+    from tools.orchestration.solo_runner import FormalContractVerifier
+
+    monkeypatch.setattr(FormalContractVerifier, "verify_module_contracts",
+                        lambda path: {"status": "UNRECOGNIZED_REPORT"})
+    source = tmp_path / "identity.py"
+    source.write_text("def identity(value): return value\n", encoding="utf-8")
+    receipt = tmp_path / "purple.json"
+    result = certify_purple_phase(target_file=str(source), repo_root=str(tmp_path),
+                                  receipt_path=str(receipt))
+    saved = json.loads(receipt.read_text(encoding="utf-8"))
+    assert result["passed"] is False
+    assert saved["passed"] is False
+    assert saved["neuro_symbolic_review"]["formal_contract_status"] == "error"
+    assert saved["neuro_symbolic_review"]["status"] == "UNRECOGNIZED_REPORT"
+
+
 def test_scope_negative_cli_and_persisted_purple_receipt(tmp_path):
     import subprocess
     path = tmp_path / "sample.py"
