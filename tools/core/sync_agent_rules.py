@@ -829,12 +829,17 @@ def generate_slash_workflow_markdown(workflow: str, ide: str = "claude") -> str:
 > **Unified CLI:** `agent-qa super-plan` (or `python3 tools/design/super_plan_engine.py`)
 
 ## Workflow Steps
-1. **Risk-Routing, Context Auto-Routing & Worktree Check:** Read target files and run `agent-qa super-plan route --task "<task>" --files <files...> --json` to get `suggested_plan_path` (`.synapse/plans/<slug>.md`) and automatic `context_routing` domain skill/tool suggestions (`skills_index.json` + `tools/TOOL_CATALOG.json`). If `concurrency_status == "CONCURRENT_SESSION_DETECTED"`, isolate into a worktree via `agent-qa worktree create --agent-id <slug> --plan <plan_path>` before editing code.
-2. **Pre-Plan Research & Novelty Grounding:** Automatically runs offline `DeepResearchTree`, `StormKnowledgeSynthesizer`, and `NoveltyCheckedIdeaGenerator` against `docs/adr/` (flagging external docs lookup if local evidence is insufficient).
-3. **Ambiguity Gate:** Run `agent-qa super-plan ambiguity-check --task "<task>" --json` and resolve architectural forks before drafting.
-4. **Execution DAG & Typed Manifests:** Export to the unique `.synapse/plans/<slug>.md` (`--output auto`) with `<= 3`-file atomic milestones, `depends_on`, `Write Set`, `Rollback Hook`, and `Pass Gate` (auto-attaching domain skills/tools only when matching domain signals exist). Default execution mode is Single-Agent sequential `/solo` (no `swarm` workers unless `/teamwork` is explicitly requested).
-5. **Mechanical Validation & 12-Mutant Red-Teaming:** Run `agent-qa lint-plan --file <plan_path> --mode super` and `agent-qa plan-mutate --file <plan_path> --threshold 90.0`.
-6. **Clean Handoff & Post-DoD Cleanup:** Hand off `<plan_path>` to `/solo` (`agent-qa solo --from-plan <plan_path>`), and close via `agent-qa ship` after `/review` passes.
+
+Run in the candidate repository. Route reports risk, model fit and the suggested path. A clean worktree is required for implementation when other changes are present.
+```sh
+agent-qa super-plan route --task "Verify local workflow" --files app.py --json
+agent-qa super-plan ambiguity-check --task "add a cache" --non-interactive --json
+```
+The second command illustrates a blocking fork: exit 3 and UNRESOLVED_FORK. Record a concrete choice before drafting. For a resolved task run the offline research, scaffold, validate, mutate and calibrate stages:
+```sh
+agent-qa super-plan run-pipeline --task "Verify local workflow" --files app.py --execution-mode solo --non-interactive --output scratch/workflow-plan --json
+```
+Use a fresh output directory. For a fork, pass the confirmed mapping via `--decisions`. Read the emitted plan_path and stage artifacts. Require zero validation issues, a positive applicable mutant count, at least 90% kills and successful calibration. Check selectors collect tests. Preserve diagnostics on failure and correct the plan before invoking solo with the verified path and --strict-red.
 """
 
     if wf == "review":
@@ -845,17 +850,17 @@ def generate_slash_workflow_markdown(workflow: str, ide: str = "claude") -> str:
 > **Canonical Skill:** `.agent/skills/review/SKILL.md`
 > **Unified CLI:** `agent-qa review` (or `python3 tools/orchestration/senior_code_review.py`)
 
-## Strict Read-Only Diagnostic Boundary
-- Operate strictly in read-only DIAGNOSTIC mode. Never auto-edit user source code or tests during `/review`.
-- Re-verify HMAC signatures, post-Red `test_tree_hash`, AST contracts, and downstream callers directly from disk truth.
-
 ## Workflow Steps
-1. **Plan-vs-Solo Closed-Loop Audit:** Reconcile diffs and `/solo` forensic receipts against the approved Super-Plan (`.synapse/plans/<slug>.md` or `implementation_plan.md`):
-   `agent-qa review --plan <plan_path> --strict-solo --json`
-2. **Milestone-Scoped Audit:** Scope reconciliation to a single milestone write set and receipt:
-   `agent-qa review --plan <plan_path> --milestone M1 --strict --json`
-3. **Ad-Hoc Diff / PR Review & Context Routing:** Run `agent-qa review --staged` (or `agent-qa review --branch main --output-md reports/code_review.md --verify-cove`); automatically emits `context_routing` domain suggestions from diff/paths and applies `synapse.config.json::workflow_automation.auto_cross_llm_on_critical_path` (offline-safe fallback).
-4. **Calibrated Rubric, Dissent & Signed Receipt:** Score active lenses on the unified 10-dimension rubric, pinpoint reviewer dissent, inspect `reports/code_review_receipt.json`, and hand `CHANGES_REQUESTED` blockers back to `/solo` (or close via `agent-qa ship` on `APPROVED`).
+
+Use the current worktree and its approved plan. For a diagnostic run, capture the working tree and reports directory before and after:
+```sh
+agent-qa review --plan plan.md --strict-solo --no-receipt --json
+```
+For certification, record a signed receipt for the same snapshot:
+```sh
+agent-qa review --plan plan.md --strict-solo --receipt-out reports/code_review_receipt.json --json
+```
+For one milestone add `--milestone M1` and keep `--strict-solo` to audit its signed evidence. Read verdict, passed, finding counts and snapshot identity. Hand off only APPROVED with passed=true and zero Must fix findings. Address APPROVED_WITH_NOTES or CHANGES_REQUESTED in the producing milestone. Discard stale approval after a diff change. Report the actual cross-LLM status; offline or disabled checks may be skipped.
 """
 
     if wf == "debug":
@@ -868,9 +873,13 @@ def generate_slash_workflow_markdown(workflow: str, ide: str = "claude") -> str:
 > **Integrated Guides:** `skills/06-healing-and-resilience/systematic-debugging/SKILL.md`, `skills/06-healing-and-resilience/failure-autopsy-and-healing/SKILL.md`
 
 ## Workflow Steps
-1. **Pinpoint & Cache Lookup:** Run `agent-qa debug --error "<trace>" --json` (orchestrating `tools/report/pinpoint_failure.py`, `tools/core/cache_resolver.py`, `tools/lint/flaky_detector.py`, and `tools/heal/auto_heal.py`).
-2. **Guided Diagnosis:** Review extracted `error_fingerprint`, known failed fixes, and flaky classification before editing source files.
-3. **Red Reproduction & Minimal Fix:** Reproduce with a failing test (`agent-qa solo --red`), apply minimal fix (`swe_qa_aci.py surgical-edit`), certify Green + Purple, and finish via `/review`.
+
+Run from the target repository. Record git status before diagnosis: triage can write a HEALING_IN_PROGRESS watchpoint to project state.
+```sh
+agent-qa debug --error "AssertionError: expected 7" --no-cache --json
+agent-qa debug --junit reports/failure.xml --test-cmd "python -m pytest tests/test_example.py" --flaky-runs 3 --json
+```
+Compare the raw failure signature with auto_heal_diagnosis.error_signature and retain the fingerprint. NO_DATA means no classification evidence. Repeats are bounded to five. If XML is malformed, correct the input; for CLEAN_NO_FAILURES inspect the report selection. For REPEAT_RUN_ERROR inspect timeout, runner path and test collection before retry. Compare the before/after state. With a reproducible failure, write the Red test and run the scoped solo Green, mutation, Purple and review stages. Stop and preserve the trace if the fix exceeds scope or two attempts fail.
 """
 
     if wf == "manual":
@@ -883,9 +892,18 @@ def generate_slash_workflow_markdown(workflow: str, ide: str = "claude") -> str:
 > **Integrated Guides:** `skills/02-test-design/rbt-manual-testing/SKILL.md`, `skills/02-test-design/manual-qa-and-rtm-bridge/SKILL.md`, `testing/manual/manual_testing_rules.md`
 
 ## Workflow Steps
-1. **Spec Audit & 25-Field Surface:** Run `agent-qa manual --spec <brd.md> --fields email,otp --mode audit --json` (invoking `goldfish_review.py --mode brd` and `checklist_query.py`) and scaffold via `agent-qa super-plan scaffold --profile manual`.
-2. **Lock Spec & Author Atomic TCs:** Run `agent-qa solo --profile manual --red --spec <brd.md>`, author atomic 13-column ISO 29119-3 TCs (`.md`/`.xlsx`), and verify via `manual_tc_linter.py` + `requirement_trace.py` + `agent-qa solo --profile manual --green`.
-3. **Spec-Mutation & Manual Review:** Enforce `>= 80%` bilingual Spec-Mutation (`--profile manual --mutation`) and run `agent-qa review --profile manual --strict-solo`.
+
+Use brd.md with atomic requirement IDs. Record each ambiguity, its temporary assumption and a deterministic expected result. Lock the specification before authoring suite.md or its XLSX equivalent:
+```sh
+agent-qa manual --mode red --spec brd.md --milestone M1 --json
+```
+Write atomic test cases with RTM links. In QUICK include happy, negative and boundary cases and tag all cases to requirements. In FULL apply the module risk distribution (default 40/40/20 happy/negative/security and resilience). With both artifacts ready:
+```sh
+agent-qa manual --mode audit --spec brd.md --target suite.md --fields email,otp --milestone M1 --json
+agent-qa manual --mode green --spec brd.md --target suite.md --milestone M1 --json
+agent-qa manual --mode mutation --spec brd.md --target suite.md --milestone M1 --threshold 80 --json
+```
+A fields-only lookup is a checklist. On MISSING_REQUIRED_INPUTS supply the reported paths; for spec drift relock the revised BRD. Require passing audit, full requirement coverage, deterministic oracles and a measured spec-mutation score of at least 80%. Retain JSON and receipts and request strict manual review for the same plan and milestone.
 """
 
     if wf == "ship":
@@ -898,9 +916,16 @@ def generate_slash_workflow_markdown(workflow: str, ide: str = "claude") -> str:
 > **Integrated Standards:** `standards/qa-process/plan-protocol.md`, `standards/qa-process/solo-protocol.md`
 
 ## Workflow Steps
-1. **Verify Approval & DoD Gates:** Run `agent-qa ship --plan <plan_path> --json` — fails closed unless `reports/code_review_receipt.json` is `APPROVED` (`passed=true`, `must_fix_count=0`), then runs `verify_all.py --mode hub --tier impact` and `debt_harvester.py`.
-2. **Harvest ADR & Memory:** Runs `plan_harvester.py` against `<plan_path>` to record High-Impact ADRs under `docs/adr/` and archive the `.synapse/task_graph.db` snapshot.
-3. **Workspace Cleanup:** Safely removes finished `.synapse/plans/<slug>.md` draft and cleans up specified secondary git worktrees via `tools/orchestration/worktree_manager.py`.
+
+Start when the signed review verdict is `APPROVED`, passed=true and must_fix_count=0 for this snapshot. Preview the plan harvest and requested cleanup:
+```sh
+agent-qa ship --plan plan.md --review-receipt reports/code_review_receipt.json --dry-run --skip-verify --json
+```
+A successful preview with SKIPPED or PARTIAL is still a preview. For closure, run the gates against the approved worktree:
+```sh
+agent-qa ship --plan plan.md --review-receipt reports/code_review_receipt.json --tier full --json
+```
+Alternatively supply `--dod-evidence reports/dod.json` created with `--dod-evidence-out` for the identical repo, snapshot, mode and tier. Production requires full DoD with zero skipped gates or valid signed proof. If verification or approval fails, stop before harvest. For work without a plan, omit `--plan` and inspect plan_harvest_applicable. Use `--cleanup-worktree` only for an intended secondary worktree. After a refusal retain the draft, inspect completed harvest and git status, resolve the refusal and retry with the original plan. Check cleanup and git status before reporting closure.
 """
 
     if wf == "teamwork":
@@ -913,9 +938,17 @@ def generate_slash_workflow_markdown(workflow: str, ide: str = "claude") -> str:
 > **Integrated Guides:** `skills/10-agent-orchestration/actor-qa-swarm/SKILL.md`, `standards/qa-process/plan-protocol.md`
 
 ## Workflow Steps
-1. **Disjoint DAG Check:** Run `agent-qa teamwork --plan <plan_path> --check-health --json` or `agent-qa super-plan scaffold --execution-mode teamwork` to verify zero overlapping `Write Set` paths across `[PARALLEL_OK]` nodes.
-2. **Isolated Worktrees & Actor Broker:** Provision separate git worktrees (`worktree_manager.py`), balance shards (`matrix_sharder.py` / `synapse_grid.py`), and dispatch/monitor events via `autogen_qa_broker.py`.
-3. **Combined `/review` & `/ship`:** Merge verified worker outputs and run `agent-qa review --plan <plan_path> --strict-solo` before closing via `agent-qa ship`.
+
+Use only for an explicitly requested parallel plan. Confirm [PARALLEL_OK] nodes have disjoint write sets. Otherwise run the plan sequentially through solo. Check eligibility and broker health before assigning work:
+```sh
+agent-qa teamwork --plan plan.md --check-health --json
+```
+Health alone reports NOT_DISPATCHED. Provide shards.json with a nonempty list of test paths, and specify the branch when a secondary worktree is needed:
+```sh
+agent-qa teamwork --plan plan.md --manifest shards.json --shard-count 2 --worktree-branch qa-shards --json
+agent-qa teamwork --run-status RUN_ID --json
+```
+Replace RUN_ID with the actual dispatch identifier. Preserve plan, manifest and run ID on a stall. Reinspect assignments before retrying with the same identity. Verify each signed worker result, diff and write set. Require worker_completion_verified and a current approved integration review before declaring integration_ready. After integrating the verified result, review the final snapshot and run ship separately.
 """
 
     return f"""{frontmatter}{HEADER_TEMPLATE}
@@ -930,18 +963,19 @@ def generate_slash_workflow_markdown(workflow: str, ide: str = "claude") -> str:
 - Strictly FORBIDDEN to spawn `swarm` workers or parallel subagents unless the user explicitly invokes `/teamwork`.
 
 ## Workflow Steps
-1. **Pre-Execution 3-Line Contract:** State Goal, Won't Do, and Done When.
-2. **Phase 1 (Red QA):** Write 4-scenario failing tests and certify (long logs auto-compressed while keeping active errors):
-   `agent-qa solo --red --milestone M1 --require-four-scenarios --test-cmd "python3 -m pytest tests/<target>.py"`
-   (Use `--recertify-red` when updating Red tests with cryptographic lineage.)
-3. **Phase 2 (Blue Dev):** Implement minimal complete code without weakening Red assertions and certify (`GREEN_FAILED` attaches `triage_diagnostics` from `cache_resolver` + `flaky_detector`):
-   `agent-qa solo --green --milestone M1 --test-cmd "python3 -m pytest tests/<target>.py"`
-4. **Phase 3 (Purple Auditor & Pre-Submit ACI Gate):** Run live mutation (`>= 80%`) and Purple audit (auto-runs syntax/UTF-8/Clean-POM submit check and `/review --strict-solo`):
-   `agent-qa solo --mutation --target <source.py> --test-cmd "python3 -m pytest tests/<target>.py" --threshold 80.0`
-   `agent-qa solo --purple --json`
-5. **Closed-Loop Plan Execution & Auto-`/review`:** Execute validated plan DAGs sequentially with Scope Guard, `decisions.tsv`, config-driven `--max-repair-rounds` (`synapse.config.json::workflow_automation`), `--repair-cmd` hook, and automatic post-`/solo` `/review` reconciliation (`--no-review` to opt out); isolate via `agent-qa worktree create --agent-id <slug>` if another task is active in the workspace:
-   `agent-qa solo --from-plan <plan_path> --json`
-6. **Phase 4 (Automatic `/review` Handoff & `/ship`):** After standalone `/solo` finishes Phase 3, `solo_runner.py --purple` automatically runs `/review --strict-solo` before closing via `agent-qa ship`.
+
+Execute plan nodes sequentially in one session. Prepare the four cases (positive, negative, boundary and CLI/resilience) and observe the failing assertion. Bind the exact command in the milestone pass gate:
+```sh
+agent-qa solo --red --milestone M1 --require-four-scenarios --test-cmd "python -m pytest tests/test_example.py" --json
+agent-qa solo --green --milestone M1 --test-cmd "python -m pytest tests/test_example.py" --json
+agent-qa solo --mutation --milestone M1 --target app.py --test-cmd "python -m pytest tests/test_example.py" --threshold 80 --json
+agent-qa solo --purple --milestone M1 --json
+```
+Implement the fix after CERTIFIED_RED and preserve the signed test tree. Require CERTIFIED_GREEN, live mutation >=80% with applicable mutants, and a passing Purple audit. For a validated plan, use the bridge:
+```sh
+agent-qa solo --from-plan plan.md --strict-red --json
+```
+Inspect decisions.tsv, scope, each gate and the automatic --strict-solo review. If --no-review was used, obtain fresh strict approval before closure. On scope drift, expired evidence or two failed repairs, keep the trace and return to the affected milestone. After APPROVED call ship separately; Purple alone does not perform harvest or cleanup.
 """
 
 
