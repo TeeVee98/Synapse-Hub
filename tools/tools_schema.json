@@ -5382,6 +5382,62 @@
           "help": "Emit JSON verdict report"
         }
       }
+    },
+    "property_evidence": {
+      "path": "tools/reasoning/property_evidence.py",
+      "command": "python3 tools/reasoning/property_evidence.py",
+      "summary": "Record contract evidence and check its freshness against the current project files.",
+      "args": {
+        "--root": {
+          "type": "string",
+          "required": false
+        }
+      },
+      "subcommands": {
+        "record": {
+          "args": {
+            "id": {
+              "type": "string",
+              "required": true
+            },
+            "module": {
+              "type": "string",
+              "required": true
+            },
+            "function": {
+              "type": "string",
+              "required": true
+            },
+            "--predicate": {
+              "type": "string",
+              "required": false
+            },
+            "--covers": {
+              "type": "array",
+              "required": false
+            }
+          }
+        },
+        "status": {
+          "args": {
+            "id": {
+              "type": "string",
+              "required": false
+            }
+          }
+        },
+        "history": {
+          "args": {
+            "id": {
+              "type": "string",
+              "required": true
+            }
+          }
+        }
+      },
+      "examples": [
+        "python3 tools/reasoning/property_evidence.py --root . status"
+      ]
     }
   },
   "excluded_internal_tools": {
