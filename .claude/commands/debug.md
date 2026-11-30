@@ -12,6 +12,10 @@
 > **Integrated Guides:** `skills/06-healing-and-resilience/systematic-debugging/SKILL.md`, `skills/06-healing-and-resilience/failure-autopsy-and-healing/SKILL.md`
 
 ## Workflow Steps
-1. **Pinpoint & Cache Lookup:** Run `agent-qa debug --error "<trace>" --json` (orchestrating `tools/report/pinpoint_failure.py`, `tools/core/cache_resolver.py`, `tools/lint/flaky_detector.py`, and `tools/heal/auto_heal.py`).
-2. **Guided Diagnosis:** Review extracted `error_fingerprint`, known failed fixes, and flaky classification before editing source files.
-3. **Red Reproduction & Minimal Fix:** Reproduce with a failing test (`agent-qa solo --red`), apply minimal fix (`swe_qa_aci.py surgical-edit`), certify Green + Purple, and finish via `/review`.
+
+Run from the target repository. Record git status before diagnosis: triage can write a HEALING_IN_PROGRESS watchpoint to project state.
+```sh
+agent-qa debug --error "AssertionError: expected 7" --no-cache --json
+agent-qa debug --junit reports/failure.xml --test-cmd "python -m pytest tests/test_example.py" --flaky-runs 3 --json
+```
+Compare the raw failure signature with auto_heal_diagnosis.error_signature and retain the fingerprint. NO_DATA means no classification evidence. Repeats are bounded to five. If XML is malformed, correct the input; for CLEAN_NO_FAILURES inspect the report selection. For REPEAT_RUN_ERROR inspect timeout, runner path and test collection before retry. Compare the before/after state. With a reproducible failure, write the Red test and run the scoped solo Green, mutation, Purple and review stages. Stop and preserve the trace if the fix exceeds scope or two attempts fail.
