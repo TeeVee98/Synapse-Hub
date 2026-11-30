@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.1.1] - 2026-12-01
+
+### Fixed
+- Preserve literal types for formal contract outcomes, race schedule scope and solo verification summaries so they pass static type checking.
+
 ## [5.1.0] - 2026-11-30
 
 ### Added

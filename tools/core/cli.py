@@ -677,14 +677,14 @@ def cmd_flow(args):
 
 def _hub_version():
     manifest_path = _resolve_manifest_path()
-    version = "5.1.0"
+    version = "5.1.1"
     if manifest_path and os.path.exists(manifest_path):
         try:
             import json
             with open(manifest_path, "r", encoding="utf-8") as f:
                 version = json.load(f).get("version", version)
         except (OSError, json.JSONDecodeError):
-            version = "5.1.0"
+            version = "5.1.1"
     return version
 
 def _extract_cli_lang(argv: Optional[list] = None) -> Optional[str]:

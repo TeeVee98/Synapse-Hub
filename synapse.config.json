@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/main/docs/schemas/synapse.config.schema.json",
-  "version": "5.1.0",
+  "version": "5.1.1",
   "circuit_breaker": {
     "max_fix_attempts": 2,
     "rollback_on_trip": true
