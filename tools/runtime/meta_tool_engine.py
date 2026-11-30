@@ -43,6 +43,7 @@ from tools.context.high_density_encoder import HighDensityEncoder
 from tools.core.bilingual_intent_normalizer import normalize_bilingual_intent
 from tools.core.bm25_retriever import BM25Index
 from tools.runtime.action_bundler import ActionBundler
+from tools.runtime.argument_healer import heal_encoded_arguments
 from tools.runtime.codeact_engine import CodeActEngine
 from tools.runtime.trajectory_compressor import TrajectoryCompressor
 
@@ -409,6 +410,9 @@ class MetaToolEngine:
                 }
             cmd_parts = [sys.executable, candidate]
         else:
+            schema = tool_def.get("args")
+            if isinstance(schema, dict):
+                args = heal_encoded_arguments(args, schema).arguments
             raw_cmd = tool_def.get("command") or tool_def.get("cmd")
             if raw_cmd:
                 exe_prefix = f"{sys.executable} "
