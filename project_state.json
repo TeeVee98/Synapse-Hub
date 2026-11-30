@@ -2,7 +2,7 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-11-29 22:17:02",
+  "last_sync": "2026-11-30 18:08:22",
   "overall_status": "READY",
   "active_goal": "Continue autonomous QA workflow",
   "tasks": [
@@ -26,7 +26,7 @@
     },
     {
       "id": "task-4",
-      "title": "Codebase regression test suite verified (3,308 passed tests)",
+      "title": "Codebase regression test suite verified (3,387 passed tests)",
       "completed": true,
       "status": "COMPLETED"
     },
@@ -47,167 +47,5 @@
     "state_anchor_version": "1.1.0",
     "rolling_window_limit": 8,
     "machine_legible": true
-  },
-  "plan_calibration_history": [
-    {
-      "closure_id": "5de3f98c1d446e81a2b38be3d598a672fa72d97aa609a9a09f22adc844b370bd",
-      "accuracy_score": 0.0,
-      "drift_ratio": 1.0,
-      "semantic_accuracy_score": 0.0,
-      "semantic_drift_ratio": 1.0,
-      "calibrated_at": "2026-11-30T11:20:53.575613"
-    }
-  ],
-  "plan_calibration": {
-    "last_accuracy_score": 0.0,
-    "last_drift_ratio": 1.0,
-    "semantic_accuracy_score": 0.0,
-    "semantic_drift_ratio": 1.0,
-    "composite_accuracy_score": 0.0,
-    "composite_drift_ratio": 1.0,
-    "unplanned_files": [
-      "project_state.json"
-    ],
-    "drifted_symbols": [
-      "generate_slash_workflow_markdown (signature hash drift: planned 7371c5eb, got 8579acf3)",
-      "separation"
-    ],
-    "milestone_drift": {
-      "M1": {
-        "declared_files": [
-          "tools/orchestration/workflow_cli.py",
-          "tests/test_workflow_cli_commands.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M2": {
-        "declared_files": [
-          "tools/heal/auto_heal.py",
-          "tests/test_debug_diagnosis_contract.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "G3": {
-        "declared_files": [
-          "tools/core/sync_agent_rules.py",
-          "tests/test_workflow_runbook_contracts.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M3": {
-        "declared_files": [
-          ".windsurf/workflows/review.md",
-          ".claude/commands/review.md",
-          "tests/test_workflow_runbook_contracts.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M4": {
-        "declared_files": [
-          ".windsurf/workflows/ship.md",
-          ".claude/commands/ship.md",
-          "tests/test_workflow_runbook_contracts.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M5": {
-        "declared_files": [
-          ".windsurf/workflows/debug.md",
-          ".claude/commands/debug.md",
-          "tests/test_workflow_runbook_contracts.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M6": {
-        "declared_files": [
-          ".windsurf/workflows/super-plan.md",
-          ".claude/commands/super-plan.md",
-          "tests/test_workflow_runbook_contracts.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M7": {
-        "declared_files": [
-          ".windsurf/workflows/solo.md",
-          ".claude/commands/solo.md",
-          "tests/test_workflow_runbook_contracts.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M8": {
-        "declared_files": [
-          ".windsurf/workflows/manual.md",
-          ".claude/commands/manual.md",
-          "tests/test_workflow_runbook_contracts.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M9": {
-        "declared_files": [
-          ".windsurf/workflows/teamwork.md",
-          ".claude/commands/teamwork.md",
-          "tests/test_workflow_runbook_contracts.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "M10": {
-        "declared_files": [
-          "tests/test_workflow_release_acceptance.py",
-          ".github/workflows/ci_quality_gates.yml",
-          "tools/core/cli_specs.json"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "W7": {
-        "declared_files": [
-          "tools/core/gates/gate_07_infer_linter.py",
-          "tests/conftest.py",
-          "tests/gates/test_gate_07_infer_linter.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "L7": {
-        "declared_files": [
-          "tests/test_history_processor_pipeline.py",
-          "tests/test_super_plan_reasoning_upgrades.py",
-          "tests/test_symbol_code_editor.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "C8": {
-        "declared_files": [
-          "tools/core/gates/gate_08_mutation.py",
-          "tests/gates/test_gate_08_cvss_sample.py",
-          "tests/test_cvss_calculator.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      },
-      "P7": {
-        "declared_files": [
-          "tests/test_release_engineering_and_packaging.py",
-          "tests/test_wheel_cleanup_contract.py"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      }
-    },
-    "last_calibrated_at": "2026-11-30T11:20:53.575613"
-  },
-  "coupling_memory": {
-    "project_state.json": 1.0
   }
 }
