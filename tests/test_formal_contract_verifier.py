@@ -279,3 +279,74 @@ def test_safe_ast_predicate_operators_and_immutability():
     assert res_missing.evaluated is False and res_missing.is_safe is True
     # False-branch IfExp
     assert FormalContractVerifier._eval_predicate("(1 if x > 0 else -1) == -1", {"x": -2}) is True
+
+
+def test_positive_sampled_contract_counts_and_negative_witness():
+    contract = FunctionContract("f", ["x"], ["x >= 0"], ["result == x"])
+    check = FormalContractVerifier.verify_function_contract
+    cases = [{"x": -1}, {"x": 0}, {"x": 3}]
+    result = check(contract, lambda x: x, cases)
+    assert result.scope == {"outcome": "passed", "level": "sampled", "candidates_seen": 3,
+                            "cases_exercised": 2, "reason": ""}
+    failed = check(contract, lambda x: 0, cases)
+    assert failed.scope["outcome"] == "violated"
+    assert failed.counterexample == {"x": 3}
+
+
+def test_boundary_empty_inputs_missing_callable_and_unreachable_precondition():
+    contract = FunctionContract("f", ["x"], ["x == 12345"], ["result == 1"])
+    for func, inputs, expected in [(lambda x: 0, [], 0), (None, None, 0), (lambda x: 0, None, 10)]:
+        res = FormalContractVerifier.verify_function_contract(contract, func, inputs)
+        assert not res.is_verified
+        assert res.scope["cases_exercised"] == 0
+        assert res.scope["candidates_seen"] == expected
+        assert res.scope["outcome"] == "inconclusive"
+        assert res.scope["reason"]
+
+
+def test_resilience_unevaluable_predicates_and_module_aggregation(tmp_path):
+    path = tmp_path / "sample.py"
+    path.write_text('def bad(x):\n    """Ensures: result > x"""\n    return x\n'
+                    'def unknown(x):\n    """Requires: unknown_var > x"""\n    return x\n'
+                    'def unsupported(x):\n    """Ensures: result == x"""\n    for y in [x]:\n        return y\n'
+                    'def invalid_post(x):\n    """Ensures: missing == x"""\n    return x\n')
+    report = FormalContractVerifier.verify_module_contracts(str(path))
+    assert report["status"] == "CONTRACT_VIOLATION_DETECTED"
+    assert (report["failed_count"], report["verified_count"], report["inconclusive_count"]) == (1, 0, 3)
+    assert [r["scope"]["cases_exercised"] for r in report["results"]] == [1, 0, 10, 10]
+    for row in report["results"][1:]:
+        assert row["scope"]["outcome"] == "inconclusive"
+        assert row["counterexample"] is None
+
+
+def test_resilience_records_actual_exception_and_parser_counts(tmp_path):
+    contract = FunctionContract("f", ["x"], [], ["result == x"])
+    def broken(x):
+        raise ArithmeticError("sample failed")
+    r = FormalContractVerifier.verify_function_contract(contract, broken, [{"x": 1}])
+    assert r.scope["outcome"] == "violated"
+    assert r.scope["cases_exercised"] == 1
+    assert "sample failed" in r.violations[0]
+    for source in ("def f(x): return x", "def f(:"):
+        p = tmp_path / "module.py"
+        p.write_text(source)
+        assert FormalContractVerifier.verify_module_contracts(str(p))["inconclusive_count"] == 0
+    for field in ("requires", "ensures"):
+        c = FunctionContract("f", ["x"])
+        setattr(c, field, ["missing > 0"])
+        r = FormalContractVerifier.verify_function_contract(c, lambda x: x, [{"x": 1}])
+        assert "missing" in r.scope["reason"]
+
+
+def test_default_boundary_samples_exercise_zero_and_both_signs():
+    for parameters, expected in [(["x"], {0, 1, 2, 5, 10, 20, 50, 100, -1, -10}),
+                                 (["x", "y", "z"], {0, 1, -1, 5, 10})]:
+        observed = set()
+        def capture(**inputs):
+            observed.add(tuple(inputs.values()))
+            return inputs["x"]
+        result = FormalContractVerifier.verify_function_contract(
+            FunctionContract("capture", parameters, ensures=["result == x"]), capture)
+        assert {args[0] for args in observed} == expected
+        assert len(observed) == len(expected) ** len(parameters)
+        assert result.scope["cases_exercised"] == len(observed)

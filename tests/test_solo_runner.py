@@ -2594,3 +2594,64 @@ def test_m8_green_triage_evidence_flaky_id_binding_and_debug_malformed_xml(tmp_p
 
 
 
+
+
+def test_scope_positive_and_boundary_topology_and_race_wrapper(tmp_path):
+    from tools.orchestration.solo_runner import run_deterministic_race_audit
+    path = tmp_path / "sample.py"
+    path.write_text("def identity(x): return x")
+    res = verify_neuro_symbolic_constraints(str(path), repo_root=str(tmp_path))
+    assert res["passed"] and res["formal_contract_status"] == "not_applicable"
+    path.write_text('def f(x):\n    """Ensures: result == x"""\n    return x\n')
+    res = verify_neuro_symbolic_constraints(str(path), repo_root=str(tmp_path))
+    assert res["formal_contract_status"] == "passed" and res["passed"]
+    assert res["cases_exercised"] == 10
+    result = run_deterministic_race_audit(lambda _: ([], []), bool, max_schedules=7)
+    assert result.scope["max_schedules"] == 7
+
+
+def test_scope_resilience_checker_error_is_observable(tmp_path, monkeypatch):
+    from tools.orchestration.solo_runner import FormalContractVerifier
+    def unavailable(path):
+        raise ValueError("Cannot read predicate")
+    monkeypatch.setattr(FormalContractVerifier, "verify_module_contracts", unavailable)
+    path = tmp_path / "sample.py"
+    path.write_text("def identity(x): return x")
+    result = verify_neuro_symbolic_constraints(str(path), repo_root=str(tmp_path))
+    assert result["passed"] is False and result["formal_contract_status"] == "error"
+    assert "Cannot read predicate" in result["formal_contracts"]["error"]
+
+
+def test_scope_negative_cli_and_persisted_purple_receipt(tmp_path):
+    import subprocess
+    path = tmp_path / "sample.py"
+    path.write_text('def f(x):\n    """Requires: x == 12345\n    Ensures: result == 0\n    """\n    return x\n')
+    cli = subprocess.run([sys.executable, str(Path(_REPO_ROOT) / "tools/orchestration/solo_runner.py"),
+                          "--neuro-symbolic", "--target", str(path), "--event-stream",
+                          str(tmp_path / "events.jsonl"), "--json"], capture_output=True, text=True)
+    assert cli.returncode == 1, cli.stderr
+    observed = json.loads(cli.stdout)["neuro_symbolic"]
+    assert observed["formal_contract_status"] == "inconclusive"
+    assert observed["cases_exercised"] == 0
+    receipt = tmp_path / "purple.json"
+    purple = certify_purple_phase(target_file=str(path), repo_root=str(tmp_path), receipt_path=str(receipt))
+    saved = json.loads(receipt.read_text())
+    assert not purple["passed"] and not saved["passed"]
+    assert saved["neuro_symbolic_review"]["formal_contract_status"] == "inconclusive"
+
+
+def test_scope_event_and_batch_evidence(tmp_path, monkeypatch):
+    import tools.orchestration.solo_runner as solo
+    events = []
+    monkeypatch.setattr(solo, "record_solo_swarm_event", lambda **event: events.append(event))
+    path = tmp_path / "unit.py"
+    for body, expected in [('"""Ensures: result == x"""', True), ('"""Requires: x == 12345"""', False)]:
+        path.write_text(f'def f(x):\n    {body}\n    return x\n')
+        item = verify_neuro_symbolic_constraints(str(path), repo_root=str(tmp_path))
+        assert events[-1]["payload"]["formal_contract_passed"] is expected
+        assert events[-1]["payload"]["cases_exercised"] == item["cases_exercised"]
+    batch = execute_state_flushing_batch([{"target_id": "unit", "target_file": "unit.py",
+                                           "skip_mutation": True}], repo_root=str(tmp_path),
+                                         batch_receipt_path=str(tmp_path / "batch.json"))
+    assert not batch["passed"]
+    assert batch["steps"][0]["phases"]["neuro_symbolic"]["formal_contract_status"] == "inconclusive"

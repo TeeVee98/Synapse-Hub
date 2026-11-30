@@ -25,7 +25,7 @@ import sys
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Literal, Optional, Set, Tuple, TypedDict
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -396,6 +396,11 @@ def execute_external_oracle(
         }
 
 
+class SoloContractSummary(TypedDict):
+    formal_contract_status: Literal["passed", "violated", "inconclusive", "not_applicable", "error"]
+    passed: bool
+
+
 def verify_neuro_symbolic_constraints(
     target_file: str,
     constraint_type: str = "cycle",
@@ -440,35 +445,42 @@ def verify_neuro_symbolic_constraints(
 
         # Formal Contract & Invariant Verification for Python targets
         formal_report = None
-        contract_passed = True
+        contract_status = "not_applicable"
         if abs_target.endswith(".py"):
             try:
                 formal_report = FormalContractVerifier.verify_module_contracts(abs_target)
-                if formal_report.get("status") == "CONTRACT_VIOLATION_DETECTED":
-                    contract_passed = False
-            except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-                pass
+            except Exception as exc:
+                formal_report = {"status": "CHECKER_ERROR", "error": str(exc)}
+            contract_status = {
+                "ALL_CONTRACTS_VERIFIED": "passed",
+                "NO_CONTRACTS_FOUND": "not_applicable",
+                "CONTRACT_VIOLATION_DETECTED": "violated",
+                "CONTRACT_INCONCLUSIVE": "inconclusive",
+            }.get(formal_report["status"], "error")
 
-        passed = (not has_cycle) and contract_passed
-        if not contract_passed:
-            status_val = "CONTRACT_VIOLATION_DETECTED"
-            msg = f"❌ Neuro-Symbolic Violation: Formal contract violation detected in {target_file}."
+        contract_ok = contract_status in {"passed", "not_applicable"}
+        passed = not has_cycle and contract_ok
+        cases_exercised = sum(row["scope"]["cases_exercised"]
+                              for row in (formal_report or {}).get("results", []))
+        if not contract_ok:
+            status_val = formal_report["status"]
         elif has_cycle:
             status_val = "CYCLE_DETECTED"
-            msg = f"❌ Neuro-Symbolic Violation: Circular dependency detected in {target_file}."
         else:
             status_val = "NEURO_SYMBOLIC_CERTIFIED"
-            msg = "✅ Neuro-Symbolic Invariants Certified: Formal topological and constraint checks passed."
+        msg = f"Topology cycle={has_cycle}. Formal contracts: {contract_status}. Samples exercised: {cases_exercised}."
 
+        summary = SoloContractSummary(formal_contract_status=contract_status, passed=passed)
         record_solo_swarm_event(
             event_type="NEURO_SYMBOLIC_VERIFIED",
             actor="symbolic-solver",
             payload={
                 "target_file": target_file,
                 "constraint_type": constraint_type,
-                "passed": passed,
+                **summary,
                 "has_cycle": cycle_sol.has_cycle,
-                "formal_contract_passed": contract_passed,
+                "formal_contract_passed": contract_status == "passed",
+                "cases_exercised": cases_exercised,
                 "duration_sec": duration_sec,
             },
             stream_path=event_stream_path,
@@ -477,7 +489,7 @@ def verify_neuro_symbolic_constraints(
 
         return {
             "status": status_val,
-            "passed": passed,
+            **summary,
             "target_file": target_file,
             "constraint_type": constraint_type,
             "edges_evaluated": len(edges),
@@ -485,6 +497,7 @@ def verify_neuro_symbolic_constraints(
             "cycles_found": cycle_sol.cycles_found,
             "topological_order": cycle_sol.topological_order,
             "formal_contracts": formal_report,
+            "cases_exercised": cases_exercised,
             "duration_sec": duration_sec,
             "message": msg,
         }
@@ -502,6 +515,8 @@ def run_deterministic_race_audit(
     action_factory: Callable[[List[str]], Tuple[Any, List[ConcurrentAction]]],
     invariant_check: Callable[[Any], bool],
     invariant_name: str = "Invariant Holds",
+    *,
+    max_schedules: int = 200,
 ) -> RaceAuditResult:
     """Audits concurrent actions across all deterministic step interleavings without flaky sleeps."""
     scheduler = DeterministicRaceScheduler()
@@ -509,6 +524,7 @@ def run_deterministic_race_audit(
         action_factory=action_factory,
         invariant_check=invariant_check,
         invariant_name=invariant_name,
+        max_schedules=max_schedules,
     )
 
 

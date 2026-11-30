@@ -182,3 +182,52 @@ def test_deterministic_scheduler_detects_double_spend():
     # Failing schedule has balance < 0 or approvals == 2
     failing = res.failing_schedules[0]
     assert failing.final_state.get("balance") == -60 or failing.final_state.get("withdrawals_approved") == 2
+
+
+def test_positive_and_boundary_schedule_scopes():
+    import pytest
+
+    executed = []
+    def factory(labels):
+        if labels:
+            executed.append(tuple(labels))
+        return [], [ConcurrentAction(a, [(a + str(i), lambda s: None) for i in range(2)]) for a in "ab"]
+
+    for cap, count, level in [(1, 1, "bounded"), (5, 5, "bounded"), (6, 6, "exhaustive"), (7, 6, "exhaustive")]:
+        executed.clear()
+        r = DeterministicRaceScheduler.audit_concurrency(factory, lambda s: True, max_schedules=cap)
+        assert r.scope == {"level": level, "schedules_explored": count, "max_schedules": cap,
+                           "truncated": level == "bounded"}
+        assert len(set(executed)) == count
+        assert executed[0] == ("a0", "a1", "b0", "b1")
+    with pytest.raises(ValueError):
+        DeterministicRaceScheduler.audit_concurrency(factory, lambda s: True, max_schedules=0)
+
+
+def test_empty_workload_and_negative_bounded_race_trace():
+    run = DeterministicRaceScheduler.audit_concurrency
+    empty = run(lambda _: ([], []), lambda _: False)
+    assert (empty.scope["level"], empty.schedules_explored, empty.has_race_condition) == ("unexamined", 0, False)
+    actions = [ConcurrentAction(a, [(a, lambda s: s.append(1))]) for a in "ab"]
+    failed = run(lambda _: ([], actions), lambda s: len(s) == 1, max_schedules=1)
+    assert failed.scope["truncated"]
+    assert failed.failing_schedules[0].schedule == ["a", "b"]
+
+
+def test_resilience_enumerator_streams_before_visiting_other_leaves():
+    from collections.abc import Iterator
+    gen = DeterministicRaceScheduler._generate_interleavings
+    queues = [[(a + str(i), None) for i in range(2)] for a in "abc"]
+    schedules = gen(queues)
+    assert isinstance(schedules, Iterator)
+    assert [label for label, _ in next(schedules)] == ["a0", "a1", "b0", "b1", "c0", "c1"]
+
+
+def test_resilience_rejects_ambiguous_or_missing_steps():
+    import pytest
+    run = DeterministicRaceScheduler.audit_concurrency
+    action = ConcurrentAction("actor", [("step", lambda s: s.append(1))])
+    with pytest.raises(ValueError, match="labels"):
+        run(lambda _: ([], [action, action]), lambda s: len(s) == 2)
+    with pytest.raises(ValueError, match="labels"):
+        run(lambda labels: ([], [] if labels else [action]), lambda s: not s)

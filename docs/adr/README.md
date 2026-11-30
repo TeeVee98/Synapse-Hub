@@ -46,6 +46,7 @@
 | [ADR-0043-skill-ecosystem-audit-remediation.md](./ADR-0043-skill-ecosystem-audit-remediation.md) | Skill ecosystem audit remediation | Accepted (DoD Certified) | 2026-11-29 |
 | [ADR-0044-harden-seven-synapse-workflow-contracts-and-verify-closure-evidence.md](./ADR-0044-harden-seven-synapse-workflow-contracts-and-verify-closure-evidence.md) | Harden seven Synapse workflow contracts and verify closure evidence | Accepted (DoD Certified) | 2026-11-30 |
 | [ADR-0045-learnharness-runtime-patterns-clean-room-extraction.md](./ADR-0045-learnharness-runtime-patterns-clean-room-extraction.md) | Clean-room extraction of LearnHarness runtime patterns | Accepted (DoD Certified) | 2026-11-30 |
+| [ADR-0046-verification-scope.md](./ADR-0046-verification-scope.md) | Witnessed verification, property freshness and paired blind reviews | Implemented | 2026-11-30 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*

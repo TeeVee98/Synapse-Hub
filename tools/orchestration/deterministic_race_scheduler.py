@@ -14,7 +14,7 @@ import os
 import sys
 import time
 from dataclasses import dataclass, field
-from typing import Dict, List, Any, Callable, Tuple
+from typing import Dict, List, Any, Callable, Tuple, Iterator, Literal, TypedDict
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -42,6 +42,13 @@ class FailingSchedule:
     violation_reason: str
 
 
+class RaceScope(TypedDict):
+    level: Literal["exhaustive", "bounded", "unexamined"]
+    schedules_explored: int
+    max_schedules: int
+    truncated: bool
+
+
 @dataclass
 class RaceAuditResult:
     """Summary of deterministic race condition audit."""
@@ -50,6 +57,14 @@ class RaceAuditResult:
     schedules_explored: int
     failing_schedules: List[FailingSchedule] = field(default_factory=list)
     duration_ms: float = 0.0
+    max_schedules: int = 200
+    truncated: bool = False
+
+    @property
+    def scope(self) -> RaceScope:
+        level = "unexamined" if not self.schedules_explored else "bounded" if self.truncated else "exhaustive"
+        return RaceScope(level=level, schedules_explored=self.schedules_explored,
+                         max_schedules=self.max_schedules, truncated=self.truncated)
 
 
 class DeterministicRaceScheduler:
@@ -61,31 +76,26 @@ class DeterministicRaceScheduler:
     @classmethod
     def _generate_interleavings(
         cls, actions_remaining: List[List[Tuple[str, Callable[[Any], Any]]]]
-    ) -> List[List[Tuple[str, Callable[[Any], Any]]]]:
-        """
-        Recursively generates all valid interleavings of steps across actors,
-        strictly preserving the internal FIFO ordering of steps within each actor.
-        """
-        # Filter out empty action queues
-        active = [(i, q) for i, q in enumerate(actions_remaining) if q]
-        if not active:
-            return [[]]
-
-        all_interleavings: List[List[Tuple[str, Callable[[Any], Any]]]] = []
-
-        for idx, queue in active:
-            head = queue[0]
-            rest_for_idx = queue[1:]
-
-            # Clone actions state with head removed from actor `idx`
-            next_state = [list(q) for q in actions_remaining]
-            next_state[idx] = rest_for_idx
-
-            sub_interleavings = cls._generate_interleavings(next_state)
-            for sub in sub_interleavings:
-                all_interleavings.append([head] + sub)
-
-        return all_interleavings
+    ) -> Iterator[List[Tuple[str, Callable[[Any], Any]]]]:
+        """Yield FIFO interleavings in actor order, retaining only the active path."""
+        positions = [0] * len(actions_remaining)
+        total = sum(map(len, actions_remaining))
+        path = []
+        # Explicit DFS frames also allow long single-actor schedules.
+        stack = [iter(range(len(positions)))]
+        while stack:
+            if len(path) == total:
+                yield [actions_remaining[actor][step] for actor, step in path]
+            actor = next(stack[-1], None) if len(path) < total else None
+            if actor is None:
+                stack.pop()
+                if path:
+                    previous, _ = path.pop()
+                    positions[previous] -= 1
+            elif positions[actor] < len(actions_remaining[actor]):
+                path.append((actor, positions[actor]))
+                positions[actor] += 1
+                stack.append(iter(range(len(positions))))
 
     @classmethod
     def audit_concurrency(
@@ -102,32 +112,30 @@ class DeterministicRaceScheduler:
         t0 = time.perf_counter()
 
         # Probe actions structure using dummy run
-        probe_svc, probe_actions = action_factory([])
+        if max_schedules < 1:
+            raise ValueError("max_schedules must be positive")
+        _, probe_actions = action_factory([])
         step_queues = [list(act.steps) for act in probe_actions]
 
-        # Generate all permutations preserving actor internal step order
-        all_schedules = cls._generate_interleavings(step_queues)
-        if len(all_schedules) > max_schedules:
-            all_schedules = all_schedules[:max_schedules]
-
+        schedules = cls._generate_interleavings(step_queues) if any(step_queues) else iter(())
         failing: List[FailingSchedule] = []
-
-        for sched_steps in all_schedules:
+        explored = 0
+        truncated = False
+        for sched_steps in schedules:
+            if explored == max_schedules:
+                truncated = True
+                break
+            explored += 1
             sched_labels = [s[0] for s in sched_steps]
             # Create fresh instance for this schedule
             service, actions = action_factory(sched_labels)
 
             # Map step labels to concrete lambdas for this fresh instance
-            step_map: Dict[str, Callable[[Any], Any]] = {}
-            for act in actions:
-                for lbl, fn in act.steps:
-                    step_map[lbl] = fn
-
-            # Execute steps in deterministic interleaved order
-            for lbl in sched_labels:
-                step_fn = step_map.get(lbl)
-                if step_fn:
-                    step_fn(service)
+            step_map = {label: fn for action in actions for label, fn in action.steps}
+            if len(step_map) != len(sched_labels) or set(step_map) != set(sched_labels):
+                raise ValueError("Step labels must be unique and consistent across factory calls")
+            for label in sched_labels:
+                step_map[label](service)
 
             # Assert invariant
             is_valid = False
@@ -138,13 +146,8 @@ class DeterministicRaceScheduler:
 
             if not is_valid:
                 # Capture final state
-                state_dict: Dict[str, Any] = {}
-                if hasattr(service, "__dict__"):
-                    for k, v in service.__dict__.items():
-                        if not k.startswith("_"):
-                            state_dict[k] = v
-                else:
-                    state_dict["value"] = str(service)
+                state_dict = ({k: v for k, v in vars(service).items() if not k.startswith("_")}
+                              if hasattr(service, "__dict__") else {"value": str(service)})
 
                 failing.append(FailingSchedule(
                     schedule=sched_labels,
@@ -158,7 +161,9 @@ class DeterministicRaceScheduler:
         return RaceAuditResult(
             has_race_condition=has_race,
             invariant_name=invariant_name,
-            schedules_explored=len(all_schedules),
+            schedules_explored=explored,
+            truncated=truncated,
+            max_schedules=max_schedules,
             failing_schedules=failing,
             duration_ms=duration_ms,
         )

@@ -18,7 +18,7 @@ import re
 import sys
 import time
 from dataclasses import dataclass, field
-from typing import Dict, List, Any, Optional, Callable, Tuple
+from typing import Dict, List, Any, Optional, Callable, Tuple, Literal, TypedDict
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -224,7 +224,7 @@ def _make_safe_ast_callable(func_node: ast.FunctionDef) -> Callable[..., Any]:
         for stmt in stmts:
             steps[0] += 1
             if steps[0] > _MAX_INTERP_STEPS:
-                raise RuntimeError("AST symbolic execution step budget exceeded")
+                raise _UnsafeAstError("AST symbolic execution step budget exceeded")
 
             if isinstance(stmt, ast.Pass):
                 continue
@@ -288,6 +288,14 @@ class FunctionContract:
     docstring: str = ""
 
 
+class ContractScope(TypedDict):
+    outcome: Literal["passed", "violated", "inconclusive"]
+    level: Literal["sampled"]
+    candidates_seen: int
+    cases_exercised: int
+    reason: str
+
+
 @dataclass
 class ContractVerificationResult:
     """Result of formal contract verification."""
@@ -297,6 +305,7 @@ class ContractVerificationResult:
     violations: List[str] = field(default_factory=list)
     counterexample: Optional[Dict[str, Any]] = None
     duration_ms: float = 0.0
+    scope: Optional[ContractScope] = None
 
 
 class FormalContractVerifier:
@@ -367,6 +376,31 @@ class FormalContractVerifier:
         return bool(res.evaluated and res.is_safe and res.value)
 
     @classmethod
+    def _check_sample(cls, contract: FunctionContract, func: Callable, inputs: dict) -> tuple[bool, str, str]:
+        """Return whether the body ran, the evaluation gap and the observed violation."""
+        for predicate in contract.requires:
+            check = cls.evaluate_ast_predicate_safe(predicate, inputs)
+            if not check.evaluated:
+                return False, check.error_reason or "Unevaluable precondition", ""
+            if not check.value:
+                return False, "", ""
+        try:
+            result = func(**inputs)
+        except _UnsafeAstError as err:
+            return True, str(err), ""
+        except Exception as err:
+            return True, "", f"Function raised unexpected error on valid input {inputs}: {err}"
+        context = {**inputs, "result": result}
+        gap = ""
+        for predicate in (*contract.ensures, *contract.invariants):
+            check = cls.evaluate_ast_predicate_safe(predicate, context)
+            if not check.evaluated:
+                gap = check.error_reason or "Unevaluable assertion"
+            elif not check.value:
+                return True, gap, f"Contract '{predicate}' violated for input {inputs} -> result={result}"
+        return True, gap, ""
+
+    @classmethod
     def verify_function_contract(
         cls,
         contract: FunctionContract,
@@ -382,71 +416,44 @@ class FormalContractVerifier:
         counterexample: Optional[Dict[str, Any]] = None
         proof_method = "Deterministic Static AST Boundary & Invariant Evaluation"
 
-        # Generate candidate domain inputs if not provided
-        sample_inputs: List[Dict[str, Any]] = []
-        if test_inputs:
-            sample_inputs.extend(test_inputs)
+        sample_inputs = test_inputs
+        if sample_inputs is None:
+            arity = len(contract.parameters)
+            values = [0, 1, 2, 5, 10, 20, 50, 100, -1, -10]
+            if arity > 2:
+                values = [0, 1, -1, 5, 10]
+            combinations = itertools.product(values, repeat=arity)
+            # Zero parameters yield one empty assignment. Larger domains are sampled.
+            sample_inputs = [dict(zip(contract.parameters, combo))
+                             for combo in itertools.islice(combinations, 125)]
+
+        seen = exercised = 0
+        reason = ""
+        if func is None:
+            reason = "Missing callable"
         else:
-            base_values = [0, 1, 2, 5, 10, 20, 50, 100, -1, -10]
-            n_params = len(contract.parameters)
-            if n_params == 0:
-                sample_inputs = [{}]
-            elif n_params == 1:
-                p = contract.parameters[0]
-                sample_inputs = [{p: val} for val in base_values]
-            elif n_params == 2:
-                p1, p2 = contract.parameters[0], contract.parameters[1]
-                for v1 in base_values:
-                    for v2 in base_values:
-                        sample_inputs.append({p1: v1, p2: v2})
-            else:
-                compact_values = [0, 1, -1, 5, 10]
-                for combo in itertools.islice(itertools.product(compact_values, repeat=n_params), 125):
-                    sample_inputs.append(dict(zip(contract.parameters, combo)))
-
-        if func is not None:
             for inp in sample_inputs:
-                # 1. Check if input satisfies Requires conditions
-                satisfies_requires = all(cls._eval_predicate(req, inp) for req in contract.requires)
-                if not satisfies_requires:
-                    continue
-
-                try:
-                    res = func(**inp)
-                except Exception as ex:
-                    violations.append(f"Function raised unexpected error on valid input {inp}: {ex}")
+                seen += 1
+                ran, gap, violation = cls._check_sample(contract, func, inp)
+                exercised += int(ran)
+                if gap:
+                    reason = gap
+                if violation:
+                    violations.append(violation)
                     counterexample = dict(inp)
                     break
 
-                ctx = dict(inp)
-                ctx["result"] = res
-
-                # 2. Check Ensures conditions
-                for ens in contract.ensures:
-                    if not cls._eval_predicate(ens, ctx):
-                        violations.append(f"Ensures condition '{ens}' violated for input {inp} -> result={res}")
-                        counterexample = dict(inp)
-                        break
-
-                if counterexample is not None:
-                    break
-
-                # 3. Check Invariants conditions
-                for inv in contract.invariants:
-                    if not cls._eval_predicate(inv, ctx):
-                        violations.append(f"Invariant '{inv}' violated for input {inp} -> result={res}")
-                        counterexample = dict(inp)
-                        break
-
-                if counterexample is not None:
-                    break
-
+        if not reason and not exercised:
+            reason = "No input satisfied the preconditions"
+        outcome = "violated" if violations else "inconclusive" if reason else "passed"
+        scope = ContractScope(outcome=outcome, level="sampled", candidates_seen=seen,
+                              cases_exercised=exercised, reason=reason)
         duration_ms = round((time.perf_counter() - t0) * 1000, 2)
-        is_verified = (len(violations) == 0)
 
         return ContractVerificationResult(
             function_name=contract.function_name,
-            is_verified=is_verified,
+            is_verified=outcome == "passed",
+            scope=scope,
             proof_method=proof_method,
             violations=violations,
             counterexample=counterexample,
@@ -477,6 +484,7 @@ class FormalContractVerifier:
                 "total_functions": 0,
                 "verified_count": 0,
                 "failed_count": 0,
+                "inconclusive_count": 0,
                 "results": [],
             }
 
@@ -488,6 +496,7 @@ class FormalContractVerifier:
                 "total_functions": 0,
                 "verified_count": 0,
                 "failed_count": 0,
+                "inconclusive_count": 0,
                 "results": [],
             }
 
@@ -498,6 +507,7 @@ class FormalContractVerifier:
         results: List[Dict[str, Any]] = []
         verified_count = 0
         failed_count = 0
+        inconclusive_count = 0
 
         for c in contracts:
             fn_node = func_nodes.get(c.function_name)
@@ -505,6 +515,7 @@ class FormalContractVerifier:
             res = cls.verify_function_contract(contract=c, func=safe_callable)
             results.append({
                 "function_name": res.function_name,
+                "scope": res.scope,
                 "is_verified": res.is_verified,
                 "violations": res.violations,
                 "counterexample": res.counterexample,
@@ -512,15 +523,22 @@ class FormalContractVerifier:
             })
             if res.is_verified:
                 verified_count += 1
-            else:
+            elif res.violations:
                 failed_count += 1
+            else:
+                inconclusive_count += 1
 
-        status = "ALL_CONTRACTS_VERIFIED" if failed_count == 0 else "CONTRACT_VIOLATION_DETECTED"
+        status = "ALL_CONTRACTS_VERIFIED"
+        if failed_count:
+            status = "CONTRACT_VIOLATION_DETECTED"
+        elif inconclusive_count:
+            status = "CONTRACT_INCONCLUSIVE"
         return {
             "file_path": file_path,
             "status": status,
             "total_functions": len(contracts),
             "verified_count": verified_count,
             "failed_count": failed_count,
+            "inconclusive_count": inconclusive_count,
             "results": results,
         }
