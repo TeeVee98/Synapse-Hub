@@ -579,7 +579,7 @@ class TestSoloSwarmRunner:
                 cwd=td,
                 shard_count=2,
             )
-            assert green_res["status"] == "CERTIFIED_GREEN"
+            assert green_res["status"] == "CERTIFIED_GREEN", green_res
             assert green_res["passed"] is True
             assert green_res["sharded"] is True
 

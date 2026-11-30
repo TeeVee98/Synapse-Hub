@@ -6,9 +6,11 @@
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
+import pytest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import List
@@ -25,6 +27,17 @@ from tools.ai.cove_verifier import ChainOfVerificationEngine
 
 
 class TestSeniorCodeReview(unittest.TestCase):
+
+    def setUp(self):
+        repo = tempfile.TemporaryDirectory(prefix="synapse_review_")
+        self.addCleanup(repo.cleanup)
+        self.repo_dir = repo.name
+        subprocess.run(["git", "init", "-q", self.repo_dir], capture_output=True, check=True)
+        subprocess.run(
+            ["git", "-C", self.repo_dir, "-c", "user.name=QA", "-c", "user.email=qa@example.test",
+             "commit", "--allow-empty", "-qm", "review fixture"],
+            capture_output=True, check=True,
+        )
 
     def test_parse_diff_added_lines(self):
         sample_diff = """diff --git a/src/app.py b/src/app.py
@@ -83,7 +96,7 @@ class TestSeniorCodeReview(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             out_file = Path(tmp_dir) / "test_report.md"
-            exit_code = run_review(".", target="uncommitted", as_json=False, output_md=str(out_file))
+            exit_code = run_review(self.repo_dir, target="uncommitted", as_json=False, output_md=str(out_file))
             self.assertIn(exit_code, [0, 1])
             self.assertTrue(out_file.exists())
             content = out_file.read_text(encoding="utf-8")
@@ -91,7 +104,7 @@ class TestSeniorCodeReview(unittest.TestCase):
 
     def test_git_diff_failure_returns_error_exit_code(self):
         # Non-existent branch/ref should fail git diff and return 2
-        exit_code = run_review(".", target="non_existent_branch_deadbeef_xyz", as_json=True)
+        exit_code = run_review(self.repo_dir, target="non_existent_branch_deadbeef_xyz", as_json=True)
         self.assertEqual(exit_code, 2)
 
     def test_run_review_json_surfaces_diff_bloat_without_breaking_json_or_exit_code(self):
@@ -113,7 +126,7 @@ class TestSeniorCodeReview(unittest.TestCase):
         with patch.object(senior_code_review, "get_git_diff", return_value=sample_diff), \
              patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(False, violations)) as mock_audit, \
              redirect_stdout(buf):
-            exit_code = run_review(".", target="uncommitted", as_json=True)
+            exit_code = run_review(self.repo_dir, target="uncommitted", as_json=True)
 
         mock_audit.assert_called_once()
         self.assertEqual(exit_code, 0)
@@ -134,7 +147,7 @@ class TestSeniorCodeReview(unittest.TestCase):
         with patch.object(senior_code_review, "get_git_diff", return_value=sample_diff), \
              patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(True, [])), \
              redirect_stdout(buf):
-            exit_code = run_review(".", target="uncommitted", as_json=True)
+            exit_code = run_review(self.repo_dir, target="uncommitted", as_json=True)
 
         self.assertEqual(exit_code, 1)
         parsed = json.loads(buf.getvalue())
@@ -163,7 +176,7 @@ class TestSeniorCodeReview(unittest.TestCase):
                  }) as mock_verify, \
                  redirect_stdout(buf):
                 exit_code = run_review(
-                    ".",
+                    self.repo_dir,
                     target="uncommitted",
                     as_json=False,
                     output_md=str(out_file),
@@ -192,7 +205,7 @@ class TestSeniorCodeReview(unittest.TestCase):
                  patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(True, [])), \
                  redirect_stdout(buf):
                 exit_code = run_review(
-                    ".",
+                    self.repo_dir,
                     target="uncommitted",
                     as_json=True,
                     output_md=str(out_file),
@@ -212,7 +225,7 @@ class TestSeniorCodeReview(unittest.TestCase):
              patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(True, [])), \
              redirect_stdout(buf):
             exit_code = run_review(
-                ".",
+                self.repo_dir,
                 target="uncommitted",
                 as_json=True,
                 output_md=None,
@@ -233,7 +246,7 @@ class TestSeniorCodeReview(unittest.TestCase):
                  patch.object(senior_code_review, "format_report", return_value=""), \
                  redirect_stdout(buf):
                 exit_code = run_review(
-                    ".",
+                    self.repo_dir,
                     target="uncommitted",
                     as_json=True,
                     output_md=str(out_file),
@@ -256,7 +269,7 @@ class TestSeniorCodeReview(unittest.TestCase):
                  redirect_stdout(buf), \
                  redirect_stderr(err_buf):
                 exit_code = run_review(
-                    ".",
+                    self.repo_dir,
                     target="uncommitted",
                     as_json=True,
                     output_md=str(out_file),
@@ -284,7 +297,7 @@ class TestSeniorCodeReview(unittest.TestCase):
                  return_value=(False, [{"file": "git", "issue": "Git diff execution failed: not a repo"}]),
              ), \
              redirect_stdout(buf):
-            exit_code = run_review(".", target="uncommitted", as_json=True)
+            exit_code = run_review(self.repo_dir, target="uncommitted", as_json=True)
 
         self.assertEqual(exit_code, 0)
         parsed = json.loads(buf.getvalue())
@@ -298,7 +311,7 @@ class TestSeniorCodeReview(unittest.TestCase):
         with patch.object(senior_code_review, "get_git_diff", return_value=""), \
              patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(False, [])), \
              redirect_stdout(buf):
-            exit_code = run_review(".", target="uncommitted", as_json=True)
+            exit_code = run_review(self.repo_dir, target="uncommitted", as_json=True)
 
         self.assertEqual(exit_code, 0)
         parsed = json.loads(buf.getvalue())
@@ -351,7 +364,7 @@ class TestSeniorCodeReview(unittest.TestCase):
         with patch.object(senior_code_review, "get_git_diff", return_value=""), \
              patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(False, violations)), \
              redirect_stdout(buf):
-            exit_code = run_review(".", target="uncommitted", as_json=False)
+            exit_code = run_review(self.repo_dir, target="uncommitted", as_json=False)
 
         self.assertEqual(exit_code, 0)
         out = buf.getvalue()
@@ -513,9 +526,9 @@ diff --git a/tests/test_risky.py b/tests/test_risky.py
         with patch.object(senior_code_review, "get_git_diff", return_value=sample_diff), \
              patch.object(OutputDiffSentinel, "audit_git_diff", return_value=(True, [])):
             with redirect_stdout(buf_norm):
-                rc_norm = run_review(".", target="uncommitted", as_json=True, strict=False)
+                rc_norm = run_review(self.repo_dir, target="uncommitted", as_json=True, strict=False)
             with redirect_stdout(buf_strict):
-                rc_strict = run_review(".", target="uncommitted", as_json=True, strict=True)
+                rc_strict = run_review(self.repo_dir, target="uncommitted", as_json=True, strict=True)
 
         self.assertEqual(rc_norm, 0)
         self.assertEqual(json.loads(buf_norm.getvalue())["verdict"], "APPROVED_WITH_NOTES")
@@ -1232,3 +1245,31 @@ def test_m4_tracked_spaced_path_is_analyzed_under_its_own_name(tmp_path):
     file_diff, = parse_diff(patch)
     assert entry.path == file_diff["path"] == path.name
     assert file_diff["added_lines"] == [(1, "VALUE = 2")]
+
+
+@pytest.mark.parametrize("method_name", [
+    "test_run_review_json_surfaces_diff_bloat_without_breaking_json_or_exit_code",
+    "test_run_review_verify_report_markdown_runs_cove_and_surfaces_confidence",
+    "test_run_review_boundary_verify_report_without_output_md_does_not_crash",
+])
+def test_review_contracts_ignore_parallel_workspace_changes(tmp_path, monkeypatch, method_name):
+    """Review fixtures stay stable while unrelated workers change the ambient checkout."""
+    monkeypatch.chdir(tmp_path)
+    real_snapshot = senior_code_review.compute_review_snapshot_digest
+    snapshots = []
+    noise = tmp_path / "parallel-worker.txt"
+
+    def snapshot_with_parallel_write(*args, **kwargs):
+        snapshot = real_snapshot(*args, **kwargs)
+        snapshots.append(snapshot)
+        noise.write_text(f"revision {len(snapshots)}\n", encoding="utf-8")
+        return snapshot
+
+    monkeypatch.setattr(senior_code_review, "compute_review_snapshot_digest", snapshot_with_parallel_write)
+    outcome = unittest.TestResult()
+    TestSeniorCodeReview(method_name).run(outcome)
+
+    assert outcome.wasSuccessful(), outcome.failures + outcome.errors
+    assert len(snapshots) == 2
+    assert snapshots[0] == snapshots[1]
+    assert noise.read_text(encoding="utf-8") == "revision 2\n"
