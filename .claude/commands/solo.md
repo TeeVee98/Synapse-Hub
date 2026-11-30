@@ -15,15 +15,16 @@
 - Strictly FORBIDDEN to spawn `swarm` workers or parallel subagents unless the user explicitly invokes `/teamwork`.
 
 ## Workflow Steps
-1. **Pre-Execution 3-Line Contract:** State Goal, Won't Do, and Done When.
-2. **Phase 1 (Red QA):** Write 4-scenario failing tests and certify (long logs auto-compressed while keeping active errors):
-   `agent-qa solo --red --milestone M1 --require-four-scenarios --test-cmd "python3 -m pytest tests/<target>.py"`
-   (Use `--recertify-red` when updating Red tests with cryptographic lineage.)
-3. **Phase 2 (Blue Dev):** Implement minimal complete code without weakening Red assertions and certify (`GREEN_FAILED` attaches `triage_diagnostics` from `cache_resolver` + `flaky_detector`):
-   `agent-qa solo --green --milestone M1 --test-cmd "python3 -m pytest tests/<target>.py"`
-4. **Phase 3 (Purple Auditor & Pre-Submit ACI Gate):** Run live mutation (`>= 80%`) and Purple audit (auto-runs syntax/UTF-8/Clean-POM submit check and `/review --strict-solo`):
-   `agent-qa solo --mutation --target <source.py> --test-cmd "python3 -m pytest tests/<target>.py" --threshold 80.0`
-   `agent-qa solo --purple --json`
-5. **Closed-Loop Plan Execution & Auto-`/review`:** Execute validated plan DAGs sequentially with Scope Guard, `decisions.tsv`, config-driven `--max-repair-rounds` (`synapse.config.json::workflow_automation`), `--repair-cmd` hook, and automatic post-`/solo` `/review` reconciliation (`--no-review` to opt out); isolate via `agent-qa worktree create --agent-id <slug>` if another task is active in the workspace:
-   `agent-qa solo --from-plan <plan_path> --json`
-6. **Phase 4 (Automatic `/review` Handoff & `/ship`):** After standalone `/solo` finishes Phase 3, `solo_runner.py --purple` automatically runs `/review --strict-solo` before closing via `agent-qa ship`.
+
+Execute plan nodes sequentially in one session. Prepare the four cases (positive, negative, boundary and CLI/resilience) and observe the failing assertion. Bind the exact command in the milestone pass gate:
+```sh
+agent-qa solo --red --milestone M1 --require-four-scenarios --test-cmd "python -m pytest tests/test_example.py" --json
+agent-qa solo --green --milestone M1 --test-cmd "python -m pytest tests/test_example.py" --json
+agent-qa solo --mutation --milestone M1 --target app.py --test-cmd "python -m pytest tests/test_example.py" --threshold 80 --json
+agent-qa solo --purple --milestone M1 --json
+```
+Implement the fix after CERTIFIED_RED and preserve the signed test tree. Require CERTIFIED_GREEN, live mutation >=80% with applicable mutants, and a passing Purple audit. For a validated plan, use the bridge:
+```sh
+agent-qa solo --from-plan plan.md --strict-red --json
+```
+Inspect decisions.tsv, scope, each gate and the automatic --strict-solo review. If --no-review was used, obtain fresh strict approval before closure. On scope drift, expired evidence or two failed repairs, keep the trace and return to the affected milestone. After APPROVED call ship separately; Purple alone does not perform harvest or cleanup.
