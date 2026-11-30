@@ -83,7 +83,7 @@ def test_negative_redirect_never_forwards_credentials(guard, monkeypatch):
     assert connect.call_count == 1
 
 
-def test_boundary_real_path_for_missing_descendants(guard, tmp_path):
+def test_boundary_real_path_for_missing_descendants(guard, tmp_path, monkeypatch):
     root = tmp_path / "root"
     root.mkdir()
     outside = tmp_path / "root-other"
@@ -94,6 +94,16 @@ def test_boundary_real_path_for_missing_descendants(guard, tmp_path):
     assert not guard.is_within(str(escaped), str(root))
     assert guard.is_within(str(root / "future"), str(root))
     assert guard.is_within(str(root), str(root))
+    monkeypatch.chdir(root)
+    assert not guard.is_within("", str(root))
+    assert not guard.is_within("future", "")
+
+
+def test_negative_safe_urlopen_propagates_connect_oserror(guard, monkeypatch):
+    resolve_to(monkeypatch, "8.8.8.8")
+    monkeypatch.setattr(socket, "create_connection", Mock(side_effect=OSError("dial refused")))
+    with pytest.raises(OSError, match="dial refused"):
+        guard.safe_urlopen("http://public.test/read", timeout=2)
 
 
 @pytest.mark.parametrize(("url", "port"), [

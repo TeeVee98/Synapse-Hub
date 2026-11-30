@@ -71,6 +71,7 @@ def safe_urlopen(request: str | Request, timeout: float = 30.0) -> http.client.H
 
     def connect_checked(endpoint, socket_timeout, source_address=None):
         # Keep the original host on the connection for Host, SNI and certificate verification.
+        last_error: OSError = OSError("No resolved addresses")
         for ip in check.resolved_ips:
             try:
                 return socket.create_connection((ip, endpoint[1]), socket_timeout, source_address)
@@ -87,7 +88,8 @@ def safe_urlopen(request: str | Request, timeout: float = 30.0) -> http.client.H
         if response.status >= 300:
             response.close()
             raise HTTPError(req.full_url, response.status, response.reason, response.headers, None)
-        # The response owns its file object until the consumer finishes reading.
+        # Mirror stdlib AbstractHTTPHandler.do_open: mark connection sock closed while
+        # response.fp retains its own socket reference until response.close().
         if connection.sock is not None:
             connection.sock.close()
             connection.sock = None
@@ -109,6 +111,8 @@ def real_source_path(target_path: str) -> str:
 
 
 def is_within(target_path: str, root_path: str) -> bool:
+    if not isinstance(target_path, str) or not isinstance(root_path, str) or not target_path or not root_path:
+        return False
     try:
         return Path(real_source_path(target_path)).is_relative_to(real_source_path(root_path))
     except (OSError, ValueError, RuntimeError):

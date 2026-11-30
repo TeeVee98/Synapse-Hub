@@ -31,7 +31,6 @@ import json
 import os
 import re
 import sys
-from threading import Lock
 from typing import Any, Dict, List, Optional, Tuple
 import urllib.error
 import urllib.request
@@ -55,7 +54,7 @@ from tools.orchestration.stream_admission_pool import StreamAdmissionPool
 from tools.security.ssrf_connection_guard import safe_urlopen
 
 _STREAM_POOL = StreamAdmissionPool(8)
-_OPENER_LOCK = Lock()
+_STDLIB_URLOPEN = urllib.request.urlopen
 
 
 class _PublicGatewayHandler(urllib.request.BaseHandler):
@@ -67,18 +66,15 @@ class _PublicGatewayHandler(urllib.request.BaseHandler):
         return safe_urlopen(request, timeout=request.timeout)
 
 
+_PUBLIC_OPENER = urllib.request.build_opener(_PublicGatewayHandler())
+
+
 def _open_provider_request(provider: ProviderFamily, request: urllib.request.Request, timeout: float):
-    if provider != ProviderFamily.LOCAL_OPENAI:
-        # Give public gateway requests their own urllib protocol dispatch. Keep the
-        # original URL for TLS, instrumentation and existing urlopen callers.
-        with _OPENER_LOCK:
-            opener = urllib.request._opener
-            if opener is None:
-                opener = urllib.request.build_opener(_PublicGatewayHandler())
-                urllib.request.install_opener(opener)
-            elif not any(isinstance(handler, _PublicGatewayHandler) for handler in opener.handlers):
-                opener.add_handler(_PublicGatewayHandler())
+    if provider != ProviderFamily.LOCAL_OPENAI and urllib.request.urlopen is _STDLIB_URLOPEN:
+        # Use a module-private opener so process-global urllib.request._opener stays untouched,
+        # while honoring monkeypatched urllib.request.urlopen in tests.
         request.type = "synapsepublic"
+        return _PUBLIC_OPENER.open(request, timeout=timeout)
     return urllib.request.urlopen(request, timeout=timeout)
 
 

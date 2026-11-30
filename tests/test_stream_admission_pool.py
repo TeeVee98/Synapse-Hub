@@ -94,8 +94,11 @@ def test_boundary_invalid_capacity(pool_type, limit):
 
 
 def test_gateway_cloud_private_dns_fails_before_socket(monkeypatch):
+    import urllib.request
+
     monkeypatch.delenv("SYNAPSE_OFFLINE", raising=False)
     monkeypatch.delenv("AGENT_QA_OFFLINE", raising=False)
+    monkeypatch.setattr(urllib.request, "_opener", None)
     monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **kw: [
         (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))])
     connect = Mock(side_effect=AssertionError("private socket opened"))
@@ -105,8 +108,10 @@ def test_gateway_cloud_private_dns_fails_before_socket(monkeypatch):
     req = gateway.StdlibGatewayRequestDTO(spec.model_id, "system", "prompt", network_opt_in=True)
     ok, _, _, code = gateway._invoke_single_candidate(spec, req, registry, 3)
     assert (ok, code) == (False, "NETWORK_TRANSPORT_ERROR")
+    assert urllib.request._opener is None
     chunks = gateway.stream_stdlib_gateway_call(spec.model_id, "system", "prompt", network_opt_in=True, timeout_sec=1)
     assert chunks[-1].error_code == "NETWORK_TRANSPORT_ERROR"
+    assert urllib.request._opener is None
     connect.assert_not_called()
 
 
