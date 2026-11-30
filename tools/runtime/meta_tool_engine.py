@@ -395,7 +395,8 @@ class MetaToolEngine:
         mask_observations: bool = True,
     ) -> Dict[str, Any]:
         """Executes a tool by name with arguments via Python subprocess and optional observation masking."""
-        args = args or {}
+        original_args = args or {}
+        args = original_args
         tool_def = self._tools_catalog.get(name)
         if not isinstance(tool_def, dict):
             # Check if name is a script path directly
@@ -428,11 +429,12 @@ class MetaToolEngine:
             if isinstance(v, bool):
                 if v:
                     cmd_parts.append(k)
-            elif k.startswith("-"):
-                cmd_parts.extend([k, str(v)])
             else:
-                # Positional argument
-                cmd_parts.append(str(v))
+                if k.startswith("-"):
+                    cmd_parts.append(k)
+                # A decoded container or null still needs its original JSON on the CLI.
+                wire_value = v if isinstance(v, str) else original_args[k]
+                cmd_parts.append(str(wire_value))
 
         try:
             res = subprocess.run(

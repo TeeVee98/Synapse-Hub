@@ -174,3 +174,26 @@ class TestHealAndRuntimeToolsCoverage:
         err_res = engine.execute_tool("nonexistent_tool", {})
         assert err_res["status"] == "ERROR"
         assert err_res["exit_code"] == 127
+
+
+def test_meta_tool_cli_positive_round_trips_encoded_json_and_boundary_null(tmp_path):
+    probe = tmp_path / "probe.py"
+    probe.write_text(
+        "import json, sys\n"
+        "try:\n"
+        "    values = [json.loads(v) for v in sys.argv[2:]]\n"
+        "except json.JSONDecodeError as error:\n"
+        "    sys.exit(type(error).__name__)\n"
+        "print(json.dumps([sys.argv[1], *values]))\n",
+        encoding="utf-8",
+    )
+    engine = MetaToolEngine(str(tmp_path))
+    engine._tools_catalog["probe"] = {"path": str(probe), "args": {
+        "--payload": {"type": "object"}, "items": {"type": "array"}, "optional": {"type": "null"},
+    }}
+    response = engine.execute_tool("probe", {"--payload": '{"name":"example","flag":true}',
+                                            "items": '["value",null]', "optional": "null"}, False)
+    assert response["status"] == "SUCCESS", response["stderr"]
+    assert json.loads(response["stdout"]) == ["--payload", {"name": "example", "flag": True}, ["value", None], None]
+    invalid = engine.execute_tool("probe", {"--payload": "{bad"}, False)
+    assert invalid["status"] == "FAILED" and "JSONDecodeError" in invalid["stderr"]
