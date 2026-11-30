@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -41,7 +40,7 @@ def helper_login(user: str) -> bool:
 '''
 
 
-def test_symbol_edit_rollback_and_mcp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_symbol_edit_rollback_and_mcp(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, linked_path) -> None:
     """Positive + Negative + MCP scenario: overview, find, references, replace, insert, rename, rollback, traversal, MCP."""
     src_file = tmp_path / "sample_auth.py"
     src_file.write_text(SAMPLE_PY, encoding="utf-8")
@@ -141,9 +140,9 @@ def test_symbol_edit_rollback_and_mcp(tmp_path: Path, monkeypatch: pytest.Monkey
     outside_file.write_text("x = 1\n", encoding="utf-8")
     escape_link = tmp_path / "escape_link.py"
     try:
-        os.symlink(str(outside_file), str(escape_link))
+        alias = linked_path(outside_file, escape_link)
         with pytest.raises(ValueError, match="outside"):
-            editor.get_symbols_overview("escape_link.py")
+            editor.get_symbols_overview(str(alias.relative_to(tmp_path)))
     finally:
         if escape_link.is_symlink():
             escape_link.unlink()

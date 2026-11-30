@@ -28,6 +28,42 @@ from tools.core.gates.base import (
 logger = logging.getLogger("synapse.gates.mutation")
 
 
+def _run_cvss_sample(repo_root: str, mutator: str, test_cmd: str, threshold: float) -> bool:
+    target = os.path.abspath(os.path.join(repo_root, "tools", "security", "cvss_calculator.py"))
+    suite = os.path.abspath(os.path.join(repo_root, "tests", "test_cvss_calculator.py"))
+    if not os.path.isfile(target) or not os.path.isfile(suite):
+        print("[FAIL] The live CVSS sample requires the calculator and its test suite.")
+        return False
+    command = test_cmd or f'"{sys.executable}" -m pytest "{suite}" -q'
+    baseline = os.path.join(repo_root, "reports", "mutant_baseline.json")
+    os.makedirs(os.path.dirname(baseline), exist_ok=True)
+    args = [sys.executable, mutator, target, "--min-score", str(threshold), "--baseline",
+            baseline, "--json", "--test-cmd", command]
+    try:
+        result = subprocess.run(args, capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", timeout=120, cwd=repo_root)
+        data = json.loads(result.stdout)
+        valid, killed = data["valid_mutants"], data["killed"]
+        score = data["mutation_score"]
+        if not (type(valid) is int and type(killed) is int and 0 <= killed <= valid and valid > 0):
+            raise ValueError("Invalid live mutant counts")
+        passed = (result.returncode == 0 and data["mode"] == "DYNAMIC"
+                  and score == round(100 * killed / valid, 2) and score >= threshold)
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as exc:
+        print(f"[FAIL] Cannot verify live CVSS mutation evidence: {exc}")
+        return False
+    LAST_GATE_METRICS["gate_8"] = {
+        "mode": f"DYNAMIC SAMPLE ({command})", "measurement_kind": "dynamic_execution",
+        "static_assertion_sensitivity_score": None, "dynamic_mutation_score": score,
+        "mutation_score": score, "killed": killed, "valid_mutants": valid,
+        "survived": data.get("survived", valid - killed), "total_mutants": data.get("total_mutants", valid),
+        "timed_out": data.get("timed_out", 0), "invalid_syntax": data.get("invalid_syntax", 0),
+        "passed": passed,
+    }
+    print(f"[{'PASS' if passed else 'FAIL'}] CVSS live mutation: {killed}/{valid} ({score}%).")
+    return passed
+
+
 def gate_8_micro_mutator(
     repo_root: str,
     mode: str = "AUTO",
@@ -56,50 +92,7 @@ def gate_8_micro_mutator(
     # Live Sample Dynamic Mutation Mode
     effective_live_sample = live_sample or (os.environ.get("SYNAPSE_DYNAMIC_MUTATION") == "1")
     if effective_live_sample:
-        sample_rel = os.path.join("tests", "test_cvss_calculator.py")
-        sample_target = os.path.join(repo_root, sample_rel)
-        if os.path.isfile(sample_target):
-            sample_cmd = test_cmd or f'{sys.executable} -m pytest "{sample_rel}" -q'
-            print(f"\n[GATE 8] Running Assertion Sensitivity & Syntactic Mutation Sentinel [LIVE DYNAMIC SAMPLE MODE] (Min Score >= {min_score_str}%)...")
-            print(f"   Executing live dynamic mutant runs against sample: {sample_rel} via '{sample_cmd}'")
-            baseline_dir = os.path.join(repo_root, "reports")
-            os.makedirs(baseline_dir, exist_ok=True)
-            baseline_file = os.path.join(baseline_dir, "mutant_baseline.json")
-            cmd = [sys.executable, mutator_script, sample_target, "--min-score", min_score_str, "--baseline", baseline_file, "--json", "--test-cmd", sample_cmd]
-            try:
-                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=120.0)
-            except subprocess.TimeoutExpired:
-                print("[FAIL] Assertion Sensitivity Sentinel timed out after 120s!")
-                return False
-            if res.returncode != 0:
-                print("[FAIL] Gate 8 Live Dynamic Mutation Failed: Mutants survived test execution.")
-                if res.stdout:
-                    safe_print(res.stdout)
-                return False
-            try:
-                data = json.loads(res.stdout)
-                score_val = data.get("mutation_score", 100.0)
-                killed_cnt = data.get("killed", 0)
-                valid_cnt = data.get("valid_mutants", data.get("total_mutants", 0))
-                print(f"[PASS] Runtime Dynamic Mutation Score: {score_val}% >= 80% (Caught {killed_cnt}/{valid_cnt} valid mutants). Zero unasserted logic branches.")
-                LAST_GATE_METRICS["gate_8"] = {
-                    "mode": f"DYNAMIC SAMPLE ({sample_cmd})",
-                    "measurement_kind": "dynamic_execution",
-                    "static_assertion_sensitivity_score": None,
-                    "dynamic_mutation_score": score_val,
-                    "mutation_score": score_val,
-                    "killed": killed_cnt,
-                    "survived": data.get("survived", 0),
-                    "timed_out": data.get("timed_out", 0),
-                    "invalid_syntax": data.get("invalid_syntax", 0),
-                    "total_mutants": data.get("total_mutants", 0),
-                    "valid_mutants": valid_cnt,
-                    "passed": True
-                }
-                return True
-            except Exception as err:
-                print(f"[FAIL] Gate 8 Live Dynamic Mutation JSON decode error: {err}")
-                return False
+        return _run_cvss_sample(repo_root, mutator_script, test_cmd, min_score_val)
 
     # PR / Changed Code Scoped Dynamic Mutation Mode
     if effective_mode == "HUB" and is_pr_or_changed:
@@ -182,14 +175,14 @@ def gate_8_micro_mutator(
                     }
                 gate8_reports.append((target_rel, rep))
                 dyn_score = rep.get("dynamic_mutation_score", rep.get("mutation_score", 0.0))
-                if proc.returncode != 0:
-                    all_ok = False
-                    safe_print(f"[FAIL] Scoped Dynamic Mutation failed on {target_rel} (Score: {dyn_score}% < {min_score_str}%, survived: {rep.get('survived', 0)})")
-                    if proc.stderr:
-                        safe_print(proc.stderr)
-                else:
+                if proc.returncode == 0:
                     valid_cnt = rep.get("valid_mutants", rep.get("total_mutants", 0))
                     safe_print(f"[PASS] Scoped Dynamic Mutation on {target_rel}: {dyn_score}% (Killed {rep.get('killed', 0)}/{valid_cnt} valid mutants)")
+                    continue
+                all_ok = False
+                safe_print(f"[FAIL] Scoped Dynamic Mutation failed on {target_rel} (Score: {dyn_score}% < {min_score_str}%, survived: {rep.get('survived', 0)})")
+                if proc.stderr:
+                    safe_print(proc.stderr)
             except subprocess.TimeoutExpired:
                 safe_print(f"[FAIL] Scoped Dynamic Mutation timed out on {target_rel} after 180s")
                 all_ok = False

@@ -291,16 +291,23 @@ def _record_parent_runner_metrics(repo_root: str) -> None:
     safe_print(f"[PASS] Hub Mode Regression Test Suite: Verified via active parent test runner (Git commit: {commit_sha}).")
 
 
+def _pytest_child_env() -> dict:
+    """Keep outer mutation sampling separate from tests of individual gate modes."""
+    env = os.environ.copy()
+    env["SYNAPSE_GATE7_TESTING"] = "1"
+    env["SYNAPSE_LANG"] = "en"
+    env["PYTHONIOENCODING"] = "utf-8"
+    env.pop("SYNAPSE_DYNAMIC_MUTATION", None)
+    return env
+
+
 def _run_impact_pytest_suites(repo_root: str, changed_tests: List[str]) -> bool:
     """Executes impact-scoped pytest suites and records Gate 7 metrics."""
     safe_print(
         f"[GATE 7] [TIER: IMPACT] Executing Impact-Scoped Test Suites "
         f"({len(changed_tests)} file(s): {', '.join(changed_tests)})..."
     )
-    env = os.environ.copy()
-    env["SYNAPSE_GATE7_TESTING"] = "1"
-    env["SYNAPSE_LANG"] = "en"
-    env["PYTHONIOENCODING"] = "utf-8"
+    env = _pytest_child_env()
     reports_dir = os.path.join(repo_root, "reports")
     os.makedirs(reports_dir, exist_ok=True)
     junit_file = os.path.join(reports_dir, "junit_test_report.xml")
@@ -398,10 +405,7 @@ def _run_hub_regression_suite(repo_root: str) -> Tuple[bool, bool]:
         safe_print(f"[FAIL] Gate 7 Hub Mode: Missing mandatory 'tests/' directory at {tests_dir}!")
         return False, True
 
-    env = os.environ.copy()
-    env["SYNAPSE_GATE7_TESTING"] = "1"
-    env["SYNAPSE_LANG"] = "en"
-    env["PYTHONIOENCODING"] = "utf-8"
+    env = _pytest_child_env()
     reports_dir = os.path.join(repo_root, "reports")
     os.makedirs(reports_dir, exist_ok=True)
     junit_file = os.path.join(reports_dir, "junit_test_report.xml")

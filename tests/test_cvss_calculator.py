@@ -80,7 +80,7 @@ def test_cvss_unified_dispatcher():
 
 
 def test_cvss_invalid_vectors():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Invalid CVSS prefix"):
         calculate_cvss_v31("INVALID_VECTOR")
 
     with pytest.raises(ValueError):

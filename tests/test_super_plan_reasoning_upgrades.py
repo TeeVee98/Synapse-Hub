@@ -7,7 +7,6 @@
 """4-Scenario Verification Battery for M5: Spec-Kit Go/Kill Gate, Converge, Complexity & PlanHarvester Memory Archive."""
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -84,7 +83,7 @@ def test_assess_idea_converge_and_memory_archive_positive(tmp_path: Path) -> Non
         assert snaps[0]["plan_slug"] == "graph-memory"
 
 
-def test_assess_idea_and_symlink_guard_negative(tmp_path: Path) -> None:
+def test_assess_idea_and_symlink_guard_negative(tmp_path: Path, linked_path) -> None:
     """Negative: weak evidence downgrades go->needs-clarification; weak problem -> kill; symlink escape blocked."""
     from tools.design.super_plan_engine import assess_idea_gate, resolve_safe_plan_path
 
@@ -126,7 +125,7 @@ def test_assess_idea_and_symlink_guard_negative(tmp_path: Path) -> None:
     synapse_dir = tmp_path / ".synapse"
     synapse_dir.mkdir(parents=True, exist_ok=True)
     evil_link = synapse_dir / "plans"
-    os.symlink(str(outside), str(evil_link))
+    linked_path(outside, evil_link)
 
     with pytest.raises(ValueError, match="symlink|escape|traversal"):
         resolve_safe_plan_path("my-plan", repo_root=str(tmp_path))

@@ -84,10 +84,10 @@ def test_negative_review_rejects_invalid_syntax_pom_scope_and_bom(tmp_path):
     ))
 
 
-def test_negative_review_rejects_symlink_escape_and_git_metadata(tmp_path):
+def test_negative_review_rejects_symlink_escape_and_git_metadata(tmp_path, linked_path):
     root = tmp_path / "repo"
     root.mkdir()
-    (root / "outside").symlink_to(tmp_path, target_is_directory=True)
+    linked_path(tmp_path, root / "outside")
     receipt = SweQaAci(repo_root=str(root)).review_on_submit({
         "outside/escape.py": "x = 1",
         ".git/config": "x = 2",

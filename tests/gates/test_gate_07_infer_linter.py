@@ -183,3 +183,46 @@ class TestGate07InferLinter(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_windows_cli_environment_survives_test_isolation(tmp_path):
+    """An environment snapshot restored by one case must remain intact for the next."""
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    shutil.copyfile(root / "tests/conftest.py", tmp_path / "conftest.py")
+    probe = tmp_path / "test_environment.py"
+    probe.write_text(
+        "import os, subprocess\nfrom unittest.mock import patch\n"
+        "def test_positive_patch_env():\n"
+        "    with patch.dict(os.environ, {'HUB_TEST_MARKER': '1'}):\n"
+        "        assert os.environ['HUB_TEST_MARKER'] == '1'\n"
+        "def test_boundary_empty_setting():\n"
+        "    result = subprocess.run(['git', 'config', '--get', 'test.empty'], capture_output=True)\n"
+        "    assert result.returncode == 0, result.stderr\n"
+        "    assert result.stdout.strip() == b''\n",
+        encoding="utf-8",
+    )
+    env = os.environ.copy()
+    index = int(env.get("GIT_CONFIG_COUNT", 0))
+    env.update({"GIT_CONFIG_COUNT": str(index + 1), f"GIT_CONFIG_KEY_{index}": "test.empty",
+                f"GIT_CONFIG_VALUE_{index}": ""})
+    result = subprocess.run([sys.executable, "-m", "pytest", "-q", str(probe)], cwd=tmp_path,
+                            env=env, capture_output=True, text=True, timeout=40)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_negative_parent_mutation_request_does_not_override_scoped_gate(tmp_path, monkeypatch):
+    from tools.core.gates import gate_07_infer_linter as gate
+
+    (tmp_path / "tests").mkdir()
+    monkeypatch.setenv("SYNAPSE_DYNAMIC_MUTATION", "1")
+    monkeypatch.setattr(gate, "_try_cached_dod_receipt", lambda _: False)
+    with patch.object(gate.subprocess, "run") as child:
+        child.return_value = MagicMock(returncode=0, stdout="1 passed in 0.10s", stderr="")
+        gate._run_hub_regression_suite(str(tmp_path))
+    pytest_call = next(call for call in child.call_args_list if "pytest" in call.args[0])
+    assert "SYNAPSE_DYNAMIC_MUTATION" not in pytest_call.kwargs["env"]
+    assert os.environ["SYNAPSE_DYNAMIC_MUTATION"] == "1"

@@ -59,20 +59,17 @@ class TestReleaseEngineeringAndPackaging(unittest.TestCase):
                 sys.executable, "-m", "build", "--wheel", "--sdist",
                 "--no-isolation", "--outdir", output.name,
             ]
-            res = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True)
+            metadata = Path(REPO_ROOT, "synapse_hub.egg-info")
+            existed = metadata.exists()
+            try:
+                res = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True)
+            finally:
+                if not existed and metadata.is_dir():
+                    shutil.rmtree(metadata)
             if res.returncode:
                 raise RuntimeError(f"Distribution build failed:\n{res.stdout}\n{res.stderr}")
             (cls.wheel_path,) = Path(output.name).glob(f"synapse_hub-{CURRENT_VERSION}-*.whl")
             (cls.sdist_path,) = Path(output.name).glob(f"synapse_hub-{CURRENT_VERSION}.tar.gz")
-
-    @classmethod
-    def tearDownClass(cls):
-        """Clean up transient packaging artifacts from REPO_ROOT."""
-        for item in os.listdir(REPO_ROOT):
-            if item.endswith(".egg-info") or item.startswith(("synapse_hub-", "synapse-hub-")):
-                target = os.path.join(REPO_ROOT, item)
-                if os.path.isdir(target):
-                    shutil.rmtree(target, ignore_errors=True)
 
     def test_wheel_contains_all_capabilities_and_zero_teamwork(self):
         """Verifies wheel packages 58 skills, 15 rules, 9 subagents, and excludes teamwork scratch."""
