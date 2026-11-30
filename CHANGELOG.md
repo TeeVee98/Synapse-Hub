@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.1.0] - 2026-11-30
+
+### Added
+- Report witness counts for sampled contracts and exploration limits for deterministic race schedules.
+- Record property evidence in SQLite and check its freshness after source changes.
+- Prepare and score paired blind skill comparisons offline.
+
 ## [5.0.2] - 2026-11-30
 
 ### Changed

@@ -56,93 +56,98 @@
       "semantic_accuracy_score": 0.636,
       "semantic_drift_ratio": 0.364,
       "calibrated_at": "2026-11-30T20:51:24.612864"
+    },
+    {
+      "closure_id": "7b1ba57e1c6912ec9db8751203fb2a5571bcb6a86a7268025746cd1701dae8a8",
+      "accuracy_score": 0.917,
+      "drift_ratio": 0.083,
+      "semantic_accuracy_score": 1.0,
+      "semantic_drift_ratio": 0.0,
+      "calibrated_at": "2026-11-30T22:36:29.744911"
     }
   ],
   "plan_calibration": {
-    "last_accuracy_score": 1.0,
-    "last_drift_ratio": 0.0,
-    "semantic_accuracy_score": 0.636,
-    "semantic_drift_ratio": 0.364,
-    "composite_accuracy_score": 0.818,
-    "composite_drift_ratio": 0.182,
-    "unplanned_files": [],
-    "drifted_symbols": [
-      "heal_encoded_arguments (signature hash drift: planned a24f3a97, got bfbbdddd)",
-      "estimate_usage_anchored_tokens (signature hash drift: planned 23e864e1, got 86f22691)",
-      "evaluate_narration_delivery (signature hash drift: planned 0e05a896, got eb0a0c62)",
-      "verify_public_url_target (signature hash drift: planned 813734e9, got 46990a19)"
+    "last_accuracy_score": 0.917,
+    "last_drift_ratio": 0.083,
+    "semantic_accuracy_score": 1.0,
+    "semantic_drift_ratio": 0.0,
+    "composite_accuracy_score": 0.958,
+    "composite_drift_ratio": 0.042,
+    "unplanned_files": [
+      "tools/tools_schema.json"
     ],
+    "drifted_symbols": [],
     "milestone_drift": {
       "M1": {
         "declared_files": [
-          "tools/runtime/argument_healer.py",
-          "tools/runtime/meta_tool_engine.py",
-          "tests/test_argument_healer.py"
+          "tools/reasoning/formal_contract_verifier.py",
+          "tests/test_formal_contract_verifier.py"
         ],
         "touched_files": [
-          "tools/runtime/argument_healer.py",
-          "tools/runtime/meta_tool_engine.py",
-          "tests/test_argument_healer.py"
+          "tools/reasoning/formal_contract_verifier.py",
+          "tests/test_formal_contract_verifier.py"
         ],
         "touched_ratio": 1.0
       },
       "M2": {
         "declared_files": [
-          "tools/context/history_processor_pipeline.py",
-          "tools/core/task_memory_manager.py",
-          "tests/test_history_processor_pipeline.py"
+          "tools/orchestration/deterministic_race_scheduler.py",
+          "tests/test_deterministic_race_scheduler.py"
         ],
         "touched_files": [
-          "tools/context/history_processor_pipeline.py",
-          "tools/core/task_memory_manager.py",
-          "tests/test_history_processor_pipeline.py"
+          "tools/orchestration/deterministic_race_scheduler.py",
+          "tests/test_deterministic_race_scheduler.py"
         ],
         "touched_ratio": 1.0
       },
       "M3": {
         "declared_files": [
-          "tools/orchestration/narration_guard.py",
-          "tests/test_narration_guard.py"
+          "tools/orchestration/solo_runner.py",
+          "tests/test_solo_runner.py"
         ],
         "touched_files": [
-          "tools/orchestration/narration_guard.py",
-          "tests/test_narration_guard.py"
+          "tools/orchestration/solo_runner.py",
+          "tests/test_solo_runner.py"
         ],
         "touched_ratio": 1.0
       },
       "M4": {
         "declared_files": [
-          "tools/security/ssrf_connection_guard.py",
-          "tests/test_ssrf_connection_guard.py"
+          "tools/reasoning/property_evidence.py",
+          "tests/test_property_evidence.py"
         ],
         "touched_files": [
-          "tools/security/ssrf_connection_guard.py",
-          "tests/test_ssrf_connection_guard.py"
+          "tools/reasoning/property_evidence.py",
+          "tests/test_property_evidence.py"
         ],
         "touched_ratio": 1.0
       },
       "M5": {
         "declared_files": [
-          "tools/orchestration/stream_admission_pool.py",
-          "tools/orchestration/multi_model_gateway.py",
-          "tests/test_stream_admission_pool.py"
+          "benchmarks/qa_eval/blind_comparison.py",
+          "tests/test_blind_comparison.py"
         ],
         "touched_files": [
-          "tools/orchestration/stream_admission_pool.py",
-          "tools/orchestration/multi_model_gateway.py",
-          "tests/test_stream_admission_pool.py"
+          "benchmarks/qa_eval/blind_comparison.py",
+          "tests/test_blind_comparison.py"
         ],
         "touched_ratio": 1.0
       },
       "M6": {
         "declared_files": [
-          "docs/adr/ADR-0045-learnharness-runtime-patterns-clean-room-extraction.md"
+          "docs/adr/ADR-0046-verification-scope.md",
+          "docs/adr/README.md",
+          "tests/test_verification_scope_adr.py"
         ],
-        "touched_files": [],
-        "touched_ratio": 0.0
+        "touched_files": [
+          "tests/test_verification_scope_adr.py"
+        ],
+        "touched_ratio": 0.333
       }
     },
-    "last_calibrated_at": "2026-11-30T20:51:24.612874"
+    "last_calibrated_at": "2026-11-30T22:36:29.744918"
   },
-  "coupling_memory": {}
+  "coupling_memory": {
+    "tools/tools_schema.json": 1.0
+  }
 }
