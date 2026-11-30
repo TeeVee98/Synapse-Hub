@@ -396,8 +396,11 @@ def execute_external_oracle(
         }
 
 
+FormalContractStatus = Literal["passed", "violated", "inconclusive", "not_applicable", "error"]
+
+
 class SoloContractSummary(TypedDict):
-    formal_contract_status: Literal["passed", "violated", "inconclusive", "not_applicable", "error"]
+    formal_contract_status: FormalContractStatus
     passed: bool
 
 
@@ -445,18 +448,19 @@ def verify_neuro_symbolic_constraints(
 
         # Formal Contract & Invariant Verification for Python targets
         formal_report = None
-        contract_status = "not_applicable"
+        contract_status: FormalContractStatus = "not_applicable"
         if abs_target.endswith(".py"):
             try:
                 formal_report = FormalContractVerifier.verify_module_contracts(abs_target)
             except Exception as exc:
                 formal_report = {"status": "CHECKER_ERROR", "error": str(exc)}
-            contract_status = {
+            status_by_report: Dict[str, FormalContractStatus] = {
                 "ALL_CONTRACTS_VERIFIED": "passed",
                 "NO_CONTRACTS_FOUND": "not_applicable",
                 "CONTRACT_VIOLATION_DETECTED": "violated",
                 "CONTRACT_INCONCLUSIVE": "inconclusive",
-            }.get(formal_report["status"], "error")
+            }
+            contract_status = status_by_report.get(formal_report["status"], "error")
 
         contract_ok = contract_status in {"passed", "not_applicable"}
         passed = not has_cycle and contract_ok

@@ -42,8 +42,11 @@ class FailingSchedule:
     violation_reason: str
 
 
+ExplorationLevel = Literal["exhaustive", "bounded", "unexamined"]
+
+
 class RaceScope(TypedDict):
-    level: Literal["exhaustive", "bounded", "unexamined"]
+    level: ExplorationLevel
     schedules_explored: int
     max_schedules: int
     truncated: bool
@@ -62,7 +65,7 @@ class RaceAuditResult:
 
     @property
     def scope(self) -> RaceScope:
-        level = "unexamined" if not self.schedules_explored else "bounded" if self.truncated else "exhaustive"
+        level: ExplorationLevel = "unexamined" if not self.schedules_explored else "bounded" if self.truncated else "exhaustive"
         return RaceScope(level=level, schedules_explored=self.schedules_explored,
                          max_schedules=self.max_schedules, truncated=self.truncated)
 

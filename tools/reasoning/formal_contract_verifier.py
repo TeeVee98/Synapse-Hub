@@ -288,8 +288,11 @@ class FunctionContract:
     docstring: str = ""
 
 
+ContractOutcome = Literal["passed", "violated", "inconclusive"]
+
+
 class ContractScope(TypedDict):
-    outcome: Literal["passed", "violated", "inconclusive"]
+    outcome: ContractOutcome
     level: Literal["sampled"]
     candidates_seen: int
     cases_exercised: int
@@ -445,7 +448,7 @@ class FormalContractVerifier:
 
         if not reason and not exercised:
             reason = "No input satisfied the preconditions"
-        outcome = "violated" if violations else "inconclusive" if reason else "passed"
+        outcome: ContractOutcome = "violated" if violations else "inconclusive" if reason else "passed"
         scope = ContractScope(outcome=outcome, level="sampled", candidates_seen=seen,
                               cases_exercised=exercised, reason=reason)
         duration_ms = round((time.perf_counter() - t0) * 1000, 2)
