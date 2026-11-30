@@ -16,6 +16,14 @@ description: Synapse-Hub /teamwork workflow (Single-Agent Spec-Driven Control Pl
 > **Integrated Guides:** `skills/10-agent-orchestration/actor-qa-swarm/SKILL.md`, `standards/qa-process/plan-protocol.md`
 
 ## Workflow Steps
-1. **Disjoint DAG Check:** Run `agent-qa teamwork --plan <plan_path> --check-health --json` or `agent-qa super-plan scaffold --execution-mode teamwork` to verify zero overlapping `Write Set` paths across `[PARALLEL_OK]` nodes.
-2. **Isolated Worktrees & Actor Broker:** Provision separate git worktrees (`worktree_manager.py`), balance shards (`matrix_sharder.py` / `synapse_grid.py`), and dispatch/monitor events via `autogen_qa_broker.py`.
-3. **Combined `/review` & `/ship`:** Merge verified worker outputs and run `agent-qa review --plan <plan_path> --strict-solo` before closing via `agent-qa ship`.
+
+Use only for an explicitly requested parallel plan. Confirm [PARALLEL_OK] nodes have disjoint write sets. Otherwise run the plan sequentially through solo. Check eligibility and broker health before assigning work:
+```sh
+agent-qa teamwork --plan plan.md --check-health --json
+```
+Health alone reports NOT_DISPATCHED. Provide shards.json with a nonempty list of test paths, and specify the branch when a secondary worktree is needed:
+```sh
+agent-qa teamwork --plan plan.md --manifest shards.json --shard-count 2 --worktree-branch qa-shards --json
+agent-qa teamwork --run-status RUN_ID --json
+```
+Replace RUN_ID with the actual dispatch identifier. Preserve plan, manifest and run ID on a stall. Reinspect assignments before retrying with the same identity. Verify each signed worker result, diff and write set. Require worker_completion_verified and a current approved integration review before declaring integration_ready. After integrating the verified result, review the final snapshot and run ship separately.
