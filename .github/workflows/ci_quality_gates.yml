@@ -52,19 +52,24 @@ jobs:
       - name: Install test tooling
         run: python -m pip install -r requirements.lock
       - name: Exercise workflow contracts and the source CLI
+        env:
+          SYNAPSE_WORKFLOW_EVIDENCE_DIR: reports/workflow-evidence/source
         run: python -m pytest -q tests/test_workflow_release_acceptance.py tests/test_autogen_qa_broker.py tests/test_super_plan_solo_review_hardening.py tests/gates/test_gate_02_portability.py tests/gates/test_gate_10_perf_sla.py --junitxml=reports/workflow-release-source.xml
       - name: Install the current candidate
         run: python -m pip install --no-deps .
       - name: Exercise the installed client CLI
         env:
           SYNAPSE_ACCEPTANCE_CLIENT: "1"
+          SYNAPSE_WORKFLOW_EVIDENCE_DIR: reports/workflow-evidence/client
         run: python -m pytest -q tests/test_workflow_release_acceptance.py --junitxml=reports/workflow-release-client.xml
       - name: Upload measured acceptance results
         if: always()
         uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882
         with:
-          name: workflow-release-evidence-${{ matrix.os }}
-          path: reports/workflow-release-*.xml
+          name: workflow-release-evidence-${{ github.sha }}-${{ matrix.os }}
+          path: |
+            reports/workflow-release-*.xml
+            reports/workflow-evidence/
 
   # ==========================================================================
   # STAGE 1: Static Defect, Coding Standards & Security Sentinel

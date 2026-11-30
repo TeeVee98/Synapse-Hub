@@ -2298,6 +2298,16 @@
             "$en": "Output path for HMAC-signed code_review_receipt.json",
             "$vi": "Đường dẫn xuất biên lai code_review_receipt.json đã ký HMAC"
           }
+        },
+        {
+          "flags": [
+            "--no-receipt"
+          ],
+          "action": "store_true",
+          "help": {
+            "$en": "Run the review without writing a receipt",
+            "$vi": "Chạy đánh giá mà không ghi biên nhận"
+          }
         }
       ],
       "aliases": [
