@@ -40,3 +40,31 @@ def test_debug_cli_rejects_missing_junit(tmp_path):
     )
     assert result.returncode == 1
     assert json.loads(result.stdout)["passed"] is False
+
+
+def test_debug_discovers_legacy_failure_if_latest_report_is_unavailable(tmp_path, monkeypatch):
+    from tools.heal import auto_heal
+
+    folder = tmp_path / "allure-results" / "nested"
+    folder.mkdir(parents=True)
+    latest = tmp_path / "latest.xml"
+    xml = '<testsuite><testcase name="case"><failure message="archive"/></testcase></testsuite>'
+    legacy = folder / "failure.xml"
+    legacy.write_text(xml, encoding="utf-8")
+    (folder / "unrelated.txt").write_text(xml, encoding="utf-8")
+    monkeypatch.setattr(auto_heal.pinpoint_failure, "find_latest_report", lambda _: str(latest))
+
+    def diagnose():
+        return auto_heal.diagnose_and_plan_heal(str(tmp_path))
+
+    latest.write_text(xml.replace("archive", "recent"), encoding="utf-8")
+    assert diagnose()["error_signature"] == "recent"
+    latest.write_text("<testsuite/>", encoding="utf-8")
+    assert diagnose()["status"] == "NO_FAILURE_DETECTED"
+    latest.unlink()
+    latest.mkdir()
+    assert diagnose()["error_signature"] == "archive"
+    latest.rmdir()
+    assert diagnose()["error_signature"] == "archive"
+    legacy.unlink()
+    assert diagnose()["status"] == "NO_FAILURE_DETECTED"
