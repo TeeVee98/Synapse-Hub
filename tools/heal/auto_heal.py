@@ -274,7 +274,12 @@ def diagnose_and_plan_heal(target_dir=HUB_ROOT, junit_xml_path=None, failure_inf
         print("  [INFO] Zero active JUnit XML failures detected on disk.")
         return {"status": "NO_FAILURE_DETECTED"}
 
-    err_sig = failure_info.get("reason", failure_info.get("message", failure_info.get("error", failure_info.get("type", "UnknownError"))))
+    err_sig = "UnknownError"
+    for field in ("error_signature", "reason", "message", "error", "type"):
+        value = failure_info.get(field)
+        if isinstance(value, str) and value.strip():
+            err_sig = value
+            break
     test_name = failure_info.get("tc", failure_info.get("name", failure_info.get("test_name", "UnknownTest")))
     failing_file = failure_info.get("file", "UnknownFile")
     line_num = failure_info.get("line", "?")
