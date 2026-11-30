@@ -231,6 +231,15 @@ class TaskMemoryManager:
 
         return all_valid, results
 
+    def check_anchored_compaction_trigger(
+        self, messages: list[dict[str, object]], threshold: int = 50000,
+    ) -> Dict[str, Any]:
+        """Apply the disk-integrity gate to the estimated context size."""
+        from tools.context.history_processor_pipeline import estimate_usage_anchored_tokens
+
+        estimate = estimate_usage_anchored_tokens(messages)
+        return self.check_compaction_trigger(estimate.total_tokens, threshold)
+
     def check_compaction_trigger(self, current_tokens: int, threshold: int = 50000) -> Dict[str, Any]:
         """
         Evaluates whether host/agent compaction should be recommended and enforces
