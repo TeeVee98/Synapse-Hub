@@ -14,14 +14,14 @@ description: Synapse-Hub /review workflow (Single-Agent Spec-Driven Control Plan
 > **Canonical Skill:** `.agent/skills/review/SKILL.md`
 > **Unified CLI:** `agent-qa review` (or `python3 tools/orchestration/senior_code_review.py`)
 
-## Strict Read-Only Diagnostic Boundary
-- Operate strictly in read-only DIAGNOSTIC mode. Never auto-edit user source code or tests during `/review`.
-- Re-verify HMAC signatures, post-Red `test_tree_hash`, AST contracts, and downstream callers directly from disk truth.
-
 ## Workflow Steps
-1. **Plan-vs-Solo Closed-Loop Audit:** Reconcile diffs and `/solo` forensic receipts against the approved Super-Plan (`.synapse/plans/<slug>.md` or `implementation_plan.md`):
-   `agent-qa review --plan <plan_path> --strict-solo --json`
-2. **Milestone-Scoped Audit:** Scope reconciliation to a single milestone write set and receipt:
-   `agent-qa review --plan <plan_path> --milestone M1 --strict --json`
-3. **Ad-Hoc Diff / PR Review & Context Routing:** Run `agent-qa review --staged` (or `agent-qa review --branch main --output-md reports/code_review.md --verify-cove`); automatically emits `context_routing` domain suggestions from diff/paths and applies `synapse.config.json::workflow_automation.auto_cross_llm_on_critical_path` (offline-safe fallback).
-4. **Calibrated Rubric, Dissent & Signed Receipt:** Score active lenses on the unified 10-dimension rubric, pinpoint reviewer dissent, inspect `reports/code_review_receipt.json`, and hand `CHANGES_REQUESTED` blockers back to `/solo` (or close via `agent-qa ship` on `APPROVED`).
+
+Use the current worktree and its approved plan. For a diagnostic run, capture the working tree and reports directory before and after:
+```sh
+agent-qa review --plan plan.md --strict-solo --no-receipt --json
+```
+For certification, record a signed receipt for the same snapshot:
+```sh
+agent-qa review --plan plan.md --strict-solo --receipt-out reports/code_review_receipt.json --json
+```
+For one milestone add `--milestone M1` and keep `--strict-solo` to audit its signed evidence. Read verdict, passed, finding counts and snapshot identity. Hand off only APPROVED with passed=true and zero Must fix findings. Address APPROVED_WITH_NOTES or CHANGES_REQUESTED in the producing milestone. Discard stale approval after a diff change. Report the actual cross-LLM status; offline or disabled checks may be skipped.
