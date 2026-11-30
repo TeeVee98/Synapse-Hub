@@ -26,10 +26,12 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict, dataclass
+import http.client
 import json
 import os
 import re
 import sys
+from threading import Lock
 from typing import Any, Dict, List, Optional, Tuple
 import urllib.error
 import urllib.request
@@ -47,6 +49,38 @@ from tools.core.model_registry import (
     ProviderFamily,
 )
 from tools.core.provider_usage_adapter import parse_provider_usage
+
+from tools.orchestration.narration_guard import NarrationGuard
+from tools.orchestration.stream_admission_pool import StreamAdmissionPool
+from tools.security.ssrf_connection_guard import safe_urlopen
+
+_STREAM_POOL = StreamAdmissionPool(8)
+_OPENER_LOCK = Lock()
+
+
+class _PublicGatewayHandler(urllib.request.BaseHandler):
+    """Dispatch only marked gateway requests through the pinned HTTP(S) transport."""
+
+    handler_order = 0
+
+    def synapsepublic_open(self, request: urllib.request.Request):
+        return safe_urlopen(request, timeout=request.timeout)
+
+
+def _open_provider_request(provider: ProviderFamily, request: urllib.request.Request, timeout: float):
+    if provider != ProviderFamily.LOCAL_OPENAI:
+        # Give public gateway requests their own urllib protocol dispatch. Keep the
+        # original URL for TLS, instrumentation and existing urlopen callers.
+        with _OPENER_LOCK:
+            opener = urllib.request._opener
+            if opener is None:
+                opener = urllib.request.build_opener(_PublicGatewayHandler())
+                urllib.request.install_opener(opener)
+            elif not any(isinstance(handler, _PublicGatewayHandler) for handler in opener.handlers):
+                opener.add_handler(_PublicGatewayHandler())
+        request.type = "synapsepublic"
+    return urllib.request.urlopen(request, timeout=timeout)
+
 
 REDACTION_MASK = "***REDACTED***"
 MAX_GATEWAY_TIMEOUT_SEC = 30.0
@@ -258,14 +292,14 @@ def _invoke_single_candidate(
     )
     secret_val = os.environ.get(cand.auth_env_var, "")
     try:
-        with urllib.request.urlopen(http_req, timeout=timeout_sec) as resp:  # nosec B310
+        with _open_provider_request(cand.provider, http_req, timeout_sec) as resp:
             raw_bytes = resp.read()
             status_code = int(getattr(resp, "status", 200))
     except urllib.error.HTTPError as http_err:
         code = int(http_err.code)
         safe_msg = scrub_gateway_secrets(str(http_err), extra_secrets=(secret_val,))
         return False, code, safe_msg, f"HTTP_{code}"
-    except (urllib.error.URLError, TimeoutError, OSError) as net_err:
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as net_err:
         safe_msg = scrub_gateway_secrets(str(net_err), extra_secrets=(secret_val,))
         return False, 503, safe_msg, "NETWORK_TRANSPORT_ERROR"
 
@@ -414,26 +448,33 @@ def _attach_stream_and_tools(
     return url, body
 
 
-def _parse_sse_data_line(raw_line: str, provider: ProviderFamily) -> Tuple[str, Tuple[NormalizedToolCallDTO, ...]]:
+def _parse_sse_data_line(
+    raw_line: str, provider: ProviderFamily, guard_delivery: bool = False,
+) -> Tuple[str, Tuple[NormalizedToolCallDTO, ...], bool]:
     cleaned = raw_line.strip()
     if not cleaned.startswith("data:"):
-        return "", ()
+        return "", (), False
     data_str = cleaned[5:].strip()
     if data_str in ("", "[DONE]"):
-        return "", ()
+        return "", (), False
     try:
         payload = json.loads(data_str)
     except ValueError:
-        return "", ()
+        return "", (), False
 
     if provider == ProviderFamily.GEMINI:
         parts = next(iter(payload.get("candidates", ())), {}).get("content", {}).get("parts", ())
         texts: List[str] = []
         calls: List[NormalizedToolCallDTO] = []
+        reasoning = False
         for part in parts:
-            if isinstance(part, dict) and "text" in part:
+            if not isinstance(part, dict):
+                continue
+            thought = bool(part.get("thought"))
+            reasoning = reasoning or thought
+            if "text" in part and not (guard_delivery and thought):
                 texts.append(str(part["text"]))
-            if isinstance(part, dict) and isinstance(part.get("functionCall"), dict):
+            if isinstance(part.get("functionCall"), dict):
                 fn = part["functionCall"]
                 calls.append(
                     NormalizedToolCallDTO(
@@ -442,25 +483,28 @@ def _parse_sse_data_line(raw_line: str, provider: ProviderFamily) -> Tuple[str, 
                         arguments_json=json.dumps(fn.get("args", {})),
                     )
                 )
-        return "".join(texts), tuple(calls)
+        return "".join(texts), tuple(calls), reasoning
 
     if provider == ProviderFamily.ANTHROPIC:
         ev_type = payload.get("type", "")
         if ev_type == "content_block_start":
             blk = payload.get("content_block") or {}
+            if blk.get("type") == "thinking":
+                return "", (), True
             if blk.get("type") == "tool_use":
                 call = NormalizedToolCallDTO(
                     call_id=str(blk["id"]),
                     tool_name=str(blk["name"]),
                     arguments_json=json.dumps(blk.get("input", {})),
                 )
-                return "", (call,)
+                return "", (call,), False
         if ev_type == "content_block_delta":
-            return str(payload.get("delta", {}).get("text", "")), ()
-        return "", ()
+            delta = payload.get("delta", {})
+            return str(delta.get("text", "")), (), delta.get("type") == "thinking_delta"
+        return "", (), False
 
     delta = next(iter(payload.get("choices", ())), {}).get("delta", {})
-    delta_text = str(delta.get("content", ""))
+    delta_text = str(delta.get("content") or "")
     oai_calls = tuple(
         NormalizedToolCallDTO(
             call_id=str(tc.get("id", "")),
@@ -470,24 +514,29 @@ def _parse_sse_data_line(raw_line: str, provider: ProviderFamily) -> Tuple[str, 
         for tc in delta.get("tool_calls", ())
         if isinstance(tc, dict)
     )
-    return delta_text, oai_calls
+    return delta_text, oai_calls, bool(delta.get("reasoning_content") or delta.get("reasoning"))
 
 
 def _consume_sse_response(
     resp: Any,
     provider: ProviderFamily,
     stops_list: List[str],
+    narration_guard: Optional[NarrationGuard] = None,
 ) -> List[GatewayStreamChunkDTO]:
     """Reads SSE lines from an open response stream and applies stop-sequence truncation."""
     from tools.reasoning.dynamic_budget_engine import DynamicBudgetEngine
 
     chunks: List[GatewayStreamChunkDTO] = []
     acc_text = ""
+    reasoning_seen = False
     while True:
         raw_bytes = resp.readline()
         if not raw_bytes:
             break
-        delta_text, calls = _parse_sse_data_line(raw_bytes.decode("utf-8", errors="replace"), provider)
+        delta_text, calls, reasoning = _parse_sse_data_line(
+            raw_bytes.decode("utf-8", errors="replace"), provider, narration_guard is not None,
+        )
+        reasoning_seen = reasoning_seen or reasoning
         if not delta_text and not calls:
             continue
         emitted_text = delta_text
@@ -508,8 +557,15 @@ def _consume_sse_response(
             )
         )
         if pruned:
-            return chunks
-    chunks.append(GatewayStreamChunkDTO(delta_text="", done=True, pruned_by_stop_seq=False))
+            break
+    if narration_guard is not None:
+        guarded_name = next((call.tool_name for chunk in chunks for call in chunk.tool_calls
+                             if call.tool_name in narration_guard.guarded_tools), "")
+        decision = narration_guard.evaluate(reasoning_seen, bool(acc_text.strip()), guarded_name)
+        if not decision.allowed:
+            return [GatewayStreamChunkDTO("", done=True, error_code="NARRATION_WITHOUT_DELIVERY")]
+    if not chunks or not chunks[-1].done:
+        chunks.append(GatewayStreamChunkDTO(delta_text="", done=True, pruned_by_stop_seq=False))
     return chunks
 
 
@@ -521,6 +577,9 @@ def stream_stdlib_gateway_call(
     tool_schemas_json: Tuple[str, ...] = (),
     network_opt_in: bool = False,
     timeout_sec: float = 30.0,
+    *,
+    admission_pool: Optional[StreamAdmissionPool] = None,
+    narration_guard: Optional[NarrationGuard] = None,
 ) -> List[GatewayStreamChunkDTO]:
     """Executes opt-in stdlib SSE streaming + normalized tool-calling over urllib.request, truncating at stop sequences."""
     if not str(user_prompt or "").strip():
@@ -550,9 +609,10 @@ def stream_stdlib_gateway_call(
 
     stops_list = list(stop_sequences)
     try:
-        with urllib.request.urlopen(http_req, timeout=req_dto.timeout_sec) as resp:  # nosec B310
-            return _consume_sse_response(resp, spec.provider, stops_list)
-    except (urllib.error.URLError, TimeoutError, OSError):
+        with (admission_pool or _STREAM_POOL).acquire(timeout=req_dto.timeout_sec):
+            with _open_provider_request(spec.provider, http_req, req_dto.timeout_sec) as resp:
+                return _consume_sse_response(resp, spec.provider, stops_list, narration_guard)
+    except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError):
         return [GatewayStreamChunkDTO(delta_text="", done=True, error_code="NETWORK_TRANSPORT_ERROR")]
 
 

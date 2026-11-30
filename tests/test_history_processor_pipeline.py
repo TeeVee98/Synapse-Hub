@@ -211,3 +211,65 @@ def test_negative_invalid_submit_path_and_json_have_independent_errors(tmp_path)
     content_receipt = aci.review_on_submit({"invalid.md": "\ud800", "null.py": None})
     assert not content_receipt.approved
     assert len(content_receipt.blocking_reasons) == 2
+
+
+def test_positive_anchor_and_trailing_estimate(pipeline):
+    messages = [
+        {"role": "assistant", "content": "prior", "usage": {"total_tokens": 35}},
+        {"role": "user", "content": "a" * 80},
+        {"role": "assistant", "content": "ok", "usage": {"input_tokens": 50, "output_tokens": 3}},
+        {"role": "user", "content": "12345"},
+        {"role": "assistant", "content": "abcd", "reasoning": "r" * 16},
+    ]
+    estimate = pipeline.estimate_usage_anchored_tokens(messages, keep_recent_tokens=3)
+    assert (estimate.anchor_index, estimate.anchor_tokens, estimate.trailing_tokens) == (2, 53, 3)
+    assert (estimate.total_tokens, estimate.cut_index) == (56, 3)
+    assert pipeline.estimate_usage_anchored_tokens(messages, include_reasoning_floor=True).trailing_tokens == 7
+
+
+@pytest.mark.parametrize("bad", [
+    {"stop_reason": "error"}, {"stopReason": "aborted"}, {"usage": {"total_tokens": 0}},
+    {"usage": {"total_tokens": -1}}, {"usage": {"total_tokens": True}},
+    {"usage": {"total_tokens": "10"}}, {"role": "tool"},
+])
+def test_negative_invalid_anchor_skipped(pipeline, bad):
+    turns = [{"role": "assistant", "usage": {"total_tokens": 4}},
+             {"role": "assistant", "usage": {"total_tokens": 99}, "content": "tail", **bad}]
+    estimate = pipeline.estimate_usage_anchored_tokens(turns)
+    assert (estimate.anchor_index, estimate.total_tokens) == (0, 5)
+
+
+def test_boundary_compaction_marker_resets_history(pipeline):
+    empty = pipeline.estimate_usage_anchored_tokens([])
+    assert (empty.total_tokens, empty.anchor_index, empty.cut_index) == (0, None, 0)
+    turns = [{"role": "assistant", "usage": {"total_tokens": 40}},
+             {"role": "compaction", "content": "summary!"},
+             {"role": "user", "content": "last"}]
+    estimate = pipeline.estimate_usage_anchored_tokens(turns)
+    assert (estimate.anchor_index, estimate.anchor_tokens, estimate.trailing_tokens) == (None, 0, 3)
+    assert estimate.cut_index == 1
+    assert pipeline.select_compaction_cut_index(turns, 1) == 2
+
+
+def test_resilience_cut_keeps_tool_exchange_and_disk_integrity(pipeline, tmp_path):
+    from tools.core.task_memory_manager import TaskMemoryManager
+
+    turns = [{"role": "user", "content": "old turn"}, {"role": "user", "content": "new"},
+             {"role": "assistant", "content": "call"}, {"role": "tool", "content": "ok"}]
+    assert pipeline.select_compaction_cut_index(turns, 1) == 1
+    manager = TaskMemoryManager(str(tmp_path))
+    result = manager.check_anchored_compaction_trigger(turns, threshold=5)
+    assert result["current_tokens"] == 5 and result["compaction_recommended"]
+    assert result["can_prune"] == manager.check_compaction_trigger(5, 5)["can_prune"]
+
+
+@pytest.mark.parametrize(("usage", "tokens"), [
+    ({"input_tokens": 1}, 1), ({"output_tokens": 2}, 2),
+    ({"input_tokens": -1, "output_tokens": 3}, 0), ({"input_tokens": False}, 0),
+    ({"total_tokens": 1}, 1),
+])
+def test_boundary_partial_provider_token_counters(pipeline, usage, tokens):
+    turns = [{"role": "assistant", "usage": usage, "content": ""}]
+    estimate = pipeline.estimate_usage_anchored_tokens(turns)
+    assert estimate.anchor_tokens == tokens
+    assert estimate.anchor_index == (0 if tokens else None)

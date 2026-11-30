@@ -56,6 +56,84 @@ class SubmitReviewReceiptDTO:
     blocking_reasons: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class UsageAnchoredEstimateDTO:
+    total_tokens: int
+    anchor_index: int | None
+    anchor_tokens: int
+    trailing_tokens: int
+    cut_index: int
+
+
+def _context_start(messages: Sequence[dict[str, object]]) -> int:
+    for index in reversed(range(len(messages))):
+        turn = messages[index]
+        if "compaction" in (turn.get("role"), turn.get("type"), turn.get("kind")):
+            return index
+    return 0
+
+
+def _usage_tokens(turn: dict[str, object]) -> int:
+    if turn.get("role") != "assistant":
+        return 0
+    if turn.get("stop_reason", turn.get("stopReason")) in ("error", "aborted"):
+        return 0
+    usage = turn.get("usage")
+    if not isinstance(usage, dict):
+        return 0
+    total = usage.get("total_tokens", usage.get("totalTokens"))
+    if total is None:
+        counts = (usage.get("input_tokens", usage.get("prompt_tokens", 0)),
+                  usage.get("output_tokens", usage.get("completion_tokens", 0)))
+        if all(type(count) is int and count >= 0 for count in counts):
+            total = sum(counts)
+    return total if type(total) is int and total > 0 else 0
+
+
+def last_assistant_usage_index(messages: Sequence[dict[str, object]]) -> int | None:
+    for index in reversed(range(_context_start(messages), len(messages))):
+        if _usage_tokens(messages[index]):
+            return index
+    return None
+
+
+def _turn_tokens(turn: dict[str, object], include_reasoning: bool) -> int:
+    content = turn.get("content", "")
+    text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
+    reasoning = turn.get("reasoning")
+    length = len(text)
+    if include_reasoning and isinstance(reasoning, str):
+        length += len(reasoning)
+    return (length + 3) // 4
+
+
+def select_compaction_cut_index(
+    messages: Sequence[dict[str, object]], keep_recent_tokens: int = 20000,
+) -> int:
+    """Retain complete user turns, including tool responses to assistant calls."""
+    start = _context_start(messages)
+    budget = max(1, keep_recent_tokens)
+    for index in reversed(range(start, len(messages))):
+        budget -= _turn_tokens(messages[index], False)
+        if budget <= 0 and messages[index].get("role") == "user":
+            return index
+    return start
+
+
+def estimate_usage_anchored_tokens(
+    messages: Sequence[dict[str, object]], keep_recent_tokens: int = 20000,
+    include_reasoning_floor: bool = False,
+) -> UsageAnchoredEstimateDTO:
+    anchor = last_assistant_usage_index(messages)
+    start = _context_start(messages) if anchor is None else anchor + 1
+    reported = 0 if anchor is None else _usage_tokens(messages[anchor])
+    trailing = sum(_turn_tokens(turn, include_reasoning_floor) for turn in messages[start:])
+    return UsageAnchoredEstimateDTO(
+        reported + trailing, anchor, reported, trailing,
+        select_compaction_cut_index(messages, keep_recent_tokens),
+    )
+
+
 def _is_observation(turn: HistoryTurn) -> bool:
     return turn["role"] == "tool" or turn.get("message_type") == "observation"
 

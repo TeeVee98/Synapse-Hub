@@ -47,5 +47,102 @@
     "state_anchor_version": "1.1.0",
     "rolling_window_limit": 8,
     "machine_legible": true
-  }
+  },
+  "plan_calibration_history": [
+    {
+      "closure_id": "5c5789612a9b15b018ec4573e4a0d77c581db2fb9ca7765fc141a401b154a968",
+      "accuracy_score": 1.0,
+      "drift_ratio": 0.0,
+      "semantic_accuracy_score": 0.636,
+      "semantic_drift_ratio": 0.364,
+      "calibrated_at": "2026-11-30T20:51:24.612864"
+    }
+  ],
+  "plan_calibration": {
+    "last_accuracy_score": 1.0,
+    "last_drift_ratio": 0.0,
+    "semantic_accuracy_score": 0.636,
+    "semantic_drift_ratio": 0.364,
+    "composite_accuracy_score": 0.818,
+    "composite_drift_ratio": 0.182,
+    "unplanned_files": [],
+    "drifted_symbols": [
+      "heal_encoded_arguments (signature hash drift: planned a24f3a97, got bfbbdddd)",
+      "estimate_usage_anchored_tokens (signature hash drift: planned 23e864e1, got 86f22691)",
+      "evaluate_narration_delivery (signature hash drift: planned 0e05a896, got eb0a0c62)",
+      "verify_public_url_target (signature hash drift: planned 813734e9, got 46990a19)"
+    ],
+    "milestone_drift": {
+      "M1": {
+        "declared_files": [
+          "tools/runtime/argument_healer.py",
+          "tools/runtime/meta_tool_engine.py",
+          "tests/test_argument_healer.py"
+        ],
+        "touched_files": [
+          "tools/runtime/argument_healer.py",
+          "tools/runtime/meta_tool_engine.py",
+          "tests/test_argument_healer.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M2": {
+        "declared_files": [
+          "tools/context/history_processor_pipeline.py",
+          "tools/core/task_memory_manager.py",
+          "tests/test_history_processor_pipeline.py"
+        ],
+        "touched_files": [
+          "tools/context/history_processor_pipeline.py",
+          "tools/core/task_memory_manager.py",
+          "tests/test_history_processor_pipeline.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M3": {
+        "declared_files": [
+          "tools/orchestration/narration_guard.py",
+          "tests/test_narration_guard.py"
+        ],
+        "touched_files": [
+          "tools/orchestration/narration_guard.py",
+          "tests/test_narration_guard.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M4": {
+        "declared_files": [
+          "tools/security/ssrf_connection_guard.py",
+          "tests/test_ssrf_connection_guard.py"
+        ],
+        "touched_files": [
+          "tools/security/ssrf_connection_guard.py",
+          "tests/test_ssrf_connection_guard.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M5": {
+        "declared_files": [
+          "tools/orchestration/stream_admission_pool.py",
+          "tools/orchestration/multi_model_gateway.py",
+          "tests/test_stream_admission_pool.py"
+        ],
+        "touched_files": [
+          "tools/orchestration/stream_admission_pool.py",
+          "tools/orchestration/multi_model_gateway.py",
+          "tests/test_stream_admission_pool.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M6": {
+        "declared_files": [
+          "docs/adr/ADR-0045-learnharness-runtime-patterns-clean-room-extraction.md"
+        ],
+        "touched_files": [],
+        "touched_ratio": 0.0
+      }
+    },
+    "last_calibrated_at": "2026-11-30T20:51:24.612874"
+  },
+  "coupling_memory": {}
 }
