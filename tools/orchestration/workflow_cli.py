@@ -565,6 +565,13 @@ def run_ship_workflow(
             "error": "Approved review scope changed during DoD verification.",
         }
 
+    if not dry_run and verify_summary["passed"] is not True:
+        return {
+            "workflow": "ship", "passed": False, "dry_run": False,
+            "review_gate": review_gate, "verify_summary": verify_summary,
+            "error": "Complete DoD verification is required before production harvest and cleanup.",
+        }
+
     if dod_evidence_out and verify_summary["status"] == "PARTIAL":
         return {
             "workflow": "ship", "passed": False, "dry_run": bool(dry_run),
@@ -642,6 +649,7 @@ def run_ship_workflow(
         "verify_summary": verify_summary,
         "debt_harvest": debt_res,
         "plan_harvest": plan_harvest_info,
+        "plan_harvest_applicable": bool(plan_path),
         "worktree_cleanup": wt_cleanup,
     }
 

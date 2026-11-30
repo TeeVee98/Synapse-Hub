@@ -17,7 +17,16 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW_CLI = REPO_ROOT / "tools" / "orchestration" / "workflow_cli.py"
 
 
-def test_workflow_cli_positive(tmp_path: Path) -> None:
+
+def _simulate_complete_dod(monkeypatch):
+    from tools.core import verify_all
+
+    monkeypatch.setattr(verify_all, "run_all_gates_detailed", lambda **kwargs: (
+        0, {"all_passed": True, "verification_completeness": "FULL_DOD", "summary": {"skipped": 0}},
+    ))
+
+
+def test_workflow_cli_positive(tmp_path: Path, monkeypatch) -> None:
     """Positive: Each of the 4 workflow runners orchestrates underlying Hub tools cleanly."""
     from tools.orchestration.workflow_cli import (
         run_debug_workflow,
@@ -150,11 +159,11 @@ def test_workflow_cli_positive(tmp_path: Path) -> None:
         solo_provenance=None,
         caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
     )
+    _simulate_complete_dod(monkeypatch)
     ship_res = run_ship_workflow(
         repo_root=str(ship_repo),
         plan_path=".synapse/plans/demo-upgrade.md",
         review_receipt_path="reports/code_review_receipt.json",
-        skip_verify=True,
     )
     assert ship_res["workflow"] == "ship"
     assert ship_res["passed"] is True
@@ -426,7 +435,8 @@ def test_m4_ship_gate_rejects_unsigned_corrupt_stale_or_foreign_receipts(tmp_pat
         solo_provenance=None,
         caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
     )
-    res_ok = run_ship_workflow(repo_root=str(repo_a), plan_path=".synapse/plans/p.md", skip_verify=True)
+    _simulate_complete_dod(monkeypatch)
+    res_ok = run_ship_workflow(repo_root=str(repo_a), plan_path=".synapse/plans/p.md")
     assert res_ok["passed"] is True
     assert len(harvest_calls) == 1
     assert len(cleanup_calls) == 1
@@ -1023,18 +1033,18 @@ def test_m14_ship_stops_on_scope_change_or_refused_cleanup(tmp_path, monkeypatch
     plan = tmp_path / ".synapse/plans/retry.md"
     plan.parent.mkdir(parents=True)
     plan.write_text("# Plan: Retry fixture\n", encoding="utf-8")
+    _simulate_complete_dod(monkeypatch)
     denied = workflow_cli.run_ship_workflow(
-        str(tmp_path), plan_path=str(plan), cleanup_worktrees=[str(unregistered)], skip_verify=True,
-        dod_evidence_out="reports/skip.json",
+        str(tmp_path), plan_path=str(plan), cleanup_worktrees=[str(unregistered)],
     )
     assert denied["passed"] is False
     assert denied["worktree_cleanup"]["skipped"][0]["path"] == str(unregistered.resolve())
     assert plan.exists() and unregistered.exists()
     assert not (tmp_path / "reports/skip.json").exists()
-    retry = workflow_cli.run_ship_workflow(str(tmp_path), plan_path=str(plan), skip_verify=True)
+    retry = workflow_cli.run_ship_workflow(str(tmp_path), plan_path=str(plan))
     assert retry["passed"]
-    assert retry["verify_summary"]["status"] == "SKIPPED"
-    assert retry["verify_summary"]["passed"] is None
+    assert retry["verify_summary"]["status"] == "VERIFIED"
+    assert retry["verify_summary"]["passed"] is True
 
 
 def test_windows_debug_positive_negative_boundary_cli(monkeypatch, tmp_path):
@@ -1113,3 +1123,22 @@ def test_windows_debug_repair_preserves_posix_command_escaping(monkeypatch):
 
     monkeypatch.setattr(flaky_detector.subprocess, "run", run)
     assert flaky_detector.run_command(r'python3 -c "print(\"hello\")"')[:3] == (0, "hello", "")
+
+def test_ship_negative_incomplete_production_stops_before_harvest(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+    from tools.core import debt_harvester, verify_all
+    from tools.orchestration import workflow_cli
+
+    monkeypatch.setattr(workflow_cli, "_verify_ship_review_receipt", lambda *args: (True, {"snapshot_digest": "current"}))
+    monkeypatch.setattr(verify_all, "run_all_gates_detailed", lambda **kwargs: (
+        0, {"verification_completeness": "PARTIAL_FAST_TIER", "summary": {"skipped": 0}},
+    ))
+    harvest = Mock(return_value={})
+    monkeypatch.setattr(debt_harvester, "run_debt_harvest", harvest)
+    for skip, status in ((True, "SKIPPED"), (False, "PARTIAL")):
+        for proof in ("", "proof.json"):
+            result = workflow_cli.run_ship_workflow(str(tmp_path), skip_verify=skip, dod_evidence_out=proof)
+            assert result["passed"] is False
+            assert result["verify_summary"]["status"] == status
+            assert not (tmp_path / "proof.json").exists()
+            harvest.assert_not_called()
