@@ -16,6 +16,15 @@ description: Synapse-Hub /manual workflow (Single-Agent Spec-Driven Control Plan
 > **Integrated Guides:** `skills/02-test-design/rbt-manual-testing/SKILL.md`, `skills/02-test-design/manual-qa-and-rtm-bridge/SKILL.md`, `testing/manual/manual_testing_rules.md`
 
 ## Workflow Steps
-1. **Spec Audit & 25-Field Surface:** Run `agent-qa manual --spec <brd.md> --fields email,otp --mode audit --json` (invoking `goldfish_review.py --mode brd` and `checklist_query.py`) and scaffold via `agent-qa super-plan scaffold --profile manual`.
-2. **Lock Spec & Author Atomic TCs:** Run `agent-qa solo --profile manual --red --spec <brd.md>`, author atomic 13-column ISO 29119-3 TCs (`.md`/`.xlsx`), and verify via `manual_tc_linter.py` + `requirement_trace.py` + `agent-qa solo --profile manual --green`.
-3. **Spec-Mutation & Manual Review:** Enforce `>= 80%` bilingual Spec-Mutation (`--profile manual --mutation`) and run `agent-qa review --profile manual --strict-solo`.
+
+Use brd.md with atomic requirement IDs. Record each ambiguity, its temporary assumption and a deterministic expected result. Lock the specification before authoring suite.md or its XLSX equivalent:
+```sh
+agent-qa manual --mode red --spec brd.md --milestone M1 --json
+```
+Write atomic test cases with RTM links. In QUICK include happy, negative and boundary cases and tag all cases to requirements. In FULL apply the module risk distribution (default 40/40/20 happy/negative/security and resilience). With both artifacts ready:
+```sh
+agent-qa manual --mode audit --spec brd.md --target suite.md --fields email,otp --milestone M1 --json
+agent-qa manual --mode green --spec brd.md --target suite.md --milestone M1 --json
+agent-qa manual --mode mutation --spec brd.md --target suite.md --milestone M1 --threshold 80 --json
+```
+A fields-only lookup is a checklist. On MISSING_REQUIRED_INPUTS supply the reported paths; for spec drift relock the revised BRD. Require passing audit, full requirement coverage, deterministic oracles and a measured spec-mutation score of at least 80%. Retain JSON and receipts and request strict manual review for the same plan and milestone.
