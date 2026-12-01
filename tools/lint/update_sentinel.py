@@ -29,6 +29,11 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 
 import os
 import re
+import hashlib
+import tempfile
+import uuid
+from pathlib import Path
+from contextlib import suppress
 import sys
 import json
 import time
@@ -206,6 +211,16 @@ def fetch_remote_version():
     """Queries NPM registry or GitHub raw for the latest published version."""
     headers = {"User-Agent": "synapse-hub-update-sentinel"}
 
+    channel = detect_install_channel().channel
+    if channel in ("pip", "pipx", "uv"):
+        try:
+            req = urllib.request.Request("https://pypi.org/pypi/synapse-hub/json", headers=headers)
+            with urllib.request.urlopen(req, timeout=1.8) as response:
+                version = json.load(response)["info"]["version"]
+                return (version, "pypi") if _valid_version(version) else (None, None)
+        except (OSError, ValueError, KeyError, TypeError):
+            return None, None
+
     # 1. Primary: NPM Registry
     try:
         req = urllib.request.Request("https://registry.npmjs.org/@teevee98/synapse-hub/latest", headers=headers)
@@ -215,6 +230,9 @@ def fetch_remote_version():
                 return data["version"], "npm"
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, KeyError):
         data = None
+
+    if channel != "git_clone":
+        return None, None
 
     # 2. Secondary fallback: GitHub raw package.json
     try:
@@ -230,66 +248,222 @@ def fetch_remote_version():
     return None, None
 
 
+def offline():
+    return bool(os.environ.get("GITHUB_ACTIONS")) or any(
+        os.environ.get(key, "").lower() in ("1", "true")
+        for key in ("CI", "AGENT_QA_OFFLINE", "SYNAPSE_OFFLINE")
+    )
+
+
+def _valid_version(value):
+    return isinstance(value, str) and len(value) <= 128 and bool(
+        re.fullmatch(r"v?\d+\.\d+\.\d+(?:[-+.]?[0-9A-Za-z]+(?:[.+-][0-9A-Za-z]+)*)?", value)
+    )
+
+
+def _cache_path():
+    owner = os.path.normcase(os.path.realpath(HUB_ROOT))
+    digest = hashlib.sha256(owner.encode("utf-8")).hexdigest()[:24]
+    legacy = Path(CACHE_FILE)
+    return legacy.parent / (legacy.stem + "." + digest + ".json")
+
+
+def _read_object(path):
+    try:
+        with open(path, encoding="utf-8") as stream:
+            value = json.load(stream)
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError, RecursionError):
+        return {}
+
+
 def read_update_cache():
-    if os.path.exists(CACHE_FILE):
-        try:
-            with open(CACHE_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, json.JSONDecodeError):
-            return {}
+    path = _cache_path()
+    if path.exists():
+        return _read_object(path)
+    # Legacy records carry no installation identity. Keep only a stale hint.
+    legacy = _read_object(CACHE_FILE)
+    version = legacy.get("latest_remote_version")
+    if _valid_version(version):
+        return {"latest_remote_version": version, "last_check_timestamp": 0, "source": "legacy"}
     return {}
 
 
 def write_update_cache(data):
+    path = _cache_path()
+    scratch = None
     try:
-        os.makedirs(GLOBAL_DIR, exist_ok=True)
-        with open(CACHE_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-    except OSError as err:
-        sys.stderr.write(f"Notice: Cache write skipped: {err}\n")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         prefix=".synapse-update-", delete=False) as stream:
+            scratch = stream.name
+            json.dump(data, stream, allow_nan=False)
+        os.replace(scratch, path)
+    except (OSError, ValueError) as exc:
+        sys.stderr.write(f"[update_sentinel] Could not save status: {exc}\n")
+    finally:
+        if scratch:
+            with suppress(FileNotFoundError):
+                os.unlink(scratch)
+
+
+@dataclass(frozen=True)
+class ReleaseStatus:
+    owner: str
+    local_version: str
+    observed_version: Optional[str]
+    state: str
+    observed_at: float
+    stale: bool
+    git_relation: Optional[str]
+
+
+def read_status(owner: str) -> ReleaseStatus:
+    if os.path.realpath(owner) != os.path.realpath(HUB_ROOT):
+        raise ValueError("Release status must belong to the active installation")
+    cache = read_update_cache()
+    remote = cache.get("latest_remote_version")
+    local = get_local_version()
+    valid = _valid_version(remote)
+    state = "unknown"
+    if offline():
+        state = "offline"
+    elif cache.get("git_relation") == "behind" or (valid and is_newer_version(remote, local)):
+        state = "available"
+    elif valid and cache.get("observation_ok", True):
+        state = "current"
+    observed_at = cache.get("last_check_timestamp", 0) if _age(cache, "last_check_timestamp") < float("inf") else 0
+    return ReleaseStatus(os.path.realpath(owner), local, remote if valid else None, state, observed_at,
+                         _age(cache, "last_check_timestamp") >= CHECK_INTERVAL_SECONDS,
+                         cache.get("git_relation"))
+
+
+def _age(record, key):
+    value = record.get(key)
+    now = time.time()  # Persisted observations use Unix time across process and machine restarts.
+    if type(value) not in (float, int) or not 0 < value <= now:
+        return float("inf")
+    return now - value
+
+
+def _reclaim_expired(root, ttl):
+    now = time.time()
+    with suppress(FileNotFoundError):
+        for marker in root.iterdir():
+            if re.fullmatch(r"[0-9a-f]{32}", marker.name) and now - marker.stat().st_mtime > ttl:
+                marker.unlink()
+        with suppress(OSError):
+            root.rmdir()
+
+
+def _claim(kind, ttl):
+    """Publish a populated lease directory; only the unique generation can release it."""
+    root = _cache_path().with_suffix("." + kind)
+    root.parent.mkdir(parents=True, exist_ok=True)
+    if root.is_dir():
+        _reclaim_expired(root, ttl)
+    token = uuid.uuid4().hex
+    with tempfile.TemporaryDirectory(dir=root.parent) as temp:
+        stage = Path(temp) / "lease"
+        stage.mkdir()
+        (stage / token).touch()
+        try:
+            stage.rename(root)
+        except OSError:
+            if root.exists():
+                return None
+            raise
+    return root / token
+
+
+def _release(lease):
+    if lease:
+        with suppress(FileNotFoundError):
+            lease.unlink()
+        with suppress(OSError):
+            lease.parent.rmdir()
+
+
+def _refresh_observation():
+    cache = read_update_cache()
+    now = time.time()
+    version, source = fetch_remote_version()
+    cache["last_attempt"] = now
+    if _valid_version(version):
+        cache.update(last_check_timestamp=now, latest_remote_version=version, source=source)
+    cache["observation_ok"] = _valid_version(version)
+    if detect_install_channel().is_git_repo:
+        cache.update(_git_observation())
+    write_update_cache(cache)
+    return cache
+
+
+def _git_observation():
+    result = {"git_relation": "unknown", "git_target": None}
+    if not _is_trusted_remote(HUB_ROOT):
+        return result
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=HUB_ROOT, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=8, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+
+    try:
+        branch = git("symbolic-ref", "--short", "HEAD")
+        if branch.returncode:
+            return {**result, "git_relation": "detached"}
+        if branch.stdout.strip() != "main" or git("rev-parse", "--abbrev-ref", "@{upstream}").stdout.strip() != "origin/main":
+            return result
+        if git("fetch", "--no-tags", "--no-recurse-submodules", "origin", "refs/heads/main:refs/remotes/origin/main").returncode:
+            return result
+        target = git("rev-parse", "refs/remotes/origin/main").stdout.strip()
+        counts = git("rev-list", "--left-right", "--count", "HEAD..." + target)
+        if not counts.returncode and re.fullmatch(r"[0-9a-f]{40,64}", target):
+            ahead, behind = map(int, counts.stdout.split())
+            relation = "diverged" if ahead and behind else "behind" if behind else "ahead" if ahead else "equal"
+            return {"git_relation": relation, "git_target": target}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return result
+    return result
+
+
+def schedule_refresh(owner: str, workspace: Optional[Path] = None) -> bool:
+    if os.path.realpath(owner) != os.path.realpath(HUB_ROOT):
+        return False
+    cache = read_update_cache()
+    if offline() or _age(cache, "last_check_timestamp") < CHECK_INTERVAL_SECONDS or _age(cache, "last_attempt") < 300:
+        return False
+    lease = None
+    try:
+        lease = _claim("refresh", 180)
+        if not lease:
+            return False
+        subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "--refresh-worker", lease.name],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         cwd=workspace or HUB_ROOT, close_fds=True, start_new_session=os.name != "nt")
+        return True
+    except OSError:
+        _release(lease)
+        return False
 
 
 def check_for_updates(force=False, notify=True):
-    """
-    Checks if a newer version exists upstream.
-    Uses a 24-hour file cache to prevent network overhead during daily workflows.
-    Air-gapped offline guard: strictly bypasses all network checks when AGENT_QA_OFFLINE is set.
-    """
-    if (
-        os.environ.get("AGENT_QA_OFFLINE") in ("1", "true", "TRUE")
-        or os.environ.get("SYNAPSE_OFFLINE") in ("1", "true", "TRUE")
-        or os.environ.get("CI") in ("1", "true", "TRUE")
-        or os.environ.get("GITHUB_ACTIONS")
-    ):
-        return False, get_local_version(), None
-
-    cache = read_update_cache()
-    now = time.time()
-    last_check = cache.get("last_check_timestamp", 0)
-
-    local_ver = get_local_version()
-    remote_ver = cache.get("latest_remote_version")
-
-    # Only fetch if cache is stale or forced
-    if force or (now - last_check > CHECK_INTERVAL_SECONDS) or not remote_ver:
-        fetched_ver, source = fetch_remote_version()
-        if fetched_ver:
-            remote_ver = fetched_ver
-            cache["latest_remote_version"] = fetched_ver
-            cache["source"] = source
-            cache["last_check_timestamp"] = now
-            cache["last_check_date"] = datetime.now().isoformat()
-            write_update_cache(cache)
-        elif not remote_ver:
-            return False, local_ver, None
-
-    if remote_ver:
-        is_newer = is_newer_version(remote_ver, local_ver)
-        if is_newer and notify:
-            print_update_banner(local_ver, remote_ver)
-        return is_newer, local_ver, remote_ver
-
-    return False, local_ver, None
+    local = get_local_version()
+    if offline():
+        return False, local, None
+    if force:
+        record = _refresh_observation()
+        if not record["observation_ok"] and record.get("git_relation") != "behind":
+            return False, local, None
+    else:
+        record = read_update_cache()
+        schedule_refresh(HUB_ROOT)
+    remote = record.get("latest_remote_version")
+    if not _valid_version(remote):
+        remote = None
+    available = bool(remote and is_newer_version(remote, local)) or record.get("git_relation") == "behind"
+    if available and notify:
+        print_update_banner(local, remote or "upstream main")
+    return available, local, remote
 
 
 def print_update_banner(local_ver, remote_ver):
@@ -320,7 +494,9 @@ def _is_trusted_remote(cwd):
         )
         if res.returncode == 0:
             url = res.stdout.strip().lower()
-            return "github.com/teevee98/synapse-hub" in url or "github.com/teevee98/agent-skills" in url
+            return bool(re.fullmatch(
+                r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)teevee98/(?:synapse-hub|agent-skills)(?:\.git)?/?", url
+            ))
     except (subprocess.SubprocessError, OSError):
         return False
     return False
@@ -681,7 +857,19 @@ def main():
     parser.add_argument("--update", action="store_true", help="Perform 1-click update to latest version")
     parser.add_argument("--auto", action="store_true", help="Non-interactive silent auto-update for Antigravity hooks")
     parser.add_argument("--force", action="store_true", help="Force refresh update check bypassing cache")
+    parser.add_argument("--refresh-worker", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.refresh_worker:
+        if not re.fullmatch(r"[0-9a-f]{32}", args.refresh_worker):
+            return
+        lease = _cache_path().with_suffix(".refresh") / args.refresh_worker
+        if lease.is_file():
+            try:
+                if not offline():
+                    _refresh_observation()
+            finally:
+                _release(lease)
+        return
 
     if args.auto:
         run_auto_update_hook(force=args.force)

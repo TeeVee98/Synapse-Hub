@@ -338,3 +338,75 @@ class TestUpdateSentinelDeep(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_channel_update_positive(tmp_path, monkeypatch):
+    """Positive: a Python installation observes the Python release channel."""
+    monkeypatch.setattr(us, "HUB_ROOT", str(tmp_path / "site-packages"))
+    monkeypatch.setattr(us, "CACHE_FILE", str(tmp_path / "cache.json"))
+    for key in ("CI", "GITHUB_ACTIONS", "AGENT_QA_OFFLINE", "SYNAPSE_OFFLINE"):
+        monkeypatch.delenv(key, raising=False)
+    from io import BytesIO
+    with patch("urllib.request.urlopen", return_value=BytesIO(b'{"info":{"version":"9.0.0"}}')) as fetch:
+        available, _, remote = us.check_for_updates(force=True, notify=False)
+    assert available and remote == "9.0.0"
+    assert fetch.call_args.args[0].full_url.startswith("https://pypi.org/")
+
+
+def test_channel_update_boundary(tmp_path, monkeypatch):
+    """Boundary: malformed cache is recoverable, including valid non-object JSON."""
+    cache = tmp_path / "cache.json"
+    monkeypatch.setattr(us, "CACHE_FILE", str(cache))
+    for payload in ([], None, "old"):
+        cache.write_text(json.dumps(payload))
+        assert us.read_update_cache() == {}
+
+
+def test_channel_update_negative(tmp_path, monkeypatch):
+    """Negative: one owner's last observation cannot make another install current."""
+    monkeypatch.setattr(us, "CACHE_FILE", str(tmp_path / "legacy.json"))
+    monkeypatch.setattr(us, "HUB_ROOT", str(tmp_path / "install-a"))
+    us.write_update_cache({"latest_remote_version": "9.0.0", "last_check_timestamp": time.time()})
+    monkeypatch.setattr(us, "HUB_ROOT", str(tmp_path / "install-b"))
+    assert us.read_update_cache() == {}
+
+
+def test_channel_update_resilience(tmp_path, monkeypatch):
+    """CLI/resilience: cold passive checks never fetch a release on the caller thread."""
+    monkeypatch.setattr(us, "CACHE_FILE", str(tmp_path / "cache.json"))
+    for key in ("CI", "GITHUB_ACTIONS", "AGENT_QA_OFFLINE", "SYNAPSE_OFFLINE"):
+        monkeypatch.delenv(key, raising=False)
+    with patch.object(us, "fetch_remote_version") as fetch, patch("subprocess.Popen") as spawn:
+        fetch.return_value = ("9.0.0", "npm")
+        assert us.check_for_updates(notify=False)[2] is None
+        fetch.assert_not_called()
+        assert spawn.call_count == 1
+        assert spawn.call_args.kwargs["stdout"] == us.subprocess.DEVNULL
+
+
+def test_channel_update_atomic_failure(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(us, "CACHE_FILE", str(tmp_path / "status.json"))
+    us.write_update_cache({"latest_remote_version": "6.0.0"})
+    us.write_update_cache({"last_check_timestamp": float("nan")})
+    assert us.read_update_cache()["latest_remote_version"] == "6.0.0"
+    assert "Could not save status" in capsys.readouterr().err
+    assert list(tmp_path.glob(".synapse-update-*")) == []
+
+
+def test_channel_update_ci_guard(monkeypatch):
+    with patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=True):
+        with patch.object(us, "fetch_remote_version") as fetch, patch("subprocess.Popen") as spawn:
+            assert us.check_for_updates(force=True)[2] is None
+            assert us.check_for_updates()[2] is None
+            fetch.assert_not_called()
+            spawn.assert_not_called()
+
+
+def test_channel_update_legacy_hint(tmp_path, monkeypatch):
+    legacy = tmp_path / "update_cache.json"
+    monkeypatch.setattr(us, "CACHE_FILE", str(legacy))
+    legacy.write_text(json.dumps({"latest_remote_version": "6.0.1", "last_check_timestamp": time.time()}))
+    record = us.read_update_cache()
+    assert record["source"] == "legacy"
+    assert record["last_check_timestamp"] == 0
+    assert record["latest_remote_version"] == "6.0.1"
