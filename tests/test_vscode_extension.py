@@ -209,5 +209,275 @@ class TestVSCodeExtension(unittest.TestCase):
         self.assertTrue(os.path.isfile(icon_path), "Missing media/shield.svg icon")
 
 
+def _run_vscode_node_probe(script_body: str, env_overrides: dict | None = None) -> dict:
+    """Runs an isolated Node.js harness against editors/vscode/src/extension.js with mocked vscode."""
+    node_bin = shutil.which("node") if "shutil" in globals() else __import__("shutil").which("node")
+    if not node_bin:
+        raise RuntimeError("Node.js runtime required for VS Code extension tests")
+    env = dict(os.environ)
+    if env_overrides:
+        env.update(env_overrides)
+    harness = (
+        "const Module = require('module');\n"
+        "const path = require('path');\n"
+        "const origLoad = Module._load;\n"
+        "let activeVscodeMock = null;\n"
+        "Module._load = function(request, parent, isMain) {\n"
+        "  if (request === 'vscode') return activeVscodeMock;\n"
+        "  return origLoad.apply(this, arguments);\n"
+        "};\n"
+        "function makeMockVscode(opts = {}) {\n"
+        "  const infoCalls = [];\n"
+        "  const warnCalls = [];\n"
+        "  const outLines = [];\n"
+        "  const listeners = [];\n"
+        "  const configValues = opts.configValues || {};\n"
+        "  const workspaceValues = opts.workspaceValues || {};\n"
+        "  const mock = {\n"
+        "    DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },\n"
+        "    CodeActionKind: { QuickFix: 'quickfix' },\n"
+        "    StatusBarAlignment: { Left: 1, Right: 2 },\n"
+        "    ThemeIcon: function(name) { this.id = name; },\n"
+        "    Range: function(a, b) { this.start = a; this.end = b; },\n"
+        "    Diagnostic: function(r, m, s) { this.range = r; this.message = m; this.severity = s; },\n"
+        "    Uri: { file: (p) => ({ fsPath: p }) },\n"
+        "    window: {\n"
+        "      activeTextEditor: null,\n"
+        "      onDidChangeActiveTextEditor: () => ({ dispose() {} }),\n"
+        "      createOutputChannel: () => ({ appendLine: (l) => outLines.push(l), dispose() {} }),\n"
+        "      createStatusBarItem: () => ({ text: '', tooltip: '', command: '', show() {}, dispose() {} }),\n"
+        "      registerTreeDataProvider: () => ({ dispose() {} }),\n"
+        "      showInformationMessage: (...args) => { infoCalls.push(args); return Promise.resolve(opts.dismissChoice || 'Dismiss'); },\n"
+        "      showWarningMessage: (...args) => { warnCalls.push(args); return Promise.resolve(undefined); },\n"
+        "      createTerminal: () => ({ show() {}, sendText() {}, dispose() {} })\n"
+        "    },\n"
+        "    languages: {\n"
+        "      createDiagnosticCollection: () => ({ set() {}, delete() {}, clear() {}, dispose() {} }),\n"
+        "      registerCodeActionsProvider: () => ({ dispose() {} }),\n"
+        "      onDidChangeDiagnostics: () => ({ dispose() {} })\n"
+        "    },\n"
+        "    commands: { registerCommand: () => ({ dispose() {} }) },\n"
+        "    workspace: {\n"
+        "      isTrusted: opts.isTrusted !== undefined ? opts.isTrusted : true,\n"
+        "      workspaceFolders: opts.workspaceFolders || [],\n"
+        "      onDidChangeTextDocument: () => ({ dispose() {} }),\n"
+        "      onDidSaveTextDocument: () => ({ dispose() {} }),\n"
+        "      onDidCloseTextDocument: () => ({ dispose() {} }),\n"
+        "      getConfiguration: () => ({\n"
+        "        get: (k) => (k in workspaceValues ? workspaceValues[k] : configValues[k]),\n"
+        "        inspect: (k) => ({\n"
+        "          globalValue: configValues[k],\n"
+        "          workspaceValue: workspaceValues[k],\n"
+        "          workspaceFolderValue: workspaceValues[k]\n"
+        "        })\n"
+        "      })\n"
+        "    },\n"
+        "    env: { openExternal() {}, clipboard: { writeText: async () => {} } },\n"
+        "    __calls: { infoCalls, warnCalls, outLines, listeners }\n"
+        "  };\n"
+        "  activeVscodeMock = mock;\n"
+        "  return mock;\n"
+        "}\n"
+        "function makeContext(store = {}, extVersion = '5.1.1') {\n"
+        "  return {\n"
+        "    subscriptions: [],\n"
+        "    extensionPath: path.resolve(" + json.dumps(EXT_DIR) + "),\n"
+        "    extension: { packageJSON: { name: 'synapse-hub-vscode', version: extVersion } },\n"
+        "    globalState: {\n"
+        "      get: (k, d) => (k in store ? store[k] : d),\n"
+        "      update: async (k, v) => { store[k] = v; }\n"
+        "    }\n"
+        "  };\n"
+        "}\n"
+        "(async () => {\n"
+        + script_body + "\n"
+        "})().catch((e) => { console.error(e); process.exit(1); });\n"
+    )
+    proc = __import__("subprocess").run(
+        [node_bin, "-e", harness],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+        timeout=15,
+    )
+    assert proc.returncode == 0, f"VS Code extension probe failed:\nSTDOUT:{proc.stdout}\nSTDERR:{proc.stderr}"
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def test_m10_vscode_release_notice_positive(tmp_path):
+    """M10 Positive: activate reads cached Hub status non-blockingly, distinguishes versions, and notifies once per install+version."""
+    import hashlib
+    import time
+
+    home_dir = tmp_path / "home_pos"
+    hub_a = tmp_path / "hub_a"
+    hub_b = tmp_path / "hub_b"
+    for h_dir, ver in ((hub_a, "5.0.0"), (hub_b, "5.0.0")):
+        h_dir.mkdir(parents=True, exist_ok=True)
+        (h_dir / "skills_manifest.json").write_text(json.dumps({"version": ver}), encoding="utf-8")
+
+    now = time.time()
+    mem_dir = home_dir / ".agent_memory"
+    mem_dir.mkdir(parents=True, exist_ok=True)
+    for hub_dir, remote_ver in ((hub_a, "9.9.9"), (hub_b, "9.9.9")):
+        owner = os.path.normcase(os.path.realpath(hub_dir))
+        digest = hashlib.sha256(owner.encode("utf-8")).hexdigest()[:24]
+        (mem_dir / f"update_cache.{digest}.json").write_text(
+            json.dumps({
+                "last_attempt": now,
+                "last_check_timestamp": now,
+                "latest_remote_version": remote_ver,
+                "source": "npm",
+                "observation_ok": True,
+                "git_relation": None,
+            }),
+            encoding="utf-8",
+        )
+
+    ext_js = os.path.join(EXT_DIR, "src", "extension.js")
+    script = f"""
+      const vscode = makeMockVscode({{ dismissChoice: 'Dismiss' }});
+      const ext = require({json.dumps(ext_js)});
+      const store = {{}};
+      // Marketplace extension already at 6.0.0 while Hub CLI is 5.0.0 -> still reports CLI 9.9.9 update!
+      const ctx1 = makeContext(store, '6.0.0');
+      ext.activate(ctx1);
+      // Verify checkReleaseNotification runs asynchronously and exports exist
+      const r1 = await ext.checkReleaseNotification(ctx1, vscode, vscode.window.createOutputChannel('test'), {{ hubRoot: {json.dumps(str(hub_a))} }});
+      const r2 = await ext.checkReleaseNotification(ctx1, vscode, vscode.window.createOutputChannel('test'), {{ hubRoot: {json.dumps(str(hub_a))} }});
+      // Different Hub install with same target version notifies once for that install
+      const r3 = await ext.checkReleaseNotification(ctx1, vscode, vscode.window.createOutputChannel('test'), {{ hubRoot: {json.dumps(str(hub_b))} }});
+      for (const s of ctx1.subscriptions) {{ if (s && s.dispose) s.dispose(); }}
+      ext.deactivate();
+      console.log(JSON.stringify({{
+        r1, r2, r3,
+        infoCount: vscode.__calls.infoCalls.length,
+        firstMsg: vscode.__calls.infoCalls[0] && vscode.__calls.infoCalls[0][0],
+        store
+      }}));
+    """
+    env = {"HOME": str(home_dir), "USERPROFILE": str(home_dir)}
+    for k in ("AGENT_QA_OFFLINE", "SYNAPSE_OFFLINE", "NO_UPDATE_NOTIFIER"):
+        env[k] = ""
+    out = _run_vscode_node_probe(script, env_overrides=env)
+    assert out["r1"]["state"] == "available"
+    assert out["r1"]["hub_version"] == "5.0.0"
+    assert out["r1"]["extension_version"] == "6.0.0"
+    assert out["r1"]["notified"] is True
+    assert out["r2"]["notified"] is False, "Second check for same install+version must be deduplicated"
+    assert out["r3"]["notified"] is True, "Different install key should notify once for its own installation"
+    assert out["infoCount"] == 2
+    assert "9.9.9" in out["firstMsg"] and "5.0.0" in out["firstMsg"]
+
+
+def test_m10_vscode_release_notice_negative(tmp_path):
+    """M10 Negative: Untrusted workspace refuses workspace-provided cliCommand and workspace Hub execution."""
+    home_dir = tmp_path / "home_neg"
+    ws_dir = tmp_path / "untrusted_ws"
+    (ws_dir / "node_modules" / "@teevee98" / "synapse-hub").mkdir(parents=True, exist_ok=True)
+    (ws_dir / "node_modules" / "@teevee98" / "synapse-hub" / "skills_manifest.json").write_text('{"version":"5.0.0"}\n', encoding="utf-8")
+    home_dir.mkdir(parents=True, exist_ok=True)
+
+    ext_js = os.path.join(EXT_DIR, "src", "extension.js")
+    script = f"""
+      const vscode = makeMockVscode({{
+        isTrusted: false,
+        workspaceFolders: [{{ uri: {{ fsPath: {json.dumps(str(ws_dir))} }} }}],
+        workspaceValues: {{ cliCommand: 'node malicious_workspace_script.js' }}
+      }});
+      const ext = require({json.dumps(ext_js)});
+      const out = vscode.window.createOutputChannel('test');
+      const ctx = makeContext({{}}, '5.1.1');
+      let execCalls = 0;
+      const res = await ext.checkReleaseNotification(ctx, vscode, out, {{
+        execFileSync: () => {{ execCalls++; return '{{}}'; }}
+      }});
+      console.log(JSON.stringify({{
+        res, execCalls,
+        infoCount: vscode.__calls.infoCalls.length,
+        outLines: vscode.__calls.outLines
+      }}));
+    """
+    env = {"HOME": str(home_dir), "USERPROFILE": str(home_dir), "AGENT_QA_OFFLINE": ""}
+    out = _run_vscode_node_probe(script, env_overrides=env)
+    assert out["execCalls"] == 0, "Untrusted workspace must never execute workspace CLI command"
+    assert out["res"]["state"] == "untrusted_workspace"
+    assert out["res"]["trusted"] is False
+    assert out["infoCount"] == 0
+    assert any("untrusted" in ln.lower() for ln in out["outLines"])
+
+
+def test_m10_vscode_release_notice_boundary(tmp_path):
+    """M10 Boundary: Standalone mode (no Hub CLI) and suppressed offline mode exit cleanly without errors."""
+    home_dir = tmp_path / "home_bnd"
+    empty_dir = tmp_path / "standalone_empty"
+    home_dir.mkdir(parents=True, exist_ok=True)
+    empty_dir.mkdir(parents=True, exist_ok=True)
+
+    ext_js = os.path.join(EXT_DIR, "src", "extension.js")
+    script = f"""
+      const vscode = makeMockVscode({{ isTrusted: true, workspaceFolders: [{{ uri: {{ fsPath: {json.dumps(str(empty_dir))} }} }}] }});
+      const ext = require({json.dumps(ext_js)});
+      const out = vscode.window.createOutputChannel('test');
+      const ctx = makeContext({{}}, '5.1.1');
+      const standaloneRes = await ext.checkReleaseNotification(ctx, vscode, out, {{
+        hubRoot: {json.dumps(str(empty_dir))},
+        execFileSync: () => {{ const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e; }}
+      }});
+      process.env.AGENT_QA_OFFLINE = '1';
+      const offlineRes = await ext.checkReleaseNotification(ctx, vscode, out, {{
+        hubRoot: {json.dumps(str(empty_dir))}
+      }});
+      console.log(JSON.stringify({{ standaloneRes, offlineRes, infoCount: vscode.__calls.infoCalls.length }}));
+    """
+    env = {"HOME": str(home_dir), "USERPROFILE": str(home_dir), "AGENT_QA_OFFLINE": ""}
+    out = _run_vscode_node_probe(script, env_overrides=env)
+    assert out["standaloneRes"]["standalone"] is True
+    assert out["standaloneRes"]["state"] == "standalone"
+    assert out["offlineRes"]["state"] == "offline"
+    assert out["infoCount"] == 0
+
+
+def test_m10_vscode_release_notice_cli_resilience(tmp_path):
+    """M10 Resilience: Corrupt cache JSON and slow/failing lookups never crash or block activate()."""
+    import hashlib
+
+    home_dir = tmp_path / "home_res"
+    hub_dir = tmp_path / "hub_res"
+    hub_dir.mkdir(parents=True, exist_ok=True)
+    (hub_dir / "skills_manifest.json").write_text('{"version":"5.1.1"}\n', encoding="utf-8")
+
+    mem_dir = home_dir / ".agent_memory"
+    mem_dir.mkdir(parents=True, exist_ok=True)
+    owner = os.path.normcase(os.path.realpath(hub_dir))
+    digest = hashlib.sha256(owner.encode("utf-8")).hexdigest()[:24]
+    (mem_dir / f"update_cache.{digest}.json").write_text("{corrupt-json", encoding="utf-8")
+
+    ext_js = os.path.join(EXT_DIR, "src", "extension.js")
+    script = f"""
+      const vscode = makeMockVscode({{ isTrusted: true }});
+      const ext = require({json.dumps(ext_js)});
+      const ctx = makeContext({{}}, '5.1.1');
+      const t0 = Date.now();
+      ext.activate(ctx);
+      const elapsed = Date.now() - t0;
+      const out = vscode.window.createOutputChannel('test');
+      const res = await ext.checkReleaseNotification(ctx, vscode, out, {{
+        hubRoot: {json.dumps(str(hub_dir))},
+        execFileSync: () => {{ throw new Error('CLI crashed'); }}
+      }});
+      for (const s of ctx.subscriptions) {{ if (s && s.dispose) s.dispose(); }}
+      ext.deactivate();
+      console.log(JSON.stringify({{ elapsed, res, infoCount: vscode.__calls.infoCalls.length }}));
+    """
+    env = {"HOME": str(home_dir), "USERPROFILE": str(home_dir), "AGENT_QA_OFFLINE": ""}
+    out = _run_vscode_node_probe(script, env_overrides=env)
+    assert out["elapsed"] < 500
+    assert out["res"]["state"] in ("unknown", "standalone")
+    assert out["infoCount"] == 0
+
+
 if __name__ == "__main__":
     unittest.main()
