@@ -1173,6 +1173,16 @@
             "$en": "Target repository path to revert",
             "$vi": "Đường dẫn thư mục dự án cần gỡ bỏ cài đặt"
           }
+        },
+        {
+          "flags": [
+            "--dry-run"
+          ],
+          "action": "store_true",
+          "help": {
+            "$en": "Preview uninstall actions without modifying disk",
+            "$vi": "Xem trước các thay đổi khi gỡ bỏ mà không sửa file trên đĩa"
+          }
         }
       ],
       "help": {

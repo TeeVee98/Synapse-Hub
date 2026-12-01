@@ -42,6 +42,7 @@ import shutil
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if hasattr(sys.stdout, 'reconfigure'):
@@ -729,6 +730,12 @@ def auto_sync_codex_skills_if_stale(target_dir: str = None) -> dict:
         return {"synced": False, "reason": "error", "error": str(err)}
 
 
+_MD_BRIDGE_START = "<!-- SYNAPSE-HUB:BRIDGE:START -->"
+_MD_BRIDGE_END = "<!-- SYNAPSE-HUB:BRIDGE:END -->"
+_HASH_BRIDGE_START = "# === SYNAPSE-HUB:BRIDGE:START ==="
+_HASH_BRIDGE_END = "# === SYNAPSE-HUB:BRIDGE:END ==="
+
+
 def _deploy_or_append_bridge(
     src_path: str,
     dst_path: str,
@@ -737,8 +744,10 @@ def _deploy_or_append_bridge(
     label_appended: str,
     deployed: list,
     separator: str = "\n\n",
+    block_start: str = _MD_BRIDGE_START,
+    block_end: str = _MD_BRIDGE_END,
 ) -> None:
-    """Copies a bridge file if missing, or appends it once when marker is absent."""
+    """Copies a bridge file if missing, or appends a delimited block once when marker is absent."""
     if not os.path.exists(src_path):
         return
     dst_parent = os.path.dirname(dst_path)
@@ -754,8 +763,12 @@ def _deploy_or_append_bridge(
         return
     with open(src_path, "r", encoding="utf-8") as fh:
         append_data = fh.read()
+    payload = f"{block_start}\n{append_data.rstrip()}\n{block_end}\n"
+    needed_nls = separator.count("\n")
+    trailing_nls = len(existing_content) - len(existing_content.rstrip("\n")) if existing_content else needed_nls
+    prefix = "\n" * max(0, needed_nls - trailing_nls)
     with open(dst_path, "a", encoding="utf-8") as fh:
-        fh.write(separator + append_data)
+        fh.write(prefix + payload)
     deployed.append(label_appended)
 
 
@@ -793,7 +806,7 @@ def _deploy_managed_workflow_dir(src_dir: str, dst_dir: str) -> list[str]:
     return installed
 
 
-def _cleanup_managed_workflow_dir(target_repo: str, rel_dir: str, label: str) -> int:
+def _cleanup_managed_workflow_dir(target_repo: str, rel_dir: str, label: str, dry_run: bool = False) -> int:
     """Removes Synapse-managed workflow files listed in .synapse-managed.json while preserving user files."""
     dst_dir = os.path.abspath(os.path.join(target_repo, rel_dir))
     manifest_file = os.path.join(dst_dir, ".synapse-managed.json")
@@ -809,18 +822,87 @@ def _cleanup_managed_workflow_dir(target_repo: str, rel_dir: str, label: str) ->
                 continue
             cand = os.path.abspath(os.path.join(dst_dir, os.path.basename(fname)))
             if cand.startswith(dst_dir + os.sep) and os.path.isfile(cand):
-                os.remove(cand)
+                if not dry_run:
+                    os.remove(cand)
                 removed += 1
-        os.remove(manifest_file)
-        if os.path.isdir(dst_dir) and not os.listdir(dst_dir):
-            os.rmdir(dst_dir)
-        parent_dir = os.path.dirname(dst_dir)
-        if os.path.isdir(parent_dir) and not os.listdir(parent_dir):
-            os.rmdir(parent_dir)
-        print(f"  {GREEN}[REMOVED]{RESET} Cleaned Synapse-managed {label} in {dst_dir}")
+        if dry_run:
+            print(f"  {CYAN}[DRY-RUN]{RESET} Would clean {removed} Synapse-managed {label} in {dst_dir}")
+        else:
+            os.remove(manifest_file)
+            if os.path.isdir(dst_dir) and not os.listdir(dst_dir):
+                os.rmdir(dst_dir)
+            parent_dir = os.path.dirname(dst_dir)
+            if os.path.isdir(parent_dir) and not os.listdir(parent_dir):
+                os.rmdir(parent_dir)
+            print(f"  {GREEN}[REMOVED]{RESET} Cleaned Synapse-managed {label} in {dst_dir}")
     except (OSError, json.JSONDecodeError, TypeError) as err:
         sys.stderr.write(f"Notice: Could not clean Synapse-managed {label}: {err}\n")
     return removed
+
+
+def _strip_managed_bridge_block(content: str, block_start: str, block_end: str) -> Optional[str]:
+    """Strips a delimited Synapse-Hub bridge block from content, returning None when absent."""
+    if block_start not in content:
+        return None
+    before_raw, after_start = content.split(block_start, 1)
+    if block_end not in after_start:
+        return None
+    _, after_raw = after_start.split(block_end, 1)
+    before = before_raw.rstrip("\r\n")
+    after = after_raw.lstrip("\r\n")
+    if before and after:
+        return f"{before}\n\n{after}"
+    return f"{before}\n" if before else after
+
+
+def _cleanup_bridge_file(
+    file_path: str,
+    owned_check: Callable[[str], bool],
+    block_start: str,
+    block_end: str,
+    dry_run: bool = False,
+    cleanup_empty_parent: bool = False,
+) -> int:
+    """Safely removes Synapse-owned bridge files or strips only appended Synapse bridge blocks."""
+    if not os.path.exists(file_path):
+        return 0
+    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+        content = f.read()
+
+    stripped = _strip_managed_bridge_block(content, block_start, block_end)
+    if stripped is not None:
+        if not stripped.strip():
+            if dry_run:
+                print(f"  {CYAN}[DRY-RUN]{RESET} Would remove {file_path}")
+            else:
+                os.remove(file_path)
+                if cleanup_empty_parent:
+                    parent = os.path.dirname(file_path)
+                    if os.path.isdir(parent) and not os.listdir(parent):
+                        os.rmdir(parent)
+                print(f"  {GREEN}[REMOVED]{RESET} {file_path}")
+        else:
+            if dry_run:
+                print(f"  {CYAN}[DRY-RUN]{RESET} Would strip Synapse-Hub section from {file_path}")
+            else:
+                with open(file_path, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(stripped)
+                print(f"  {GREEN}[UPDATED]{RESET} Removed Synapse-Hub section from {file_path}")
+        return 1
+
+    if owned_check(content):
+        if dry_run:
+            print(f"  {CYAN}[DRY-RUN]{RESET} Would remove {file_path}")
+        else:
+            os.remove(file_path)
+            if cleanup_empty_parent:
+                parent = os.path.dirname(file_path)
+                if os.path.isdir(parent) and not os.listdir(parent):
+                    os.rmdir(parent)
+            print(f"  {GREEN}[REMOVED]{RESET} {file_path}")
+        return 1
+
+    return 0
 
 
 def install_universal_ai_bridges(target_dir, ide="all"):
@@ -897,6 +979,8 @@ def install_universal_ai_bridges(target_dir, ide="all"):
             label_created="Windsurf (.windsurfrules)",
             label_appended="Windsurf (appended to .windsurfrules)",
             deployed=deployed,
+            block_start=_HASH_BRIDGE_START,
+            block_end=_HASH_BRIDGE_END,
         )
         windsurf_wfs = _deploy_managed_workflow_dir(
             os.path.join(HUB_ROOT, ".windsurf", "workflows"),
@@ -923,6 +1007,8 @@ def install_universal_ai_bridges(target_dir, ide="all"):
             label_appended="Codex (appended MCP to .codex/config.toml)",
             deployed=deployed,
             separator="\n",
+            block_start=_HASH_BRIDGE_START,
+            block_end=_HASH_BRIDGE_END,
         )
 
     if deployed:
@@ -930,20 +1016,25 @@ def install_universal_ai_bridges(target_dir, ide="all"):
     return True
 
 
-def uninstall_setup(target_repo: str) -> int:
+def uninstall_setup(target_repo: str, dry_run: bool = False) -> int:
     """Safely reverts and removes files installed by setup_project in the target repo."""
     print(f"\n{BOLD}{YELLOW}======================================================================{RESET}")
     print(f"{BOLD}{YELLOW}          SYNAPSE HUB — REVERT & UNINSTALL SETUP                      {RESET}")
     print(f"{BOLD}{YELLOW}======================================================================{RESET}")
     print(f"Target Repository: {target_repo}")
+    if dry_run:
+        print(f"{CYAN}[DRY-RUN] Preview mode active — no files will be modified or deleted.{RESET}")
 
     reverted_items = 0
 
     # 1. Remove PROJECT_AI_GUIDE.md
     guide_file = os.path.join(target_repo, "PROJECT_AI_GUIDE.md")
     if os.path.exists(guide_file):
-        os.remove(guide_file)
-        print(f"  {GREEN}[REMOVED]{RESET} {guide_file}")
+        if dry_run:
+            print(f"  {CYAN}[DRY-RUN]{RESET} Would remove {guide_file}")
+        else:
+            os.remove(guide_file)
+            print(f"  {GREEN}[REMOVED]{RESET} {guide_file}")
         reverted_items += 1
 
     # 2. Restore/Remove Git Pre-Push & Post-Merge Hooks
@@ -955,10 +1046,13 @@ def uninstall_setup(target_repo: str) -> int:
     restored_backup = False
     for backup_file in backup_candidates:
         if os.path.exists(backup_file):
-            if os.path.exists(hook_file):
-                os.remove(hook_file)
-            shutil.move(backup_file, hook_file)
-            print(f"  {GREEN}[RESTORED]{RESET} Restored original pre-push hook from backup")
+            if dry_run:
+                print(f"  {CYAN}[DRY-RUN]{RESET} Would restore original pre-push hook from {backup_file}")
+            else:
+                if os.path.exists(hook_file):
+                    os.remove(hook_file)
+                shutil.move(backup_file, hook_file)
+                print(f"  {GREEN}[RESTORED]{RESET} Restored original pre-push hook from backup")
             reverted_items += 1
             restored_backup = True
             break
@@ -966,8 +1060,11 @@ def uninstall_setup(target_repo: str) -> int:
         with open(hook_file, "r", encoding="utf-8", errors="ignore") as f:
             content = f.read()
         if "Synapse-Hub" in content or "synapse-hub" in content:
-            os.remove(hook_file)
-            print(f"  {GREEN}[REMOVED]{RESET} Cleaned Synapse-Hub pre-push hook")
+            if dry_run:
+                print(f"  {CYAN}[DRY-RUN]{RESET} Would remove Synapse-Hub pre-push hook ({hook_file})")
+            else:
+                os.remove(hook_file)
+                print(f"  {GREEN}[REMOVED]{RESET} Cleaned Synapse-Hub pre-push hook")
             reverted_items += 1
 
     post_merge_file = os.path.join(target_repo, ".git", "hooks", "post-merge")
@@ -975,65 +1072,73 @@ def uninstall_setup(target_repo: str) -> int:
         with open(post_merge_file, "r", encoding="utf-8", errors="ignore") as f:
             pm_content = f.read()
         if "Synapse-Hub" in pm_content or "synapse-hub" in pm_content:
-            os.remove(post_merge_file)
-            print(f"  {GREEN}[REMOVED]{RESET} Cleaned Synapse-Hub post-merge hook")
+            if dry_run:
+                print(f"  {CYAN}[DRY-RUN]{RESET} Would remove Synapse-Hub post-merge hook ({post_merge_file})")
+            else:
+                os.remove(post_merge_file)
+                print(f"  {GREEN}[REMOVED]{RESET} Cleaned Synapse-Hub post-merge hook")
             reverted_items += 1
 
     # 3. Remove Cursor rule
     cursor_rule = os.path.join(target_repo, ".cursor", "rules", "synapse-qa.mdc")
     if os.path.exists(cursor_rule):
-        os.remove(cursor_rule)
-        print(f"  {GREEN}[REMOVED]{RESET} {cursor_rule}")
+        if dry_run:
+            print(f"  {CYAN}[DRY-RUN]{RESET} Would remove {cursor_rule}")
+        else:
+            os.remove(cursor_rule)
+            print(f"  {GREEN}[REMOVED]{RESET} {cursor_rule}")
         reverted_items += 1
 
-    # 4. Remove Copilot instruction
-    copilot_file = os.path.join(target_repo, ".github", "copilot-instructions.md")
-    if os.path.exists(copilot_file):
-        os.remove(copilot_file)
-        print(f"  {GREEN}[REMOVED]{RESET} {copilot_file}")
-        reverted_items += 1
+    # 4-6b. Safely clean Copilot, Windsurf, Claude, and Codex bridge files (preserving pre-existing user instructions)
+    bridge_specs = (
+        (
+            os.path.join(target_repo, ".github", "copilot-instructions.md"),
+            lambda txt: txt.lstrip().startswith("# GitHub Copilot Custom Instructions for Synapse-Hub"),
+            _MD_BRIDGE_START,
+            _MD_BRIDGE_END,
+            True,
+        ),
+        (
+            os.path.join(target_repo, ".windsurfrules"),
+            lambda txt: txt.lstrip().startswith("# .windsurfrules — Synapse-Hub"),
+            _HASH_BRIDGE_START,
+            _HASH_BRIDGE_END,
+            False,
+        ),
+        (
+            os.path.join(target_repo, "CLAUDE.md"),
+            lambda txt: txt.lstrip().startswith("# CLAUDE.md — Synapse-Hub"),
+            _MD_BRIDGE_START,
+            _MD_BRIDGE_END,
+            False,
+        ),
+        (
+            os.path.join(target_repo, "AGENTS.md"),
+            lambda txt: txt.lstrip().startswith("# AGENTS.md — Synapse-Hub") and "SYNAPSE-HUB CLIENT AI BRIDGE TEMPLATE" in txt,
+            _MD_BRIDGE_START,
+            _MD_BRIDGE_END,
+            False,
+        ),
+        (
+            os.path.join(target_repo, ".codex", "config.toml"),
+            lambda txt: "SYNAPSE-HUB CODEX MCP CONFIGURATION" in txt and txt.lstrip().startswith("# =="),
+            _HASH_BRIDGE_START,
+            _HASH_BRIDGE_END,
+            True,
+        ),
+    )
+    for bridge_path, owned_fn, b_start, b_end, clean_parent in bridge_specs:
+        reverted_items += _cleanup_bridge_file(
+            bridge_path,
+            owned_check=owned_fn,
+            block_start=b_start,
+            block_end=b_end,
+            dry_run=dry_run,
+            cleanup_empty_parent=clean_parent,
+        )
 
-    # 5. Remove Windsurf rules
-    windsurf_file = os.path.join(target_repo, ".windsurfrules")
-    if os.path.exists(windsurf_file):
-        os.remove(windsurf_file)
-        print(f"  {GREEN}[REMOVED]{RESET} {windsurf_file}")
-        reverted_items += 1
-
-    # 6. Remove Synapse-templated CLAUDE.md, state anchors, and config
-    claude_file = os.path.join(target_repo, "CLAUDE.md")
-    if os.path.exists(claude_file):
-        with open(claude_file, "r", encoding="utf-8", errors="ignore") as f:
-            claude_txt = f.read()
-        if "SYNAPSE-HUB CLIENT AI BRIDGE TEMPLATE" in claude_txt:
-            os.remove(claude_file)
-            print(f"  {GREEN}[REMOVED]{RESET} {claude_file}")
-            reverted_items += 1
-
-    reverted_items += _cleanup_managed_workflow_dir(target_repo, os.path.join(".claude", "commands"), "Claude Code workflows")
-    reverted_items += _cleanup_managed_workflow_dir(target_repo, os.path.join(".windsurf", "workflows"), "Windsurf workflows")
-
-    # 6b. Remove Synapse-templated Codex assets (preserve user-authored files)
-    agents_file = os.path.join(target_repo, "AGENTS.md")
-    if os.path.exists(agents_file):
-        with open(agents_file, "r", encoding="utf-8", errors="ignore") as f:
-            agents_txt = f.read()
-        if agents_txt.lstrip().startswith("# AGENTS.md — Synapse-Hub") and "SYNAPSE-HUB CLIENT AI BRIDGE TEMPLATE" in agents_txt:
-            os.remove(agents_file)
-            print(f"  {GREEN}[REMOVED]{RESET} {agents_file}")
-            reverted_items += 1
-
-    codex_toml = os.path.join(target_repo, ".codex", "config.toml")
-    if os.path.exists(codex_toml):
-        with open(codex_toml, "r", encoding="utf-8", errors="ignore") as f:
-            toml_txt = f.read()
-        if "SYNAPSE-HUB CODEX MCP CONFIGURATION" in toml_txt and toml_txt.lstrip().startswith("# =="):
-            os.remove(codex_toml)
-            print(f"  {GREEN}[REMOVED]{RESET} {codex_toml}")
-            reverted_items += 1
-            codex_dir = os.path.join(target_repo, ".codex")
-            if os.path.isdir(codex_dir) and not os.listdir(codex_dir):
-                os.rmdir(codex_dir)
+    reverted_items += _cleanup_managed_workflow_dir(target_repo, os.path.join(".claude", "commands"), "Claude Code workflows", dry_run=dry_run)
+    reverted_items += _cleanup_managed_workflow_dir(target_repo, os.path.join(".windsurf", "workflows"), "Windsurf workflows", dry_run=dry_run)
 
     codex_skills_dir = os.path.join(target_repo, ".agents", "skills")
     managed_manifest = os.path.join(codex_skills_dir, ".synapse-managed.json")
@@ -1041,18 +1146,24 @@ def uninstall_setup(target_repo: str) -> int:
         try:
             with open(managed_manifest, "r", encoding="utf-8") as mf:
                 managed_ids = json.load(mf).get("skills", [])
+            skill_count = 0
             for sid in managed_ids:
                 skill_dir = os.path.join(codex_skills_dir, sid)
                 if os.path.isdir(skill_dir):
-                    shutil.rmtree(skill_dir)
+                    if not dry_run:
+                        shutil.rmtree(skill_dir)
+                    skill_count += 1
                     reverted_items += 1
-            os.remove(managed_manifest)
-            if os.path.isdir(codex_skills_dir) and not os.listdir(codex_skills_dir):
-                os.rmdir(codex_skills_dir)
-            agents_dir = os.path.join(target_repo, ".agents")
-            if os.path.isdir(agents_dir) and not os.listdir(agents_dir):
-                os.rmdir(agents_dir)
-            print(f"  {GREEN}[REMOVED]{RESET} Cleaned Synapse-managed Codex skills in {codex_skills_dir}")
+            if dry_run:
+                print(f"  {CYAN}[DRY-RUN]{RESET} Would clean {skill_count} Synapse-managed Codex skills in {codex_skills_dir}")
+            else:
+                os.remove(managed_manifest)
+                if os.path.isdir(codex_skills_dir) and not os.listdir(codex_skills_dir):
+                    os.rmdir(codex_skills_dir)
+                agents_dir = os.path.join(target_repo, ".agents")
+                if os.path.isdir(agents_dir) and not os.listdir(agents_dir):
+                    os.rmdir(agents_dir)
+                print(f"  {GREEN}[REMOVED]{RESET} Cleaned Synapse-managed Codex skills in {codex_skills_dir}")
         except (OSError, json.JSONDecodeError, TypeError) as err:
             sys.stderr.write(f"Notice: Could not clean Synapse-managed Codex skills: {err}\n")
 
@@ -1062,8 +1173,11 @@ def uninstall_setup(target_repo: str) -> int:
             with open(state_path, "r", encoding="utf-8", errors="ignore") as f:
                 st_txt = f.read()
             if "Project Execution State" in st_txt or "Anthropic-Compliant Dual-State Anchor" in st_txt:
-                os.remove(state_path)
-                print(f"  {GREEN}[REMOVED]{RESET} {state_path}")
+                if dry_run:
+                    print(f"  {CYAN}[DRY-RUN]{RESET} Would remove {state_path}")
+                else:
+                    os.remove(state_path)
+                    print(f"  {GREEN}[REMOVED]{RESET} {state_path}")
                 reverted_items += 1
 
     cfg_path = os.path.join(target_repo, "synapse.config.json")
@@ -1071,11 +1185,17 @@ def uninstall_setup(target_repo: str) -> int:
         with open(cfg_path, "r", encoding="utf-8", errors="ignore") as f:
             cfg_txt = f.read()
         if "TeeVee98/Synapse-Hub" in cfg_txt or "circuit_breaker" in cfg_txt:
-            os.remove(cfg_path)
-            print(f"  {GREEN}[REMOVED]{RESET} {cfg_path}")
+            if dry_run:
+                print(f"  {CYAN}[DRY-RUN]{RESET} Would remove {cfg_path}")
+            else:
+                os.remove(cfg_path)
+                print(f"  {GREEN}[REMOVED]{RESET} {cfg_path}")
             reverted_items += 1
 
-    print(f"\n{GREEN}✅ Uninstall complete! Cleaned {reverted_items} configuration files/hooks.{RESET}\n")
+    if dry_run:
+        print(f"\n{CYAN}[DRY-RUN] Preview complete! {reverted_items} configuration item(s) would be reverted/cleaned.{RESET}\n")
+    else:
+        print(f"\n{GREEN}✅ Uninstall complete! Cleaned {reverted_items} configuration files/hooks.{RESET}\n")
     return 0
 
 
@@ -1242,7 +1362,7 @@ def main():
         return 1
 
     if args.uninstall:
-        return uninstall_setup(target_repo)
+        return uninstall_setup(target_repo, dry_run=args.dry_run)
 
     # When --open is explicitly requested, honor it
     no_browser = False if getattr(args, "open_browser", False) else True

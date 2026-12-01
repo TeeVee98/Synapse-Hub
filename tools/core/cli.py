@@ -418,7 +418,7 @@ def cmd_uninstall(args):
     from setup_project import uninstall_setup, resolve_target_repo
     target = getattr(args, "target", None)
     target_repo = resolve_target_repo(cli_target=target)
-    sys.exit(uninstall_setup(target_repo))
+    sys.exit(uninstall_setup(target_repo, dry_run=bool(getattr(args, "dry_run", False))))
 
 def cmd_transpile(args):
     from omni_transpiler import transpile_file

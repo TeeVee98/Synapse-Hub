@@ -426,6 +426,133 @@ class TestSetupProjectDeep(unittest.TestCase):
             self.assertTrue((Path(self.temp_dir) / ".claude" / "commands" / f"{wf}.md").is_file())
             self.assertTrue((Path(self.temp_dir) / ".windsurf" / "workflows" / f"{wf}.md").is_file())
 
+    def test_uninstall_preserves_preexisting_claude_windsurf_and_copilot_instructions(self):
+        """Uninstall removes only Synapse bridge blocks or Synapse-created files while preserving pre-existing user instructions."""
+        claude_path = Path(self.temp_dir) / "CLAUDE.md"
+        windsurf_path = Path(self.temp_dir) / ".windsurfrules"
+        copilot_path = Path(self.temp_dir) / ".github" / "copilot-instructions.md"
+        copilot_path.parent.mkdir(parents=True, exist_ok=True)
+
+        orig_claude = "# Project Claude Notes\nUse strict typing.\n"
+        orig_windsurf = "# Project Windsurf Rules\nKeep tests deterministic.\n"
+        orig_copilot = "# Project Copilot Rules\nPrefer stdlib helpers.\n"
+        claude_path.write_text(orig_claude, encoding="utf-8")
+        windsurf_path.write_text(orig_windsurf, encoding="utf-8")
+        copilot_path.write_text(orig_copilot, encoding="utf-8")
+
+        self.assertTrue(sp.install_universal_ai_bridges(self.temp_dir, ide="all"))
+        claude_deployed = claude_path.read_text(encoding="utf-8")
+        self.assertTrue(claude_deployed.startswith(orig_claude + "\n" + sp._MD_BRIDGE_START + "\n"))
+        self.assertIn("SYNAPSE-HUB CLIENT AI BRIDGE TEMPLATE", claude_deployed)
+        self.assertIn("SYNAPSE-HUB CLIENT AI BRIDGE TEMPLATE", windsurf_path.read_text(encoding="utf-8"))
+        self.assertIn("SYNAPSE-HUB CLIENT AI BRIDGE TEMPLATE", copilot_path.read_text(encoding="utf-8"))
+
+        # Boundary: pre-existing file already ending with blank line does not get extra blank lines; footer after END is preserved
+        blank_ended = Path(self.temp_dir) / "EXTRA.md"
+        blank_ended.write_text("# Header\n\n", encoding="utf-8")
+        sp._deploy_or_append_bridge(
+            src_path=os.path.join(sp.HUB_ROOT, "templates", "ai_bridges", "CLAUDE.md"),
+            dst_path=str(blank_ended),
+            marker="Synapse-Hub",
+            label_created="Extra",
+            label_appended="Extra",
+            deployed=[],
+        )
+        self.assertTrue(blank_ended.read_text(encoding="utf-8").startswith("# Header\n\n" + sp._MD_BRIDGE_START + "\n"))
+        empty_existing = Path(self.temp_dir) / "EMPTY.md"
+        empty_existing.write_text("", encoding="utf-8")
+        sp._deploy_or_append_bridge(
+            src_path=os.path.join(sp.HUB_ROOT, "templates", "ai_bridges", "CLAUDE.md"),
+            dst_path=str(empty_existing),
+            marker="Synapse-Hub",
+            label_created="Empty",
+            label_appended="Empty",
+            deployed=[],
+        )
+        self.assertTrue(empty_existing.read_text(encoding="utf-8").startswith(sp._MD_BRIDGE_START + "\n"))
+        self.assertEqual(
+            sp._strip_managed_bridge_block(f"{sp._MD_BRIDGE_START}\nbridge\n{sp._MD_BRIDGE_END}\n\n# Footer\n", sp._MD_BRIDGE_START, sp._MD_BRIDGE_END),
+            "# Footer\n",
+        )
+        self.assertIsNone(
+            sp._strip_managed_bridge_block(f"{sp._MD_BRIDGE_START}\nunclosed bridge\n", sp._MD_BRIDGE_START, sp._MD_BRIDGE_END),
+        )
+
+        self.assertEqual(sp.uninstall_setup(self.temp_dir), 0)
+        self.assertEqual(claude_path.read_text(encoding="utf-8"), orig_claude)
+        self.assertEqual(windsurf_path.read_text(encoding="utf-8"), orig_windsurf)
+        self.assertEqual(copilot_path.read_text(encoding="utf-8"), orig_copilot)
+
+        # Negative/Boundary: standalone non-Synapse files and legacy un-bracketed appended files are never deleted whole
+        non_synapse_dir = tempfile.mkdtemp(prefix="non_synapse_bridges_")
+        self.addCleanup(shutil.rmtree, non_synapse_dir)
+        ns_root = Path(non_synapse_dir)
+        (ns_root / ".github").mkdir(parents=True, exist_ok=True)
+        ns_ws = ns_root / ".windsurfrules"
+        ns_cp = ns_root / ".github" / "copilot-instructions.md"
+        ns_cl = ns_root / "CLAUDE.md"
+        ns_ws.write_text("# Team Windsurf\n", encoding="utf-8")
+        ns_cp.write_text("# Team Copilot\n", encoding="utf-8")
+        ns_cl.write_text("# Team Claude\n\nSYNAPSE-HUB CLIENT AI BRIDGE TEMPLATE\n", encoding="utf-8")
+
+        self.assertEqual(sp.uninstall_setup(non_synapse_dir), 0)
+        self.assertTrue(ns_ws.is_file(), "Non-Synapse .windsurfrules must never be deleted")
+        self.assertTrue(ns_cp.is_file(), "Non-Synapse .github/copilot-instructions.md must never be deleted")
+        self.assertTrue(ns_cl.is_file(), "Pre-existing CLAUDE.md with legacy un-bracketed marker must not be deleted whole")
+
+        # Pure Synapse-created files (no pre-existing user content) ARE removed on uninstall
+        pure_dir = tempfile.mkdtemp(prefix="pure_bridges_")
+        self.addCleanup(shutil.rmtree, pure_dir)
+        self.assertTrue(sp.install_universal_ai_bridges(pure_dir, ide="all"))
+        self.assertEqual(sp.uninstall_setup(pure_dir), 0)
+        self.assertFalse((Path(pure_dir) / "CLAUDE.md").exists())
+        self.assertFalse((Path(pure_dir) / ".windsurfrules").exists())
+        self.assertFalse((Path(pure_dir) / ".github" / "copilot-instructions.md").exists())
+
+    def test_setup_uninstall_dry_run_makes_zero_disk_changes(self):
+        """setup --uninstall --dry-run previews revert actions without modifying or deleting any file."""
+        import hashlib
+        import io
+        import subprocess
+        import sys
+        from unittest import mock
+
+        git_hooks = Path(self.temp_dir) / ".git" / "hooks"
+        git_hooks.mkdir(parents=True, exist_ok=True)
+        (git_hooks / "pre-push").write_text("#!/bin/sh\necho 'user hook'\n", encoding="utf-8")
+        (Path(self.temp_dir) / "CLAUDE.md").write_text("# User Claude\n", encoding="utf-8")
+
+        self.assertEqual(
+            sp.run_setup(self.temp_dir, dry_run=False, profile="core", no_global=True, no_git_hook=False, no_browser=True, ide="all"),
+            0,
+        )
+
+        def _snapshot(root: Path) -> dict[str, str]:
+            snap: dict[str, str] = {}
+            for p in sorted(root.rglob("*")):
+                if p.is_file():
+                    snap[p.relative_to(root).as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
+            return snap
+
+        before = _snapshot(Path(self.temp_dir))
+
+        out_buf = io.StringIO()
+        with mock.patch("sys.stdout", out_buf):
+            ret = sp.uninstall_setup(self.temp_dir, dry_run=True)
+        self.assertEqual(ret, 0)
+        self.assertIn("DRY-RUN", out_buf.getvalue())
+        self.assertEqual(_snapshot(Path(self.temp_dir)), before)
+
+        # CLI contract: setup --uninstall --dry-run must NOT mutate disk
+        proc = subprocess.run(
+            [sys.executable, str(Path(sp.HUB_ROOT) / "tools" / "core" / "setup_project.py"), "--uninstall", "--dry-run", "--target", self.temp_dir],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("DRY-RUN", proc.stdout)
+        self.assertEqual(_snapshot(Path(self.temp_dir)), before)
+
 
 if __name__ == "__main__":
     unittest.main()
