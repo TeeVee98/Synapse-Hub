@@ -1243,7 +1243,10 @@ def _build_transitive_import_edges(
     stdlib_names = getattr(sys, "stdlib_module_names", frozenset())
 
     def _node_id(path: str) -> str:
-        rel = os.path.relpath(path, effective_root).replace("\\", "/")
+        try:
+            rel = os.path.relpath(path, effective_root).replace("\\", "/")
+        except ValueError:
+            rel = os.path.abspath(path).replace("\\", "/")
         return os.path.splitext(rel)[0]
 
     def _resolve_local(curr_file: str, spec: str, level: int, use_cg: bool = True) -> Optional[str]:

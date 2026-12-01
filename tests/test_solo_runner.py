@@ -2672,3 +2672,78 @@ def test_scope_event_and_batch_evidence(tmp_path, monkeypatch):
                                          batch_receipt_path=str(tmp_path / "batch.json"))
     assert not batch["passed"]
     assert batch["steps"][0]["phases"]["neuro_symbolic"]["formal_contract_status"] == "inconclusive"
+
+
+def test_neuro_symbolic_external_target_with_explicit_repo_root(tmp_path, monkeypatch):
+    import tools.orchestration.solo_contracts as sc
+    import tools.orchestration.solo_runner as sr
+
+    (tmp_path / "cross_dep.py").write_text("DEP = 1\n", encoding="utf-8")
+    path = tmp_path / "sample_cross_root.py"
+    path.write_text('import cross_dep\n\ndef f(x):\n    """Requires: x == 12345\n    Ensures: result == 0\n    """\n    return x\n', encoding="utf-8")
+
+    # Simulate cross-drive ValueError from os.path.commonpath (e.g. C: tmp_path vs D: repo_root on Windows)
+    orig_commonpath = os.path.commonpath
+
+    def _cross_drive_commonpath(paths):
+        if any(str(path) == str(p) for p in paths):
+            raise ValueError("Paths don't have the same drive")
+        return orig_commonpath(paths)
+
+    monkeypatch.setattr(sr.os.path, "commonpath", _cross_drive_commonpath)
+    res = verify_neuro_symbolic_constraints(
+        str(path),
+        repo_root=_REPO_ROOT,
+        event_stream_path=str(tmp_path / "events.jsonl"),
+    )
+    assert res["status"] == "CONTRACT_INCONCLUSIVE"
+    assert res["formal_contract_status"] == "inconclusive"
+    assert res["passed"] is False
+    assert "sample_cross_root" in res["topological_order"]
+
+    # Boundary: _build_transitive_import_edges survives cross-drive ValueError in os.path.relpath
+    helper = tmp_path / "helper_mod.py"
+    helper.write_text("VALUE = 1\n", encoding="utf-8")
+    caller = tmp_path / "caller_mod.py"
+    caller.write_text("import helper_mod\n", encoding="utf-8")
+
+    def _cross_drive_relpath(target, start=os.curdir):
+        raise ValueError("path is on mount 'C:', start on mount 'D:'")
+
+    monkeypatch.setattr(sc.os.path, "relpath", _cross_drive_relpath)
+    edges = sc._build_transitive_import_edges(str(caller), str(tmp_path))
+    assert len(edges) == 1
+    assert edges[0][0].endswith("caller_mod")
+    assert edges[0][1].endswith("helper_mod")
+
+
+def test_neuro_symbolic_commonpath_inside_and_same_drive_outside_root(tmp_path):
+    repo_dir = tmp_path / "repo"
+    sub_dir = repo_dir / "pkg"
+    sub_dir.mkdir(parents=True)
+    (sub_dir / "dep_mod.py").write_text("VALUE = 1\n", encoding="utf-8")
+    inside_file = sub_dir / "inside_mod.py"
+    inside_file.write_text("from . import dep_mod\n", encoding="utf-8")
+
+    # Inside repo_root: node id keeps repo-relative path "pkg/inside_mod"
+    res_in = verify_neuro_symbolic_constraints(
+        str(inside_file),
+        repo_root=str(repo_dir),
+        event_stream_path=str(tmp_path / "events.jsonl"),
+    )
+    assert res_in["passed"] is True
+    assert "pkg/inside_mod" in res_in["topological_order"]
+
+    # Same-drive sibling outside repo_root: effective_root falls back to file dir ("outside_mod", not "../outside_mod")
+    (tmp_path / "outside_dep.py").write_text("VALUE = 2\n", encoding="utf-8")
+    outside_file = tmp_path / "outside_mod.py"
+    outside_file.write_text("import outside_dep\n", encoding="utf-8")
+    res_out = verify_neuro_symbolic_constraints(
+        str(outside_file),
+        repo_root=str(repo_dir),
+        event_stream_path=str(tmp_path / "events.jsonl"),
+    )
+    assert res_out["passed"] is True
+    assert "outside_mod" in res_out["topological_order"]
+
+

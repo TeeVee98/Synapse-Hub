@@ -427,14 +427,11 @@ def verify_neuro_symbolic_constraints(
         }
 
     abs_root = os.path.abspath(root)
-    if repo_root is not None:
-        effective_root = abs_root
-    else:
-        try:
-            is_inside = os.path.commonpath([abs_root, abs_target]) == abs_root
-        except ValueError:
-            is_inside = False
-        effective_root = abs_root if is_inside else os.path.dirname(abs_target)
+    try:
+        is_inside = os.path.normcase(os.path.commonpath([abs_root, abs_target])) == os.path.normcase(abs_root)
+    except ValueError:
+        is_inside = False
+    effective_root = abs_root if is_inside else os.path.dirname(abs_target)
 
     start_time = datetime.now(timezone.utc)
     try:
