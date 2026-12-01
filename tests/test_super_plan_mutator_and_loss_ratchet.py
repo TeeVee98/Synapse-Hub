@@ -526,6 +526,28 @@ class TestSuperPlanMutatorAndLossRatchet(unittest.TestCase):
         with mock.patch.dict(os.environ, clean_env, clear=True):
             self.assertEqual(detect_active_host(repo_root=hub_like), "antigravity")
 
+        # Client workspace markers for Cursor, Windsurf, and Copilot
+        cursor_repo = os.path.join(self.temp_dir, "cursor_client")
+        os.makedirs(os.path.join(cursor_repo, ".cursor", "rules"), exist_ok=True)
+        with open(os.path.join(cursor_repo, ".cursor", "rules", "synapse-qa.mdc"), "w", encoding="utf-8") as fh:
+            fh.write("# Cursor rules\n")
+        with mock.patch.dict(os.environ, clean_env, clear=True):
+            self.assertEqual(detect_active_host(repo_root=cursor_repo), "cursor")
+
+        windsurf_repo = os.path.join(self.temp_dir, "windsurf_client")
+        os.makedirs(windsurf_repo, exist_ok=True)
+        with open(os.path.join(windsurf_repo, ".windsurfrules"), "w", encoding="utf-8") as fh:
+            fh.write("# Windsurf rules\n")
+        with mock.patch.dict(os.environ, clean_env, clear=True):
+            self.assertEqual(detect_active_host(repo_root=windsurf_repo), "windsurf")
+
+        copilot_repo = os.path.join(self.temp_dir, "copilot_client")
+        os.makedirs(os.path.join(copilot_repo, ".github"), exist_ok=True)
+        with open(os.path.join(copilot_repo, ".github", "copilot-instructions.md"), "w", encoding="utf-8") as fh:
+            fh.write("# Copilot rules\n")
+        with mock.patch.dict(os.environ, clean_env, clear=True):
+            self.assertEqual(detect_active_host(repo_root=copilot_repo), "copilot")
+
         # 3. Model-fit ranking & self-consistency across Codex and Claude Code
         with mock.patch.dict(os.environ, clean_env, clear=True):
             for host_id in ("antigravity", "codex", "claude"):

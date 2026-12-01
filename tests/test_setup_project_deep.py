@@ -7,6 +7,7 @@
 Deep unit tests for tools/setup_project.py (Stack Detection, AI Guide & Rule Deployment)
 """
 
+import json
 import os
 import shutil
 import tempfile
@@ -209,6 +210,60 @@ class TestSetupProjectDeep(unittest.TestCase):
         self.assertFalse((Path(pure_dir) / "AGENTS.md").exists())
         self.assertFalse((Path(pure_dir) / ".codex" / "config.toml").exists())
 
+    def test_uninstall_cleans_managed_claude_and_windsurf_workflows_only(self):
+        """Uninstall removes Synapse-managed .claude/commands and .windsurf/workflows while preserving user files."""
+        import io
+        from unittest import mock
+
+        # Direct helper negative/boundary checks: missing dir returns 0; non-string/blank/missing entries ignored cleanly
+        self.assertEqual(sp._cleanup_managed_workflow_dir(self.temp_dir, os.path.join(".claude", "commands"), "Claude"), 0)
+
+        custom_claude_cmd = Path(self.temp_dir) / ".claude" / "commands" / "custom-team.md"
+        custom_claude_cmd.parent.mkdir(parents=True, exist_ok=True)
+        custom_claude_cmd.write_text("# Custom team command\n", encoding="utf-8")
+
+        custom_ws_wf = Path(self.temp_dir) / ".windsurf" / "workflows" / "custom-wf.md"
+        custom_ws_wf.parent.mkdir(parents=True, exist_ok=True)
+        custom_ws_wf.write_text("# Custom windsurf workflow\n", encoding="utf-8")
+
+        sp.install_universal_ai_bridges(self.temp_dir, ide="all")
+        managed_claude = Path(self.temp_dir) / ".claude" / "commands" / "solo.md"
+        managed_ws = Path(self.temp_dir) / ".windsurf" / "workflows" / "solo.md"
+        self.assertTrue(managed_claude.is_file())
+        self.assertTrue(managed_ws.is_file())
+
+        # Inject non-string, whitespace, and non-existent entries into manifest to verify boundary guards
+        claude_manifest = Path(self.temp_dir) / ".claude" / "commands" / ".synapse-managed.json"
+        m_data = json.loads(claude_manifest.read_text(encoding="utf-8"))
+        m_data["files"] = [123, "   ", "nonexistent.md", *m_data["files"]]
+        claude_manifest.write_text(json.dumps(m_data), encoding="utf-8")
+
+        err_buf = io.StringIO()
+        with mock.patch("sys.stderr", err_buf):
+            removed_claude = sp._cleanup_managed_workflow_dir(self.temp_dir, os.path.join(".claude", "commands"), "Claude")
+        self.assertGreaterEqual(removed_claude, 1)
+        self.assertEqual(err_buf.getvalue(), "", "Non-empty .claude/commands must not trigger rmdir error")
+        self.assertFalse(managed_claude.exists(), "Managed .claude/commands/solo.md must be removed")
+        self.assertFalse(claude_manifest.exists())
+        self.assertTrue(custom_claude_cmd.is_file(), "Custom user .claude/commands file must be preserved")
+
+        err_buf2 = io.StringIO()
+        with mock.patch("sys.stderr", err_buf2):
+            ret = sp.uninstall_setup(self.temp_dir)
+        self.assertEqual(ret, 0)
+        self.assertEqual(err_buf2.getvalue(), "", "Non-empty .windsurf/workflows must not trigger rmdir error")
+        self.assertFalse(managed_ws.exists(), "Managed .windsurf/workflows/solo.md must be removed on uninstall")
+        self.assertFalse((Path(self.temp_dir) / ".windsurf" / "workflows" / ".synapse-managed.json").exists())
+        self.assertTrue(custom_ws_wf.is_file(), "Custom user .windsurf/workflows file must be preserved")
+
+        # Pure workspace removes empty .claude and .windsurf parent dirs cleanly
+        pure_ide_dir = tempfile.mkdtemp(prefix="ide_pure_")
+        self.addCleanup(shutil.rmtree, pure_ide_dir)
+        sp.install_universal_ai_bridges(pure_ide_dir, ide="all")
+        self.assertEqual(sp.uninstall_setup(pure_ide_dir), 0)
+        self.assertFalse((Path(pure_ide_dir) / ".claude").exists())
+        self.assertFalse((Path(pure_ide_dir) / ".windsurf").exists())
+
     def test_git_hooks_are_portable_and_uninstall_restores_backup(self):
         """P0-5: Installed git hooks must not leak machine absolute paths and uninstall must restore original hooks."""
         git_dir = Path(self.temp_dir) / ".git"
@@ -311,6 +366,41 @@ class TestSetupProjectDeep(unittest.TestCase):
         recovered_res = sp.auto_sync_codex_skills_if_stale(self.temp_dir)
         self.assertTrue(recovered_res["synced"])
         self.assertTrue(custom_skill.is_file())
+
+        # Positive & Boundary: digest detects supporting files, ignores .DS_Store/*.tmp, and distinguishes paths/boundaries
+        skill_src = Path(self.temp_dir) / "src_skill"
+        (skill_src / "examples").mkdir(parents=True, exist_ok=True)
+        (skill_src / "SKILL.md").write_text("---\nname: demo\n---\n", encoding="utf-8")
+        (skill_src / "examples" / "worked_case.md").write_text("case v1\n", encoding="utf-8")
+        d1 = sp.compute_codex_skills_digest([("demo", str(skill_src))])
+
+        # Ignored junk files must not change digest
+        (skill_src / ".DS_Store").write_text("junk", encoding="utf-8")
+        (skill_src / "examples" / "scratch.tmp").write_text("tmp", encoding="utf-8")
+        self.assertEqual(d1, sp.compute_codex_skills_digest([("demo", str(skill_src))]))
+
+        # Content change in worked_case.md updates digest
+        (skill_src / "examples" / "worked_case.md").write_text("case v2\n", encoding="utf-8")
+        d2 = sp.compute_codex_skills_digest([("demo", str(skill_src))])
+        self.assertNotEqual(d1, d2, "Skills digest must detect changes in examples/worked_case.md")
+
+        # File rename with identical bytes must change digest (rel_path included)
+        (skill_src / "examples" / "worked_case_renamed.md").write_text("case v2\n", encoding="utf-8")
+        (skill_src / "examples" / "worked_case.md").unlink()
+        d3 = sp.compute_codex_skills_digest([("demo", str(skill_src))])
+        self.assertNotEqual(d2, d3, "Skills digest must include relative paths")
+
+        # Boundary ambiguity check: ('ab', 'c') vs ('a', 'bc')
+        s_a = Path(self.temp_dir) / "split_a"
+        s_b = Path(self.temp_dir) / "split_b"
+        s_a.mkdir(parents=True, exist_ok=True)
+        s_b.mkdir(parents=True, exist_ok=True)
+        (s_a / "ab").write_bytes(b"c")
+        (s_b / "a").write_bytes(b"bc")
+        self.assertNotEqual(
+            sp.compute_codex_skills_digest([("demo", str(s_a))]),
+            sp.compute_codex_skills_digest([("demo", str(s_b))]),
+        )
 
     def test_m18_idempotent_claude_windsurf_workflow_deployment_preserves_user_files(self):
         """M18: install_universal_ai_bridges deploys all 7 Claude/Windsurf workflows and preserves custom user files on 2nd run."""

@@ -595,19 +595,33 @@ def _iter_codex_skill_sources() -> list:
     return candidate_dirs
 
 
-def compute_codex_skills_digest() -> str:
-    """Computes a deterministic SHA-256 digest over all Hub SKILL.md packages for fast stale detection."""
-    hasher = hashlib.sha256()
-    for skill_id, src_path in _iter_codex_skill_sources():
-        skill_md = os.path.join(src_path, "SKILL.md")
-        hasher.update(skill_id.encode("utf-8"))
-        hasher.update(b"\0")
-        try:
-            with open(skill_md, "rb") as sf:
-                hasher.update(sf.read())
-        except OSError:
+def _iter_skill_package_files(src_path: str) -> list:
+    """Returns sorted non-cache file paths inside a skill package directory."""
+    files = []
+    for cand in sorted(Path(src_path).rglob("*")):
+        if not cand.is_file():
             continue
-        hasher.update(b"\n")
+        if any(part in ("__pycache__", ".DS_Store") for part in cand.parts):
+            continue
+        if cand.name.endswith((".pyc", ".tmp")):
+            continue
+        files.append(cand)
+    return files
+
+
+def compute_codex_skills_digest(skill_sources: list = None) -> str:
+    """Computes a deterministic SHA-256 digest over all Hub skill packages (SKILL.md + supporting files)."""
+    hasher = hashlib.sha256()
+    sources = skill_sources if skill_sources is not None else _iter_codex_skill_sources()
+    for skill_id, src_path in sources:
+        hasher.update(f"{skill_id}\0".encode("utf-8"))
+        for cand in _iter_skill_package_files(src_path):
+            rel_path = cand.relative_to(src_path).as_posix()
+            try:
+                payload = cand.read_bytes()
+            except OSError:
+                continue
+            hasher.update(f"{rel_path}\0".encode("utf-8") + payload + b"\n")
     return hasher.hexdigest()
 
 
@@ -777,6 +791,36 @@ def _deploy_managed_workflow_dir(src_dir: str, dst_dir: str) -> list[str]:
         json.dump({"managed_by": "synapse-hub", "files": managed_all}, mf, indent=2)
         mf.write("\n")
     return installed
+
+
+def _cleanup_managed_workflow_dir(target_repo: str, rel_dir: str, label: str) -> int:
+    """Removes Synapse-managed workflow files listed in .synapse-managed.json while preserving user files."""
+    dst_dir = os.path.abspath(os.path.join(target_repo, rel_dir))
+    manifest_file = os.path.join(dst_dir, ".synapse-managed.json")
+    if not os.path.isfile(manifest_file):
+        return 0
+    removed = 0
+    try:
+        with open(manifest_file, "r", encoding="utf-8") as mf:
+            data = json.load(mf)
+        managed_files = data.get("files", []) if isinstance(data, dict) else []
+        for fname in managed_files:
+            if not isinstance(fname, str) or not fname.strip():
+                continue
+            cand = os.path.abspath(os.path.join(dst_dir, os.path.basename(fname)))
+            if cand.startswith(dst_dir + os.sep) and os.path.isfile(cand):
+                os.remove(cand)
+                removed += 1
+        os.remove(manifest_file)
+        if os.path.isdir(dst_dir) and not os.listdir(dst_dir):
+            os.rmdir(dst_dir)
+        parent_dir = os.path.dirname(dst_dir)
+        if os.path.isdir(parent_dir) and not os.listdir(parent_dir):
+            os.rmdir(parent_dir)
+        print(f"  {GREEN}[REMOVED]{RESET} Cleaned Synapse-managed {label} in {dst_dir}")
+    except (OSError, json.JSONDecodeError, TypeError) as err:
+        sys.stderr.write(f"Notice: Could not clean Synapse-managed {label}: {err}\n")
+    return removed
 
 
 def install_universal_ai_bridges(target_dir, ide="all"):
@@ -965,6 +1009,9 @@ def uninstall_setup(target_repo: str) -> int:
             os.remove(claude_file)
             print(f"  {GREEN}[REMOVED]{RESET} {claude_file}")
             reverted_items += 1
+
+    reverted_items += _cleanup_managed_workflow_dir(target_repo, os.path.join(".claude", "commands"), "Claude Code workflows")
+    reverted_items += _cleanup_managed_workflow_dir(target_repo, os.path.join(".windsurf", "workflows"), "Windsurf workflows")
 
     # 6b. Remove Synapse-templated Codex assets (preserve user-authored files)
     agents_file = os.path.join(target_repo, "AGENTS.md")

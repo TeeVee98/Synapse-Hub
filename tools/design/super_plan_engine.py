@@ -1213,7 +1213,7 @@ def detect_active_host(
     host: Optional[str] = None,
     active_model: Optional[str] = None,
 ) -> str:
-    """Auto-detects active AI host ('antigravity', 'codex', or 'claude') from CLI, env, model, or workspace."""
+    """Auto-detects active AI host across supported runtimes (antigravity, codex, claude, cursor, copilot, windsurf, deepseek, local)."""
     explicit = _normalize_host_name(host)
     if explicit:
         return explicit
@@ -1235,6 +1235,10 @@ def detect_active_host(
         k.startswith("CLAUDE_CODE_") and _env_flag_active(k) for k in os.environ
     ):
         return "claude"
+    if _env_flag_active("CURSOR_AGENT"):
+        return "cursor"
+    if _env_flag_active("WINDSURF_AGENT") or _env_flag_active("CODEIUM_AGENT"):
+        return "windsurf"
     if any(_env_flag_active(k) for k in _ANTIGRAVITY_ENV_VARS) or any(
         k.startswith("ANTIGRAVITY_") and _env_flag_active(k) for k in os.environ
     ):
@@ -1251,6 +1255,16 @@ def detect_active_host(
                 os.path.join(effective_root, "CLAUDE.md")
             ):
                 return "claude"
+            if os.path.isfile(os.path.join(effective_root, ".cursor", "rules", "synapse-qa.mdc")) or os.path.isfile(
+                os.path.join(effective_root, ".cursorrules")
+            ):
+                return "cursor"
+            if os.path.isdir(os.path.join(effective_root, ".windsurf", "workflows")) or os.path.isfile(
+                os.path.join(effective_root, ".windsurfrules")
+            ):
+                return "windsurf"
+            if os.path.isfile(os.path.join(effective_root, ".github", "copilot-instructions.md")):
+                return "copilot"
             if os.path.isdir(os.path.join(effective_root, ".agents", "skills")):
                 return "codex"
 
