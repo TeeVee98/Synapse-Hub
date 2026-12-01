@@ -112,8 +112,15 @@ class TestUpdateSentinelDeep(unittest.TestCase):
                 mock_banner.assert_called_once()
 
     def test_print_update_banner_output(self):
-        # Ensure it prints without exception
-        us.print_update_banner("3.2.0", "4.0.0")
+        import io
+        from contextlib import redirect_stdout
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            us.print_update_banner("3.2.0", "4.0.0")
+        rendered = buf.getvalue()
+        self.assertIn("3.2.0", rendered)
+        self.assertIn("4.0.0", rendered)
+        self.assertIn("agent-qa update", rendered)
 
     def test_trusted_remote_verification(self):
         with patch("subprocess.run") as mock_run:
@@ -198,6 +205,135 @@ class TestUpdateSentinelDeep(unittest.TestCase):
                     self.assertIn("Synapse-Hub auto-updated", step["systemMessage"]["systemMessage"])
                     self.assertIn("4.2.0", step["systemMessage"]["metadata"]["user_markdown"])
                     self.assertIn("4.3.0", step["systemMessage"]["metadata"]["user_markdown"])
+
+    def test_m1_detect_install_channel_and_prerelease_semver_positive(self):
+        """Positive: Detects git_clone, npm_global, npx_cache, pip channels and orders prereleases accurately."""
+        git_dir = os.path.join(self.temp_dir, "hub_git")
+        os.makedirs(os.path.join(git_dir, ".git"), exist_ok=True)
+        ch_git = us.detect_install_channel(git_dir)
+        self.assertEqual(ch_git.channel, "git_clone")
+        self.assertTrue(ch_git.is_git_repo)
+        self.assertTrue(ch_git.supports_self_upgrade)
+
+        ch_npm = us.detect_install_channel("/usr/local/lib/node_modules/@teevee98/synapse-hub")
+        self.assertEqual(ch_npm.channel, "npm_global")
+        self.assertFalse(ch_npm.is_git_repo)
+
+        ch_npx = us.detect_install_channel("/opt/dev/.npm/_npx/ab12/node_modules/@teevee98/synapse-hub")
+        self.assertEqual(ch_npx.channel, "npx_cache")
+
+        ch_pip = us.detect_install_channel("/opt/venv/lib/python3.12/site-packages/synapse_hub")
+        self.assertEqual(ch_pip.channel, "pip")
+
+        self.assertEqual(us.parse_semver("5.2.0-rc1"), (5, 2, 0))
+        self.assertTrue(us.is_newer_version("5.2.0", "5.2.0-rc1"))
+        self.assertTrue(us.is_newer_version("5.2.0-rc2", "5.2.0-rc1"))
+        self.assertFalse(us.is_newer_version("5.2.0-rc1", "5.2.0"))
+        self.assertFalse(us.is_newer_version("5.2.0-rc1+build1", "5.2.0-rc1"))
+
+        from dataclasses import FrozenInstanceError
+        with self.assertRaises(FrozenInstanceError):
+            ch_git.channel = "mutated"
+
+    def test_m1_git_remote_drift_and_global_plugin_full_refresh_positive(self):
+        """Positive: Detects upstream main SHA drift and refreshes full Global Antigravity Plugin assets."""
+        with patch("subprocess.run") as mock_run:
+            mock_run.side_effect = [
+                MagicMock(returncode=0, stdout="aaa1111\n"),
+                MagicMock(returncode=0, stdout="bbb2222\trefs/heads/main\n"),
+            ]
+            drifted, local_sha, remote_sha = us.check_git_upstream_drift(self.temp_dir)
+            self.assertTrue(drifted)
+            self.assertEqual(local_sha, "aaa1111")
+            self.assertEqual(remote_sha, "bbb2222")
+
+        fake_plugin_dir = os.path.join(self.temp_dir, "global_plugin")
+        os.makedirs(fake_plugin_dir, exist_ok=True)
+        with (
+            patch.object(us, "GLOBAL_PLUGIN_DIR", fake_plugin_dir),
+            patch.object(us, "HUB_ROOT", os.path.join(self.temp_dir, "hub_pkg")),
+            patch("tools.lint.update_sentinel.check_for_updates", return_value=(True, "5.1.1", "5.1.2")),
+            patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="", stderr="")),
+            patch("tools.core.setup_project.inject_antigravity_global_plugin", return_value=True) as mock_inject,
+            patch("tools.core.setup_project.refresh_installed_assets", create=True) as mock_refresh,
+        ):
+            ok = us.perform_update(silent=True, channel_override="npm_global")
+            self.assertTrue(ok)
+            mock_inject.assert_called_once()
+            mock_refresh.assert_called_once()
+
+    def test_m1_perform_update_fails_closed_negative(self):
+        """Negative: perform_update returns False and skips self-update cache on npm/provenance/channel failure."""
+        with self.assertRaises(ValueError):
+            us.perform_update(silent=True, channel_override="bogus_channel")
+
+        # Non-git npm failure must fail closed and NOT poison cache
+        with (
+            patch("tools.lint.update_sentinel.check_for_updates", return_value=(True, "5.1.1", "5.1.2")),
+            patch("subprocess.run", return_value=MagicMock(returncode=1, stdout="", stderr="EACCES permission denied")),
+        ):
+            res = us.perform_update(silent=True, channel_override="npm_global")
+            self.assertFalse(res)
+            self.assertEqual(us.read_update_cache(), {})
+
+        # Git bad signature provenance must fail closed
+        with (
+            patch("tools.lint.update_sentinel.check_for_updates", return_value=(True, "5.1.1", "5.1.2")),
+            patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="Updating...", stderr="")),
+            patch("tools.lint.update_sentinel.verify_git_provenance", return_value=(False, "Cryptographic integrity alert: Bad signature")),
+        ):
+            res_git = us.perform_update(silent=True, channel_override="git_clone")
+            self.assertFalse(res_git)
+            self.assertEqual(us.read_update_cache(), {})
+
+    def test_m1_detect_install_channel_boundary(self):
+        """Boundary: Rejects empty hub_root, classifies pipx/uv, and safely handles empty semver."""
+        with self.assertRaises(ValueError):
+            us.detect_install_channel("")
+
+        self.assertEqual(us.parse_semver(""), (0, 0, 0))
+        with patch("sys.executable", "/opt/dev/.local/pipx/venvs/synapse-hub/bin/python"):
+            ch_pipx = us.detect_install_channel("/opt/dev/.local/pipx/venvs/synapse-hub/lib/python3.12/site-packages/synapse")
+            self.assertEqual(ch_pipx.channel, "pipx")
+
+        with patch("sys.executable", "/opt/dev/.local/share/uv/tools/synapse-hub/bin/python"):
+            ch_uv = us.detect_install_channel("/opt/dev/.local/share/uv/tools/synapse-hub/lib/python3.12/site-packages/synapse")
+            self.assertEqual(ch_uv.channel, "uv")
+
+    def test_m1_execute_update_dto_and_hook_resilience_cli(self):
+        """Resilience: execute_update returns UpdateExecutionResultDTO and auto-hook avoids false auto-updated notice on failure."""
+        from dataclasses import FrozenInstanceError
+        default_dto = us.UpdateExecutionResultDTO(
+            success=True, channel="pip", previous_version="5.1.1", new_version="5.1.2"
+        )
+        self.assertFalse(default_dto.global_plugin_refreshed)
+        self.assertFalse(default_dto.client_assets_synced)
+        with self.assertRaises(FrozenInstanceError):
+            default_dto.success = False
+
+        with (
+            patch("tools.lint.update_sentinel.check_for_updates", return_value=(True, "5.1.1", "5.1.2")),
+            patch("subprocess.run", return_value=MagicMock(returncode=1, stdout="", stderr="pip error")),
+        ):
+            dto = us.execute_update(silent=True, channel_override="pip")
+            self.assertFalse(dto.success)
+            self.assertFalse(dto.global_plugin_refreshed)
+            self.assertFalse(dto.client_assets_synced)
+            self.assertEqual(dto.channel, "pip")
+            self.assertEqual(dto.error_code, "PACKAGE_UPGRADE_FAILED")
+
+        import io
+        from contextlib import redirect_stdout
+        with (
+            patch("tools.lint.update_sentinel.check_for_updates", return_value=(True, "5.1.1", "5.1.2")),
+            patch("tools.lint.update_sentinel.perform_update", return_value=False),
+        ):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                us.run_auto_update_hook(auto_apply=True)
+            payload = json.loads(buf.getvalue().strip())
+            msg = payload["injectSteps"][0]["systemMessage"]["systemMessage"]
+            self.assertNotIn("auto-updated", msg)
 
 
 if __name__ == "__main__":

@@ -637,6 +637,115 @@ class TestSetupProjectDeep(unittest.TestCase):
         self.assertIn("DRY-RUN", proc.stdout)
         self.assertEqual(_snapshot(Path(self.temp_dir)), before)
 
+    def test_m2_refresh_installed_assets_and_bridge_update_positive(self):
+        """Positive: Refreshes delimited bridge blocks, managed skills/workflows, and git hooks while preserving user edits."""
+        claude_md = Path(self.temp_dir) / "CLAUDE.md"
+        claude_md.write_text("# Team Header\n", encoding="utf-8")
+        git_hooks = Path(self.temp_dir) / ".git" / "hooks"
+        git_hooks.mkdir(parents=True, exist_ok=True)
+        (git_hooks / "pre-push").write_text("#!/bin/sh\necho 'team hook'\n", encoding="utf-8")
+
+        sp.install_universal_ai_bridges(self.temp_dir, ide="all")
+        sp.install_codex_skills(self.temp_dir, profile="core")
+        sp.install_git_pre_push_hook(self.temp_dir)
+        sp.install_git_post_merge_hook(self.temp_dir)
+
+        # Simulate stale bridge block + user footer + stale pre-push version + orphan managed skill
+        orig_text = claude_md.read_text(encoding="utf-8")
+        start_idx = orig_text.index(sp._MD_BRIDGE_START)
+        end_idx = orig_text.index(sp._MD_BRIDGE_END) + len(sp._MD_BRIDGE_END)
+        stale_claude = orig_text[:start_idx] + f"{sp._MD_BRIDGE_START}\nSTALE BRIDGE v1.0.0\n{sp._MD_BRIDGE_END}\n\n# User Footer\n"
+        claude_md.write_text(stale_claude, encoding="utf-8")
+
+        pre_push_path = git_hooks / "pre-push"
+        pre_push_path.write_text(
+            pre_push_path.read_text(encoding="utf-8").replace("Pre-Push Quality Gate", "Pre-Push Quality Gate (v0.0.1-stale) #"),
+            encoding="utf-8",
+        )
+
+        # Inject an obsolete managed skill and a custom user skill
+        orphan_skill = Path(self.temp_dir) / ".agents" / "skills" / "obsolete-hub-skill"
+        orphan_skill.mkdir(parents=True, exist_ok=True)
+        (orphan_skill / "SKILL.md").write_text("---\nname: obsolete-hub-skill\n---\n", encoding="utf-8")
+        custom_skill = Path(self.temp_dir) / ".agents" / "skills" / "my-custom-skill"
+        custom_skill.mkdir(parents=True, exist_ok=True)
+        (custom_skill / "SKILL.md").write_text("---\nname: my-custom-skill\n---\n", encoding="utf-8")
+
+        manifest_path = Path(self.temp_dir) / ".agents" / "skills" / ".synapse-managed.json"
+        m_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        m_data["skills"].append("obsolete-hub-skill")
+        m_data["skills_digest"] = "stale_digest"
+        manifest_path.write_text(json.dumps(m_data), encoding="utf-8")
+
+        res = sp.refresh_installed_assets(self.temp_dir, hub_version="5.1.1")
+        self.assertIsInstance(res, sp.ClientAssetRefreshResultDTO)
+        self.assertIn("Claude Code (refreshed CLAUDE.md)", res.refreshed_bridges)
+        self.assertIn("obsolete-hub-skill", res.pruned_skills)
+        self.assertTrue(res.hooks_updated)
+
+        updated_claude = claude_md.read_text(encoding="utf-8")
+        self.assertIn("# Team Header", updated_claude)
+        self.assertIn("# User Footer", updated_claude)
+        self.assertNotIn("STALE BRIDGE v1.0.0", updated_claude)
+        self.assertIn("SYNAPSE-HUB CLIENT AI BRIDGE TEMPLATE", updated_claude)
+        self.assertFalse(orphan_skill.exists(), "Orphaned Synapse-managed skill must be pruned")
+        self.assertTrue((custom_skill / "SKILL.md").is_file(), "Custom user skill must be preserved")
+        self.assertIn("team hook", pre_push_path.read_text(encoding="utf-8"))
+        self.assertNotIn("v0.0.1-stale", pre_push_path.read_text(encoding="utf-8"))
+
+    def test_m2_refresh_installed_assets_negative_hub_root_and_unmanaged(self):
+        """Negative: Refuses to mutate HUB_ROOT and leaves unmanaged directories untouched."""
+        hub_res = sp.refresh_installed_assets(sp.HUB_ROOT, hub_version="5.1.1")
+        self.assertEqual(hub_res.refreshed_bridges, [])
+        self.assertEqual(hub_res.pruned_skills, [])
+        self.assertFalse(hub_res.hooks_updated)
+
+        unmanaged = tempfile.mkdtemp(prefix="unmanaged_refresh_")
+        self.addCleanup(shutil.rmtree, unmanaged)
+        res_empty = sp.refresh_installed_assets(unmanaged, hub_version="5.1.1")
+        self.assertEqual(res_empty.refreshed_bridges, [])
+        self.assertEqual(os.listdir(unmanaged), [])
+
+    def test_m2_orphan_workflow_prune_and_crlf_boundary(self):
+        """Boundary: Prunes obsolete managed workflows while preserving custom files and CRLF bridge endings."""
+        sp.install_universal_ai_bridges(self.temp_dir, ide="claude")
+        cmds_dir = Path(self.temp_dir) / ".claude" / "commands"
+        orphan_cmd = cmds_dir / "obsolete-cmd.md"
+        custom_cmd = cmds_dir / "custom-user-cmd.md"
+        orphan_cmd.write_text("# old managed cmd\n", encoding="utf-8")
+        custom_cmd.write_text("# user cmd\n", encoding="utf-8")
+        mf_path = cmds_dir / ".synapse-managed.json"
+        mf_data = json.loads(mf_path.read_text(encoding="utf-8"))
+        mf_data["files"].append("obsolete-cmd.md")
+        mf_path.write_text(json.dumps(mf_data), encoding="utf-8")
+
+        windsurf_path = Path(self.temp_dir) / ".windsurfrules"
+        windsurf_path.write_bytes(b"# Team Windsurf\r\n")
+        sp.install_universal_ai_bridges(self.temp_dir, ide="windsurf")
+        ws_txt = windsurf_path.read_bytes()
+        windsurf_path.write_bytes(ws_txt.replace(b"SYNAPSE-HUB CLIENT AI BRIDGE TEMPLATE", b"OLD_WINDSURF_TEMPLATE"))
+
+        res = sp.refresh_installed_assets(self.temp_dir, hub_version="5.1.1")
+        self.assertFalse(orphan_cmd.exists())
+        self.assertTrue(custom_cmd.is_file())
+        self.assertIn("Windsurf (refreshed .windsurfrules)", res.refreshed_bridges)
+        ws_after = windsurf_path.read_bytes()
+        self.assertIn(b"\r\n", ws_after)
+        self.assertNotIn(b"OLD_WINDSURF_TEMPLATE", ws_after)
+
+    def test_m2_refresh_installed_assets_idempotent_resilience(self):
+        """Resilience: Repeated refresh_installed_assets() calls are idempotent and produce empty delta on second run."""
+        (Path(self.temp_dir) / "CLAUDE.md").write_text("# Team\n", encoding="utf-8")
+        sp.install_universal_ai_bridges(self.temp_dir, ide="all")
+        sp.install_codex_skills(self.temp_dir, profile="auto")
+
+        first = sp.refresh_installed_assets(self.temp_dir, hub_version="5.1.1")
+        second = sp.refresh_installed_assets(self.temp_dir, hub_version="5.1.1")
+        self.assertEqual(second.refreshed_bridges, [])
+        self.assertEqual(second.pruned_skills, [])
+        self.assertEqual(second.hub_version, "5.1.1")
+        self.assertIsInstance(first, sp.ClientAssetRefreshResultDTO)
+
 
 if __name__ == "__main__":
     unittest.main()

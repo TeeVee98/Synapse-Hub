@@ -465,3 +465,93 @@ def test_cli_native_js_sarif_json_dry_run_and_strict_flags(tmp_path: Path) -> No
     dry_res = _run_native_js(["lint", str(d4_file), "--engine", "native-js", "--fix", "--dry-run"])
     assert dry_res.returncode in (0, 1)
     assert d4_file.read_text(encoding="utf-8") == original_text
+
+
+# ---------------------------------------------------------------------------
+# 5. ZERO-PYTHON NATIVE UPDATE COMMAND (M5)
+# ---------------------------------------------------------------------------
+
+
+def test_m5_native_js_update_positive_and_doctor_listing(tmp_path: Path) -> None:
+    """Positive: doctor --json lists 'update' and native update succeeds via mocked npm runner."""
+    pyless_env = _make_pythonless_env(tmp_path)
+    doc_res = _run_native_js(["doctor", "--json"], env=pyless_env)
+    assert doc_res.returncode == 0, doc_res.stderr
+    doc_data = json.loads(doc_res.stdout)
+    assert "update" in doc_data["native_js_commands"]
+
+    node_bin = _require_node()
+    script = (
+        f"const nl = require({json.dumps(str(NATIVE_LINTER_JS))});"
+        "const calls = [];"
+        "const code = nl.dispatchNative('update', ['--json'], {"
+        "  execFileSync: (cmd, args) => { calls.push([cmd, args]); return ''; }"
+        "});"
+        "console.log(JSON.stringify({ code, calls }));"
+    )
+    res = subprocess.run([node_bin, "-e", script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+    assert res.returncode == 0, res.stderr
+    lines = [ln for ln in res.stdout.strip().splitlines() if ln.strip()]
+    parsed = json.loads(lines[-1])
+    assert parsed["code"] == 0
+    assert parsed["calls"][0][0] == "npm"
+    assert "install" in parsed["calls"][0][1]
+
+
+def test_m5_native_js_update_fails_closed_negative() -> None:
+    """Negative: Native update returns non-zero when npm upgrade throws or --check detects newer version."""
+    node_bin = _require_node()
+    fail_script = (
+        f"const nl = require({json.dumps(str(NATIVE_LINTER_JS))});"
+        "const code = nl.dispatchNative('update', ['--json'], {"
+        "  execFileSync: () => { throw new Error('EACCES permission denied'); }"
+        "});"
+        "process.exit(code);"
+    )
+    res_fail = subprocess.run([node_bin, "-e", fail_script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+    assert res_fail.returncode == 1
+
+    newer_script = (
+        f"const nl = require({json.dumps(str(NATIVE_LINTER_JS))});"
+        "const code = nl.dispatchNative('update', ['--check', '--json'], {"
+        "  execFileSync: () => '99.0.0\\n'"
+        "});"
+        "process.exit(code);"
+    )
+    res_newer = subprocess.run([node_bin, "-e", newer_script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+    assert res_newer.returncode == 1
+    assert '"update_available": true' in res_newer.stdout
+
+
+def test_m5_native_js_compare_semver_boundary() -> None:
+    """Boundary: compareSemver handles empty, leading 'v', and prerelease ordering accurately."""
+    node_bin = _require_node()
+    script = (
+        f"const nl = require({json.dumps(str(NATIVE_LINTER_JS))});"
+        "const out = {"
+        "  eq: nl.compareSemver('v5.1.1', '5.1.1'),"
+        "  gt: nl.compareSemver('5.2.0', '5.2.0-rc1'),"
+        "  lt: nl.compareSemver('5.2.0-rc1', '5.2.0'),"
+        "  empty: nl.compareSemver('', '0.0.0')"
+        "};"
+        "console.log(JSON.stringify(out));"
+    )
+    res = subprocess.run([node_bin, "-e", script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout.strip())
+    assert out["eq"] == 0
+    assert out["gt"] == 1
+    assert out["lt"] == -1
+    assert out["empty"] == 0
+
+
+def test_m5_native_js_update_offline_cli_resilience(tmp_path: Path) -> None:
+    """Resilience: Offline guard skips network in --check --json and exits cleanly."""
+    pyless_env = _make_pythonless_env(tmp_path)
+    pyless_env["AGENT_QA_OFFLINE"] = "1"
+    res = _run_native_js(["update", "--check", "--json"], env=pyless_env)
+    assert res.returncode == 0, res.stderr
+    data = json.loads(res.stdout)
+    assert data["engine"] == "native-js"
+    assert data["offline"] is True
+    assert data["update_available"] is False

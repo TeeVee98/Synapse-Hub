@@ -130,7 +130,7 @@ function runChildProcess(command, args, envExtra = {}) {
 
 const ALLOWED_TOP_LEVEL_FLAGS = new Set(['-h', '--help', '-v', '--version', '-V']);
 const VALID_ENGINES = new Set(['auto', 'python', 'native-js']);
-const NATIVE_JS_SUBCOMMANDS = new Set(['lint', 'fix', 'doctor', 'version', 'help']);
+const NATIVE_JS_SUBCOMMANDS = new Set(['lint', 'fix', 'doctor', 'update', 'version', 'help']);
 
 /**
  * Extracts `--engine {auto,python,native-js}` from argv while preserving all other arguments.
@@ -167,7 +167,7 @@ function printPythonInstallGuidance(subcmd) {
   console.error(`\n${BOLD}${RED}[ERROR] Python 3.10+ is required to execute synapse-hub '${subcmd || 'cli'}' tools.${RESET}`);
   console.error(`[LỖI] Cần cài đặt Python 3.10+ để thực thi công cụ '${subcmd || 'cli'}' của Synapse Hub.`);
   console.error(`Neither ${CYAN}python3${RESET} nor ${CYAN}python${RESET} (>= 3.10) was found on your PATH.`);
-  console.error(`Note: ${CYAN}lint${RESET}, ${CYAN}fix${RESET}, ${CYAN}doctor${RESET}, ${CYAN}version${RESET}, and ${CYAN}help${RESET} run natively on Node.js without Python.\n`);
+  console.error(`Note: ${CYAN}lint${RESET}, ${CYAN}fix${RESET}, ${CYAN}doctor${RESET}, ${CYAN}update${RESET}, ${CYAN}version${RESET}, and ${CYAN}help${RESET} run natively on Node.js without Python.\n`);
   console.error(`${BOLD}${CYAN}👉 Quick 1-Command Installation for your OS:${RESET}`);
   if (process.platform === 'darwin') {
     console.error(`   macOS:   ${BOLD}brew install python@3.11${RESET}`);
@@ -216,7 +216,7 @@ function main() {
   if (engine === 'native-js') {
     if (!NATIVE_JS_SUBCOMMANDS.has(nativeSubcmd)) {
       console.error(`\n${BOLD}${RED}[ERROR] Subcommand '${nativeSubcmd}' is not supported by --engine native-js.${RESET}`);
-      console.error(`Native Node.js engine supports: lint, fix, doctor, version, help. Use Python 3.10+ for '${nativeSubcmd}'.\n`);
+      console.error(`Native Node.js engine supports: lint, fix, doctor, update, version, help. Use Python 3.10+ for '${nativeSubcmd}'.\n`);
       process.exit(1);
     }
     const { dispatchNative } = require('./native-linter');

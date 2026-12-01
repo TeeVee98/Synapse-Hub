@@ -41,9 +41,9 @@ import hashlib
 import json
 import shutil
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if hasattr(sys.stdout, 'reconfigure'):
@@ -249,32 +249,54 @@ def ensure_synapse_config(target_dir, profile="auto"):
         return False
 
 
-def install_git_pre_push_hook(target_dir):
+def _upsert_git_hook_block(
+    hook_file: str,
+    start_marker: str,
+    end_marker: str,
+    hook_snippet: str,
+    legacy_markers: tuple = (),
+) -> str:
+    """Installs, appends, or upgrades a delimited Synapse hook block in place.
+
+    Returns one of: 'created', 'appended', 'updated', 'unchanged', 'skipped_legacy'.
     """
-    Installs or appends an automated pre-push hook into target project's .git repository.
-    Safely backs up any existing pre-push hook (e.g. Husky, Lefthook) to prevent side-effects.
-    """
-    git_dir = os.path.join(target_dir, ".git")
-    if not os.path.isdir(git_dir):
-        print("  [SKIP] Not a Git repository root (.git folder not found). Skipped Git Hook installation.")
-        return False
+    snippet_clean = hook_snippet.strip("\n")
+    if os.path.exists(hook_file):
+        with open(hook_file, "r", encoding="utf-8", errors="ignore") as f:
+            existing_content = f.read()
 
-    hooks_dir = os.path.join(git_dir, "hooks")
-    os.makedirs(hooks_dir, exist_ok=True)
-    hook_file = os.path.join(hooks_dir, "pre-push")
+        if start_marker in existing_content and end_marker in existing_content:
+            before, after_start = existing_content.split(start_marker, 1)
+            old_inner, after = after_start.split(end_marker, 1)
+            old_block = f"{start_marker}{old_inner}{end_marker}"
+            if old_block == snippet_clean:
+                return "unchanged"
+            final_content = f"{before}{snippet_clean}{after}"
+            status = "updated"
+        elif any(m in existing_content for m in legacy_markers):
+            return "skipped_legacy"
+        else:
+            backup_file = f"{hook_file}.backup"
+            if not os.path.exists(backup_file):
+                shutil.copy2(hook_file, backup_file)
+                print(f"  {YELLOW}[BACKUP] Existing hook backed up to:{RESET} {backup_file}")
+            final_content = existing_content.rstrip() + "\n\n" + snippet_clean + "\n"
+            status = "appended"
+    else:
+        final_content = "#!/bin/sh\n" + snippet_clean + "\n"
+        status = "created"
 
-    # Resolve pinned package version
-    manifest_file = os.path.join(HUB_ROOT, "skills_manifest.json")
-    pkg_ver = "2.2.2"
-    if os.path.exists(manifest_file):
-        try:
-            with open(manifest_file, "r", encoding="utf-8") as f:
-                pkg_ver = json.load(f).get("version", pkg_ver)
-        except (IOError, json.JSONDecodeError, KeyError):
-            pkg_ver = "2.4.3"
+    with open(hook_file, "w", encoding="utf-8", newline="\n") as f:
+        f.write(final_content)
+    try:
+        os.chmod(hook_file, 0o755)  # nosec B103
+    except OSError as err:
+        sys.stderr.write(f"[setup_project] chmod skipped for {hook_file}: {err}\n")
+    return status
 
-    hook_snippet = f"""
-# --- Synapse-Hub Pre-Push Quality Gate (v{pkg_ver}) ---
+
+def _build_pre_push_hook_snippet(pkg_ver: str) -> str:
+    return f"""# --- Synapse-Hub Pre-Push Quality Gate (v{pkg_ver}) ---
 echo "\\n[AI-GUARD] Running Pre-Push Verification (Quality Gates DoD)..."
 # Use portable relative Hub tools (when inside Hub) or globally/npx-resolved CLI
 if [ -f "./tools/core/verify_all.py" ]; then
@@ -310,38 +332,47 @@ elif command -v npx >/dev/null 2>&1; then
     npx --no-install @teevee98/synapse-hub analyze 2>/dev/null || npx @teevee98/synapse-hub@{pkg_ver} analyze
 fi
 echo "[AI-GUARD - READY] Pushing to remote...\\n"
-# --- End Synapse-Hub Quality Gate ---
-"""
+# --- End Synapse-Hub Quality Gate ---"""
 
-    try:
-        if os.path.exists(hook_file):
-            with open(hook_file, "r", encoding="utf-8", errors="ignore") as f:
-                existing_content = f.read()
 
-            if "Synapse-Hub" in existing_content or "synapse-hub" in existing_content:
-                print(f"  {CYAN}[SKIP] Pre-Push Git Hook already present:{RESET} {hook_file}")
-                return True
+def install_git_pre_push_hook(target_dir):
+    """
+    Installs, appends, or upgrades an automated pre-push hook into target project's .git repository.
+    Safely backs up any existing pre-push hook (e.g. Husky, Lefthook) to prevent side-effects.
+    """
+    git_dir = os.path.join(target_dir, ".git")
+    if not os.path.isdir(git_dir):
+        print("  [SKIP] Not a Git repository root (.git folder not found). Skipped Git Hook installation.")
+        return False
 
-            # Safely backup existing hook (e.g. Husky, Lefthook)
-            backup_file = f"{hook_file}.backup"
-            shutil.copy2(hook_file, backup_file)
-            print(f"  {YELLOW}[BACKUP] Existing pre-push hook backed up to:{RESET} {backup_file}")
+    hooks_dir = os.path.join(git_dir, "hooks")
+    os.makedirs(hooks_dir, exist_ok=True)
+    hook_file = os.path.join(hooks_dir, "pre-push")
 
-            # Append non-destructively
-            final_content = existing_content.rstrip() + "\n" + hook_snippet
-        else:
-            final_content = "#!/bin/sh\n" + hook_snippet
-
-        with open(hook_file, "w", encoding="utf-8", newline="\n") as f:
-            f.write(final_content)
-
-        # Attempt to make executable on Unix-like environments
+    manifest_file = os.path.join(HUB_ROOT, "skills_manifest.json")
+    pkg_ver = "5.1.1"
+    if os.path.exists(manifest_file):
         try:
-            os.chmod(hook_file, 0o755)  # nosec B103
-        except OSError:
-            pass
+            with open(manifest_file, "r", encoding="utf-8") as f:
+                pkg_ver = json.load(f).get("version", pkg_ver)
+        except (IOError, json.JSONDecodeError, KeyError):
+            pkg_ver = "5.1.1"
 
-        print(f"  {GREEN}[OK] Configured automated Pre-Push Git Hook:{RESET} {hook_file} (pinned to v{pkg_ver})")
+    hook_snippet = _build_pre_push_hook_snippet(pkg_ver)
+    try:
+        status = _upsert_git_hook_block(
+            hook_file=hook_file,
+            start_marker="# --- Synapse-Hub Pre-Push Quality Gate",
+            end_marker="# --- End Synapse-Hub Quality Gate ---",
+            hook_snippet=hook_snippet,
+            legacy_markers=("Synapse-Hub", "synapse-hub"),
+        )
+        if status == "unchanged" or status == "skipped_legacy":
+            print(f"  {CYAN}[SKIP] Pre-Push Git Hook already present:{RESET} {hook_file}")
+        elif status == "updated":
+            print(f"  {GREEN}[OK] Upgraded Pre-Push Git Hook:{RESET} {hook_file} (v{pkg_ver})")
+        else:
+            print(f"  {GREEN}[OK] Configured automated Pre-Push Git Hook:{RESET} {hook_file} (pinned to v{pkg_ver})")
         return True
     except Exception as e:
         print(f"  ⚠️ Could not install Git hook: {e}")
@@ -372,21 +403,8 @@ def ensure_gitignore_protection(target_dir):
     return False
 
 
-def install_git_post_merge_hook(target_dir):
-    """
-    Installs or appends an automated post-merge hook into target project's .git repository.
-    When a developer pulls code for the first time via 'git pull', this triggers the
-    welcome landing page once, then silently records it as completed.
-    """
-    git_dir = os.path.join(target_dir, ".git")
-    if not os.path.isdir(git_dir):
-        return False
-
-    hooks_dir = os.path.join(git_dir, "hooks")
-    os.makedirs(hooks_dir, exist_ok=True)
-    hook_file = os.path.join(hooks_dir, "post-merge")
-
-    hook_snippet = """# --- Synapse-Hub Post-Merge First-Pull Sentinel ---
+def _build_post_merge_hook_snippet() -> str:
+    return """# --- Synapse-Hub Post-Merge First-Pull Sentinel ---
 # Security & portability invariant: Never embed machine-specific absolute paths
 if [ -f "./tools/contrib/welcome_page.py" ]; then
     python3 "./tools/contrib/welcome_page.py" --first-run 2>/dev/null || python "./tools/contrib/welcome_page.py" --first-run 2>/dev/null || true
@@ -397,28 +415,37 @@ elif command -v synapse >/dev/null 2>&1; then
 elif command -v agent-qa >/dev/null 2>&1; then
     agent-qa welcome --first-run 2>/dev/null || true
 fi
-"""
+if [ -f "./.agents/skills/.synapse-managed.json" ]; then
+    python3 -c "from tools.core import setup_project; setup_project.auto_sync_codex_skills_if_stale('.')" 2>/dev/null || true
+fi
+# --- End Synapse-Hub Post-Merge ---"""
+
+
+def install_git_post_merge_hook(target_dir):
+    """
+    Installs, appends, or upgrades an automated post-merge hook into target project's .git repository.
+    When a developer pulls code via 'git pull', this triggers first-run welcome once and
+    silently refreshes stale managed Codex skills if available.
+    """
+    git_dir = os.path.join(target_dir, ".git")
+    if not os.path.isdir(git_dir):
+        return False
+
+    hooks_dir = os.path.join(git_dir, "hooks")
+    os.makedirs(hooks_dir, exist_ok=True)
+    hook_file = os.path.join(hooks_dir, "post-merge")
+
+    hook_snippet = _build_post_merge_hook_snippet()
     try:
-        if os.path.exists(hook_file):
-            with open(hook_file, "r", encoding="utf-8", errors="ignore") as f:
-                existing_content = f.read()
-
-            if "Synapse-Hub Post-Merge" in existing_content:
-                return True
-
-            final_content = existing_content.rstrip() + "\n" + hook_snippet
-        else:
-            final_content = "#!/bin/sh\n" + hook_snippet
-
-        with open(hook_file, "w", encoding="utf-8", newline="\n") as f:
-            f.write(final_content)
-
-        try:
-            os.chmod(hook_file, 0o755)  # nosec B103
-        except OSError:
-            pass
-
-        print(f"  {GREEN}[OK] Configured Post-Merge First-Pull Git Hook:{RESET} {hook_file}")
+        status = _upsert_git_hook_block(
+            hook_file=hook_file,
+            start_marker="# --- Synapse-Hub Post-Merge First-Pull Sentinel ---",
+            end_marker="# --- End Synapse-Hub Post-Merge ---",
+            hook_snippet=hook_snippet,
+            legacy_markers=("Synapse-Hub Post-Merge",),
+        )
+        if status in ("created", "appended", "updated"):
+            print(f"  {GREEN}[OK] Configured Post-Merge First-Pull Git Hook:{RESET} {hook_file}")
         return True
     except (OSError, UnicodeDecodeError):
         return False
@@ -528,6 +555,18 @@ class CodexSkillDeployResultDTO:
     installed_skills: list
     skipped_existing: list
     target_dir: str
+    pruned_skills: list = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class ClientAssetRefreshResultDTO:
+    """Result of idempotently upgrading deployed client bridges, hooks, workflows, and skills."""
+    target_dir: str
+    refreshed_bridges: List[str] = field(default_factory=list)
+    pruned_skills: List[str] = field(default_factory=list)
+    updated_workflows: List[str] = field(default_factory=list)
+    hooks_updated: bool = False
+    hub_version: str = ""
 
 
 def _normalize_skill_frontmatter(raw_text: str) -> str:
@@ -646,9 +685,17 @@ def install_codex_skills(target_dir: str, profile: str = "auto") -> CodexSkillDe
             previously_managed = set()
 
     candidate_dirs = _iter_codex_skill_sources()
+    current_hub_ids = {sid for sid, _ in candidate_dirs}
 
     installed_skills = []
     skipped_existing = []
+    pruned_skills = []
+
+    for orphan_id in sorted(previously_managed - current_hub_ids):
+        orphan_path = os.path.abspath(os.path.join(dest_skills_root, os.path.basename(orphan_id)))
+        if orphan_path.startswith(os.path.abspath(dest_skills_root) + os.sep) and os.path.isdir(orphan_path):
+            shutil.rmtree(orphan_path)
+            pruned_skills.append(orphan_id)
 
     if os.path.isdir(dest_skills_root):
         for existing_name in sorted(os.listdir(dest_skills_root)):
@@ -656,7 +703,7 @@ def install_codex_skills(target_dir: str, profile: str = "auto") -> CodexSkillDe
                 continue
             existing_path = os.path.join(dest_skills_root, existing_name)
             if os.path.isdir(existing_path) and existing_name not in previously_managed:
-                if existing_name not in {sid for sid, _ in candidate_dirs}:
+                if existing_name not in current_hub_ids:
                     skipped_existing.append(existing_name)
 
     for skill_id, src_path in candidate_dirs:
@@ -667,7 +714,7 @@ def install_codex_skills(target_dir: str, profile: str = "auto") -> CodexSkillDe
         _copy_skill_package(src_path, dst_path)
         installed_skills.append(skill_id)
 
-    managed_all = sorted(previously_managed | set(installed_skills))
+    managed_all = sorted((previously_managed - set(pruned_skills)) | set(installed_skills))
     skills_digest = compute_codex_skills_digest()
     with open(manifest_file, "w", encoding="utf-8", newline="\n") as mf:
         json.dump(
@@ -686,6 +733,7 @@ def install_codex_skills(target_dir: str, profile: str = "auto") -> CodexSkillDe
         installed_skills=installed_skills,
         skipped_existing=sorted(set(skipped_existing)),
         target_dir=dest_skills_root,
+        pruned_skills=pruned_skills,
     )
 
 
@@ -724,6 +772,7 @@ def auto_sync_codex_skills_if_stale(target_dir: str = None) -> dict:
             "synced": True,
             "reason": "digest_updated",
             "installed_count": len(res.installed_skills),
+            "pruned_skills": list(res.pruned_skills),
             "digest": current_digest,
         }
     except (OSError, ValueError) as err:
@@ -762,8 +811,9 @@ def _deploy_or_append_bridge(
     separator: str = "\n\n",
     block_start: str = _MD_BRIDGE_START,
     block_end: str = _MD_BRIDGE_END,
+    label_refreshed: Optional[str] = None,
 ) -> None:
-    """Copies a bridge file if missing, or appends a delimited block once when marker is absent."""
+    """Copies a bridge file if missing, appends a delimited block, or refreshes an existing delimited block."""
     if not os.path.exists(src_path):
         return
     dst_parent = os.path.dirname(dst_path)
@@ -775,12 +825,33 @@ def _deploy_or_append_bridge(
         return
     with open(dst_path, "r", encoding="utf-8", errors="ignore", newline="") as fh:
         existing_content = fh.read()
-    if marker in existing_content:
-        return
     with open(src_path, "r", encoding="utf-8", newline="") as fh:
         append_data = fh.read()
     eol = _detect_eol(existing_content)
     append_norm = append_data.replace("\r\n", "\n").rstrip("\n").replace("\n", eol)
+
+    if block_start in existing_content and block_end in existing_content:
+        before_raw, after_start = existing_content.split(block_start, 1)
+        between, after_raw = after_start.split(block_end, 1)
+        eol_match = re.search(r"synapse-restore-eol:(\d+)", between)
+        meta_line = ""
+        if eol_match:
+            meta_line = (
+                f"<!-- synapse-restore-eol:{eol_match.group(1)} -->{eol}"
+                if block_start.startswith("<!--")
+                else f"# synapse-restore-eol:{eol_match.group(1)}{eol}"
+            )
+        new_block = f"{block_start}{eol}{meta_line}{append_norm}{eol}{block_end}"
+        old_block = f"{block_start}{between}{block_end}"
+        if new_block != old_block:
+            with open(dst_path, "w", encoding="utf-8", newline="") as fh:
+                fh.write(f"{before_raw}{new_block}{after_raw}")
+            deployed.append(label_refreshed or label_appended)
+        return
+
+    if marker in existing_content:
+        return
+
     needed_nls = separator.count("\n")
     trailing_nls = _count_trailing_breaks(existing_content) if existing_content else needed_nls
     meta_line = ""
@@ -798,7 +869,7 @@ def _deploy_or_append_bridge(
 
 
 def _deploy_managed_workflow_dir(src_dir: str, dst_dir: str) -> list[str]:
-    """Idempotently deploys managed workflow markdown files while preserving custom user-authored files."""
+    """Idempotently deploys and prunes managed workflow markdown files while preserving custom user files."""
     if not os.path.isdir(src_dir):
         return []
     os.makedirs(dst_dir, exist_ok=True)
@@ -811,20 +882,30 @@ def _deploy_managed_workflow_dir(src_dir: str, dst_dir: str) -> list[str]:
         except (OSError, json.JSONDecodeError, TypeError):
             previously_managed = set()
 
-    installed: list[str] = []
-    for fname in sorted(os.listdir(src_dir)):
-        if not fname.endswith(".md"):
+    current_files = {
+        fname for fname in os.listdir(src_dir)
+        if fname.endswith(".md") and os.path.isfile(os.path.join(src_dir, fname))
+    }
+    pruned: set[str] = set()
+    resolved_dst_dir = os.path.abspath(dst_dir)
+    for orphan in sorted(previously_managed - current_files):
+        if not isinstance(orphan, str) or not orphan.strip():
             continue
+        orphan_path = os.path.abspath(os.path.join(resolved_dst_dir, os.path.basename(orphan)))
+        if orphan_path.startswith(resolved_dst_dir + os.sep) and os.path.isfile(orphan_path):
+            os.remove(orphan_path)
+            pruned.add(orphan)
+
+    installed: list[str] = []
+    for fname in sorted(current_files):
         src_file = os.path.join(src_dir, fname)
         dst_file = os.path.join(dst_dir, fname)
-        if not os.path.isfile(src_file):
-            continue
         if os.path.exists(dst_file) and fname not in previously_managed:
             continue
         shutil.copy2(src_file, dst_file)
         installed.append(fname)
 
-    managed_all = sorted(previously_managed | set(installed))
+    managed_all = sorted((previously_managed - pruned) | set(installed))
     with open(manifest_file, "w", encoding="utf-8", newline="\n") as mf:
         json.dump({"managed_by": "synapse-hub", "files": managed_all}, mf, indent=2)
         mf.write("\n")
@@ -1060,6 +1141,190 @@ def install_universal_ai_bridges(target_dir, ide="all"):
     if deployed:
         print(f"  {GREEN}[OK] Deployed Universal AI Bridges ({ide_choice}):{RESET} {', '.join(deployed)}")
     return True
+
+
+def _refresh_codex_skills_for_target(resolved_target: str) -> List[str]:
+    """Refreshes managed Codex skills and prunes obsolete managed entries."""
+    codex_manifest = os.path.join(resolved_target, ".agents", "skills", ".synapse-managed.json")
+    if not os.path.isfile(codex_manifest):
+        return []
+    sync_res = auto_sync_codex_skills_if_stale(resolved_target)
+    if sync_res.get("synced"):
+        return list(sync_res.get("pruned_skills", []))
+    try:
+        with open(codex_manifest, "r", encoding="utf-8") as mf:
+            prev_managed = set(json.load(mf).get("skills", []))
+        current_ids = {sid for sid, _ in _iter_codex_skill_sources()}
+        if not (prev_managed - current_ids):
+            return []
+        return list(install_codex_skills(resolved_target).pruned_skills)
+    except (OSError, json.JSONDecodeError, TypeError) as err:
+        sys.stderr.write(f"[setup_project] Codex skill prune skipped: {err}\n")
+        return []
+
+
+def _resolve_hub_pkg_version(hub_version: str = "") -> str:
+    if hub_version:
+        return hub_version
+    manifest_file = os.path.join(HUB_ROOT, "skills_manifest.json")
+    if not os.path.exists(manifest_file):
+        return "5.1.1"
+    try:
+        with open(manifest_file, "r", encoding="utf-8") as f:
+            return json.load(f).get("version", "5.1.1")
+    except (OSError, json.JSONDecodeError) as err:
+        sys.stderr.write(f"[setup_project] Version lookup fallback: {err}\n")
+        return "5.1.1"
+
+
+def _refresh_git_hooks_for_target(resolved_target: str, hub_version: str = "") -> bool:
+    """Upgrades existing Synapse-Hub pre-push and post-merge hook blocks in place."""
+    hooks_updated = False
+    pre_push_file = os.path.join(resolved_target, ".git", "hooks", "pre-push")
+    if os.path.isfile(pre_push_file):
+        pkg_ver = _resolve_hub_pkg_version(hub_version)
+        st = _upsert_git_hook_block(
+            hook_file=pre_push_file,
+            start_marker="# --- Synapse-Hub Pre-Push Quality Gate",
+            end_marker="# --- End Synapse-Hub Quality Gate ---",
+            hook_snippet=_build_pre_push_hook_snippet(pkg_ver),
+            legacy_markers=("Synapse-Hub", "synapse-hub"),
+        )
+        if st == "updated":
+            hooks_updated = True
+
+    post_merge_file = os.path.join(resolved_target, ".git", "hooks", "post-merge")
+    if os.path.isfile(post_merge_file):
+        st_pm = _upsert_git_hook_block(
+            hook_file=post_merge_file,
+            start_marker="# --- Synapse-Hub Post-Merge First-Pull Sentinel ---",
+            end_marker="# --- End Synapse-Hub Post-Merge ---",
+            hook_snippet=_build_post_merge_hook_snippet(),
+            legacy_markers=("Synapse-Hub Post-Merge",),
+        )
+        if st_pm == "updated":
+            hooks_updated = True
+    return hooks_updated
+
+
+def refresh_installed_assets(target_dir: str, hub_version: str = "") -> ClientAssetRefreshResultDTO:
+    """Upgrades Synapse-managed bridge blocks, workflows, git hooks, and Codex skills in target_dir
+    while strictly preserving user-authored content outside Synapse-Hub delimiters.
+    """
+    resolved_target = os.path.abspath(target_dir or os.getcwd())
+    if not os.path.isdir(resolved_target) or resolved_target.lower() == HUB_ROOT.lower():
+        return ClientAssetRefreshResultDTO(target_dir=resolved_target, hub_version=hub_version)
+
+    bridges_dir = os.path.join(TEMPLATES_DIR, "ai_bridges")
+    refreshed_bridges: List[str] = []
+    updated_workflows: List[str] = []
+
+    cursor_rule = os.path.join(resolved_target, ".cursor", "rules", "synapse-qa.mdc")
+    src_cursor = os.path.join(bridges_dir, "cursor_synapse_qa.mdc")
+    if os.path.isfile(cursor_rule) and os.path.isfile(src_cursor):
+        with open(cursor_rule, "rb") as cur_fh, open(src_cursor, "rb") as src_fh:
+            if cur_fh.read() != src_fh.read():
+                shutil.copy2(src_cursor, cursor_rule)
+                refreshed_bridges.append("Cursor (refreshed .cursor/rules/synapse-qa.mdc)")
+
+    bridge_targets = (
+        (
+            os.path.join(bridges_dir, "CLAUDE.md"),
+            os.path.join(resolved_target, "CLAUDE.md"),
+            "Synapse-Hub",
+            "Claude Code (CLAUDE.md)",
+            "Claude Code (refreshed CLAUDE.md)",
+            "\n\n",
+            _MD_BRIDGE_START,
+            _MD_BRIDGE_END,
+        ),
+        (
+            os.path.join(bridges_dir, "copilot-instructions.md"),
+            os.path.join(resolved_target, ".github", "copilot-instructions.md"),
+            "Synapse-Hub",
+            "GitHub Copilot (.github/copilot-instructions.md)",
+            "GitHub Copilot (refreshed copilot-instructions.md)",
+            "\n\n",
+            _MD_BRIDGE_START,
+            _MD_BRIDGE_END,
+        ),
+        (
+            os.path.join(bridges_dir, "windsurfrules"),
+            os.path.join(resolved_target, ".windsurfrules"),
+            "Synapse-Hub",
+            "Windsurf (.windsurfrules)",
+            "Windsurf (refreshed .windsurfrules)",
+            "\n\n",
+            _HASH_BRIDGE_START,
+            _HASH_BRIDGE_END,
+        ),
+        (
+            os.path.join(bridges_dir, "AGENTS.md"),
+            os.path.join(resolved_target, "AGENTS.md"),
+            "Synapse-Hub",
+            "Codex (AGENTS.md)",
+            "Codex (refreshed AGENTS.md)",
+            "\n\n",
+            _MD_BRIDGE_START,
+            _MD_BRIDGE_END,
+        ),
+        (
+            os.path.join(bridges_dir, "codex_config.toml"),
+            os.path.join(resolved_target, ".codex", "config.toml"),
+            "[mcp_servers.synapse-hub]",
+            "Codex (.codex/config.toml)",
+            "Codex (refreshed .codex/config.toml)",
+            "\n",
+            _HASH_BRIDGE_START,
+            _HASH_BRIDGE_END,
+        ),
+    )
+    for src_p, dst_p, marker, lbl_created, lbl_refreshed, sep, b_start, b_end in bridge_targets:
+        if os.path.isfile(dst_p):
+            _deploy_or_append_bridge(
+                src_path=src_p,
+                dst_path=dst_p,
+                marker=marker,
+                label_created=lbl_created,
+                label_appended=lbl_refreshed,
+                deployed=refreshed_bridges,
+                separator=sep,
+                block_start=b_start,
+                block_end=b_end,
+                label_refreshed=lbl_refreshed,
+            )
+
+    claude_manifest = os.path.join(resolved_target, ".claude", "commands", ".synapse-managed.json")
+    if os.path.isfile(claude_manifest):
+        updated_workflows.extend(
+            f".claude/commands/{f}"
+            for f in _deploy_managed_workflow_dir(
+                os.path.join(HUB_ROOT, ".claude", "commands"),
+                os.path.join(resolved_target, ".claude", "commands"),
+            )
+        )
+
+    windsurf_manifest = os.path.join(resolved_target, ".windsurf", "workflows", ".synapse-managed.json")
+    if os.path.isfile(windsurf_manifest):
+        updated_workflows.extend(
+            f".windsurf/workflows/{f}"
+            for f in _deploy_managed_workflow_dir(
+                os.path.join(HUB_ROOT, ".windsurf", "workflows"),
+                os.path.join(resolved_target, ".windsurf", "workflows"),
+            )
+        )
+
+    pruned_skills = _refresh_codex_skills_for_target(resolved_target)
+    hooks_updated = _refresh_git_hooks_for_target(resolved_target, hub_version=hub_version)
+
+    return ClientAssetRefreshResultDTO(
+        target_dir=resolved_target,
+        refreshed_bridges=refreshed_bridges,
+        pruned_skills=pruned_skills,
+        updated_workflows=updated_workflows,
+        hooks_updated=hooks_updated,
+        hub_version=hub_version,
+    )
 
 
 def uninstall_setup(target_repo: str, dry_run: bool = False) -> int:

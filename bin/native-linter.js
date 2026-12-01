@@ -18,6 +18,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 
@@ -1399,10 +1400,10 @@ function runDoctor(argv, context = {}) {
     cpus: os.cpus().length,
     python_available: Boolean(pythonInfo),
     python_version: pythonInfo ? pythonInfo.version : null,
-    native_js_commands: ['lint', 'fix', 'doctor', 'version', 'help'],
+    native_js_commands: ['lint', 'fix', 'doctor', 'update', 'version', 'help'],
     guidance: pythonInfo
       ? 'Full Python + Native-JS hybrid runtime ready.'
-      : 'Running in Zero-Python Native Node.js mode (lint, fix, doctor, version, help ready). Install Python 3.10+ for mutation testing, MCP/LSP servers, and 11-gate Hub verification.'
+      : 'Running in Zero-Python Native Node.js mode (lint, fix, doctor, update, version, help ready). Install Python 3.10+ for mutation testing, MCP/LSP servers, and 11-gate Hub verification.'
   };
   if (isJson) {
     console.log(JSON.stringify(report, null, 2));
@@ -1414,6 +1415,109 @@ function runDoctor(argv, context = {}) {
     console.log(`  Guidance  : ${report.guidance}`);
   }
   return 0;
+}
+
+function parseSemverKey(verStr) {
+  const clean = String(verStr || '').trim().replace(/^v/i, '');
+  const dashIdx = clean.indexOf('-');
+  const corePart = (dashIdx === -1 ? clean : clean.slice(0, dashIdx)).split('+')[0];
+  const prePart = dashIdx === -1 ? '' : clean.slice(dashIdx + 1).split('+')[0];
+  const nums = corePart.split('.').map((p) => {
+    const m = String(p).trim().match(/^\d+/);
+    return m ? parseInt(m[0], 10) : 0;
+  });
+  while (nums.length < 3) nums.push(0);
+  return { major: nums[0], minor: nums[1], patch: nums[2], stable: prePart ? 0 : 1, pre: prePart };
+}
+
+function compareSemver(a, b) {
+  const ka = parseSemverKey(a);
+  const kb = parseSemverKey(b);
+  for (const field of ['major', 'minor', 'patch', 'stable']) {
+    if (ka[field] !== kb[field]) return ka[field] > kb[field] ? 1 : -1;
+  }
+  if (ka.pre === kb.pre) return 0;
+  return ka.pre > kb.pre ? 1 : -1;
+}
+
+function runUpdate(argv = [], context = {}) {
+  const isCheck = argv.includes('--check');
+  const isJson = argv.includes('--json') || argv.includes('--format=json');
+  const isOffline = ['1', 'true', 'TRUE'].includes(process.env.AGENT_QA_OFFLINE) ||
+    ['1', 'true', 'TRUE'].includes(process.env.SYNAPSE_OFFLINE);
+  const { version: currentVersion } = getHubVersion();
+  const runExec = typeof context.execFileSync === 'function' ? context.execFileSync : execFileSync;
+
+  if (isCheck) {
+    let remoteVersion = null;
+    let errorMsg = null;
+    if (!isOffline) {
+      try {
+        const out = runExec('npm', ['view', '@teevee98/synapse-hub', 'version'], {
+          encoding: 'utf-8',
+          timeout: 5000,
+          stdio: ['ignore', 'pipe', 'pipe']
+        });
+        const trimmed = String(out || '').trim();
+        if (trimmed) remoteVersion = trimmed;
+      } catch (err) {
+        errorMsg = err && err.message ? err.message : String(err);
+      }
+    }
+    const updateAvailable = Boolean(remoteVersion && compareSemver(remoteVersion, currentVersion) > 0);
+    const payload = {
+      engine: 'native-js',
+      current_version: currentVersion,
+      latest_version: remoteVersion,
+      update_available: updateAvailable,
+      offline: isOffline,
+      error: errorMsg
+    };
+    if (isJson) {
+      console.log(JSON.stringify(payload, null, 2));
+    } else {
+      console.log(`Current Hub Version : v${currentVersion}`);
+      console.log(`Latest Upstream     : ${remoteVersion ? `v${remoteVersion}` : (isOffline ? 'Offline (skipped)' : 'Unknown')}`);
+      if (updateAvailable) {
+        console.log(`Update available! Run 'npm install -g @teevee98/synapse-hub@latest' or 'agent-qa update'.`);
+      } else {
+        console.log('Synapse-Hub is up to date.');
+      }
+    }
+    return updateAvailable ? 1 : 0;
+  }
+
+  if (isOffline) {
+    const msg = 'Cannot upgrade @teevee98/synapse-hub while offline mode is active.';
+    if (isJson) {
+      console.log(JSON.stringify({ status: 'ERROR', engine: 'native-js', error: msg }, null, 2));
+    } else {
+      console.error(msg);
+    }
+    return 1;
+  }
+
+  try {
+    runExec('npm', ['install', '-g', '@teevee98/synapse-hub@latest'], {
+      encoding: 'utf-8',
+      timeout: 90000,
+      stdio: isJson ? ['ignore', 'pipe', 'pipe'] : 'inherit'
+    });
+    if (isJson) {
+      console.log(JSON.stringify({ status: 'UPDATED', engine: 'native-js', package: '@teevee98/synapse-hub@latest' }, null, 2));
+    } else {
+      console.log('Synapse-Hub NPM package updated to @latest.');
+    }
+    return 0;
+  } catch (err) {
+    const errText = err && err.message ? err.message : String(err);
+    if (isJson) {
+      console.log(JSON.stringify({ status: 'FAILED', engine: 'native-js', error: errText }, null, 2));
+    } else {
+      console.error(`Failed to update @teevee98/synapse-hub via npm: ${errText}`);
+    }
+    return 1;
+  }
 }
 
 function runVersion() {
@@ -1435,6 +1539,7 @@ function runHelp() {
   console.log('  lint [target] [--json|--sarif] [--fix] [--dry-run]   Static QA defect & Clean POM linter');
   console.log('  fix [target] [--dry-run]                             Auto-fix hard sleeps, unawaited expects & empty catches');
   console.log('  doctor [--json]                                      Environment & runtime diagnostics');
+  console.log('  update [--check] [--json]                            Check or upgrade @teevee98/synapse-hub via npm');
   console.log('  version                                              Display hub version & MIT attribution');
   console.log('  help                                                 Show this help summary');
   console.log('');
@@ -1451,6 +1556,8 @@ function dispatchNative(subcommand, args = [], context = {}) {
       return runLint(args, true);
     case 'doctor':
       return runDoctor(args, context);
+    case 'update':
+      return runUpdate(args, context);
     case 'version':
     case '-v':
     case '--version':
@@ -1482,6 +1589,8 @@ if (require.main === module) {
     formatSarif,
     runLint,
     runDoctor,
+    runUpdate,
+    compareSemver,
     runVersion,
     runHelp,
     dispatchNative

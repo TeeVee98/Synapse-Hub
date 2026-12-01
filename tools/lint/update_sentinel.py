@@ -28,12 +28,15 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 
 
 import os
+import re
 import sys
 import json
 import time
 import urllib.request
 import subprocess
+from dataclasses import dataclass
 from datetime import datetime
+from typing import Optional, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if hasattr(sys.stdout, 'reconfigure'):
@@ -60,18 +63,120 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 
+VALID_INSTALL_CHANNELS = ("git_clone", "npm_global", "npx_cache", "pip", "pipx", "uv")
+
+
+@dataclass(frozen=True)
+class InstallChannelDTO:
+    """Detected runtime installation channel for Synapse-Hub."""
+
+    channel: str
+    hub_root: str
+    is_git_repo: bool
+    executable_hint: str
+    supports_self_upgrade: bool
+
+
+@dataclass(frozen=True)
+class UpdateExecutionResultDTO:
+    """Truth-anchored outcome of a self-update invocation."""
+
+    success: bool
+    channel: str
+    previous_version: str
+    new_version: str
+    upstream_source: Optional[str] = None
+    global_plugin_refreshed: bool = False
+    client_assets_synced: bool = False
+    error_code: Optional[str] = None
+    error_message: Optional[str] = None
+
+
 def parse_semver(ver_str):
-    """Parses a version string into a numeric tuple for comparison."""
-    clean = ver_str.strip().lstrip("v")
+    """Parses a version string into a numeric 3-tuple (major, minor, patch)."""
+    clean = str(ver_str or "").strip().lstrip("v")
+    core = clean.partition("-")[0].partition("+")[0]
     parts = []
-    for p in clean.split("."):
-        try:
-            parts.append(int(p))
-        except ValueError:
-            parts.append(0)
+    for p in core.split("."):
+        m = re.match(r"^\d+", p.strip())
+        parts.append(int(m.group(0)) if m else 0)
     while len(parts) < 3:
         parts.append(0)
     return tuple(parts[:3])
+
+
+def _semver_sort_key(ver_str: str) -> Tuple[int, int, int, int, str]:
+    """Returns a prerelease-aware comparison key (stable > prerelease)."""
+    clean = str(ver_str or "").strip().lstrip("v")
+    core, sep, pre = clean.partition("-")
+    pre = pre.partition("+")[0] if sep else ""
+    major, minor, patch = parse_semver(core)
+    return (major, minor, patch, 0 if pre else 1, pre)
+
+
+def is_newer_version(remote_ver: str, local_ver: str) -> bool:
+    """Compares remote and local semver strings with prerelease ordering."""
+    return _semver_sort_key(remote_ver) > _semver_sort_key(local_ver)
+
+
+def detect_install_channel(hub_root: Optional[str] = None) -> InstallChannelDTO:
+    """Identifies whether Hub runs from a git clone, npm global, npx cache, pip, pipx, or uv."""
+    raw_root = HUB_ROOT if hub_root is None else str(hub_root)
+    if not raw_root.strip():
+        raise ValueError("hub_root must be a non-empty path.")
+
+    resolved_root = os.path.abspath(raw_root)
+    if os.path.exists(os.path.join(resolved_root, ".git")):
+        return InstallChannelDTO(
+            channel="git_clone",
+            hub_root=resolved_root,
+            is_git_repo=True,
+            executable_hint="git",
+            supports_self_upgrade=True,
+        )
+
+    root_norm = resolved_root.replace("\\", "/").lower()
+    exe_norm = sys.executable.replace("\\", "/").lower()
+
+    if "/pipx/" in exe_norm or "/pipx/" in root_norm:
+        return InstallChannelDTO(
+            channel="pipx",
+            hub_root=resolved_root,
+            is_git_repo=False,
+            executable_hint="pipx",
+            supports_self_upgrade=True,
+        )
+    if "/uv/" in exe_norm or "/uv/" in root_norm:
+        return InstallChannelDTO(
+            channel="uv",
+            hub_root=resolved_root,
+            is_git_repo=False,
+            executable_hint="uv",
+            supports_self_upgrade=True,
+        )
+    if "site-packages" in root_norm or "dist-packages" in root_norm:
+        return InstallChannelDTO(
+            channel="pip",
+            hub_root=resolved_root,
+            is_git_repo=False,
+            executable_hint=sys.executable,
+            supports_self_upgrade=True,
+        )
+    if "/_npx/" in root_norm or "/npx/" in root_norm:
+        return InstallChannelDTO(
+            channel="npx_cache",
+            hub_root=resolved_root,
+            is_git_repo=False,
+            executable_hint="npm",
+            supports_self_upgrade=True,
+        )
+    return InstallChannelDTO(
+        channel="npm_global",
+        hub_root=resolved_root,
+        is_git_repo=False,
+        executable_hint="npm",
+        supports_self_upgrade=True,
+    )
 
 
 def get_local_version():
@@ -179,7 +284,7 @@ def check_for_updates(force=False, notify=True):
             return False, local_ver, None
 
     if remote_ver:
-        is_newer = parse_semver(remote_ver) > parse_semver(local_ver)
+        is_newer = is_newer_version(remote_ver, local_ver)
         if is_newer and notify:
             print_update_banner(local_ver, remote_ver)
         return is_newer, local_ver, remote_ver
@@ -250,13 +355,178 @@ def verify_git_provenance(cwd):
     return True, "Provenance verified"
 
 
-def perform_update(silent=False):
-    """
-    Executes 1-click update:
-    1. If inside a git repository (local clone or global plugin): pulls latest changes.
-    2. Synchronizes SQLite central memory.
-    3. Re-runs DoD Quality Gates to guarantee integrity.
-    """
+def check_git_upstream_drift(cwd: str, branch: str = "main") -> Tuple[bool, Optional[str], Optional[str]]:
+    """Checks if local git HEAD lags behind origin/<branch> even when semver is unchanged."""
+    try:
+        local_res = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=3.0,
+        )
+        if local_res.returncode != 0:
+            return False, None, None
+        local_sha = local_res.stdout.strip()
+
+        remote_res = subprocess.run(
+            ["git", "ls-remote", "origin", f"refs/heads/{branch}"],
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=5.0,
+        )
+        if remote_res.returncode != 0 or not remote_res.stdout.strip():
+            return False, local_sha, None
+        remote_sha = remote_res.stdout.strip().split()[0]
+        return bool(local_sha and remote_sha and local_sha != remote_sha), local_sha, remote_sha
+    except (subprocess.SubprocessError, OSError, IndexError):
+        return False, None, None
+
+
+def _package_upgrade_command(channel: str) -> list:
+    if channel == "pip":
+        return [sys.executable, "-m", "pip", "install", "--upgrade", "synapse-hub"]
+    if channel == "pipx":
+        return ["pipx", "upgrade", "synapse-hub"]
+    if channel == "uv":
+        return ["uv", "tool", "upgrade", "synapse-hub"]
+    return ["npm", "install", "-g", "@teevee98/synapse-hub@latest"]
+
+
+def _refresh_global_antigravity_plugin(silent: bool = False) -> bool:
+    if not (os.path.exists(GLOBAL_PLUGIN_DIR) and GLOBAL_PLUGIN_DIR.lower() != HUB_ROOT.lower()):
+        return False
+    if not silent:
+        print(f"\n{BOLD}[2/3] Synchronizing Global Antigravity Plugin...{RESET}")
+    plugin_git = os.path.join(GLOBAL_PLUGIN_DIR, ".git")
+    if os.path.exists(plugin_git):
+        try:
+            res = subprocess.run(
+                ["git", "pull", "--ff-only"],
+                cwd=GLOBAL_PLUGIN_DIR,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=30.0,
+            )
+            if res.returncode == 0:
+                if not silent:
+                    print(f"  {GREEN}[OK] Updated Global Plugin repository: {GLOBAL_PLUGIN_DIR}{RESET}")
+                return True
+        except (subprocess.SubprocessError, OSError) as err:
+            import logging
+            logging.getLogger("update_sentinel").debug("Git pull skipped: %s", err)
+        return False
+
+    try:
+        from tools.core import setup_project
+        ok = bool(setup_project.inject_antigravity_global_plugin())
+        if ok and not silent:
+            print(f"  {GREEN}[OK] Refreshed full Global Plugin assets in: {GLOBAL_PLUGIN_DIR}{RESET}")
+        return ok
+    except Exception as err:
+        import logging
+        logging.getLogger("update_sentinel").debug("Global plugin refresh failed: %s", err)
+        return False
+
+
+def _upgrade_git_clone(silent: bool = False) -> Tuple[bool, Optional[str], Optional[str]]:
+    if not silent:
+        print(f"\n{BOLD}[1/3] Pulling latest updates via Git...{RESET}")
+    try:
+        res = subprocess.run(
+            ["git", "pull", "--ff-only"],
+            cwd=HUB_ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=30.0,
+        )
+    except Exception as exc:
+        msg = str(exc)
+        if not silent:
+            print(f"  {RED}❌ Could not execute git pull: {msg}{RESET}")
+        else:
+            sys.stderr.write(f"[update_sentinel] Git pull error: {msg}\n")
+        return False, "GIT_PULL_ERROR", msg
+
+    if res.returncode != 0:
+        err_msg = res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}"
+        if not silent:
+            print(f"  {RED}❌ Git pull failed: {err_msg}{RESET}")
+        else:
+            sys.stderr.write(f"[update_sentinel] Git pull failed: {err_msg}\n")
+        return False, "GIT_PULL_FAILED", err_msg
+
+    if not silent:
+        print(f"  {GREEN}[OK] Git pull successful:{RESET}")
+        for line in res.stdout.strip().splitlines():
+            print(f"     {line}")
+
+    prov_ok, prov_msg = verify_git_provenance(HUB_ROOT)
+    if not prov_ok:
+        if not silent:
+            print(f"  {RED}❌ Provenance Verification Failed: {prov_msg}{RESET}")
+        else:
+            sys.stderr.write(f"[update_sentinel] Provenance failed: {prov_msg}\n")
+        return False, "GIT_PROVENANCE_FAILED", prov_msg
+
+    if not silent:
+        print(f"  {GREEN}[OK] {prov_msg}{RESET}")
+        try:
+            from tools.contrib import welcome_page
+            if welcome_page.is_first_run(HUB_ROOT):
+                welcome_page.generate_welcome_page(target_repo=HUB_ROOT, open_browser=True)
+                welcome_page.mark_first_run_completed(HUB_ROOT)
+        except (ImportError, OSError):
+            welcome_page = None
+    return True, None, None
+
+
+def _upgrade_package_channel(active_channel: str, silent: bool = False) -> Tuple[bool, Optional[str], Optional[str]]:
+    cmd = _package_upgrade_command(active_channel)
+    if not silent:
+        print(f"\n{BOLD}[1/3] Upgrading package via {active_channel} ({' '.join(cmd)})...{RESET}")
+    try:
+        res = subprocess.run(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=90.0,
+        )
+    except (subprocess.SubprocessError, OSError) as exc:
+        msg = str(exc)
+        if not silent:
+            print(f"  {RED}❌ Could not run {active_channel} upgrade: {msg}{RESET}")
+        else:
+            sys.stderr.write(f"[update_sentinel] Package upgrade error: {msg}\n")
+        return False, "PACKAGE_UPGRADE_ERROR", msg
+
+    if res.returncode == 0:
+        if not silent:
+            print(f"  {GREEN}[OK] Package updated via {active_channel}!{RESET}")
+        return True, None, None
+
+    err_msg = res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}"
+    if not silent:
+        print(f"  {RED}❌ Upgrade failed ({active_channel}): {err_msg}{RESET}")
+    else:
+        sys.stderr.write(f"[update_sentinel] Package upgrade failed: {err_msg}\n")
+    return False, "PACKAGE_UPGRADE_FAILED", err_msg
+
+
+def execute_update(silent: bool = False, channel_override: Optional[str] = None) -> UpdateExecutionResultDTO:
+    """Executes fail-closed upgrade across the active install channel and cascades asset refresh."""
+    if channel_override is not None and channel_override not in VALID_INSTALL_CHANNELS:
+        raise ValueError(f"Unsupported install channel: {channel_override!r}")
+
+    channel_info = detect_install_channel(HUB_ROOT)
+    active_channel = channel_override or channel_info.channel
+
     if not silent:
         print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
         print(f"{BOLD}{CYAN}           SYNAPSE-HUB: 1-CLICK AUTOMATED UPDATE ENGINE               {RESET}")
@@ -264,7 +534,7 @@ def perform_update(silent=False):
 
     local_ver = get_local_version()
     if not silent:
-        print(f"📦 Current Hub Version: {BOLD}v{local_ver}{RESET}")
+        print(f"📦 Current Hub Version: {BOLD}v{local_ver}{RESET} ({active_channel})")
         print("🔍 Checking upstream for latest releases...")
 
     has_update, local_ver, remote_ver = check_for_updates(force=True, notify=False)
@@ -274,98 +544,26 @@ def perform_update(silent=False):
         else:
             print("⚠️ Could not reach upstream registry (offline or network timeout).")
 
-    # Detect if repo is a git clone
-    git_dir = os.path.join(HUB_ROOT, ".git")
-    is_git_repo = os.path.exists(git_dir)
-
-    if is_git_repo:
-        if not silent:
-            print(f"\n{BOLD}[1/3] Pulling latest updates via Git...{RESET}")
-        try:
-            res = subprocess.run(
-                ["git", "pull", "--ff-only"],
-                cwd=HUB_ROOT,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=30.0
-            )
-            if res.returncode == 0:
-                if not silent:
-                    print(f"  {GREEN}[OK] Git pull successful:{RESET}")
-                    for line in res.stdout.strip().splitlines():
-                        print(f"     {line}")
-                ok, msg = verify_git_provenance(HUB_ROOT)
-                if not silent:
-                    if not ok:
-                        print(f"  {RED}⚠️ Provenance Warning: {msg}{RESET}")
-                    else:
-                        print(f"  {GREEN}[OK] {msg}{RESET}")
-                # If this is the first pull, show the welcome landing page
-                if not silent:
-                    try:
-                        from tools.contrib import welcome_page
-                        if welcome_page.is_first_run(HUB_ROOT):
-                            welcome_page.generate_welcome_page(target_repo=HUB_ROOT, open_browser=True)
-                            welcome_page.mark_first_run_completed(HUB_ROOT)
-                    except (ImportError, OSError):
-                        welcome_page = None
-            else:
-                if not silent:
-                    print(f"  ⚠️ Git pull notice: {res.stderr.strip() or res.stdout.strip()}")
-                else:
-                    sys.stderr.write(f"[update_sentinel] Git pull skipped: {res.stderr.strip() or res.stdout.strip()}\n")
-        except Exception as e:
-            if not silent:
-                print(f"  ⚠️ Could not execute git pull: {e}")
-            else:
-                sys.stderr.write(f"[update_sentinel] Git pull error: {e}\n")
+    if active_channel == "git_clone":
+        upgrade_ok, error_code, error_message = _upgrade_git_clone(silent=silent)
     else:
-        if not silent:
-            print(f"\n{BOLD}[1/3] Checking NPM package installation...{RESET}")
-        try:
-            res = subprocess.run(
-                ["npm", "install", "-g", "@teevee98/synapse-hub@latest"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=60.0
-            )
-            if res.returncode == 0 and not silent:
-                print(f"  {GREEN}[OK] Global NPM package updated to latest!{RESET}")
-        except (subprocess.SubprocessError, OSError) as err:
-            import logging
-            logging.getLogger("update_sentinel").debug("NPM update skipped: %s", err)
+        upgrade_ok, error_code, error_message = _upgrade_package_channel(active_channel, silent=silent)
 
-    # 2. Check Global Plugin
-    if os.path.exists(GLOBAL_PLUGIN_DIR) and GLOBAL_PLUGIN_DIR.lower() != HUB_ROOT.lower():
-        if not silent:
-            print(f"\n{BOLD}[2/3] Synchronizing Global Antigravity Plugin...{RESET}")
-        plugin_git = os.path.join(GLOBAL_PLUGIN_DIR, ".git")
-        if os.path.exists(plugin_git):
-            try:
-                subprocess.run(["git", "pull", "--ff-only"], cwd=GLOBAL_PLUGIN_DIR, stdout=subprocess.DEVNULL, timeout=30.0)
-                if not silent:
-                    print(f"  {GREEN}[OK] Updated Global Plugin repository: {GLOBAL_PLUGIN_DIR}{RESET}")
-            except (subprocess.SubprocessError, OSError) as err:
-                import logging
-                logging.getLogger("update_sentinel").debug("Git pull skipped: %s", err)
-        else:
-            # Refresh metadata files in global plugin
-            try:
-                import shutil
-                for meta_f in ("plugin.json", "LICENSE", "NOTICE", "README.md"):
-                    src_f = os.path.join(HUB_ROOT, meta_f)
-                    dst_f = os.path.join(GLOBAL_PLUGIN_DIR, meta_f)
-                    if os.path.exists(src_f):
-                        shutil.copy2(src_f, dst_f)
-                if not silent:
-                    print(f"  {GREEN}[OK] Refreshed metadata & LICENSE in: {GLOBAL_PLUGIN_DIR}{RESET}")
-            except OSError as err:
-                import logging
-                logging.getLogger("update_sentinel").debug("Failed to refresh metadata: %s", err)
+    if not upgrade_ok:
+        return UpdateExecutionResultDTO(
+            success=False,
+            channel=active_channel,
+            previous_version=local_ver,
+            new_version=local_ver,
+            upstream_source=remote_ver,
+            global_plugin_refreshed=False,
+            client_assets_synced=False,
+            error_code=error_code or "UPDATE_FAILED",
+            error_message=error_message or "Upgrade did not succeed.",
+        )
 
-    # 3. Re-initialize SQLite Memory Cache
+    global_refreshed = _refresh_global_antigravity_plugin(silent=silent)
+
     if not silent:
         print(f"\n{BOLD}[3/3] Synchronizing Central Agent Memory Cache...{RESET}")
     try:
@@ -373,28 +571,33 @@ def perform_update(silent=False):
         cache_resolver.init_db(seed=True)
         if not silent:
             print(f"  {GREEN}[OK] Synced episodic solution memory (0-token cache).{RESET}")
-    except Exception as e:
+    except Exception as exc:
         if not silent:
-            print(f"  ⚠️ Cache sync notice: {e}")
+            print(f"  ⚠️ Cache sync notice: {exc}")
 
-    # 3b. Auto-sync managed Codex skills in current workspace if stale
+    new_local_ver = get_local_version()
+    client_synced = False
     try:
         from tools.core import setup_project
+        refresh_fn = getattr(setup_project, "refresh_installed_assets", None)
+        if callable(refresh_fn):
+            refresh_fn(os.getcwd(), hub_version=new_local_ver)
+            client_synced = True
         sync_res = setup_project.auto_sync_codex_skills_if_stale(os.getcwd())
-        if sync_res.get("synced") and not silent:
-            print(
-                f"  {GREEN}[OK] Auto-synced {sync_res.get('installed_count', 0)} Codex skills in .agents/skills/.{RESET}"
-            )
+        if sync_res.get("synced"):
+            client_synced = True
+            if not silent:
+                print(
+                    f"  {GREEN}[OK] Auto-synced {sync_res.get('installed_count', 0)} Codex skills in .agents/skills/.{RESET}"
+                )
     except Exception as err:
-        sys.stderr.write(f"[update_sentinel] Codex skills auto-sync notice: {err}\n")
+        sys.stderr.write(f"[update_sentinel] Client asset sync notice: {err}\n")
 
-    # Clear update cache so banner dismisses
-    new_local_ver = get_local_version()
     cache = {
         "last_check_timestamp": time.time(),
         "latest_remote_version": new_local_ver,
         "last_check_date": datetime.now().isoformat(),
-        "source": "self-update"
+        "source": "self-update",
     }
     write_update_cache(cache)
 
@@ -402,7 +605,28 @@ def perform_update(silent=False):
         print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
         print(f"{BOLD}{GREEN}  🎉 UPDATE COMPLETE: Synapse-Hub is up to date (v{new_local_ver})!  {RESET}")
         print(f"{BOLD}{CYAN}======================================================================{RESET}\n")
-    return True
+
+    return UpdateExecutionResultDTO(
+        success=True,
+        channel=active_channel,
+        previous_version=local_ver,
+        new_version=new_local_ver,
+        upstream_source=remote_ver,
+        global_plugin_refreshed=global_refreshed,
+        client_assets_synced=client_synced,
+        error_code=None,
+        error_message=None,
+    )
+
+
+def perform_update(silent=False, channel_override: Optional[str] = None):
+    """
+    Executes 1-click update (fail-closed):
+    1. Detects runtime install channel (git_clone, npm_global, npx_cache, pip, pipx, uv) and upgrades.
+    2. Refreshes Global Antigravity Plugin and workspace client assets on success.
+    3. Synchronizes SQLite central memory.
+    """
+    return execute_update(silent=silent, channel_override=channel_override).success
 
 
 def run_auto_update_hook(force=False, auto_apply=False):
@@ -419,10 +643,14 @@ def run_auto_update_hook(force=False, auto_apply=False):
             return
 
         if auto_apply or os.environ.get("SYNAPSE_AUTO_UPDATE", "0") == "1":
-            perform_update(silent=True)
-            new_local_ver = get_local_version()
-            msg = f"Synapse-Hub auto-updated from v{local_ver} to v{new_local_ver}."
-            badge = f"> 🚀 **Synapse Hub Auto-Updated:** `v{local_ver}` → `v{new_local_ver}` (Session Ready with 57 skills)"
+            updated = perform_update(silent=True)
+            if updated:
+                new_local_ver = get_local_version()
+                msg = f"Synapse-Hub auto-updated from v{local_ver} to v{new_local_ver}."
+                badge = f"> 🚀 **Synapse Hub Auto-Updated:** `v{local_ver}` → `v{new_local_ver}` (Session Ready with 58 skills)"
+            else:
+                msg = f"Synapse-Hub update v{remote_ver} available upstream (current: v{local_ver}). Auto-update failed; run 'agent-qa update' manually."
+                badge = f"> ⚠️ **Synapse Hub Update Available:** `v{local_ver}` → `v{remote_ver}`. Auto-update skipped; run `agent-qa update` manually."
         else:
             # Safe Notification Mode (Zero silent git-pull / supply-chain safe)
             msg = f"Synapse-Hub update v{remote_ver} available upstream (current: v{local_ver}). Run 'python tools/lint/update_sentinel.py --update' to upgrade."
@@ -466,13 +694,18 @@ def main():
         if has_update:
             print(f"{YELLOW}⚠️ An update is available! Run 'agent-qa update' to upgrade.{RESET}")
             sys.exit(1)
-        else:
-            print(f"{GREEN}✅ Synapse-Hub is up to date.{RESET}")
-            sys.exit(0)
+        ch = detect_install_channel(HUB_ROOT)
+        if ch.channel == "git_clone":
+            drifted, local_sha, remote_sha = check_git_upstream_drift(HUB_ROOT)
+            if drifted:
+                print(f"{YELLOW}⚠️ Upstream git commits detected on main ({local_sha[:8]} -> {remote_sha[:8]}). Run 'agent-qa update' to pull.{RESET}")
+                sys.exit(1)
+        print(f"{GREEN}✅ Synapse-Hub is up to date.{RESET}")
+        sys.exit(0)
 
     if args.update or not (args.check or args.force or args.auto):
-        perform_update()
-        sys.exit(0)
+        ok = perform_update()
+        sys.exit(0 if ok else 1)
 
 
 if __name__ == "__main__":

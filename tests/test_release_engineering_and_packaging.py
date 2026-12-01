@@ -442,5 +442,54 @@ venv_site_packages = {repr(site_packages_hint)}
         self.assertIn("Enterprise Audit Report", published_text)
 
 
+class TestCheckVersionSyncMovedEntrypoints(unittest.TestCase):
+    """Focused 4-scenario regression tests for check_version_sync moved entrypoint auditing."""
+
+    def test_m3_check_version_sync_audits_moved_entrypoints_positive(self):
+        """Positive: extract_versions audits tools/core/cli.py, tools/mcp/*, and tools/contrib/ui_server.py."""
+        import tools.core.check_version_sync as cvs
+        versions = cvs.extract_versions(REPO_ROOT)
+        for expected_key in (
+            "tools/core/cli.py",
+            "tools/mcp/mcp_server.py",
+            "tools/mcp/mcp_excel_server.py",
+            "tools/mcp/mcp_docx_server.py",
+            "tools/contrib/ui_server.py",
+        ):
+            self.assertIn(expected_key, versions, f"Missing moved entrypoint in version sync: {expected_key}")
+            self.assertEqual(versions[expected_key], CURRENT_VERSION)
+
+    def test_m3_check_version_sync_detects_drift_in_moved_cli_negative(self):
+        """Negative: Version drift in tools/core/cli.py is caught by check_sync."""
+        import tools.core.check_version_sync as cvs
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "package.json").write_text(json.dumps({"version": "5.1.1"}), encoding="utf-8")
+            (Path(td) / "tools" / "core").mkdir(parents=True, exist_ok=True)
+            (Path(td) / "tools" / "core" / "cli.py").write_text('version = "0.0.1"\n', encoding="utf-8")
+            synced, versions, _ = cvs.check_sync(td)
+            self.assertFalse(synced)
+            self.assertEqual(versions.get("tools/core/cli.py"), "0.0.1")
+
+    def test_m3_check_version_sync_boundary_missing_and_empty(self):
+        """Boundary: Empty repo returns False without crash; legacy paths remain supported."""
+        import tools.core.check_version_sync as cvs
+        with tempfile.TemporaryDirectory() as td:
+            synced, versions, msg = cvs.check_sync(td)
+            self.assertFalse(synced)
+            self.assertEqual(versions, {})
+            self.assertTrue(msg)
+
+    def test_m3_check_version_sync_cli_resilience(self):
+        """Resilience: check_version_sync CLI exits 0 on synced repo."""
+        res = subprocess.run(
+            [sys.executable, os.path.join(REPO_ROOT, "tools", "core", "check_version_sync.py")],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("27 targets", res.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

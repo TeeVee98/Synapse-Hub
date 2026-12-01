@@ -148,8 +148,9 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
         with open(agents_manifest, "r", encoding="utf-8") as f:
             versions["agents_manifest.json"] = json.load(f).get("version", "")
 
-    # 6. tools/mcp_server.py
+    # 6. tools/mcp/mcp_server.py
     for candidate in (
+        os.path.join(repo_root, "tools", "mcp", "mcp_server.py"),
         os.path.join(repo_root, "tools", "cli", "tools", "mcp_server.py"),
         os.path.join(repo_root, "tools", "mcp_server.py"),
     ):
@@ -158,11 +159,12 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
                 content = f.read()
                 m = re.search(r'SERVER_VERSION\s*=\s*["\']([^"\']+)["\']', content)
                 if m:
-                    versions["tools/mcp_server.py"] = m.group(1)
+                    versions["tools/mcp/mcp_server.py"] = m.group(1)
             break
 
-    # 7. tools/cli.py
+    # 7. tools/core/cli.py
     for candidate in (
+        os.path.join(repo_root, "tools", "core", "cli.py"),
         os.path.join(repo_root, "tools", "cli", "tools", "cli.py"),
         os.path.join(repo_root, "tools", "cli.py"),
     ):
@@ -171,7 +173,7 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
                 content = f.read()
                 m = re.search(r'version\s*=\s*["\']([^"\']+)["\']', content)
                 if m:
-                    versions["tools/cli.py"] = m.group(1)
+                    versions["tools/core/cli.py"] = m.group(1)
             break
 
     # 8. tools/__init__.py
@@ -196,8 +198,9 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
             if m:
                 versions["synapse/__init__.py"] = m.group(1)
 
-    # 9. tools/mcp_excel_server.py & tools/mcp_docx_server.py
+    # 9. tools/mcp/mcp_excel_server.py & tools/mcp/mcp_docx_server.py
     for candidate in (
+        os.path.join(repo_root, "tools", "mcp", "mcp_excel_server.py"),
         os.path.join(repo_root, "tools", "cli", "tools", "mcp_excel_server.py"),
         os.path.join(repo_root, "tools", "mcp_excel_server.py"),
     ):
@@ -206,10 +209,11 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
                 content = f.read()
                 m = re.search(r'SERVER_VERSION\s*=\s*["\']([^"\']+)["\']', content)
                 if m:
-                    versions["tools/mcp_excel_server.py"] = m.group(1)
+                    versions["tools/mcp/mcp_excel_server.py"] = m.group(1)
             break
 
     for candidate in (
+        os.path.join(repo_root, "tools", "mcp", "mcp_docx_server.py"),
         os.path.join(repo_root, "tools", "cli", "tools", "mcp_docx_server.py"),
         os.path.join(repo_root, "tools", "mcp_docx_server.py"),
     ):
@@ -218,7 +222,7 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
                 content = f.read()
                 m = re.search(r'SERVER_VERSION\s*=\s*["\']([^"\']+)["\']', content)
                 if m:
-                    versions["tools/mcp_docx_server.py"] = m.group(1)
+                    versions["tools/mcp/mcp_docx_server.py"] = m.group(1)
             break
 
     # 9c. tools/report/sarif_exporter.py
@@ -296,14 +300,18 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
             if m:
                 versions["SECURITY.md"] = m.group(1)
 
-    # 14. tools/ui_server.py
-    ui_path = os.path.join(repo_root, "tools", "ui_server.py")
-    if os.path.exists(ui_path):
-        with open(ui_path, "r", encoding="utf-8") as f:
-            content = f.read()
-            m = re.search(r'"version":\s*["\']([^"\']+)["\']', content)
-            if m:
-                versions["tools/ui_server.py"] = m.group(1)
+    # 14. tools/contrib/ui_server.py
+    for candidate in (
+        os.path.join(repo_root, "tools", "contrib", "ui_server.py"),
+        os.path.join(repo_root, "tools", "ui_server.py"),
+    ):
+        if os.path.exists(candidate):
+            with open(candidate, "r", encoding="utf-8") as f:
+                content = f.read()
+                m = re.search(r'"version":\s*["\']([^"\']+)["\']', content)
+                if m:
+                    versions["tools/contrib/ui_server.py"] = m.group(1)
+            break
 
     # 15. docs/CLIENT_SUPPORT_MATRIX.md (Verified CLI package rows)
     matrix_path = os.path.join(repo_root, "docs", "CLIENT_SUPPORT_MATRIX.md")
@@ -320,11 +328,18 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
     return versions
 
 
-from skill_canonical_digest import (
-    TOTAL_REGISTERED_SKILLS,
-    validate_lockfile_integrity,
-    update_skills_lockfile,
-)
+try:
+    from tools.core.skill_canonical_digest import (
+        TOTAL_REGISTERED_SKILLS,
+        validate_lockfile_integrity,
+        update_skills_lockfile,
+    )
+except ImportError:
+    from skill_canonical_digest import (
+        TOTAL_REGISTERED_SKILLS,
+        validate_lockfile_integrity,
+        update_skills_lockfile,
+    )
 
 
 def check_docs_as_code(repo_root: str) -> Tuple[bool, List[str]]:

@@ -130,6 +130,83 @@ class TestCLIContracts(unittest.TestCase):
             spec = importlib.util.find_spec(mod_name)
             self.assertIsNotNone(spec, f"Canonical module '{mod_name}' for '{cmd_key}' cannot be resolved")
 
+    def test_m4_native_js_update_routing_positive(self):
+        """Positive: NATIVE_JS_SUBCOMMANDS includes 'update' alongside lint/fix/doctor/version/help."""
+        import shutil
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node runtime unavailable")
+        js_path = os.path.join(PROJECT_ROOT, "bin", "agent-qa.js")
+        proc = subprocess.run(
+            [node_bin, "-e", f"const m = require({json.dumps(js_path)}); console.log(JSON.stringify([...m.NATIVE_JS_SUBCOMMANDS]));"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        native_cmds = set(json.loads(proc.stdout.strip()))
+        self.assertIn("update", native_cmds)
+        self.assertIn("lint", native_cmds)
+
+    def test_m4_native_js_rejects_python_only_and_bad_flags_negative(self):
+        """Negative: native-js engine rejects Python-only commands and unauthorized --py pass-through."""
+        import shutil
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node runtime unavailable")
+        js_path = os.path.join(PROJECT_ROOT, "bin", "agent-qa.js")
+        bad = subprocess.run(
+            [node_bin, js_path, "--engine", "native-js", "mutate"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+        )
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("update", bad.stderr)
+
+    def test_m4_native_js_help_flag_boundary(self):
+        """Boundary: --engine native-js --help succeeds cleanly with exit code 0."""
+        import shutil
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node runtime unavailable")
+        js_path = os.path.join(PROJECT_ROOT, "bin", "agent-qa.js")
+        res = subprocess.run(
+            [node_bin, js_path, "--engine", "native-js", "--help"],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=10.0,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_m4_pythonless_update_routes_without_python_error_resilience(self):
+        """Resilience: Running 'agent-qa.js update' without Python does not emit 'Python 3.10+ is required'."""
+        import shutil
+        import tempfile
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("node runtime unavailable")
+        js_path = os.path.join(PROJECT_ROOT, "bin", "agent-qa.js")
+        with tempfile.TemporaryDirectory() as td:
+            link_path = os.path.join(td, "node.exe" if os.name == "nt" else "node")
+            try:
+                os.symlink(node_bin, link_path)
+            except OSError:
+                shutil.copy2(node_bin, link_path)
+            env = dict(os.environ, PATH=td)
+            res = subprocess.run(
+                [link_path, js_path, "update", "--check"],
+                cwd=PROJECT_ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=10.0,
+            )
+            self.assertNotIn("Python 3.10+ is required", res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
