@@ -43,7 +43,6 @@ import time
 import urllib.request
 import subprocess
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Optional, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
