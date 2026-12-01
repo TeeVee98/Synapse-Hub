@@ -1105,7 +1105,7 @@ def _handle_synapse_update_status(arguments: Dict[str, Any]) -> str:
         status = update_sentinel.read_status(HUB_ROOT)
     except (OSError, ValueError) as exc:
         logger.debug("Failed to read release status: %s", exc)
-        payload = {
+        err_payload: Dict[str, Any] = {
             "owner": str(Path(HUB_ROOT).resolve()),
             "local_version": SERVER_VERSION,
             "observed_version": None,
@@ -1116,7 +1116,7 @@ def _handle_synapse_update_status(arguments: Dict[str, Any]) -> str:
             "channel": channel_info.channel,
             "refresh_scheduled": False,
         }
-        return json.dumps(payload, indent=2)
+        return json.dumps(err_payload, indent=2)
 
     if do_refresh:
         try:
@@ -1125,7 +1125,7 @@ def _handle_synapse_update_status(arguments: Dict[str, Any]) -> str:
             logger.debug("Failed to schedule background refresh: %s", exc)
             refresh_scheduled = False
 
-    payload = {
+    payload: Dict[str, Any] = {
         "owner": status.owner,
         "local_version": status.local_version,
         "observed_version": status.observed_version,

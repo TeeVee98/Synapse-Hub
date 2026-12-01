@@ -1043,12 +1043,16 @@ def main():
     args, unknown = parser.parse_known_args()
     if args.subcommand == "update" and (unknown or sum((args.status, args.auto, args.check)) > 1):
         parser.error("Choose one supported update action")
+    machine_output = any(flag in ("--json", "--sarif", "--format") or flag.startswith("--format=")
+                         for flag in sys.argv[1:])
+    protocol_commands = {"mcp", "mcp-serve", "mcp-excel", "mcp-docx", "lsp"}
     if getattr(args, "offline", False):
         os.environ["AGENT_QA_OFFLINE"] = "1"
+        offline_stream = sys.stderr if (machine_output or args.subcommand in protocol_commands) else sys.stdout
         if active_lang == "vi":
-            print("🔒 [CHẾ ĐỘ OFFLINE] Chế độ cục bộ 100% không mạng. Sử dụng AST & Heuristics nội bộ.", file=sys.stderr)
+            print("🔒 [CHẾ ĐỘ OFFLINE] Chế độ cục bộ 100% không mạng. Sử dụng AST & Heuristics nội bộ.", file=offline_stream)
         else:
-            print("🔒 [OFFLINE MODE] Air-Gapped Deterministic Mode Active. 100% Local AST & Heuristics (Zero External API calls).", file=sys.stderr)
+            print("🔒 [OFFLINE MODE] Air-Gapped Deterministic Mode Active. 100% Local AST & Heuristics (Zero External API calls).", file=offline_stream)
     if getattr(args, "show_all", False) or "--all" in sys.argv or "-a" in sys.argv:
         parser.print_help()
         print(f"\n💡 {t('tip_welcome', lang=parser.lang)}")
@@ -1073,9 +1077,6 @@ def main():
     from author_integrity import assert_integrity_or_raise
     assert_integrity_or_raise()
 
-    machine_output = any(flag in ("--json", "--sarif", "--format") or flag.startswith("--format=")
-                         for flag in sys.argv[1:])
-    protocol_commands = {"mcp", "mcp-serve", "mcp-excel", "mcp-docx", "lsp"}
     if getattr(args, "quiet", False):
         os.environ["SYNAPSE_QUIET"] = "1"
     elif args.subcommand not in protocol_commands | {"update", "version", "help"} and not machine_output:
