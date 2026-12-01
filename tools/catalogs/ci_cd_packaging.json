@@ -22,7 +22,10 @@
         "GitHub Release",
         "NPM publication"
       ],
-      "description": "Autonomous 1-click 5-step release pipeline for Synapse Hub."
+      "description": "Autonomous 1-click 5-step release pipeline for Synapse Hub.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "ci_cd_packaging",
+      "superseded_by": null
     },
     {
       "file": "tools/core/package_release.py",
@@ -40,7 +43,10 @@
         "dist/synapse-hub-vX.Y.Z.zip",
         "dist/*-checksums.sha256"
       ],
-      "description": "Enterprise release packager preserving .github/workflows and generating SHA-256 provenance."
+      "description": "Enterprise release packager preserving .github/workflows and generating SHA-256 provenance.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "ci_cd_packaging",
+      "superseded_by": null
     }
   ]
 }

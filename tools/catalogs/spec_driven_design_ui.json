@@ -17,7 +17,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/design/break_ui_generator.py — Edge-Case UI Stress Testing Data Generator"
+      "description": "tools/design/break_ui_generator.py — Edge-Case UI Stress Testing Data Generator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "spec_driven_design_ui",
+      "superseded_by": null
     },
     {
       "file": "tools/design/mechanical_ui_gate.py",
@@ -32,7 +35,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/design/mechanical_ui_gate.py — Headless Chrome Mechanical Layout & Contrast Gate"
+      "description": "tools/design/mechanical_ui_gate.py — Headless Chrome Mechanical Layout & Contrast Gate",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "spec_driven_design_ui",
+      "superseded_by": null
     },
     {
       "file": "tools/design/smart_visual_masker.py",
@@ -50,7 +56,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Smart Visual Masker & Anti-Flake Visual Engine"
+      "description": "Smart Visual Masker & Anti-Flake Visual Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "spec_driven_design_ui",
+      "superseded_by": null
     },
     {
       "file": "tools/design/visual_diff_canvas.py",
@@ -66,7 +75,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Canvas Visual Diff & Regression Checker"
+      "description": "Enterprise Canvas Visual Diff & Regression Checker",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "spec_driven_design_ui",
+      "superseded_by": null
     }
   ]
 }

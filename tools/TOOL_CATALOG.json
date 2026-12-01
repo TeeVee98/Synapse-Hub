@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "updated_at": "2026-11-26T14:57:18.681594+00:00",
+  "updated_at": "2026-12-01T15:54:23.582862+00:00",
   "total_tools": 166,
   "stable_count": 164,
   "experimental_count": 2,
@@ -18,7 +18,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/api/_openapi_parser.py — Shared OpenAPI & Swagger Specification Parser"
+      "description": "tools/api/_openapi_parser.py — Shared OpenAPI & Swagger Specification Parser",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/core/adapters.py",
@@ -33,7 +36,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/adapters.py — Unified Memory Bus Bridges & Adapters"
+      "description": "tools/core/adapters.py — Unified Memory Bus Bridges & Adapters",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/agent_canary.py",
@@ -49,7 +55,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "ENTERPRISE AUTONOMOUS AGENT Canary & Mutation Testing Arena"
+      "description": "ENTERPRISE AUTONOMOUS AGENT Canary & Mutation Testing Arena",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "quality_gates_linters",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/agentless_patcher.py",
@@ -71,7 +80,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Agentless 3-Stage Deterministic Patcher (OpenAutoCoder Agentless Pattern)"
+      "description": "Agentless 3-Stage Deterministic Patcher (OpenAutoCoder Agentless Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/ai_eval_sentinel.py",
@@ -94,7 +106,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/lint/ai_eval_sentinel.py — Enterprise RAG & LLM Evaluation Sentinel (NIST AI RMF & ISO 42001)"
+      "description": "tools/lint/ai_eval_sentinel.py — Enterprise RAG & LLM Evaluation Sentinel (NIST AI RMF & ISO 42001)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "quality_gates_linters",
+      "superseded_by": null
     },
     {
       "file": "tools/core/analyze_project.py",
@@ -112,7 +127,10 @@
         "reports/PROJECT_HEALTH_REPORT.md",
         "AST repo map"
       ],
-      "description": "Comprehensive health audit analyzing environment, POM structure, and Quality Gates."
+      "description": "Comprehensive health audit analyzing environment, POM structure, and Quality Gates.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "quality_gates",
+      "superseded_by": null
     },
     {
       "file": "tools/api/api_drift_sentinel.py",
@@ -129,7 +147,10 @@
       "outputs": [
         "Schema drift analysis report"
       ],
-      "description": "Detects contract drift and breaking schema mutations against OpenAPI specifications."
+      "description": "Detects contract drift and breaking schema mutations against OpenAPI specifications.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/api/api_fuzzer.py",
@@ -153,7 +174,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Autonomous API Fuzzing & Chaos Breaker"
+      "description": "Enterprise Autonomous API Fuzzing & Chaos Breaker",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/assertion_optimizer.py",
@@ -173,7 +197,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/heal/assertion_optimizer.py — Unified Assertion Optimization & Tuning Suite"
+      "description": "tools/heal/assertion_optimizer.py — Unified Assertion Optimization & Tuning Suite",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/ast_assertion_optimizer.py",
@@ -191,7 +218,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "AST-Directed Assertion Optimizer (Syntactic Mutation Feedback Loop)"
+      "description": "AST-Directed Assertion Optimizer (Syntactic Mutation Feedback Loop)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/context/ast_cache.py",
@@ -207,7 +237,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/context/ast_cache.py — AST Dataflow Pre-Validation Cache (Boost B3)"
+      "description": "tools/context/ast_cache.py — AST Dataflow Pre-Validation Cache (Boost B3)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "context_ast_intelligence",
+      "superseded_by": null
     },
     {
       "file": "tools/security/asvs_auditor.py",
@@ -227,7 +260,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/security/asvs_auditor.py — OWASP Application Security Verification Standard (ASVS 4.0.3) Engine"
+      "description": "tools/security/asvs_auditor.py — OWASP Application Security Verification Standard (ASVS 4.0.3) Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/core/author_integrity.py",
@@ -242,7 +278,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/author_integrity.py — Author Attribution & Repository Provenance Guard"
+      "description": "tools/core/author_integrity.py — Author Attribution & Repository Provenance Guard",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/auto_heal.py",
@@ -260,7 +299,10 @@
         "Patched Page Class locator",
         "Healing ledger record"
       ],
-      "description": "Closed-loop locator self-healing engine matching broken selectors against DOM/AOM."
+      "description": "Closed-loop locator self-healing engine matching broken selectors against DOM/AOM.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/auto_heal_reflexion.py",
@@ -280,7 +322,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Multi-Trial Episodic Reflexion Loop for Autonomous Healing (Noah Shinn / Reflexion Pattern)"
+      "description": "Multi-Trial Episodic Reflexion Loop for Autonomous Healing (Noah Shinn / Reflexion Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/autogen_qa_broker.py",
@@ -308,7 +353,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Asynchronous Actor QA Message Broker (Microsoft AutoGen v0.4+ Pattern)"
+      "description": "Asynchronous Actor QA Message Broker (Microsoft AutoGen v0.4+ Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/benchmark_perf_runner.py",
@@ -323,12 +371,16 @@
         "--output-dir",
         "--sla-p95",
         "--sla-p99",
+        "--http-url",
         "--json"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/benchmark_perf_runner.py — Synthetic Local Performance Benchmark Runner"
+      "description": "tools/perf/benchmark_perf_runner.py — Synthetic Local Performance Benchmark Runner",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/context/benchmark_swarm_context.py",
@@ -345,7 +397,10 @@
         "benchmarks/CONTEXT_TOKEN_BENCHMARK.md",
         "reports/context_benchmark.json"
       ],
-      "description": "Empirical context token reduction benchmark harness proving >= 40% savings."
+      "description": "Empirical context token reduction benchmark harness proving >= 40% savings.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "benchmarking",
+      "superseded_by": null
     },
     {
       "file": "tools/core/bm25_retriever.py",
@@ -364,7 +419,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/bm25_retriever.py — Zero-Dependency Pure Python BM25 Knowledge Retriever"
+      "description": "tools/core/bm25_retriever.py — Zero-Dependency Pure Python BM25 Knowledge Retriever",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/design/break_ui_generator.py",
@@ -381,7 +439,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/design/break_ui_generator.py — Edge-Case UI Stress Testing Data Generator"
+      "description": "tools/design/break_ui_generator.py — Edge-Case UI Stress Testing Data Generator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "spec_driven_design_ui",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/browsergym_eval.py",
@@ -394,6 +455,8 @@
         "--tasks",
         "--headless",
         "--live-browser",
+        "--base-url",
+        "--db-path",
         "--timeout-sec",
         "--report-out",
         "--page-class",
@@ -402,7 +465,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "BrowserGym Web Agent Benchmark Harness (BrowserGym / WebArena Pattern)"
+      "description": "BrowserGym Web Agent Benchmark Harness (BrowserGym / WebArena Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/report/bug_reporter.py",
@@ -423,7 +489,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Auto-Bug Reporter & Root Cause Analysis (RCA) Ticket Generator"
+      "description": "Auto-Bug Reporter & Root Cause Analysis (RCA) Ticket Generator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
     },
     {
       "file": "tools/core/bump_version.py",
@@ -442,7 +511,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/bump_version.py — Atomic Universal Version Bumper for Synapse Hub"
+      "description": "tools/core/bump_version.py — Atomic Universal Version Bumper for Synapse Hub",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/cache_resolver.py",
@@ -482,7 +554,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Universal Local Semantic Memory Cache & Self-Healing Resolver"
+      "description": "Universal Local Semantic Memory Cache & Self-Healing Resolver",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/chaos_resilience_probe.py",
@@ -506,7 +581,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/chaos_resilience_probe.py — Enterprise Chaos Engineering & Reliability Sentinel"
+      "description": "tools/perf/chaos_resilience_probe.py — Enterprise Chaos Engineering & Reliability Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/core/check_env.py",
@@ -523,7 +601,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Automation - Environment & Onboarding Diagnostic Tool"
+      "description": "Enterprise Automation - Environment & Onboarding Diagnostic Tool",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/check_version_sync.py",
@@ -540,7 +621,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/check_version_sync.py — Version Synchronization Sentinel for Synapse Hub"
+      "description": "tools/core/check_version_sync.py — Version Synchronization Sentinel for Synapse Hub",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/ci_healing_hook.py",
@@ -560,7 +644,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "CI/CD Silent Self-Healing Pipeline Hook"
+      "description": "CI/CD Silent Self-Healing Pipeline Hook",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/core/circuit_breaker.py",
@@ -578,7 +665,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Synapse Hub — In-Flight Token Circuit Breaker & Model Cascade Engine"
+      "description": "Synapse Hub — In-Flight Token Circuit Breaker & Model Cascade Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/cldr_l10n_verifier.py",
@@ -599,7 +689,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/cldr_l10n_verifier.py — Enterprise Unicode CLDR & L10n/I18n Verification Engine"
+      "description": "tools/contrib/cldr_l10n_verifier.py — Enterprise Unicode CLDR & L10n/I18n Verification Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/core/cli.py",
@@ -614,12 +707,17 @@
         "--offline",
         "--offline-deterministic",
         "--quiet",
-        "--lang"
+        "--lang",
+        "--status",
+        "--json"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Agent-QA CLI Entrypoint"
+      "description": "Enterprise Agent-QA CLI Entrypoint",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/cli_runtime.py",
@@ -634,7 +732,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Shared CLI Runtime Utilities for Synapse-Hub Tools"
+      "description": "Shared CLI Runtime Utilities for Synapse-Hub Tools",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/codemod_tool_imports.py",
@@ -649,7 +750,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/codemod_tool_imports.py"
+      "description": "tools/core/codemod_tool_imports.py",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/config_decoupler.py",
@@ -666,7 +770,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Environment & Secret Decoupling Engine"
+      "description": "Environment & Secret Decoupling Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/context/context_slicer.py",
@@ -682,7 +789,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/context/context_slicer.py — Tier 3 AST-Aware Micro-Context & Skeleton Slicer"
+      "description": "tools/context/context_slicer.py — Tier 3 AST-Aware Micro-Context & Skeleton Slicer",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "context_ast_intelligence",
+      "superseded_by": null
     },
     {
       "file": "tools/api/contract_validator.py",
@@ -697,7 +807,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Swarm Data Contract Validator (Single Front-Door Integrity Guard)"
+      "description": "Swarm Data Contract Validator (Single Front-Door Integrity Guard)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/core/count_tokens.py",
@@ -725,13 +838,18 @@
         "--json",
         "--otel",
         "--opentelemetry",
+        "--ledger",
+        "--release-window",
         "--telemetry-summary",
         "--file"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Cross-Platform Token & Cost Auditor (Synapse-Hub)"
+      "description": "Cross-Platform Token & Cost Auditor (Synapse-Hub)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/report/coverage_reporter.py",
@@ -753,7 +871,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/report/coverage_reporter.py — Standardized Coverage Metrics & Roadmap Evaluator"
+      "description": "tools/report/coverage_reporter.py — Standardized Coverage Metrics & Roadmap Evaluator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
     },
     {
       "file": "tools/security/cvss_calculator.py",
@@ -772,7 +893,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/security/cvss_calculator.py — Enterprise Common Vulnerability Scoring System Engine"
+      "description": "tools/security/cvss_calculator.py — Enterprise Common Vulnerability Scoring System Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/dashboard_generator.py",
@@ -790,7 +914,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/dashboard_generator.py — Standalone One-Page Enterprise QA HTML Dashboard"
+      "description": "tools/contrib/dashboard_generator.py — Standalone One-Page Enterprise QA HTML Dashboard",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/core/db_sandbox.py",
@@ -808,7 +935,10 @@
         "Database snapshots",
         "Purge audit logs"
       ],
-      "description": "Database state isolation sentinel with granular consent-governed snapshot and purge capabilities."
+      "description": "Database state isolation sentinel with granular consent-governed snapshot and purge capabilities.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "sandboxing_isolation",
+      "superseded_by": null
     },
     {
       "file": "tools/core/debt_harvester.py",
@@ -820,12 +950,17 @@
       "inputs": [
         "--keyword",
         "--output",
+        "--format",
+        "--max-items",
         "--json"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/debt_harvester.py — Technical Debt & Shortcut Harvester"
+      "description": "tools/core/debt_harvester.py — Technical Debt & Shortcut Harvester",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/diagram_architect.py",
@@ -841,7 +976,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/diagram_architect.py — Standalone Self-Contained SVG & HTML Diagram Builder"
+      "description": "tools/contrib/diagram_architect.py — Standalone Self-Contained SVG & HTML Diagram Builder",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/core/distill_log.py",
@@ -861,7 +999,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/distill_log.py — Enterprise Multi-Framework Log Distiller (Token & Failure Sentinel)"
+      "description": "tools/core/distill_log.py — Enterprise Multi-Framework Log Distiller (Token & Failure Sentinel)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/distill_skill.py",
@@ -876,7 +1017,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/distill_skill.py — Dual-Skill Distillation Engine"
+      "description": "tools/core/distill_skill.py — Dual-Skill Distillation Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/dspy_qa_signatures.py",
@@ -891,7 +1035,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Deprecated compatibility shim."
+      "description": "Deprecated compatibility shim.",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/api/e2e_flow_prober.py",
@@ -908,7 +1055,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise E2E Flow Prober & XPath Crawler Dispatcher (Cross-Platform)"
+      "description": "Enterprise E2E Flow Prober & XPath Crawler Dispatcher (Cross-Platform)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/etl_data_reconciler.py",
@@ -930,7 +1080,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/etl_data_reconciler.py — Enterprise Data Quality & ETL Reconciliation Engine"
+      "description": "tools/contrib/etl_data_reconciler.py — Enterprise Data Quality & ETL Reconciliation Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/export_postman_collection.py",
@@ -946,7 +1099,10 @@
       "outputs": [
         "Postman Collection v2.1.0 (.json)"
       ],
-      "description": "Exports API test matrices into runnable Postman Collections with pre-request scripts."
+      "description": "Exports API test matrices into runnable Postman Collections with pre-request scripts.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/core/file_lock.py",
@@ -961,7 +1117,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Cross-Platform Advisory File Locking (tools.core.file_lock)"
+      "description": "Cross-Platform Advisory File Locking (tools.core.file_lock)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/flaky_detector.py",
@@ -985,7 +1144,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Flaky Test Detector & Quarantine Sentinel"
+      "description": "Enterprise Flaky Test Detector & Quarantine Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "quality_gates_linters",
+      "superseded_by": null
     },
     {
       "file": "tools/core/fsm_enforcer.py",
@@ -1004,7 +1166,10 @@
         ".agent_memory/fsm_session.json",
         "Cryptographic HMAC proof tokens"
       ],
-      "description": "5-Stage QA Multi-Agent Finite State Machine enforcer with cryptographic proof tokens."
+      "description": "5-Stage QA Multi-Agent Finite State Machine enforcer with cryptographic proof tokens.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/core/fsm_middleware.py",
@@ -1022,7 +1187,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Runtime FSM Interceptor & Tool Proxy Middleware"
+      "description": "Runtime FSM Interceptor & Tool Proxy Middleware",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/api/fuzz_payloads.py",
@@ -1040,7 +1208,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Edge-Case Fuzzing & Input Sanitization Payload Catalog"
+      "description": "Enterprise Edge-Case Fuzzing & Input Sanitization Payload Catalog",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/report/generate_allure_report.py",
@@ -1058,7 +1229,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Allure HTML Report Generator (Cross-Platform)"
+      "description": "Enterprise Allure HTML Report Generator (Cross-Platform)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
     },
     {
       "file": "tools/api/generate_api_matrix.py",
@@ -1075,7 +1249,10 @@
       "outputs": [
         "E2E API test matrix (.md / .json)"
       ],
-      "description": "Converts OpenAPI/Swagger specs into automated positive, boundary, and negative test matrices."
+      "description": "Converts OpenAPI/Swagger specs into automated positive, boundary, and negative test matrices.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/generate_jmx_plan.py",
@@ -1098,7 +1275,10 @@
         "JMeter .jmx test plan XML",
         "Locust locustfile.py"
       ],
-      "description": "Enterprise Apache JMeter 5.x & Locust test plan generator from OpenAPI/Postman/HAR specs."
+      "description": "Enterprise Apache JMeter 5.x & Locust test plan generator from OpenAPI/Postman/HAR specs.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/report/generate_sbom.py",
@@ -1114,7 +1294,10 @@
       "outputs": [
         "reports/synapse_hub_sbom.spdx.json"
       ],
-      "description": "Standard SPDX 2.3 JSON Software Bill of Materials (SBOM) generator for software supply chain security."
+      "description": "Standard SPDX 2.3 JSON Software Bill of Materials (SBOM) generator for software supply chain security.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/generate_tc_from_story.py",
@@ -1133,7 +1316,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/generate_tc_from_story.py — Large Action Model (LAM) Script Generator"
+      "description": "tools/contrib/generate_tc_from_story.py — Large Action Model (LAM) Script Generator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/report/generate_test_reports.py",
@@ -1148,7 +1334,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Test Report Aggregator & summaryTemp Generator (Cross-Platform)"
+      "description": "Enterprise Test Report Aggregator & summaryTemp Generator (Cross-Platform)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
     },
     {
       "file": "tools/report/generate_tool_catalog.py",
@@ -1163,7 +1352,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/report/generate_tool_catalog.py — Enterprise Tooling Ecosystem Catalog Generator"
+      "description": "tools/report/generate_tool_catalog.py — Enterprise Tooling Ecosystem Catalog Generator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
     },
     {
       "file": "tools/transpiler/gherkin_suite.py",
@@ -1180,7 +1372,10 @@
         "Compiled test matrix",
         "Proven-vs-owed coverage gap report"
       ],
-      "description": "Compiles Gherkin .feature specs into expanded test matrices and coverage reports."
+      "description": "Compiles Gherkin .feature specs into expanded test matrices and coverage reports.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "manual_testing_design",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/git_pre_commit_guard.py",
@@ -1195,7 +1390,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Git Pre-Commit Architecture & Discipline Guard"
+      "description": "Enterprise Git Pre-Commit Architecture & Discipline Guard",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "quality_gates_linters",
+      "superseded_by": null
     },
     {
       "file": "tools/core/git_worktree_manager.py",
@@ -1206,13 +1404,18 @@
       "risk_level": "read_only",
       "inputs": [
         "--agent-id",
+        "--plan",
+        "--no-share-deps",
         "--path",
         "--json"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/git_worktree_manager.py — Ephemeral Git Worktree Manager for Subagents"
+      "description": "tools/core/git_worktree_manager.py — Ephemeral Git Worktree Manager for Subagents",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/goldfish_review.py",
@@ -1230,7 +1433,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/orchestration/goldfish_review.py — Zero-Context Test Specification Reviewer"
+      "description": "tools/orchestration/goldfish_review.py — Zero-Context Test Specification Reviewer",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/heal_pr_automator.py",
@@ -1256,7 +1462,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Self-Healing Confidence Scorer & PR Automator"
+      "description": "Enterprise Self-Healing Confidence Scorer & PR Automator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/heap_leak_analyzer.py",
@@ -1276,7 +1485,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/heap_leak_analyzer.py — Client-Side Memory Leak Sentinel & Heap Analyzer"
+      "description": "tools/perf/heap_leak_analyzer.py — Client-Side Memory Leak Sentinel & Heap Analyzer",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/heuristic_locator_matcher.py",
@@ -1291,7 +1503,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "3-Layer Heuristic Locator Matcher (0-Token Autonomous Recovery)"
+      "description": "3-Layer Heuristic Locator Matcher (0-Token Autonomous Recovery)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/core/hub_publisher.py",
@@ -1313,7 +1528,10 @@
         "GitHub Release",
         "NPM publication"
       ],
-      "description": "Autonomous 1-click 5-step release pipeline for Synapse Hub."
+      "description": "Autonomous 1-click 5-step release pipeline for Synapse Hub.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "ci_cd_packaging",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/humanize_linter.py",
@@ -1331,7 +1549,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Humanize & Anti-AI Slop Linter (Enterprise QA Hub)"
+      "description": "Humanize & Anti-AI Slop Linter (Enterprise QA Hub)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "quality_gates_linters",
+      "superseded_by": null
     },
     {
       "file": "tools/core/i18n.py",
@@ -1346,7 +1567,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Synapse Hub — Bilingual Internationalization Engine (tools.core.i18n)"
+      "description": "Synapse Hub — Bilingual Internationalization Engine (tools.core.i18n)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/infer_linter.py",
@@ -1375,7 +1599,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Universal QA Static Defect & Assertion Sentinel (Inspired by facebook/infer)"
+      "description": "Universal QA Static Defect & Assertion Sentinel (Inspired by facebook/infer)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "quality_gates_linters",
+      "superseded_by": null
     },
     {
       "file": "tools/core/init_config.py",
@@ -1401,7 +1628,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/init_config.py — Standardized Project Configuration Bootstrapper"
+      "description": "tools/core/init_config.py — Standardized Project Configuration Bootstrapper",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/interview_story.py",
@@ -1419,7 +1649,10 @@
         "Ambiguity audit report",
         "Clarified Acceptance Criteria"
       ],
-      "description": "Interactive requirement interrogation engine surfacing hidden assumptions and ambiguous acceptance criteria."
+      "description": "Interactive requirement interrogation engine surfacing hidden assumptions and ambiguous acceptance criteria.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "manual_testing_design",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/jira_sync.py",
@@ -1447,7 +1680,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/jira_sync.py — Jira / Xray / Zephyr Enterprise 2-Way Synchronization Engine"
+      "description": "tools/contrib/jira_sync.py — Jira / Xray / Zephyr Enterprise 2-Way Synchronization Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/jtl_analyzer.py",
@@ -1468,7 +1704,10 @@
         "Performance SLA Quality Gate report",
         "Structured JSON metrics"
       ],
-      "description": "Sub-0.1s Apache JMeter JTL results analyzer enforcing automated CI/CD SLA quality gates."
+      "description": "Sub-0.1s Apache JMeter JTL results analyzer enforcing automated CI/CD SLA quality gates.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/lint_ai_docs.py",
@@ -1483,7 +1722,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise AI Documentation & Artifact Linter (Anti-Drift Guard v2.0)"
+      "description": "Enterprise AI Documentation & Artifact Linter (Anti-Drift Guard v2.0)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "quality_gates_linters",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/live_visual_healer.py",
@@ -1498,7 +1740,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Live Visual Healer & Playwright Grounding Bridge"
+      "description": "Live Visual Healer & Playwright Grounding Bridge",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/context/lookup_tc.py",
@@ -1513,7 +1758,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise QA: Fast Test Case Metadata Lookup (lookup_tc.py)"
+      "description": "Enterprise QA: Fast Test Case Metadata Lookup (lookup_tc.py)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "context_ast_intelligence",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/lookup_xpath.py",
@@ -1528,7 +1776,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise QA: Fast XPath / Selector Lookup (lookup_xpath.py)"
+      "description": "Enterprise QA: Fast XPath / Selector Lookup (lookup_xpath.py)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/matrix_sharder.py",
@@ -1544,7 +1795,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Duration-Balanced Test Matrix Sharder"
+      "description": "Enterprise Duration-Balanced Test Matrix Sharder",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/mcp/mcp_docx_server.py",
@@ -1563,7 +1817,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Cross-Platform MCP Docx Server (Zero-Dependency)"
+      "description": "Enterprise Cross-Platform MCP Docx Server (Zero-Dependency)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "mcp_servers",
+      "superseded_by": null
     },
     {
       "file": "tools/mcp/mcp_excel_server.py",
@@ -1578,7 +1835,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Cross-Platform MCP Excel Server (Zero-Dependency)"
+      "description": "Enterprise Cross-Platform MCP Excel Server (Zero-Dependency)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "mcp_servers",
+      "superseded_by": null
     },
     {
       "file": "tools/mcp/mcp_server.py",
@@ -1593,7 +1853,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Model Context Protocol (MCP) Standard Server"
+      "description": "Enterprise Model Context Protocol (MCP) Standard Server",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "mcp_servers",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/md_to_xlsx.py",
@@ -1609,7 +1872,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Markdown to Excel (.xlsx) Enterprise Converter"
+      "description": "Markdown to Excel (.xlsx) Enterprise Converter",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/design/mechanical_ui_gate.py",
@@ -1624,7 +1890,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/design/mechanical_ui_gate.py — Headless Chrome Mechanical Layout & Contrast Gate"
+      "description": "tools/design/mechanical_ui_gate.py — Headless Chrome Mechanical Layout & Contrast Gate",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "spec_driven_design_ui",
+      "superseded_by": null
     },
     {
       "file": "tools/core/memory_bus.py",
@@ -1639,7 +1908,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/memory_bus.py — Unified QA Memory Bus Architecture"
+      "description": "tools/core/memory_bus.py — Unified QA Memory Bus Architecture",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/micro_mutator.py",
@@ -1661,7 +1933,10 @@
         "SARIF output",
         "JUnit XML output"
       ],
-      "description": "Syntactic micro-mutation sentinel eliminating tautological tests and measuring assertion sensitivity."
+      "description": "Syntactic micro-mutation sentinel eliminating tautological tests and measuring assertion sensitivity.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "quality_gates",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/mipro_assertion_tuner.py",
@@ -1674,12 +1949,20 @@
         "--signature",
         "--trials",
         "--out-module",
-        "--module"
+        "--module",
+        "--instruction",
+        "--feedback",
+        "--blamed-module",
+        "--score",
+        "--json"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "MIPROv2 Prompt Assertion Tuner (Bayesian Instruction & TPE Pattern)"
+      "description": "MIPROv2 Prompt Assertion Tuner (Bayesian Instruction & TPE Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "quality_gates_linters",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/mobile_resilience_sentinel.py",
@@ -1696,7 +1979,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/mobile_resilience_sentinel.py — Mobile Hardware Interrupts, MASVS & HIG Sentinel"
+      "description": "tools/perf/mobile_resilience_sentinel.py — Mobile Hardware Interrupts, MASVS & HIG Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/api/network_mock_shield.py",
@@ -1714,7 +2000,10 @@
       "outputs": [
         "Stubbed HTTP/GraphQL response mocks"
       ],
-      "description": "Network interception shield stubbing external routes and injecting chaos network faults."
+      "description": "Network interception shield stubbing external routes and injecting chaos network faults.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/newman_analyzer.py",
@@ -1731,7 +2020,10 @@
       "outputs": [
         "API execution metrics & CI/CD SLA quality gate status"
       ],
-      "description": "Sub-0.1s Postman/Newman JSON test report analyzer enforcing CI/CD quality gates."
+      "description": "Sub-0.1s Postman/Newman JSON test report analyzer enforcing CI/CD quality gates.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/observability_tester.py",
@@ -1746,7 +2038,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/observability_tester.py — OpenTelemetry Trace & Log Hygiene Verification Sentinel"
+      "description": "tools/perf/observability_tester.py — OpenTelemetry Trace & Log Hygiene Verification Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/transpiler/omni_emitter.py",
@@ -1762,7 +2057,10 @@
       "outputs": [
         "Generated Playwright TS/Python, Selenium Java, Katalon Groovy code"
       ],
-      "description": "Universal polyglot code generator emitting Clean POM Flat Architecture scripts."
+      "description": "Universal polyglot code generator emitting Clean POM Flat Architecture scripts.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "code_generation_ast",
+      "superseded_by": null
     },
     {
       "file": "tools/transpiler/omni_parser.py",
@@ -1777,7 +2075,10 @@
       "outputs": [
         "ProjectIR AST"
       ],
-      "description": "Deterministic 0-token polyglot AST parser extracting Page Classes and test workflows."
+      "description": "Deterministic 0-token polyglot AST parser extracting Page Classes and test workflows.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "code_generation_ast",
+      "superseded_by": null
     },
     {
       "file": "tools/transpiler/omni_transpiler.py",
@@ -1794,7 +2095,10 @@
       "outputs": [
         "Transpiled target framework files"
       ],
-      "description": "Instant 0-token transpiler between Playwright, Selenium, and Katalon."
+      "description": "Instant 0-token transpiler between Playwright, Selenium, and Katalon.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "code_generation_ast",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/openxml_guard.py",
@@ -1809,7 +2113,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "OpenXML Security & Protocol Defense Guard"
+      "description": "OpenXML Security & Protocol Defense Guard",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/report/output_formatter.py",
@@ -1824,7 +2131,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Standardized Output Formatter & Exit Code Specification"
+      "description": "Enterprise Standardized Output Formatter & Exit Code Specification",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
     },
     {
       "file": "tools/core/package_release.py",
@@ -1842,7 +2152,10 @@
         "dist/synapse-hub-vX.Y.Z.zip",
         "dist/*-checksums.sha256"
       ],
-      "description": "Enterprise release packager preserving .github/workflows and generating SHA-256 provenance."
+      "description": "Enterprise release packager preserving .github/workflows and generating SHA-256 provenance.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "ci_cd_packaging",
+      "superseded_by": null
     },
     {
       "file": "tools/api/pairwise_generator.py",
@@ -1858,7 +2171,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/api/pairwise_generator.py — Pairwise (2-Way) Combinatorial Test Case Generator"
+      "description": "tools/api/pairwise_generator.py — Pairwise (2-Way) Combinatorial Test Case Generator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/payment_interop_simulator.py",
@@ -1873,7 +2189,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/payment_interop_simulator.py — ISO 8583 & Financial Gateway Interoperability Sentinel"
+      "description": "tools/contrib/payment_interop_simulator.py — ISO 8583 & Financial Gateway Interoperability Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/security/pentest_scope_guard.py",
@@ -1893,7 +2212,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/security/pentest_scope_guard.py — Enterprise Pentest Scope & DAST Runtime Guard"
+      "description": "tools/security/pentest_scope_guard.py — Enterprise Pentest Scope & DAST Runtime Guard",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/report/pinpoint_failure.py",
@@ -1910,7 +2232,10 @@
         "Triage report",
         "Failing line & locator signature"
       ],
-      "description": "Sub-0.1s JUnit XML autopsy parser diagnosing test crashes without LLM token waste."
+      "description": "Sub-0.1s JUnit XML autopsy parser diagnosing test crashes without LLM token waste.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/pre_bash_guard.py",
@@ -1926,7 +2251,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/lint/pre_bash_guard.py — Active Defense-in-Depth Pre-Tool Shell Interceptor"
+      "description": "tools/lint/pre_bash_guard.py — Active Defense-in-Depth Pre-Tool Shell Interceptor",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "quality_gates_linters",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/pre_push_guard.py",
@@ -1944,7 +2272,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Pre-Push Quality & Anti-Hallucination Guard (Multi-Session Audit)"
+      "description": "Pre-Push Quality & Anti-Hallucination Guard (Multi-Session Audit)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "quality_gates_linters",
+      "superseded_by": null
     },
     {
       "file": "tools/core/process_supervisor.py",
@@ -1959,7 +2290,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Reusable Process Group Supervisor & Zombie Process Reaper (tools.core.process_supervisor)"
+      "description": "Reusable Process Group Supervisor & Zombie Process Reaper (tools.core.process_supervisor)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/project_state.py",
@@ -1974,7 +2308,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Project State Machine & Token-Capped Memory Anchor"
+      "description": "Enterprise Project State Machine & Token-Capped Memory Anchor",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/provider_usage_adapter.py",
@@ -1989,7 +2326,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/provider_usage_adapter.py — Standardized Provider Usage Ingestion & Context Splitter"
+      "description": "tools/core/provider_usage_adapter.py — Standardized Provider Usage Ingestion & Context Splitter",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/qa_event_stream.py",
@@ -2011,7 +2351,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Immutable QA Event Stream Engine (OpenHands EventStream Pattern)"
+      "description": "Immutable QA Event Stream Engine (OpenHands EventStream Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/security/regulatory_compliance.py",
@@ -2031,7 +2374,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/security/regulatory_compliance.py — Enterprise Regulatory & Compliance Audit Sentinel"
+      "description": "tools/security/regulatory_compliance.py — Enterprise Regulatory & Compliance Audit Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/core/repo_map.py",
@@ -2049,7 +2395,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Repository Map Compressor (Inspired by Aider-AI/aider)"
+      "description": "Enterprise Repository Map Compressor (Inspired by Aider-AI/aider)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/reversible_sandbox.py",
@@ -2067,7 +2416,10 @@
         ".agent_memory/undo_wal.jsonl",
         "Reversible execution rollbacks"
       ],
-      "description": "Two-phase commit write-ahead logging (WAL) execution sandbox providing crash-resilient rollback guarantees."
+      "description": "Two-phase commit write-ahead logging (WAL) execution sandbox providing crash-resilient rollback guarantees.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "sandboxing_isolation",
+      "superseded_by": null
     },
     {
       "file": "tools/core/rule_harvester.py",
@@ -2085,7 +2437,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/rule_harvester.py — Dynamic Rule & Episodic Learning Harvester (Level 4 Adaptive Hub)"
+      "description": "tools/core/rule_harvester.py — Dynamic Rule & Episodic Learning Harvester (Level 4 Adaptive Hub)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/rules_router.py",
@@ -2106,7 +2461,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/rules_router.py — Progressive Rules Router & Context Optimizer (Boost B2)"
+      "description": "tools/core/rules_router.py — Progressive Rules Router & Context Optimizer (Boost B2)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/runaway_stopper.py",
@@ -2124,7 +2482,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/orchestration/runaway_stopper.py — Agent Runaway & Token Loop Sentinel (Stub / Re-export)"
+      "description": "tools/orchestration/runaway_stopper.py — Agent Runaway & Token Loop Sentinel (Stub / Re-export)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/security/safety_firewall.py",
@@ -2140,7 +2501,10 @@
       "outputs": [
         "Authorization verdict PASS/BLOCKED"
       ],
-      "description": "Non-bypassable safety firewall blocking destructive operations (drop database, git push force, rm -rf)."
+      "description": "Non-bypassable safety firewall blocking destructive operations (drop database, git push force, rm -rf).",
+      "surface_tier": "core_front_door",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/security/security_coverage_ledger.py",
@@ -2170,7 +2534,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Mathematical Security Coverage Ledger & Audit Tracker"
+      "description": "Mathematical Security Coverage Ledger & Audit Tracker",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/security/security_scanner.py",
@@ -2187,7 +2554,10 @@
         "Security audit report",
         "Dependency vulnerability alerts"
       ],
-      "description": "Comprehensive enterprise security sentinel auditing Python & NPM dependencies and threat-model defense."
+      "description": "Comprehensive enterprise security sentinel auditing Python & NPM dependencies and threat-model defense.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/senior_code_review.py",
@@ -2206,12 +2576,20 @@
         "--milestone",
         "--strict",
         "--strict-solo",
-        "--receipt-out"
+        "--receipt-out",
+        "--baseline-files",
+        "--no-receipt",
+        "--cross-llm",
+        "--offline",
+        "--profile"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/orchestration/senior_code_review.py — Senior Developer Quality & Lean Diff Reviewer"
+      "description": "tools/orchestration/senior_code_review.py — Senior Developer Quality & Lean Diff Reviewer",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/core/session_vault.py",
@@ -2228,7 +2606,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Session State & Authentication Vault (Zero-Second Auth Bridge)"
+      "description": "Enterprise Session State & Authentication Vault (Zero-Second Auth Bridge)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/setup_project.py",
@@ -2248,7 +2629,10 @@
         "Universal IDE AI rules",
         "Pre-push hooks"
       ],
-      "description": "Zero-command automated project bootstrap tailoring AI agent rules to the target stack."
+      "description": "Zero-command automated project bootstrap tailoring AI agent rules to the target stack.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "setup_onboarding",
+      "superseded_by": null
     },
     {
       "file": "tools/core/skill_canonical_digest.py",
@@ -2263,7 +2647,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/skill_canonical_digest.py — Single Source of Truth for Skill Canonical Digest & Lockfile Integrity"
+      "description": "tools/core/skill_canonical_digest.py — Single Source of Truth for Skill Canonical Digest & Lockfile Integrity",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/skill_collision_guard.py",
@@ -2283,7 +2670,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Tier-2 Skill Routing & Collision Guard (Addy Osmani Pattern)"
+      "description": "Tier-2 Skill Routing & Collision Guard (Addy Osmani Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "quality_gates_linters",
+      "superseded_by": null
     },
     {
       "file": "tools/core/skill_profiles.py",
@@ -2303,7 +2693,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/skill_profiles.py — Skill Catalog Capability Profile Manager"
+      "description": "tools/core/skill_profiles.py — Skill Catalog Capability Profile Manager",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/skill_vault.py",
@@ -2322,7 +2715,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "SkillVault Lifelong Page Object Model & Interaction Library (MineDojo / Voyager Pattern)"
+      "description": "SkillVault Lifelong Page Object Model & Interaction Library (MineDojo / Voyager Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/skillspector.py",
@@ -2339,7 +2735,10 @@
         "Vulnerability audit report",
         "Zero-day prompt injection alerts"
       ],
-      "description": "Security scanner detecting prompt injection, Unicode obfuscation, and dangerous CLI tools."
+      "description": "Security scanner detecting prompt injection, Unicode obfuscation, and dangerous CLI tools.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/slide_deck_exporter.py",
@@ -2357,7 +2756,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/slide_deck_exporter.py — Pure HTML/CSS 16:9 Vector Slide Deck Exporter"
+      "description": "tools/contrib/slide_deck_exporter.py — Pure HTML/CSS 16:9 Vector Slide Deck Exporter",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/slow_test_profiler.py",
@@ -2376,7 +2778,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/slow_test_profiler.py — Slowest Test Execution Profiler (JUnit XML)"
+      "description": "tools/perf/slow_test_profiler.py — Slowest Test Execution Profiler (JUnit XML)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/design/smart_visual_masker.py",
@@ -2394,7 +2799,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Smart Visual Masker & Anti-Flake Visual Engine"
+      "description": "Smart Visual Masker & Anti-Flake Visual Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "spec_driven_design_ui",
+      "superseded_by": null
     },
     {
       "file": "tools/api/spec_drift_sentinel.py",
@@ -2412,7 +2820,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/api/spec_drift_sentinel.py — Spec-to-Code Drift Sentinel"
+      "description": "tools/api/spec_drift_sentinel.py — Spec-to-Code Drift Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/swe_qa_aci.py",
@@ -2438,7 +2849,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "QA Agent-Computer Interface (SWE-agent ACI Pattern)"
+      "description": "QA Agent-Computer Interface (SWE-agent ACI Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/synapse_doctor.py",
@@ -2455,7 +2869,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/orchestration/synapse_doctor.py — Autonomous Environment Diagnostic Suite (`agent-qa doctor`)"
+      "description": "tools/orchestration/synapse_doctor.py — Autonomous Environment Diagnostic Suite (`agent-qa doctor`)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/synapse_observer.py",
@@ -2483,7 +2900,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Synapse Cognitive Observer & Tradeoff Sentinel"
+      "description": "Synapse Cognitive Observer & Tradeoff Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/synapse_qa_bench.py",
@@ -2498,7 +2918,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Synapse-QA-Bench: Tool Function Calling Benchmark (Gorilla BFCL Pattern)"
+      "description": "Synapse-QA-Bench: Tool Function Calling Benchmark (Gorilla BFCL Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/core/sync_agent_rules.py",
@@ -2516,7 +2939,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/sync_agent_rules.py — Synchronizes AGENTS.md single-source rules to all AI bridges"
+      "description": "tools/core/sync_agent_rules.py — Synchronizes AGENTS.md single-source rules to all AI bridges",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/sync_skills_manifest.py",
@@ -2534,7 +2960,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/sync_skills_manifest.py — Synchronize Skill Policies & Frontmatter into Manifest"
+      "description": "tools/core/sync_skills_manifest.py — Synchronize Skill Policies & Frontmatter into Manifest",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/task_memory_manager.py",
@@ -2552,7 +2981,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/task_memory_manager.py — Compaction-Resilient Working Memory Manager"
+      "description": "tools/core/task_memory_manager.py — Compaction-Resilient Working Memory Manager",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/telemetry.py",
@@ -2562,12 +2994,27 @@
       "status": "stable",
       "risk_level": "read_only",
       "inputs": [
-        "CLI options"
+        "--skill-id",
+        "--skill-version",
+        "--task-type",
+        "--outcome",
+        "--backend",
+        "--query",
+        "--endpoint",
+        "--limit",
+        "--timeout",
+        "--allow-private-net",
+        "--json",
+        "--ledger",
+        "--release-window"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Synapse Hub — Structured Observability & OpenTelemetry W3C Trace Context"
+      "description": "Synapse Hub — Structured Observability & OpenTelemetry W3C Trace Context",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/report/telemetry_correlator.py",
@@ -2588,7 +3035,10 @@
         "JSON diagnostics",
         "OpenTelemetry metrics payload"
       ],
-      "description": "Full-stack APM & server telemetry performance correlator linking client latencies with server hardware."
+      "description": "Full-stack APM & server telemetry performance correlator linking client latencies with server hardware.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/template_excel_exporter.py",
@@ -2609,7 +3059,10 @@
       "outputs": [
         "Standardized 12-column Excel test suite (.xlsx)"
       ],
-      "description": "Enterprise template-driven Excel test case exporter with dropdown Data Validation."
+      "description": "Enterprise template-driven Excel test case exporter with dropdown Data Validation.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "manual_testing_design",
+      "superseded_by": null
     },
     {
       "file": "tools/core/test_impact.py",
@@ -2629,7 +3082,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Universal Test Impact Analyzer (Graphify AST-Powered)"
+      "description": "Universal Test Impact Analyzer (Graphify AST-Powered)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/core/test_memory_os.py",
@@ -2655,7 +3111,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Hierarchical QA Test Memory OS (Letta / MemGPT Pattern)"
+      "description": "Hierarchical QA Test Memory OS (Letta / MemGPT Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/textgrad_mutation_optimizer.py",
@@ -2670,7 +3129,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Deprecated compatibility shim."
+      "description": "Deprecated compatibility shim.",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/tmmi_auditor.py",
@@ -2687,7 +3149,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/tmmi_auditor.py — Enterprise TMMi (Test Maturity Model integration) Assessment Sentinel"
+      "description": "tools/contrib/tmmi_auditor.py — Enterprise TMMi (Test Maturity Model integration) Assessment Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/tms_sync_bridge.py",
@@ -2715,7 +3180,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise ALM & TMS Sync Bridge (Jira / Xray / Zephyr / TestRail)"
+      "description": "Enterprise ALM & TMS Sync Bridge (Jira / Xray / Zephyr / TestRail)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/core/token_estimator.py",
@@ -2730,7 +3198,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/token_estimator.py — Unified Polyglot BPE Token Estimator"
+      "description": "tools/core/token_estimator.py — Unified Polyglot BPE Token Estimator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/context/token_telemetry.py",
@@ -2754,7 +3225,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/context/token_telemetry.py — Live LLM Token & MTTR Telemetry Engine"
+      "description": "tools/context/token_telemetry.py — Live LLM Token & MTTR Telemetry Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "context_ast_intelligence",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/tot_exploratory_tester.py",
@@ -2772,7 +3246,10 @@
         "Exploratory testing tree (Happy, Boundary, Chaos)",
         "Risk scores"
       ],
-      "description": "Tree-of-Thoughts exploratory scenario generator with risk scoring and boundary decomposition."
+      "description": "Tree-of-Thoughts exploratory scenario generator with risk scoring and boundary decomposition.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "manual_testing_design",
+      "superseded_by": null
     },
     {
       "file": "tools/context/trace_data_flow.py",
@@ -2788,7 +3265,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Universal Data Flow & Teardown Tracer (Taint Analysis)"
+      "description": "Universal Data Flow & Teardown Tracer (Taint Analysis)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "context_ast_intelligence",
+      "superseded_by": null
     },
     {
       "file": "tools/transpiler/traffic_session_converter.py",
@@ -2804,7 +3284,10 @@
       "outputs": [
         "Executable API test scripts"
       ],
-      "description": "Converts recorded HAR traffic sessions into executable API automation test cases."
+      "description": "Converts recorded HAR traffic sessions into executable API automation test cases.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/report/trend_analytics.py",
@@ -2822,7 +3305,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/report/trend_analytics.py — Historical Quality Trend & Flakiness Analytics Engine"
+      "description": "tools/report/trend_analytics.py — Historical Quality Trend & Flakiness Analytics Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/typed_prompt_signatures.py",
@@ -2842,7 +3328,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Declarative Typed QA Signatures & Instruction Optimization Engine"
+      "description": "Declarative Typed QA Signatures & Instruction Optimization Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/ui_server.py",
@@ -2860,7 +3349,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/ui_server.py — Synapse Hub Interactive QA Mission Control Web Server"
+      "description": "tools/contrib/ui_server.py — Synapse Hub Interactive QA Mission Control Web Server",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/transpiler/universal_ir.py",
@@ -2876,7 +3368,10 @@
         "ProjectIR AST",
         "Hermetic test fixtures"
       ],
-      "description": "Language-agnostic and framework-agnostic AST data model for automated test suites."
+      "description": "Language-agnostic and framework-agnostic AST data model for automated test suites.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "code_generation_ast",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/update_sentinel.py",
@@ -2889,12 +3384,16 @@
         "--check",
         "--update",
         "--auto",
-        "--force"
+        "--force",
+        "--refresh-worker"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Synapse-Hub Auto-Update & Version Drift Sentinel"
+      "description": "Enterprise Synapse-Hub Auto-Update & Version Drift Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "quality_gates_linters",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/validate_groovy_scripts.py",
@@ -2911,7 +3410,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Pre-check validator for Groovy scripts and POM keywords in enterprise test suites."
+      "description": "Pre-check validator for Groovy scripts and POM keywords in enterprise test suites.",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "quality_gates_linters",
+      "superseded_by": null
     },
     {
       "file": "tools/core/validate_host_interop.py",
@@ -2930,7 +3432,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/validate_host_interop.py — Multi-Host AI Agent Interoperability Sentinel"
+      "description": "tools/core/validate_host_interop.py — Multi-Host AI Agent Interoperability Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/lint/validate_skills_schema.py",
@@ -2945,13 +3450,17 @@
         "--check-links",
         "--no-check-links",
         "--json",
+        "--use-manifest",
         "--sync-manifest",
         "--manifest"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/lint/validate_skills_schema.py — Standalone Skill Schema & Policy Validator"
+      "description": "tools/lint/validate_skills_schema.py — Standalone Skill Schema & Policy Validator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "quality_gates_linters",
+      "superseded_by": null
     },
     {
       "file": "tools/api/vcr_cassette_guard.py",
@@ -2969,7 +3478,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/api/vcr_cassette_guard.py — Deterministic Network VCR Shield & Cassette Linter"
+      "description": "tools/api/vcr_cassette_guard.py — Deterministic Network VCR Shield & Cassette Linter",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/core/verify_all.py",
@@ -2988,7 +3500,10 @@
         "Exit code 0/1",
         "reports/PROJECT_HEALTH_REPORT.md"
       ],
-      "description": "One-command 10 Quality Gates Definition of Done (DoD) verification sentinel."
+      "description": "One-command 10 Quality Gates Definition of Done (DoD) verification sentinel.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "quality_gates",
+      "superseded_by": null
     },
     {
       "file": "tools/design/visual_diff_canvas.py",
@@ -3004,7 +3519,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Canvas Visual Diff & Regression Checker"
+      "description": "Enterprise Canvas Visual Diff & Regression Checker",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "spec_driven_design_ui",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/visual_som_helper.py",
@@ -3029,7 +3547,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Vision-Grounded Fallback & Set-of-Marks (SoM) Engine"
+      "description": "Enterprise Vision-Grounded Fallback & Set-of-Marks (SoM) Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/vpat_exporter.py",
@@ -3052,7 +3573,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/vpat_exporter.py — Enterprise Section 508 & EN 301 549 VPAT Report Generator"
+      "description": "tools/contrib/vpat_exporter.py — Enterprise Section 508 & EN 301 549 VPAT Report Generator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/core/watch_mode.py",
@@ -3069,7 +3593,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/core/watch_mode.py — Incremental Watch Mode & Real-Time Test Engineering HUD"
+      "description": "tools/core/watch_mode.py — Incremental Watch Mode & Real-Time Test Engineering HUD",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/wcag_audit.py",
@@ -3085,7 +3612,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/wcag_audit.py - Automated Accessibility (WCAG 2.2) Linter & Auditor"
+      "description": "tools/contrib/wcag_audit.py - Automated Accessibility (WCAG 2.2) Linter & Auditor",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/welcome_page.py",
@@ -3104,7 +3634,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/welcome_page.py — Interactive Visual Landing Page for Synapse Hub"
+      "description": "tools/contrib/welcome_page.py — Interactive Visual Landing Page for Synapse Hub",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     }
   ]
 }

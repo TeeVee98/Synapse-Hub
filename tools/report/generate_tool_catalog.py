@@ -118,6 +118,11 @@ def _extract_ast_argparse_flags(tree: ast.AST) -> List[str]:
     return flags
 
 
+_SUPERSEDED_TOOL_ALIASES: Dict[str, str] = {
+    "tools/orchestration/worktree_manager.py": "tools/core/git_worktree_manager.py",
+}
+
+
 def infer_tool_risk_and_cli_metadata(filepath: str, fname: str) -> Dict[str, object]:
     """Infers word-boundary-safe risk_level, domain category, sanitized docstring, and AST argparse inputs."""
     lower_name = fname.lower()
@@ -162,11 +167,18 @@ def infer_tool_risk_and_cli_metadata(filepath: str, fname: str) -> Dict[str, obj
         doc_summary = ""
         ast_flags = []
 
+    canonical_group = re.sub(r"[^a-z0-9]+", "_", inferred_category.lower()).strip("_") or "general"
+    superseded_by = _SUPERSEDED_TOOL_ALIASES.get(rel_file)
+    surface_tier = "core_front_door" if (fname in TOOL_REGISTRY_METADATA and not superseded_by) else "internal_specialist"
+
     return {
         "risk_level": inferred_risk,
         "category": inferred_category,
         "inputs": ast_flags if ast_flags else ["CLI options"],
         "description": doc_summary or f"Synapse Hub utility module: {fname}",
+        "surface_tier": surface_tier,
+        "canonical_group": canonical_group,
+        "superseded_by": superseded_by,
     }
 
 # Enforce UTF-8 console output
@@ -720,7 +732,10 @@ def build_catalog() -> Dict[str, Any]:
                 "risk_level": meta["risk_level"],
                 "inputs": meta["inputs"],
                 "outputs": meta["outputs"],
-                "description": meta["description"]
+                "description": meta["description"],
+                "surface_tier": "internal_specialist" if inferred["superseded_by"] else "core_front_door",
+                "canonical_group": re.sub(r"[^a-z0-9]+", "_", str(meta["category"]).lower()).strip("_") or "general",
+                "superseded_by": inferred["superseded_by"],
             }
         else:
             entry = {
@@ -733,6 +748,9 @@ def build_catalog() -> Dict[str, Any]:
                 "inputs": inferred["inputs"],
                 "outputs": ["Artifacts / Telemetry"],
                 "description": inferred["description"],
+                "surface_tier": inferred["surface_tier"],
+                "canonical_group": inferred["canonical_group"],
+                "superseded_by": inferred["superseded_by"],
             }
 
         catalog["tools"].append(entry)
@@ -789,6 +807,8 @@ def generate_tool_index(catalog: Dict[str, Any]) -> Dict[str, Any]:
     by_role: Dict[str, Any] = {p: {} for p in personas}
     by_role["core-profile"] = {"catalog": "tools/TOOL_CORE_PROFILE.json", "count": 18}
     for t in catalog["tools"]:
+        if t.get("superseded_by"):
+            continue
         role = t.get("owner_role", "orchestrator")
         if role not in by_role:
             by_role[role] = {}
