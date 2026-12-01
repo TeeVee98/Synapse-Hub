@@ -210,3 +210,95 @@ class TestCLIContracts(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_channel_update_cli_positive(tmp_path, monkeypatch, capsys):
+    import time
+    from tools.core import cli
+    import update_sentinel as sentinel
+    from unittest.mock import patch
+    monkeypatch.setattr(sentinel, "CACHE_FILE", str(tmp_path / "cache.json"))
+    sentinel.write_update_cache({"latest_remote_version": "9.0.0", "last_check_timestamp": time.time()})
+    monkeypatch.setattr(sys, "argv", ["agent-qa", "update", "--status", "--json"])
+    with patch.object(sentinel, "perform_update") as apply, patch.object(sentinel, "execute_update") as execute, patch.dict(os.environ, {}, clear=True):
+        import pytest
+        with pytest.raises(SystemExit) as exit:
+            cli.main()
+        assert exit.value.code == 0
+        assert json.loads(capsys.readouterr().out)["state"] == "available"
+        apply.assert_not_called()
+        execute.assert_not_called()
+
+
+def test_channel_update_cli_boundary(tmp_path):
+    env = {**os.environ, "HOME": str(tmp_path), "AGENT_QA_OFFLINE": "1"}
+    cmd = [sys.executable, os.path.join(PROJECT_ROOT, "tools/core/cli.py"), "update", "--check", "--json"]
+    res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=10)
+    assert res.returncode == 2
+    assert json.loads(res.stdout)["state"] == "offline"
+
+
+def test_channel_update_cli_resilience(tmp_path):
+    import time
+    from tools.lint import update_sentinel
+    from unittest.mock import patch
+    cache = tmp_path / ".agent_memory" / "update_cache.json"
+    with patch.object(update_sentinel, "CACHE_FILE", str(cache)):
+        update_sentinel.write_update_cache({"latest_remote_version": "8.3.7", "last_check_timestamp": time.time()})
+    env = {key: val for key, val in os.environ.items() if key not in ("AGENT_QA_OFFLINE", "SYNAPSE_OFFLINE", "CI", "GITHUB_ACTIONS")}
+    env["HOME"] = str(tmp_path)
+    for args in (["mcp"], ["mcp-serve"], ["--offline", "mcp"]):
+        proc = subprocess.run([sys.executable, os.path.join(PROJECT_ROOT, "tools/core/cli.py"), *args],
+                              cwd=tmp_path, env=env, capture_output=True, text=True,
+                              input='{"jsonrpc":"2.0","id":9,"method":"initialize"}\n', timeout=15)
+        assert proc.returncode == 0
+        assert json.loads(proc.stdout)["id"] == 9
+
+
+def test_channel_update_negative(tmp_path):
+    env = {**os.environ, "HOME": str(tmp_path), "SYNAPSE_OFFLINE": "1"}
+    res = subprocess.run([sys.executable, os.path.join(PROJECT_ROOT, "tools/core/cli.py"), "update"],
+                         env=env, cwd=tmp_path, capture_output=True, text=True, timeout=10)
+    assert res.returncode != 0
+    assert "offline" in res.stderr.lower()
+
+
+def test_channel_update_checked_cli_results(monkeypatch, capsys):
+    from dataclasses import replace
+    from unittest.mock import patch
+    import pytest
+    from tools.core import cli
+    import update_sentinel as sentinel
+    status = sentinel.ReleaseStatus("/owner", "5.0.0", None, "unknown", 0, True, None)
+    for state, remote, available, code in (("unknown", "6.0.0", True, 1), ("current", "5.0.0", False, 0),
+                                            ("current", None, False, 2), ("offline", None, False, 2)):
+        with patch.object(sentinel, "read_status", return_value=replace(status, state=state)), patch.object(sentinel, "check_for_updates", return_value=(available, "5.0.0", remote)) as check:
+            monkeypatch.setattr(sys, "argv", ["agent-qa", "update", "--check", "--json"])
+            with pytest.raises(SystemExit) as exit:
+                cli.main()
+            assert exit.value.code == code
+            data = json.loads(capsys.readouterr().out)
+            assert data["observed_version"] == remote
+            assert data["state"] == ("available" if available else ("unknown" if code == 2 and state != "offline" else state))
+            check.assert_called_once_with(force=True, notify=False)
+
+
+def test_channel_update_apply_and_invalid_flags(monkeypatch, capsys):
+    import pytest
+    from unittest.mock import patch
+    from tools.core import cli
+    import update_sentinel as sentinel
+    for success in (True, False):
+        result = sentinel.UpdateExecutionResultDTO(success, "pip", "5.0.0", "5.1.0")
+        monkeypatch.setattr(sys, "argv", ["agent-qa", "update", "--json"])
+        with patch.object(sentinel, "execute_update", return_value=result) as apply, pytest.raises(SystemExit) as exit:
+            cli.main()
+        assert exit.value.code == (0 if success else 1)
+        assert json.loads(capsys.readouterr().out)["success"] is success
+        apply.assert_called_once_with(silent=True)
+    for flags in (["--status", "--check"], ["--bogus"]):
+        monkeypatch.setattr(sys, "argv", ["agent-qa", "update", *flags])
+        with patch.object(sentinel, "execute_update") as apply, pytest.raises(SystemExit) as exit:
+            cli.main()
+        assert exit.value.code == 2
+        apply.assert_not_called()

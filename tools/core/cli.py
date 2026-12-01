@@ -556,21 +556,33 @@ def cmd_help(args):
     sys.exit(0)
 
 def cmd_update(args):
+    from dataclasses import asdict
     import update_sentinel
-    if getattr(args, "auto", False):
+
+    if args.auto:
         update_sentinel.run_auto_update_hook()
         sys.exit(0)
-    if getattr(args, "check", False):
-        has_update, cur, rem = update_sentinel.check_for_updates(force=True, notify=False)
-        print(f"Current Hub Version : v{cur}")
-        print(f"Latest Upstream     : v{rem if rem else 'Unknown'}")
-        if has_update:
-            print(f"⚠️ An update is available: v{cur} -> v{rem}. Run 'agent-qa update' to upgrade.")
-            sys.exit(1)
+    if args.check or args.status:
+        current = update_sentinel.read_status(update_sentinel.HUB_ROOT)
+        payload = asdict(current)
+        if args.check:
+            available, local, remote = update_sentinel.check_for_updates(force=True, notify=False)
+            payload = asdict(update_sentinel.read_status(update_sentinel.HUB_ROOT))
+            payload.update(local_version=local, observed_version=remote)
+            if available:
+                payload["state"] = "available"
+            elif not remote and payload["state"] != "offline":
+                payload["state"] = "unknown"
+        if args.json:
+            print(json.dumps(payload))
         else:
-            print("✅ Synapse-Hub is up to date.")
-            sys.exit(0)
-    update_sentinel.perform_update()
+            print(f"Installed {payload['local_version']}, upstream {payload['observed_version'] or 'unknown'}, status {payload['state']}.")
+        code = {"current": 0, "available": 1}.get(payload["state"], 2) if args.check else 0
+        sys.exit(code)
+    outcome = update_sentinel.execute_update(silent=args.json)
+    if args.json:
+        print(json.dumps(asdict(outcome)))
+    sys.exit(0 if outcome.success else 1)
 
 def cmd_release(args):
     """1-Click atomic release: bumps version across all files, runs 11 Quality Gates, tags & pushes to trigger NPM/PyPI Trusted Publishing."""
@@ -886,6 +898,9 @@ def _register_commands_from_specs(subparsers, group: Optional[str] = None, lang:
                     continue
                 akw[k] = _resolve_spec_text(v, active_lang) if k == "help" else _resolve_spec_value(v)
             sub_p.add_argument(*flags, **akw)
+        if spec["name"] == "update":
+            sub_p.add_argument("--status", action="store_true", help="Read cached update status without contacting the registry")
+            sub_p.add_argument("--json", action="store_true", help="Emit machine-readable update status")
         handler_name = spec["handler"]
         handler_fn = globals().get(handler_name) or _dispatch(handler_name)
         sub_p.set_defaults(func=handler_fn)
@@ -1026,12 +1041,14 @@ def main():
     active_lang = resolve_language(cli_lang)
     parser = build_parser(active_lang)
     args, unknown = parser.parse_known_args()
+    if args.subcommand == "update" and (unknown or sum((args.status, args.auto, args.check)) > 1):
+        parser.error("Choose one supported update action")
     if getattr(args, "offline", False):
         os.environ["AGENT_QA_OFFLINE"] = "1"
         if active_lang == "vi":
-            print("🔒 [CHẾ ĐỘ OFFLINE] Chế độ cục bộ 100% không mạng. Sử dụng AST & Heuristics nội bộ.")
+            print("🔒 [CHẾ ĐỘ OFFLINE] Chế độ cục bộ 100% không mạng. Sử dụng AST & Heuristics nội bộ.", file=sys.stderr)
         else:
-            print("🔒 [OFFLINE MODE] Air-Gapped Deterministic Mode Active. 100% Local AST & Heuristics (Zero External API calls).")
+            print("🔒 [OFFLINE MODE] Air-Gapped Deterministic Mode Active. 100% Local AST & Heuristics (Zero External API calls).", file=sys.stderr)
     if getattr(args, "show_all", False) or "--all" in sys.argv or "-a" in sys.argv:
         parser.print_help()
         print(f"\n💡 {t('tip_welcome', lang=parser.lang)}")
@@ -1056,10 +1073,12 @@ def main():
     from author_integrity import assert_integrity_or_raise
     assert_integrity_or_raise()
 
-    is_json_output = "--json" in sys.argv or getattr(args, "format", None) == "json"
+    machine_output = any(flag in ("--json", "--sarif", "--format") or flag.startswith("--format=")
+                         for flag in sys.argv[1:])
+    protocol_commands = {"mcp", "mcp-serve", "mcp-excel", "mcp-docx", "lsp"}
     if getattr(args, "quiet", False):
         os.environ["SYNAPSE_QUIET"] = "1"
-    elif args.subcommand not in ("update", "mcp-serve", "version", "help") and not is_json_output:
+    elif args.subcommand not in protocol_commands | {"update", "version", "help"} and not machine_output:
         try:
             import update_sentinel
             update_sentinel.check_for_updates(force=False, notify=True)
