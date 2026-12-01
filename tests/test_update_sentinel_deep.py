@@ -21,6 +21,9 @@ import tools.lint.update_sentinel as us
 class TestUpdateSentinelDeep(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.mkdtemp(prefix="sentinel_test_")
+        plugin_patch = patch.object(us, "GLOBAL_PLUGIN_DIR", os.path.join(self.temp_dir, "absent-plugin"))
+        plugin_patch.start()
+        self.addCleanup(plugin_patch.stop)
         self.orig_cache = us.CACHE_FILE
         self.test_cache = os.path.join(self.temp_dir, "test_cache.json")
         us.CACHE_FILE = self.test_cache
@@ -150,21 +153,28 @@ class TestUpdateSentinelDeep(unittest.TestCase):
                 self.assertFalse(ok)
                 self.assertIn("Bad/forged", msg)
 
-    @patch("subprocess.run")
-    def test_perform_update_git_flow(self, mock_run):
-        mock_run.return_value = MagicMock(returncode=0, stdout="Already up to date.\n", stderr="")
-        with patch("tools.update_sentinel.check_for_updates", return_value=(True, "3.2.0", "3.3.0")):
-            with patch("os.path.exists", return_value=True):
-                res = us.perform_update()
-                self.assertTrue(res)
+    def test_perform_update_git_flow(self):
+        """Exercise the public git path with a previously fetched, signed candidate."""
+        sha = "a" * 40
+        def git(args, **kwargs):
+            outputs = {"status": "", "symbolic-ref": "main", "verify-commit": "",
+                       "merge": "", "rev-parse": sha, "remote": "https://github.com/TeeVee98/Synapse-Hub.git",
+                       "merge-base": "", "log": "G", "diff-index": ""}
+            return MagicMock(returncode=0, stdout=outputs[args[1]], stderr="")
+        with patch.object(us, "offline", return_value=False), patch.object(us, "_git_observation", return_value={"git_relation": "behind", "git_target": sha}), patch("subprocess.run", side_effect=git) as runner:
+            with patch.object(us, "_refresh_global_antigravity_plugin", return_value=False):
+                self.assertTrue(us.perform_update(silent=True))
+            commands = [call.args[0][1] for call in runner.call_args_list]
+            self.assertLess(commands.index("verify-commit"), commands.index("merge"))
 
-    @patch("subprocess.run")
-    def test_perform_update_silent_mode(self, mock_run):
-        mock_run.return_value = MagicMock(returncode=0, stdout="Already up to date.\n", stderr="")
-        with patch("tools.update_sentinel.check_for_updates", return_value=(True, "3.2.0", "3.3.0")):
-            with patch("os.path.exists", return_value=True):
-                res = us.perform_update(silent=True)
-                self.assertTrue(res)
+    def test_perform_update_silent_mode(self):
+        import io
+        from contextlib import redirect_stdout
+        with patch.object(us, "_git_observation", return_value={"git_relation": "equal", "git_target": "a" * 40}), patch.object(us, "offline", return_value=False):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertTrue(us.perform_update(silent=True))
+            self.assertEqual(buf.getvalue(), "")
 
     def test_run_auto_update_hook_no_update(self):
         with patch("tools.update_sentinel.check_for_updates", return_value=(False, "4.3.0", None)):
@@ -253,7 +263,11 @@ class TestUpdateSentinelDeep(unittest.TestCase):
             patch.object(us, "GLOBAL_PLUGIN_DIR", fake_plugin_dir),
             patch.object(us, "HUB_ROOT", os.path.join(self.temp_dir, "hub_pkg")),
             patch("tools.lint.update_sentinel.check_for_updates", return_value=(True, "5.1.1", "5.1.2")),
-            patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="", stderr="")),
+            patch.object(us, "_manager_owns_install", return_value=True, create=True),
+            patch.object(us, "_active_installed_version", side_effect=["5.1.1", "5.1.2"], create=True),
+            patch.object(us, "_upgrade_package_channel", return_value=(True, None, None)),
+            patch.object(us, "_enrolled_workspace", return_value=self.temp_dir, create=True),
+            patch.object(us, "detect_install_channel", return_value=us.InstallChannelDTO("npm_global", self.temp_dir, False, "npm", True)),
             patch("tools.core.setup_project.inject_antigravity_global_plugin", return_value=True) as mock_inject,
             patch("tools.core.setup_project.refresh_installed_assets", create=True) as mock_refresh,
         ):
@@ -313,6 +327,9 @@ class TestUpdateSentinelDeep(unittest.TestCase):
 
         with (
             patch("tools.lint.update_sentinel.check_for_updates", return_value=(True, "5.1.1", "5.1.2")),
+            patch.object(us, "_manager_owns_install", return_value=True, create=True),
+            patch.object(us, "_active_installed_version", return_value="5.1.1", create=True),
+            patch.object(us, "detect_install_channel", return_value=us.InstallChannelDTO("pip", self.temp_dir, False, "python", True)),
             patch("subprocess.run", return_value=MagicMock(returncode=1, stdout="", stderr="pip error")),
         ):
             dto = us.execute_update(silent=True, channel_override="pip")
@@ -410,3 +427,65 @@ def test_channel_update_legacy_hint(tmp_path, monkeypatch):
     assert record["source"] == "legacy"
     assert record["last_check_timestamp"] == 0
     assert record["latest_remote_version"] == "6.0.1"
+
+
+def test_owner_update_negative(tmp_path, monkeypatch):
+    package = tmp_path / "_npx" / "abc" / "node_modules" / "@teevee98" / "synapse-hub"
+    package.mkdir(parents=True)
+    monkeypatch.setattr(us, "HUB_ROOT", str(package))
+    monkeypatch.setattr(us, "CACHE_FILE", str(tmp_path / "status.json"))
+    with patch.dict(os.environ, {}, clear=True), patch.object(us, "check_for_updates", return_value=(True, "5.1.1", "6.0.0")), patch("subprocess.run") as manager:
+        result = us.execute_update(silent=True)
+    assert result.success is False
+    assert "npx" in result.error_message
+    manager.assert_not_called()
+
+
+def test_owner_update_boundary(tmp_path, monkeypatch):
+    monkeypatch.setattr(us, "CACHE_FILE", str(tmp_path / "status.json"))
+    with patch.dict(os.environ, {"SYNAPSE_OFFLINE": "1"}), patch("subprocess.run") as manager:
+        result = us.execute_update(silent=True)
+    assert result.error_code == "OFFLINE"
+    manager.assert_not_called()
+
+
+def test_owner_update_resilience(tmp_path, monkeypatch):
+    monkeypatch.setattr(us, "CACHE_FILE", str(tmp_path / "status.json"))
+    with patch.dict(os.environ, {}, clear=True), patch.object(us, "detect_install_channel", return_value=us.InstallChannelDTO("pip", str(tmp_path), False, "python", True)), patch.object(us, "_manager_owns_install", return_value=True, create=True), patch.object(us, "check_for_updates", return_value=(True, "5.1.1", "6.0.0")), patch.object(us, "_active_installed_version", return_value="5.1.1", create=True), patch.object(us, "_upgrade_package_channel", return_value=(True, None, None)), patch.object(us, "_refresh_global_antigravity_plugin") as refresh:
+        result = us.execute_update(silent=True)
+    assert result.error_code == "VERSION_UNVERIFIED"
+    assert result.success is False
+    refresh.assert_not_called()
+
+
+def test_plugin_and_local_install_are_manual(tmp_path, monkeypatch):
+    root = tmp_path / "plugin"
+    monkeypatch.setattr(us, "GLOBAL_PLUGIN_DIR", str(root))
+    for path, channel in ((root, "plugin"), (tmp_path / "local", "local")):
+        found = us.detect_install_channel(str(path))
+        assert found.channel == channel
+        assert found.is_git_repo is False
+        assert found.supports_self_upgrade is False
+
+
+def test_manager_environment_detection(tmp_path, monkeypatch):
+    for channel, folder in (("uv", "uv/tools"), ("pipx", "pipx/venvs")):
+        monkeypatch.setattr(us.sys, "executable", f"/opt/{folder}/tool/bin/python")
+        assert us.detect_install_channel(str(tmp_path / "site-packages")).channel == channel
+
+
+def test_plugin_git_checkout_already_current(tmp_path, monkeypatch):
+    plugin = tmp_path / "plugin"
+    (plugin / ".git").mkdir(parents=True)
+    monkeypatch.setattr(us, "GLOBAL_PLUGIN_DIR", str(plugin))
+    with patch.object(us, "_git_observation", return_value={"git_relation": "equal"}, create=True) as observe, patch("subprocess.run") as command:
+        assert us._refresh_global_antigravity_plugin(silent=True) is True
+        observe.assert_called_once_with(str(plugin))
+        command.assert_not_called()
+
+
+def test_git_update_refuses_diverged_branch(tmp_path):
+    with patch("subprocess.run") as git:
+        result = us._fast_forward_clean(tmp_path, {"git_relation": "diverged", "git_target": "f" * 40})
+        assert result[0] is False
+        git.assert_not_called()
