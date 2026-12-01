@@ -685,7 +685,7 @@ class TestSetupProjectDeep(unittest.TestCase):
         m_data["skills_digest"] = "stale_digest"
         manifest_path.write_text(json.dumps(m_data), encoding="utf-8")
 
-        res = sp.refresh_installed_assets(self.temp_dir, hub_version="5.1.1")
+        res = sp.refresh_installed_assets(self.temp_dir, hub_version=sp._resolve_hub_pkg_version())
         self.assertIsInstance(res, sp.ClientAssetRefreshResultDTO)
         self.assertIn("Claude Code (refreshed CLAUDE.md)", res.refreshed_bridges)
         self.assertIn("obsolete-hub-skill", res.pruned_skills)
@@ -703,14 +703,15 @@ class TestSetupProjectDeep(unittest.TestCase):
 
     def test_m2_refresh_installed_assets_negative_hub_root_and_unmanaged(self):
         """Negative: Refuses to mutate HUB_ROOT and leaves unmanaged directories untouched."""
-        hub_res = sp.refresh_installed_assets(sp.HUB_ROOT, hub_version="5.1.1")
+        cur_ver = sp._resolve_hub_pkg_version()
+        hub_res = sp.refresh_installed_assets(sp.HUB_ROOT, hub_version=cur_ver)
         self.assertEqual(hub_res.refreshed_bridges, [])
         self.assertEqual(hub_res.pruned_skills, [])
         self.assertFalse(hub_res.hooks_updated)
 
         unmanaged = tempfile.mkdtemp(prefix="unmanaged_refresh_")
         self.addCleanup(shutil.rmtree, unmanaged)
-        res_empty = sp.refresh_installed_assets(unmanaged, hub_version="5.1.1")
+        res_empty = sp.refresh_installed_assets(unmanaged, hub_version=cur_ver)
         self.assertEqual(res_empty.refreshed_bridges, [])
         self.assertEqual(os.listdir(unmanaged), [])
 
@@ -734,7 +735,7 @@ class TestSetupProjectDeep(unittest.TestCase):
         ws_txt = windsurf_path.read_bytes()
         windsurf_path.write_bytes(ws_txt.replace(b"SYNAPSE-HUB CLIENT AI BRIDGE TEMPLATE", b"OLD_WINDSURF_TEMPLATE"))
 
-        res = sp.refresh_installed_assets(self.temp_dir, hub_version="5.1.1")
+        res = sp.refresh_installed_assets(self.temp_dir, hub_version=sp._resolve_hub_pkg_version())
         self.assertFalse(orphan_cmd.exists())
         self.assertTrue(custom_cmd.is_file())
         self.assertIn("Windsurf (refreshed .windsurfrules)", res.refreshed_bridges)
@@ -748,11 +749,12 @@ class TestSetupProjectDeep(unittest.TestCase):
         sp.install_universal_ai_bridges(self.temp_dir, ide="all")
         sp.install_codex_skills(self.temp_dir, profile="auto")
 
-        first = sp.refresh_installed_assets(self.temp_dir, hub_version="5.1.1")
-        second = sp.refresh_installed_assets(self.temp_dir, hub_version="5.1.1")
+        cur_ver = sp._resolve_hub_pkg_version()
+        first = sp.refresh_installed_assets(self.temp_dir, hub_version=cur_ver)
+        second = sp.refresh_installed_assets(self.temp_dir, hub_version=cur_ver)
         self.assertEqual(second.refreshed_bridges, [])
         self.assertEqual(second.pruned_skills, [])
-        self.assertEqual(second.hub_version, "5.1.1")
+        self.assertEqual(second.hub_version, cur_ver)
         self.assertIsInstance(first, sp.ClientAssetRefreshResultDTO)
 
 
