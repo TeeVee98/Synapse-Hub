@@ -922,3 +922,254 @@ def test_m18_wheel_and_tarball_clean_client_setup_upgrade_and_seven_cli_smoke(tm
         json.dump([{"milestone_id": "M1", "write_set": ["src/app.py"]}, {"milestone_id": "M2", "write_set": ["./src/app.py"]}], fh)
     r_tw = _run_whl(["teamwork", "--repo-root", whl_client, "--shards-json", overlap_file, "--json"])
     assert r_tw.returncode != 0
+
+
+def _seed_isolated_client_repo(client_dir: Path, home_dir: Path) -> None:
+    """Initializes a minimal client git repo for packaging setup smoke tests."""
+    client_dir.mkdir(parents=True, exist_ok=True)
+    home_dir.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "init", "-q"], cwd=str(client_dir), check=True)
+    subprocess.run(["git", "config", "user.email", "test@synapse.local"], cwd=str(client_dir), check=True)
+    subprocess.run(["git", "config", "user.name", "Synapse Tester"], cwd=str(client_dir), check=True)
+    (client_dir / "package.json").write_text('{"name": "client-pkg", "version": "1.0.0"}\n', encoding="utf-8")
+    subprocess.run(["git", "add", "package.json"], cwd=str(client_dir), check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=str(client_dir), check=True)
+
+
+def _run_wheel_cli(site_dir: Path, cwd: Path, home_dir: Path, cli_args: list, extra_env: dict | None = None) -> subprocess.CompletedProcess:
+    env = dict(os.environ)
+    env["HOME"] = str(home_dir)
+    env["USERPROFILE"] = str(home_dir)
+    env.pop("PYTHONPATH", None)
+    if extra_env:
+        env.update(extra_env)
+    runner = (
+        "import sys; "
+        f"sys.path.insert(0, {str(site_dir)!r}); "
+        "from tools.core.cli import main; "
+        f"sys.argv = ['agent-qa'] + {cli_args!r}; "
+        "sys.exit(main())"
+    )
+    return subprocess.run(
+        [sys.executable, "-c", runner],
+        cwd=str(cwd),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+        timeout=60,
+    )
+
+
+def test_m7_packaging_release_notification_positive(tmp_path: Path):
+    """M7 Positive: Built wheel & npm tarball include root plugin assets and wire --global --session-hooks."""
+    whl_build = tmp_path / "whl_build"
+    npm_build = tmp_path / "npm_build"
+    whl_build.mkdir(parents=True, exist_ok=True)
+    npm_build.mkdir(parents=True, exist_ok=True)
+    wheel_path = _build_wheel_locked(str(whl_build), no_build_isolation=True)
+    tarball = _pack_npm_tarball(str(npm_build))
+
+    with zipfile.ZipFile(wheel_path, "r") as zf:
+        whl_names = set(zf.namelist())
+    for required in (
+        "plugin.json",
+        "LICENSE",
+        "NOTICE",
+        "README.md",
+        "agents_manifest.json",
+        "ai-agents/hooks/hooks.json",
+        "ai-agents/hooks/session_start.py",
+    ):
+        assert required in whl_names, f"Missing '{required}' in built Python wheel"
+    assert any(name.startswith("commands/") for name in whl_names), "Missing commands/ in built Python wheel"
+
+    site_dir = tmp_path / "wheel_site"
+    site_dir.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(wheel_path, "r") as zf:
+        zf.extractall(site_dir)
+
+    whl_client = tmp_path / "whl_client"
+    whl_home = tmp_path / "whl_home"
+    _seed_isolated_client_repo(whl_client, whl_home)
+
+    res_whl = _run_wheel_cli(
+        site_dir,
+        whl_client,
+        whl_home,
+        ["setup", str(whl_client), "--ide", "all", "--global", "--session-hooks", "--no-git-hook"],
+    )
+    assert res_whl.returncode == 0, res_whl.stdout + res_whl.stderr
+
+    whl_plugin = whl_home / ".gemini" / "config" / "plugins" / "synapse-hub"
+    assert (whl_plugin / "plugin.json").is_file()
+    whl_owner = json.loads((whl_plugin / ".synapse-owner.json").read_text(encoding="utf-8"))
+    expected_ver = json.loads((site_dir / "plugin.json").read_text(encoding="utf-8"))["version"]
+    assert os.path.realpath(whl_owner["owner"]) == os.path.realpath(site_dir)
+    assert whl_owner["version"] == expected_ver
+
+    whl_hooks = json.loads((whl_plugin / "hooks.json").read_text(encoding="utf-8"))
+    whl_entries = whl_hooks.get("synapse-auto-updater", {}).get("SessionStart", [])
+    assert whl_entries and "session_start.py" in whl_entries[0]["command"]
+    assert str(site_dir.resolve()) in os.path.realpath(whl_entries[0]["command"]) or os.path.realpath(site_dir) in whl_entries[0]["command"]
+    assert (whl_client / ".claude" / "settings.local.json").is_file()
+
+    # npm tarball setup --global --session-hooks from unrelated client CWD
+    npm_client = tmp_path / "npm_client"
+    npm_home = tmp_path / "npm_home"
+    _seed_isolated_client_repo(npm_client, npm_home)
+    npm_inst = subprocess.run(
+        [_resolve_npm_bin(), "install", "--offline", "--no-audit", "--no-fund", tarball],
+        cwd=str(npm_client),
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert npm_inst.returncode == 0, npm_inst.stderr
+    npm_env = dict(os.environ)
+    npm_env["HOME"] = str(npm_home)
+    npm_env["USERPROFILE"] = str(npm_home)
+    res_npm = subprocess.run(
+        [_resolve_local_cli_bin(str(npm_client)), "setup", str(npm_client), "--ide", "all", "--global", "--session-hooks", "--no-git-hook"],
+        cwd=str(npm_client),
+        capture_output=True,
+        text=True,
+        env=npm_env,
+        timeout=60,
+    )
+    assert res_npm.returncode == 0, res_npm.stdout + res_npm.stderr
+    npm_plugin = npm_home / ".gemini" / "config" / "plugins" / "synapse-hub"
+    npm_owner = json.loads((npm_plugin / ".synapse-owner.json").read_text(encoding="utf-8"))
+    npm_pkg_root = npm_client / "node_modules" / "@teevee98" / "synapse-hub"
+    assert os.path.realpath(npm_owner["owner"]) == os.path.realpath(npm_pkg_root)
+
+
+def test_m7_packaging_release_notification_negative(tmp_path: Path):
+    """M7 Negative: Global plugin install refuses to overwrite an existing different owner."""
+    whl_build = tmp_path / "whl_build_neg"
+    whl_build.mkdir(parents=True, exist_ok=True)
+    wheel_path = _build_wheel_locked(str(whl_build), no_build_isolation=True)
+    site_dir = tmp_path / "wheel_site_neg"
+    site_dir.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(wheel_path, "r") as zf:
+        zf.extractall(site_dir)
+
+    client_dir = tmp_path / "client_neg"
+    home_dir = tmp_path / "home_neg"
+    _seed_isolated_client_repo(client_dir, home_dir)
+
+    plugin_dir = home_dir / ".gemini" / "config" / "plugins" / "synapse-hub"
+    plugin_dir.mkdir(parents=True, exist_ok=True)
+    foreign_owner = str((tmp_path / "other_hub").resolve())
+    (plugin_dir / ".synapse-owner.json").write_text(
+        json.dumps({"owner": foreign_owner, "version": "5.0.0", "baselines": {}}),
+        encoding="utf-8",
+    )
+
+    res = _run_wheel_cli(
+        site_dir,
+        client_dir,
+        home_dir,
+        ["setup", str(client_dir), "--ide", "all", "--global", "--no-git-hook"],
+    )
+    assert res.returncode != 0
+    preserved = json.loads((plugin_dir / ".synapse-owner.json").read_text(encoding="utf-8"))
+    assert preserved["owner"] == foreign_owner
+
+
+def test_m7_packaging_release_notification_boundary(tmp_path: Path):
+    """M7 Boundary: Offline update --check --json works from extracted wheel without .git checkout."""
+    whl_build = tmp_path / "whl_build_bnd"
+    whl_build.mkdir(parents=True, exist_ok=True)
+    wheel_path = _build_wheel_locked(str(whl_build), no_build_isolation=True)
+    site_dir = tmp_path / "wheel_site_bnd"
+    site_dir.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(wheel_path, "r") as zf:
+        zf.extractall(site_dir)
+
+    unrelated_cwd = tmp_path / "plain_dir"
+    home_dir = tmp_path / "home_bnd"
+    unrelated_cwd.mkdir(parents=True, exist_ok=True)
+    home_dir.mkdir(parents=True, exist_ok=True)
+
+    res = _run_wheel_cli(
+        site_dir,
+        unrelated_cwd,
+        home_dir,
+        ["update", "--check", "--json"],
+        extra_env={"AGENT_QA_OFFLINE": "1"},
+    )
+    assert res.returncode == 2, res.stdout + res.stderr
+    payload = json.loads(res.stdout)
+    assert payload["local_version"] == json.loads((site_dir / "skills_manifest.json").read_text(encoding="utf-8"))["version"]
+    assert payload["state"] == "offline"
+
+
+def test_m7_packaging_release_notification_cli_resilience(tmp_path: Path):
+    """M7 Resilience: Registered SessionStart hook command from wheel executes cleanly from unrelated CWD."""
+    import hashlib
+    import shlex
+    import time
+
+    whl_build = tmp_path / "whl_build_res"
+    whl_build.mkdir(parents=True, exist_ok=True)
+    wheel_path = _build_wheel_locked(str(whl_build), no_build_isolation=True)
+    site_dir = tmp_path / "wheel_site_res"
+    site_dir.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(wheel_path, "r") as zf:
+        zf.extractall(site_dir)
+
+    client_dir = tmp_path / "client_res"
+    home_dir = tmp_path / "home_res"
+    _seed_isolated_client_repo(client_dir, home_dir)
+
+    setup_res = _run_wheel_cli(
+        site_dir,
+        client_dir,
+        home_dir,
+        ["setup", str(client_dir), "--ide", "all", "--global", "--session-hooks", "--no-git-hook"],
+    )
+    assert setup_res.returncode == 0, setup_res.stdout + setup_res.stderr
+
+    hooks_file = home_dir / ".gemini" / "config" / "plugins" / "synapse-hub" / "hooks.json"
+    command = json.loads(hooks_file.read_text(encoding="utf-8"))["synapse-auto-updater"]["SessionStart"][0]["command"]
+    argv = shlex.split(command, posix=(os.name != "nt"))
+
+    owner_key = os.path.normcase(os.path.realpath(site_dir))
+    digest = hashlib.sha256(owner_key.encode("utf-8")).hexdigest()[:24]
+    mem_dir = home_dir / ".agent_memory"
+    mem_dir.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    (mem_dir / f"update_cache.{digest}.json").write_text(
+        json.dumps(
+            {
+                "last_attempt": now,
+                "last_check_timestamp": now,
+                "latest_remote_version": "9.9.9",
+                "source": "pypi",
+                "observation_ok": True,
+                "git_relation": "unknown",
+                "git_target": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    hook_env = dict(os.environ)
+    hook_env["HOME"] = str(home_dir)
+    hook_env["USERPROFILE"] = str(home_dir)
+    hook_env.pop("AGENT_QA_OFFLINE", None)
+    hook_env.pop("SYNAPSE_OFFLINE", None)
+    hook_res = subprocess.run(
+        argv,
+        cwd=str(client_dir),
+        input=json.dumps({"cwd": str(client_dir)}),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=hook_env,
+        timeout=30,
+    )
+    assert hook_res.returncode == 0, hook_res.stdout + hook_res.stderr
+    hook_payload = json.loads(hook_res.stdout)
+    assert "9.9.9" in json.dumps(hook_payload)
