@@ -576,6 +576,23 @@ class TestSetupProjectDeep(unittest.TestCase):
         for rel, raw in crlf_samples.items():
             self.assertEqual((r_root / rel).read_bytes(), raw, f"CRLF line endings must be preserved for {rel}")
 
+    def test_uninstall_restores_exact_trailing_newline_counts(self):
+        """Uninstall restores byte-for-byte original trailing newlines (0, 1, multiple LF/CRLF, and newline-only)."""
+        samples = {
+            "CLAUDE.md": b"# No trailing newline",
+            ".windsurfrules": b"# Three LF trailing newlines\n\n\n",
+            ".github/copilot-instructions.md": b"# Three CRLF trailing newlines\r\n\r\n\r\n",
+            "AGENTS.md": b"\n\n",
+        }
+        (Path(self.temp_dir) / ".github").mkdir(parents=True, exist_ok=True)
+        for rel, raw in samples.items():
+            (Path(self.temp_dir) / rel).write_bytes(raw)
+
+        self.assertTrue(sp.install_universal_ai_bridges(self.temp_dir, ide="all"))
+        self.assertEqual(sp.uninstall_setup(self.temp_dir), 0)
+        for rel, raw in samples.items():
+            self.assertEqual((Path(self.temp_dir) / rel).read_bytes(), raw, f"Exact trailing bytes changed for {rel}")
+
     def test_setup_uninstall_dry_run_makes_zero_disk_changes(self):
         """setup --uninstall --dry-run previews revert actions without modifying or deleting any file."""
         import hashlib

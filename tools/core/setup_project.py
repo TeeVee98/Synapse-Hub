@@ -35,6 +35,7 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 
 
 import os
+import re
 import sys
 import hashlib
 import json
@@ -780,9 +781,16 @@ def _deploy_or_append_bridge(
         append_data = fh.read()
     eol = _detect_eol(existing_content)
     append_norm = append_data.replace("\r\n", "\n").rstrip("\n").replace("\n", eol)
-    payload = f"{block_start}{eol}{append_norm}{eol}{block_end}{eol}"
     needed_nls = separator.count("\n")
     trailing_nls = _count_trailing_breaks(existing_content) if existing_content else needed_nls
+    meta_line = ""
+    if existing_content and trailing_nls != 1:
+        meta_line = (
+            f"<!-- synapse-restore-eol:{trailing_nls} -->{eol}"
+            if block_start.startswith("<!--")
+            else f"# synapse-restore-eol:{trailing_nls}{eol}"
+        )
+    payload = f"{block_start}{eol}{meta_line}{append_norm}{eol}{block_end}{eol}"
     prefix = eol * max(0, needed_nls - trailing_nls)
     with open(dst_path, "a", encoding="utf-8", newline="") as fh:
         fh.write(prefix + payload)
@@ -864,13 +872,19 @@ def _strip_managed_bridge_block(content: str, block_start: str, block_end: str) 
     before_raw, after_start = content.split(block_start, 1)
     if block_end not in after_start:
         return None
-    _, after_raw = after_start.split(block_end, 1)
+    between, after_raw = after_start.split(block_end, 1)
     eol = _detect_eol(content)
+    eol_match = re.search(r"synapse-restore-eol:(\d+)", between)
+    restore_breaks = int(eol_match.group(1)) if eol_match else 1
     before = before_raw.rstrip("\r\n")
     after = after_raw.lstrip("\r\n")
     if before and after:
         return f"{before}{eol}{eol}{after}"
-    return f"{before}{eol}" if before else after
+    if before:
+        return before + (eol * restore_breaks)
+    if not after and eol_match:
+        return eol * restore_breaks
+    return after
 
 
 def _match_or_strip_template(content: str, template_path: str) -> tuple[bool, Optional[str]]:
