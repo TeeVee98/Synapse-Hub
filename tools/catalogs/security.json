@@ -20,7 +20,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/security/asvs_auditor.py — OWASP Application Security Verification Standard (ASVS 4.0.3) Engine"
+      "description": "tools/security/asvs_auditor.py — OWASP Application Security Verification Standard (ASVS 4.0.3) Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/security/cvss_calculator.py",
@@ -39,7 +42,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/security/cvss_calculator.py — Enterprise Common Vulnerability Scoring System Engine"
+      "description": "tools/security/cvss_calculator.py — Enterprise Common Vulnerability Scoring System Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/report/generate_sbom.py",
@@ -55,7 +61,10 @@
       "outputs": [
         "reports/synapse_hub_sbom.spdx.json"
       ],
-      "description": "Standard SPDX 2.3 JSON Software Bill of Materials (SBOM) generator for software supply chain security."
+      "description": "Standard SPDX 2.3 JSON Software Bill of Materials (SBOM) generator for software supply chain security.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/security/pentest_scope_guard.py",
@@ -75,7 +84,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/security/pentest_scope_guard.py — Enterprise Pentest Scope & DAST Runtime Guard"
+      "description": "tools/security/pentest_scope_guard.py — Enterprise Pentest Scope & DAST Runtime Guard",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/security/regulatory_compliance.py",
@@ -95,7 +107,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/security/regulatory_compliance.py — Enterprise Regulatory & Compliance Audit Sentinel"
+      "description": "tools/security/regulatory_compliance.py — Enterprise Regulatory & Compliance Audit Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/security/safety_firewall.py",
@@ -111,7 +126,10 @@
       "outputs": [
         "Authorization verdict PASS/BLOCKED"
       ],
-      "description": "Non-bypassable safety firewall blocking destructive operations (drop database, git push force, rm -rf)."
+      "description": "Non-bypassable safety firewall blocking destructive operations (drop database, git push force, rm -rf).",
+      "surface_tier": "core_front_door",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/security/security_coverage_ledger.py",
@@ -141,7 +159,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Mathematical Security Coverage Ledger & Audit Tracker"
+      "description": "Mathematical Security Coverage Ledger & Audit Tracker",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/security/security_scanner.py",
@@ -158,7 +179,10 @@
         "Security audit report",
         "Dependency vulnerability alerts"
       ],
-      "description": "Comprehensive enterprise security sentinel auditing Python & NPM dependencies and threat-model defense."
+      "description": "Comprehensive enterprise security sentinel auditing Python & NPM dependencies and threat-model defense.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "security",
+      "superseded_by": null
     },
     {
       "file": "tools/core/skillspector.py",
@@ -175,7 +199,10 @@
         "Vulnerability audit report",
         "Zero-day prompt injection alerts"
       ],
-      "description": "Security scanner detecting prompt injection, Unicode obfuscation, and dangerous CLI tools."
+      "description": "Security scanner detecting prompt injection, Unicode obfuscation, and dangerous CLI tools.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "security",
+      "superseded_by": null
     }
   ]
 }

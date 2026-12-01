@@ -1463,6 +1463,17 @@
           "required": false,
           "help": "Fail with exit code 1 if any script with argparse in tools-dir is missing from schema"
         },
+        "--check-overlap": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Check TOOL_CATALOG.json for overlapping tool surfaces"
+        },
+        "--catalog": {
+          "type": "string",
+          "required": false,
+          "help": "Path to TOOL_CATALOG.json for --check-overlap"
+        },
         "--json": {
           "type": "boolean",
           "default": false,
@@ -5999,6 +6010,18 @@
     },
     "tools/security/security_scanner.py": {
       "category": "security",
+      "classification": "internal_helper"
+    },
+    "tools/core/agent_hooks.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/core/observability_query.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/lint/arch_boundary_guard.py": {
+      "category": "lint",
       "classification": "internal_helper"
     }
   }

@@ -21,7 +21,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Auto-Bug Reporter & Root Cause Analysis (RCA) Ticket Generator"
+      "description": "Auto-Bug Reporter & Root Cause Analysis (RCA) Ticket Generator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
     },
     {
       "file": "tools/report/coverage_reporter.py",
@@ -43,7 +46,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/report/coverage_reporter.py — Standardized Coverage Metrics & Roadmap Evaluator"
+      "description": "tools/report/coverage_reporter.py — Standardized Coverage Metrics & Roadmap Evaluator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
     },
     {
       "file": "tools/report/generate_allure_report.py",
@@ -61,7 +67,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Allure HTML Report Generator (Cross-Platform)"
+      "description": "Enterprise Allure HTML Report Generator (Cross-Platform)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
     },
     {
       "file": "tools/report/generate_test_reports.py",
@@ -76,7 +85,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Test Report Aggregator & summaryTemp Generator (Cross-Platform)"
+      "description": "Enterprise Test Report Aggregator & summaryTemp Generator (Cross-Platform)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
     },
     {
       "file": "tools/report/generate_tool_catalog.py",
@@ -91,7 +103,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/report/generate_tool_catalog.py — Enterprise Tooling Ecosystem Catalog Generator"
+      "description": "tools/report/generate_tool_catalog.py — Enterprise Tooling Ecosystem Catalog Generator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
     },
     {
       "file": "tools/report/output_formatter.py",
@@ -106,7 +121,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Standardized Output Formatter & Exit Code Specification"
+      "description": "Enterprise Standardized Output Formatter & Exit Code Specification",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
     },
     {
       "file": "tools/report/trend_analytics.py",
@@ -124,7 +142,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/report/trend_analytics.py — Historical Quality Trend & Flakiness Analytics Engine"
+      "description": "tools/report/trend_analytics.py — Historical Quality Trend & Flakiness Analytics Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
     }
   ]
 }

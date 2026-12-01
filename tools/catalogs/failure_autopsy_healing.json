@@ -22,7 +22,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Agentless 3-Stage Deterministic Patcher (OpenAutoCoder Agentless Pattern)"
+      "description": "Agentless 3-Stage Deterministic Patcher (OpenAutoCoder Agentless Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/assertion_optimizer.py",
@@ -42,7 +45,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/heal/assertion_optimizer.py — Unified Assertion Optimization & Tuning Suite"
+      "description": "tools/heal/assertion_optimizer.py — Unified Assertion Optimization & Tuning Suite",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/ast_assertion_optimizer.py",
@@ -60,7 +66,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "AST-Directed Assertion Optimizer (Syntactic Mutation Feedback Loop)"
+      "description": "AST-Directed Assertion Optimizer (Syntactic Mutation Feedback Loop)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/auto_heal.py",
@@ -78,7 +87,10 @@
         "Patched Page Class locator",
         "Healing ledger record"
       ],
-      "description": "Closed-loop locator self-healing engine matching broken selectors against DOM/AOM."
+      "description": "Closed-loop locator self-healing engine matching broken selectors against DOM/AOM.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/auto_heal_reflexion.py",
@@ -98,7 +110,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Multi-Trial Episodic Reflexion Loop for Autonomous Healing (Noah Shinn / Reflexion Pattern)"
+      "description": "Multi-Trial Episodic Reflexion Loop for Autonomous Healing (Noah Shinn / Reflexion Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/ci_healing_hook.py",
@@ -118,7 +133,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "CI/CD Silent Self-Healing Pipeline Hook"
+      "description": "CI/CD Silent Self-Healing Pipeline Hook",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/heal_pr_automator.py",
@@ -144,7 +162,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Self-Healing Confidence Scorer & PR Automator"
+      "description": "Enterprise Self-Healing Confidence Scorer & PR Automator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/heuristic_locator_matcher.py",
@@ -159,7 +180,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "3-Layer Heuristic Locator Matcher (0-Token Autonomous Recovery)"
+      "description": "3-Layer Heuristic Locator Matcher (0-Token Autonomous Recovery)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/live_visual_healer.py",
@@ -174,7 +198,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Live Visual Healer & Playwright Grounding Bridge"
+      "description": "Live Visual Healer & Playwright Grounding Bridge",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/lookup_xpath.py",
@@ -189,7 +216,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise QA: Fast XPath / Selector Lookup (lookup_xpath.py)"
+      "description": "Enterprise QA: Fast XPath / Selector Lookup (lookup_xpath.py)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/report/pinpoint_failure.py",
@@ -206,7 +236,10 @@
         "Triage report",
         "Failing line & locator signature"
       ],
-      "description": "Sub-0.1s JUnit XML autopsy parser diagnosing test crashes without LLM token waste."
+      "description": "Sub-0.1s JUnit XML autopsy parser diagnosing test crashes without LLM token waste.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/textgrad_mutation_optimizer.py",
@@ -221,7 +254,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Deprecated compatibility shim."
+      "description": "Deprecated compatibility shim.",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/visual_som_helper.py",
@@ -246,7 +282,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Vision-Grounded Fallback & Set-of-Marks (SoM) Engine"
+      "description": "Enterprise Vision-Grounded Fallback & Set-of-Marks (SoM) Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
     }
   ]
 }

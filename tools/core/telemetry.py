@@ -630,11 +630,12 @@ def get_telemetry_summary_for_window(ledger_file: Optional[str], release_window:
     }
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Record and report observed skill usage.")
+def run_cli(argv: Optional[List[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Record and report observed skill usage and runtime observability.")
     commands = parser.add_subparsers(dest="command", required=True)
     record = commands.add_parser("record-skill-usage", help="Append one task/run observation")
     report = commands.add_parser("skill-usage-report", help="Report skill usage and output checks")
+    query_cmd = commands.add_parser("query-runtime", help="Query PromQL, LogQL, or local JSONL runtime logs")
     for command in (record, report):
         command.add_argument("--ledger", help="Session telemetry ledger path")
         command.add_argument("--release-window", help="Release window label")
@@ -645,7 +646,31 @@ def main() -> int:
     for flag in ("--recommended", "--read", "--output-checked"):
         record.add_argument(flag, choices=get_args(ObservationTriState), default="unobserved")
     record.add_argument("--outcome", choices=get_args(SkillOutcomeState), default="unobserved")
-    args = parser.parse_args()
+
+    query_cmd.add_argument("--backend", choices=["promql", "logql", "local_jsonl"], default="local_jsonl")
+    query_cmd.add_argument("--query", required=True)
+    query_cmd.add_argument("--endpoint", default="")
+    query_cmd.add_argument("--limit", type=int, default=50)
+    query_cmd.add_argument("--timeout", type=float, default=5.0)
+    query_cmd.add_argument("--allow-private-net", action="store_true")
+    query_cmd.add_argument("--json", action="store_true")
+
+    args = parser.parse_args(argv)
+    if args.command == "query-runtime":
+        from tools.core.observability_query import ObservabilityQueryInputDTO, execute_observability_query
+
+        q_res = execute_observability_query(
+            ObservabilityQueryInputDTO(
+                backend=args.backend,
+                query=args.query,
+                endpoint_url=args.endpoint,
+                limit=args.limit,
+                timeout_sec=args.timeout,
+                allow_private_net=args.allow_private_net,
+            )
+        )
+        print(json.dumps(q_res.to_dict(), indent=None if args.json else 2, ensure_ascii=False))
+        return 0 if q_res.success else 1
     if args.command == "record-skill-usage":
         try:
             result = record_skill_telemetry_event(
@@ -659,6 +684,10 @@ def main() -> int:
         result = get_skill_usage_report(args.ledger, args.release_window)
     print(json.dumps(result, indent=None if args.json else 2, ensure_ascii=False))
     return 0
+
+
+def main() -> int:
+    return run_cli()
 
 
 if __name__ == "__main__":

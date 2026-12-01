@@ -430,6 +430,25 @@ def check_rule_17_adversarial_audit(repo_root: str) -> List[Dict[str, Any]]:
     return violations
 
 
+def check_rule_18_arch_boundaries(repo_root: str) -> List[Dict[str, Any]]:
+    """Structural Architecture Layer Boundary check for tools/."""
+    tools_dir = os.path.join(repo_root, "tools")
+    if not os.path.isdir(tools_dir):
+        return []
+    from tools.lint.arch_boundary_guard import audit_layer_boundaries
+
+    return [
+        {
+            "rule": 18,
+            "name": "Structural Layer Boundary",
+            "file": v.source_file,
+            "line": v.line_no,
+            "message": f"{v.source_layer} -> {v.target_layer} ({v.imported_module}): {v.remediation}",
+        }
+        for v in audit_layer_boundaries(tools_dir)
+    ]
+
+
 def check_rule_generic(rule_num: int, repo_root: str) -> List[Dict[str, Any]]:
     """Generic check verifying designated sensors / specs exist."""
     violations: List[Dict[str, Any]] = []
@@ -454,6 +473,7 @@ CHECKERS = {
     11: check_rule_11_ratchet,
     16: check_rule_16_english_codebase,
     17: check_rule_17_adversarial_audit,
+    18: check_rule_18_arch_boundaries,
 }
 
 
@@ -467,7 +487,7 @@ def evaluate_invariants(
     doc_path = os.path.join(root, invariants_doc) if not os.path.isabs(invariants_doc) else invariants_doc
 
     all_violations: List[Dict[str, Any]] = []
-    rules_to_check = [rule_scope] if rule_scope is not None else [1, 2, 3, 5, 7, 10, 11, 16, 17]
+    rules_to_check = [rule_scope] if rule_scope is not None else [1, 2, 3, 5, 7, 10, 11, 16, 17, 18]
 
     for r in rules_to_check:
         checker = CHECKERS.get(r, lambda rp, rn=r: check_rule_generic(rn, rp))
