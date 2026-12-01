@@ -961,14 +961,22 @@ def _run_wheel_cli(site_dir: Path, cwd: Path, home_dir: Path, cli_args: list, ex
     )
 
 
-def test_m7_packaging_release_notification_positive(tmp_path: Path):
-    """M7 Positive: Built wheel & npm tarball include root plugin assets and wire --global --session-hooks."""
-    whl_build = tmp_path / "whl_build"
-    npm_build = tmp_path / "npm_build"
+@pytest.fixture(scope="module")
+def _m7_shared_archives(tmp_path_factory):
+    """Builds wheel & npm tarball once per module for M7 packaging parity checks."""
+    base = tmp_path_factory.mktemp("m7_archives")
+    whl_build = base / "whl_build"
+    npm_build = base / "npm_build"
     whl_build.mkdir(parents=True, exist_ok=True)
     npm_build.mkdir(parents=True, exist_ok=True)
     wheel_path = _build_wheel_locked(str(whl_build), no_build_isolation=True)
     tarball = _pack_npm_tarball(str(npm_build))
+    return wheel_path, tarball
+
+
+def test_m7_packaging_release_notification_positive(tmp_path: Path, _m7_shared_archives):
+    """M7 Positive: Built wheel & npm tarball include root plugin assets and wire --global --session-hooks."""
+    wheel_path, tarball = _m7_shared_archives
 
     with zipfile.ZipFile(wheel_path, "r") as zf:
         whl_names = set(zf.namelist())
@@ -1044,11 +1052,9 @@ def test_m7_packaging_release_notification_positive(tmp_path: Path):
     assert os.path.realpath(npm_owner["owner"]) == os.path.realpath(npm_pkg_root)
 
 
-def test_m7_packaging_release_notification_negative(tmp_path: Path):
+def test_m7_packaging_release_notification_negative(tmp_path: Path, _m7_shared_archives):
     """M7 Negative: Global plugin install refuses to overwrite an existing different owner."""
-    whl_build = tmp_path / "whl_build_neg"
-    whl_build.mkdir(parents=True, exist_ok=True)
-    wheel_path = _build_wheel_locked(str(whl_build), no_build_isolation=True)
+    wheel_path, _tarball = _m7_shared_archives
     site_dir = tmp_path / "wheel_site_neg"
     site_dir.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(wheel_path, "r") as zf:
@@ -1077,11 +1083,9 @@ def test_m7_packaging_release_notification_negative(tmp_path: Path):
     assert preserved["owner"] == foreign_owner
 
 
-def test_m7_packaging_release_notification_boundary(tmp_path: Path):
+def test_m7_packaging_release_notification_boundary(tmp_path: Path, _m7_shared_archives):
     """M7 Boundary: Offline update --check --json works from extracted wheel without .git checkout."""
-    whl_build = tmp_path / "whl_build_bnd"
-    whl_build.mkdir(parents=True, exist_ok=True)
-    wheel_path = _build_wheel_locked(str(whl_build), no_build_isolation=True)
+    wheel_path, _tarball = _m7_shared_archives
     site_dir = tmp_path / "wheel_site_bnd"
     site_dir.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(wheel_path, "r") as zf:
@@ -1105,15 +1109,13 @@ def test_m7_packaging_release_notification_boundary(tmp_path: Path):
     assert payload["state"] == "offline"
 
 
-def test_m7_packaging_release_notification_cli_resilience(tmp_path: Path):
+def test_m7_packaging_release_notification_cli_resilience(tmp_path: Path, _m7_shared_archives):
     """M7 Resilience: Registered SessionStart hook command from wheel executes cleanly from unrelated CWD."""
     import hashlib
     import shlex
     import time
 
-    whl_build = tmp_path / "whl_build_res"
-    whl_build.mkdir(parents=True, exist_ok=True)
-    wheel_path = _build_wheel_locked(str(whl_build), no_build_isolation=True)
+    wheel_path, _tarball = _m7_shared_archives
     site_dir = tmp_path / "wheel_site_res"
     site_dir.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(wheel_path, "r") as zf:
@@ -1158,8 +1160,8 @@ def test_m7_packaging_release_notification_cli_resilience(tmp_path: Path):
     hook_env = dict(os.environ)
     hook_env["HOME"] = str(home_dir)
     hook_env["USERPROFILE"] = str(home_dir)
-    hook_env.pop("AGENT_QA_OFFLINE", None)
-    hook_env.pop("SYNAPSE_OFFLINE", None)
+    for env_key in ("AGENT_QA_OFFLINE", "SYNAPSE_OFFLINE", "GITHUB_ACTIONS", "CI"):
+        hook_env.pop(env_key, None)
     hook_res = subprocess.run(
         argv,
         cwd=str(client_dir),

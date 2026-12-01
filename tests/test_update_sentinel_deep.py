@@ -260,6 +260,7 @@ class TestUpdateSentinelDeep(unittest.TestCase):
         fake_plugin_dir = os.path.join(self.temp_dir, "global_plugin")
         os.makedirs(fake_plugin_dir, exist_ok=True)
         with (
+            patch.object(us, "offline", return_value=False),
             patch.object(us, "GLOBAL_PLUGIN_DIR", fake_plugin_dir),
             patch.object(us, "HUB_ROOT", os.path.join(self.temp_dir, "hub_pkg")),
             patch("tools.lint.update_sentinel.check_for_updates", return_value=(True, "5.1.1", "5.1.2")),
@@ -283,6 +284,7 @@ class TestUpdateSentinelDeep(unittest.TestCase):
 
         # Non-git npm failure must fail closed and NOT poison cache
         with (
+            patch.object(us, "offline", return_value=False),
             patch("tools.lint.update_sentinel.check_for_updates", return_value=(True, "5.1.1", "5.1.2")),
             patch("subprocess.run", return_value=MagicMock(returncode=1, stdout="", stderr="EACCES permission denied")),
         ):
@@ -292,6 +294,7 @@ class TestUpdateSentinelDeep(unittest.TestCase):
 
         # Git bad signature provenance must fail closed
         with (
+            patch.object(us, "offline", return_value=False),
             patch("tools.lint.update_sentinel.check_for_updates", return_value=(True, "5.1.1", "5.1.2")),
             patch("subprocess.run", return_value=MagicMock(returncode=0, stdout="Updating...", stderr="")),
             patch("tools.lint.update_sentinel.verify_git_provenance", return_value=(False, "Cryptographic integrity alert: Bad signature")),
@@ -326,6 +329,7 @@ class TestUpdateSentinelDeep(unittest.TestCase):
             default_dto.success = False
 
         with (
+            patch.object(us, "offline", return_value=False),
             patch("tools.lint.update_sentinel.check_for_updates", return_value=(True, "5.1.1", "5.1.2")),
             patch.object(us, "_manager_owns_install", return_value=True, create=True),
             patch.object(us, "_active_installed_version", return_value="5.1.1", create=True),
@@ -342,6 +346,7 @@ class TestUpdateSentinelDeep(unittest.TestCase):
         import io
         from contextlib import redirect_stdout
         with (
+            patch.object(us, "offline", return_value=False),
             patch("tools.lint.update_sentinel.check_for_updates", return_value=(True, "5.1.1", "5.1.2")),
             patch("tools.lint.update_sentinel.perform_update", return_value=False),
         ):

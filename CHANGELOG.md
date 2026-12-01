@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.2.1] - 2026-12-01
+
+### Fixed
+- Enable `--parallel` test execution in `publish_npm.yml` and `docker.yml` release verification workflows and share M7 packaging fixtures to keep CI DoD runs well within timeouts.
+- Isolate `GITHUB_ACTIONS`/`CI` offline environment guards cleanly inside release-update simulation tests.
+
 ## [5.2.0] - 2026-12-01
 
 ### Added
