@@ -264,9 +264,10 @@ def test_channel_update_negative(tmp_path, monkeypatch, caplog):
         assert any("Failed to schedule background refresh" in rec.getMessage() for rec in caplog.records)
 
 
-def test_channel_update_boundary(tmp_path, monkeypatch):
+def test_channel_update_boundary(tmp_path, monkeypatch, caplog):
     """M8 Boundary: Current/offline states omit instructions; multi-root and empty contexts are handled safely."""
     import io
+    import logging
     import threading
     import tools.mcp.mcp_server as mcp_srv
     from tools.lint import update_sentinel
@@ -297,7 +298,10 @@ def test_channel_update_boundary(tmp_path, monkeypatch):
         if len(reconciled) >= 2:
             done.set()
 
+    sync_calls = []
+
     def _noisy_sync(*_a, **_kw):
+        sync_calls.append(True)
         print("NOISY STDOUT SHOULD NOT REACH MCP CLIENT")
         return {"synced": False}
 
@@ -309,6 +313,14 @@ def test_channel_update_boundary(tmp_path, monkeypatch):
     monkeypatch.setattr(mcp_srv.sys, "stdout", out)
     mcp_srv.run_stdio_server()
     assert out.getvalue() == "", f"Closed stdin leaked non-JSON stdout: {out.getvalue()!r}"
+    assert len(sync_calls) == 1
+
+    with caplog.at_level(logging.DEBUG, logger="synapse.mcp_server"):
+        monkeypatch.setattr(mcp_srv.setup_project, "auto_sync_codex_skills_if_stale", lambda *_a, **_kw: (_ for _ in ()).throw(OSError("sync boom")))
+        monkeypatch.setattr(mcp_srv.sys, "stdin", io.StringIO(""))
+        monkeypatch.setattr(mcp_srv.sys, "stdout", io.StringIO())
+        mcp_srv.run_stdio_server()
+        assert any("Auto-sync Codex skills skipped on EOF" in rec.getMessage() for rec in caplog.records)
 
     assert mcp_srv._extract_workspace_paths({"rootUri": ws1.as_uri()}) == [str(ws1)]
     if hasattr(mcp_srv, "_reconcile_workspaces"):

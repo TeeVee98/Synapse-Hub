@@ -1389,6 +1389,12 @@ def run_stdio_server():
         try:
             line = rpc_in.readline()
             if not line:
+                if not _STARTUP_SCHEDULED:
+                    with contextlib.redirect_stdout(sys.stderr):
+                        try:
+                            setup_project.auto_sync_codex_skills_if_stale()
+                        except (OSError, ValueError, TypeError) as exc:
+                            logger.debug("Auto-sync Codex skills skipped on EOF: %s", exc)
                 break
             line = line.strip()
             if not line:
