@@ -42,7 +42,7 @@ import shutil
 import argparse
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if hasattr(sys.stdout, 'reconfigure'):
@@ -736,6 +736,21 @@ _HASH_BRIDGE_START = "# === SYNAPSE-HUB:BRIDGE:START ==="
 _HASH_BRIDGE_END = "# === SYNAPSE-HUB:BRIDGE:END ==="
 
 
+def _detect_eol(text: str) -> str:
+    """Returns CRLF when present in text, otherwise LF."""
+    return "\r\n" if "\r\n" in text else "\n"
+
+
+def _count_trailing_breaks(text: str) -> int:
+    """Counts trailing LF/CRLF line breaks without stripping non-newline whitespace."""
+    breaks = 0
+    tail = text
+    while tail.endswith(("\r\n", "\n")):
+        tail = tail[:-2] if tail.endswith("\r\n") else tail[:-1]
+        breaks += 1
+    return breaks
+
+
 def _deploy_or_append_bridge(
     src_path: str,
     dst_path: str,
@@ -757,17 +772,19 @@ def _deploy_or_append_bridge(
         shutil.copy2(src_path, dst_path)
         deployed.append(label_created)
         return
-    with open(dst_path, "r", encoding="utf-8", errors="ignore") as fh:
+    with open(dst_path, "r", encoding="utf-8", errors="ignore", newline="") as fh:
         existing_content = fh.read()
     if marker in existing_content:
         return
-    with open(src_path, "r", encoding="utf-8") as fh:
+    with open(src_path, "r", encoding="utf-8", newline="") as fh:
         append_data = fh.read()
-    payload = f"{block_start}\n{append_data.rstrip()}\n{block_end}\n"
+    eol = _detect_eol(existing_content)
+    append_norm = append_data.replace("\r\n", "\n").rstrip("\n").replace("\n", eol)
+    payload = f"{block_start}{eol}{append_norm}{eol}{block_end}{eol}"
     needed_nls = separator.count("\n")
-    trailing_nls = len(existing_content) - len(existing_content.rstrip("\n")) if existing_content else needed_nls
-    prefix = "\n" * max(0, needed_nls - trailing_nls)
-    with open(dst_path, "a", encoding="utf-8") as fh:
+    trailing_nls = _count_trailing_breaks(existing_content) if existing_content else needed_nls
+    prefix = eol * max(0, needed_nls - trailing_nls)
+    with open(dst_path, "a", encoding="utf-8", newline="") as fh:
         fh.write(prefix + payload)
     deployed.append(label_appended)
 
@@ -841,56 +858,71 @@ def _cleanup_managed_workflow_dir(target_repo: str, rel_dir: str, label: str, dr
 
 
 def _strip_managed_bridge_block(content: str, block_start: str, block_end: str) -> Optional[str]:
-    """Strips a delimited Synapse-Hub bridge block from content, returning None when absent."""
+    """Strips a delimited Synapse-Hub bridge block from content, preserving original EOL and returning None when absent."""
     if block_start not in content:
         return None
     before_raw, after_start = content.split(block_start, 1)
     if block_end not in after_start:
         return None
     _, after_raw = after_start.split(block_end, 1)
+    eol = _detect_eol(content)
     before = before_raw.rstrip("\r\n")
     after = after_raw.lstrip("\r\n")
     if before and after:
-        return f"{before}\n\n{after}"
-    return f"{before}\n" if before else after
+        return f"{before}{eol}{eol}{after}"
+    return f"{before}{eol}" if before else after
+
+
+def _match_or_strip_template(content: str, template_path: str) -> tuple[bool, Optional[str]]:
+    """Checks whether content exactly matches template_path or starts with it followed by user additions."""
+    if not template_path or not os.path.isfile(template_path):
+        return False, None
+    with open(template_path, "r", encoding="utf-8", errors="ignore", newline="") as tf:
+        tpl_lf = tf.read().replace("\r\n", "\n").rstrip("\n")
+    content_lf = content.replace("\r\n", "\n")
+    if content_lf.rstrip("\n") == tpl_lf:
+        return True, None
+    if tpl_lf and content_lf.startswith(tpl_lf) and content_lf[len(tpl_lf):len(tpl_lf) + 1] == "\n":
+        remainder_lf = content_lf[len(tpl_lf):].lstrip("\n")
+        eol = _detect_eol(content)
+        return False, remainder_lf.replace("\n", eol)
+    return False, None
+
+
+def _write_updated_bridge(file_path: str, updated: str, dry_run: bool) -> None:
+    if dry_run:
+        print(f"  {CYAN}[DRY-RUN]{RESET} Would strip Synapse-Hub section from {file_path}")
+        return
+    with open(file_path, "w", encoding="utf-8", newline="") as f:
+        f.write(updated)
+    print(f"  {GREEN}[UPDATED]{RESET} Removed Synapse-Hub section from {file_path}")
 
 
 def _cleanup_bridge_file(
     file_path: str,
-    owned_check: Callable[[str], bool],
+    template_path: str,
     block_start: str,
     block_end: str,
     dry_run: bool = False,
     cleanup_empty_parent: bool = False,
 ) -> int:
-    """Safely removes Synapse-owned bridge files or strips only appended Synapse bridge blocks."""
+    """Safely removes unmodified template bridge files or strips only Synapse sections while preserving user content."""
     if not os.path.exists(file_path):
         return 0
-    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+    with open(file_path, "r", encoding="utf-8", errors="ignore", newline="") as f:
         content = f.read()
 
     stripped = _strip_managed_bridge_block(content, block_start, block_end)
     if stripped is not None:
-        if not stripped.strip():
-            if dry_run:
-                print(f"  {CYAN}[DRY-RUN]{RESET} Would remove {file_path}")
-            else:
-                os.remove(file_path)
-                if cleanup_empty_parent:
-                    parent = os.path.dirname(file_path)
-                    if os.path.isdir(parent) and not os.listdir(parent):
-                        os.rmdir(parent)
-                print(f"  {GREEN}[REMOVED]{RESET} {file_path}")
-        else:
-            if dry_run:
-                print(f"  {CYAN}[DRY-RUN]{RESET} Would strip Synapse-Hub section from {file_path}")
-            else:
-                with open(file_path, "w", encoding="utf-8", newline="\n") as f:
-                    f.write(stripped)
-                print(f"  {GREEN}[UPDATED]{RESET} Removed Synapse-Hub section from {file_path}")
+        _write_updated_bridge(file_path, stripped, dry_run=dry_run)
         return 1
 
-    if owned_check(content):
+    exact_match, remainder = _match_or_strip_template(content, template_path)
+    if remainder is not None:
+        _write_updated_bridge(file_path, remainder, dry_run=dry_run)
+        return 1
+
+    if exact_match:
         if dry_run:
             print(f"  {CYAN}[DRY-RUN]{RESET} Would remove {file_path}")
         else:
@@ -1090,47 +1122,48 @@ def uninstall_setup(target_repo: str, dry_run: bool = False) -> int:
         reverted_items += 1
 
     # 4-6b. Safely clean Copilot, Windsurf, Claude, and Codex bridge files (preserving pre-existing user instructions)
+    bridges_dir = os.path.join(TEMPLATES_DIR, "ai_bridges")
     bridge_specs = (
         (
             os.path.join(target_repo, ".github", "copilot-instructions.md"),
-            lambda txt: txt.lstrip().startswith("# GitHub Copilot Custom Instructions for Synapse-Hub"),
+            os.path.join(bridges_dir, "copilot-instructions.md"),
             _MD_BRIDGE_START,
             _MD_BRIDGE_END,
             True,
         ),
         (
             os.path.join(target_repo, ".windsurfrules"),
-            lambda txt: txt.lstrip().startswith("# .windsurfrules — Synapse-Hub"),
+            os.path.join(bridges_dir, "windsurfrules"),
             _HASH_BRIDGE_START,
             _HASH_BRIDGE_END,
             False,
         ),
         (
             os.path.join(target_repo, "CLAUDE.md"),
-            lambda txt: txt.lstrip().startswith("# CLAUDE.md — Synapse-Hub"),
+            os.path.join(bridges_dir, "CLAUDE.md"),
             _MD_BRIDGE_START,
             _MD_BRIDGE_END,
             False,
         ),
         (
             os.path.join(target_repo, "AGENTS.md"),
-            lambda txt: txt.lstrip().startswith("# AGENTS.md — Synapse-Hub") and "SYNAPSE-HUB CLIENT AI BRIDGE TEMPLATE" in txt,
+            os.path.join(bridges_dir, "AGENTS.md"),
             _MD_BRIDGE_START,
             _MD_BRIDGE_END,
             False,
         ),
         (
             os.path.join(target_repo, ".codex", "config.toml"),
-            lambda txt: "SYNAPSE-HUB CODEX MCP CONFIGURATION" in txt and txt.lstrip().startswith("# =="),
+            os.path.join(bridges_dir, "codex_config.toml"),
             _HASH_BRIDGE_START,
             _HASH_BRIDGE_END,
             True,
         ),
     )
-    for bridge_path, owned_fn, b_start, b_end, clean_parent in bridge_specs:
+    for bridge_path, tpl_path, b_start, b_end, clean_parent in bridge_specs:
         reverted_items += _cleanup_bridge_file(
             bridge_path,
-            owned_check=owned_fn,
+            template_path=tpl_path,
             block_start=b_start,
             block_end=b_end,
             dry_run=dry_run,

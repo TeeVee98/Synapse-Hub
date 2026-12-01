@@ -509,6 +509,73 @@ class TestSetupProjectDeep(unittest.TestCase):
         self.assertFalse((Path(pure_dir) / ".windsurfrules").exists())
         self.assertFalse((Path(pure_dir) / ".github" / "copilot-instructions.md").exists())
 
+    def test_uninstall_preserves_post_setup_edits_empty_files_and_crlf(self):
+        """Uninstall preserves user additions to setup-created files, pre-existing empty files, and CRLF line endings."""
+        # 1. Setup creates new CLAUDE.md, .windsurfrules, .github/copilot-instructions.md; user appends custom instructions after setup
+        created_dir = tempfile.mkdtemp(prefix="post_setup_user_edit_")
+        self.addCleanup(shutil.rmtree, created_dir)
+        c_root = Path(created_dir)
+        self.assertTrue(sp.install_universal_ai_bridges(created_dir, ide="all"))
+
+        rel_targets = (
+            ("CLAUDE.md", "\n\n## Post-Setup Team Rules\nKeep fixtures isolated.\n"),
+            (".windsurfrules", "\n\n## Post-Setup Windsurf Rules\nUse strict types.\n"),
+            (".github/copilot-instructions.md", "\n\n## Post-Setup Copilot Rules\nVerify exit codes.\n"),
+        )
+        for rel, addition in rel_targets:
+            p = c_root / rel
+            p.write_text(p.read_text(encoding="utf-8") + addition, encoding="utf-8")
+
+        self.assertEqual(sp.uninstall_setup(created_dir), 0)
+        for rel, addition in rel_targets:
+            p = c_root / rel
+            self.assertTrue(p.is_file(), f"{rel} with user post-setup instructions must not be deleted")
+            self.assertIn(addition.strip(), p.read_text(encoding="utf-8"))
+            self.assertNotIn("SYNAPSE-HUB CLIENT AI BRIDGE TEMPLATE", p.read_text(encoding="utf-8"))
+
+        # 1b. If user edited inside the setup-created template itself, uninstall leaves the file untouched
+        edited_inside_dir = tempfile.mkdtemp(prefix="edited_inside_")
+        self.addCleanup(shutil.rmtree, edited_inside_dir)
+        self.assertTrue(sp.install_universal_ai_bridges(edited_inside_dir, ide="claude"))
+        edited_claude = Path(edited_inside_dir) / "CLAUDE.md"
+        edited_claude.write_text(edited_claude.read_text(encoding="utf-8").replace("Client Mode", "Custom Team Mode"), encoding="utf-8")
+        self.assertEqual(sp.uninstall_setup(edited_inside_dir), 0)
+        self.assertTrue(edited_claude.is_file())
+        self.assertIn("Custom Team Mode", edited_claude.read_text(encoding="utf-8"))
+
+        # 2. Pre-existing empty (0-byte) files must remain present and empty after install + uninstall
+        empty_dir = tempfile.mkdtemp(prefix="empty_existing_")
+        self.addCleanup(shutil.rmtree, empty_dir)
+        e_root = Path(empty_dir)
+        (e_root / ".github").mkdir(parents=True, exist_ok=True)
+        for rel in ("CLAUDE.md", ".windsurfrules", ".github/copilot-instructions.md"):
+            (e_root / rel).write_bytes(b"")
+
+        self.assertTrue(sp.install_universal_ai_bridges(empty_dir, ide="all"))
+        self.assertEqual(sp.uninstall_setup(empty_dir), 0)
+        for rel in ("CLAUDE.md", ".windsurfrules", ".github/copilot-instructions.md"):
+            p = e_root / rel
+            self.assertTrue(p.is_file(), f"Pre-existing empty {rel} must not be deleted on uninstall")
+            self.assertEqual(p.read_bytes(), b"")
+
+        # 3. Pre-existing CRLF files must retain byte-for-byte CRLF endings after install + uninstall
+        crlf_dir = tempfile.mkdtemp(prefix="crlf_existing_")
+        self.addCleanup(shutil.rmtree, crlf_dir)
+        r_root = Path(crlf_dir)
+        (r_root / ".github").mkdir(parents=True, exist_ok=True)
+        crlf_samples = {
+            "CLAUDE.md": b"# Team Claude\r\nLine 2\r\n",
+            ".windsurfrules": b"# Team Windsurf\r\nLine 2\r\n",
+            ".github/copilot-instructions.md": b"# Team Copilot\r\nLine 2\r\n",
+        }
+        for rel, raw in crlf_samples.items():
+            (r_root / rel).write_bytes(raw)
+
+        self.assertTrue(sp.install_universal_ai_bridges(crlf_dir, ide="all"))
+        self.assertEqual(sp.uninstall_setup(crlf_dir), 0)
+        for rel, raw in crlf_samples.items():
+            self.assertEqual((r_root / rel).read_bytes(), raw, f"CRLF line endings must be preserved for {rel}")
+
     def test_setup_uninstall_dry_run_makes_zero_disk_changes(self):
         """setup --uninstall --dry-run previews revert actions without modifying or deleting any file."""
         import hashlib
