@@ -108,6 +108,22 @@ class TestGate11All15Tiers(unittest.TestCase):
         self.assertIn("Tier 14: Boundary Counterfactual Few-Shot Distiller", details_text)
         self.assertIn("Tier 15: Neuro-Symbolic Constraint Offloading", details_text)
 
+    def test_gate_11_initializes_meta_tool_engine_once(self) -> None:
+        from tools.runtime.meta_tool_engine import MetaToolEngine
+
+        init_calls = 0
+        orig_init = MetaToolEngine.__init__
+
+        def _counting_init(self_obj, *args, **kwargs):
+            nonlocal init_calls
+            init_calls += 1
+            return orig_init(self_obj, *args, **kwargs)
+
+        with patch.object(MetaToolEngine, "__init__", _counting_init):
+            passed = gate_11_token_reduction(self.repo_root)
+        self.assertTrue(passed)
+        self.assertEqual(init_calls, 1, "Gate 11 should construct MetaToolEngine only once via SynapseMetaMCPServer")
+
     def test_gate_11_class_interface(self) -> None:
         gate_obj = Gate11TokenReduction()
         self.assertEqual(gate_obj.gate_id, 11)

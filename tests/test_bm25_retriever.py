@@ -78,3 +78,35 @@ def test_index_directory():
         results = index.search("smart wait Clean POM", top_k=1)
         assert len(results) == 1
         assert "rule1.md" in results[0]["doc_id"]
+
+
+def test_bm25_ascii_fast_path_preserves_bilingual_equivalence(monkeypatch):
+    from types import SimpleNamespace
+    import unicodedata
+    import tools.core.bm25_retriever as bm25
+
+    # Positive & Negative: Vietnamese accented text folds via unicodedata; pure ASCII bypasses unicodedata.normalize
+    vi_doc = BM25Document("vi1", "Kiểm thử", "Đăng nhập đồng bộ Clean POM")
+    assert "kiem" in vi_doc.bilingual_tokens
+    assert "dang" in vi_doc.bilingual_tokens
+    assert "dong" in vi_doc.bilingual_tokens
+    assert "kiem" in vi_doc.bilingual_ngrams
+
+    def _forbid_normalize(*args, **kwargs):
+        raise AssertionError("unicodedata.normalize must not run on pure ASCII inputs")
+
+    monkeypatch.setattr(
+        bm25,
+        "unicodedata",
+        SimpleNamespace(normalize=_forbid_normalize, category=unicodedata.category),
+    )
+    ascii_doc = BM25Document("en1", "Clean POM", "All locators belong to BasePage.")
+    assert ascii_doc.bilingual_ngrams == ascii_doc.ngrams
+    assert "clean" in ascii_doc.bilingual_tokens
+    assert "pom" in ascii_doc.tokens
+    assert "locator" in ascii_doc.bilingual_tokens
+    assert "to" not in ascii_doc.tokens
+    assert "to" in ascii_doc.bilingual_tokens
+    assert bm25.tokenize_bilingual("the clean pom") == ["the", "clean", "pom", "page", "object", "model", "locator"]
+    assert bm25._fold_bilingual_text("") == ""
+    assert bm25._fold_bilingual_text("ABC_123") == "abc_123"

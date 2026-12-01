@@ -66,24 +66,35 @@ SYNONYMS: Dict[str, List[str]] = {
 }
 
 
+_TOKEN_RE = re.compile(r"[a-z0-9_]+")
+_NON_WORD_RE = re.compile(r"[^a-z0-9_]+")
+_WS_RE = re.compile(r"\s+")
+
+
+def _expand_tokens(words: List[str], filter_stopwords: bool) -> List[str]:
+    tokens: List[str] = []
+    for w in words:
+        if len(w) < 2 or (filter_stopwords and w in STOPWORDS):
+            continue
+        tokens.append(w)
+        if w in SYNONYMS:
+            tokens.extend(SYNONYMS[w])
+    return tokens
+
+
 def tokenize(text: str) -> List[str]:
     """Tokenizes text into lowercase alphanumeric tokens, filtering stopwords."""
     if not text:
         return []
-    words = re.findall(r"[a-zA-Z0-9_]+", text.lower())
-    tokens: List[str] = []
-    for w in words:
-        if len(w) > 1 and w not in STOPWORDS:
-            tokens.append(w)
-            if w in SYNONYMS:
-                tokens.extend(SYNONYMS[w])
-    return tokens
+    return _expand_tokens(_TOKEN_RE.findall(text.lower()), filter_stopwords=True)
 
 
 def _fold_bilingual_text(text: str) -> str:
     """Folds Vietnamese diacritics (including đ/Đ) into plain ASCII lowercase."""
     if not text:
         return ""
+    if text.isascii():
+        return text.lower()
     replaced = text.replace("đ", "d").replace("Đ", "D")
     decomposed = unicodedata.normalize("NFD", replaced)
     return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn").lower()
@@ -94,19 +105,12 @@ def tokenize_bilingual(text: str) -> List[str]:
     folded = _fold_bilingual_text(text)
     if not folded:
         return []
-    words = re.findall(r"[a-z0-9_]+", folded)
-    tokens: List[str] = []
-    for w in words:
-        if len(w) >= 2:
-            tokens.append(w)
-            if w in SYNONYMS:
-                tokens.extend(SYNONYMS[w])
-    return tokens
+    return _expand_tokens(_TOKEN_RE.findall(folded), filter_stopwords=False)
 
 
 def char_ngrams(text: str, n_sizes: Tuple[int, ...] = (3, 4)) -> set[str]:
     """Extracts character n-grams from text for dense typo-tolerant matching."""
-    cleaned = re.sub(r"[^a-zA-Z0-9_]+", " ", text.lower()).strip()
+    cleaned = _NON_WORD_RE.sub(" ", text.lower())
     ngrams: set[str] = set()
     for word in cleaned.split():
         if len(word) < 3:
@@ -126,20 +130,31 @@ class BM25Document:
         self.title = title
         self.content = content
         self.source = source
-        self.tokens = tokenize(f"{title} {content}")
+        full_text = f"{title} {content}"
+        head_text = f"{title} {content[:1000]}"
+        if full_text.isascii():
+            words = _TOKEN_RE.findall(full_text.lower())
+            self.tokens = _expand_tokens(words, filter_stopwords=True)
+            self.bilingual_tokens = _expand_tokens(words, filter_stopwords=False)
+        else:
+            self.tokens = tokenize(full_text)
+            self.bilingual_tokens = tokenize_bilingual(full_text)
         self.length = len(self.tokens)
         self.term_freqs = Counter(self.tokens)
-        self.bilingual_tokens = tokenize_bilingual(f"{title} {content}")
         self.bilingual_length = len(self.bilingual_tokens)
         self.bilingual_term_freqs = Counter(self.bilingual_tokens)
-        self.ngrams = char_ngrams(f"{title} {content[:1000]}")
-        self.bilingual_ngrams = char_ngrams(_fold_bilingual_text(f"{title} {content[:1000]}"))
+        self.ngrams = char_ngrams(head_text)
+        self.bilingual_ngrams = (
+            set(self.ngrams)
+            if head_text.isascii()
+            else char_ngrams(_fold_bilingual_text(head_text))
+        )
         self.vector: Dict[str, float] = {}
         self.vector_norm: float = 0.0
 
     def snippet(self, max_len: int = TRUNCATE_AT) -> str:
         """Returns a trimmed snippet bounded by max_len."""
-        cleaned = re.sub(r"\s+", " ", self.content).strip()
+        cleaned = _WS_RE.sub(" ", self.content).strip()
         if len(cleaned) <= max_len:
             return cleaned
         return cleaned[:max_len].rstrip() + "..."
@@ -182,10 +197,8 @@ class BM25Index:
         for doc in self.documents:
             total_len += doc.length
             total_bi_len += doc.bilingual_length
-            for token in set(doc.tokens):
-                self.doc_freqs[token] += 1
-            for token in set(doc.bilingual_tokens):
-                self.bilingual_doc_freqs[token] += 1
+            self.doc_freqs.update(doc.term_freqs.keys())
+            self.bilingual_doc_freqs.update(doc.bilingual_term_freqs.keys())
             self.corpus_term_freqs.update(doc.bilingual_term_freqs)
 
         self.avg_doc_len = (total_len / self.doc_count) if self.doc_count > 0 else 0.0

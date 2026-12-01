@@ -119,10 +119,9 @@ def gate_11_token_reduction(repo_root: str, mode: str = "AUTO", fast: bool = Fal
     # 2. Tier 2 (Core Production): Meta-Tool MCP & Minified Schema + TOON Search
     try:
         from tools.mcp.synapse_meta_mcp import SynapseMetaMCPServer
-        from tools.runtime.meta_tool_engine import MetaToolEngine
 
-        engine = MetaToolEngine(repo_root)
         mcp_server = SynapseMetaMCPServer(repo_root)
+        engine = mcp_server.engine
         schema_tokens = count_tokens(json.dumps(mcp_server.TOOLS))
         full_schema_path = os.path.join(repo_root, "tools", "tools_schema.json")
         min_schema_path = os.path.join(repo_root, "tools", "tools_schema.min.json")
@@ -194,13 +193,15 @@ def gate_11_token_reduction(repo_root: str, mode: str = "AUTO", fast: bool = Fal
         details.append(f"Tier 3: Check failed with exception: {e}")
 
     # 4. Tier 4 (Core Production): Observation Masking & Stateless O(1) Working State
+    shared_tmpdir = tempfile.TemporaryDirectory()
     try:
-        from tools.core.project_state import export_stateless_working_block
-        from tools.runtime.trajectory_compressor import TrajectoryCompressor
+        try:
+            from tools.core.project_state import export_stateless_working_block
+            from tools.runtime.trajectory_compressor import TrajectoryCompressor
 
-        block = export_stateless_working_block(repo_root)
-        probe_payload = ("probe_output_line_" + ("x" * 16) + "\n") * 30
-        with tempfile.TemporaryDirectory() as tmpdir:
+            block = export_stateless_working_block(repo_root)
+            probe_payload = ("probe_output_line_" + ("x" * 16) + "\n") * 30
+            tmpdir = shared_tmpdir.name
             obs_res = TrajectoryCompressor.mask_tool_observation(
                 "probe", {}, probe_payload, log_dir=tmpdir
             )
@@ -210,129 +211,130 @@ def gate_11_token_reduction(repo_root: str, mode: str = "AUTO", fast: bool = Fal
                 and os.path.exists(log_file)
                 and os.path.dirname(os.path.abspath(log_file)) == os.path.abspath(tmpdir)
             )
-        if (
-            len(block) < 950
-            and obs_res.get("masked") is True
-            and obs_res.get("saved_tokens", 0) > 0
-            and log_in_tmpdir
-        ):
-            checks_passed += 1
-            core_production_passed += 1
-            production_active_passed += 1
-            details.append("Tier 4: Observation Masking & Stateless O(1) Working State VERIFIED")
-        else:
-            details.append("Tier 4: Trajectory masking or working state out of bounds")
-    except Exception as e:
-        details.append(f"Tier 4: Check failed with exception: {e}")
-
-    # 5. Tier 5 (Production Active): Check Diff Sentinel & Telegraphic Enforcer
-    try:
-        from tools.lint.output_diff_sentinel import OutputDiffSentinel
-        from tools.reasoning.telegraphic_enforcer import TelegraphicEnforcer
-
-        diff_res = OutputDiffSentinel.validate_search_replace_block("a\n", "b\n", "a\nc\n")
-        if diff_res.get("valid") and hasattr(TelegraphicEnforcer, "purify_to_telegraphic"):
-            checks_passed += 1
-            production_active_passed += 1
-            details.append("Tier 5: Output Diff Sentinel & Telegraphic Enforcer VERIFIED")
-        else:
-            details.append("Tier 5: Diff sentinel validation failed")
-    except Exception as e:
-        details.append(f"Tier 5: Check failed with exception: {e}")
-
-    # 6. Tier 6 (Production Active): Check Action Bundler & Deterministic Tools
-    try:
-        from tools.runtime.action_bundler import ActionBundler
-
-        if hasattr(ActionBundler, "execute_batch") and os.path.exists(
-            os.path.join(repo_root, "tools", "lint", "infer_linter.py")
-        ):
-            checks_passed += 1
-            production_active_passed += 1
-            details.append("Tier 6: Multi-Action Bundler & Deterministic Tooling VERIFIED")
-        else:
-            details.append("Tier 6: Action bundler missing or incomplete")
-    except Exception as e:
-        details.append(f"Tier 6: Check failed with exception: {e}")
-
-    # 7. Tier 7 (Production Active): Check CodeAct Subprocess Sandbox & In-Memory Distillation
-    try:
-        from tools.runtime.codeact_engine import CodeActEngine
-
-        codeact_file = os.path.join(repo_root, "tools", "runtime", "codeact_engine.py")
-        if (
-            os.path.exists(codeact_file)
-            and hasattr(CodeActEngine, "execute_script")
-            and hasattr(CodeActEngine, "filter_in_memory")
-            and hasattr(CodeActEngine, "calculate_token_savings")
-        ):
-            checks_passed += 1
-            production_active_passed += 1
-            details.append("Tier 7: CodeAct / Programmatic Tool Calling Engine VERIFIED")
-        else:
-            details.append("Tier 7: CodeActEngine missing or incomplete")
-    except Exception as e:
-        details.append(f"Tier 7: Check failed with exception: {e}")
-
-    # 8. Tier 8 (Research Simulation): Reversible AST Symbol Aliasing & Minification
-    try:
-        minifier_file = os.path.join(repo_root, "tools", "context", "ast_symbol_minifier.py")
-        if os.path.exists(minifier_file):
-            from tools.context.ast_symbol_minifier import ASTSymbolMinifier
-
             if (
-                hasattr(ASTSymbolMinifier, "minify")
-                and hasattr(ASTSymbolMinifier, "restore")
-                and hasattr(ASTSymbolMinifier, "should_activate")
+                len(block) < 950
+                and obs_res.get("masked") is True
+                and obs_res.get("saved_tokens", 0) > 0
+                and log_in_tmpdir
+            ):
+                checks_passed += 1
+                core_production_passed += 1
+                production_active_passed += 1
+                details.append("Tier 4: Observation Masking & Stateless O(1) Working State VERIFIED")
+            else:
+                details.append("Tier 4: Trajectory masking or working state out of bounds")
+        except Exception as e:
+            details.append(f"Tier 4: Check failed with exception: {e}")
+
+        # 5. Tier 5 (Production Active): Check Diff Sentinel & Telegraphic Enforcer
+        try:
+            from tools.lint.output_diff_sentinel import OutputDiffSentinel
+            from tools.reasoning.telegraphic_enforcer import TelegraphicEnforcer
+
+            diff_res = OutputDiffSentinel.validate_search_replace_block("a\n", "b\n", "a\nc\n")
+            if diff_res.get("valid") and hasattr(TelegraphicEnforcer, "purify_to_telegraphic"):
+                checks_passed += 1
+                production_active_passed += 1
+                details.append("Tier 5: Output Diff Sentinel & Telegraphic Enforcer VERIFIED")
+            else:
+                details.append("Tier 5: Diff sentinel validation failed")
+        except Exception as e:
+            details.append(f"Tier 5: Check failed with exception: {e}")
+
+        # 6. Tier 6 (Production Active): Check Action Bundler & Deterministic Tools
+        try:
+            from tools.runtime.action_bundler import ActionBundler
+
+            if hasattr(ActionBundler, "execute_batch") and os.path.exists(
+                os.path.join(repo_root, "tools", "lint", "infer_linter.py")
+            ):
+                checks_passed += 1
+                production_active_passed += 1
+                details.append("Tier 6: Multi-Action Bundler & Deterministic Tooling VERIFIED")
+            else:
+                details.append("Tier 6: Action bundler missing or incomplete")
+        except Exception as e:
+            details.append(f"Tier 6: Check failed with exception: {e}")
+
+        # 7. Tier 7 (Production Active): Check CodeAct Subprocess Sandbox & In-Memory Distillation
+        try:
+            from tools.runtime.codeact_engine import CodeActEngine
+
+            codeact_file = os.path.join(repo_root, "tools", "runtime", "codeact_engine.py")
+            if (
+                os.path.exists(codeact_file)
+                and hasattr(CodeActEngine, "execute_script")
+                and hasattr(CodeActEngine, "filter_in_memory")
+                and hasattr(CodeActEngine, "calculate_token_savings")
+            ):
+                checks_passed += 1
+                production_active_passed += 1
+                details.append("Tier 7: CodeAct / Programmatic Tool Calling Engine VERIFIED")
+            else:
+                details.append("Tier 7: CodeActEngine missing or incomplete")
+        except Exception as e:
+            details.append(f"Tier 7: Check failed with exception: {e}")
+
+        # 8. Tier 8 (Research Simulation): Reversible AST Symbol Aliasing & Minification
+        try:
+            minifier_file = os.path.join(repo_root, "tools", "context", "ast_symbol_minifier.py")
+            if os.path.exists(minifier_file):
+                from tools.context.ast_symbol_minifier import ASTSymbolMinifier
+
+                if (
+                    hasattr(ASTSymbolMinifier, "minify")
+                    and hasattr(ASTSymbolMinifier, "restore")
+                    and hasattr(ASTSymbolMinifier, "should_activate")
+                ):
+                    checks_passed += 1
+                    research_tiers_inventoried += 1
+                    details.append("Tier 8: Reversible AST Symbol Aliasing & Minification [INFO / SIMULATION]")
+                else:
+                    details.append("Tier 8: ASTSymbolMinifier missing expected methods")
+            else:
+                details.append("Tier 8: Missing tools/context/ast_symbol_minifier.py")
+        except Exception as e:
+            details.append(f"Tier 8: Check failed with exception: {e}")
+
+        # 9. Tier 9 (Research Simulation): Hard Stop-Sequences & Dynamic Thinking Budget
+        try:
+            from tools.reasoning.dynamic_budget_engine import DynamicBudgetEngine
+
+            budget_file = os.path.join(repo_root, "tools", "reasoning", "dynamic_budget_engine.py")
+            if (
+                os.path.exists(budget_file)
+                and hasattr(DynamicBudgetEngine, "resolve_budget")
+                and hasattr(DynamicBudgetEngine, "truncate_stream")
+                and hasattr(DynamicBudgetEngine, "get_stop_sequences")
             ):
                 checks_passed += 1
                 research_tiers_inventoried += 1
-                details.append("Tier 8: Reversible AST Symbol Aliasing & Minification [INFO / SIMULATION]")
+                details.append("Tier 9: Hard Stop-Sequences & Dynamic Thinking Budget [INFO / SIMULATION]")
             else:
-                details.append("Tier 8: ASTSymbolMinifier missing expected methods")
-        else:
-            details.append("Tier 8: Missing tools/context/ast_symbol_minifier.py")
-    except Exception as e:
-        details.append(f"Tier 8: Check failed with exception: {e}")
+                details.append("Tier 9: DynamicBudgetEngine missing or incomplete")
+        except Exception as e:
+            details.append(f"Tier 9: Check failed with exception: {e}")
 
-    # 9. Tier 9 (Research Simulation): Hard Stop-Sequences & Dynamic Thinking Budget
-    try:
-        from tools.reasoning.dynamic_budget_engine import DynamicBudgetEngine
+        # 10. Tier 10 (Core Production): Macro Cache & Zero-Token Cross-Session Repair
+        try:
+            from tools.core.macro_cache import MacroCacheEngine
 
-        budget_file = os.path.join(repo_root, "tools", "reasoning", "dynamic_budget_engine.py")
-        if (
-            os.path.exists(budget_file)
-            and hasattr(DynamicBudgetEngine, "resolve_budget")
-            and hasattr(DynamicBudgetEngine, "truncate_stream")
-            and hasattr(DynamicBudgetEngine, "get_stop_sequences")
-        ):
-            checks_passed += 1
-            research_tiers_inventoried += 1
-            details.append("Tier 9: Hard Stop-Sequences & Dynamic Thinking Budget [INFO / SIMULATION]")
-        else:
-            details.append("Tier 9: DynamicBudgetEngine missing or incomplete")
-    except Exception as e:
-        details.append(f"Tier 9: Check failed with exception: {e}")
-
-    # 10. Tier 10 (Core Production): Macro Cache & Zero-Token Cross-Session Repair
-    try:
-        from tools.core.macro_cache import MacroCacheEngine
-
-        with tempfile.TemporaryDirectory() as tmpdir:
-            macro_engine = MacroCacheEngine(db_path=os.path.join(tmpdir, "macro.db"))
+            macro_engine = MacroCacheEngine(db_path=os.path.join(shared_tmpdir.name, "macro.db"))
             repair_res = macro_engine.execute_zero_token_repair(
                 "def f()\n    return 1",
                 {"category": "syntax", "message": "expected ':'", "line": 1},
             )
-        if repair_res.get("repaired") is True and repair_res.get("tokens_consumed") == 0:
-            checks_passed += 1
-            core_production_passed += 1
-            production_active_passed += 1
-            details.append("Tier 10: Macro Cache & Zero-Token Cross-Session Repair VERIFIED")
-        else:
-            details.append("Tier 10: MacroCache zero-token repair behavioral check failed")
-    except Exception as e:
-        details.append(f"Tier 10: Check failed with exception: {e}")
+            if repair_res.get("repaired") is True and repair_res.get("tokens_consumed") == 0:
+                checks_passed += 1
+                core_production_passed += 1
+                production_active_passed += 1
+                details.append("Tier 10: Macro Cache & Zero-Token Cross-Session Repair VERIFIED")
+            else:
+                details.append("Tier 10: MacroCache zero-token repair behavioral check failed")
+        except Exception as e:
+            details.append(f"Tier 10: Check failed with exception: {e}")
+    finally:
+        shared_tmpdir.cleanup()
 
     # 11. Tier 11 (Research Simulation): Repo Speculative Decoding & Prompt Lookup
     try:
