@@ -27,6 +27,6 @@ recursive-include integrations *
 recursive-include .agents *
 recursive-include tools *
 prune .agents/teamwork
-global-exclude __pycache__ *.py[cod]
+global-exclude __pycache__ */__pycache__/* *.py[cod] *.py[cod].*
 global-exclude *.lock *.tmp
 global-exclude .DS_Store

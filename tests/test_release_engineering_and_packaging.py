@@ -216,8 +216,36 @@ venv_site_packages = {repr(site_packages_hint)}
             # 5. Strict zero-leakage: No teamwork scratch files or bytecode in sdist
             teamwork = [n for n in stripped if ".agents/teamwork" in n]
             self.assertEqual(len(teamwork), 0, f"Found prohibited teamwork files in sdist: {teamwork}")
-            pycache = [n for n in stripped if "__pycache__" in n or n.endswith(".pyc")]
+            pycache = [n for n in stripped if "__pycache__" in n or n.endswith(".pyc") or ".pyc." in n]
             self.assertEqual(len(pycache), 0, f"Found prohibited pycache in sdist: {pycache}")
+
+    def test_sdist_excludes_transient_pytest_pyc_pid_files(self):
+        """Verifies MANIFEST.in excludes transient pytest bytecode files like *.pyc.<pid> during parallel builds."""
+        import tarfile
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            pycache_dir = td_path / "tools" / "core" / "__pycache__"
+            pycache_dir.mkdir(parents=True)
+            (td_path / "tools" / "__init__.py").write_text("", encoding="utf-8")
+            (td_path / "tools" / "core" / "__init__.py").write_text("", encoding="utf-8")
+            (pycache_dir / "test_memory_os.cpython-311-pytest-9.2.0.pyc.1412").write_bytes(b"transient")
+            (pycache_dir / "test_memory_os.cpython-311.pyc").write_bytes(b"compiled")
+            for fname in ("MANIFEST.in", "pyproject.toml", "README.md"):
+                shutil.copy2(Path(REPO_ROOT) / fname, td_path / fname)
+
+            out_dir = td_path / "dist_out"
+            res = subprocess.run(
+                [sys.executable, "-m", "build", "--sdist", "--no-isolation", "--outdir", str(out_dir)],
+                cwd=td_path,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, f"Isolated sdist build failed:\n{res.stdout}\n{res.stderr}")
+            (sdist_file,) = out_dir.glob("*.tar.gz")
+            with tarfile.open(sdist_file, "r:gz") as t:
+                leaked = [n for n in t.getnames() if "__pycache__" in n or ".pyc" in n]
+            self.assertEqual(leaked, [], f"Found prohibited pycache entries in sdist: {leaked}")
 
     def test_sdist_isolated_install_and_zero_source_checkout_import(self):
         """Installs sdist in clean isolated venv outside repo checkout, verifying zero source imports."""
