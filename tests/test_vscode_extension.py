@@ -211,7 +211,8 @@ class TestVSCodeExtension(unittest.TestCase):
 
 def _run_vscode_node_probe(script_body: str, env_overrides: dict | None = None) -> dict:
     """Runs an isolated Node.js harness against editors/vscode/src/extension.js with mocked vscode."""
-    node_bin = shutil.which("node") if "shutil" in globals() else __import__("shutil").which("node")
+    import shutil
+    node_bin = shutil.which("node")
     if not node_bin:
         raise RuntimeError("Node.js runtime required for VS Code extension tests")
     env = dict(os.environ)
