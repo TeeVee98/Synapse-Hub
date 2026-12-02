@@ -653,12 +653,31 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
     query_cmd.add_argument("--limit", type=int, default=50)
     query_cmd.add_argument("--timeout", type=float, default=5.0)
     query_cmd.add_argument("--allow-private-net", action="store_true")
+    query_cmd.add_argument("--auth-scheme", choices=["none", "bearer", "basic", "header"], default="none")
+    query_cmd.add_argument("--auth-env", default="")
+    query_cmd.add_argument("--auth-header", default="Authorization")
+    query_cmd.add_argument("--severity", default="")
+    query_cmd.add_argument("--since", default="")
+    query_cmd.add_argument("--newest-first", action="store_true")
     query_cmd.add_argument("--json", action="store_true")
 
     args = parser.parse_args(argv)
     if args.command == "query-runtime":
-        from tools.core.observability_query import ObservabilityQueryInputDTO, execute_observability_query
+        from tools.core.observability_query import (
+            ObservabilityAuthSpecDTO,
+            ObservabilityQueryInputDTO,
+            execute_observability_query,
+        )
 
+        auth_spec = (
+            ObservabilityAuthSpecDTO(
+                scheme=args.auth_scheme,
+                token_env_var=args.auth_env,
+                header_name=args.auth_header,
+            )
+            if args.auth_scheme != "none"
+            else None
+        )
         q_res = execute_observability_query(
             ObservabilityQueryInputDTO(
                 backend=args.backend,
@@ -667,6 +686,10 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
                 limit=args.limit,
                 timeout_sec=args.timeout,
                 allow_private_net=args.allow_private_net,
+                auth=auth_spec,
+                severity_filter=args.severity,
+                since_iso=args.since,
+                newest_first=args.newest_first,
             )
         )
         print(json.dumps(q_res.to_dict(), indent=None if args.json else 2, ensure_ascii=False))

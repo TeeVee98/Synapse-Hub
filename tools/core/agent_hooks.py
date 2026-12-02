@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import argparse
 import ast
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import json
 import os
+import shutil
 import sys
 from typing import Any, Dict, List, Literal, Optional
 
@@ -38,6 +39,11 @@ if hasattr(sys.stdout, "reconfigure"):
 
 _UTF8_BOM = b"\xef\xbb\xbf"
 _LINTABLE_EXTS = frozenset({".py", ".ts", ".tsx", ".js", ".jsx", ".groovy", ".java", ".cs"})
+_HOST_MANIFEST_MAP: Dict[str, str] = {
+    "claude": ".claude/settings.json",
+    "cursor": ".cursor/hooks.json",
+    "antigravity": "ai-agents/hooks/hooks.json",
+}
 
 
 @dataclass(frozen=True)
@@ -49,13 +55,39 @@ class AgentHookVerdictDTO:
     passed: bool
     violations_count: int
     remediation_hints: List[str]
+    warnings_count: int = 0
+    warnings: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
 
 
-def build_claude_hooks_settings() -> Dict[str, Any]:
+@dataclass(frozen=True)
+class MultiIdeHookBundleDTO:
+    """Generated lifecycle hook manifests keyed by relative config path."""
+
+    python_executable: str
+    manifests: Dict[str, Dict[str, Any]]
+    supported_hosts: List[str] = field(default_factory=lambda: ["claude", "cursor", "antigravity"])
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+def resolve_python_command(python_cmd: Optional[str] = None) -> str:
+    """Resolves a portable Python interpreter command for hook configurations."""
+    if isinstance(python_cmd, str) and python_cmd.strip():
+        return python_cmd.strip()
+    if shutil.which("python"):
+        return "python"
+    if shutil.which("python3"):
+        return "python3"
+    return os.path.basename(sys.executable) or "python"
+
+
+def build_claude_hooks_settings(python_cmd: str = "python3") -> Dict[str, Any]:
     """Builds the canonical .claude/settings.json hook wiring payload."""
+    cmd = resolve_python_command(python_cmd)
     return {
         "hooks": {
             "PreToolUse": [
@@ -64,7 +96,7 @@ def build_claude_hooks_settings() -> Dict[str, Any]:
                     "hooks": [
                         {
                             "type": "command",
-                            "command": "python3 tools/core/agent_hooks.py --pre-bash-stdin --json",
+                            "command": f"{cmd} tools/core/agent_hooks.py --pre-bash-stdin --json",
                         }
                     ],
                 }
@@ -75,13 +107,40 @@ def build_claude_hooks_settings() -> Dict[str, Any]:
                     "hooks": [
                         {
                             "type": "command",
-                            "command": "python3 tools/core/agent_hooks.py --post-edit-stdin --json",
+                            "command": f"{cmd} tools/core/agent_hooks.py --post-edit-stdin --json",
                         }
                     ],
                 }
             ],
         }
     }
+
+
+def build_multi_ide_hooks(python_cmd: Optional[str] = None) -> MultiIdeHookBundleDTO:
+    """Builds PreToolUse/PostToolUse hook definitions for supported IDE hosts."""
+    cmd = resolve_python_command(python_cmd)
+    pre_cmd = f"{cmd} tools/core/agent_hooks.py --pre-bash-stdin --json"
+    post_cmd = f"{cmd} tools/core/agent_hooks.py --post-edit-stdin --json"
+    manifests: Dict[str, Dict[str, Any]] = {
+        ".claude/settings.json": build_claude_hooks_settings(python_cmd=cmd),
+        ".cursor/hooks.json": {
+            "version": 1,
+            "hooks": {
+                "beforeShellExecution": [{"command": pre_cmd}],
+                "afterFileEdit": [{"command": post_cmd}],
+            },
+        },
+        "ai-agents/hooks/hooks.json": {
+            "synapse-lifecycle-guard": {
+                "enabled": True,
+                "PreToolUse": [{"matcher": "Bash", "type": "command", "command": pre_cmd, "timeout": 10}],
+                "PostToolUse": [
+                    {"matcher": "Edit|Write|MultiEdit", "type": "command", "command": post_cmd, "timeout": 10}
+                ],
+            }
+        },
+    }
+    return MultiIdeHookBundleDTO(python_executable=cmd, manifests=manifests)
 
 
 def _resolve_target_path(file_path: str, repo_root: str) -> str:
@@ -107,6 +166,7 @@ def run_post_edit_hook(file_path: str, repo_root: str = "") -> AgentHookVerdictD
         )
 
     hints: List[str] = []
+    warnings: List[str] = []
     with open(resolved, "rb") as fh:
         raw_bytes = fh.read()
 
@@ -129,11 +189,14 @@ def run_post_edit_hook(file_path: str, repo_root: str = "") -> AgentHookVerdictD
         report = analyze_script(resolved, source_content=text)
         for defect in report.get("defects", []):
             severity = str(defect.get("severity", "WARNING")).upper()
+            line_no = defect.get("line", "?")
+            d_type = defect.get("type", "DEFECT")
+            msg = defect.get("message", "Static defect detected")
+            formatted = f"[{d_type} L{line_no}] {msg}"
             if severity == "CRITICAL":
-                line_no = defect.get("line", "?")
-                d_type = defect.get("type", "DEFECT")
-                msg = defect.get("message", "Static defect detected")
-                hints.append(f"[{d_type} L{line_no}] {msg}")
+                hints.append(formatted)
+            else:
+                warnings.append(formatted)
 
     return AgentHookVerdictDTO(
         hook_event="PostToolUse",
@@ -141,6 +204,8 @@ def run_post_edit_hook(file_path: str, repo_root: str = "") -> AgentHookVerdictD
         passed=(len(hints) == 0),
         violations_count=len(hints),
         remediation_hints=hints,
+        warnings_count=len(warnings),
+        warnings=warnings,
     )
 
 
@@ -164,27 +229,45 @@ def run_pre_bash_from_payload(payload: Dict[str, Any], cwd: Optional[str] = None
     }
 
 
+def sync_multi_ide_hooks(
+    repo_root: str = _REPO_ROOT,
+    hosts: Optional[List[str]] = None,
+    python_cmd: Optional[str] = None,
+    check_only: bool = False,
+) -> bool:
+    """Synchronizes or checks hook configurations across selected IDE hosts."""
+    selected = hosts if hosts is not None else ["claude"]
+    if not selected:
+        raise ValueError("hosts must contain at least one IDE target.")
+    unknown = [h for h in selected if h not in _HOST_MANIFEST_MAP]
+    if unknown:
+        raise ValueError(f"Unsupported IDE hook host(s): {', '.join(unknown)}")
+
+    effective_cmd = python_cmd if python_cmd is not None else ("python3" if selected == ["claude"] else None)
+    bundle = build_multi_ide_hooks(python_cmd=effective_cmd)
+    drift_detected = False
+    for host in selected:
+        rel_path = _HOST_MANIFEST_MAP[host]
+        settings_path = os.path.join(repo_root, rel_path)
+        expected_text = json.dumps(bundle.manifests[rel_path], indent=2, ensure_ascii=False) + "\n"
+        existing_text: Optional[str] = None
+        if os.path.isfile(settings_path):
+            with open(settings_path, "r", encoding="utf-8") as fh:
+                existing_text = fh.read()
+        if existing_text == expected_text:
+            continue
+        if check_only:
+            drift_detected = True
+            continue
+        os.makedirs(os.path.dirname(settings_path), exist_ok=True)
+        with open(settings_path, "w", encoding="utf-8") as fh:
+            fh.write(expected_text)
+    return drift_detected
+
+
 def sync_claude_hooks(repo_root: str = _REPO_ROOT, check_only: bool = False) -> bool:
     """Synchronizes or checks .claude/settings.json hooks. Returns True iff drift detected."""
-    settings_path = os.path.join(repo_root, ".claude", "settings.json")
-    expected_obj = build_claude_hooks_settings()
-    expected_text = json.dumps(expected_obj, indent=2, ensure_ascii=False) + "\n"
-
-    existing_text: Optional[str] = None
-    if os.path.isfile(settings_path):
-        with open(settings_path, "r", encoding="utf-8") as fh:
-            existing_text = fh.read()
-
-    if existing_text == expected_text:
-        return False
-
-    if check_only:
-        return True
-
-    os.makedirs(os.path.dirname(settings_path), exist_ok=True)
-    with open(settings_path, "w", encoding="utf-8") as fh:
-        fh.write(expected_text)
-    return False
+    return sync_multi_ide_hooks(repo_root=repo_root, hosts=["claude"], python_cmd="python3", check_only=check_only)
 
 
 def _read_stdin_json() -> Dict[str, Any]:
@@ -203,8 +286,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--post-edit", default=None, help="Run PostToolUse checks on a single file path")
     parser.add_argument("--post-edit-stdin", action="store_true", help="Read PostToolUse JSON payload from stdin")
     parser.add_argument("--pre-bash-stdin", action="store_true", help="Read PreToolUse Bash JSON payload from stdin")
-    parser.add_argument("--sync", action="store_true", help="Write .claude/settings.json hook configuration")
-    parser.add_argument("--check", action="store_true", help="Check .claude/settings.json hook drift without writing")
+    parser.add_argument("--sync", action="store_true", help="Write IDE lifecycle hook configuration")
+    parser.add_argument("--check", action="store_true", help="Check IDE lifecycle hook drift without writing")
+    parser.add_argument(
+        "--hosts",
+        default="claude",
+        help="Comma-separated IDE hosts for --sync/--check (claude,cursor,antigravity)",
+    )
+    parser.add_argument("--python-cmd", default=None, help="Explicit Python interpreter command in hook manifests")
     parser.add_argument("--repo-root", default=_REPO_ROOT, help="Repository root directory")
     parser.add_argument("--json", action="store_true", help="Emit JSON output")
     args = parser.parse_args(argv)
@@ -245,9 +334,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0 if verdict.passed else 1
 
     if args.sync or args.check:
-        drift = sync_claude_hooks(repo_root=args.repo_root, check_only=args.check)
+        hosts = [h.strip() for h in str(args.hosts).split(",") if h.strip()]
+        drift = sync_multi_ide_hooks(
+            repo_root=args.repo_root,
+            hosts=hosts,
+            python_cmd=args.python_cmd,
+            check_only=args.check,
+        )
         if args.json:
-            print(json.dumps({"drift_detected": drift, "check_only": args.check}))
+            print(json.dumps({"drift_detected": drift, "check_only": args.check, "hosts": hosts}))
         return 1 if (args.check and drift) else 0
 
     parser.print_help()

@@ -164,6 +164,73 @@ class TestToolOverlapGovernance(unittest.TestCase):
         self.assertIn("overlaps", payload)
         self.assertEqual(payload["overlap_count"], 0)
 
+    def test_cross_category_overlap_and_verify_all_gate(self):
+        """M2: cross-category near-duplicates are caught and verify_all exposes run_tool_overlap_gate."""
+        import tools.core.verify_all as verify_all
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cat_path = os.path.join(tmpdir, "TOOL_CATALOG.json")
+            with open(cat_path, "w", encoding="utf-8") as fh:
+                json.dump(
+                    {
+                        "tools": [
+                            {
+                                "file": "tools/core/duplicate_probe.py",
+                                "category": "Core Platform",
+                                "description": "Validates OpenAPI contract responses against schema rules",
+                                "superseded_by": None,
+                            },
+                            {
+                                "file": "tools/api/duplicate_probe_v2.py",
+                                "category": "API & Contracts",
+                                "description": "Validates OpenAPI contract responses against schema rules",
+                                "superseded_by": None,
+                            },
+                        ]
+                    },
+                    fh,
+                )
+            with self.assertRaises(ValueError):
+                detect_tool_overlaps(cat_path, threshold=0.80, cross_category_threshold=1.2)
+            findings = detect_tool_overlaps(cat_path, threshold=0.80, cross_category_threshold=0.85)
+            self.assertEqual(len(findings), 1)
+            self.assertEqual(findings[0].shared_group, "cross-category")
+
+            # Passing catalog yields clean overlap gate verdict in verify_all
+            with open(cat_path, "w", encoding="utf-8") as fh:
+                json.dump({"tools": []}, fh)
+            os.makedirs(os.path.join(tmpdir, "tools"), exist_ok=True)
+            os.replace(cat_path, os.path.join(tmpdir, "tools", "TOOL_CATALOG.json"))
+            self.assertTrue(hasattr(verify_all, "run_tool_overlap_gate"))
+            ok, msg = verify_all.run_tool_overlap_gate(tmpdir)
+            self.assertTrue(ok)
+            self.assertEqual(msg, "")
+
+            # Duplicate catalog blocks run_tool_overlap_gate cleanly
+            with open(os.path.join(tmpdir, "tools", "TOOL_CATALOG.json"), "w", encoding="utf-8") as fh:
+                json.dump(
+                    {
+                        "tools": [
+                            {
+                                "file": "tools/core/dup_a.py",
+                                "category": "Quality Gates",
+                                "description": "Checks UTF8 byte order marks across files",
+                                "superseded_by": None,
+                            },
+                            {
+                                "file": "tools/lint/dup_b.py",
+                                "category": "Quality Gates",
+                                "description": "Checks UTF8 byte order marks across files",
+                                "superseded_by": None,
+                            },
+                        ]
+                    },
+                    fh,
+                )
+            bad_ok, bad_msg = verify_all.run_tool_overlap_gate(tmpdir)
+            self.assertFalse(bad_ok)
+            self.assertIn("dup_a", bad_msg)
+
 
 if __name__ == "__main__":
     unittest.main()

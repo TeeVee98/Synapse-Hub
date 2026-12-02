@@ -39,7 +39,15 @@ _FORBIDDEN_TARGETS: Dict[str, FrozenSet[str]] = {
     "gates": frozenset({"design", "orchestration"}),
     "lint": frozenset({"design", "orchestration"}),
     "core": frozenset({"design", "orchestration"}),
+    "security": frozenset({"design", "orchestration"}),
+    "runtime": frozenset({"design", "orchestration"}),
+    "context": frozenset({"design", "orchestration"}),
+    "report": frozenset({"design", "orchestration"}),
 }
+_LAZY_ROUTER_ALLOWLIST: FrozenSet[str] = frozenset({
+    "tools/core/cli.py",
+    "tools/core/git_worktree_manager.py",
+})
 
 
 @dataclass(frozen=True)
@@ -64,7 +72,7 @@ def _classify_source_layer(rel_path: str) -> Optional[str]:
         return None
     if parts[0] == "core" and len(parts) >= 3 and parts[1] == "gates":
         return "gates"
-    if parts[0] in ("core", "lint"):
+    if parts[0] in _FORBIDDEN_TARGETS:
         return parts[0]
     return None
 
@@ -112,7 +120,7 @@ def audit_layer_boundaries(tools_root: str) -> List[ArchBoundaryViolationDTO]:
             except (OSError, SyntaxError):
                 continue
 
-            top_level_only = source_layer == "core"
+            top_level_only = f"tools/{rel_path}" in _LAZY_ROUTER_ALLOWLIST
             for mod_name, line_no in _iter_imported_modules(tree, top_level_only=top_level_only):
                 target_layer = _extract_target_layer(mod_name)
                 if target_layer and target_layer in forbidden:

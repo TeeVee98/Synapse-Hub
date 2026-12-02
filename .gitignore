@@ -66,8 +66,9 @@ repo_map.*.lock
 
 # Test reports & artifacts
 .agents/teamwork/
-/reports/
-/Reports/
+/reports/*
+/Reports/*
+!reports/DEBT_LEDGER.md
 scripts/reports/
 !benchmarks/qa_eval/reports/
 !benchmarks/qa_eval/reports/**

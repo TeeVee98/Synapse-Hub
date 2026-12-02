@@ -1075,6 +1075,12 @@
           "default": false,
           "required": false,
           "help": "Emit JSON output when used with --profile"
+        },
+        "--hook-hosts": {
+          "type": "string",
+          "default": "claude",
+          "required": false,
+          "help": "Comma-separated IDE hosts for lifecycle hooks sync/check (claude,cursor,antigravity)"
         }
       },
       "examples": [

@@ -109,6 +109,21 @@ class TestDebtPRPipeline(unittest.TestCase):
             self.assertEqual(cli_data["items_count"], 1)
             self.assertIn("pr_body", cli_data)
 
+    def test_m5_nightly_workflow_payload_and_gitignore_parity(self):
+        """M5: nightly workflow consumes /tmp/debt_pr_payload.json and .gitignore allows reports/DEBT_LEDGER.md."""
+        wf_path = os.path.join(REPO_ROOT, ".github", "workflows", "nightly_evolution.yml")
+        with open(wf_path, "r", encoding="utf-8") as fh:
+            wf_text = fh.read()
+        self.assertIn("/tmp/debt_pr_payload.json", wf_text)
+        self.assertIn("/tmp/debt_pr_body.md", wf_text)
+        self.assertIn("reports/DEBT_LEDGER.md", wf_text)
+        self.assertIn('--body-file /tmp/debt_pr_body.md', wf_text)
+
+        gi_path = os.path.join(REPO_ROOT, ".gitignore")
+        with open(gi_path, "r", encoding="utf-8") as fh:
+            gi_lines = [line.strip() for line in fh.readlines()]
+        self.assertIn("!reports/DEBT_LEDGER.md", gi_lines)
+
 
 if __name__ == "__main__":
     unittest.main()
