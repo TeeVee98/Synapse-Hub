@@ -197,7 +197,7 @@ class ShapeDigestEngine:
         objs: List[Dict[str, object]],
         keys: List[str],
         query: str,
-    ) -> Optional[Tuple[str, List[Tuple[int, str, object]]]]:
+    ) -> Optional[Tuple[str, List[Tuple[int, str, Tuple[Dict[str, object], List[str], Set[str]]]]]]:
         outliers: Dict[int, List[str]] = {}
         for k in keys:
             pos_map: Dict[str, List[int]] = {}
@@ -229,7 +229,7 @@ class ShapeDigestEngine:
         key_scores = _rank_strings(keys, query)
         named = {k for k, s in zip(keys, key_scores) if s > 0.0}
         header = f"{len(objs)} objects {{{','.join(keys)}}}, {len(outliers)} rare:"
-        units: List[Tuple[int, str, object]] = []
+        units: List[Tuple[int, str, Tuple[Dict[str, object], List[str], Set[str]]]] = []
         for idx, skewed_keys in outliers.items():
             rank_text = json.dumps(objs[idx], ensure_ascii=False)
             units.append((idx, rank_text, (objs[idx], skewed_keys, named)))
@@ -240,7 +240,7 @@ class ShapeDigestEngine:
         objs: List[Dict[str, object]],
         keys: List[str],
         query: str,
-    ) -> Optional[Tuple[str, List[Tuple[int, str, object]]]]:
+    ) -> Optional[Tuple[str, List[Tuple[int, str, Tuple[Dict[str, object], List[str], Set[str]]]]]]:
         key_scores = _rank_strings(keys, query)
         named = {k for k, s in zip(keys, key_scores) if s > 0.0}
         picks: Dict[int, str] = {}
@@ -273,7 +273,7 @@ class ShapeDigestEngine:
             return None
         extreme_cols = sorted(set(picks.values()))
         header = f"{len(objs)} objects {{{','.join(keys)}}}, extremes of {','.join(extreme_cols)}:"
-        units: List[Tuple[int, str, object]] = []
+        units: List[Tuple[int, str, Tuple[Dict[str, object], List[str], Set[str]]]] = []
         for idx, col in picks.items():
             units.append((idx, "", (objs[idx], [col], named)))
         return header, units
@@ -416,7 +416,7 @@ class ShapeDigestEngine:
         self,
         strategy: Literal["json_skewed", "json_extremes"],
         header: str,
-        units: List[Tuple[int, str, object]],
+        units: List[Tuple[int, str, Tuple[Dict[str, object], List[str], Set[str]]]],
         query: str,
         budget_bytes: int,
         direct: bool,
@@ -433,7 +433,7 @@ class ShapeDigestEngine:
         used = 0
         for i in order:
             pos, _, payload = units[i]
-            row_dict, keep_keys, named_keys = payload  # type: ignore[misc]
+            row_dict, keep_keys, named_keys = payload
             prefix = f"[{pos}] "
             sep = 1 if picked else 0
             avail = budget_bytes - used - sep - _utf8_bytes(prefix)

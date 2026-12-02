@@ -2399,11 +2399,12 @@ def audit_plan_and_solo_execution(
 
     abs_root = os.path.abspath(repo_root)
     findings: List[Dict[str, str]] = []
-    has_plan = bool(plan_path and str(plan_path).strip())
+    clean_plan_path = str(plan_path).strip() if plan_path else ""
+    has_plan = bool(clean_plan_path)
 
     plan_text = ""
     if has_plan:
-        rp = str(plan_path).strip()
+        rp = clean_plan_path
         rp_abs = rp if os.path.isabs(rp) else os.path.join(abs_root, rp)
         if os.path.isfile(rp_abs):
             plan_text = open(rp_abs, "r", encoding="utf-8", errors="replace").read()
@@ -2427,7 +2428,7 @@ def audit_plan_and_solo_execution(
         plan_dto = _reconcile_plan(
             repo_root=abs_root,
             changed_files=changed_files,
-            plan_path=str(plan_path).strip(),
+            plan_path=clean_plan_path,
             milestone_id=milestone_id,
             findings=findings,
             baseline_files=baseline_files,
@@ -2440,8 +2441,8 @@ def audit_plan_and_solo_execution(
         strict_solo=strict_solo,
         findings=findings,
         planned_files=planned_set,
-        plan_slug=(os.path.splitext(os.path.basename(plan_path))[0] if has_plan and
-                   os.path.basename(plan_path).lower() != "implementation_plan.md" else None),
+        plan_slug=(os.path.splitext(os.path.basename(clean_plan_path))[0] if has_plan and
+                   os.path.basename(clean_plan_path).lower() != "implementation_plan.md" else None),
         changed_files=changed_files,
         has_plan=has_plan,
         require_mutation_receipt=require_mutation_receipt,

@@ -1526,3 +1526,43 @@ def test_strict_certificate_deep_archive_supports_atomic_journal(tmp_path):
     assert result["status"]=="PASS", result
     assert QaEventStream(repo_root=str(root)).verify_certificate_stream(journal,key=b"fixture")["verified"]
 
+
+def test_audit_plan_and_solo_execution_normalizes_whitespace_and_slug(tmp_path: Path, monkeypatch):
+    from tools.orchestration import plan_review_auditor as audit
+
+    captured_slugs = []
+
+    def _fake_solo(*args, **kwargs):
+        captured_slugs.append(kwargs.get("plan_slug"))
+        return None
+
+    monkeypatch.setattr(audit, "_audit_solo_provenance", _fake_solo)
+    monkeypatch.setattr(
+        audit,
+        "_audit_callers_and_cycles",
+        lambda **kwargs: CallerCompatibilityDTO((), (), (), (), True),
+    )
+
+    plan_file = tmp_path / ".synapse" / "plans" / "my-feature.md"
+    plan_file.parent.mkdir(parents=True, exist_ok=True)
+    plan_file.write_text("# Plan\n", encoding="utf-8")
+
+    p_ws, _, _, findings_ws = audit_plan_and_solo_execution(
+        repo_root=str(tmp_path),
+        changed_files=[],
+        diff_text="",
+        plan_path="   ",
+    )
+    assert p_ws is None
+    assert findings_ws == []
+
+    p_named, _, _, _ = audit_plan_and_solo_execution(
+        repo_root=str(tmp_path),
+        changed_files=[],
+        diff_text="",
+        plan_path=" .synapse/plans/my-feature.md ",
+    )
+    assert p_named is not None
+    assert captured_slugs == [None, "my-feature"]
+
+
