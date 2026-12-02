@@ -2201,6 +2201,43 @@ def certify_mutation_phase(
     return result
 
 
+def _publish_purple_checks(root, milestone, plan_slug, parent, raw):
+    from tools.orchestration import solo_contracts as evidence
+
+    try:
+        if sorted(raw["targets_audited"]) != parent["target_paths"]:
+            raise ValueError("Purple targets differ from Mutation")
+        green = _current_parent(root, milestone, plan_slug, "green")
+        if parent["identity"]["parent_digests"] != [green["payload_digest"]]:
+            raise ValueError("Mutation references a different Green")
+        policy = parent["policy"]
+        required = policy["purple_required"]
+        if not isinstance(required, list) or not required or any(not isinstance(item, str) for item in required):
+            raise ValueError("Missing predeclared Purple requirements")
+        caller_probe = None
+        selected = policy.get("caller_cases", [])
+        if selected:
+            if not set(selected) <= set(green["outcomes"]):
+                raise ValueError("Undeclared caller case")
+            code, outcomes = evidence.run_witnessed_pytest(green["normalized_cmd"], dict(policy, selected_ids=selected), root)
+            observed = sorted(name for name, item in outcomes.items() if item.get("executions") == 1
+                              and item.get("outcome") == "passed" and policy["cases"][name]["target"] in item.get("targets", []))
+            caller_probe = {"passed": code == 0 and observed == sorted(selected), "cases": observed}
+        if parent != _current_parent(root, milestone, plan_slug, "mutation"):
+            raise ValueError("Mutation changed during Purple")
+        summary = evidence.purple_check_manifest(raw, required, snapshot=parent["identity"]["snapshot_digest"],
+            targets=parent["target_paths"], green_cases=sorted(green["outcomes"]), reviewer=raw["oracle_review"],
+            caller_probe=caller_probe)
+        passed = raw["passed"] and summary["passed"]
+        status = "CERTIFIED_PURPLE" if passed else "INCOMPLETE_PURPLE"
+        body = dict(summary, status=status, passed=passed)
+        if passed:
+            return dict(body, **_publish_child(root, milestone, plan_slug, "purple", parent, body.copy()))
+        return body
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError) as err:
+        return {"status": "INCOMPLETE_PURPLE", "passed": False, "error": str(err)}
+
+
 def certify_purple_phase(
     target: str = "uncommitted",
     target_file: str = "",
@@ -2211,6 +2248,8 @@ def certify_purple_phase(
     check_neuro_symbolic: bool = True,
     target_files: Optional[List[str]] = None,
     cross_llm: bool = False,
+    milestone_id: Optional[str] = None,
+    plan_slug: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Weapon 2 Phase 3: Purple Team (Senior Tech Lead Auditor & Goldfish Review).
@@ -2238,6 +2277,17 @@ def certify_purple_phase(
         auto_resolved_targets = resolve_auto_targets(repo_root=root)
         targets_to_audit = list(auto_resolved_targets)
 
+    from tools.orchestration import solo_contracts as evidence
+
+    parent = None
+    if milestone_id and (evidence.certificate_policy_path(root, milestone_id)
+                         or _phase_path(root, milestone_id, plan_slug, "mutation").is_file()):
+        try:
+            parent = _current_parent(root, milestone_id, plan_slug, "mutation")
+            if not has_explicit_target:
+                targets_to_audit = parent["target_paths"]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
+            return {"status": "INCOMPLETE_PURPLE", "passed": False, "error": str(err)}
     effective_target_file = targets_to_audit[0] if targets_to_audit else ""
 
     # 1. Senior Code Review (Stateless Diff Inspection)
@@ -2465,6 +2515,8 @@ def certify_purple_phase(
         "passed": passed,
     }
 
+    if parent is not None:
+        return _publish_purple_checks(root, milestone_id, plan_slug, parent, receipt_payload)
     with open(out_receipt, "w", encoding="utf-8") as receipt_out_fh:
         json.dump(receipt_payload, receipt_out_fh, indent=2)
 
@@ -3570,6 +3622,8 @@ def main() -> int:
         else:
             purple_res = certify_purple_phase(
                 target="uncommitted",
+                milestone_id=args.milestone,
+                plan_slug=args.plan_slug,
                 target_file=args.target,
                 receipt_path=args.receipt_path if args.receipt_path != DEFAULT_RECEIPT_PATH else None,
                 repo_root=active_repo_root,

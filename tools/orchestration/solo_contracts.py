@@ -2084,3 +2084,46 @@ def native_case_outcomes(adapter, report):
         return rows
     raise ValueError("Unknown case report format")
 
+
+def purple_check_manifest(raw, required, *, snapshot, targets, green_cases, reviewer=None, caller_probe=None):
+    """Record the instruments, inputs, and witnesses that support each requested claim."""
+    accepted = {"sampled", "exhaustive"}
+    checks = {}
+
+    def record(name, instrument, outcome, count, **detail):
+        checks[name] = {"instrument": instrument, "input_digest": snapshot, "required": name in required,
+                        "outcome": outcome, "witness_count": count, **detail}
+
+    topology = raw.get("neuro_symbolic_reviews", {})
+    reports = [topology.get(target, {}) for target in targets]
+    complete = bool(reports) and all(type(item.get("has_cycle")) is bool for item in reports)
+    cycles = any(item.get("has_cycle") for item in reports)
+    outcome = ("failed" if cycles else "exhaustive") if complete else "inconclusive"
+    record("topology", "DependencyCycleSolver", outcome, sum("has_cycle" in item for item in reports), targets=targets)
+    states = {item.get("formal_contract_status") for item in reports}
+    samples = sum(item.get("cases_exercised", 0) for item in reports)
+    if states == {"not_applicable"}:
+        contract = "not_applicable"
+    elif states == {"passed"} and samples > 0:
+        contract = "sampled"
+    else:
+        contract = "failed" if "violated" in states else "inconclusive"
+    record("contracts", "FormalContractVerifier", contract, samples, targets=targets)
+    record("behavior", "pytest", "sampled" if green_cases else "inconclusive", len(green_cases), cases=green_cases)
+    callers = (caller_probe or {}).get("cases", [])
+    call_state = "skipped" if caller_probe is None else "failed"
+    if callers and caller_probe.get("passed") is True:
+        call_state = "sampled"
+    record("callers", "pytest", call_state, len(callers), cases=callers)
+    attestation = (reviewer or {}).get("parsed") or {}
+    observations = attestation.get("observations", []) if isinstance(attestation, dict) else []
+    author = attestation.get("reviewer") if isinstance(attestation, dict) else None
+    actual = (reviewer is not None and reviewer.get("exit_code") == 0 and reviewer.get("passed") is True
+              and bool(author) and attestation.get("snapshot_digest") == snapshot
+              and isinstance(observations, list) and bool(observations) and all(isinstance(s,str) and s.strip() for s in observations))
+    review_state = "sampled" if actual else ("skipped" if reviewer is None else "inconclusive")
+    record("reviewer", (reviewer or {}).get("oracle_cmd"), review_state, len(observations) if actual else 0,
+           reviewer=author, observations=observations)
+    missing = sorted(name for name in required if checks.get(name, {}).get("outcome") not in accepted)
+    return {"checks": checks, "missing": missing, "passed": bool(required) and not missing}
+
