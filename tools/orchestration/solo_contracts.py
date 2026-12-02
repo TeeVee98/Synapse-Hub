@@ -2014,7 +2014,7 @@ def run_witnessed_pytest(test_cmd, policy, root, *, env=None):
         bootstrap = ("import sys;sys.path.insert(0,sys.argv[1]);"
                      "from tools.orchestration.solo_contracts import _witness_pytest_main;"
                      "sys.exit(_witness_pytest_main(sys.argv[2],sys.argv[3],sys.argv[4:]))")
-        proc = subprocess.run([sys.executable, "-c", bootstrap, _REPO_ROOT, str(inputs), str(report), *args],
+        proc = subprocess.run([sys.executable, "-B", "-c", bootstrap, _REPO_ROOT, str(inputs), str(report), *args],
                               cwd=root, capture_output=True, timeout=120, env=env)
         outcomes = json.loads(report.read_bytes()) if report.is_file() else {}
     return proc.returncode, outcomes
