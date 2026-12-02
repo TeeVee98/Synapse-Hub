@@ -396,7 +396,7 @@ def run_manual_workflow(
     return payload
 
 
-def _verify_ship_review_receipt(abs_root: str, review_receipt_path: str) -> Tuple[bool, Dict[str, Any]]:
+def _verify_ship_review_receipt(abs_root: str, review_receipt_path: str, requested_plan: Optional[str] = None) -> Tuple[bool, Dict[str, Any]]:
     from tools.orchestration.plan_review_auditor import validate_ship_review_receipt_payload
 
     receipt_abs = _resolve_repo_path(review_receipt_path, abs_root)
@@ -419,6 +419,12 @@ def _verify_ship_review_receipt(abs_root: str, review_receipt_path: str) -> Tupl
         }
 
     passed, gate_info = validate_ship_review_receipt_payload(data, repo_root=abs_root)
+    if passed:
+        from tools.orchestration.plan_review_auditor import verify_release_certificates
+        evidence = verify_release_certificates(data,abs_root,requested_plan)
+        if not evidence["passed"]:
+            return False, dict(gate_info, passed=False, error=evidence["error"], receipt_path=receipt_abs)
+        gate_info.update(evidence)
     gate_info["receipt_path"] = receipt_abs
     return passed, gate_info
 
@@ -516,7 +522,7 @@ def run_ship_workflow(
     from tools.design.plan_harvester import harvest_plan
 
     abs_root = os.path.abspath(repo_root or ".")
-    gate_ok, review_gate = _verify_ship_review_receipt(abs_root, review_receipt_path)
+    gate_ok, review_gate = _verify_ship_review_receipt(abs_root, review_receipt_path, plan_path)
     if not gate_ok:
         return {
             "workflow": "ship",
@@ -557,8 +563,9 @@ def run_ship_workflow(
                 "error": f"DoD verification failed with exit code {v_code}; aborted harvest/cleanup.",
             }
 
-    rechecked, latest_gate = _verify_ship_review_receipt(abs_root, review_receipt_path)
-    if not rechecked or latest_gate.get("snapshot_digest") != review_gate.get("snapshot_digest"):
+    rechecked, latest_gate = _verify_ship_review_receipt(abs_root, review_receipt_path, plan_path)
+    if (not rechecked or latest_gate.get("snapshot_digest") != review_gate.get("snapshot_digest")
+            or latest_gate.get("certificates") != review_gate.get("certificates")):
         return {
             "workflow": "ship", "passed": False, "dry_run": bool(dry_run),
             "review_gate": latest_gate, "verify_summary": verify_summary,

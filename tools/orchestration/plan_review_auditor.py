@@ -3052,3 +3052,55 @@ def reconcile_certificate_chain(repo_root, milestone, plan_slug=None):
     except (ValueError, TypeError, KeyError, OSError, AttributeError) as err:
         return {"passed":False,"milestone":milestone,"phase":phase,"error":str(err)}
 
+
+def verify_release_certificates(data, repo_root, requested_plan=None):
+    """Re-read strict siblings and their approvals before release, using only existing keys."""
+    from pathlib import Path
+    from tools.orchestration.solo_contracts import certificate_policy_path, read_certificate_policy
+
+    root = Path(repo_root)
+    scope = data.get("plan_reconciliation") or {}
+    chain = (data.get("solo_provenance") or {}).get("certificate_chain")
+    try:
+        plan_name = requested_plan or (scope.get("plan_path") if chain else None)
+        nodes = {}
+        digest = None
+        slug = None
+        if plan_name and (root/plan_name).is_file():
+            plan = root/plan_name
+            text = plan.read_text(encoding="utf8")
+            nodes = parse_plan_to_dag(text,repo_root=repo_root).nodes
+            digest = hashlib.sha256(plan.read_bytes()).hexdigest()
+            slug = plan.stem if plan.stem.lower() != "implementation_plan" else None
+        relevant = [m for m in nodes if certificate_policy_path(root,m)]
+        if not chain and not relevant:
+            return {"passed":True}
+        if not isinstance(chain,dict) or not chain.get("passed"):
+            raise ValueError("Missing strict review for the requested code certification")
+        milestone = chain["milestone"]
+        if plan_name and (not nodes or milestone not in nodes or len(relevant)!=len(nodes)):
+            raise ValueError("Plan does not identify a complete set of certified milestones")
+        verified = {}
+        for node in list(nodes) or [milestone]:
+            policy = read_certificate_policy(certificate_policy_path(root,node),root)
+            current = reconcile_certificate_chain(repo_root,node,slug if nodes else chain.get("plan_slug"))
+            if not current["passed"]:
+                raise ValueError(f"{node} phase evidence refused: {current.get('phase')}: {current.get('error')}")
+            approval = data
+            if nodes:
+                if policy.get("plan_digest") != digest:
+                    raise ValueError("Plan digest differs from the signed policy")
+                archive = certificate_archive_dir(root,node,policy)
+                approval = json.loads((archive/"review.json").read_bytes())
+                ok, reason = validate_ship_review_receipt_payload(approval,repo_root)
+                if not ok:
+                    raise ValueError(f"{node} approval refused: {reason.get('error')}")
+            if (approval["solo_provenance"]["certificate_chain"] != current
+                    or (node == milestone and data["receipt_hmac"] != approval["receipt_hmac"])):
+                raise ValueError(f"Review does not match current {node} evidence")
+            verified[node] = {"review_digest":approval["receipt_hmac"],"checkpoint":current["checkpoint"],
+                              "phases":current["phases"]}
+        return {"passed":True,"certificates":verified,"plan_digest":digest}
+    except (OSError,KeyError,AttributeError,TypeError,ValueError) as err:
+        return {"passed":False,"error":str(err)}
+
