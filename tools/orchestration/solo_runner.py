@@ -821,6 +821,8 @@ def record_solo_swarm_event(
             run_id = identity["run_id"]
             journal = os.path.join(root, "reports", "solo_receipts",
                                    hashlib.sha256(run_id.encode()).hexdigest(), "events.jsonl")
+            if "plan_digest" in certificate.get("policy", {}):
+                _, journal = _strict_archive_paths(root, identity["milestone_id"], certificate["policy"], identity["phase"])
             attempt = json.dumps([identity["milestone_id"], identity["phase"], identity["attempt"]])
             return QaEventStream(repo_root=root).append_certificate_event(
                 journal, run_id, attempt, {"digest": certificate["payload_digest"],
@@ -1059,8 +1061,7 @@ def _certify_witnessed_red(root, test_cmd, policy_path, milestone, receipt_file,
                    "test_cmd": test_cmd, "certified_at": now, "ttl_seconds": resolve_red_receipt_ttl(ttl),
                    "failure_sha256": hashlib.sha256(evidence._receipt_bytes(outcomes)).hexdigest()}
         signed = evidence.sign_phase_receipt(payload, key=evidence._get_receipt_hmac_key(root))
-        _write_json_atomic(receipt_file, signed)
-        checkpoint = record_solo_swarm_event("RED_CERTIFIED", "red", {}, repo_root=root, certificate_path=receipt_file)
+        receipt_file, checkpoint = _persist_witnessed_certificate(root, milestone, "red", policy, receipt_file, signed)
         if checkpoint["status"] != "PASS":
             return {"status": "INCOMPLETE_PUBLICATION", "passed": False, "checkpoint": checkpoint}
         return {"status": verdict, "passed": True, "receipt_file": receipt_file, "checkpoint": checkpoint}
@@ -1406,8 +1407,7 @@ def _certify_witnessed_green(root, test_cmd, red, red_path, milestone, sandbox_m
                 "runtime": sys.version, "platform": sys.platform, "sandbox": backend.name, "executed_shards": executed_shards}
         signed = evidence.sign_phase_receipt(body, key=evidence._get_receipt_hmac_key(root))
         path = str(Path(red_path).with_name(Path(red_path).stem + ".green.json"))
-        _write_json_atomic(path, signed)
-        checkpoint = record_solo_swarm_event("GREEN_CERTIFIED", "green", {}, repo_root=root, certificate_path=path)
+        path, checkpoint = _persist_witnessed_certificate(root, milestone, "green", policy, path, signed)
         if checkpoint["status"] != "PASS":
             return refused("INCOMPLETE_PUBLICATION")
         return {"status": "CERTIFIED_GREEN", "passed": True, "receipt_file": path, "checkpoint": checkpoint}
@@ -1454,6 +1454,17 @@ def certify_green_phase(
     else:
         target_receipt = receipt_path or DEFAULT_RECEIPT_PATH
 
+    from tools.orchestration import solo_contracts as evidence
+
+    policy_path = evidence.certificate_policy_path(working_dir, milestone_id)
+    if policy_path:
+        try:
+            declared = evidence.read_certificate_policy(policy_path, working_dir)
+            if "plan_digest" in declared:
+                target_receipt, _ = _strict_archive_paths(working_dir, milestone_id, declared, "red")
+                target_receipt = str(target_receipt)
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            return {"status":"INVALID_CERTIFICATE_POLICY","passed":False,"error":str(err)}
     # Verify prior Red Receipt existence
     if not os.path.exists(target_receipt):
         return {
@@ -1901,6 +1912,40 @@ def _load_cli_batch_specs(batch_queue: Optional[str], batch_json: Optional[str])
     return [], None
 
 
+def _strict_archive_paths(root, milestone, policy, phase):
+    from tools.orchestration.plan_review_auditor import certificate_archive_dir
+
+    archive = certificate_archive_dir(root, milestone, policy)
+    return archive / (phase + ".json"), archive.parent.parent / "events.jsonl"
+
+
+def _store_immutable_certificate(path, payload):
+    from tools.core.file_lock import FileLock
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(path)):
+        if path.is_file():
+            if json.loads(path.read_bytes()) != payload:
+                raise ValueError("Certificate conflict in immutable attempt")
+            return
+        _write_json_atomic(str(path), payload)
+
+
+def _persist_witnessed_certificate(root, milestone, phase, policy, path, signed):
+    """Commit the scoped row first and update compatibility aliases only after the event."""
+    source = path
+    if "plan_digest" in policy:
+        archive, _ = _strict_archive_paths(root, milestone, policy, phase)
+        _store_immutable_certificate(archive, signed)
+        source = str(archive)
+    else:
+        _write_json_atomic(path, signed)
+    checkpoint = record_solo_swarm_event(phase.upper()+"_CERTIFIED",phase,{},repo_root=root,certificate_path=source)
+    if checkpoint["status"] == "PASS" and source != path and os.path.dirname(source) != os.path.dirname(path):
+        _write_json_atomic(path, signed)
+    return source, checkpoint
+
+
 def _phase_path(root, milestone, plan_slug, phase):
     from pathlib import Path
 
@@ -1912,8 +1957,11 @@ def _current_parent(root, milestone, plan_slug, phase):
     from tools.orchestration import solo_contracts as evidence
     from tools.orchestration.plan_review_auditor import compute_repo_identity_hash, compute_review_snapshot_digest
 
-    parent = json.loads(_phase_path(root, milestone, plan_slug, phase).read_bytes())
     policy = evidence.read_certificate_policy(evidence.certificate_policy_path(root, milestone), root)
+    path = _phase_path(root, milestone, plan_slug, phase)
+    if "plan_digest" in policy:
+        path, _ = _strict_archive_paths(root, milestone, policy, phase)
+    parent = json.loads(path.read_bytes())
     identity = parent["identity"]
     if not evidence.verify_phase_receipt(parent, repo_root=root):
         raise ValueError("Invalid parent signature")
@@ -1933,8 +1981,7 @@ def _publish_child(root, milestone, plan_slug, phase, parent, body):
                 target_paths=parent["target_paths"], normalized_cmd=parent["normalized_cmd"])
     signed = evidence.sign_phase_receipt(body, key=evidence._get_receipt_hmac_key(root))
     path = str(_phase_path(root, milestone, plan_slug, phase))
-    _write_json_atomic(path, signed)
-    checkpoint = record_solo_swarm_event(body["status"], phase, {}, repo_root=root, certificate_path=path)
+    path, checkpoint = _persist_witnessed_certificate(root, milestone, phase, parent["policy"], path, signed)
     if checkpoint["status"] != "PASS":
         raise OSError("Journal did not acknowledge the phase")
     return {"receipt_file": path, "checkpoint": checkpoint}
@@ -1955,6 +2002,7 @@ def certify_mutation_phase(
     sandbox: Optional[SandboxBackend] = None,
     milestone_id: Optional[str] = None,
     plan_slug: Optional[str] = None,
+    target_files: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
     Weapon 3: Run live dynamic mutation testing against target_file using test_cmd.
@@ -1965,7 +2013,9 @@ def certify_mutation_phase(
 
     # Milestone 3: Auto-target discovery if target_file is empty
     auto_targeted = False
-    targets = [target_file] if target_file else []
+    targets = list(target_files or ([target_file] if target_file else []))
+    if targets and not target_file:
+        target_file = targets[0]
     if target_file:
         abs_explicit = os.path.abspath(target_file) if os.path.isabs(target_file) else os.path.join(root, target_file)
         if not os.path.exists(abs_explicit):
@@ -3436,6 +3486,7 @@ def main() -> int:
         else:
             red_res = certify_red_phase(
                 test_cmd=args.test_cmd,
+                cwd=active_repo_root,
                 receipt_path=args.receipt_path,
                 runner=args.runner,
                 event_stream_path=args.event_stream or None,
@@ -3502,6 +3553,7 @@ def main() -> int:
             effective_sandbox = "host" if getattr(args, "no_sandbox", False) else getattr(args, "sandbox", "worktree")
             green_res = certify_green_phase(
                 test_cmd=args.test_cmd,
+                cwd=active_repo_root,
                 receipt_path=args.receipt_path,
                 runner=args.runner,
                 event_stream_path=args.event_stream or None,
@@ -3651,16 +3703,10 @@ def main() -> int:
 
             ms_raw = getattr(args, "milestone", "")
             ms_arg = ms_raw.strip() if isinstance(ms_raw, str) and ms_raw.strip() else None
-            cwd_abs = os.path.abspath(os.getcwd())
             if manual_profile:
                 review_root = manual_root
             else:
-                wt_prefix = os.path.abspath(_REPO_ROOT).rstrip(os.sep) + os.sep
-                review_root = (
-                    cwd_abs
-                    if cwd_abs.startswith(wt_prefix) and os.path.isfile(os.path.join(cwd_abs, ".git"))
-                    else _REPO_ROOT
-                )
+                review_root = active_repo_root
             auto_plan = resolve_active_plan_path(review_root)
             try:
                 rev_exit, rev_payload, _, _ = evaluate_review(
