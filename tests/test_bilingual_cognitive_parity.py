@@ -147,6 +147,10 @@ def test_boundary_normalizer_empty_unicode_and_oversized_payload():
         assert isinstance(dto.canonical_tokens, tuple)
     assert normalize_bilingual_intent("").has_vietnamese is False
     assert normalize_bilingual_intent("   ").has_vietnamese is False
+    # Verify both NFC fast-path and NFD combining-mark fallback produce identical folded tokens
+    from tools.core.bilingual_intent_normalizer import strip_vietnamese_diacritics
+    assert strip_vietnamese_diacritics("xác thực đ") == "xac thuc d"
+    assert strip_vietnamese_diacritics("xa\u0301c thu\u031b\u0323c đ") == "xac thuc d"
 
     # Oversized 50 KB prompt must be bounded and fast
     huge = ("xác thực thanh toán đồng thời " * 2000) + " tail_marker_should_be_clipped"

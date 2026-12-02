@@ -877,6 +877,7 @@ def test_channel_update_owned_assets_matrix(tmp_path):
 def test_channel_update_plugin_registration(tmp_path, monkeypatch):
     home = tmp_path / "home"
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
     assert sp.inject_antigravity_global_plugin(session_hook=True)
     plugin = home / ".gemini/config/plugins/synapse-hub"
     receipt = json.loads((plugin / ".synapse-owner.json").read_bytes())

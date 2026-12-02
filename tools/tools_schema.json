@@ -1075,6 +1075,12 @@
           "default": false,
           "required": false,
           "help": "Emit JSON output when used with --profile"
+        },
+        "--hook-hosts": {
+          "type": "string",
+          "default": "claude",
+          "required": false,
+          "help": "Comma-separated IDE hosts for lifecycle hooks sync/check (claude,cursor,antigravity)"
         }
       },
       "examples": [
@@ -1462,6 +1468,17 @@
           "default": false,
           "required": false,
           "help": "Fail with exit code 1 if any script with argparse in tools-dir is missing from schema"
+        },
+        "--check-overlap": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Check TOOL_CATALOG.json for overlapping tool surfaces"
+        },
+        "--catalog": {
+          "type": "string",
+          "required": false,
+          "help": "Path to TOOL_CATALOG.json for --check-overlap"
         },
         "--json": {
           "type": "boolean",
@@ -5457,6 +5474,10 @@
       "category": "context",
       "classification": "internal_helper"
     },
+    "tools/context/content_store.py": {
+      "category": "context",
+      "classification": "internal_helper"
+    },
     "tools/context/high_density_encoder.py": {
       "category": "context",
       "classification": "internal_helper"
@@ -5466,6 +5487,10 @@
       "classification": "internal_helper"
     },
     "tools/context/lookup_tc.py": {
+      "category": "context",
+      "classification": "internal_helper"
+    },
+    "tools/context/shape_digest.py": {
       "category": "context",
       "classification": "internal_helper"
     },
@@ -5999,6 +6024,18 @@
     },
     "tools/security/security_scanner.py": {
       "category": "security",
+      "classification": "internal_helper"
+    },
+    "tools/core/agent_hooks.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/core/observability_query.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/lint/arch_boundary_guard.py": {
+      "category": "lint",
       "classification": "internal_helper"
     }
   }

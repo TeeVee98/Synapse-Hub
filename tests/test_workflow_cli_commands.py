@@ -1142,3 +1142,135 @@ def test_ship_negative_incomplete_production_stops_before_harvest(tmp_path, monk
             assert result["verify_summary"]["status"] == status
             assert not (tmp_path / "proof.json").exists()
             harvest.assert_not_called()
+
+def test_release_certificate_live_positive_negative_boundary_and_cli(tmp_path):
+    from test_certificate_red import make_candidate, certify
+    from test_certificate_green import green
+    from tools.orchestration import solo_runner
+    from tools.orchestration.senior_code_review import evaluate_review
+
+    root,manifest,_=make_candidate(tmp_path)
+    policy=json.loads(manifest.read_bytes())
+    policy.update(critical_faults={"calc.py":[]},purple_required=["topology","behavior"])
+    manifest.write_text(json.dumps(policy),encoding="utf8")
+    assert certify(root)["passed"]
+    (root/"calc.py").write_text("def amount():\n    return 2 if 1 < 2 else 0\n",encoding="utf8")
+    passed=green(root)
+    assert passed["passed"]
+    opts=dict(repo_root=str(root),milestone_id="M1",target_file="calc.py")
+    mutation=solo_runner.certify_mutation_phase(**opts,test_cmd="python -m pytest test_calc.py -q",sandbox_mode="host",diff_only=False)
+    assert mutation["passed"]
+    purple=solo_runner.certify_purple_phase(**opts)
+    assert purple["passed"]
+    reviewed=evaluate_review(str(root),milestone_id="M1",strict_solo=True)[1]
+    assert reviewed["verdict"]=="APPROVED"
+    def preview():
+        cmd=[sys.executable,str(WORKFLOW_CLI),"ship","--repo-root",str(root),"--skip-verify","--dry-run","--json"]
+        proc=subprocess.run(cmd,cwd=root,capture_output=True,text=True,encoding="utf8",timeout=90)
+        decision=json.loads(proc.stdout)
+        assert (proc.returncode==0)==decision["passed"]
+        return decision
+    first=preview()
+    assert first["passed"] and first["review_gate"]["certificates"]["M1"]["phases"]==reviewed["certificate_chain"]["phases"]
+    assert preview()["review_gate"]==first["review_gate"]
+    proof=Path(passed["receipt_file"])
+    proof.rename(proof.with_suffix(".held"))
+    denied=preview()
+    assert not denied["passed"] and "green" in denied["review_gate"]["error"]
+    proof.with_suffix(".held").rename(proof)
+    child=Path(mutation["receipt_file"])
+    old=child.read_bytes()
+    body=json.loads(old)
+    body["target_paths"]=["different.py"]
+    child.write_text(json.dumps(body),encoding="utf8")
+    assert not preview()["passed"]
+    child.write_bytes(old)
+    receipt=root/"reports"/"code_review_receipt.json"
+    approved=json.loads(receipt.read_bytes())
+    approved.update(verdict="CHANGES_REQUESTED",passed=False)
+    receipt.write_text(json.dumps(approved),encoding="utf8")
+    refused=preview()
+    assert not refused["passed"] and refused["review_gate"]["verdict"]=="CHANGES_REQUESTED"
+
+
+def test_release_certificate_sibling_plan_mismatch_and_readonly_checks(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    import hashlib
+    from tools.orchestration import plan_review_auditor as a,solo_contracts
+
+    plan=tmp_path/"plan.md"
+    plan.write_text("plan",encoding="utf8")
+    digest=hashlib.sha256(plan.read_bytes()).hexdigest()
+    key="sig"
+    ids=["M1","M2"]
+    def chain(node):
+        return {"passed":True,"milestone":node,"plan_slug":"plan","checkpoint":"head-"+node,"phases":{"purple":"p"}}
+    def approval(node):
+        return {"solo_provenance":{"certificate_chain":chain(node)},"receipt_hmac":key+node}
+    data=approval("M2")
+    data["plan_reconciliation"]={"plan_path":str(plan)}
+    policy={"plan_digest":digest,"run_id":"sample","attempt":1}
+    monkeypatch.setattr(a,"parse_plan_to_dag",lambda *args,**kw:SimpleNamespace(nodes={m:object() for m in ids}))
+    monkeypatch.setattr(solo_contracts,"certificate_policy_path",lambda root,m:plan)
+    monkeypatch.setattr(solo_contracts,"read_certificate_policy",lambda *args:policy)
+    monkeypatch.setattr(a,"reconcile_certificate_chain",lambda root,m,s:chain(m))
+    monkeypatch.setattr(a,"validate_ship_review_receipt_payload",lambda doc,root:(True,{}))
+    for m in ids:
+        path=a.certificate_archive_dir(tmp_path,m,policy)/"review.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(approval(m)),encoding="utf8")
+    def validate(doc=data, requested=None):
+        return a.verify_release_certificates(doc,str(tmp_path),requested)
+    assert validate()["passed"] and set(validate()["certificates"])==set(ids)
+    assert validate({})=={"passed":True}
+    assert not validate({},str(plan))["passed"]
+    assert not validate(dict(data,receipt_hmac="wrong"))["passed"]
+    assert not validate(data,"missing.md")["passed"]
+    saved=path.read_bytes()
+    path.write_text("[]",encoding="utf8")
+    assert not validate()["passed"]
+    path.write_bytes(saved)
+    monkeypatch.setattr(a,"validate_ship_review_receipt_payload",lambda *a:(False,{"error":"revoked"}))
+    assert not validate()["passed"]
+    policy["plan_digest"]="f"*64
+    assert "Plan digest" in validate()["error"]
+
+
+def test_release_certificate_gate_propagates_strict_check_and_refresh(tmp_path,monkeypatch):
+    from tools.orchestration import workflow_cli,plan_review_auditor as audit
+
+    path=tmp_path/"approval.json"
+    path.write_text(json.dumps({"verdict":"APPROVED"}),encoding="utf8")
+    typical={"passed":True,"snapshot_digest":"snapshot","verdict":"APPROVED"}
+    flag={"base":True,"strict":True}
+    monkeypatch.setattr(audit,"validate_ship_review_receipt_payload",lambda *args,**kw:(flag["base"],dict(typical,passed=flag["base"])))
+    visits=[]
+    def verify(data,root,plan):
+        visits.append((root,plan))
+        return {"passed":True,"certificates":{"M1":"evidence"}} if flag["strict"] else {"passed":False,"error":"stale phase"}
+    monkeypatch.setattr(audit,"verify_release_certificates",verify)
+    for base, strict in [(True,True),(True,False),(False,True)]:
+        flag.update(base=base,strict=strict)
+        visits.clear()
+        ok,detail=workflow_cli._verify_ship_review_receipt(str(tmp_path),"approval.json","scope.md")
+        assert ok == (base and strict) and detail["passed"] == ok
+        assert visits == ([(str(tmp_path),"scope.md")] if base else [])
+        if ok:
+            assert detail["certificates"]=={"M1":"evidence"}
+        if base and not strict:
+            assert detail["error"]=="stale phase" and detail["receipt_path"]==str(path)
+
+
+def test_release_certificate_review_scope_rechecked_after_dod(tmp_path,monkeypatch):
+    from tools.orchestration import workflow_cli
+
+    visits=[]
+    responses=iter([{"passed":True,"snapshot_digest":"same","certificates":{"M1":{"checkpoint":"first"}}},
+                    {"passed":True,"snapshot_digest":"same","certificates":{"M1":{"checkpoint":"later"}}}])
+    def verify(root,receipt,plan):
+        visits.append(plan)
+        return True,next(responses)
+    monkeypatch.setattr(workflow_cli,"_verify_ship_review_receipt",verify)
+    result=workflow_cli.run_ship_workflow(str(tmp_path),plan_path="scope.md",skip_verify=True,dry_run=True)
+    assert not result["passed"] and visits==["scope.md","scope.md"]
+    assert "changed" in result["error"]

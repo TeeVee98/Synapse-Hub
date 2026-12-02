@@ -1166,17 +1166,9 @@ def assemble_cached_rule_payload(
     )
 
 
-def sync_all(check_only=False):
-    """Synchronizes AGENTS.md rules across all IDE and assistant bridge files.
-
-    Args:
-        check_only: If True, only checks for rule drift without modifying files.
-
-    Returns:
-        0 if clean or synchronized, 1 if drift was detected in check_only mode.
-    """
-    # Verify stack-specific rules remain protected, strictly untouched, and present on disk
-    target_rel_paths = {rel_path for rel_path, _ in TARGET_GENERATORS}
+def _validate_protected_stack_rules(target_rel_paths: set[str], check_only: bool) -> bool:
+    """Verifies stack-specific rules remain protected, present on disk, and free of banned waits."""
+    drift_detected = False
     for protected in PROTECTED_STACK_RULES:
         if protected in target_rel_paths:
             raise RuntimeError(f"CRITICAL: Protected stack rule '{protected}' must NEVER be in TARGET_GENERATORS!")
@@ -1185,14 +1177,26 @@ def sync_all(check_only=False):
             raise FileNotFoundError(f"CRITICAL: Protected stack rule missing on disk: {protected}")
         with open(full_prot_path, "r", encoding="utf-8") as pf:
             for lno, pline in enumerate(pf, 1):
-                if BANNED_MDC_WAIT_RE.search(pline) and not NEGATION_HINT_RE.search(pline):
-                    if check_only:
-                        print(f"[DRIFT DETECTED] {protected}:{lno} contains banned wait anti-pattern contradicting AGENTS.md.")
-                        drift_detected = True
-                    else:
-                        raise RuntimeError(f"CRITICAL: Protected rule '{protected}:{lno}' contradicts AGENTS.md Invariant 3!")
+                if not (BANNED_MDC_WAIT_RE.search(pline) and not NEGATION_HINT_RE.search(pline)):
+                    continue
+                if not check_only:
+                    raise RuntimeError(f"CRITICAL: Protected rule '{protected}:{lno}' contradicts AGENTS.md Invariant 3!")
+                print(f"[DRIFT DETECTED] {protected}:{lno} contains banned wait anti-pattern contradicting AGENTS.md.")
+                drift_detected = True
+    return drift_detected
 
-    drift_detected = False
+
+def sync_all(check_only=False, hook_hosts=None):
+    """Synchronizes AGENTS.md rules across all IDE and assistant bridge files.
+
+    Args:
+        check_only: If True, only checks for rule drift without modifying files.
+
+    Returns:
+        0 if clean or synchronized, 1 if drift was detected in check_only mode.
+    """
+    target_rel_paths = {rel_path for rel_path, _ in TARGET_GENERATORS}
+    drift_detected = _validate_protected_stack_rules(target_rel_paths, check_only=bool(check_only))
     for rel_path, gen_fn in TARGET_GENERATORS:
         full_path = os.path.join(REPO_ROOT, rel_path)
         content = gen_fn().strip() + "\n"
@@ -1220,29 +1224,37 @@ def sync_all(check_only=False):
 
     if not check_only:
         sync_slash_workflows(repo_root=REPO_ROOT, check_only=False)
+        from tools.core.agent_hooks import sync_multi_ide_hooks
+
+        hosts = hook_hosts if hook_hosts is not None else ["claude"]
+        sync_multi_ide_hooks(repo_root=REPO_ROOT, hosts=hosts, check_only=False)
         sync_project_state(REPO_ROOT)
+        print("✨ All AI bridge files successfully synchronized from AGENTS.md.")
+        return 0
 
-    if check_only:
-        if os.path.isfile(os.path.join(REPO_ROOT, ".agent", "skills", "review", "SKILL.md")):
-            if sync_slash_workflows(repo_root=REPO_ROOT, check_only=True):
-                drift_detected = True
-        agents_path = os.path.join(REPO_ROOT, "AGENTS.md")
-        from tools.lint.lint_cache_prefix import run_prefix_lint
+    if os.path.isfile(os.path.join(REPO_ROOT, ".agent", "skills", "review", "SKILL.md")):
+        if sync_slash_workflows(repo_root=REPO_ROOT, check_only=True):
+            drift_detected = True
+        from tools.core.agent_hooks import sync_multi_ide_hooks
 
-        prefix_ok, prefix_issues = run_prefix_lint(agents_path)
-        if not prefix_ok:
-            for issue in prefix_issues:
-                print(f"[PREFIX LINT FAIL] AGENTS.md: {issue}")
+        hosts = hook_hosts if hook_hosts is not None else ["claude"]
+        if sync_multi_ide_hooks(repo_root=REPO_ROOT, hosts=hosts, check_only=True):
+            print("[DRIFT DETECTED] IDE lifecycle hook config is missing or out of sync.")
             drift_detected = True
 
-        if drift_detected:
-            print("\n❌ Rule drift or prefix budget violation detected. Run 'python3 tools/core/sync_agent_rules.py' to synchronize.")
-            return 1
-        else:
-            print("✅ All AI bridge files are 100% in sync with AGENTS.md.")
-            return 0
+    agents_path = os.path.join(REPO_ROOT, "AGENTS.md")
+    from tools.lint.lint_cache_prefix import run_prefix_lint
 
-    print("✨ All AI bridge files successfully synchronized from AGENTS.md.")
+    prefix_ok, prefix_issues = run_prefix_lint(agents_path)
+    if not prefix_ok:
+        for issue in prefix_issues:
+            print(f"[PREFIX LINT FAIL] AGENTS.md: {issue}")
+        drift_detected = True
+
+    if drift_detected:
+        print("\n❌ Rule drift or prefix budget violation detected. Run 'python3 tools/core/sync_agent_rules.py' to synchronize.")
+        return 1
+    print("✅ All AI bridge files are 100% in sync with AGENTS.md.")
     return 0
 
 
@@ -1258,6 +1270,11 @@ def main():
     )
     parser.add_argument("--out", default=None, help="Optional destination path when used with --profile")
     parser.add_argument("--json", action="store_true", help="Emit JSON output when used with --profile")
+    parser.add_argument(
+        "--hook-hosts",
+        default="claude",
+        help="Comma-separated IDE hosts for lifecycle hooks sync/check (claude,cursor,antigravity)",
+    )
     args = parser.parse_args()
 
     if args.profile:
@@ -1287,7 +1304,8 @@ def main():
             print(dto.content, end="")
         return 0 if dto.passed else 1
 
-    return sync_all(check_only=args.check)
+    hosts = [h.strip() for h in str(args.hook_hosts).split(",") if h.strip()] or ["claude"]
+    return sync_all(check_only=args.check, hook_hosts=hosts)
 
 
 if __name__ == "__main__":

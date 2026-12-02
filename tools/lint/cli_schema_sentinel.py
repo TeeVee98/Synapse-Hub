@@ -17,10 +17,89 @@ from __future__ import annotations
 
 import argparse
 import ast
+from dataclasses import asdict, dataclass
 import json
 import os
+import re
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+_OVERLAP_STOPWORDS = frozenset({"tools", "synapse", "hub", "module", "and", "the", "for", "with", "from", "into"})
+
+
+@dataclass(frozen=True)
+class ToolOverlapFindingDTO:
+    canonical_tool: str
+    overlapping_tool: str
+    similarity_score: float
+    shared_group: str
+    recommendation: str
+
+
+def _extract_overlap_tokens(tool_entry: Dict[str, Any]) -> Set[str]:
+    desc = str(tool_entry.get("description", ""))
+    file_path = str(tool_entry.get("file", ""))
+    stem = os.path.splitext(os.path.basename(file_path))[0]
+    combined = f"{desc} {stem.replace('_', ' ')}"
+    return {
+        tok
+        for tok in re.findall(r"[a-z0-9]+", combined.lower())
+        if len(tok) > 2 and tok not in _OVERLAP_STOPWORDS
+    }
+
+
+def detect_tool_overlaps(
+    catalog_path: str,
+    threshold: float = 0.80,
+    cross_category_threshold: float = 0.90,
+) -> List[ToolOverlapFindingDTO]:
+    """Detects overlapping tool descriptions and duplicate capabilities in TOOL_CATALOG.json."""
+    if threshold <= 0.0 or threshold > 1.0:
+        raise ValueError("threshold must be within (0.0, 1.0].")
+    if cross_category_threshold <= 0.0 or cross_category_threshold > 1.0:
+        raise ValueError("cross_category_threshold must be within (0.0, 1.0].")
+    if not os.path.isfile(catalog_path):
+        raise FileNotFoundError(f"Catalog file not found: {catalog_path}")
+
+    with open(catalog_path, "r", encoding="utf-8") as fh:
+        raw = json.load(fh)
+    tools = raw.get("tools", []) if isinstance(raw, dict) else []
+    active_tools = [t for t in tools if isinstance(t, dict) and not t.get("superseded_by")]
+
+    findings: List[ToolOverlapFindingDTO] = []
+    tokenized = [(_extract_overlap_tokens(t), t) for t in active_tools]
+    for i in range(len(tokenized)):
+        toks_a, tool_a = tokenized[i]
+        if not toks_a:
+            continue
+        for j in range(i + 1, len(tokenized)):
+            toks_b, tool_b = tokenized[j]
+            if not toks_b:
+                continue
+            same_cat = tool_a.get("category") == tool_b.get("category")
+            active_threshold = threshold if same_cat else cross_category_threshold
+            union_size = len(toks_a | toks_b)
+            if union_size == 0:
+                continue
+            sim = round(len(toks_a & toks_b) / float(union_size), 4)
+            if sim >= active_threshold:
+                group = (
+                    str(tool_a.get("canonical_group") or tool_a.get("category") or "general")
+                    if same_cat
+                    else "cross-category"
+                )
+                file_a = str(tool_a.get("file", ""))
+                file_b = str(tool_b.get("file", ""))
+                findings.append(
+                    ToolOverlapFindingDTO(
+                        canonical_tool=file_a,
+                        overlapping_tool=file_b,
+                        similarity_score=sim,
+                        shared_group=group,
+                        recommendation=f"Consolidate or mark '{file_b}' superseded_by '{file_a}'.",
+                    )
+                )
+    return findings
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -654,13 +733,71 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Fail with exit code 1 if any script with argparse in tools-dir is missing from schema",
     )
+    parser.add_argument(
+        "--check-overlap",
+        action="store_true",
+        help="Check TOOL_CATALOG.json for overlapping tool surfaces",
+    )
+    parser.add_argument(
+        "--catalog",
+        type=str,
+        default=os.path.join(_REPO_ROOT, "tools", "TOOL_CATALOG.json"),
+        help="Path to TOOL_CATALOG.json for --check-overlap",
+    )
     parser.add_argument("--json", action="store_true", help="Emit machine-readable drift report")
     return parser
+
+
+def _handle_overlap_cli(catalog_path: str, as_json: bool) -> int:
+    findings = detect_tool_overlaps(catalog_path)
+    overlap_report = {
+        "status": "PASS" if not findings else "OVERLAP_DETECTED",
+        "catalog": catalog_path,
+        "overlap_count": len(findings),
+        "overlaps": [asdict(f) for f in findings],
+    }
+    if as_json:
+        print(json.dumps(overlap_report, indent=2))
+        return 0 if not findings else 1
+    if not findings:
+        print("[PASS] Zero overlapping front-door tools detected.")
+        return 0
+    for f in findings:
+        print(f"[OVERLAP {f.similarity_score}] {f.canonical_tool} <-> {f.overlapping_tool}: {f.recommendation}")
+    return 1
+
+
+def _print_schema_drift_text(report: Dict[str, Any], sync_mode: bool) -> None:
+    if report["status"] == "PASS":
+        print(f"[PASS] Zero contract drift across {report['tools_checked']} checked tool(s).")
+    else:
+        print(f"[DRIFT DETECTED] Found {report['drift_count']} drifted tool contract(s):")
+        for d in report["drifts"]:
+            print(f"  Tool: {d['tool']} ({d['script']})")
+            if d.get("missing_in_schema"):
+                print(f"    Missing in schema: {d['missing_in_schema']}")
+            if d.get("phantom_in_schema"):
+                print(f"    Phantom in schema: {d['phantom_in_schema']}")
+            for fd in d.get("field_drifts", []):
+                print(f"    Field drift ({fd['arg']}.{fd['field']}): schema={fd['schema_value']!r} vs ast={fd['ast_value']!r}")
+            if d.get("message"):
+                print(f"    Notice: {d['message']}")
+        if not sync_mode:
+            print("Run with --sync to automatically reconcile schema from AST truth.")
+
+    unregistered = report.get("unregistered_tools") or []
+    if unregistered:
+        print(f"\nUnregistered CLI tools ({len(unregistered)}):")
+        for t in unregistered:
+            print(f"  - {t}")
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.check_overlap:
+        return _handle_overlap_cli(args.catalog, args.json)
 
     report, exit_code = validate_schema_drift(
         schema_path=args.schema,
@@ -674,28 +811,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.json:
         print(json.dumps(report, indent=2))
     else:
-        if report["status"] == "PASS":
-            print(f"[PASS] Zero contract drift across {report['tools_checked']} checked tool(s).")
-        else:
-            print(f"[DRIFT DETECTED] Found {report['drift_count']} drifted tool contract(s):")
-            for d in report["drifts"]:
-                print(f"  Tool: {d['tool']} ({d['script']})")
-                if d.get("missing_in_schema"):
-                    print(f"    Missing in schema: {d['missing_in_schema']}")
-                if d.get("phantom_in_schema"):
-                    print(f"    Phantom in schema: {d['phantom_in_schema']}")
-                if d.get("field_drifts"):
-                    for fd in d["field_drifts"]:
-                        print(f"    Field drift ({fd['arg']}.{fd['field']}): schema={fd['schema_value']!r} vs ast={fd['ast_value']!r}")
-                if d.get("message"):
-                    print(f"    Notice: {d['message']}")
-            if not args.sync:
-                print("Run with --sync to automatically reconcile schema from AST truth.")
-
-        if "unregistered_tools" in report and report["unregistered_tools"]:
-            print(f"\nUnregistered CLI tools ({len(report['unregistered_tools'])}):")
-            for t in report["unregistered_tools"]:
-                print(f"  - {t}")
+        _print_schema_drift_text(report, args.sync)
 
     return exit_code if args.check else (0 if report["status"] == "PASS" or args.sync else 1)
 

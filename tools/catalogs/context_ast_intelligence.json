@@ -16,7 +16,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/context/ast_cache.py — AST Dataflow Pre-Validation Cache (Boost B3)"
+      "description": "tools/context/ast_cache.py — AST Dataflow Pre-Validation Cache (Boost B3)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "context_ast_intelligence",
+      "superseded_by": null
     },
     {
       "file": "tools/context/context_slicer.py",
@@ -32,7 +35,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/context/context_slicer.py — Tier 3 AST-Aware Micro-Context & Skeleton Slicer"
+      "description": "tools/context/context_slicer.py — Tier 3 AST-Aware Micro-Context & Skeleton Slicer",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "context_ast_intelligence",
+      "superseded_by": null
     },
     {
       "file": "tools/context/lookup_tc.py",
@@ -47,7 +53,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise QA: Fast Test Case Metadata Lookup (lookup_tc.py)"
+      "description": "Enterprise QA: Fast Test Case Metadata Lookup (lookup_tc.py)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "context_ast_intelligence",
+      "superseded_by": null
     },
     {
       "file": "tools/context/token_telemetry.py",
@@ -71,7 +80,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/context/token_telemetry.py — Live LLM Token & MTTR Telemetry Engine"
+      "description": "tools/context/token_telemetry.py — Live LLM Token & MTTR Telemetry Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "context_ast_intelligence",
+      "superseded_by": null
     },
     {
       "file": "tools/context/trace_data_flow.py",
@@ -87,7 +99,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Universal Data Flow & Teardown Tracer (Taint Analysis)"
+      "description": "Universal Data Flow & Teardown Tracer (Taint Analysis)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "context_ast_intelligence",
+      "superseded_by": null
     }
   ]
 }

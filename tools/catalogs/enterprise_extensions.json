@@ -21,7 +21,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/cldr_l10n_verifier.py — Enterprise Unicode CLDR & L10n/I18n Verification Engine"
+      "description": "tools/contrib/cldr_l10n_verifier.py — Enterprise Unicode CLDR & L10n/I18n Verification Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/dashboard_generator.py",
@@ -39,7 +42,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/dashboard_generator.py — Standalone One-Page Enterprise QA HTML Dashboard"
+      "description": "tools/contrib/dashboard_generator.py — Standalone One-Page Enterprise QA HTML Dashboard",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/diagram_architect.py",
@@ -55,7 +61,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/diagram_architect.py — Standalone Self-Contained SVG & HTML Diagram Builder"
+      "description": "tools/contrib/diagram_architect.py — Standalone Self-Contained SVG & HTML Diagram Builder",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/etl_data_reconciler.py",
@@ -77,7 +86,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/etl_data_reconciler.py — Enterprise Data Quality & ETL Reconciliation Engine"
+      "description": "tools/contrib/etl_data_reconciler.py — Enterprise Data Quality & ETL Reconciliation Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/generate_tc_from_story.py",
@@ -96,7 +108,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/generate_tc_from_story.py — Large Action Model (LAM) Script Generator"
+      "description": "tools/contrib/generate_tc_from_story.py — Large Action Model (LAM) Script Generator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/jira_sync.py",
@@ -124,7 +139,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/jira_sync.py — Jira / Xray / Zephyr Enterprise 2-Way Synchronization Engine"
+      "description": "tools/contrib/jira_sync.py — Jira / Xray / Zephyr Enterprise 2-Way Synchronization Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/md_to_xlsx.py",
@@ -140,7 +158,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Markdown to Excel (.xlsx) Enterprise Converter"
+      "description": "Markdown to Excel (.xlsx) Enterprise Converter",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/openxml_guard.py",
@@ -155,7 +176,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "OpenXML Security & Protocol Defense Guard"
+      "description": "OpenXML Security & Protocol Defense Guard",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/payment_interop_simulator.py",
@@ -170,7 +194,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/payment_interop_simulator.py — ISO 8583 & Financial Gateway Interoperability Sentinel"
+      "description": "tools/contrib/payment_interop_simulator.py — ISO 8583 & Financial Gateway Interoperability Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/slide_deck_exporter.py",
@@ -188,7 +215,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/slide_deck_exporter.py — Pure HTML/CSS 16:9 Vector Slide Deck Exporter"
+      "description": "tools/contrib/slide_deck_exporter.py — Pure HTML/CSS 16:9 Vector Slide Deck Exporter",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/tmmi_auditor.py",
@@ -205,7 +235,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/tmmi_auditor.py — Enterprise TMMi (Test Maturity Model integration) Assessment Sentinel"
+      "description": "tools/contrib/tmmi_auditor.py — Enterprise TMMi (Test Maturity Model integration) Assessment Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/tms_sync_bridge.py",
@@ -233,7 +266,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise ALM & TMS Sync Bridge (Jira / Xray / Zephyr / TestRail)"
+      "description": "Enterprise ALM & TMS Sync Bridge (Jira / Xray / Zephyr / TestRail)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/ui_server.py",
@@ -251,7 +287,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/ui_server.py — Synapse Hub Interactive QA Mission Control Web Server"
+      "description": "tools/contrib/ui_server.py — Synapse Hub Interactive QA Mission Control Web Server",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/vpat_exporter.py",
@@ -274,7 +313,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/vpat_exporter.py — Enterprise Section 508 & EN 301 549 VPAT Report Generator"
+      "description": "tools/contrib/vpat_exporter.py — Enterprise Section 508 & EN 301 549 VPAT Report Generator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/wcag_audit.py",
@@ -290,7 +332,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/wcag_audit.py - Automated Accessibility (WCAG 2.2) Linter & Auditor"
+      "description": "tools/contrib/wcag_audit.py - Automated Accessibility (WCAG 2.2) Linter & Auditor",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/welcome_page.py",
@@ -309,7 +354,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/contrib/welcome_page.py — Interactive Visual Landing Page for Synapse Hub"
+      "description": "tools/contrib/welcome_page.py — Interactive Visual Landing Page for Synapse Hub",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
     }
   ]
 }

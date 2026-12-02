@@ -30,12 +30,67 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
     pass
 
 
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 import os
 import sys
 import re
 import json
 import argparse
 from typing import Dict, List, Any, Optional, Union
+
+
+@dataclass(frozen=True)
+class DebtCleanupPRPayloadDTO:
+    branch_name: str
+    pr_title: str
+    pr_body: str
+    items_count: int
+    target_files: List[str]
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+def build_cleanup_pr_payload(
+    repo_root: str,
+    max_items: int = 10,
+    date_slug: str = "",
+) -> DebtCleanupPRPayloadDTO:
+    """Builds a bounded PR title, branch name, and body from harvested shortcut debt."""
+    if max_items <= 0:
+        raise ValueError("max_items must be a positive integer.")
+    if not isinstance(repo_root, str) or not os.path.isdir(repo_root):
+        raise FileNotFoundError(f"Repository directory not found: {repo_root}")
+
+    slug = date_slug.strip() or datetime.now(timezone.utc).strftime("%Y%m%d")
+    entries = scan_directory(repo_root)
+    selected = entries[:max_items]
+    target_files: List[str] = []
+    for entry in selected:
+        norm = entry.file_path.replace("\\", "/")
+        if norm not in target_files:
+            target_files.append(norm)
+
+    if not selected:
+        pr_body = "No shortcut debt entries found. Clean ledger."
+    else:
+        bullets = [
+            f"- `{e.file_path.replace(chr(92), '/')}:{e.line_no}` — {e.description}"
+            for e in selected
+        ]
+        pr_body = (
+            "## Automated Harness & Tech-Debt Digest\n\n"
+            + "\n".join(bullets)
+        )
+
+    return DebtCleanupPRPayloadDTO(
+        branch_name=f"chore/harness-debt-{slug}",
+        pr_title=f"chore(harness): nightly evolution & debt cleanup ({slug})",
+        pr_body=pr_body,
+        items_count=len(selected),
+        target_files=target_files,
+    )
 
 # UTF-8 stdout encoding enforcement
 if hasattr(sys.stdout, 'reconfigure'):
@@ -258,17 +313,30 @@ def run_debt_harvest(
     return 0
 
 
-def main():
+def run_cli(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="Harvest shortcut: and deliberate debt comments into a tracked technical debt ledger."
     )
     parser.add_argument("target", nargs="?", default=".", help="Directory to scan (default: current directory)")
     parser.add_argument("--keyword", "-k", default=None, help="Custom marker keyword (default: shortcut or ponytail)")
     parser.add_argument("--output", "-o", default=None, help="Save report to Markdown file")
+    parser.add_argument("--format", choices=["ledger", "pr-body"], default="ledger", help="Output format")
+    parser.add_argument("--max-items", type=int, default=10, help="Max shortcut entries in pr-body mode")
     parser.add_argument("--json", action="store_true", help="Output results in JSON format")
 
-    args = parser.parse_args()
-    sys.exit(run_debt_harvest(args.target, args.keyword, args.output, args.json))
+    args = parser.parse_args(argv)
+    if args.format == "pr-body":
+        payload = build_cleanup_pr_payload(args.target, max_items=args.max_items)
+        if args.json:
+            print(json.dumps(payload.to_dict(), indent=2, ensure_ascii=False))
+        else:
+            print(payload.pr_body)
+        return 0
+    return int(run_debt_harvest(args.target, args.keyword, args.output, args.json))
+
+
+def main():
+    sys.exit(run_cli())
 
 
 if __name__ == "__main__":

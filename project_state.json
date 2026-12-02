@@ -47,5 +47,110 @@
     "state_anchor_version": "1.1.0",
     "rolling_window_limit": 8,
     "machine_legible": true
-  }
+  },
+  "plan_calibration_history": [
+    {
+      "closure_id": "20ba0e16995809df93b5804102c63081cfd1fdc549f44be100bb13d4449fc336",
+      "accuracy_score": 1.0,
+      "drift_ratio": 0.0,
+      "semantic_accuracy_score": 1.0,
+      "semantic_drift_ratio": 0.0,
+      "calibrated_at": "2026-12-02T13:01:35.281491"
+    }
+  ],
+  "plan_calibration": {
+    "last_accuracy_score": 1.0,
+    "last_drift_ratio": 0.0,
+    "semantic_accuracy_score": 1.0,
+    "semantic_drift_ratio": 0.0,
+    "composite_accuracy_score": 1.0,
+    "composite_drift_ratio": 0.0,
+    "unplanned_files": [],
+    "drifted_symbols": [],
+    "milestone_drift": {
+      "M1": {
+        "declared_files": [
+          "tools/orchestration/solo_contracts.py",
+          "tests/test_certificate_identity.py",
+          "docs/adr/ADR-0046-verification-scope.md"
+        ],
+        "touched_files": [],
+        "touched_ratio": 0.0
+      },
+      "M2": {
+        "declared_files": [
+          "tools/orchestration/qa_event_stream.py",
+          "tools/orchestration/solo_runner.py",
+          "tests/test_qa_event_stream.py"
+        ],
+        "touched_files": [],
+        "touched_ratio": 0.0
+      },
+      "M3": {
+        "declared_files": [
+          "tools/orchestration/solo_contracts.py",
+          "tools/orchestration/solo_runner.py",
+          "tests/test_certificate_red.py"
+        ],
+        "touched_files": [],
+        "touched_ratio": 0.0
+      },
+      "M4": {
+        "declared_files": [
+          "tools/orchestration/solo_runner.py",
+          "tools/orchestration/solo_contracts.py",
+          "tests/test_certificate_green.py"
+        ],
+        "touched_files": [],
+        "touched_ratio": 0.0
+      },
+      "M5": {
+        "declared_files": [
+          "tools/lint/micro_mutator.py",
+          "tools/orchestration/solo_runner.py",
+          "tests/test_micro_mutator.py"
+        ],
+        "touched_files": [],
+        "touched_ratio": 0.0
+      },
+      "M6": {
+        "declared_files": [
+          "tools/orchestration/solo_runner.py",
+          "tools/orchestration/solo_contracts.py",
+          "tests/test_certificate_purple.py"
+        ],
+        "touched_files": [],
+        "touched_ratio": 0.0
+      },
+      "M7": {
+        "declared_files": [
+          "tools/orchestration/plan_review_auditor.py",
+          "tools/orchestration/senior_code_review.py",
+          "tests/test_review_plan_solo_reconciliation.py"
+        ],
+        "touched_files": [],
+        "touched_ratio": 0.0
+      },
+      "M8": {
+        "declared_files": [
+          "tools/orchestration/plan_dag_bridge.py",
+          "tools/orchestration/solo_runner.py",
+          "tests/test_plan_dag_solo_bridge.py"
+        ],
+        "touched_files": [],
+        "touched_ratio": 0.0
+      },
+      "M9": {
+        "declared_files": [
+          "tools/orchestration/workflow_cli.py",
+          "tools/orchestration/plan_review_auditor.py",
+          "tests/test_workflow_cli_commands.py"
+        ],
+        "touched_files": [],
+        "touched_ratio": 0.0
+      }
+    },
+    "last_calibrated_at": "2026-12-02T13:01:35.281491"
+  },
+  "coupling_memory": {}
 }

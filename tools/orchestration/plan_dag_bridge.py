@@ -110,6 +110,7 @@ class PlanExecutionSummaryDTO:
     review_result: Optional[Dict[str, Any]] = None
     history_compression: Optional[Dict[str, Any]] = None
     repair_receipt: Optional[Dict[str, Any]] = None
+    closure_status: str = "PARTIAL"
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -124,6 +125,7 @@ class PlanExecutionSummaryDTO:
             "review_result": self.review_result,
             "history_compression": self.history_compression,
             "repair_receipt": self.repair_receipt,
+            "closure_status": self.closure_status,
         }
 
 
@@ -661,13 +663,35 @@ def _ancestor_specs(node_id: str, spec_by_id: Dict[str, MilestoneExecutionSpecDT
     return [spec for key, spec in spec_by_id.items() if key in visited]
 
 
+def _windows_extended_path(spelling: str) -> str:
+    if spelling.startswith("\\\\?\\"):
+        return spelling
+    if spelling.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + spelling.removeprefix("\\\\")
+    return "\\\\?\\" + spelling
+
+
+def _portable_spelling(spelling: str) -> str:
+    if spelling.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + spelling.removeprefix("\\\\?\\UNC\\")
+    return spelling.removeprefix("\\\\?\\")
+
+
+def _portable_evidence_path(path: Path) -> Path:
+    return Path(_portable_spelling(str(path.resolve())))
+
+
+def _evidence_io_path(path: Path) -> Path:
+    return Path(_windows_extended_path(str(path.absolute()))) if os.name == "nt" else path
+
+
 def _fingerprint_paths(root: Path, paths: Iterable[str]) -> str:
     entries = []
     for raw_path in sorted(set(paths)):
         path = (root / raw_path).resolve()
-        if not path.is_relative_to(root):
+        if not _portable_evidence_path(path).is_relative_to(_portable_evidence_path(root)):
             raise ValueError(f"Milestone evidence path escapes repository: {raw_path}")
-        entries.append((raw_path, _sha256_file_if_exists(str(path))))
+        entries.append((raw_path, _sha256_file_if_exists(str(_evidence_io_path(path)))))
     return hashlib.sha256(json.dumps(entries).encode()).hexdigest()
 
 
@@ -677,7 +701,7 @@ def _resume_signature(payload: Dict[str, Any], key: bytes) -> str:
 
 def _resume_path(root: Path, plan_digest: str, node_id: str) -> Path:
     digest = hashlib.sha256(f"{plan_digest}:{node_id}".encode()).hexdigest()
-    return root / "reports" / "solo_receipts" / f"resume-{digest}.json"
+    return _evidence_io_path(root / "reports" / "solo_receipts" / f"resume-{digest}.json")
 
 
 def _resume_evidence(
@@ -685,7 +709,7 @@ def _resume_evidence(
 ) -> Optional[VerifiedMilestoneEvidence]:
     path = _resume_path(root, plan_digest, spec.node_id)
     if receipts is not None:
-        references = tuple(sorted({Path(file).resolve().relative_to(root).as_posix() for file in receipts}))
+        references = tuple(sorted({_portable_evidence_path(Path(file)).relative_to(_portable_evidence_path(root)).as_posix() for file in receipts}))
         evidence = VerifiedMilestoneEvidence(
             spec.node_id, plan_digest, _fingerprint_paths(root, spec.write_set), references,
         )
@@ -1065,6 +1089,88 @@ def _record_newly_owned_paths(
             owned_paths.add(norm_ws)
 
 
+def _strict_plan_policy(root, spec, plan_digest):
+    from tools.orchestration.solo_contracts import certificate_policy_path, read_certificate_policy
+
+    path = certificate_policy_path(root, spec.node_id)
+    if not path:
+        return None
+    policy = read_certificate_policy(path,root)
+    if policy.get("plan_digest") != plan_digest or policy["targets"] != sorted(spec.target_source_files):
+        raise ValueError(f"Certificate policy does not match plan or target set for {spec.node_id}")
+    return policy
+
+
+def _can_resume_certificate(root, resume_digest, spec, policies, slug):
+    evidence = _resume_evidence(root, resume_digest, spec)
+    if evidence is None or spec.node_id not in policies:
+        return evidence
+    from tools.orchestration.plan_review_auditor import certificate_archive_dir, reconcile_certificate_chain, validate_ship_review_receipt_payload
+
+    policy = policies[spec.node_id]
+    try:
+        receipt = json.loads((certificate_archive_dir(root,spec.node_id,policy)/"review.json").read_bytes())
+        ok, _ = validate_ship_review_receipt_payload(receipt,repo_root=str(root))
+        current = reconcile_certificate_chain(str(root),spec.node_id,slug)
+        if ok and current["passed"] and receipt["solo_provenance"]["certificate_chain"] == current:
+            return evidence
+    except (OSError, KeyError, TypeError, ValueError):
+        return None
+    return None
+
+
+def _certify_plan_node(root, plan, slug, spec, policy, callbacks, sandbox_mode, diff_only, strict,
+                       do_mutation, do_purple, do_review, log, result, receipts):
+    from tools.orchestration.plan_review_auditor import certificate_archive_dir
+    from tools.orchestration.senior_code_review import evaluate_review
+    from tools.core.file_lock import FileLock
+
+    archive = certificate_archive_dir(root,spec.node_id,policy)
+    phases = result["phases"]
+    args = {"milestone_id":spec.node_id,"plan_slug":slug}
+    red_path = archive / "red.json"
+    if not red_path.is_file() and not strict:
+        rc, _ = callbacks.resolve_test_adapter(spec.test_cmd).execute(spec.test_cmd,cwd=root)
+        result["passed"] = rc == 0
+        phases["replay"] = {"status":"VERIFIED_REPLAY" if rc == 0 else "FAILED_REPLAY","exit_code":rc}
+        return
+    if not red_path.is_file():
+        red = callbacks.certify_red_phase(test_cmd=spec.test_cmd,cwd=root,require_four_scenarios=True,
+                                          target_files=list(spec.target_source_files),**args)
+        phases["red"] = red
+        result["passed"] = False
+        return
+    receipts.append(str(red_path))
+    green = callbacks.certify_green_phase(test_cmd=spec.test_cmd,cwd=root,sandbox_mode=sandbox_mode,**args)
+    phases["green"] = green
+    if green["passed"] and do_mutation:
+        phases["mutation"] = callbacks.certify_mutation_phase(target_files=list(spec.target_source_files),
+            test_cmd=spec.test_cmd,repo_root=root,sandbox_mode=sandbox_mode,diff_only=diff_only,
+            threshold=spec.mutation_threshold,allow_full_fallback=False,**args)
+    if all(item["passed"] for item in phases.values() if "passed" in item) and do_purple and do_mutation:
+        phases["purple"] = callbacks.certify_purple_phase(repo_root=root,target_files=list(spec.target_source_files),**args)
+    result["passed"] = all(item["passed"] for item in phases.values() if "passed" in item)
+    for name in ("green","mutation","purple"):
+        if phases.get(name,{}).get("receipt_file"):
+            receipts.append(phases[name]["receipt_file"])
+    if not result["passed"] or not (strict and do_mutation and do_purple and do_review):
+        return
+    append_decision_row(log,DecisionRowDTO(datetime.now(timezone.utc).isoformat(),spec.node_id,
+        "Verified phase witnesses","Evaluate the same candidate against the plan",str(archive/"purple.json"),"PASS"))
+    destination = archive / "review.json"
+    with FileLock(str(destination)):
+        previous = json.loads(destination.read_bytes()) if destination.is_file() else None
+        rc, reviewed, _, _ = evaluate_review(repo_dir=root,plan_path=plan,milestone_id=spec.node_id,
+            strict_solo=True,decision_log_path=log,write_receipt=previous is None,receipt_out=str(destination))
+        approved = rc == 0 and reviewed["verdict"] == "APPROVED"
+        if previous is not None:
+            approved = approved and previous["solo_provenance"]["certificate_chain"] == reviewed.get("certificate_chain")
+    phases["review"] = {"passed":approved,"verdict":reviewed["verdict"],"receipt_file":str(destination)}
+    result["passed"] = approved
+    if approved:
+        receipts.append(str(destination))
+
+
 def execute_plan_via_solo(
     plan_path: str,
     repo_root: str = _REPO_ROOT,
@@ -1111,6 +1217,20 @@ def execute_plan_via_solo(
     resume_digest = hashlib.sha256(json.dumps([
         plan_text, effective_profile, run_mutation, run_purple, diff_only_mutation,
     ]).encode()).hexdigest()
+    derived_plan_slug = _derive_plan_slug(plan_path)
+    plan_digest = hashlib.sha256(Path(resolved_plan_path).read_bytes()).hexdigest()
+    policies = {}
+    if effective_profile != "manual":
+        for item in all_specs:
+            declaration = _strict_plan_policy(repo_root, item, plan_digest)
+            if declaration:
+                policies[item.node_id] = declaration
+    if policies and len(policies) != len(all_specs):
+        raise ValueError("Incomplete set of certificate policies for this plan")
+    complete_profile = bool(strict_red and auto_review and run_mutation and run_purple)
+    if policies:
+        bindings = [(node, p["run_id"],p["attempt"]) for node,p in sorted(policies.items())]
+        resume_digest = hashlib.sha256(json.dumps([resume_digest,bindings,complete_profile]).encode()).hexdigest()
     completed_write_set: Set[str] = set()
     if milestone_filter and milestone_filter.strip():
         filt = milestone_filter.strip()
@@ -1118,7 +1238,7 @@ def execute_plan_via_solo(
         if not specs:
             raise ValueError(f"Milestone '{filt}' not found in plan '{plan_path}'.")
         for ancestor in _ancestor_specs(filt, spec_by_id):
-            if strict_red and _resume_evidence(resume_root, resume_digest, ancestor) is None:
+            if strict_red and _can_resume_certificate(resume_root, resume_digest, ancestor, policies, derived_plan_slug) is None:
                 raise ValueError(f"Cannot resume {filt}: prerequisite {ancestor.node_id} lacks current verification.")
             completed_write_set.update(ancestor.write_set)
 
@@ -1129,7 +1249,6 @@ def execute_plan_via_solo(
     )
     offload_dir = os.path.join(repo_root, "scratch", "offload")
 
-    derived_plan_slug = _derive_plan_slug(plan_path)
     milestones_passed = 0
     halted_at: Optional[str] = None
     receipt_paths: List[str] = []
@@ -1144,7 +1263,7 @@ def execute_plan_via_solo(
     ]
 
     for spec in specs:
-        recovered = _resume_evidence(resume_root, resume_digest, spec) if strict_red and not recertify_red else None
+        recovered = _can_resume_certificate(resume_root, resume_digest, spec, policies, derived_plan_slug) if strict_red and not recertify_red else None
         first_receipt = len(receipt_paths)
         node_result: Dict[str, Any] = {
             "node_id": spec.node_id,
@@ -1219,7 +1338,16 @@ def execute_plan_via_solo(
             continue
 
         # 2. Milestone-Scoped Red / Green / Mutation / Purple Verification
-        if effective_profile == "manual":
+        if spec.node_id in policies:
+            if spec.write_set:
+                submit = _run_milestone_submit_review(spec, repo_root)
+                node_result["phases"]["submit_review"] = submit
+                node_result["passed"] = submit["approved"]
+            if node_result["passed"]:
+                _certify_plan_node(repo_root, resolved_plan_path, derived_plan_slug, spec, policies[spec.node_id],
+                    resolved_cb,sandbox_mode,diff_only_mutation,strict_red,run_mutation,run_purple,auto_review,
+                    resolved_log,node_result,receipt_paths)
+        elif effective_profile == "manual":
             _execute_manual_milestone(
                 spec=spec,
                 spec_path=manual_spec_path,
@@ -1234,8 +1362,7 @@ def execute_plan_via_solo(
             if spec.write_set:
                 submit_res = _run_milestone_submit_review(spec, repo_root)
                 node_result["phases"]["submit_review"] = submit_res
-                if not submit_res["approved"]:
-                    node_result["passed"] = False
+                node_result["passed"] = bool(submit_res["approved"])
 
             if node_result["passed"] and spec.test_cmd:
                 _execute_milestone_test_phase(
@@ -1281,10 +1408,8 @@ def execute_plan_via_solo(
                 ]
                 purple_ok = bool(p_res.get("passed", False)) or len(must_fix) == 0
                 node_result["phases"]["purple"] = p_res
-                if os.path.isfile(purple_receipt):
-                    receipt_paths.append(purple_receipt)
-                if not purple_ok:
-                    node_result["passed"] = False
+                receipt_paths.extend(path for path in (purple_receipt,) if os.path.isfile(path))
+                node_result["passed"] = purple_ok
 
         # 5. Append Decision Log Audit Trail Row
         status_label = "PASS" if node_result["passed"] else "FAIL"
@@ -1312,7 +1437,7 @@ def execute_plan_via_solo(
             obs_summary += "\n" + str(green_err)
         observation_turns.append({"role": "tool", "content": obs_summary})
         if node_result["passed"]:
-            if strict_red:
+            if strict_red and (not policies or complete_profile):
                 _resume_evidence(resume_root, resume_digest, spec, receipt_paths[first_receipt:])
             milestones_passed += 1
             completed_write_set.update(spec.write_set)
@@ -1332,7 +1457,14 @@ def execute_plan_via_solo(
     overall_passed = halted_at is None and milestones_passed == len(specs)
     review_result: Optional[Dict[str, Any]] = None
     repair_receipt: Optional[Dict[str, Any]] = None
-    if overall_passed and auto_review:
+    if policies and overall_passed and complete_profile:
+        from tools.orchestration.plan_review_auditor import certificate_archive_dir
+
+        last = specs[-1].node_id
+        path = certificate_archive_dir(repo_root,last,policies[last]) / "review.json"
+        review_result = json.loads(path.read_bytes())
+        _write_json_atomic(os.path.join(repo_root,"reports","code_review_receipt.json"),review_result)
+    if not policies and overall_passed and auto_review:
         from tools.orchestration.senior_code_review import evaluate_review
 
         scoped_milestone = milestone_filter.strip() if milestone_filter and milestone_filter.strip() else None
@@ -1386,6 +1518,11 @@ def execute_plan_via_solo(
                 ),
             )
 
+    if policies and not complete_profile:
+        partial = {"status":"PARTIAL","passed":overall_passed,"plan_digest":plan_digest,
+                   "milestones":milestone_results,"run_options":{"strict_red":strict_red,"auto_review":auto_review}}
+        name = hashlib.sha256(json.dumps([resume_digest,milestone_filter,strict_red,auto_review]).encode()).hexdigest()
+        _write_json_atomic(str(resume_root/"reports"/"solo_receipts"/"partial"/(name+".json")), partial)
     return PlanExecutionSummaryDTO(
         plan_path=plan_path,
         passed=overall_passed,
@@ -1398,4 +1535,6 @@ def execute_plan_via_solo(
         review_result=review_result,
         history_compression=history_compression,
         repair_receipt=repair_receipt,
+        closure_status=("FAILED" if not overall_passed else "CERTIFIED" if policies and complete_profile
+                        else "LEGACY_VERIFIED" if complete_profile else "PARTIAL"),
     )

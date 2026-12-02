@@ -28,7 +28,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Asynchronous Actor QA Message Broker (Microsoft AutoGen v0.4+ Pattern)"
+      "description": "Asynchronous Actor QA Message Broker (Microsoft AutoGen v0.4+ Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/browsergym_eval.py",
@@ -41,6 +44,8 @@
         "--tasks",
         "--headless",
         "--live-browser",
+        "--base-url",
+        "--db-path",
         "--timeout-sec",
         "--report-out",
         "--page-class",
@@ -49,7 +54,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "BrowserGym Web Agent Benchmark Harness (BrowserGym / WebArena Pattern)"
+      "description": "BrowserGym Web Agent Benchmark Harness (BrowserGym / WebArena Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/dspy_qa_signatures.py",
@@ -64,7 +72,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Deprecated compatibility shim."
+      "description": "Deprecated compatibility shim.",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/core/fsm_enforcer.py",
@@ -83,7 +94,10 @@
         ".agent_memory/fsm_session.json",
         "Cryptographic HMAC proof tokens"
       ],
-      "description": "5-Stage QA Multi-Agent Finite State Machine enforcer with cryptographic proof tokens."
+      "description": "5-Stage QA Multi-Agent Finite State Machine enforcer with cryptographic proof tokens.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/goldfish_review.py",
@@ -101,7 +115,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/orchestration/goldfish_review.py — Zero-Context Test Specification Reviewer"
+      "description": "tools/orchestration/goldfish_review.py — Zero-Context Test Specification Reviewer",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/matrix_sharder.py",
@@ -117,7 +134,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Duration-Balanced Test Matrix Sharder"
+      "description": "Enterprise Duration-Balanced Test Matrix Sharder",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/qa_event_stream.py",
@@ -139,7 +159,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Immutable QA Event Stream Engine (OpenHands EventStream Pattern)"
+      "description": "Immutable QA Event Stream Engine (OpenHands EventStream Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/runaway_stopper.py",
@@ -157,7 +180,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/orchestration/runaway_stopper.py — Agent Runaway & Token Loop Sentinel (Stub / Re-export)"
+      "description": "tools/orchestration/runaway_stopper.py — Agent Runaway & Token Loop Sentinel (Stub / Re-export)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/senior_code_review.py",
@@ -176,12 +202,20 @@
         "--milestone",
         "--strict",
         "--strict-solo",
-        "--receipt-out"
+        "--receipt-out",
+        "--baseline-files",
+        "--no-receipt",
+        "--cross-llm",
+        "--offline",
+        "--profile"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/orchestration/senior_code_review.py — Senior Developer Quality & Lean Diff Reviewer"
+      "description": "tools/orchestration/senior_code_review.py — Senior Developer Quality & Lean Diff Reviewer",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/swe_qa_aci.py",
@@ -207,7 +241,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "QA Agent-Computer Interface (SWE-agent ACI Pattern)"
+      "description": "QA Agent-Computer Interface (SWE-agent ACI Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/synapse_doctor.py",
@@ -224,7 +261,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/orchestration/synapse_doctor.py — Autonomous Environment Diagnostic Suite (`agent-qa doctor`)"
+      "description": "tools/orchestration/synapse_doctor.py — Autonomous Environment Diagnostic Suite (`agent-qa doctor`)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/synapse_observer.py",
@@ -252,7 +292,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Synapse Cognitive Observer & Tradeoff Sentinel"
+      "description": "Synapse Cognitive Observer & Tradeoff Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/synapse_qa_bench.py",
@@ -267,7 +310,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Synapse-QA-Bench: Tool Function Calling Benchmark (Gorilla BFCL Pattern)"
+      "description": "Synapse-QA-Bench: Tool Function Calling Benchmark (Gorilla BFCL Pattern)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/typed_prompt_signatures.py",
@@ -287,7 +333,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Declarative Typed QA Signatures & Instruction Optimization Engine"
+      "description": "Declarative Typed QA Signatures & Instruction Optimization Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
     }
   ]
 }

@@ -17,7 +17,10 @@
         "Compiled test matrix",
         "Proven-vs-owed coverage gap report"
       ],
-      "description": "Compiles Gherkin .feature specs into expanded test matrices and coverage reports."
+      "description": "Compiles Gherkin .feature specs into expanded test matrices and coverage reports.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "manual_testing_design",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/interview_story.py",
@@ -35,7 +38,10 @@
         "Ambiguity audit report",
         "Clarified Acceptance Criteria"
       ],
-      "description": "Interactive requirement interrogation engine surfacing hidden assumptions and ambiguous acceptance criteria."
+      "description": "Interactive requirement interrogation engine surfacing hidden assumptions and ambiguous acceptance criteria.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "manual_testing_design",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/template_excel_exporter.py",
@@ -56,7 +62,10 @@
       "outputs": [
         "Standardized 12-column Excel test suite (.xlsx)"
       ],
-      "description": "Enterprise template-driven Excel test case exporter with dropdown Data Validation."
+      "description": "Enterprise template-driven Excel test case exporter with dropdown Data Validation.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "manual_testing_design",
+      "superseded_by": null
     },
     {
       "file": "tools/orchestration/tot_exploratory_tester.py",
@@ -74,7 +83,10 @@
         "Exploratory testing tree (Happy, Boundary, Chaos)",
         "Risk scores"
       ],
-      "description": "Tree-of-Thoughts exploratory scenario generator with risk scoring and boundary decomposition."
+      "description": "Tree-of-Thoughts exploratory scenario generator with risk scoring and boundary decomposition.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "manual_testing_design",
+      "superseded_by": null
     }
   ]
 }
