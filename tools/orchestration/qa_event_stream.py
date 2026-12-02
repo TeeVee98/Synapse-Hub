@@ -63,6 +63,12 @@ VALID_EVENT_TYPES = {
 }
 
 
+from pathlib import Path
+import hmac
+
+from tools.core.file_lock import FileLock
+
+
 class QaEventStream:
     """Immutable Event Stream with SHA-256 Hash Chaining."""
 
@@ -177,6 +183,139 @@ class QaEventStream:
             "event_hash": event_hash,
             "prev_hash": prev_hash
         }
+
+    @staticmethod
+    def _certificate_mac(body, key):
+        encoded = json.dumps(body, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+        return hmac.new(key, encoded, hashlib.sha256).hexdigest()
+
+    def _inspect_certificates(self, path, key):
+        """Stream records under the caller's lock and retain the last authenticated position."""
+        previous, count, offset = GENESIS_HASH, 0, 0
+        seen = {}
+        gap = None
+        run_id = None
+        try:
+            with path.open("rb") as stream:
+                for raw in stream:
+                    entry = json.loads(raw)
+                    signature = entry.pop("event_hash")
+                    if not raw.endswith(b"\n") or not hmac.compare_digest(signature, self._certificate_mac(entry, key)):
+                        raise ValueError("Incomplete or unauthenticated event")
+                    if entry["prev_hash"] != previous or entry["index"] != count:
+                        raise ValueError("Discontinuous event sequence")
+                    if count and run_id != entry["run_id"]:
+                        raise ValueError("Mixed run identities")
+                    run_id = entry["run_id"]
+                    label = entry["attempt_id"]
+                    if label in seen:
+                        raise ValueError("Duplicate attempt")
+                    seen[label] = (entry["payload"], signature)
+                    if count == 0:
+                        gap = entry["payload"].get("historical_gap")
+                    previous = signature
+                    count += 1
+                    offset += len(raw)
+            head = json.loads(path.with_suffix(path.suffix + ".head").read_bytes())
+            expected = {"run_id": run_id, "count": count, "event_hash": previous}
+            if not count or head != dict(expected, hmac=self._certificate_mac(expected, key)):
+                raise ValueError("Authenticated journal head mismatch")
+        except (OSError, ValueError, TypeError, AttributeError, KeyError) as err:
+            return {"status": "FAIL", "verified": False, "error": str(err), "line": count + 1,
+                    "offset": offset, "verified_prefix": previous}, seen
+        return {"status": "PASS", "verified": True, "run_id": run_id,
+                "events_verified": count, "final_event_hash": previous, "historical_gap": gap}, seen
+
+    def verify_certificate_stream(self, stream_file, *, key):
+        path = Path(self.repo_root, stream_file)
+        with FileLock(str(path)):
+            result, _ = self._inspect_certificates(path, key)
+            return result
+
+    def append_certificate_event(self, stream_file, run_id, attempt_id, payload, *, key):
+        """Publish an idempotent event and durable head; refuse incomplete prior attempts."""
+        path = Path(self.repo_root, stream_file)
+        head_path = path.with_suffix(path.suffix + ".head")
+        if not key or not run_id or not attempt_id or not isinstance(payload, dict):
+            return {"status": "FAIL", "error": "Incomplete event identity or payload"}
+        try:
+            with FileLock(str(path)):
+                idx, previous = 0, GENESIS_HASH
+                if path.exists() or head_path.exists():
+                    verified, seen = self._inspect_certificates(path, key)
+                    if not verified["verified"]:
+                        return verified
+                    if verified["run_id"] != run_id:
+                        raise ValueError("Journal belongs to another run")
+                    if attempt_id in seen:
+                        old_payload, old_hash = seen[attempt_id]
+                        if old_payload != payload:
+                            raise ValueError("Attempt already exists with different evidence")
+                        return {"status": "PASS", "event_hash": old_hash}
+                    idx = verified["events_verified"]
+                    previous = verified["final_event_hash"]
+                entry = {"run_id": run_id, "attempt_id": attempt_id, "index": idx,
+                         "prev_hash": previous, "payload": payload}
+                signature = self._certificate_mac(entry, key)
+                entry["event_hash"] = signature
+                with path.open("ab") as stream:
+                    stream.write(json.dumps(entry, sort_keys=True).encode() + b"\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                head = {"run_id": run_id, "count": idx + 1, "event_hash": signature}
+                head["hmac"] = self._certificate_mac(head, key)
+                pending = head_path.with_suffix(".head.pending")
+                with pending.open("wb") as output:
+                    output.write(json.dumps(head).encode())
+                    output.flush()
+                    os.fsync(output.fileno())
+                os.replace(pending, head_path)
+                return {"status": "PASS", "event_hash": signature}
+        except (OSError, ValueError, TypeError, TimeoutError) as err:
+            return {"status": "FAIL", "error": str(err)}
+
+    def _legacy_gap(self, source):
+        """Verify the historical format up to the first discontinuity."""
+        previous, offset, count = GENESIS_HASH, 0, 0
+        with source.open("rb") as stream:
+            for raw in stream:
+                try:
+                    event = json.loads(raw)
+                    if count == 0 and "session_id" not in event:
+                        return None
+                    digest = self._compute_hash(previous, event["session_id"], event["event_type"],
+                                                event["actor"], json.dumps(event["payload"], sort_keys=True),
+                                                event["timestamp"])
+                    if (event["index"], event["prev_hash"], event["event_hash"]) != (count, previous, digest):
+                        raise ValueError("Historical chain discontinuity")
+                except (KeyError, TypeError, ValueError) as err:
+                    return {"verified": False, "line": count + 1, "offset": offset,
+                            "verified_prefix": previous, "error": str(err)}
+                previous = digest
+                count += 1
+                offset += len(raw)
+        return {"verified": True} if count else None
+
+    def recover_certificate_stream(self, original, destination, run_id, *, key):
+        """Reference the damaged bytes without modifying or re-signing their claims."""
+        source = Path(self.repo_root, original)
+        target = Path(self.repo_root, destination)
+        if source.resolve() == target.resolve():
+            return {"status": "FAIL", "error": "Recovery requires a new segment"}
+        with FileLock(str(source)):
+            diagnosis, _ = self._inspect_certificates(source, key)
+            if source.is_file() and not source.with_suffix(source.suffix + ".head").exists():
+                diagnosis = self._legacy_gap(source) or diagnosis
+            if diagnosis["verified"] or not source.is_file():
+                return {"status": "FAIL", "error": "Expected an existing incomplete journal"}
+            digest = hashlib.sha256()
+            with source.open("rb") as stream:
+                for chunk in iter(lambda: stream.read(65536), b""):
+                    digest.update(chunk)
+            gap = {name: diagnosis[name] for name in ("offset", "line", "verified_prefix", "error")}
+            gap["source_sha256"] = digest.hexdigest()
+        event = self.append_certificate_event(str(target), run_id, "recovery", {"historical_gap": gap}, key=key)
+        return dict(event, **gap)
 
     def verify_stream(self, stream_file: str) -> Dict[str, Any]:
         """Verifies hash chain integrity and JSON schema compliance (Gate 12)."""

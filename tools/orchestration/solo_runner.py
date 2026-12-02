@@ -800,12 +800,33 @@ def record_solo_swarm_event(
     payload: Dict[str, Any],
     stream_path: Optional[str] = None,
     repo_root: Optional[str] = None,
+    certificate_path: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Subagent Skill: event-stream-qa-orchestrator
     Records a lifecycle event to the hash-chained QaEventStream.
     Safely falls back if stream recording is unavailable.
     """
+    if certificate_path is not None:
+        from tools.orchestration.solo_contracts import get_receipt_hmac_key_readonly, verify_phase_receipt
+
+        root = repo_root or _REPO_ROOT
+        try:
+            with open(certificate_path, encoding="utf-8") as receipt_file:
+                certificate = json.load(receipt_file)
+            key = get_receipt_hmac_key_readonly(root)
+            if key is None or not verify_phase_receipt(certificate, key=key):
+                raise ValueError("Cannot publish unverified certificate")
+            identity = certificate["identity"]
+            run_id = identity["run_id"]
+            journal = os.path.join(root, "reports", "solo_receipts",
+                                   hashlib.sha256(run_id.encode()).hexdigest(), "events.jsonl")
+            attempt = json.dumps([identity["milestone_id"], identity["phase"], identity["attempt"]])
+            return QaEventStream(repo_root=root).append_certificate_event(
+                journal, run_id, attempt, {"digest": certificate["payload_digest"],
+                                           "phase": identity["phase"]}, key=key)
+        except (OSError, TypeError, ValueError) as err:
+            return {"status": "FAIL", "error": str(err)}
     target_stream = stream_path or (
         os.path.join(repo_root, "reports", "solo_swarm_event_stream.jsonl")
         if repo_root
