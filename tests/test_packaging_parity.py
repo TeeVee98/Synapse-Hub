@@ -31,6 +31,7 @@ from tools.core.file_lock import FileLock
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 WORKFLOW_DIR = os.path.join(REPO_ROOT, ".github", "workflows")
 _WHEEL_LOCK = os.path.join(tempfile.gettempdir(), "synapse_wheel_build.lock")
+_NPM_LOCK = os.path.join(tempfile.gettempdir(), "synapse_npm_pack_install.lock")
 
 
 def test_wheel_build_parity_and_entrypoints():
@@ -301,22 +302,36 @@ def _resolve_local_cli_bin(client_dir: str) -> str:
 def _pack_npm_tarball(pack_dir: str) -> str:
     """Packs the repository npm tarball into pack_dir and returns the .tgz path."""
     npm_bin = _resolve_npm_bin()
-    res = subprocess.run(
-        [npm_bin, "pack", "--pack-destination", pack_dir],
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
+    with FileLock(_NPM_LOCK, timeout=240.0):
+        res = subprocess.run(
+            [npm_bin, "pack", "--pack-destination", pack_dir],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
     assert res.returncode == 0, f"npm pack failed:\n{res.stderr}\n{res.stdout}"
     tgz_files = glob.glob(os.path.join(pack_dir, "*.tgz"))
     assert len(tgz_files) == 1, f"Expected 1 .tgz tarball, found: {tgz_files}"
     return tgz_files[0]
 
 
+def _install_npm_tarball_locked(tarball: str, client_dir: str) -> None:
+    """Installs an offline npm tarball inside client_dir under _NPM_LOCK for Windows xdist stability."""
+    npm_bin = _resolve_npm_bin()
+    with FileLock(_NPM_LOCK, timeout=240.0):
+        inst = subprocess.run(
+            [npm_bin, "install", "--offline", "--no-audit", "--no-fund", tarball],
+            cwd=client_dir,
+            capture_output=True,
+            text=True,
+            timeout=240,
+        )
+    assert inst.returncode == 0, f"npm install tarball failed:\n{inst.stderr}\n{inst.stdout}"
+
+
 def test_npm_tarball_installs_catalog_and_workflow_skills_clean_client():
     """Positive: Packed npm .tgz ships .agent/skills & .claude/commands and installs all 58+7 skills."""
-    npm_bin = _resolve_npm_bin()
     with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
         tarball = _pack_npm_tarball(pack_dir)
         with tarfile.open(tarball, "r:gz") as tf:
@@ -326,14 +341,7 @@ def test_npm_tarball_installs_catalog_and_workflow_skills_clean_client():
             assert f"package/.agent/skills/{wf}/SKILL.md" in names, f"Missing workflow skill {wf} in tarball"
             assert f"package/.claude/commands/{wf}.md" in names, f"Missing Claude command {wf} in tarball"
 
-        inst = subprocess.run(
-            [npm_bin, "install", "--offline", "--no-audit", "--no-fund", tarball],
-            cwd=client_dir,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        assert inst.returncode == 0, f"npm install tarball failed:\n{inst.stderr}\n{inst.stdout}"
+        _install_npm_tarball_locked(tarball, client_dir)
 
         cli_bin = _resolve_local_cli_bin(client_dir)
         setup_res = subprocess.run(
@@ -356,17 +364,9 @@ def test_npm_tarball_installs_catalog_and_workflow_skills_clean_client():
 
 def test_npm_tarball_upgrade_preserves_user_owned_skill_bytes():
     """Boundary & Resilience: Repeat setup and upgrade from tarball preserve user-owned skill bytes."""
-    npm_bin = _resolve_npm_bin()
     with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
         tarball = _pack_npm_tarball(pack_dir)
-        inst = subprocess.run(
-            [npm_bin, "install", "--offline", "--no-audit", "--no-fund", tarball],
-            cwd=client_dir,
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        assert inst.returncode == 0
+        _install_npm_tarball_locked(tarball, client_dir)
         cli_bin = _resolve_local_cli_bin(client_dir)
 
         first = subprocess.run(
@@ -779,7 +779,6 @@ def test_m17_npm_tarball_and_python_wheel_ship_all_ide_workflow_bridges_parity(t
 def test_m18_wheel_and_tarball_clean_client_setup_upgrade_and_seven_cli_smoke(tmp_path: Path):
     """M18: Both wheel and tarball deploy full workflows idempotently preserving user skills, and all 7 CLI workflows smoke-pass in client root."""
     workflows = ("super-plan", "solo", "review", "debug", "manual", "ship", "teamwork")
-    npm_bin = _resolve_npm_bin()
 
     wheel_dir = str(tmp_path / "wheel_pkg")
     site_dir = str(tmp_path / "wheel_site")
@@ -795,14 +794,7 @@ def test_m18_wheel_and_tarball_clean_client_setup_upgrade_and_seven_cli_smoke(tm
         zf.extractall(site_dir)
 
     tarball = _pack_npm_tarball(pack_dir)
-    npm_inst = subprocess.run(
-        [npm_bin, "install", "--offline", "--no-audit", "--no-fund", tarball],
-        cwd=npm_client,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert npm_inst.returncode == 0, npm_inst.stderr
+    _install_npm_tarball_locked(tarball, npm_client)
 
     # Init clean client git repo for wheel CLI
     for repo in (whl_client, npm_client):
@@ -1029,14 +1021,7 @@ def test_m7_packaging_release_notification_positive(tmp_path: Path, _m7_shared_a
     npm_client = tmp_path / "npm_client"
     npm_home = tmp_path / "npm_home"
     _seed_isolated_client_repo(npm_client, npm_home)
-    npm_inst = subprocess.run(
-        [_resolve_npm_bin(), "install", "--offline", "--no-audit", "--no-fund", tarball],
-        cwd=str(npm_client),
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert npm_inst.returncode == 0, npm_inst.stderr
+    _install_npm_tarball_locked(tarball, str(npm_client))
     npm_env = dict(os.environ)
     npm_env["HOME"] = str(npm_home)
     npm_env["USERPROFILE"] = str(npm_home)
