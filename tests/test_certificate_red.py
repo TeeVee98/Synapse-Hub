@@ -10,8 +10,7 @@ import pytest
 from tools.orchestration import solo_runner, solo_contracts
 
 
-@pytest.fixture
-def candidate(tmp_path):
+def make_candidate(tmp_path):
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / "calc.py").write_text("def amount():\n    return 1\n", encoding="utf-8")
     test = tmp_path / "test_calc.py"
@@ -20,7 +19,7 @@ def candidate(tmp_path):
         "def test_price(): assert amount() == 2\n"
         "def test_invalid(): assert amount() >= 0\n"
         "def test_zero(): assert amount() != 0\n"
-        "def test_retry(): assert amount() == amount()\n", encoding="utf-8")
+        "def test_retry():\n    first = amount()\n    assert (first, amount()) in ((1, 1), (2, 2))\n", encoding="utf-8")
     subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
     subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=qa@example.test",
                     "commit", "-qm", "fixture"], cwd=tmp_path, check=True)
@@ -31,11 +30,14 @@ def candidate(tmp_path):
                        ("test_price", "positive", "amount() == 2"),
                        ("test_invalid", "negative", "amount() >= 0"),
                        ("test_zero", "boundary", "amount() != 0"),
-                       ("test_retry", "cli_or_resilience", "amount() == amount()")]}}
+                       ("test_retry", "cli_or_resilience", "(first, amount()) in ((1, 1), (2, 2))")]}}
     manifest = tmp_path / ".synapse" / "certificates" / "M1.json"
     manifest.parent.mkdir(parents=True)
     manifest.write_text(json.dumps(policy), encoding="utf-8")
     return tmp_path, manifest, test
+
+
+candidate = pytest.fixture(make_candidate)
 
 
 def certify(folder):

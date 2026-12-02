@@ -6,7 +6,10 @@ from pathlib import Path
 import pytest
 
 from tools.orchestration import solo_contracts, solo_runner
-from test_certificate_red import candidate, certify  # noqa: F401
+from test_certificate_red import make_candidate, certify
+
+
+candidate_fixture = pytest.fixture(name="candidate")(make_candidate)
 
 
 def green(root):
@@ -111,7 +114,6 @@ def test_negative_candidate_and_parent_validation(candidate, mode):
     ("out_of_scope","UNDECLARED_CHANGE"),("empty_shard","INVALID_SHARD_COUNT"),
 ])
 def test_green_guard_with_recorded_execution(tmp_path,monkeypatch,change,status):
-    import hashlib
     import secrets
     import datetime
     from tools.orchestration import plan_review_auditor as review
@@ -159,10 +161,10 @@ def test_green_guard_with_recorded_execution(tmp_path,monkeypatch,change,status)
 
 def test_shard_reports_exact_native_deselection(tmp_path,monkeypatch):
     from types import SimpleNamespace
-    import os
 
     params={"targets":["app.py"],"test_inputs":[],"cases":{"a":{},"b":{}},"selected_ids":["a"]}
-    policy=tmp_path/"policy.json";policy.write_text(json.dumps(params),encoding="utf8")
+    policy=tmp_path/"policy.json"
+    policy.write_text(json.dumps(params),encoding="utf8")
     report=tmp_path/"out.json"
     a,b=SimpleNamespace(nodeid="a"),SimpleNamespace(nodeid="b")
     deselected=[]
@@ -181,7 +183,8 @@ def test_shard_reports_exact_native_deselection(tmp_path,monkeypatch):
 
 
 def test_nested_fixture_and_green_selection_boundaries(tmp_path):
-    folder=tmp_path/"tests";folder.mkdir()
+    folder=tmp_path/"tests"
+    folder.mkdir()
     (tmp_path/"conftest.py").write_text("",encoding="utf8")
     (folder/"pytest.ini").write_text("[pytest]\n",encoding="utf8")
     assert solo_contracts.scoped_test_inputs(tmp_path,{"test_inputs":["tests/test_a.py"]}) == [
