@@ -15,19 +15,26 @@ License: MIT
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import sys
 import uuid
 from dataclasses import asdict, dataclass
-from typing import Any, Dict, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
+
+if TYPE_CHECKING:
+    from tools.context.content_store import ContentStore
+    from tools.context.token_telemetry import TokenTelemetryStore
+
+_logger = logging.getLogger(__name__)
 
 # Enforce UTF-8 stdout/stderr encoding
 if hasattr(sys.stdout, "reconfigure"):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
         sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+    except (AttributeError, OSError) as exc:
+        _logger.debug("stdio utf-8 reconfigure skipped: %s", exc)
 
 
 @dataclass(frozen=True)
@@ -40,22 +47,34 @@ class OffloadedArtifactRef:
     total_lines: int
     head_excerpt: str
     tail_excerpt: str
+    source_handle: Optional[str] = None
+    digest_preview: str = ""
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
 
     def to_context_summary(self) -> str:
         """Renders a compact, LLM-friendly context reference string."""
-        return (
-            f"[OFFLOADED_OUTPUT artifact_id='{self.artifact_id}']\n"
-            f"Note: Output exceeded threshold ({self.total_bytes:,} bytes, {self.total_lines:,} lines).\n"
-            f"Saved to: {self.file_path}\n"
-            f"--- Head Excerpt (First 5 lines) ---\n"
-            f"{self.head_excerpt}\n"
-            f"--- Tail Excerpt (Last 5 lines) ---\n"
-            f"{self.tail_excerpt}\n"
-            f"--- Use context_slicer or read_file on file_path to inspect full details ---"
-        )
+        lines = [
+            f"[OFFLOADED_OUTPUT artifact_id='{self.artifact_id}']",
+            f"Note: Output exceeded threshold ({self.total_bytes:,} bytes, {self.total_lines:,} lines).",
+            f"Saved to: {self.file_path}",
+        ]
+        if self.source_handle:
+            lines.append(f"Indexed Handle: {self.source_handle}")
+        if self.digest_preview:
+            lines.extend(["[SHAPE_DIGEST]", self.digest_preview])
+        else:
+            lines.extend(["--- Head Excerpt (First 5 lines) ---", self.head_excerpt])
+            if self.tail_excerpt:
+                lines.extend(["--- Tail Excerpt (Last 5 lines) ---", self.tail_excerpt])
+        if self.source_handle:
+            lines.append(
+                f"--- Use context_search(source='{self.source_handle}') or context_slicer/read_file on file_path ---"
+            )
+        else:
+            lines.append("--- Use context_slicer or read_file on file_path to inspect full details ---")
+        return "\n".join(lines)
 
 
 class OutputOffloader:
@@ -68,9 +87,19 @@ class OutputOffloader:
         self,
         storage_dir: Optional[str] = None,
         threshold_bytes: int = DEFAULT_THRESHOLD_BYTES,
+        content_store: Optional["ContentStore"] = None,
+        telemetry_store: Optional["TokenTelemetryStore"] = None,
+        session_id: str = "default",
+        worktree: str = "",
+        digest_budget_bytes: int = 384,
     ) -> None:
         self.storage_dir = os.path.abspath(storage_dir or self.DEFAULT_STORAGE_DIR)
         self.threshold_bytes = max(128, threshold_bytes)
+        self.content_store = content_store
+        self.telemetry_store = telemetry_store
+        self.session_id = session_id or "default"
+        self.worktree = worktree or self.storage_dir
+        self.digest_budget_bytes = max(64, int(digest_budget_bytes))
         os.makedirs(self.storage_dir, exist_ok=True)
 
     def should_offload(self, content: str) -> bool:
@@ -81,10 +110,12 @@ class OutputOffloader:
         self,
         raw_output: str,
         source_command: str = "tool_execution",
+        query: str = "",
     ) -> Tuple[bool, str, Optional[OffloadedArtifactRef]]:
         """Processes raw tool output.
 
-        If size exceeds threshold, atomically saves to storage_dir and returns:
+        If size exceeds threshold, atomically saves to storage_dir, optionally indexes
+        into ContentStore with ShapeDigest preview, records telemetry, and returns:
             (was_offloaded=True, context_summary, OffloadedArtifactRef)
         Otherwise returns:
             (was_offloaded=False, raw_output, None)
@@ -96,7 +127,6 @@ class OutputOffloader:
         if len(raw_bytes) <= self.threshold_bytes:
             return False, raw_output, None
 
-        # Generate unique deterministic hash and artifact ID
         content_hash = hashlib.sha256(raw_bytes).hexdigest()[:12]
         unique_token = uuid.uuid4().hex[:6]
         safe_prefix = "".join(c if c.isalnum() or c in "-_" else "_" for c in source_command[:16]).strip("_")
@@ -107,15 +137,47 @@ class OutputOffloader:
         target_path = os.path.join(self.storage_dir, file_name)
         temp_path = f"{target_path}.tmp.{uuid.uuid4().hex}"
 
-        # Atomic write to prevent partial reads under concurrency
         with open(temp_path, "w", encoding="utf-8", errors="replace") as f:
             f.write(raw_output)
         os.replace(temp_path, target_path)
 
+        source_handle: Optional[str] = None
+        if self.content_store is not None:
+            try:
+                receipt = self.content_store.index_text(
+                    session_id=self.session_id,
+                    worktree=self.worktree,
+                    label=f"{source_command}:{artifact_id}",
+                    content=raw_output,
+                    kind="content",
+                    content_type="text",
+                )
+                source_handle = receipt.source_handle
+            except Exception as exc:
+                _logger.debug("ContentStore indexing skipped during offload: %s", exc)
+
+        digest_preview = ""
+        try:
+            from tools.context.shape_digest import ShapeDigestEngine
+
+            digest = ShapeDigestEngine().compute_digest(
+                raw_output,
+                query=query or source_command,
+                budget_bytes=self.digest_budget_bytes,
+            )
+            if digest is not None:
+                digest_preview = digest.digest_text
+        except Exception as exc:
+            _logger.debug("ShapeDigest preview skipped during offload: %s", exc)
+
         lines = raw_output.splitlines()
         total_lines = len(lines)
-        head_lines = lines[:5]
-        tail_lines = lines[-5:] if total_lines >= 5 else lines
+        head_lines = [ln[:160] + ("..." if len(ln) > 160 else "") for ln in lines[:5]]
+        tail_lines = (
+            [ln[:160] + ("..." if len(ln) > 160 else "") for ln in lines[-5:]]
+            if total_lines > 5
+            else []
+        )
 
         ref = OffloadedArtifactRef(
             artifact_id=artifact_id,
@@ -124,6 +186,20 @@ class OutputOffloader:
             total_lines=total_lines,
             head_excerpt="\n".join(head_lines),
             tail_excerpt="\n".join(tail_lines),
+            source_handle=source_handle,
+            digest_preview=digest_preview,
         )
+        summary = ref.to_context_summary()
 
-        return True, ref.to_context_summary(), ref
+        if self.telemetry_store is not None:
+            try:
+                self.telemetry_store.record_context_saving(
+                    session_id=self.session_id,
+                    tool_name=source_command,
+                    raw_bytes=len(raw_bytes),
+                    returned_bytes=len(summary.encode("utf-8", errors="replace")),
+                )
+            except Exception as exc:
+                _logger.debug("TokenTelemetry context saving record skipped: %s", exc)
+
+        return True, summary, ref
