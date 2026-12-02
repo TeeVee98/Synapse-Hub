@@ -308,11 +308,14 @@ def execute_external_oracle(
     if "{target}" in cmd and target_file:
         cmd = cmd.replace("{target}", target_file)
 
+    from tools.orchestration.solo_contracts import oracle_program_evidence
+
     cmd_parts = split_cmd_portable(cmd)
 
     effective_input = prompt_or_spec if prompt_or_spec else prepare_stateless_oracle_context(working_dir, target_file)
 
     try:
+        program = oracle_program_evidence(cmd_parts, working_dir)
         proc = subprocess.run(
             cmd_parts,
             input=effective_input,
@@ -326,6 +329,8 @@ def execute_external_oracle(
         )
         duration_sec = (datetime.now(timezone.utc) - start_time).total_seconds()
         output = proc.stdout.strip()
+        if program != oracle_program_evidence(cmd_parts, working_dir):
+            return {"status":"ORACLE_PROGRAM_CHANGED","passed":False,"exit_code":proc.returncode,"oracle_cmd":oracle_cmd}
         passed = proc.returncode == 0
 
         parsed_data = None
@@ -367,6 +372,7 @@ def execute_external_oracle(
             "target_file": target_file,
             "output": output,
             "parsed": parsed_data,
+            "program_evidence": program,
             "oracle_json_repaired": oracle_json_repaired,
             "message": (
                 "✅ External Oracle Certified: Secondary model / oracle passed without counter-examples."

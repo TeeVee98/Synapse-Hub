@@ -210,3 +210,45 @@ def test_contract_witness_counts_and_requiredness_are_exact():
     raw["neuro_symbolic_reviews"]["calc.py"]["formal_contract_status"]="violated"
     assert manifest(raw,["contracts"])["checks"]["contracts"]["outcome"] == "failed"
 
+
+@pytest.mark.parametrize(("counts","expected"), [([0,3],False),([3,0],False),([1,1],True),([0,0],False)])
+def test_mixed_contract_targets_require_a_witness_per_target(counts,expected):
+    raw={"neuro_symbolic_reviews":{name:{"has_cycle":False,"formal_contract_status":"passed","cases_exercised":count}
+         for name,count in zip(["a.py","b.py"],counts)}}
+    result=solo_contracts.purple_check_manifest(raw,["contracts"],snapshot="d"*64,targets=["a.py","b.py"],green_cases=[])
+    assert result["passed"] is expected
+    assert result["checks"]["contracts"]["target_witnesses"]==dict(zip(["a.py","b.py"],counts))
+
+
+def test_reviewer_fingerprint_identifies_program_and_detects_change(tmp_path):
+    import hashlib
+    import sys
+
+    program=tmp_path/"verifier.py"
+    program.write_text("print('observed')\n",encoding="utf8")
+    args=[sys.executable,program.name,"argument"]
+    before=solo_contracts.oracle_program_evidence(args,str(tmp_path))
+    assert before[0]=={"argument":sys.executable,"sha256":hashlib.sha256(Path(sys.executable).read_bytes()).hexdigest()}
+    assert before[1]=={"argument":program.name,"sha256":hashlib.sha256(program.read_bytes()).hexdigest()}
+    assert len(before)==2
+    program.write_text("print('changed')\n",encoding="utf8")
+    assert before != solo_contracts.oracle_program_evidence(args,str(tmp_path))
+    assert solo_contracts.oracle_program_evidence([],str(tmp_path))==[]
+    assert solo_contracts.oracle_program_evidence(["missing-fixture-command-928"],str(tmp_path))==[]
+
+
+def test_reviewer_live_program_identity_is_bound_and_mutable_command_refused(tmp_path):
+    import hashlib
+    import sys
+    program=tmp_path/"reviewer.py"
+    digest="d"*64
+    code="import json\nprint(json.dumps({'reviewer':'fixture','snapshot_digest':'"+digest+"','observations':['measured']}))\n"
+    program.write_text(code,encoding="utf8")
+    cmd=f'"{sys.executable}" "{program}"'
+    real=solo_runner.execute_external_oracle(cmd,cwd=str(tmp_path),prompt_or_spec="check")
+    result=solo_contracts.purple_check_manifest(sample(),["reviewer"],snapshot=digest,targets=["calc.py"],green_cases=[],reviewer=real)
+    assert result["passed"]
+    assert result["checks"]["reviewer"]["program_evidence"][-1]["sha256"]==hashlib.sha256(program.read_bytes()).hexdigest()
+    program.write_text(code+"from pathlib import Path\nPath(__file__).write_text('changed')\n",encoding="utf8")
+    changed=solo_runner.execute_external_oracle(cmd,cwd=str(tmp_path),prompt_or_spec="check")
+    assert not changed["passed"] and changed["status"]=="ORACLE_PROGRAM_CHANGED"

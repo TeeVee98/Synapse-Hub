@@ -2085,6 +2085,27 @@ def native_case_outcomes(adapter, report):
     raise ValueError("Unknown case report format")
 
 
+def oracle_program_evidence(arguments, root):
+    """Fingerprint the executable and file arguments observed on the local host."""
+    import shutil
+
+    if not arguments:
+        return []
+    program = shutil.which(arguments[0])
+    if program is None:
+        return []
+    files = [(arguments[0], Path(program))]
+    files.extend((arg, Path(root, arg)) for arg in arguments[1:] if Path(root, arg).is_file())
+    records = []
+    for arg, path in files:
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(65536), b""):
+                digest.update(chunk)
+        records.append({"argument": arg, "sha256": digest.hexdigest()})
+    return records
+
+
 def purple_check_manifest(raw, required, *, snapshot, targets, green_cases, reviewer=None, caller_probe=None):
     """Record the instruments, inputs, and witnesses that support each requested claim."""
     accepted = {"sampled", "exhaustive"}
@@ -2101,14 +2122,15 @@ def purple_check_manifest(raw, required, *, snapshot, targets, green_cases, revi
     outcome = ("failed" if cycles else "exhaustive") if complete else "inconclusive"
     record("topology", "DependencyCycleSolver", outcome, sum("has_cycle" in item for item in reports), targets=targets)
     states = {item.get("formal_contract_status") for item in reports}
-    samples = sum(item.get("cases_exercised", 0) for item in reports)
+    counts = {target: item.get("cases_exercised", 0) for target, item in zip(targets, reports)}
+    samples = sum(counts.values())
     if states == {"not_applicable"}:
         contract = "not_applicable"
-    elif states == {"passed"} and samples > 0:
+    elif states == {"passed"} and counts and min(counts.values()) > 0:
         contract = "sampled"
     else:
         contract = "failed" if "violated" in states else "inconclusive"
-    record("contracts", "FormalContractVerifier", contract, samples, targets=targets)
+    record("contracts", "FormalContractVerifier", contract, samples, targets=targets, target_witnesses=counts)
     record("behavior", "pytest", "sampled" if green_cases else "inconclusive", len(green_cases), cases=green_cases)
     callers = (caller_probe or {}).get("cases", [])
     call_state = "skipped" if caller_probe is None else "failed"
@@ -2123,7 +2145,7 @@ def purple_check_manifest(raw, required, *, snapshot, targets, green_cases, revi
               and isinstance(observations, list) and bool(observations) and all(isinstance(s,str) and s.strip() for s in observations))
     review_state = "sampled" if actual else ("skipped" if reviewer is None else "inconclusive")
     record("reviewer", (reviewer or {}).get("oracle_cmd"), review_state, len(observations) if actual else 0,
-           reviewer=author, observations=observations)
+           reviewer=author, observations=observations, program_evidence=(reviewer or {}).get("program_evidence", []))
     missing = sorted(name for name in required if checks.get(name, {}).get("outcome") not in accepted)
     return {"checks": checks, "missing": missing, "passed": bool(required) and not missing}
 
