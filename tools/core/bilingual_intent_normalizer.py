@@ -670,11 +670,13 @@ _COMMON_EN_FUNCTION_WORDS: frozenset[str] = frozenset({
 })
 
 
-def is_non_auth_token_context(text: str) -> bool:
+def is_non_auth_token_context(text: str, _folded: Optional[str] = None) -> bool:
     """Returns True when 'token' is used in a non-auth context (e.g., crypto, pricing, LLM, CSS) without auth signals."""
-    if not text:
+    if not text and not _folded:
         return False
-    folded = strip_vietnamese_diacritics(text)
+    folded = _folded if _folded is not None else strip_vietnamese_diacritics(text)
+    if "token" not in folded:
+        return False
     if "token" not in _FOLDED_WORD_RE.findall(folded):
         return False
     return bool(_NON_AUTH_TOKEN_CONTEXT_RE.search(folded) and not _AUTH_TOKEN_CONTEXT_RE.search(folded))
@@ -738,12 +740,44 @@ class NormalizedIntentDTO:
         }
 
 
+_VI_FOLD_TRANS = str.maketrans({
+    "à": "a", "á": "a", "ạ": "a", "ả": "a", "ã": "a",
+    "â": "a", "ầ": "a", "ấ": "a", "ậ": "a", "ẩ": "a", "ẫ": "a",
+    "ă": "a", "ằ": "a", "ắ": "a", "ặ": "a", "ẳ": "a", "ẵ": "a",
+    "è": "e", "é": "e", "ẹ": "e", "ẻ": "e", "ẽ": "e",
+    "ê": "e", "ề": "e", "ế": "e", "ệ": "e", "ể": "e", "ễ": "e",
+    "ì": "i", "í": "i", "ị": "i", "ỉ": "i", "ĩ": "i",
+    "ò": "o", "ó": "o", "ọ": "o", "ỏ": "o", "õ": "o",
+    "ô": "o", "ồ": "o", "ố": "o", "ộ": "o", "ổ": "o", "ỗ": "o",
+    "ơ": "o", "ờ": "o", "ớ": "o", "ợ": "o", "ở": "o", "ỡ": "o",
+    "ù": "u", "ú": "u", "ụ": "u", "ủ": "u", "ũ": "u",
+    "ư": "u", "ừ": "u", "ứ": "u", "ự": "u", "ử": "u", "ữ": "u",
+    "ỳ": "y", "ý": "y", "ỵ": "y", "ỷ": "y", "ỹ": "y",
+    "đ": "d",
+    "À": "a", "Á": "a", "Ạ": "a", "Ả": "a", "Ã": "a",
+    "Â": "a", "Ầ": "a", "Ấ": "a", "Ậ": "a", "Ẩ": "a", "Ẫ": "a",
+    "Ă": "a", "Ằ": "a", "Ắ": "a", "Ặ": "a", "Ẳ": "a", "Ẵ": "a",
+    "È": "e", "É": "e", "Ẹ": "e", "Ẻ": "e", "Ẽ": "e",
+    "Ê": "e", "Ề": "e", "Ế": "e", "Ệ": "e", "Ể": "e", "Ễ": "e",
+    "Ì": "i", "Í": "i", "Ị": "i", "Ỉ": "i", "Ĩ": "i",
+    "Ò": "o", "Ó": "o", "Ọ": "o", "Ỏ": "o", "Õ": "o",
+    "Ô": "o", "Ồ": "o", "Ố": "o", "Ộ": "o", "Ổ": "o", "Ỗ": "o",
+    "Ơ": "o", "Ờ": "o", "Ớ": "o", "Ợ": "o", "Ở": "o", "Ỡ": "o",
+    "Ù": "u", "Ú": "u", "Ụ": "u", "Ủ": "u", "Ũ": "u",
+    "Ư": "u", "Ừ": "u", "Ứ": "u", "Ự": "u", "Ử": "u", "Ữ": "u",
+    "Ỳ": "y", "Ý": "y", "Ỵ": "y", "Ỷ": "y", "Ỹ": "y",
+    "Đ": "d",
+})
+
+
 def strip_vietnamese_diacritics(text: str) -> str:
     """Folds Vietnamese diacritics (including đ/Đ) into plain ASCII lowercase text in O(N)."""
     if not text:
         return ""
-    replaced = text.replace("đ", "d").replace("Đ", "D")
-    decomposed = unicodedata.normalize("NFD", replaced)
+    folded = text.translate(_VI_FOLD_TRANS)
+    if folded.isascii():
+        return folded.lower()
+    decomposed = unicodedata.normalize("NFD", folded)
     stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
     return stripped.lower()
 
@@ -862,7 +896,7 @@ def _normalize_bilingual_intent_cached(text: str) -> NormalizedIntentDTO:
         conflicts.append("app_validation_vs_qa_data")
 
     matched_domain_set = set(matched_en_tokens) | (set(tok_tuple) & _KNOWN_EN_DOMAIN_TOKENS)
-    if is_non_auth_token_context(canonical_input):
+    if "token" in matched_domain_set and is_non_auth_token_context(canonical_input, _folded=folded):
         matched_domain_set.discard("token")
     matched_domain_tokens = tuple(t for t in tok_tuple if t in matched_domain_set)
 

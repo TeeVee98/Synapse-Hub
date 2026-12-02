@@ -564,6 +564,9 @@ def _has_vietnamese_context(tokens: Sequence[str]) -> bool:
     return len(alpha_tokens) >= 2 and (vi_valid / len(alpha_tokens)) >= 0.6
 
 
+_ALPHA_VI_TOKEN_RE = re.compile(r"[A-Za-zÀ-ỹà-ỹđĐ]+")
+
+
 def _normalize_unprotected_segment(
     segment: str,
     expand_shorthand: bool,
@@ -571,10 +574,12 @@ def _normalize_unprotected_segment(
     vi_context: bool,
 ) -> Tuple[str, bool]:
     """Normalizes shorthand & guarded Telex on an unprotected text segment."""
+    if not expand_shorthand and not expand_guarded_telex:
+        return segment, False
     pieces = _WORD_OR_SEP_RE.findall(segment)
     changed = False
     for i, piece in enumerate(pieces):
-        if not piece.isalpha() or not piece.islower():
+        if len(piece) > 9 or not piece.isascii() or not piece.isalpha() or not piece.islower():
             continue
         if expand_shorthand and len(piece) <= 6:
             mapped = _UNAMBIGUOUS_VI_SHORTHAND.get(piece)
@@ -584,12 +589,12 @@ def _normalize_unprotected_segment(
                 pieces[i] = mapped
                 changed = True
                 continue
-        if expand_guarded_telex and len(piece) <= 9:
+        if expand_guarded_telex:
             decoded = _decode_telex_token(piece, allow_weak_tone=vi_context)
             if decoded is not None:
                 pieces[i] = decoded
                 changed = True
-    return "".join(pieces), changed
+    return ("".join(pieces), True) if changed else (segment, False)
 
 
 def canonicalize_vietnamese_orthography(
@@ -621,7 +626,7 @@ def canonicalize_vietnamese_orthography(
             rebuilt.append(norm_seg)
             had_expansion = had_expansion or seg_changed
 
-    canonical_nfc = _canonicalize_tone_placement("".join(rebuilt))
+    canonical_nfc = _canonicalize_tone_placement("".join(rebuilt)) if had_expansion else bounded
     restored = (
         restore_qa_vietnamese_diacritics(canonical_nfc)
         if (restore_diacritics and vi_context)
@@ -629,9 +634,9 @@ def canonicalize_vietnamese_orthography(
     )
 
     # Compute phonotactic syllable ratio across alpha tokens in canonical_nfc
-    alpha_tokens = [tok for tok in re.findall(r"[A-Za-zÀ-ỹà-ỹđĐ]+", canonical_nfc)]
+    alpha_tokens = _ALPHA_VI_TOKEN_RE.findall(canonical_nfc)
     total_alpha = len(alpha_tokens)
-    valid_vi = sum(1 for tok in alpha_tokens if is_valid_vietnamese_syllable(tok))
+    valid_vi = sum(1 for tok in alpha_tokens if _is_valid_vi_syllable_cached(tok))
     ratio = round(valid_vi / total_alpha, 4) if total_alpha > 0 else 0.0
 
     return SyllabicAnalysisDTO(
@@ -706,8 +711,15 @@ def resolve_longest_match_rdr(
     idx = 0
     n_words = len(words)
     effective_max = max(int(max_ngram), 1)
+    words_tuple = words if isinstance(words, tuple) else tuple(words)
+    window_cache: Dict[Tuple[str, ...], Optional[Tuple[int, str]]] = {}
     while idx < n_words:
-        hit = _match_longest_at(words, idx, effective_max, lexicon, rule_map)
+        win = words_tuple[idx : idx + effective_max]
+        if win in window_cache:
+            hit = window_cache[win]
+        else:
+            hit = _match_longest_at(words_tuple, idx, effective_max, lexicon, rule_map)
+            window_cache[win] = hit
         if hit is None:
             idx += 1
             continue
