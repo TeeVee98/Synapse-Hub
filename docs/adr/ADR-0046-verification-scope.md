@@ -44,3 +44,16 @@ Give each independent reviewer one reviewer-N.json file. Keep private.json, the 
 ## Regression evidence
 
 The domain suites cover observed and empty contract samples, an injected checker error, a persisted Purple receipt, batch failure propagation, capped FIFO enumeration, two independent ledger properties, replayable counterbalanced forms and partially completed ballots. Re-run the tests and the Hub impact gate on the candidate revision.
+
+
+## Certificate evidence identity
+
+Version 3 phase envelopes bind the full claim, ordered outcomes, normalized target
+set, candidate snapshot, test manifest and parent digests to a local HMAC key.
+The target manifest uses repository-relative slash-separated paths. Keys are
+identified by their SHA-256 digest. Independent readers recompute the payload
+digest and signature using an existing key. A verifier cannot assign provenance
+to another organization merely from possession of the same symmetric key.
+Historical phase formats retain their original verification rules. A historical
+result requires fresh, scoped evidence before it can authorize a strict release.
+

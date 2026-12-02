@@ -1816,3 +1816,72 @@ def resolve_client_git_root(
         f"Unable to resolve client Git repository root from '{start_dir}' "
         f"(outside Git repo and plan_path '{plan_path or ''}' is missing or ambiguous).",
     )
+
+
+def _canonical_receipt_paths(paths: list[str]) -> list[str]:
+    """Canonical repository-relative names, independent of the reader's platform."""
+    if not isinstance(paths, list) or not paths:
+        raise ValueError("Expected a nonempty target path list")
+    canonical = []
+    for path in paths:
+        if not isinstance(path, str):
+            raise ValueError("Expected a text target path")
+        normalized = path.replace("\\", "/")
+        if ":" in normalized or any(part in ("", ".", "..") for part in normalized.split("/")):
+            raise ValueError("Ambiguous target path")
+        canonical.append(normalized)
+    if len(set(canonical)) != len(canonical):
+        raise ValueError("Duplicate target path")
+    return sorted(canonical)
+
+
+def _receipt_bytes(value: dict) -> bytes:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False,
+                      separators=(",", ":")).encode("utf-8")
+
+
+def sign_phase_receipt(payload: dict, *, key: bytes) -> dict:
+    """Seal the complete v3 claim, including scope, lineage, key ID and optional fields."""
+    if not key or payload.get("format_version") != 3:
+        raise ValueError("Unsupported certificate version or missing signing key")
+    identity = payload.get("identity")
+    if not isinstance(identity, dict):
+        raise ValueError("Missing certificate identity")
+    for name in ("run_id", "milestone_id", "repo_identity", "policy_version"):
+        if not isinstance(identity.get(name), str) or not identity[name].strip():
+            raise ValueError(f"Missing identity field {name}")
+    if type(identity.get("attempt")) is not int or identity["attempt"] < 1:
+        raise ValueError("Invalid attempt number")
+    if identity.get("phase") not in ("red", "green", "mutation", "purple", "review"):
+        raise ValueError("Unknown phase")
+    if not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", str(identity.get("base_sha"))):
+        raise ValueError("Invalid base commit")
+    parents = identity.get("parent_digests")
+    if not isinstance(parents, list):
+        raise ValueError("Missing parent manifest")
+    for digest in [identity.get("snapshot_digest"), identity.get("test_manifest_digest"), *parents]:
+        if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise ValueError("Invalid evidence digest")
+    body = dict(payload)
+    body.pop("receipt_hmac", None)
+    body.pop("payload_digest", None)
+    body["target_paths"] = _canonical_receipt_paths(body.get("target_paths"))
+    body["key_id"] = hashlib.sha256(key).hexdigest()
+    encoded = _receipt_bytes(body)
+    body["payload_digest"] = hashlib.sha256(encoded).hexdigest()
+    body["receipt_hmac"] = hmac.new(key, encoded, hashlib.sha256).hexdigest()
+    return json.loads(_receipt_bytes(body))
+
+
+def verify_phase_receipt(payload: dict, *, key: Optional[bytes] = None,
+                         repo_root: Optional[str] = None) -> bool:
+    """Verify the stored canonical representation without creating a signing key."""
+    secret = key if key is not None else get_receipt_hmac_key_readonly(repo_root)
+    if not secret or not isinstance(payload, dict):
+        return False
+    try:
+        expected = sign_phase_receipt(payload, key=secret)
+        return hmac.compare_digest(_receipt_bytes(expected), _receipt_bytes(payload))
+    except (ValueError, TypeError, UnicodeError):
+        return False
+
