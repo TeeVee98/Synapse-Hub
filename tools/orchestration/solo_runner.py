@@ -1901,6 +1901,45 @@ def _load_cli_batch_specs(batch_queue: Optional[str], batch_json: Optional[str])
     return [], None
 
 
+def _phase_path(root, milestone, plan_slug, phase):
+    from pathlib import Path
+
+    red = Path(resolve_red_receipt_path(root, milestone_id=milestone, plan_slug=plan_slug))
+    return red if phase == "red" else red.with_name(f"{red.stem}.{phase}.json")
+
+
+def _current_parent(root, milestone, plan_slug, phase):
+    from tools.orchestration import solo_contracts as evidence
+    from tools.orchestration.plan_review_auditor import compute_repo_identity_hash, compute_review_snapshot_digest
+
+    parent = json.loads(_phase_path(root, milestone, plan_slug, phase).read_bytes())
+    policy = evidence.read_certificate_policy(evidence.certificate_policy_path(root, milestone), root)
+    identity = parent["identity"]
+    if not evidence.verify_phase_receipt(parent, repo_root=root):
+        raise ValueError("Invalid parent signature")
+    if (identity["phase"] != phase or identity["milestone_id"] != milestone
+            or identity["repo_identity"] != compute_repo_identity_hash(root)
+            or identity["snapshot_digest"] != compute_review_snapshot_digest(root)[0]
+            or parent["policy"] != policy or parent["status"] != f"CERTIFIED_{phase.upper()}"):
+        raise ValueError("Parent evidence no longer matches the candidate")
+    return parent
+
+
+def _publish_child(root, milestone, plan_slug, phase, parent, body):
+    from tools.orchestration import solo_contracts as evidence
+
+    identity = dict(parent["identity"], phase=phase, parent_digests=[parent["payload_digest"]])
+    body.update(format_version=3, identity=identity, policy=parent["policy"],
+                target_paths=parent["target_paths"], normalized_cmd=parent["normalized_cmd"])
+    signed = evidence.sign_phase_receipt(body, key=evidence._get_receipt_hmac_key(root))
+    path = str(_phase_path(root, milestone, plan_slug, phase))
+    _write_json_atomic(path, signed)
+    checkpoint = record_solo_swarm_event(body["status"], phase, {}, repo_root=root, certificate_path=path)
+    if checkpoint["status"] != "PASS":
+        raise OSError("Journal did not acknowledge the phase")
+    return {"receipt_file": path, "checkpoint": checkpoint}
+
+
 def certify_mutation_phase(
     target_file: str = "",
     test_cmd: str = "",
@@ -1914,6 +1953,8 @@ def certify_mutation_phase(
     allow_full_fallback: bool = False,
     sandbox_mode: str = "worktree",
     sandbox: Optional[SandboxBackend] = None,
+    milestone_id: Optional[str] = None,
+    plan_slug: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Weapon 3: Run live dynamic mutation testing against target_file using test_cmd.
@@ -1949,6 +1990,20 @@ def certify_mutation_phase(
             "passed": False,
             "error": "Missing test command for mutation verification. Pass --test-cmd '<command>'.",
         }
+
+    from tools.orchestration import solo_contracts as evidence
+
+    parent = None
+    if milestone_id and (evidence.certificate_policy_path(root, milestone_id)
+                         or _phase_path(root, milestone_id, plan_slug, "green").is_file()):
+        try:
+            parent = _current_parent(root, milestone_id, plan_slug, "green")
+            requested = sorted(os.path.relpath(os.path.join(root, name), root).replace(os.sep, "/") for name in targets)
+            if requested != parent["target_paths"] or normalize_test_command(test_cmd) != parent["normalized_cmd"]:
+                raise ValueError("Target or command differs from Green")
+            targets = requested
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as err:
+            return {"status": "MUTATION_PARENT_MISMATCH", "passed": False, "error": str(err)}
 
     # P0.3 Pluggable Sandbox setup for mutation isolation
     try:
@@ -2058,7 +2113,8 @@ def certify_mutation_phase(
 
     # Subagent Skill: event-stream-qa-orchestrator (cryptographic hash-chaining)
     record_solo_swarm_event(
-        event_type="MUTATION_CERTIFIED" if passed else ("MUTATION_NO_DIFF" if is_no_diff else "MUTATION_EVALUATED"),
+        event_type="MUTATION_CERTIFIED" if passed and parent is None else (
+            "MUTATION_NO_DIFF" if is_no_diff else "MUTATION_EVALUATED"),
         actor="purple-team",
         payload={
             "score": overall_score,
@@ -2117,13 +2173,30 @@ def certify_mutation_phase(
         "sandbox": sandbox_info,
         "message": mut_msg,
     }
+    if parent is not None:
+        from tools.lint.micro_mutator import audit_mutation_sample
+
+        try:
+            current = _current_parent(root, milestone_id, plan_slug, "green")
+            if current["payload_digest"] != parent["payload_digest"]:
+                raise ValueError("Green changed during mutation")
+            critical = parent["policy"]["critical_faults"]
+            sample = audit_mutation_sample(target_results, critical, threshold)
+            if not sample["passed"] or not result["passed"] or sample["denominator"] != denominator_sum:
+                return dict(result, status="MUTATION_REJECTED", passed=False, sample=sample)
+            receipt = _publish_child(root, milestone_id, plan_slug, "mutation", parent,
+                                     {"status": "CERTIFIED_MUTATION", "sample": sample, "threshold": threshold})
+            return dict(result, sample=sample, **receipt)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
+            return {"status": "INCOMPLETE_PUBLICATION", "passed": False, "error": str(err)}
+
     result["receipt_hmac"] = compute_mutation_receipt_hmac(result, repo_root=root)
 
     out_receipt = receipt_path or DEFAULT_MUTATION_RECEIPT_PATH
     try:
         _write_json_atomic(out_receipt, result)
-    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-        pass
+    except (OSError, TypeError, ValueError) as err:
+        return {"status": "INCOMPLETE_PUBLICATION", "passed": False, "error": str(err)}
 
     return result
 
@@ -3445,6 +3518,8 @@ def main() -> int:
                 threshold=args.threshold,
                 timeout=args.timeout,
                 diff_only=diff_only,
+                milestone_id=args.milestone,
+                plan_slug=args.plan_slug,
                 repo_root=active_repo_root,
                 mutation_scope="full" if args.full_file else "diff_only",
                 event_stream_path=args.event_stream or None,

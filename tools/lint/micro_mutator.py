@@ -816,6 +816,55 @@ def _generate_syntactic_mutants(
     return mutants
 
 
+def audit_mutation_sample(details, critical_manifest, threshold):
+    """Recompute the live score and critical coverage from individual observations."""
+    valid = {"KILLED", "SURVIVED", "TIMED_OUT"}
+    excluded = {"INVALID_SYNTAX", "INVALID", "EQUIVALENT", "INCONCLUSIVE_CRASH"}
+    report = {"passed": False, "score": 0.0, "killed": 0, "denominator": 0, "generated": 0,
+              "targets": {}, "critical_gaps": []}
+    if not details or set(details) != set(critical_manifest) or not 80 <= threshold <= 100:
+        return report
+    for path, raw in details.items():
+        exits = {row.get("baseline_exit", raw.get("baseline_exit")) for row in raw.get("mutants", [])}
+        if (raw.get("mode") not in ("DYNAMIC", "DYNAMIC_SCOPED") or exits != {0}
+                or raw.get("scope_used") not in ("full", "full_file", "diff_only", "full_fallback")):
+            return report
+        rows, seen, killed_faults, surviving_faults = [], set(), set(), set()
+        for observation in raw.get("mutants", []):
+            status = observation["status"]
+            identifier = observation["id"]
+            operator = observation["description"]
+            line = observation["line"]
+            if (identifier in seen or status not in valid | excluded or not operator
+                    or os.path.basename(observation.get("file", path)) != os.path.basename(path)):
+                return report
+            seen.add(identifier)
+            fault = (line, operator)
+            if status == "KILLED":
+                killed_faults.add(fault)
+            else:
+                surviving_faults.add(fault)
+            rows.append({"id": identifier, "line": line, "operator": operator, "status": status,
+                         "reason": observation.get("reason", "")})
+        denominator = sum(row["status"] in valid for row in rows)
+        killed = sum(row["status"] == "KILLED" for row in rows)
+        report["targets"][path] = {"scope": raw["scope_used"], "baseline_exit": 0, "rows": rows,
+                                   "killed": killed, "denominator": denominator}
+        report["generated"] += len(rows)
+        report["denominator"] += denominator
+        report["killed"] += killed
+        for fault in critical_manifest[path]:
+            key = (fault["line"], fault["operator"])
+            if key not in killed_faults or key in surviving_faults:
+                report["critical_gaps"].append(f"{path}:{key[0]}:{key[1]}")
+    if report["denominator"]:
+        report["score"] = 100 * report["killed"] / report["denominator"]
+        report["passed"] = (not report["critical_gaps"] and all(
+            item["denominator"] and 100 * item["killed"] / item["denominator"] >= threshold
+            for item in report["targets"].values()))
+    return report
+
+
 def evaluate_mutation_score(killed_count: int, total_count: int) -> float:
     """Calculates mutation score as percentage of mutants killed."""
     if total_count == 0:
@@ -1220,6 +1269,8 @@ def evaluate_mutants_dynamically(
             env=run_env,
             cwd=target_cwd
         )
+        for mutant in mutants:
+            mutant["baseline_exit"] = baseline_proc.returncode
         if baseline_proc.returncode != 0:
             err_msg = (baseline_proc.stderr or baseline_proc.stdout or "").strip()
             for m in mutants:
