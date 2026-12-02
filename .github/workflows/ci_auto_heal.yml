@@ -73,13 +73,13 @@ jobs:
           echo "head_sha=${HEAD_SHA:-$HEAD_BRANCH}" >> "$GITHUB_OUTPUT"
 
       - name: Checkout Exact Failed Commit
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.target.outputs.head_sha }}
           fetch-depth: 0
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@42375524e23c412d93fb67b49958b491fce71c38 # v5.4.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: "pip"
@@ -128,7 +128,7 @@ jobs:
         if: >
           (steps.heal.outputs.needs_ai_escalation == 'true') &&
           (github.event_name != 'workflow_dispatch' || (inputs.dry_run != true && (inputs.copilot_mode == 'auto' || inputs.copilot_mode == 'cli')))
-        uses: actions/setup-node@1d0ff469b7ec7b3cb9d8673fde0c81c44821de2a # v4.2.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
 
@@ -213,7 +213,7 @@ jobs:
 
       - name: Upload Auto-Heal Reports
         if: always()
-        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-auto-heal-report
           path: |
