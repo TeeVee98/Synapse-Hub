@@ -1011,6 +1011,45 @@ def unlock_test_files(test_files: List[str], repo_root: Optional[str] = None) ->
     return unlocked
 
 
+def _certify_witnessed_red(root, test_cmd, policy_path, milestone, receipt_file, targets, ttl):
+    from tools.orchestration import solo_contracts as evidence
+    from tools.orchestration.plan_review_auditor import compute_repo_identity_hash, compute_review_snapshot_digest
+
+    try:
+        policy = evidence.read_certificate_policy(policy_path, root)
+        if targets and set(targets) != set(policy["targets"]):
+            raise ValueError("Target selection differs from the certificate policy")
+        start = compute_review_snapshot_digest(root)
+        test_files = evidence.certificate_input_hashes(root, policy["test_inputs"])
+        rc, outcomes = evidence.run_witnessed_pytest(test_cmd, policy, root)
+        verdict = evidence.red_witness_verdict(policy, rc, outcomes)
+        if verdict != "CERTIFIED_RED":
+            return {"status": verdict, "passed": False, "outcomes": outcomes}
+        if start != compute_review_snapshot_digest(root):
+            return {"status": "SNAPSHOT_CHANGED", "passed": False}
+        now = datetime.now(timezone.utc).isoformat()
+        snapshot = compute_test_files_snapshot(working_dir=root, files_override=list(test_files))
+        identity = {"run_id": policy["run_id"], "milestone_id": milestone, "attempt": policy["attempt"],
+                    "phase": "red", "repo_identity": compute_repo_identity_hash(root), "base_sha": start[2],
+                    "snapshot_digest": start[0], "test_manifest_digest": snapshot["tree_hash"],
+                    "policy_version": policy["policy_version"], "parent_digests": []}
+        payload = {"format_version": 3, "identity": identity, "target_paths": policy["targets"],
+                   "status": verdict, "outcomes": outcomes, "failed_ids": sorted(
+                       name for name, row in outcomes.items() if row.get("outcome") == "failed"),
+                   "policy": policy, "commit_hash": start[2], "test_files": snapshot["files"],
+                   "test_tree_hash": snapshot["tree_hash"], "normalized_cmd": normalize_test_command(test_cmd),
+                   "test_cmd": test_cmd, "certified_at": now, "ttl_seconds": resolve_red_receipt_ttl(ttl),
+                   "failure_sha256": hashlib.sha256(evidence._receipt_bytes(outcomes)).hexdigest()}
+        signed = evidence.sign_phase_receipt(payload, key=evidence._get_receipt_hmac_key(root))
+        _write_json_atomic(receipt_file, signed)
+        checkpoint = record_solo_swarm_event("RED_CERTIFIED", "red", {}, repo_root=root, certificate_path=receipt_file)
+        if checkpoint["status"] != "PASS":
+            return {"status": "INCOMPLETE_PUBLICATION", "passed": False, "checkpoint": checkpoint}
+        return {"status": verdict, "passed": True, "receipt_file": receipt_file, "checkpoint": checkpoint}
+    except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired) as err:
+        return {"status": "INVALID_CERTIFICATE_POLICY", "passed": False, "error": str(err)}
+
+
 def certify_red_phase(
     test_cmd: str,
     receipt_path: Optional[str] = None,
@@ -1046,6 +1085,11 @@ def certify_red_phase(
     os.makedirs(os.path.dirname(os.path.abspath(target_receipt)), exist_ok=True)
 
     adapter = resolve_test_adapter(test_cmd, runner_override=runner)
+
+    from tools.orchestration.solo_contracts import certificate_policy_path
+    policy_path = certificate_policy_path(working_dir, milestone_id)
+    if policy_path:
+        return _certify_witnessed_red(working_dir, test_cmd, policy_path, milestone_id, target_receipt, target_files, ttl_seconds)
 
     # Execute test command via adapter
     start_time = datetime.now(timezone.utc)

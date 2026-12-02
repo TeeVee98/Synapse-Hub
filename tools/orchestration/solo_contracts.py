@@ -1885,3 +1885,141 @@ def verify_phase_receipt(payload: dict, *, key: Optional[bytes] = None,
     except (ValueError, TypeError, UnicodeError):
         return False
 
+
+
+def certificate_policy_path(root, milestone):
+    if not milestone or not re.fullmatch(r"[\w-]+", milestone):
+        return None
+    path = Path(root, ".synapse", "certificates", milestone + ".json")
+    return path if path.is_file() else None
+
+
+def read_certificate_policy(path, root):
+    value = json.loads(path.read_bytes())
+    if not isinstance(value, dict):
+        raise ValueError("Expected a certificate policy object")
+    value["targets"] = _canonical_receipt_paths(value["targets"])
+    value["test_inputs"] = _canonical_receipt_paths(value["test_inputs"])
+    for rel in value["targets"] + value["test_inputs"]:
+        resolved = Path(root, rel).resolve(strict=True)
+        if not resolved.is_relative_to(Path(root).resolve()) or not resolved.is_file():
+            raise ValueError(f"Evidence input outside the checkout: {rel}")
+    if not isinstance(value["run_id"], str) or not value["run_id"].strip():
+        raise ValueError("Empty run ID")
+    if not isinstance(value["cases"], dict) or not value["cases"]:
+        raise ValueError("Missing case selection")
+    for case_id, case in value["cases"].items():
+        if case_id.split("::")[0] not in value["test_inputs"] or case["target"] not in value["targets"]:
+            raise ValueError(f"Undeclared input for {case_id}")
+        if case["scenario"] not in REQUIRED_RED_SCENARIOS or not case["expected"].strip():
+            raise ValueError(f"Incomplete expected outcome for {case_id}")
+    return value
+
+
+def certificate_input_hashes(root, names):
+    return {name: hashlib.sha256(Path(root, name).read_bytes()).hexdigest() for name in names}
+
+
+def _witness_pytest_main(policy_file, output_file, argv):
+    """Collect case-level runtime witnesses in the test process, including actual assertion lines."""
+    import pytest
+
+    policy = json.loads(Path(policy_file).read_bytes())
+    targets = {os.path.normcase(os.path.abspath(p)): p for p in policy["targets"]}
+    assertion_lines = {}
+    for filename in policy["test_inputs"]:
+        if filename.endswith(".py"):
+            tree = ast.parse(Path(filename).read_bytes())
+            assertion_lines[os.path.normcase(os.path.abspath(filename))] = {
+                n.lineno: ast.unparse(n.test) for n in ast.walk(tree) if isinstance(n, ast.Assert)}
+    outcomes = {}
+
+    class Witness:
+        @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+        def pytest_runtest_call(self, item):
+            reached = set()
+            assertions = set()
+            old = sys.gettrace()
+
+            def trace(frame, event, arg):
+                filename = os.path.normcase(frame.f_code.co_filename)
+                if event == "call" and filename in targets:
+                    reached.add(targets[filename])
+                if event == "line" and filename in assertion_lines:
+                    expr = assertion_lines[filename].get(frame.f_lineno)
+                    if expr:
+                        assertions.add(expr)
+                return trace if filename in assertion_lines or filename in targets else None
+
+            try:
+                sys.settrace(trace)
+                outcome = yield
+            finally:
+                sys.settrace(old)
+            record = outcomes.setdefault(item.nodeid, {})
+            record["targets"] = sorted(reached)
+            record["assertions"] = sorted(assertions)
+            if outcome.excinfo:
+                error_type, _, traceback = outcome.excinfo
+                record["exception"] = error_type.__name__
+                while traceback.tb_next:
+                    traceback = traceback.tb_next
+                file = os.path.normcase(traceback.tb_frame.f_code.co_filename)
+                record["failing_assertion"] = assertion_lines.get(file, {}).get(traceback.tb_lineno)
+
+        def pytest_runtest_logreport(self, report):
+            case = outcomes.setdefault(report.nodeid, {})
+            if report.when == "call":
+                case["executions"] = case.get("executions", 0) + 1
+            if report.when == "call" or report.outcome != "passed":
+                case["outcome"] = "xfail" if hasattr(report, "wasxfail") else report.outcome
+                case["when"] = report.when
+
+    rc = pytest.main(argv, plugins=[Witness()])
+    Path(output_file).write_bytes(_receipt_bytes(outcomes))
+    return int(rc)
+
+
+def run_witnessed_pytest(test_cmd, policy, root):
+    import tempfile
+
+    parts = split_cmd_portable(test_cmd)
+    normalized = normalize_test_command(test_cmd).split()
+    if normalized[:3] == ["python", "-m", "pytest"]:
+        args = parts[3:]
+    elif normalized[:1] == ["pytest"]:
+        args = parts[1:]
+    else:
+        raise ValueError("Expected a supported pytest invocation")
+    with tempfile.TemporaryDirectory(prefix="certificate-witness-") as folder:
+        inputs, report = Path(folder, "policy.json"), Path(folder, "cases.json")
+        inputs.write_bytes(_receipt_bytes(policy))
+        bootstrap = ("import sys;sys.path.insert(0,sys.argv[1]);"
+                     "from tools.orchestration.solo_contracts import _witness_pytest_main;"
+                     "sys.exit(_witness_pytest_main(sys.argv[2],sys.argv[3],sys.argv[4:]))")
+        proc = subprocess.run([sys.executable, "-c", bootstrap, _REPO_ROOT, str(inputs), str(report), *args],
+                              cwd=root, capture_output=True, timeout=120)
+        outcomes = json.loads(report.read_bytes()) if report.is_file() else {}
+    return proc.returncode, outcomes
+
+
+def red_witness_verdict(policy, code, outcomes):
+    if code != 1:
+        return "FAKE_RED_REJECTED" if code == 0 else "RUNNER_FAILURE"
+    failures = {name for name, row in outcomes.items() if row.get("outcome") == "failed"}
+    if not failures or not failures.issubset(policy["cases"]):
+        return "UNATTRIBUTED_FAILURE"
+    for name in failures:
+        row, case = outcomes[name], policy["cases"][name]
+        if (row.get("exception") != "AssertionError" or row.get("when") != "call"
+                or row.get("failing_assertion") != case["expected"] or case["target"] not in row.get("targets", [])):
+            return "UNATTRIBUTED_FAILURE"
+    for name, case in policy["cases"].items():
+        row = outcomes.get(name, {})
+        if (row.get("outcome") not in ("failed", "passed") or row.get("executions") != 1
+                or case["target"] not in row.get("targets", []) or case["expected"] not in row.get("assertions", [])):
+            return "MISSING_SCENARIO_WITNESS"
+    if set(REQUIRED_RED_SCENARIOS) != {c["scenario"] for c in policy["cases"].values()}:
+        return "MISSING_SCENARIO_WITNESS"
+    return "CERTIFIED_RED"
+
