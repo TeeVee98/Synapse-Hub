@@ -72,6 +72,22 @@ class TestSafetyFirewallExtended(unittest.TestCase):
         res = detect_action_loop(actions)
         self.assertFalse(res["loop_detected"])
 
+    def test_safety_firewall_code_snippet_and_selector(self):
+        """Validates dangerous CSS selectors and code snippet dry-run inspection."""
+        from tools.security.safety_firewall import inspect_code_snippet
+
+        d_sel, _ = is_action_dangerous("click", selector="button.btn-danger")
+        self.assertTrue(d_sel)
+
+        code_dangerous = "page.click('button.btn-danger'); page.fill('#user', 'admin');"
+        inspections = inspect_code_snippet(code_dangerous, force=False)
+        self.assertGreaterEqual(len(inspections), 2)
+        self.assertTrue(any(not item["authorized"] for item in inspections))
+
+        code_safe = "page.click('#submit-btn'); page.fill('#user', 'admin');"
+        inspections_safe = inspect_code_snippet(code_safe, force=False)
+        self.assertTrue(all(item["authorized"] for item in inspections_safe))
+
 
 if __name__ == "__main__":
     unittest.main()

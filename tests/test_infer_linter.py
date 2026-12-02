@@ -686,6 +686,27 @@ class TestInferLinter8Cases(unittest.TestCase):
         res_dangling = self._analyze_code(dangling_multiline, ".ts")
         self.assertIn("DANGLING_ASSERTION_NO_MATCHER", [d["type"] for d in res_dangling["defects"]])
 
+    def test_infer_linter_zero_scripts_guard(self):
+        """Validates that infer_linter handles an empty directory without ZeroDivisionError."""
+        with tempfile.TemporaryDirectory() as empty_dir:
+            ret = infer_linter.run_infer_linter(target_dir=empty_dir)
+            self.assertEqual(ret, 0, "run_infer_linter on empty dir must return exit code 0")
+
+    def test_infer_linter_no_false_positive_on_check_words(self):
+        """ASSERTION_PATTERN must have \\b and not match checkbox or checkout."""
+        from infer_linter import ASSERTION_PATTERN
+        self.assertFalse(bool(ASSERTION_PATTERN.search("WebUI.click(findTestObject('input_checkbox'))")))
+        self.assertFalse(bool(ASSERTION_PATTERN.search("checkout()")))
+        self.assertFalse(bool(ASSERTION_PATTERN.search("checkAvailability()")))
+        self.assertFalse(bool(ASSERTION_PATTERN.search("checkbox.click()")))
+
+        self.assertTrue(bool(ASSERTION_PATTERN.search("assertTrue(isValid)")))
+        self.assertTrue(bool(ASSERTION_PATTERN.search("assert expected == actual")))
+        self.assertTrue(bool(ASSERTION_PATTERN.search("verifyElementPresent(findTestObject('btn'))")))
+        self.assertTrue(bool(ASSERTION_PATTERN.search("waitForToast('Success')")))
+        self.assertTrue(bool(ASSERTION_PATTERN.search("checkStatus(200)")))
+        self.assertTrue(bool(ASSERTION_PATTERN.search("expect(page).toHaveTitle('Dashboard')")))
+
 
 if __name__ == "__main__":
     unittest.main()

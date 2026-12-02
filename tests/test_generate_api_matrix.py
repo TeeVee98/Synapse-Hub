@@ -96,3 +96,35 @@ class TestGenerateApiMatrix:
             timeout=15,
         )
         assert res_missing.returncode == 1
+
+    def test_generate_api_matrix_with_fuzzing(self):
+        """Validates that generate_api_matrix outputs edge-case fuzzing scenarios."""
+        spec = {
+            "paths": {
+                "/api/v1/orders": {
+                    "post": {
+                        "summary": "Create Order",
+                        "requestBody": {
+                            "content": {
+                                "application/json": {
+                                    "schema": {
+                                        "type": "object",
+                                        "required": ["orderId"],
+                                        "properties": {
+                                            "orderId": {"type": "string", "minLength": 5, "maxLength": 30}
+                                        },
+                                    }
+                                }
+                            }
+                        },
+                    }
+                }
+            }
+        }
+        matrix = parse_spec(spec)
+        descriptions = [tc["description"] for tc in matrix]
+        assert any("SQLi Polyglot" in d for d in descriptions)
+        assert any("Unicode BiDi RTL" in d for d in descriptions)
+        assert any("Emoji Surrogate" in d for d in descriptions)
+        assert any("10^4 Chars" in d for d in descriptions)
+

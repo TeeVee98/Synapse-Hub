@@ -420,6 +420,75 @@ class TestVerifyAllGates(unittest.TestCase):
                     else:
                         os.environ[k] = v
 
+    def test_verify_all_complete_run_hub_mode(self):
+        """Validates that static Gates 1-7 pass on the QA Hub."""
+        gates = [
+            verify_all.gate_1_bom_check,
+            verify_all.gate_2_path_portability,
+            verify_all.gate_3_clean_pom,
+            verify_all.gate_4_ai_docs_lint,
+            verify_all.gate_5_cleanup_blacklist,
+            verify_all.gate_6_credential_security,
+            verify_all.gate_7_infer_linter,
+        ]
+        for gate in gates:
+            res = gate(REPO_ROOT, mode="HUB")
+            self.assertTrue(res, f"Gate {gate.__name__} failed in HUB mode")
+
+    def test_gate_7_hub_mode_fails_on_regression_test_failure(self):
+        """Validates that Gate 7 in HUB mode returns False when pytest regression suite fails."""
+        from unittest.mock import MagicMock, patch
+        mock_res = MagicMock()
+        mock_res.returncode = 1
+        mock_res.stdout = "1 failed, 500 passed in 10s"
+        mock_res.stderr = ""
+
+        clean_env = {k: v for k, v in os.environ.items() if k not in ("PYTEST_CURRENT_TEST", "SYNAPSE_GATE7_TESTING")}
+        with patch.dict(os.environ, clean_env, clear=True), \
+             patch("subprocess.run", return_value=mock_res):
+            res = verify_all.gate_7_infer_linter(REPO_ROOT, mode="HUB")
+            self.assertFalse(res, "Gate 7 must return False when regression test suite fails")
+
+    def test_verify_all_resolve_target_repo(self):
+        """Validates resolve_target_repo across explicit args, env vars, and default Hub."""
+        hub_resolved = verify_all.resolve_target_repo()
+        self.assertEqual(hub_resolved, REPO_ROOT)
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            self.assertEqual(verify_all.resolve_target_repo(cli_target=temp_dir), temp_dir)
+            self.assertEqual(verify_all.resolve_target_repo(cli_repo=temp_dir), temp_dir)
+
+        with self.assertRaises(FileNotFoundError):
+            verify_all.resolve_target_repo(cli_target="Z:\\NonExistent\\Path\\12345")
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            os.environ["TARGET_PROJECT_DIR"] = temp_dir
+            try:
+                self.assertEqual(verify_all.resolve_target_repo(), temp_dir)
+            finally:
+                os.environ.pop("TARGET_PROJECT_DIR", None)
+
+    def test_verify_all_complete_run_target_mode(self):
+        """Validates that all gates pass on a compliant Target Project."""
+        with tempfile.TemporaryDirectory() as temp_dir:
+            scripts_dir = os.path.join(temp_dir, "Scripts")
+            os.makedirs(scripts_dir, exist_ok=True)
+            with open(os.path.join(scripts_dir, "TC_Smoke.groovy"), "w", encoding="utf-8") as f:
+                f.write("LoginPage.navigate()\nLoginPage.submitCredentials('user')\nLoginPage.waitForToast()\nLoginPage.assertValid()\n")
+
+            gates = [
+                verify_all.gate_1_bom_check,
+                verify_all.gate_2_path_portability,
+                verify_all.gate_3_clean_pom,
+                verify_all.gate_4_ai_docs_lint,
+                verify_all.gate_5_cleanup_blacklist,
+                verify_all.gate_6_credential_security,
+                verify_all.gate_7_infer_linter,
+            ]
+            for gate in gates:
+                res = gate(temp_dir, mode="TARGET")
+                self.assertTrue(res, f"Gate {gate.__name__} failed in TARGET mode")
+
 
 if __name__ == "__main__":
     unittest.main()

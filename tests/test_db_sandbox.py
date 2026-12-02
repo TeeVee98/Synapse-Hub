@@ -285,6 +285,72 @@ class TestDBSandboxCLI(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][0], "REAL_CLI_01")
 
+    def test_db_sandbox_snapshot_restore_and_savepoint(self):
+        """Validates that db_sandbox provides instant snapshots, restores, and transaction rollback."""
+        kwargs = {"ignore_cleanup_errors": True} if sys.version_info >= (3, 10) else {}
+        with tempfile.TemporaryDirectory(**kwargs) as temp_dir:
+            test_db = os.path.join(temp_dir, "test_app.db")
+            sandbox = DBSandbox(db_type="sqlite", db_path=test_db, snapshot_dir=temp_dir)
+
+            snap_meta = sandbox.create_snapshot("baseline_01")
+            self.assertEqual(snap_meta["status"], "READY")
+            self.assertTrue(os.path.exists(snap_meta["snapshot_path"]))
+
+            conn = sqlite3.connect(test_db)
+            cursor = conn.cursor()
+            cursor.execute("INSERT INTO users (code, status) VALUES ('AUTO_DIRTY_01', 'DIRTY')")
+            conn.commit()
+            cursor.execute("SELECT COUNT(*) FROM users")
+            count_dirty = cursor.fetchone()[0]
+            conn.close()
+            self.assertEqual(count_dirty, 1)
+
+            grant_restore = create_consent_grant(action="db:restore", target=test_db, caller_session="test_db_sandbox")
+            rest_meta = sandbox.restore_snapshot("baseline_01", consent=grant_restore)
+            self.assertEqual(rest_meta["status"], "RESTORED")
+            self.assertTrue(rest_meta["zero_pollution_guaranteed"])
+
+            conn = sqlite3.connect(test_db)
+            cursor = conn.cursor()
+            cursor.execute("SELECT COUNT(*) FROM users")
+            count_clean = cursor.fetchone()[0]
+            conn.close()
+            self.assertEqual(count_clean, 0)
+
+            res_sp = sandbox.execute_with_savepoint([
+                "INSERT INTO users (code, status) VALUES ('TEMP_TX_01', 'ACTIVE');"
+            ])
+            self.assertEqual(res_sp["status"], "SUCCESS")
+            self.assertEqual(res_sp["count_inside_transaction"], 1)
+            self.assertEqual(res_sp["count_after_rollback"], 0)
+            self.assertTrue(res_sp["zero_pollution_verified"])
+
+            conn = sqlite3.connect(test_db)
+            cursor = conn.cursor()
+            cursor.execute("INSERT INTO users (code, status) VALUES ('AUTO_LEAK_01', 'LEAKED')")
+            conn.commit()
+            conn.close()
+
+            preview_res = sandbox.audit_and_purge_pollution()
+            self.assertEqual(preview_res["total_purged_rows"], 1)
+            self.assertTrue(preview_res["dry_run"])
+
+            blocked_res = sandbox.audit_and_purge_pollution(dry_run=False, consent=False)
+            self.assertEqual(blocked_res["status"], "ERROR")
+            self.assertIn("requires explicit consent", blocked_res["message"])
+
+            grant_purge = create_consent_grant(action="db:purge", target=test_db, caller_session="test_db_sandbox")
+            purge_res = sandbox.audit_and_purge_pollution(dry_run=False, consent=grant_purge)
+            self.assertEqual(purge_res["total_purged_rows"], 1)
+            self.assertFalse(purge_res["dry_run"])
+            self.assertTrue(purge_res["zero_pollution_achieved"])
+
+            conn = sqlite3.connect(test_db)
+            cur = conn.cursor()
+            cur.execute("SELECT COUNT(*) FROM users WHERE code = 'AUTO_LEAK_01'")
+            self.assertEqual(cur.fetchone()[0], 0)
+            conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()

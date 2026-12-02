@@ -95,6 +95,38 @@ class TestValidateGroovyDeep(unittest.TestCase):
             exit_code = vgs.main()
             self.assertEqual(exit_code, 0)
 
+    def test_check_file_unmatched_braces(self):
+        bad_file = Path(self.temp_dir) / "unmatched_braces.groovy"
+        bad_file.write_text("class BrokenPage {\n    void test() {\n}\n", encoding="utf-8")
+        errs = vgs.check_file(bad_file)
+        self.assertTrue(any("Unmatched braces" in e for e in errs))
+
+    def test_check_file_illegal_escape(self):
+        bad_file = Path(self.temp_dir) / "illegal_escape.groovy"
+        bad_file.write_text('String badRegex = "[\\]"\n', encoding="utf-8")
+        errs = vgs.check_file(bad_file)
+        self.assertTrue(any("Illegal escape sequence" in e for e in errs))
+
+    def test_resolve_target_repo(self):
+        self.assertEqual(vgs.resolve_target_repo(None, None), vgs.HUB_ROOT)
+        self.assertEqual(vgs.resolve_target_repo(self.temp_dir, None), Path(self.temp_dir).resolve())
+        with self.assertRaises(FileNotFoundError):
+            vgs.resolve_target_repo("/non_existent_path_xyz_123", None)
+
+    def test_check_file_regex_and_comment_stripping(self):
+        snippet = """
+        // Log success :)
+        /* block comment with { unmatched brace */
+        String regex = "\\\\d{1,3}";
+        def match = ~/\\\\d{1,3}/;
+        def run() {
+            println("Test with (paren)");
+        }
+        """
+        groovy_file = Path(self.temp_dir) / "regex_test.groovy"
+        groovy_file.write_text(snippet, encoding="utf-8")
+        self.assertEqual(vgs.check_file(groovy_file), [])
+
 
 if __name__ == "__main__":
     unittest.main()

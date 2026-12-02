@@ -949,3 +949,31 @@ def test_certified_sample_dispatch_and_event_semantics(tmp_path,monkeypatch,mode
         assert (result["status"],result["passed"]) == ("MUTATION_PARENT_MISMATCH",False)
         assert events == []
 
+
+def test_micro_mutator_scoring_and_gatekeeper_rejection():
+    """Validates that micro_mutator scores tests and rejects fake-pass tautologies (< 80%)."""
+    from tools.lint import micro_mutator
+
+    fake_pass_code = (
+        "def testLogin() {\n"
+        "    int status = 200\n"
+        "    if (status == 200) {\n"
+        '        print("Logged in")\n'
+        "    }\n"
+        "}\n"
+    )
+    mutants_fake = micro_mutator.generate_mutants_for_code(fake_pass_code, "fake.groovy")
+    _, score_fake = micro_mutator.evaluate_mutants_statically(fake_pass_code, mutants_fake)
+    assert score_fake == 0.0 and score_fake < 80.0
+
+    robust_code = "def testLogin() {\n    int status = 200\n    assert status == 200\n}\n"
+    mutants_robust = micro_mutator.generate_mutants_for_code(robust_code, "robust.groovy")
+    _, score_robust = micro_mutator.evaluate_mutants_statically(robust_code, mutants_robust)
+    assert score_robust >= 80.0
+
+    taut_code = "def testTautology():\n    x = [1, 2]\n    assert len(x) >= 0\n"
+    mutants_taut = micro_mutator.generate_mutants_for_code(taut_code, "taut.py")
+    _, score_taut = micro_mutator.evaluate_mutants_statically(taut_code, mutants_taut)
+    assert score_taut == 0.0, "Tautology assertion assert len(x) >= 0 must not kill mutants"
+
+

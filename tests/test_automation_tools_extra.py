@@ -32,6 +32,7 @@ class TestApiToolsCoverage:
                         "parameters": [{"name": "dryRun", "in": "query", "required": False, "type": "boolean"}],
                         "responses": {"201": {}},
                     },
+                    "delete": {},
                 },
                 "/legacy": {"get": {"responses": {"200": {}}}},
             }
@@ -53,7 +54,7 @@ class TestApiToolsCoverage:
         }
         res = compare_specs(old_spec, new_spec)
         types = {b["type"] for b in res["breaking_changes"]}
-        assert {"REMOVED_ENDPOINT", "PARAM_NOW_REQUIRED", "PARAM_TYPE_CHANGED", "NEW_REQUIRED_PARAM"}.issubset(types)
+        assert {"REMOVED_ENDPOINT", "REMOVED_HTTP_METHOD", "PARAM_NOW_REQUIRED", "PARAM_TYPE_CHANGED", "NEW_REQUIRED_PARAM"}.issubset(types)
         assert res["is_backward_compatible"] is False
         assert res["contract_health_score"] < 100.0
         assert len(res["warnings"]) >= 1
@@ -87,9 +88,16 @@ class TestApiToolsCoverage:
         assert "sqli_polyglots" in sqli
         assert len(sqli["sqli_polyglots"]) >= 4
         all_p = get_fuzz_payloads("all")
+        for key in ("unicode_bidi_rtl", "emoji_surrogates", "extreme_length", "numeric_boundaries"):
+            assert key in all_p
         assert len(all_p) > len(sqli)
         assert get_field_fuzz_scenarios("amount", "integer")
         assert get_field_fuzz_scenarios("username", "string")
+        sc_names = [s["scenario"] for s in get_field_fuzz_scenarios("contractCode", "string")]
+        assert any("SQLi" in name for name in sc_names)
+        assert any("Unicode BiDi" in name for name in sc_names)
+        assert any("Emoji" in name for name in sc_names)
+        assert any("10^4" in name for name in sc_names)
 
         res = subprocess.run(
             [sys.executable, os.path.join(ROOT_DIR, "tools", "api", "fuzz_payloads.py"), "--category", "xss", "--json"],

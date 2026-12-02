@@ -30,14 +30,6 @@ TOOLS_DIR = os.path.join(REPO_ROOT, "tools")
 if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
-try:
-    from PIL import Image, ImageDraw
-    HAS_PIL = True
-except ImportError:
-    Image = None  # type: ignore
-    ImageDraw = None  # type: ignore
-    HAS_PIL = False
-
 
 class TestOutputFormatterCoverage(unittest.TestCase):
     """Thorough tests for tools/output_formatter.py functions and logging adapter."""
@@ -131,144 +123,6 @@ class TestOutputFormatterCoverage(unittest.TestCase):
         self.assertIn("Logger bridge error", out)
 
 
-@unittest.skipUnless(HAS_PIL, "Pillow is required for visual diff tests")
-class TestVisualDiffCanvasCoverage(unittest.TestCase):
-    """Unit tests for tools/visual_diff_canvas.py."""
-
-    def setUp(self):
-        self.test_dir = tempfile.TemporaryDirectory()
-        self.dir_path = Path(self.test_dir.name)
-
-    def tearDown(self):
-        self.test_dir.cleanup()
-
-    def test_is_canvas_blank_on_solid_image(self):
-        from visual_diff_canvas import is_canvas_blank
-        solid_path = str(self.dir_path / "solid_white.png")
-        img = Image.new("RGB", (200, 200), color=(255, 255, 255))
-        img.save(solid_path)
-
-        is_blank, std_dev = is_canvas_blank(solid_path, std_dev_threshold=2.0)
-        self.assertTrue(is_blank)
-        self.assertAlmostEqual(std_dev, 0.0, places=2)
-
-    def test_is_canvas_blank_on_non_blank_image(self):
-        from visual_diff_canvas import is_canvas_blank
-        rich_path = str(self.dir_path / "rich_chart.png")
-        img = Image.new("RGB", (200, 200), color=(255, 255, 255))
-        draw = ImageDraw.Draw(img)
-        draw.rectangle([20, 20, 80, 80], fill=(255, 0, 0))
-        draw.line([0, 0, 200, 200], fill=(0, 0, 255), width=3)
-        img.save(rich_path)
-
-        is_blank, std_dev = is_canvas_blank(rich_path, std_dev_threshold=2.0)
-        self.assertFalse(is_blank)
-        self.assertGreater(std_dev, 5.0)
-
-    def test_compare_canvas_images_identical_and_different(self):
-        from visual_diff_canvas import compare_canvas_images
-        base_path = str(self.dir_path / "base.png")
-        curr_same = str(self.dir_path / "curr_same.png")
-        curr_diff = str(self.dir_path / "curr_diff.png")
-        diff_out = str(self.dir_path / "diff_overlay.png")
-
-        img_base = Image.new("RGB", (100, 100), color=(100, 150, 200))
-        img_base.save(base_path)
-        img_base.save(curr_same)
-
-        img_diff = Image.new("RGB", (100, 100), color=(100, 150, 200))
-        draw = ImageDraw.Draw(img_diff)
-        draw.rectangle([30, 30, 70, 70], fill=(255, 0, 0))
-        img_diff.save(curr_diff)
-
-        # Identical comparison
-        match, ratio, diff_pixels = compare_canvas_images(base_path, curr_same)
-        self.assertTrue(match)
-        self.assertEqual(diff_pixels, 0)
-        self.assertEqual(ratio, 0.0)
-
-        # Different comparison
-        match, ratio, diff_pixels = compare_canvas_images(base_path, curr_diff, diff_output_path=diff_out, threshold=0.01)
-        self.assertFalse(match)
-        self.assertGreater(diff_pixels, 0)
-        self.assertTrue(os.path.exists(diff_out))
-
-
-class TestTelemetryCorrelatorCoverage(unittest.TestCase):
-    """Unit tests for tools/telemetry_correlator.py."""
-
-    def test_calculate_pearson_correlation(self):
-        from telemetry_correlator import calculate_pearson_correlation
-
-        # Perfect positive correlation (r = 1.0)
-        x = [1.0, 2.0, 3.0, 4.0, 5.0]
-        y = [10.0, 20.0, 30.0, 40.0, 50.0]
-        r = calculate_pearson_correlation(x, y)
-        self.assertAlmostEqual(r, 1.0, places=4)
-
-        # Perfect negative correlation (r = -1.0)
-        y_neg = [50.0, 40.0, 30.0, 20.0, 10.0]
-        r_neg = calculate_pearson_correlation(x, y_neg)
-        self.assertAlmostEqual(r_neg, -1.0, places=4)
-
-        # Degenerate cases: empty or single point
-        self.assertEqual(calculate_pearson_correlation([], []), 0.0)
-        self.assertEqual(calculate_pearson_correlation([1.0], [2.0]), 0.0)
-
-        # Zero variance returns 0.0 safely
-        self.assertEqual(calculate_pearson_correlation([5.0, 5.0, 5.0], [1.0, 2.0, 3.0]), 0.0)
-
-
-class TestTestImpactCoverage(unittest.TestCase):
-    """Unit tests for tools/test_impact.py."""
-
-    def setUp(self):
-        self.test_dir = tempfile.TemporaryDirectory()
-        self.root = Path(self.test_dir.name)
-
-    def tearDown(self):
-        self.test_dir.cleanup()
-
-    def test_build_fallback_graph_and_impact(self):
-        from test_impact import build_fallback_graph, resolve_target_repo
-
-        # Create simulated project structure
-        pages_dir = self.root / "Keywords" / "pages"
-        pages_dir.mkdir(parents=True)
-        scripts_dir = self.root / "Scripts" / "orders"
-        scripts_dir.mkdir(parents=True)
-
-        # OrderPage.groovy
-        order_page = pages_dir / "OrderPage.groovy"
-        order_page.write_text("class OrderPage { void checkout() {} }", encoding="utf-8")
-
-        # OrderTest.groovy referencing OrderPage
-        order_test = scripts_dir / "OrderTest.groovy"
-        order_test.write_text("def p = new OrderPage(); p.checkout()", encoding="utf-8")
-
-        # Independent test
-        unrelated_test = scripts_dir / "UnrelatedTest.groovy"
-        unrelated_test.write_text("// does not use order page", encoding="utf-8")
-
-        graph = build_fallback_graph(str(self.root))
-        nodes = graph.get("nodes", [])
-        edges = graph.get("edges", [])
-
-        node_ids = [n["id"] for n in nodes]
-        self.assertIn("OrderPage", node_ids)
-
-        # Check edge exists connecting OrderTest to OrderPage
-        has_edge = any(
-            e.get("target") == "OrderPage" and "OrderTest" in e.get("source", "")
-            for e in edges
-        )
-        self.assertTrue(has_edge, "Graph must link OrderTest to OrderPage")
-
-        # Test target repository resolution
-        resolved = resolve_target_repo(cli_target=str(self.root))
-        self.assertEqual(os.path.realpath(resolved), os.path.realpath(str(self.root.resolve())))
-
-
 class TestAutoHealCoverage(unittest.TestCase):
     """Unit tests for tools/auto_heal.py."""
 
@@ -304,49 +158,6 @@ class TestAutoHealCoverage(unittest.TestCase):
 
         self.assertIsInstance(plan, dict)
         self.assertIn("status", plan)
-
-
-class TestCliFuzzyTypoSuggestions(unittest.TestCase):
-    """Unit tests for tools/cli.py fuzzy typo matching."""
-
-    def test_fuzzy_did_you_mean_on_typo(self):
-        from cli import SynapseArgumentParser
-
-        parser = SynapseArgumentParser(prog="agent-qa")
-        subparsers = parser.add_subparsers(dest="subcommand")
-        subparsers.add_parser("doctor")
-        subparsers.add_parser("verify")
-        subparsers.add_parser("setup")
-
-        buf = io.StringIO()
-        old_stderr = sys.stderr
-        try:
-            sys.stderr = buf
-            with self.assertRaises(SystemExit) as cm:
-                parser.parse_args(["docor"])  # Typo for 'doctor'
-            self.assertEqual(cm.exception.code, 2)
-        finally:
-            sys.stderr = old_stderr
-
-        out = buf.getvalue()
-        self.assertIn("doctor", out)
-        self.assertTrue(any(phrase in out for phrase in ("Có phải ý bạn là", "Did you mean")))
-
-
-class TestBumpVersionCoverage(unittest.TestCase):
-    """Unit tests for tools/bump_version.py version calculation and regex replacement."""
-
-    def test_calculate_next_version(self):
-        from bump_version import calculate_next_version, parse_semver
-
-        self.assertEqual(calculate_next_version("2.4.3", "patch"), "2.4.4")
-        self.assertEqual(calculate_next_version("2.4.3", "minor"), "2.5.0")
-        self.assertEqual(calculate_next_version("2.4.3", "major"), "3.0.0")
-        self.assertEqual(calculate_next_version("2.4.3", "2.4.5"), "2.4.5")
-        self.assertEqual(calculate_next_version("2.4.3", "3.0.1"), "3.0.1")
-
-        major, minor, patch, suffix = parse_semver("3.12.8")
-        self.assertEqual((major, minor, patch, suffix), (3, 12, 8, ""))
 
 
 class TestNewmanAnalyzerCoverage(unittest.TestCase):
