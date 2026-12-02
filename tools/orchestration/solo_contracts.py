@@ -1935,6 +1935,17 @@ def _witness_pytest_main(policy_file, output_file, argv):
     outcomes = {}
 
     class Witness:
+        def pytest_collection_modifyitems(self, config, items):
+            selected = policy.get("selected_ids")
+            if selected is None:
+                return
+            available = {item.nodeid for item in items}
+            if available != set(policy["cases"]):
+                raise pytest.UsageError("Collected cases differ from declared shard manifest")
+            kept = [item for item in items if item.nodeid in selected]
+            config.hook.pytest_deselected(items=[item for item in items if item.nodeid not in selected])
+            items[:] = kept
+
         @pytest.hookimpl(hookwrapper=True, tryfirst=True)
         def pytest_runtest_call(self, item):
             reached = set()
@@ -1980,7 +1991,7 @@ def _witness_pytest_main(policy_file, output_file, argv):
     return int(rc)
 
 
-def run_witnessed_pytest(test_cmd, policy, root):
+def run_witnessed_pytest(test_cmd, policy, root, *, env=None):
     import tempfile
 
     parts = split_cmd_portable(test_cmd)
@@ -1998,7 +2009,7 @@ def run_witnessed_pytest(test_cmd, policy, root):
                      "from tools.orchestration.solo_contracts import _witness_pytest_main;"
                      "sys.exit(_witness_pytest_main(sys.argv[2],sys.argv[3],sys.argv[4:]))")
         proc = subprocess.run([sys.executable, "-c", bootstrap, _REPO_ROOT, str(inputs), str(report), *args],
-                              cwd=root, capture_output=True, timeout=120)
+                              cwd=root, capture_output=True, timeout=120, env=env)
         outcomes = json.loads(report.read_bytes()) if report.is_file() else {}
     return proc.returncode, outcomes
 
@@ -2022,4 +2033,54 @@ def red_witness_verdict(policy, code, outcomes):
     if set(REQUIRED_RED_SCENARIOS) != {c["scenario"] for c in policy["cases"].values()}:
         return "MISSING_SCENARIO_WITNESS"
     return "CERTIFIED_RED"
+
+
+
+def scoped_test_inputs(root, policy):
+    """Include pytest discovery configuration and inherited fixtures in the signed manifest."""
+    base = Path(root).resolve()
+    files = set(policy["test_inputs"])
+    for name in tuple(files):
+        current = (base / name).resolve().parent
+        while current.is_relative_to(base):
+            for config in ("conftest.py", "pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"):
+                candidate = current / config
+                if candidate.is_file():
+                    files.add(candidate.relative_to(base).as_posix())
+            if current == base:
+                break
+            current = current.parent
+    return sorted(files)
+
+
+def verify_green_selection(required, rows):
+    if not required or len(required) != len(rows) or len(set(required)) != len(required):
+        return False
+    return (all(row.get("outcome") == "passed" for row in rows)
+            and {row.get("id") for row in rows} == set(required))
+
+
+def native_case_outcomes(adapter, report):
+    """Normalize individual native results; preserve repeated attempts and skipped cases."""
+    if adapter == "jest":
+        return [{"id": test["fullName"], "outcome": test["status"]} for suite in report["testResults"]
+                for test in suite["assertionResults"]]
+    if adapter == "playwright":
+        def walk(suites):
+            for suite in suites:
+                for spec in suite.get("specs", []):
+                    for test in spec.get("tests", []):
+                        for result in test.get("results", []):
+                            yield {"id": spec["id"], "outcome": result["status"]}
+                yield from walk(suite.get("suites", []))
+        return list(walk(report["suites"]))
+    if adapter == "junit":
+        import xml.etree.ElementTree as ET
+
+        rows = []
+        for case in ET.fromstring(report).iter("testcase"):
+            outcome = next((tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None), "passed")
+            rows.append({"id": case.attrib["classname"] + "::" + case.attrib["name"], "outcome": outcome})
+        return rows
+    raise ValueError("Unknown case report format")
 

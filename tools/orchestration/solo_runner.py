@@ -1011,6 +1011,23 @@ def unlock_test_files(test_files: List[str], repo_root: Optional[str] = None) ->
     return unlocked
 
 
+def _unchanged_scope_digest(root, targets):
+    """Fingerprint current tracked and untracked changes outside the approved source files."""
+    from pathlib import Path
+    from tools.orchestration.plan_review_auditor import _is_snapshot_ephemeral
+
+    git = ["git", "-C", root]
+    changed = subprocess.check_output(git + ["diff", "--no-renames", "--name-only", "-z", "HEAD"])
+    untracked = subprocess.check_output(git + ["ls-files", "--others", "--exclude-standard", "-z"])
+    files = sorted({os.fsdecode(n) for n in (changed + untracked).split(b"\0") if n})
+    rows = {}
+    for name in files:
+        if name not in targets and not _is_snapshot_ephemeral(name):
+            file = Path(root, name)
+            rows[name] = hashlib.sha256(file.read_bytes()).hexdigest() if file.is_file() else "DELETED"
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
 def _certify_witnessed_red(root, test_cmd, policy_path, milestone, receipt_file, targets, ttl):
     from tools.orchestration import solo_contracts as evidence
     from tools.orchestration.plan_review_auditor import compute_repo_identity_hash, compute_review_snapshot_digest
@@ -1020,7 +1037,7 @@ def _certify_witnessed_red(root, test_cmd, policy_path, milestone, receipt_file,
         if targets and set(targets) != set(policy["targets"]):
             raise ValueError("Target selection differs from the certificate policy")
         start = compute_review_snapshot_digest(root)
-        test_files = evidence.certificate_input_hashes(root, policy["test_inputs"])
+        test_files = evidence.certificate_input_hashes(root, evidence.scoped_test_inputs(root, policy))
         rc, outcomes = evidence.run_witnessed_pytest(test_cmd, policy, root)
         verdict = evidence.red_witness_verdict(policy, rc, outcomes)
         if verdict != "CERTIFIED_RED":
@@ -1036,7 +1053,8 @@ def _certify_witnessed_red(root, test_cmd, policy_path, milestone, receipt_file,
         payload = {"format_version": 3, "identity": identity, "target_paths": policy["targets"],
                    "status": verdict, "outcomes": outcomes, "failed_ids": sorted(
                        name for name, row in outcomes.items() if row.get("outcome") == "failed"),
-                   "policy": policy, "commit_hash": start[2], "test_files": snapshot["files"],
+                   "policy": policy, "outside_scope": _unchanged_scope_digest(root, policy["targets"]),
+                   "commit_hash": start[2], "test_files": snapshot["files"],
                    "test_tree_hash": snapshot["tree_hash"], "normalized_cmd": normalize_test_command(test_cmd),
                    "test_cmd": test_cmd, "certified_at": now, "ttl_seconds": resolve_red_receipt_ttl(ttl),
                    "failure_sha256": hashlib.sha256(evidence._receipt_bytes(outcomes)).hexdigest()}
@@ -1320,6 +1338,83 @@ def _is_git_ancestor(older_commit: str, newer_commit: str, working_dir: str) -> 
         return False
 
 
+def _certify_witnessed_green(root, test_cmd, red, red_path, milestone, sandbox_mode, backend, shards):
+    from pathlib import Path
+    from tools.orchestration import solo_contracts as evidence
+    from tools.orchestration.plan_review_auditor import compute_repo_identity_hash, compute_review_snapshot_digest
+
+    def refused(status):
+        return {"status": status, "passed": False}
+
+    try:
+        if not evidence.verify_phase_receipt(red, repo_root=root):
+            return refused("TAMPERED_RED_RECEIPT")
+        ident = red["identity"]
+        if (ident["repo_identity"] != compute_repo_identity_hash(root) or ident["milestone_id"] != milestone
+                or ident["phase"] != "red" or normalize_test_command(test_cmd) != red["normalized_cmd"]):
+            return refused("RED_SCOPE_MISMATCH")
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(red["certified_at"])).total_seconds()
+        if not 0 <= age <= red["ttl_seconds"]:
+            return refused("EXPIRED_RED_RECEIPT")
+        policy = evidence.read_certificate_policy(evidence.certificate_policy_path(root, milestone), root)
+        if policy != red["policy"]:
+            return refused("POLICY_CHANGED")
+        files = evidence.scoped_test_inputs(root, policy)
+        snapshot = compute_test_files_snapshot(working_dir=root, files_override=files)
+        if snapshot["tree_hash"] != ident["test_manifest_digest"]:
+            return refused("TEST_TAMPERING_DETECTED")
+        start = compute_review_snapshot_digest(root)
+        if start[2] != ident["base_sha"] or _unchanged_scope_digest(root, policy["targets"]) != red["outside_scope"]:
+            return refused("UNDECLARED_CHANGE")
+        backend = backend or create_sandbox_backend(sandbox_mode)
+        if backend.name not in ("host", "worktree"):
+            return refused("UNSUPPORTED_WITNESS_BACKEND")
+        workspace = backend.prepare(root, files + policy["targets"])
+        inputs = sorted(set(files + policy["targets"]))
+        try:
+            before = evidence.certificate_input_hashes(root, inputs)
+            if evidence.certificate_input_hashes(workspace, inputs) != before:
+                return refused("SANDBOX_DRIFT")
+            from tools.orchestration.sandbox_runner import scrub_sandbox_env
+
+            env = scrub_sandbox_env(workspace) if backend.name == "worktree" else None
+            names = sorted(red["outcomes"])
+            if not 1 <= shards <= len(names):
+                return refused("INVALID_SHARD_COUNT")
+            outcomes, executed_shards = {}, []
+            for index in range(shards):
+                selected = names[index::shards]
+                rc, observed = evidence.run_witnessed_pytest(test_cmd, dict(policy, selected_ids=selected), workspace, env=env)
+                if rc or set(selected) != set(observed) or outcomes.keys() & observed.keys():
+                    return refused("GREEN_CASE_MISMATCH")
+                executed_shards.append(sorted(observed))
+                outcomes.update(observed)
+            if evidence.certificate_input_hashes(workspace, inputs) != before:
+                return refused("SNAPSHOT_CHANGED")
+        finally:
+            backend.cleanup(workspace)
+        rows = [{"id": name, "outcome": row.get("outcome")} for name, row in outcomes.items()
+                for _ in range(row.get("executions", 0))]
+        if rc or not evidence.verify_green_selection(list(red["outcomes"]), rows):
+            return refused("GREEN_CASE_MISMATCH")
+        if start != compute_review_snapshot_digest(root):
+            return refused("SNAPSHOT_CHANGED")
+        identity = dict(ident, phase="green", snapshot_digest=start[0], parent_digests=[red["payload_digest"]])
+        body = {"format_version": 3, "identity": identity, "target_paths": policy["targets"],
+                "status": "CERTIFIED_GREEN", "outcomes": outcomes, "case_count": len(rows),
+                "normalized_cmd": red["normalized_cmd"], "policy": policy, "runner": "pytest",
+                "runtime": sys.version, "platform": sys.platform, "sandbox": backend.name, "executed_shards": executed_shards}
+        signed = evidence.sign_phase_receipt(body, key=evidence._get_receipt_hmac_key(root))
+        path = str(Path(red_path).with_name(Path(red_path).stem + ".green.json"))
+        _write_json_atomic(path, signed)
+        checkpoint = record_solo_swarm_event("GREEN_CERTIFIED", "green", {}, repo_root=root, certificate_path=path)
+        if checkpoint["status"] != "PASS":
+            return refused("INCOMPLETE_PUBLICATION")
+        return {"status": "CERTIFIED_GREEN", "passed": True, "receipt_file": path, "checkpoint": checkpoint}
+    except (AttributeError, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as err:
+        return {"status": "GREEN_EVIDENCE_ERROR", "passed": False, "error": str(err)}
+
+
 def certify_green_phase(
     test_cmd: str,
     receipt_path: Optional[str] = None,
@@ -1383,6 +1478,10 @@ def certify_green_phase(
             "passed": False,
             "error": f"Failed to read Red Receipt: {e}",
         }
+
+    if red_data.get("format_version") == 3:
+        return _certify_witnessed_green(working_dir, test_cmd, red_data, target_receipt, milestone_id,
+                                        sandbox_mode, sandbox, shard_count)
 
     # P0.2 Cryptographic Integrity Check: Verify HMAC-SHA256 before trusting any receipt field
     if not _verify_red_receipt_hmac(red_data):
