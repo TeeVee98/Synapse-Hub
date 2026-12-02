@@ -29,13 +29,20 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 
 import os
 import re
+import hashlib
+import tempfile
+import site
+import sysconfig
+from contextlib import redirect_stdout
+import uuid
+from pathlib import Path
+from contextlib import suppress
 import sys
 import json
 import time
 import urllib.request
 import subprocess
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Optional, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
@@ -63,7 +70,7 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 
-VALID_INSTALL_CHANNELS = ("git_clone", "npm_global", "npx_cache", "pip", "pipx", "uv")
+VALID_INSTALL_CHANNELS = ("git_clone", "npm_global", "npx_cache", "pip", "pipx", "uv", "local", "plugin")
 
 
 @dataclass(frozen=True)
@@ -138,7 +145,9 @@ def detect_install_channel(hub_root: Optional[str] = None) -> InstallChannelDTO:
     root_norm = resolved_root.replace("\\", "/").lower()
     exe_norm = sys.executable.replace("\\", "/").lower()
 
-    if "/pipx/" in exe_norm or "/pipx/" in root_norm:
+    if os.path.realpath(resolved_root) == os.path.realpath(GLOBAL_PLUGIN_DIR):
+        return InstallChannelDTO("plugin", resolved_root, False, "", False)
+    if "/pipx/venvs/" in exe_norm or "/pipx/venvs/" in root_norm:
         return InstallChannelDTO(
             channel="pipx",
             hub_root=resolved_root,
@@ -146,7 +155,7 @@ def detect_install_channel(hub_root: Optional[str] = None) -> InstallChannelDTO:
             executable_hint="pipx",
             supports_self_upgrade=True,
         )
-    if "/uv/" in exe_norm or "/uv/" in root_norm:
+    if "/uv/tools/" in exe_norm or "/uv/tools/" in root_norm:
         return InstallChannelDTO(
             channel="uv",
             hub_root=resolved_root,
@@ -167,9 +176,11 @@ def detect_install_channel(hub_root: Optional[str] = None) -> InstallChannelDTO:
             channel="npx_cache",
             hub_root=resolved_root,
             is_git_repo=False,
-            executable_hint="npm",
-            supports_self_upgrade=True,
+            executable_hint="npx",
+            supports_self_upgrade=False,
         )
+    if "/node_modules/" not in root_norm:
+        return InstallChannelDTO("local", resolved_root, False, "", False)
     return InstallChannelDTO(
         channel="npm_global",
         hub_root=resolved_root,
@@ -186,7 +197,7 @@ def get_local_version():
         try:
             with open(pkg_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                return data.get("version", "5.1.1")
+                return data.get("version", "5.2.1")
         except (OSError, json.JSONDecodeError):
             data = {}
 
@@ -195,16 +206,26 @@ def get_local_version():
         try:
             with open(manifest_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                return data.get("version", "5.1.1")
+                return data.get("version", "5.2.1")
         except (OSError, json.JSONDecodeError):
             data = {}
 
-    return "5.1.1"
+    return "5.2.1"
 
 
 def fetch_remote_version():
     """Queries NPM registry or GitHub raw for the latest published version."""
     headers = {"User-Agent": "synapse-hub-update-sentinel"}
+
+    channel = detect_install_channel().channel
+    if channel in ("pip", "pipx", "uv"):
+        try:
+            req = urllib.request.Request("https://pypi.org/pypi/synapse-hub/json", headers=headers)
+            with urllib.request.urlopen(req, timeout=1.8) as response:
+                version = json.load(response)["info"]["version"]
+                return (version, "pypi") if _valid_version(version) else (None, None)
+        except (OSError, ValueError, KeyError, TypeError):
+            return None, None
 
     # 1. Primary: NPM Registry
     try:
@@ -215,6 +236,9 @@ def fetch_remote_version():
                 return data["version"], "npm"
     except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError, KeyError):
         data = None
+
+    if channel != "git_clone":
+        return None, None
 
     # 2. Secondary fallback: GitHub raw package.json
     try:
@@ -230,66 +254,223 @@ def fetch_remote_version():
     return None, None
 
 
+def offline():
+    return bool(os.environ.get("GITHUB_ACTIONS")) or any(
+        os.environ.get(key, "").lower() in ("1", "true")
+        for key in ("CI", "AGENT_QA_OFFLINE", "SYNAPSE_OFFLINE")
+    )
+
+
+def _valid_version(value):
+    return isinstance(value, str) and len(value) <= 128 and bool(
+        re.fullmatch(r"v?\d+\.\d+\.\d+(?:[-+.]?[0-9A-Za-z]+(?:[.+-][0-9A-Za-z]+)*)?", value)
+    )
+
+
+def _cache_path():
+    owner = os.path.normcase(os.path.realpath(HUB_ROOT))
+    digest = hashlib.sha256(owner.encode("utf-8")).hexdigest()[:24]
+    legacy = Path(CACHE_FILE)
+    return legacy.parent / (legacy.stem + "." + digest + ".json")
+
+
+def _read_object(path):
+    try:
+        with open(path, encoding="utf-8") as stream:
+            value = json.load(stream)
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError, RecursionError):
+        return {}
+
+
 def read_update_cache():
-    if os.path.exists(CACHE_FILE):
-        try:
-            with open(CACHE_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, json.JSONDecodeError):
-            return {}
+    path = _cache_path()
+    if path.exists():
+        return _read_object(path)
+    # Legacy records carry no installation identity. Keep only a stale hint.
+    legacy = _read_object(CACHE_FILE)
+    version = legacy.get("latest_remote_version")
+    if _valid_version(version):
+        return {"latest_remote_version": version, "last_check_timestamp": 0, "source": "legacy"}
     return {}
 
 
 def write_update_cache(data):
+    path = _cache_path()
+    scratch = None
     try:
-        os.makedirs(GLOBAL_DIR, exist_ok=True)
-        with open(CACHE_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-    except OSError as err:
-        sys.stderr.write(f"Notice: Cache write skipped: {err}\n")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         prefix=".synapse-update-", delete=False) as stream:
+            scratch = stream.name
+            json.dump(data, stream, allow_nan=False)
+        os.replace(scratch, path)
+    except (OSError, ValueError) as exc:
+        sys.stderr.write(f"[update_sentinel] Could not save status: {exc}\n")
+    finally:
+        if scratch:
+            with suppress(FileNotFoundError):
+                os.unlink(scratch)
+
+
+@dataclass(frozen=True)
+class ReleaseStatus:
+    owner: str
+    local_version: str
+    observed_version: Optional[str]
+    state: str
+    observed_at: float
+    stale: bool
+    git_relation: Optional[str]
+
+
+def read_status(owner: str) -> ReleaseStatus:
+    if os.path.realpath(owner) != os.path.realpath(HUB_ROOT):
+        raise ValueError("Release status must belong to the active installation")
+    cache = read_update_cache()
+    remote = cache.get("latest_remote_version")
+    local = get_local_version()
+    valid = _valid_version(remote)
+    state = "unknown"
+    if offline():
+        state = "offline"
+    elif cache.get("git_relation") == "behind" or (valid and is_newer_version(remote, local)):
+        state = "available"
+    elif valid and cache.get("observation_ok", True):
+        state = "current"
+    observed_at = cache.get("last_check_timestamp", 0) if _age(cache, "last_check_timestamp") < float("inf") else 0
+    return ReleaseStatus(os.path.realpath(owner), local, remote if valid else None, state, observed_at,
+                         _age(cache, "last_check_timestamp") >= CHECK_INTERVAL_SECONDS,
+                         cache.get("git_relation"))
+
+
+def _age(record, key):
+    value = record.get(key)
+    now = time.time()  # Persisted observations use Unix time across process and machine restarts.
+    if type(value) not in (float, int) or not 0 < value <= now:
+        return float("inf")
+    return now - value
+
+
+def _reclaim_expired(root, ttl):
+    now = time.time()
+    with suppress(FileNotFoundError):
+        for marker in root.iterdir():
+            if re.fullmatch(r"[0-9a-f]{32}", marker.name) and now - marker.stat().st_mtime > ttl:
+                marker.unlink()
+        with suppress(OSError):
+            root.rmdir()
+
+
+def _claim(kind, ttl):
+    """Publish a populated lease directory; only the unique generation can release it."""
+    root = _cache_path().with_suffix("." + kind)
+    root.parent.mkdir(parents=True, exist_ok=True)
+    if root.is_dir():
+        _reclaim_expired(root, ttl)
+    token = uuid.uuid4().hex
+    with tempfile.TemporaryDirectory(dir=root.parent) as temp:
+        stage = Path(temp) / "lease"
+        stage.mkdir()
+        (stage / token).touch()
+        try:
+            stage.rename(root)
+        except OSError:
+            if root.exists():
+                return None
+            raise
+    return root / token
+
+
+def _release(lease):
+    if lease:
+        with suppress(FileNotFoundError):
+            lease.unlink()
+        with suppress(OSError):
+            lease.parent.rmdir()
+
+
+def _refresh_observation():
+    cache = read_update_cache()
+    now = time.time()
+    version, source = fetch_remote_version()
+    cache["last_attempt"] = now
+    if _valid_version(version):
+        cache.update(last_check_timestamp=now, latest_remote_version=version, source=source)
+    cache["observation_ok"] = _valid_version(version)
+    if detect_install_channel().is_git_repo:
+        cache.update(_git_observation())
+    write_update_cache(cache)
+    return cache
+
+
+def _git_observation(cwd=None):
+    cwd = cwd or HUB_ROOT
+    result = {"git_relation": "unknown", "git_target": None}
+    if not _is_trusted_remote(cwd):
+        return result
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=8, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+
+    try:
+        branch = git("symbolic-ref", "--short", "HEAD")
+        if branch.returncode:
+            return {**result, "git_relation": "detached"}
+        if branch.stdout.strip() != "main" or git("rev-parse", "--abbrev-ref", "@{upstream}").stdout.strip() != "origin/main":
+            return result
+        if git("fetch", "--no-tags", "--no-recurse-submodules", "origin", "refs/heads/main:refs/remotes/origin/main").returncode:
+            return result
+        target = git("rev-parse", "refs/remotes/origin/main").stdout.strip()
+        counts = git("rev-list", "--left-right", "--count", "HEAD..." + target)
+        if not counts.returncode and re.fullmatch(r"[0-9a-f]{40,64}", target):
+            ahead, behind = map(int, counts.stdout.split())
+            relation = "diverged" if ahead and behind else "behind" if behind else "ahead" if ahead else "equal"
+            return {"git_relation": relation, "git_target": target}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return result
+    return result
+
+
+def schedule_refresh(owner: str, workspace: Optional[Path] = None) -> bool:
+    if os.path.realpath(owner) != os.path.realpath(HUB_ROOT):
+        return False
+    cache = read_update_cache()
+    if offline() or _age(cache, "last_check_timestamp") < CHECK_INTERVAL_SECONDS or _age(cache, "last_attempt") < 300:
+        return False
+    lease = None
+    try:
+        lease = _claim("refresh", 180)
+        if not lease:
+            return False
+        subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "--refresh-worker", lease.name],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         cwd=workspace or HUB_ROOT, close_fds=True, start_new_session=os.name != "nt")
+        return True
+    except OSError:
+        _release(lease)
+        return False
 
 
 def check_for_updates(force=False, notify=True):
-    """
-    Checks if a newer version exists upstream.
-    Uses a 24-hour file cache to prevent network overhead during daily workflows.
-    Air-gapped offline guard: strictly bypasses all network checks when AGENT_QA_OFFLINE is set.
-    """
-    if (
-        os.environ.get("AGENT_QA_OFFLINE") in ("1", "true", "TRUE")
-        or os.environ.get("SYNAPSE_OFFLINE") in ("1", "true", "TRUE")
-        or os.environ.get("CI") in ("1", "true", "TRUE")
-        or os.environ.get("GITHUB_ACTIONS")
-    ):
-        return False, get_local_version(), None
-
-    cache = read_update_cache()
-    now = time.time()
-    last_check = cache.get("last_check_timestamp", 0)
-
-    local_ver = get_local_version()
-    remote_ver = cache.get("latest_remote_version")
-
-    # Only fetch if cache is stale or forced
-    if force or (now - last_check > CHECK_INTERVAL_SECONDS) or not remote_ver:
-        fetched_ver, source = fetch_remote_version()
-        if fetched_ver:
-            remote_ver = fetched_ver
-            cache["latest_remote_version"] = fetched_ver
-            cache["source"] = source
-            cache["last_check_timestamp"] = now
-            cache["last_check_date"] = datetime.now().isoformat()
-            write_update_cache(cache)
-        elif not remote_ver:
-            return False, local_ver, None
-
-    if remote_ver:
-        is_newer = is_newer_version(remote_ver, local_ver)
-        if is_newer and notify:
-            print_update_banner(local_ver, remote_ver)
-        return is_newer, local_ver, remote_ver
-
-    return False, local_ver, None
+    local = get_local_version()
+    if offline():
+        return False, local, None
+    if force:
+        record = _refresh_observation()
+        if not record["observation_ok"] and record.get("git_relation") != "behind":
+            return False, local, None
+    else:
+        record = read_update_cache()
+        schedule_refresh(HUB_ROOT)
+    remote = record.get("latest_remote_version")
+    if not _valid_version(remote):
+        remote = None
+    available = bool(remote and is_newer_version(remote, local)) or record.get("git_relation") == "behind"
+    if available and notify:
+        print_update_banner(local, remote or "upstream main")
+    return available, local, remote
 
 
 def print_update_banner(local_ver, remote_ver):
@@ -320,7 +501,9 @@ def _is_trusted_remote(cwd):
         )
         if res.returncode == 0:
             url = res.stdout.strip().lower()
-            return "github.com/teevee98/synapse-hub" in url or "github.com/teevee98/agent-skills" in url
+            return bool(re.fullmatch(
+                r"(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)teevee98/(?:synapse-hub|agent-skills)(?:\.git)?/?", url
+            ))
     except (subprocess.SubprocessError, OSError):
         return False
     return False
@@ -403,27 +586,16 @@ def _refresh_global_antigravity_plugin(silent: bool = False) -> bool:
         print(f"\n{BOLD}[2/3] Synchronizing Global Antigravity Plugin...{RESET}")
     plugin_git = os.path.join(GLOBAL_PLUGIN_DIR, ".git")
     if os.path.exists(plugin_git):
-        try:
-            res = subprocess.run(
-                ["git", "pull", "--ff-only"],
-                cwd=GLOBAL_PLUGIN_DIR,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=30.0,
-            )
-            if res.returncode == 0:
-                if not silent:
-                    print(f"  {GREEN}[OK] Updated Global Plugin repository: {GLOBAL_PLUGIN_DIR}{RESET}")
-                return True
-        except (subprocess.SubprocessError, OSError) as err:
-            import logging
-            logging.getLogger("update_sentinel").debug("Git pull skipped: %s", err)
-        return False
+        observation = _git_observation(GLOBAL_PLUGIN_DIR)
+        if observation["git_relation"] == "equal":
+            return True
+        ok, _, _ = _fast_forward_clean(GLOBAL_PLUGIN_DIR, observation)
+        return ok
 
     try:
         from tools.core import setup_project
-        ok = bool(setup_project.inject_antigravity_global_plugin())
+        with redirect_stdout(sys.stderr if silent else sys.stdout):
+            ok = bool(setup_project.inject_antigravity_global_plugin())
         if ok and not silent:
             print(f"  {GREEN}[OK] Refreshed full Global Plugin assets in: {GLOBAL_PLUGIN_DIR}{RESET}")
         return ok
@@ -433,56 +605,27 @@ def _refresh_global_antigravity_plugin(silent: bool = False) -> bool:
         return False
 
 
-def _upgrade_git_clone(silent: bool = False) -> Tuple[bool, Optional[str], Optional[str]]:
-    if not silent:
-        print(f"\n{BOLD}[1/3] Pulling latest updates via Git...{RESET}")
+def _fast_forward_clean(root, observation):
+    sha = observation.get("git_target")
+    if observation.get("git_relation") != "behind" or not re.fullmatch("[0-9a-f]{40,64}", sha or ""):
+        return False, "GIT_MANUAL", "Check the tracked branch and upstream manually."
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=root, stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, timeout=30, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+
     try:
-        res = subprocess.run(
-            ["git", "pull", "--ff-only"],
-            cwd=HUB_ROOT,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=30.0,
-        )
-    except Exception as exc:
-        msg = str(exc)
-        if not silent:
-            print(f"  {RED}❌ Could not execute git pull: {msg}{RESET}")
-        else:
-            sys.stderr.write(f"[update_sentinel] Git pull error: {msg}\n")
-        return False, "GIT_PULL_ERROR", msg
-
-    if res.returncode != 0:
-        err_msg = res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}"
-        if not silent:
-            print(f"  {RED}❌ Git pull failed: {err_msg}{RESET}")
-        else:
-            sys.stderr.write(f"[update_sentinel] Git pull failed: {err_msg}\n")
-        return False, "GIT_PULL_FAILED", err_msg
-
-    if not silent:
-        print(f"  {GREEN}[OK] Git pull successful:{RESET}")
-        for line in res.stdout.strip().splitlines():
-            print(f"     {line}")
-
-    prov_ok, prov_msg = verify_git_provenance(HUB_ROOT)
-    if not prov_ok:
-        if not silent:
-            print(f"  {RED}❌ Provenance Verification Failed: {prov_msg}{RESET}")
-        else:
-            sys.stderr.write(f"[update_sentinel] Provenance failed: {prov_msg}\n")
-        return False, "GIT_PROVENANCE_FAILED", prov_msg
-
-    if not silent:
-        print(f"  {GREEN}[OK] {prov_msg}{RESET}")
-        try:
-            from tools.contrib import welcome_page
-            if welcome_page.is_first_run(HUB_ROOT):
-                welcome_page.generate_welcome_page(target_repo=HUB_ROOT, open_browser=True)
-                welcome_page.mark_first_run_completed(HUB_ROOT)
-        except (ImportError, OSError):
-            welcome_page = None
+        branch = git("symbolic-ref", "--short", "HEAD")
+        clean = git("status", "--porcelain")
+        if branch.returncode or branch.stdout.strip() != "main" or clean.returncode or clean.stdout.strip():
+            return False, "GIT_MANUAL", "A clean tracked main checkout is required."
+        if not _is_trusted_remote(root) or git("verify-commit", sha).returncode:
+            return False, "GIT_PROVENANCE_FAILED", "Verify the upstream commit before updating."
+        merged = git("merge", "--ff-only", sha)
+        if merged.returncode or git("rev-parse", "HEAD").stdout.strip() != sha:
+            return False, "GIT_PULL_FAILED", merged.stderr or "The updated SHA could not be verified."
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, "GIT_PULL_ERROR", str(exc)
     return True, None, None
 
 
@@ -519,104 +662,156 @@ def _upgrade_package_channel(active_channel: str, silent: bool = False) -> Tuple
     return False, "PACKAGE_UPGRADE_FAILED", err_msg
 
 
+def _manager_owns_install(channel):
+    root = Path(HUB_ROOT).resolve()
+    if channel == "pip":
+        python_roots = [sysconfig.get_path("purelib"), sysconfig.get_path("platlib"), site.getusersitepackages()]
+        return root in {Path(path).resolve() for path in python_roots if path}
+    commands = {"npm_global": ["npm", "root", "-g"], "pipx": ["pipx", "environment", "--value", "PIPX_LOCAL_VENVS"],
+                "uv": ["uv", "tool", "dir"]}
+    if channel not in commands:
+        return False
+    try:
+        response = subprocess.run(commands[channel], capture_output=True, stdin=subprocess.DEVNULL,
+                                  text=True, timeout=5, cwd=Path(sys.executable).parent)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    base = Path(response.stdout.strip())
+    if response.returncode or not base.is_absolute():
+        return False
+    if channel == "npm_global":
+        return root == (base / "@teevee98" / "synapse-hub").resolve()
+    env_root = (base / "synapse-hub").resolve()
+    return env_root == Path(sys.prefix).resolve() and root.is_relative_to(env_root)
+
+
+def _active_installed_version(channel):
+    """Read the owning distribution from disk with a new isolated interpreter."""
+    probe = (
+        "import json,sys,pathlib; p=pathlib.Path(sys.argv[1])/'package.json'; "
+        "d=json.loads(p.read_text(encoding='utf-8')); print(d['version'] if d['name']=='@teevee98/synapse-hub' else '')"
+        if channel == "npm_global" else
+        "import sys,importlib.metadata as m; "
+        "print(next((d.version for d in m.distributions(path=[sys.argv[1]]) "
+        "if d.metadata.get('Name','').lower().replace('_','-')=='synapse-hub'),''))"
+    )
+    try:
+        result = subprocess.run([sys.executable, "-I", "-c", probe, HUB_ROOT], capture_output=True,
+                                text=True, timeout=5, stdin=subprocess.DEVNULL)
+        version = result.stdout.strip()
+        return version if result.returncode == 0 and _valid_version(version) else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _enrolled_workspace(workspace):
+    if workspace is None:
+        return None
+    path = Path(workspace).resolve()
+    for root in [path, *path.parents]:
+        if root == Path(HUB_ROOT).resolve():
+            return None
+        if (root / ".agents/skills/.synapse-managed.json").is_file() or (root / ".synapse.json").is_file():
+            return root
+        if (root / ".git").exists():
+            break
+    return None
+
+
+@dataclass(frozen=True)
+class UpgradeOutcome:
+    verified: bool
+    active_version: Optional[str]
+    failure: Optional[str]
+    message: str = ""
+    global_refreshed: bool = False
+    client_synced: bool = False
+
+
+def _sync_verified(version, workspace):
+    global_expected = Path(GLOBAL_PLUGIN_DIR).exists() and Path(GLOBAL_PLUGIN_DIR).resolve() != Path(HUB_ROOT).resolve()
+    plugin = _refresh_global_antigravity_plugin(silent=True)
+    workspace = _enrolled_workspace(workspace)
+    synced = False
+    try:
+        if workspace:
+            from tools.core import setup_project
+            with redirect_stdout(sys.stderr):
+                result = setup_project.refresh_installed_assets(str(workspace), hub_version=version)
+            synced = bool(result.refreshed_bridges or result.updated_workflows or result.hooks_updated or result.pruned_skills)
+    except (OSError, TypeError, ValueError) as exc:
+        return UpgradeOutcome(True, version, "ASSET_SYNC_FAILED", str(exc), plugin, False)
+    if global_expected and not plugin:
+        return UpgradeOutcome(True, version, "PLUGIN_SYNC_FAILED", "Global plugin refresh failed.", False, synced)
+    return UpgradeOutcome(True, version, None, global_refreshed=plugin, client_synced=synced)
+
+
+def _apply_owned(channel, workspace):
+    if channel == "git_clone":
+        observation = _git_observation()
+        if observation["git_relation"] == "equal":
+            return UpgradeOutcome(True, get_local_version(), None)
+        ok, error, detail = _fast_forward_clean(HUB_ROOT, observation)
+        if not ok:
+            return UpgradeOutcome(False, None, error, detail or "")
+        return _sync_verified(get_local_version(), workspace)
+    if not _manager_owns_install(channel):
+        return UpgradeOutcome(False, None, "MANUAL", "Select the installation's owning manager explicitly.")
+    before = _active_installed_version(channel)
+    _, _, target = check_for_updates(force=True, notify=False)
+    if not before or not _valid_version(target):
+        return UpgradeOutcome(False, before, "UNKNOWN", "Could not verify the installed and published versions.")
+    if not is_newer_version(target, before):
+        return UpgradeOutcome(True, before, None)
+    ok, error, detail = _upgrade_package_channel(channel, silent=True)
+    if not ok:
+        return UpgradeOutcome(False, before, error, detail or "")
+    after = _active_installed_version(channel)
+    if not after or is_newer_version(target, after):
+        return UpgradeOutcome(False, after, "VERSION_UNVERIFIED", "The active installation did not reach the observed release.")
+    return _sync_verified(after, workspace)
+
+
+def apply_verified(status: ReleaseStatus, workspace: Optional[Path]) -> UpgradeOutcome:
+    if offline():
+        return UpgradeOutcome(False, None, "OFFLINE", "Upgrades are disabled offline or in CI.")
+    if os.path.realpath(status.owner) != os.path.realpath(HUB_ROOT):
+        return UpgradeOutcome(False, None, "MANUAL", "The requested installation is not active.")
+    install = detect_install_channel()
+    if not install.supports_self_upgrade:
+        version = status.observed_version or "latest"
+        message = (f"Run npx --yes @teevee98/synapse-hub@{version} for this invocation."
+                   if install.channel == "npx_cache" else "Update the owning package or project dependency explicitly.")
+        return UpgradeOutcome(False, None, "MANUAL", message)
+    lease = None
+    try:
+        lease = _claim("apply", 600)
+        if not lease:
+            return UpgradeOutcome(False, None, "BUSY", "Another update owns this installation.")
+        return _apply_owned(install.channel, workspace)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return UpgradeOutcome(False, None, "UPDATE_FAILED", str(exc))
+    finally:
+        _release(lease)
+
+
 def execute_update(silent: bool = False, channel_override: Optional[str] = None) -> UpdateExecutionResultDTO:
-    """Executes fail-closed upgrade across the active install channel and cascades asset refresh."""
     if channel_override is not None and channel_override not in VALID_INSTALL_CHANNELS:
         raise ValueError(f"Unsupported install channel: {channel_override!r}")
-
-    channel_info = detect_install_channel(HUB_ROOT)
-    active_channel = channel_override or channel_info.channel
-
-    if not silent:
-        print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
-        print(f"{BOLD}{CYAN}           SYNAPSE-HUB: 1-CLICK AUTOMATED UPDATE ENGINE               {RESET}")
-        print(f"{BOLD}{CYAN}======================================================================{RESET}")
-
-    local_ver = get_local_version()
-    if not silent:
-        print(f"📦 Current Hub Version: {BOLD}v{local_ver}{RESET} ({active_channel})")
-        print("🔍 Checking upstream for latest releases...")
-
-    has_update, local_ver, remote_ver = check_for_updates(force=True, notify=False)
-    if not silent:
-        if remote_ver:
-            print(f"🌐 Latest Upstream Version: {BOLD}{GREEN}v{remote_ver}{RESET}")
-        else:
-            print("⚠️ Could not reach upstream registry (offline or network timeout).")
-
-    if active_channel == "git_clone":
-        upgrade_ok, error_code, error_message = _upgrade_git_clone(silent=silent)
+    channel = detect_install_channel().channel
+    status = read_status(HUB_ROOT)
+    if channel_override and channel != channel_override:
+        outcome = UpgradeOutcome(False, None, "MANUAL", "Requested channel differs from the active installation.")
     else:
-        upgrade_ok, error_code, error_message = _upgrade_package_channel(active_channel, silent=silent)
-
-    if not upgrade_ok:
-        return UpdateExecutionResultDTO(
-            success=False,
-            channel=active_channel,
-            previous_version=local_ver,
-            new_version=local_ver,
-            upstream_source=remote_ver,
-            global_plugin_refreshed=False,
-            client_assets_synced=False,
-            error_code=error_code or "UPDATE_FAILED",
-            error_message=error_message or "Upgrade did not succeed.",
-        )
-
-    global_refreshed = _refresh_global_antigravity_plugin(silent=silent)
-
+        outcome = apply_verified(status, Path.cwd())
+    result = UpdateExecutionResultDTO(outcome.verified and outcome.failure is None, channel_override or channel,
+                                     status.local_version, outcome.active_version or status.local_version,
+                                     status.observed_version, outcome.global_refreshed, outcome.client_synced,
+                                     outcome.failure, outcome.message or None)
     if not silent:
-        print(f"\n{BOLD}[3/3] Synchronizing Central Agent Memory Cache...{RESET}")
-    try:
-        import cache_resolver
-        cache_resolver.init_db(seed=True)
-        if not silent:
-            print(f"  {GREEN}[OK] Synced episodic solution memory (0-token cache).{RESET}")
-    except Exception as exc:
-        if not silent:
-            print(f"  ⚠️ Cache sync notice: {exc}")
-
-    new_local_ver = get_local_version()
-    client_synced = False
-    try:
-        from tools.core import setup_project
-        refresh_fn = getattr(setup_project, "refresh_installed_assets", None)
-        if callable(refresh_fn):
-            refresh_fn(os.getcwd(), hub_version=new_local_ver)
-            client_synced = True
-        sync_res = setup_project.auto_sync_codex_skills_if_stale(os.getcwd())
-        if sync_res.get("synced"):
-            client_synced = True
-            if not silent:
-                print(
-                    f"  {GREEN}[OK] Auto-synced {sync_res.get('installed_count', 0)} Codex skills in .agents/skills/.{RESET}"
-                )
-    except Exception as err:
-        sys.stderr.write(f"[update_sentinel] Client asset sync notice: {err}\n")
-
-    cache = {
-        "last_check_timestamp": time.time(),
-        "latest_remote_version": new_local_ver,
-        "last_check_date": datetime.now().isoformat(),
-        "source": "self-update",
-    }
-    write_update_cache(cache)
-
-    if not silent:
-        print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
-        print(f"{BOLD}{GREEN}  🎉 UPDATE COMPLETE: Synapse-Hub is up to date (v{new_local_ver})!  {RESET}")
-        print(f"{BOLD}{CYAN}======================================================================{RESET}\n")
-
-    return UpdateExecutionResultDTO(
-        success=True,
-        channel=active_channel,
-        previous_version=local_ver,
-        new_version=new_local_ver,
-        upstream_source=remote_ver,
-        global_plugin_refreshed=global_refreshed,
-        client_assets_synced=client_synced,
-        error_code=None,
-        error_message=None,
-    )
+        print(f"Verified Synapse-Hub {result.new_version}" if result.success else outcome.message,
+              file=sys.stdout if result.success else sys.stderr)
+    return result
 
 
 def perform_update(silent=False, channel_override: Optional[str] = None):
@@ -681,7 +876,19 @@ def main():
     parser.add_argument("--update", action="store_true", help="Perform 1-click update to latest version")
     parser.add_argument("--auto", action="store_true", help="Non-interactive silent auto-update for Antigravity hooks")
     parser.add_argument("--force", action="store_true", help="Force refresh update check bypassing cache")
+    parser.add_argument("--refresh-worker", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.refresh_worker:
+        if not re.fullmatch(r"[0-9a-f]{32}", args.refresh_worker):
+            return
+        lease = _cache_path().with_suffix(".refresh") / args.refresh_worker
+        if lease.is_file():
+            try:
+                if not offline():
+                    _refresh_observation()
+            finally:
+                _release(lease)
+        return
 
     if args.auto:
         run_auto_update_hook(force=args.force)

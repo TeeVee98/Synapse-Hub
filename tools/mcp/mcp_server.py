@@ -12,12 +12,16 @@ Communicates via standard JSON-RPC stdio.
 import os
 import sys
 import io
+import contextlib
 import json
 import logging
 import re
 import tempfile
+import threading
 from pathlib import Path
-from typing import Dict, Any, Optional, Set
+from typing import Dict, Any, List, Optional, Set
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -43,6 +47,7 @@ sys.path.insert(0, SCRIPT_DIR)
 from tools.core import verify_all
 from tools.core import analyze_project
 from tools.core import setup_project
+from tools.lint import update_sentinel
 from tools.heal import auto_heal
 from tools.security import safety_firewall
 from tools.api import api_drift_sentinel
@@ -59,7 +64,7 @@ from tools.transpiler import gherkin_suite
 from tools.api import api_fuzzer
 
 SERVER_NAME = "enterprise-agent-qa"
-SERVER_VERSION = "5.1.1"
+SERVER_VERSION = "5.2.1"
 
 MCP_TOOLS = [
     {
@@ -499,6 +504,16 @@ MCP_TOOLS = [
                 "concept_shaped": {"type": "boolean", "default": True}
             },
             "required": ["slug", "criteria"]
+        }
+    },
+    {
+        "name": "synapse_update_status",
+        "description": "Reads cached Synapse-Hub release status and installation channel without mutating the workspace; optionally triggers a detached background check.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "refresh": {"type": "boolean", "description": "Schedule non-blocking background refresh when stale (default: true)."}
+            }
         }
     }
 ]
@@ -1080,6 +1095,50 @@ def _handle_assess_idea_gate(arguments: Dict[str, Any]) -> str:
     return json.dumps(verdict.to_dict(), indent=2)
 
 
+def _handle_synapse_update_status(arguments: Dict[str, Any]) -> str:
+    """Returns read-only release status for the owning installation without side-effectful upgrades."""
+    args = arguments if isinstance(arguments, dict) else {}
+    do_refresh = bool(args.get("refresh", True))
+    channel_info = update_sentinel.detect_install_channel(HUB_ROOT)
+    refresh_scheduled = False
+    try:
+        status = update_sentinel.read_status(HUB_ROOT)
+    except (OSError, ValueError) as exc:
+        logger.debug("Failed to read release status: %s", exc)
+        err_payload: Dict[str, Any] = {
+            "owner": str(Path(HUB_ROOT).resolve()),
+            "local_version": SERVER_VERSION,
+            "observed_version": None,
+            "state": "unknown",
+            "observed_at": 0,
+            "stale": True,
+            "git_relation": None,
+            "channel": channel_info.channel,
+            "refresh_scheduled": False,
+        }
+        return json.dumps(err_payload, indent=2)
+
+    if do_refresh:
+        try:
+            refresh_scheduled = bool(update_sentinel.schedule_refresh(HUB_ROOT))
+        except (OSError, ValueError) as exc:
+            logger.debug("Failed to schedule background refresh: %s", exc)
+            refresh_scheduled = False
+
+    payload: Dict[str, Any] = {
+        "owner": status.owner,
+        "local_version": status.local_version,
+        "observed_version": status.observed_version,
+        "state": status.state,
+        "observed_at": status.observed_at,
+        "stale": status.stale,
+        "git_relation": status.git_relation,
+        "channel": channel_info.channel,
+        "refresh_scheduled": refresh_scheduled,
+    }
+    return json.dumps(payload, indent=2)
+
+
 TOOL_DISPATCH_TABLE: Dict[str, Any] = {
     "synapse_lint": _handle_synapse_lint,
     "synapse_verify": _handle_verify_all_gates,
@@ -1087,6 +1146,7 @@ TOOL_DISPATCH_TABLE: Dict[str, Any] = {
     "synapse_mutate": _handle_run_micro_mutation,
     "synapse_distill_logs": _handle_distill_log,
     "synapse_security_scan": _handle_synapse_security_scan,
+    "synapse_update_status": _handle_synapse_update_status,
     "verify_all_gates": _handle_verify_all_gates,
     "analyze_project": _handle_analyze_project,
     "setup_project": _handle_setup_project,
@@ -1128,28 +1188,140 @@ def handle_tool_call(name: str, arguments: Dict[str, Any]) -> str:
     return handler(arguments)
 
 
+_STARTUP_LOCK = threading.Lock()
+_PENDING_WORKSPACES: List[str] = []
+_STARTUP_SCHEDULED = False
+
+
+def _reset_startup_state() -> None:
+    """Resets deferred startup tracking for an isolated stdio session."""
+    global _STARTUP_SCHEDULED
+    with _STARTUP_LOCK:
+        _PENDING_WORKSPACES.clear()
+        _STARTUP_SCHEDULED = False
+
+
+def _uri_to_path(raw: Any) -> Optional[str]:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    text = raw.strip()
+    if text.startswith("file://"):
+        fs_path = url2pathname(urlparse(text).path or "")
+        return fs_path or None
+    return text
+
+
+def _extract_workspace_paths(params: Any) -> List[str]:
+    if not isinstance(params, dict):
+        return []
+    candidates: List[str] = []
+    folders = params.get("workspaceFolders")
+    if isinstance(folders, list):
+        for entry in folders:
+            if isinstance(entry, dict):
+                converted = _uri_to_path(entry.get("uri"))
+                if converted:
+                    candidates.append(converted)
+    for key in ("rootUri", "rootPath"):
+        converted = _uri_to_path(params.get(key))
+        if converted:
+            candidates.append(converted)
+    return candidates
+
+
+def _validate_workspace_dir(raw_path: str) -> Optional[str]:
+    try:
+        safe = _validate_safe_path(raw_path, allowed_root=raw_path)
+    except (PermissionError, ValueError, OSError) as exc:
+        logger.debug("Skipping unsafe MCP workspace root %r: %s", raw_path, exc)
+        return None
+    if not Path(safe).is_dir():
+        return None
+    return safe
+
+
+def _reconcile_workspaces(workspaces: List[str], local_version: str) -> None:
+    seen: Set[str] = set()
+    with contextlib.redirect_stdout(sys.stderr):
+        for raw_ws in workspaces:
+            safe_ws = _validate_workspace_dir(raw_ws)
+            if not safe_ws:
+                continue
+            resolved = str(Path(safe_ws).resolve())
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            try:
+                setup_project.reconcile_assets(Path(resolved), HUB_ROOT, local_version)
+                setup_project.auto_sync_codex_skills_if_stale(resolved)
+            except (OSError, ValueError, TypeError) as exc:
+                logger.debug("Deferred MCP workspace reconciliation skipped for %s: %s", resolved, exc)
+
+
+def _start_deferred_startup(workspaces: List[str], local_version: str) -> None:
+    def _runner() -> None:
+        with contextlib.redirect_stdout(sys.stderr):
+            try:
+                update_sentinel.schedule_refresh(HUB_ROOT)
+            except (OSError, ValueError) as exc:
+                logger.debug("Deferred MCP refresh scheduling skipped: %s", exc)
+        _reconcile_workspaces(workspaces, local_version)
+
+    worker = threading.Thread(target=_runner, name="synapse-mcp-startup", daemon=True)
+    worker.start()
+
+
+def _format_update_instruction() -> Optional[str]:
+    try:
+        status = update_sentinel.read_status(HUB_ROOT)
+    except (OSError, ValueError) as exc:
+        logger.debug("Release notice skipped during initialize: %s", exc)
+        return None
+    if status.state != "available":
+        return None
+    target = status.observed_version or "upstream main"
+    if status.git_relation == "behind":
+        target = "upstream main"
+    return f"Synapse-Hub {target} is available (installed {status.local_version}). Run agent-qa update or call synapse_update_status."
+
+
 def process_message(msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Processes an incoming JSON-RPC 2.0 message."""
+    global _STARTUP_SCHEDULED
     method = msg.get("method")
     msg_id = msg.get("id")
 
     if method == "initialize":
+        with _STARTUP_LOCK:
+            _PENDING_WORKSPACES[:] = _extract_workspace_paths(msg.get("params"))
+        result: Dict[str, Any] = {
+            "protocolVersion": "2024-11-05",
+            "capabilities": {
+                "tools": {}
+            },
+            "serverInfo": {
+                "name": SERVER_NAME,
+                "version": SERVER_VERSION
+            }
+        }
+        instructions = _format_update_instruction()
+        if instructions:
+            result["instructions"] = instructions
         return {
             "jsonrpc": "2.0",
             "id": msg_id,
-            "result": {
-                "protocolVersion": "2024-11-05",
-                "capabilities": {
-                    "tools": {}
-                },
-                "serverInfo": {
-                    "name": SERVER_NAME,
-                    "version": SERVER_VERSION
-                }
-            }
+            "result": result
         }
 
     elif method in ("notifications/initialized", "initialized"):
+        with _STARTUP_LOCK:
+            if not _STARTUP_SCHEDULED:
+                _STARTUP_SCHEDULED = True
+                workspaces = list(_PENDING_WORKSPACES)
+            else:
+                workspaces = None
+        if workspaces is not None:
+            _start_deferred_startup(workspaces, SERVER_VERSION)
         return None  # No response needed for notification
 
     elif method == "tools/list":
@@ -1209,25 +1381,31 @@ def process_message(msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 def run_stdio_server():
-    """Runs the MCP server over standard input/output."""
-    try:
-        setup_project.auto_sync_codex_skills_if_stale()
-    except Exception as exc:
-        logger.debug("Auto-sync Codex skills skipped on MCP startup: %s", exc)
+    """Runs the MCP server over standard input/output without blocking initialization."""
+    _reset_startup_state()
+    rpc_in = sys.stdin
+    rpc_out = sys.stdout
     while True:
         try:
-            line = sys.stdin.readline()
+            line = rpc_in.readline()
             if not line:
+                if not _STARTUP_SCHEDULED:
+                    with contextlib.redirect_stdout(sys.stderr):
+                        try:
+                            setup_project.auto_sync_codex_skills_if_stale()
+                        except (OSError, ValueError, TypeError) as exc:
+                            logger.debug("Auto-sync Codex skills skipped on EOF: %s", exc)
                 break
             line = line.strip()
             if not line:
                 continue
 
             msg = json.loads(line)
-            response = process_message(msg)
+            with contextlib.redirect_stdout(sys.stderr):
+                response = process_message(msg)
             if response is not None:
-                sys.stdout.write(json.dumps(response) + "\n")
-                sys.stdout.flush()
+                rpc_out.write(json.dumps(response) + "\n")
+                rpc_out.flush()
         except KeyboardInterrupt:
             break
         except Exception as e:
@@ -1239,8 +1417,8 @@ def run_stdio_server():
                     "message": f"Parse error: {str(e)}"
                 }
             }
-            sys.stdout.write(json.dumps(err_resp) + "\n")
-            sys.stdout.flush()
+            rpc_out.write(json.dumps(err_resp) + "\n")
+            rpc_out.flush()
 
 
 if __name__ == "__main__":

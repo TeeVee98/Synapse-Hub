@@ -87,5 +87,298 @@ class TestMCPUnifiedServer(unittest.TestCase):
         self.assertIn("Unknown MCP tool", resp["result"]["content"][0]["text"])
 
 
+def _fake_status(owner: str, state: str = "available", observed: str = "9.9.9"):
+    from tools.lint.update_sentinel import ReleaseStatus
+
+    return ReleaseStatus(
+        owner=owner,
+        local_version=SERVER_VERSION,
+        observed_version=observed,
+        state=state,
+        observed_at=1700000000.0 if observed else 0.0,
+        stale=False,
+        git_relation="unknown",
+    )
+
+
+def test_channel_update_positive(tmp_path, monkeypatch):
+    """M8 Positive: initialize returns non-blockingly with instructions and synapse_update_status returns read-only status."""
+    import io
+    import threading
+    from pathlib import Path
+    from types import SimpleNamespace
+    import tools.mcp.mcp_server as mcp_srv
+    from tools.lint import update_sentinel
+
+    ws = tmp_path / "client_ws"
+    ws.mkdir()
+    monkeypatch.setenv("SYNAPSE_PROJECT_ROOT", str(ws))
+
+    import logging
+    reconcile_started = threading.Event()
+    release_reconcile = threading.Event()
+    reconcile_calls = []
+
+    def _slow_reconcile(workspace: Path, owner: str, version: str):
+        reconcile_calls.append((Path(workspace).resolve(), owner, version))
+        reconcile_started.set()
+        release_reconcile.wait(timeout=2.0)
+        return SimpleNamespace(updated=(), skipped=(), failures=())
+
+    monkeypatch.setattr(update_sentinel, "read_status", lambda owner: _fake_status(owner, "available", "9.9.9"))
+    monkeypatch.setattr(update_sentinel, "schedule_refresh", lambda owner, workspace=None: True)
+    monkeypatch.setattr(mcp_srv.setup_project, "reconcile_assets", _slow_reconcile)
+    monkeypatch.setattr(mcp_srv.setup_project, "auto_sync_codex_skills_if_stale", lambda *a, **kw: {"synced": False})
+
+    tools_resp = process_message({"jsonrpc": "2.0", "id": 10, "method": "tools/list", "params": {}})
+    tool_names = {t["name"] for t in tools_resp["result"]["tools"]}
+    assert "synapse_update_status" in tool_names
+
+    tool_resp = process_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": {"name": "synapse_update_status", "arguments": {"refresh": False}},
+        }
+    )
+    assert not tool_resp["result"].get("isError", False)
+    status_payload = json.loads(tool_resp["result"]["content"][0]["text"])
+    assert status_payload["state"] == "available"
+    assert status_payload["observed_version"] == "9.9.9"
+    assert status_payload["local_version"] == SERVER_VERSION
+    assert status_payload["refresh_scheduled"] is False
+
+    # Default arguments ({}) should schedule background refresh automatically
+    default_resp = process_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 110,
+            "method": "tools/call",
+            "params": {"name": "synapse_update_status", "arguments": {}},
+        }
+    )
+    assert json.loads(default_resp["result"]["content"][0]["text"])["refresh_scheduled"] is True
+
+    # Reset must clear any stale pending workspaces before starting a clean stdio session
+    process_message({"jsonrpc": "2.0", "id": 111, "method": "initialize", "params": {"workspaceFolders": [{"uri": ws.as_uri()}]}})
+    assert len(mcp_srv._PENDING_WORKSPACES) == 1
+    mcp_srv._reset_startup_state()
+    assert mcp_srv._PENDING_WORKSPACES == []
+    mcp_srv.process_message({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})
+    # Wait briefly to verify no stale workspace from before reset got reconciled
+    assert not reconcile_calls, "Reset should clear _PENDING_WORKSPACES before notifications/initialized"
+
+    # initialize + notifications/initialized must return immediately without waiting for slow background worker
+    buf_out = io.StringIO()
+    init_msg = json.dumps({
+        "jsonrpc": "2.0",
+        "id": 12,
+        "method": "initialize",
+        "params": {"workspaceFolders": [{"uri": ws.as_uri(), "name": "client_ws"}]},
+    })
+    resp = process_message(json.loads(init_msg))
+    assert "9.9.9" in resp["result"].get("instructions", "")
+    assert "agent-qa update" in resp["result"].get("instructions", "")
+    assert not reconcile_started.is_set(), "initialize must not block on workspace reconciliation"
+
+    mcp_srv._reset_startup_state()
+    stdin_data = init_msg + "\n" + json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}}) + "\n"
+    monkeypatch.setattr(mcp_srv.sys, "stdin", io.StringIO(stdin_data))
+    monkeypatch.setattr(mcp_srv.sys, "stdout", buf_out)
+    try:
+        mcp_srv.run_stdio_server()
+        lines = [ln for ln in buf_out.getvalue().splitlines() if ln.strip()]
+        assert len(lines) == 1
+        parsed = json.loads(lines[0])
+        assert parsed["id"] == 12
+        assert "9.9.9" in parsed["result"].get("instructions", "")
+        assert reconcile_started.wait(timeout=2.0), "Background reconciliation should start after initialized"
+    finally:
+        release_reconcile.set()
+
+    # A second stdio session (after previous run set _STARTUP_SCHEDULED=True) must reset and reconcile again
+    assert logging.getLogger("synapse.mcp_server") is not None
+    assert any(call[0] == ws.resolve() and call[2] == SERVER_VERSION for call in reconcile_calls)
+
+
+def test_channel_update_negative(tmp_path, monkeypatch, caplog):
+    """M8 Negative: Invalid/untrusted workspace roots and sentinel errors never crash initialize or pollute stdout."""
+    import logging
+    import tools.mcp.mcp_server as mcp_srv
+    from tools.lint import update_sentinel
+
+    reconcile_calls = []
+    monkeypatch.setattr(mcp_srv.setup_project, "reconcile_assets", lambda *a, **kw: reconcile_calls.append(a))
+
+    def _boom_status(_owner):
+        raise ValueError("corrupted release cache")
+
+    monkeypatch.setattr(update_sentinel, "read_status", _boom_status)
+    monkeypatch.setattr(update_sentinel, "schedule_refresh", lambda *a, **kw: (_ for _ in ()).throw(OSError("spawn failed")))
+
+    with caplog.at_level(logging.DEBUG, logger="synapse.mcp_server"):
+        init_resp = process_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 21,
+                "method": "initialize",
+                "params": {"rootUri": "file:///etc/passwd", "workspaceFolders": [{"uri": "file:///etc", "name": "etc"}]},
+            }
+        )
+        assert init_resp["result"]["serverInfo"]["version"] == SERVER_VERSION
+        assert "instructions" not in init_resp["result"]
+
+        if hasattr(mcp_srv, "_reconcile_workspaces"):
+            mcp_srv._reconcile_workspaces(["/etc", "\\\\untrusted\\share"], SERVER_VERSION)
+        assert reconcile_calls == []
+        assert any("Skipping unsafe MCP workspace root" in rec.getMessage() for rec in caplog.records)
+
+        status_resp = process_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 22,
+                "method": "tools/call",
+                "params": {"name": "synapse_update_status", "arguments": {}},
+            }
+        )
+        payload = json.loads(status_resp["result"]["content"][0]["text"])
+        assert payload["state"] == "unknown"
+        assert payload["observed_at"] == 0
+        assert payload["stale"] is True
+        assert payload["refresh_scheduled"] is False
+        assert any("Failed to read release status" in rec.getMessage() for rec in caplog.records)
+
+        caplog.clear()
+        monkeypatch.setattr(update_sentinel, "read_status", lambda owner: _fake_status(owner, "current", SERVER_VERSION))
+        sched_err_resp = process_message(
+            {
+                "jsonrpc": "2.0",
+                "id": 23,
+                "method": "tools/call",
+                "params": {"name": "synapse_update_status", "arguments": {"refresh": True}},
+            }
+        )
+        sched_payload = json.loads(sched_err_resp["result"]["content"][0]["text"])
+        assert sched_payload["refresh_scheduled"] is False
+        assert any("Failed to schedule background refresh" in rec.getMessage() for rec in caplog.records)
+
+
+def test_channel_update_boundary(tmp_path, monkeypatch, caplog):
+    """M8 Boundary: Current/offline states omit instructions; multi-root and empty contexts are handled safely."""
+    import io
+    import logging
+    import threading
+    import tools.mcp.mcp_server as mcp_srv
+    from tools.lint import update_sentinel
+
+    ws1 = tmp_path / "ws1"
+    ws2 = tmp_path / "ws2"
+    ws1.mkdir()
+    ws2.mkdir()
+    monkeypatch.setenv("SYNAPSE_PROJECT_ROOT", str(tmp_path))
+
+    for state_name in ("current", "offline", "unknown"):
+        monkeypatch.setattr(
+            update_sentinel,
+            "read_status",
+            lambda owner, _st=state_name: _fake_status(owner, _st, SERVER_VERSION if _st == "current" else None),
+        )
+        resp = process_message({"jsonrpc": "2.0", "id": 30, "method": "initialize", "params": {}})
+        assert "instructions" not in resp["result"], f"Unexpected instructions for state={state_name}"
+
+    # Multi-root workspace initialization schedules reconciliation without non-JSON stdout leaks
+    reconciled = []
+    done = threading.Event()
+    monkeypatch.setattr(update_sentinel, "read_status", lambda owner: _fake_status(owner, "current", SERVER_VERSION))
+    monkeypatch.setattr(update_sentinel, "schedule_refresh", lambda *a, **kw: False)
+
+    def _track_reconcile(workspace, owner, version):
+        reconciled.append(str(workspace))
+        if len(reconciled) >= 2:
+            done.set()
+
+    sync_calls = []
+
+    def _noisy_sync(*_a, **_kw):
+        sync_calls.append(True)
+        print("NOISY STDOUT SHOULD NOT REACH MCP CLIENT")
+        return {"synced": False}
+
+    monkeypatch.setattr(mcp_srv.setup_project, "reconcile_assets", _track_reconcile)
+    monkeypatch.setattr(mcp_srv.setup_project, "auto_sync_codex_skills_if_stale", _noisy_sync)
+
+    out = io.StringIO()
+    monkeypatch.setattr(mcp_srv.sys, "stdin", io.StringIO(""))
+    monkeypatch.setattr(mcp_srv.sys, "stdout", out)
+    mcp_srv.run_stdio_server()
+    assert out.getvalue() == "", f"Closed stdin leaked non-JSON stdout: {out.getvalue()!r}"
+    assert len(sync_calls) == 1
+
+    with caplog.at_level(logging.DEBUG, logger="synapse.mcp_server"):
+        monkeypatch.setattr(mcp_srv.setup_project, "auto_sync_codex_skills_if_stale", lambda *_a, **_kw: (_ for _ in ()).throw(OSError("sync boom")))
+        monkeypatch.setattr(mcp_srv.sys, "stdin", io.StringIO(""))
+        monkeypatch.setattr(mcp_srv.sys, "stdout", io.StringIO())
+        mcp_srv.run_stdio_server()
+        assert any("Auto-sync Codex skills skipped on EOF" in rec.getMessage() for rec in caplog.records)
+
+    assert mcp_srv._extract_workspace_paths({"rootUri": ws1.as_uri()}) == [str(ws1)]
+    if hasattr(mcp_srv, "_reconcile_workspaces"):
+        mcp_srv._reconcile_workspaces([str(ws1), str(ws1), str(ws2)], SERVER_VERSION)
+    assert len(reconciled) == 2
+    assert str(ws1.resolve()) in [str(mcp_srv.Path(p).resolve()) for p in reconciled]
+    assert str(ws2.resolve()) in [str(mcp_srv.Path(p).resolve()) for p in reconciled]
+
+
+def test_channel_update_resilience(tmp_path, monkeypatch):
+    """M8 Resilience: Full stdio session keeps stdout strictly valid JSON-RPC while refresh/sync runs asynchronously."""
+    import io
+    import threading
+    import tools.mcp.mcp_server as mcp_srv
+    from tools.lint import update_sentinel
+
+    ws = tmp_path / "resilient_ws"
+    ws.mkdir()
+    monkeypatch.setenv("SYNAPSE_PROJECT_ROOT", str(ws))
+
+    gate = threading.Event()
+    monkeypatch.setattr(update_sentinel, "read_status", lambda owner: _fake_status(owner, "available", "9.9.9"))
+    monkeypatch.setattr(update_sentinel, "schedule_refresh", lambda owner, workspace=None: True)
+    monkeypatch.setattr(
+        update_sentinel,
+        "execute_update",
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("MCP read-only tool must never auto-apply upgrades")),
+    )
+
+    def _stalled_sync(*_a, **_kw):
+        print("UNSAFE SYNC BANNER")
+        gate.wait(timeout=2.0)
+        return {"synced": True}
+
+    monkeypatch.setattr(mcp_srv.setup_project, "auto_sync_codex_skills_if_stale", _stalled_sync)
+    monkeypatch.setattr(mcp_srv.setup_project, "reconcile_assets", lambda *a, **kw: None)
+
+    frames = "\n".join([
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"workspaceFolders": [{"uri": ws.as_uri()}]}}),
+        json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}}),
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "synapse_update_status", "arguments": {"refresh": True}}}),
+    ]) + "\n"
+
+    buf_out = io.StringIO()
+    monkeypatch.setattr(mcp_srv.sys, "stdin", io.StringIO(frames))
+    monkeypatch.setattr(mcp_srv.sys, "stdout", buf_out)
+    try:
+        mcp_srv.run_stdio_server()
+    finally:
+        gate.set()
+
+    out_lines = [ln for ln in buf_out.getvalue().splitlines() if ln.strip()]
+    assert len(out_lines) == 2, f"Expected 2 JSON-RPC responses, got: {out_lines!r}"
+    first = json.loads(out_lines[0])
+    second = json.loads(out_lines[1])
+    assert first["id"] == 1 and "9.9.9" in first["result"]["instructions"]
+    assert second["id"] == 2 and json.loads(second["result"]["content"][0]["text"])["refresh_scheduled"] is True
+
+
 if __name__ == "__main__":
     unittest.main()

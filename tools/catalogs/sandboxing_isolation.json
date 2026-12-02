@@ -18,7 +18,10 @@
         "Database snapshots",
         "Purge audit logs"
       ],
-      "description": "Database state isolation sentinel with granular consent-governed snapshot and purge capabilities."
+      "description": "Database state isolation sentinel with granular consent-governed snapshot and purge capabilities.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "sandboxing_isolation",
+      "superseded_by": null
     },
     {
       "file": "tools/heal/reversible_sandbox.py",
@@ -36,7 +39,10 @@
         ".agent_memory/undo_wal.jsonl",
         "Reversible execution rollbacks"
       ],
-      "description": "Two-phase commit write-ahead logging (WAL) execution sandbox providing crash-resilient rollback guarantees."
+      "description": "Two-phase commit write-ahead logging (WAL) execution sandbox providing crash-resilient rollback guarantees.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "sandboxing_isolation",
+      "superseded_by": null
     }
   ]
 }

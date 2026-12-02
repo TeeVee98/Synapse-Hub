@@ -20,7 +20,10 @@
         "Universal IDE AI rules",
         "Pre-push hooks"
       ],
-      "description": "Zero-command automated project bootstrap tailoring AI agent rules to the target stack."
+      "description": "Zero-command automated project bootstrap tailoring AI agent rules to the target stack.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "setup_onboarding",
+      "superseded_by": null
     }
   ]
 }

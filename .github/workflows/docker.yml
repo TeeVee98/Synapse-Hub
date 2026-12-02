@@ -36,7 +36,7 @@ jobs:
 
       - name: Run 10 Quality Gates DoD Verification
         run: |
-          python tools/core/verify_all.py --mode hub
+          python tools/core/verify_all.py --mode hub --parallel
 
       - name: Run Automated Test Suites
         env:
@@ -60,7 +60,7 @@ jobs:
 
       - name: Log in to GitHub Container Registry (GHCR)
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v3.4.0
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}

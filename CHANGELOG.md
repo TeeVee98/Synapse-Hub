@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.2.1] - 2026-12-01
+
+### Fixed
+- Enable `--parallel` test execution in `publish_npm.yml` and `docker.yml` release verification workflows and share M7 packaging fixtures to keep CI DoD runs well within timeouts.
+- Isolate `GITHUB_ACTIONS`/`CI` offline environment guards cleanly inside release-update simulation tests.
+
+## [5.2.0] - 2026-12-01
+
+### Added
+- Add installation-scoped release status cache (`~/.agent_memory/update_cache.<digest>.json`) and cross-process `.refresh` / `.apply` directory leases shared across Python and Native Node.js.
+- Add non-blocking SessionStart hooks (`Antigravity` and `Claude`), `agent-qa update --status`, MCP `initialize.instructions` + read-only `synapse_update_status` tool, and trust-guarded VS Code extension update notices.
+- Enforce install-ownership boundaries across `git clone`, `npm -g`, `pip`/`pipx`/`uv`, project-local `node_modules`, `npx`, and Antigravity/client owned assets.
+
+### Fixed
+- Include root plugin descriptors (`plugin.json`, `agents_manifest.json`, `LICENSE`, `NOTICE`, `README.md`, `commands/`) inside built Python wheels for clean `setup --global --session-hooks` parity.
+
 ## [5.1.1] - 2026-12-01
 
 ### Fixed

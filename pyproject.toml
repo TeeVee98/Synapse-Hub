@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "synapse-hub"
-version = "5.1.1"
+version = "5.2.1"
 description = "Enterprise AI Agent Quality Engineering & Test Automation Hub"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -60,7 +60,15 @@ tools = [
     "../models_manifest.json",
     "synapse.config.json",
     "../synapse.config.json",
+    "../plugin.json",
+    "../agents_manifest.json",
+    "../LICENSE",
+    "../NOTICE",
+    "../README.md",
+    "../README.en.md",
     "../AGENTS.md",
+    "../CLAUDE.md",
+    "../commands/**/*",
     "../skills/**/*",
     "../standards/**/*",
     "../requirement/**/*",

@@ -19,7 +19,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Cross-Platform MCP Docx Server (Zero-Dependency)"
+      "description": "Enterprise Cross-Platform MCP Docx Server (Zero-Dependency)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "mcp_servers",
+      "superseded_by": null
     },
     {
       "file": "tools/mcp/mcp_excel_server.py",
@@ -34,7 +37,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Cross-Platform MCP Excel Server (Zero-Dependency)"
+      "description": "Enterprise Cross-Platform MCP Excel Server (Zero-Dependency)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "mcp_servers",
+      "superseded_by": null
     },
     {
       "file": "tools/mcp/mcp_server.py",
@@ -49,7 +55,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Model Context Protocol (MCP) Standard Server"
+      "description": "Enterprise Model Context Protocol (MCP) Standard Server",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "mcp_servers",
+      "superseded_by": null
     }
   ]
 }

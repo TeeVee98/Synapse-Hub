@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: MIT
 // Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const vscode = require('vscode');
 const { lintDocumentText } = require('./linter');
 const { SynapseQuickFixProvider } = require('./quickFix');
@@ -10,6 +14,259 @@ const { registerCommands } = require('./commands');
 
 let diagnosticCollection = null;
 let lintTimeout = null;
+let releaseTimer = null;
+const sessionNotifiedKeys = new Set();
+
+function isOfflineEnv(env = process.env) {
+  return ['1', 'true', 'TRUE'].includes(env.AGENT_QA_OFFLINE) ||
+    ['1', 'true', 'TRUE'].includes(env.SYNAPSE_OFFLINE) ||
+    ['1', 'true', 'TRUE'].includes(env.NO_UPDATE_NOTIFIER);
+}
+
+function parseSemverKey(verStr) {
+  const clean = String(verStr || '').trim().replace(/^v/i, '');
+  const dashIdx = clean.indexOf('-');
+  const corePart = (dashIdx === -1 ? clean : clean.slice(0, dashIdx)).split('+')[0];
+  const prePart = dashIdx === -1 ? '' : clean.slice(dashIdx + 1).split('+')[0];
+  const nums = corePart.split('.').map((p) => {
+    const m = String(p).trim().match(/^\d+/);
+    return m ? parseInt(m[0], 10) : 0;
+  });
+  while (nums.length < 3) nums.push(0);
+  return { major: nums[0], minor: nums[1], patch: nums[2], stable: prePart ? 0 : 1, pre: prePart };
+}
+
+function compareSemver(a, b) {
+  const ka = parseSemverKey(a);
+  const kb = parseSemverKey(b);
+  for (const field of ['major', 'minor', 'patch', 'stable']) {
+    if (ka[field] !== kb[field]) return ka[field] > kb[field] ? 1 : -1;
+  }
+  if (ka.pre === kb.pre) return 0;
+  return ka.pre > kb.pre ? 1 : -1;
+}
+
+function isValidSemver(verStr) {
+  return Boolean(typeof verStr === 'string' && /^\s*v?\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?\s*$/.test(verStr));
+}
+
+function readJsonSafe(filePath, outputChannel) {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch (err) {
+    if (outputChannel && typeof outputChannel.appendLine === 'function') {
+      outputChannel.appendLine(`[Synapse Hub] Failed to parse JSON ${filePath}: ${err && err.message ? err.message : String(err)}`);
+    }
+    return null;
+  }
+}
+
+function normalizeOwnerPath(targetDir) {
+  let real = path.resolve(targetDir);
+  try {
+    real = fs.realpathSync(targetDir);
+  } catch (err) {
+    real = path.resolve(targetDir);
+  }
+  return process.platform === 'win32' ? path.normalize(real).toLowerCase() : real;
+}
+
+function getUpdateCachePath(ownerDir) {
+  const homeDir = process.env.HOME || process.env.USERPROFILE || os.homedir();
+  const digest = crypto.createHash('sha256').update(normalizeOwnerPath(ownerDir), 'utf8').digest('hex').slice(0, 24);
+  return path.join(homeDir, '.agent_memory', `update_cache.${digest}.json`);
+}
+
+function getExtensionVersion(context) {
+  const pkgVer = context && context.extension && context.extension.packageJSON && context.extension.packageJSON.version;
+  if (pkgVer) return String(pkgVer);
+  const localPkg = readJsonSafe(path.resolve(__dirname, '../package.json'));
+  return (localPkg && localPkg.version) ? String(localPkg.version) : '5.1.1';
+}
+
+function resolveHubInstallRoot(vscodeApi = vscode, deps = {}) {
+  if (deps && deps.hubRoot) {
+    return fs.existsSync(path.join(deps.hubRoot, 'skills_manifest.json')) ? path.resolve(deps.hubRoot) : null;
+  }
+  const folders = vscodeApi && vscodeApi.workspace && Array.isArray(vscodeApi.workspace.workspaceFolders)
+    ? vscodeApi.workspace.workspaceFolders
+    : [];
+  for (const folder of folders) {
+    const wsPath = folder && folder.uri && folder.uri.fsPath;
+    if (!wsPath) continue;
+    const localHub = path.join(wsPath, 'node_modules', '@teevee98', 'synapse-hub');
+    if (fs.existsSync(path.join(localHub, 'skills_manifest.json'))) {
+      return localHub;
+    }
+  }
+  const repoHub = path.resolve(__dirname, '../../..');
+  if (fs.existsSync(path.join(repoHub, 'skills_manifest.json'))) {
+    return repoHub;
+  }
+  return null;
+}
+
+function readCachedHubStatus(ownerDir, outputChannel) {
+  const owner = normalizeOwnerPath(ownerDir);
+  const manifest = readJsonSafe(path.join(ownerDir, 'skills_manifest.json'), outputChannel);
+  const hubVersion = (manifest && manifest.version) ? String(manifest.version) : null;
+  const cache = readJsonSafe(getUpdateCachePath(ownerDir), outputChannel);
+  const observedVersion = cache && isValidSemver(cache.latest_remote_version)
+    ? String(cache.latest_remote_version).trim()
+    : null;
+  const gitRelation = (cache && cache.git_relation) || null;
+  let state = 'unknown';
+  if (gitRelation === 'behind' || (observedVersion && hubVersion && compareSemver(observedVersion, hubVersion) > 0)) {
+    state = 'available';
+  } else if (observedVersion && cache && cache.observation_ok !== false) {
+    state = 'current';
+  }
+  return {
+    owner,
+    hubVersion,
+    observedVersion,
+    state,
+    gitRelation
+  };
+}
+
+async function checkReleaseNotification(context, vscodeApi = vscode, outputChannel = null, deps = {}) {
+  const extVersion = getExtensionVersion(context);
+  const isTrusted = !(vscodeApi && vscodeApi.workspace && vscodeApi.workspace.isTrusted === false);
+  if (!isTrusted) {
+    if (outputChannel && typeof outputChannel.appendLine === 'function') {
+      outputChannel.appendLine('[Synapse Hub] Untrusted workspace: skipped workspace CLI execution and Hub release probing.');
+    }
+    return {
+      state: 'untrusted_workspace',
+      trusted: false,
+      standalone: false,
+      notified: false,
+      hub_version: null,
+      observed_version: null,
+      extension_version: extVersion
+    };
+  }
+
+  if (isOfflineEnv()) {
+    return {
+      state: 'offline',
+      trusted: true,
+      standalone: false,
+      notified: false,
+      hub_version: null,
+      observed_version: null,
+      extension_version: extVersion
+    };
+  }
+
+  const hubRoot = resolveHubInstallRoot(vscodeApi, deps);
+  let status = hubRoot ? readCachedHubStatus(hubRoot, outputChannel) : null;
+
+  if ((!status || status.state === 'unknown') && typeof deps.execFileSync === 'function') {
+    const config = vscodeApi.workspace && typeof vscodeApi.workspace.getConfiguration === 'function'
+      ? vscodeApi.workspace.getConfiguration('synapse')
+      : null;
+    const inspected = config && typeof config.inspect === 'function' ? config.inspect('cliCommand') : null;
+    const cliCmd = (inspected && (inspected.globalValue || inspected.defaultValue)) ||
+      (config && typeof config.get === 'function' && config.get('cliCommand')) ||
+      'agent-qa';
+    const cmdBin = String(cliCmd).trim().split(/\s+/)[0];
+    if (cmdBin && cmdBin !== 'npx') {
+      try {
+        const raw = deps.execFileSync(cmdBin, ['update', '--status', '--json'], { encoding: 'utf-8', timeout: 2500 });
+        const parsed = JSON.parse(String(raw || '{}'));
+        if (parsed && parsed.state) {
+          status = {
+            owner: parsed.owner || (hubRoot ? normalizeOwnerPath(hubRoot) : 'cli'),
+            hubVersion: parsed.local_version || (status && status.hubVersion) || null,
+            observedVersion: parsed.observed_version || null,
+            state: parsed.state,
+            gitRelation: parsed.git_relation || null
+          };
+        }
+      } catch (err) {
+        if (outputChannel && typeof outputChannel.appendLine === 'function') {
+          outputChannel.appendLine(`[Synapse Hub] Hub CLI status probe skipped: ${err && err.message ? err.message : String(err)}`);
+        }
+      }
+    }
+  }
+
+  if (!status || (!status.hubVersion && !hubRoot)) {
+    return {
+      state: 'standalone',
+      trusted: true,
+      standalone: true,
+      notified: false,
+      hub_version: null,
+      observed_version: null,
+      extension_version: extVersion
+    };
+  }
+
+  if (status.state !== 'available') {
+    return {
+      state: status.state,
+      trusted: true,
+      standalone: false,
+      notified: false,
+      hub_version: status.hubVersion,
+      observed_version: status.observedVersion,
+      extension_version: extVersion
+    };
+  }
+
+  const targetVersion = status.gitRelation === 'behind' ? 'upstream main' : (status.observedVersion || 'latest');
+  const noticeKey = `${status.owner}::${targetVersion}`;
+  const globalState = context && context.globalState;
+  const dismissedMap = (globalState && globalState.get('synapse.dismissedReleaseNotices', {})) || {};
+  const notifiedMap = (globalState && globalState.get('synapse.notifiedReleaseNotices', {})) || {};
+
+  if (dismissedMap[noticeKey] || notifiedMap[noticeKey] || sessionNotifiedKeys.has(noticeKey)) {
+    return {
+      state: status.state,
+      trusted: true,
+      standalone: false,
+      notified: false,
+      hub_version: status.hubVersion,
+      observed_version: status.observedVersion,
+      extension_version: extVersion
+    };
+  }
+
+  sessionNotifiedKeys.add(noticeKey);
+  if (globalState && typeof globalState.update === 'function') {
+    await globalState.update('synapse.notifiedReleaseNotices', { ...notifiedMap, [noticeKey]: true });
+  }
+
+  const msg = `Synapse Hub CLI v${targetVersion} is available (installed v${status.hubVersion}; VS Code Extension v${extVersion}). Run 'agent-qa update' to upgrade.`;
+  try {
+    const choice = await vscodeApi.window.showInformationMessage(msg, 'Dismiss', 'Copy Command');
+    if (choice === 'Dismiss' && globalState && typeof globalState.update === 'function') {
+      const latestDismissed = globalState.get('synapse.dismissedReleaseNotices', {}) || {};
+      await globalState.update('synapse.dismissedReleaseNotices', { ...latestDismissed, [noticeKey]: true });
+    } else if (choice === 'Copy Command' && vscodeApi.env && vscodeApi.env.clipboard && typeof vscodeApi.env.clipboard.writeText === 'function') {
+      await vscodeApi.env.clipboard.writeText('agent-qa update');
+    }
+  } catch (err) {
+    if (outputChannel && typeof outputChannel.appendLine === 'function') {
+      outputChannel.appendLine(`[Synapse Hub] Failed to show release notification: ${err && err.message ? err.message : String(err)}`);
+    }
+  }
+
+  return {
+    state: status.state,
+    trusted: true,
+    standalone: false,
+    notified: true,
+    hub_version: status.hubVersion,
+    observed_version: status.observedVersion,
+    extension_version: extVersion
+  };
+}
 
 function updateDiagnostics(document) {
   if (!diagnosticCollection || !document) return;
@@ -147,6 +404,27 @@ function activate(context) {
 
   // 6. Register Commands
   registerCommands(context, vscode);
+
+  // 7. Non-blocking Release Notification Check
+  if (releaseTimer) {
+    clearTimeout(releaseTimer);
+  }
+  releaseTimer = setTimeout(() => {
+    releaseTimer = null;
+    checkReleaseNotification(context, vscode, outputChannel).catch((err) => {
+      outputChannel.appendLine(`[Synapse Hub] Async release check error: ${err && err.message ? err.message : String(err)}`);
+    });
+  }, 0);
+  if (context && Array.isArray(context.subscriptions)) {
+    context.subscriptions.push({
+      dispose: () => {
+        if (releaseTimer) {
+          clearTimeout(releaseTimer);
+          releaseTimer = null;
+        }
+      }
+    });
+  }
 }
 
 function deactivate() {
@@ -157,10 +435,18 @@ function deactivate() {
   if (lintTimeout) {
     clearTimeout(lintTimeout);
   }
+  if (releaseTimer) {
+    clearTimeout(releaseTimer);
+    releaseTimer = null;
+  }
+  sessionNotifiedKeys.clear();
 }
 
 module.exports = {
   activate,
   deactivate,
-  updateDiagnostics
+  updateDiagnostics,
+  checkReleaseNotification,
+  readCachedHubStatus,
+  resolveHubInstallRoot
 };

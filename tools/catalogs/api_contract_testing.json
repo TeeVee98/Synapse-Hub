@@ -15,7 +15,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/api/_openapi_parser.py — Shared OpenAPI & Swagger Specification Parser"
+      "description": "tools/api/_openapi_parser.py — Shared OpenAPI & Swagger Specification Parser",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/api/api_drift_sentinel.py",
@@ -32,7 +35,10 @@
       "outputs": [
         "Schema drift analysis report"
       ],
-      "description": "Detects contract drift and breaking schema mutations against OpenAPI specifications."
+      "description": "Detects contract drift and breaking schema mutations against OpenAPI specifications.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/api/api_fuzzer.py",
@@ -56,7 +62,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Autonomous API Fuzzing & Chaos Breaker"
+      "description": "Enterprise Autonomous API Fuzzing & Chaos Breaker",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/api/contract_validator.py",
@@ -71,7 +80,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Swarm Data Contract Validator (Single Front-Door Integrity Guard)"
+      "description": "Swarm Data Contract Validator (Single Front-Door Integrity Guard)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/api/e2e_flow_prober.py",
@@ -88,7 +100,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise E2E Flow Prober & XPath Crawler Dispatcher (Cross-Platform)"
+      "description": "Enterprise E2E Flow Prober & XPath Crawler Dispatcher (Cross-Platform)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/export_postman_collection.py",
@@ -104,7 +119,10 @@
       "outputs": [
         "Postman Collection v2.1.0 (.json)"
       ],
-      "description": "Exports API test matrices into runnable Postman Collections with pre-request scripts."
+      "description": "Exports API test matrices into runnable Postman Collections with pre-request scripts.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/api/fuzz_payloads.py",
@@ -122,7 +140,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Enterprise Edge-Case Fuzzing & Input Sanitization Payload Catalog"
+      "description": "Enterprise Edge-Case Fuzzing & Input Sanitization Payload Catalog",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/api/generate_api_matrix.py",
@@ -139,7 +160,10 @@
       "outputs": [
         "E2E API test matrix (.md / .json)"
       ],
-      "description": "Converts OpenAPI/Swagger specs into automated positive, boundary, and negative test matrices."
+      "description": "Converts OpenAPI/Swagger specs into automated positive, boundary, and negative test matrices.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/api/network_mock_shield.py",
@@ -157,7 +181,10 @@
       "outputs": [
         "Stubbed HTTP/GraphQL response mocks"
       ],
-      "description": "Network interception shield stubbing external routes and injecting chaos network faults."
+      "description": "Network interception shield stubbing external routes and injecting chaos network faults.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/newman_analyzer.py",
@@ -174,7 +201,10 @@
       "outputs": [
         "API execution metrics & CI/CD SLA quality gate status"
       ],
-      "description": "Sub-0.1s Postman/Newman JSON test report analyzer enforcing CI/CD quality gates."
+      "description": "Sub-0.1s Postman/Newman JSON test report analyzer enforcing CI/CD quality gates.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/api/pairwise_generator.py",
@@ -190,7 +220,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/api/pairwise_generator.py — Pairwise (2-Way) Combinatorial Test Case Generator"
+      "description": "tools/api/pairwise_generator.py — Pairwise (2-Way) Combinatorial Test Case Generator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/api/spec_drift_sentinel.py",
@@ -208,7 +241,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/api/spec_drift_sentinel.py — Spec-to-Code Drift Sentinel"
+      "description": "tools/api/spec_drift_sentinel.py — Spec-to-Code Drift Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/transpiler/traffic_session_converter.py",
@@ -224,7 +260,10 @@
       "outputs": [
         "Executable API test scripts"
       ],
-      "description": "Converts recorded HAR traffic sessions into executable API automation test cases."
+      "description": "Converts recorded HAR traffic sessions into executable API automation test cases.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/api/vcr_cassette_guard.py",
@@ -242,7 +281,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/api/vcr_cassette_guard.py — Deterministic Network VCR Shield & Cassette Linter"
+      "description": "tools/api/vcr_cassette_guard.py — Deterministic Network VCR Shield & Cassette Linter",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "api_contract_testing",
+      "superseded_by": null
     }
   ]
 }

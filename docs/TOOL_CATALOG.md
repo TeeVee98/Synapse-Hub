@@ -181,4 +181,4 @@
 - `network`: Queries external APIs, monitors npm registry, or checks live URLs.
 - `destructive`: High-impact actions guarded by `safety_firewall.py` (e.g. drop database, hard resets).
 
-*Catalog generated: `2026-11-26T14:57:18.681594+00:00` by `tools/report/generate_tool_catalog.py`*
+*Catalog generated: `2026-12-01T15:54:23.582862+00:00` by `tools/report/generate_tool_catalog.py`*

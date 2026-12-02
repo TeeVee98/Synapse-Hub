@@ -555,3 +555,276 @@ def test_m5_native_js_update_offline_cli_resilience(tmp_path: Path) -> None:
     assert data["engine"] == "native-js"
     assert data["offline"] is True
     assert data["update_available"] is False
+
+
+# ---------------------------------------------------------------------------
+# 6. M9 END-USER RELEASE NOTIFICATION & LEASE PARITY (JS <-> PYTHON)
+# ---------------------------------------------------------------------------
+
+
+def test_channel_update_positive(tmp_path: Path, monkeypatch) -> None:
+    """M9 Positive: Exact JS/Python cache path parity, local --status read, --auto JSON, and detached refresh."""
+    import hashlib
+    from tools.lint import update_sentinel
+
+    node_bin = _require_node()
+    home_dir = tmp_path / "home_pos"
+    home_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HOME", str(home_dir))
+    monkeypatch.setenv("USERPROFILE", str(home_dir))
+    monkeypatch.setattr(update_sentinel, "CACHE_FILE", str(home_dir / ".agent_memory" / "update_cache.json"))
+    monkeypatch.delenv("AGENT_QA_OFFLINE", raising=False)
+    monkeypatch.delenv("SYNAPSE_OFFLINE", raising=False)
+    monkeypatch.delenv("NO_UPDATE_NOTIFIER", raising=False)
+
+    py_cache = update_sentinel._cache_path()
+    owner_real = os.path.normcase(os.path.realpath(REPO_ROOT))
+    digest = hashlib.sha256(owner_real.encode("utf-8")).hexdigest()[:24]
+    assert py_cache.name == f"update_cache.{digest}.json"
+
+    now = time.time()
+    py_cache.parent.mkdir(parents=True, exist_ok=True)
+    py_cache.write_text(
+        json.dumps(
+            {
+                "last_attempt": now,
+                "last_check_timestamp": now,
+                "latest_remote_version": "9.9.9",
+                "source": "npm",
+                "observation_ok": True,
+                "git_relation": None,
+                "git_target": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    js_script = (
+        f"const nl = require({json.dumps(str(NATIVE_LINTER_JS))});"
+        "const cachePath = nl.getUpdateCachePath();"
+        "const status = nl.readStatus();"
+        "const execCalls = [];"
+        "const statusCode = nl.dispatchNative('update', ['--status', '--json'], {"
+        "  execFileSync: (...a) => { execCalls.push(a); return ''; }"
+        "});"
+        "const autoCode = nl.dispatchNative('update', ['--auto', '--json'], {"
+        "  execFileSync: (...a) => { execCalls.push(a); return ''; }"
+        "});"
+        "const spawned = [];"
+        "const staleStatus = nl.scheduleRefresh(undefined, {"
+        "  force: true,"
+        "  spawn: (cmd, args, opts) => { spawned.push({ cmd, args, opts }); return { unref() {} }; }"
+        "});"
+        "console.log('PARITY:' + JSON.stringify({ cachePath, status, statusCode, autoCode, execCalls, spawned, staleStatus }));"
+    )
+    env = dict(os.environ)
+    env["NO_COLOR"] = "1"
+    res = subprocess.run([node_bin, "-e", js_script], cwd=str(REPO_ROOT), capture_output=True, text=True, env=env, timeout=15)
+    assert res.returncode == 0, res.stderr
+    parity_line = next(ln for ln in res.stdout.splitlines() if ln.startswith("PARITY:"))
+    data = json.loads(parity_line[len("PARITY:"):])
+    assert os.path.realpath(data["cachePath"]) == os.path.realpath(py_cache)
+    assert data["status"]["state"] == "available"
+    assert data["status"]["observed_version"] == "9.9.9"
+    assert data["statusCode"] == 0
+    assert data["autoCode"] == 0
+    assert data["execCalls"] == [], "--status and --auto notify-only must never invoke network/install synchronously"
+    assert data["staleStatus"] is True
+    assert data["spawned"] and "--refresh-worker" in data["spawned"][0]["args"]
+    assert data["spawned"][0]["opts"]["detached"] is True
+
+    # Ensure --auto emitted structured JSON payload mentioning 9.9.9 without auto-applying
+    hook_lines = [
+        json.loads(ln)
+        for ln in res.stdout.splitlines()
+        if ln.strip().startswith("{") and ln.strip().endswith("}")
+    ]
+    assert any("9.9.9" in json.dumps(item) for item in hook_lines if "injectSteps" in item)
+
+
+def test_channel_update_negative(tmp_path: Path, monkeypatch) -> None:
+    """M9 Negative: npx/pinned-local installs refuse global npm fallback; failed check reports unknown."""
+    node_bin = _require_node()
+    home_dir = tmp_path / "home_neg"
+    home_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HOME", str(home_dir))
+    monkeypatch.setenv("USERPROFILE", str(home_dir))
+    monkeypatch.delenv("AGENT_QA_OFFLINE", raising=False)
+    monkeypatch.delenv("SYNAPSE_OFFLINE", raising=False)
+
+    # 1. Local pinned node_modules install must NOT fall back to npm install -g
+    proj = tmp_path / "client_proj"
+    local_pkg = proj / "node_modules" / "@teevee98" / "synapse-hub"
+    local_pkg.mkdir(parents=True, exist_ok=True)
+    (proj / "package.json").write_text('{"name":"client","devDependencies":{"@teevee98/synapse-hub":"5.1.1"}}\n', encoding="utf-8")
+
+    local_script = (
+        f"const nl = require({json.dumps(str(NATIVE_LINTER_JS))});"
+        "const calls = [];"
+        f"const code = nl.dispatchNative('update', ['--json'], {{ repoRoot: {json.dumps(str(local_pkg))}, execFileSync: (...a) => calls.push(a) }});"
+        "console.log('RES:' + JSON.stringify({ code, calls }));"
+    )
+    res_local = subprocess.run([node_bin, "-e", local_script], cwd=str(proj), capture_output=True, text=True, timeout=15)
+    assert res_local.returncode == 0
+    lines_local = [ln for ln in res_local.stdout.splitlines() if ln.startswith("RES:")]
+    parsed_local = json.loads(lines_local[0][4:])
+    assert parsed_local["code"] == 1
+    assert parsed_local["calls"] == []
+    raw_json_local = res_local.stdout.split("RES:")[0].strip()
+    if raw_json_local:
+        local_payload = json.loads(raw_json_local)
+        assert "install -g" not in local_payload.get("manual_command", "")
+
+    # 2. Ephemeral npx cache path must NOT fall back to npm install -g
+    npx_pkg = tmp_path / "_npx" / "abc123" / "node_modules" / "@teevee98" / "synapse-hub"
+    npx_pkg.mkdir(parents=True, exist_ok=True)
+    npx_script = (
+        f"const nl = require({json.dumps(str(NATIVE_LINTER_JS))});"
+        "const calls = [];"
+        f"const code = nl.dispatchNative('update', ['--json'], {{ repoRoot: {json.dumps(str(npx_pkg))}, execFileSync: (...a) => calls.push(a) }});"
+        "console.log('RES:' + JSON.stringify({ code, calls }));"
+    )
+    res_npx = subprocess.run([node_bin, "-e", npx_script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+    parsed_npx = json.loads(next(ln[4:] for ln in res_npx.stdout.splitlines() if ln.startswith("RES:")))
+    assert parsed_npx["code"] == 1
+    assert parsed_npx["calls"] == []
+    assert "npx @teevee98/synapse-hub@latest" in res_npx.stdout
+
+    # 3. Registry failure reports unknown cleanly
+    err_script = (
+        f"const nl = require({json.dumps(str(NATIVE_LINTER_JS))});"
+        "const code = nl.dispatchNative('update', ['--check', '--json'], {"
+        "  execFileSync: () => { throw new Error('ETIMEDOUT'); }"
+        "});"
+        "console.log('EXIT:' + code);"
+    )
+    res_err = subprocess.run([node_bin, "-e", err_script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+    assert res_err.returncode == 0
+    assert "EXIT:2" in res_err.stdout or "EXIT:1" in res_err.stdout
+    err_payload = json.loads("\n".join(ln for ln in res_err.stdout.splitlines() if not ln.startswith("EXIT:")))
+    assert err_payload["state"] == "unknown"
+
+
+def test_channel_update_boundary(tmp_path: Path, monkeypatch) -> None:
+    """M9 Boundary: Empty/corrupt cache, legacy hint staleness, and expired lease reclamation work cleanly."""
+    node_bin = _require_node()
+    home_dir = tmp_path / "home_bnd"
+    mem_dir = home_dir / ".agent_memory"
+    mem_dir.mkdir(parents=True, exist_ok=True)
+    (mem_dir / "update_cache.json").write_text('{"latest_remote_version": "9.0.1"}', encoding="utf-8")
+
+    monkeypatch.setenv("HOME", str(home_dir))
+    monkeypatch.setenv("USERPROFILE", str(home_dir))
+    monkeypatch.delenv("AGENT_QA_OFFLINE", raising=False)
+    monkeypatch.delenv("SYNAPSE_OFFLINE", raising=False)
+
+    script = (
+        f"const fs = require('fs'); const path = require('path');"
+        f"const nl = require({json.dumps(str(NATIVE_LINTER_JS))});"
+        "const legacyStatus = nl.readStatus();"
+        "const cachePath = nl.getUpdateCachePath();"
+        "const leaseDir = cachePath.replace(/\\.json$/, '.refresh');"
+        "fs.mkdirSync(leaseDir, { recursive: true });"
+        "const oldFile = path.join(leaseDir, 'stale_worker');"
+        "fs.writeFileSync(oldFile, '1');"
+        "const past = new Date(Date.now() - 300 * 1000);"
+        "fs.utimesSync(oldFile, past, past);"
+        "const reclaimed = nl.claimLease(leaseDir, 180);"
+        "const blocked = nl.claimLease(leaseDir, 180);"
+        "nl.releaseLease(leaseDir);"
+        "fs.writeFileSync(cachePath, '{corrupt-json');"
+        "const corruptStatus = nl.readStatus();"
+        "console.log(JSON.stringify({ legacyStatus, reclaimed, blocked, corruptStatus }));"
+    )
+    res = subprocess.run([node_bin, "-e", script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout.strip())
+    assert out["legacyStatus"]["observed_version"] == "9.0.1"
+    assert out["legacyStatus"]["stale"] is True
+    assert out["legacyStatus"]["observed_at"] == 0
+    assert out["reclaimed"] is True
+    assert out["blocked"] is False
+    assert out["corruptStatus"]["state"] == "unknown"
+
+
+def test_channel_update_resilience(tmp_path: Path, monkeypatch) -> None:
+    """M9 Resilience: Cross-runtime Python<->JS lease lock contention and clean lint --json / doctor --json stdout."""
+    from tools.lint import update_sentinel
+
+    node_bin = _require_node()
+    home_dir = tmp_path / "home_res"
+    home_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HOME", str(home_dir))
+    monkeypatch.setenv("USERPROFILE", str(home_dir))
+    monkeypatch.setattr(update_sentinel, "CACHE_FILE", str(home_dir / ".agent_memory" / "update_cache.json"))
+    monkeypatch.delenv("AGENT_QA_OFFLINE", raising=False)
+    monkeypatch.delenv("SYNAPSE_OFFLINE", raising=False)
+    monkeypatch.delenv("NO_UPDATE_NOTIFIER", raising=False)
+
+    cache_path = update_sentinel._cache_path()
+    lease_path = cache_path.with_suffix(".refresh")
+
+    # 1. Python owns .refresh -> JS scheduleRefresh must NOT spawn another worker
+    lease = update_sentinel._claim("refresh", 180)
+    assert lease is not None
+    try:
+        js_blocked_script = (
+            f"const nl = require({json.dumps(str(NATIVE_LINTER_JS))});"
+            "let count = 0;"
+            "const started = nl.scheduleRefresh(undefined, { spawn: () => { count++; return { unref() {} }; } });"
+            "console.log(JSON.stringify({ started, count }));"
+        )
+        res_blocked = subprocess.run([node_bin, "-e", js_blocked_script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+        assert res_blocked.returncode == 0, res_blocked.stderr
+        assert json.loads(res_blocked.stdout.strip()) == {"started": False, "count": 0}
+    finally:
+        update_sentinel._release(lease)
+
+    # 2. JS owns .refresh -> Python schedule_refresh must NOT spawn another worker
+    js_hold_script = (
+        f"const nl = require({json.dumps(str(NATIVE_LINTER_JS))});"
+        "const cachePath = nl.getUpdateCachePath();"
+        "const leaseDir = cachePath.replace(/\\.json$/, '.refresh');"
+        "console.log(JSON.stringify({ claimed: nl.claimLease(leaseDir, 180) }));"
+    )
+    res_hold = subprocess.run([node_bin, "-e", js_hold_script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+    assert res_hold.returncode == 0, res_hold.stderr
+    assert json.loads(res_hold.stdout.strip())["claimed"] is True
+    try:
+        assert update_sentinel.schedule_refresh(str(update_sentinel.HUB_ROOT)) is False
+    finally:
+        shutil.rmtree(lease_path, ignore_errors=True)
+
+    # 3. With available update in cache, Pythonless `lint --json` and `doctor --json` keep stdout pure JSON
+    now = time.time()
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    cache_path.write_text(
+        json.dumps(
+            {
+                "last_attempt": now,
+                "last_check_timestamp": now,
+                "latest_remote_version": "9.9.9",
+                "source": "npm",
+                "observation_ok": True,
+                "git_relation": None,
+                "git_target": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+    sample_spec = tmp_path / "sample.spec.ts"
+    sample_spec.write_text("import { test, expect } from '@playwright/test';\ntest('ok', async ({ page }) => { await expect(page).toHaveURL(/ok/); });\n", encoding="utf-8")
+
+    pyless_env = _make_pythonless_env(tmp_path)
+    pyless_env["HOME"] = str(home_dir)
+    pyless_env["USERPROFILE"] = str(home_dir)
+    lint_res = _run_native_js(["lint", str(sample_spec), "--json"], env=pyless_env)
+    assert lint_res.returncode == 0, lint_res.stderr
+    lint_json = json.loads(lint_res.stdout)
+    assert lint_json["engine"] == "native-js"
+
+    doc_res = _run_native_js(["doctor", "--json"], env=pyless_env)
+    assert doc_res.returncode == 0, doc_res.stderr
+    doc_json = json.loads(doc_res.stdout)
+    assert doc_json["release_status"]["state"] == "available"
+    assert doc_json["release_status"]["observed_version"] == "9.9.9"

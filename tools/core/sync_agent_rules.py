@@ -1166,6 +1166,26 @@ def assemble_cached_rule_payload(
     )
 
 
+def _validate_protected_stack_rules(target_rel_paths: set[str], check_only: bool) -> bool:
+    """Verifies stack-specific rules remain protected, present on disk, and free of banned waits."""
+    drift_detected = False
+    for protected in PROTECTED_STACK_RULES:
+        if protected in target_rel_paths:
+            raise RuntimeError(f"CRITICAL: Protected stack rule '{protected}' must NEVER be in TARGET_GENERATORS!")
+        full_prot_path = os.path.join(REPO_ROOT, protected)
+        if not os.path.isfile(full_prot_path):
+            raise FileNotFoundError(f"CRITICAL: Protected stack rule missing on disk: {protected}")
+        with open(full_prot_path, "r", encoding="utf-8") as pf:
+            for lno, pline in enumerate(pf, 1):
+                if not (BANNED_MDC_WAIT_RE.search(pline) and not NEGATION_HINT_RE.search(pline)):
+                    continue
+                if not check_only:
+                    raise RuntimeError(f"CRITICAL: Protected rule '{protected}:{lno}' contradicts AGENTS.md Invariant 3!")
+                print(f"[DRIFT DETECTED] {protected}:{lno} contains banned wait anti-pattern contradicting AGENTS.md.")
+                drift_detected = True
+    return drift_detected
+
+
 def sync_all(check_only=False):
     """Synchronizes AGENTS.md rules across all IDE and assistant bridge files.
 
@@ -1175,24 +1195,8 @@ def sync_all(check_only=False):
     Returns:
         0 if clean or synchronized, 1 if drift was detected in check_only mode.
     """
-    # Verify stack-specific rules remain protected, strictly untouched, and present on disk
     target_rel_paths = {rel_path for rel_path, _ in TARGET_GENERATORS}
-    for protected in PROTECTED_STACK_RULES:
-        if protected in target_rel_paths:
-            raise RuntimeError(f"CRITICAL: Protected stack rule '{protected}' must NEVER be in TARGET_GENERATORS!")
-        full_prot_path = os.path.join(REPO_ROOT, protected)
-        if not os.path.isfile(full_prot_path):
-            raise FileNotFoundError(f"CRITICAL: Protected stack rule missing on disk: {protected}")
-        with open(full_prot_path, "r", encoding="utf-8") as pf:
-            for lno, pline in enumerate(pf, 1):
-                if BANNED_MDC_WAIT_RE.search(pline) and not NEGATION_HINT_RE.search(pline):
-                    if check_only:
-                        print(f"[DRIFT DETECTED] {protected}:{lno} contains banned wait anti-pattern contradicting AGENTS.md.")
-                        drift_detected = True
-                    else:
-                        raise RuntimeError(f"CRITICAL: Protected rule '{protected}:{lno}' contradicts AGENTS.md Invariant 3!")
-
-    drift_detected = False
+    drift_detected = _validate_protected_stack_rules(target_rel_paths, check_only=bool(check_only))
     for rel_path, gen_fn in TARGET_GENERATORS:
         full_path = os.path.join(REPO_ROOT, rel_path)
         content = gen_fn().strip() + "\n"
@@ -1220,29 +1224,35 @@ def sync_all(check_only=False):
 
     if not check_only:
         sync_slash_workflows(repo_root=REPO_ROOT, check_only=False)
+        from tools.core.agent_hooks import sync_claude_hooks
+
+        sync_claude_hooks(repo_root=REPO_ROOT, check_only=False)
         sync_project_state(REPO_ROOT)
+        print("✨ All AI bridge files successfully synchronized from AGENTS.md.")
+        return 0
 
-    if check_only:
-        if os.path.isfile(os.path.join(REPO_ROOT, ".agent", "skills", "review", "SKILL.md")):
-            if sync_slash_workflows(repo_root=REPO_ROOT, check_only=True):
-                drift_detected = True
-        agents_path = os.path.join(REPO_ROOT, "AGENTS.md")
-        from tools.lint.lint_cache_prefix import run_prefix_lint
+    if os.path.isfile(os.path.join(REPO_ROOT, ".agent", "skills", "review", "SKILL.md")):
+        if sync_slash_workflows(repo_root=REPO_ROOT, check_only=True):
+            drift_detected = True
+        from tools.core.agent_hooks import sync_claude_hooks
 
-        prefix_ok, prefix_issues = run_prefix_lint(agents_path)
-        if not prefix_ok:
-            for issue in prefix_issues:
-                print(f"[PREFIX LINT FAIL] AGENTS.md: {issue}")
+        if sync_claude_hooks(repo_root=REPO_ROOT, check_only=True):
+            print("[DRIFT DETECTED] .claude/settings.json hooks are missing or out of sync.")
             drift_detected = True
 
-        if drift_detected:
-            print("\n❌ Rule drift or prefix budget violation detected. Run 'python3 tools/core/sync_agent_rules.py' to synchronize.")
-            return 1
-        else:
-            print("✅ All AI bridge files are 100% in sync with AGENTS.md.")
-            return 0
+    agents_path = os.path.join(REPO_ROOT, "AGENTS.md")
+    from tools.lint.lint_cache_prefix import run_prefix_lint
 
-    print("✨ All AI bridge files successfully synchronized from AGENTS.md.")
+    prefix_ok, prefix_issues = run_prefix_lint(agents_path)
+    if not prefix_ok:
+        for issue in prefix_issues:
+            print(f"[PREFIX LINT FAIL] AGENTS.md: {issue}")
+        drift_detected = True
+
+    if drift_detected:
+        print("\n❌ Rule drift or prefix budget violation detected. Run 'python3 tools/core/sync_agent_rules.py' to synchronize.")
+        return 1
+    print("✅ All AI bridge files are 100% in sync with AGENTS.md.")
     return 0
 
 

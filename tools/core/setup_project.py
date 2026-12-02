@@ -41,6 +41,10 @@ import hashlib
 import json
 import shutil
 import argparse
+import shlex
+import subprocess
+import tempfile
+from tools.core.file_lock import FileLock
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional
@@ -335,17 +339,27 @@ echo "[AI-GUARD - READY] Pushing to remote...\\n"
 # --- End Synapse-Hub Quality Gate ---"""
 
 
+def _git_hooks_dir(target_dir):
+    root = Path(target_dir).resolve()
+    if not (root / ".git").exists():
+        return None
+    result = subprocess.run(["git", "-C", str(root), "rev-parse", "--git-path", "hooks"],
+                            capture_output=True, text=True, timeout=5)
+    if result.returncode == 0:
+        return str((root / result.stdout.strip()).resolve())
+    return str(root / ".git/hooks") if (root / ".git").is_dir() else None
+
+
 def install_git_pre_push_hook(target_dir):
     """
     Installs, appends, or upgrades an automated pre-push hook into target project's .git repository.
     Safely backs up any existing pre-push hook (e.g. Husky, Lefthook) to prevent side-effects.
     """
-    git_dir = os.path.join(target_dir, ".git")
-    if not os.path.isdir(git_dir):
+    hooks_dir = _git_hooks_dir(target_dir)
+    if not hooks_dir:
         print("  [SKIP] Not a Git repository root (.git folder not found). Skipped Git Hook installation.")
         return False
 
-    hooks_dir = os.path.join(git_dir, "hooks")
     os.makedirs(hooks_dir, exist_ok=True)
     hook_file = os.path.join(hooks_dir, "pre-push")
 
@@ -405,18 +419,11 @@ def ensure_gitignore_protection(target_dir):
 
 def _build_post_merge_hook_snippet() -> str:
     return """# --- Synapse-Hub Post-Merge First-Pull Sentinel ---
-# Security & portability invariant: Never embed machine-specific absolute paths
-if [ -f "./tools/contrib/welcome_page.py" ]; then
-    python3 "./tools/contrib/welcome_page.py" --first-run 2>/dev/null || python "./tools/contrib/welcome_page.py" --first-run 2>/dev/null || true
-elif command -v synapse-hub >/dev/null 2>&1; then
-    synapse-hub welcome --first-run 2>/dev/null || true
-elif command -v synapse >/dev/null 2>&1; then
-    synapse welcome --first-run 2>/dev/null || true
-elif command -v agent-qa >/dev/null 2>&1; then
-    agent-qa welcome --first-run 2>/dev/null || true
-fi
-if [ -f "./.agents/skills/.synapse-managed.json" ]; then
-    python3 -c "from tools.core import setup_project; setup_project.auto_sync_codex_skills_if_stale('.')" 2>/dev/null || true
+# The owner is bound by local setup and read from this checkout's private Git config.
+hub_setup=$(git config --local --get synapse.setupScript) || exit 0
+hub_python=$(git config --local --get synapse.python) || exit 0
+if [ -f "$hub_setup" ] && [ -x "$hub_python" ]; then
+    "$hub_python" -I "$hub_setup" --refresh-assets .
 fi
 # --- End Synapse-Hub Post-Merge ---"""
 
@@ -427,14 +434,16 @@ def install_git_post_merge_hook(target_dir):
     When a developer pulls code via 'git pull', this triggers first-run welcome once and
     silently refreshes stale managed Codex skills if available.
     """
-    git_dir = os.path.join(target_dir, ".git")
-    if not os.path.isdir(git_dir):
+    hooks_dir = _git_hooks_dir(target_dir)
+    if not hooks_dir:
         return False
 
-    hooks_dir = os.path.join(git_dir, "hooks")
     os.makedirs(hooks_dir, exist_ok=True)
     hook_file = os.path.join(hooks_dir, "post-merge")
 
+    if subprocess.run(["git", "-C", target_dir, "rev-parse", "--git-dir"], capture_output=True).returncode == 0:
+        for key, val in (("synapse.setupScript", os.path.abspath(__file__)), ("synapse.python", sys.executable)):
+            subprocess.run(["git", "-C", target_dir, "config", "--local", key, val], check=True)
     hook_snippet = _build_post_merge_hook_snippet()
     try:
         status = _upsert_git_hook_block(
@@ -451,101 +460,62 @@ def install_git_post_merge_hook(target_dir):
         return False
 
 
-def inject_antigravity_global_plugin():
-    """
-    Automatically injects Synapse-Hub into Antigravity's Global Plugin Directory
-    (~/.gemini/config/plugins/synapse-hub).
-    Ensures that running `npx @teevee98/synapse-hub setup` activates the 57 skills and 9 subagents
-    globally across ALL projects in Google Antigravity.
-    """
+def register_session_hook(settings: Path, host: str):
+    """Install the opted-in native handler while retaining unrelated host settings."""
+    script = Path(HUB_ROOT).resolve() / "ai-agents/hooks/session_start.py"
+    argv = [sys.executable, "-I", str(script), "--host", host]
+    command = subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+    handler = {"type": "command", "command": command, "timeout": 10}
+    with FileLock(str(settings), timeout=2):
+        data = _read_manifest(settings)
+        if host == "claude":
+            sessions = data.setdefault("hooks", {}).setdefault("SessionStart", [])
+            entry = {"hooks": [handler]}
+        elif host == "antigravity":
+            group = data.setdefault("synapse-auto-updater", {"enabled": True})
+            sessions = group.setdefault("SessionStart", [])
+            entry = handler
+        else:
+            raise ValueError(f"Unknown hook host: {host}")
+        if not isinstance(sessions, list):
+            raise ValueError(f"Invalid SessionStart registration: {settings}")
+        if entry not in sessions:
+            sessions.append(entry)
+            _save_manifest(settings, data)
+
+
+def inject_antigravity_global_plugin(session_hook=False):
+    root = Path(HUB_ROOT).resolve()
+    dest = Path(os.path.expanduser("~/.gemini/config/plugins/synapse-hub"))
+    if dest == root or dest.is_symlink() or (dest / ".git").exists():
+        return False
     try:
-        plugins_dir = os.path.expanduser("~/.gemini/config/plugins")
-        target_plugin_dir = os.path.join(plugins_dir, "synapse-hub")
-        os.makedirs(target_plugin_dir, exist_ok=True)
-
-        # 1. plugin.json
-        src_plugin_json = os.path.join(HUB_ROOT, "plugin.json")
-        dst_plugin_json = os.path.join(target_plugin_dir, "plugin.json")
-        if os.path.exists(src_plugin_json):
-            if not os.path.exists(dst_plugin_json) or not os.path.samefile(src_plugin_json, dst_plugin_json):
-                shutil.copy2(src_plugin_json, dst_plugin_json)
-
-        # 2. README.md
-        src_readme = os.path.join(HUB_ROOT, "README.md")
-        dst_readme = os.path.join(target_plugin_dir, "README.md")
-        if os.path.exists(src_readme):
-            if not os.path.exists(dst_readme) or not os.path.samefile(src_readme, dst_readme):
-                shutil.copy2(src_readme, dst_readme)
-
-        # 3. LICENSE & NOTICE (MIT License Provenance & Author Attribution)
-        for meta_file in ("LICENSE", "NOTICE"):
-            src_meta = os.path.join(HUB_ROOT, meta_file)
-            dst_meta = os.path.join(target_plugin_dir, meta_file)
-            if os.path.exists(src_meta):
-                if not os.path.exists(dst_meta) or not os.path.samefile(src_meta, dst_meta):
-                    shutil.copy2(src_meta, dst_meta)
-
-        # Helper to sync directory (junction or copy)
-        def sync_dir(src, dst):
-            if not os.path.exists(src):
-                return
-            if os.path.exists(dst) and os.path.samefile(src, dst):
-                return
-            if os.path.islink(dst):
-                try:
-                    os.unlink(dst)
-                except OSError as err:
-                    import logging
-                    logging.getLogger("setup_project").debug("Unlink failed: %s", err)
-            if sys.platform == "win32":
-                try:
-                    import _winapi
-                    if not os.path.exists(dst):
-                        _winapi.CreateJunction(src, dst)
-                        return
-                except (OSError, ImportError, AttributeError) as err:
-                    import logging
-                    logging.getLogger("setup_project").debug("Windows junction failed, falling back to copytree: %s", err)
-            shutil.copytree(src, dst, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.tmp"))
-
-        skills_src = os.path.join(HUB_ROOT, "skills")
-        if not os.path.isdir(skills_src):
-            skills_src = os.path.join(HUB_ROOT, ".agents", "skills")
-        sync_dir(skills_src, os.path.join(target_plugin_dir, "skills"))
-
-        agents_src = os.path.join(HUB_ROOT, "ai-agents")
-        if not os.path.isdir(agents_src):
-            agents_src = os.path.join(HUB_ROOT, ".agents", "agents")
-        if os.path.isdir(agents_src):
-            sync_dir(agents_src, os.path.join(target_plugin_dir, "ai-agents"))
-
-        commands_src = os.path.join(HUB_ROOT, "commands")
-        if os.path.isdir(commands_src):
-            sync_dir(commands_src, os.path.join(target_plugin_dir, "commands"))
-
-        src_agents_manifest = os.path.join(HUB_ROOT, "agents_manifest.json")
-        dst_agents_manifest = os.path.join(target_plugin_dir, "agents_manifest.json")
-        if os.path.exists(src_agents_manifest):
-            if not os.path.exists(dst_agents_manifest) or not os.path.samefile(src_agents_manifest, dst_agents_manifest):
-                shutil.copy2(src_agents_manifest, dst_agents_manifest)
-
-        sync_dir(os.path.join(HUB_ROOT, "tools"), os.path.join(target_plugin_dir, "tools"))
-
-        # 3. Client-Safe Rules (avoid leaking Hub-only tools/ into external workspaces)
-        dst_rules = os.path.join(target_plugin_dir, "rules")
-        os.makedirs(dst_rules, exist_ok=True)
-        src_client_rules = os.path.join(HUB_ROOT, "templates", "ai_bridges", "CLAUDE.md")
-        if not os.path.exists(src_client_rules):
-            src_client_rules = os.path.join(HUB_ROOT, "AGENTS.md")
-        dst_agents_md = os.path.join(dst_rules, "AGENTS.md")
-        if os.path.exists(src_client_rules):
-            if not os.path.exists(dst_agents_md) or not os.path.samefile(src_client_rules, dst_agents_md):
-                shutil.copy2(src_client_rules, dst_agents_md)
-
-        print(f"  {GREEN}[OK] Injected Antigravity Global Plugin:{RESET} {target_plugin_dir}")
-        return True
-    except Exception as e:
-        print(f"  ⚠️ Antigravity Global Plugin notice: {e}")
+        with FileLock(str(dest / ".synapse-install"), timeout=2):
+            owned = _OwnedAssets(dest, ".synapse-owner.json")
+            if owned.data.get("owner", str(root)) != str(root):
+                return False
+            files = {key: root / key for key in ("plugin.json", "LICENSE", "NOTICE", "README.md", "agents_manifest.json")}
+            if not files["plugin.json"].is_file():
+                raise ValueError("Installed distribution is missing plugin.json")
+            for name in ("skills", "ai-agents", "commands", "tools"):
+                source = root / name
+                if name == "skills" and not source.is_dir():
+                    source = root / ".agents/skills"
+                for path in _iter_skill_package_files(str(source)):
+                    files[(Path(name) / path.relative_to(source)).as_posix()] = path
+            rules = root / "templates/ai_bridges/CLAUDE.md"
+            files["rules/AGENTS.md"] = rules if rules.exists() else root / "AGENTS.md"
+            desired = {name for name, path in files.items() if path.is_file()}
+            for name in sorted(set(owned.baselines) | desired):
+                owned.apply(name, files[name].read_bytes() if name in desired else None)
+            owned.save(owner=str(root), version=json.loads(files["plugin.json"].read_bytes())["version"])
+            if session_hook:
+                register_session_hook(dest / "hooks.json", "antigravity")
+            if owned.conflicts:
+                print(f"Preserved customized plugin assets: {', '.join(owned.conflicts)}", file=sys.stderr)
+            return not owned.conflicts
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        print(f"Antigravity plugin installation failed: {exc}", file=sys.stderr)
         return False
 
 
@@ -556,6 +526,8 @@ class CodexSkillDeployResultDTO:
     skipped_existing: list
     target_dir: str
     pruned_skills: list = field(default_factory=list)
+    changed: list = field(default_factory=list)
+    conflicts: list = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -567,6 +539,8 @@ class ClientAssetRefreshResultDTO:
     updated_workflows: List[str] = field(default_factory=list)
     hooks_updated: bool = False
     hub_version: str = ""
+    changed: list = field(default_factory=list)
+    conflicts: list = field(default_factory=list)
 
 
 def _normalize_skill_frontmatter(raw_text: str) -> str:
@@ -588,28 +562,90 @@ def _normalize_skill_frontmatter(raw_text: str) -> str:
     return raw_text
 
 
-def _copy_skill_package(src_dir: str, dst_dir: str) -> None:
-    """Copies a single skill directory while normalizing SKILL.md frontmatter."""
-    os.makedirs(dst_dir, exist_ok=True)
-    for entry in os.listdir(src_dir):
-        if entry in ("__pycache__", ".DS_Store") or entry.endswith((".pyc", ".tmp")):
-            continue
-        src_entry = os.path.join(src_dir, entry)
-        dst_entry = os.path.join(dst_dir, entry)
-        if os.path.isdir(src_entry):
-            shutil.copytree(
-                src_entry,
-                dst_entry,
-                dirs_exist_ok=True,
-                ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.tmp"),
-            )
-        elif entry == "SKILL.md":
-            with open(src_entry, "r", encoding="utf-8", errors="replace") as rf:
-                normalized = _normalize_skill_frontmatter(rf.read())
-            with open(dst_entry, "w", encoding="utf-8", newline="\n") as wf:
-                wf.write(normalized)
+@dataclass(frozen=True)
+class AssetSyncResult:
+    changed: tuple[str, ...] = ()
+    conflicts: tuple[str, ...] = ()
+    failures: tuple[str, ...] = ()
+
+
+def _read_manifest(path):
+    if path.is_symlink():
+        raise ValueError(f"Refusing linked manifest: {path}")
+    if not path.exists():
+        return {}
+    value = json.loads(path.read_bytes())
+    if not isinstance(value, dict):
+        raise ValueError(f"Invalid manifest: {path}")
+    return value
+
+
+def _replace_bytes(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+        staged = Path(stream.name)
+        try:
+            stream.write(data)
+            stream.flush()
+            if os.name != "nt" and path.exists():
+                os.fchmod(stream.fileno(), path.stat().st_mode & 0o777)
+        except BaseException:
+            staged.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(staged, path)
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def _save_manifest(path, value):
+    data = (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+    if not path.exists() or path.read_bytes() != data:
+        _replace_bytes(path, data)
+
+
+class _OwnedAssets:
+    """Apply changes only to bytes matching their last installed digest."""
+
+    def __init__(self, root, manifest):
+        self.root = Path(root).resolve()
+        self.manifest = self.root / manifest
+        self.data = _read_manifest(self.manifest)
+        self.baselines = self.data.setdefault("baselines", {})
+        if not isinstance(self.baselines, dict):
+            raise ValueError(f"Invalid asset baselines: {self.manifest}")
+        self.changed = []
+        self.conflicts = []
+
+    def apply(self, key, desired):
+        path = self.root / key
+        if path.resolve() != path or not path.is_relative_to(self.root) or path == self.root:
+            self.conflicts.append(key)
+            return
+        if path.exists() and not path.is_file():
+            self.conflicts.append(key)
+            return
+        current = path.read_bytes() if path.exists() else None
+        if current != desired:
+            previous = self.baselines.get(key)
+            if current is not None and hashlib.sha256(current).hexdigest() != previous:
+                self.conflicts.append(key)
+                return
+            if desired is None:
+                path.unlink()
+            else:
+                _replace_bytes(path, desired)
+            self.changed.append(key)
+        if desired is None:
+            self.baselines.pop(key, None)
         else:
-            shutil.copy2(src_entry, dst_entry)
+            self.baselines[key] = hashlib.sha256(desired).hexdigest()
+
+    def save(self, **metadata):
+        self.data.update(metadata)
+        _save_manifest(self.manifest, self.data)
+
+
 
 
 def _iter_codex_skill_sources() -> list:
@@ -667,74 +703,49 @@ def compute_codex_skills_digest(skill_sources: list = None) -> str:
 
 
 def install_codex_skills(target_dir: str, profile: str = "auto") -> CodexSkillDeployResultDTO:
-    """Deploys Synapse Hub SKILL.md packages into target_dir/.agents/skills/ without overwriting user skills."""
-    resolved_target = os.path.abspath(target_dir)
-    if resolved_target.lower() == HUB_ROOT.lower():
+    root = Path(target_dir).resolve()
+    if root == Path(HUB_ROOT).resolve():
         raise ValueError("Refusing to deploy Codex skills into Synapse-Hub root itself.")
-
-    dest_skills_root = os.path.join(resolved_target, ".agents", "skills")
-    os.makedirs(dest_skills_root, exist_ok=True)
-    manifest_file = os.path.join(dest_skills_root, ".synapse-managed.json")
-
-    previously_managed = set()
-    if os.path.isfile(manifest_file):
-        try:
-            with open(manifest_file, "r", encoding="utf-8") as mf:
-                previously_managed = set(json.load(mf).get("skills", []))
-        except (OSError, json.JSONDecodeError, TypeError):
-            previously_managed = set()
-
-    candidate_dirs = _iter_codex_skill_sources()
-    current_hub_ids = {sid for sid, _ in candidate_dirs}
-
-    installed_skills = []
-    skipped_existing = []
-    pruned_skills = []
-
-    for orphan_id in sorted(previously_managed - current_hub_ids):
-        orphan_path = os.path.abspath(os.path.join(dest_skills_root, os.path.basename(orphan_id)))
-        if orphan_path.startswith(os.path.abspath(dest_skills_root) + os.sep) and os.path.isdir(orphan_path):
-            shutil.rmtree(orphan_path)
-            pruned_skills.append(orphan_id)
-
-    if os.path.isdir(dest_skills_root):
-        for existing_name in sorted(os.listdir(dest_skills_root)):
-            if existing_name.startswith("."):
-                continue
-            existing_path = os.path.join(dest_skills_root, existing_name)
-            if os.path.isdir(existing_path) and existing_name not in previously_managed:
-                if existing_name not in current_hub_ids:
-                    skipped_existing.append(existing_name)
-
-    for skill_id, src_path in candidate_dirs:
-        dst_path = os.path.join(dest_skills_root, skill_id)
-        if os.path.exists(dst_path) and skill_id not in previously_managed:
-            skipped_existing.append(skill_id)
+    dest = root / ".agents/skills"
+    if dest.resolve() != dest:
+        raise ValueError(f"Refusing linked skills directory: {dest}")
+    owned = _OwnedAssets(dest, ".synapse-managed.json")
+    sources = _iter_codex_skill_sources()
+    prior = set(owned.data.get("skills", []))
+    installed, skipped, pruned, desired = [], [], [], set()
+    for skill_id, source in sources:
+        target = dest / skill_id
+        if target.exists() and skill_id not in prior:
+            skipped.append(skill_id)
             continue
-        _copy_skill_package(src_path, dst_path)
-        installed_skills.append(skill_id)
-
-    managed_all = sorted((previously_managed - set(pruned_skills)) | set(installed_skills))
-    skills_digest = compute_codex_skills_digest()
-    with open(manifest_file, "w", encoding="utf-8", newline="\n") as mf:
-        json.dump(
-            {
-                "managed_by": "synapse-hub",
-                "profile": profile,
-                "skills_digest": skills_digest,
-                "skills": managed_all,
-            },
-            mf,
-            indent=2,
-        )
-        mf.write("\n")
-
-    return CodexSkillDeployResultDTO(
-        installed_skills=installed_skills,
-        skipped_existing=sorted(set(skipped_existing)),
-        target_dir=dest_skills_root,
-        pruned_skills=pruned_skills,
-    )
+        for file in _iter_skill_package_files(source):
+            key = (Path(skill_id) / file.relative_to(source)).as_posix()
+            data = file.read_bytes()
+            if file == Path(source) / "SKILL.md":
+                data = _normalize_skill_frontmatter(file.read_text(encoding="utf-8")).encode()
+            owned.apply(key, data)
+            desired.add(key)
+        installed.append(skill_id)
+    for obsolete in sorted(set(owned.baselines) - desired):
+        owned.apply(obsolete, None)
+    for orphan in sorted(prior - set(installed)):
+        directory = dest / orphan
+        if directory.parent != dest or directory.resolve() != directory:
+            continue
+        if directory.is_dir():
+            for sub in sorted(directory.rglob("*"), reverse=True):
+                if sub.is_dir() and not sub.is_symlink() and not any(sub.iterdir()):
+                    sub.rmdir()
+            if not any(directory.iterdir()):
+                directory.rmdir()
+        if not directory.exists():
+            pruned.append(orphan)
+    if dest.is_dir():
+        skipped.extend(p.name for p in dest.iterdir() if p.is_dir() and p.name not in installed)
+    owned.save(managed_by="synapse-hub", profile=profile, skills_digest=compute_codex_skills_digest(sources),
+               skills=sorted((prior | set(installed)) - set(pruned)), hub_version=_resolve_hub_pkg_version())
+    return CodexSkillDeployResultDTO(installed, sorted(set(skipped)), str(dest), pruned,
+                                    owned.changed, owned.conflicts)
 
 
 def auto_sync_codex_skills_if_stale(target_dir: str = None) -> dict:
@@ -742,7 +753,7 @@ def auto_sync_codex_skills_if_stale(target_dir: str = None) -> dict:
     if os.environ.get("SYNAPSE_AUTO_SYNC_SKILLS", "1").strip().lower() in ("0", "false", "no", "off"):
         return {"synced": False, "reason": "disabled_by_env"}
 
-    resolved_target = os.path.abspath(target_dir or os.getcwd())
+    resolved_target = os.path.realpath(target_dir or os.getcwd())
     if resolved_target.lower() == HUB_ROOT.lower():
         return {"synced": False, "reason": "hub_root_skipped"}
 
@@ -752,6 +763,7 @@ def auto_sync_codex_skills_if_stale(target_dir: str = None) -> dict:
         return {"synced": False, "reason": "not_managed"}
 
     current_digest = compute_codex_skills_digest()
+    manifest_data = {}
     manifest_profile = "auto"
     manifest_digest = None
     try:
@@ -761,8 +773,11 @@ def auto_sync_codex_skills_if_stale(target_dir: str = None) -> dict:
             manifest_profile = str(manifest_data.get("profile") or "auto")
             manifest_digest = manifest_data.get("skills_digest")
     except (OSError, json.JSONDecodeError, TypeError):
-        manifest_digest = None
+        return {"synced": False, "reason": "invalid_manifest"}
 
+    if isinstance(manifest_data, dict):
+        if _is_newer_version(manifest_data.get("hub_version") or "0.0.0", _resolve_hub_pkg_version()):
+            return {"synced": False, "reason": "team_version_newer"}
     if manifest_digest == current_digest:
         return {"synced": False, "reason": "up_to_date", "digest": current_digest}
 
@@ -812,6 +827,7 @@ def _deploy_or_append_bridge(
     block_start: str = _MD_BRIDGE_START,
     block_end: str = _MD_BRIDGE_END,
     label_refreshed: Optional[str] = None,
+    owned=None,
 ) -> None:
     """Copies a bridge file if missing, appends a delimited block, or refreshes an existing delimited block."""
     if not os.path.exists(src_path):
@@ -819,6 +835,17 @@ def _deploy_or_append_bridge(
     dst_parent = os.path.dirname(dst_path)
     if dst_parent:
         os.makedirs(dst_parent, exist_ok=True)
+    if owned is not None:
+        dest = Path(dst_path)
+        key = dest.relative_to(owned.root).as_posix()
+        if dest.resolve() != dest:
+            owned.conflicts.append(key)
+            return
+        if not dest.exists() or key in owned.baselines or dest.read_bytes() == Path(src_path).read_bytes():
+            owned.apply(key, Path(src_path).read_bytes())
+            if key in owned.changed:
+                deployed.append(label_refreshed or label_created)
+            return
     if not os.path.exists(dst_path):
         shutil.copy2(src_path, dst_path)
         deployed.append(label_created)
@@ -850,6 +877,8 @@ def _deploy_or_append_bridge(
         return
 
     if marker in existing_content:
+        if owned is not None:
+            owned.conflicts.append(key)
         return
 
     needed_nls = separator.count("\n")
@@ -869,47 +898,18 @@ def _deploy_or_append_bridge(
 
 
 def _deploy_managed_workflow_dir(src_dir: str, dst_dir: str) -> list[str]:
-    """Idempotently deploys and prunes managed workflow markdown files while preserving custom user files."""
     if not os.path.isdir(src_dir):
         return []
-    os.makedirs(dst_dir, exist_ok=True)
-    manifest_file = os.path.join(dst_dir, ".synapse-managed.json")
-    previously_managed: set[str] = set()
-    if os.path.isfile(manifest_file):
-        try:
-            with open(manifest_file, "r", encoding="utf-8") as mf:
-                previously_managed = set(json.load(mf).get("files", []))
-        except (OSError, json.JSONDecodeError, TypeError):
-            previously_managed = set()
-
-    current_files = {
-        fname for fname in os.listdir(src_dir)
-        if fname.endswith(".md") and os.path.isfile(os.path.join(src_dir, fname))
-    }
-    pruned: set[str] = set()
-    resolved_dst_dir = os.path.abspath(dst_dir)
-    for orphan in sorted(previously_managed - current_files):
-        if not isinstance(orphan, str) or not orphan.strip():
-            continue
-        orphan_path = os.path.abspath(os.path.join(resolved_dst_dir, os.path.basename(orphan)))
-        if orphan_path.startswith(resolved_dst_dir + os.sep) and os.path.isfile(orphan_path):
-            os.remove(orphan_path)
-            pruned.add(orphan)
-
-    installed: list[str] = []
-    for fname in sorted(current_files):
-        src_file = os.path.join(src_dir, fname)
-        dst_file = os.path.join(dst_dir, fname)
-        if os.path.exists(dst_file) and fname not in previously_managed:
-            continue
-        shutil.copy2(src_file, dst_file)
-        installed.append(fname)
-
-    managed_all = sorted((previously_managed - pruned) | set(installed))
-    with open(manifest_file, "w", encoding="utf-8", newline="\n") as mf:
-        json.dump({"managed_by": "synapse-hub", "files": managed_all}, mf, indent=2)
-        mf.write("\n")
-    return installed
+    dest = Path(dst_dir)
+    dest = dest.parents[1].resolve() / dest.parent.name / dest.name
+    if dest.resolve() != dest:
+        raise ValueError(f"Refusing linked workflow directory: {dest}")
+    owned = _OwnedAssets(dest, ".synapse-managed.json")
+    current = {f.name: f.read_bytes() for f in Path(src_dir).glob("*.md") if f.is_file()}
+    for key in sorted(set(owned.baselines) | current.keys()):
+        owned.apply(key, current.get(key))
+    owned.save(managed_by="synapse-hub", files=sorted(owned.baselines), conflicts=owned.conflicts)
+    return owned.changed
 
 
 def _cleanup_managed_workflow_dir(target_repo: str, rel_dir: str, label: str, dry_run: bool = False) -> int:
@@ -1045,10 +1045,12 @@ def install_universal_ai_bridges(target_dir, ide="all"):
       - 'claude': deploys only CLAUDE.md
       - 'copilot': deploys only .github/copilot-instructions.md
     """
+    target_dir = os.path.realpath(target_dir)
     bridges_dir = os.path.join(TEMPLATES_DIR, "ai_bridges")
     if not os.path.exists(bridges_dir):
         return False
 
+    owned = _OwnedAssets(target_dir, ".synapse-assets.json")
     deployed = []
     ide_choice = (ide or "all").lower().strip()
     install_all = ide_choice in ("all", "auto")
@@ -1059,14 +1061,14 @@ def install_universal_ai_bridges(target_dir, ide="all"):
         src_cursor = os.path.join(bridges_dir, "cursor_synapse_qa.mdc")
         if os.path.exists(src_cursor):
             os.makedirs(cursor_dir, exist_ok=True)
-            shutil.copy2(src_cursor, os.path.join(cursor_dir, "synapse-qa.mdc"))
+            owned.apply(".cursor/rules/synapse-qa.mdc", Path(src_cursor).read_bytes())
             deployed.append("Cursor (.cursor/rules/synapse-qa.mdc)")
 
     # 1b. Cursor Legacy (.cursorrules)
     if ide_choice == "cursor-legacy":
         src_cr = os.path.join(HUB_ROOT, ".cursorrules")
         if os.path.exists(src_cr):
-            shutil.copy2(src_cr, os.path.join(target_dir, ".cursorrules"))
+            owned.apply(".cursorrules", Path(src_cr).read_bytes())
             deployed.append("Cursor Legacy (.cursorrules)")
 
     # 2. Claude Code (CLAUDE.md + .claude/commands/*.md)
@@ -1077,7 +1079,7 @@ def install_universal_ai_bridges(target_dir, ide="all"):
             marker="Synapse-Hub",
             label_created="Claude Code (CLAUDE.md)",
             label_appended="Claude Code (appended to CLAUDE.md)",
-            deployed=deployed,
+            deployed=deployed, owned=owned,
         )
         claude_cmds = _deploy_managed_workflow_dir(
             os.path.join(HUB_ROOT, ".claude", "commands"),
@@ -1094,7 +1096,7 @@ def install_universal_ai_bridges(target_dir, ide="all"):
             marker="Synapse-Hub",
             label_created="GitHub Copilot (.github/copilot-instructions.md)",
             label_appended="GitHub Copilot (appended to copilot-instructions.md)",
-            deployed=deployed,
+            deployed=deployed, owned=owned,
         )
 
     # 4. Windsurf (.windsurfrules + .windsurf/workflows/*.md)
@@ -1105,7 +1107,7 @@ def install_universal_ai_bridges(target_dir, ide="all"):
             marker="Synapse-Hub",
             label_created="Windsurf (.windsurfrules)",
             label_appended="Windsurf (appended to .windsurfrules)",
-            deployed=deployed,
+            deployed=deployed, owned=owned,
             block_start=_HASH_BRIDGE_START,
             block_end=_HASH_BRIDGE_END,
         )
@@ -1124,7 +1126,7 @@ def install_universal_ai_bridges(target_dir, ide="all"):
             marker="Synapse-Hub",
             label_created="Codex (AGENTS.md)",
             label_appended="Codex (appended to AGENTS.md)",
-            deployed=deployed,
+            deployed=deployed, owned=owned,
         )
         _deploy_or_append_bridge(
             src_path=os.path.join(bridges_dir, "codex_config.toml"),
@@ -1132,12 +1134,13 @@ def install_universal_ai_bridges(target_dir, ide="all"):
             marker="[mcp_servers.synapse-hub]",
             label_created="Codex (.codex/config.toml)",
             label_appended="Codex (appended MCP to .codex/config.toml)",
-            deployed=deployed,
+            deployed=deployed, owned=owned,
             separator="\n",
             block_start=_HASH_BRIDGE_START,
             block_end=_HASH_BRIDGE_END,
         )
 
+    owned.save(ide=ide_choice, conflicts=owned.conflicts)
     if deployed:
         print(f"  {GREEN}[OK] Deployed Universal AI Bridges ({ide_choice}):{RESET} {', '.join(deployed)}")
     return True
@@ -1163,6 +1166,21 @@ def _refresh_codex_skills_for_target(resolved_target: str) -> List[str]:
         return []
 
 
+def _semver_sort_key(ver_str: str):
+    """Returns a prerelease-aware semver comparison tuple without cyclic imports."""
+    clean = str(ver_str or "").strip().lstrip("v")
+    core, sep, pre = clean.partition("-")
+    pre = pre.partition("+")[0] if sep else ""
+    parts = [int(m.group(0)) if (m := re.match(r"^\d+", p.strip())) else 0 for p in core.split(".")[:3]]
+    while len(parts) < 3:
+        parts.append(0)
+    return (parts[0], parts[1], parts[2], 0 if pre else 1, pre)
+
+
+def _is_newer_version(remote_ver: str, local_ver: str) -> bool:
+    return _semver_sort_key(remote_ver) > _semver_sort_key(local_ver)
+
+
 def _resolve_hub_pkg_version(hub_version: str = "") -> str:
     if hub_version:
         return hub_version
@@ -1180,7 +1198,10 @@ def _resolve_hub_pkg_version(hub_version: str = "") -> str:
 def _refresh_git_hooks_for_target(resolved_target: str, hub_version: str = "") -> bool:
     """Upgrades existing Synapse-Hub pre-push and post-merge hook blocks in place."""
     hooks_updated = False
-    pre_push_file = os.path.join(resolved_target, ".git", "hooks", "pre-push")
+    hooks_dir = _git_hooks_dir(resolved_target)
+    if not hooks_dir:
+        return False
+    pre_push_file = os.path.join(hooks_dir, "pre-push")
     if os.path.isfile(pre_push_file):
         pkg_ver = _resolve_hub_pkg_version(hub_version)
         st = _upsert_git_hook_block(
@@ -1193,7 +1214,7 @@ def _refresh_git_hooks_for_target(resolved_target: str, hub_version: str = "") -
         if st == "updated":
             hooks_updated = True
 
-    post_merge_file = os.path.join(resolved_target, ".git", "hooks", "post-merge")
+    post_merge_file = os.path.join(hooks_dir, "post-merge")
     if os.path.isfile(post_merge_file):
         st_pm = _upsert_git_hook_block(
             hook_file=post_merge_file,
@@ -1207,11 +1228,11 @@ def _refresh_git_hooks_for_target(resolved_target: str, hub_version: str = "") -
     return hooks_updated
 
 
-def refresh_installed_assets(target_dir: str, hub_version: str = "") -> ClientAssetRefreshResultDTO:
+def _refresh_assets(target_dir: str, hub_version: str = "") -> ClientAssetRefreshResultDTO:
     """Upgrades Synapse-managed bridge blocks, workflows, git hooks, and Codex skills in target_dir
     while strictly preserving user-authored content outside Synapse-Hub delimiters.
     """
-    resolved_target = os.path.abspath(target_dir or os.getcwd())
+    resolved_target = os.path.realpath(target_dir or os.getcwd())
     if not os.path.isdir(resolved_target) or resolved_target.lower() == HUB_ROOT.lower():
         return ClientAssetRefreshResultDTO(target_dir=resolved_target, hub_version=hub_version)
 
@@ -1219,12 +1240,14 @@ def refresh_installed_assets(target_dir: str, hub_version: str = "") -> ClientAs
     refreshed_bridges: List[str] = []
     updated_workflows: List[str] = []
 
+    owned = _OwnedAssets(resolved_target, ".synapse-assets.json")
     cursor_rule = os.path.join(resolved_target, ".cursor", "rules", "synapse-qa.mdc")
     src_cursor = os.path.join(bridges_dir, "cursor_synapse_qa.mdc")
     if os.path.isfile(cursor_rule) and os.path.isfile(src_cursor):
         with open(cursor_rule, "rb") as cur_fh, open(src_cursor, "rb") as src_fh:
             if cur_fh.read() != src_fh.read():
-                shutil.copy2(src_cursor, cursor_rule)
+                owned.apply(".cursor/rules/synapse-qa.mdc", Path(src_cursor).read_bytes())
+            if ".cursor/rules/synapse-qa.mdc" in owned.changed:
                 refreshed_bridges.append("Cursor (refreshed .cursor/rules/synapse-qa.mdc)")
 
     bridge_targets = (
@@ -1291,7 +1314,7 @@ def refresh_installed_assets(target_dir: str, hub_version: str = "") -> ClientAs
                 separator=sep,
                 block_start=b_start,
                 block_end=b_end,
-                label_refreshed=lbl_refreshed,
+                label_refreshed=lbl_refreshed, owned=owned,
             )
 
     claude_manifest = os.path.join(resolved_target, ".claude", "commands", ".synapse-managed.json")
@@ -1314,17 +1337,54 @@ def refresh_installed_assets(target_dir: str, hub_version: str = "") -> ClientAs
             )
         )
 
-    pruned_skills = _refresh_codex_skills_for_target(resolved_target)
+    if owned.manifest.exists():
+        owned.save(conflicts=owned.conflicts)
+    pruned_skills = []
+    asset_changes = list(owned.changed)
+    conflicts = list(owned.conflicts)
+    if (Path(resolved_target) / ".agents/skills/.synapse-managed.json").is_file():
+        skill_result = install_codex_skills(resolved_target)
+        pruned_skills = skill_result.pruned_skills
+        conflicts.extend(".agents/skills/" + key for key in skill_result.conflicts)
+        asset_changes.extend(".agents/skills/" + key for key in skill_result.changed)
+    for directory in (".windsurf/workflows", ".claude/commands"):
+        manifest = Path(resolved_target) / directory / ".synapse-managed.json"
+        conflicts.extend(directory + "/" + key for key in _read_manifest(manifest).get("conflicts", []))
     hooks_updated = _refresh_git_hooks_for_target(resolved_target, hub_version=hub_version)
 
     return ClientAssetRefreshResultDTO(
         target_dir=resolved_target,
+        conflicts=conflicts, changed=asset_changes,
         refreshed_bridges=refreshed_bridges,
         pruned_skills=pruned_skills,
         updated_workflows=updated_workflows,
         hooks_updated=hooks_updated,
         hub_version=hub_version,
     )
+
+
+def refresh_installed_assets(target_dir: str, hub_version: str = "") -> ClientAssetRefreshResultDTO:
+    root = Path(target_dir).resolve()
+    markers = (".synapse-assets.json", ".agents/skills/.synapse-managed.json", ".synapse.json",
+               ".claude/commands/.synapse-managed.json", ".windsurf/workflows/.synapse-managed.json")
+    if root == Path(HUB_ROOT).resolve() or not any((root / key).is_file() for key in markers):
+        return ClientAssetRefreshResultDTO(str(root), hub_version=hub_version)
+    with FileLock(str(root / ".synapse/asset-sync"), timeout=2):
+        manifest = _read_manifest(root / ".agents/skills/.synapse-managed.json")
+        version = hub_version or _resolve_hub_pkg_version()
+        if _is_newer_version(manifest.get("hub_version") or "0.0.0", version):
+            raise ValueError("Installed Hub is older than the enrolled team version")
+        return _refresh_assets(str(root), version)
+
+
+def reconcile_assets(workspace: Path, owner: str, version: str) -> AssetSyncResult:
+    if Path(owner).resolve() != Path(HUB_ROOT).resolve():
+        return AssetSyncResult(failures=("Installation owner mismatch",))
+    try:
+        result = refresh_installed_assets(str(workspace), version)
+        return AssetSyncResult(tuple(result.changed + result.updated_workflows), tuple(result.conflicts))
+    except (OSError, ValueError, TypeError) as exc:
+        return AssetSyncResult(failures=(str(exc),))
 
 
 def uninstall_setup(target_repo: str, dry_run: bool = False) -> int:
@@ -1525,7 +1585,7 @@ def _resolve_active_profile(profile: str, stack_info: dict) -> str:
     return "full"
 
 
-def run_setup(target_repo, dry_run=False, profile="auto", no_global=True, no_git_hook=False, no_browser=True, open_browser=False, ide="all"):
+def run_setup(target_repo, dry_run=False, profile="auto", no_global=True, no_git_hook=False, no_browser=True, open_browser=False, ide="all", session_hooks=False):
     """Main execution entrypoint for automated project setup."""
     print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
     print(f"{BOLD}{CYAN}      AUTONOMOUS ZERO-COMMAND PROJECT BOOTSTRAP (AI-READY SETUP)     {RESET}")
@@ -1571,6 +1631,9 @@ def run_setup(target_repo, dry_run=False, profile="auto", no_global=True, no_git
         codex_res = install_codex_skills(target_repo, profile=profile)
         print(f"  {GREEN}[OK] Exported {len(codex_res.installed_skills)} Codex skills to:{RESET} {codex_res.target_dir}")
 
+    if session_hooks and ide in ("auto", "all", "claude"):
+        register_session_hook(Path(target_repo) / ".claude/settings.local.json", "claude")
+
     # 4. Inject Antigravity Global Plugin
     plugin_injected = False
     if no_global:
@@ -1578,7 +1641,9 @@ def run_setup(target_repo, dry_run=False, profile="auto", no_global=True, no_git
         print(f"  {YELLOW}[SKIP] Local-only mode (default). Skipped global plugin injection (pass --global to install globally).{RESET}")
     else:
         print(f"\n{BOLD}[3/5] Injecting Antigravity Global Plugin (~/.gemini/config/plugins)...{RESET}")
-        plugin_injected = inject_antigravity_global_plugin()
+        plugin_injected = inject_antigravity_global_plugin(session_hook=session_hooks)
+        if not plugin_injected:
+            return 1
 
         # 4.1 Initialize Central Agent Memory (SQLite Cache)
         try:
@@ -1654,6 +1719,8 @@ def main():
         help="Target IDE AI bridge to install (auto, all, codex, cursor, cursor-legacy, windsurf, claude, copilot)"
     )
     parser.add_argument("--dry-run", action="store_true", help="Simulate setup actions without modifying disk")
+    parser.add_argument("--session-hooks", action="store_true", help="Register installed native session hooks")
+    parser.add_argument("--refresh-assets", action="store_true", help="Reconcile existing locally managed assets")
     parser.add_argument("--uninstall", action="store_true", help="Revert and remove files installed by setup_project")
     parser.add_argument("--global", "--global-plugin", action="store_true", dest="enable_global", default=False,
                         help="Inject Synapse-Hub into Antigravity global plugins (~/.gemini/config/plugins) and central memory")
@@ -1673,6 +1740,12 @@ def main():
         print(f"❌ Error: {e}")
         return 1
 
+    if args.refresh_assets:
+        result = reconcile_assets(Path(target_repo), HUB_ROOT, _resolve_hub_pkg_version())
+        if result.conflicts or result.failures:
+            print(result, file=sys.stderr)
+            return 1
+        return 0
     if args.uninstall:
         return uninstall_setup(target_repo, dry_run=args.dry_run)
 
@@ -1689,7 +1762,7 @@ def main():
         no_git_hook=args.no_git_hook,
         no_browser=no_browser,
         open_browser=open_browser,
-        ide=args.ide
+        ide=args.ide, session_hooks=args.session_hooks
     )
 
 

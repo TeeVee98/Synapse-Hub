@@ -2,7 +2,7 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-11-30 18:08:22",
+  "last_sync": "2026-12-01 23:05:32",
   "overall_status": "READY",
   "active_goal": "Continue autonomous QA workflow",
   "tasks": [
@@ -26,7 +26,7 @@
     },
     {
       "id": "task-4",
-      "title": "Codebase regression test suite verified (3,387 passed tests)",
+      "title": "Codebase regression test suite verified (3,568 passed tests)",
       "completed": true,
       "status": "COMPLETED"
     },
@@ -47,120 +47,5 @@
     "state_anchor_version": "1.1.0",
     "rolling_window_limit": 8,
     "machine_legible": true
-  },
-  "plan_calibration_history": [
-    {
-      "closure_id": "5c5789612a9b15b018ec4573e4a0d77c581db2fb9ca7765fc141a401b154a968",
-      "accuracy_score": 1.0,
-      "drift_ratio": 0.0,
-      "semantic_accuracy_score": 0.636,
-      "semantic_drift_ratio": 0.364,
-      "calibrated_at": "2026-11-30T20:51:24.612864"
-    },
-    {
-      "closure_id": "7b1ba57e1c6912ec9db8751203fb2a5571bcb6a86a7268025746cd1701dae8a8",
-      "accuracy_score": 0.917,
-      "drift_ratio": 0.083,
-      "semantic_accuracy_score": 1.0,
-      "semantic_drift_ratio": 0.0,
-      "calibrated_at": "2026-11-30T22:36:29.744911"
-    },
-    {
-      "closure_id": "bfd7def160e039d1172846db53814b7cb7fbf83c0cd737d3bea1e36a6dac1a83",
-      "accuracy_score": 0.7,
-      "drift_ratio": 0.3,
-      "semantic_accuracy_score": 0.5,
-      "semantic_drift_ratio": 0.5,
-      "calibrated_at": "2026-12-01T20:40:25.321161"
-    }
-  ],
-  "plan_calibration": {
-    "last_accuracy_score": 0.7,
-    "last_drift_ratio": 0.3,
-    "semantic_accuracy_score": 0.5,
-    "semantic_drift_ratio": 0.5,
-    "composite_accuracy_score": 0.6,
-    "composite_drift_ratio": 0.4,
-    "unplanned_files": [
-      "tests/test_cli_contracts.py",
-      "tests/test_native_js_python_parity.py",
-      "tests/test_release_engineering_and_packaging.py"
-    ],
-    "drifted_symbols": [
-      "detect_install_channel (signature hash drift: planned 217e87c6, got aa8c066a)",
-      "perform_update (signature hash drift: planned a6306fd4, got 4eeaa3e4)",
-      "refresh_installed_assets (signature hash drift: planned 5976956c, got 9cd1aba1)"
-    ],
-    "milestone_drift": {
-      "M1": {
-        "declared_files": [
-          "tools/lint/update_sentinel.py",
-          "tests/test_update_sentinel_deep.py"
-        ],
-        "touched_files": [
-          "tools/lint/update_sentinel.py",
-          "tests/test_update_sentinel_deep.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M2": {
-        "declared_files": [
-          "tools/core/setup_project.py",
-          "tests/test_setup_project_deep.py"
-        ],
-        "touched_files": [
-          "tools/core/setup_project.py",
-          "tests/test_setup_project_deep.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M3": {
-        "declared_files": [
-          "tools/core/check_version_sync.py",
-          "tests/test_release_engineering_and_packaging.py"
-        ],
-        "touched_files": [
-          "tools/core/check_version_sync.py",
-          "tests/test_release_engineering_and_packaging.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M4": {
-        "declared_files": [
-          "bin/agent-qa.js",
-          "tests/test_cli_contracts.py"
-        ],
-        "touched_files": [
-          "bin/agent-qa.js",
-          "tests/test_cli_contracts.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M5": {
-        "declared_files": [
-          "bin/native-linter.js",
-          "tests/test_native_js_python_parity.py"
-        ],
-        "touched_files": [
-          "bin/native-linter.js",
-          "tests/test_native_js_python_parity.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M6": {
-        "declared_files": [
-          ".github/workflows/publish_vscode.yml"
-        ],
-        "touched_files": [],
-        "touched_ratio": 0.0
-      }
-    },
-    "last_calibrated_at": "2026-12-01T20:40:25.321172"
-  },
-  "coupling_memory": {
-    "tools/tools_schema.json": 0.9,
-    "tests/test_cli_contracts.py": 1.0,
-    "tests/test_native_js_python_parity.py": 1.0,
-    "tests/test_release_engineering_and_packaging.py": 1.0
   }
 }

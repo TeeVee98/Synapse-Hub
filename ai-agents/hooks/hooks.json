@@ -4,7 +4,7 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "python -c \"import os, subprocess, sys; candidates = ['ai-agents/hooks/session_start.py', '.agents/hooks/session_start.py', 'hooks/session_start.py']; s = next((p for p in candidates if os.path.exists(p)), None); sys.exit(subprocess.run([sys.executable, s]).returncode if s else 0)\"",
+        "command": "python -I -c \"import os, pathlib, runpy; r=os.environ.get('PLUGIN_ROOT'); p=pathlib.Path(r,'ai-agents/hooks/session_start.py') if r and os.path.isabs(r) else None; runpy.run_path(str(p),run_name='__main__') if p and p.is_file() else print('{\\\"injectSteps\\\":[]}')\"",
         "timeout": 15
       }
     ]

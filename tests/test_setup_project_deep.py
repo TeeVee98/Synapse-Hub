@@ -7,6 +7,7 @@
 Deep unit tests for tools/setup_project.py (Stack Detection, AI Guide & Rule Deployment)
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -335,6 +336,10 @@ class TestSetupProjectDeep(unittest.TestCase):
         super_plan_skill = Path(self.temp_dir) / ".agents" / "skills" / "super-plan" / "SKILL.md"
         super_plan_skill.write_text("---\nname: super-plan\n---\nOUTDATED\n", encoding="utf-8")
 
+        # Record the exact old release bytes as the installed ownership baseline.
+        manifest["baselines"]["super-plan/SKILL.md"] = hashlib.sha256(super_plan_skill.read_bytes()).hexdigest()
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
         with mock.patch.dict(os.environ, {"SYNAPSE_AUTO_SYNC_SKILLS": "0"}):
             disabled_res = sp.auto_sync_codex_skills_if_stale(self.temp_dir)
             self.assertFalse(disabled_res["synced"])
@@ -364,7 +369,9 @@ class TestSetupProjectDeep(unittest.TestCase):
         # Negative: corrupt manifest JSON is recovered/handled cleanly without crash
         manifest_path.write_text("{corrupt json", encoding="utf-8")
         recovered_res = sp.auto_sync_codex_skills_if_stale(self.temp_dir)
-        self.assertTrue(recovered_res["synced"])
+        self.assertFalse(recovered_res["synced"])
+        self.assertEqual(recovered_res["reason"], "invalid_manifest")
+        self.assertEqual(manifest_path.read_text(), "{corrupt json")
         self.assertTrue(custom_skill.is_file())
 
         # Positive & Boundary: digest detects supporting files, ignores .DS_Store/*.tmp, and distinguishes paths/boundaries
@@ -673,11 +680,12 @@ class TestSetupProjectDeep(unittest.TestCase):
 
         manifest_path = Path(self.temp_dir) / ".agents" / "skills" / ".synapse-managed.json"
         m_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        m_data["baselines"]["obsolete-hub-skill/SKILL.md"] = hashlib.sha256((orphan_skill / "SKILL.md").read_bytes()).hexdigest()
         m_data["skills"].append("obsolete-hub-skill")
         m_data["skills_digest"] = "stale_digest"
         manifest_path.write_text(json.dumps(m_data), encoding="utf-8")
 
-        res = sp.refresh_installed_assets(self.temp_dir, hub_version="5.1.1")
+        res = sp.refresh_installed_assets(self.temp_dir, hub_version=sp._resolve_hub_pkg_version())
         self.assertIsInstance(res, sp.ClientAssetRefreshResultDTO)
         self.assertIn("Claude Code (refreshed CLAUDE.md)", res.refreshed_bridges)
         self.assertIn("obsolete-hub-skill", res.pruned_skills)
@@ -695,14 +703,15 @@ class TestSetupProjectDeep(unittest.TestCase):
 
     def test_m2_refresh_installed_assets_negative_hub_root_and_unmanaged(self):
         """Negative: Refuses to mutate HUB_ROOT and leaves unmanaged directories untouched."""
-        hub_res = sp.refresh_installed_assets(sp.HUB_ROOT, hub_version="5.1.1")
+        cur_ver = sp._resolve_hub_pkg_version()
+        hub_res = sp.refresh_installed_assets(sp.HUB_ROOT, hub_version=cur_ver)
         self.assertEqual(hub_res.refreshed_bridges, [])
         self.assertEqual(hub_res.pruned_skills, [])
         self.assertFalse(hub_res.hooks_updated)
 
         unmanaged = tempfile.mkdtemp(prefix="unmanaged_refresh_")
         self.addCleanup(shutil.rmtree, unmanaged)
-        res_empty = sp.refresh_installed_assets(unmanaged, hub_version="5.1.1")
+        res_empty = sp.refresh_installed_assets(unmanaged, hub_version=cur_ver)
         self.assertEqual(res_empty.refreshed_bridges, [])
         self.assertEqual(os.listdir(unmanaged), [])
 
@@ -716,6 +725,7 @@ class TestSetupProjectDeep(unittest.TestCase):
         custom_cmd.write_text("# user cmd\n", encoding="utf-8")
         mf_path = cmds_dir / ".synapse-managed.json"
         mf_data = json.loads(mf_path.read_text(encoding="utf-8"))
+        mf_data["baselines"]["obsolete-cmd.md"] = hashlib.sha256(orphan_cmd.read_bytes()).hexdigest()
         mf_data["files"].append("obsolete-cmd.md")
         mf_path.write_text(json.dumps(mf_data), encoding="utf-8")
 
@@ -725,7 +735,7 @@ class TestSetupProjectDeep(unittest.TestCase):
         ws_txt = windsurf_path.read_bytes()
         windsurf_path.write_bytes(ws_txt.replace(b"SYNAPSE-HUB CLIENT AI BRIDGE TEMPLATE", b"OLD_WINDSURF_TEMPLATE"))
 
-        res = sp.refresh_installed_assets(self.temp_dir, hub_version="5.1.1")
+        res = sp.refresh_installed_assets(self.temp_dir, hub_version=sp._resolve_hub_pkg_version())
         self.assertFalse(orphan_cmd.exists())
         self.assertTrue(custom_cmd.is_file())
         self.assertIn("Windsurf (refreshed .windsurfrules)", res.refreshed_bridges)
@@ -739,13 +749,151 @@ class TestSetupProjectDeep(unittest.TestCase):
         sp.install_universal_ai_bridges(self.temp_dir, ide="all")
         sp.install_codex_skills(self.temp_dir, profile="auto")
 
-        first = sp.refresh_installed_assets(self.temp_dir, hub_version="5.1.1")
-        second = sp.refresh_installed_assets(self.temp_dir, hub_version="5.1.1")
+        cur_ver = sp._resolve_hub_pkg_version()
+        first = sp.refresh_installed_assets(self.temp_dir, hub_version=cur_ver)
+        second = sp.refresh_installed_assets(self.temp_dir, hub_version=cur_ver)
         self.assertEqual(second.refreshed_bridges, [])
         self.assertEqual(second.pruned_skills, [])
-        self.assertEqual(second.hub_version, "5.1.1")
+        self.assertEqual(second.hub_version, cur_ver)
         self.assertIsInstance(first, sp.ClientAssetRefreshResultDTO)
 
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_channel_update_positive(tmp_path, monkeypatch):
+    hub = tmp_path / "hub"
+    client = tmp_path / "client"
+    client.mkdir()
+    templates = hub / "templates/ai_bridges"
+    templates.mkdir(parents=True)
+    monkeypatch.setattr(sp, "HUB_ROOT", str(hub))
+    monkeypatch.setattr(sp, "TEMPLATES_DIR", str(templates.parent))
+    source = templates / "CLAUDE.md"
+    source.write_text("Synapse-Hub release one\n")
+    sp.install_universal_ai_bridges(str(client), ide="claude")
+    target = client / "CLAUDE.md"
+    assert target.read_bytes() == source.read_bytes()
+    source.write_text("Synapse-Hub release two\n")
+    result = sp.reconcile_assets(client, str(hub), "5.1.1")
+    assert "CLAUDE.md" in result.changed
+    assert result.conflicts == result.failures == ()
+    assert target.read_bytes() == source.read_bytes()
+    assert sp.reconcile_assets(client, str(hub), "5.1.1").changed == ()
+
+
+def test_channel_update_boundary(tmp_path):
+    rule = tmp_path / ".cursor/rules/synapse-qa.mdc"
+    rule.parent.mkdir(parents=True)
+    rule.write_bytes(b"Team rules\r\n")
+    assert sp.reconcile_assets(tmp_path, sp.HUB_ROOT, "5.1.1").changed == ()
+    assert rule.read_bytes() == b"Team rules\r\n"
+    sp.install_universal_ai_bridges(str(tmp_path), ide="cursor")
+    assert rule.read_bytes() == b"Team rules\r\n"
+    report = sp.reconcile_assets(tmp_path, sp.HUB_ROOT, "5.1.1")
+    assert ".cursor/rules/synapse-qa.mdc" in report.conflicts
+    assert rule.read_bytes() == b"Team rules\r\n"
+
+
+def test_channel_update_negative(tmp_path, monkeypatch):
+    hub = tmp_path / "hub"
+    client = tmp_path / "client"
+    client.mkdir()
+    skill = hub / "skills/domain/demo"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("version one\n")
+    (skill / "extra.txt").write_text("support one")
+    monkeypatch.setattr(sp, "HUB_ROOT", str(hub))
+    sp.install_codex_skills(str(client))
+    target = client / ".agents/skills/demo"
+    (target / "SKILL.md").write_bytes(b"local skill\r\n")
+    (target / "notes").write_bytes(b"private")
+    shutil.rmtree(skill)
+    result = sp.reconcile_assets(client, str(hub), "5.1.1")
+    assert ".agents/skills/demo/SKILL.md" in result.conflicts
+    assert (target / "SKILL.md").read_bytes() == b"local skill\r\n"
+    assert (target / "notes").read_bytes() == b"private"
+    assert not (target / "extra.txt").exists()
+
+
+def test_channel_update_cli_resilience(tmp_path):
+    import subprocess
+    import sys
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "core.hooksPath", ".local-hooks"], check=True)
+    hooks = tmp_path / ".local-hooks"
+    hooks.mkdir()
+    post = hooks / "post-merge"
+    post.write_text("#!/bin/sh\necho team\n")
+    assert sp.install_git_post_merge_hook(str(tmp_path))
+    assert sp.install_git_pre_push_hook(str(tmp_path))
+    first = post.read_bytes()
+    assert b"echo team" in first and b"Synapse-Hub" in first
+    assert (hooks / "pre-push").is_file()
+    assert sp.install_git_post_merge_hook(str(tmp_path)) and post.read_bytes() == first
+    settings = tmp_path / ".claude/settings.local.json"
+    settings.parent.mkdir()
+    settings.write_text('{"permissions":{"allow":[]},"hooks":{"SessionStart":[]}}')
+    sp.register_session_hook(settings, "claude")
+    data = json.loads(settings.read_text())
+    handler = data["hooks"]["SessionStart"][0]["hooks"][0]
+    assert sys.executable in handler["command"] and "session_start.py" in handler["command"]
+    assert data["permissions"] == {"allow": []}
+    sp.register_session_hook(settings, "claude")
+    assert json.loads(settings.read_text()) == data
+
+
+def test_channel_update_owned_assets_matrix(tmp_path):
+    root = tmp_path.resolve()
+    target = root / "files/nested"
+    manager = sp._OwnedAssets(root, "receipt.json")
+    manager.apply("files/nested", b"one")
+    assert target.read_bytes() == b"one"
+    manager.save(owner="fixture")
+    assert set(json.loads((root / "receipt.json").read_bytes())["baselines"]) == {"files/nested"}
+    manager = sp._OwnedAssets(root, "receipt.json")
+    manager.apply("files/nested", b"one")
+    assert manager.changed == []
+    manager.apply("files/nested", b"two")
+    assert target.read_bytes() == b"two"
+    manager.save()
+    target.write_text("user")
+    manager.apply("files/nested", b"three")
+    manager.apply("files/nested", None)
+    assert target.read_text() == "user" and manager.conflicts == ["files/nested"] * 2
+    target.write_bytes(b"two")
+    manager.apply("files/nested", None)
+    assert not target.exists() and manager.baselines == {}
+    manager.apply("../outside.txt", b"bad")
+    manager.apply("files", b"not a directory")
+    assert manager.conflicts[-2:] == ["../outside.txt", "files"]
+    (root / "receipt.json").write_text("[]")
+    import pytest
+    with pytest.raises(ValueError):
+        sp._OwnedAssets(root, "receipt.json")
+
+
+def test_channel_update_plugin_registration(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home))
+    assert sp.inject_antigravity_global_plugin(session_hook=True)
+    plugin = home / ".gemini/config/plugins/synapse-hub"
+    receipt = json.loads((plugin / ".synapse-owner.json").read_bytes())
+    assert receipt["owner"] == str(Path(sp.HUB_ROOT).resolve())
+    assert receipt["version"] == json.loads((plugin / "plugin.json").read_bytes())["version"]
+    assert "ai-agents/hooks/session_start.py" in receipt["baselines"]
+    path = plugin / "hooks.json"
+    data = json.loads(path.read_bytes())
+    assert list(data) == ["synapse-auto-updater"]
+    entry = data["synapse-auto-updater"]["SessionStart"][0]
+    assert entry["type"] == "command" and "--host antigravity" in entry["command"]
+    data["team"] = {"enabled": False}
+    data["synapse-auto-updater"]["enabled"] = False
+    path.write_text(json.dumps(data))
+    sp.register_session_hook(path, "antigravity")
+    assert json.loads(path.read_bytes()) == data
+    license_file = plugin / "README.md"
+    license_file.write_text("team content")
+    assert not sp.inject_antigravity_global_plugin()
+    assert license_file.read_text() == "team content"

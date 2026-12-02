@@ -15,12 +15,16 @@
         "--output-dir",
         "--sla-p95",
         "--sla-p99",
+        "--http-url",
         "--json"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/benchmark_perf_runner.py — Synthetic Local Performance Benchmark Runner"
+      "description": "tools/perf/benchmark_perf_runner.py — Synthetic Local Performance Benchmark Runner",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/chaos_resilience_probe.py",
@@ -44,7 +48,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/chaos_resilience_probe.py — Enterprise Chaos Engineering & Reliability Sentinel"
+      "description": "tools/perf/chaos_resilience_probe.py — Enterprise Chaos Engineering & Reliability Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/contrib/generate_jmx_plan.py",
@@ -67,7 +74,10 @@
         "JMeter .jmx test plan XML",
         "Locust locustfile.py"
       ],
-      "description": "Enterprise Apache JMeter 5.x & Locust test plan generator from OpenAPI/Postman/HAR specs."
+      "description": "Enterprise Apache JMeter 5.x & Locust test plan generator from OpenAPI/Postman/HAR specs.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/heap_leak_analyzer.py",
@@ -87,7 +97,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/heap_leak_analyzer.py — Client-Side Memory Leak Sentinel & Heap Analyzer"
+      "description": "tools/perf/heap_leak_analyzer.py — Client-Side Memory Leak Sentinel & Heap Analyzer",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/jtl_analyzer.py",
@@ -108,7 +121,10 @@
         "Performance SLA Quality Gate report",
         "Structured JSON metrics"
       ],
-      "description": "Sub-0.1s Apache JMeter JTL results analyzer enforcing automated CI/CD SLA quality gates."
+      "description": "Sub-0.1s Apache JMeter JTL results analyzer enforcing automated CI/CD SLA quality gates.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/mobile_resilience_sentinel.py",
@@ -125,7 +141,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/mobile_resilience_sentinel.py — Mobile Hardware Interrupts, MASVS & HIG Sentinel"
+      "description": "tools/perf/mobile_resilience_sentinel.py — Mobile Hardware Interrupts, MASVS & HIG Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/observability_tester.py",
@@ -140,7 +159,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/observability_tester.py — OpenTelemetry Trace & Log Hygiene Verification Sentinel"
+      "description": "tools/perf/observability_tester.py — OpenTelemetry Trace & Log Hygiene Verification Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/perf/slow_test_profiler.py",
@@ -159,7 +181,10 @@
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "tools/perf/slow_test_profiler.py — Slowest Test Execution Profiler (JUnit XML)"
+      "description": "tools/perf/slow_test_profiler.py — Slowest Test Execution Profiler (JUnit XML)",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     },
     {
       "file": "tools/report/telemetry_correlator.py",
@@ -180,7 +205,10 @@
         "JSON diagnostics",
         "OpenTelemetry metrics payload"
       ],
-      "description": "Full-stack APM & server telemetry performance correlator linking client latencies with server hardware."
+      "description": "Full-stack APM & server telemetry performance correlator linking client latencies with server hardware.",
+      "surface_tier": "core_front_door",
+      "canonical_group": "performance_testing",
+      "superseded_by": null
     }
   ]
 }

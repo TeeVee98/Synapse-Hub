@@ -42,14 +42,26 @@ jobs:
       - name: Execute Autonomous Tournament (3 Rounds)
         run: python tools/core/self_evolving_loop.py --rounds 3 --tier fast
 
-      - name: Commit Evolution Winner (If Updated)
+      - name: Harvest Technical Debt PR Digest
+        id: debt_digest
+        run: |
+          python tools/core/debt_harvester.py . --format pr-body --json > /tmp/debt_pr_payload.json
+          python tools/core/debt_harvester.py . --output reports/DEBT_LEDGER.md
+
+      - name: Open Evolution & Debt Cleanup PR (If Updated)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git config --global user.name "synapse-bot[bot]"
           git config --global user.email "synapse-bot@users.noreply.github.com"
           if [[ -n $(git status -s AGENTS.md reports/) ]]; then
+            DATE_SLUG=$(date -u +%Y%m%d)
+            BRANCH="chore/harness-debt-${DATE_SLUG}"
+            git checkout -B "$BRANCH"
             git add AGENTS.md reports/
-            git commit -m "chore(nightly): autonomous self-evolving tournament optimization"
-            git push origin main || echo "Push skipped (permission or branch protection)"
+            git commit -m "chore(nightly): autonomous harness evolution & debt digest (${DATE_SLUG})"
+            git push -u origin "$BRANCH" --force-with-lease
+            gh pr create --title "chore(harness): nightly evolution & debt cleanup (${DATE_SLUG})" --body-file reports/DEBT_LEDGER.md --base main --head "$BRANCH" || echo "PR already exists or skipped"
           else
             echo "Zero changes: Current harness is already optimal."
           fi
