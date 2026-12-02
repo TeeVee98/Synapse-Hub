@@ -278,16 +278,19 @@ class TestAgentRunnerCLIFlags:
         proc = MagicMock()
         proc.pid = 43210
         proc.communicate.return_value = ("partial", None)
+        sigkill = getattr(signal, "SIGKILL", 9)
 
-        with patch("os.getpgid", return_value=43210), patch("os.killpg") as mock_killpg:
+        with patch("os.getpgid", return_value=43210, create=True), patch(
+            "os.killpg", create=True
+        ) as mock_killpg, patch.object(signal, "SIGKILL", sigkill, create=True):
             out = _terminate_timed_out_process(proc, is_posix=True)
         assert out == "partial"
-        mock_killpg.assert_called_once_with(43210, signal.SIGKILL)
+        mock_killpg.assert_called_once_with(43210, sigkill)
 
         proc2 = MagicMock()
         proc2.pid = 43211
         proc2.communicate.return_value = ("fallback", None)
-        with patch("os.getpgid", side_effect=ProcessLookupError()):
+        with patch("os.getpgid", side_effect=ProcessLookupError(), create=True):
             _terminate_timed_out_process(proc2, is_posix=True)
         proc2.kill.assert_called_once()
 
