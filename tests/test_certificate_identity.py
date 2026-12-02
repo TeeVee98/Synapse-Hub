@@ -86,3 +86,37 @@ def test_invalid_identity_fields(evidence, key, field, value):
     with pytest.raises(ValueError):
         contracts.sign_phase_receipt(evidence, key=key)
 
+
+def test_receipt_identity_check_outcome_and_verify_phase_chain(evidence):
+    from dataclasses import FrozenInstanceError
+
+    ident_data = dict(evidence["identity"])
+    ident_data["parent_digests"] = tuple(ident_data["parent_digests"])
+    ident = contracts.ReceiptIdentity(**ident_data)
+    ok_check = contracts.CheckOutcome("topology", True, "passed", 1, "e" * 64)
+    opt_check = contracts.CheckOutcome("reviewer", False, "skipped", 0, "f" * 64)
+
+    # Positive: valid red chain passes with empty error tuple
+    assert contracts.verify_phase_chain(ident, (ok_check, opt_check)) == ()
+
+    # Negative: required check failed & non-red phase without parent_digests
+    failed_req = contracts.CheckOutcome("contracts", True, "failed", 1, "e" * 64)
+    green_no_parent = contracts.ReceiptIdentity(**{**ident_data, "phase": "green", "parent_digests": ()})
+    errors = contracts.verify_phase_chain(green_no_parent, (failed_req,))
+    assert any("contracts" in err for err in errors)
+    assert any("parent" in err.lower() for err in errors)
+
+    # Boundary: empty outcomes & passed check with 0 witnesses
+    assert contracts.verify_phase_chain(ident, ()) != ()
+    zero_witness = contracts.CheckOutcome("behavior", True, "passed", 0, "e" * 64)
+    assert contracts.verify_phase_chain(ident, (zero_witness,)) != ()
+
+    # Resilience: frozen dataclasses & invalid digest rejected
+    with pytest.raises(FrozenInstanceError):
+        ident.phase = "green"  # type: ignore[misc]
+    with pytest.raises(FrozenInstanceError):
+        ok_check.witness_count = 2  # type: ignore[misc]
+    bad_digest = contracts.CheckOutcome("topology", True, "passed", 1, "short")
+    assert contracts.verify_phase_chain(ident, (bad_digest,)) != ()
+
+

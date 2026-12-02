@@ -252,3 +252,19 @@ def test_reviewer_live_program_identity_is_bound_and_mutable_command_refused(tmp
     program.write_text(code+"from pathlib import Path\nPath(__file__).write_text('changed')\n",encoding="utf8")
     changed=solo_runner.execute_external_oracle(cmd,cwd=str(tmp_path),prompt_or_spec="check")
     assert not changed["passed"] and changed["status"]=="ORACLE_PROGRAM_CHANGED"
+
+
+def test_purple_root_relative_program_and_non_int_contract_counts(tmp_path):
+    import hashlib
+
+    local = tmp_path / "local_oracle.py"
+    local.write_text("print('ok')\n", encoding="utf8")
+    evidence = solo_contracts.oracle_program_evidence(["./local_oracle.py"], str(tmp_path))
+    assert evidence == [{"argument": "./local_oracle.py", "sha256": hashlib.sha256(local.read_bytes()).hexdigest()}]
+    for bad_count in (True, None):
+        raw = {"neuro_symbolic_reviews": {"calc.py": {
+            "has_cycle": False, "formal_contract_status": "passed", "cases_exercised": bad_count}}}
+        report = solo_contracts.purple_check_manifest(raw, ["contracts"], snapshot="d" * 64, targets=["calc.py"], green_cases=[])
+        assert report["passed"] is False
+        assert report["checks"]["contracts"]["target_witnesses"] == {"calc.py": 0}
+

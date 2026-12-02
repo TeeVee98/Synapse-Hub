@@ -32,7 +32,7 @@ import stat
 import subprocess
 import sys
 import unicodedata
-from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -1906,6 +1906,10 @@ def read_certificate_policy(path, root):
             raise ValueError(f"Evidence input outside the checkout: {rel}")
     if not isinstance(value["run_id"], str) or not value["run_id"].strip():
         raise ValueError("Empty run ID")
+    if "attempt" in value and (type(value["attempt"]) is not int or value["attempt"] < 1):
+        raise ValueError("Invalid attempt number")
+    if "policy_version" in value and (not isinstance(value["policy_version"], str) or not value["policy_version"].strip()):
+        raise ValueError("Empty policy version")
     if not isinstance(value["cases"], dict) or not value["cases"]:
         raise ValueError("Missing case selection")
     for case_id, case in value["cases"].items():
@@ -2054,7 +2058,8 @@ def scoped_test_inputs(root, policy):
 
 
 def verify_green_selection(required, rows):
-    if not required or len(required) != len(rows) or len(set(required)) != len(required):
+    if (not required or len(required) != len(rows) or len(set(required)) != len(required)
+            or not all(isinstance(item, str) and item.strip() for item in required)):
         return False
     return (all(row.get("outcome") == "passed" for row in rows)
             and {row.get("id") for row in rows} == set(required))
@@ -2080,9 +2085,67 @@ def native_case_outcomes(adapter, report):
         rows = []
         for case in ET.fromstring(report).iter("testcase"):
             outcome = next((tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None), "passed")
-            rows.append({"id": case.attrib["classname"] + "::" + case.attrib["name"], "outcome": outcome})
+            cls_name = case.attrib.get("classname", "")
+            case_id = f"{cls_name}::{case.attrib['name']}" if cls_name else case.attrib["name"]
+            rows.append({"id": case_id, "outcome": outcome})
         return rows
     raise ValueError("Unknown case report format")
+
+
+@dataclass(frozen=True)
+class ReceiptIdentity:
+    run_id: str
+    milestone_id: str
+    attempt: int
+    phase: Literal["red", "green", "mutation", "purple", "review"]
+    repo_identity: str
+    base_sha: str
+    snapshot_digest: str
+    test_manifest_digest: str
+    policy_version: str
+    parent_digests: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class CheckOutcome:
+    check_id: str
+    required: bool
+    outcome: Literal["passed", "failed", "inconclusive", "skipped", "not_applicable"]
+    witness_count: int
+    evidence_digest: str
+
+
+def verify_phase_chain(identity: ReceiptIdentity, outcomes: tuple[CheckOutcome, ...]) -> tuple[str, ...]:
+    """Validate typed phase identity and check outcomes, returning concrete failure reasons."""
+    errors: List[str] = []
+    for name in ("run_id", "milestone_id", "repo_identity", "policy_version"):
+        val = getattr(identity, name, "")
+        if not isinstance(val, str) or not val.strip():
+            errors.append(f"Missing identity field {name}")
+    if type(identity.attempt) is not int or identity.attempt < 1:
+        errors.append("Invalid attempt number")
+    if identity.phase not in ("red", "green", "mutation", "purple", "review"):
+        errors.append(f"Unknown phase {identity.phase}")
+    if not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", str(identity.base_sha)):
+        errors.append("Invalid base commit")
+    for digest in (identity.snapshot_digest, identity.test_manifest_digest, *identity.parent_digests):
+        if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            errors.append("Invalid evidence digest")
+    if identity.phase != "red" and not identity.parent_digests:
+        errors.append(f"Missing parent_digests for phase {identity.phase}")
+    if not outcomes:
+        errors.append("Missing check outcomes")
+    valid_outcomes = ("passed", "failed", "inconclusive", "skipped", "not_applicable")
+    for item in outcomes:
+        if item.outcome not in valid_outcomes:
+            errors.append(f"Invalid check outcome for {item.check_id}")
+        if type(item.witness_count) is not int or item.witness_count < 0:
+            errors.append(f"Invalid witness count for {item.check_id}")
+        if not isinstance(item.evidence_digest, str) or not re.fullmatch(r"[a-f0-9]{64}", item.evidence_digest):
+            errors.append(f"Invalid evidence digest for {item.check_id}")
+        if item.required and (item.outcome != "passed" or item.witness_count < 1):
+            errors.append(f"Required check {item.check_id} not passed with witness")
+    return tuple(errors)
 
 
 def oracle_program_evidence(arguments, root):
@@ -2092,6 +2155,9 @@ def oracle_program_evidence(arguments, root):
     if not arguments:
         return []
     program = shutil.which(arguments[0])
+    if program is None:
+        local_program = Path(root, arguments[0])
+        program = str(local_program) if local_program.is_file() else None
     if program is None:
         return []
     files = [(arguments[0], Path(program))]
@@ -2122,7 +2188,10 @@ def purple_check_manifest(raw, required, *, snapshot, targets, green_cases, revi
     outcome = ("failed" if cycles else "exhaustive") if complete else "inconclusive"
     record("topology", "DependencyCycleSolver", outcome, sum("has_cycle" in item for item in reports), targets=targets)
     states = {item.get("formal_contract_status") for item in reports}
-    counts = {target: item.get("cases_exercised", 0) for target, item in zip(targets, reports)}
+    counts = {
+        target: count if type(count := item.get("cases_exercised")) is int and count > 0 else 0
+        for target, item in zip(targets, reports)
+    }
     samples = sum(counts.values())
     if states == {"not_applicable"}:
         contract = "not_applicable"

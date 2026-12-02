@@ -288,6 +288,23 @@ def prepare_stateless_oracle_context(repo_root: str, target: str = "") -> str:
     return json.dumps(payload, indent=2)
 
 
+def _decode_oracle_output(output: str) -> Tuple[Optional[Any], bool]:
+    """Parses external oracle stdout as JSON, falling back to ConstrainedDecoder projection."""
+    if not output:
+        return None, False
+    try:
+        return json.loads(output), False
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+    try:
+        repaired = ConstrainedDecoder().project_json(output)
+        if isinstance(repaired, (dict, list)):
+            return repaired, True
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+    return None, False
+
+
 def execute_external_oracle(
     oracle_cmd: str,
     target_file: str = "",
@@ -333,20 +350,7 @@ def execute_external_oracle(
             return {"status":"ORACLE_PROGRAM_CHANGED","passed":False,"exit_code":proc.returncode,"oracle_cmd":oracle_cmd}
         passed = proc.returncode == 0
 
-        parsed_data = None
-        oracle_json_repaired = False
-        if output:
-            try:
-                parsed_data = json.loads(output)
-            except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-                try:
-                    repaired = ConstrainedDecoder().project_json(output)
-                    if isinstance(repaired, (dict, list)):
-                        parsed_data = repaired
-                        oracle_json_repaired = True
-                except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-                    parsed_data = None
-                    oracle_json_repaired = False
+        parsed_data, oracle_json_repaired = _decode_oracle_output(output)
 
         record_solo_swarm_event(
             event_type="ORACLE_EVALUATED",

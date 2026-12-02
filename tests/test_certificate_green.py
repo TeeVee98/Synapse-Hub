@@ -193,4 +193,8 @@ def test_nested_fixture_and_green_selection_boundaries(tmp_path):
     only={"id":"a","outcome":"passed"}
     assert not solo_contracts.verify_green_selection(["a"],[only,only])
     assert not solo_contracts.verify_green_selection(["a","a"],[only,only])
+    assert not solo_contracts.verify_green_selection([""],[{"id":"","outcome":"passed"}])
+    assert solo_contracts.native_case_outcomes("junit", '<testsuite><testcase name="solo_case"/></testsuite>') == [
+        {"id": "solo_case", "outcome": "passed"}]
+
 

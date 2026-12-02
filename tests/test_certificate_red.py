@@ -80,7 +80,7 @@ def test_resilience_invalid_manifest_fails_closed(candidate):
 @pytest.mark.parametrize(("change", "value"), [
     ("run_id", ""), ("cases", []), ("cases", {}), ("target", "unknown.py"),
     ("expected", ""), ("scenario", "unclassified"), ("id", "other.py::test_price"),
-    ("targets", ["subdirectory"]),
+    ("targets", ["subdirectory"]), ("attempt", 0), ("attempt", True), ("policy_version", ""),
 ])
 def test_negative_policy_fields(candidate, change, value):
     root, manifest, _ = candidate
