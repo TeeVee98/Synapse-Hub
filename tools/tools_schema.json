@@ -5474,6 +5474,10 @@
       "category": "context",
       "classification": "internal_helper"
     },
+    "tools/context/content_store.py": {
+      "category": "context",
+      "classification": "internal_helper"
+    },
     "tools/context/high_density_encoder.py": {
       "category": "context",
       "classification": "internal_helper"
@@ -5483,6 +5487,10 @@
       "classification": "internal_helper"
     },
     "tools/context/lookup_tc.py": {
+      "category": "context",
+      "classification": "internal_helper"
+    },
+    "tools/context/shape_digest.py": {
       "category": "context",
       "classification": "internal_helper"
     },

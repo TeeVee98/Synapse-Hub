@@ -25,6 +25,8 @@ Usage:
   python tools/core/qa_memory_os.py export-ci --out-archive reports/qa_memory_bundle.tar.gz
 """
 
+import html
+import logging
 import os
 import sys
 import re
@@ -33,10 +35,20 @@ import uuid
 import sqlite3
 import hashlib
 import tarfile
+import math
 import argparse
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from typing import Dict, Any, List, Optional, Union
+from typing import Dict, Any, List, Optional, Tuple, Union
+
+_logger = logging.getLogger(__name__)
+_COMPACTION_WEIGHTS: Dict[str, int] = {
+    "toolerr": 900,
+    "decision": 700,
+    "prompt": 500,
+    "edit": 400,
+    "index": 200,
+}
 
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -86,6 +98,19 @@ class CoreCompactionReceiptDTO:
     budget_bytes: int
     archived_entry_id: Optional[str]
     compacted: bool
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class CompactionStateBlockDTO:
+    session_id: str
+    upto_seq: int
+    state_xml: str
+    bytes_used: int
+    included_seqs: Tuple[int, ...] = ()
+    more_queries: Tuple[str, ...] = ()
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -319,6 +344,104 @@ class QAMemoryOS:
             }
             for r in rows
         ]
+
+    def resume_recall_event(self, seq: int, max_bytes: int = 2048) -> Optional[Dict[str, Any]]:
+        """Retrieves an individual episodic recall event by row_id/seq within max_bytes."""
+        cursor = self._conn.cursor()
+        cursor.execute(
+            "SELECT row_id, event_id, event_type, session_id, details_json, timestamp FROM recall_memory WHERE row_id = ?;",
+            (int(seq),),
+        )
+        row = cursor.fetchone()
+        if row is None:
+            return None
+        details = json.loads(row[4])
+        serialized = json.dumps(details)
+        cap = max(1, int(max_bytes))
+        truncated = len(serialized.encode("utf-8")) > cap
+        return {
+            "row_id": int(row[0]),
+            "seq": int(row[0]),
+            "event_id": row[1],
+            "event_type": row[2],
+            "session_id": row[3],
+            "details": details,
+            "preview": _trim_utf8_bytes(serialized, cap),
+            "truncated": truncated,
+            "timestamp": row[5],
+        }
+
+    def push_turn_recall(
+        self,
+        session_id: str,
+        prompt: str,
+        budget_bytes: int = 2048,
+        content_store: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """Selects non-redundant relevant recall events & FTS5 line units via MMR (lambda=0.7)."""
+        compacted_meta = self.get_core(f"compacted:{session_id}")
+        sent_state = self.get_core(f"pushed_recall:{session_id}") or {"seqs": [], "unit_ids": []}
+        sent_seqs = set(int(x) for x in sent_state.get("seqs", []))
+        sent_units = set(str(x) for x in sent_state.get("unit_ids", []))
+        prompt_terms = _tokenize_terms(prompt)
+        candidates: List[Dict[str, Any]] = []
+
+        cursor = self._conn.cursor()
+        cursor.execute(
+            "SELECT row_id, event_type, details_json FROM recall_memory WHERE session_id = ? ORDER BY row_id DESC LIMIT 200;",
+            (session_id,),
+        )
+        for seq, etype, djson in cursor.fetchall():
+            if int(seq) in sent_seqs:
+                continue
+            text = _extract_recall_text(etype, json.loads(djson))
+            terms = _tokenize_terms(text)
+            rel = _jaccard_tokens(prompt_terms, terms)
+            if rel > 0.0:
+                candidates.append({"kind": "recall", "key": int(seq), "text": f"#{seq} [{etype}] {text}", "rel": rel + 0.5, "terms": terms})
+
+        if content_store is not None and prompt_terms:
+            for hit in content_store.search([prompt], scope="session", session_id=session_id, limit=12, include_memory=False):
+                ukey = f"{hit.source_id}:{hit.ord_index}"
+                if ukey in sent_units:
+                    continue
+                terms = _tokenize_terms(hit.snippet)
+                candidates.append({"kind": "unit", "key": ukey, "text": hit.snippet, "rel": max(0.2, float(hit.score)), "terms": terms})
+
+        selected: List[Dict[str, Any]] = []
+        used_bytes = 0
+        cap = max(256, int(budget_bytes))
+        pool = list(candidates)
+        while pool:
+            best_idx = -1
+            best_mmr = -1e9
+            for idx, cand in enumerate(pool):
+                cand_bytes = len(cand["text"].encode("utf-8"))
+                if used_bytes + cand_bytes > cap:
+                    continue
+                max_sim = max((_jaccard_tokens(cand["terms"], s["terms"]) for s in selected), default=0.0)
+                mmr = 0.7 * cand["rel"] - 0.3 * max_sim
+                if mmr > best_mmr:
+                    best_mmr = mmr
+                    best_idx = idx
+            if best_idx < 0:
+                break
+            pick = pool.pop(best_idx)
+            selected.append(pick)
+            used_bytes += len(pick["text"].encode("utf-8"))
+            if pick["kind"] == "recall":
+                sent_seqs.add(int(pick["key"]))
+            else:
+                sent_units.add(str(pick["key"]))
+
+        if selected:
+            self.set_core(f"pushed_recall:{session_id}", {"seqs": sorted(sent_seqs), "unit_ids": sorted(sent_units)})
+        return {
+            "session_id": session_id,
+            "was_compacted": compacted_meta is not None,
+            "items": [{"kind": s["kind"], "key": s["key"], "text": s["text"]} for s in selected],
+            "bytes_used": used_bytes,
+        }
 
     # =========================================================================
     # Tier 3: Archival Memory Methods
@@ -558,6 +681,159 @@ class QAMemoryOS:
         self.close()
 
 
+def _tokenize_terms(text: str) -> List[str]:
+    return [t.lower() for t in re.findall(r"[A-Za-z0-9_]{2,}", text or "")]
+
+
+def _jaccard_tokens(a: List[str], b: List[str]) -> float:
+    sa, sb = set(a), set(b)
+    if not sa or not sb:
+        return 0.0
+    return len(sa & sb) / float(len(sa | sb))
+
+
+def _trim_utf8_bytes(text: str, max_bytes: int) -> str:
+    raw = text.encode("utf-8", errors="replace")
+    if len(raw) <= max_bytes:
+        return text
+    return raw[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def _extract_recall_text(event_type: str, details: Dict[str, Any]) -> str:
+    parts: List[str] = []
+    for key in ("summary", "label", "note", "error", "file", "query", "action"):
+        val = details.get(key)
+        if isinstance(val, str) and val.strip():
+            parts.append(val.strip())
+    if parts:
+        return " — ".join(parts)
+    return json.dumps(details, ensure_ascii=False)
+
+
+def _format_compaction_xml(session_id: str, upto_seq: int, lines: List[str], more_queries: List[str]) -> str:
+    body = "\n".join(lines)
+    more_block = f"\n<more>{'; '.join(more_queries)}</more>" if more_queries else ""
+    safe_sid = html.escape(session_id, quote=True)
+    return f'<synapse_state session="{safe_sid}" upto_seq="{upto_seq}">\n{body}{more_block}\n</synapse_state>'
+
+
+def render_submodular_compaction_state(
+    memory_os: "QAMemoryOS",
+    session_id: str,
+    current_turn: int,
+    budget_bytes: int = 2048,
+    content_store: Optional[Any] = None,
+) -> CompactionStateBlockDTO:
+    """Renders bounded XML compaction state via clean-room submodular greedy knapsack."""
+    if int(budget_bytes) < 256:
+        raise ValueError("budget_bytes must be >= 256")
+
+    cursor = memory_os._conn.cursor()
+    if session_id:
+        cursor.execute(
+            "SELECT row_id, event_type, details_json FROM recall_memory WHERE session_id = ? ORDER BY row_id ASC;",
+            (session_id,),
+        )
+    else:
+        cursor.execute("SELECT row_id, event_type, details_json FROM recall_memory ORDER BY row_id ASC;")
+    rows = cursor.fetchall()
+
+    candidates: List[Dict[str, Any]] = []
+    for idx, (seq, etype, djson) in enumerate(rows):
+        details = json.loads(djson)
+        raw_text = _extract_recall_text(etype, details)
+        turn = int(details["turn"]) if isinstance(details.get("turn"), (int, float)) else idx
+        age = max(0, int(current_turn) - turn)
+        decay = 0.25 + 0.75 * (2.0 ** (-age / 4.0))
+        repeat = max(1, int(details.get("repeat", 1)))
+        repeat_bonus = 1 + int(math.log2(repeat))
+        base_weight = _COMPACTION_WEIGHTS.get(str(etype).lower(), 200)
+        raw_line = f"#{seq} [{etype}] {raw_text}"
+        raw_bytes = len(raw_line.encode("utf-8"))
+        line = f"#{seq} ({raw_bytes} B) context_resume(seq:{seq})" if raw_bytes > 640 else html.escape(raw_line, quote=False)
+        candidates.append(
+            {
+                "seq": int(seq),
+                "etype": str(etype).lower(),
+                "line": line,
+                "bytes": len(line.encode("utf-8")) + 1,
+                "base_score": float(base_weight) * decay * float(repeat_bonus),
+                "raw_text": raw_text,
+            }
+        )
+
+    upto_seq = max((c["seq"] for c in candidates), default=0)
+    shell_overhead = len(_format_compaction_xml(session_id, upto_seq, [], []).encode("utf-8")) + 16
+    raw_avail = max(0, int(budget_bytes) - shell_overhead)
+    total_cand_bytes = sum(c["bytes"] for c in candidates)
+    more_reserve = min(160, raw_avail // 4) if total_cand_bytes > raw_avail else 0
+    avail_budget = max(0, raw_avail - more_reserve)
+    taken_counts: Dict[str, int] = {}
+    remaining = list(candidates)
+    selected: List[Dict[str, Any]] = []
+    used = 0
+
+    while remaining:
+        best_idx = -1
+        best_ratio = -1.0
+        for i, cand in enumerate(remaining):
+            if used + cand["bytes"] > avail_budget:
+                continue
+            dim = 0.7 ** taken_counts.get(cand["etype"], 0)
+            ratio = (cand["base_score"] * dim) / float(max(1, cand["bytes"]))
+            if ratio > best_ratio:
+                best_ratio = ratio
+                best_idx = i
+        if best_idx < 0:
+            break
+        pick = remaining.pop(best_idx)
+        selected.append(pick)
+        used += pick["bytes"]
+        taken_counts[pick["etype"]] = taken_counts.get(pick["etype"], 0) + 1
+
+    selected.sort(key=lambda c: c["seq"])
+    lines = [c["line"] for c in selected]
+    more_list: List[str] = []
+    seen_tokens: set[str] = set()
+    for skipped in remaining:
+        toks = [t for t in _tokenize_terms(skipped["raw_text"]) if len(t) >= 4]
+        if not toks or toks[0] in seen_tokens:
+            continue
+        q_str = f"context_search(queries=['{toks[0]}'])"
+        candidate_xml = _format_compaction_xml(session_id, upto_seq, lines, more_list + [q_str])
+        if len(candidate_xml.encode("utf-8")) > int(budget_bytes):
+            break
+        seen_tokens.add(toks[0])
+        more_list.append(q_str)
+
+    if content_store is not None and not more_list and remaining:
+        _logger.debug("ContentStore available during compaction for session=%s with %d deferred events", session_id, len(remaining))
+
+    final_xml = _format_compaction_xml(session_id, upto_seq, lines, more_list)
+    while len(final_xml.encode("utf-8")) > int(budget_bytes) and lines:
+        lines.pop()
+        final_xml = _format_compaction_xml(session_id, upto_seq, lines, more_list)
+
+    memory_os.set_core(f"compacted:{session_id}", {"upto_seq": upto_seq, "turn": int(current_turn)})
+    return CompactionStateBlockDTO(
+        session_id=session_id,
+        upto_seq=upto_seq,
+        state_xml=final_xml,
+        bytes_used=len(final_xml.encode("utf-8")),
+        included_seqs=tuple(c["seq"] for c in selected[: len(lines)]),
+        more_queries=tuple(more_list),
+    )
+
+
+def _run_compact_state_cli(args: argparse.Namespace) -> None:
+    mem = QAMemoryOS(args.db_path)
+    try:
+        dto = render_submodular_compaction_state(mem, args.session, args.turn, budget_bytes=args.budget)
+        print(json.dumps(dto.to_dict(), indent=2, ensure_ascii=False) if args.json else dto.state_xml)
+    finally:
+        mem.close()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Synapse Hub QA Memory OS CLI")
     subparsers = parser.add_subparsers(dest="command")
@@ -573,6 +849,13 @@ def main():
     core_get_p = subparsers.add_parser("core-get")
     core_get_p.add_argument("--block", required=True)
     core_get_p.add_argument("--db-path", default=None)
+
+    cmp_p = subparsers.add_parser("compact-state")
+    cmp_p.add_argument("--session", required=True)
+    cmp_p.add_argument("--turn", type=int, default=1)
+    cmp_p.add_argument("--budget", type=int, default=2048)
+    cmp_p.add_argument("--db-path", default=None)
+    cmp_p.add_argument("--json", action="store_true")
 
     args = parser.parse_args()
     if args.command == "init":
@@ -590,6 +873,8 @@ def main():
         data = mem.get_core(args.block)
         print(json.dumps(data, indent=2))
         mem.close()
+    elif args.command == "compact-state":
+        _run_compact_state_cli(args)
 
 
 if __name__ == "__main__":

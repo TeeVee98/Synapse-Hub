@@ -1321,3 +1321,223 @@ def test_m3_resume_rejects_invalid_receipt_signature_and_checks_transitive_depen
     bridge._resume_evidence(root, "plan", first, [str(receipt)])
     receipt.write_text('{"status":"CHANGED"}', encoding="utf-8")
     assert bridge._resume_evidence(root, "plan", first) is None
+
+def test_strict_archive_positive_two_milestones_public_resume_and_partial(tmp_path):
+    import hashlib
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+    from test_certificate_red import make_candidate
+    from tools.orchestration import solo_runner,plan_review_auditor
+
+    root, manifest, _ = make_candidate(tmp_path)
+    plan=root/".synapse"/"plans"/"candidate.md"
+    plan.parent.mkdir()
+    nodes=[]
+    for milestone,parents in [("M1","[]"),("M2","[M1]")]:
+        nodes.append(f"### Milestone {milestone[1:]}: Verify amount\n"
+            f"- **Node ID:** `{milestone}` | **depends_on:** `{parents}`\n"
+            "- **Write Set:** `['calc.py', 'test_calc.py']`\n"
+            "- **Rollback Hook:** `git checkout -- calc.py test_calc.py`\n"
+            "- **Pass Gate:** `python -m pytest test_calc.py -q`\n")
+    plan.write_text("# Spec-Driven Implementation Plan: Amount\n\n## 3. Atomic Milestones (Execution DAG)\n\n"+
+                    "\n".join(nodes),encoding="utf8")
+    digest=hashlib.sha256(plan.read_bytes()).hexdigest()
+    policy=json.loads(manifest.read_bytes())
+    policy.update(plan_digest=digest,critical_faults={"calc.py":[]},purple_required=["topology","behavior"])
+    def cli(*args):
+        p=subprocess.run([sys.executable,str(Path(solo_runner.__file__)),*args,"--json"],cwd=root,
+            capture_output=True,encoding="utf8",timeout=180)
+        data=json.loads(p.stdout)
+        return p.returncode,data
+    for mid in ("M1","M2"):
+        manifest.with_name(mid+".json").write_text(json.dumps(policy),encoding="utf8")
+        rc, data=cli("--red","--milestone",mid,"--plan-slug","candidate","--target","calc.py",
+            "--test-cmd","python -m pytest test_calc.py -q","--require-four-scenarios")
+        assert rc==0 and data["red_phase"]["passed"], data
+    (root/"calc.py").write_text("def amount():\n    return 2 if 1 < 2 else 0\n",encoding="utf8")
+    def run(*args):
+        return cli("--from-plan",str(plan),"--sandbox","host","--full-file",*args)
+    rc,first=run()
+    assert rc==0 and first["plan_execution"]["closure_status"]=="CERTIFIED",first
+    nodes=first["plan_execution"]["milestone_results"]
+    assert [n["node_id"] for n in nodes]==["M1","M2"]
+    assert all(n["phases"]["review"]["verdict"]=="APPROVED" for n in nodes)
+    rc,second=run()
+    assert rc==0 and all(n["phases"]["resume"]["status"]=="RESUMED_VERIFIED" for n in second["plan_execution"]["milestone_results"])
+    decision=root/"reports"/"code_review_receipt.json"
+    previous=decision.read_bytes()
+    rc,partial=run("--no-review")
+    assert partial["plan_execution"]["closure_status"]=="PARTIAL" and decision.read_bytes()==previous
+    rc,replay=run("--allow-replay")
+    assert replay["plan_execution"]["closure_status"]=="PARTIAL" and decision.read_bytes()==previous
+    source=plan_review_auditor.certificate_archive_dir(root,"M1",policy)/"mutation.json"
+    source.write_bytes(b"{}")
+    rc,stale=run("--milestone","M2")
+    assert rc!=0 and "prerequisite" in str(stale).lower(),stale
+
+
+def test_strict_archive_negative_parallel_same_name_and_boundary_conflict(tmp_path):
+    import concurrent.futures
+    import json
+    import pytest
+    from tools.orchestration import solo_runner
+
+    path=tmp_path/"archive"/"red.json"
+    def publish(value):
+        return solo_runner._store_immutable_certificate(path,{"value":value})
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        assert list(pool.map(publish,["first"]*3))==[None]*3
+    assert json.loads(path.read_bytes())=={"value":"first"}
+    with pytest.raises(ValueError,match="conflict"):
+        publish("second")
+    assert json.loads(path.read_bytes())=={"value":"first"}
+
+
+def test_strict_archive_resilience_parallel_runs_with_same_milestone(tmp_path):
+    from tools.orchestration import solo_runner
+
+    base={"plan_digest":"a"*64,"run_id":"alpha","attempt":1}
+    paths=[solo_runner._strict_archive_paths(tmp_path,"M1",p,"mutation") for p in (
+        base,dict(base,run_id="beta"),dict(base,attempt=2),dict(base,plan_digest="b"*64))]
+    assert len({p[0] for p in paths})==4
+    assert paths[0][1]==paths[2][1]
+    assert paths[0][1]!=paths[1][1] and paths[0][1]!=paths[3][1]
+
+
+def test_strict_archive_policy_and_publication_contracts(tmp_path,monkeypatch):
+    import json
+    import pytest
+    from types import SimpleNamespace
+    from tools.orchestration import solo_runner,plan_dag_bridge as bridge
+    from test_certificate_red import make_candidate
+
+    root,manifest,_=make_candidate(tmp_path)
+    declared=json.loads(manifest.read_bytes())
+    digest="c"*64
+    declared["plan_digest"]=digest
+    manifest.write_text(json.dumps(declared),encoding="utf8")
+    spec=SimpleNamespace(node_id="M1",target_source_files=["calc.py"])
+    assert bridge._strict_plan_policy(root,spec,digest)==declared
+    assert bridge._strict_plan_policy(root,SimpleNamespace(node_id="M2"),digest) is None
+    with pytest.raises(ValueError):
+        bridge._strict_plan_policy(root,spec,"d"*64)
+    with pytest.raises(ValueError):
+        bridge._strict_plan_policy(root,SimpleNamespace(node_id="M1",target_source_files=["other.py"]),digest)
+    alias=root/"reports"/"red-alias.json"
+    actual, journal=solo_runner._strict_archive_paths(root,"M1",declared,"red")
+    status={"status":"FAIL"}
+    calls=[]
+    def record(*args,**kwargs):
+        calls.append(kwargs["certificate_path"])
+        return dict(status)
+    monkeypatch.setattr(solo_runner,"record_solo_swarm_event",record)
+    sealed={"body":"sample"}
+    src,ack=solo_runner._persist_witnessed_certificate(str(root),"M1","red",declared,str(alias),sealed)
+    assert ack["status"]=="FAIL" and not alias.exists()
+    assert src==str(actual) and calls==[str(actual)]
+    assert json.loads(actual.read_bytes())==sealed
+    status["status"]="PASS"
+    _,ack=solo_runner._persist_witnessed_certificate(str(root),"M1","red",declared,str(alias),sealed)
+    assert ack["status"]=="PASS" and json.loads(alias.read_bytes())==sealed
+    assert actual.parent.parent.parent==journal.parent
+    alternate=actual.parent/"redundant-alias.json"
+    solo_runner._persist_witnessed_certificate(str(root),"M1","red",declared,str(alternate),sealed)
+    assert not alternate.exists()
+    legacy=root/"reports"/"legacy.json"
+    src,_=solo_runner._persist_witnessed_certificate(str(root),"M1","red",{},str(legacy),sealed)
+    assert src==str(legacy) and json.loads(legacy.read_bytes())==sealed
+
+
+def test_strict_archive_invalid_artifact_cannot_resume(tmp_path,monkeypatch):
+    from types import SimpleNamespace
+    from tools.orchestration import plan_dag_bridge as bridge
+    from tools.orchestration import plan_review_auditor as audit
+    import json
+
+    spec=SimpleNamespace(node_id="M1")
+    marker=object()
+    policy={"M1":{"plan_digest":"a"*64,"run_id":"r","attempt":1}}
+    monkeypatch.setattr(bridge,"_resume_evidence",lambda *a:None)
+    assert bridge._can_resume_certificate(tmp_path,"d",spec,policy,"slug") is None
+    monkeypatch.setattr(bridge,"_resume_evidence",lambda *a:marker)
+    assert bridge._can_resume_certificate(tmp_path,"d",spec,{},"slug") is marker
+    assert bridge._can_resume_certificate(tmp_path,"d",spec,policy,"slug") is None
+    path=audit.certificate_archive_dir(tmp_path,"M1",policy["M1"])/"review.json"
+    path.parent.mkdir(parents=True)
+    chain={"passed":True,"checkpoint":"witness"}
+    path.write_text(json.dumps({"solo_provenance":{"certificate_chain":chain}}),encoding="utf8")
+    monkeypatch.setattr(audit,"validate_ship_review_receipt_payload",lambda *a,**k:(True,{}))
+    monkeypatch.setattr(audit,"reconcile_certificate_chain",lambda *a:chain)
+    assert bridge._can_resume_certificate(tmp_path,"d",spec,policy,"slug") is marker
+    monkeypatch.setattr(audit,"reconcile_certificate_chain",lambda *a:dict(chain,passed=False))
+    assert bridge._can_resume_certificate(tmp_path,"d",spec,policy,"slug") is None
+
+
+def test_strict_archive_windows_spelling_and_replay_paths(tmp_path):
+    from tools.orchestration import plan_dag_bridge as bridge
+    local = r"C:\fixture\amount.py"
+    share = r"\\server\share\amount.py"
+    for original, extended in [(local, "\\\\?\\" + local), (share, r"\\?\UNC\server\share\amount.py")]:
+        assert bridge._windows_extended_path(original) == extended
+        assert bridge._windows_extended_path(extended) == extended
+        assert bridge._portable_spelling(extended) == original
+        assert bridge._portable_spelling(original) == original
+    root=tmp_path/("a"*42)/("b"*42)
+    root.mkdir(parents=True)
+    p=bridge._resume_path(root,"d","M1")
+    from tools.orchestration.solo_contracts import _write_json_atomic
+    _write_json_atomic(str(p),{"result":"observed"})
+    assert p.read_text(encoding="utf8").find("observed") >= 0
+    assert bridge._portable_evidence_path(tmp_path/"missing") == (tmp_path/"missing").resolve()
+
+
+def test_strict_archive_negative_green_policy_and_journal_source(tmp_path,monkeypatch):
+    from tools.orchestration import solo_runner
+    from test_certificate_red import make_candidate
+
+    root,manifest,_=make_candidate(tmp_path)
+    manifest.write_text("null",encoding="utf8")
+    result=solo_runner.certify_green_phase("pytest test_calc.py",cwd=str(root),milestone_id="M1")
+    assert result["passed"] is False and result["status"]=="INVALID_CERTIFICATE_POLICY"
+
+
+def test_strict_archive_replay_missing_red_has_explicit_outcome(tmp_path):
+    from tools.orchestration import plan_dag_bridge as bridge
+    from types import SimpleNamespace
+    spec=SimpleNamespace(node_id="M1",test_cmd="pytest")
+    policy={"run_id":"fixture","plan_digest":"a"*64,"attempt":1}
+    for code in (0,4):
+        callbacks=SimpleNamespace(resolve_test_adapter=lambda _:SimpleNamespace(execute=lambda *a,**kw:(code,"")))
+        result={"phases":{}}
+        bridge._certify_plan_node(str(tmp_path),"plan","slug",spec,policy,callbacks,"host",True,False,True,True,False,"log",result,[])
+        assert result["passed"] == (code==0)
+        assert result["phases"]["replay"] == {"exit_code":code,"status":"VERIFIED_REPLAY" if code==0 else "FAILED_REPLAY"}
+
+
+def test_strict_archive_direct_red_green_and_mutation_read_namespaced_parents(tmp_path):
+    import json
+    from pathlib import Path
+    from test_certificate_red import make_candidate,certify
+    from tools.orchestration import solo_runner,solo_contracts
+
+    root,manifest,_=make_candidate(tmp_path)
+    policy=json.loads(manifest.read_bytes())
+    policy.update(plan_digest="a"*64,critical_faults={"calc.py":[]})
+    manifest.write_text(json.dumps(policy),encoding="utf8")
+    red=certify(root)
+    archive,journal=solo_runner._strict_archive_paths(root,"M1",policy,"red")
+    assert red["passed"] and Path(red["receipt_file"])==archive and journal.is_file()
+    alias=solo_runner._phase_path(str(root),"M1",None,"red")
+    alias.write_text("{}",encoding="utf8")
+    (root/"calc.py").write_text("def amount():\n    return 2 if 1 < 2 else 0\n",encoding="utf8")
+    cmd="python -m pytest test_calc.py -q"
+    green=solo_runner.certify_green_phase(cmd,milestone_id="M1",cwd=str(root),sandbox_mode="host")
+    assert green["passed"], green
+    solo_runner._phase_path(str(root),"M1",None,"green").write_text("{}",encoding="utf8")
+    measured=solo_runner.certify_mutation_phase(target_files=["calc.py"],milestone_id="M1",repo_root=str(root),
+        sandbox_mode="host",test_cmd=cmd,diff_only=False)
+    assert measured["passed"] and measured["sample"]["killed"]==1,measured
+    assert solo_contracts.verify_phase_receipt(json.loads(Path(measured["receipt_file"]).read_bytes()),repo_root=str(root))
+

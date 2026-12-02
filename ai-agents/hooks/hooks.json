@@ -19,5 +19,51 @@
         "timeout": 10
       }
     ]
+  },
+  "synapse-lifecycle-guard": {
+    "enabled": true,
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "type": "command",
+        "command": "python3 tools/core/agent_hooks.py --pre-bash-stdin --json",
+        "timeout": 10
+      },
+      {
+        "matcher": "Read|WebFetch",
+        "type": "command",
+        "command": "python3 tools/core/agent_hooks.py --context-guard-stdin --hook-event PreToolUse --json",
+        "timeout": 10
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "type": "command",
+        "command": "python3 tools/core/agent_hooks.py --post-edit-stdin --json",
+        "timeout": 10
+      },
+      {
+        "matcher": "Bash|Read|WebFetch|execute_tool",
+        "type": "command",
+        "command": "python3 tools/core/agent_hooks.py --context-guard-stdin --hook-event PostToolUse --json",
+        "timeout": 10
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "type": "command",
+        "command": "python3 tools/core/agent_hooks.py --context-guard-stdin --hook-event SessionStart --json",
+        "timeout": 10
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "type": "command",
+        "command": "python3 tools/core/agent_hooks.py --context-guard-stdin --hook-event UserPromptSubmit --json",
+        "timeout": 10
+      }
+    ]
   }
 }

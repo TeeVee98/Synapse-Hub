@@ -16,7 +16,9 @@ Validates agent_runner.py across:
 
 import json
 import os
+import signal
 import sys
+from unittest.mock import MagicMock, patch
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS_DIR = os.path.join(ROOT_DIR, "tools")
@@ -25,6 +27,8 @@ for p in (ROOT_DIR, TOOLS_DIR):
         sys.path.insert(0, p)
 
 from tools.core.agent_runner import (
+    _terminate_timed_out_process,
+    _try_docker_sandbox,
     execute_agent_run,
     detect_watch_flags,
     extract_failure_excerpt,
@@ -240,3 +244,64 @@ class TestAgentRunnerCLIFlags:
         assert res["status"] == "PASSED"
         assert res["offloaded"] is not None
         assert res["offloaded"]["total_bytes"] >= 3000
+
+    def test_docker_sandbox_helper_and_fallback(self, tmp_path, capsys):
+        fake_runner = MagicMock()
+        fake_runner.is_docker_available.return_value = True
+        fake_runner.run_sandboxed.return_value = {
+            "sandboxed": True,
+            "stdout": "docker_out\n",
+            "stderr": "docker_err\n",
+            "status": "FAILED",
+        }
+        with patch("tools.runtime.docker_sandbox_runner.DockerSandboxRunner", return_value=fake_runner):
+            executed, out, rc, status = _try_docker_sandbox(["echo", "hi"], 5.0)
+        assert executed is True
+        assert out == "docker_out\ndocker_err\n"
+        assert rc == 1
+        assert status == "FAILED"
+
+        fake_runner.is_docker_available.return_value = False
+        with patch("tools.runtime.docker_sandbox_runner.DockerSandboxRunner", return_value=fake_runner):
+            executed2, out2, rc2, status2 = _try_docker_sandbox(["echo", "hi"], 5.0)
+        assert executed2 is False
+        assert out2 == ""
+        assert rc2 == 0
+        assert status2 == "PASSED"
+
+        with patch("tools.runtime.docker_sandbox_runner.DockerSandboxRunner", side_effect=RuntimeError("boom")):
+            executed3, _, _, _ = _try_docker_sandbox(["echo", "hi"], 5.0)
+        assert executed3 is False
+        assert "Docker sandbox runner error" in capsys.readouterr().err
+
+    def test_terminate_timed_out_process_posix_and_windows_paths(self, tmp_path):
+        proc = MagicMock()
+        proc.pid = 43210
+        proc.communicate.return_value = ("partial", None)
+
+        with patch("os.getpgid", return_value=43210), patch("os.killpg") as mock_killpg:
+            out = _terminate_timed_out_process(proc, is_posix=True)
+        assert out == "partial"
+        mock_killpg.assert_called_once_with(43210, signal.SIGKILL)
+
+        proc2 = MagicMock()
+        proc2.pid = 43211
+        proc2.communicate.return_value = ("fallback", None)
+        with patch("os.getpgid", side_effect=ProcessLookupError()):
+            _terminate_timed_out_process(proc2, is_posix=True)
+        proc2.kill.assert_called_once()
+
+        proc3 = MagicMock()
+        proc3.communicate.return_value = ("win", None)
+        _terminate_timed_out_process(proc3, is_posix=False)
+        proc3.kill.assert_called_once()
+
+        with patch("tools.core.agent_runner.sys.platform", "win32"), patch(
+            "tools.core.agent_runner.subprocess.Popen"
+        ) as mock_popen:
+            mock_proc = MagicMock()
+            mock_proc.communicate.return_value = ("ok", None)
+            mock_proc.returncode = 0
+            mock_popen.return_value = mock_proc
+            execute_agent_run(["echo", "hi"], log_dir=str(tmp_path / "win_logs"))
+            assert mock_popen.call_args.kwargs["start_new_session"] is False

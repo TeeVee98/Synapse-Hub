@@ -9,6 +9,15 @@
             "command": "python3 tools/core/agent_hooks.py --pre-bash-stdin --json"
           }
         ]
+      },
+      {
+        "matcher": "Read|WebFetch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 tools/core/agent_hooks.py --context-guard-stdin --hook-event PreToolUse --json"
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -18,6 +27,36 @@
           {
             "type": "command",
             "command": "python3 tools/core/agent_hooks.py --post-edit-stdin --json"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|Read|WebFetch|execute_tool",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 tools/core/agent_hooks.py --context-guard-stdin --hook-event PostToolUse --json"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 tools/core/agent_hooks.py --context-guard-stdin --hook-event SessionStart --json"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 tools/core/agent_hooks.py --context-guard-stdin --hook-event UserPromptSubmit --json"
           }
         ]
       }

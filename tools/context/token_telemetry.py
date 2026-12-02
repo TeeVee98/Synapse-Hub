@@ -44,6 +44,7 @@ import sys
 import json
 import sqlite3
 import argparse
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Any
 
@@ -57,6 +58,16 @@ if hasattr(sys.stdout, "reconfigure"):
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 DEFAULT_DB_PATH = os.path.join(REPO_ROOT, ".synapse", "telemetry.db")
+
+
+@dataclass(frozen=True)
+class ContextSavingReceiptDTO:
+    session_id: str
+    tool_name: str
+    raw_bytes: int
+    returned_bytes: int
+    saved_bytes: int
+    savings_pct: float
 
 
 class TokenTelemetryStore:
@@ -83,6 +94,18 @@ class TokenTelemetryStore:
                     created_at TEXT NOT NULL
                 )
             """)
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS context_savings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL,
+                    tool_name TEXT NOT NULL,
+                    raw_bytes INTEGER NOT NULL,
+                    returned_bytes INTEGER NOT NULL,
+                    saved_bytes INTEGER NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+            """)
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_ctx_savings_session ON context_savings(session_id)")
             conn.commit()
         finally:
             conn.close()
@@ -172,10 +195,106 @@ class TokenTelemetryStore:
         for bid, st, pt, ct, dur, ret in demo_cases:
             self.record_fix(bid, st, pt, ct, dur, ret, provider="demo-seed")
 
+    def record_context_saving(
+        self,
+        session_id: str,
+        tool_name: str,
+        raw_bytes: int,
+        returned_bytes: int,
+    ) -> ContextSavingReceiptDTO:
+        """Records raw vs returned byte metrics for context-saving operations."""
+        if raw_bytes < 0 or returned_bytes < 0:
+            raise ValueError("raw_bytes and returned_bytes must be non-negative.")
+        saved = max(0, int(raw_bytes) - int(returned_bytes))
+        pct = round((saved / raw_bytes) * 100.0, 2) if raw_bytes > 0 else 0.0
+        now_iso = datetime.now(timezone.utc).isoformat()
+        conn = sqlite3.connect(self.db_path)
+        try:
+            conn.execute(
+                """
+                INSERT INTO context_savings (session_id, tool_name, raw_bytes, returned_bytes, saved_bytes, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (session_id or "default", tool_name or "tool", int(raw_bytes), int(returned_bytes), saved, now_iso),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return ContextSavingReceiptDTO(
+            session_id=session_id or "default",
+            tool_name=tool_name or "tool",
+            raw_bytes=int(raw_bytes),
+            returned_bytes=int(returned_bytes),
+            saved_bytes=saved,
+            savings_pct=pct,
+        )
+
+    def compute_context_savings_summary(self, session_id: Optional[str] = None) -> Dict[str, Any]:
+        """Aggregates byte savings across all recorded operations or a single session."""
+        conn = sqlite3.connect(self.db_path)
+        try:
+            cursor = conn.cursor()
+            if session_id:
+                cursor.execute(
+                    "SELECT COUNT(*), COALESCE(SUM(raw_bytes), 0), COALESCE(SUM(returned_bytes), 0), COALESCE(SUM(saved_bytes), 0) "
+                    "FROM context_savings WHERE session_id = ?",
+                    (session_id,),
+                )
+            else:
+                cursor.execute(
+                    "SELECT COUNT(*), COALESCE(SUM(raw_bytes), 0), COALESCE(SUM(returned_bytes), 0), COALESCE(SUM(saved_bytes), 0) "
+                    "FROM context_savings"
+                )
+            row = cursor.fetchone()
+        finally:
+            conn.close()
+        calls = int(row[0] or 0) if row else 0
+        raw_tot = int(row[1] or 0) if row else 0
+        ret_tot = int(row[2] or 0) if row else 0
+        sav_tot = int(row[3] or 0) if row else 0
+        pct = round((sav_tot / raw_tot) * 100.0, 2) if raw_tot > 0 else 0.0
+        return {
+            "session_id": session_id or "all",
+            "calls": calls,
+            "total_raw_bytes": raw_tot,
+            "total_returned_bytes": ret_tot,
+            "total_saved_bytes": sav_tot,
+            "savings_pct": pct,
+        }
+
+    def list_context_savings(self, session_id: Optional[str] = None, limit: int = 50) -> List[ContextSavingReceiptDTO]:
+        """Returns recent byte-level context saving entries, newest first."""
+        conn = sqlite3.connect(self.db_path)
+        try:
+            cursor = conn.cursor()
+            if session_id:
+                cursor.execute(
+                    "SELECT session_id, tool_name, raw_bytes, returned_bytes, saved_bytes "
+                    "FROM context_savings WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                    (session_id, max(1, int(limit))),
+                )
+            else:
+                cursor.execute(
+                    "SELECT session_id, tool_name, raw_bytes, returned_bytes, saved_bytes "
+                    "FROM context_savings ORDER BY id DESC LIMIT ?",
+                    (max(1, int(limit)),),
+                )
+            rows = cursor.fetchall()
+        finally:
+            conn.close()
+        out: List[ContextSavingReceiptDTO] = []
+        for sid, tname, raw_b, ret_b, sav_b in rows:
+            pct = round((sav_b / raw_b) * 100.0, 2) if raw_b > 0 else 0.0
+            out.append(ContextSavingReceiptDTO(str(sid), str(tname), int(raw_b), int(ret_b), int(sav_b), pct))
+        return out
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Live LLM Token & MTTR Telemetry Engine")
+    parser.add_argument("--db-path", type=str, default=DEFAULT_DB_PATH, help="Path to telemetry SQLite DB")
     parser.add_argument("--report", action="store_true", help="Display telemetry summary report")
+    parser.add_argument("--context-savings", action="store_true", help="Display byte-level context savings summary")
+    parser.add_argument("--session-id", type=str, default=None, help="Filter context savings by session ID")
     parser.add_argument("--json", action="store_true", help="Output summary in JSON format")
     parser.add_argument("--record-fix", action="store_true", help="Record a verified bug fix telemetry entry")
     parser.add_argument("--bug-id", type=str, default="BUG-AUTO", help="Bug or issue identifier")
@@ -187,7 +306,19 @@ def main() -> int:
     parser.add_argument("--seed-demo", action="store_true", help="Seed representative demo incident fixes")
     args = parser.parse_args()
 
-    store = TokenTelemetryStore()
+    store = TokenTelemetryStore(db_path=args.db_path)
+
+    if args.context_savings:
+        cs_summary = store.compute_context_savings_summary(session_id=args.session_id)
+        if args.json:
+            print(json.dumps(cs_summary, indent=2))
+        else:
+            print(
+                f"Context Savings ({cs_summary['session_id']}): "
+                f"{cs_summary['total_saved_bytes']:,} / {cs_summary['total_raw_bytes']:,} B "
+                f"({cs_summary['savings_pct']}%, {cs_summary['calls']} call(s))"
+            )
+        return 0
 
     if args.seed_demo:
         store.seed_demo_data()

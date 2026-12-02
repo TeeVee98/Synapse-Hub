@@ -91,9 +91,9 @@ from tools.orchestration.solo_contracts import (
     _extract_target_identifiers,  # noqa: F401
     _get_receipt_hmac_key as _contracts_get_receipt_hmac_key,
     _git_toplevel,  # noqa: F401
-    _make_cli_repair_hook,
+    _make_cli_repair_hook,  # noqa: F401
     _resolve_git_head,
-    _resolve_workflow_repair_defaults,
+    _resolve_workflow_repair_defaults,  # noqa: F401
     _strip_ansi_and_nul,  # noqa: F401
     _verify_red_receipt_hmac as _contracts_verify_red_receipt_hmac,
     _write_json_atomic,
@@ -109,8 +109,8 @@ from tools.orchestration.solo_contracts import (
     is_tautological_assertion,  # noqa: F401
     normalize_test_command,
     recertify_red_receipt_payload,
-    resolve_active_plan_path,
-    resolve_client_git_root,
+    resolve_active_plan_path,  # noqa: F401
+    resolve_client_git_root,  # noqa: F401
     resolve_red_receipt_path,
     resolve_red_receipt_ttl,
     run_domain_verification_adapters,
@@ -288,6 +288,23 @@ def prepare_stateless_oracle_context(repo_root: str, target: str = "") -> str:
     return json.dumps(payload, indent=2)
 
 
+def _decode_oracle_output(output: str) -> Tuple[Optional[Any], bool]:
+    """Parses external oracle stdout as JSON, falling back to ConstrainedDecoder projection."""
+    if not output:
+        return None, False
+    try:
+        return json.loads(output), False
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+    try:
+        repaired = ConstrainedDecoder().project_json(output)
+        if isinstance(repaired, (dict, list)):
+            return repaired, True
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+    return None, False
+
+
 def execute_external_oracle(
     oracle_cmd: str,
     target_file: str = "",
@@ -308,11 +325,14 @@ def execute_external_oracle(
     if "{target}" in cmd and target_file:
         cmd = cmd.replace("{target}", target_file)
 
+    from tools.orchestration.solo_contracts import oracle_program_evidence
+
     cmd_parts = split_cmd_portable(cmd)
 
     effective_input = prompt_or_spec if prompt_or_spec else prepare_stateless_oracle_context(working_dir, target_file)
 
     try:
+        program = oracle_program_evidence(cmd_parts, working_dir)
         proc = subprocess.run(
             cmd_parts,
             input=effective_input,
@@ -326,22 +346,11 @@ def execute_external_oracle(
         )
         duration_sec = (datetime.now(timezone.utc) - start_time).total_seconds()
         output = proc.stdout.strip()
+        if program != oracle_program_evidence(cmd_parts, working_dir):
+            return {"status":"ORACLE_PROGRAM_CHANGED","passed":False,"exit_code":proc.returncode,"oracle_cmd":oracle_cmd}
         passed = proc.returncode == 0
 
-        parsed_data = None
-        oracle_json_repaired = False
-        if output:
-            try:
-                parsed_data = json.loads(output)
-            except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-                try:
-                    repaired = ConstrainedDecoder().project_json(output)
-                    if isinstance(repaired, (dict, list)):
-                        parsed_data = repaired
-                        oracle_json_repaired = True
-                except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-                    parsed_data = None
-                    oracle_json_repaired = False
+        parsed_data, oracle_json_repaired = _decode_oracle_output(output)
 
         record_solo_swarm_event(
             event_type="ORACLE_EVALUATED",
@@ -367,6 +376,7 @@ def execute_external_oracle(
             "target_file": target_file,
             "output": output,
             "parsed": parsed_data,
+            "program_evidence": program,
             "oracle_json_repaired": oracle_json_repaired,
             "message": (
                 "✅ External Oracle Certified: Secondary model / oracle passed without counter-examples."
@@ -800,12 +810,35 @@ def record_solo_swarm_event(
     payload: Dict[str, Any],
     stream_path: Optional[str] = None,
     repo_root: Optional[str] = None,
+    certificate_path: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """
     Subagent Skill: event-stream-qa-orchestrator
     Records a lifecycle event to the hash-chained QaEventStream.
     Safely falls back if stream recording is unavailable.
     """
+    if certificate_path is not None:
+        from tools.orchestration.solo_contracts import get_receipt_hmac_key_readonly, verify_phase_receipt
+
+        root = repo_root or _REPO_ROOT
+        try:
+            with open(certificate_path, encoding="utf-8") as receipt_file:
+                certificate = json.load(receipt_file)
+            key = get_receipt_hmac_key_readonly(root)
+            if key is None or not verify_phase_receipt(certificate, key=key):
+                raise ValueError("Cannot publish unverified certificate")
+            identity = certificate["identity"]
+            run_id = identity["run_id"]
+            journal = os.path.join(root, "reports", "solo_receipts",
+                                   hashlib.sha256(run_id.encode()).hexdigest(), "events.jsonl")
+            if "plan_digest" in certificate.get("policy", {}):
+                _, journal = _strict_archive_paths(root, identity["milestone_id"], certificate["policy"], identity["phase"])
+            attempt = json.dumps([identity["milestone_id"], identity["phase"], identity["attempt"]])
+            return QaEventStream(repo_root=root).append_certificate_event(
+                journal, run_id, attempt, {"digest": certificate["payload_digest"],
+                                           "phase": identity["phase"]}, key=key)
+        except (OSError, TypeError, ValueError) as err:
+            return {"status": "FAIL", "error": str(err)}
     target_stream = stream_path or (
         os.path.join(repo_root, "reports", "solo_swarm_event_stream.jsonl")
         if repo_root
@@ -990,6 +1023,62 @@ def unlock_test_files(test_files: List[str], repo_root: Optional[str] = None) ->
     return unlocked
 
 
+def _unchanged_scope_digest(root, targets):
+    """Fingerprint current tracked and untracked changes outside the approved source files."""
+    from pathlib import Path
+    from tools.orchestration.plan_review_auditor import _is_snapshot_ephemeral
+
+    git = ["git", "-C", root]
+    changed = subprocess.check_output(git + ["diff", "--no-renames", "--name-only", "-z", "HEAD"])
+    untracked = subprocess.check_output(git + ["ls-files", "--others", "--exclude-standard", "-z"])
+    files = sorted({os.fsdecode(n) for n in (changed + untracked).split(b"\0") if n})
+    rows = {}
+    for name in files:
+        if name not in targets and not _is_snapshot_ephemeral(name):
+            file = Path(root, name)
+            rows[name] = hashlib.sha256(file.read_bytes()).hexdigest() if file.is_file() else "DELETED"
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+def _certify_witnessed_red(root, test_cmd, policy_path, milestone, receipt_file, targets, ttl):
+    from tools.orchestration import solo_contracts as evidence
+    from tools.orchestration.plan_review_auditor import compute_repo_identity_hash, compute_review_snapshot_digest
+
+    try:
+        policy = evidence.read_certificate_policy(policy_path, root)
+        if targets and set(targets) != set(policy["targets"]):
+            raise ValueError("Target selection differs from the certificate policy")
+        start = compute_review_snapshot_digest(root)
+        test_files = evidence.certificate_input_hashes(root, evidence.scoped_test_inputs(root, policy))
+        rc, outcomes = evidence.run_witnessed_pytest(test_cmd, policy, root)
+        verdict = evidence.red_witness_verdict(policy, rc, outcomes)
+        if verdict != "CERTIFIED_RED":
+            return {"status": verdict, "passed": False, "outcomes": outcomes}
+        if start != compute_review_snapshot_digest(root):
+            return {"status": "SNAPSHOT_CHANGED", "passed": False}
+        now = datetime.now(timezone.utc).isoformat()
+        snapshot = compute_test_files_snapshot(working_dir=root, files_override=list(test_files))
+        identity = {"run_id": policy["run_id"], "milestone_id": milestone, "attempt": policy["attempt"],
+                    "phase": "red", "repo_identity": compute_repo_identity_hash(root), "base_sha": start[2],
+                    "snapshot_digest": start[0], "test_manifest_digest": snapshot["tree_hash"],
+                    "policy_version": policy["policy_version"], "parent_digests": []}
+        payload = {"format_version": 3, "identity": identity, "target_paths": policy["targets"],
+                   "status": verdict, "outcomes": outcomes, "failed_ids": sorted(
+                       name for name, row in outcomes.items() if row.get("outcome") == "failed"),
+                   "policy": policy, "outside_scope": _unchanged_scope_digest(root, policy["targets"]),
+                   "commit_hash": start[2], "test_files": snapshot["files"],
+                   "test_tree_hash": snapshot["tree_hash"], "normalized_cmd": normalize_test_command(test_cmd),
+                   "test_cmd": test_cmd, "certified_at": now, "ttl_seconds": resolve_red_receipt_ttl(ttl),
+                   "failure_sha256": hashlib.sha256(evidence._receipt_bytes(outcomes)).hexdigest()}
+        signed = evidence.sign_phase_receipt(payload, key=evidence._get_receipt_hmac_key(root))
+        receipt_file, checkpoint = _persist_witnessed_certificate(root, milestone, "red", policy, receipt_file, signed)
+        if checkpoint["status"] != "PASS":
+            return {"status": "INCOMPLETE_PUBLICATION", "passed": False, "checkpoint": checkpoint}
+        return {"status": verdict, "passed": True, "receipt_file": receipt_file, "checkpoint": checkpoint}
+    except (OSError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired) as err:
+        return {"status": "INVALID_CERTIFICATE_POLICY", "passed": False, "error": str(err)}
+
+
 def certify_red_phase(
     test_cmd: str,
     receipt_path: Optional[str] = None,
@@ -1025,6 +1114,11 @@ def certify_red_phase(
     os.makedirs(os.path.dirname(os.path.abspath(target_receipt)), exist_ok=True)
 
     adapter = resolve_test_adapter(test_cmd, runner_override=runner)
+
+    from tools.orchestration.solo_contracts import certificate_policy_path
+    policy_path = certificate_policy_path(working_dir, milestone_id)
+    if policy_path:
+        return _certify_witnessed_red(working_dir, test_cmd, policy_path, milestone_id, target_receipt, target_files, ttl_seconds)
 
     # Execute test command via adapter
     start_time = datetime.now(timezone.utc)
@@ -1255,6 +1349,82 @@ def _is_git_ancestor(older_commit: str, newer_commit: str, working_dir: str) -> 
         return False
 
 
+def _certify_witnessed_green(root, test_cmd, red, red_path, milestone, sandbox_mode, backend, shards):
+    from pathlib import Path
+    from tools.orchestration import solo_contracts as evidence
+    from tools.orchestration.plan_review_auditor import compute_repo_identity_hash, compute_review_snapshot_digest
+
+    def refused(status):
+        return {"status": status, "passed": False}
+
+    try:
+        if not evidence.verify_phase_receipt(red, repo_root=root):
+            return refused("TAMPERED_RED_RECEIPT")
+        ident = red["identity"]
+        if (ident["repo_identity"] != compute_repo_identity_hash(root) or ident["milestone_id"] != milestone
+                or ident["phase"] != "red" or normalize_test_command(test_cmd) != red["normalized_cmd"]):
+            return refused("RED_SCOPE_MISMATCH")
+        age = (datetime.now(timezone.utc) - datetime.fromisoformat(red["certified_at"])).total_seconds()
+        if not 0 <= age <= red["ttl_seconds"]:
+            return refused("EXPIRED_RED_RECEIPT")
+        policy = evidence.read_certificate_policy(evidence.certificate_policy_path(root, milestone), root)
+        if policy != red["policy"]:
+            return refused("POLICY_CHANGED")
+        files = evidence.scoped_test_inputs(root, policy)
+        snapshot = compute_test_files_snapshot(working_dir=root, files_override=files)
+        if snapshot["tree_hash"] != ident["test_manifest_digest"]:
+            return refused("TEST_TAMPERING_DETECTED")
+        start = compute_review_snapshot_digest(root)
+        if start[2] != ident["base_sha"] or _unchanged_scope_digest(root, policy["targets"]) != red["outside_scope"]:
+            return refused("UNDECLARED_CHANGE")
+        backend = backend or create_sandbox_backend(sandbox_mode)
+        if backend.name not in ("host", "worktree"):
+            return refused("UNSUPPORTED_WITNESS_BACKEND")
+        workspace = backend.prepare(root, files + policy["targets"])
+        inputs = sorted(set(files + policy["targets"]))
+        try:
+            before = evidence.certificate_input_hashes(root, inputs)
+            if evidence.certificate_input_hashes(workspace, inputs) != before:
+                return refused("SANDBOX_DRIFT")
+            from tools.orchestration.sandbox_runner import scrub_sandbox_env
+
+            env = scrub_sandbox_env(workspace) if backend.name == "worktree" else None
+            names = sorted(red["outcomes"])
+            if not 1 <= shards <= len(names):
+                return refused("INVALID_SHARD_COUNT")
+            outcomes, executed_shards = {}, []
+            for index in range(shards):
+                selected = names[index::shards]
+                rc, observed = evidence.run_witnessed_pytest(test_cmd, dict(policy, selected_ids=selected), workspace, env=env)
+                if rc or set(selected) != set(observed) or outcomes.keys() & observed.keys():
+                    return refused("GREEN_CASE_MISMATCH")
+                executed_shards.append(sorted(observed))
+                outcomes.update(observed)
+            if evidence.certificate_input_hashes(workspace, inputs) != before:
+                return refused("SNAPSHOT_CHANGED")
+        finally:
+            backend.cleanup(workspace)
+        rows = [{"id": name, "outcome": row.get("outcome")} for name, row in outcomes.items()
+                for _ in range(row.get("executions", 0))]
+        if rc or not evidence.verify_green_selection(list(red["outcomes"]), rows):
+            return refused("GREEN_CASE_MISMATCH")
+        if start != compute_review_snapshot_digest(root):
+            return refused("SNAPSHOT_CHANGED")
+        identity = dict(ident, phase="green", snapshot_digest=start[0], parent_digests=[red["payload_digest"]])
+        body = {"format_version": 3, "identity": identity, "target_paths": policy["targets"],
+                "status": "CERTIFIED_GREEN", "outcomes": outcomes, "case_count": len(rows),
+                "normalized_cmd": red["normalized_cmd"], "policy": policy, "runner": "pytest",
+                "runtime": sys.version, "platform": sys.platform, "sandbox": backend.name, "executed_shards": executed_shards}
+        signed = evidence.sign_phase_receipt(body, key=evidence._get_receipt_hmac_key(root))
+        path = str(Path(red_path).with_name(Path(red_path).stem + ".green.json"))
+        path, checkpoint = _persist_witnessed_certificate(root, milestone, "green", policy, path, signed)
+        if checkpoint["status"] != "PASS":
+            return refused("INCOMPLETE_PUBLICATION")
+        return {"status": "CERTIFIED_GREEN", "passed": True, "receipt_file": path, "checkpoint": checkpoint}
+    except (AttributeError, OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as err:
+        return {"status": "GREEN_EVIDENCE_ERROR", "passed": False, "error": str(err)}
+
+
 def certify_green_phase(
     test_cmd: str,
     receipt_path: Optional[str] = None,
@@ -1294,6 +1464,17 @@ def certify_green_phase(
     else:
         target_receipt = receipt_path or DEFAULT_RECEIPT_PATH
 
+    from tools.orchestration import solo_contracts as evidence
+
+    policy_path = evidence.certificate_policy_path(working_dir, milestone_id)
+    if policy_path:
+        try:
+            declared = evidence.read_certificate_policy(policy_path, working_dir)
+            if "plan_digest" in declared:
+                target_receipt, _ = _strict_archive_paths(working_dir, milestone_id, declared, "red")
+                target_receipt = str(target_receipt)
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            return {"status":"INVALID_CERTIFICATE_POLICY","passed":False,"error":str(err)}
     # Verify prior Red Receipt existence
     if not os.path.exists(target_receipt):
         return {
@@ -1318,6 +1499,10 @@ def certify_green_phase(
             "passed": False,
             "error": f"Failed to read Red Receipt: {e}",
         }
+
+    if red_data.get("format_version") == 3:
+        return _certify_witnessed_green(working_dir, test_cmd, red_data, target_receipt, milestone_id,
+                                        sandbox_mode, sandbox, shard_count)
 
     # P0.2 Cryptographic Integrity Check: Verify HMAC-SHA256 before trusting any receipt field
     if not _verify_red_receipt_hmac(red_data):
@@ -1737,6 +1922,81 @@ def _load_cli_batch_specs(batch_queue: Optional[str], batch_json: Optional[str])
     return [], None
 
 
+def _strict_archive_paths(root, milestone, policy, phase):
+    from tools.orchestration.plan_review_auditor import certificate_archive_dir
+
+    archive = certificate_archive_dir(root, milestone, policy)
+    return archive / (phase + ".json"), archive.parent.parent / "events.jsonl"
+
+
+def _store_immutable_certificate(path, payload):
+    from tools.core.file_lock import FileLock
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(path)):
+        if path.is_file():
+            if json.loads(path.read_bytes()) != payload:
+                raise ValueError("Certificate conflict in immutable attempt")
+            return
+        _write_json_atomic(str(path), payload)
+
+
+def _persist_witnessed_certificate(root, milestone, phase, policy, path, signed):
+    """Commit the scoped row first and update compatibility aliases only after the event."""
+    source = path
+    if "plan_digest" in policy:
+        archive, _ = _strict_archive_paths(root, milestone, policy, phase)
+        _store_immutable_certificate(archive, signed)
+        source = str(archive)
+    else:
+        _write_json_atomic(path, signed)
+    checkpoint = record_solo_swarm_event(phase.upper()+"_CERTIFIED",phase,{},repo_root=root,certificate_path=source)
+    if checkpoint["status"] == "PASS" and source != path and os.path.dirname(source) != os.path.dirname(path):
+        _write_json_atomic(path, signed)
+    return source, checkpoint
+
+
+def _phase_path(root, milestone, plan_slug, phase):
+    from pathlib import Path
+
+    red = Path(resolve_red_receipt_path(root, milestone_id=milestone, plan_slug=plan_slug))
+    return red if phase == "red" else red.with_name(f"{red.stem}.{phase}.json")
+
+
+def _current_parent(root, milestone, plan_slug, phase):
+    from tools.orchestration import solo_contracts as evidence
+    from tools.orchestration.plan_review_auditor import compute_repo_identity_hash, compute_review_snapshot_digest
+
+    policy = evidence.read_certificate_policy(evidence.certificate_policy_path(root, milestone), root)
+    path = _phase_path(root, milestone, plan_slug, phase)
+    if "plan_digest" in policy:
+        path, _ = _strict_archive_paths(root, milestone, policy, phase)
+    parent = json.loads(path.read_bytes())
+    identity = parent["identity"]
+    if not evidence.verify_phase_receipt(parent, repo_root=root):
+        raise ValueError("Invalid parent signature")
+    if (identity["phase"] != phase or identity["milestone_id"] != milestone
+            or identity["repo_identity"] != compute_repo_identity_hash(root)
+            or identity["snapshot_digest"] != compute_review_snapshot_digest(root)[0]
+            or parent["policy"] != policy or parent["status"] != f"CERTIFIED_{phase.upper()}"):
+        raise ValueError("Parent evidence no longer matches the candidate")
+    return parent
+
+
+def _publish_child(root, milestone, plan_slug, phase, parent, body):
+    from tools.orchestration import solo_contracts as evidence
+
+    identity = dict(parent["identity"], phase=phase, parent_digests=[parent["payload_digest"]])
+    body.update(format_version=3, identity=identity, policy=parent["policy"],
+                target_paths=parent["target_paths"], normalized_cmd=parent["normalized_cmd"])
+    signed = evidence.sign_phase_receipt(body, key=evidence._get_receipt_hmac_key(root))
+    path = str(_phase_path(root, milestone, plan_slug, phase))
+    path, checkpoint = _persist_witnessed_certificate(root, milestone, phase, parent["policy"], path, signed)
+    if checkpoint["status"] != "PASS":
+        raise OSError("Journal did not acknowledge the phase")
+    return {"receipt_file": path, "checkpoint": checkpoint}
+
+
 def certify_mutation_phase(
     target_file: str = "",
     test_cmd: str = "",
@@ -1750,6 +2010,9 @@ def certify_mutation_phase(
     allow_full_fallback: bool = False,
     sandbox_mode: str = "worktree",
     sandbox: Optional[SandboxBackend] = None,
+    milestone_id: Optional[str] = None,
+    plan_slug: Optional[str] = None,
+    target_files: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
     Weapon 3: Run live dynamic mutation testing against target_file using test_cmd.
@@ -1760,7 +2023,9 @@ def certify_mutation_phase(
 
     # Milestone 3: Auto-target discovery if target_file is empty
     auto_targeted = False
-    targets = [target_file] if target_file else []
+    targets = list(target_files or ([target_file] if target_file else []))
+    if targets and not target_file:
+        target_file = targets[0]
     if target_file:
         abs_explicit = os.path.abspath(target_file) if os.path.isabs(target_file) else os.path.join(root, target_file)
         if not os.path.exists(abs_explicit):
@@ -1785,6 +2050,20 @@ def certify_mutation_phase(
             "passed": False,
             "error": "Missing test command for mutation verification. Pass --test-cmd '<command>'.",
         }
+
+    from tools.orchestration import solo_contracts as evidence
+
+    parent = None
+    if milestone_id and (evidence.certificate_policy_path(root, milestone_id)
+                         or _phase_path(root, milestone_id, plan_slug, "green").is_file()):
+        try:
+            parent = _current_parent(root, milestone_id, plan_slug, "green")
+            requested = sorted(os.path.relpath(os.path.join(root, name), root).replace(os.sep, "/") for name in targets)
+            if requested != parent["target_paths"] or normalize_test_command(test_cmd) != parent["normalized_cmd"]:
+                raise ValueError("Target or command differs from Green")
+            targets = requested
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as err:
+            return {"status": "MUTATION_PARENT_MISMATCH", "passed": False, "error": str(err)}
 
     # P0.3 Pluggable Sandbox setup for mutation isolation
     try:
@@ -1894,7 +2173,8 @@ def certify_mutation_phase(
 
     # Subagent Skill: event-stream-qa-orchestrator (cryptographic hash-chaining)
     record_solo_swarm_event(
-        event_type="MUTATION_CERTIFIED" if passed else ("MUTATION_NO_DIFF" if is_no_diff else "MUTATION_EVALUATED"),
+        event_type="MUTATION_CERTIFIED" if passed and parent is None else (
+            "MUTATION_NO_DIFF" if is_no_diff else "MUTATION_EVALUATED"),
         actor="purple-team",
         payload={
             "score": overall_score,
@@ -1953,15 +2233,69 @@ def certify_mutation_phase(
         "sandbox": sandbox_info,
         "message": mut_msg,
     }
+    if parent is not None:
+        from tools.lint.micro_mutator import audit_mutation_sample
+
+        try:
+            current = _current_parent(root, milestone_id, plan_slug, "green")
+            if current["payload_digest"] != parent["payload_digest"]:
+                raise ValueError("Green changed during mutation")
+            critical = parent["policy"]["critical_faults"]
+            sample = audit_mutation_sample(target_results, critical, threshold)
+            if not sample["passed"] or not result["passed"] or sample["denominator"] != denominator_sum:
+                return dict(result, status="MUTATION_REJECTED", passed=False, sample=sample)
+            receipt = _publish_child(root, milestone_id, plan_slug, "mutation", parent,
+                                     {"status": "CERTIFIED_MUTATION", "sample": sample, "threshold": threshold})
+            return dict(result, sample=sample, **receipt)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
+            return {"status": "INCOMPLETE_PUBLICATION", "passed": False, "error": str(err)}
+
     result["receipt_hmac"] = compute_mutation_receipt_hmac(result, repo_root=root)
 
     out_receipt = receipt_path or DEFAULT_MUTATION_RECEIPT_PATH
     try:
         _write_json_atomic(out_receipt, result)
-    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-        pass
+    except (OSError, TypeError, ValueError) as err:
+        return {"status": "INCOMPLETE_PUBLICATION", "passed": False, "error": str(err)}
 
     return result
+
+
+def _publish_purple_checks(root, milestone, plan_slug, parent, raw):
+    from tools.orchestration import solo_contracts as evidence
+
+    try:
+        if sorted(raw["targets_audited"]) != parent["target_paths"]:
+            raise ValueError("Purple targets differ from Mutation")
+        green = _current_parent(root, milestone, plan_slug, "green")
+        if parent["identity"]["parent_digests"] != [green["payload_digest"]]:
+            raise ValueError("Mutation references a different Green")
+        policy = parent["policy"]
+        required = policy["purple_required"]
+        if not isinstance(required, list) or not required or any(not isinstance(item, str) for item in required):
+            raise ValueError("Missing predeclared Purple requirements")
+        caller_probe = None
+        selected = policy.get("caller_cases", [])
+        if selected:
+            if not set(selected) <= set(green["outcomes"]):
+                raise ValueError("Undeclared caller case")
+            code, outcomes = evidence.run_witnessed_pytest(green["normalized_cmd"], dict(policy, selected_ids=selected), root)
+            observed = sorted(name for name, item in outcomes.items() if item.get("executions") == 1
+                              and item.get("outcome") == "passed" and policy["cases"][name]["target"] in item.get("targets", []))
+            caller_probe = {"passed": code == 0 and observed == sorted(selected), "cases": observed}
+        if parent != _current_parent(root, milestone, plan_slug, "mutation"):
+            raise ValueError("Mutation changed during Purple")
+        summary = evidence.purple_check_manifest(raw, required, snapshot=parent["identity"]["snapshot_digest"],
+            targets=parent["target_paths"], green_cases=sorted(green["outcomes"]), reviewer=raw["oracle_review"],
+            caller_probe=caller_probe)
+        passed = raw["passed"] and summary["passed"]
+        status = "CERTIFIED_PURPLE" if passed else "INCOMPLETE_PURPLE"
+        body = dict(summary, status=status, passed=passed)
+        if passed:
+            return dict(body, **_publish_child(root, milestone, plan_slug, "purple", parent, body.copy()))
+        return body
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError) as err:
+        return {"status": "INCOMPLETE_PURPLE", "passed": False, "error": str(err)}
 
 
 def certify_purple_phase(
@@ -1974,6 +2308,8 @@ def certify_purple_phase(
     check_neuro_symbolic: bool = True,
     target_files: Optional[List[str]] = None,
     cross_llm: bool = False,
+    milestone_id: Optional[str] = None,
+    plan_slug: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Weapon 2 Phase 3: Purple Team (Senior Tech Lead Auditor & Goldfish Review).
@@ -2001,6 +2337,17 @@ def certify_purple_phase(
         auto_resolved_targets = resolve_auto_targets(repo_root=root)
         targets_to_audit = list(auto_resolved_targets)
 
+    from tools.orchestration import solo_contracts as evidence
+
+    parent = None
+    if milestone_id and (evidence.certificate_policy_path(root, milestone_id)
+                         or _phase_path(root, milestone_id, plan_slug, "mutation").is_file()):
+        try:
+            parent = _current_parent(root, milestone_id, plan_slug, "mutation")
+            if not has_explicit_target:
+                targets_to_audit = parent["target_paths"]
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
+            return {"status": "INCOMPLETE_PURPLE", "passed": False, "error": str(err)}
     effective_target_file = targets_to_audit[0] if targets_to_audit else ""
 
     # 1. Senior Code Review (Stateless Diff Inspection)
@@ -2228,6 +2575,8 @@ def certify_purple_phase(
         "passed": passed,
     }
 
+    if parent is not None:
+        return _publish_purple_checks(root, milestone_id, plan_slug, parent, receipt_payload)
     with open(out_receipt, "w", encoding="utf-8") as receipt_out_fh:
         json.dump(receipt_payload, receipt_out_fh, indent=2)
 
@@ -2944,644 +3293,10 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _run_from_plan_cli(
-    args: Any,
-    client_root: Optional[str],
-    client_root_err: Optional[str],
-    manual_profile: bool,
-) -> Tuple[int, Dict[str, Any]]:
-    """Executes the --from-plan bridge CLI path and prints human summary unless --json is set."""
-    from tools.design.dag_self_healer import capture_workspace_baseline
-    from tools.orchestration.plan_dag_bridge import SoloPhaseCallbacks, execute_plan_via_solo
-
-    if client_root is None:
-        err_msg = client_root_err or "Unable to resolve client Git repository root for --from-plan."
-        if not args.json:
-            print(f"\n❌ Plan Execution Error: {err_msg}\n")
-        return 1, {"status": "ERROR", "passed": False, "error": err_msg}
-
-    effective_sandbox = "host" if getattr(args, "no_sandbox", False) else getattr(args, "sandbox", "worktree")
-    effective_strict_red = True if getattr(args, "strict_red", False) else (not bool(getattr(args, "allow_replay", False)))
-    effective_root = client_root
-    cfg_rounds, cfg_repair_cmd = _resolve_workflow_repair_defaults(effective_root)
-    cli_rounds = getattr(args, "max_repair_rounds", None)
-    eff_repair_rounds = min(2, max(0, int(cli_rounds))) if cli_rounds is not None else cfg_rounds
-    eff_repair_cmd = str(getattr(args, "repair_cmd", "") or "").strip() or cfg_repair_cmd
-    eff_repair_hook = _make_cli_repair_hook(eff_repair_cmd, effective_root) if eff_repair_cmd else None
-    try:
-        ws_baseline = capture_workspace_baseline(effective_root)
-    except RuntimeError:
-        ws_baseline = None
-    try:
-        plan_summary = execute_plan_via_solo(
-            plan_path=args.from_plan,
-            repo_root=effective_root,
-            milestone_filter=getattr(args, "milestone", "") or None,
-            decision_log_path=getattr(args, "decision_log", "decisions.tsv") or "decisions.tsv",
-            sandbox_mode=effective_sandbox,
-            recertify_red=bool(getattr(args, "recertify_red", False)),
-            strict_red=effective_strict_red,
-            diff_only_mutation=not bool(getattr(args, "full_file", False)),
-            auto_review=not bool(getattr(args, "no_review", False)),
-            max_repair_rounds=eff_repair_rounds,
-            repair_callback=eff_repair_hook,
-            profile="manual" if manual_profile else "auto",
-            workspace_baseline=ws_baseline,
-            phase_callbacks=SoloPhaseCallbacks(
-                certify_red_phase=certify_red_phase,
-                certify_green_phase=certify_green_phase,
-                certify_mutation_phase=certify_mutation_phase,
-                certify_purple_phase=certify_purple_phase,
-                resolve_test_adapter=resolve_test_adapter,
-            ),
-        )
-    except (FileNotFoundError, ValueError) as exc:
-        if not args.json:
-            print(f"\n❌ Plan Execution Error: {exc}\n")
-        return 1, {"status": "ERROR", "passed": False, "error": str(exc)}
-
-    rc = 0 if plan_summary.passed else 1
-    if not args.json:
-        print("\n======================================================================")
-        print("   CLOSED-LOOP PLAN-TO-SOLO EXECUTION BRIDGE (--from-plan)")
-        print("======================================================================")
-        print(f"  Plan Path        : {plan_summary.plan_path}")
-        print(f"  Status           : {'PASSED' if plan_summary.passed else 'HALTED'}")
-        print(f"  Milestones       : {plan_summary.milestones_passed}/{plan_summary.milestones_total} passed")
-        if plan_summary.halted_at_node:
-            print(f"  Halted At Node   : {plan_summary.halted_at_node}")
-        if plan_summary.review_result:
-            rev = plan_summary.review_result
-            print(f"  Auto /review     : {rev.get('verdict')} (findings={rev.get('findings_count', 0)}, receipt={rev.get('receipt_path', 'N/A')})")
-        print(f"  Decision Log     : {plan_summary.decision_log_path}")
-        print("======================================================================\n")
-    return rc, plan_summary.to_dict()
-
-
 def main() -> int:
-    parser = build_parser()
-    args = parser.parse_args()
-
-    # Default action if no flag is provided
-    if not (
-        args.proposal
-        or args.red
-        or args.green
-        or args.mutation
-        or args.purple
-        or args.tournament is not None
-        or args.speculate is not None
-        or args.status
-        or args.shard > 1
-        or args.oracle_cmd
-        or args.neuro_symbolic
-        or args.batch_queue
-        or args.batch_json
-        or args.from_plan
-        or args.lock_tests is not None
-        or args.unlock_tests is not None
-    ):
-        parser.print_help()
-        return 0
-
-    results: Dict[str, Any] = {}
-    exit_code = 0
-
-    if args.lock_tests is not None:
-        target_files = args.lock_tests if args.lock_tests else ["tests"]
-        locked = lock_test_files(target_files, repo_root=_REPO_ROOT)
-        results["lock_tests"] = {"status": "LOCKED", "locked_files": locked, "count": len(locked)}
-        if not args.json:
-            print(f"\n🔒 OS-Level Test Guard: Locked {len(locked)} test file(s) to read-only mode.\n")
-        return 0
-
-    if args.unlock_tests is not None:
-        target_files = args.unlock_tests if args.unlock_tests else ["tests"]
-        unlocked = unlock_test_files(target_files, repo_root=_REPO_ROOT)
-        results["unlock_tests"] = {"status": "UNLOCKED", "unlocked_files": unlocked, "count": len(unlocked)}
-        if not args.json:
-            print(f"\n🔓 OS-Level Test Guard: Restored write permissions to {len(unlocked)} test file(s).\n")
-        return 0
-
-    if args.status:
-        results = get_status(args.receipt_path)
-        if not args.json:
-            print("\n======================================================================")
-            print("   SOLO-SWARM VERIFICATION STATUS")
-            print("======================================================================")
-            print(f"  Protocol Reference : {results['standards_reference']}")
-            print(f"  Red Receipt File   : {results['receipt_file']}")
-            print(f"  Red Receipt Exists : {results['red_receipt_exists']}")
-            if results["red_details"]:
-                print(f"  Red Certified At   : {results['red_details'].get('certified_at', 'N/A')}")
-                print(f"  Test Command       : {results['red_details'].get('test_cmd', 'N/A')}")
-            print("======================================================================\n")
-            return 0
-
-    if args.proposal:
-        debate_res = run_debate(
-            proposal=args.proposal,
-            rounds=args.rounds,
-            judge_mode=args.judge_mode,
-            oracle_cmd=args.oracle_cmd,
-        )
-        results["debate"] = debate_res
-        if not args.json:
-            print("\n======================================================================")
-            print("   WEAPON 4: PROVER-VERIFIER DEBATE & ADVERSARIAL EXTRACTION")
-            print("======================================================================")
-            print(f"  Proposal : {args.proposal}")
-            print(f"  Winner   : {debate_res['winner'].upper()}")
-            print(f"  Nash Eq. : {debate_res['nash_equilibrium_score']:.4f}")
-            print(f"  Extracted Edge Cases : {debate_res['counter_examples_count']}")
-            for sc in debate_res["structured_test_scenarios"]:
-                print(f"    • [{sc['id']}]: {sc['description']}")
-            print("======================================================================\n")
-
-    manual_profile = getattr(args, "profile", "code") == "manual"
-    if _REPO_ROOT != _MODULE_REPO_ROOT:
-        client_root, client_root_err = _REPO_ROOT, None
-    else:
-        client_root, client_root_err = resolve_client_git_root(
-            cwd=os.getcwd(),
-            plan_path=getattr(args, "from_plan", None),
-        )
-    cwd_abs = os.path.abspath(os.getcwd())
-    active_repo_root = client_root or (cwd_abs if os.path.exists(os.path.join(cwd_abs, ".git")) else _REPO_ROOT)
-    manual_root = active_repo_root
-
-    if args.red:
-        if manual_profile:
-            from tools.manual.manual_pipeline_adapter import certify_manual_red_phase
-
-            spec_arg = (getattr(args, "spec", "") or "").strip()
-            if not spec_arg:
-                red_res = {
-                    "status": "ERROR",
-                    "profile": "manual",
-                    "passed": False,
-                    "error": "Missing --spec path for --profile manual --red.",
-                }
-            else:
-                dto = certify_manual_red_phase(
-                    spec_path=spec_arg,
-                    milestone_id=(getattr(args, "milestone", "") or "M1").strip(),
-                    repo_root=manual_root,
-                    ttl_seconds=int(getattr(args, "ttl", None) or 900),
-                    receipt_path=args.receipt_path if args.receipt_path != DEFAULT_RECEIPT_PATH else None,
-                    plan_slug=getattr(args, "plan_slug", "") or None,
-                )
-                red_res = {
-                    "status": dto.status,
-                    "profile": dto.profile,
-                    "passed": dto.status == "CERTIFIED_RED",
-                    "milestone_id": dto.milestone_id,
-                    "spec_path": dto.spec_path,
-                    "spec_hash": dto.spec_hash,
-                    "requirement_ids": list(dto.requirement_ids),
-                    "certified_at": dto.certified_at,
-                    "ttl_seconds": dto.ttl_seconds,
-                    "receipt_hmac": dto.receipt_hmac,
-                    "message": "✅ Manual Red Phase Certified: Spec hash and REQ IDs locked." if dto.status == "CERTIFIED_RED" else "❌ Manual Red Rejected: Empty or invalid spec.",
-                }
-        else:
-            red_res = certify_red_phase(
-                test_cmd=args.test_cmd,
-                receipt_path=args.receipt_path,
-                runner=args.runner,
-                event_stream_path=args.event_stream or None,
-                target_files=[args.target] if args.target else None,
-                require_four_scenarios=bool(getattr(args, "require_four_scenarios", False)),
-                milestone_id=getattr(args, "milestone", "") or None,
-                ttl_seconds=getattr(args, "ttl", None),
-                recertify_red=bool(getattr(args, "recertify_red", False)),
-                plan_slug=getattr(args, "plan_slug", "") or None,
-            )
-        results["red_phase"] = red_res
-        if not red_res.get("passed", False):
-            exit_code = 1
-        if not args.json:
-            print("\n======================================================================")
-            print("   WEAPON 1: RED PHASE CERTIFICATION (RED-FIRST INVARIANT)")
-            print("======================================================================")
-            print(f"  Status       : {red_res['status']}")
-            print(f"  Runner       : {red_res.get('runner', 'auto')}")
-            print(f"  Test Command : {red_res.get('test_cmd', 'N/A')}")
-            if red_res.get("passed", False):
-                print(f"  Receipt File : {red_res.get('receipt_file')}")
-                print(f"  Message      : {red_res.get('message')}")
-            else:
-                print(f"  Error        : {red_res.get('error')}")
-            print("======================================================================\n")
-
-    if args.green:
-        if manual_profile:
-            from tools.manual.manual_pipeline_adapter import verify_manual_green_phase
-
-            spec_arg = (getattr(args, "spec", "") or "").strip()
-            tc_arg = (args.target or "").strip()
-            tc_tuple = (tc_arg,) if tc_arg else ()
-            if not spec_arg or not tc_tuple:
-                green_res = {
-                    "status": "ERROR",
-                    "profile": "manual",
-                    "passed": False,
-                    "error": "Provide both --spec and --target for --profile manual --green.",
-                }
-            else:
-                g_dto = verify_manual_green_phase(
-                    spec_path=spec_arg,
-                    tc_files=tc_tuple,
-                    milestone_id=(getattr(args, "milestone", "") or "M1").strip(),
-                    repo_root=manual_root,
-                )
-                green_res = {
-                    "status": "CERTIFIED_GREEN" if g_dto.passed else "GREEN_FAILED",
-                    "profile": "manual",
-                    "passed": g_dto.passed,
-                    "test_case_files": list(g_dto.test_case_files),
-                    "total_test_cases": g_dto.total_test_cases,
-                    "covered_req_ids": list(g_dto.covered_req_ids),
-                    "uncovered_req_ids": list(g_dto.uncovered_req_ids),
-                    "orphan_tc_ids": list(g_dto.orphan_tc_ids),
-                    "linter_passed": g_dto.linter_passed,
-                    "linter_defects": list(g_dto.linter_defects),
-                    "field_checklist_gaps": list(g_dto.field_checklist_gaps),
-                    "message": "✅ Manual Green Phase Certified: Linter & 100% AC RTM passed." if g_dto.passed else "❌ Manual Green Rejected: Uncovered requirements or linter defects.",
-                }
-        else:
-            effective_sandbox = "host" if getattr(args, "no_sandbox", False) else getattr(args, "sandbox", "worktree")
-            green_res = certify_green_phase(
-                test_cmd=args.test_cmd,
-                receipt_path=args.receipt_path,
-                runner=args.runner,
-                event_stream_path=args.event_stream or None,
-                shard_count=args.shard,
-                sandbox_mode=effective_sandbox,
-                milestone_id=getattr(args, "milestone", "") or None,
-                plan_slug=getattr(args, "plan_slug", "") or None,
-            )
-        results["green_phase"] = green_res
-        if not green_res.get("passed", False):
-            exit_code = 1
-        if not args.json:
-            print("\n======================================================================")
-            print("   WEAPON 2: GREEN PHASE CERTIFICATION (BLUE IMPLEMENTER)")
-            print("======================================================================")
-            print(f"  Status       : {green_res['status']}")
-            print(f"  Test Command : {green_res.get('test_cmd', 'N/A')}")
-            if green_res.get("passed", False):
-                print(f"  Message      : {green_res.get('message')}")
-            else:
-                print(f"  Error        : {green_res.get('error')}")
-            print("======================================================================\n")
-
-    if args.mutation:
-        if manual_profile:
-            from tools.manual.manual_pipeline_adapter import run_spec_mutation_audit
-
-            spec_arg = (getattr(args, "spec", "") or "").strip()
-            tc_arg = (args.target or "").strip()
-            tc_tuple = (tc_arg,) if tc_arg else ()
-            if not spec_arg or not tc_tuple:
-                mut_res = {
-                    "status": "ERROR",
-                    "profile": "manual",
-                    "passed": False,
-                    "error": "Provide both --spec and --target for --profile manual --mutation.",
-                }
-            else:
-                m_dto = run_spec_mutation_audit(
-                    spec_path=spec_arg,
-                    tc_files=tc_tuple,
-                    threshold=args.threshold,
-                    repo_root=manual_root,
-                    milestone_id=(getattr(args, "milestone", "") or None),
-                )
-                mut_res = {
-                    "status": "SPEC_MUTATION_PASSED" if m_dto.passed else "SPEC_MUTATION_FAILED",
-                    "profile": "manual",
-                    "passed": m_dto.passed,
-                    "target_file": m_dto.spec_path,
-                    "mutation_score": m_dto.kill_score,
-                    "required_threshold": m_dto.threshold,
-                    "total_mutants": m_dto.total_mutants,
-                    "killed": m_dto.killed_mutants,
-                    "survived": len(m_dto.survived_mutants),
-                    "survived_mutants": list(m_dto.survived_mutants),
-                    "receipt_hmac": m_dto.receipt_hmac,
-                    "message": f"✅ Spec-Mutation Certified: {m_dto.kill_score}% >= {m_dto.threshold}%." if m_dto.passed else f"❌ Spec-Mutation Rejected: {m_dto.kill_score}% < {m_dto.threshold}%.",
-                }
-        else:
-            diff_only = not args.full_file
-            effective_sandbox = "host" if getattr(args, "no_sandbox", False) else getattr(args, "sandbox", "worktree")
-            mut_res = certify_mutation_phase(
-                target_file=args.target,
-                test_cmd=args.test_cmd,
-                threshold=args.threshold,
-                timeout=args.timeout,
-                diff_only=diff_only,
-                repo_root=active_repo_root,
-                mutation_scope="full" if args.full_file else "diff_only",
-                event_stream_path=args.event_stream or None,
-                receipt_path=args.receipt_path if args.receipt_path != DEFAULT_RECEIPT_PATH else None,
-                sandbox_mode=effective_sandbox,
-            )
-        results["mutation_phase"] = mut_res
-        if not mut_res.get("passed", False):
-            exit_code = 1
-        if not args.json:
-            print("\n======================================================================")
-            print("   WEAPON 3: LIVE DYNAMIC MUTATION SENTINEL")
-            print("======================================================================")
-            print(f"  Status       : {mut_res['status']}")
-            print(f"  Target File  : {mut_res.get('target_file', 'N/A')} {'(Auto-detected from git diff)' if mut_res.get('auto_targeted') else ''}")
-            print(f"  Diff-Scoped  : {mut_res.get('diff_only', False)}")
-            print(f"  Score        : {mut_res.get('mutation_score', 0.0):.1f}% (Required: >={mut_res.get('required_threshold', 80.0)}%)")
-            print(f"  Mutants      : Total {mut_res.get('total_mutants', 0)} | Killed: {mut_res.get('killed', 0)} | Survived: {mut_res.get('survived', 0)}")
-            print(f"  Message      : {mut_res.get('message')}")
-            print("======================================================================\n")
-
-    if args.purple:
-        if manual_profile:
-            from tools.manual.manual_pipeline_adapter import audit_manual_delivery
-
-            spec_arg = (getattr(args, "spec", "") or "").strip() or None
-            tc_arg = (args.target or "").strip()
-            changed_tuple = (tc_arg,) if tc_arg else ()
-            rep = audit_manual_delivery(
-                repo_root=manual_root,
-                plan_path=resolve_active_plan_path(manual_root),
-                changed_files=changed_tuple,
-                milestone_id=(getattr(args, "milestone", "") or None),
-                strict_solo=False,
-                spec_path=spec_arg,
-            )
-            purple_res = {
-                "status": "CERTIFIED_PURPLE" if rep.passed else "PURPLE_FAILED",
-                "profile": "manual",
-                "passed": rep.passed,
-                "target": tc_arg or (spec_arg or "manual"),
-                "files_analyzed": len(rep.coverage_audit.test_case_files),
-                "findings_count": len(rep.findings),
-                "findings": list(rep.findings),
-                "receipt_verified": rep.receipt_verified,
-                "message": "✅ Manual Purple Audit Certified." if rep.passed else "❌ Manual Purple Audit found blockers.",
-            }
-        else:
-            purple_res = certify_purple_phase(
-                target="uncommitted",
-                target_file=args.target,
-                receipt_path=args.receipt_path if args.receipt_path != DEFAULT_RECEIPT_PATH else None,
-                repo_root=active_repo_root,
-                event_stream_path=args.event_stream or None,
-                oracle_cmd=args.oracle_cmd,
-                cross_llm=bool(getattr(args, "cross_llm", False)),
-            )
-        results["purple_phase"] = purple_res
-        if not purple_res.get("passed", False):
-            exit_code = 1
-        if not args.json:
-            print("\n======================================================================")
-            print("   WEAPON 2: PURPLE PHASE CERTIFICATION (TECH LEAD & SECURITY AUDITOR)")
-            print("======================================================================")
-            print(f"  Status        : {purple_res['status']}")
-            print(f"  Target Scope  : {purple_res.get('target', 'uncommitted')}")
-            print(f"  Files Checked : {purple_res.get('files_analyzed', 0)}")
-            print(f"  Findings      : {purple_res.get('findings_count', 0)}")
-            print(f"  Receipt File  : {purple_res.get('receipt_file')}")
-            print(f"  Message       : {purple_res.get('message')}")
-            print("======================================================================\n")
-
-        if not args.from_plan and not getattr(args, "no_review", False):
-            from tools.orchestration.senior_code_review import evaluate_review
-
-            ms_raw = getattr(args, "milestone", "")
-            ms_arg = ms_raw.strip() if isinstance(ms_raw, str) and ms_raw.strip() else None
-            cwd_abs = os.path.abspath(os.getcwd())
-            if manual_profile:
-                review_root = manual_root
-            else:
-                wt_prefix = os.path.abspath(_REPO_ROOT).rstrip(os.sep) + os.sep
-                review_root = (
-                    cwd_abs
-                    if cwd_abs.startswith(wt_prefix) and os.path.isfile(os.path.join(cwd_abs, ".git"))
-                    else _REPO_ROOT
-                )
-            auto_plan = resolve_active_plan_path(review_root)
-            try:
-                rev_exit, rev_payload, _, _ = evaluate_review(
-                    repo_dir=review_root,
-                    target="uncommitted",
-                    plan_path=auto_plan,
-                    milestone_id=ms_arg,
-                    strict=False,
-                    strict_solo=True,
-                    require_mutation_receipt=False,
-                    profile="manual" if manual_profile else "auto",
-                )
-                auto_review: Dict[str, Any] = {
-                    "profile": rev_payload.get("profile"),
-                    "verdict": rev_payload.get("verdict"),
-                    "passed": bool(rev_payload.get("passed", False)),
-                    "findings_count": rev_payload.get("findings_count", 0),
-                    "receipt_path": rev_payload.get("receipt_path"),
-                    "receipt_hmac": rev_payload.get("receipt_hmac"),
-                }
-                if rev_exit != 0 or not auto_review["passed"]:
-                    exit_code = 1
-            except Exception as exc:
-                auto_review = {
-                    "verdict": "ERROR",
-                    "passed": False,
-                    "findings_count": 0,
-                    "receipt_path": None,
-                    "receipt_hmac": None,
-                    "error": str(exc),
-                }
-                exit_code = 1
-
-            results["auto_review"] = auto_review
-            if not args.json:
-                print("======================================================================")
-                print("   AUTO /review GATE (--strict-solo)")
-                print("======================================================================")
-                print(f"  Verdict       : {auto_review.get('verdict')}")
-                print(f"  Passed        : {auto_review.get('passed')}")
-                print(f"  Findings      : {auto_review.get('findings_count', 0)}")
-                print(f"  Receipt Path  : {auto_review.get('receipt_path') or 'N/A'}")
-                print(f"  Receipt HMAC  : {auto_review.get('receipt_hmac') or 'N/A'}")
-                if auto_review.get("error"):
-                    print(f"  Error         : {auto_review['error']}")
-                print("======================================================================\n")
-
-    if args.shard > 1 and not args.green:
-        raw_words = args.test_cmd.split() if args.test_cmd else []
-        test_files = [w for w in raw_words if w.startswith("tests/") or w.endswith(".py") or w.endswith(".ts") or w.endswith(".groovy")]
-        if not test_files and args.target:
-            test_files = [args.target]
-        shards = shard_test_execution(test_files, num_shards=args.shard, target_dir=_REPO_ROOT)
-        results["sharded_matrix"] = shards
-        if not args.json:
-            print("\n======================================================================")
-            print(f"   ACTOR SWARM SHARDING: LPT BIN-PACKING ({args.shard} SHARDS)")
-            print("======================================================================")
-            for s in shards:
-                print(f"  Shard {s['shard_index']} (Est {s['total_duration']}s): {len(s['tests'])} tests -> {', '.join(s['tests']) if s['tests'] else 'None'}")
-            print("======================================================================\n")
-
-    if args.tournament is not None:
-        tourn_res = run_tournament(
-            candidate_paths=args.tournament if args.tournament else None,
-            test_cmd=args.test_cmd,
-            target_file=args.target,
-            threshold=args.threshold,
-            event_stream_path=args.event_stream or None,
-        )
-        results["tournament"] = tourn_res
-        if not tourn_res.get("passed", False):
-            exit_code = 1
-        if not args.json:
-            print("\n======================================================================")
-            print("   SWARM ESSENCE: HEAD-TO-HEAD TOURNAMENT ARBITER")
-            print("======================================================================")
-            print(f"  Status       : {tourn_res['status']}")
-            print(f"  Candidates   : {tourn_res.get('candidates_count', 0)}")
-            print(f"  Message      : {tourn_res.get('message')}")
-            for c in tourn_res.get("candidates_evaluated", []):
-                print(f"    • [{c['candidate_id']}] Green: {c['green_passed']} | Mutation: {c['mutation_score']:.1f}% | LOC: +{c['net_lines_changed']} | Fitness: {c['composite_fitness_score']:.2f}")
-            if tourn_res.get("winner_candidate"):
-                w = tourn_res["winner_candidate"]
-                print(f"  🏆 Winner     : {w['candidate_id']} ({w['worktree_path']})")
-            print("======================================================================\n")
-
-    if args.speculate is not None:
-        speculator = AsyncCandidateSpeculator()
-        target = args.target or (resolve_auto_targets()[0] if resolve_auto_targets() else "solution.py")
-        payload, prompts = speculator.prepare_speculative_prompts(
-            target_file=target,
-            failure_trace="Failure traceback excerpt for candidate synthesis",
-            count=args.speculate,
-        )
-        spec_res = {
-            "status": "SPECULATION_PREPARED",
-            "micro_payload": {
-                "target_file": payload.target_file,
-                "estimated_tokens": payload.estimated_tokens,
-                "ast_skeleton_lines": len(payload.ast_skeleton.splitlines()),
-            },
-            "candidate_personas": [
-                {
-                    "id": p.candidate_id,
-                    "persona": p.persona,
-                    "temperature": p.temperature,
-                    "max_tokens": p.max_tokens,
-                }
-                for p in prompts
-            ],
-            "token_savings_ratio": "85-90% compared to monolithic swarm",
-        }
-        results["speculation"] = spec_res
-        if not args.json:
-            print("\n======================================================================")
-            print("   MCI SWARM: ASYNC SPECULATIVE DUAL-CANDIDATE ENGINE")
-            print("======================================================================")
-            print(f"  Target File      : {payload.target_file}")
-            print(f"  Micro-Context    : ~{payload.estimated_tokens} tokens (Pruned from full file)")
-            print(f"  Candidates Spawn : {len(prompts)} distinct personas")
-            for p in prompts:
-                print(f"    • [{p.candidate_id}] ({p.persona}): temp={p.temperature}, max_tokens={p.max_tokens}")
-            print("  Token Savings    : 85-90% token reduction via AST skeleton injection")
-            print("======================================================================\n")
-
-    if args.oracle_cmd:
-        oracle_res = execute_external_oracle(
-            oracle_cmd=args.oracle_cmd,
-            target_file=args.target,
-            prompt_or_spec=args.proposal or "",
-            cwd=_REPO_ROOT,
-            timeout=args.timeout,
-            event_stream_path=args.event_stream or None,
-        )
-        results["oracle"] = oracle_res
-        if not oracle_res.get("passed", False):
-            exit_code = 1
-        if not args.json:
-            print("\n======================================================================")
-            print("   STATELESS EXTERNAL ADVERSARIAL ORACLE")
-            print("======================================================================")
-            print(f"  Status   : {oracle_res['status']}")
-            print(f"  Command  : {oracle_res['oracle_cmd']}")
-            print(f"  Message  : {oracle_res.get('message')}")
-            print("======================================================================\n")
-
-    if args.neuro_symbolic:
-        target_f = args.target or (resolve_auto_targets()[0] if resolve_auto_targets() else "tools/orchestration/solo_runner.py")
-        ns_res = verify_neuro_symbolic_constraints(
-            target_file=target_f,
-            repo_root=_REPO_ROOT,
-            event_stream_path=args.event_stream or None,
-        )
-        results["neuro_symbolic"] = ns_res
-        if not ns_res.get("passed", False):
-            exit_code = 1
-        if not args.json:
-            print("\n======================================================================")
-            print("   TIER 15 NEURO-SYMBOLIC FORMAL CONSTRAINT SENTINEL")
-            print("======================================================================")
-            print(f"  Status   : {ns_res['status']}")
-            print(f"  Target   : {ns_res.get('target_file')}")
-            print(f"  Has Cycle: {ns_res.get('has_cycle')}")
-            print(f"  Message  : {ns_res.get('message')}")
-            print("======================================================================\n")
-
-    if args.batch_queue or args.batch_json:
-        specs, parse_err = _load_cli_batch_specs(args.batch_queue, args.batch_json)
-
-        if parse_err or not isinstance(specs, list):
-            err_msg = parse_err or "Batch specification must be a JSON array of target objects."
-            results["batch"] = {"status": "ERROR", "passed": False, "error": err_msg}
-            exit_code = 1
-            if not args.json:
-                print(f"\n❌ Batch Queue Error: {err_msg}\n")
-        else:
-            batch_res = execute_state_flushing_batch(
-                batch_specs=specs,
-                repo_root=_REPO_ROOT,
-                event_stream_path=args.event_stream or None,
-                contract_graph_path=args.contract_graph or None,
-                use_sandbox=not getattr(args, "no_sandbox", False),
-            )
-            results["batch"] = batch_res
-            if not batch_res.get("passed", False):
-                exit_code = 1
-            if not args.json:
-                print("\n======================================================================")
-                print("   STATE-FLUSHING DAG / BATCH ITERATOR PIPELINE")
-                print("======================================================================")
-                print(f"  Status          : {batch_res['status']}")
-                print(f"  Total Targets   : {batch_res['total_targets']}")
-                print(f"  Targets Passed  : {batch_res['targets_passed']}/{batch_res['total_targets']}")
-                print(f"  Total Duration  : {batch_res['total_duration_sec']:.2f}s")
-                print(f"  Receipt File    : {batch_res.get('receipt_file')}")
-                print("======================================================================\n")
-
-    if args.from_plan:
-        plan_rc, plan_payload = _run_from_plan_cli(
-            args=args,
-            client_root=client_root,
-            client_root_err=client_root_err,
-            manual_profile=manual_profile,
-        )
-        results["plan_execution"] = plan_payload
-        if plan_rc != 0:
-            exit_code = 1
-
-    if args.json:
-        print(json.dumps(results, indent=2))
-
-    return exit_code
+    from tools.orchestration.solo_cli import run_cli_main
+    return run_cli_main(sys.modules[__name__])
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     sys.exit(main())

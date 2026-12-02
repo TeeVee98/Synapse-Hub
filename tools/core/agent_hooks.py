@@ -19,10 +19,18 @@ import argparse
 import ast
 from dataclasses import asdict, dataclass, field
 import json
+import logging
 import os
 import shutil
+import sqlite3
 import sys
+import time
 from typing import Any, Dict, List, Literal, Optional
+import uuid
+
+_logger = logging.getLogger(__name__)
+_POST_REPLACE_THRESHOLD_BYTES = 4096
+_PRE_READ_THRESHOLD_BYTES = 16384
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -39,11 +47,37 @@ if hasattr(sys.stdout, "reconfigure"):
 
 _UTF8_BOM = b"\xef\xbb\xbf"
 _LINTABLE_EXTS = frozenset({".py", ".ts", ".tsx", ".js", ".jsx", ".groovy", ".java", ".cs"})
-_HOST_MANIFEST_MAP: Dict[str, str] = {
-    "claude": ".claude/settings.json",
-    "cursor": ".cursor/hooks.json",
-    "antigravity": "ai-agents/hooks/hooks.json",
+IDE_ADAPTER_TABLE: Dict[str, Dict[str, Any]] = {
+    "claude": {"manifest": ".claude/settings.json", "events": ("PreToolUse", "PostToolUse", "SessionStart", "UserPromptSubmit")},
+    "codex": {"manifest": ".codex/hooks.json", "events": ("PreToolUse", "PostToolUse", "SessionStart", "UserPromptSubmit")},
+    "gemini": {"manifest": ".gemini/settings.json", "events": ("BeforeTool", "AfterTool", "SessionStart", "BeforeAgent")},
+    "qwen": {"manifest": ".qwen/settings.json", "events": ("PreToolUse", "PostToolUse", "SessionStart")},
+    "copilot-cli": {"manifest": ".github/hooks/hooks.json", "events": ("preToolUse", "postToolUse", "sessionStart")},
+    "vscode": {"manifest": ".vscode/hooks.json", "events": ("PreToolUse", "PostToolUse", "SessionStart")},
+    "kiro": {"manifest": ".kiro/hooks/synapse.json", "events": ("PreToolUse", "PostToolUse", "SessionStart")},
+    "zcode": {"manifest": ".zcode/hooks.json", "events": ("PreToolUse", "PostToolUse")},
+    "antigravity": {"manifest": "ai-agents/hooks/hooks.json", "events": ("PreToolUse", "PostToolUse", "SessionStart", "UserPromptSubmit")},
+    "cursor": {"manifest": ".cursor/hooks.json", "events": ("beforeShellExecution", "afterFileEdit", "sessionStart")},
 }
+
+_HOST_MANIFEST_MAP: Dict[str, str] = {
+    host: str(meta["manifest"]) for host, meta in IDE_ADAPTER_TABLE.items()
+}
+
+
+@dataclass(frozen=True)
+class ContextGuardVerdictDTO:
+    """Context-mode guard verdict for PreToolUse / PostToolUse / UserPromptSubmit / SessionStart."""
+
+    hook_event: Literal["PreToolUse", "PostToolUse", "UserPromptSubmit", "SessionStart"]
+    decision: Literal["allow", "deny", "replace", "hint"]
+    output_text: str
+    source_handle: Optional[str] = None
+    spooled: bool = False
+    lost_bet_bypass: bool = False
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
 
 
 @dataclass(frozen=True)
@@ -88,6 +122,7 @@ def resolve_python_command(python_cmd: Optional[str] = None) -> str:
 def build_claude_hooks_settings(python_cmd: str = "python3") -> Dict[str, Any]:
     """Builds the canonical .claude/settings.json hook wiring payload."""
     cmd = resolve_python_command(python_cmd)
+    guard_prefix = f"{cmd} tools/core/agent_hooks.py --context-guard-stdin --hook-event"
     return {
         "hooks": {
             "PreToolUse": [
@@ -99,7 +134,11 @@ def build_claude_hooks_settings(python_cmd: str = "python3") -> Dict[str, Any]:
                             "command": f"{cmd} tools/core/agent_hooks.py --pre-bash-stdin --json",
                         }
                     ],
-                }
+                },
+                {
+                    "matcher": "Read|WebFetch",
+                    "hooks": [{"type": "command", "command": f"{guard_prefix} PreToolUse --json"}],
+                },
             ],
             "PostToolUse": [
                 {
@@ -110,37 +149,95 @@ def build_claude_hooks_settings(python_cmd: str = "python3") -> Dict[str, Any]:
                             "command": f"{cmd} tools/core/agent_hooks.py --post-edit-stdin --json",
                         }
                     ],
+                },
+                {
+                    "matcher": "Bash|Read|WebFetch|execute_tool",
+                    "hooks": [{"type": "command", "command": f"{guard_prefix} PostToolUse --json"}],
+                },
+            ],
+            "SessionStart": [
+                {
+                    "matcher": "compact",
+                    "hooks": [{"type": "command", "command": f"{guard_prefix} SessionStart --json"}],
+                }
+            ],
+            "UserPromptSubmit": [
+                {
+                    "hooks": [{"type": "command", "command": f"{guard_prefix} UserPromptSubmit --json"}],
                 }
             ],
         }
     }
 
 
+def _build_ide_event_entry(ev: str, pre_cmd: str, post_cmd: str, guard_prefix: str) -> List[Dict[str, Any]]:
+    low = ev.lower()
+    if low in ("pretooluse", "beforetool", "beforeshellexecution"):
+        return [
+            {"matcher": "Bash", "type": "command", "command": pre_cmd, "timeout": 10},
+            {"matcher": "Read|WebFetch", "type": "command", "command": f"{guard_prefix} PreToolUse --json", "timeout": 10},
+        ]
+    if low in ("posttooluse", "aftertool", "afterfileedit"):
+        return [
+            {"matcher": "Edit|Write|MultiEdit", "type": "command", "command": post_cmd, "timeout": 10},
+            {"matcher": "Bash|Read|WebFetch|execute_tool", "type": "command", "command": f"{guard_prefix} PostToolUse --json", "timeout": 10},
+        ]
+    if low == "sessionstart":
+        return [{"matcher": "compact", "type": "command", "command": f"{guard_prefix} SessionStart --json", "timeout": 10}]
+    return [{"type": "command", "command": f"{guard_prefix} UserPromptSubmit --json", "timeout": 10}]
+
+
 def build_multi_ide_hooks(python_cmd: Optional[str] = None) -> MultiIdeHookBundleDTO:
-    """Builds PreToolUse/PostToolUse hook definitions for supported IDE hosts."""
+    """Builds PreToolUse/PostToolUse/ContextGuard hook definitions for supported IDE hosts."""
     cmd = resolve_python_command(python_cmd)
     pre_cmd = f"{cmd} tools/core/agent_hooks.py --pre-bash-stdin --json"
     post_cmd = f"{cmd} tools/core/agent_hooks.py --post-edit-stdin --json"
+    guard_prefix = f"{cmd} tools/core/agent_hooks.py --context-guard-stdin --hook-event"
     manifests: Dict[str, Dict[str, Any]] = {
         ".claude/settings.json": build_claude_hooks_settings(python_cmd=cmd),
         ".cursor/hooks.json": {
             "version": 1,
             "hooks": {
-                "beforeShellExecution": [{"command": pre_cmd}],
-                "afterFileEdit": [{"command": post_cmd}],
+                "beforeShellExecution": [{"command": pre_cmd}, {"command": f"{guard_prefix} PreToolUse --json"}],
+                "afterFileEdit": [{"command": post_cmd}, {"command": f"{guard_prefix} PostToolUse --json"}],
+                "sessionStart": [{"command": f"{guard_prefix} SessionStart --json"}],
             },
         },
         "ai-agents/hooks/hooks.json": {
             "synapse-lifecycle-guard": {
                 "enabled": True,
-                "PreToolUse": [{"matcher": "Bash", "type": "command", "command": pre_cmd, "timeout": 10}],
+                "PreToolUse": [
+                    {"matcher": "Bash", "type": "command", "command": pre_cmd, "timeout": 10},
+                    {"matcher": "Read|WebFetch", "type": "command", "command": f"{guard_prefix} PreToolUse --json", "timeout": 10},
+                ],
                 "PostToolUse": [
-                    {"matcher": "Edit|Write|MultiEdit", "type": "command", "command": post_cmd, "timeout": 10}
+                    {"matcher": "Edit|Write|MultiEdit", "type": "command", "command": post_cmd, "timeout": 10},
+                    {"matcher": "Bash|Read|WebFetch|execute_tool", "type": "command", "command": f"{guard_prefix} PostToolUse --json", "timeout": 10},
+                ],
+                "SessionStart": [
+                    {"matcher": "compact", "type": "command", "command": f"{guard_prefix} SessionStart --json", "timeout": 10}
+                ],
+                "UserPromptSubmit": [
+                    {"type": "command", "command": f"{guard_prefix} UserPromptSubmit --json", "timeout": 10}
                 ],
             }
         },
     }
-    return MultiIdeHookBundleDTO(python_executable=cmd, manifests=manifests)
+    for host, meta in IDE_ADAPTER_TABLE.items():
+        manifest_path = str(meta["manifest"])
+        if manifest_path in manifests:
+            continue
+        manifests[manifest_path] = {
+            "hooks": {
+                ev: _build_ide_event_entry(ev, pre_cmd, post_cmd, guard_prefix)
+                for ev in meta.get("events", ())
+            }
+        }
+    return MultiIdeHookBundleDTO(
+        python_executable=cmd,
+        manifests=manifests,
+        supported_hosts=list(IDE_ADAPTER_TABLE.keys()),
+    )
 
 
 def _resolve_target_path(file_path: str, repo_root: str) -> str:
@@ -229,6 +326,19 @@ def run_pre_bash_from_payload(payload: Dict[str, Any], cwd: Optional[str] = None
     }
 
 
+def _merge_manifest_payload(rel_path: str, incoming: Dict[str, Any], existing_text: Optional[str]) -> str:
+    if rel_path == "ai-agents/hooks/hooks.json" and existing_text:
+        try:
+            existing_obj = json.loads(existing_text)
+            if isinstance(existing_obj, dict):
+                merged = dict(existing_obj)
+                merged.update(incoming)
+                return json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
+        except json.JSONDecodeError as exc:
+            _logger.debug("Replacing invalid JSON in %s: %s", rel_path, exc)
+    return json.dumps(incoming, indent=2, ensure_ascii=False) + "\n"
+
+
 def sync_multi_ide_hooks(
     repo_root: str = _REPO_ROOT,
     hosts: Optional[List[str]] = None,
@@ -239,6 +349,8 @@ def sync_multi_ide_hooks(
     selected = hosts if hosts is not None else ["claude"]
     if not selected:
         raise ValueError("hosts must contain at least one IDE target.")
+    if selected == ["all"] or "all" in selected:
+        selected = list(IDE_ADAPTER_TABLE.keys())
     unknown = [h for h in selected if h not in _HOST_MANIFEST_MAP]
     if unknown:
         raise ValueError(f"Unsupported IDE hook host(s): {', '.join(unknown)}")
@@ -249,11 +361,11 @@ def sync_multi_ide_hooks(
     for host in selected:
         rel_path = _HOST_MANIFEST_MAP[host]
         settings_path = os.path.join(repo_root, rel_path)
-        expected_text = json.dumps(bundle.manifests[rel_path], indent=2, ensure_ascii=False) + "\n"
         existing_text: Optional[str] = None
         if os.path.isfile(settings_path):
             with open(settings_path, "r", encoding="utf-8") as fh:
                 existing_text = fh.read()
+        expected_text = _merge_manifest_payload(rel_path, bundle.manifests[rel_path], existing_text)
         if existing_text == expected_text:
             continue
         if check_only:
@@ -268,6 +380,235 @@ def sync_multi_ide_hooks(
 def sync_claude_hooks(repo_root: str = _REPO_ROOT, check_only: bool = False) -> bool:
     """Synchronizes or checks .claude/settings.json hooks. Returns True iff drift detected."""
     return sync_multi_ide_hooks(repo_root=repo_root, hosts=["claude"], python_cmd="python3", check_only=check_only)
+
+
+def _spool_dir(repo_root: str) -> str:
+    return os.path.join(repo_root or _REPO_ROOT, ".synapse", "pending")
+
+
+def _context_db_for_root(repo_root: str) -> str:
+    return os.path.join(repo_root or _REPO_ROOT, ".synapse", "context_store.db")
+
+
+def _lost_bet_path(repo_root: str) -> str:
+    return os.path.join(repo_root or _REPO_ROOT, ".synapse", "lost_bet_state.json")
+
+
+def _load_lost_bet_state(repo_root: str) -> Dict[str, Dict[str, bool]]:
+    path = _lost_bet_path(repo_root)
+    if not os.path.isfile(path):
+        return {"replaced": {}, "ranged": {}}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict):
+            return {
+                "replaced": dict(data.get("replaced") or {}),
+                "ranged": dict(data.get("ranged") or {}),
+            }
+    except Exception as exc:
+        _logger.debug("Failed reading LostBet state: %s", exc)
+    return {"replaced": {}, "ranged": {}}
+
+
+def _save_lost_bet_state(repo_root: str, state: Dict[str, Dict[str, bool]]) -> None:
+    path = _lost_bet_path(repo_root)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{uuid.uuid4().hex[:8]}.tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(state, fh)
+    os.replace(tmp, path)
+
+
+def _write_spool_op(repo_root: str, record: Dict[str, Any]) -> str:
+    pdir = _spool_dir(repo_root)
+    os.makedirs(pdir, exist_ok=True)
+    fname = f"{time.time_ns()}_{uuid.uuid4().hex[:8]}.json"
+    final_path = os.path.join(pdir, fname)
+    tmp_path = f"{final_path}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as fh:
+        json.dump(record, fh)
+    os.replace(tmp_path, final_path)
+    return final_path
+
+
+def _is_exempt_read_path(file_path: str) -> bool:
+    norm = file_path.replace("\\", "/").lower()
+    base = os.path.basename(norm)
+    if base in ("skill.md", "agents.md"):
+        return True
+    return "/standards/" in norm or "/.agent/" in norm
+
+
+def drain_spool(repo_root: str = "", db_path: Optional[str] = None) -> int:
+    """Drains pending spooled hook indexing operations FIFO into ContentStore."""
+    pdir = _spool_dir(repo_root)
+    if not os.path.isdir(pdir):
+        return 0
+    files = sorted(f for f in os.listdir(pdir) if f.endswith(".json"))
+    if not files:
+        return 0
+
+    from tools.context.content_store import ContentStore
+
+    target_db = db_path or _context_db_for_root(repo_root)
+    store = ContentStore(db_path=target_db, busy_timeout_ms=250)
+    drained = 0
+    for fname in files:
+        fpath = os.path.join(pdir, fname)
+        try:
+            with open(fpath, "r", encoding="utf-8") as fh:
+                rec = json.load(fh)
+            store.index_text(
+                session_id=str(rec.get("session_id") or "default"),
+                worktree=str(rec.get("worktree") or (repo_root or _REPO_ROOT)),
+                label=str(rec.get("label") or "spooled_output"),
+                content=str(rec.get("content") or ""),
+                kind=str(rec.get("kind") or "content"),
+            )
+            os.remove(fpath)
+            drained += 1
+        except sqlite3.OperationalError as exc:
+            _logger.debug("Spool drain paused on SQLite busy/lock: %s", exc)
+            break
+        except Exception as exc:
+            _logger.debug("Removing corrupt spool entry %s: %s", fname, exc)
+            try:
+                os.remove(fpath)
+            except OSError as rm_exc:
+                _logger.debug("Could not remove corrupt spool file: %s", rm_exc)
+    return drained
+
+
+def _guard_pre_read(payload: Dict[str, Any], tool_input: Dict[str, Any], root: str) -> ContextGuardVerdictDTO:
+    file_path = str(tool_input.get("file_path") or payload.get("file_path") or "")
+    if not file_path:
+        return ContextGuardVerdictDTO("PreToolUse", "allow", "")
+    resolved = os.path.abspath(_resolve_target_path(file_path, root))
+    session_id = str(payload.get("session_id") or "default")
+    key = f"{session_id}:{resolved}"
+    has_range = any(tool_input.get(k) is not None for k in ("offset", "limit", "view_range", "start_line", "end_line"))
+    lb = _load_lost_bet_state(root)
+
+    if has_range:
+        if lb["replaced"].get(key):
+            lb["ranged"][key] = True
+            _save_lost_bet_state(root, lb)
+        return ContextGuardVerdictDTO("PreToolUse", "allow", "")
+    if _is_exempt_read_path(resolved) or not os.path.isfile(resolved):
+        return ContextGuardVerdictDTO("PreToolUse", "allow", "")
+    size_bytes = os.path.getsize(resolved)
+    if size_bytes <= _PRE_READ_THRESHOLD_BYTES:
+        return ContextGuardVerdictDTO("PreToolUse", "allow", "")
+    if lb["ranged"].get(key):
+        return ContextGuardVerdictDTO(
+            "PreToolUse",
+            "allow",
+            "LostBet bypass enabled after prior ranged Read.",
+            lost_bet_bypass=True,
+        )
+
+    lb["replaced"][key] = True
+    _save_lost_bet_state(root, lb)
+    msg = (
+        f"Blocked unbounded Read on {os.path.basename(resolved)} ({size_bytes} B > {_PRE_READ_THRESHOLD_BYTES} B). "
+        "Use context_index/context_search or pass explicit offset/limit."
+    )
+    return ContextGuardVerdictDTO("PreToolUse", "replace", msg)
+
+
+def _guard_pre_tool_use(payload: Dict[str, Any], root: str) -> ContextGuardVerdictDTO:
+    tool_name = str(payload.get("tool_name") or "")
+    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    if tool_name == "Bash" or "command" in tool_input:
+        res = run_pre_bash_from_payload(payload, cwd=root)
+        if res["permissionDecision"] != "allow":
+            return ContextGuardVerdictDTO("PreToolUse", "deny", str(res.get("permissionDecisionReason") or ""))
+        return ContextGuardVerdictDTO("PreToolUse", "allow", "")
+    if tool_name == "WebFetch":
+        url = str(tool_input.get("url") or "")
+        return ContextGuardVerdictDTO(
+            "PreToolUse",
+            "replace",
+            f"Use context_index / context_search instead of raw WebFetch ({url}).",
+        )
+    if tool_name == "Read":
+        return _guard_pre_read(payload, tool_input, root)
+    return ContextGuardVerdictDTO("PreToolUse", "allow", "")
+
+
+def _guard_post_tool_use(payload: Dict[str, Any], root: str, busy_ms: int) -> ContextGuardVerdictDTO:
+    raw_out = str(payload.get("output") or payload.get("tool_output") or payload.get("stdout") or "")
+    raw_bytes = len(raw_out.encode("utf-8", errors="replace"))
+    if raw_bytes <= _POST_REPLACE_THRESHOLD_BYTES:
+        return ContextGuardVerdictDTO("PostToolUse", "allow", raw_out)
+
+    session_id = str(payload.get("session_id") or "default")
+    label = str(payload.get("label") or payload.get("tool_name") or "tool_output")
+    try:
+        from tools.context.content_store import ContentStore
+        from tools.context.shape_digest import ShapeDigestEngine
+
+        store = ContentStore(db_path=_context_db_for_root(root), busy_timeout_ms=max(50, int(busy_ms)))
+        receipt = store.index_text(session_id=session_id, worktree=root, label=label, content=raw_out, kind="content")
+        digest = ShapeDigestEngine().compute_digest(raw_out, query=label, budget_bytes=256)
+        preview = digest.digest_text[:480] if digest is not None else raw_out[:320]
+        compact = (
+            f"[context_guard: indexed {raw_bytes} B as {receipt.source_handle}; call context_search(source='{receipt.source_handle}')]\n"
+            f"{preview}"
+        )
+        return ContextGuardVerdictDTO("PostToolUse", "replace", compact, source_handle=receipt.source_handle)
+    except sqlite3.OperationalError as exc:
+        _logger.debug("SQLite busy in PostToolUse, spooling payload: %s", exc)
+        _write_spool_op(root, {"session_id": session_id, "worktree": root, "label": label, "content": raw_out, "kind": "content"})
+        return ContextGuardVerdictDTO("PostToolUse", "allow", raw_out, spooled=True)
+
+
+def evaluate_context_guard_hook(
+    hook_event: Literal["PreToolUse", "PostToolUse", "UserPromptSubmit", "SessionStart"],
+    payload: Dict[str, Any],
+    repo_root: str = "",
+    db_busy_timeout_ms: int = 250,
+) -> ContextGuardVerdictDTO:
+    """Evaluates fail-open context guard lifecycle hooks with spooling and LostBet tracking."""
+    root = repo_root or _REPO_ROOT
+    data = payload if isinstance(payload, dict) else {}
+    try:
+        if hook_event == "PreToolUse":
+            return _guard_pre_tool_use(data, root)
+        if hook_event == "PostToolUse":
+            return _guard_post_tool_use(data, root, db_busy_timeout_ms)
+        if hook_event == "SessionStart":
+            if str(data.get("source") or "") != "compact":
+                return ContextGuardVerdictDTO("SessionStart", "allow", "")
+            from tools.core.qa_memory_os import QAMemoryOS, render_submodular_compaction_state
+
+            mem_db = str(data.get("mem_db_path") or os.path.join(root, ".agent_memory", "qa_memory.db"))
+            with QAMemoryOS(mem_db) as mem:
+                dto = render_submodular_compaction_state(
+                    mem,
+                    session_id=str(data.get("session_id") or "default"),
+                    current_turn=int(data.get("turn") or 1),
+                    budget_bytes=int(data.get("budget_bytes") or 2048),
+                )
+            return ContextGuardVerdictDTO("SessionStart", "hint", dto.state_xml)
+        if hook_event == "UserPromptSubmit":
+            from tools.core.qa_memory_os import QAMemoryOS
+
+            mem_db = str(data.get("mem_db_path") or os.path.join(root, ".agent_memory", "qa_memory.db"))
+            session_id = str(data.get("session_id") or "default")
+            prompt = str(data.get("prompt") or "")
+            with QAMemoryOS(mem_db) as mem:
+                pushed = mem.push_turn_recall(session_id, prompt) if mem.get_core(f"compacted:{session_id}") else {"items": []}
+            items = pushed.get("items") or []
+            if items:
+                text = "\n".join(str(item.get("text") or "") for item in items)
+                return ContextGuardVerdictDTO("UserPromptSubmit", "hint", text)
+            return ContextGuardVerdictDTO("UserPromptSubmit", "allow", "")
+        return ContextGuardVerdictDTO(hook_event, "allow", "")
+    except Exception as exc:
+        _logger.debug("Context guard failing open for %s: %s", hook_event, exc)
+        return ContextGuardVerdictDTO(hook_event, "allow", "")
 
 
 def _read_stdin_json() -> Dict[str, Any]:
@@ -286,6 +627,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--post-edit", default=None, help="Run PostToolUse checks on a single file path")
     parser.add_argument("--post-edit-stdin", action="store_true", help="Read PostToolUse JSON payload from stdin")
     parser.add_argument("--pre-bash-stdin", action="store_true", help="Read PreToolUse Bash JSON payload from stdin")
+    parser.add_argument("--context-guard-stdin", action="store_true", help="Evaluate ContextGuard hook JSON from stdin")
+    parser.add_argument("--hook-event", default="PostToolUse", help="Lifecycle hook event for --context-guard-stdin")
     parser.add_argument("--sync", action="store_true", help="Write IDE lifecycle hook configuration")
     parser.add_argument("--check", action="store_true", help="Check IDE lifecycle hook drift without writing")
     parser.add_argument(
@@ -304,6 +647,12 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.json:
             print(json.dumps(res, indent=2, ensure_ascii=False))
         return 0 if res["permissionDecision"] == "allow" else 2
+
+    if args.context_guard_stdin:
+        payload = _read_stdin_json()
+        verdict = evaluate_context_guard_hook(args.hook_event, payload, repo_root=args.repo_root)
+        print(json.dumps(verdict.to_dict(), indent=2, ensure_ascii=False))
+        return 2 if verdict.decision == "deny" else 0
 
     if args.post_edit_stdin:
         payload = _read_stdin_json()

@@ -738,3 +738,214 @@ def test_v5_cross_file_pom_assertion_sensitivity_and_multiline_expect():
 
 
 
+
+
+def test_certified_sample_positive_three_of_three_and_rejections():
+    from tools.lint.micro_mutator import audit_mutation_sample
+
+    target = "src/price.py"
+    def sample(index, status):
+        return {"id":f"M{index}", "line":index, "description":"flip", "status":status, "reason":"observed"}
+    def measure(rows, critical):
+        return audit_mutation_sample({target:{"baseline_exit":0,"mode":"DYNAMIC","scope_used":"diff_only",
+            "mutants":rows}}, {target:critical}, 80.0)
+
+    rows = [sample(index,"KILLED") for index in range(1,4)]
+    report = measure(rows,[{"line":2,"operator":"flip"}])
+    assert report["passed"]
+    assert (report["killed"],report["denominator"],report["generated"]) == (3,3,3)
+    assert report["targets"][target]["rows"][1]["line"] == 2
+    assert report["targets"][target]["rows"][1]["operator"] == "flip"
+    assert not measure(rows,[{"line":4,"operator":"flip"}])["passed"]
+    assert not audit_mutation_sample({}, {target:[]},80.0)["passed"]
+    assert not audit_mutation_sample({target:{"mode":"STATIC","mutants":rows}}, {target:[]},80.0)["passed"]
+    assert not audit_mutation_sample({target:{"mode":"DYNAMIC","mutants":rows}}, {"other.py":[]},80.0)["passed"]
+
+
+def test_certified_sample_negative_critical_survivor_at_eighty_percent():
+    from tools.lint.micro_mutator import audit_mutation_sample
+    rows=[{"id":str(i),"line":i,"description":"flip","status":"KILLED" if i<16 else "SURVIVED","reason":"live"}
+          for i in range(20)]
+    raw={"a.py":{"baseline_exit":0,"mode":"DYNAMIC","mutants":rows,"scope_used":"diff_only"}}
+    ordinary=audit_mutation_sample(raw,{"a.py":[]},80.0)
+    assert ordinary["passed"] and ordinary["score"] == 80.0
+    critical=audit_mutation_sample(raw,{"a.py":[{"line":16,"operator":"flip"}]},80.0)
+    assert not critical["passed"] and critical["score"]==80.0
+    assert critical["critical_gaps"] == ["a.py:16:flip"]
+
+
+def test_certified_sample_boundary_timeout_invalid_and_empty():
+    from tools.lint.micro_mutator import audit_mutation_sample
+    def evaluate(statuses):
+        return audit_mutation_sample({"a.py":{"baseline_exit":0,"mode":"DYNAMIC","scope_used":"diff_only","mutants":[
+            {"id":str(i),"line":i+1,"description":"flip","status":status,"reason":status} for i,status in enumerate(statuses)]}},
+            {"a.py":[]},80.0)
+    assert not evaluate([])["passed"]
+    assert evaluate(["INVALID_SYNTAX","EQUIVALENT"])["denominator"] == 0
+    measured=evaluate(["KILLED","TIMED_OUT","INVALID_SYNTAX"])
+    assert (measured["generated"],measured["denominator"],measured["score"]) == (3,2,50.0)
+    assert not measured["passed"]
+    assert not evaluate(["NOT_A_RESULT"])["passed"]
+
+
+def test_certified_sample_resilience_uses_real_green_and_propagates_write_failure(tmp_path,monkeypatch):
+    import json
+    from pathlib import Path
+    from test_certificate_red import make_candidate,certify
+    from test_certificate_green import green
+    from tools.orchestration import solo_runner,solo_contracts
+
+    root,manifest,_=make_candidate(tmp_path)
+    cfg=json.loads(manifest.read_bytes())
+    cfg["critical_faults"]={"calc.py":[]}
+    manifest.write_text(json.dumps(cfg),encoding="utf8")
+    assert certify(root)["passed"]
+    (root/"calc.py").write_text("def amount():\n    return 2\n",encoding="utf8")
+    prior=green(root)
+    assert prior["passed"]
+    pd=json.loads(Path(prior["receipt_file"]).read_bytes())["payload_digest"]
+    kwargs=dict(target_file="calc.py",test_cmd="python -m pytest test_calc.py -q",repo_root=str(root),
+                milestone_id="M1",sandbox_mode="host",diff_only=False)
+    def evaluated(*a,**kw):
+        return {"status":"PASSED","passed":True,"baseline_exit":0,"mode":"DYNAMIC","scope_used":"full_file",
+            "total_generated":1,"killed":1,"survived":0,"score_denominator":1,"mutants":[
+             {"id":"m1","line":2,"description":"flip","status":"KILLED","reason":"expected assertion"}]}
+    monkeypatch.setattr(solo_runner,"_run_host_mutation_eval",evaluated)
+    certified=solo_runner.certify_mutation_phase(**kwargs)
+    assert certified["passed"], certified
+    receipt=json.loads(Path(certified["receipt_file"]).read_bytes())
+    assert solo_contracts.verify_phase_receipt(receipt,repo_root=str(root))
+    assert receipt["identity"]["parent_digests"]==[pd]
+    assert receipt["sample"]["denominator"]==1
+    (root/"other.py").write_text("def other(): return 0\n",encoding="utf8")
+    wrong=solo_runner.certify_mutation_phase(**dict(kwargs,target_file="other.py"))
+    assert not wrong["passed"]
+    (root/"other.py").unlink()
+    def unavailable(*args,**kwargs):
+        raise OSError("device full")
+    monkeypatch.setattr(solo_runner,"_write_json_atomic",unavailable)
+    refused=solo_runner.certify_mutation_phase(**kwargs)
+    assert refused["status"]=="INCOMPLETE_PUBLICATION" and not refused["passed"]
+
+
+def test_certified_sample_live_kill_has_successful_baseline_and_exact_operator(tmp_path):
+    import json
+    from test_certificate_red import make_candidate, certify
+    from test_certificate_green import green
+    from tools.orchestration import solo_runner, solo_contracts
+
+    root, manifest, _ = make_candidate(tmp_path)
+    policy = json.loads(manifest.read_bytes())
+    operator = "Boundary Shift (< -> >=)"
+    policy["critical_faults"] = {"calc.py": [{"line": 2, "operator": operator}]}
+    manifest.write_text(json.dumps(policy), encoding="utf8")
+    assert certify(root)["passed"]
+    (root / "calc.py").write_text("def amount():\n    return 2 if 1 < 2 else 0\n", encoding="utf8")
+    assert green(root)["passed"]
+    args = dict(test_cmd="python -m pytest test_calc.py -q", target_file="calc.py", milestone_id="M1",
+                repo_root=str(root), sandbox_mode="host", diff_only=False)
+    result = solo_runner.certify_mutation_phase(**args)
+    assert result["passed"], result
+    body = json.loads(Path(result["receipt_file"]).read_bytes())
+    assert solo_contracts.verify_phase_receipt(body, repo_root=str(root))
+    assert body["sample"]["targets"]["calc.py"]["baseline_exit"] == 0
+    row, = body["sample"]["targets"]["calc.py"]["rows"]
+    assert (row["line"], row["operator"], row["status"]) == (2, operator, "KILLED")
+    assert not solo_runner.certify_mutation_phase(**args,threshold=0)["passed"]
+
+
+@pytest.mark.parametrize("issue", ["baseline", "duplicate", "operator", "scope", "threshold", "foreign", "missing_baseline"])
+def test_certified_sample_refuses_incomplete_native_measurements(issue):
+    from tools.lint.micro_mutator import audit_mutation_sample
+
+    row = {"id": "A", "file": "calc.py", "line": 1, "description": "flip", "status": "KILLED", "reason": "observed"}
+    raw = {"baseline_exit": 0, "mode": "DYNAMIC", "scope_used": "diff_only", "mutants": [row]}
+    if issue == "baseline":
+        raw["baseline_exit"] = 1
+    if issue == "duplicate":
+        raw["mutants"].append(dict(row))
+    if issue == "operator":
+        row["description"] = ""
+    if issue == "scope":
+        raw["scope_used"] = None
+    if issue == "foreign":
+        row["file"] = "other.py"
+    if issue == "missing_baseline":
+        del raw["baseline_exit"]
+    result = audit_mutation_sample({"calc.py": raw}, {"calc.py": []}, 0 if issue == "threshold" else 80)
+    assert result["passed"] is False
+
+
+@pytest.mark.parametrize("changed", ["none", "phase", "milestone_id", "repo_identity", "snapshot_digest", "policy", "status", "signature"])
+def test_certified_sample_parent_fields(tmp_path, monkeypatch, changed):
+    import json
+    import secrets
+    from tools.orchestration import solo_runner, solo_contracts, plan_review_auditor
+
+    key = secrets.token_hex(32)
+    monkeypatch.setenv("SYNAPSE_RECEIPT_HMAC_KEY", key)
+    policy = {"targets": ["calc.py"]}
+    monkeypatch.setattr(solo_contracts, "read_certificate_policy", lambda path, root: policy)
+    monkeypatch.setattr(plan_review_auditor, "compute_review_snapshot_digest", lambda root: ("a" * 64, "b" * 40, "c" * 40))
+    root = str(tmp_path)
+    identity = {"phase": "green", "milestone_id": "M1", "run_id": "r", "policy_version": "p", "attempt": 1,
+                "repo_identity": plan_review_auditor.compute_repo_identity_hash(root), "snapshot_digest": "a" * 64,
+                "test_manifest_digest": "e" * 64, "base_sha": "b" * 40, "parent_digests": ["f" * 64]}
+    overrides = {"phase": "mutation", "milestone_id": "M2", "repo_identity": "elsewhere", "snapshot_digest": "d" * 64}
+    if changed in overrides:
+        identity[changed] = overrides[changed]
+    body = {"format_version": 3, "identity": identity, "target_paths": ["calc.py"],
+            "status": "REFUSED" if changed == "status" else "CERTIFIED_GREEN",
+            "policy": {} if changed == "policy" else policy}
+    signed = solo_contracts.sign_phase_receipt(body, key=key.encode())
+    if changed == "signature":
+        signed["receipt_hmac"] = "0" * 64
+    file = solo_runner._phase_path(root, "M1", "project", "green")
+    file.parent.mkdir(parents=True)
+    file.write_text(json.dumps(signed), encoding="utf8")
+    if changed == "none":
+        assert solo_runner._current_parent(root, "M1", "project", "green") == signed
+        assert solo_runner._phase_path(root, "M1", "project", "red").name == "project__M1_red.json"
+    else:
+        with pytest.raises(ValueError):
+            solo_runner._current_parent(root, "M1", "project", "green")
+
+
+@pytest.mark.parametrize("mode", ["legacy", "policy_without_green", "green_without_policy", "wrong_command", "strict"])
+def test_certified_sample_dispatch_and_event_semantics(tmp_path,monkeypatch,mode):
+    from tools.orchestration import solo_runner
+
+    (tmp_path/"calc.py").write_text("def amount(): return 2\n",encoding="utf8")
+    root = str(tmp_path)
+    policy_path = tmp_path/".synapse"/"certificates"/"M1.json"
+    if mode in ("policy_without_green","strict","wrong_command"):
+        policy_path.parent.mkdir(parents=True)
+        policy_path.write_text("{}",encoding="utf8")
+    green_path = solo_runner._phase_path(root,"M1",None,"green")
+    if mode in ("green_without_policy","strict","wrong_command"):
+        green_path.parent.mkdir(parents=True)
+        green_path.write_text("{}",encoding="utf8")
+    parent = {"target_paths":["calc.py"], "normalized_cmd":"pytest test.py","payload_digest":"a"*64,
+              "policy":{"critical_faults":{"calc.py":[]}}}
+    def get_parent(*args):
+        if mode in ("legacy","policy_without_green","green_without_policy"):
+            raise ValueError("strict parent required")
+        return parent
+    monkeypatch.setattr(solo_runner,"_current_parent",get_parent)
+    monkeypatch.setattr(solo_runner,"_run_host_mutation_eval",lambda **kw:{
+        "passed":True,"status":"PASSED","mode":"DYNAMIC","baseline_exit":0,"scope_used":"full",
+        "total_generated":1,"killed":1,"score_denominator":1,"mutants":[{
+            "id":"M1","line":1,"status":"KILLED","description":"flip","reason":"observed"}]})
+    events = []
+    monkeypatch.setattr(solo_runner,"record_solo_swarm_event",lambda **kw:events.append(kw["event_type"]))
+    monkeypatch.setattr(solo_runner,"_publish_child",lambda *args:{"receipt_file":"certified.json"})
+    result = solo_runner.certify_mutation_phase(target_file="calc.py",repo_root=root,milestone_id="M1",
+        test_cmd="pytest other.py" if mode=="wrong_command" else "pytest test.py",
+        receipt_path=str(tmp_path/"out.json"),sandbox_mode="host",diff_only=False)
+    if mode in ("legacy","strict"):
+        assert result["passed"], result
+        assert events == ["MUTATION_CERTIFIED" if mode=="legacy" else "MUTATION_EVALUATED"]
+    else:
+        assert (result["status"],result["passed"]) == ("MUTATION_PARENT_MISMATCH",False)
+        assert events == []
+

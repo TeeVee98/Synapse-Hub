@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
@@ -48,8 +49,13 @@ class TestAgentHooks(unittest.TestCase):
             with self.assertRaises(FrozenInstanceError):
                 verdict.passed = False  # type: ignore[misc]
 
-            # Relative path with default repo_root="" resolves against REPO_ROOT
-            rel_verdict = run_post_edit_hook("tools/core/agent_hooks.py")
+            # Relative path with default repo_root="" resolves against REPO_ROOT even from another cwd
+            prev_cwd = os.getcwd()
+            try:
+                os.chdir(tmpdir)
+                rel_verdict = run_post_edit_hook("tools/core/agent_hooks.py")
+            finally:
+                os.chdir(prev_cwd)
             self.assertTrue(rel_verdict.passed)
 
             # Default check_only=False writes .claude/settings.json
@@ -171,16 +177,31 @@ class TestAgentHooks(unittest.TestCase):
         self.assertIn(resolved, ("python", "python3", os.path.basename(sys.executable)))
         self.assertEqual(ah.resolve_python_command("  py  "), "py")
 
+        with patch("shutil.which", return_value=None):
+            self.assertEqual(ah.resolve_python_command(), os.path.basename(sys.executable) or "python")
+
         bundle = ah.build_multi_ide_hooks(python_cmd="python")
         self.assertIsInstance(bundle, ah.MultiIdeHookBundleDTO)
+        with self.assertRaises(FrozenInstanceError):
+            bundle.python_executable = "mutated"  # type: ignore[misc]
         self.assertEqual(bundle.python_executable, "python")
         self.assertIn(".claude/settings.json", bundle.manifests)
+        self.assertEqual(bundle.manifests[".codex/hooks.json"]["hooks"]["SessionStart"][0]["matcher"], "compact")
         self.assertEqual(bundle.manifests[".cursor/hooks.json"]["version"], 1)
         self.assertTrue(bundle.manifests["ai-agents/hooks/hooks.json"]["synapse-lifecycle-guard"]["enabled"])
         self.assertIn("python tools/core/agent_hooks.py", json.dumps(bundle.manifests))
         self.assertIn("manifests", bundle.to_dict())
 
         with tempfile.TemporaryDirectory() as tmpdir:
+            # Merging ai-agents/hooks/hooks.json preserves pre-existing custom keys
+            ag_hooks = os.path.join(tmpdir, "ai-agents", "hooks", "hooks.json")
+            os.makedirs(os.path.dirname(ag_hooks), exist_ok=True)
+            with open(ag_hooks, "w", encoding="utf-8") as fh:
+                json.dump({"custom-user-hook": {"enabled": True}}, fh)
+            self.assertFalse(ah.sync_multi_ide_hooks(repo_root=tmpdir, hosts=["antigravity"], python_cmd="python"))
+            merged_ag = json.load(open(ag_hooks, encoding="utf-8"))
+            self.assertIn("custom-user-hook", merged_ag)
+            self.assertIn("synapse-lifecycle-guard", merged_ag)
             # Explicit python_cmd overrides default; subsequent overwrite reuses existing directory
             self.assertFalse(ah.sync_multi_ide_hooks(repo_root=tmpdir, hosts=["claude"], python_cmd="py"))
             claude_file = os.path.join(tmpdir, ".claude", "settings.json")
