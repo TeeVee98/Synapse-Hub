@@ -24,7 +24,7 @@ import signal
 import subprocess
 import sys
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -100,6 +100,59 @@ def extract_failure_excerpt(full_text: str, max_lines: int = 20) -> List[str]:
     return lines[-max_lines:]
 
 
+def _try_docker_sandbox(command: List[str], timeout_sec: float) -> Tuple[bool, str, int, str]:
+    """Attempts command execution inside DockerSandboxRunner. Returns (executed, output, exit_code, status)."""
+    try:
+        from tools.runtime.docker_sandbox_runner import DockerSandboxRunner, SandboxConfig
+
+        dsr = DockerSandboxRunner(config=SandboxConfig(timeout_sec=timeout_sec))
+        if dsr.is_docker_available():
+            docker_res = dsr.run_sandboxed(command)
+            if docker_res.get("sandboxed"):
+                full_output = (docker_res.get("stdout") or "") + (docker_res.get("stderr") or "")
+                return True, full_output, docker_res.get("exit_code", 1), docker_res.get("status", "FAILED")
+    except (ImportError, Exception) as d_err:
+        sys.stderr.write(f"[WARN] Docker sandbox runner error, falling back to local: {d_err}\n")
+    return False, "", 0, "PASSED"
+
+
+def _terminate_timed_out_process(proc: subprocess.Popen, is_posix: bool) -> str:
+    """Terminates a timed-out subprocess tree and drains any buffered output."""
+    if is_posix:
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except Exception:
+            proc.kill()
+    else:
+        proc.kill()
+    full_output, _ = proc.communicate()
+    return full_output
+
+
+def _run_local_subprocess(command: List[str], timeout_sec: float) -> Tuple[str, int, str, bool]:
+    """Executes command locally in an isolated session. Returns (output, exit_code, status, not_found)."""
+    is_posix = sys.platform != "win32"
+    try:
+        proc = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            start_new_session=is_posix,
+        )
+    except FileNotFoundError:
+        return "", 127, "FAILED", True
+
+    try:
+        full_output, _ = proc.communicate(timeout=timeout_sec)
+        return full_output, proc.returncode, "PASSED", False
+    except subprocess.TimeoutExpired:
+        full_output = _terminate_timed_out_process(proc, is_posix)
+        return full_output, 124, "TIMEOUT", False
+
+
 def execute_agent_run(
     command: List[str],
     timeout_sec: float = 60.0,
@@ -173,52 +226,14 @@ def execute_agent_run(
     executed_in_docker = False
 
     # Optional Docker Sandbox Execution
+    executed_in_docker = False
     if sandbox == "docker":
-        try:
-            from tools.runtime.docker_sandbox_runner import DockerSandboxRunner, SandboxConfig
-
-            ds_config = SandboxConfig(timeout_sec=timeout_sec)
-            dsr = DockerSandboxRunner(config=ds_config)
-            if dsr.is_docker_available():
-                docker_res = dsr.run_sandboxed(command)
-                if docker_res.get("sandboxed"):
-                    full_output = (docker_res.get("stdout") or "") + (docker_res.get("stderr") or "")
-                    exit_code = docker_res.get("exit_code", 1)
-                    status = docker_res.get("status", "FAILED")
-                    executed_in_docker = True
-        except (ImportError, Exception) as d_err:
-            sys.stderr.write(f"[WARN] Docker sandbox runner error, falling back to local: {d_err}\n")
+        executed_in_docker, full_output, exit_code, status = _try_docker_sandbox(command, timeout_sec)
 
     # Local Process execution fallback/default
     if not executed_in_docker:
-        is_posix = sys.platform != "win32"
-        try:
-            proc = subprocess.Popen(
-                command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                start_new_session=is_posix,
-            )
-            try:
-                full_output, _ = proc.communicate(timeout=timeout_sec)
-                exit_code = proc.returncode
-            except subprocess.TimeoutExpired:
-                # Terminate entire process tree
-                if is_posix:
-                    try:
-                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-                    except Exception:
-                        proc.kill()
-                else:
-                    proc.kill()
-                full_output, _ = proc.communicate()
-                exit_code = 124
-                status = "TIMEOUT"
-
-        except FileNotFoundError:
+        full_output, exit_code, status, not_found = _run_local_subprocess(command, timeout_sec)
+        if not_found:
             duration_sec = round(time.perf_counter() - start_time, 2)
             return {
                 "status": "FAILED",
