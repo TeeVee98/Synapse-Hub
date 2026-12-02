@@ -232,6 +232,13 @@ class QaEventStream:
             result, _ = self._inspect_certificates(path, key)
             return result
 
+    @staticmethod
+    def _existing_attempt(record, payload):
+        old_payload, old_hash = record
+        if old_payload != payload:
+            raise ValueError("Attempt already exists with different evidence")
+        return {"status": "PASS", "event_hash": old_hash}
+
     def append_certificate_event(self, stream_file, run_id, attempt_id, payload, *, key):
         """Publish an idempotent event and durable head; refuse incomplete prior attempts."""
         path = Path(self.repo_root, stream_file)
@@ -248,10 +255,7 @@ class QaEventStream:
                     if verified["run_id"] != run_id:
                         raise ValueError("Journal belongs to another run")
                     if attempt_id in seen:
-                        old_payload, old_hash = seen[attempt_id]
-                        if old_payload != payload:
-                            raise ValueError("Attempt already exists with different evidence")
-                        return {"status": "PASS", "event_hash": old_hash}
+                        return self._existing_attempt(seen[attempt_id], payload)
                     idx = verified["events_verified"]
                     previous = verified["final_event_hash"]
                 entry = {"run_id": run_id, "attempt_id": attempt_id, "index": idx,
