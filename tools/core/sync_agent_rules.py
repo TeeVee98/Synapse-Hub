@@ -1186,7 +1186,7 @@ def _validate_protected_stack_rules(target_rel_paths: set[str], check_only: bool
     return drift_detected
 
 
-def sync_all(check_only=False):
+def sync_all(check_only=False, hook_hosts=None):
     """Synchronizes AGENTS.md rules across all IDE and assistant bridge files.
 
     Args:
@@ -1224,9 +1224,10 @@ def sync_all(check_only=False):
 
     if not check_only:
         sync_slash_workflows(repo_root=REPO_ROOT, check_only=False)
-        from tools.core.agent_hooks import sync_claude_hooks
+        from tools.core.agent_hooks import sync_multi_ide_hooks
 
-        sync_claude_hooks(repo_root=REPO_ROOT, check_only=False)
+        hosts = hook_hosts if hook_hosts is not None else ["claude"]
+        sync_multi_ide_hooks(repo_root=REPO_ROOT, hosts=hosts, check_only=False)
         sync_project_state(REPO_ROOT)
         print("✨ All AI bridge files successfully synchronized from AGENTS.md.")
         return 0
@@ -1234,10 +1235,11 @@ def sync_all(check_only=False):
     if os.path.isfile(os.path.join(REPO_ROOT, ".agent", "skills", "review", "SKILL.md")):
         if sync_slash_workflows(repo_root=REPO_ROOT, check_only=True):
             drift_detected = True
-        from tools.core.agent_hooks import sync_claude_hooks
+        from tools.core.agent_hooks import sync_multi_ide_hooks
 
-        if sync_claude_hooks(repo_root=REPO_ROOT, check_only=True):
-            print("[DRIFT DETECTED] .claude/settings.json hooks are missing or out of sync.")
+        hosts = hook_hosts if hook_hosts is not None else ["claude"]
+        if sync_multi_ide_hooks(repo_root=REPO_ROOT, hosts=hosts, check_only=True):
+            print("[DRIFT DETECTED] IDE lifecycle hook config is missing or out of sync.")
             drift_detected = True
 
     agents_path = os.path.join(REPO_ROOT, "AGENTS.md")
@@ -1268,6 +1270,11 @@ def main():
     )
     parser.add_argument("--out", default=None, help="Optional destination path when used with --profile")
     parser.add_argument("--json", action="store_true", help="Emit JSON output when used with --profile")
+    parser.add_argument(
+        "--hook-hosts",
+        default="claude",
+        help="Comma-separated IDE hosts for lifecycle hooks sync/check (claude,cursor,antigravity)",
+    )
     args = parser.parse_args()
 
     if args.profile:
@@ -1297,7 +1304,8 @@ def main():
             print(dto.content, end="")
         return 0 if dto.passed else 1
 
-    return sync_all(check_only=args.check)
+    hosts = [h.strip() for h in str(args.hook_hosts).split(",") if h.strip()] or ["claude"]
+    return sync_all(check_only=args.check, hook_hosts=hosts)
 
 
 if __name__ == "__main__":

@@ -240,6 +240,134 @@ class TestObservabilityQuery(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertEqual(json.loads(proc.stdout)["matched_count"], 1)
 
+    def test_m3_auth_dns_ssrf_and_tail_filters(self):
+        """M3: env-var auth headers, DNS-rebinding SSRF blocking, and newest-first JSONL filtering."""
+        self.assertTrue(hasattr(oq, "ObservabilityAuthSpecDTO"), "ObservabilityAuthSpecDTO required")
+        auth_spec = oq.ObservabilityAuthSpecDTO(scheme="bearer", token_env_var="SYNAPSE_OBS_TEST_TOKEN")
+        with self.assertRaises(FrozenInstanceError):
+            auth_spec.scheme = "none"  # type: ignore[misc]
+        prom_payload = {"status": "success", "data": {"result": []}}
+
+        with patch.dict(os.environ, {"SYNAPSE_OBS_TEST_TOKEN": "tok-xyz"}):
+            with patch("urllib.request.urlopen", return_value=_FakeResponse(prom_payload)) as mock_open:
+                res = execute_observability_query(
+                    ObservabilityQueryInputDTO(
+                        backend="promql",
+                        query="up",
+                        endpoint_url="https://metrics.example.com",
+                        auth=auth_spec,
+                    )
+                )
+        self.assertTrue(res.success)
+        sent_req = mock_open.call_args[0][0]
+        self.assertEqual(sent_req.get_header("Authorization"), "Bearer tok-xyz")
+
+        # Basic auth & custom header + missing env var error
+        basic_spec = oq.ObservabilityAuthSpecDTO(scheme="basic", token_env_var="SYNAPSE_OBS_BASIC")
+        with patch.dict(os.environ, {"SYNAPSE_OBS_BASIC": "user:pass"}):
+            with patch("urllib.request.urlopen", return_value=_FakeResponse(prom_payload)) as mock_basic:
+                res_b = execute_observability_query(
+                    ObservabilityQueryInputDTO(
+                        backend="promql",
+                        query="up",
+                        endpoint_url="https://metrics.example.com",
+                        auth=basic_spec,
+                    )
+                )
+        self.assertTrue(res_b.success)
+        self.assertTrue(mock_basic.call_args[0][0].get_header("Authorization").startswith("Basic "))
+
+        hdr_spec = oq.ObservabilityAuthSpecDTO(scheme="header", token_env_var="SYNAPSE_OBS_HDR", header_name="X-API-Key")
+        with patch.dict(os.environ, {"SYNAPSE_OBS_HDR": "secret-k"}):
+            self.assertEqual(oq.resolve_auth_headers(hdr_spec), {"X-API-Key": "secret-k"})
+
+        missing_spec = oq.ObservabilityAuthSpecDTO(scheme="bearer", token_env_var="SYNAPSE_MISSING_ENV_XYZ")
+        with self.assertRaises(ValueError):
+            oq.resolve_auth_headers(missing_spec)
+
+        # DNS rebinding SSRF block when resolving public hostname -> private/metadata IP
+        import socket as _socket
+
+        private_dns = [(2, 1, 6, "", ("10.0.0.42", 0))]
+        with patch("socket.getaddrinfo", return_value=private_dns) as mock_gai:
+            with self.assertRaises(ValueError):
+                validate_endpoint_url("https://rebind.example.com", allow_private_net=False, resolve_dns=True)
+            self.assertEqual(mock_gai.call_args[0][1], 443)
+            with self.assertRaises(ValueError):
+                validate_endpoint_url("http://rebind.example.com", allow_private_net=False, resolve_dns=True)
+            self.assertEqual(mock_gai.call_args[0][1], 80)
+            blocked = execute_observability_query(
+                ObservabilityQueryInputDTO(
+                    backend="promql",
+                    query="up",
+                    endpoint_url="https://rebind.example.com",
+                    allow_private_net=False,
+                )
+            )
+            self.assertFalse(blocked.success)
+            self.assertEqual(blocked.error_code, "SSRF_BLOCKED")
+
+        zone_dns = [(_socket.AF_INET6, 1, 6, "", ("fe80::1%eth0", 0, 0, 0))]
+        with patch("socket.getaddrinfo", return_value=zone_dns):
+            with self.assertRaises(ValueError):
+                validate_endpoint_url("https://zone.example.com", allow_private_net=False, resolve_dns=True)
+
+        metadata_dns = [(2, 1, 6, "", ("169.254.169.254", 0))]
+        with patch("socket.getaddrinfo", return_value=metadata_dns):
+            with self.assertRaises(ValueError):
+                validate_endpoint_url("https://meta.example.com", allow_private_net=True, resolve_dns=True)
+
+        # Newest-first JSONL tailing + severity + since_iso filtering + telemetry CLI flags
+        with tempfile.TemporaryDirectory() as tmpdir:
+            log_path = os.path.join(tmpdir, "tail.jsonl")
+            rows = [
+                {"timestamp": "2026-12-01T10:00:00Z", "level": "INFO", "event": "timeout_info"},
+                {"timestamp": "2026-12-01T10:00:01Z", "level": "ERROR", "event": "timeout_old"},
+                {"timestamp": "2026-12-01T10:00:03Z", "level": "ERROR", "event": "timeout_newest"},
+            ]
+            with open(log_path, "w", encoding="utf-8") as fh:
+                for row in rows:
+                    fh.write(json.dumps(row) + "\n")
+
+            newest_res = execute_observability_query(
+                ObservabilityQueryInputDTO(
+                    backend="local_jsonl",
+                    query="timeout",
+                    endpoint_url=log_path,
+                    limit=1,
+                    severity_filter="ERROR",
+                    since_iso="2026-12-01T10:00:01Z",
+                    newest_first=True,
+                )
+            )
+            self.assertTrue(newest_res.success)
+            self.assertEqual(newest_res.matched_count, 1)
+            self.assertEqual(newest_res.records[0]["event"], "timeout_newest")
+
+            t_buf = io.StringIO()
+            with redirect_stdout(t_buf):
+                t_rc = telemetry.run_cli(
+                    [
+                        "query-runtime",
+                        "--backend",
+                        "local_jsonl",
+                        "--query",
+                        "timeout",
+                        "--endpoint",
+                        log_path,
+                        "--severity",
+                        "ERROR",
+                        "--since",
+                        "2026-12-01T10:00:02Z",
+                        "--newest-first",
+                        "--json",
+                    ]
+                )
+            self.assertEqual(t_rc, 0)
+            t_data = json.loads(t_buf.getvalue())
+            self.assertEqual(t_data["matched_count"], 1)
+            self.assertEqual(t_data["records"][0]["event"], "timeout_newest")
+
 
 if __name__ == "__main__":
     unittest.main()

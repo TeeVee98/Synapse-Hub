@@ -122,6 +122,36 @@ class TestArchBoundaries(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertEqual(json.loads(proc.stdout)["status"], "PASS")
 
+    def test_m4_expanded_layers_and_core_lazy_import_block(self):
+        """M4: security/runtime/context/report forbid design/orchestration; non-router core lazy imports are blocked."""
+        self.assertTrue(hasattr(abg, "_LAZY_ROUTER_ALLOWLIST"), "_LAZY_ROUTER_ALLOWLIST must be declared")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for sub in ("core", "security", "runtime", "context", "report", "design", "orchestration"):
+                os.makedirs(os.path.join(tmpdir, sub), exist_ok=True)
+
+            # Non-router core file hiding lazy import inside function must be flagged
+            with open(os.path.join(tmpdir, "core", "sneaky_core.py"), "w", encoding="utf-8") as fh:
+                fh.write("def sneaky():\n    from tools.orchestration import solo_runner\n")
+            # Explicit allowlisted router (cli.py) lazy import remains permitted
+            with open(os.path.join(tmpdir, "core", "cli.py"), "w", encoding="utf-8") as fh:
+                fh.write("def dispatch():\n    from tools.orchestration import workflow_cli\n")
+            # Top-level import in cli.py is still forbidden
+            with open(os.path.join(tmpdir, "security", "bad_sec.py"), "w", encoding="utf-8") as fh:
+                fh.write("import tools.design.super_plan_engine\n")
+            with open(os.path.join(tmpdir, "runtime", "bad_rt.py"), "w", encoding="utf-8") as fh:
+                fh.write("from tools.orchestration import matrix_sharder\n")
+            with open(os.path.join(tmpdir, "context", "bad_ctx.py"), "w", encoding="utf-8") as fh:
+                fh.write("from tools.design import super_plan_engine\n")
+            with open(os.path.join(tmpdir, "report", "bad_rep.py"), "w", encoding="utf-8") as fh:
+                fh.write("import tools.orchestration.solo_runner\n")
+
+            violations = audit_layer_boundaries(tmpdir)
+            flagged_layers = {v.source_layer for v in violations}
+            self.assertEqual(flagged_layers, {"core", "security", "runtime", "context", "report"})
+            flagged_files = {v.source_file for v in violations}
+            self.assertTrue(any("sneaky_core.py" in f for f in flagged_files))
+            self.assertFalse(any(f.endswith("cli.py") for f in flagged_files))
+
 
 if __name__ == "__main__":
     unittest.main()

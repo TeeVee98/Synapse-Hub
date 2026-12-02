@@ -25,6 +25,7 @@ from tools.core.agent_hooks import (
     run_pre_bash_from_payload,
     sync_claude_hooks,
 )
+import tools.core.agent_hooks as ah
 import tools.core.sync_agent_rules as sar
 
 
@@ -42,6 +43,8 @@ class TestAgentHooks(unittest.TestCase):
             self.assertTrue(verdict.passed)
             self.assertEqual(verdict.violations_count, 0)
             self.assertEqual(verdict.remediation_hints, [])
+            self.assertEqual(verdict.warnings_count, 0)
+            self.assertEqual(verdict.warnings, [])
             with self.assertRaises(FrozenInstanceError):
                 verdict.passed = False  # type: ignore[misc]
 
@@ -161,6 +164,54 @@ class TestAgentHooks(unittest.TestCase):
             self.assertEqual(stdin_pre.returncode, 2)
             self.assertEqual(json.loads(stdin_pre.stdout)["permissionDecision"], "deny")
             self.assertTrue(callable(sar.sync_all))
+
+    def test_multi_ide_hooks_and_warning_surfacing(self):
+        """M1: portable interpreter, multi-IDE hook manifests, and non-blocking WARNING capture."""
+        resolved = ah.resolve_python_command()
+        self.assertIn(resolved, ("python", "python3", os.path.basename(sys.executable)))
+        self.assertEqual(ah.resolve_python_command("  py  "), "py")
+
+        bundle = ah.build_multi_ide_hooks(python_cmd="python")
+        self.assertIsInstance(bundle, ah.MultiIdeHookBundleDTO)
+        self.assertEqual(bundle.python_executable, "python")
+        self.assertIn(".claude/settings.json", bundle.manifests)
+        self.assertEqual(bundle.manifests[".cursor/hooks.json"]["version"], 1)
+        self.assertTrue(bundle.manifests["ai-agents/hooks/hooks.json"]["synapse-lifecycle-guard"]["enabled"])
+        self.assertIn("python tools/core/agent_hooks.py", json.dumps(bundle.manifests))
+        self.assertIn("manifests", bundle.to_dict())
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # Explicit python_cmd overrides default; subsequent overwrite reuses existing directory
+            self.assertFalse(ah.sync_multi_ide_hooks(repo_root=tmpdir, hosts=["claude"], python_cmd="py"))
+            claude_file = os.path.join(tmpdir, ".claude", "settings.json")
+            self.assertIn("py tools/core/agent_hooks.py", open(claude_file, encoding="utf-8").read())
+            self.assertTrue(ah.sync_multi_ide_hooks(repo_root=tmpdir, hosts=["claude"], check_only=True))
+            self.assertFalse(ah.sync_multi_ide_hooks(repo_root=tmpdir, hosts=["claude"]))
+            self.assertIn("python3 tools/core/agent_hooks.py", open(claude_file, encoding="utf-8").read())
+
+            drift = ah.sync_multi_ide_hooks(repo_root=tmpdir, hosts=["claude", "cursor"], python_cmd="python")
+            self.assertFalse(drift)
+            cursor_file = os.path.join(tmpdir, ".cursor", "hooks.json")
+            self.assertTrue(os.path.isfile(cursor_file))
+            self.assertIn("python tools/core/agent_hooks.py", open(cursor_file, encoding="utf-8").read())
+            self.assertFalse(
+                ah.sync_multi_ide_hooks(
+                    repo_root=tmpdir, hosts=["claude", "cursor"], python_cmd="python", check_only=True
+                )
+            )
+            with self.assertRaises(ValueError):
+                ah.sync_multi_ide_hooks(repo_root=tmpdir, hosts=["unknown_ide"])
+            with self.assertRaises(ValueError):
+                ah.sync_multi_ide_hooks(repo_root=tmpdir, hosts=[])
+
+            warn_file = os.path.join(tmpdir, "test_warn_sample.py")
+            with open(warn_file, "w", encoding="utf-8") as fh:
+                fh.write("def test_no_assert():\n    x = 1 + 1\n")
+            verdict = run_post_edit_hook(warn_file, repo_root=tmpdir)
+            self.assertTrue(verdict.passed)
+            self.assertGreaterEqual(verdict.warnings_count, 1)
+            self.assertEqual(len(verdict.warnings), verdict.warnings_count)
+            self.assertIn("NO_ASSERTION_IN_TEST", " | ".join(verdict.warnings))
 
 
 if __name__ == "__main__":

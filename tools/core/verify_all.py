@@ -143,6 +143,135 @@ def format_gates_junit(gate_results: List[Tuple[str, bool, str]], repo_root: str
     return "\n".join(lines)
 
 
+def run_tool_overlap_gate(repo_root: str) -> Tuple[bool, str]:
+    """Validates TOOL_CATALOG.json for duplicate/overlapping active tools in Hub mode."""
+    catalog_path = os.path.join(repo_root, "tools", "TOOL_CATALOG.json")
+    if not os.path.isfile(catalog_path):
+        return True, ""
+    from tools.lint.cli_schema_sentinel import detect_tool_overlaps
+
+    findings = detect_tool_overlaps(catalog_path)
+    if not findings:
+        return True, ""
+    preview = "; ".join(
+        f"{f.canonical_tool} <-> {f.overlapping_tool} ({f.similarity_score})" for f in findings[:5]
+    )
+    return False, f"Detected {len(findings)} overlapping tool(s): {preview}"
+
+
+def _run_hub_invariant_preflight(repo_root: str, output_format: str) -> Optional[str]:
+    """Runs invariant_checker preflight in Hub mode and returns error message on failure."""
+    invariant_script = resolve_tool_path(repo_root, "invariant_checker.py", "lint")
+    if not os.path.exists(invariant_script):
+        return None
+    try:
+        inv_res = subprocess.run(
+            [sys.executable, invariant_script, "--json"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            timeout=15.0,
+        )
+    except Exception as inv_err:
+        if output_format == "text":
+            safe_print(f"[DoD BLOCKED] Invariant checker preflight failed: {inv_err}")
+        return f"Invariant checker preflight failed: {inv_err}"
+    if inv_res.returncode != 0:
+        if output_format == "text":
+            print("\n[DoD BLOCKED] Pre-flight Invariant Sentinel failed: Architectural Invariants Violated.")
+            safe_print(inv_res.stdout)
+        return "Pre-flight Invariant Sentinel failed"
+    return None
+
+
+def _evaluate_single_gate(
+    g_key: str,
+    name: str,
+    gate_fn: Any,
+    repo_root: str,
+    effective_mode: str,
+    gate_toggles: Dict[str, Any],
+    parallel: bool,
+    parallel_outputs: Dict[str, Tuple[bool, str]],
+    quiet: bool,
+) -> Tuple[bool, str]:
+    """Executes or resolves one gate and returns (success, tri_status)."""
+    if gate_toggles.get(g_key) is False:
+        tag = name.split(":")[0].upper()
+        if effective_mode.lower() == "hub":
+            if not quiet:
+                print(f"\n[{tag}] Disabled via synapse.config.json (FAIL: Disabling quality gates in Hub mode violates Invariant 11)")
+            return False, "FAIL_SKIPPED_BY_CONFIG"
+        if not quiet:
+            print(f"\n[{tag}] Disabled via synapse.config.json (SKIPPED)")
+        return True, "SKIPPED_BY_CONFIG"
+
+    if parallel and g_key in parallel_outputs:
+        success, out_text = parallel_outputs[g_key]
+        if not quiet and out_text:
+            sys.stdout.write(out_text)
+            sys.stdout.flush()
+    else:
+        success = gate_fn(repo_root, mode=effective_mode)
+
+    metric_alias = {
+        "gate_7_infer_linter": "gate_7",
+        "gate_8_micro_mutator": "gate_8",
+        "gate_10_performance_sla": "gate_10",
+        "gate_11_token_reduction": "gate_11",
+    }.get(g_key, g_key)
+    recorded_meta = LAST_GATE_METRICS.get(metric_alias, {})
+    recorded_status = str(recorded_meta.get("status", "")) if isinstance(recorded_meta, dict) else ""
+    if not success:
+        return False, "FAIL"
+    if recorded_status in ("HEURISTIC_PASS", "SKIPPED", "SKIPPED_NO_LOAD_ARTIFACT"):
+        return True, recorded_status
+    return True, "PASS"
+
+
+def _emit_nonfast_dod_artifacts(
+    repo_root: str,
+    effective_mode: str,
+    config_skipped_cnt: int,
+    strict_passed_cnt: int,
+    heuristic_cnt: int,
+    skipped_cnt: int,
+    passed_cnt: int,
+    summary_dict: Dict[str, int],
+) -> None:
+    """Updates project_state and emits DoD receipt after full non-fast verification."""
+    g7 = LAST_GATE_METRICS.get("gate_7", {})
+    test_cnt = g7.get("passed", 0)
+    try:
+        from tools.core.project_state import sync_project_state_dod
+
+        sync_project_state_dod(
+            repo_root,
+            gate_status=f"{strict_passed_cnt} PASS / {heuristic_cnt} HEURISTIC / {skipped_cnt} SKIPPED",
+            test_passed=test_cnt,
+        )
+    except Exception as sync_err:
+        logger.debug("Automatic dual-state synchronization bypassed: %s", sync_err)
+
+    if effective_mode != "HUB" or config_skipped_cnt != 0:
+        return
+    try:
+        from tools.core.dod_receipt import create_receipt
+
+        commit_sha = get_git_commit_sha(repo_root)
+        if commit_sha and test_cnt > 0:
+            create_receipt(
+                repo_root=repo_root,
+                commit_sha=commit_sha,
+                tests_passed=test_cnt,
+                gates_passed=passed_cnt,
+                mode=effective_mode,
+                summary=summary_dict,
+            )
+    except Exception as receipt_err:
+        logger.debug("DoD receipt creation bypassed: %s", receipt_err)
+
+
 def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "", scoped_test_cmd: str = "", changed_only: bool = False, output_format: str = "text", config_path: Optional[str] = None, fast: bool = False, parallel: bool = False, live_sample: bool = False, tier: Optional[str] = None, report_path: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
     """Programmatic entrypoint returning (exit_code, result_dict) in memory for all 11 DoD Quality Gates."""
     effective_mode = detect_repo_mode(repo_root) if mode.upper() == "AUTO" else mode.upper()
@@ -187,44 +316,33 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
             "error": "Pre-flight Engine Integrity Guard failed",
         }
 
-    if effective_mode == "HUB":
-        invariant_script = resolve_tool_path(repo_root, "invariant_checker.py", "lint")
-        if os.path.exists(invariant_script):
-            try:
-                inv_res = subprocess.run(
-                    [sys.executable, invariant_script, "--json"],
-                    cwd=repo_root,
-                    capture_output=True,
-                    text=True,
-                    timeout=15.0,
-                )
-                if inv_res.returncode != 0:
-                    if output_format == "text":
-                        print("\n[DoD BLOCKED] Pre-flight Invariant Sentinel failed: Architectural Invariants Violated.")
-                        safe_print(inv_res.stdout)
-                    return 1, {
-                        "timestamp": datetime.now().isoformat(),
-                        "target": repo_root,
-                        "mode": effective_mode,
-                        "all_passed": False,
-                        "return_code": 1,
-                        "summary": {"total": 11, "passed": 0, "skipped": 0, "failed": 1},
-                        "gates": [],
-                        "error": "Pre-flight Invariant Sentinel failed",
-                    }
-            except Exception as inv_err:
-                if output_format == "text":
-                    safe_print(f"[DoD BLOCKED] Invariant checker preflight failed: {inv_err}")
-                return 1, {
-                    "timestamp": datetime.now().isoformat(),
-                    "target": repo_root,
-                    "mode": effective_mode,
-                    "all_passed": False,
-                    "return_code": 1,
-                    "summary": {"total": 11, "passed": 0, "skipped": 0, "failed": 1},
-                    "gates": [],
-                    "error": f"Invariant checker preflight failed: {inv_err}",
-                }
+    preflight_error = _run_hub_invariant_preflight(repo_root, output_format) if effective_mode == "HUB" else None
+    if preflight_error:
+        return 1, {
+            "timestamp": datetime.now().isoformat(),
+            "target": repo_root,
+            "mode": effective_mode,
+            "all_passed": False,
+            "return_code": 1,
+            "summary": {"total": 11, "passed": 0, "skipped": 0, "failed": 1},
+            "gates": [],
+            "error": preflight_error,
+        }
+
+    overlap_ok, overlap_msg = run_tool_overlap_gate(repo_root) if effective_mode == "HUB" else (True, "")
+    if not overlap_ok:
+        if output_format == "text":
+            safe_print(f"\n[DoD BLOCKED] Tool Overlap Governance failed: {overlap_msg}")
+        return 1, {
+            "timestamp": datetime.now().isoformat(),
+            "target": repo_root,
+            "mode": effective_mode,
+            "all_passed": False,
+            "return_code": 1,
+            "summary": {"total": 11, "passed": 0, "skipped": 0, "failed": 1},
+            "gates": [],
+            "error": overlap_msg,
+        }
 
     gates = [
         ("gate_1_bom_check", "Gate 1: UTF-8 No BOM", lambda r, mode: gate_1_bom_check(r, mode=mode, fast=fast)),
@@ -263,39 +381,10 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
         sys.stdout = io.StringIO()
     try:
         for g_key, name, gate_fn in gates:
-            if gate_toggles.get(g_key) is False:
-                if effective_mode.lower() == "hub":
-                    if not old_stdout:
-                        print(f"\n[{name.split(':')[0].upper()}] Disabled via synapse.config.json (FAIL: Disabling quality gates in Hub mode violates Invariant 11)")
-                    gate_results.append((name, False, "FAIL_SKIPPED_BY_CONFIG"))
-                    all_passed = False
-                    continue
-                else:
-                    if not old_stdout:
-                        print(f"\n[{name.split(':')[0].upper()}] Disabled via synapse.config.json (SKIPPED)")
-                    gate_results.append((name, True, "SKIPPED_BY_CONFIG"))
-                    continue
-            if parallel and g_key in parallel_outputs:
-                success, out_text = parallel_outputs[g_key]
-                if not old_stdout and out_text:
-                    sys.stdout.write(out_text)
-                    sys.stdout.flush()
-            else:
-                success = gate_fn(repo_root, mode=effective_mode)
-            metric_alias = {
-                "gate_7_infer_linter": "gate_7",
-                "gate_8_micro_mutator": "gate_8",
-                "gate_10_performance_sla": "gate_10",
-                "gate_11_token_reduction": "gate_11",
-            }.get(g_key, g_key)
-            recorded_meta = LAST_GATE_METRICS.get(metric_alias, {})
-            recorded_status = str(recorded_meta.get("status", "")) if isinstance(recorded_meta, dict) else ""
-            if not success:
-                tri_status = "FAIL"
-            elif recorded_status in ("HEURISTIC_PASS", "SKIPPED", "SKIPPED_NO_LOAD_ARTIFACT"):
-                tri_status = recorded_status
-            else:
-                tri_status = "PASS"
+            success, tri_status = _evaluate_single_gate(
+                g_key, name, gate_fn, repo_root, effective_mode,
+                gate_toggles, parallel, parallel_outputs, bool(old_stdout),
+            )
             gate_results.append((name, success, tri_status))
             if not success:
                 all_passed = False
@@ -360,36 +449,10 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
     print("\n" + "=" * 70)
     if overall_ok:
         if not fast:
-            try:
-                from tools.core.project_state import sync_project_state_dod
-                g7 = LAST_GATE_METRICS.get("gate_7", {})
-                test_cnt = g7.get("passed", 0)
-                sync_project_state_dod(
-                    repo_root,
-                    gate_status=f"{strict_passed_cnt} PASS / {heuristic_cnt} HEURISTIC / {skipped_cnt} SKIPPED",
-                    test_passed=test_cnt,
-                )
-            except Exception as sync_err:
-                logger.debug("Automatic dual-state synchronization bypassed: %s", sync_err)
-
-            # Issue cryptographic DoD Verification Receipt ONLY on full non-fast HUB runs with real pytest execution
-            if effective_mode == "HUB" and config_skipped_cnt == 0:
-                try:
-                    from tools.core.dod_receipt import create_receipt
-                    commit_sha = get_git_commit_sha(repo_root)
-                    g7 = LAST_GATE_METRICS.get("gate_7", {})
-                    test_cnt = g7.get("passed", 0)
-                    if commit_sha and test_cnt > 0:
-                        create_receipt(
-                            repo_root=repo_root,
-                            commit_sha=commit_sha,
-                            tests_passed=test_cnt,
-                            gates_passed=passed_cnt,
-                            mode=effective_mode,
-                            summary=summary_dict,
-                        )
-                except Exception as receipt_err:
-                    logger.debug("DoD receipt creation bypassed: %s", receipt_err)
+            _emit_nonfast_dod_artifacts(
+                repo_root, effective_mode, config_skipped_cnt,
+                strict_passed_cnt, heuristic_cnt, skipped_cnt, passed_cnt, summary_dict,
+            )
 
         detail_parts = [f"{strict_passed_cnt} PASS"]
         if heuristic_cnt > 0:

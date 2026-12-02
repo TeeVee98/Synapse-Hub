@@ -18,7 +18,7 @@ HOOK = ROOT / "ai-agents/hooks/session_start.py"
 def invoke(tmp_path, host, newer=False):
     client = tmp_path / "client"
     client.mkdir(exist_ok=True)
-    env = dict(os.environ, HOME=str(tmp_path), SYNAPSE_AUTO_UPDATE="0")
+    env = dict(os.environ, HOME=str(tmp_path), USERPROFILE=str(tmp_path), SYNAPSE_AUTO_UPDATE="0")
     for key in ("CI", "GITHUB_ACTIONS", "AGENT_QA_OFFLINE", "SYNAPSE_OFFLINE"):
         env.pop(key, None)
     if newer:

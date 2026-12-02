@@ -54,14 +54,17 @@ jobs:
         run: |
           git config --global user.name "synapse-bot[bot]"
           git config --global user.email "synapse-bot@users.noreply.github.com"
-          if [[ -n $(git status -s AGENTS.md reports/) ]]; then
-            DATE_SLUG=$(date -u +%Y%m%d)
-            BRANCH="chore/harness-debt-${DATE_SLUG}"
+          if [[ -n $(git status -s AGENTS.md reports/DEBT_LEDGER.md) ]]; then
+            PR_META=$(python -c 'import json; d=json.load(open("/tmp/debt_pr_payload.json", encoding="utf-8")); open("/tmp/debt_pr_body.md", "w", encoding="utf-8").write(d["pr_body"] + "\n"); print(d["branch_name"]); print(d["pr_title"])')
+            BRANCH=$(echo "$PR_META" | sed -n '1p')
+            PR_TITLE=$(echo "$PR_META" | sed -n '2p')
+            BRANCH="${BRANCH:-chore/harness-debt-$(date -u +%Y%m%d)}"
+            PR_TITLE="${PR_TITLE:-chore(harness): nightly evolution & debt cleanup}"
             git checkout -B "$BRANCH"
-            git add AGENTS.md reports/
-            git commit -m "chore(nightly): autonomous harness evolution & debt digest (${DATE_SLUG})"
+            git add AGENTS.md reports/DEBT_LEDGER.md
+            git commit -m "$PR_TITLE"
             git push -u origin "$BRANCH" --force-with-lease
-            gh pr create --title "chore(harness): nightly evolution & debt cleanup (${DATE_SLUG})" --body-file reports/DEBT_LEDGER.md --base main --head "$BRANCH" || echo "PR already exists or skipped"
+            gh pr create --title "$PR_TITLE" --body-file /tmp/debt_pr_body.md --base main --head "$BRANCH" || echo "PR already exists or skipped"
           else
             echo "Zero changes: Current harness is already optimal."
           fi

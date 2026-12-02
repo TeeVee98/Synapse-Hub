@@ -48,10 +48,16 @@ def _extract_overlap_tokens(tool_entry: Dict[str, Any]) -> Set[str]:
     }
 
 
-def detect_tool_overlaps(catalog_path: str, threshold: float = 0.80) -> List[ToolOverlapFindingDTO]:
+def detect_tool_overlaps(
+    catalog_path: str,
+    threshold: float = 0.80,
+    cross_category_threshold: float = 0.90,
+) -> List[ToolOverlapFindingDTO]:
     """Detects overlapping tool descriptions and duplicate capabilities in TOOL_CATALOG.json."""
     if threshold <= 0.0 or threshold > 1.0:
         raise ValueError("threshold must be within (0.0, 1.0].")
+    if cross_category_threshold <= 0.0 or cross_category_threshold > 1.0:
+        raise ValueError("cross_category_threshold must be within (0.0, 1.0].")
     if not os.path.isfile(catalog_path):
         raise FileNotFoundError(f"Catalog file not found: {catalog_path}")
 
@@ -70,14 +76,18 @@ def detect_tool_overlaps(catalog_path: str, threshold: float = 0.80) -> List[Too
             toks_b, tool_b = tokenized[j]
             if not toks_b:
                 continue
-            if tool_a.get("category") != tool_b.get("category"):
-                continue
+            same_cat = tool_a.get("category") == tool_b.get("category")
+            active_threshold = threshold if same_cat else cross_category_threshold
             union_size = len(toks_a | toks_b)
             if union_size == 0:
                 continue
             sim = round(len(toks_a & toks_b) / float(union_size), 4)
-            if sim >= threshold:
-                group = str(tool_a.get("canonical_group") or tool_a.get("category") or "general")
+            if sim >= active_threshold:
+                group = (
+                    str(tool_a.get("canonical_group") or tool_a.get("category") or "general")
+                    if same_cat
+                    else "cross-category"
+                )
                 file_a = str(tool_a.get("file", ""))
                 file_b = str(tool_b.get("file", ""))
                 findings.append(
