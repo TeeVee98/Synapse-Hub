@@ -56,14 +56,14 @@ def test_cli_property_specific_evidence_and_rebinding_rejected(tmp_path: Path):
     assert "outside" in ledger(tmp_path, "record", "escape", "../a.py", "f", expected=2)["error"]
 
 
-def test_resilience_path_alias_and_project_wide_pending_summary(tmp_path: Path):
+def test_resilience_path_alias_and_project_wide_pending_summary(tmp_path: Path, linked_path):
     import pytest
     from tools.reasoning import property_evidence as evidence
     with pytest.raises(ValueError, match="outside"):
         evidence._covered_path(tmp_path, str(tmp_path / "absolute.py"))
     folder = tmp_path / "project"
     folder.mkdir()
-    (folder / "alias").symlink_to(tmp_path)
+    linked_path(tmp_path, folder / "alias")
     with pytest.raises(ValueError, match="outside"):
         evidence._covered_path(folder, "alias/escaped.py")
     (folder / "a.py").write_text('def f(x):\n    """Ensures: result == x"""\n    return x\n')

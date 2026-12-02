@@ -1249,3 +1249,280 @@ def test_m5_review_rejects_workspace_change_during_analysis(tmp_path, monkeypatc
     assert payload["verdict"] == "CHANGES_REQUESTED"
     finding, = [item for item in payload["findings"] if item["title"] == "Review scope changed during inspection"]
     assert (finding["file"], finding["line"]) == (".", 1)
+
+def test_strict_certificate_positive_negative_boundary_and_cli_resilience(tmp_path):
+    import hashlib
+    import json
+    import subprocess
+    import sys
+    from test_certificate_red import make_candidate, certify
+    from test_certificate_green import green
+    from tools.orchestration import solo_contracts, solo_runner, plan_review_auditor as auditor
+
+    root, config, test = make_candidate(tmp_path)
+    policy = json.loads(config.read_bytes())
+    policy.update(critical_faults={"calc.py":[]},purple_required=["topology","behavior"],caller_cases=[])
+    config.write_text(json.dumps(policy),encoding="utf8")
+    assert certify(root)["passed"]
+    (root/"calc.py").write_text("def amount():\n    return 2 if 1 < 2 else 0\n",encoding="utf8")
+    gr = green(root)
+    assert gr["passed"]
+    kwargs = dict(milestone_id="M1",repo_root=str(root),target_file="calc.py")
+    assert solo_runner.certify_mutation_phase(**kwargs,test_cmd="python -m pytest test_calc.py -q",diff_only=False,sandbox_mode="host")["passed"]
+    purple = solo_runner.certify_purple_phase(**kwargs)
+    assert purple["passed"], purple
+    def measure():
+        return auditor.reconcile_certificate_chain(str(root),"M1")
+    current = measure()
+    assert current["passed"] and set(current["phases"]) == {"red","green","mutation","purple"}, current
+    cli = [sys.executable,str(Path(auditor.__file__).with_name("senior_code_review.py")),str(root),"--milestone","M1","--strict-solo","--json"]
+    def review():
+        proc = subprocess.run(cli,cwd=root,capture_output=True,text=True,encoding="utf8",timeout=90)
+        body = json.loads(proc.stdout)
+        assert (proc.returncode == 0) == body["passed"]
+        return body
+    from tools.orchestration import senior_code_review
+    code, direct, _, _ = senior_code_review.evaluate_review(str(root), strict_solo=True, milestone_id="M1", write_receipt=False)
+    assert code == 0 and direct["certificate_chain"] == current
+    approved = review()
+    assert approved["verdict"] == "APPROVED" and approved["certificate_chain"] == current
+    signed_decision = root/"reports"/"code_review_receipt.json"
+    first = json.loads(signed_decision.read_bytes())
+    assert first["solo_provenance"]["certificate_chain"]["phases"] == current["phases"]
+    green_path = Path(gr["receipt_file"])
+    held = green_path.read_bytes()
+    green_path.rename(green_path.with_suffix(".hold"))
+    absent = measure()
+    assert not absent["passed"] and absent["phase"] == "green"
+    assert review()["verdict"] == "CHANGES_REQUESTED"
+    assert json.loads(signed_decision.read_bytes())["verdict"] == "CHANGES_REQUESTED"
+    green_path.write_bytes(held)
+    purple_path = Path(purple["receipt_file"])
+    saved = purple_path.read_bytes()
+    def refuse(path,data,phase):
+        old=path.read_bytes()
+        path.write_bytes(data)
+        try:
+            result=measure()
+            assert not result["passed"] and result["phase"] == phase, result
+        finally:
+            path.write_bytes(old)
+    unsigned=json.loads(saved)
+    unsigned.pop("receipt_hmac")
+    refuse(purple_path,json.dumps(unsigned).encode(),"purple")
+    red_path=solo_runner._phase_path(str(root),"M1",None,"red")
+    refuse(red_path,b'{"format_version":2}',"red")
+    mutation_path=solo_runner._phase_path(str(root),"M1",None,"mutation")
+    other=json.loads(mutation_path.read_bytes())
+    other["target_paths"]=["other.py"]
+    other=solo_contracts.sign_phase_receipt(other,key=solo_contracts.get_receipt_hmac_key_readonly(str(root)))
+    refuse(mutation_path,json.dumps(other).encode(),"mutation")
+    journal=root/"reports"/"solo_receipts"/hashlib.sha256(b"sample").hexdigest()/"events.jsonl"
+    refuse(journal,journal.read_bytes()+b"{bad\n","policy")
+    refuse(test,test.read_bytes()+b"\n# modified\n","red")
+    assert measure() == current
+
+
+@pytest.mark.parametrize("phase",["red","green","mutation","purple"])
+def test_strict_certificate_missing_key_and_empty_selection(tmp_path,phase):
+    import json
+    from tools.orchestration import plan_review_auditor as auditor
+    directory=tmp_path/".synapse"/"certificates"
+    directory.mkdir(parents=True)
+    (directory/"M1.json").write_text(json.dumps({"phase":phase,"targets":[]}),encoding="utf8")
+    result=auditor.reconcile_certificate_chain(str(tmp_path),"M1")
+    assert result["passed"] is False
+    assert result["phase"] == "policy" and result["error"]
+
+
+@pytest.mark.parametrize(("issue","expected"), [
+    ("clean",True),("archive",True),("wrong_phase",False),("wrong_milestone",False),("wrong_repo",False),
+    ("wrong_run",False),("wrong_attempt",False),("wrong_sha",False),("wrong_policy_version",False),
+    ("wrong_policy",False),("wrong_target",False),("wrong_parent",False),("wrong_status",False),
+    ("stale_candidate",False),("missing_event",False),("moving_snapshot",False)])
+def test_strict_certificate_readonly_reconciliation_matrix(tmp_path,monkeypatch,issue,expected):
+    from tools.orchestration import plan_review_auditor as audit, solo_contracts as contract
+    from tools.orchestration.qa_event_stream import QaEventStream
+    from test_certificate_red import make_candidate
+    import secrets
+
+    root,manifest,_ = make_candidate(tmp_path)
+    policy=json.loads(manifest.read_bytes())
+    policy.update(critical_faults={"calc.py":[]},purple_required=["topology"])
+    if issue=="archive":
+        policy["plan_digest"]="e"*64
+    manifest.write_text(json.dumps(policy),encoding="utf8")
+    key=secrets.token_hex(32)
+    monkeypatch.setenv("SYNAPSE_RECEIPT_HMAC_KEY",key)
+    base="a"*40
+    snapshot="b"*64
+    values=iter([(snapshot,base,base),("c"*64 if issue=="moving_snapshot" else snapshot,base,base)])
+    monkeypatch.setattr(audit,"compute_review_snapshot_digest",lambda root:next(values))
+    inputs=contract.certificate_input_hashes(root,policy["test_inputs"])
+    tree=hashlib.sha256("".join(f"{p}:{h}\n" for p,h in sorted(inputs.items())).encode()).hexdigest()
+    base_path=Path(contract.resolve_red_receipt_path(str(root),milestone_id="M1"))
+    base_path.parent.mkdir(parents=True)
+    journal=base_path.parent/hashlib.sha256(b"sample").hexdigest()/"events.jsonl"
+    if issue=="archive":
+        namespace=audit.certificate_archive_dir(root,"M1",policy)
+        namespace.mkdir(parents=True)
+        journal=namespace.parent.parent/"events.jsonl"
+    rows={name:{"executions":1,"outcome":"passed","when":"call","targets":["calc.py"],
+                "assertions":[case["expected"]]} for name,case in policy["cases"].items()}
+    failure="test_calc.py::test_price"
+    results={name:dict(row) for name,row in rows.items()}
+    results[failure].update(outcome="failed",exception="AssertionError",failing_assertion="amount() == 2")
+    one={"id":"a","line":2,"operator":"flip","status":"KILLED","reason":"assertion"}
+    sample={"passed":True,"score":100.0,"killed":1,"denominator":1,"generated":1,"critical_gaps":[],
+            "targets":{"calc.py":{"scope":"full","baseline_exit":0,"killed":1,"denominator":1,"rows":[one]}}}
+    bodies={"red":{"outcomes":results},"green":{"outcomes":rows,"executed_shards":[list(rows)],"case_count":len(rows)},
+            "mutation":{"sample":sample,"threshold":80},"purple":{"passed":True,"missing":[],"checks":{
+                "topology":{"input_digest":snapshot,"outcome":"exhaustive","required":True,"witness_count":1}}}}
+    parents=[]
+    for phase, extra in bodies.items():
+        identity={"phase":phase,"repo_identity":audit.compute_repo_identity_hash(str(root)),"milestone_id":"M1",
+                  "run_id":"sample","attempt":1,"base_sha":base,"policy_version":policy["policy_version"],
+                  "snapshot_digest":snapshot,"test_manifest_digest":tree,"parent_digests":parents}
+        body=dict(extra,format_version=3,status="CERTIFIED_"+phase.upper(),target_paths=["calc.py"],
+                  identity=identity,policy=policy,normalized_cmd="pytest test_calc.py")
+        if phase=="green":
+            changes={"wrong_phase":("phase","mutation"),"wrong_milestone":("milestone_id","M2"),
+                     "wrong_repo":("repo_identity","other"),"wrong_run":("run_id","other"),"wrong_attempt":("attempt",2),
+                     "wrong_sha":("base_sha","d"*40),"wrong_policy_version":("policy_version","v0"),
+                     "wrong_parent":("parent_digests",[]),"stale_candidate":("snapshot_digest","f"*64)}
+            if issue in changes:
+                field,value=changes[issue]
+                identity[field]=value
+            body.update({"wrong_policy":{"policy":{}},"wrong_target":{"target_paths":["other.py"]},
+                         "wrong_status":{"status":"PARTIAL"}}.get(issue,{}))
+        sealed=contract.sign_phase_receipt(body,key=key.encode())
+        parents=[sealed["payload_digest"]]
+        path=base_path if phase=="red" else base_path.with_name(base_path.stem+f".{phase}.json")
+        if issue=="archive":
+            path=namespace/(phase+".json")
+        path.write_text(json.dumps(sealed),encoding="utf8")
+        if not (issue=="missing_event" and phase=="green"):
+            checkpoint = QaEventStream(repo_root=str(root)).append_certificate_event(journal,"sample",json.dumps(["M1",phase,1]),
+                {"phase":phase,"digest":parents[0]},key=key.encode())
+            assert checkpoint["status"]=="PASS", checkpoint
+    result=audit.reconcile_certificate_chain(str(root),"M1")
+    assert result["passed"] == expected,result
+
+
+@pytest.mark.parametrize(("field","value"),[("plan_digest","gg"),("plan_digest",None),("id","../escape"),("attempt",0),("attempt",True)])
+def test_strict_certificate_archive_bounds(tmp_path,field,value):
+    from tools.orchestration.plan_review_auditor import certificate_archive_dir
+
+    policy={"plan_digest":"a"*64,"run_id":"run-a","attempt":1}
+    resolved=certificate_archive_dir(tmp_path,"M1",policy)
+    namespace=hashlib.sha256(json.dumps(["a"*64,"run-a"],separators=(",",":")).encode()).hexdigest()
+    assert resolved.parts[-6:] == ("reports","solo_receipts","archive",namespace,"M1","1")
+    assert resolved.parents[5].samefile(tmp_path)
+    if field != "id":
+        policy[field]=value
+    with pytest.raises(ValueError):
+        certificate_archive_dir(tmp_path,value if field=="id" else "M1",policy)
+
+
+@pytest.mark.parametrize("change", ["command","tree","outcome","counts","ids","skip","repeat","shard","valid_green",
+    "mutant","targets","valid_mutation","purple_missing","purple_failed","purple_empty","purple_required","purple_count","purple_input","valid_purple"])
+def test_strict_certificate_independent_phase_checks(tmp_path,change):
+    from tools.orchestration.plan_review_auditor import _validate_strict_phase
+
+    root=tmp_path
+    policy={"cases":{"t":{}},"critical_faults":{"app.py":[]},"targets":["app.py"],"purple_required":["topology"]}
+    red={"normalized_cmd":"pytest","identity":{"test_manifest_digest":"d"*64}}
+    body=dict(red)
+    snap="a"*64
+    phase="green"
+    if change in ("mutant","targets","valid_mutation"):
+        phase="mutation"
+        row={"id":"A","line":1,"operator":"flip","status":"KILLED","reason":"assertion"}
+        body.update(threshold=80,sample={"passed":True,"score":100,"killed":1 if change!="mutant" else 2,"denominator":1,
+            "generated":1,"critical_gaps":[],"targets":{"app.py":{"rows":[row],"baseline_exit":0,"scope":"full","killed":1,"denominator":1}}})
+        if change=="targets":
+            policy["targets"]=["another.py"]
+    elif "purple" in change:
+        phase="purple"
+        body.update(passed=change!="purple_failed",missing=["topology"] if change=="purple_missing" else [],
+                    checks={"topology":{"outcome":"exhaustive","required":change!="purple_required",
+                        "witness_count":0 if change=="purple_count" else 1,"input_digest":"" if change=="purple_input" else snap}})
+        if change=="purple_empty":
+            policy["purple_required"]=[]
+    else:
+        body.update(outcomes={"t":{"outcome":"skipped" if change=="skip" else "passed","executions":2 if change=="repeat" else 1}},
+                    case_count=2 if change=="counts" else 1,executed_shards=[] if change=="shard" else [["t"]])
+        if change=="command":
+            body["normalized_cmd"]="pytest -v"
+        if change=="tree":
+            body["identity"]={"test_manifest_digest":"e"*64}
+        if change=="ids":
+            policy["cases"]={"other":{}}
+        if change=="outcome":
+            body["outcomes"]={}
+    if change.startswith("valid_"):
+        assert _validate_strict_phase(phase,body,policy,root,snap,red) is None
+    else:
+        with pytest.raises(ValueError):
+            _validate_strict_phase(phase,body,policy,root,snap,red)
+
+
+@pytest.mark.parametrize("mode",["policy","alias","no_strict","invalid_log","missing_log","named_log","refusal"])
+def test_strict_certificate_review_routing_and_decisions(tmp_path,monkeypatch,mode):
+    from tools.orchestration import plan_review_auditor as audit
+    from tools.core.decision_log import append_decision_row, DecisionRowDTO
+    from tools.orchestration.solo_contracts import resolve_red_receipt_path
+    findings=[]
+    root=str(tmp_path)
+    red=Path(resolve_red_receipt_path(root,milestone_id="M1"))
+    if mode=="alias":
+        red.parent.mkdir(parents=True)
+        red.with_name(red.stem+".green.json").write_text("{}",encoding="utf8")
+    else:
+        policy=tmp_path/".synapse"/"certificates"/"M1.json"
+        policy.parent.mkdir(parents=True)
+        policy.write_text("{}",encoding="utf8")
+    if mode=="invalid_log":
+        (tmp_path/"decisions.tsv").write_text("invalid",encoding="utf8")
+    if mode=="named_log":
+        append_decision_row(str(tmp_path/"custom.tsv"),DecisionRowDTO("now","M1","use","why","proof","PASS"))
+    monkeypatch.setattr(audit,"reconcile_certificate_chain",lambda *args:{"passed":mode!="refusal"})
+    result=audit._audit_solo_provenance(root,"M1",mode!="no_strict",findings,
+        has_plan=mode in ("missing_log","named_log"),decision_log_path="custom.tsv" if mode=="named_log" else None)
+    if mode=="no_strict":
+        assert result is None, result
+        return
+    approved=mode in ("policy","alias","named_log")
+    assert result.passed == approved and result.solo_detected
+    assert result.provenance_score_pct == (100.0 if approved else 0.0)
+    assert result.decision_log_valid == (mode not in ("invalid_log","missing_log"))
+    if approved:
+        assert not findings and result.valid_red_receipts == (str(red),)
+    else:
+        assert len(findings)==1 and str(findings[0]["line"])=="1"
+        assert findings[0]["severity"]=="Must fix"
+
+
+def test_strict_certificate_legacy_public_report_has_no_chain(tmp_path):
+    from tools.orchestration import senior_code_review
+    from test_certificate_red import make_candidate
+    root,manifest,_=make_candidate(tmp_path)
+    manifest.rename(root/".synapse"/"detached.json")
+    _,output,_,_=senior_code_review.evaluate_review(str(root),strict_solo=True,milestone_id="M1",write_receipt=False)
+    assert not output["passed"]
+    assert "certificate_chain" not in output
+
+
+def test_strict_certificate_deep_archive_supports_atomic_journal(tmp_path):
+    from tools.orchestration.plan_review_auditor import certificate_archive_dir
+    from tools.orchestration.qa_event_stream import QaEventStream
+    root=tmp_path/("a"*40)/("b"*40)
+    root.mkdir(parents=True)
+    policy={"plan_digest":"a"*64,"run_id":"deep","attempt":1}
+    archive=certificate_archive_dir(root,"M1",policy)
+    archive.mkdir(parents=True)
+    journal=archive.parent.parent/"events.jsonl"
+    result=QaEventStream(repo_root=str(root)).append_certificate_event(journal,"deep","red",{"digest":"abc"},key=b"fixture")
+    assert result["status"]=="PASS", result
+    assert QaEventStream(repo_root=str(root)).verify_certificate_stream(journal,key=b"fixture")["verified"]
+

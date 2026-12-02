@@ -100,6 +100,9 @@ def test_wheel_smoke_in_isolated_environment():
             )
             run_env = os.environ.copy()
             run_env["PYTHONIOENCODING"] = "utf-8"
+            # The smoke commands inspect the installed wheel. Online update workers
+            # can retain its temporary working directory after the CLI exits.
+            run_env["SYNAPSE_OFFLINE"] = "1"
             run_res = subprocess.run(
                 [sys.executable, "-c", runner_code],
                 cwd=isolated_env,

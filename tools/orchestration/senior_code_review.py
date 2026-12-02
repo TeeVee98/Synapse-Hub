@@ -2059,6 +2059,8 @@ def evaluate_review(
         "repair_handoff_recommended": (verdict == "CHANGES_REQUESTED"),
         "findings": [f.to_dict() for f in findings],
     }
+    if solo_dto is not None and getattr(solo_dto, "certificate_chain", None):
+        payload["certificate_chain"] = solo_dto.certificate_chain
     if cross_llm_summary is not None:
         payload["cross_llm_audit"] = cross_llm_summary
     if signed_receipt is not None:

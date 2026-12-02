@@ -32,7 +32,7 @@ import stat
 import subprocess
 import sys
 import unicodedata
-from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -1816,3 +1816,405 @@ def resolve_client_git_root(
         f"Unable to resolve client Git repository root from '{start_dir}' "
         f"(outside Git repo and plan_path '{plan_path or ''}' is missing or ambiguous).",
     )
+
+
+def _canonical_receipt_paths(paths: list[str]) -> list[str]:
+    """Canonical repository-relative names, independent of the reader's platform."""
+    if not isinstance(paths, list) or not paths:
+        raise ValueError("Expected a nonempty target path list")
+    canonical = []
+    for path in paths:
+        if not isinstance(path, str):
+            raise ValueError("Expected a text target path")
+        normalized = path.replace("\\", "/")
+        if ":" in normalized or any(part in ("", ".", "..") for part in normalized.split("/")):
+            raise ValueError("Ambiguous target path")
+        canonical.append(normalized)
+    if len(set(canonical)) != len(canonical):
+        raise ValueError("Duplicate target path")
+    return sorted(canonical)
+
+
+def _receipt_bytes(value: dict) -> bytes:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False,
+                      separators=(",", ":")).encode("utf-8")
+
+
+def sign_phase_receipt(payload: dict, *, key: bytes) -> dict:
+    """Seal the complete v3 claim, including scope, lineage, key ID and optional fields."""
+    if not key or payload.get("format_version") != 3:
+        raise ValueError("Unsupported certificate version or missing signing key")
+    identity = payload.get("identity")
+    if not isinstance(identity, dict):
+        raise ValueError("Missing certificate identity")
+    for name in ("run_id", "milestone_id", "repo_identity", "policy_version"):
+        if not isinstance(identity.get(name), str) or not identity[name].strip():
+            raise ValueError(f"Missing identity field {name}")
+    if type(identity.get("attempt")) is not int or identity["attempt"] < 1:
+        raise ValueError("Invalid attempt number")
+    if identity.get("phase") not in ("red", "green", "mutation", "purple", "review"):
+        raise ValueError("Unknown phase")
+    if not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", str(identity.get("base_sha"))):
+        raise ValueError("Invalid base commit")
+    parents = identity.get("parent_digests")
+    if not isinstance(parents, list):
+        raise ValueError("Missing parent manifest")
+    for digest in [identity.get("snapshot_digest"), identity.get("test_manifest_digest"), *parents]:
+        if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise ValueError("Invalid evidence digest")
+    body = dict(payload)
+    body.pop("receipt_hmac", None)
+    body.pop("payload_digest", None)
+    body["target_paths"] = _canonical_receipt_paths(body.get("target_paths"))
+    body["key_id"] = hashlib.sha256(key).hexdigest()
+    encoded = _receipt_bytes(body)
+    body["payload_digest"] = hashlib.sha256(encoded).hexdigest()
+    body["receipt_hmac"] = hmac.new(key, encoded, hashlib.sha256).hexdigest()
+    return json.loads(_receipt_bytes(body))
+
+
+def verify_phase_receipt(payload: dict, *, key: Optional[bytes] = None,
+                         repo_root: Optional[str] = None) -> bool:
+    """Verify the stored canonical representation without creating a signing key."""
+    secret = key if key is not None else get_receipt_hmac_key_readonly(repo_root)
+    if not secret or not isinstance(payload, dict):
+        return False
+    try:
+        expected = sign_phase_receipt(payload, key=secret)
+        return hmac.compare_digest(_receipt_bytes(expected), _receipt_bytes(payload))
+    except (ValueError, TypeError, UnicodeError):
+        return False
+
+
+
+def certificate_policy_path(root, milestone):
+    if not milestone or not re.fullmatch(r"[\w-]+", milestone):
+        return None
+    path = Path(root, ".synapse", "certificates", milestone + ".json")
+    return path if path.is_file() else None
+
+
+def read_certificate_policy(path, root):
+    value = json.loads(path.read_bytes())
+    if not isinstance(value, dict):
+        raise ValueError("Expected a certificate policy object")
+    value["targets"] = _canonical_receipt_paths(value["targets"])
+    value["test_inputs"] = _canonical_receipt_paths(value["test_inputs"])
+    for rel in value["targets"] + value["test_inputs"]:
+        resolved = Path(root, rel).resolve(strict=True)
+        if not resolved.is_relative_to(Path(root).resolve()) or not resolved.is_file():
+            raise ValueError(f"Evidence input outside the checkout: {rel}")
+    if not isinstance(value["run_id"], str) or not value["run_id"].strip():
+        raise ValueError("Empty run ID")
+    if "attempt" in value and (type(value["attempt"]) is not int or value["attempt"] < 1):
+        raise ValueError("Invalid attempt number")
+    if "policy_version" in value and (not isinstance(value["policy_version"], str) or not value["policy_version"].strip()):
+        raise ValueError("Empty policy version")
+    if not isinstance(value["cases"], dict) or not value["cases"]:
+        raise ValueError("Missing case selection")
+    for case_id, case in value["cases"].items():
+        if case_id.split("::")[0] not in value["test_inputs"] or case["target"] not in value["targets"]:
+            raise ValueError(f"Undeclared input for {case_id}")
+        if case["scenario"] not in REQUIRED_RED_SCENARIOS or not case["expected"].strip():
+            raise ValueError(f"Incomplete expected outcome for {case_id}")
+    return value
+
+
+def certificate_input_hashes(root, names):
+    return {name: hashlib.sha256(Path(root, name).read_bytes()).hexdigest() for name in names}
+
+
+def _witness_pytest_main(policy_file, output_file, argv):
+    """Collect case-level runtime witnesses in the test process, including actual assertion lines."""
+    import pytest
+
+    policy = json.loads(Path(policy_file).read_bytes())
+    targets = {os.path.normcase(os.path.abspath(p)): p for p in policy["targets"]}
+    assertion_lines = {}
+    for filename in policy["test_inputs"]:
+        if filename.endswith(".py"):
+            tree = ast.parse(Path(filename).read_bytes())
+            assertion_lines[os.path.normcase(os.path.abspath(filename))] = {
+                n.lineno: ast.unparse(n.test) for n in ast.walk(tree) if isinstance(n, ast.Assert)}
+    outcomes = {}
+
+    class Witness:
+        def pytest_collection_modifyitems(self, config, items):
+            selected = policy.get("selected_ids")
+            if selected is None:
+                return
+            available = {item.nodeid for item in items}
+            if available != set(policy["cases"]):
+                raise pytest.UsageError("Collected cases differ from declared shard manifest")
+            kept = [item for item in items if item.nodeid in selected]
+            config.hook.pytest_deselected(items=[item for item in items if item.nodeid not in selected])
+            items[:] = kept
+
+        @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+        def pytest_runtest_call(self, item):
+            reached = set()
+            assertions = set()
+            old = sys.gettrace()
+
+            def trace(frame, event, arg):
+                filename = os.path.normcase(frame.f_code.co_filename)
+                if event == "call" and filename in targets:
+                    reached.add(targets[filename])
+                if event == "line" and filename in assertion_lines:
+                    expr = assertion_lines[filename].get(frame.f_lineno)
+                    if expr:
+                        assertions.add(expr)
+                return trace if filename in assertion_lines or filename in targets else None
+
+            try:
+                sys.settrace(trace)
+                outcome = yield
+            finally:
+                sys.settrace(old)
+            record = outcomes.setdefault(item.nodeid, {})
+            record["targets"] = sorted(reached)
+            record["assertions"] = sorted(assertions)
+            if outcome.excinfo:
+                error_type, _, traceback = outcome.excinfo
+                record["exception"] = error_type.__name__
+                while traceback.tb_next:
+                    traceback = traceback.tb_next
+                file = os.path.normcase(traceback.tb_frame.f_code.co_filename)
+                record["failing_assertion"] = assertion_lines.get(file, {}).get(traceback.tb_lineno)
+
+        def pytest_runtest_logreport(self, report):
+            case = outcomes.setdefault(report.nodeid, {})
+            if report.when == "call":
+                case["executions"] = case.get("executions", 0) + 1
+            if report.when == "call" or report.outcome != "passed":
+                case["outcome"] = "xfail" if hasattr(report, "wasxfail") else report.outcome
+                case["when"] = report.when
+
+    rc = pytest.main(argv, plugins=[Witness()])
+    Path(output_file).write_bytes(_receipt_bytes(outcomes))
+    return int(rc)
+
+
+def run_witnessed_pytest(test_cmd, policy, root, *, env=None):
+    import tempfile
+
+    parts = split_cmd_portable(test_cmd)
+    normalized = normalize_test_command(test_cmd).split()
+    if normalized[:3] == ["python", "-m", "pytest"]:
+        args = parts[3:]
+    elif normalized[:1] == ["pytest"]:
+        args = parts[1:]
+    else:
+        raise ValueError("Expected a supported pytest invocation")
+    with tempfile.TemporaryDirectory(prefix="certificate-witness-") as folder:
+        inputs, report = Path(folder, "policy.json"), Path(folder, "cases.json")
+        inputs.write_bytes(_receipt_bytes(policy))
+        bootstrap = ("import sys;sys.path.insert(0,sys.argv[1]);"
+                     "from tools.orchestration.solo_contracts import _witness_pytest_main;"
+                     "sys.exit(_witness_pytest_main(sys.argv[2],sys.argv[3],sys.argv[4:]))")
+        proc = subprocess.run([sys.executable, "-c", bootstrap, _REPO_ROOT, str(inputs), str(report), *args],
+                              cwd=root, capture_output=True, timeout=120, env=env)
+        outcomes = json.loads(report.read_bytes()) if report.is_file() else {}
+    return proc.returncode, outcomes
+
+
+def red_witness_verdict(policy, code, outcomes):
+    if code != 1:
+        return "FAKE_RED_REJECTED" if code == 0 else "RUNNER_FAILURE"
+    failures = {name for name, row in outcomes.items() if row.get("outcome") == "failed"}
+    if not failures or not failures.issubset(policy["cases"]):
+        return "UNATTRIBUTED_FAILURE"
+    for name in failures:
+        row, case = outcomes[name], policy["cases"][name]
+        if (row.get("exception") != "AssertionError" or row.get("when") != "call"
+                or row.get("failing_assertion") != case["expected"] or case["target"] not in row.get("targets", [])):
+            return "UNATTRIBUTED_FAILURE"
+    for name, case in policy["cases"].items():
+        row = outcomes.get(name, {})
+        if (row.get("outcome") not in ("failed", "passed") or row.get("executions") != 1
+                or case["target"] not in row.get("targets", []) or case["expected"] not in row.get("assertions", [])):
+            return "MISSING_SCENARIO_WITNESS"
+    if set(REQUIRED_RED_SCENARIOS) != {c["scenario"] for c in policy["cases"].values()}:
+        return "MISSING_SCENARIO_WITNESS"
+    return "CERTIFIED_RED"
+
+
+
+def scoped_test_inputs(root, policy):
+    """Include pytest discovery configuration and inherited fixtures in the signed manifest."""
+    base = Path(root).resolve()
+    files = set(policy["test_inputs"])
+    for name in tuple(files):
+        current = (base / name).resolve().parent
+        while current.is_relative_to(base):
+            for config in ("conftest.py", "pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini"):
+                candidate = current / config
+                if candidate.is_file():
+                    files.add(candidate.relative_to(base).as_posix())
+            if current == base:
+                break
+            current = current.parent
+    return sorted(files)
+
+
+def verify_green_selection(required, rows):
+    if (not required or len(required) != len(rows) or len(set(required)) != len(required)
+            or not all(isinstance(item, str) and item.strip() for item in required)):
+        return False
+    return (all(row.get("outcome") == "passed" for row in rows)
+            and {row.get("id") for row in rows} == set(required))
+
+
+def native_case_outcomes(adapter, report):
+    """Normalize individual native results; preserve repeated attempts and skipped cases."""
+    if adapter == "jest":
+        return [{"id": test["fullName"], "outcome": test["status"]} for suite in report["testResults"]
+                for test in suite["assertionResults"]]
+    if adapter == "playwright":
+        def walk(suites):
+            for suite in suites:
+                for spec in suite.get("specs", []):
+                    for test in spec.get("tests", []):
+                        for result in test.get("results", []):
+                            yield {"id": spec["id"], "outcome": result["status"]}
+                yield from walk(suite.get("suites", []))
+        return list(walk(report["suites"]))
+    if adapter == "junit":
+        import xml.etree.ElementTree as ET
+
+        rows = []
+        for case in ET.fromstring(report).iter("testcase"):
+            outcome = next((tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None), "passed")
+            cls_name = case.attrib.get("classname", "")
+            case_id = f"{cls_name}::{case.attrib['name']}" if cls_name else case.attrib["name"]
+            rows.append({"id": case_id, "outcome": outcome})
+        return rows
+    raise ValueError("Unknown case report format")
+
+
+@dataclass(frozen=True)
+class ReceiptIdentity:
+    run_id: str
+    milestone_id: str
+    attempt: int
+    phase: Literal["red", "green", "mutation", "purple", "review"]
+    repo_identity: str
+    base_sha: str
+    snapshot_digest: str
+    test_manifest_digest: str
+    policy_version: str
+    parent_digests: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class CheckOutcome:
+    check_id: str
+    required: bool
+    outcome: Literal["passed", "failed", "inconclusive", "skipped", "not_applicable"]
+    witness_count: int
+    evidence_digest: str
+
+
+def verify_phase_chain(identity: ReceiptIdentity, outcomes: tuple[CheckOutcome, ...]) -> tuple[str, ...]:
+    """Validate typed phase identity and check outcomes, returning concrete failure reasons."""
+    errors: List[str] = []
+    for name in ("run_id", "milestone_id", "repo_identity", "policy_version"):
+        val = getattr(identity, name, "")
+        if not isinstance(val, str) or not val.strip():
+            errors.append(f"Missing identity field {name}")
+    if type(identity.attempt) is not int or identity.attempt < 1:
+        errors.append("Invalid attempt number")
+    if identity.phase not in ("red", "green", "mutation", "purple", "review"):
+        errors.append(f"Unknown phase {identity.phase}")
+    if not re.fullmatch(r"(?:[a-f0-9]{40}|[a-f0-9]{64})", str(identity.base_sha)):
+        errors.append("Invalid base commit")
+    for digest in (identity.snapshot_digest, identity.test_manifest_digest, *identity.parent_digests):
+        if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            errors.append("Invalid evidence digest")
+    if identity.phase != "red" and not identity.parent_digests:
+        errors.append(f"Missing parent_digests for phase {identity.phase}")
+    if not outcomes:
+        errors.append("Missing check outcomes")
+    valid_outcomes = ("passed", "failed", "inconclusive", "skipped", "not_applicable")
+    for item in outcomes:
+        if item.outcome not in valid_outcomes:
+            errors.append(f"Invalid check outcome for {item.check_id}")
+        if type(item.witness_count) is not int or item.witness_count < 0:
+            errors.append(f"Invalid witness count for {item.check_id}")
+        if not isinstance(item.evidence_digest, str) or not re.fullmatch(r"[a-f0-9]{64}", item.evidence_digest):
+            errors.append(f"Invalid evidence digest for {item.check_id}")
+        if item.required and (item.outcome != "passed" or item.witness_count < 1):
+            errors.append(f"Required check {item.check_id} not passed with witness")
+    return tuple(errors)
+
+
+def oracle_program_evidence(arguments, root):
+    """Fingerprint the executable and file arguments observed on the local host."""
+    import shutil
+
+    if not arguments:
+        return []
+    program = shutil.which(arguments[0])
+    if program is None:
+        local_program = Path(root, arguments[0])
+        program = str(local_program) if local_program.is_file() else None
+    if program is None:
+        return []
+    files = [(arguments[0], Path(program))]
+    files.extend((arg, Path(root, arg)) for arg in arguments[1:] if Path(root, arg).is_file())
+    records = []
+    for arg, path in files:
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(65536), b""):
+                digest.update(chunk)
+        records.append({"argument": arg, "sha256": digest.hexdigest()})
+    return records
+
+
+def purple_check_manifest(raw, required, *, snapshot, targets, green_cases, reviewer=None, caller_probe=None):
+    """Record the instruments, inputs, and witnesses that support each requested claim."""
+    accepted = {"sampled", "exhaustive"}
+    checks = {}
+
+    def record(name, instrument, outcome, count, **detail):
+        checks[name] = {"instrument": instrument, "input_digest": snapshot, "required": name in required,
+                        "outcome": outcome, "witness_count": count, **detail}
+
+    topology = raw.get("neuro_symbolic_reviews", {})
+    reports = [topology.get(target, {}) for target in targets]
+    complete = bool(reports) and all(type(item.get("has_cycle")) is bool for item in reports)
+    cycles = any(item.get("has_cycle") for item in reports)
+    outcome = ("failed" if cycles else "exhaustive") if complete else "inconclusive"
+    record("topology", "DependencyCycleSolver", outcome, sum("has_cycle" in item for item in reports), targets=targets)
+    states = {item.get("formal_contract_status") for item in reports}
+    counts = {
+        target: count if type(count := item.get("cases_exercised")) is int and count > 0 else 0
+        for target, item in zip(targets, reports)
+    }
+    samples = sum(counts.values())
+    if states == {"not_applicable"}:
+        contract = "not_applicable"
+    elif states == {"passed"} and counts and min(counts.values()) > 0:
+        contract = "sampled"
+    else:
+        contract = "failed" if "violated" in states else "inconclusive"
+    record("contracts", "FormalContractVerifier", contract, samples, targets=targets, target_witnesses=counts)
+    record("behavior", "pytest", "sampled" if green_cases else "inconclusive", len(green_cases), cases=green_cases)
+    callers = (caller_probe or {}).get("cases", [])
+    call_state = "skipped" if caller_probe is None else "failed"
+    if callers and caller_probe.get("passed") is True:
+        call_state = "sampled"
+    record("callers", "pytest", call_state, len(callers), cases=callers)
+    attestation = (reviewer or {}).get("parsed") or {}
+    observations = attestation.get("observations", []) if isinstance(attestation, dict) else []
+    author = attestation.get("reviewer") if isinstance(attestation, dict) else None
+    actual = (reviewer is not None and reviewer.get("exit_code") == 0 and reviewer.get("passed") is True
+              and bool(author) and attestation.get("snapshot_digest") == snapshot
+              and isinstance(observations, list) and bool(observations) and all(isinstance(s,str) and s.strip() for s in observations))
+    review_state = "sampled" if actual else ("skipped" if reviewer is None else "inconclusive")
+    record("reviewer", (reviewer or {}).get("oracle_cmd"), review_state, len(observations) if actual else 0,
+           reviewer=author, observations=observations, program_evidence=(reviewer or {}).get("program_evidence", []))
+    missing = sorted(name for name in required if checks.get(name, {}).get("outcome") not in accepted)
+    return {"checks": checks, "missing": missing, "passed": bool(required) and not missing}
+
