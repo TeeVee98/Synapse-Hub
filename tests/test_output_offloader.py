@@ -243,3 +243,45 @@ def test_offloader_resilience_and_telemetry_cli(temp_offload_dir):
     assert data["total_returned_bytes"] == 512
     assert data["total_saved_bytes"] == 3584
     assert data["savings_pct"] > 80.0
+
+
+def test_auto_store_wiring_default_paths_and_agent_runner(temp_offload_dir):
+    from tools.core.agent_runner import execute_agent_run
+
+    offloader = OutputOffloader(
+        storage_dir=temp_offload_dir,
+        threshold_bytes=200,
+        session_id="sess-auto",
+        worktree=temp_offload_dir,
+        auto_store=True,
+    )
+    payload = "\n".join(f"line_{i}: auto_store_needle_{i}" for i in range(40))
+    was_offloaded, summary, ref = offloader.process_output(payload, source_command="auto_cmd")
+    assert was_offloaded is True
+    assert ref is not None
+    assert ref.source_handle is not None and ref.source_handle.startswith("s")
+    ctx_db = os.path.join(temp_offload_dir, ".synapse", "context_store.db")
+    tel_db = os.path.join(temp_offload_dir, ".synapse", "telemetry.db")
+    assert os.path.isfile(ctx_db)
+    assert os.path.isfile(tel_db)
+
+    hits = ContentStore(db_path=ctx_db).search(
+        ["auto_store_needle_25"],
+        scope="session",
+        session_id="sess-auto",
+        worktree=temp_offload_dir,
+        include_memory=False,
+    )
+    assert len(hits) >= 1
+    tel_summary = TokenTelemetryStore(db_path=tel_db).compute_context_savings_summary(session_id="sess-auto")
+    assert tel_summary["calls"] >= 1
+    assert "context_search(" in summary
+
+    res = execute_agent_run(
+        [sys.executable, "-c", "for i in range(180): print(f'runner_line_{i}_payload_0123456789')"],
+        timeout_sec=15,
+        log_dir=temp_offload_dir,
+    )
+    assert res["status"] == "PASSED"
+    assert isinstance(res.get("offloaded"), dict)
+    assert str(res["offloaded"].get("source_handle") or "").startswith("s")

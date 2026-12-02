@@ -92,6 +92,7 @@ class OutputOffloader:
         session_id: str = "default",
         worktree: str = "",
         digest_budget_bytes: int = 384,
+        auto_store: bool = False,
     ) -> None:
         self.storage_dir = os.path.abspath(storage_dir or self.DEFAULT_STORAGE_DIR)
         self.threshold_bytes = max(128, threshold_bytes)
@@ -101,6 +102,24 @@ class OutputOffloader:
         self.worktree = worktree or self.storage_dir
         self.digest_budget_bytes = max(64, int(digest_budget_bytes))
         os.makedirs(self.storage_dir, exist_ok=True)
+        if auto_store:
+            self._attach_default_stores()
+
+    def _attach_default_stores(self) -> None:
+        if self.content_store is None:
+            try:
+                from tools.context.content_store import ContentStore
+
+                self.content_store = ContentStore(db_path=os.path.join(self.worktree, ".synapse", "context_store.db"))
+            except Exception as exc:
+                _logger.debug("Default ContentStore attachment skipped: %s", exc)
+        if self.telemetry_store is None:
+            try:
+                from tools.context.token_telemetry import TokenTelemetryStore
+
+                self.telemetry_store = TokenTelemetryStore(db_path=os.path.join(self.worktree, ".synapse", "telemetry.db"))
+            except Exception as exc:
+                _logger.debug("Default TokenTelemetryStore attachment skipped: %s", exc)
 
     def should_offload(self, content: str) -> bool:
         """Determines whether content exceeds the threshold for inline inclusion."""

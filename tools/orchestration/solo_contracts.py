@@ -504,6 +504,8 @@ class MicroContextExtractor:
         offloader = OutputOffloader(
             storage_dir=os.path.join(self.repo_root, "scratch", "offload"),
             threshold_bytes=1024,
+            worktree=self.repo_root,
+            auto_store=True,
         )
         _, _, ref = offloader.process_output(failure_trace, source_command="red_phase_failure")
         artifact_id = ref.artifact_id if ref else None

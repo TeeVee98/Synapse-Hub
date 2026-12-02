@@ -47,12 +47,6 @@ if hasattr(sys.stdout, "reconfigure"):
 
 _UTF8_BOM = b"\xef\xbb\xbf"
 _LINTABLE_EXTS = frozenset({".py", ".ts", ".tsx", ".js", ".jsx", ".groovy", ".java", ".cs"})
-_HOST_MANIFEST_MAP: Dict[str, str] = {
-    "claude": ".claude/settings.json",
-    "cursor": ".cursor/hooks.json",
-    "antigravity": "ai-agents/hooks/hooks.json",
-}
-
 IDE_ADAPTER_TABLE: Dict[str, Dict[str, Any]] = {
     "claude": {"manifest": ".claude/settings.json", "events": ("PreToolUse", "PostToolUse", "SessionStart", "UserPromptSubmit")},
     "codex": {"manifest": ".codex/hooks.json", "events": ("PreToolUse", "PostToolUse", "SessionStart", "UserPromptSubmit")},
@@ -64,6 +58,10 @@ IDE_ADAPTER_TABLE: Dict[str, Dict[str, Any]] = {
     "zcode": {"manifest": ".zcode/hooks.json", "events": ("PreToolUse", "PostToolUse")},
     "antigravity": {"manifest": "ai-agents/hooks/hooks.json", "events": ("PreToolUse", "PostToolUse", "SessionStart", "UserPromptSubmit")},
     "cursor": {"manifest": ".cursor/hooks.json", "events": ("beforeShellExecution", "afterFileEdit", "sessionStart")},
+}
+
+_HOST_MANIFEST_MAP: Dict[str, str] = {
+    host: str(meta["manifest"]) for host, meta in IDE_ADAPTER_TABLE.items()
 }
 
 
@@ -124,6 +122,7 @@ def resolve_python_command(python_cmd: Optional[str] = None) -> str:
 def build_claude_hooks_settings(python_cmd: str = "python3") -> Dict[str, Any]:
     """Builds the canonical .claude/settings.json hook wiring payload."""
     cmd = resolve_python_command(python_cmd)
+    guard_prefix = f"{cmd} tools/core/agent_hooks.py --context-guard-stdin --hook-event"
     return {
         "hooks": {
             "PreToolUse": [
@@ -135,7 +134,11 @@ def build_claude_hooks_settings(python_cmd: str = "python3") -> Dict[str, Any]:
                             "command": f"{cmd} tools/core/agent_hooks.py --pre-bash-stdin --json",
                         }
                     ],
-                }
+                },
+                {
+                    "matcher": "Read|WebFetch",
+                    "hooks": [{"type": "command", "command": f"{guard_prefix} PreToolUse --json"}],
+                },
             ],
             "PostToolUse": [
                 {
@@ -146,37 +149,95 @@ def build_claude_hooks_settings(python_cmd: str = "python3") -> Dict[str, Any]:
                             "command": f"{cmd} tools/core/agent_hooks.py --post-edit-stdin --json",
                         }
                     ],
+                },
+                {
+                    "matcher": "Bash|Read|WebFetch|execute_tool",
+                    "hooks": [{"type": "command", "command": f"{guard_prefix} PostToolUse --json"}],
+                },
+            ],
+            "SessionStart": [
+                {
+                    "matcher": "compact",
+                    "hooks": [{"type": "command", "command": f"{guard_prefix} SessionStart --json"}],
+                }
+            ],
+            "UserPromptSubmit": [
+                {
+                    "hooks": [{"type": "command", "command": f"{guard_prefix} UserPromptSubmit --json"}],
                 }
             ],
         }
     }
 
 
+def _build_ide_event_entry(ev: str, pre_cmd: str, post_cmd: str, guard_prefix: str) -> List[Dict[str, Any]]:
+    low = ev.lower()
+    if low in ("pretooluse", "beforetool", "beforeshellexecution"):
+        return [
+            {"matcher": "Bash", "type": "command", "command": pre_cmd, "timeout": 10},
+            {"matcher": "Read|WebFetch", "type": "command", "command": f"{guard_prefix} PreToolUse --json", "timeout": 10},
+        ]
+    if low in ("posttooluse", "aftertool", "afterfileedit"):
+        return [
+            {"matcher": "Edit|Write|MultiEdit", "type": "command", "command": post_cmd, "timeout": 10},
+            {"matcher": "Bash|Read|WebFetch|execute_tool", "type": "command", "command": f"{guard_prefix} PostToolUse --json", "timeout": 10},
+        ]
+    if low == "sessionstart":
+        return [{"matcher": "compact", "type": "command", "command": f"{guard_prefix} SessionStart --json", "timeout": 10}]
+    return [{"type": "command", "command": f"{guard_prefix} UserPromptSubmit --json", "timeout": 10}]
+
+
 def build_multi_ide_hooks(python_cmd: Optional[str] = None) -> MultiIdeHookBundleDTO:
-    """Builds PreToolUse/PostToolUse hook definitions for supported IDE hosts."""
+    """Builds PreToolUse/PostToolUse/ContextGuard hook definitions for supported IDE hosts."""
     cmd = resolve_python_command(python_cmd)
     pre_cmd = f"{cmd} tools/core/agent_hooks.py --pre-bash-stdin --json"
     post_cmd = f"{cmd} tools/core/agent_hooks.py --post-edit-stdin --json"
+    guard_prefix = f"{cmd} tools/core/agent_hooks.py --context-guard-stdin --hook-event"
     manifests: Dict[str, Dict[str, Any]] = {
         ".claude/settings.json": build_claude_hooks_settings(python_cmd=cmd),
         ".cursor/hooks.json": {
             "version": 1,
             "hooks": {
-                "beforeShellExecution": [{"command": pre_cmd}],
-                "afterFileEdit": [{"command": post_cmd}],
+                "beforeShellExecution": [{"command": pre_cmd}, {"command": f"{guard_prefix} PreToolUse --json"}],
+                "afterFileEdit": [{"command": post_cmd}, {"command": f"{guard_prefix} PostToolUse --json"}],
+                "sessionStart": [{"command": f"{guard_prefix} SessionStart --json"}],
             },
         },
         "ai-agents/hooks/hooks.json": {
             "synapse-lifecycle-guard": {
                 "enabled": True,
-                "PreToolUse": [{"matcher": "Bash", "type": "command", "command": pre_cmd, "timeout": 10}],
+                "PreToolUse": [
+                    {"matcher": "Bash", "type": "command", "command": pre_cmd, "timeout": 10},
+                    {"matcher": "Read|WebFetch", "type": "command", "command": f"{guard_prefix} PreToolUse --json", "timeout": 10},
+                ],
                 "PostToolUse": [
-                    {"matcher": "Edit|Write|MultiEdit", "type": "command", "command": post_cmd, "timeout": 10}
+                    {"matcher": "Edit|Write|MultiEdit", "type": "command", "command": post_cmd, "timeout": 10},
+                    {"matcher": "Bash|Read|WebFetch|execute_tool", "type": "command", "command": f"{guard_prefix} PostToolUse --json", "timeout": 10},
+                ],
+                "SessionStart": [
+                    {"matcher": "compact", "type": "command", "command": f"{guard_prefix} SessionStart --json", "timeout": 10}
+                ],
+                "UserPromptSubmit": [
+                    {"type": "command", "command": f"{guard_prefix} UserPromptSubmit --json", "timeout": 10}
                 ],
             }
         },
     }
-    return MultiIdeHookBundleDTO(python_executable=cmd, manifests=manifests)
+    for host, meta in IDE_ADAPTER_TABLE.items():
+        manifest_path = str(meta["manifest"])
+        if manifest_path in manifests:
+            continue
+        manifests[manifest_path] = {
+            "hooks": {
+                ev: _build_ide_event_entry(ev, pre_cmd, post_cmd, guard_prefix)
+                for ev in meta.get("events", ())
+            }
+        }
+    return MultiIdeHookBundleDTO(
+        python_executable=cmd,
+        manifests=manifests,
+        supported_hosts=list(IDE_ADAPTER_TABLE.keys()),
+    )
 
 
 def _resolve_target_path(file_path: str, repo_root: str) -> str:
@@ -265,6 +326,19 @@ def run_pre_bash_from_payload(payload: Dict[str, Any], cwd: Optional[str] = None
     }
 
 
+def _merge_manifest_payload(rel_path: str, incoming: Dict[str, Any], existing_text: Optional[str]) -> str:
+    if rel_path == "ai-agents/hooks/hooks.json" and existing_text:
+        try:
+            existing_obj = json.loads(existing_text)
+            if isinstance(existing_obj, dict):
+                merged = dict(existing_obj)
+                merged.update(incoming)
+                return json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
+        except json.JSONDecodeError as exc:
+            _logger.debug("Replacing invalid JSON in %s: %s", rel_path, exc)
+    return json.dumps(incoming, indent=2, ensure_ascii=False) + "\n"
+
+
 def sync_multi_ide_hooks(
     repo_root: str = _REPO_ROOT,
     hosts: Optional[List[str]] = None,
@@ -275,6 +349,8 @@ def sync_multi_ide_hooks(
     selected = hosts if hosts is not None else ["claude"]
     if not selected:
         raise ValueError("hosts must contain at least one IDE target.")
+    if selected == ["all"] or "all" in selected:
+        selected = list(IDE_ADAPTER_TABLE.keys())
     unknown = [h for h in selected if h not in _HOST_MANIFEST_MAP]
     if unknown:
         raise ValueError(f"Unsupported IDE hook host(s): {', '.join(unknown)}")
@@ -285,11 +361,11 @@ def sync_multi_ide_hooks(
     for host in selected:
         rel_path = _HOST_MANIFEST_MAP[host]
         settings_path = os.path.join(repo_root, rel_path)
-        expected_text = json.dumps(bundle.manifests[rel_path], indent=2, ensure_ascii=False) + "\n"
         existing_text: Optional[str] = None
         if os.path.isfile(settings_path):
             with open(settings_path, "r", encoding="utf-8") as fh:
                 existing_text = fh.read()
+        expected_text = _merge_manifest_payload(rel_path, bundle.manifests[rel_path], existing_text)
         if existing_text == expected_text:
             continue
         if check_only:

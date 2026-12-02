@@ -242,7 +242,7 @@ def execute_agent_run(
     try:
         from tools.context.output_offloader import OutputOffloader
 
-        offloader = OutputOffloader()
+        offloader = OutputOffloader(worktree=os.getcwd(), auto_store=True)
         was_offloaded, _, offload_ref = offloader.process_output(
             full_output, source_command=command[0] if command else "run"
         )

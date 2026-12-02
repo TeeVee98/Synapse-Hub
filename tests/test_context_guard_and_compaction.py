@@ -363,6 +363,37 @@ class TestContextGuardAndCompaction(unittest.TestCase):
             hook_json = json.loads(proc_hook.stdout)
             self.assertEqual(hook_json["decision"], "replace")
 
+    def test_auto_hook_wiring_and_multi_ide_sync_all(self) -> None:
+        """Auto-wiring: Claude settings wire 4 context hooks; sync_multi_ide_hooks supports all IDEs & preserves auto-updater."""
+        from tools.core.agent_hooks import build_multi_ide_hooks, sync_multi_ide_hooks
+
+        cfg = build_claude_hooks_settings(python_cmd="python")
+        hooks = cfg["hooks"]
+        self.assertEqual(hooks["PreToolUse"][0]["matcher"], "Bash")
+        self.assertEqual(hooks["PostToolUse"][0]["matcher"], "Edit|Write|MultiEdit")
+        self.assertTrue(any(h.get("matcher") == "Read|WebFetch" and "--hook-event PreToolUse" in json.dumps(h) for h in hooks["PreToolUse"]))
+        self.assertTrue(any("--hook-event PostToolUse" in json.dumps(h) for h in hooks["PostToolUse"]))
+        self.assertTrue(any(h.get("matcher") == "compact" and "--hook-event SessionStart" in json.dumps(h) for h in hooks.get("SessionStart", [])))
+        self.assertTrue(any("--hook-event UserPromptSubmit" in json.dumps(h) for h in hooks.get("UserPromptSubmit", [])))
+
+        bundle = build_multi_ide_hooks(python_cmd="python")
+        for ide_meta in IDE_ADAPTER_TABLE.values():
+            self.assertIn(ide_meta["manifest"], bundle.manifests)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ai_hooks = os.path.join(tmpdir, "ai-agents", "hooks", "hooks.json")
+            os.makedirs(os.path.dirname(ai_hooks), exist_ok=True)
+            with open(ai_hooks, "w", encoding="utf-8") as fh:
+                json.dump({"synapse-auto-updater": {"enabled": True, "SessionStart": [{"type": "command", "command": "python session_start.py"}]}}, fh)
+
+            drift = sync_multi_ide_hooks(repo_root=tmpdir, hosts=["all"], python_cmd="python")
+            self.assertFalse(drift)
+            for ide_meta in IDE_ADAPTER_TABLE.values():
+                self.assertTrue(os.path.isfile(os.path.join(tmpdir, ide_meta["manifest"])))
+            merged_ai = json.loads(open(ai_hooks, encoding="utf-8").read())
+            self.assertIn("synapse-auto-updater", merged_ai)
+            self.assertIn("synapse-lifecycle-guard", merged_ai)
+
 
 if __name__ == "__main__":
     unittest.main()

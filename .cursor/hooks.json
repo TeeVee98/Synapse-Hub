@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "python3 tools/core/agent_hooks.py --pre-bash-stdin --json"
+      },
+      {
+        "command": "python3 tools/core/agent_hooks.py --context-guard-stdin --hook-event PreToolUse --json"
+      }
+    ],
+    "afterFileEdit": [
+      {
+        "command": "python3 tools/core/agent_hooks.py --post-edit-stdin --json"
+      },
+      {
+        "command": "python3 tools/core/agent_hooks.py --context-guard-stdin --hook-event PostToolUse --json"
+      }
+    ],
+    "sessionStart": [
+      {
+        "command": "python3 tools/core/agent_hooks.py --context-guard-stdin --hook-event SessionStart --json"
+      }
+    ]
+  }
+}
