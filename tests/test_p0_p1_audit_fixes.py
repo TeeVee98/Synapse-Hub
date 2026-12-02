@@ -746,12 +746,12 @@ java.lang.NullPointerException: Element not found
         self.assertGreater(savings["tokens_saved"], 0)
 
     def test_agents_md_alignment(self):
-        """Verifies AGENTS.md §0.3 token claim and §3.4 project_state.py entry."""
+        """Verifies AGENTS.md §0.3 project_state.py entry and §2.2 *.en.md rule."""
         agents_path = os.path.join(REPO_ROOT, "AGENTS.md")
         with open(agents_path, "r", encoding="utf-8") as f:
             content = f.read()
         self.assertIn("tools/core/project_state.py", content)
-        self.assertIn("10–25% on technical documentation", content)
+        self.assertIn("`*.en.md` preferred", content)
 
     # -------------------------------------------------------------------------
     # 9. P0/P1 Audit Improvements Verification
