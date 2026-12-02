@@ -2747,3 +2747,17 @@ def test_neuro_symbolic_commonpath_inside_and_same_drive_outside_root(tmp_path):
     assert "outside_mod" in res_out["topological_order"]
 
 
+def test_solo_cli_delegation_preserves_parser_and_status(monkeypatch, capsys):
+    import json
+    from tools.orchestration import solo_runner, solo_cli
+
+    parser = solo_runner.build_parser()
+    assert "--from-plan" in parser.format_help()
+    monkeypatch.setattr(solo_runner, "get_status", lambda *_a: {"red_receipt_exists": False, "receipt_file": "r.json", "red_details": None, "standards_reference": "s"})
+    assert solo_cli.run_cli_main(solo_runner, ["--status", "--json"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["receipt_file"] == "r.json"
+    assert solo_cli.run_cli_main(solo_runner, []) == 0
+
+
+
