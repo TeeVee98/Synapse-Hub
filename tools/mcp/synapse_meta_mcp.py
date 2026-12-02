@@ -101,9 +101,9 @@ class SynapseMetaMCPServer:
         }
     ]
 
-    def __init__(self, repo_root: str = _REPO_ROOT):
+    def __init__(self, repo_root: str = _REPO_ROOT, context_db_path: Optional[str] = None):
         self.repo_root = repo_root
-        self.engine = MetaToolEngine(repo_root)
+        self.engine = MetaToolEngine(repo_root, context_db_path=context_db_path)
 
     @staticmethod
     def _extract_records_for_filter(raw_text: str) -> List[Dict[str, Any]]:
@@ -131,6 +131,63 @@ class SynapseMetaMCPServer:
         res["tokens_saved"] = flt["tokens_saved"]
         res["stdout"] = json.dumps(flt["filtered"], ensure_ascii=False)
 
+    def _execute_tool_call(self, tool_args: Dict[str, Any]) -> Dict[str, Any]:
+        """Executes an MCP `execute_tool` payload with optional batch or CodeAct filter."""
+        name = tool_args.get("name", "")
+        args = tool_args.get("args") or {}
+        mask_obs = tool_args.get("mask_observations", True)
+        actions = tool_args.get("actions")
+        filter_expr = tool_args.get("filter_expr")
+
+        if actions is not None:
+            res = self.engine.execute_batch(actions, mask_observations=mask_obs)
+            if filter_expr and res.get("status") == "SUCCESS":
+                self._apply_filter_to_result(res, list(res.get("results", {}).values()), filter_expr)
+            return res
+
+        if filter_expr and not name and "records" in tool_args:
+            return self.engine.filter_output_in_memory(tool_args["records"], filter_expr)
+
+        res = self.engine.execute_tool(name, args, mask_observations=mask_obs)
+        if filter_expr and res.get("status") == "SUCCESS":
+            raw_text = res.get("stdout", "")
+            log_file = res.get("log_file")
+            if res.get("masked") and log_file and os.path.isfile(log_file):
+                with open(log_file, "r", encoding="utf-8", errors="replace") as lf:
+                    raw_text = lf.read()
+            records = self._extract_records_for_filter(raw_text)
+            self._apply_filter_to_result(res, records, filter_expr)
+        return res
+
+    def _handle_tools_call(self, req_id: Any, params: Dict[str, Any]) -> Dict[str, Any]:
+        """Dispatches JSON-RPC `tools/call` for `search_tools` and `execute_tool`."""
+        tool_name = params.get("name")
+        tool_args = params.get("arguments") or {}
+
+        if tool_name == "search_tools":
+            query = tool_args.get("query", "")
+            domain = tool_args.get("domain")
+            fmt = tool_args.get("format", "json")
+            results = self.engine.search_tools(query, domain, compact_format=fmt)
+            text_out = results if isinstance(results, str) else json.dumps(results, indent=2, ensure_ascii=False)
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": text_out}]}}
+
+        if tool_name != "execute_tool":
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method or tool '{tool_name}' not found"}}
+
+        res = self._execute_tool_call(tool_args)
+        return {
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "result": {
+                "content": [{"type": "text", "text": json.dumps(res, indent=2, ensure_ascii=False)}],
+                "isError": res.get("status") not in ("SUCCESS", "PARTIAL"),
+                "masked": bool(res.get("masked")),
+                "log_file": res.get("log_file"),
+                "source_handle": res.get("source_handle"),
+            },
+        }
+
     def handle_request(self, request: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Processes a single JSON-RPC request and returns the response."""
         req_id = request.get("id")
@@ -141,92 +198,17 @@ class SynapseMetaMCPServer:
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "result": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {"tools": {}},
-                    "serverInfo": self.SERVER_INFO
-                }
+                "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": self.SERVER_INFO},
             }
-
-        elif method == "notifications/initialized":
+        if method == "notifications/initialized":
             return None
-
-        elif method == "ping":
+        if method == "ping":
             return {"jsonrpc": "2.0", "id": req_id, "result": {}}
-
-        elif method == "tools/list":
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {"tools": self.TOOLS}
-            }
-
-        elif method == "tools/call":
-            tool_name = params.get("name")
-            tool_args = params.get("arguments") or {}
-
-            if tool_name == "search_tools":
-                query = tool_args.get("query", "")
-                domain = tool_args.get("domain")
-                fmt = tool_args.get("format", "json")
-                results = self.engine.search_tools(query, domain, compact_format=fmt)
-                text_out = results if isinstance(results, str) else json.dumps(results, indent=2, ensure_ascii=False)
-                return {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": {
-                        "content": [{"type": "text", "text": text_out}]
-                    }
-                }
-
-            elif tool_name == "execute_tool":
-                name = tool_args.get("name", "")
-                args = tool_args.get("args") or {}
-                mask_obs = tool_args.get("mask_observations", True)
-                actions = tool_args.get("actions")
-                filter_expr = tool_args.get("filter_expr")
-
-                if actions is not None:
-                    res = self.engine.execute_batch(actions, mask_observations=mask_obs)
-                    if filter_expr and res.get("status") == "SUCCESS":
-                        self._apply_filter_to_result(res, list(res.get("results", {}).values()), filter_expr)
-                elif filter_expr and not name and "records" in tool_args:
-                    res = self.engine.filter_output_in_memory(tool_args["records"], filter_expr)
-                else:
-                    res = self.engine.execute_tool(name, args, mask_observations=mask_obs)
-                    if filter_expr and res.get("status") == "SUCCESS":
-                        raw_text = res.get("stdout", "")
-                        log_file = res.get("log_file")
-                        if res.get("masked") and log_file and os.path.isfile(log_file):
-                            with open(log_file, "r", encoding="utf-8", errors="replace") as lf:
-                                raw_text = lf.read()
-                        records = self._extract_records_for_filter(raw_text)
-                        self._apply_filter_to_result(res, records, filter_expr)
-
-                return {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": {
-                        "content": [{"type": "text", "text": json.dumps(res, indent=2, ensure_ascii=False)}],
-                        "isError": res.get("status") != "SUCCESS",
-                        "masked": bool(res.get("masked")),
-                        "log_file": res.get("log_file"),
-                    }
-                }
-
-            else:
-                return {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "error": {"code": -32601, "message": f"Method or tool '{tool_name}' not found"}
-                }
-
-        else:
-            return {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "error": {"code": -32601, "message": f"Unsupported method: {method}"}
-            }
+        if method == "tools/list":
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": self.TOOLS}}
+        if method == "tools/call":
+            return self._handle_tools_call(req_id, params)
+        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unsupported method: {method}"}}
 
     def run_stdio(self) -> None:
         """Runs the MCP server loop reading from stdin and writing to stdout."""

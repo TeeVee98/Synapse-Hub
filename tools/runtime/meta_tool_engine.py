@@ -21,8 +21,10 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import logging
 import os
 import re
+import shlex
 import subprocess
 import sys
 from typing import Any, Dict, List, Optional, Tuple
@@ -39,13 +41,74 @@ _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
+from tools.context.content_store import ContentStore
 from tools.context.high_density_encoder import HighDensityEncoder
+from tools.context.shape_digest import ShapeDigestEngine
 from tools.core.bilingual_intent_normalizer import normalize_bilingual_intent
 from tools.core.bm25_retriever import BM25Index
+from tools.lint.pre_bash_guard import normalize_and_inspect_shell
 from tools.runtime.action_bundler import ActionBundler
 from tools.runtime.argument_healer import heal_encoded_arguments
 from tools.runtime.codeact_engine import CodeActEngine
 from tools.runtime.trajectory_compressor import TrajectoryCompressor
+
+_logger = logging.getLogger(__name__)
+
+_VIRTUAL_CONTEXT_TOOLS: Dict[str, Dict[str, Any]] = {
+    "context_search": {
+        "command": "virtual:context_search",
+        "path": "tools/context/content_store.py",
+        "summary": "Search indexed tool outputs and workspace memory via dual Porter+Trigram FTS5 and JSON row ranking",
+        "category": "Context & Retrieval",
+        "risk_level": "read_only",
+        "virtual": True,
+        "args": {
+            "queries": {"type": "array"},
+            "scope": {"type": "string"},
+            "source": {"type": "string"},
+            "json_rows": {"type": "boolean"},
+        },
+    },
+    "context_index": {
+        "command": "virtual:context_index",
+        "path": "tools/context/content_store.py",
+        "summary": "Index large text, JSON, or file content into local FTS5 ContentStore",
+        "category": "Context & Retrieval",
+        "risk_level": "read_only",
+        "virtual": True,
+        "args": {
+            "content": {"type": "string"},
+            "file": {"type": "string"},
+            "label": {"type": "string"},
+        },
+    },
+    "context_resume": {
+        "command": "virtual:context_resume",
+        "path": "tools/context/content_store.py",
+        "summary": "List sequential chunks of a stored ContentStore source handle",
+        "category": "Context & Retrieval",
+        "risk_level": "read_only",
+        "virtual": True,
+        "args": {
+            "source": {"type": "string"},
+            "limit": {"type": "integer"},
+            "offset": {"type": "integer"},
+        },
+    },
+    "batch_exec": {
+        "command": "virtual:batch_exec",
+        "path": "tools/runtime/meta_tool_engine.py",
+        "summary": "Execute multiple guarded commands, index full stdout into FTS5 ContentStore, and return query-filtered slices",
+        "category": "Context & Retrieval",
+        "risk_level": "workspace_write",
+        "virtual": True,
+        "args": {
+            "commands": {"type": "array"},
+            "queries": {"type": "array"},
+            "output_cap_bytes": {"type": "integer"},
+        },
+    },
+}
 
 _NUMERIC_DOMAIN_PREFIX_RE = re.compile(r"^\d+[-_]+")
 _AGENT_LOCAL_SKILL_DEFAULTS: Dict[str, Dict[str, Any]] = {
@@ -126,8 +189,9 @@ class MetaToolEngine:
         }
     ]
 
-    def __init__(self, repo_root: str = _REPO_ROOT):
+    def __init__(self, repo_root: str = _REPO_ROOT, context_db_path: Optional[str] = None):
         self.repo_root = repo_root
+        self.context_db_path = context_db_path or os.path.join(self.repo_root, ".synapse", "context_store.db")
         self.schema_source: Optional[str] = None
         self._tools_catalog: Dict[str, Any] = {}
         self._skills_catalog: List[Dict[str, Any]] = []
@@ -149,6 +213,77 @@ class MetaToolEngine:
             return None
         return None
 
+    def _merge_tool_catalog_json(self) -> None:
+        catalog_path = os.path.join(self.repo_root, "tools", "TOOL_CATALOG.json")
+        if not os.path.isfile(catalog_path):
+            return
+        try:
+            with open(catalog_path, "r", encoding="utf-8") as cf:
+                cat_data = json.load(cf)
+            cat_entries = cat_data.get("tools", []) if isinstance(cat_data, dict) else []
+        except (OSError, json.JSONDecodeError, ValueError) as exc:
+            sys.stderr.write(f"[MetaToolEngine] Skipped TOOL_CATALOG.json merge: {exc}\n")
+            return
+        if not isinstance(cat_entries, list):
+            return
+        for entry in cat_entries:
+            if not isinstance(entry, dict):
+                continue
+            rel_file = str(entry.get("file", "")).strip()
+            stem = os.path.splitext(os.path.basename(rel_file))[0] if rel_file else ""
+            if not stem or stem in self._tools_catalog:
+                continue
+            raw_inputs = entry.get("inputs", [])
+            self._tools_catalog[stem] = {
+                "command": entry.get("command") or f"python3 {rel_file}",
+                "path": rel_file,
+                "summary": str(entry.get("description", "")),
+                "category": str(entry.get("category", "")),
+                "risk_level": str(entry.get("risk_level", "read_only")),
+                "args": {str(i): {"type": "string"} for i in raw_inputs if isinstance(i, str) and i.startswith("-")},
+            }
+        if self.schema_source is None and self._tools_catalog:
+            self.schema_source = "TOOL_CATALOG.json"
+
+    def _load_skills_catalog(self) -> None:
+        skills_path = os.path.join(self.repo_root, "skills_index.json")
+        self._skills_catalog = []
+        if os.path.exists(skills_path):
+            try:
+                with open(skills_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    val = data.get("skills", [])
+                    self._skills_catalog = list(val) if isinstance(val, list) else []
+                elif isinstance(data, list):
+                    self._skills_catalog = list(data)
+            except (OSError, json.JSONDecodeError, ValueError):
+                self._skills_catalog = []
+
+        agent_skills_dir = os.path.join(self.repo_root, ".agent", "skills")
+        if not os.path.isdir(agent_skills_dir):
+            return
+        seen_ids = {str(s.get("id", "")) for s in self._skills_catalog if isinstance(s, dict)}
+        try:
+            entries = sorted(os.listdir(agent_skills_dir))
+        except OSError as exc:
+            sys.stderr.write(f"[MetaToolEngine] Skipped .agent/skills scan: {exc}\n")
+            return
+        for entry in entries:
+            skill_md = os.path.join(agent_skills_dir, entry, "SKILL.md")
+            if not os.path.isfile(skill_md) or entry in seen_ids:
+                continue
+            default_meta = _AGENT_LOCAL_SKILL_DEFAULTS.get(entry)
+            meta = dict(default_meta) if default_meta is not None else {
+                "id": entry,
+                "domain": "10-agent-orchestration",
+                "path": f".agent/skills/{entry}/SKILL.md",
+                "stack_triggers": [entry, *entry.split("-")],
+                "summary": f"Local agent workflow skill: {entry}",
+            }
+            self._skills_catalog.append(meta)
+            seen_ids.add(entry)
+
     def _load_catalogs(self) -> None:
         self._tools_catalog = {}
         self.schema_source = None
@@ -165,78 +300,12 @@ class MetaToolEngine:
                 self.schema_source = source_name
                 break
 
-        # Merge TOOL_CATALOG.json fallback entries so MetaToolEngine covers the full catalog (166+ tools)
-        catalog_path = os.path.join(self.repo_root, "tools", "TOOL_CATALOG.json")
-        if os.path.isfile(catalog_path):
-            try:
-                with open(catalog_path, "r", encoding="utf-8") as cf:
-                    cat_data = json.load(cf)
-                cat_entries = cat_data.get("tools", []) if isinstance(cat_data, dict) else []
-                if isinstance(cat_entries, list):
-                    for entry in cat_entries:
-                        if not isinstance(entry, dict):
-                            continue
-                        rel_file = str(entry.get("file", "")).strip()
-                        if not rel_file:
-                            continue
-                        stem = os.path.splitext(os.path.basename(rel_file))[0]
-                        if not stem or stem in self._tools_catalog:
-                            continue
-                        raw_inputs = entry.get("inputs", [])
-                        args_map = {
-                            str(inp): {"type": "string"}
-                            for inp in raw_inputs
-                            if isinstance(inp, str) and inp.startswith("-")
-                        }
-                        self._tools_catalog[stem] = {
-                            "command": entry.get("command") or f"python3 {rel_file}",
-                            "path": rel_file,
-                            "summary": str(entry.get("description", "")),
-                            "category": str(entry.get("category", "")),
-                            "risk_level": str(entry.get("risk_level", "read_only")),
-                            "args": args_map,
-                        }
-                    if self.schema_source is None and self._tools_catalog:
-                        self.schema_source = "TOOL_CATALOG.json"
-            except (OSError, json.JSONDecodeError, ValueError) as exc:
-                sys.stderr.write(f"[MetaToolEngine] Skipped TOOL_CATALOG.json merge: {exc}\n")
-
-        skills_path = os.path.join(self.repo_root, "skills_index.json")
-        self._skills_catalog = []
-        if os.path.exists(skills_path):
-            try:
-                with open(skills_path, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                    if isinstance(data, dict):
-                        skills_val = data.get("skills", [])
-                        self._skills_catalog = list(skills_val) if isinstance(skills_val, list) else []
-                    elif isinstance(data, list):
-                        self._skills_catalog = list(data)
-            except (OSError, json.JSONDecodeError, ValueError):
-                self._skills_catalog = []
-
-        # Index .agent/skills/* local workflow skills (e.g., solo, super-plan)
-        agent_skills_dir = os.path.join(self.repo_root, ".agent", "skills")
-        if os.path.isdir(agent_skills_dir):
-            seen_ids = {str(s.get("id", "")) for s in self._skills_catalog if isinstance(s, dict)}
-            try:
-                for entry in sorted(os.listdir(agent_skills_dir)):
-                    skill_md = os.path.join(agent_skills_dir, entry, "SKILL.md")
-                    if os.path.isfile(skill_md) and entry not in seen_ids:
-                        default_meta = _AGENT_LOCAL_SKILL_DEFAULTS.get(entry)
-                        if default_meta is not None:
-                            self._skills_catalog.append(dict(default_meta))
-                        else:
-                            self._skills_catalog.append({
-                                "id": entry,
-                                "domain": "10-agent-orchestration",
-                                "path": f".agent/skills/{entry}/SKILL.md",
-                                "stack_triggers": [entry, *entry.split("-")],
-                                "summary": f"Local agent workflow skill: {entry}",
-                            })
-                        seen_ids.add(entry)
-            except OSError as exc:
-                sys.stderr.write(f"[MetaToolEngine] Skipped .agent/skills scan: {exc}\n")
+        self._merge_tool_catalog_json()
+        self._load_skills_catalog()
+        if self.schema_source is not None:
+            for v_name, v_def in _VIRTUAL_CONTEXT_TOOLS.items():
+                if v_name not in self._tools_catalog:
+                    self._tools_catalog[v_name] = dict(v_def)
 
     def _ensure_bm25_index(self) -> BM25Index:
         """Lazily builds and caches a BM25Index over all loaded CLI tools and skills."""
@@ -388,6 +457,233 @@ class MetaToolEngine:
             return HighDensityEncoder.encode_records_to_toon(compact_results)
         return compact_results
 
+    def _get_content_store(self) -> ContentStore:
+        return ContentStore(db_path=self.context_db_path)
+
+    def _exec_context_index(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        content = args.get("content")
+        file_arg = args.get("file")
+        if content is None and file_arg:
+            resolved = os.path.abspath(os.path.join(self.repo_root, str(file_arg)))
+            if not os.path.isfile(resolved):
+                return {"status": "ERROR", "exit_code": 1, "error": f"File not found: {file_arg}"}
+            with open(resolved, "r", encoding="utf-8", errors="replace") as fh:
+                content = fh.read()
+        if not isinstance(content, str) or not content:
+            return {"status": "ERROR", "exit_code": 1, "error": "context_index requires non-empty 'content' or 'file'."}
+
+        label = str(args.get("label") or file_arg or "inline_content")
+        session_id = str(args.get("session_id") or "default")
+        worktree = str(args.get("worktree") or self.repo_root)
+        ctype = "md" if label.lower().endswith(".md") else "text"
+        receipt = self._get_content_store().index_text(
+            session_id=session_id,
+            worktree=worktree,
+            label=label,
+            content=content,
+            kind="path" if file_arg else "content",
+            content_type=ctype,
+        )
+        return {
+            "status": "SUCCESS",
+            "exit_code": 0,
+            "source_id": receipt.source_id,
+            "source_handle": receipt.source_handle,
+            "label": receipt.label,
+            "chunk_count": receipt.chunk_count,
+            "unit_count": receipt.unit_count,
+            "bytes_total": receipt.bytes_total,
+            "stdout": f"Indexed {receipt.source_handle} ({receipt.label}, {receipt.chunk_count} chunks, {receipt.bytes_total} B)",
+            "masked": False,
+            "log_file": None,
+        }
+
+    def _exec_context_search(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        raw_queries = args.get("queries")
+        if not isinstance(raw_queries, list) or not raw_queries or not all(isinstance(q, str) and q.strip() for q in raw_queries):
+            return {"status": "ERROR", "exit_code": 1, "error": "context_search requires a non-empty list of 'queries'."}
+
+        scope = str(args.get("scope") or "worktree")
+        if scope not in ("session", "worktree", "project"):
+            scope = "worktree"
+        session_id = str(args.get("session_id") or "default")
+        worktree = str(args.get("worktree") or self.repo_root)
+        source_filter = str(args["source"]) if args.get("source") else None
+        limit = max(1, int(args.get("limit") or 5))
+        offset = max(0, int(args.get("offset") or 0))
+        include_memory = bool(args.get("include_memory", True))
+        store = self._get_content_store()
+
+        if args.get("json_rows") and source_filter:
+            chunks = store.list_source_chunks(source_filter, limit=200, offset=0)
+            joined = "".join(c.snippet for c in chunks)
+            digest = ShapeDigestEngine().query_json_rows(
+                joined,
+                query=" ".join(raw_queries),
+                max_rows=limit,
+                offset=offset,
+            )
+            if digest is not None:
+                return {
+                    "status": "SUCCESS",
+                    "exit_code": 0,
+                    "hits": [{"source_label": source_filter, "snippet": digest.digest_text, "score": 1.0}],
+                    "hits_count": digest.rare_units_count,
+                    "stdout": digest.digest_text,
+                    "masked": False,
+                    "log_file": None,
+                }
+
+        hits = store.search(
+            raw_queries,
+            scope=scope,  # type: ignore[arg-type]
+            session_id=session_id,
+            worktree=worktree,
+            source_filter=source_filter,
+            limit=limit,
+            offset=offset,
+            include_memory=include_memory,
+        )
+        serialized = [
+            {
+                "source_id": h.source_id,
+                "source_handle": f"s{h.source_id}" if h.source_id > 0 else "memory",
+                "source_label": h.source_label,
+                "ord_index": h.ord_index,
+                "snippet": h.snippet,
+                "score": h.score,
+                "origin": h.origin,
+            }
+            for h in hits
+        ]
+        summary_lines = [f"[{item['source_handle']}#{item['ord_index']} {item['source_label']}]\n{item['snippet']}" for item in serialized]
+        return {
+            "status": "SUCCESS",
+            "exit_code": 0,
+            "hits": serialized,
+            "hits_count": len(serialized),
+            "stdout": "\n---\n".join(summary_lines),
+            "masked": False,
+            "log_file": None,
+        }
+
+    def _exec_context_resume(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        source = args.get("source")
+        if not isinstance(source, str) or not source.strip():
+            return {"status": "ERROR", "exit_code": 1, "error": "context_resume requires non-empty 'source'."}
+        limit = max(1, int(args.get("limit") or 20))
+        offset = max(0, int(args.get("offset") or 0))
+        hits = self._get_content_store().list_source_chunks(source, limit=limit, offset=offset)
+        serialized = [{"ord_index": h.ord_index, "snippet": h.snippet, "source_label": h.source_label} for h in hits]
+        return {
+            "status": "SUCCESS",
+            "exit_code": 0,
+            "hits": serialized,
+            "hits_count": len(serialized),
+            "stdout": "\n".join(h.snippet for h in hits),
+            "masked": False,
+            "log_file": None,
+        }
+
+    @staticmethod
+    def _split_cmd_argv(cmd: str) -> List[str]:
+        parts = shlex.split(cmd, posix=(os.name != "nt"))
+        cleaned: List[str] = []
+        for p in parts:
+            if len(p) >= 2 and p[0] == p[-1] and p[0] in ('"', "'"):
+                cleaned.append(p[1:-1])
+            else:
+                cleaned.append(p)
+        return cleaned
+
+    @staticmethod
+    def _trim_utf8_cap(text: str, max_bytes: int) -> str:
+        encoded = text.encode("utf-8", errors="replace")
+        if len(encoded) <= max_bytes:
+            return text
+        return encoded[:max_bytes].decode("utf-8", errors="ignore")
+
+    def _exec_batch_exec(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        commands = args.get("commands")
+        queries = args.get("queries")
+        if not isinstance(commands, list) or not commands or not all(isinstance(c, str) and c.strip() for c in commands):
+            return {"status": "ERROR", "exit_code": 1, "error": "batch_exec requires non-empty 'commands' list."}
+        if not isinstance(queries, list) or not queries or not all(isinstance(q, str) and q.strip() for q in queries):
+            return {"status": "ERROR", "exit_code": 1, "error": "batch_exec requires non-empty 'queries' list."}
+
+        worktree = str(args.get("worktree") or self.repo_root)
+        session_id = str(args.get("session_id") or "default")
+        cap_bytes = max(256, int(args.get("output_cap_bytes") or 16384))
+
+        for cmd in commands:
+            verdict = normalize_and_inspect_shell(cmd, cwd=worktree)
+            if not verdict.allowed:
+                return {
+                    "status": "BLOCKED",
+                    "exit_code": 126,
+                    "error": verdict.reason,
+                    "violation_code": verdict.violation_code,
+                    "masked": False,
+                    "log_file": None,
+                }
+
+        blocks: List[str] = []
+        last_exit = 0
+        child_env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
+        for cmd in commands:
+            argv = self._split_cmd_argv(cmd)
+            try:
+                proc = subprocess.run(
+                    argv,
+                    cwd=worktree,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    env=child_env,
+                    timeout=60,
+                )
+                last_exit = proc.returncode
+                combined = proc.stdout + (proc.stderr if proc.returncode != 0 else "")
+                blocks.append(f"$ {cmd}\n{combined.strip()}")
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                last_exit = 1
+                blocks.append(f"$ {cmd}\nERROR: {exc}")
+
+        full_output = "\n\n".join(blocks)
+        store = self._get_content_store()
+        receipt = store.index_text(
+            session_id=session_id,
+            worktree=worktree,
+            label=f"batch_exec:{len(commands)}cmd",
+            content=full_output,
+            kind="content",
+            content_type="text",
+        )
+        hits = store.search(
+            queries,
+            scope="session",
+            session_id=session_id,
+            worktree=worktree,
+            source_filter=receipt.source_handle,
+            limit=5,
+            include_memory=False,
+        )
+        body = "\n---\n".join(h.snippet for h in hits)
+        footer = f"\n[indexed {receipt.source_handle} ({receipt.bytes_total} B)]"
+        avail = max(64, cap_bytes - len(footer.encode("utf-8")))
+        stdout_final = self._trim_utf8_cap(body, avail) + footer
+        return {
+            "status": "SUCCESS" if last_exit == 0 else "FAILED",
+            "exit_code": last_exit,
+            "source_handle": receipt.source_handle,
+            "raw_bytes": receipt.bytes_total,
+            "hits_count": len(hits),
+            "stdout": self._trim_utf8_cap(stdout_final, cap_bytes),
+            "masked": receipt.bytes_total > len(stdout_final.encode("utf-8")),
+            "log_file": None,
+        }
+
     def execute_tool(
         self,
         name: str,
@@ -396,6 +692,14 @@ class MetaToolEngine:
     ) -> Dict[str, Any]:
         """Executes a tool by name with arguments via Python subprocess and optional observation masking."""
         original_args = args or {}
+        if name == "context_index":
+            return self._exec_context_index(original_args)
+        if name == "context_search":
+            return self._exec_context_search(original_args)
+        if name == "context_resume":
+            return self._exec_context_resume(original_args)
+        if name == "batch_exec":
+            return self._exec_batch_exec(original_args)
         args = original_args
         tool_def = self._tools_catalog.get(name)
         if not isinstance(tool_def, dict):
@@ -437,12 +741,16 @@ class MetaToolEngine:
                 cmd_parts.append(str(wire_value))
 
         try:
+            child_env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
             res = subprocess.run(
                 cmd_parts,
                 cwd=self.repo_root,
                 capture_output=True,
                 text=True,
-                timeout=60
+                encoding="utf-8",
+                errors="replace",
+                env=child_env,
+                timeout=60,
             )
             stdout = res.stdout.strip()
             stderr = res.stderr.strip()
