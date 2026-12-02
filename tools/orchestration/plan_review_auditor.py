@@ -97,6 +97,7 @@ class SoloProvenanceAuditDTO:
     decision_log_valid: bool
     provenance_score_pct: float
     passed: bool
+    certificate_chain: Optional[Dict[str, Any]] = None
 
 
 @dataclass(frozen=True)
@@ -1284,7 +1285,26 @@ def _audit_solo_provenance(
     has_plan: bool = False,
     require_mutation_receipt: bool = True,
     decision_log_path: Optional[str] = None,
+    plan_slug: Optional[str] = None,
 ) -> Optional[SoloProvenanceAuditDTO]:
+    from pathlib import Path
+    from tools.orchestration.solo_contracts import certificate_policy_path, resolve_red_receipt_path
+
+    if strict_solo and milestone_id:
+        red_path = Path(resolve_red_receipt_path(repo_root,milestone_id=milestone_id,plan_slug=plan_slug))
+        if certificate_policy_path(repo_root,milestone_id) or red_path.with_name(red_path.stem+".green.json").exists():
+            chain = reconcile_certificate_chain(repo_root,milestone_id,plan_slug)
+            log_ok = True
+            log_path = Path(repo_root,decision_log_path or "decisions.tsv")
+            if has_plan or log_path.is_file():
+                log_ok = log_path.is_file() and bool(audit_decision_log(str(log_path), strict=True).get("valid"))
+            passed = chain["passed"] and log_ok
+            if not passed:
+                findings.append(_make_finding("Must fix","INCOMPLETE_CERTIFICATE_CHAIN","Strict certificate chain rejected",
+                    str(red_path),1,chain.get("error","Invalid decision log"),"Current evidence is incomplete.",
+                    "Re-run the first rejected phase.", "Closure would attest an unverified candidate."))
+            return SoloProvenanceAuditDTO(True,(milestone_id,), (str(red_path),) if chain["passed"] else (),
+                () if passed else (chain.get("phase","decisions"),),(),{},(),log_ok,100.0 if passed else 0.0,passed,chain)
     solo_dir = os.path.join(repo_root, "reports", "solo_receipts")
     red_files: List[str] = []
     mut_files: List[str] = []
@@ -2420,6 +2440,8 @@ def audit_plan_and_solo_execution(
         strict_solo=strict_solo,
         findings=findings,
         planned_files=planned_set,
+        plan_slug=(os.path.splitext(os.path.basename(plan_path))[0] if has_plan and
+                   os.path.basename(plan_path).lower() != "implementation_plan.md" else None),
         changed_files=changed_files,
         has_plan=has_plan,
         require_mutation_receipt=require_mutation_receipt,
@@ -2911,3 +2933,122 @@ def sign_and_write_review_receipt(
         head_sha=eff_head,
         snapshot_digest=eff_digest,
     )
+
+def certificate_archive_dir(root, milestone, policy):
+    from pathlib import Path
+
+    digest = policy["plan_digest"]
+    if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}",digest):
+        raise ValueError("Expected canonical plan digest")
+    namespace = hashlib.sha256(json.dumps([digest, policy["run_id"]], separators=(",", ":")).encode()).hexdigest()
+    if not re.fullmatch(r"[A-Za-z0-9_-]+",milestone) or type(policy["attempt"]) is not int or policy["attempt"] < 1:
+        raise ValueError("Invalid archive scope")
+    path = Path(root, "reports", "solo_receipts", "archive", namespace, milestone, str(policy["attempt"]))
+    if os.name == "nt" and len(str(path.absolute())) >= 210:
+        absolute = str(path.absolute())
+        if not absolute.startswith("\\\\?\\"):
+            absolute = "\\\\?\\UNC\\" + absolute[2:] if absolute.startswith("\\\\") else "\\\\?\\" + absolute
+        return Path(absolute)
+    return path
+
+
+def _validate_strict_phase(phase, body, policy, root, snapshot, red):
+    import tools.orchestration.solo_contracts as evidence
+    from tools.lint.micro_mutator import audit_mutation_sample
+
+    if phase == "red":
+        if evidence.red_witness_verdict(policy, 1, body["outcomes"]) != "CERTIFIED_RED":
+            raise ValueError("Red lacks required failure witnesses")
+        inputs = evidence.scoped_test_inputs(str(root),policy)
+        hashes = {os.path.normpath(path): digest for path, digest in evidence.certificate_input_hashes(root,inputs).items()}
+        manifest = "".join(f"{path}:{hashes[path]}\n" for path in sorted(hashes))
+        if hashlib.sha256(manifest.encode()).hexdigest() != body["identity"]["test_manifest_digest"]:
+            raise ValueError("Test inputs changed after Red")
+        return
+    if (body["normalized_cmd"] != red["normalized_cmd"]
+            or body["identity"]["test_manifest_digest"] != red["identity"]["test_manifest_digest"]):
+        raise ValueError("Changed test manifest or command")
+    if phase == "green":
+        outcomes = body["outcomes"]
+        if (set(outcomes) != set(policy["cases"]) or body["case_count"] != len(outcomes)
+                or any(r.get("outcome") != "passed" or r.get("executions") != 1 for r in outcomes.values())
+                or sorted(k for shard in body["executed_shards"] for k in shard) != sorted(outcomes)):
+            raise ValueError("Green lacks complete shard outcomes")
+    if phase == "mutation":
+        raw = {name:{"mode":"DYNAMIC","scope_used":obj["scope"],"baseline_exit":obj["baseline_exit"],
+                     "mutants":[dict(row,description=row["operator"]) for row in obj["rows"]]}
+               for name,obj in body["sample"]["targets"].items()}
+        sample = audit_mutation_sample(raw,policy["critical_faults"],body["threshold"])
+        if not sample["passed"] or sample != body["sample"] or set(raw) != set(policy["targets"]):
+            raise ValueError("Mutation counts, critical coverage or targets differ")
+    if phase == "purple":
+        checks = body["checks"]
+        required = policy["purple_required"]
+        if (not required or body["passed"] is not True or body["missing"]
+                or any(checks[n]["outcome"] not in ("sampled","exhaustive")
+                       or not checks[n]["required"] or checks[n]["witness_count"] < 1 for n in required)
+                or any(row["input_digest"] != snapshot for row in checks.values())):
+            raise ValueError("Purple lacks required checks")
+
+
+def reconcile_certificate_chain(repo_root, milestone, plan_slug=None):
+    """Independently validate the signed phase records for a single live candidate."""
+    import tools.orchestration.solo_contracts as evidence
+    from tools.orchestration.qa_event_stream import QaEventStream
+
+    from pathlib import Path
+
+    root = Path(repo_root)
+    phase = "policy"
+    try:
+        policy = evidence.read_certificate_policy(evidence.certificate_policy_path(root, milestone), root)
+        key = evidence.get_receipt_hmac_key_readonly(str(root))
+        if not key:
+            raise ValueError("Missing verification key")
+        start = compute_review_snapshot_digest(str(root))
+        repo = compute_repo_identity_hash(str(root))
+        red_path = Path(evidence.resolve_red_receipt_path(str(root), milestone_id=milestone, plan_slug=plan_slug))
+        journal = root / "reports" / "solo_receipts" / hashlib.sha256(policy["run_id"].encode()).hexdigest() / "events.jsonl"
+        if "plan_digest" in policy:
+            journal = certificate_archive_dir(root,milestone,policy).parent.parent / "events.jsonl"
+        stream = QaEventStream(repo_root=str(root))
+        first, seen = stream._inspect_certificates(journal, key)
+        if not first["verified"]:
+            raise ValueError("Corrupt certificate journal")
+        red = None
+        chain = {}
+        parents = []
+        for phase in ("red", "green", "mutation", "purple"):
+            path = red_path if phase == "red" else red_path.with_name(f"{red_path.stem}.{phase}.json")
+            if "plan_digest" in policy:
+                path = certificate_archive_dir(root,milestone,policy) / (phase+".json")
+            body = json.loads(path.read_bytes())
+            if not evidence.verify_phase_receipt(body, key=key):
+                raise ValueError("Invalid phase signature or historical format")
+            identity = body["identity"]
+            if (identity["phase"] != phase or identity["milestone_id"] != milestone
+                    or identity["repo_identity"] != repo or identity["run_id"] != policy["run_id"]
+                    or identity["attempt"] != policy["attempt"] or identity["base_sha"] != start[2]
+                    or identity["policy_version"] != policy["policy_version"] or body["policy"] != policy
+                    or body["target_paths"] != policy["targets"] or identity["parent_digests"] != parents
+                    or body["status"] != "CERTIFIED_" + phase.upper()):
+                raise ValueError("Scope, policy, verdict or parent differs")
+            if phase != "red" and identity["snapshot_digest"] != start[0]:
+                raise ValueError("Candidate snapshot changed")
+            recorded = seen.get(json.dumps([milestone, phase, identity["attempt"]]))
+            if not recorded or recorded[0] != {"digest":body["payload_digest"], "phase":phase}:
+                raise ValueError("Receipt missing from verified journal")
+            if phase == "red":
+                red = body
+            _validate_strict_phase(phase, body, policy, root, start[0], red)
+            chain[phase] = body["payload_digest"]
+            parents = [body["payload_digest"]]
+        final, _ = stream._inspect_certificates(journal, key)
+        if final != first or compute_review_snapshot_digest(str(root)) != start:
+            raise ValueError("Evidence changed during reconciliation")
+        return {"passed":True,"milestone":milestone,"plan_slug":plan_slug,"run_id":policy["run_id"],
+                "attempt":policy["attempt"],"phases":chain,"snapshot_digest":start[0],
+                "checkpoint":recorded[1]}
+    except (ValueError, TypeError, KeyError, OSError, AttributeError) as err:
+        return {"passed":False,"milestone":milestone,"phase":phase,"error":str(err)}
+
