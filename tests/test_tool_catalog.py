@@ -10,6 +10,7 @@ tests/test_tool_catalog.py — Unit Tests for Enterprise Tooling Catalog Integri
 import os
 import sys
 import json
+from pathlib import Path
 import unittest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -84,7 +85,10 @@ class TestToolCatalog(unittest.TestCase):
         with open(skills_idx_path, "r", encoding="utf-8") as f:
             skills_idx = json.load(f)
         skills_list = skills_idx.get("skills", [])
-        self.assertEqual(len(skills_list), 58, f"Expected 58 skills in skills_index.json, got {len(skills_list)}")
+        repo = Path(REPO_ROOT)
+        skill_paths = [path.relative_to(repo).as_posix() for path in (repo / "skills").glob("*/*/SKILL.md")]
+        self.assertTrue(skill_paths)
+        self.assertCountEqual([skill["path"] for skill in skills_list], skill_paths)
 
         combined_sz = tool_sz + skills_sz
         # skills_index.json now embeds direct physical path + 100-char summaries to eliminate the 58.6 KB skills_manifest.json hop

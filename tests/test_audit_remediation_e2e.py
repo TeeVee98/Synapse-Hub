@@ -620,8 +620,12 @@ class TestAuditRemediationE2ETier3(unittest.TestCase):
         with open(manifest_path, "r", encoding="utf-8") as f:
             manifest_data = json.load(f)
 
-        manifest_skills = {s["id"] for s in manifest_data.get("skills", [])}
-        self.assertEqual(len(manifest_skills), 58, "skills_manifest.json must contain exactly 58 skills")
+        with open(os.path.join(REPO_ROOT, "skills_index.json"), encoding="utf-8") as f:
+            indexed_skills = json.load(f)["skills"]
+        self.assertCountEqual(
+            [skill["id"] for skill in manifest_data["skills"]],
+            [skill["id"] for skill in indexed_skills],
+        )
 
 
 class TestAuditRemediationE2ETier4(unittest.TestCase):

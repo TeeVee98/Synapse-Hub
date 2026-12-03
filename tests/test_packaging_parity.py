@@ -30,6 +30,8 @@ from tools.core.file_lock import FileLock
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 WORKFLOW_DIR = os.path.join(REPO_ROOT, ".github", "workflows")
+with open(os.path.join(REPO_ROOT, "skills_index.json"), encoding="utf-8") as _skill_index:
+    CATALOG_SKILLS = json.load(_skill_index)["skills"]
 _WHEEL_LOCK = os.path.join(tempfile.gettempdir(), "synapse_wheel_build.lock")
 _NPM_LOCK = os.path.join(tempfile.gettempdir(), "synapse_npm_pack_install.lock")
 
@@ -119,7 +121,7 @@ def test_wheel_smoke_in_isolated_environment():
                 f"stdout: {run_res.stdout}\nstderr: {run_res.stderr}"
             )
             assert "Agent-QA Hub CLI v" in run_res.stdout
-            assert "Catalog: 58 Standardized Skills" in run_res.stdout
+            assert f"Catalog: {len(CATALOG_SKILLS)} Standardized Skills" in run_res.stdout
             assert "Thế Vị (@TeeVee98)" in run_res.stdout
 
             # 4. Execute `tools.cli:main skills --list-profiles`
@@ -272,7 +274,8 @@ def test_manifest_fallback_resolution_and_error_handling():
     resolved = skill_profiles.resolve_manifest_path(REPO_ROOT)
     assert resolved is not None and os.path.isfile(resolved)
     mf = skill_profiles.load_manifest(resolved)
-    assert mf.get("totalSkills") == 58
+    assert mf["totalSkills"] == len(CATALOG_SKILLS)
+    assert sorted(skill["id"] for skill in mf["skills"]) == sorted(skill["id"] for skill in CATALOG_SKILLS)
 
     # 2. In a directory with no manifest, raises FileNotFoundError with clear actionable instructions
     with tempfile.TemporaryDirectory() as empty_dir:
@@ -331,7 +334,7 @@ def _install_npm_tarball_locked(tarball: str, client_dir: str) -> None:
 
 
 def test_npm_tarball_installs_catalog_and_workflow_skills_clean_client():
-    """Positive: Packed npm .tgz ships .agent/skills & .claude/commands and installs all 58+7 skills."""
+    """Positive: Packed npm .tgz ships .agent/skills & .claude/commands and installs all domain and workflow skills."""
     with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
         tarball = _pack_npm_tarball(pack_dir)
         with tarfile.open(tarball, "r:gz") as tf:

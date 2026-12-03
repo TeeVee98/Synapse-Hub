@@ -198,7 +198,16 @@ class TestAblationHarness:
         assert json.loads(capsys.readouterr().out)["status"] == "ERROR"
         assert not list(tmp_path.iterdir())
 
-    def test_malformed_dom_snapshot_stays_unresolved(self):
+    @pytest.mark.parametrize("reports_unknown_declaration", [False, True])
+    def test_malformed_dom_snapshot_stays_unresolved(self, monkeypatch, reports_unknown_declaration):
+        if reports_unknown_declaration:
+            # Newer CPython reports a marked section through unknown_decl and continues.
+            def report_marked_section(parser, start):
+                end = parser.rawdata.index(">", start)
+                parser.unknown_decl(parser.rawdata[start + 3:end - 1])
+                return end + 1
+
+            monkeypatch.setattr(ablation_runner._LocatorSnapshot, "parse_html_declaration", report_marked_section)
         verdict = DeterministicAblationEngine().evaluate_c3({
             "category": "locator_drift",
             "failure_vector": {"dom_snapshot": "<![invalid]><div id='target'></div>"},

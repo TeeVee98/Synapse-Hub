@@ -380,7 +380,10 @@ def test_load_persona_prompt_and_non_tool_hub_wiring(tmp_path, monkeypatch):
     # 4. SkillCollisionGuard resolves v5 skills/ and standards/ when .agents/skills or .agents/rules is absent
     guard = SkillCollisionGuard()
     descs = guard.load_descriptions()
-    assert len(descs) >= 57
+    with open(os.path.join(ROOT_DIR, "skills_index.json"), encoding="utf-8") as index:
+        indexed_skills = json.load(index)["skills"]
+    assert descs
+    assert set(descs) == {skill["id"] for skill in indexed_skills}
     rules = guard.load_rules()
     assert len(rules) >= 1
 

@@ -202,11 +202,11 @@ def test_negative_gate_10_fail_closed_and_pre_bash_guard_16_vectors(tmp_path: Pa
 
 
 # ==============================================================================
-# 3. BOUNDARY SCENARIO — Single-Source SLA/Rules, Manual QA, 58 Skills & Modularity
+# 3. BOUNDARY SCENARIO — Single-Source SLA/Rules, Manual QA, Skill Coverage & Modularity
 # ==============================================================================
 
 def test_boundary_rules_manual_sla_and_skills_catalog():
-    """Boundary and edge cases: empty/malformed shell quotes, single-source SLA, manual QA exit criteria, 58-skill hygiene, and modularity."""
+    """Boundary and edge cases: empty/malformed shell quotes, single-source SLA, manual QA exit criteria, skill catalog hygiene, and modularity."""
     # 1. Shell boundary cases: empty passes, unbalanced quotes fail closed, nested shells blocked
     assert pre_bash_guard.validate_shell_command("")[0] is True
     assert pre_bash_guard.validate_shell_command("   ")[0] is True
@@ -245,10 +245,9 @@ def test_boundary_rules_manual_sla_and_skills_catalog():
     comp_res = manual_tc_linter.check_quick_exit_criteria(complete_rows, require_rtm=True)
     assert comp_res["passed"] is True
 
-    # 5. 58-Skill catalog sorting, zero truncation, trigger precision, and anti-boilerplate handoffs
+    # 5. Skill catalog sorting, zero truncation, trigger precision, and anti-boilerplate handoffs
     idx_data = json.loads((ROOT_DIR / "skills_index.json").read_text(encoding="utf-8"))
     skills = idx_data.get("skills", [])
-    assert len(skills) == 58
     domains = [s["domain"] for s in skills]
     assert domains == sorted(domains), "skills_index.json must be sorted monotonically by domain"
     truncated = [s["id"] for s in skills if s.get("summary", "").strip().endswith("..")]
@@ -267,7 +266,8 @@ def test_boundary_rules_manual_sla_and_skills_catalog():
 
     assert hasattr(validate_skills_schema, "check_handoff_boilerplate_diversity")
     skill_md_files = sorted(str(p) for p in (ROOT_DIR / "skills").glob("*/*/SKILL.md"))
-    assert len(skill_md_files) == 58
+    assert skill_md_files
+    assert [str(ROOT_DIR / skill["path"]) for skill in sorted(skills, key=lambda skill: skill["path"])] == skill_md_files
     ok_div, dup_issues = validate_skills_schema.check_handoff_boilerplate_diversity(skill_md_files, max_identical=4)
     assert ok_div is True, f"Boilerplate handoffs still duplicated: {dup_issues}"
 

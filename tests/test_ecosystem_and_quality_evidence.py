@@ -32,13 +32,13 @@ from validate_host_interop import run_all_host_verifications, save_interop_repor
 class TestSkillsSchemaAndProgressiveDisclosure(unittest.TestCase):
     """Enforces Agent Skills schema, file references, and progressive disclosure hierarchy."""
 
-    def test_all_56_skills_conform_to_schema(self):
-        skills_dir = Path(REPO_ROOT) / ".agents" / "skills"
-        if not skills_dir.is_dir():
-            skills_dir = Path(REPO_ROOT)
+    def test_all_catalog_skills_conform_to_schema(self):
+        skills_dir = Path(REPO_ROOT) / "skills"
         total_scanned, failures = run_validation(skills_dir, check_links=True)
         self.assertEqual(failures, {}, f"Skill schema validation failed: {failures}")
-        self.assertEqual(total_scanned, 58, "Must validate exactly 58 skills")
+        skill_files = list(skills_dir.glob("*/*/SKILL.md"))
+        self.assertTrue(skill_files)
+        self.assertEqual(total_scanned, len(skill_files), "Every catalog skill must be validated")
 
     def test_negative_control_rejects_invalid_frontmatter(self):
         """Negative test: schema validator must reject missing required fields or invalid types."""

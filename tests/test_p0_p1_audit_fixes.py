@@ -787,7 +787,9 @@ java.lang.NullPointerException: Element not found
         with open(manifest_path, "r", encoding="utf-8") as f:
             manifest = json.load(f)
         skills = manifest.get("skills", [])
-        self.assertEqual(len(skills), 58)
+        with open(os.path.join(REPO_ROOT, "skills_index.json"), encoding="utf-8") as index:
+            indexed_skills = json.load(index)["skills"]
+        self.assertCountEqual([s["id"] for s in skills], [s["id"] for s in indexed_skills])
         for s in skills:
             desc = s.get("description", "")
             self.assertTrue(bool(desc and desc.strip()), f"Skill '{s.get('id')}' is missing description")

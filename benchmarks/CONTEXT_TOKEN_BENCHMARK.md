@@ -31,10 +31,10 @@
 
 | Reference Project | Detected Stack | Confidence | Catalog Summary Saved | Full Hydration Saved | Avoided Disk Read (I/O) |
 |---|---|:---:|:---:|:---:|:---:|
-| **Playwright CRM Suite** | `playwright` | 1.0 | **12,265** (78.5%) | **99,127** (86.1%) | ~408 KB |
-| **Pytest API Suite** | `api` | 0.8 | **11,549** (73.9%) | **98,434** (85.5%) | ~406 KB |
-| **Katalon Suite** | `katalon` | 1.0 | **13,030** (83.4%) | **103,688** (90.1%) | ~428 KB |
-| **Selenium Suite** | `selenium` | 0.9 | **13,033** (83.4%) | **104,564** (90.9%) | ~431 KB |
+| **Playwright CRM Suite** | `playwright` | 1.0 | **11,929** (78.1%) | **89,956** (83.3%) | ~369 KB |
+| **Pytest API Suite** | `api` | 0.8 | **11,197** (73.3%) | **91,403** (84.6%) | ~375 KB |
+| **Katalon Suite** | `katalon` | 1.0 | **12,678** (83.0%) | **96,435** (89.3%) | ~396 KB |
+| **Selenium Suite** | `selenium` | 0.9 | **12,678** (83.0%) | **96,435** (89.3%) | ~396 KB |
 
 ## Key Optimization Drivers
 
@@ -43,4 +43,4 @@
 3. **Flat Clean POM Separation:** Scopes business methods without cluttering scripts with raw selectors.
 4. **Pinpoint Log Distillation:** Replaces hundreds of lines of noise with focused, evidence-preserving triage blocks.
 
-*Report generated: `2026-11-29T15:03:22.120928+00:00` by `tools/benchmark_swarm_context.py`*
+*Report generated: `2026-12-03T04:07:02.977271+00:00` by `tools/benchmark_swarm_context.py`*

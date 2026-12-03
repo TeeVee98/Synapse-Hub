@@ -82,7 +82,10 @@ class TestTokenEstimator(unittest.TestCase):
         self.assertEqual(info["encoding"], "cl100k_base")
 
         baseline = get_full_unrouted_baseline(REPO_ROOT)
-        self.assertEqual(baseline["skill_count"], 58)
+        with open(os.path.join(REPO_ROOT, "skills_index.json"), encoding="utf-8") as index:
+            skill_count = len(json.load(index)["skills"])
+        self.assertGreater(skill_count, 0)
+        self.assertEqual(baseline["skill_count"], skill_count)
         self.assertEqual(baseline["rule_count"], 15)
         self.assertGreater(baseline["total_full_baseline"], baseline["total_summary_baseline"])
         self.assertGreater(baseline["total_full_bytes"], 200000)

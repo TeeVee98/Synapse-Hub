@@ -1,6 +1,6 @@
 {
   "category": "Auxiliary Utilities",
-  "total_tools": 125,
+  "total_tools": 124,
   "tools": [
     {
       "file": "tools/api/_openapi_parser.py",
@@ -736,21 +736,6 @@
         "Artifacts / Telemetry"
       ],
       "description": "Enterprise Git Pre-Commit Architecture & Discipline Guard"
-    },
-    {
-      "file": "tools/core/git_worktree_manager.py",
-      "command": "python tools/core/git_worktree_manager.py",
-      "category": "Auxiliary Utilities",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "read_only",
-      "inputs": [
-        "CLI options"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "tools/core/git_worktree_manager.py — Ephemeral Git Worktree Manager for Subagents"
     },
     {
       "file": "tools/orchestration/goldfish_review.py",

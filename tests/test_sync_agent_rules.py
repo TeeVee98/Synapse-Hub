@@ -521,7 +521,8 @@ class TestSyncAgentRules(unittest.TestCase):
         self.assertGreaterEqual(partition["prefix_tokens"], 1024)
         self.assertEqual(
             prefix_sha,
-            "e4d5f9323b9c9d24c9f6c8c9642b8290398270d7c75971855506bf197efb054a",
+            # The 51-skill consolidation intentionally updated the prefix catalog count.
+            "e34aad61f15a5188911f9c61e13e5a42d03d8249938117f81d3d4e03ef44c4b3",
             "Immutable Section 0-1.1 prefix bytes must remain identical.",
         )
         self.assertEqual(CachePrefixEnforcer.detect_volatile_elements(partition["prefix"]), [])

@@ -86,7 +86,10 @@ class TestAuditSkillsAndKVSentinel(unittest.TestCase):
 
         ok, msg = validate_lockfile_integrity(REPO_ROOT, enforce_content_hash=True)
         self.assertTrue(ok, msg)
-        self.assertIn("58/58 skills verified", msg)
+        with open(os.path.join(REPO_ROOT, "skills_index.json"), encoding="utf-8") as f:
+            skill_count = len(json.load(f)["skills"])
+        self.assertGreater(skill_count, 0)
+        self.assertIn(f"{skill_count}/{skill_count} skills verified", msg)
 
     def test_positive_skillspector_surgical_canonical_link_resolution(self):
         """Positive: lean-code-ladder canonical link resolves to the migrated surgical example with 0 findings."""

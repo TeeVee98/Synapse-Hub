@@ -28,6 +28,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
+from tools.core.bilingual_intent_normalizer import normalize_bilingual_intent
 from tools.core.skill_router import (
     ViEvalCaseDTO,
     ViRouterEvalSummaryDTO,
@@ -707,6 +708,14 @@ def test_vi_routing_mutation_regression(case_id):
         prompt, expected = case.prompt, case.expected_skill
     result = evaluate_skill_first_trigger(prompt, repo_root=REPO_ROOT)
     assert result["recommended_skill"] == expected, (case_id, result["recommended_skill"])
+
+    # Isolate the phrase so neighboring routing cues cannot mask lexical regressions.
+    if case_id == "VI-WEB-09":
+        intent = normalize_bilingual_intent("cây trợ năng")
+        assert intent.matched_domain_tokens == ("aom", "accessibility", "tree")
+    elif case_id == "VI-QUAL-05":
+        intent = normalize_bilingual_intent("kiểm toán sức khỏe")
+        assert intent.matched_domain_tokens == ("audit", "health", "quality")
 
 
 def test_vi_adjacent_locator_and_workflow_prompts_keep_their_routes():

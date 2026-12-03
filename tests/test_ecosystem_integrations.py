@@ -172,7 +172,9 @@ class TestEcosystemIntegrations(unittest.TestCase):
         with open("skills-lock.json", "r", encoding="utf-8") as f:
             lock = json.load(f)
         self.assertEqual(lock["version"], 3)
-        self.assertEqual(len(lock["skills"]), 58)
+        with open("skills_index.json", encoding="utf-8") as f:
+            indexed_skills = json.load(f)["skills"]
+        self.assertCountEqual(lock["skills"], [skill["id"] for skill in indexed_skills])
         self.assertIn("clean-pom-crafter", lock["skills"])
         self.assertIn("playwright-live-interaction", lock["skills"])
         self.assertIn("verification-before-completion", lock["skills"])

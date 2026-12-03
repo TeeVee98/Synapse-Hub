@@ -107,6 +107,10 @@ class _LocatorSnapshot(HTMLParser):
         super().__init__()
         self.ids: List[str] = []
         self.test_ids: List[str] = []
+        self.has_unknown_declaration = False
+
+    def unknown_decl(self, data: str) -> None:
+        self.has_unknown_declaration = True
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         for name, value in attrs:
@@ -154,7 +158,9 @@ def _replay_locator(challenge: Dict[str, Any], use_test_ids: bool) -> tuple[str,
         snapshot.feed(dom)
         snapshot.close()
     except AssertionError:
-        # HTMLParser raises AssertionError for malformed marked sections.
+        # Older HTMLParser versions raise before calling unknown_decl.
+        return "UNSUPPORTED", ""
+    if snapshot.has_unknown_declaration:
         return "UNSUPPORTED", ""
     candidate = snapshot.candidate(use_test_ids)
     oracle = oracle.replace('"', "'")

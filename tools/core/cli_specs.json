@@ -711,7 +711,7 @@
       "contrib"
     ],
     "cmd_worktree": [
-      "tools.core.git_worktree_manager",
+      "tools.orchestration.worktree_manager",
       "main",
       "contrib"
     ]
