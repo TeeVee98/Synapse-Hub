@@ -30,7 +30,6 @@ from tools.core import distill_log
 from tools.core import distill_skill
 from tools.core import fsm_enforcer
 from tools.core import fsm_middleware
-from tools.core import git_worktree_manager
 from tools.core import hub_publisher
 from tools.core import init_config
 from tools.core import package_release
@@ -78,7 +77,6 @@ __all__ = [
     "distill_skill",
     "fsm_enforcer",
     "fsm_middleware",
-    "git_worktree_manager",
     "hub_publisher",
     "init_config",
     "package_release",

@@ -669,11 +669,28 @@
           "required": false,
           "help": "Record failure on a target locator/action"
         },
+        "--transcript": {
+          "type": "string",
+          "required": false,
+          "help": "Path to JSON file containing turn list."
+        },
+        "--turns": {
+          "type": "integer",
+          "default": 0,
+          "required": false,
+          "help": "Direct turn count to evaluate."
+        },
+        "--tokens": {
+          "type": "integer",
+          "default": 0,
+          "required": false,
+          "help": "Direct token estimate to evaluate."
+        },
         "--json": {
           "type": "boolean",
           "default": false,
           "required": false,
-          "help": "Output pure JSON"
+          "help": "Output results in JSON format."
         }
       },
       "examples": [
@@ -1613,7 +1630,24 @@
         "--script": {
           "type": "string",
           "required": false,
-          "help": "Python code string to execute"
+          "help": "Python code string to execute in subprocess sandbox"
+        },
+        "--code": {
+          "type": "string",
+          "required": false,
+          "help": "Python snippet to execute in zero-eval AST sandbox"
+        },
+        "--max-ops": {
+          "type": "integer",
+          "default": 10000,
+          "required": false,
+          "help": "Max AST operations for --code mode"
+        },
+        "--timeout-sec": {
+          "type": "number",
+          "default": 2.0,
+          "required": false,
+          "help": "Wall-clock timeout for --code mode"
         },
         "--file": {
           "type": "string",
@@ -1629,7 +1663,7 @@
           "type": "number",
           "default": 10.0,
           "required": false,
-          "help": "Timeout in seconds"
+          "help": "Timeout in seconds (default: 10.0)"
         },
         "--max-bytes": {
           "type": "integer",
@@ -1641,7 +1675,7 @@
           "type": "boolean",
           "default": false,
           "required": false,
-          "help": "Run benchmark demo showing >85% token reduction"
+          "help": "Run benchmark demo showing >85%% token reduction"
         },
         "--json": {
           "type": "boolean",
@@ -5662,10 +5696,6 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/git_worktree_manager.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
     "tools/core/harness_sentinel.py": {
       "category": "core",
       "classification": "internal_helper"
@@ -5878,10 +5908,6 @@
       "category": "orchestration",
       "classification": "internal_helper"
     },
-    "tools/orchestration/runaway_stopper.py": {
-      "category": "orchestration",
-      "classification": "internal_helper"
-    },
     "tools/orchestration/self_improve_harness.py": {
       "category": "orchestration",
       "classification": "internal_helper"
@@ -5996,10 +6022,6 @@
     },
     "tools/report/trend_analytics.py": {
       "category": "report",
-      "classification": "internal_helper"
-    },
-    "tools/runtime/code_action_executor.py": {
-      "category": "runtime",
       "classification": "internal_helper"
     },
     "tools/security/asvs_auditor.py": {

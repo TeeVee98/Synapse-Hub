@@ -118,9 +118,7 @@ def _extract_ast_argparse_flags(tree: ast.AST) -> List[str]:
     return flags
 
 
-_SUPERSEDED_TOOL_ALIASES: Dict[str, str] = {
-    "tools/orchestration/worktree_manager.py": "tools/core/git_worktree_manager.py",
-}
+_SUPERSEDED_TOOL_ALIASES: Dict[str, str] = {}
 
 
 def infer_tool_risk_and_cli_metadata(filepath: str, fname: str) -> Dict[str, object]:
@@ -541,8 +539,10 @@ CANONICAL_TOOL_FILES = {
     "tools/api/vcr_cassette_guard.py",
     "tools/context/ast_cache.py",
     "tools/context/benchmark_swarm_context.py",
+    "tools/context/content_store.py",
     "tools/context/context_slicer.py",
     "tools/context/lookup_tc.py",
+    "tools/context/output_offloader.py",
     "tools/context/token_telemetry.py",
     "tools/context/trace_data_flow.py",
     "tools/contrib/cldr_l10n_verifier.py",
@@ -560,6 +560,7 @@ CANONICAL_TOOL_FILES = {
     "tools/contrib/slide_deck_exporter.py",
     "tools/contrib/template_excel_exporter.py",
     "tools/contrib/tmmi_auditor.py",
+    "tools/contrib/tms_export_core.py",
     "tools/contrib/tms_sync_bridge.py",
     "tools/contrib/ui_server.py",
     "tools/contrib/vpat_exporter.py",
@@ -586,7 +587,6 @@ CANONICAL_TOOL_FILES = {
     "tools/core/file_lock.py",
     "tools/core/fsm_enforcer.py",
     "tools/core/fsm_middleware.py",
-    "tools/core/git_worktree_manager.py",
     "tools/core/hub_publisher.py",
     "tools/core/i18n.py",
     "tools/core/init_config.py",
@@ -629,7 +629,6 @@ CANONICAL_TOOL_FILES = {
     "tools/heal/live_visual_healer.py",
     "tools/heal/lookup_xpath.py",
     "tools/heal/reversible_sandbox.py",
-    "tools/heal/textgrad_mutation_optimizer.py",
     "tools/heal/visual_som_helper.py",
     "tools/lint/agent_canary.py",
     "tools/lint/ai_eval_sentinel.py",
@@ -651,11 +650,9 @@ CANONICAL_TOOL_FILES = {
     "tools/mcp/mcp_server.py",
     "tools/orchestration/autogen_qa_broker.py",
     "tools/orchestration/browsergym_eval.py",
-    "tools/orchestration/dspy_qa_signatures.py",
     "tools/orchestration/goldfish_review.py",
     "tools/orchestration/matrix_sharder.py",
     "tools/orchestration/qa_event_stream.py",
-    "tools/orchestration/runaway_stopper.py",
     "tools/orchestration/senior_code_review.py",
     "tools/orchestration/swe_qa_aci.py",
     "tools/orchestration/synapse_doctor.py",
@@ -663,6 +660,7 @@ CANONICAL_TOOL_FILES = {
     "tools/orchestration/synapse_qa_bench.py",
     "tools/orchestration/tot_exploratory_tester.py",
     "tools/orchestration/typed_prompt_signatures.py",
+    "tools/orchestration/worktree_manager.py",
     "tools/perf/benchmark_perf_runner.py",
     "tools/perf/chaos_resilience_probe.py",
     "tools/perf/heap_leak_analyzer.py",

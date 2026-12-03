@@ -17,7 +17,6 @@ import csv
 import io
 import json
 import os
-import re
 import sys
 from typing import Any
 
@@ -45,244 +44,45 @@ XRAY_CSV_HEADERS: list[str] = [
 ]
 
 
-class TestCase:
-    """Represents a standardized test case parsed from Markdown tables."""
+try:
+    from tools.contrib.tms_export_core import (
+        TestCase,
+        align_steps,
+        is_automated_type,
+        map_table_headers,
+        normalize_priority,
+        parse_markdown_test_cases,
+        parse_tags,
+        split_steps_text,
+    )
+except ImportError:
+    from tms_export_core import (  # type: ignore[import-not-found]
+        TestCase,
+        align_steps,
+        is_automated_type,
+        map_table_headers,
+        normalize_priority,
+        parse_markdown_test_cases,
+        parse_tags,
+        split_steps_text,
+    )
 
-    def __init__(
-        self,
-        case_id: str = "",
-        req_id: str = "",
-        module: str = "",
-        title: str = "",
-        precondition: str = "",
-        steps: str = "",
-        test_data: str = "",
-        expected_result: str = "",
-        priority: str = "Medium",
-        rpn: str = "",
-        automatable: str = "",
-        tags: str = "",
-    ) -> None:
-        self.case_id = case_id.strip()
-        self.req_id = req_id.strip()
-        self.module = module.strip()
-        self.title = title.strip()
-        self.precondition = precondition.strip()
-        self.steps = steps.strip()
-        self.test_data = test_data.strip()
-        self.expected_result = expected_result.strip()
-        self.priority = normalize_priority(priority)
-        self.rpn = rpn.strip()
-        self.automatable = automatable.strip()
-        self.tags = tags.strip()
-
-
-def normalize_priority(raw_priority: str) -> str:
-    """Normalizes priority strings into standard Jira values: Critical, High, Medium, Low."""
-    if not raw_priority:
-        return "Medium"
-    val = raw_priority.strip().upper()
-    if "P0" in val or "CRITICAL" in val or "BLOCKER" in val or "URGENT" in val:
-        return "Critical"
-    if "P1" in val or "HIGH" in val:
-        return "High"
-    if "P2" in val or "MEDIUM" in val or "NORMAL" in val:
-        return "Medium"
-    if "P3" in val or "P4" in val or "LOW" in val or "MINOR" in val or "TRIVIAL" in val:
-        return "Low"
-    return "Medium"
-
-
-def parse_tags(raw_tags: str) -> list[str]:
-    """Parses automation tags string into clean label strings stripped of '@' prefix."""
-    if not raw_tags:
-        return []
-    items = [t.strip() for t in raw_tags.split(",") if t.strip()]
-    labels: list[str] = []
-    for item in items:
-        clean = re.sub(r"^@+", "", item).strip()
-        if clean:
-            labels.append(clean)
-    return labels
-
-
-def is_automated_type(val: str) -> bool:
-    """Detects whether Automatable / Type specifies automation."""
-    if not val:
-        return False
-    return bool(re.search(r"\b(?:yes|auto|automated|api|ui|e2e)\b", val, re.IGNORECASE))
-
-
-def split_steps_text(text: str) -> list[str]:
-    """Splits step action or result strings on <br> tags or newlines, stripping leading bullets."""
-    if not text:
-        return []
-    parts = re.split(r"<br\s*/?>|\r?\n", text, flags=re.IGNORECASE)
-    cleaned: list[str] = []
-    for p in parts:
-        p_str = p.strip()
-        if not p_str:
-            continue
-        p_clean = re.sub(r"^\s*(?:\d+[\.\)]|[-*•])\s*", "", p_str).strip()
-        cleaned.append(p_clean if p_clean else p_str)
-    return cleaned
-
-
-def align_steps(
-    steps_text: str, data_text: str, results_text: str
-) -> tuple[list[str], list[str], list[str]]:
-    """Aligns multi-step actions with their corresponding data and expected results.
-
-    Handles asymmetric step vs result counts by distributing or reusing the final result.
-    """
-    actions = split_steps_text(steps_text)
-    if not actions:
-        actions = [""]
-    n = len(actions)
-
-    raw_results = split_steps_text(results_text)
-    if not raw_results:
-        results = [""] * n
-    elif len(raw_results) == 1:
-        results = [raw_results[0]] * n
-    elif len(raw_results) == n:
-        results = raw_results
-    elif len(raw_results) < n:
-        results = raw_results + [raw_results[-1]] * (n - len(raw_results))
-    else:
-        results = raw_results[: n - 1] + ["<br>".join(raw_results[n - 1 :])]
-
-    raw_data = split_steps_text(data_text)
-    if not raw_data:
-        data_items = [""] * n
-    elif len(raw_data) == 1:
-        data_items = [raw_data[0]] * n
-    elif len(raw_data) == n:
-        data_items = raw_data
-    elif len(raw_data) < n:
-        data_items = raw_data + [""] * (n - len(raw_data))
-    else:
-        data_items = raw_data[: n - 1] + ["<br>".join(raw_data[n - 1 :])]
-
-    return actions, data_items, results
-
-
-def map_table_headers(headers: list[str]) -> dict[int, str]:
-    """Maps table column indices to standardized 12-column canonical field names."""
-    mapping: dict[int, str] = {}
-    for idx, h in enumerate(headers):
-        norm = re.sub(r"[\s_\-/()]+", "", h.lower())
-        if norm in ("caseid", "tcid", "testid", "id") or "caseid" in norm or norm == "id":
-            mapping[idx] = "case_id"
-        elif norm in ("reqid", "requirementid", "references", "reference", "req", "ref") or "reqid" in norm:
-            mapping[idx] = "req_id"
-        elif norm in ("modulescreen", "module", "screen", "section", "component", "mod"):
-            mapping[idx] = "module"
-        elif norm in ("testtitleobjective", "testtitle", "title", "summary", "testname", "objective") or "title" in norm:
-            mapping[idx] = "title"
-        elif norm in ("precondition", "preconditions", "precond", "preconds") or "precond" in norm:
-            mapping[idx] = "precondition"
-        elif norm in ("teststeps11", "teststeps", "steps", "step", "action") or "steps" in norm:
-            mapping[idx] = "steps"
-        elif norm in ("testdata", "data"):
-            mapping[idx] = "test_data"
-        elif norm in ("expectedresult", "expectedresults", "expected", "result") or "expected" in norm or "result" in norm:
-            mapping[idx] = "expected_result"
-        elif norm in ("priorityseverity", "priority", "severity", "prio"):
-            mapping[idx] = "priority"
-        elif norm in ("riskscorerpn", "riskscore", "rpn") or "rpn" in norm:
-            mapping[idx] = "rpn"
-        elif norm in ("automatabletype", "automatable", "type", "autotype", "automationtype") or "automatable" in norm:
-            mapping[idx] = "automatable"
-        elif norm in ("automationtags", "tags", "labels", "tag", "label") or "tag" in norm or "label" in norm:
-            mapping[idx] = "tags"
-
-    if len(headers) == 12 and len(mapping) < 8:
-        std_keys = [
-            "case_id",
-            "req_id",
-            "module",
-            "title",
-            "precondition",
-            "steps",
-            "test_data",
-            "expected_result",
-            "priority",
-            "rpn",
-            "automatable",
-            "tags",
-        ]
-        mapping = dict(enumerate(std_keys))
-
-    return mapping
-
-
-def parse_markdown_test_cases(content: str) -> list[TestCase]:
-    """Parses all 12-column test case tables found within markdown content."""
-    if not content or not content.strip():
-        return []
-
-    lines = content.replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    test_cases: list[TestCase] = []
-
-    i = 0
-    while i < len(lines):
-        line = lines[i].strip()
-        if line.startswith("|") and line.endswith("|"):
-            raw_headers = [c.strip() for c in line[1:-1].split("|")]
-            if i + 1 < len(lines):
-                sep_line = lines[i + 1].strip()
-                if sep_line.startswith("|") and "---" in sep_line:
-                    col_map = map_table_headers(raw_headers)
-                    if "case_id" in col_map.values() and (
-                        "title" in col_map.values()
-                        or "steps" in col_map.values()
-                        or len(raw_headers) >= 10
-                    ):
-                        j = i + 2
-                        while j < len(lines):
-                            row_line = lines[j].strip()
-                            if not (row_line.startswith("|") and row_line.endswith("|")):
-                                break
-                            if "---" in row_line and set(row_line.replace("|", "").strip()).issubset({"-", ":", " "}):
-                                break
-                            cells = [
-                                c.strip().replace(r"\|", "|")
-                                for c in re.split(r"(?<!\\)\|", row_line[1:-1])
-                            ]
-                            if len(cells) < len(raw_headers):
-                                cells.extend([""] * (len(raw_headers) - len(cells)))
-
-                            row_data: dict[str, str] = {}
-                            for col_idx, col_name in col_map.items():
-                                if col_idx < len(cells):
-                                    row_data[col_name] = cells[col_idx]
-                                else:
-                                    row_data[col_name] = ""
-
-                            if any(row_data.values()):
-                                tc = TestCase(
-                                    case_id=row_data.get("case_id", ""),
-                                    req_id=row_data.get("req_id", ""),
-                                    module=row_data.get("module", ""),
-                                    title=row_data.get("title", ""),
-                                    precondition=row_data.get("precondition", ""),
-                                    steps=row_data.get("steps", ""),
-                                    test_data=row_data.get("test_data", ""),
-                                    expected_result=row_data.get("expected_result", ""),
-                                    priority=row_data.get("priority", "Medium"),
-                                    rpn=row_data.get("rpn", ""),
-                                    automatable=row_data.get("automatable", ""),
-                                    tags=row_data.get("tags", ""),
-                                )
-                                if tc.case_id or tc.title or tc.steps:
-                                    test_cases.append(tc)
-                            j += 1
-                        i = j
-                        continue
-        i += 1
-
-    return test_cases
+__all__ = [
+    "XRAY_CSV_HEADERS",
+    "TestCase",
+    "align_steps",
+    "export_to_xray_csv",
+    "export_to_xray_json",
+    "export_xray_csv_file",
+    "export_xray_json_file",
+    "is_automated_type",
+    "main",
+    "map_table_headers",
+    "normalize_priority",
+    "parse_markdown_test_cases",
+    "parse_tags",
+    "split_steps_text",
+]
 
 
 def export_to_xray_csv(markdown_text: str) -> str:

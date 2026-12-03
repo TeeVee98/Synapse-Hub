@@ -17,7 +17,7 @@ import json
 # Ensure tools directory is in sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "tools")))
 
-from runaway_stopper import RunawaySentinel
+from tools.core.circuit_breaker import RunawaySentinel
 from pairwise_generator import generate_pairwise, generate_all_pairs
 from mechanical_ui_gate import MechanicalUIGate
 from tools.contrib.diagram_architect import generate_fsm_diagram, generate_clean_pom_diagram

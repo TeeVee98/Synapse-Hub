@@ -19,7 +19,7 @@ TOOLS_DIR = os.path.join(ROOT_DIR, "tools")
 sys.path.insert(0, TOOLS_DIR)
 
 import tools  # noqa: F401
-from tools.heal import ast_assertion_optimizer, textgrad_mutation_optimizer
+from tools.heal import ast_assertion_optimizer
 from tools.orchestration import synapse_qa_bench
 
 
@@ -36,9 +36,6 @@ def test_calc():
     assert res["status"] in ("PASS", "FAIL")
     assert "mutation_score" in res
     assert "textual_loss" in res
-
-    # Verify backward compatibility alias
-    assert textgrad_mutation_optimizer.MutationLossEvaluator is ast_assertion_optimizer.AssertionSensitivityEvaluator
 
 
 def test_ast_assertion_optimizer_convergence():

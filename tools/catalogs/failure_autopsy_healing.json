@@ -1,6 +1,6 @@
 {
   "category": "Failure Autopsy & Healing",
-  "total_tools": 13,
+  "total_tools": 12,
   "tools": [
     {
       "file": "tools/heal/agentless_patcher.py",
@@ -238,24 +238,6 @@
       ],
       "description": "Sub-0.1s JUnit XML autopsy parser diagnosing test crashes without LLM token waste.",
       "surface_tier": "core_front_door",
-      "canonical_group": "failure_autopsy_healing",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/heal/textgrad_mutation_optimizer.py",
-      "command": "python tools/heal/textgrad_mutation_optimizer.py",
-      "category": "Failure Autopsy & Healing",
-      "owner_role": "orchestrator",
-      "status": "experimental",
-      "risk_level": "read_only",
-      "inputs": [
-        "CLI options"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "Deprecated compatibility shim.",
-      "surface_tier": "internal_specialist",
       "canonical_group": "failure_autopsy_healing",
       "superseded_by": null
     },

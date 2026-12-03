@@ -14,7 +14,7 @@ import sys
 
 import pytest
 
-from tools.runtime.code_action_executor import (
+from tools.runtime.codeact_engine import (
     AUTHORIZED_IMPORTS,
     CodeActionResultDTO,
     CodeActionSession,
@@ -177,7 +177,7 @@ final_answer(str(res))
 def test_ast_sandbox_cli_json_contract() -> None:
     """CLI scenario: execute safe Python snippet via --code --json."""
     worktree_root = Path(__file__).resolve().parents[1]
-    script = str(worktree_root / "tools" / "runtime" / "code_action_executor.py")
+    script = str(worktree_root / "tools" / "runtime" / "codeact_engine.py")
     r = subprocess.run(
         [
             sys.executable,

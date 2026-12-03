@@ -46,7 +46,6 @@ _FORBIDDEN_TARGETS: Dict[str, FrozenSet[str]] = {
 }
 _LAZY_ROUTER_ALLOWLIST: FrozenSet[str] = frozenset({
     "tools/core/cli.py",
-    "tools/core/git_worktree_manager.py",
 })
 
 

@@ -1,6 +1,6 @@
 {
   "category": "Core Orchestration & Platform",
-  "total_tools": 41,
+  "total_tools": 40,
   "tools": [
     {
       "file": "tools/core/adapters.py",
@@ -176,6 +176,9 @@
         "--status",
         "--reset",
         "--record-failure",
+        "--transcript",
+        "--turns",
+        "--tokens",
         "--json"
       ],
       "outputs": [
@@ -404,28 +407,6 @@
         "Artifacts / Telemetry"
       ],
       "description": "Runtime FSM Interceptor & Tool Proxy Middleware",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/core/git_worktree_manager.py",
-      "command": "python tools/core/git_worktree_manager.py",
-      "category": "Core Orchestration & Platform",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "read_only",
-      "inputs": [
-        "--agent-id",
-        "--plan",
-        "--no-share-deps",
-        "--path",
-        "--json"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "tools/core/git_worktree_manager.py — Ephemeral Git Worktree Manager for Subagents",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -709,7 +690,8 @@
         "--check",
         "--profile",
         "--out",
-        "--json"
+        "--json",
+        "--hook-hosts"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -779,6 +761,12 @@
         "--limit",
         "--timeout",
         "--allow-private-net",
+        "--auth-scheme",
+        "--auth-env",
+        "--auth-header",
+        "--severity",
+        "--since",
+        "--newest-first",
         "--json",
         "--ledger",
         "--release-window"
@@ -822,23 +810,12 @@
       "status": "stable",
       "risk_level": "read_only",
       "inputs": [
-        "--db-path",
-        "--block",
-        "--data",
-        "--key",
-        "--payload",
-        "--aut-version",
-        "--tags",
-        "--query",
-        "--top-k",
-        "--json",
-        "--scrub-secrets",
-        "--max-age-days"
+        "CLI options"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Hierarchical QA Test Memory OS (Letta / MemGPT Pattern)",
+      "description": "Hierarchical QA Test Memory OS (Letta / MemGPT Pattern) — Canonical CLI & Facade",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null

@@ -38,7 +38,7 @@ import webbrowser
 import urllib.parse
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if hasattr(sys.stdout, 'reconfigure'):
@@ -399,14 +399,339 @@ def run_server(host: str = "127.0.0.1", port: int = 8080, open_browser: bool = T
         print("[INFO] Server stopped gracefully.")
 
 
+def run_portal_server(host: str = "127.0.0.1", port: int = 8088, open_browser: bool = False) -> None:
+    """Starts the Synapse Hub Unified All-in-One Observability Portal server."""
+    actual_port = find_free_port(port)
+    url = f"http://{host}:{actual_port}"
+    try:
+        with ThreadingHTTPServer((host, actual_port), DashboardHTTPHandler) as httpd:
+            print(f"[PORTAL] Synapse Hub Unified All-in-One Portal active at: {url}")
+            print("   Non-blocking streaming engine active.")
+            print("   Press Ctrl+C to stop server.")
+            if open_browser:
+                webbrowser.open(url)
+            httpd.serve_forever()
+    except KeyboardInterrupt:
+        print("\n[PORTAL] Server stopped.")
+    except Exception as e:
+        print(f"[ERROR] Failed to start server: {e}", file=sys.stderr)
+        sys.exit(1)
+
+
+class DashboardJobManager:
+    """Thread-safe asynchronous background process runner with spam protection for the Observability Portal."""
+
+    def __init__(self) -> None:
+        self.jobs: Dict[str, Dict[str, Any]] = {}
+        self.active_job_id: Optional[str] = None
+        self.latest_job_id: Optional[str] = None
+        self.lock = threading.Lock()
+
+    def get_command_spec(self, cmd_type: str) -> Optional[List[str]]:
+        cmd_map = {
+            "verify": [sys.executable, tools.resolve_tool_path("verify_all.py"), "--mode", "hub"],
+            "hub-verify": [sys.executable, tools.resolve_tool_path("verify_all.py"), "--mode", "hub"],
+            "fast-gate": [sys.executable, tools.resolve_tool_path("verify_all.py"), "--mode", "hub", "--tier", "fast"],
+            "lint": [sys.executable, tools.resolve_tool_path("infer_linter.py")],
+            "infer-lint": [sys.executable, tools.resolve_tool_path("infer_linter.py")],
+            "mutate": [sys.executable, tools.resolve_tool_path("micro_mutator.py"), "tests", "--baseline", os.path.join(REPO_ROOT, "reports", "mutant_baseline.json"), "--min-score", "80"],
+            "clean-pom": [sys.executable, tools.resolve_tool_path("gate_03_clean_pom.py"), "--mode", "hub"],
+            "doctor": [sys.executable, tools.resolve_tool_path("check_env.py")],
+            "analyze": [sys.executable, tools.resolve_tool_path("analyze_project.py")],
+            "flaky": [sys.executable, tools.resolve_tool_path("flaky_detector.py"), "--history"],
+            "test-impact": [sys.executable, tools.resolve_tool_path("test_impact.py"), "--git-diff"],
+            "security": [sys.executable, tools.resolve_tool_path("security_scanner.py")],
+            "sync-rules": [sys.executable, tools.resolve_tool_path("sync_agent_rules.py")],
+            "alm-status": [sys.executable, tools.resolve_tool_path("alm_bridge.py"), "status"],
+            "alm-dryrun": [sys.executable, tools.resolve_tool_path("alm_bridge.py"), "push-bug", "--summary", "Sample Timeout", "--trace", "AssertionError: Element not visible", "--dry-run"],
+        }
+        return cmd_map.get(cmd_type)
+
+    def start_job(self, cmd_type: str) -> Tuple[bool, str, Dict[str, Any]]:
+        cmd_list = self.get_command_spec(cmd_type)
+        if not cmd_list:
+            return False, "INVALID_COMMAND", {"message": f"Command '{cmd_type}' is not recognized."}
+
+        with self.lock:
+            if self.active_job_id and self.active_job_id in self.jobs:
+                active_job = self.jobs[self.active_job_id]
+                if active_job.get("status") == "RUNNING":
+                    return False, "BUSY", {
+                        "message": f"⚠️ Tiến trình [{active_job.get('command')}] đang chạy (Job {self.active_job_id}). Vui lòng đợi hoàn tất trước khi bấm tiếp!",
+                        "active_command": active_job.get("command"),
+                        "job_id": self.active_job_id,
+                    }
+
+            job_id = f"job_{int(time.time() * 1000)}"
+            job_record: Dict[str, Any] = {
+                "id": job_id,
+                "command": cmd_type,
+                "cmd_list": cmd_list,
+                "status": "RUNNING",
+                "logs": [f"🚀 Starting background execution of [{cmd_type}]...\n$ {' '.join(cmd_list)}\n\n"],
+                "exit_code": None,
+                "start_time": time.time(),
+                "end_time": None,
+            }
+            self.jobs[job_id] = job_record
+            self.active_job_id = job_id
+            self.latest_job_id = job_id
+
+        def worker(jid: str, clist: List[str]) -> None:
+            try:
+                env = os.environ.copy()
+                env["PYTHONUNBUFFERED"] = "1"
+                env["PYTHONIOENCODING"] = "utf-8"
+                proc = subprocess.Popen(
+                    clist,
+                    cwd=REPO_ROOT,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    bufsize=1,
+                    env=env,
+                )
+                if proc.stdout:
+                    for line in iter(proc.stdout.readline, ""):
+                        if not line:
+                            break
+                        with self.lock:
+                            self.jobs[jid]["logs"].append(line)
+                    proc.stdout.close()
+                proc.wait()
+                with self.lock:
+                    self.jobs[jid]["status"] = "PASSED" if proc.returncode == 0 else "FAILED"
+                    self.jobs[jid]["exit_code"] = proc.returncode
+                    self.jobs[jid]["end_time"] = time.time()
+                    self.jobs[jid]["logs"].append(f"\n🏁 Finished with exit code: {proc.returncode}\n")
+            except Exception as exc:
+                with self.lock:
+                    self.jobs[jid]["status"] = "FAILED"
+                    self.jobs[jid]["exit_code"] = -1
+                    self.jobs[jid]["end_time"] = time.time()
+                    self.jobs[jid]["logs"].append(f"\n❌ Execution failure: {str(exc)}\n")
+            finally:
+                with self.lock:
+                    if self.active_job_id == jid:
+                        self.active_job_id = None
+
+        threading.Thread(target=worker, args=(job_id, cmd_list), daemon=True).start()
+        return True, "STARTED", {"job_id": job_id, "command": cmd_type}
+
+    def get_job_update(self, job_id: str, offset: int = 0) -> Optional[Dict[str, Any]]:
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if not job:
+                return None
+            logs = job.get("logs", [])
+            return {
+                "id": job["id"],
+                "status": job["status"],
+                "command": job["command"],
+                "exit_code": job["exit_code"],
+                "lines": logs[offset:],
+                "next_offset": len(logs),
+            }
+
+    def get_latest_job_update(self, offset: int = 0) -> Optional[Dict[str, Any]]:
+        with self.lock:
+            if not self.latest_job_id:
+                return None
+            target_id = self.latest_job_id
+        return self.get_job_update(target_id, offset=offset)
+
+
+DASHBOARD_JOB_MANAGER = DashboardJobManager()
+
+
+class DashboardHTTPHandler(BaseHTTPRequestHandler):
+    """Canonical threaded HTTP handler for Observability Portal, Telemetry API, and QA Chat SSE."""
+
+    def _send_cors(self) -> None:
+        origin = self.headers.get("Origin", "")
+        if _is_allowed_origin(origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS, HEAD")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization")
+
+    def _send_portal_json(self, status_code: int, payload: Any) -> None:
+        self.send_response(status_code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self._send_cors()
+        self.end_headers()
+        self.wfile.write(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+
+    def _generate_chat_reply(
+        self,
+        msg: str,
+        decision: Dict[str, Any],
+        action: Optional[str] = None,
+        job_data: Optional[Dict[str, Any]] = None,
+        ok: bool = False,
+    ) -> str:
+        """Generates a standardized context-aware response for the QA Dashboard WebChat."""
+        rec_model = decision.get("recommended_model", "gemini-2.5-flash")
+        tier = decision.get("tier", "flash")
+        if action:
+            if ok:
+                job_id = (job_data or {}).get("job_id", "N/A")
+                return (
+                    f"[Synapse QA Agent] 🚀 Đã nhận diện yêu cầu: '{action}'. Đã kích hoạt tiến trình trên Mission Control "
+                    f"(Job ID: {job_id}). Định tuyến model: {rec_model} ({tier}). "
+                    f"Bạn có thể chuyển sang tab '⚡ Mission Control' để xem live stream!"
+                )
+            reason = (job_data or {}).get("message", "Tiến trình bận")
+            return (
+                f"[Synapse QA Agent] ⚠️ Tác vụ '{action}' đang bận hoặc không thể khởi chạy ({reason}). "
+                f"Định tuyến model: {rec_model}."
+            )
+        msg_preview = f" '{msg}'" if msg else ""
+        return (
+            f"[Synapse QA Agent] Chào bạn! Mình là trợ lý kiểm định chất lượng Synapse Hub.\n"
+            f"• Định tuyến tính toán: Mô hình {rec_model} (Tier: {tier}).\n"
+            f"• Tiếp nhận yêu cầu:{msg_preview}\n\n"
+            f"Khung chat này được kết nối trực tiếp với động cơ thực thi của QA Hub. "
+            f"Bạn có thể ra lệnh thực hiện các tác vụ sau:\n"
+            f"  - 'chạy fast gate' hoặc 'chạy verify all' (10 DoD Quality Gates)\n"
+            f"  - 'quét pass ảo' hoặc 'kiểm tra clean pom'\n"
+            f"  - 'chẩn đoán doctor' (kiểm tra môi trường)\n"
+            f"Hoặc click trực tiếp các nút tác vụ trên thanh điều khiển."
+        )
+
+    def do_OPTIONS(self) -> None:
+        self.send_response(204)
+        self._send_cors()
+        self.end_headers()
+
+    def do_HEAD(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self._send_cors()
+        self.end_headers()
+
+    def _send_sse_chat(self, query: Dict[str, List[str]]) -> None:
+        msg = query.get("q", [""])[0]
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Connection", "keep-alive")
+        self._send_cors()
+        self.end_headers()
+        c1 = json.dumps({"type": "thought", "content": "Routing task..."}, ensure_ascii=False)
+        c2 = json.dumps({"type": "answer", "content": f"Ready to execute: {msg}"}, ensure_ascii=False)
+        self.wfile.write(f"data: {c1}\n\n".encode("utf-8"))
+        self.wfile.write(f"data: {c2}\n\n".encode("utf-8"))
+
+    def do_GET(self) -> None:
+        from tools.dashboard.serve_dashboard import collect_hub_telemetry, generate_dashboard_html
+
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+        query = urllib.parse.parse_qs(parsed.query)
+        telemetry = collect_hub_telemetry()
+
+        if path in ("/", "/index.html"):
+            html_body = generate_dashboard_html(telemetry)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self._send_cors()
+            self.end_headers()
+            self.wfile.write(html_body.encode("utf-8"))
+            return
+
+        static_routes = {
+            "/api/status": telemetry,
+            "/api/gates": telemetry.get("quality_gates", []),
+            "/api/skills": telemetry.get("skills_summary", {}),
+            "/api/tools": telemetry.get("tools_summary", {}),
+        }
+        if path in static_routes:
+            self._send_portal_json(200, static_routes[path])
+            return
+        if path == "/api/jobs/latest":
+            offset_val = int(query["offset"][0]) if query.get("offset") and query["offset"][0].isdigit() else 0
+            self._send_portal_json(200, DASHBOARD_JOB_MANAGER.get_latest_job_update(offset=offset_val) or {"status": "IDLE", "lines": []})
+            return
+        if path.startswith("/api/jobs/"):
+            job_id = path.replace("/api/jobs/", "").strip()
+            offset_val = int(query["offset"][0]) if query.get("offset") and query["offset"][0].isdigit() else 0
+            update = DASHBOARD_JOB_MANAGER.get_job_update(job_id, offset=offset_val)
+            self._send_portal_json(200 if update else 404, update or {"error": "Job not found"})
+            return
+        if path == "/api/chat/stream":
+            self._send_sse_chat(query)
+            return
+
+        self.send_response(404)
+        self._send_cors()
+        self.end_headers()
+        self.wfile.write(b"Not Found")
+
+    def do_POST(self) -> None:
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
+
+        if path == "/api/chat":
+            content_length = int(self.headers.get("Content-Length", 0))
+            body = self.rfile.read(content_length).decode("utf-8") if content_length > 0 else "{}"
+            try:
+                data = json.loads(body)
+            except Exception:
+                data = {}
+            msg = data.get("message", "").strip()
+            action = None
+            try:
+                from tools.reasoning.qa_model_router import QAModelRouter
+
+                router = QAModelRouter()
+                decision = router.route_task(msg).to_dict()
+                action = router.extract_intended_qa_action(msg)
+            except (ImportError, Exception) as e:
+                decision = {"recommended_model": "gemini-2.5-flash", "tier": "flash", "error": str(e)}
+
+            job_payload: Dict[str, Any] = {}
+            ok = False
+            j_data: Dict[str, Any] = {}
+            if action:
+                ok, j_status, j_data = DASHBOARD_JOB_MANAGER.start_job(action)
+                job_payload = {"action": action, "job_status": j_status, **j_data}
+
+            reply = self._generate_chat_reply(msg=msg, decision=decision, action=action, job_data=j_data, ok=ok)
+            self._send_portal_json(
+                200,
+                {"status": "SUCCESS", "received_message": msg, "action": action, "job": job_payload, "route_decision": decision, "reply": reply},
+            )
+        elif path.startswith("/api/run/"):
+            cmd_type = path.replace("/api/run/", "").strip()
+            ok, status, payload = DASHBOARD_JOB_MANAGER.start_job(cmd_type)
+            self._send_portal_json(200 if ok else (409 if status == "BUSY" else 400), {"status": status, **payload})
+        else:
+            self.send_response(404)
+            self._send_cors()
+            self.end_headers()
+            self.wfile.write(b"Not Found")
+
+    def log_message(self, format, *args) -> None:
+        pass
+
+
 def main():
     parser = argparse.ArgumentParser(description="Launch Synapse Hub Interactive QA Mission Control Web UI")
     parser.add_argument("target", nargs="?", default=None, help="Target project directory (defaults to CWD or Hub root)")
     parser.add_argument("--target", dest="target_opt", default=None, help="Target project directory")
     parser.add_argument("--host", default="127.0.0.1", help="Host interface to bind (default: 127.0.0.1)")
     parser.add_argument("--port", "-p", type=int, default=8080, help="Initial port to bind (default: 8080)")
+    parser.add_argument("--portal", action="store_true", help="Serve unified Observability Portal UI instead of classic Mission Control")
     parser.add_argument("--no-browser", action="store_true", help="Do not automatically open browser on startup")
     args = parser.parse_args()
+
+    if args.portal:
+        portal_port = 8088 if args.port == 8080 else args.port
+        run_portal_server(host=args.host, port=portal_port, open_browser=not args.no_browser)
+        return
 
     target_path = args.target_opt or args.target
     run_server(host=args.host, port=args.port, open_browser=not args.no_browser, target_dir=target_path)

@@ -33,8 +33,8 @@ class TestToolOverlapGovernance(unittest.TestCase):
     def test_tool_overlap_positive(self):
         """Positive: catalog metadata includes surface_tier/canonical_group/superseded_by, TOOL_INDEX < 12KB, distinct tools have 0 overlaps."""
         meta = infer_tool_risk_and_cli_metadata(
-            os.path.join(REPO_ROOT, "tools", "core", "git_worktree_manager.py"),
-            "git_worktree_manager.py",
+            os.path.join(REPO_ROOT, "tools", "orchestration", "worktree_manager.py"),
+            "worktree_manager.py",
         )
         self.assertIn("surface_tier", meta)
         self.assertIn(meta["surface_tier"], ("core_front_door", "internal_specialist"))

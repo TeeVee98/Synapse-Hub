@@ -16,7 +16,7 @@ tools:
   - tools/report/bug_reporter.py
   - tools/heal/ci_healing_hook.py
   - tools/lint/micro_mutator.py
-  - tools/heal/textgrad_mutation_optimizer.py
+  - tools/heal/ast_assertion_optimizer.py
   - tools/heal/agentless_patcher.py
   - tools/orchestration/qa_instinct_vault.py
   - tools/orchestration/auto_heal_pipeline.py
@@ -65,7 +65,7 @@ tools:
 - `tools/heal/ci_healing_hook.py`: Executes in-place self-healing on CI runners and generates Git PR drafts.
 - `tools/heal/heal_pr_automator.py`: Multi-modal locator confidence scorer and automated Git PR generator.
 - `tools/heal/auto_heal_reflexion.py`: Multi-trial episodic reflection loop (K=3) for resilient self-healing.
-- `tools/heal/textgrad_mutation_optimizer.py`: Backpropagates textual loss from surviving mutants to optimize assertion synthesis.
+- `tools/heal/ast_assertion_optimizer.py`: Backpropagates textual loss from surviving mutants to improve assertion synthesis.
 - `tools/report/pinpoint_failure.py`: Isolates line numbers and exceptions directly from test runner reports.
 
 ## 🛑 Anti-Rationalization & Red Flag Guard (Addy Osmani Pattern)

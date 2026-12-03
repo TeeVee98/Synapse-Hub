@@ -97,12 +97,12 @@ Lazy senior developer plugin for Claude Code and agentic coding workflows.
 ## 10. superpowers (obra/superpowers) — MIT
 
 Discipline and rigor framework created by Jesse Vincent (<https://github.com/obra/superpowers>).
-- **Adopted Patterns:** Subagent Driven Development contracts (`subagent-driven-dev`), ephemeral git worktree isolation (`using-git-worktrees` & `tools/core/git_worktree_manager.py`), verification before completion, and systematic debugging.
+- **Adopted Patterns:** Subagent Driven Development contracts (`subagent-driven-dev`), ephemeral git worktree isolation (`using-git-worktrees` & `tools/orchestration/worktree_manager.py`), verification before completion, and systematic debugging.
 
 ## 11. gstack (garrytan/gstack) — MIT
 
 Virtual C-Suite engineering team created by Garry Tan (<https://github.com/garrytan/gstack>).
-- **Adopted Patterns:** Runaway Stopper sentinel (`runaway-stopper` & `tools/orchestration/runaway_stopper.py`) preventing runaway loops and context window exhaustion, and Chief Security Officer review (`cso-security-audit`).
+- **Adopted Patterns:** Runaway Stopper sentinel (`runaway-stopper` & `tools/core/circuit_breaker.py`) preventing runaway loops and context window exhaustion, and Chief Security Officer review (`cso-security-audit`).
 - **Hub Enforcement:** Enforced 100% Pure Headless browser invariant (rejecting GUI browser launches).
 
 ## 12. ui-ux-pro-max (nextlevelbuilder/ui-ux-pro-max-skill) — MIT

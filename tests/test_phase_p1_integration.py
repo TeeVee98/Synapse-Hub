@@ -20,7 +20,6 @@ TOOLS_DIR = os.path.join(ROOT_DIR, "tools")
 sys.path.insert(0, TOOLS_DIR)
 
 import typed_prompt_signatures
-import dspy_qa_signatures
 from tools.contrib import interview_story
 import auto_heal
 
@@ -29,8 +28,6 @@ def test_typed_prompt_signatures_classes():
     assert hasattr(typed_prompt_signatures, "UserStoryToUniversalIR")
     assert hasattr(typed_prompt_signatures, "UniversalIRToCleanPOM")
     assert hasattr(typed_prompt_signatures, "RCAFailureDiagnosis")
-    # Verify backward compatibility
-    assert hasattr(dspy_qa_signatures, "UserStoryToUniversalIR")
 
 
 def test_dspy_qa_dod_metric_evaluates_clean_pom():
@@ -47,7 +44,7 @@ test('TC-301 Approve Invoice', async ({ page }) => {
 """
         page_class_code = "class InvoicePage {}"
 
-    score = dspy_qa_signatures.qa_dod_metric(None, CleanPred())
+    score = typed_prompt_signatures.qa_dod_metric(None, CleanPred())
     assert score == 1.0
 
 
@@ -61,7 +58,7 @@ test('TC-302 Raw XPath Violation', async ({ page }) => {
 """
         page_class_code = ""
 
-    score = dspy_qa_signatures.qa_dod_metric(None, RawXPathPred())
+    score = typed_prompt_signatures.qa_dod_metric(None, RawXPathPred())
     assert score == 0.0
 
 
@@ -77,7 +74,7 @@ test('TC-303 Swallowed Catch', async ({ page }) => {
 """
         page_class_code = ""
 
-    score = dspy_qa_signatures.qa_dod_metric(None, SwallowedPred())
+    score = typed_prompt_signatures.qa_dod_metric(None, SwallowedPred())
     assert score == 0.0
 
 
@@ -106,14 +103,14 @@ def test_browser_helpers_dfsdt_syntax():
 
 
 def test_dspy_offline_story_compiler():
-    ir = dspy_qa_signatures.OfflineSignatureCompiler.compile_story_to_universal_ir(
+    ir = typed_prompt_signatures.OfflineSignatureCompiler.compile_story_to_universal_ir(
         "As an admin I want to approve invoice so that payment is issued"
     )
     assert ir["version"] == "1.0.0"
     assert "scenarios" in ir
     assert len(ir["scenarios"]) >= 2
 
-    page_code, test_code = dspy_qa_signatures.OfflineSignatureCompiler.compile_universal_ir_to_clean_pom(
+    page_code, test_code = typed_prompt_signatures.OfflineSignatureCompiler.compile_universal_ir_to_clean_pom(
         ir, target_framework="Playwright_TS"
     )
     assert "class" in page_code
@@ -122,7 +119,7 @@ def test_dspy_offline_story_compiler():
 
 
 def test_dspy_offline_rca_diagnosis():
-    diag = dspy_qa_signatures.OfflineSignatureCompiler.diagnose_rca_failure(
+    diag = typed_prompt_signatures.OfflineSignatureCompiler.diagnose_rca_failure(
         "ElementClickInterceptedException: overlay is blocking pointer"
     )
     assert "Root Cause" in diag["root_cause_diagnosis"]

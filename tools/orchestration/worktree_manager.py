@@ -23,11 +23,15 @@ Usage:
 import os
 import sys
 import io
+import json
+import re
+import shutil
 import stat
 import subprocess
 import argparse
 import logging
 import atexit
+import time
 from typing import Dict, List, Optional, Set, Tuple, Any
 
 logger = logging.getLogger("worktree_manager")
@@ -153,8 +157,10 @@ def link_shared_dependencies(source_repo: str, worktree_path: str) -> Dict[str, 
 
 
 class WorktreeManager:
-    def __init__(self, repo_root: str = REPO_ROOT):
+    def __init__(self, repo_root: str = REPO_ROOT, base_dir: Optional[str] = None):
         self.repo_root = repo_root
+        self._subagent_mode = base_dir is not None
+        self.base_dir = base_dir or os.path.join(os.getcwd(), ".synapse", "worktrees")
 
     def list_worktrees(self) -> List[Dict[str, str]]:
         """Returns a list of all active git worktrees."""
@@ -184,6 +190,62 @@ class WorktreeManager:
             worktrees.append(current)
         return worktrees
 
+    def _create_subagent_worktree(
+        self,
+        agent_id: str,
+        branch_name: Optional[str] = None,
+        plan_path: Optional[str] = None,
+        share_dependencies: bool = True,
+    ) -> Dict[str, Any]:
+        """Creates an isolated subagent worktree under self.base_dir and copies optional plan artifact."""
+        os.makedirs(self.base_dir, exist_ok=True)
+        timestamp = int(time.time())
+        clean_agent_id = re.sub(r"[^a-zA-Z0-9_.-]", "-", agent_id)
+        branch = branch_name or f"subagent/{clean_agent_id}-{timestamp}"
+        target_path = os.path.abspath(os.path.join(self.base_dir, f"{clean_agent_id}-{timestamp}"))
+
+        abs_base = os.path.abspath(self.base_dir)
+        source_root = (
+            os.path.dirname(os.path.dirname(abs_base))
+            if os.path.basename(os.path.dirname(abs_base)) == ".synapse"
+            else os.getcwd()
+        )
+
+        code, _, err = run_git(["worktree", "add", "-b", branch, target_path, "HEAD"], cwd=self.repo_root)
+        if code != 0:
+            code, _, err = run_git(["worktree", "add", target_path, "HEAD"], cwd=self.repo_root)
+            if code != 0:
+                return {
+                    "success": False,
+                    "error": err.strip() or "Failed to create worktree",
+                    "path": target_path,
+                }
+
+        linked_deps: Dict[str, Any] = {}
+        if share_dependencies:
+            linked_deps = link_shared_dependencies(source_root, target_path)
+
+        copied_plan_path: Optional[str] = None
+        if plan_path and str(plan_path).strip():
+            raw_plan = str(plan_path).strip()
+            src_plan = raw_plan if os.path.isabs(raw_plan) else os.path.join(source_root, raw_plan)
+            if os.path.isfile(src_plan):
+                rel_dest = os.path.join(".synapse", "plans", os.path.basename(src_plan))
+                dest_plan = os.path.join(target_path, rel_dest)
+                os.makedirs(os.path.dirname(dest_plan), exist_ok=True)
+                shutil.copy2(src_plan, dest_plan)
+                copied_plan_path = rel_dest.replace("\\", "/")
+
+        return {
+            "success": True,
+            "agent_id": agent_id,
+            "worktree_path": target_path,
+            "branch": branch,
+            "created_at": timestamp,
+            "linked_dependencies": linked_deps,
+            "copied_plan_path": copied_plan_path,
+        }
+
     def create_worktree(
         self,
         branch: str,
@@ -191,8 +253,18 @@ class WorktreeManager:
         base: str = "HEAD",
         auto_cleanup: bool = False,
         share_dependencies: bool = True,
-    ) -> Tuple[bool, str]:
-        """Creates a new isolated git worktree for a subagent."""
+        branch_name: Optional[str] = None,
+        plan_path: Optional[str] = None,
+    ) -> Any:
+        """Creates a new isolated git worktree (orchestration tuple API or subagent dict API)."""
+        if self._subagent_mode or plan_path is not None or branch_name is not None:
+            return self._create_subagent_worktree(
+                agent_id=branch,
+                branch_name=branch_name,
+                plan_path=plan_path,
+                share_dependencies=share_dependencies,
+            )
+
         if not target_dir:
             # Default to a sibling scratch directory outside git index
             base_name = f"worktree_{branch.replace('/', '_')}"
@@ -224,6 +296,42 @@ class WorktreeManager:
 
         return True, target_dir
 
+    def _find_branch_for_worktree(self, worktree_path: str) -> Optional[str]:
+        """Resolves short branch name checked out inside worktree_path."""
+        target = os.path.abspath(worktree_path)
+        for wt in self.list_worktrees():
+            if os.path.abspath(wt.get("path", "")) != target:
+                continue
+            branch_ref = wt.get("branch", "")
+            return branch_ref[len("refs/heads/"):] if branch_ref.startswith("refs/heads/") else (branch_ref or None)
+        return None
+
+    def remove_worktree(self, worktree_path: str, delete_branch: bool = True) -> Dict[str, Any]:
+        """Removes an ephemeral subagent worktree, prunes metadata, and deletes subagent branches."""
+        branch_to_delete = self._find_branch_for_worktree(worktree_path) if delete_branch else None
+
+        code, _, err = run_git(["worktree", "remove", "--force", worktree_path], cwd=self.repo_root)
+        success = code == 0
+        run_git(["worktree", "prune"], cwd=self.repo_root)
+
+        if success and delete_branch and branch_to_delete and branch_to_delete.startswith("subagent/"):
+            run_git(["branch", "-D", branch_to_delete], cwd=self.repo_root)
+
+        return {
+            "success": success,
+            "path": worktree_path,
+            "deleted_branch": branch_to_delete if (success and delete_branch) else None,
+            "error": err.strip() if not success else None,
+        }
+
+    def prune_stale(self) -> Dict[str, Any]:
+        """Prunes stale git worktree administrative metadata."""
+        code, out, _ = run_git(["worktree", "prune", "-v"], cwd=self.repo_root)
+        return {
+            "success": code == 0,
+            "output": out.strip(),
+        }
+
     def cleanup_worktree(self, target_dir: str, force: bool = False) -> Tuple[bool, str]:
         """Safely removes an agent worktree and prunes git worktree metadata."""
         requested = os.path.abspath(target_dir)
@@ -253,52 +361,102 @@ class WorktreeManager:
         return True, f"Cleaned up worktree at: {target_dir}"
 
 
+def _emit_worktree_result(res: Dict[str, Any], as_json: bool, success_msg: str, fail_prefix: str) -> None:
+    """Formats worktree CLI action result and exits non-zero on failure."""
+    if as_json:
+        print(json.dumps(res, indent=2))
+        return
+    if res.get("success"):
+        print(success_msg)
+        return
+    print(f"[ERROR] {fail_prefix}: {res.get('error')}", file=sys.stderr)
+    sys.exit(1)
+
+
+def _cli_list(mgr: WorktreeManager, as_json: bool) -> None:
+    wt_list = mgr.list_worktrees()
+    if as_json:
+        print(json.dumps(wt_list, indent=2))
+        return
+    print(f"[WORKTREE HARNESS] Active Git Worktrees: {len(wt_list)}")
+    for idx, wt in enumerate(wt_list, 1):
+        br = wt.get("branch", "detached")
+        print(f"  {idx}. [{br}] {wt.get('path')} (Commit: {wt.get('head', '')[:8]})")
+
+
+def _cli_create(mgr: WorktreeManager, args: argparse.Namespace) -> None:
+    share_deps = not getattr(args, "no_share_deps", False)
+    if getattr(args, "agent_id", None):
+        res = mgr.create_worktree(args.agent_id, plan_path=getattr(args, "plan", None), share_dependencies=share_deps)
+        msg = f"[WORKTREE CREATED] Path: {res.get('worktree_path')} (Branch: {res.get('branch')})"
+        _emit_worktree_result(res, getattr(args, "json", False), msg, "Failed to create worktree")
+        return
+    if not getattr(args, "branch", None):
+        print("Error: --branch or --agent-id is required for create.", file=sys.stderr)
+        sys.exit(1)
+    ok, res = mgr.create_worktree(args.branch, target_dir=args.dir, base=args.base, share_dependencies=share_deps)
+    if not ok:
+        print(f"[FAIL] {res}")
+        sys.exit(1)
+    print(f"[WORKTREE CREATED] Path: {res}")
+
+
+def _dispatch_cli_command(mgr: WorktreeManager, args: argparse.Namespace) -> None:
+    """Dispatches parsed worktree CLI subcommand with shallow control flow."""
+    as_json = getattr(args, "json", False)
+    cmd = args.command or "list"
+    if cmd == "list":
+        _cli_list(mgr, as_json)
+        return
+    if cmd == "create":
+        _cli_create(mgr, args)
+        return
+    if cmd == "remove":
+        res = mgr.remove_worktree(args.path)
+        _emit_worktree_result(res, as_json, f"[WORKTREE REMOVED] {res.get('path')} - Deleted branch: {res.get('deleted_branch')}", "Failed to remove worktree")
+        return
+    if cmd == "prune":
+        res = mgr.prune_stale()
+        print(json.dumps(res, indent=2) if as_json else f"[WORKTREE PRUNED] Output: {res['output'] or 'Zero stale worktrees.'}")
+        return
+    ok, msg = mgr.cleanup_worktree(args.path, force=args.force)
+    if not ok:
+        print(f"[FAIL] {msg}")
+        sys.exit(1)
+    print(f"[WORKTREE CLEANUP] {msg}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Multi-Agent Git Worktree Orchestration Harness")
     subparsers = parser.add_subparsers(dest="command")
 
     p_list = subparsers.add_parser("list", help="List all active git worktrees")
+    p_list.add_argument("--json", action="store_true", help="Output JSON format.")
 
     p_create = subparsers.add_parser("create", help="Create an isolated worktree for subagent")
-    p_create.add_argument("--branch", required=True, help="Branch name for the worktree")
+    p_create.add_argument("--branch", help="Branch name for the worktree")
+    p_create.add_argument("--agent-id", help="Subagent identifier for creation under .synapse/worktrees")
+    p_create.add_argument("--plan", help="Optional plan file to copy into the isolated worktree")
     p_create.add_argument("--dir", help="Target directory (optional, defaults to sibling dir)")
     p_create.add_argument("--base", default="HEAD", help="Base commit/branch (default: HEAD)")
     p_create.add_argument("--no-share-deps", action="store_true", help="Disable symlinking shared dependencies (node_modules/.venv)")
+    p_create.add_argument("--json", action="store_true", help="Output JSON format.")
+
+    p_remove = subparsers.add_parser("remove", help="Force-remove an ephemeral subagent worktree")
+    p_remove.add_argument("--path", required=True, help="Worktree path for removal")
+    p_remove.add_argument("--json", action="store_true", help="Output JSON format.")
+
+    p_prune = subparsers.add_parser("prune", help="Prune stale git worktrees")
+    p_prune.add_argument("--json", action="store_true", help="Output JSON format.")
 
     p_clean = subparsers.add_parser("cleanup", help="Safely remove an agent worktree")
     p_clean.add_argument("--path", required=True, help="Path to worktree directory")
     p_clean.add_argument("--force", action="store_true", help="Force remove worktree")
 
     args = parser.parse_args()
-    mgr = WorktreeManager()
-
-    if not args.command or args.command == "list":
-        wt_list = mgr.list_worktrees()
-        print(f"[WORKTREE HARNESS] Active Git Worktrees: {len(wt_list)}")
-        for idx, wt in enumerate(wt_list, 1):
-            br = wt.get("branch", "detached")
-            print(f"  {idx}. [{br}] {wt.get('path')} (Commit: {wt.get('head', '')[:8]})")
-
-    elif args.command == "create":
-        ok, res = mgr.create_worktree(
-            args.branch,
-            target_dir=args.dir,
-            base=args.base,
-            share_dependencies=not getattr(args, "no_share_deps", False),
-        )
-        if ok:
-            print(f"[WORKTREE CREATED] Path: {res}")
-        else:
-            print(f"[FAIL] {res}")
-            sys.exit(1)
-
-    elif args.command == "cleanup":
-        ok, msg = mgr.cleanup_worktree(args.path, force=args.force)
-        if ok:
-            print(f"[WORKTREE CLEANUP] {msg}")
-        else:
-            print(f"[FAIL] {msg}")
-            sys.exit(1)
+    is_subagent_cli = getattr(args, "agent_id", None) is not None or args.command in ("remove", "prune")
+    mgr = WorktreeManager(base_dir=os.path.join(os.getcwd(), ".synapse", "worktrees") if is_subagent_cli else None)
+    _dispatch_cli_command(mgr, args)
 
 
 if __name__ == "__main__":

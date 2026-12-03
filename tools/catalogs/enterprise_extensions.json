@@ -1,6 +1,6 @@
 {
   "category": "Enterprise Extensions",
-  "total_tools": 16,
+  "total_tools": 17,
   "tools": [
     {
       "file": "tools/contrib/cldr_l10n_verifier.py",
@@ -241,6 +241,24 @@
       "superseded_by": null
     },
     {
+      "file": "tools/contrib/tms_export_core.py",
+      "command": "python tools/contrib/tms_export_core.py",
+      "category": "Enterprise Extensions",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "read_only",
+      "inputs": [
+        "CLI options"
+      ],
+      "outputs": [
+        "Artifacts / Telemetry"
+      ],
+      "description": "Shared Markdown Test Case Parser & Normalizer for TMS Exporters (TestRail / Xray).",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
+    },
+    {
       "file": "tools/contrib/tms_sync_bridge.py",
       "command": "python tools/contrib/tms_sync_bridge.py",
       "category": "Enterprise Extensions",
@@ -282,6 +300,7 @@
         "--target",
         "--host",
         "--port",
+        "--portal",
         "--no-browser"
       ],
       "outputs": [

@@ -21,7 +21,6 @@ from tools.orchestration import typed_prompt_signatures
 from tools.orchestration import goldfish_review
 from tools.orchestration import matrix_sharder
 from tools.orchestration import qa_event_stream
-from tools.orchestration import runaway_stopper
 from tools.orchestration import senior_code_review
 from tools.orchestration import swe_qa_aci
 from tools.orchestration import synapse_doctor
@@ -29,18 +28,13 @@ from tools.orchestration import synapse_observer
 from tools.orchestration import synapse_qa_bench
 from tools.orchestration import tot_exploratory_tester
 
-# Backward compatibility alias
-dspy_qa_signatures = typed_prompt_signatures
-
 __all__ = [
     "autogen_qa_broker",
     "browsergym_eval",
     "typed_prompt_signatures",
-    "dspy_qa_signatures",
     "goldfish_review",
     "matrix_sharder",
     "qa_event_stream",
-    "runaway_stopper",
     "senior_code_review",
     "swe_qa_aci",
     "synapse_doctor",

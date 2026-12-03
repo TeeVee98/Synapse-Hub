@@ -581,16 +581,83 @@ class LocatorRetryCircuitBreaker:
 GLOBAL_LOCATOR_BREAKER = LocatorRetryCircuitBreaker()
 
 
+def _build_runaway_turns(transcript: Optional[str], turns: int, tokens: int) -> List[Dict[str, Any]]:
+    """Builds a normalized turn list from transcript JSON or direct --turns/--tokens flags."""
+    if transcript and os.path.exists(transcript):
+        with open(transcript, "r", encoding="utf-8") as handle:
+            loaded = json.load(handle)
+        return loaded if isinstance(loaded, list) else []
+    if turns > 0 or tokens > 0:
+        if turns == 0 and tokens > 0:
+            return [{"turn_index": 0, "tokens_est": tokens}]
+        turn_count = max(1, turns)
+        per_turn_tokens = tokens // turn_count
+        return [{"turn_index": i, "tokens_est": per_turn_tokens} for i in range(turn_count)]
+    return []
+
+
+def run_runaway_cli(
+    transcript: Optional[str] = None,
+    turns: int = 0,
+    tokens: int = 0,
+    json_output: bool = False,
+) -> int:
+    """Evaluates runaway loops and exits with code 1 when runaway limits trigger."""
+    import argparse
+
+    if transcript is None and turns == 0 and tokens == 0 and not json_output:
+        parser = argparse.ArgumentParser(description="Evaluate agent sessions for runaway token consumption and loops.")
+        parser.add_argument("--transcript", "-t", help="Path to JSON file containing turn list.")
+        parser.add_argument("--turns", type=int, default=0, help="Direct turn count to evaluate.")
+        parser.add_argument("--tokens", type=int, default=0, help="Direct token estimate to evaluate.")
+        parser.add_argument("--json", action="store_true", help="Output results in JSON format.")
+        parsed = parser.parse_args()
+        transcript = parsed.transcript
+        turns = parsed.turns
+        tokens = parsed.tokens
+        json_output = parsed.json
+
+    sentinel = RunawaySentinel()
+    turn_rows = _build_runaway_turns(transcript, turns, tokens)
+    result = sentinel.evaluate_transcript(turn_rows)
+    if json_output:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    else:
+        print(f"[RUNAWAY SENTINEL] Verdict: {result['verdict']}")
+        print(f"  Turns Evaluated: {result['turn_count']}")
+        print(f"  Estimated Tokens: {result['total_tokens_est']:,}")
+        if result["flags"]:
+            print("  Flags Detected:")
+            for flag in result["flags"]:
+                print(f"    - [{flag['severity']}] {flag['type']}: {flag['message']}")
+        else:
+            print("  Status: Clean - zero loops or budget overruns detected.")
+    if result["is_runaway"]:
+        sys.exit(1)
+    return 0
+
+
 def main() -> int:
     import argparse
     import json
 
-    parser = argparse.ArgumentParser(description="Synapse Hub Circuit Breaker Sentinel")
+    parser = argparse.ArgumentParser(description="Synapse Hub Circuit Breaker & Runaway Sentinel")
     parser.add_argument("--status", action="store_true", help="Print structured circuit breaker status")
     parser.add_argument("--reset", action="store_true", help="Reset all circuit breakers")
     parser.add_argument("--record-failure", dest="failure_target", help="Record failure on a target locator/action")
+    parser.add_argument("--transcript", "-t", help="Path to JSON file containing agent turn list")
+    parser.add_argument("--turns", type=int, default=0, help="Direct turn count for runaway evaluation")
+    parser.add_argument("--tokens", type=int, default=0, help="Direct token estimate for runaway evaluation")
     parser.add_argument("--json", action="store_true", help="Output pure JSON")
     args = parser.parse_args()
+
+    if args.transcript or args.turns > 0 or args.tokens > 0:
+        return run_runaway_cli(
+            transcript=args.transcript,
+            turns=args.turns,
+            tokens=args.tokens,
+            json_output=args.json,
+        )
 
     if args.reset:
         GLOBAL_CIRCUIT_BREAKER.reset()

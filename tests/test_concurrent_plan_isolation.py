@@ -257,8 +257,7 @@ class TestConcurrentPlanIsolation(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.temp_dir, "implementation_plan.md")))
 
     def test_worktree_create_copies_plan_links_deps_and_harvester_cleans_ephemeral(self):
-        from types import SimpleNamespace
-        from tools.core.git_worktree_manager import WorktreeManager
+        from tools.orchestration.worktree_manager import WorktreeManager
         from tools.design.plan_harvester import harvest_plan
 
         plans_dir = os.path.join(self.temp_dir, ".synapse", "plans")
@@ -277,9 +276,9 @@ class TestConcurrentPlanIsolation(unittest.TestCase):
         def _fake_wt_git(args, cwd=None):
             if args[:2] == ["worktree", "add"]:
                 os.makedirs(args[4], exist_ok=True)
-            return SimpleNamespace(returncode=0, stdout="", stderr="")
+            return 0, "", ""
 
-        with patch("tools.core.git_worktree_manager.run_git", side_effect=_fake_wt_git), patch(
+        with patch("tools.orchestration.worktree_manager.run_git", side_effect=_fake_wt_git), patch(
             "tools.orchestration.worktree_manager.link_shared_dependencies",
             return_value={"linked": [".venv"], "errors": []},
         ) as mock_link:

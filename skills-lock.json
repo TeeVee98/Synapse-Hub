@@ -17,7 +17,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/10-agent-orchestration/agent-orchestration-multi-agent-optimize/SKILL.md",
       "skillPath": "skills/10-agent-orchestration/agent-orchestration-multi-agent-optimize/SKILL.md",
-      "skillFolderHash": "6834e95a70a3e48b3006c73bae5da93263e52224505cae50d574a75893594962",
+      "skillFolderHash": "df5423ad34ebc2bec00a2b61bd2441560a04e60b629994cce176325e10835f09",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -281,7 +281,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/11-ai-and-prompting/mipro-prompt-compiler/SKILL.md",
       "skillPath": "skills/11-ai-and-prompting/mipro-prompt-compiler/SKILL.md",
-      "skillFolderHash": "9d6d4f0574c7d999d62138126ae03b83e7a054a78e64d29020fdb97a8a722277",
+      "skillFolderHash": "b185316e0051d0d0a4d2ea3117f9d819d17e358c8ec50187f1272028cd3cfc73",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },

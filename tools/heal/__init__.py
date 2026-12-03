@@ -28,8 +28,6 @@ from tools.heal import reversible_sandbox
 from tools.heal import ast_assertion_optimizer
 from tools.heal import visual_som_helper
 
-# Backward compatibility alias
-textgrad_mutation_optimizer = ast_assertion_optimizer
 from tools.core import cache_resolver  # noqa: F401
 
 __all__ = [
@@ -44,6 +42,5 @@ __all__ = [
     "live_visual_healer",
     "lookup_xpath",
     "reversible_sandbox",
-    "textgrad_mutation_optimizer",
     "visual_som_helper"
 ]

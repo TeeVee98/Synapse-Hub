@@ -19,7 +19,7 @@ for _p in (str(ROOT_DIR), str(TOOLS_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from tools.core import git_worktree_manager, sync_skills_manifest
+from tools.core import circuit_breaker, sync_skills_manifest
 from tools.core.models import QualityGateConfig, SynapseConfig
 from tools.core.models.config_model import (
     InferLinterConfig,
@@ -29,7 +29,7 @@ from tools.core.models.config_model import (
     SecurityConfig,
 )
 from tools.design import smart_visual_masker
-from tools.orchestration import runaway_stopper, solo_contracts
+from tools.orchestration import solo_contracts, worktree_manager
 from tools.reasoning import telegraphic_enforcer
 from tools.report import generate_allure_report, sarif_exporter
 
@@ -174,9 +174,8 @@ def test_negative_worktree_sync_allure_and_contracts(tmp_path: Path):
     assert "No SKILL.md files found" in diffs_empty[0]
 
     # WorktreeManager error paths
-    mgr = git_worktree_manager.WorktreeManager(base_dir=str(tmp_path / ".synapse" / "worktrees"))
-    fail_cp = subprocess.CompletedProcess(["git"], 1, stdout="", stderr="fatal: worktree error")
-    with patch.object(git_worktree_manager, "run_git", return_value=fail_cp):
+    mgr = worktree_manager.WorktreeManager(base_dir=str(tmp_path / ".synapse" / "worktrees"))
+    with patch.object(worktree_manager, "run_git", return_value=(1, "", "fatal: worktree error")):
         assert mgr.list_worktrees() == []
         res_create = mgr.create_worktree("agent@1")
         assert res_create["success"] is False
@@ -262,19 +261,18 @@ def test_boundary_sync_manifest_worktree_and_allure(tmp_path: Path):
     plan_src = tmp_path / "my_plan.md"
     plan_src.write_text("# Plan", encoding="utf-8")
     wt_root = tmp_path / ".synapse" / "worktrees"
-    mgr = git_worktree_manager.WorktreeManager(base_dir=str(wt_root))
+    mgr = worktree_manager.WorktreeManager(base_dir=str(wt_root))
 
     def _fake_run_git(args, cwd=None):
         if args[:3] == ["worktree", "list", "--porcelain"]:
-            return subprocess.CompletedProcess(
-                ["git"],
+            return (
                 0,
-                stdout=f"worktree {wt_root / 'agent-1-1'}\nHEAD abc123\nbranch refs/heads/subagent/agent-1\n\n",
-                stderr="",
+                f"worktree {wt_root / 'agent-1-1'}\nHEAD abc123\nbranch refs/heads/subagent/agent-1\n\n",
+                "",
             )
-        return subprocess.CompletedProcess(["git"], 0, stdout="pruned", stderr="")
+        return 0, "pruned", ""
 
-    with patch.object(git_worktree_manager, "run_git", side_effect=_fake_run_git):
+    with patch.object(worktree_manager, "run_git", side_effect=_fake_run_git):
         wts = mgr.list_worktrees()
         assert len(wts) == 1
         created = mgr.create_worktree("agent-1", plan_path=str(plan_src), share_dependencies=False)
@@ -312,18 +310,18 @@ def test_cli_entrypoints_and_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert out_sarif.is_file()
     capsys.readouterr()
 
-    # runaway_stopper.main --turns --tokens --json
-    monkeypatch.setattr(sys, "argv", ["runaway_stopper.py", "--turns", "2", "--tokens", "500", "--json"])
-    runaway_stopper.main()
+    # circuit_breaker.main --turns --tokens --json
+    monkeypatch.setattr(sys, "argv", ["circuit_breaker.py", "--turns", "2", "--tokens", "500", "--json"])
+    circuit_breaker.main()
     out_rs = json.loads(capsys.readouterr().out)
     assert out_rs["is_runaway"] is False
 
-    # runaway_stopper.main --transcript triggering runaway exit 1
+    # circuit_breaker.main --transcript triggering runaway exit 1
     tr_file = tmp_path / "turns.json"
     tr_file.write_text(json.dumps([{"turn_index": i, "tokens_est": 50000} for i in range(5)]), encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", ["runaway_stopper.py", "--transcript", str(tr_file)])
+    monkeypatch.setattr(sys, "argv", ["circuit_breaker.py", "--transcript", str(tr_file)])
     with pytest.raises(SystemExit) as exc_info:
-        runaway_stopper.main()
+        circuit_breaker.main()
     assert exc_info.value.code == 1
 
     # sync_skills_manifest.main --check
@@ -333,18 +331,18 @@ def test_cli_entrypoints_and_flags(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert sync_skills_manifest.main() == 0
     capsys.readouterr()
 
-    # git_worktree_manager.main list & prune --json
+    # worktree_manager.main list & prune --json
     with patch.object(
-        git_worktree_manager,
+        worktree_manager,
         "run_git",
-        return_value=subprocess.CompletedProcess(["git"], 0, stdout="", stderr=""),
+        return_value=(0, "", ""),
     ):
-        monkeypatch.setattr(sys, "argv", ["git_worktree_manager.py", "list", "--json"])
-        git_worktree_manager.main()
+        monkeypatch.setattr(sys, "argv", ["worktree_manager.py", "list", "--json"])
+        worktree_manager.main()
         assert json.loads(capsys.readouterr().out) == []
 
-        monkeypatch.setattr(sys, "argv", ["git_worktree_manager.py", "prune", "--json"])
-        git_worktree_manager.main()
+        monkeypatch.setattr(sys, "argv", ["worktree_manager.py", "prune", "--json"])
+        worktree_manager.main()
         assert json.loads(capsys.readouterr().out)["success"] is True
 
     # smart_visual_masker.main --css / --js-script / --playwright-snippet / default

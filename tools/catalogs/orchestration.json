@@ -1,6 +1,6 @@
 {
   "category": "Orchestration",
-  "total_tools": 14,
+  "total_tools": 13,
   "tools": [
     {
       "file": "tools/orchestration/autogen_qa_broker.py",
@@ -55,24 +55,6 @@
         "Artifacts / Telemetry"
       ],
       "description": "BrowserGym Web Agent Benchmark Harness (BrowserGym / WebArena Pattern)",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "orchestration",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/orchestration/dspy_qa_signatures.py",
-      "command": "python tools/orchestration/dspy_qa_signatures.py",
-      "category": "Orchestration",
-      "owner_role": "orchestrator",
-      "status": "experimental",
-      "risk_level": "read_only",
-      "inputs": [
-        "CLI options"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "Deprecated compatibility shim.",
       "surface_tier": "internal_specialist",
       "canonical_group": "orchestration",
       "superseded_by": null
@@ -160,27 +142,6 @@
         "Artifacts / Telemetry"
       ],
       "description": "Immutable QA Event Stream Engine (OpenHands EventStream Pattern)",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "orchestration",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/orchestration/runaway_stopper.py",
-      "command": "python tools/orchestration/runaway_stopper.py",
-      "category": "Orchestration",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "read_only",
-      "inputs": [
-        "--transcript",
-        "--turns",
-        "--tokens",
-        "--json"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "tools/orchestration/runaway_stopper.py — Agent Runaway & Token Loop Sentinel (Stub / Re-export)",
       "surface_tier": "internal_specialist",
       "canonical_group": "orchestration",
       "superseded_by": null
@@ -334,6 +295,32 @@
         "Artifacts / Telemetry"
       ],
       "description": "Declarative Typed QA Signatures & Instruction Optimization Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
+      "superseded_by": null
+    },
+    {
+      "file": "tools/orchestration/worktree_manager.py",
+      "command": "python tools/orchestration/worktree_manager.py",
+      "category": "Orchestration",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "read_only",
+      "inputs": [
+        "--json",
+        "--branch",
+        "--agent-id",
+        "--plan",
+        "--dir",
+        "--base",
+        "--no-share-deps",
+        "--path",
+        "--force"
+      ],
+      "outputs": [
+        "Artifacts / Telemetry"
+      ],
+      "description": "tools/orchestration/worktree_manager.py — Multi-Agent Git Worktree Orchestration Harness",
       "surface_tier": "internal_specialist",
       "canonical_group": "orchestration",
       "superseded_by": null

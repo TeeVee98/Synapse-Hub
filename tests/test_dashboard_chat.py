@@ -14,7 +14,7 @@ import json
 from io import BytesIO
 from unittest.mock import MagicMock
 
-from tools.dashboard.serve_dashboard import DashboardHTTPHandler
+from tools.contrib.ui_server import DashboardHTTPHandler
 
 
 def create_mock_handler(method="POST", path="/api/chat", body=b""):

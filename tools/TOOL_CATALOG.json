@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0.0",
-  "updated_at": "2026-12-01T15:54:23.582862+00:00",
+  "updated_at": "2026-12-03T01:30:46.424751+00:00",
   "total_tools": 166,
-  "stable_count": 164,
-  "experimental_count": 2,
+  "stable_count": 166,
+  "experimental_count": 0,
   "tools": [
     {
       "file": "tools/api/_openapi_parser.py",
@@ -660,6 +660,9 @@
         "--status",
         "--reset",
         "--record-failure",
+        "--transcript",
+        "--turns",
+        "--tokens",
         "--json"
       ],
       "outputs": [
@@ -773,6 +776,33 @@
       "description": "Environment & Secret Decoupling Engine",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
+    },
+    {
+      "file": "tools/context/content_store.py",
+      "command": "python tools/context/content_store.py",
+      "category": "Context & AST Intelligence",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "read_only",
+      "inputs": [
+        "--db-path",
+        "--file",
+        "--session-id",
+        "--worktree",
+        "--label",
+        "--json",
+        "--scope",
+        "--source",
+        "--limit",
+        "--target"
+      ],
+      "outputs": [
+        "Artifacts / Telemetry"
+      ],
+      "description": "tools/context/content_store.py — Dual-Index SQLite FTS5 Content Store.",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "context_ast_intelligence",
       "superseded_by": null
     },
     {
@@ -1020,24 +1050,6 @@
       "description": "tools/core/distill_skill.py — Dual-Skill Distillation Engine",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/orchestration/dspy_qa_signatures.py",
-      "command": "python tools/orchestration/dspy_qa_signatures.py",
-      "category": "Orchestration",
-      "owner_role": "orchestrator",
-      "status": "experimental",
-      "risk_level": "read_only",
-      "inputs": [
-        "CLI options"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "Deprecated compatibility shim.",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "orchestration",
       "superseded_by": null
     },
     {
@@ -1393,28 +1405,6 @@
       "description": "Enterprise Git Pre-Commit Architecture & Discipline Guard",
       "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates_linters",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/core/git_worktree_manager.py",
-      "command": "python tools/core/git_worktree_manager.py",
-      "category": "Core Orchestration & Platform",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "read_only",
-      "inputs": [
-        "--agent-id",
-        "--plan",
-        "--no-share-deps",
-        "--path",
-        "--json"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "tools/core/git_worktree_manager.py — Ephemeral Git Worktree Manager for Subagents",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
       "superseded_by": null
     },
     {
@@ -2137,6 +2127,24 @@
       "superseded_by": null
     },
     {
+      "file": "tools/context/output_offloader.py",
+      "command": "python tools/context/output_offloader.py",
+      "category": "Context & AST Intelligence",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "read_only",
+      "inputs": [
+        "CLI options"
+      ],
+      "outputs": [
+        "Artifacts / Telemetry"
+      ],
+      "description": "Output Offloader Engine (tools/context/output_offloader.py).",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "context_ast_intelligence",
+      "superseded_by": null
+    },
+    {
       "file": "tools/core/package_release.py",
       "command": "python tools/core/package_release.py",
       "category": "CI/CD & Packaging",
@@ -2464,27 +2472,6 @@
       "description": "tools/core/rules_router.py — Progressive Rules Router & Context Optimizer (Boost B2)",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/orchestration/runaway_stopper.py",
-      "command": "python tools/orchestration/runaway_stopper.py",
-      "category": "Orchestration",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "read_only",
-      "inputs": [
-        "--transcript",
-        "--turns",
-        "--tokens",
-        "--json"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "tools/orchestration/runaway_stopper.py — Agent Runaway & Token Loop Sentinel (Stub / Re-export)",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "orchestration",
       "superseded_by": null
     },
     {
@@ -2934,7 +2921,8 @@
         "--check",
         "--profile",
         "--out",
-        "--json"
+        "--json",
+        "--hook-hosts"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -3004,6 +2992,12 @@
         "--limit",
         "--timeout",
         "--allow-private-net",
+        "--auth-scheme",
+        "--auth-env",
+        "--auth-header",
+        "--severity",
+        "--since",
+        "--newest-first",
         "--json",
         "--ledger",
         "--release-window"
@@ -3095,43 +3089,14 @@
       "status": "stable",
       "risk_level": "read_only",
       "inputs": [
-        "--db-path",
-        "--block",
-        "--data",
-        "--key",
-        "--payload",
-        "--aut-version",
-        "--tags",
-        "--query",
-        "--top-k",
-        "--json",
-        "--scrub-secrets",
-        "--max-age-days"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "Hierarchical QA Test Memory OS (Letta / MemGPT Pattern)",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/heal/textgrad_mutation_optimizer.py",
-      "command": "python tools/heal/textgrad_mutation_optimizer.py",
-      "category": "Failure Autopsy & Healing",
-      "owner_role": "orchestrator",
-      "status": "experimental",
-      "risk_level": "read_only",
-      "inputs": [
         "CLI options"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
-      "description": "Deprecated compatibility shim.",
+      "description": "Hierarchical QA Test Memory OS (Letta / MemGPT Pattern) — Canonical CLI & Facade",
       "surface_tier": "internal_specialist",
-      "canonical_group": "failure_autopsy_healing",
+      "canonical_group": "core_orchestration_platform",
       "superseded_by": null
     },
     {
@@ -3150,6 +3115,24 @@
         "Artifacts / Telemetry"
       ],
       "description": "tools/contrib/tmmi_auditor.py — Enterprise TMMi (Test Maturity Model integration) Assessment Sentinel",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "enterprise_extensions",
+      "superseded_by": null
+    },
+    {
+      "file": "tools/contrib/tms_export_core.py",
+      "command": "python tools/contrib/tms_export_core.py",
+      "category": "Enterprise Extensions",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "read_only",
+      "inputs": [
+        "CLI options"
+      ],
+      "outputs": [
+        "Artifacts / Telemetry"
+      ],
+      "description": "Shared Markdown Test Case Parser & Normalizer for TMS Exporters (TestRail / Xray).",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -3211,7 +3194,10 @@
       "status": "stable",
       "risk_level": "read_only",
       "inputs": [
+        "--db-path",
         "--report",
+        "--context-savings",
+        "--session-id",
         "--json",
         "--record-fix",
         "--bug-id",
@@ -3344,6 +3330,7 @@
         "--target",
         "--host",
         "--port",
+        "--portal",
         "--no-browser"
       ],
       "outputs": [
@@ -3637,6 +3624,32 @@
       "description": "tools/contrib/welcome_page.py — Interactive Visual Landing Page for Synapse Hub",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
+      "superseded_by": null
+    },
+    {
+      "file": "tools/orchestration/worktree_manager.py",
+      "command": "python tools/orchestration/worktree_manager.py",
+      "category": "Orchestration",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "read_only",
+      "inputs": [
+        "--json",
+        "--branch",
+        "--agent-id",
+        "--plan",
+        "--dir",
+        "--base",
+        "--no-share-deps",
+        "--path",
+        "--force"
+      ],
+      "outputs": [
+        "Artifacts / Telemetry"
+      ],
+      "description": "tools/orchestration/worktree_manager.py — Multi-Agent Git Worktree Orchestration Harness",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "orchestration",
       "superseded_by": null
     }
   ]

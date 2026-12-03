@@ -64,7 +64,6 @@ CORE_CLI_SCRIPTS = [
     "tools/core/test_memory_os.py",
     "tools/heal/ast_assertion_optimizer.py",
     "tools/orchestration/typed_prompt_signatures.py",
-    "tools/heal/textgrad_mutation_optimizer.py",
     "tools/contrib/tms_sync_bridge.py",
     "tools/context/trace_data_flow.py",
     "tools/transpiler/traffic_session_converter.py",

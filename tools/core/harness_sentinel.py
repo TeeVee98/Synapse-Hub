@@ -153,13 +153,13 @@ class HarnessSentinel:
     def audit_step3_agentic_loop(self) -> Dict[str, Any]:
         """Step 3: Agentic Loop (Bounded Retries & Token Budget)."""
         circuit_breaker_path = os.path.join(self.repo_root, "tools", "core", "circuit_breaker.py")
-        runaway_stopper_path = os.path.join(self.repo_root, "tools", "orchestration", "runaway_stopper.py")
 
-        passed = os.path.exists(circuit_breaker_path) and os.path.exists(runaway_stopper_path)
+        passed = os.path.exists(circuit_breaker_path)
         details = []
 
         try:
-            from tools.core.circuit_breaker import DEFAULT_THRESHOLDS, GLOBAL_CIRCUIT_BREAKER
+            from tools.core.circuit_breaker import DEFAULT_THRESHOLDS, GLOBAL_CIRCUIT_BREAKER, RunawaySentinel
+            _ = RunawaySentinel
             details.append(f"Token Budget: task={GLOBAL_CIRCUIT_BREAKER.task_token_budget:,}, session={GLOBAL_CIRCUIT_BREAKER.session_token_budget:,}")
             details.append(f"Runaway Thresholds: max_turns={DEFAULT_THRESHOLDS['max_turns']}, max_repeat={DEFAULT_THRESHOLDS['max_repeated_calls']}")
         except Exception as err:
