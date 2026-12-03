@@ -50,6 +50,7 @@ import sqlite3
 import tempfile
 import argparse
 import subprocess
+import http.client
 import urllib.request
 import urllib.error
 from typing import Dict, Any, List, Tuple, Optional
@@ -761,7 +762,7 @@ def _probe_http(target: str) -> Tuple[bool, str]:
         if exc.code < 500:
             return True, f"http {exc.code} (service reachable)"
         return False, f"http {exc.code} server error"
-    except (urllib.error.URLError, OSError) as exc:
+    except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
         return False, f"http probe failed: {exc}"
 
 

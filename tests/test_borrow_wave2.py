@@ -65,13 +65,13 @@ class BorrowWave2GoldenTests(unittest.TestCase):
             self.assertTrue(res["ready"], res)
         finally:
             srv.close()
-        # Closed port must exhaust the deadline (1s) and report not-ready.
-        res_closed = db_sandbox.wait_for_ready("127.0.0.1:59877", strategy="port", timeout_sec=1.0)
+        # Re-probing the closed ephemeral port must exhaust the deadline and report not-ready.
+        res_closed = db_sandbox.wait_for_ready(f"127.0.0.1:{port}", strategy="port", timeout_sec=0.6)
         self.assertFalse(res_closed["ready"])
         self.assertGreaterEqual(res_closed["attempts"], 1)
 
     def test_t3_wait_ready_http_probe(self):
-        """T3: wait-ready http strategy passes when an HTTP service answers non-5xx."""
+        """T3: wait-ready http strategy passes on non-5xx and returns not-ready on 5xx, malformed HTTP, or closed port."""
         import db_sandbox
 
         class OKHandler(BaseHTTPRequestHandler):
@@ -79,6 +79,14 @@ class BorrowWave2GoldenTests(unittest.TestCase):
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write(b"ok")
+
+            def log_message(self, *args):
+                pass
+
+        class Error503Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(503)
+                self.end_headers()
 
             def log_message(self, *args):
                 pass
@@ -93,9 +101,53 @@ class BorrowWave2GoldenTests(unittest.TestCase):
         finally:
             srv.shutdown()
             srv.server_close()
-        # A 5xx-rendering service is NOT ready. 59878 is closed -> URLError -> not ready.
-        res_down = db_sandbox.wait_for_ready("http://127.0.0.1:59878/health", strategy="http", timeout_sec=1.0)
+
+        # Closed port -> URLError -> not ready.
+        res_down = db_sandbox.wait_for_ready(f"http://127.0.0.1:{port}/health", strategy="http", timeout_sec=0.6)
         self.assertFalse(res_down["ready"])
+
+        # A 5xx-rendering service is NOT ready.
+        err_srv = HTTPServer(("127.0.0.1", 0), Error503Handler)
+        err_port = err_srv.server_address[1]
+        err_thread = threading.Thread(target=err_srv.serve_forever, daemon=True)
+        err_thread.start()
+        try:
+            res_503 = db_sandbox.wait_for_ready(f"http://127.0.0.1:{err_port}/health", strategy="http", timeout_sec=0.6)
+            self.assertFalse(res_503["ready"])
+            self.assertIn("503", res_503["error"] or "")
+        finally:
+            err_srv.shutdown()
+            err_srv.server_close()
+
+        # Non-HTTP echo/garbage socket (e.g. BadStatusLine) must degrade to ready=False without raising.
+        echo_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        echo_sock.bind(("127.0.0.1", 0))
+        echo_sock.listen(4)
+        echo_port = echo_sock.getsockname()[1]
+        stop_echo = threading.Event()
+
+        def _echo_once():
+            echo_sock.settimeout(0.2)
+            while not stop_echo.is_set():
+                try:
+                    conn, _ = echo_sock.accept()
+                except OSError:
+                    continue
+                with conn:
+                    data = conn.recv(1024)
+                    if data:
+                        conn.sendall(data)
+
+        echo_thread = threading.Thread(target=_echo_once, daemon=True)
+        echo_thread.start()
+        try:
+            res_bad = db_sandbox.wait_for_ready(f"http://127.0.0.1:{echo_port}/health", strategy="http", timeout_sec=0.6)
+            self.assertFalse(res_bad["ready"])
+            self.assertTrue(res_bad["error"])
+        finally:
+            stop_echo.set()
+            echo_sock.close()
+            echo_thread.join(timeout=1.0)
 
     # ------------------------------------------------------------------
     # T4-T7: api_fuzzer passive/active + severity (OWASP ZAP concepts)
