@@ -5,9 +5,9 @@
 # Author: Thế Vị (@TeeVee98) | MIT License
 
 """
-tools/core/skill_utterances_registry.py — 65-Route Bilingual Utterance Registry
+tools/core/skill_utterances_registry.py — 58-Route Bilingual Utterance Registry
 -------------------------------------------------------------------------------
-Immutable semantic-router style Route specifications covering all 58 indexed skills
+Immutable semantic-router style Route specifications covering all 51 indexed skills
 in skills_index.json plus 7 local .agent/skills workflows (super-plan, solo, review,
 debug, manual, ship, teamwork) with curated English and natural Vietnamese utterances
 and calibrated confidence thresholds.
@@ -32,7 +32,7 @@ class SkillRouteSpec:
 
 
 SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
-    # --- 01-web-automation (11) ---
+    # --- 01-web-automation (8) ---
     SkillRouteSpec(
         skill_id="auth-session-and-cookie-manager",
         domain="01-web-automation",
@@ -49,23 +49,6 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "sửa lỗi rớt phiên đăng nhập và cấp lại token xác thực trình duyệt",
         ),
         confidence_threshold=0.40,
-    ),
-    SkillRouteSpec(
-        skill_id="bats-testing-patterns",
-        domain="01-web-automation",
-        utterances_en=(
-            "write Bats unit tests for bash shell scripts and CLI exit codes",
-            "test shell script stdout stderr flags and CI bash hooks with Bats",
-            "automate bash CLI integration assertions using Bats helper fixtures",
-            "verify posix sh script error handling and arguments in Bats",
-        ),
-        utterances_vi=(
-            "viết kiểm thử Bats cho kịch bản bash shell và công cụ dòng lệnh CLI",
-            "kiểm tra mã thoát và đầu ra của script bash bằng Bats",
-            "tự động test file sh và các tham số dòng lệnh với Bats",
-            "xây dựng bộ test bash script trong pipeline CI dùng Bats",
-        ),
-        confidence_threshold=0.42,
     ),
     SkillRouteSpec(
         skill_id="clean-pom-crafter",
@@ -95,12 +78,14 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "configure E2E browser matrix retry governance and worker isolation",
             "architect scalable cross-browser Playwright and Cypress E2E test suites",
             "structure end-to-end checkout flow automation across Chromium WebKit Firefox",
+            "run Playwright tests against local webapp with managed dev server lifecycle",
         ),
         utterances_vi=(
             "thiết kế kiến trúc kiểm thử E2E đa trình duyệt có sharding và quy tắc retry cho CI",
             "cấu hình bộ kiểm thử end-to-end chạy trên nhiều trình duyệt với cơ chế thử lại",
             "xây dựng kịch bản kiểm thử tự động E2E cho luồng thanh toán và đặt hàng",
             "tổ chức bộ test Playwright Cypress quy mô lớn có phân mảnh song song",
+            "chạy kiểm thử Playwright trên ứng dụng web nội bộ có quản lý vòng đời server",
         ),
         confidence_threshold=0.42,
     ),
@@ -186,23 +171,6 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "dò tìm và xác minh bộ chọn selector thực tế trên trang web đang chạy",
             "kiểm chứng locator getByRole trên giao diện web trực tiếp dưới 200ms",
             "khảo sát cấu trúc phần tử DOM thật bằng Playwright headless",
-        ),
-        confidence_threshold=0.42,
-    ),
-    SkillRouteSpec(
-        skill_id="playwright-webapp-testing",
-        domain="01-web-automation",
-        utterances_en=(
-            "run Playwright tests against local webapp with managed dev server lifecycle",
-            "verify local frontend web application using Playwright smart waits",
-            "start local server and execute headless Playwright UI verification checks",
-            "test local web app routes forms and hydration with Playwright",
-        ),
-        utterances_vi=(
-            "chạy kiểm thử Playwright trên ứng dụng web nội bộ có quản lý vòng đời server",
-            "khởi chạy server local và kiểm tra giao diện web bằng Playwright với smart wait",
-            "kiểm thử ứng dụng web cục bộ bằng Playwright không dùng sleep tĩnh",
-            "xác minh các trang và biểu mẫu trên localhost bằng Playwright",
         ),
         confidence_threshold=0.42,
     ),
@@ -497,7 +465,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         confidence_threshold=0.38,
     ),
-    # --- 06-healing-and-resilience (8) ---
+    # --- 06-healing-and-resilience (6) ---
     SkillRouteSpec(
         skill_id="failure-autopsy-and-healing",
         domain="06-healing-and-resilience",
@@ -506,12 +474,15 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "perform failure autopsy distinguishing product bugs from stale UI locators",
             "analyze CI failure artifacts logs and screenshots to pinpoint root cause",
             "inspect JUnit XML failure reports and apply 3-phase agentless patch repairs",
+            "heal broken UI locators using semantic AOM diffing with Role Label and TestId hierarchy",
         ),
         utterances_vi=(
             "khám nghiệm lỗi kiểm thử từ JUnit XML ảnh chụp màn hình và phân loại nguyên nhân",
             "phân tích log lỗi CI phân biệt lỗi sản phẩm thật với lỗi hỏng bộ chọn giao diện",
             "truy vết báo cáo thất bại tự động từ XML và vá lỗi 3 pha ít tốn token",
             "tổng hợp và chẩn đoán nguyên nhân các ca kiểm thử bị fail trên pipeline",
+            "tự sửa bộ chọn locator bị hỏng bằng so sánh ngữ nghĩa AOM ưu tiên Role Label TestId",
+            "sửa locator nút bị hỏng trong Page Class sau khi đổi giao diện",
         ),
         confidence_threshold=0.40,
     ),
@@ -530,23 +501,6 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "điều tra nguyên nhân kịch bản kiểm thử chạy không ổn định lúc được lúc không",
             "loại bỏ chờ tĩnh ngủ tĩnh gây test hay bị fail ngẫu nhiên trên CI",
             "quản lý danh sách cách ly các ca kiểm thử chập chờn và theo dõi độ ổn định",
-        ),
-        confidence_threshold=0.38,
-    ),
-    SkillRouteSpec(
-        skill_id="self-healing-locator",
-        domain="06-healing-and-resilience",
-        utterances_en=(
-            "heal broken UI locators using semantic AOM diffing with Role Label and TestId hierarchy",
-            "repair Playwright or Selenium element not found selector errors automatically",
-            "upgrade fragile CSS XPath selectors to resilient getByRole and data-testid locators",
-            "auto-heal broken button locator after frontend DOM attribute changes",
-        ),
-        utterances_vi=(
-            "tự sửa bộ chọn locator bị hỏng bằng so sánh ngữ nghĩa AOM ưu tiên Role Label TestId",
-            "khắc phục lỗi không tìm thấy nút hoặc phần tử trên giao diện sau khi đổi DOM",
-            "thay thế CSS XPath dễ gãy sang bộ chọn bền vững theo ngữ nghĩa vai trò",
-            "tự phục hồi selector bị lỗi trong kịch bản Playwright và Selenium",
         ),
         confidence_threshold=0.38,
     ),
@@ -687,24 +641,7 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         confidence_threshold=0.40,
     ),
-    # --- 08-code-quality (6) ---
-    SkillRouteSpec(
-        skill_id="code-refactoring-refactor-clean",
-        domain="08-code-quality",
-        utterances_en=(
-            "refactor legacy technical debt and deeply nested functions using SOLID clean code",
-            "simplify complex control flow extract clean helpers and remove duplicate logic",
-            "clean up bloated modules preserving behavior under existing test coverage",
-            "apply SOLID design principles to decompose god functions into cohesive units",
-        ),
-        utterances_vi=(
-            "tái cấu trúc mã nguồn loại bỏ nợ kỹ thuật và làm phẳng hàm lồng nhau sâu theo chuẩn SOLID",
-            "đơn giản hóa luồng điều khiển tách hàm gọn gàng và xóa mã trùng lặp",
-            "dọn dẹp module phình to mà vẫn giữ nguyên hành vi theo bộ test hiện có",
-            "áp dụng nguyên lý Clean Code tách nhỏ hàm phức tạp cho dễ bảo trì",
-        ),
-        confidence_threshold=0.42,
-    ),
+    # --- 08-code-quality (4) ---
     SkillRouteSpec(
         skill_id="graphify-impact-analyzer",
         domain="08-code-quality",
@@ -747,12 +684,14 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
             "audit entire codebase architecture invariants lint health and dead code debt",
             "perform full hub diagnostic inspection covering quality gates and maintainability",
             "scan repository for structural smells performance bottlenecks and rule drift",
+            "harvest shortcut annotations TODO FIXME comments into tracked technical debt ledger",
         ),
         utterances_vi=(
             "kiểm toán chất lượng toàn bộ kho mã nguồn tìm lỗi điểm nghẽn phình mã và vi phạm chuẩn",
             "rà soát tổng thể kiến trúc dự án kiểm tra bất biến linter và mã chết",
             "đánh giá sức khỏe mã nguồn và mức độ tuân thủ quy chuẩn kỹ thuật toàn repo",
             "quét toàn diện repo để phát hiện nợ kỹ thuật và điểm yếu bảo trì",
+            "thu thập các chú thích shortcut và nợ kỹ thuật trong mã nguồn vào sổ theo dõi",
         ),
         confidence_threshold=0.42,
     ),
@@ -773,75 +712,24 @@ SKILL_ROUTE_SPECS: Tuple[SkillRouteSpec, ...] = (
         ),
         confidence_threshold=0.42,
     ),
+    # --- 09-ci-and-devops (1) ---
     SkillRouteSpec(
-        skill_id="technical-debt-harvester",
-        domain="08-code-quality",
-        utterances_en=(
-            "harvest shortcut annotations TODO FIXME comments into tracked technical debt ledger",
-            "scan repository for shortcut upgrade markers and build debt triage backlog",
-            "collect technical debt tags across modules for engineering prioritization",
-            "audit inline shortcut annotations and export debt register",
-        ),
-        utterances_vi=(
-            "thu thập các chú thích shortcut và nợ kỹ thuật trong mã nguồn vào sổ theo dõi",
-            "quét toàn bộ dự án tìm các đánh dấu giải pháp tạm để lập danh mục xử lý nợ kỹ thuật",
-            "tổng hợp thẻ nợ kỹ thuật theo từng module phục vụ ưu tiên bảo trì",
-            "rà soát các ghi chú nâng cấp trong mã nguồn và xuất báo cáo nợ kỹ thuật",
-        ),
-        confidence_threshold=0.42,
-    ),
-    # --- 09-ci-and-devops (3) ---
-    SkillRouteSpec(
-        skill_id="github-actions-templates",
+        skill_id="ci-cd-pipeline-templates",
         domain="09-ci-and-devops",
         utterances_en=(
             "create production GitHub Actions YAML workflows for automated test suites and CI CD",
-            "configure GitHub Actions matrix sharding caching and artifact upload for Playwright Pytest",
-            "build GitHub Actions pull request quality gate workflow pipeline",
-            "set up automated CI verification jobs in .github/workflows YAML",
-        ),
-        utterances_vi=(
-            "tạo quy trình GitHub Actions YAML cho bộ kiểm thử tự động và CI CD",
-            "cấu hình ma trận chạy song song bộ nhớ đệm và lưu báo cáo trên GitHub Actions",
-            "xây dựng pipeline cổng kiểm định chất lượng pull request trên GitHub",
-            "thiết lập job kiểm thử tự động Playwright và Pytest trong .github/workflows",
-        ),
-        confidence_threshold=0.40,
-    ),
-    SkillRouteSpec(
-        skill_id="gitlab-ci-templates",
-        domain="09-ci-and-devops",
-        utterances_en=(
             "create GitLab CI CD .gitlab-ci.yml pipeline blueprints for Playwright Katalon and Pytest",
-            "configure GitLab Runner parallel matrix sharding artifacts and JUnit reports",
-            "set up GitLab CI merge request test stages and docker runner caching",
-            "author multi-stage GitLab CI automation pipelines for QA suites",
-        ),
-        utterances_vi=(
-            "tạo bản thiết kế pipeline GitLab CI CD trong .gitlab-ci.yml cho Playwright Katalon Pytest",
-            "cấu hình GitLab Runner chạy phân mảnh song song và xuất báo cáo JUnit",
-            "thiết lập các giai đoạn kiểm thử tự động cho merge request trên GitLab CI",
-            "xây dựng pipeline kiểm thử nhiều tầng chạy trên Docker của GitLab",
-        ),
-        confidence_threshold=0.40,
-    ),
-    SkillRouteSpec(
-        skill_id="jenkins-pipeline-templates",
-        domain="09-ci-and-devops",
-        utterances_en=(
             "create Jenkins Declarative Pipeline Jenkinsfile for parallel test stages and Katalon KRE",
-            "configure Jenkins post-build JUnit Allure archival and agent label execution",
-            "author Groovy Jenkinsfile orchestrating parallel QA automation stages",
-            "set up Jenkins CI pipeline triggering headless tests with timeout and cleanup",
+            "configure GitHub Actions matrix sharding artifact upload retention and quality gates",
         ),
         utterances_vi=(
+            "tạo workflow GitHub Actions chạy ma trận shard Playwright và tải lên artifact báo cáo",
+            "tạo quy trình GitHub Actions YAML cho bộ kiểm thử tự động và CI CD",
+            "tạo bản thiết kế pipeline GitLab CI CD trong .gitlab-ci.yml cho Playwright Katalon Pytest",
             "tạo Jenkins Declarative Pipeline Jenkinsfile cho các giai đoạn kiểm thử song song và Katalon KRE",
-            "viết Jenkinsfile chạy Katalon song song rồi dọn sạch workspace sau build",
-            "cấu hình Jenkins lưu báo cáo JUnit Allure và chạy trên các node agent",
-            "viết Jenkinsfile bằng Groovy điều phối các tầng kiểm thử tự động",
-            "thiết lập pipeline Jenkins chạy test tự động có giới hạn thời gian và dọn dẹp",
+            "cấu hình pipeline CI CD chạy phân mảnh song song lưu báo cáo JUnit và dọn workspace",
         ),
-        confidence_threshold=0.40,
+        confidence_threshold=0.38,
     ),
     # --- 10-agent-orchestration (5) ---
     SkillRouteSpec(

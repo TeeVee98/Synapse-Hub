@@ -28,8 +28,8 @@ policies:
 - Do NOT inject brittle positional XPaths as healed locators.
 - Do NOT mask underlying application bugs as locator failures.
 - **Sibling Skill Boundaries:**
-  - `failure-autopsy-and-healing` owns full failure diagnosis, triage, AND the integrated Agentless 3-phase patch workflow (`localization -> candidate synthesis -> minimal diff validation`).
-  - `self-healing-locator` owns interactive live AOM subtree diffing when repairing changed UI selectors.
+  - `failure-autopsy-and-healing` is the single canonical owner of full failure diagnosis, triage, the Agentless 3-phase patch workflow (`localization -> candidate synthesis -> minimal diff validation`), AND compact semantic AOM subtree diffing (`<= 500` tokens) when repairing changed UI selectors.
+  - `clean-pom-crafter`: owns the canonical 6-Tier Locator Hierarchy (`Role > Label > TestId > Form > Text > Scoped CSS/XPath`).
 
 ---
 
@@ -103,7 +103,14 @@ flowchart LR
   ```bash
   python3 tools/heal/agentless_patcher.py heal-failure --error-log reports/failed_run.log --repo-map reports/repo_map.txt --max-candidates 3
   ```
-- **Semantic AOM Diffing:** When failure is attributed to locator drift, coordinate with [`self-healing-locator`](../self-healing-locator/SKILL.md) using the 6-tier hierarchy (`getByRole` -> `getByLabel` -> `getByTestId` -> semantic CSS) and live browser verification.
+- **Semantic AOM Diffing & Visual Healing (`<= 500` tokens):** When failure is attributed to locator drift, extract a bounded AOM subtree around the active container (`.p-dialog, .modal-content, form` or `document.body`) returning `{tag, role, name, label, testId}` attributes — never dump raw full-page HTML (`>50k` tokens). Rank candidates using the 6-tier hierarchy (`Role > Label > TestId > Form > Text > Scoped CSS/XPath`) inside `tools/heal/heuristic_locator_matcher.py` and verify `count() === 1` + original action postcondition (see [AOM diff sample](examples/aom_diff_sample.json)). For DOM-less controls, capture marked screenshots via `tools/heal/visual_som_helper.py` and verify in-page via `tools/heal/live_visual_healer.py`.
+  <!-- classification: illustrative -->
+  ```bash
+  # Offline heuristic locator matching & visual SoM verification
+  python3 tools/heal/heuristic_locator_matcher.py --help
+  python3 tools/heal/visual_som_helper.py --help
+  python3 tools/heal/live_visual_healer.py --help
+  ```
 
 ---
 

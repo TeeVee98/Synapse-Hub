@@ -345,10 +345,10 @@ class TestJMeterDeepUpgrades(unittest.TestCase):
         self.assertIn("jmeter", perf_skill["stack_triggers"])
 
         gha_tmpl = os.path.join(
-            _REPO_ROOT, "skills", "09-ci-and-devops", "github-actions-templates", "examples", "jmeter_perf_pipeline.yml"
+            _REPO_ROOT, "skills", "09-ci-and-devops", "ci-cd-pipeline-templates", "examples", "jmeter_perf_pipeline.yml"
         )
         gl_tmpl = os.path.join(
-            _REPO_ROOT, "skills", "09-ci-and-devops", "gitlab-ci-templates", "examples", "jmeter_gitlab_ci.yml"
+            _REPO_ROOT, "skills", "09-ci-and-devops", "ci-cd-pipeline-templates", "examples", "jmeter_gitlab_ci.yml"
         )
         self.assertTrue(os.path.isfile(gha_tmpl))
         self.assertTrue(os.path.isfile(gl_tmpl))

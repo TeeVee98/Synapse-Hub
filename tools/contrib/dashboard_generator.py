@@ -1860,16 +1860,14 @@ SKILL_DESCRIPTIONS_VI: Dict[str, str] = {
     "architecture-decision-records": "Ghi nhận, chuẩn hóa và duy trì các bản ghi quyết định kiến trúc kỹ thuật (ADR).",
     "auth-session-and-cookie-manager": "Quản lý phiên đăng nhập trình duyệt, storageState, JWT token và trạng thái đa vai trò.",
     "backend-load-and-stress-patterns": "Điều phối kịch bản kiểm thử tải, kiểm thử áp lực và sức bền SLA với k6 và Locust.",
-    "bats-testing-patterns": "Kiểm thử tự động cho bash/sh script, công cụ dòng lệnh CLI và pipeline CI/CD với Bats.",
     "clean-pom-crafter": "Thiết kế và tái cấu trúc Page Class chuẩn Clean POM (Flat Architecture), tách biệt hoàn toàn locator.",
-    "code-refactoring-refactor-clean": "Xóa bỏ nợ kỹ thuật và tái cấu trúc code theo nguyên lý SOLID và Clean Code.",
     "consumer-driven-contract-testing": "Xác thực Contract Testing (Pact / CDC) và OpenAPI hai chiều, ngăn ngừa phá vỡ schema giữa các microservices.",
     "db-state-verifier-and-seeder": "Khởi tạo fixture dữ liệu cô lập và kiểm chứng các biến đổi dữ liệu trên SQL/NoSQL.",
-    "e2e-testing-patterns": "Thiết kế kiến trúc kiểm thử E2E đa trình duyệt, phân mảnh song song và cơ chế retry thông minh.",
-    "failure-autopsy-and-healing": "Khám nghiệm lỗi test từ JUnit XML/ảnh chụp và tự phục hồi locator Page Class bị hỏng.",
+    "e2e-testing-patterns": "Thiết kế kiến trúc kiểm thử E2E đa trình duyệt, quản lý vòng đời server local, phân mảnh song song và cơ chế retry thông minh.",
+    "failure-autopsy-and-healing": "Khám nghiệm lỗi test từ JUnit XML/ảnh chụp và tự phục hồi locator Page Class bằng so sánh ngữ nghĩa AOM.",
     "file-and-report-validator": "Kiểm tra tính toàn vẹn cấu trúc và dữ liệu bảng của file tải về/tải lên (Excel, CSV, PDF).",
     "flaky-test-sentinel-and-quarantine": "Phát hiện kiểm thử chập chờn (flaky), tính điểm biến động và quản lý vòng đời cách ly test.",
-    "github-actions-templates": "Tạo workflow GitHub Actions chuẩn doanh nghiệp cho bộ test tự động và CI/CD pipeline.",
+    "ci-cd-pipeline-templates": "Tạo workflow GitHub Actions, GitLab CI và Jenkins Declarative Pipeline chuẩn doanh nghiệp cho bộ test tự động.",
     "graphify-impact-analyzer": "Phân tích phạm vi ảnh hưởng của thay đổi code và khoanh vùng các test case liên quan qua AST.",
     "katalon-cli-runner": "Thực thi runner kiểm thử Katalon và Gradle ở chế độ headless kèm tự động dọn dẹp driver.",
     "concurrency-and-payment-interop-qa": "Kiểm thử idempotency key, chống webhook replay, tranh chấp đồng thời và giao thức thanh toán ISO 8583.",
@@ -1877,11 +1875,9 @@ SKILL_DESCRIPTIONS_VI: Dict[str, str] = {
     "lean-code-ladder": "Áp dụng thang 7 bậc tái sử dụng code: giải pháp tối thiểu hoàn chỉnh, tránh over-engineering.",
     "persistent-planning-files": "Lưu trữ kế hoạch công việc và tiến độ ra 3 file markdown để bảo toàn trạng thái qua các phiên.",
     "playwright-live-interaction": "Thăm dò DOM/AOM trực tiếp và kiểm chứng selector dưới 200ms bằng headless Playwright.",
-    "playwright-webapp-testing": "Chạy test Playwright cho webapp nội bộ với quản lý vòng đời server và smart waits tự động.",
     "rbt-manual-testing": "Kiểm thử dựa trên rủi ro (AI-RBT) 6 giai đoạn, phân tích câu hỏi mập mờ, ma trận 15 trường và xuất Excel.",
     "security-dast-sentinel": "Kiểm tra bảo mật động: OWASP Top 10, tiêu đề an ninh, IDOR và chống rò rỉ token nhạy cảm.",
     "skillspector-security-guard": "Kiểm toán kỹ năng AI và cấu hình MCP theo 71 vector lỗ hổng lấy cảm hứng từ NVIDIA SkillSpector.",
-    "self-healing-locator": "Tự phục hồi locator bằng so sánh ngữ nghĩa AOM theo phân cấp Role, Label và TestId.",
     "synthetic-test-data-generator": "Tạo dữ liệu kiểm thử giả định chuẩn biên, đảm bảo tính duy nhất và không gây trùng lặp DB.",
     "systematic-debugging": "Điều tra nguyên nhân gốc rễ qua 4 pha kỷ luật trước khi đề xuất bất kỳ bản vá nào cho lỗi.",
     "test-driven-development": "Thực thi chu trình RED-GREEN-REFACTOR: không viết code khi chưa có bài test thất bại được chứng thực.",
@@ -1893,8 +1889,7 @@ SKILL_DESCRIPTIONS_VI: Dict[str, str] = {
     "gherkin-to-suite": "Biên dịch file Gherkin .feature thành ma trận test, Universal IR và báo cáo lỗ hổng độ phủ (0 token).",
     "meta-prompt-crafter": "Kỹ sư meta-prompt chuyển hóa yêu cầu thô sơ thành prompt chuẩn mực cho ChatGPT, Claude, Gemini.",
     "senior-code-review": "Đánh giá mã nguồn theo 6 trụ cột (lỗi logic, bảo mật, đồng thời, độ phủ test, hiệu năng và rác).",
-    "repo-quality-audit": "Kiểm toán chất lượng toàn diện kho mã nguồn: bắt lỗi, bảo mật, điểm nghẽn và mã thừa thải.",
-    "technical-debt-harvester": "Gom toàn bộ chú thích shortcut: trong code thành sổ cái theo dõi nợ kỹ thuật doanh nghiệp.",
+    "repo-quality-audit": "Kiểm toán chất lượng toàn diện kho mã nguồn: bắt lỗi, bảo mật, nợ kỹ thuật shortcut: và mã thừa thải.",
     "qa-aci-interface": "Giao diện Agent-Computer Interface an toàn giúp kiểm tra code 40-50 dòng, sửa phẫu thuật và nén test.",
     "qa-memory-os": "Hệ điều hành bộ nhớ 3 tầng cho kiểm thử: Bộ nhớ lõi, Nhật ký bước chạy và Kho ngữ nghĩa lâu dài.",
     "event-stream-qa-orchestrator": "Điều phối EventStream bất biến ghi nhận dòng thời gian thao tác với chuỗi hash SHA-256 có thể rollback.",
@@ -2239,7 +2234,7 @@ def _render_hub_content(
         </div>
         {timeline_section_html}
 
-        <!-- 57 Specialized Skills Catalog -->
+        <!-- 51 Specialized Skills Catalog -->
         <div class="section-header">
             <h2 data-i18n="sec_skills_title">{t['sec_skills_title']}</h2>
             <span class="section-badge" data-i18n="sec_skills_badge">{t['sec_skills_badge']}</span>
@@ -2289,7 +2284,7 @@ def generate_hub_html(
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     total_skills = manifest.get("totalSkills", len(manifest.get("skills", [])))
     if total_skills == 0:
-        total_skills = 57
+        total_skills = 51
     skills = manifest.get("skills", [])
 
     gates = _get_hub_gates()

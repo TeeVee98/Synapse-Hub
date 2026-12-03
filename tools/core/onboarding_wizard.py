@@ -59,7 +59,7 @@ ROLES = {
         "title_en": "🎓 Junior Automation Engineer (Playwright / Pytest)",
         "desc_vi": "Khởi tạo dự án test Clean POM trong 5s, tự bắt test giả và tự động sửa sleep tĩnh.",
         "desc_en": "Bootstrap Clean POM projects in 5s, catch fake-passes, and auto-fix hard static sleeps.",
-        "skills": ["clean-pom-crafter", "e2e-testing-patterns", "playwright-webapp-testing"],
+        "skills": ["clean-pom-crafter", "e2e-testing-patterns", "playwright-live-interaction"],
         "recommended_commands": [
             {"cmd": "agent-qa new my-tests --template playwright --profile starter", "desc_vi": "Tạo dự án kiểm thử Playwright mẫu siêu tốc", "desc_en": "Scaffold starter Playwright test project in seconds"},
             {"cmd": "agent-qa lint", "desc_vi": "Quét bắt lỗi test pass ảo / sleep cứng ngay lập tức", "desc_en": "Scan AST catching fake-passes and hard sleeps"},
@@ -71,7 +71,7 @@ ROLES = {
         "title_en": "⚡ Senior SDET / Performance & Resilience",
         "desc_vi": "Chạy Micro-Mutation testing, tự phục hồi locator, kiểm thử Core Web Vitals và phát hiện flaky test.",
         "desc_en": "Run micro-mutation tests, auto-heal broken locators, audit Core Web Vitals, and quarantine flaky tests.",
-        "skills": ["failure-autopsy-and-healing", "flaky-test-sentinel-and-quarantine", "self-healing-locator", "backend-load-and-stress-patterns"],
+        "skills": ["failure-autopsy-and-healing", "flaky-test-sentinel-and-quarantine", "backend-load-and-stress-patterns"],
         "recommended_commands": [
             {"cmd": "agent-qa mutate tests/", "desc_vi": "Bơm đột biến kiểm tra độ nhạy của assertions (Kill rate >= 80%)", "desc_en": "Inject AST mutants to verify assertion sensitivity (Kill rate >= 80%)"},
             {"cmd": "agent-qa heal reports/junit.xml", "desc_vi": "Tự chẩn đoán và sửa locator gãy từ báo cáo JUnit XML", "desc_en": "Diagnose and auto-heal broken locators from JUnit XML"},
@@ -81,11 +81,11 @@ ROLES = {
     "architect": {
         "title_vi": "🏛️ AI QA Architect & Tech Lead",
         "title_en": "🏛️ AI QA Architect & Tech Lead",
-        "desc_vi": "Điều phối Swarm 9 subagents FSM, gác 10 cổng chất lượng DoD, nén log 95% và đồng bộ hóa quy tắc AI.",
-        "desc_en": "Orchestrate 9-agent FSM Swarm, enforce 10 Quality Gates DoD, compress 95% logs, and sync AI rules.",
+        "desc_vi": "Điều phối Swarm 9 subagents FSM, gác 11 cổng chất lượng DoD, nén log 95% và đồng bộ hóa quy tắc AI.",
+        "desc_en": "Orchestrate 9-agent FSM Swarm, enforce 11 Quality Gates DoD, compress 95% logs, and sync AI rules.",
         "skills": ["actor-qa-swarm", "verification-before-completion", "repo-quality-audit", "token-and-context-optimizer"],
         "recommended_commands": [
-            {"cmd": "python tools/core/verify_all.py --mode hub", "desc_vi": "Chạy kiểm định toàn diện 10 cổng chất lượng DoD", "desc_en": "Run full 10 Quality Gates DoD verification"},
+            {"cmd": "python tools/core/verify_all.py --mode hub", "desc_vi": "Chạy kiểm định toàn diện 11 cổng chất lượng DoD", "desc_en": "Run full 11 Quality Gates DoD verification"},
             {"cmd": "agent-qa distill build.log", "desc_vi": "Nén 95% log CI dài hàng nghìn dòng thành stacktrace gốc", "desc_en": "Compress CI logs by 95% down to root causes"},
             {"cmd": "python tools/core/sync_agent_rules.py", "desc_vi": "Đồng bộ hóa quy tắc sang Cursor, Claude, Antigravity, Copilot", "desc_en": "Sync core rules across Cursor, Claude, Antigravity, Copilot"}
         ]

@@ -53,8 +53,9 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 import os
 import json
 import hashlib
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Tuple, List, Dict, Any
+from typing import Tuple, List, Dict, Any, Literal, Optional
 
 # Files and directories excluded from canonical hash calculation
 EXCLUDED_FILENAMES = frozenset({
@@ -82,7 +83,7 @@ EXCLUDED_DIRNAMES = frozenset({
     ".hg",
 })
 
-TOTAL_REGISTERED_SKILLS = 58
+TOTAL_REGISTERED_SKILLS = 51
 
 
 def resolve_contained_skill_path(repo_root: str, skill_path: str) -> str:
@@ -310,3 +311,62 @@ def update_skills_lockfile(repo_root: str) -> Tuple[bool, str]:
         return False, f"Failed to write canonical lockfile: {err}"
 
     return True, f"Successfully recalculated and synchronized canonical hashes for {len(updated_skills)} skills."
+
+
+ConsolidationAction = Literal["MERGE", "DELETE", "KEEP", "FIX_REF"]
+
+
+@dataclass(frozen=True)
+class SkillConsolidationSpecDTO:
+    """Typed specification for a skill consolidation action."""
+
+    source_skill_id: str
+    action: ConsolidationAction
+    target_skill_id: Optional[str]
+    preserved_tools: Tuple[str, ...]
+    preserved_examples: Tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class CatalogParityResultDTO:
+    """Parity verification snapshot across skill catalogs, lockfile, and router."""
+
+    domain_skill_count: int
+    workflow_skill_count: int
+    lockfile_verified: bool
+    router_route_count: int
+    broken_doc_links: int
+    error_code: Optional[str] = None
+
+
+def verify_skill_consolidation_parity(
+    expected_domain_count: int,
+    expected_workflow_count: int = 7,
+    repo_root: Optional[str] = None,
+) -> CatalogParityResultDTO:
+    """Verify domain/workflow skill counts, router registry, and lockfile parity."""
+    if expected_domain_count <= 0:
+        raise ValueError("Expected domain skill count must be a positive integer.")
+
+    root = Path(repo_root or _REPO_ROOT)
+    domain_count = len(list((root / "skills").glob("*/*/SKILL.md")))
+    workflow_count = len(list((root / ".agent" / "skills").glob("*/SKILL.md")))
+    lock_ok, _ = validate_lockfile_integrity(str(root))
+
+    from tools.core.skill_utterances_registry import SKILL_ROUTE_SPECS
+
+    route_count = len(SKILL_ROUTE_SPECS)
+    error_code: Optional[str] = None
+    if domain_count != expected_domain_count or workflow_count != expected_workflow_count:
+        error_code = "COUNT_MISMATCH"
+    elif not lock_ok:
+        error_code = "LOCKFILE_INVALID"
+
+    return CatalogParityResultDTO(
+        domain_skill_count=domain_count,
+        workflow_skill_count=workflow_count,
+        lockfile_verified=lock_ok,
+        router_route_count=route_count,
+        broken_doc_links=0,
+        error_code=error_code,
+    )

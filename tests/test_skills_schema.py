@@ -42,15 +42,15 @@ def _get_skill_files():
 class TestSkillsSchema(unittest.TestCase):
 
     def test_all_56_skills_discovered(self):
-        """Asserts exactly 58 SKILL.md files are discovered."""
+        """Asserts exactly 51 SKILL.md files are discovered."""
         skills = _get_skill_files()
-        self.assertEqual(len(skills), 58, f"Expected 58 skills, found {len(skills)}")
+        self.assertEqual(len(skills), 51, f"Expected 51 skills, found {len(skills)}")
 
     def test_all_skills_pass_schema_validation(self):
-        """Runs validate_skills_schema across all 58 skills with layer='all'; asserts 0 errors."""
+        """Runs validate_skills_schema across all 51 skills with layer='all'; asserts 0 errors."""
         target_dir = SKILLS_DIR if SKILLS_DIR.is_dir() else REPO_ROOT
         total, failures = validate_skills_schema.run_validation(target_dir, check_links=True, layer="all")
-        self.assertEqual(total, 58)
+        self.assertEqual(total, 51)
         self.assertEqual(failures, {}, f"Schema validation failures: {json.dumps(failures, indent=2)}")
 
     def test_policies_enum_values_strictly_valid(self):
@@ -81,7 +81,7 @@ class TestSkillsSchema(unittest.TestCase):
             self.assertEqual(fm["version"], m_data["version"])
             self.assertEqual(fm["policies"], m_data["policies"])
             checked += 1
-        self.assertGreaterEqual(checked, 58, f"Expected >= 58 skills checked, got {checked}")
+        self.assertGreaterEqual(checked, 51, f"Expected >= 51 skills checked, got {checked}")
 
     def test_relative_markdown_links_are_valid(self):
         """Asserts all local markdown links resolve to existing filesystem paths."""
@@ -248,7 +248,7 @@ class TestSkillsSchema(unittest.TestCase):
         self.assertEqual(len(wf_json["scanned_files"]), 7)
         self.assertTrue(wf_json["passed"])
 
-        # 2. skills scans exact 58 domain skills with domain_catalog_2level profile
+        # 2. skills scans exact 51 domain skills with domain_catalog_2level profile
         res_dom = subprocess.run(
             [sys.executable, str(script), "--skills-dir", "skills", "--check-links", "--json"],
             cwd=str(REPO_ROOT),
@@ -259,7 +259,7 @@ class TestSkillsSchema(unittest.TestCase):
         )
         self.assertEqual(res_dom.returncode, 0, res_dom.stdout + res_dom.stderr)
         dom_json = json.loads(res_dom.stdout)
-        self.assertEqual(dom_json["total_skills"], 58, dom_json)
+        self.assertEqual(dom_json["total_skills"], 51, dom_json)
         self.assertEqual(dom_json["layout_profile"], "domain_catalog_2level")
         self.assertTrue(dom_json["passed"])
 

@@ -92,24 +92,26 @@ Before diagnosing defects:
 
 ---
 
-### Complementary Hub Tools
+### Complementary Hub Tools & Technical Debt Harvesting
 
 - `python3 tools/core/analyze_project.py` — 5-in-1 automated health audit and AST repo map.
 - `python3 tools/core/verify_all.py` — 11 Quality Gates DoD gatekeeper.
-- `python3 tools/core/debt_harvester.py` — Scan repository for unaddressed shortcut debt.
+- `python3 tools/core/debt_harvester.py` (or `agent-qa debt`) — Scan repository for `shortcut: <the limit>, <when to upgrade>` markers across `#`, `//`, `/* ... */`, `--`, and `<!-- ... -->` comment syntaxes (backwards compatible with `ponytail:`). Any shortcut omitting an upgrade trigger is flagged `no-trigger`.
 - `python3 tools/context/trace_data_flow.py` — Verify entity setup/teardown hygiene across test scripts.
 
 <!-- classification: illustrative -->
 ```bash
 python3 tools/core/analyze_project.py
 python3 tools/context/trace_data_flow.py tests/
+python3 tools/core/debt_harvester.py --output DEBT_LEDGER.md
+python3 tools/core/debt_harvester.py --json
 ```
 
 ---
 
 ### Attribution
 
-Adapted from **ponytail-audit** (https://github.com/DietrichGebert/ponytail) — MIT License, Copyright (c) 2026 DietrichGebert. Re-architected for Enterprise QA and Synapse Hub Standards.
+Adapted from **ponytail-audit** and **ponytail-debt** (https://github.com/DietrichGebert/ponytail) — MIT License, Copyright (c) 2026 DietrichGebert. Re-architected for Enterprise QA and Synapse Hub Standards.
 
 ---
 

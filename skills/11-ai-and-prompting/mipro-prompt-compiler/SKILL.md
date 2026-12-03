@@ -43,7 +43,7 @@ policies:
 
 ```mermaid
 flowchart LR
-    Sig["QA Signature<br/>tools/orchestration/dspy_qa_signatures.py"] --> Tuner["MIPROv2 Prompt Tuner<br/>tools/lint/mipro_assertion_tuner.py"]
+    Sig["QA Signature<br/>tools/orchestration/typed_prompt_signatures.py"] --> Tuner["MIPROv2 Prompt Tuner<br/>tools/lint/mipro_assertion_tuner.py"]
     Vault["Few-Shot Demonstrations<br/>tools/core/skill_vault.py"] --> Tuner
     Tuner --> Trials["20 Iterative Trials<br/>Offline Heuristic Screening"]
     Trials --> Export["Screened Prompt Module<br/>SCREENED_ONLY / mutation_status=UNMEASURED"]

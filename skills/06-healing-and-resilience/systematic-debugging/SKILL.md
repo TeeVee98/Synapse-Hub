@@ -122,10 +122,9 @@ If disciplined investigation proves the issue is genuinely environmental or timi
 
 | Sibling | Owns | Hand-off |
 |---|---|---|
-| `failure-autopsy-and-healing` | Mechanical triage/healing mechanics from JUnit XML, screenshots, PR automation | This skill is the investigation DISCIPLINE; autopsy tooling executes its Phase 1/4 |
+| `failure-autopsy-and-healing` | Mechanical triage/healing from JUnit XML, screenshots, semantic AOM locator diffing, and PR automation | This skill is the investigation DISCIPLINE; autopsy and locator-healing tooling executes Phase 1/4 |
 | `test-driven-development` | The RED-GREEN-REFACTOR cycle | Phase 4 hands the reproduced bug over as the failing test |
 | `flaky-test-sentinel-and-quarantine` | Flakiness scoring and quarantine lifecycle | Receives non-reproducible findings after Phase 1 |
-| `self-healing-locator` | Semantic locator healing | Consumes the verified root cause for locator-class defects |
 
 ### Reference Documentation
 

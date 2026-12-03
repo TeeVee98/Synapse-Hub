@@ -52,15 +52,6 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         domain="01-web-automation",
     ),
     ViEvalCaseDTO(
-        case_id="VI-WEB-02",
-        prompt="Viết bộ kiểm thử Bats xác minh stdout và mã lỗi của shell script cài đặt",
-        expected_skill="bats-testing-patterns",
-        acceptable_siblings=(),
-        expected_intent="ACTION",
-        target_files=("tests/e2e/cli_hooks.spec.ts",),
-        domain="01-web-automation",
-    ),
-    ViEvalCaseDTO(
         case_id="VI-WEB-03",
         prompt="Gom toàn bộ CSS selector rời rạc từ bài test sang lớp Page Object kế thừa BasePage",
         expected_skill="clean-pom-crafter",
@@ -73,7 +64,7 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         case_id="VI-WEB-04",
         prompt="Xây dựng kiến trúc suite E2E chạy đa trình duyệt Chromium WebKit có phân mảnh song song",
         expected_skill="e2e-testing-patterns",
-        acceptable_siblings=("playwright-webapp-testing",),
+        acceptable_siblings=(),
         expected_intent="ACTION",
         target_files=("tests/e2e/checkout.spec.ts",),
         domain="01-web-automation",
@@ -109,18 +100,9 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         case_id="VI-WEB-09",
         prompt="Khảo sát DOM và cây trợ năng AOM trực tiếp trên trang web đang mở bằng Playwright dưới 200ms",
         expected_skill="playwright-live-interaction",
-        acceptable_siblings=("playwright-webapp-testing",),
-        expected_intent="ACTION",
-        target_files=("tests/e2e/live_probe.spec.ts",),
-        domain="01-web-automation",
-    ),
-    ViEvalCaseDTO(
-        case_id="VI-WEB-10",
-        prompt="Bật dev server localhost, đợi ứng dụng sẵn sàng rồi chạy kiểm thử Playwright và tắt server",
-        expected_skill="playwright-webapp-testing",
         acceptable_siblings=("e2e-testing-patterns",),
         expected_intent="ACTION",
-        target_files=("tests/e2e/webapp_home.spec.ts",),
+        target_files=("tests/e2e/live_probe.spec.ts",),
         domain="01-web-automation",
     ),
     ViEvalCaseDTO(
@@ -289,12 +271,12 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         target_files=("tests/security/wcag_modal.ts",),
         domain="05-security-and-compliance",
     ),
-    # --- 06-healing-and-resilience (7) ---
+    # --- 06-healing-and-resilience (6) ---
     ViEvalCaseDTO(
         case_id="VI-HEAL-03",
         prompt="Khám nghiệm log JUnit XML và ảnh chụp màn hình FAILED để phân biệt lỗi sản phẩm với lỗi locator",
         expected_skill="failure-autopsy-and-healing",
-        acceptable_siblings=("self-healing-locator",),
+        acceptable_siblings=(),
         expected_intent="DIAGNOSTIC",
         target_files=("tools/heal/autopsy_run.py",),
         domain="06-healing-and-resilience",
@@ -306,15 +288,6 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         acceptable_siblings=(),
         expected_intent="ACTION",
         target_files=("tests/resilience/flaky_tracker.py",),
-        domain="06-healing-and-resilience",
-    ),
-    ViEvalCaseDTO(
-        case_id="VI-HEAL-05",
-        prompt="Phục hồi locator bị gãy sau khi đổi DOM bằng cách so sánh cây trợ năng AOM ưu tiên Role và TestId",
-        expected_skill="self-healing-locator",
-        acceptable_siblings=("failure-autopsy-and-healing",),
-        expected_intent="ACTION",
-        target_files=("tools/heal/aom_heal.py",),
         domain="06-healing-and-resilience",
     ),
     ViEvalCaseDTO(
@@ -390,16 +363,7 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         target_files=("tests/ui/locale.spec.ts",),
         domain="07-data-and-state",
     ),
-    # --- 08-code-quality (6) ---
-    ViEvalCaseDTO(
-        case_id="VI-QUAL-01",
-        prompt="Tái cấu trúc hàm xử lý đơn hàng lồng nhau sâu theo chuẩn SOLID mà vẫn bảo toàn hành vi cũ",
-        expected_skill="code-refactoring-refactor-clean",
-        acceptable_siblings=(),
-        expected_intent="ACTION",
-        target_files=("tools/lint/order_cleaner.py",),
-        domain="08-code-quality",
-    ),
+    # --- 08-code-quality (4) ---
     ViEvalCaseDTO(
         case_id="VI-QUAL-02",
         prompt="Phân tích đồ thị gọi hàm AST và bán kính ảnh hưởng để chọn đúng danh sách test cần chạy lại",
@@ -436,41 +400,14 @@ HELD_OUT_POSITIVE_CASES: Tuple[ViEvalCaseDTO, ...] = (
         target_files=("tools/lint/diff_inspector.py",),
         domain="08-code-quality",
     ),
-    ViEvalCaseDTO(
-        case_id="VI-QUAL-08",
-        prompt="Quét toàn bộ mã nguồn gom các ghi chú shortcut và TODO vào sổ quản lý nợ kỹ thuật",
-        expected_skill="technical-debt-harvester",
-        acceptable_siblings=(),
-        expected_intent="DIAGNOSTIC",
-        target_files=("tools/lint/debt_scan.py",),
-        domain="08-code-quality",
-    ),
-    # --- 09-ci-and-devops (3) ---
+    # --- 09-ci-and-devops (1) ---
     ViEvalCaseDTO(
         case_id="VI-CI-01",
         prompt="Tạo workflow GitHub Actions chạy ma trận shard Playwright và tải lên artifact báo cáo",
-        expected_skill="github-actions-templates",
+        expected_skill="ci-cd-pipeline-templates",
         acceptable_siblings=(),
         expected_intent="ACTION",
         target_files=(".github/workflows/qa-e2e.yml",),
-        domain="09-ci-and-devops",
-    ),
-    ViEvalCaseDTO(
-        case_id="VI-CI-02",
-        prompt="Cấu hình pipeline GitLab CI chạy phân mảnh song song trên Docker runner và xuất JUnit report",
-        expected_skill="gitlab-ci-templates",
-        acceptable_siblings=(),
-        expected_intent="ACTION",
-        target_files=(".gitlab-ci.yml",),
-        domain="09-ci-and-devops",
-    ),
-    ViEvalCaseDTO(
-        case_id="VI-CI-03",
-        prompt="Tạo Jenkinsfile khai báo stage song song chạy bộ kiểm thử Katalon rồi dọn workspace sau build",
-        expected_skill="jenkins-pipeline-templates",
-        acceptable_siblings=(),
-        expected_intent="ACTION",
-        target_files=("jenkins/qa-pipeline.groovy",),
         domain="09-ci-and-devops",
     ),
     # --- 10-agent-orchestration (5) ---
@@ -731,9 +668,9 @@ def evaluate_vi_router_corpus(
 
 def test_vi_eval_positive_held_out_fileless_and_file_present_thresholds():
     """Every labeled Vietnamese task must keep its exact route in both modes."""
-    assert len(HELD_OUT_POSITIVE_CASES) == 65
+    assert len(HELD_OUT_POSITIVE_CASES) == 58
     assert {c.expected_skill for c in HELD_OUT_POSITIVE_CASES} == {s.skill_id for s in SKILL_ROUTE_SPECS}
-    assert len({c.case_id for c in HELD_OUT_POSITIVE_CASES}) == 65
+    assert len({c.case_id for c in HELD_OUT_POSITIVE_CASES}) == 58
 
     all_cases = HELD_OUT_POSITIVE_CASES + HELD_OUT_CONTROL_CASES
     summary_fileless = evaluate_vi_router_corpus(all_cases, use_target_files=False)
@@ -747,8 +684,8 @@ def test_vi_eval_positive_held_out_fileless_and_file_present_thresholds():
 
 
 def test_vi_eval_positive_all_65_slash_routes():
-    """Positive (M5): All 65 /<id> slash commands resolve deterministically with 100% accuracy."""
-    assert len(SKILL_ROUTE_SPECS) == 65
+    """Positive (M5): All 58 /<id> slash commands resolve deterministically with 100% accuracy."""
+    assert len(SKILL_ROUTE_SPECS) == 58
     for spec in SKILL_ROUTE_SPECS:
         res = evaluate_skill_first_trigger(prompt=f"/{spec.skill_id}", target_files=[], repo_root=REPO_ROOT)
         assert res["is_triggered"] is True, spec.skill_id
@@ -761,7 +698,7 @@ def test_vi_eval_positive_all_65_slash_routes():
 def test_vi_routing_mutation_regression(case_id):
     if case_id == "VI-DEBT-COLLECT":
         prompt = "Thu thập chú thích shortcut vào sổ nợ kỹ thuật"
-        expected = "technical-debt-harvester"
+        expected = "repo-quality-audit"
     elif case_id == "VI-GATE-VERIFY":
         prompt = "Chặn hoàn tất tác vụ nếu các cổng kiểm định chất lượng chưa pass"
         expected = "verification-before-completion"
@@ -776,8 +713,8 @@ def test_vi_adjacent_locator_and_workflow_prompts_keep_their_routes():
     cases = (
         ("Kiểm tra locator nút Lưu, không sửa locator", "playwright-live-interaction"),
         ("Kiểm tra cây accessibility trên trang đang mở", "playwright-live-interaction"),
-        ("Sửa locator bị đổi tên bằng cách so sánh cây trợ năng", "self-healing-locator"),
-        ("Thu thập chú thích shortcut vào sổ nợ kỹ thuật", "technical-debt-harvester"),
+        ("Sửa locator bị đổi tên bằng cách so sánh cây trợ năng", "failure-autopsy-and-healing"),
+        ("Thu thập chú thích shortcut vào sổ nợ kỹ thuật", "repo-quality-audit"),
         ("Lập RTM và xuất báo cáo kết thúc đợt test thủ công", "manual-qa-and-rtm-bridge"),
     )
     for prompt, expected_skill in cases:
@@ -873,7 +810,7 @@ def test_vi_eval_cli_resilience_json_contract():
 
 def test_vi_adjacent_tasks_keep_their_specific_routes():
     prompt = "Thu thập chú thích shortcut vào sổ nợ kỹ thuật"
-    expected = "technical-debt-harvester"
+    expected = "repo-quality-audit"
     assert evaluate_skill_first_trigger(prompt)["recommended_skill"] == expected
     for spec in SKILL_ROUTE_SPECS:
         assert evaluate_skill_first_trigger("/" + spec.skill_id)["recommended_skill"] == spec.skill_id

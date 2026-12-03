@@ -101,7 +101,7 @@ except ImportError:
                 "rule_count": 14,
                 "rule_tokens": 8420,
                 "rule_bytes": 31927,
-                "skill_count": 56,
+                "skill_count": 51,
                 "skill_full_body_tokens": 61769,
                 "skill_full_bytes": 232833,
                 "skill_catalog_tokens": 3750,
@@ -138,16 +138,16 @@ STACK_RULE_MAPPINGS = {
 # Stack-to-Skill mappings (scoped down to essential skills per domain)
 STACK_SKILL_MAPPINGS = {
     "playwright": [
-        "playwright-webapp-testing",
+        "e2e-testing-patterns",
         "playwright-live-interaction",
         "clean-pom-crafter",
         "api-network-mocking-interception",
-        "self-healing-locator",
+        "failure-autopsy-and-healing",
     ],
     "cypress": [
         "clean-pom-crafter",
         "api-network-mocking-interception",
-        "self-healing-locator",
+        "failure-autopsy-and-healing",
     ],
     "mobile": [
         "mobile-appium-som",
@@ -160,7 +160,7 @@ STACK_SKILL_MAPPINGS = {
     ],
     "selenium": [
         "clean-pom-crafter",
-        "self-healing-locator",
+        "failure-autopsy-and-healing",
         "verification-before-completion",
     ],
     "performance": [
@@ -206,8 +206,8 @@ TASK_TYPE_CONFIGS: Dict[str, Dict[str, Any]] = {
     "locator": {
         "rules": ["mandatory-playwright-live.md", "systematic-debugging.md"],
         "primary_skills": ["clean-pom-crafter"],
-        "secondary_skills": ["self-healing-locator"],
-        "default_token_cap": 7000,
+        "secondary_skills": ["failure-autopsy-and-healing"],
+        "default_token_cap": 8000,
     },
     "triage": {
         "rules": ["systematic-debugging.md"],

@@ -10,7 +10,7 @@ from tools.core.skill_canonical_digest import compute_skill_folder_hash, validat
 
 def test_positive_negative_and_boundary_lock_inventory(tmp_path):
     entries = {}
-    for i in range(58):
+    for i in range(51):
         sid = f"skill-{i}"
         skill = tmp_path / "skills" / "domain" / sid / "SKILL.md"
         skill.parent.mkdir(parents=True)
@@ -22,7 +22,7 @@ def test_positive_negative_and_boundary_lock_inventory(tmp_path):
         lock.write_text(json.dumps({"version": 3, "skills": entries}), encoding="utf-8")
     write()
     ok, msg = validate_lockfile_integrity(str(tmp_path))
-    assert ok and "58/58" in msg
+    assert ok and "51/51" in msg
     entries["other"] = entries.pop("skill-0")
     write()
     assert not validate_lockfile_integrity(str(tmp_path))[0]
@@ -65,6 +65,6 @@ def test_negative_index_and_manifest_counts_report_each_mismatch(tmp_path):
     ok, errors = check_docs_as_code(str(tmp_path))
     assert not ok
     assert set(errors) == {
-        "skills_index.json declared 0 skills (expected 58)",
-        "skills_manifest.json declared 0 skills (expected 58)",
+        "skills_index.json declared 0 skills (expected 51)",
+        "skills_manifest.json declared 0 skills (expected 51)",
     }

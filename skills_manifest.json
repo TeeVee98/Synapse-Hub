@@ -2,8 +2,8 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "Synapse-Hub",
   "version": "5.2.1",
-  "description": "Unified Catalog of 58 Skills across 11 Domain Packages for Enterprise QA AI Agents.",
-  "totalSkills": 58,
+  "description": "Unified Catalog of 51 Skills across 11 Domain Packages for Enterprise QA AI Agents.",
+  "totalSkills": 51,
   "domains": {
     "01-web-automation": {
       "id": "01-web-automation",
@@ -12,10 +12,8 @@
         "clean-pom-crafter",
         "e2e-testing-patterns",
         "playwright-live-interaction",
-        "playwright-webapp-testing",
         "auth-session-and-cookie-manager",
         "katalon-cli-runner",
-        "bats-testing-patterns",
         "mobile-appium-som",
         "web-agent-gym-benchmarking"
       ]
@@ -65,7 +63,6 @@
       "id": "06-healing-and-resilience",
       "label": "Healing & Resilience",
       "skills": [
-        "self-healing-locator",
         "failure-autopsy-and-healing",
         "flaky-test-sentinel-and-quarantine",
         "visual-regression-sentinel",
@@ -89,9 +86,7 @@
       "label": "Code Quality",
       "skills": [
         "senior-code-review",
-        "code-refactoring-refactor-clean",
         "lean-code-ladder",
-        "technical-debt-harvester",
         "repo-quality-audit",
         "graphify-impact-analyzer"
       ]
@@ -100,7 +95,7 @@
       "id": "09-ci-and-devops",
       "label": "CI & DevOps",
       "skills": [
-        "github-actions-templates"
+        "ci-cd-pipeline-templates"
       ]
     },
     "10-agent-orchestration": {
@@ -134,29 +129,23 @@
       "skills": [
         "clean-pom-crafter",
         "playwright-live-interaction",
-        "playwright-webapp-testing",
-        "self-healing-locator",
-        "visual-regression-sentinel",
-        "failure-autopsy-and-healing",
         "e2e-testing-patterns",
+        "failure-autopsy-and-healing",
+        "visual-regression-sentinel",
         "auth-session-and-cookie-manager",
         "flaky-test-sentinel-and-quarantine",
         "token-and-context-optimizer",
         "synthetic-test-data-generator",
         "web-agent-gym-benchmarking",
-        "bats-testing-patterns",
         "katalon-cli-runner",
         "mobile-appium-som",
-        "code-refactoring-refactor-clean",
         "lean-code-ladder",
         "systematic-debugging",
         "test-driven-development",
         "verification-before-completion",
         "qa-aci-interface",
         "qa-memory-os",
-        "github-actions-templates",
-        "gitlab-ci-templates",
-        "jenkins-pipeline-templates",
+        "ci-cd-pipeline-templates",
         "mobile-maestro-detox-patterns",
         "localization-and-i18n-qa",
         "mcp-server-and-bridge-qa"
@@ -205,7 +194,6 @@
         "architecture-decision-records",
         "repo-quality-audit",
         "senior-code-review",
-        "technical-debt-harvester",
         "graphify-impact-analyzer",
         "persistent-planning-files",
         "meta-prompt-crafter",
@@ -232,7 +220,6 @@
         "token-and-context-optimizer",
         "clean-pom-crafter",
         "playwright-live-interaction",
-        "self-healing-locator",
         "failure-autopsy-and-healing",
         "synthetic-test-data-generator",
         "flaky-test-sentinel-and-quarantine"
@@ -245,7 +232,7 @@
         "clean-pom-crafter",
         "e2e-testing-patterns",
         "playwright-live-interaction",
-        "self-healing-locator",
+        "failure-autopsy-and-healing",
         "auth-session-and-cookie-manager",
         "visual-regression-sentinel",
         "wcag-audit-patterns",
@@ -268,7 +255,7 @@
     },
     "full": {
       "name": "Complete Enterprise Hub",
-      "description": "All 58 skills enabled across context optimization, multi-agent swarms, performance, and architecture.",
+      "description": "All 51 skills enabled across context optimization, multi-agent swarms, performance, and architecture.",
       "skills": "all"
     },
     "playwright": {
@@ -278,7 +265,6 @@
         "token-and-context-optimizer",
         "clean-pom-crafter",
         "playwright-live-interaction",
-        "self-healing-locator",
         "failure-autopsy-and-healing",
         "e2e-testing-patterns",
         "visual-regression-sentinel",
@@ -295,7 +281,6 @@
       "skills": [
         "token-and-context-optimizer",
         "clean-pom-crafter",
-        "self-healing-locator",
         "failure-autopsy-and-healing",
         "synthetic-test-data-generator",
         "api-spec-to-e2e-matrix",
@@ -311,7 +296,6 @@
         "token-and-context-optimizer",
         "clean-pom-crafter",
         "e2e-testing-patterns",
-        "self-healing-locator",
         "failure-autopsy-and-healing",
         "synthetic-test-data-generator",
         "api-network-mocking-interception",
@@ -325,7 +309,6 @@
         "token-and-context-optimizer",
         "clean-pom-crafter",
         "katalon-cli-runner",
-        "self-healing-locator",
         "failure-autopsy-and-healing",
         "synthetic-test-data-generator",
         "flaky-test-sentinel-and-quarantine"
@@ -333,6 +316,24 @@
     }
   },
   "skills": [
+    {
+      "id": "auth-session-and-cookie-manager",
+      "name": "Auth Session and Cookie Manager",
+      "domain": "01-web-automation",
+      "category": "test_automation_and_execution",
+      "path": "skills/01-web-automation/auth-session-and-cookie-manager/SKILL.md",
+      "summary": "Manage browser authentication sessions, storageState, JWT tokens, and multi-role state.",
+      "version": "2.0.0",
+      "profiles": [
+        "core-web-qa"
+      ],
+      "description": "Manage browser authentication sessions, storageState, JWT tokens, and multi-role state. Use when managing login sessions, storage state, or cookie reuse across tests.",
+      "policies": {
+        "network": "localhost-only",
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
+      }
+    },
     {
       "id": "clean-pom-crafter",
       "name": "Clean POM Crafter",
@@ -370,79 +371,6 @@
       }
     },
     {
-      "id": "playwright-live-interaction",
-      "name": "Playwright Live Interaction",
-      "domain": "01-web-automation",
-      "category": "test_automation_and_execution",
-      "path": "skills/01-web-automation/playwright-live-interaction/SKILL.md",
-      "summary": "Probe live web DOM/AOM and verify selectors under 200ms using headless Playwright.",
-      "version": "2.0.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Probe live web DOM/AOM and verify selectors under 200ms using headless Playwright. Use when probing live DOM/AOM, verifying selectors, or debugging a live browser session.",
-      "policies": {
-        "network": "localhost-only",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "playwright-webapp-testing",
-      "name": "Playwright Webapp Testing",
-      "domain": "01-web-automation",
-      "category": "test_automation_and_execution",
-      "path": "skills/01-web-automation/playwright-webapp-testing/SKILL.md",
-      "summary": "Run Playwright tests against a local webapp with a managed server lifecycle and smart waits.",
-      "version": "1.1.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Drive Playwright test runs against a local web application with a managed server lifecycle: start, wait for readiness, run automation, and guarantee teardown. Use when verifying frontend functionality or debugging UI behavior of a dynamic webapp that must be started before testing.",
-      "policies": {
-        "network": "localhost-only",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "concurrency-and-payment-interop-qa",
-      "name": "Concurrency & Payment Interop QA",
-      "domain": "03-api-and-contracts",
-      "category": "verification_and_resilience",
-      "path": "skills/03-api-and-contracts/concurrency-and-payment-interop-qa/SKILL.md",
-      "summary": "Verify idempotency keys, webhook replay defense, double-submit races, and ISO 8583 gateway interop.",
-      "version": "2.0.0",
-      "profiles": [
-        "api-security",
-        "api-perf"
-      ],
-      "description": "Verify idempotency keys, webhook replay defense, double-submit race conditions, and payment ISO 8583 gateway interoperability. Use when testing financial concurrency or payment retries.",
-      "policies": {
-        "network": "localhost-only",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "auth-session-and-cookie-manager",
-      "name": "Auth Session and Cookie Manager",
-      "domain": "01-web-automation",
-      "category": "test_automation_and_execution",
-      "path": "skills/01-web-automation/auth-session-and-cookie-manager/SKILL.md",
-      "summary": "Manage browser authentication sessions, storageState, JWT tokens, and multi-role state.",
-      "version": "2.0.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Manage browser authentication sessions, storageState, JWT tokens, and multi-role state. Use when managing login sessions, storage state, or cookie reuse across tests.",
-      "policies": {
-        "network": "localhost-only",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
       "id": "katalon-cli-runner",
       "name": "Katalon CLI Runner",
       "domain": "01-web-automation",
@@ -461,24 +389,6 @@
       }
     },
     {
-      "id": "bats-testing-patterns",
-      "name": "Bats Testing Patterns",
-      "domain": "01-web-automation",
-      "category": "test_automation_and_execution",
-      "path": "skills/01-web-automation/bats-testing-patterns/SKILL.md",
-      "summary": "Test bash/sh scripts, CLI tools, and CI/CD pipelines with Bats.",
-      "version": "2.0.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Test bash/sh scripts, CLI tools, and CI/CD pipelines with Bats. Use when writing Bash automation tests with the BATS framework.",
-      "policies": {
-        "network": "none",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
       "id": "mobile-appium-som",
       "name": "Mobile Appium Screen Object Model",
       "domain": "01-web-automation",
@@ -490,6 +400,42 @@
         "core-web-qa"
       ],
       "description": "Enterprise Screen Object Model (SOM) and Appium mobile automation standards for iOS and Android. Use when authoring, refactoring, or executing native or hybrid mobile tests with Appium, UIAutomator2, or XCUITest.",
+      "policies": {
+        "network": "localhost-only",
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
+      }
+    },
+    {
+      "id": "mobile-maestro-detox-patterns",
+      "name": "Mobile Maestro and Detox Patterns",
+      "domain": "01-web-automation",
+      "category": "test_automation_and_execution",
+      "path": "skills/01-web-automation/mobile-maestro-detox-patterns/SKILL.md",
+      "summary": "Declarative mobile UI test patterns for Maestro flows and Detox gray-box automation on React Native and native mobile apps.",
+      "version": "1.0.0",
+      "profiles": [
+        "core-web-qa"
+      ],
+      "description": "Declarative mobile UI test patterns for Maestro flows and Detox gray-box automation on React Native and native mobile apps. Use when authoring declarative mobile flows or fast gray-box mobile tests.",
+      "policies": {
+        "network": "localhost-only",
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
+      }
+    },
+    {
+      "id": "playwright-live-interaction",
+      "name": "Playwright Live Interaction",
+      "domain": "01-web-automation",
+      "category": "test_automation_and_execution",
+      "path": "skills/01-web-automation/playwright-live-interaction/SKILL.md",
+      "summary": "Probe live web DOM/AOM and verify selectors under 200ms using headless Playwright.",
+      "version": "2.0.0",
+      "profiles": [
+        "core-web-qa"
+      ],
+      "description": "Probe live web DOM/AOM and verify selectors under 200ms using headless Playwright. Use when probing live DOM/AOM, verifying selectors, or debugging a live browser session.",
       "policies": {
         "network": "localhost-only",
         "shell": "workspace-sandbox",
@@ -515,21 +461,20 @@
       }
     },
     {
-      "id": "rbt-manual-testing",
-      "name": "RBT Manual Testing",
+      "id": "architecture-decision-records",
+      "name": "Architecture Decision Records",
       "domain": "02-test-design",
-      "category": "test_automation_and_execution",
-      "path": "skills/02-test-design/rbt-manual-testing/SKILL.md",
-      "summary": "Comprehensive Risk-Based Testing (AI-RBT) 6-stage manual test generation, Ambiguity Q&A analysis, Traceability Matrix, Field-Level Validation Checklist (25 input field types), Non-Functional scenarios, and Excel export formatting.",
+      "category": "architecture_and_analysis",
+      "path": "skills/02-test-design/architecture-decision-records/SKILL.md",
+      "summary": "Record, structure, and maintain technical Architecture Decision Records (ADRs).",
       "version": "2.0.0",
       "profiles": [
-        "enterprise-rbt",
-        "manual-qa"
+        "enterprise-rbt"
       ],
-      "description": "Comprehensive Risk-Based Testing (AI-RBT) 6-stage manual test case generation, Ambiguity Q&A analysis, Traceability Matrix, Field-Level Validation Checklist (25 input field types), Non-Functional scenarios (Double-Submit, Race Conditions), and Excel export formatting. Use when generating risk-based manual test cases and exploratory charters.",
+      "description": "Record, structure, and maintain technical Architecture Decision Records (ADRs). Use when documenting significant architecture decisions as ADRs.",
       "policies": {
         "network": "none",
-        "shell": "workspace-sandbox",
+        "shell": "none",
         "filesystem": "workspace-sandbox"
       }
     },
@@ -553,22 +498,46 @@
       }
     },
     {
-      "id": "tot-exploratory-testing",
-      "name": "Tree-of-Thoughts Exploratory Testing",
+      "id": "manual-qa-and-rtm-bridge",
+      "name": "Manual QA and RTM Bridge",
       "domain": "02-test-design",
       "category": "test_automation_and_execution",
-      "path": "skills/02-test-design/tot-exploratory-testing/SKILL.md",
-      "summary": "Non-linear Tree/Graph-of-Thoughts exploratory testing engine exploring Happy Path, Boundary/Race, and Negative/Chaos branches with Beam Search risk scoring and multi-hypothesis RCA.",
+      "path": "skills/02-test-design/manual-qa-and-rtm-bridge/SKILL.md",
+      "summary": "Manual QA execution standards (ISO/IEC/IEEE 29119-2/3), bug reporting standards, automation candidate selection (ISTQB CTAL-TAE v2.0), RTM traceability bridge, and release go/no-go gates.",
       "version": "1.0.0",
+      "profiles": [
+        "enterprise-rbt",
+        "manual-qa",
+        "web-playwright",
+        "mobile-appium",
+        "api-pytest",
+        "katalon",
+        "full"
+      ],
+      "description": "Manual QA execution standards (ISO/IEC/IEEE 29119-2/3), bug reporting standards, automation candidate selection (ISTQB CTAL-TAE v2.0), RTM traceability bridge, and release go/no-go gates. Use when executing manual QA, logging bugs, selecting automation candidates, or converting manual test cases to automation scripts with RTM tags.",
+      "policies": {
+        "network": "none",
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
+      }
+    },
+    {
+      "id": "rbt-manual-testing",
+      "name": "RBT Manual Testing",
+      "domain": "02-test-design",
+      "category": "test_automation_and_execution",
+      "path": "skills/02-test-design/rbt-manual-testing/SKILL.md",
+      "summary": "Comprehensive Risk-Based Testing (AI-RBT) 6-stage manual test generation, Ambiguity Q&A analysis, Traceability Matrix, Field-Level Validation Checklist (25 input field types), Non-Functional scenarios, and Excel export formatting.",
+      "version": "2.0.0",
       "profiles": [
         "enterprise-rbt",
         "manual-qa"
       ],
-      "description": "Non-linear Tree/Graph-of-Thoughts exploratory testing engine exploring Happy Path, Boundary/Race, and Negative/Chaos branches with Beam Search risk scoring and multi-hypothesis RCA. Use when decomposing complex user stories into exploratory test trees or triaging complex failures.",
+      "description": "Comprehensive Risk-Based Testing (AI-RBT) 6-stage manual test case generation, Ambiguity Q&A analysis, Traceability Matrix, Field-Level Validation Checklist (25 input field types), Non-Functional scenarios (Double-Submit, Race Conditions), and Excel export formatting. Use when generating risk-based manual test cases and exploratory charters.",
       "policies": {
         "network": "none",
-        "shell": "read-only",
-        "filesystem": "read-only"
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
       }
     },
     {
@@ -591,20 +560,39 @@
       }
     },
     {
-      "id": "architecture-decision-records",
-      "name": "Architecture Decision Records",
+      "id": "tot-exploratory-testing",
+      "name": "Tree-of-Thoughts Exploratory Testing",
       "domain": "02-test-design",
-      "category": "architecture_and_analysis",
-      "path": "skills/02-test-design/architecture-decision-records/SKILL.md",
-      "summary": "Record, structure, and maintain technical Architecture Decision Records (ADRs).",
-      "version": "2.0.0",
+      "category": "test_automation_and_execution",
+      "path": "skills/02-test-design/tot-exploratory-testing/SKILL.md",
+      "summary": "Non-linear Tree/Graph-of-Thoughts exploratory testing engine exploring Happy Path, Boundary/Race, and Negative/Chaos branches with Beam Search risk scoring and multi-hypothesis RCA.",
+      "version": "1.0.0",
       "profiles": [
-        "enterprise-rbt"
+        "enterprise-rbt",
+        "manual-qa"
       ],
-      "description": "Record, structure, and maintain technical Architecture Decision Records (ADRs). Use when documenting significant architecture decisions as ADRs.",
+      "description": "Non-linear Tree/Graph-of-Thoughts exploratory testing engine exploring Happy Path, Boundary/Race, and Negative/Chaos branches with Beam Search risk scoring and multi-hypothesis RCA. Use when decomposing complex user stories into exploratory test trees or triaging complex failures.",
       "policies": {
         "network": "none",
-        "shell": "none",
+        "shell": "read-only",
+        "filesystem": "read-only"
+      }
+    },
+    {
+      "id": "api-network-mocking-interception",
+      "name": "API Network Mocking & Interception",
+      "domain": "03-api-and-contracts",
+      "category": "verification_and_resilience",
+      "path": "skills/03-api-and-contracts/api-network-mocking-interception/SKILL.md",
+      "summary": "Intercept HTTP/GraphQL traffic, stub routes, and simulate chaos network failures.",
+      "version": "2.0.0",
+      "profiles": [
+        "api-security"
+      ],
+      "description": "Intercept HTTP/GraphQL traffic, stub routes, and simulate chaos network failures. Use when stubbing, mocking, or intercepting network calls during UI or API tests.",
+      "policies": {
+        "network": "localhost-only",
+        "shell": "workspace-sandbox",
         "filesystem": "workspace-sandbox"
       }
     },
@@ -627,17 +615,18 @@
       }
     },
     {
-      "id": "api-network-mocking-interception",
-      "name": "API Network Mocking & Interception",
+      "id": "concurrency-and-payment-interop-qa",
+      "name": "Concurrency & Payment Interop QA",
       "domain": "03-api-and-contracts",
       "category": "verification_and_resilience",
-      "path": "skills/03-api-and-contracts/api-network-mocking-interception/SKILL.md",
-      "summary": "Intercept HTTP/GraphQL traffic, stub routes, and simulate chaos network failures.",
+      "path": "skills/03-api-and-contracts/concurrency-and-payment-interop-qa/SKILL.md",
+      "summary": "Verify idempotency keys, webhook replay defense, double-submit races, and ISO 8583 gateway interop.",
       "version": "2.0.0",
       "profiles": [
-        "api-security"
+        "api-security",
+        "api-perf"
       ],
-      "description": "Intercept HTTP/GraphQL traffic, stub routes, and simulate chaos network failures. Use when stubbing, mocking, or intercepting network calls during UI or API tests.",
+      "description": "Verify idempotency keys, webhook replay defense, double-submit race conditions, and payment ISO 8583 gateway interoperability. Use when testing financial concurrency or payment retries.",
       "policies": {
         "network": "localhost-only",
         "shell": "workspace-sandbox",
@@ -663,6 +652,24 @@
       }
     },
     {
+      "id": "graphql-and-grpc-testing",
+      "name": "GraphQL and gRPC contract verification",
+      "domain": "03-api-and-contracts",
+      "category": "verification_and_resilience",
+      "path": "skills/03-api-and-contracts/graphql-and-grpc-testing/SKILL.md",
+      "summary": "Verify GraphQL null propagation and protobuf compatibility",
+      "version": "2.0.0",
+      "profiles": [
+        "api-security"
+      ],
+      "description": "Verify GraphQL null propagation and protobuf compatibility. Use when checking typed query results, RPC deadlines, streaming termination or status codes.",
+      "policies": {
+        "network": "localhost-only",
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
+      }
+    },
+    {
       "id": "backend-load-and-stress-patterns",
       "name": "Backend Load And Stress Patterns",
       "domain": "04-performance-and-load",
@@ -676,6 +683,24 @@
       "description": "Orchestrate k6, Locust, and JMeter backend load, stress, and SLA endurance test suites. Use when designing load, stress, or spike test patterns for backend systems.",
       "policies": {
         "network": "sandbox-only",
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
+      }
+    },
+    {
+      "id": "observability-and-chaos-qa",
+      "name": "Observability and recovery under fault injection",
+      "domain": "04-performance-and-load",
+      "category": "verification_and_resilience",
+      "path": "skills/04-performance-and-load/observability-and-chaos-qa/SKILL.md",
+      "summary": "Verify telemetry correlation and recovery objectives",
+      "version": "1.0.0",
+      "profiles": [
+        "perf-and-load"
+      ],
+      "description": "Verify telemetry correlation and recovery objectives. Use when testing service signals, fault windows, alert delivery or recovery time.",
+      "policies": {
+        "network": "none",
         "shell": "workspace-sandbox",
         "filesystem": "workspace-sandbox"
       }
@@ -753,24 +778,6 @@
       }
     },
     {
-      "id": "self-healing-locator",
-      "name": "Self Healing Locator",
-      "domain": "06-healing-and-resilience",
-      "category": "verification_and_resilience",
-      "path": "skills/06-healing-and-resilience/self-healing-locator/SKILL.md",
-      "summary": "Heal broken locators using semantic AOM diffing with Role, Label, and TestId hierarchy.",
-      "version": "2.1.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Heal broken locators using semantic AOM diffing with Role, Label, and TestId hierarchy. Use when locators break and automated healing strategies are needed.",
-      "policies": {
-        "network": "none",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
       "id": "failure-autopsy-and-healing",
       "name": "Failure Autopsy and Healing",
       "domain": "06-healing-and-resilience",
@@ -804,60 +811,6 @@
         "network": "none",
         "shell": "workspace-sandbox",
         "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "mcp-server-and-bridge-qa",
-      "name": "MCP Server & Bridge QA",
-      "domain": "10-agent-orchestration",
-      "category": "verification_and_resilience",
-      "path": "skills/10-agent-orchestration/mcp-server-and-bridge-qa/SKILL.md",
-      "summary": "Audit MCP stdio JSON-RPC 2.0 servers, DOCX/XLSX inspection bridges, and traversal fail-closed bounds.",
-      "version": "2.0.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Audit Model Context Protocol servers, stdio JSON-RPC framing, DOCX/Excel bridge tools, and path-traversal or timeout fail-closed bounds. Use when testing MCP servers or stdio bridges.",
-      "policies": {
-        "network": "none",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "visual-regression-sentinel",
-      "name": "Visual Regression Sentinel",
-      "domain": "06-healing-and-resilience",
-      "category": "verification_and_resilience",
-      "path": "skills/06-healing-and-resilience/visual-regression-sentinel/SKILL.md",
-      "summary": "Run pixel and layout shift visual regression checks with anti-flake masking.",
-      "version": "2.0.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Run pixel and layout shift visual regression checks with anti-flake masking. Use when comparing screenshots for visual regressions with anti-flake masking.",
-      "policies": {
-        "network": "localhost-only",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "verification-before-completion",
-      "name": "Verification Before Completion",
-      "domain": "06-healing-and-resilience",
-      "category": "verification_and_resilience",
-      "path": "skills/06-healing-and-resilience/verification-before-completion/SKILL.md",
-      "summary": "Require fresh verification evidence with real command output before any success or completion claim.",
-      "version": "1.0.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Require fresh verification evidence — a command run in the current session with its real output — before any claim that work is complete, fixed, or passing. Use when about to report success, commit, open a PR, or close a task.",
-      "policies": {
-        "network": "none",
-        "shell": "read-only",
-        "filesystem": "read-only"
       }
     },
     {
@@ -897,6 +850,42 @@
       }
     },
     {
+      "id": "verification-before-completion",
+      "name": "Verification Before Completion",
+      "domain": "06-healing-and-resilience",
+      "category": "verification_and_resilience",
+      "path": "skills/06-healing-and-resilience/verification-before-completion/SKILL.md",
+      "summary": "Require fresh verification evidence with real command output before any success or completion claim.",
+      "version": "1.0.0",
+      "profiles": [
+        "core-web-qa"
+      ],
+      "description": "Require fresh verification evidence — a command run in the current session with its real output — before any claim that work is complete, fixed, or passing. Use when about to report success, commit, open a PR, or close a task.",
+      "policies": {
+        "network": "none",
+        "shell": "read-only",
+        "filesystem": "read-only"
+      }
+    },
+    {
+      "id": "visual-regression-sentinel",
+      "name": "Visual Regression Sentinel",
+      "domain": "06-healing-and-resilience",
+      "category": "verification_and_resilience",
+      "path": "skills/06-healing-and-resilience/visual-regression-sentinel/SKILL.md",
+      "summary": "Run pixel and layout shift visual regression checks with anti-flake masking.",
+      "version": "2.0.0",
+      "profiles": [
+        "core-web-qa"
+      ],
+      "description": "Run pixel and layout shift visual regression checks with anti-flake masking. Use when comparing screenshots for visual regressions with anti-flake masking.",
+      "policies": {
+        "network": "localhost-only",
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
+      }
+    },
+    {
       "id": "db-state-verifier-and-seeder",
       "name": "Database State Verifier and Seeder",
       "domain": "07-data-and-state",
@@ -911,24 +900,6 @@
       "description": "Seed isolated test fixtures and assert database mutations across SQL and NoSQL. Use when seeding, verifying, or cleaning database state around tests.",
       "policies": {
         "network": "localhost-only",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "synthetic-test-data-generator",
-      "name": "Synthetic Test Data Generator",
-      "domain": "07-data-and-state",
-      "category": "verification_and_resilience",
-      "path": "skills/07-data-and-state/synthetic-test-data-generator/SKILL.md",
-      "summary": "Generate idempotent, boundary-value synthetic test data with unique runtime timestamps.",
-      "version": "2.0.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Generate idempotent, boundary-value synthetic test data with unique runtime timestamps. Use when generating idempotent, unique test data for creation tests.",
-      "policies": {
-        "network": "none",
         "shell": "workspace-sandbox",
         "filesystem": "workspace-sandbox"
       }
@@ -953,35 +924,53 @@
       }
     },
     {
-      "id": "senior-code-review",
-      "name": "Senior Code Review",
-      "domain": "08-code-quality",
-      "category": "architecture_and_analysis",
-      "path": "skills/08-code-quality/senior-code-review/SKILL.md",
-      "summary": "Review code changes across logic, security, concurrency, and test coverage. Use when conducting pull request reviews, diff inspections, or auditing commit changes before merge.",
-      "version": "1.1.0",
+      "id": "localization-and-i18n-qa",
+      "name": "Verify locale-specific presentation",
+      "domain": "07-data-and-state",
+      "category": "verification_and_resilience",
+      "path": "skills/07-data-and-state/localization-and-i18n-qa/SKILL.md",
+      "summary": "Check date, currency, layout expansion and locale fallback",
+      "version": "1.0.0",
       "profiles": [
-        "enterprise-rbt"
+        "core-web-qa"
       ],
-      "description": "Review code changes across logic, security, concurrency, and test coverage. Use when conducting pull request reviews, diff inspections, or auditing commit changes before merge.",
+      "description": "Check date, currency, layout expansion and locale fallback. Use when verifying internationalized UI and locale-dependent formatting.",
       "policies": {
         "network": "none",
-        "shell": "read-only",
-        "filesystem": "read-only"
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
       }
     },
     {
-      "id": "code-refactoring-refactor-clean",
-      "name": "Code Refactoring Refactor Clean",
-      "domain": "08-code-quality",
-      "category": "architecture_and_analysis",
-      "path": "skills/08-code-quality/code-refactoring-refactor-clean/SKILL.md",
-      "summary": "Eliminate technical debt and refactor code using SOLID and Clean Code patterns.",
+      "id": "synthetic-test-data-generator",
+      "name": "Synthetic Test Data Generator",
+      "domain": "07-data-and-state",
+      "category": "verification_and_resilience",
+      "path": "skills/07-data-and-state/synthetic-test-data-generator/SKILL.md",
+      "summary": "Generate idempotent, boundary-value synthetic test data with unique runtime timestamps.",
       "version": "2.0.0",
       "profiles": [
         "core-web-qa"
       ],
-      "description": "Eliminate technical debt and refactor code using SOLID and Clean Code patterns. Use when refactoring legacy test code toward clean, maintainable structures.",
+      "description": "Generate idempotent, boundary-value synthetic test data with unique runtime timestamps. Use when generating idempotent, unique test data for creation tests.",
+      "policies": {
+        "network": "none",
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
+      }
+    },
+    {
+      "id": "graphify-impact-analyzer",
+      "name": "Graphify Impact Analyzer",
+      "domain": "08-code-quality",
+      "category": "architecture_and_analysis",
+      "path": "skills/08-code-quality/graphify-impact-analyzer/SKILL.md",
+      "summary": "Analyze code change blast radius and scope impacted test cases via AST.",
+      "version": "2.0.0",
+      "profiles": [
+        "enterprise-rbt"
+      ],
+      "description": "Analyze code change blast radius and scope impacted test cases via AST. Use when analyzing the blast radius of code changes via dependency graphs.",
       "policies": {
         "network": "none",
         "shell": "workspace-sandbox",
@@ -1007,24 +996,6 @@
       }
     },
     {
-      "id": "technical-debt-harvester",
-      "name": "Technical Debt Harvester",
-      "domain": "08-code-quality",
-      "category": "architecture_and_analysis",
-      "path": "skills/08-code-quality/technical-debt-harvester/SKILL.md",
-      "summary": "Harvest shortcut: comments into a tracked technical debt ledger. Use when auditing code compromises, tracking deferred refactorings, or scanning for shortcut markers.",
-      "version": "1.0.0",
-      "profiles": [
-        "enterprise-rbt"
-      ],
-      "description": "Harvest shortcut: comments into a tracked technical debt ledger. Use when auditing code compromises, tracking deferred refactorings, or scanning for shortcut markers.",
-      "policies": {
-        "network": "none",
-        "shell": "read-only",
-        "filesystem": "read-only"
-      }
-    },
-    {
       "id": "repo-quality-audit",
       "name": "Repo Quality Audit",
       "domain": "08-code-quality",
@@ -1043,40 +1014,39 @@
       }
     },
     {
-      "id": "graphify-impact-analyzer",
-      "name": "Graphify Impact Analyzer",
+      "id": "senior-code-review",
+      "name": "Senior Code Review",
       "domain": "08-code-quality",
       "category": "architecture_and_analysis",
-      "path": "skills/08-code-quality/graphify-impact-analyzer/SKILL.md",
-      "summary": "Analyze code change blast radius and scope impacted test cases via AST.",
-      "version": "2.0.0",
+      "path": "skills/08-code-quality/senior-code-review/SKILL.md",
+      "summary": "Review code changes across logic, security, concurrency, and test coverage. Use when conducting pull request reviews, diff inspections, or auditing commit changes before merge.",
+      "version": "1.1.0",
       "profiles": [
         "enterprise-rbt"
       ],
-      "description": "Analyze code change blast radius and scope impacted test cases via AST. Use when analyzing the blast radius of code changes via dependency graphs.",
+      "description": "Review code changes across logic, security, concurrency, and test coverage. Use when conducting pull request reviews, diff inspections, or auditing commit changes before merge.",
       "policies": {
         "network": "none",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
+        "shell": "read-only",
+        "filesystem": "read-only"
       }
     },
     {
-      "id": "github-actions-templates",
-      "name": "GitHub Actions Templates",
+      "id": "ci-cd-pipeline-templates",
+      "name": "CI/CD Pipeline Templates",
       "domain": "09-ci-and-devops",
       "category": "architecture_and_analysis",
-      "path": "skills/09-ci-and-devops/github-actions-templates/SKILL.md",
-      "summary": "Create production-ready GitHub Actions workflows for automated test suites and CI/CD.",
       "version": "2.0.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Create production-ready GitHub Actions workflows for automated test suites and CI/CD. Use when wiring test pipelines, matrix shards, or quality gates into GitHub Actions.",
+      "path": "skills/09-ci-and-devops/ci-cd-pipeline-templates/SKILL.md",
+      "description": "Create production-ready CI/CD pipeline templates for GitHub Actions, GitLab CI, and Jenkins Declarative Pipelines with Playwright sharding, Katalon KRE execution, and quality gates. Use when wiring test pipelines, matrix shards, or quality gates into CI/CD.",
       "policies": {
         "network": "none",
         "shell": "read-only",
         "filesystem": "workspace-sandbox"
-      }
+      },
+      "profiles": [
+        "core-web-qa"
+      ]
     },
     {
       "id": "actor-qa-swarm",
@@ -1133,20 +1103,20 @@
       }
     },
     {
-      "id": "qa-memory-os",
-      "name": "QA Test Memory OS",
+      "id": "mcp-server-and-bridge-qa",
+      "name": "MCP Server & Bridge QA",
       "domain": "10-agent-orchestration",
-      "category": "context_and_optimization",
-      "path": "skills/10-agent-orchestration/qa-memory-os/SKILL.md",
-      "summary": "Hierarchical 3-tier memory operating system for test automation: Core Memory blocks, Recall step logs, and Archival semantic store with AUT version scoping.",
-      "version": "1.0.0",
+      "category": "verification_and_resilience",
+      "path": "skills/10-agent-orchestration/mcp-server-and-bridge-qa/SKILL.md",
+      "summary": "Audit MCP stdio JSON-RPC 2.0 servers, DOCX/XLSX inspection bridges, and traversal fail-closed bounds.",
+      "version": "2.0.0",
       "profiles": [
         "core-web-qa"
       ],
-      "description": "Hierarchical 3-tier memory operating system for test automation: Core Memory blocks, Recall step logs, and Archival semantic store with AUT version scoping. Use when managing long-term test session state, auth tokens, and preventing context rot.",
+      "description": "Audit Model Context Protocol servers, stdio JSON-RPC framing, DOCX/Excel bridge tools, and path-traversal or timeout fail-closed bounds. Use when testing MCP servers or stdio bridges.",
       "policies": {
         "network": "none",
-        "shell": "read-only",
+        "shell": "workspace-sandbox",
         "filesystem": "workspace-sandbox"
       }
     },
@@ -1169,21 +1139,39 @@
       }
     },
     {
-      "id": "token-and-context-optimizer",
-      "name": "Token and Context Optimizer",
-      "domain": "11-ai-and-prompting",
+      "id": "qa-memory-os",
+      "name": "QA Test Memory OS",
+      "domain": "10-agent-orchestration",
       "category": "context_and_optimization",
-      "path": "skills/11-ai-and-prompting/token-and-context-optimizer/SKILL.md",
-      "summary": "Optimize prompt context, distill verbose logs, and prevent context rot in Antigravity.",
-      "version": "2.0.0",
+      "path": "skills/10-agent-orchestration/qa-memory-os/SKILL.md",
+      "summary": "Hierarchical 3-tier memory operating system for test automation: Core Memory blocks, Recall step logs, and Archival semantic store with AUT version scoping.",
+      "version": "1.0.0",
       "profiles": [
         "core-web-qa"
       ],
-      "description": "Optimize prompt context, distill verbose logs, and prevent context rot in Antigravity. Use when optimizing prompts or reducing token and context overhead.",
+      "description": "Hierarchical 3-tier memory operating system for test automation: Core Memory blocks, Recall step logs, and Archival semantic store with AUT version scoping. Use when managing long-term test session state, auth tokens, and preventing context rot.",
       "policies": {
         "network": "none",
         "shell": "read-only",
-        "filesystem": "read-only"
+        "filesystem": "workspace-sandbox"
+      }
+    },
+    {
+      "id": "ai-rag-and-llm-eval",
+      "name": "Evaluate retrieval and grounded answers",
+      "domain": "11-ai-and-prompting",
+      "category": "verification_and_resilience",
+      "path": "skills/11-ai-and-prompting/ai-rag-and-llm-eval/SKILL.md",
+      "summary": "Evaluate retrieval relevance and answer faithfulness against a frozen evidence set",
+      "version": "1.0.0",
+      "profiles": [
+        "perf-and-load"
+      ],
+      "description": "Evaluate retrieval relevance and answer faithfulness against a frozen evidence set. Use when comparing RAG responses, missing evidence or abstention behavior.",
+      "policies": {
+        "network": "none",
+        "shell": "workspace-sandbox",
+        "filesystem": "workspace-sandbox"
       }
     },
     {
@@ -1241,153 +1229,21 @@
       }
     },
     {
-      "id": "gitlab-ci-templates",
-      "name": "GitLab CI Templates",
-      "domain": "09-ci-and-devops",
-      "category": "architecture_and_analysis",
-      "path": "skills/09-ci-and-devops/gitlab-ci-templates/SKILL.md",
-      "summary": "Production GitLab CI/CD pipeline blueprints for test automation, Playwright matrix sharding, Katalon KRE execution, and artifact retention governance.",
-      "version": "1.0.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Production GitLab CI/CD pipeline blueprints for test automation, Playwright matrix sharding, Katalon KRE execution, and artifact retention governance. Use when wiring test pipelines or quality gates into GitLab CI.",
-      "policies": {
-        "network": "none",
-        "shell": "read-only",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "jenkins-pipeline-templates",
-      "name": "Jenkins Pipeline Templates",
-      "domain": "09-ci-and-devops",
-      "category": "architecture_and_analysis",
-      "path": "skills/09-ci-and-devops/jenkins-pipeline-templates/SKILL.md",
-      "summary": "Enterprise Jenkins Declarative Pipeline templates for test automation, parallel stages, Katalon KRE runner, JUnit reporting, and workspace hygiene.",
-      "version": "1.0.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Enterprise Jenkins Declarative Pipeline templates for test automation, parallel stages, Katalon KRE runner, JUnit reporting, and workspace hygiene. Use when configuring Jenkins pipelines or quality gates.",
-      "policies": {
-        "network": "none",
-        "shell": "read-only",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "mobile-maestro-detox-patterns",
-      "name": "Mobile Maestro and Detox Patterns",
-      "domain": "01-web-automation",
-      "category": "test_automation_and_execution",
-      "path": "skills/01-web-automation/mobile-maestro-detox-patterns/SKILL.md",
-      "summary": "Declarative mobile UI test patterns for Maestro flows and Detox gray-box automation on React Native and native mobile apps.",
-      "version": "1.0.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Declarative mobile UI test patterns for Maestro flows and Detox gray-box automation on React Native and native mobile apps. Use when authoring declarative mobile flows or fast gray-box mobile tests.",
-      "policies": {
-        "network": "localhost-only",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "manual-qa-and-rtm-bridge",
-      "name": "Manual QA and RTM Bridge",
-      "domain": "02-test-design",
-      "category": "test_automation_and_execution",
-      "path": "skills/02-test-design/manual-qa-and-rtm-bridge/SKILL.md",
-      "summary": "Manual QA execution standards (ISO/IEC/IEEE 29119-2/3), bug reporting standards, automation candidate selection (ISTQB CTAL-TAE v2.0), RTM traceability bridge, and release go/no-go gates.",
-      "version": "1.0.0",
-      "profiles": [
-        "enterprise-rbt",
-        "manual-qa",
-        "web-playwright",
-        "mobile-appium",
-        "api-pytest",
-        "katalon",
-        "full"
-      ],
-      "description": "Manual QA execution standards (ISO/IEC/IEEE 29119-2/3), bug reporting standards, automation candidate selection (ISTQB CTAL-TAE v2.0), RTM traceability bridge, and release go/no-go gates. Use when executing manual QA, logging bugs, selecting automation candidates, or converting manual test cases to automation scripts with RTM tags.",
-      "policies": {
-        "network": "none",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "observability-and-chaos-qa",
-      "name": "Observability and recovery under fault injection",
-      "domain": "04-performance-and-load",
-      "category": "verification_and_resilience",
-      "path": "skills/04-performance-and-load/observability-and-chaos-qa/SKILL.md",
-      "summary": "Verify telemetry correlation and recovery objectives",
-      "version": "1.0.0",
-      "profiles": [
-        "perf-and-load"
-      ],
-      "description": "Verify telemetry correlation and recovery objectives. Use when testing service signals, fault windows, alert delivery or recovery time.",
-      "policies": {
-        "network": "none",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "ai-rag-and-llm-eval",
-      "name": "Evaluate retrieval and grounded answers",
+      "id": "token-and-context-optimizer",
+      "name": "Token and Context Optimizer",
       "domain": "11-ai-and-prompting",
-      "category": "verification_and_resilience",
-      "path": "skills/11-ai-and-prompting/ai-rag-and-llm-eval/SKILL.md",
-      "summary": "Evaluate retrieval relevance and answer faithfulness against a frozen evidence set",
-      "version": "1.0.0",
-      "profiles": [
-        "perf-and-load"
-      ],
-      "description": "Evaluate retrieval relevance and answer faithfulness against a frozen evidence set. Use when comparing RAG responses, missing evidence or abstention behavior.",
-      "policies": {
-        "network": "none",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "localization-and-i18n-qa",
-      "name": "Verify locale-specific presentation",
-      "domain": "07-data-and-state",
-      "category": "verification_and_resilience",
-      "path": "skills/07-data-and-state/localization-and-i18n-qa/SKILL.md",
-      "summary": "Check date, currency, layout expansion and locale fallback",
-      "version": "1.0.0",
-      "profiles": [
-        "core-web-qa"
-      ],
-      "description": "Check date, currency, layout expansion and locale fallback. Use when verifying internationalized UI and locale-dependent formatting.",
-      "policies": {
-        "network": "none",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
-      }
-    },
-    {
-      "id": "graphql-and-grpc-testing",
-      "name": "GraphQL and gRPC contract verification",
-      "domain": "03-api-and-contracts",
-      "category": "verification_and_resilience",
-      "path": "skills/03-api-and-contracts/graphql-and-grpc-testing/SKILL.md",
-      "summary": "Verify GraphQL null propagation and protobuf compatibility",
+      "category": "context_and_optimization",
+      "path": "skills/11-ai-and-prompting/token-and-context-optimizer/SKILL.md",
+      "summary": "Optimize prompt context, distill verbose logs, and prevent context rot in Antigravity.",
       "version": "2.0.0",
       "profiles": [
-        "api-security"
+        "core-web-qa"
       ],
-      "description": "Verify GraphQL null propagation and protobuf compatibility. Use when checking typed query results, RPC deadlines, streaming termination or status codes.",
+      "description": "Optimize prompt context, distill verbose logs, and prevent context rot in Antigravity. Use when optimizing prompts or reducing token and context overhead.",
       "policies": {
-        "network": "localhost-only",
-        "shell": "workspace-sandbox",
-        "filesystem": "workspace-sandbox"
+        "network": "none",
+        "shell": "read-only",
+        "filesystem": "read-only"
       }
     }
   ]

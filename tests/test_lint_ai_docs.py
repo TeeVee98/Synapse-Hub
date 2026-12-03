@@ -271,6 +271,21 @@ class TestLintAiDocsRelativeLinks(unittest.TestCase):
                 f"Expected missing tool error in skills/: {lint_errors}",
             )
 
+    @staticmethod
+    def _scan_live_automation_file(repo_root: Path, file_path: Path, ref_pat: re.Pattern, wait_pat: re.Pattern):
+        """Scans a single automation skill file for missing path refs and prescriptive static waits."""
+        rel = file_path.relative_to(repo_root).as_posix()
+        missing_refs, bad_waits = [], []
+        exempt_kws = ("prohibit", "avoid", "ban", "never", "anti-pattern", "do not", "instead of", "replaced with", "0 static")
+        for line_no, line in enumerate(file_path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            for m in ref_pat.finditer(line):
+                ref = m.group(0).rstrip(".,:;`)'\"")
+                if "<" not in ref and "*" not in ref and "example" not in ref and not ref.endswith("/") and not (repo_root / ref).exists():
+                    missing_refs.append(f"{rel}:{line_no} -> {ref}")
+            if wait_pat.search(line) and not any(kw in line.lower() for kw in exempt_kws):
+                bad_waits.append(f"{rel}:{line_no} -> {line.strip()}")
+        return missing_refs, bad_waits
+
     def test_live_automation_skills_have_zero_broken_refs_and_valid_waits(self):
         """P1-3: Automation SKILL.md files have zero broken refs and no prescriptive networkidle/wait_for_timeout."""
         repo_root = Path(__file__).resolve().parent.parent
@@ -285,32 +300,21 @@ class TestLintAiDocsRelativeLinks(unittest.TestCase):
             r"(?<![a-zA-Z0-9_/-])(?:tools/[a-zA-Z0-9_./-]+|automation/[a-zA-Z0-9_./-]+|testing/[a-zA-Z0-9_./-]+|\.agents/skills/[a-zA-Z0-9_./-]+|skills/[0-9]+-[a-zA-Z0-9_./-]+)"
         )
         wait_pat = re.compile(r"networkidle|wait_for_timeout|waitForTimeout")
-        missing_refs = []
-        bad_waits = []
+        missing_refs, bad_waits = [], []
         for domain in domains:
-            base = repo_root / "skills" / domain
-            for file_path in base.rglob("*"):
+            for file_path in (repo_root / "skills" / domain).rglob("*"):
                 if file_path.suffix not in (".md", ".sh", ".py", ".ts", ".js", ".groovy"):
                     continue
                 if file_path.parent.name == "references" and file_path.name in ("recipes.md", "advanced_superpowers.md"):
                     continue
-                rel = file_path.relative_to(repo_root).as_posix()
-                for line_no, line in enumerate(file_path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
-                    for m in ref_pat.finditer(line):
-                        ref = m.group(0).rstrip(".,:;`)'\"")
-                        if "<" in ref or "*" in ref or "example" in ref or ref.endswith("/"):
-                            continue
-                        if not (repo_root / ref).exists():
-                            missing_refs.append(f"{rel}:{line_no} -> {ref}")
-                    if wait_pat.search(line) and not any(
-                        kw in line.lower() for kw in ("prohibit", "avoid", "ban", "never", "anti-pattern", "do not", "instead of", "replaced with", "0 static")
-                    ):
-                        bad_waits.append(f"{rel}:{line_no} -> {line.strip()}")
+                m_refs, b_waits = self._scan_live_automation_file(repo_root, file_path, ref_pat, wait_pat)
+                missing_refs.extend(m_refs)
+                bad_waits.extend(b_waits)
 
         self.assertEqual(missing_refs, [], f"Broken path references remain: {missing_refs}")
         self.assertEqual(bad_waits, [], f"Prescriptive wait anti-patterns remain: {bad_waits}")
 
-        webapp_skill = (repo_root / "skills" / "01-web-automation" / "playwright-webapp-testing" / "SKILL.md").read_text(encoding="utf-8")
+        webapp_skill = (repo_root / "skills" / "01-web-automation" / "e2e-testing-patterns" / "SKILL.md").read_text(encoding="utf-8")
         self.assertNotIn("page.getByRole('heading', { name: 'Dashboard' })", webapp_skill)
 
 

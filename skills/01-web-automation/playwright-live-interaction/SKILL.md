@@ -32,7 +32,7 @@ policies:
   - Do NOT use absolute claims ("100% hit rate in 200ms"); use empirical heuristics for locator responsiveness.
 - **Sibling Skill Boundaries:**
   - `clean-pom-crafter`: Codifies verified selectors into permanent Clean POM Page Classes.
-  - `playwright-webapp-testing`: Manages application server lifecycles and standard Playwright suite runner configs.
+  - `e2e-testing-patterns`: Manages E2E test architecture, application server lifecycles, and standard Playwright suite runner configs.
   - `playwright-live-interaction` (this skill): Focuses exclusively on active in-browser probing, fast-loop debugging, and live AOM inspection.
 
 ---
