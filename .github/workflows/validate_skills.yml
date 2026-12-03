@@ -14,7 +14,8 @@ permissions:
   contents: read
 
 jobs:
-  validate-skills:
+  skills-matrix:
+    name: validate-skills (${{ matrix.os }}, ${{ matrix.python-version }})
     strategy:
       fail-fast: false
       matrix:
@@ -121,3 +122,15 @@ jobs:
       - name: Run Benchmark Evaluation Suite
         run: |
           python benchmarks/qa_eval/eval_runner.py
+
+  validate-skills:
+    if: ${{ always() }}
+    needs: skills-matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Require the skills matrix to pass
+        shell: bash
+        env:
+          MATRIX_RESULT: ${{ needs.skills-matrix.result }}
+        run: test "$MATRIX_RESULT" = success
