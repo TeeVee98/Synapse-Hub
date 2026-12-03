@@ -38,7 +38,7 @@ import math
 import json
 import argparse
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Set, Tuple
+from typing import Dict, Any, List, Optional, Sequence, Set, Tuple
 
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -447,7 +447,7 @@ class SemanticEntropyEngine:
                 "step": 1,
                 "action": "HALT_SPECULATIVE_WRITING",
                 "target": "workspace",
-                "description": "Lock code modification permissions due to high semantic entropy confabulation risk."
+                "description": "Collect source evidence before permitting code modifications."
             },
             {
                 "step": 2,
@@ -471,12 +471,14 @@ class SemanticEntropyEngine:
 
     def evaluate_hypotheses(
         self,
-        hypotheses: List[str],
+        hypotheses: Optional[Sequence[Optional[str]]],
         threshold: float = 0.50,
         query_context: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Evaluates semantic entropy over candidate hypotheses and determines epistemic lock.
+        Entropy measures dispersion among nonblank samples. Sample agreement
+        does not verify a claim against external evidence.
         Conforms strictly to Synapse Hub Interface Contract:
           - semantic_entropy: float (normalized entropy)
           - raw_entropy: float
@@ -488,6 +490,7 @@ class SemanticEntropyEngine:
           - epistemic_search_required: bool
           - epistemic_search_plan: List[Dict[str, Any]]
         """
+        hypotheses = [sample for sample in (hypotheses or ()) if sample is not None and sample.strip()]
         if not hypotheses:
             return {
                 "status": "PASS",
@@ -499,10 +502,10 @@ class SemanticEntropyEngine:
                 "clusters_count": 0,
                 "clusters": [],
                 "cluster_distribution": [],
-                "uncertainty_status": "CONFIDENT_LOW_ENTROPY",
-                "code_write_permission": True,
-                "epistemic_search_required": False,
-                "epistemic_search_plan": [],
+                "uncertainty_status": "INSUFFICIENT_EVIDENCE",
+                "code_write_permission": False,
+                "epistemic_search_required": True,
+                "epistemic_search_plan": self._generate_epistemic_search_plan(query_context),
                 "total_hypotheses_evaluated": 0
             }
 
@@ -557,6 +560,17 @@ class SemanticEntropyEngine:
         }
 
 
+def _read_hypotheses_file(path: Path) -> List[str]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data, dict):
+        data = data.get("hypotheses")
+    if data is None:
+        return []
+    if not isinstance(data, list):
+        raise ValueError("Expected a list or object with a 'hypotheses' list")
+    return [str(item) for item in data if item is not None]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Semantic Entropy & Epistemic Search Engine (R3)")
     parser.add_argument("--prompt", type=str, help="Prompt query to evaluate uncertainty for")
@@ -596,17 +610,8 @@ def main() -> int:
             print(f"[ERROR] Hypotheses file not found: {args.hypotheses_file}", file=sys.stderr)
             return 1
         try:
-            with open(hypo_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                if isinstance(data, list):
-                    hypotheses = [str(item) for item in data]
-                elif isinstance(data, dict):
-                    raw_list = data.get("hypotheses", [])
-                    hypotheses = [str(item) for item in raw_list]
-                else:
-                    print("[ERROR] Invalid hypotheses JSON structure: expected list or object with 'hypotheses'", file=sys.stderr)
-                    return 1
-        except Exception as err:
+            hypotheses = _read_hypotheses_file(hypo_path)
+        except (OSError, ValueError) as err:
             print(f"[ERROR] Failed to read hypotheses file: {err}", file=sys.stderr)
             return 1
     elif args.prompt:

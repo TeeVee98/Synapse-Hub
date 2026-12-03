@@ -107,3 +107,64 @@ python3 benchmarks/qa_eval/live_evaluation.py \
   --records benchmarks/qa_eval/reports/imported_receipts.json \
   --require-comparable --json
 ```
+
+## 7. Paired Hub Evaluation Protocol
+
+**Evidence status.** Two paired pilots completed 144 slots each on 2026-12-03.
+[ADR-0049](../../docs/adr/ADR-0049-qa-reasoning-evidence.md#live-evidence)
+records the observed accuracy, uncertainty and limits of each result.
+The [ablation replay report](reports/ABLATION_REPORT.md) measures the local
+evaluator and labels modeled model budgets as estimates.
+
+### Freeze the experiment
+
+1. Freeze 24 unseen tasks, six per stratum: QA failure triage, boundary and
+   requirement reasoning, multi-file contract tracing, and underspecified
+   questions. Include contradictory evidence and at least one underdetermined
+   case per stratum. Keep the hidden criteria and tests outside the agent workspace.
+2. Before execution, record task and fixture digests, the rubric and its digest,
+   the provider model revision, prompt and reasoning settings, arm assignment,
+   per-run ceilings, budget approval and stopping rule. Agree on a latency p95
+   ceiling. Use the same time, token and tool limits in both arms.
+3. Assign three fresh runs per task in each arm for 144 attempted slots. Start
+   from identical source and inputs. Use separate fresh sessions and caches.
+   Counterbalance which arm runs first. The off arm excludes Hub rules, hooks,
+   user-level skills and memory. Record the loaded Hub artifacts and actual
+   Hub calls in the on arm. Record seed support and keep slots for timeouts,
+   missing outputs and over-budget runs.
+
+### Collect and grade evidence
+
+- Collect the provider usage, cost and wall-clock timings per slot along with
+  the original output. Use one receipt export per arm with the same genuine
+  model ID and frozen dataset digest. Hash and retain both raw exports.
+- Apply the hidden rubric independently to each attempted slot. Score diagnosis,
+  evidence and the task-specific discriminator. For underdetermined cases,
+  require the answer to identify the missing fact. Retain missing or incomplete
+  slots in the denominator as non-successes and report their reason.
+- Pair matching artifacts by task ID and run index. Use stable IDs such as
+  `case-01/run-1` in the blind input. Each case has `id`, `brief`, `on` and
+  `off` fields, with an absent artifact represented by `null`. Send one
+  counterbalanced packet to each of two independent reviewers. Keep the key,
+  original artifacts and other packet with the coordinator. Use preferences as a
+  secondary endpoint and retain ties, missing artifacts, incomplete ballots and
+  order flips. See [ADR-0046](../../docs/adr/ADR-0046-verification-scope.md).
+
+```bash
+python benchmarks/qa_eval/live_evaluation.py --dataset frozen.json --records on-receipts.json --json
+python benchmarks/qa_eval/live_evaluation.py --dataset frozen.json --records off-receipts.json --json
+python benchmarks/qa_eval/blind_comparison.py prepare pairs.json blind-run --seed 83
+python benchmarks/qa_eval/blind_comparison.py score blind-run votes-1.json votes-2.json
+```
+
+Keep the per-arm JSON even if the live scorer returns an incomplete verdict.
+Join the raw slots by task ID and run index. Report absolute task success by
+arm and the paired difference in percentage points. Average the three repeats
+within each task and bootstrap the 24 whole task pairs for a 95% interval.
+Report the per-stratum outcomes, false-confident answers, correct abstentions,
+actual tokens, cost per success and latency p95.
+
+The proposed adoption criterion is at least +5 percentage points, a positive
+lower 95% bound, no increase in observed false-confident answers and p95 within
+the agreed ceiling. Report an inconclusive interval and freeze a fresh sample
+before extending the experiment.

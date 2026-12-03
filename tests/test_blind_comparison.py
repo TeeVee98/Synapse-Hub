@@ -23,7 +23,7 @@ def prepare(root, name="run"):
     ]}))
     out = root / name
     run("prepare", source, out, "--seed", "83")
-    return out, [json.loads((out / ("reviewer-" + i + ".json")).read_text()) for i in "12"]
+    return out, [json.loads((out / ("reviewer-" + i + ".json")).read_text(encoding="utf-8")) for i in "12"]
 
 
 def test_positive_blind_pairing_and_negative_order_bias(tmp_path: Path):
@@ -133,7 +133,7 @@ def test_blind_protocol_counts_only_observed_flips_and_varies_first_position(tmp
     for seed in range(8):
         folder = tmp_path / str(seed)
         blind.prepare(source, folder, seed)
-        packet = (folder / "reviewer-1.json").read_text()
+        packet = (folder / "reviewer-1.json").read_text(encoding="utf-8")
         assert "Résumé" in packet
         seen.add(json.loads(packet)["items"][0]["A"])
         result = blind.score(folder, [])

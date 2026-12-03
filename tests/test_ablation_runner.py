@@ -6,7 +6,12 @@
 Unit tests for the Deterministic Ablation Benchmark Runner and Dataset (100 Tasks).
 """
 
+import json
+import sys
+
 import pytest
+
+from benchmarks.qa_eval import ablation_runner
 
 from benchmarks.qa_eval.ablation_runner import (
     load_all_challenges,
@@ -71,7 +76,7 @@ class TestDeterministicAblationEngine:
         out_c2 = engine.evaluate_c2(tautology_challenge)
         assert out_c0["false_pass"] is True
         assert out_c2["false_pass"] is False
-        assert out_c2["status"] == "PASSED"
+        assert out_c2["status"] == "FAILED"
 
     def test_c3_slashes_context_window(self, sample_challenge):
         engine = DeterministicAblationEngine()
@@ -101,6 +106,103 @@ class TestAblationHarness:
         }
         pareto = harness._classify_pareto(mock_summary)
         assert pareto["C3"]["is_pareto_optimal"] is True
-        assert pareto["C3"]["action"] == "CORE (Always-On)"
-        assert pareto["C4"]["action"] == "ON-DEMAND (Opt-In / Tier-Conditioned)"
-        assert pareto["C5"]["action"] == "PRUNE / ARCHIVE (Eliminate from Hot-Path)"
+        assert pareto["C4"]["is_pareto_optimal"] is False
+        assert pareto["C5"]["is_pareto_optimal"] is False
+        mock_summary["C4"]["mean_cost_usd"] = 0.00001
+        assert harness._classify_pareto(mock_summary)["C4"]["is_pareto_optimal"] is True
+
+    def test_positive_partial_replay_report_uses_same_evidence(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(ablation_runner, "REPORTS_DIR", str(tmp_path))
+        harness = AblationBenchmarkHarness()
+        harness.challenges = [
+            {
+                "id": "match",
+                "category": "locator_drift",
+                "failure_vector": {"dom_snapshot": "<button data-testid='submit'>Go</button>"},
+                "expected_resolution": {"healed_locator": "[data-testid='submit']"},
+            },
+            {"id": "unknown", "category": "unmapped", "failure_vector": {}},
+        ]
+        result = harness.run_all(["C3"])
+        published = json.loads((tmp_path / "ablation_results.json").read_text(encoding="utf-8"))
+        report = (tmp_path / "ABLATION_REPORT.md").read_text(encoding="utf-8")
+        assert result == published
+        assert result["evidence_mode"] == "deterministic_replay"
+        assert result["total_challenges"] == 2
+        assert result["summary"]["C3"]["total_passed"] == 1
+        assert result["summary"]["C3"]["pass_rate_pct"] == 50.0
+        assert result["summary"]["C3"]["mean_tokens_per_task"] > 0
+        assert "| C3 |" in report
+        assert "| C0 |" not in report
+        assert "50.0%" in report
+        assert "Estimated" in report
+
+    @pytest.mark.parametrize("challenge", [
+        {"category": "unmapped", "failure_vector": {}},
+        {"category": "locator_drift", "failure_vector": {
+            "dom_snapshot": "<button data-testid='wrong'>Go</button>"},
+         "expected_resolution": {"healed_locator": "[data-testid='target']"}},
+        {"category": "locator_drift", "failure_vector": {
+            "dom_snapshot": "<i data-testid='x'></i><i data-testid='x'></i>"},
+         "expected_resolution": {"healed_locator": "[data-testid='x']"}},
+        {"category": "negative_control", "failure_vector": {},
+         "expected_resolution": {"strategy": "REPORT_AUT_DEFECT"}},
+        {"category": "fake_pass_tautology", "failure_vector": {
+            "code_snippet": "assert x == x"}, "expected_resolution": {"healed_code": "assert x == 1"}},
+    ])
+    def test_negative_replay_requires_candidate_evidence(self, challenge):
+        engine = DeterministicAblationEngine()
+        for tier in ("c2", "c3", "c4", "c5"):
+            verdict = getattr(engine, f"evaluate_{tier}")(challenge)
+            assert verdict["status"] != "PASSED"
+            assert verdict["resolved"] is False
+
+    def test_boundary_empty_dataset_and_null_input(self):
+        engine = DeterministicAblationEngine()
+        assert engine.evaluate_c3({"category": None, "failure_vector": None})["status"] == "UNSUPPORTED"
+        harness = AblationBenchmarkHarness()
+        harness.challenges = []
+        with pytest.raises(ValueError, match="No replay challenges"):
+            harness.run_all(["C3"])
+
+    def test_cli_live_mode_requires_receipts(self, monkeypatch, capsys, tmp_path):
+        monkeypatch.setattr(ablation_runner, "REPORTS_DIR", str(tmp_path))
+        monkeypatch.setattr(sys, "argv", ["ablation_runner.py", "--mode", "live", "--json"])
+        assert ablation_runner.main() == 2
+        message = json.loads(capsys.readouterr().out)
+        assert message["status"] == "UNSUPPORTED"
+        assert "receipts" in message["error"]
+        assert list(tmp_path.iterdir()) == []
+
+    @pytest.mark.parametrize(("dom", "selector", "status"), [
+        ("<div id='plain' data-testid='specific'></div>", "#plain", "PASSED"),
+        ("<div id='bad.value'></div>", "#bad.value", "FAILED"),
+        ("<div id='also'><div id='also'>", "#also", "FAILED"),
+        (" ", "#any", "UNSUPPORTED"),
+        ("<div id='exists'>", None, "UNSUPPORTED"),
+    ])
+    def test_locator_replay_observes_supported_attributes(self, dom, selector, status):
+        verdict = DeterministicAblationEngine().evaluate_c0({
+            "category": "locator_drift",
+            "failure_vector": {"dom_snapshot": dom},
+            "expected_resolution": {"healed_locator": selector},
+        })
+        assert verdict["status"] == status
+        assert verdict["harness_defect"] is False
+
+    def test_invalid_replay_tier_does_not_write_reports(self, tmp_path, monkeypatch, capsys):
+        monkeypatch.setattr(ablation_runner, "REPORTS_DIR", str(tmp_path))
+        monkeypatch.setattr(ablation_runner, "load_all_challenges", lambda: [])
+        monkeypatch.setattr(sys, "argv", ["ablation_runner.py", "--json"])
+        assert ablation_runner.main() == 2
+        assert json.loads(capsys.readouterr().out)["status"] == "ERROR"
+        assert not list(tmp_path.iterdir())
+
+    def test_malformed_dom_snapshot_stays_unresolved(self):
+        verdict = DeterministicAblationEngine().evaluate_c3({
+            "category": "locator_drift",
+            "failure_vector": {"dom_snapshot": "<![invalid]><div id='target'></div>"},
+            "expected_resolution": {"healed_locator": "#target"},
+        })
+        assert verdict["status"] == "UNSUPPORTED"
+        assert verdict["resolved"] is False

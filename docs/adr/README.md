@@ -50,5 +50,7 @@
 | [ADR-0047-end-user-release-notifications.md](./ADR-0047-end-user-release-notifications.md) | Safe End-User Release Notifications, Ownership Boundaries, and Detached Lease Protocol | Accepted (DoD Certified) | Unknown |
 | [ADR-0048-upgrade-synapse-hub-to-1010-harness-engineering.md](./ADR-0048-upgrade-synapse-hub-to-1010-harness-engineering.md) | Upgrade Synapse Hub to 10/10 Harness Engineering | Accepted (DoD Certified) | 2026-12-02 |
 
+| [ADR-0049-qa-reasoning-evidence.md](./ADR-0049-qa-reasoning-evidence.md) | Evidence for QA reasoning outcomes | Accepted | 2026-12-03 |
+
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*

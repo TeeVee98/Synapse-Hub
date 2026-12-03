@@ -24,6 +24,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 
 from tools.reasoning.semantic_entropy import (
     SemanticEntropyEngine,
@@ -249,28 +251,62 @@ class TestSemanticEntropyNegative:
         res = engine.evaluate_hypotheses(hypotheses, threshold=0.50)
 
         assert res["status"] == "PASS"
-        assert res["total_hypotheses_evaluated"] == 4
-        assert res["cluster_count"] >= 1
+        assert res["total_hypotheses_evaluated"] == 1
+        assert res["cluster_count"] == 1
+        assert res["code_write_permission"] is True
 
 
 class TestSemanticEntropyBoundary:
     """Scenario 3: Boundary verification for 0-count, 1-count, exact equality, and extreme thresholds."""
 
-    def test_empty_hypotheses_list(self) -> None:
-        """Verifies empty hypothesis array yields 0.0 entropy and default low-entropy state."""
-        engine = SemanticEntropyEngine()
-        res = engine.evaluate_hypotheses([], threshold=0.50)
+    @pytest.mark.parametrize("hypotheses", [None, [], [None], ["", "  ", "\t\n"]])
+    def test_empty_hypotheses_list(self, hypotheses: list[str | None] | None) -> None:
+        """Missing samples require evidence at the zero-entropy boundary."""
+        res = SemanticEntropyEngine().evaluate_hypotheses(hypotheses, threshold=1.0)
 
         assert res["cluster_count"] == 0
         assert res["clusters_count"] == 0
         assert res["clusters"] == []
+        assert res["cluster_distribution"] == []
+        assert res["total_hypotheses_evaluated"] == 0
         assert res["semantic_entropy"] == 0.0
         assert res["raw_entropy"] == 0.0
         assert res["normalized_entropy"] == 0.0
-        assert res["uncertainty_status"] == "CONFIDENT_LOW_ENTROPY"
-        assert res["code_write_permission"] is True
-        assert res["epistemic_search_required"] is False
-        assert res["epistemic_search_plan"] == []
+        assert res["uncertainty_status"] == "INSUFFICIENT_EVIDENCE"
+        assert res["code_write_permission"] is False
+        assert res["epistemic_search_required"] is True
+        assert "READ_SOURCE_CODE" in {step["action"] for step in res["epistemic_search_plan"]}
+
+    @pytest.mark.parametrize("content", ["[]", "[null]", '{"hypotheses": null}'])
+    def test_cli_output_and_gate_lock_when_hypotheses_are_empty(self, tmp_path: Path, content: str) -> None:
+        samples = tmp_path / "samples.json"
+        samples.write_text(content, encoding="utf-8")
+        output = tmp_path / "decision.json"
+        proc = subprocess.run(
+            [PYTHON_EXECUTABLE, SEMANTIC_ENTROPY_SCRIPT,
+             "--hypotheses-file", str(samples), "--gate", "--json", "--output", str(output)],
+            capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
+        )
+        assert proc.returncode == 1
+        decision = json.loads(proc.stdout)
+        assert decision == json.loads(output.read_text(encoding="utf-8"))
+        assert decision["uncertainty_status"] == "INSUFFICIENT_EVIDENCE"
+        assert decision["code_write_permission"] is False
+
+    @pytest.mark.parametrize(("content", "count"), [
+        ('{"hypotheses": [null, "Source evidence"]}', 1),
+        ("[null]", 0),
+    ])
+    def test_hypothesis_file_in_process(self, tmp_path: Path, monkeypatch, capsys, content: str, count: int) -> None:
+        from tools.reasoning.semantic_entropy import main
+
+        samples = tmp_path / "samples.json"
+        samples.write_text(content, encoding="utf-8")
+        monkeypatch.setattr(sys, "argv", ["semantic_entropy", "--hypotheses-file", str(samples), "--json", "--gate"])
+        assert main() == (0 if count else 1)
+        decision = json.loads(capsys.readouterr().out)
+        assert decision["total_hypotheses_evaluated"] == count
+        assert decision["code_write_permission"] is bool(count)
 
     def test_single_hypothesis(self) -> None:
         """Verifies single hypothesis yields 0.0 normalized entropy without DivisionByZero."""
