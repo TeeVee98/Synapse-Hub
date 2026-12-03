@@ -131,7 +131,7 @@ class TestTokenCapProfileFallbacks(unittest.TestCase):
             res = route_rules(ws, token_cap=3000)
             self.assertLessEqual(res["hydration_contracts"]["full_hydration"]["routed_tokens"], 3000)
             # Primary skill should be retained over secondary skills
-            self.assertIn("playwright-webapp-testing", res["recommended_skills"])
+            self.assertIn("e2e-testing-patterns", res["recommended_skills"])
             self.assertNotIn("api-network-mocking-interception", res["recommended_skills"])
 
     def test_multi_profile_monorepo_cap_pruning(self):

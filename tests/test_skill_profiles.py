@@ -39,7 +39,7 @@ class TestSkillProfiles(unittest.TestCase):
         web_ids = [s["id"] for s in web_skills]
         self.assertIn("clean-pom-crafter", web_ids)
         self.assertIn("playwright-live-interaction", web_ids)
-        self.assertIn("self-healing-locator", web_ids)
+        self.assertIn("failure-autopsy-and-healing", web_ids)
 
         perf_skills = skill_profiles.filter_skills(profile_key="perf-and-load")
         perf_ids = [s["id"] for s in perf_skills]
@@ -68,7 +68,7 @@ class TestSkillProfiles(unittest.TestCase):
         """Verifies that 100% of the 56 skills are covered across the 4 core profiles with zero orphaned skills."""
         manifest = skill_profiles.load_manifest()
         all_skills = {s["id"] for s in manifest.get("skills", [])}
-        self.assertEqual(len(all_skills), 58, "Catalog must declare exactly 58 skills")
+        self.assertEqual(len(all_skills), 51, "Catalog must declare exactly 51 skills")
 
         core_keys = ["core-web-qa", "perf-and-load", "api-security", "enterprise-rbt"]
         union_skills = set()

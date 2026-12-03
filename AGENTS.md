@@ -10,11 +10,11 @@
 1. **Precedence:** Platform Guardrails > Core Project Rules (`standards/*`, `testing/*`) > Local Skills (`.agent/skills/*`, `skills/*`) > Generic External Plugins.
 2. **Attribution Preservation Invariant:** MIT License copyright and author notices crediting Thế Vị (@TeeVee98) must never be stripped, laundered, or modified.
 3. **Tech Stack Baseline:** Python 3.10+ (Stdlib first), Node.js v18+ | macOS, Linux, Windows | Playwright (TS/Python), Katalon (Groovy), Pytest, Cypress.
-4. **Project Map:** `skills/` (57 Modular Skills, `skills_index.json`) | `tools/` (CLI Automations, `tools/TOOL_CATALOG.json`) | `tests/` (Automated Pytest Suites) | `templates/` (AI Bridges).
+4. **Project Map:** `skills/` (51 Modular Skills, `skills_index.json`) | `tools/` (CLI Automations, `tools/TOOL_CATALOG.json`) | `tests/` (Automated Pytest Suites) | `templates/` (AI Bridges).
 5. **⚡ Quick Commands:** Post-Edit Impact DoD: `python tools/core/verify_all.py --mode hub --tier impact` (Full: `--mode hub --parallel`, Fast: `--tier fast`) | Tests: `pytest tests/<file> -k "<name>"` | Linter: `python tools/lint/infer_linter.py` | Sync: `python tools/core/sync_agent_rules.py` | Schemas: `tools/tools_schema.json`.
 
 ### 0.1 CONTROL ARCHITECTURE (Agent = Model + Harness)
-- **Guides (Steer Before Action):** Schemas (`tools/tools_schema.json`), Types, BasePage templates, `AGENTS.md`, 57 skills (`skills_index.json`).
+- **Guides (Steer Before Action):** Schemas (`tools/tools_schema.json`), Types, BasePage templates, `AGENTS.md`, 51 skills (`skills_index.json`).
 - **Sensors (Verify After Action):** Deterministic gates (`verify_all.py`, `infer_linter.py`, `fact_forcing_gate.py`, `micro_mutator.py`, Pytest suites), Semantic reviewers (`senior_code_review.py`).
 
 ### 0.2 PROMPT CACHING & IMMUTABLE PREFIX ARCHITECTURE
@@ -25,7 +25,7 @@ Sections 0 through 1.1 form an **Immutable Anchor Prefix** engineered as a byte-
 
 ### 0.3 CONTEXT MAP & TOUCHPOINT NAVIGATION (Read Before Action)
 Authoritative touchpoints structured for dual-mode execution (UNICEF ADT-Studio & Twenty CRM pattern):
-- **Universal Project Touchpoints (Client & Hub):** `skills_index.json` (57 skills routing), `synapse.config.json` (runtime configuration), `BasePage` templates, and native runner scripts (`npm test`, `pytest`).
+- **Universal Project Touchpoints (Client & Hub):** `skills_index.json` (51 skills routing), `synapse.config.json` (runtime configuration), `BasePage` templates, and native runner scripts (`npm test`, `pytest`).
 - **Hub-Internal Diagnostic Sensors (Hub-mode checkout only):**
   - Verification & Rules: `docs/INVARIANTS.md`, `AGENTS.md` -> `python tools/lint/invariant_checker.py --json`
   - Tool Schemas & Tests: `tools/tools_schema.json` -> `python tools/lint/cli_schema_sentinel.py --check --json` | `python tools/core/agent_runner.py <cmd>`

@@ -28,7 +28,7 @@ policies:
 - Do NOT commit hardcoded license API keys in command scripts; read from secure environment variables.
 - Do NOT bypass pre-flight health checks before launching headless runs.
 - **Sibling Skill Boundaries:**
-  - playwright-webapp-testing handles Playwright harnesses; katalon-cli-runner handles Katalon Studio engine CLI execution.
+  - `e2e-testing-patterns` handles Playwright/Cypress E2E harnesses; `katalon-cli-runner` handles Katalon Studio engine CLI execution.
 
 ---
 

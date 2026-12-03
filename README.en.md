@@ -6,7 +6,7 @@
 
 > **Core Mission:** A standalone linter and guardrail engine (zero external dependencies for core engine & DoD gates) safeguarding automated test suites when AI writes code — Automatically catching "fake-pass" tests (0 assertions, tautologies), eliminating fixed sleeps, compressing 95% of CI/CD log noise, enforcing 15-tier token optimization, and guarding Clean POM architecture.  
 > **Author:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **License:** [MIT License](LICENSE)  
-> **Version:** `v5.2.1` | **Scale:** 58 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 153 CLI Commands (166 Tools), 2,512 Tests.
+> **Version:** `v5.2.1` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 153 CLI Commands (166 Tools), 2,512 Tests.
 
 [![npm version](docs/badges/npm-version.svg)](https://www.npmjs.com/package/@teevee98/synapse-hub)
 [![CI Quality Gates](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml/badge.svg)](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml)
@@ -74,7 +74,7 @@ flowchart LR
 
 ## ⚡ Quickstart in 3 Minutes by Persona (Universal Onboarding 🚀)
 
-You **never need to memorize 58 skills** or 166 internal tools. For a 1-page team cheat sheet, open **[⚡ 1-Page QC Team Quickstart](docs/QC_QUICKSTART.en.md)** — or choose the path tailored to your role:
+You **never need to memorize 51 skills** or 166 internal tools. For a 1-page team cheat sheet, open **[⚡ 1-Page QC Team Quickstart](docs/QC_QUICKSTART.en.md)** — or choose the path tailored to your role:
 
 ### 👔 1. Manual QA & QC (Zero-Code)
 > *Goal: Design test cases, verify business requirements, export 12-column Enterprise Excel spreadsheets, and transpile manual test cases into Clean POM automation code without writing code.*

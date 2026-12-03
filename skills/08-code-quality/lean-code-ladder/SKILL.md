@@ -128,7 +128,7 @@ const response = await page.request.get('/api/v1/health', { maxRetries: 2 });
 
 | Sibling | Owns | Hand-off |
 |---|---|---|
-| `code-refactoring-refactor-clean` | Deliberate SOLID refactors of existing debt | Refactoring is not ladder work; only new/changed code descends the ladder |
+| `senior-code-review` / `repo-quality-audit` | Code diff inspection and codebase quality/debt audits | Refactoring existing debt is audited first; only new/changed code descends the ladder |
 | `clean-pom-crafter` | Page Class architecture and locator tiers | Ladder applies inside and around Page Classes, not to their architecture contract |
 
 ### The Four Surgical Principles

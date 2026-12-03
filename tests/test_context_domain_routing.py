@@ -319,7 +319,7 @@ def test_wave2_m4_fileless_vs_file_present_fusion_positive() -> None:
         (
             "Viết Jenkinsfile chạy song song bộ test Katalon rồi dọn workspace sau build",
             ["jenkins/Jenkinsfile.groovy"],
-            "jenkins-pipeline-templates",
+            "ci-cd-pipeline-templates",
         ),
     )
     for prompt_text, target_files, expected_skill in parity_cases:

@@ -178,9 +178,20 @@ npx playwright test --shard=1/4 --reporter=html,junit:results.xml
 
 ---
 
-### Managed Webapp Server Lifecycle
+### Managed Webapp Server Lifecycle (Merged Local Runner)
 
-For local suites, provision the verified run URL and teardown through [playwright-webapp-testing](../playwright-webapp-testing/SKILL.md). Feed that URL into the suite's baseURL and keep business data setup and assertions in the suite.
+For local dynamic web applications requiring subprocess startup and health-polling before Playwright execution (see [server_lifecycle_playwright.py](examples/server_lifecycle_playwright.py)):
+1. **Spawn & Bind:** Select a loopback port for the run with strict port binding; pass `SYNAPSE_HEALTH_TOKEN` as a fresh per-run challenge so the health endpoint returns HTTP 200 with `{"token":"<run token>"}`.
+2. **Doctor Preflight & Readiness Poll:** Abort before browser launch if the child exits, port is busy, or health token mismatches. Wait for `domcontentloaded` and an observable element/URL (never static sleeps or unconditional `networkidle`). Map user-POV journeys with `templates/verification/FEATURE_MAP_TEMPLATE.md`.
+3. **Unconditional Cleanup & Smoke Gates:** Terminate owned process groups inside `finally`, distill logs with `tools/core/distill_log.py`, run suites via `tools/core/agent_runner.py`, and verify rendered HTML overflow/contrast with `tools/design/mechanical_ui_gate.py`.
+
+<!-- classification: illustrative -->
+```bash
+python3 tools/core/agent_runner.py pytest -q tests/e2e/
+python3 tools/design/mechanical_ui_gate.py --help
+```
+
+> **Upstream Attribution:** Managed webapp server lifecycle adapted from **webapp-testing** in `anthropics/skills` (Apache License 2.0, Copyright 2026 Anthropic, PBC), and doctor preflight / `FEATURE_MAP_TEMPLATE.md` / evidence-preserving cleanup adapted from Lauren Tan (`@poteto`, MIT License).
 
 ---
 

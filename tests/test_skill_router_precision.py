@@ -65,7 +65,7 @@ def test_vietnamese_save_locator_repair_routes_to_healing():
         result = evaluate_skill_first_trigger(prompt, target_files=files)
         assert result["is_triggered"], prompt
         assert result["intent"] == "ACTION", prompt
-        assert result["recommended_skill"] == "self-healing-locator", prompt
+        assert result["recommended_skill"] == "failure-autopsy-and-healing", prompt
 
 
 def test_turn1_and_slash_skill_routing_positive():
@@ -87,7 +87,7 @@ def test_turn1_and_slash_skill_routing_positive():
     # 2. Expanded action verbs: design, mock, heal, transpile, export
     for verb_prompt, expected_skill in (
         ("Mock HTTP network routes and inject 503 chaos faults", "api-network-mocking-interception"),
-        ("Heal broken Playwright locator using semantic AOM diffing", "self-healing-locator"),
+        ("Heal broken Playwright locator using semantic AOM diffing", "failure-autopsy-and-healing"),
         ("Design risk-based manual testing matrix and Excel export", "rbt-manual-testing"),
     ):
         r = evaluate_skill_first_trigger(prompt=verb_prompt, target_files=[], repo_root=REPO_ROOT)
@@ -859,12 +859,12 @@ def test_wave2_m2_lexicon_cli_json_resilience():
 
 
 def test_wave2_m3_registry65_positive_header_and_contrastive_pairs():
-    """Positive (M3): Registry declares 65 routes accurately and disambiguates contrastive VI paraphrases."""
+    """Positive (M3): Registry declares 58 routes accurately and disambiguates contrastive VI paraphrases."""
     from tools.core import skill_utterances_registry as reg
 
-    assert len(reg.SKILL_ROUTE_SPECS) == 65
+    assert len(reg.SKILL_ROUTE_SPECS) == 58
     doc = reg.__doc__ or ""
-    assert "65" in doc, f"Registry docstring must declare 65 routes: {doc}"
+    assert "58" in doc, f"Registry docstring must declare 58 routes: {doc}"
     assert "60-Skill" not in doc, f"Stale 60-Skill header remains: {doc}"
     assert "3 local .agent/skills" not in doc, f"Stale 3 workflows count remains: {doc}"
     assert "7 local .agent/skills" in doc or "7 .agent/skills" in doc
@@ -896,7 +896,7 @@ def test_wave2_m3_registry65_positive_header_and_contrastive_pairs():
         ),
         (
             "Cấu hình Jenkinsfile chạy bộ test Katalon song song rồi dọn sạch workspace",
-            "jenkins-pipeline-templates",
+            "ci-cd-pipeline-templates",
         ),
         (
             "Viết bài test thất bại đỏ trước khi sửa logic tính chiết khấu rồi mới refactor lúc test xanh",
@@ -944,13 +944,13 @@ def test_wave2_m3_registry65_positive_header_and_contrastive_pairs():
 
 
 def test_wave2_m3_registry65_negative_unknown_spec_and_no_duplicates():
-    """Negative (M3): Unknown specs return None; all 65 routes are unique and populated."""
+    """Negative (M3): Unknown specs return None; all 58 routes are unique and populated."""
     from tools.core import skill_utterances_registry as reg
 
     assert reg.get_skill_route_spec("") is None
     assert reg.get_skill_route_spec("does-not-exist-route") is None
     ids = [spec.skill_id for spec in reg.SKILL_ROUTE_SPECS]
-    assert len(ids) == len(set(ids)) == 65
+    assert len(ids) == len(set(ids)) == 58
     for spec in reg.SKILL_ROUTE_SPECS:
         assert len(spec.utterances_en) >= 3, spec.skill_id
         assert len(spec.utterances_vi) >= 3, spec.skill_id

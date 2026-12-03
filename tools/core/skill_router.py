@@ -514,7 +514,7 @@ _CONTEXT_DOMAIN_CURATION: Tuple[Tuple[str, Tuple[re.Pattern, ...], Tuple[re.Patt
         (
             re.compile(r"(?:@playwright/test|\bplaywright\b|\bpage\.locator\b|\bpage\.getByRole\b|\bBasePage\b|\bcy\.(?:visit|get)\b|\bkatalon\b)", re.IGNORECASE),
         ),
-        ("clean-pom-crafter", "playwright-webapp-testing", "e2e-testing-patterns"),
+        ("clean-pom-crafter", "e2e-testing-patterns", "playwright-live-interaction"),
         ("tools/lint/infer_linter.py", "tools/heal/auto_heal.py"),
     ),
     (

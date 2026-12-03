@@ -6,7 +6,7 @@
 
 > **Định vị cốt lõi:** Bộ Linter & Guardrails độc lập (zero external dependencies cho core engine & DoD gates) bảo vệ độ tin cậy của test suite khi AI viết code — Tự động bắt test "pass ảo" (0 assert, tautology), loại bỏ hoàn toàn sleep cố định, nén 95% log CI/CD, tối ưu token 15 tầng và chuẩn hóa cấu trúc Clean POM.  
 > **Tác giả:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **Giấy phép:** [MIT License](LICENSE)  
-> **Phiên bản:** `v5.2.1` | **Quy mô:** 58 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 153 Lệnh CLI (166 Công cụ), 2,512 Bài Test.
+> **Phiên bản:** `v5.2.1` | **Quy mô:** 51 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 153 Lệnh CLI (166 Công cụ), 2,512 Bài Test.
 
 [![npm version](docs/badges/npm-version.svg)](https://www.npmjs.com/package/@teevee98/synapse-hub)
 [![CI Quality Gates](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml/badge.svg)](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml)
@@ -74,7 +74,7 @@ flowchart LR
 
 ## ⚡ Bắt Đầu Nhanh Trong 3 Phút Theo Vai Trò (Universal Onboarding 🚀)
 
-Bạn **không cần học hết 58 kỹ năng** hay 166 công cụ để bắt đầu. Nếu bạn cần bản tóm tắt 1 trang cho đội QC, xem ngay **[⚡ Hướng Dẫn Nhanh 1 Trang Cho Đội QC](docs/QC_QUICKSTART.md)** — hoặc chọn lối vào phù hợp nhất với bạn:
+Bạn **không cần học hết 51 kỹ năng** hay 166 công cụ để bắt đầu. Nếu bạn cần bản tóm tắt 1 trang cho đội QC, xem ngay **[⚡ Hướng Dẫn Nhanh 1 Trang Cho Đội QC](docs/QC_QUICKSTART.md)** — hoặc chọn lối vào phù hợp nhất với bạn:
 
 ### 👔 1. Bạn là Manual QA / QC (Zero-Code)
 > *Mục tiêu: Thiết kế test case, kiểm tra logic yêu cầu, xuất file Excel 12 cột chuẩn quốc tế và tự động chuyển đổi test case thủ công thành mã Clean POM mà không cần viết code.*

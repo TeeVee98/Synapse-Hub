@@ -1,7 +1,7 @@
 {
   "version": 3,
   "provider": "TeeVee98/Synapse-Hub",
-  "updatedAt": "2026-11-29T12:48:51Z",
+  "updatedAt": "2026-12-03T08:35:00Z",
   "skills": {
     "actor-qa-swarm": {
       "source": "TeeVee98/Synapse-Hub",
@@ -75,14 +75,14 @@
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
-    "bats-testing-patterns": {
+    "ci-cd-pipeline-templates": {
       "source": "TeeVee98/Synapse-Hub",
       "sourceType": "github",
-      "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/01-web-automation/bats-testing-patterns/SKILL.md",
-      "skillPath": "skills/01-web-automation/bats-testing-patterns/SKILL.md",
-      "skillFolderHash": "a878b62d4be5b6ae6f2425d4acf62ccb734c1974260f36c823433d0fa5c310b0",
-      "installedAt": "2026-11-13T08:00:00Z",
-      "updatedAt": "2026-11-13T08:20:00Z"
+      "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/09-ci-and-devops/ci-cd-pipeline-templates/SKILL.md",
+      "skillPath": "skills/09-ci-and-devops/ci-cd-pipeline-templates/SKILL.md",
+      "skillFolderHash": "b1915b23ab4319cf75c1224ffb38db6a7995b783ac5df05e411162ed5e5a6a04",
+      "installedAt": "2026-12-03T08:35:00Z",
+      "updatedAt": "2026-12-03T08:35:00Z"
     },
     "clean-pom-crafter": {
       "source": "TeeVee98/Synapse-Hub",
@@ -90,15 +90,6 @@
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/01-web-automation/clean-pom-crafter/SKILL.md",
       "skillPath": "skills/01-web-automation/clean-pom-crafter/SKILL.md",
       "skillFolderHash": "3cd45e5def586fc838df2d7fc2a9711daa44d9a382ae4b4f9b3a0e810923a3cb",
-      "installedAt": "2026-11-13T08:00:00Z",
-      "updatedAt": "2026-11-13T08:20:00Z"
-    },
-    "code-refactoring-refactor-clean": {
-      "source": "TeeVee98/Synapse-Hub",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/08-code-quality/code-refactoring-refactor-clean/SKILL.md",
-      "skillPath": "skills/08-code-quality/code-refactoring-refactor-clean/SKILL.md",
-      "skillFolderHash": "633d8224814cd3db6a686484a4f6d17ab83dfa2165cf05271be4bbc65060bce0",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -131,7 +122,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/01-web-automation/e2e-testing-patterns/SKILL.md",
       "skillPath": "skills/01-web-automation/e2e-testing-patterns/SKILL.md",
-      "skillFolderHash": "8ac77e080584fbce9a0f9748a8ae1783e1ce5a0ad6e83028864a88d85be678a4",
+      "skillFolderHash": "858772a1159ab4ee2cf7a1d1686a0ae16388e9ab88678136ab53b4d771769f11",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -149,7 +140,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/06-healing-and-resilience/failure-autopsy-and-healing/SKILL.md",
       "skillPath": "skills/06-healing-and-resilience/failure-autopsy-and-healing/SKILL.md",
-      "skillFolderHash": "da08a8ba00aade6b6fc70e77099cd58fdff950bc6bc85ca2aa2de04458bc1da6",
+      "skillFolderHash": "8c1ace52d0fedff866792f523f76497497be8ee6da2b77c8c23bbcd65497ec70",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -180,24 +171,6 @@
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
-    "github-actions-templates": {
-      "source": "TeeVee98/Synapse-Hub",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/09-ci-and-devops/github-actions-templates/SKILL.md",
-      "skillPath": "skills/09-ci-and-devops/github-actions-templates/SKILL.md",
-      "skillFolderHash": "5a3b5acefd27b9cb5227bdc9b0dab240adb055878fafc24d86865387264db014",
-      "installedAt": "2026-11-13T08:00:00Z",
-      "updatedAt": "2026-11-13T08:20:00Z"
-    },
-    "gitlab-ci-templates": {
-      "source": "TeeVee98/Synapse-Hub",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/09-ci-and-devops/gitlab-ci-templates/SKILL.md",
-      "skillPath": "skills/09-ci-and-devops/gitlab-ci-templates/SKILL.md",
-      "skillFolderHash": "932b85e7f5da31f60aa9380bf4f2a496f5c77c985bb9749b9e757fc1daa7b509",
-      "installedAt": "2026-11-16T14:30:00Z",
-      "updatedAt": "2026-11-16T14:30:00Z"
-    },
     "graphify-impact-analyzer": {
       "source": "TeeVee98/Synapse-Hub",
       "sourceType": "github",
@@ -216,21 +189,12 @@
       "updatedAt": "2026-11-29T12:48:51Z",
       "skillFolderHash": "4894f461ea882dba9cd3793aec51268a2320b67696c96f120ba98d44ff743fc5"
     },
-    "jenkins-pipeline-templates": {
-      "source": "TeeVee98/Synapse-Hub",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/09-ci-and-devops/jenkins-pipeline-templates/SKILL.md",
-      "skillPath": "skills/09-ci-and-devops/jenkins-pipeline-templates/SKILL.md",
-      "skillFolderHash": "53c92fb2eb6b7dcaaf0d38d6cc3d44290177608a6028fb2c21f4cb0200f2c2aa",
-      "installedAt": "2026-11-16T14:30:00Z",
-      "updatedAt": "2026-11-16T14:30:00Z"
-    },
     "katalon-cli-runner": {
       "source": "TeeVee98/Synapse-Hub",
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/01-web-automation/katalon-cli-runner/SKILL.md",
       "skillPath": "skills/01-web-automation/katalon-cli-runner/SKILL.md",
-      "skillFolderHash": "70248790450408a2df6ffca07821f391d592c92567941891220eb8f1adc7e2e2",
+      "skillFolderHash": "53e409a9e711faec49808592469d19f2563bbd458a95c24d3ca22138347ddb1b",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -239,7 +203,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/08-code-quality/lean-code-ladder/SKILL.md",
       "skillPath": "skills/08-code-quality/lean-code-ladder/SKILL.md",
-      "skillFolderHash": "e79d6f05ee87b02f2d49d8bcfb1554e1e1a5cc5bdbd86b5dc6505200adfca320",
+      "skillFolderHash": "d84fb24ceca13ce51b35be8b5338c5870c85b8f3d9cff4c1a1801211e1382427",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -326,16 +290,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/01-web-automation/playwright-live-interaction/SKILL.md",
       "skillPath": "skills/01-web-automation/playwright-live-interaction/SKILL.md",
-      "skillFolderHash": "d65eaafab62e1d62f70212b7a8f451dbaa6b01c8eb5942fcccb4621921d9e3f6",
-      "installedAt": "2026-11-13T08:00:00Z",
-      "updatedAt": "2026-11-13T08:20:00Z"
-    },
-    "playwright-webapp-testing": {
-      "source": "TeeVee98/Synapse-Hub",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/01-web-automation/playwright-webapp-testing/SKILL.md",
-      "skillPath": "skills/01-web-automation/playwright-webapp-testing/SKILL.md",
-      "skillFolderHash": "877d272a8383de67e639caa6b7b7991c24822041b836a50502cf86898fe5d6c5",
+      "skillFolderHash": "79f864a682e6712e1ef14699d28c31772be3f8c89598383f3d6aed384a4a1189",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -371,7 +326,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/08-code-quality/repo-quality-audit/SKILL.md",
       "skillPath": "skills/08-code-quality/repo-quality-audit/SKILL.md",
-      "skillFolderHash": "4c5e39a03d34d582193be1a59e55b30c3ebd1885dd915993dce80673b9a93644",
+      "skillFolderHash": "aa40c5990f043f935c5fcd9afb571944ee62a30a565a79aec6f560a63fb34397",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -390,15 +345,6 @@
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/05-security-and-compliance/security-dast-sentinel/SKILL.md",
       "skillPath": "skills/05-security-and-compliance/security-dast-sentinel/SKILL.md",
       "skillFolderHash": "18d5a2eb46d089dd46bedce722a8df494e408744efbf4101329c2baeaf5f90bf",
-      "installedAt": "2026-11-13T08:00:00Z",
-      "updatedAt": "2026-11-13T08:20:00Z"
-    },
-    "self-healing-locator": {
-      "source": "TeeVee98/Synapse-Hub",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/06-healing-and-resilience/self-healing-locator/SKILL.md",
-      "skillPath": "skills/06-healing-and-resilience/self-healing-locator/SKILL.md",
-      "skillFolderHash": "809767a26a7a851bd4f63b73d34f173bba1cada7d786bf7425fb6c7cc784c136",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -434,16 +380,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/06-healing-and-resilience/systematic-debugging/SKILL.md",
       "skillPath": "skills/06-healing-and-resilience/systematic-debugging/SKILL.md",
-      "skillFolderHash": "6d94bd035dd248495a75e99b1acb34d5be5f1b5379fd33b672149afd75621e74",
-      "installedAt": "2026-11-13T08:00:00Z",
-      "updatedAt": "2026-11-13T08:20:00Z"
-    },
-    "technical-debt-harvester": {
-      "source": "TeeVee98/Synapse-Hub",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/08-code-quality/technical-debt-harvester/SKILL.md",
-      "skillPath": "skills/08-code-quality/technical-debt-harvester/SKILL.md",
-      "skillFolderHash": "7b064e8fe8628b2e4794df4471d6024d0ab8db3c214706f1f20b51068be3c1c0",
+      "skillFolderHash": "6dc10f31b7b7221714cf5133aa5873c07e23ae3254af989daea018b82986c106",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },

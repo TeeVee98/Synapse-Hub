@@ -292,22 +292,13 @@ class TestWave3SkillIntegrity(unittest.TestCase):
         self.assertIn("axe-exclusions.json", wcag)
         self.assertIn("resources/implementation-playbook.md", wcag)
 
-        gitlab_ci = (
-            REPO_ROOT / "skills" / "09-ci-and-devops" / "gitlab-ci-templates" / "SKILL.md"
+        ci_cd = (
+            REPO_ROOT / "skills" / "09-ci-and-devops" / "ci-cd-pipeline-templates" / "SKILL.md"
         ).read_text(encoding="utf-8")
-        self.assertNotIn("katalonstudio/katalon:latest", gitlab_ci)
-        self.assertIn("PLAYWRIGHT_JUNIT_OUTPUT_NAME", gitlab_ci)
-
-        jenkins_ci = (
-            REPO_ROOT / "skills" / "09-ci-and-devops" / "jenkins-pipeline-templates" / "SKILL.md"
-        ).read_text(encoding="utf-8")
-        self.assertIn("playwright-shard-1.xml", jenkins_ci)
-        self.assertIn("allowEmptyResults: false", jenkins_ci)
-
-        gha_ci = (
-            REPO_ROOT / "skills" / "09-ci-and-devops" / "github-actions-templates" / "SKILL.md"
-        ).read_text(encoding="utf-8")
-        self.assertIn("if-no-files-found: error", gha_ci)
+        self.assertNotIn("katalonstudio/katalon:latest", ci_cd)
+        self.assertIn("PLAYWRIGHT_JUNIT_OUTPUT_NAME", ci_cd)
+        self.assertIn("allowEmptyResults: false", ci_cd)
+        self.assertIn("if-no-files-found: error", ci_cd)
 
         planning = (
             REPO_ROOT / "skills" / "10-agent-orchestration" / "persistent-planning-files" / "SKILL.md"
@@ -318,17 +309,17 @@ class TestWave3SkillIntegrity(unittest.TestCase):
 
         ok, msg = validate_lockfile_integrity(str(REPO_ROOT), enforce_content_hash=True)
         self.assertTrue(ok, msg)
-        self.assertIn("58/58 skills verified", msg)
+        self.assertIn("51/51 skills verified", msg)
 
         report_dto = Wave3IntegrityReportDTO(
             flaky_sequences_covered=32,
             synthetic_json_blocks_valid=True,
             memory_os_cli_isolated=True,
             broken_links_count=0,
-            lockfile_skills_verified=58,
+            lockfile_skills_verified=51,
         )
         self.assertEqual(report_dto.flaky_sequences_covered, 32)
-        self.assertEqual(report_dto.lockfile_skills_verified, 58)
+        self.assertEqual(report_dto.lockfile_skills_verified, 51)
 
     def test_negative_flaky_n1_returns_insufficient_data(self):
         """Negative: sequences shorter than 5 runs return INSUFFICIENT_DATA."""
@@ -466,7 +457,7 @@ class TestWave3SkillIntegrity(unittest.TestCase):
 
     def test_cli_schema_and_link_validator_domain_and_workflow_skills(self):
         """CLI & Gate: validate_skills_schema --check-links passes for both skills/ and .agent/skills/."""
-        for rel_dir, expected_total in (("skills", 58), (".agent/skills", 7)):
+        for rel_dir, expected_total in (("skills", 51), (".agent/skills", 7)):
             proc = subprocess.run(
                 [
                     sys.executable,
