@@ -60,7 +60,7 @@ try:
 except ImportError:
     safety_firewall = None
 
-from tools.lint.infer_linter import TAUTOLOGY_PATTERN as ablation_tautology
+from tools.lint.infer_linter import TAUTOLOGY_PATTERN as ablation_tautology  # noqa: E402
 
 # Pricing for Gemini 3.8 Flash ($/1M tokens)
 GEMINI_FLASH_PROMPT_PRICE = 0.075
@@ -111,6 +111,11 @@ class _LocatorSnapshot(HTMLParser):
 
     def unknown_decl(self, data: str) -> None:
         self.has_unknown_declaration = True
+
+    def parse_bogus_comment(self, i: int, report: int = 1) -> int:
+        # Python 3.15 HTMLParser routes unrecognized <!...> declarations through parse_bogus_comment.
+        self.has_unknown_declaration = True
+        return super().parse_bogus_comment(i, report=report)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         for name, value in attrs:
