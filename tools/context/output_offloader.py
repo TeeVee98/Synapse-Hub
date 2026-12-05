@@ -32,6 +32,12 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
+_TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
+for _p in (_REPO_ROOT, _TOOLS_ROOT):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
 from tools.context.output_budget import DEFAULT_INLINE_MAX_BYTES, _slice_utf8_head
 
 if TYPE_CHECKING:
@@ -451,7 +457,7 @@ class OutputOffloader:
         target_path = os.path.join(self.storage_dir, file_name)
         temp_path = f"{target_path}.tmp.{uuid.uuid4().hex}"
 
-        with open(temp_path, "w", encoding="utf-8", errors="replace") as f:
+        with open(temp_path, "w", encoding="utf-8", errors="replace", newline="\n") as f:
             f.write(capped_text)
         if os.name != "nt":
             try:

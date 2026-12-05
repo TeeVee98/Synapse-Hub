@@ -289,7 +289,7 @@ class TestBatchEvidence(unittest.TestCase):
     def make_search_repo(self, text):
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         source = self.root / "case file.txt"
-        source.write_text(text, encoding="utf-8")
+        source.write_text(text, encoding="utf-8", newline="\n")
         (self.root / "ignored.txt").write_text("needle", encoding="utf-8")
         (self.root / "binary.dat").write_bytes(b"needle\x00")
         subprocess.run(["git", "add", "--", source.name, "binary.dat"], cwd=self.root, check=True)

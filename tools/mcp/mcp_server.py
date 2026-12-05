@@ -24,6 +24,12 @@ from typing import Dict, Any, List, Literal, Optional, Sequence, Set, Tuple
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
+_TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
+for _p in (_REPO_ROOT, _TOOLS_ROOT):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
 from tools.context.output_budget import (
     DEFAULT_INLINE_MAX_BYTES,
     BudgetFitResultDTO,
@@ -204,12 +210,6 @@ def validate_workspace_cwd_arg(
             f"Refusing non-workspace directory {cleaned!r}; pass an explicit project workspace path."
         )
     return os.path.abspath(cleaned)
-
-_TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
-for _p in (_REPO_ROOT, _TOOLS_ROOT):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
 
 logger = logging.getLogger("synapse.mcp_server")
 
@@ -1564,6 +1564,19 @@ def process_message(
     if method == "ping":
         return {"jsonrpc": "2.0", "id": msg_id, "result": {}}
 
+    if isinstance(method, str) and (method.startswith("a2a.") or method.startswith("a2a/")):
+        from tools.api.a2a_qa_server import A2AQAServer
+
+        a2a_srv = A2AQAServer()
+        normalized_method = method.replace("/", ".")
+        normalized_msg = {
+            "jsonrpc": msg.get("jsonrpc", "2.0"),
+            "id": msg_id,
+            "method": normalized_method,
+            "params": msg.get("params") if isinstance(msg.get("params"), dict) else {},
+        }
+        return a2a_srv.process_jsonrpc(normalized_msg)
+
     return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
 
@@ -1613,8 +1626,13 @@ def run_stdio_server(runtime_config: Optional[McpServerRuntimeConfigDTO] = None)
 
 
 if __name__ == "__main__":
+    if "--a2a-handshake" in sys.argv[1:]:
+        from tools.api.a2a_qa_server import A2AQAServer
+
+        print(json.dumps(A2AQAServer().handle_handshake({}), indent=2))
+        sys.exit(0)
     if any(arg in sys.argv[1:] for arg in ("--help", "-h", "-v", "--version")):
         print("Synapse Hub Enterprise Model Context Protocol (FastMCP) JSON-RPC Stdio Server.")
-        print("Usage: python tools/mcp/mcp_server.py [--tools t1,t2] [--schema-compat standard|minimal]")
+        print("Usage: python tools/mcp/mcp_server.py [--tools t1,t2] [--schema-compat standard|minimal] [--a2a-handshake]")
         sys.exit(0)
     run_stdio_server(parse_mcp_server_cli_args(sys.argv[1:]))

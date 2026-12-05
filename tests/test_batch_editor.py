@@ -53,8 +53,15 @@ def test_m5_positive_atomic_multi_file_edit_with_crlf_diff_and_verify(tmp_path: 
             FileEditRequestDTO(path="new_dir/c.py", create="created = True\n"),
         ],
         diff=True,
-        verify_cmd=f"{sys.executable} -c \"print('VERIFY_OK')\"",
+        verify_cmd=f'"{sys.executable}" -c "print(\'VERIFY_OK\')"',
     )
+    from tools.runtime.batch_editor import _split_verify_command
+    win_parts = _split_verify_command(
+        r'C:\hostedtoolcache\windows\Python\3.11.9\x64\python.exe -c "print(\'OK\')"',
+        posix=False,
+    )
+    assert win_parts[0] == r"C:\hostedtoolcache\windows\Python\3.11.9\x64\python.exe"
+    assert win_parts[1] == "-c"
     assert isinstance(res, BatchEditResultDTO)
     assert res.success is True
     assert set(res.modified_files) == {"a.py", "b.txt", "new_dir/c.py"}

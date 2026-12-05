@@ -25,6 +25,10 @@ import sys
 import time
 from typing import Dict, List, Optional, Sequence, Tuple
 
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
 from tools.context.output_budget import truncate_utf8_bytes
 
 _logger = logging.getLogger(__name__)

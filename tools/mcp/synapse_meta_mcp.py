@@ -21,14 +21,14 @@ import os
 import sys
 from typing import Any, Dict, List, Literal, Optional
 
-from tools.context.output_budget import DEFAULT_INLINE_MAX_BYTES
-from tools.mcp.mcp_server import enforce_mcp_inline_cap, sanitize_schema_to_minimal_subset
-
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+
+from tools.context.output_budget import DEFAULT_INLINE_MAX_BYTES
+from tools.mcp.mcp_server import enforce_mcp_inline_cap, sanitize_schema_to_minimal_subset
 
 # Enforce UTF-8 stdio
 if hasattr(sys.stdout, "reconfigure"):

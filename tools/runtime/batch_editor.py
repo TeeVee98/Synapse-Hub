@@ -557,7 +557,7 @@ def apply_batch_edits(
     verify_exit: Optional[int] = None
     verify_out = ""
     if verify_cmd and not dry_run and not failed:
-        cmd_parts = shlex.split(verify_cmd)
+        cmd_parts = _split_verify_command(verify_cmd)
         proc = subprocess.run(
             cmd_parts,
             cwd=cwd,
@@ -586,6 +586,18 @@ def apply_batch_edits(
         verify_exit_code=verify_exit,
         verify_output=verify_out,
     )
+
+
+def _split_verify_command(verify_cmd: str, *, posix: Optional[bool] = None) -> List[str]:
+    """Splits a verify command string safely across POSIX and Windows paths."""
+    use_posix = (os.name != "nt") if posix is None else posix
+    raw_parts = shlex.split(verify_cmd, posix=use_posix)
+    if use_posix:
+        return raw_parts
+    return [
+        part[1:-1] if len(part) >= 2 and part[0] == part[-1] and part[0] in ("'", '"') else part
+        for part in raw_parts
+    ]
 
 
 def parse_edit_requests_from_dicts(raw_edits: Sequence[Dict[str, Any]]) -> List[FileEditRequestDTO]:

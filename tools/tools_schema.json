@@ -5489,6 +5489,134 @@
       "examples": [
         "python3 tools/reasoning/property_evidence.py --root . status"
       ]
+    },
+    "output_budget": {
+      "path": "tools/context/output_budget.py",
+      "command": "python3 tools/context/output_budget.py",
+      "summary": "Strict UTF-8 byte budget fitter, water-fill allocator, and green-build line folder",
+      "args": {
+        "--max-bytes": {
+          "type": "integer",
+          "default": 8800,
+          "required": false,
+          "help": "Max UTF-8 byte cap"
+        },
+        "--mode": {
+          "type": "string",
+          "choices": [
+            "head",
+            "head-tail"
+          ],
+          "default": "head-tail",
+          "required": false,
+          "help": "Truncation strategy when exceeding max-bytes"
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit JSON result payload"
+        }
+      },
+      "examples": [
+        "python3 tools/context/output_budget.py --help"
+      ]
+    },
+    "transcript_benchmark": {
+      "path": "tools/context/transcript_benchmark.py",
+      "command": "python3 tools/context/transcript_benchmark.py",
+      "summary": "Offline JSONL transcript TTFT and KV-cache hit-rate telemetry analyzer",
+      "args": {
+        "--files": {
+          "type": "array",
+          "required": false,
+          "help": "Transcript JSONL file paths to analyze"
+        },
+        "--before": {
+          "type": "array",
+          "required": false,
+          "help": "Baseline transcript JSONL paths for A/B compare"
+        },
+        "--after": {
+          "type": "array",
+          "required": false,
+          "help": "Upgraded transcript JSONL paths for A/B compare"
+        },
+        "--min-prefix-align": {
+          "type": "number",
+          "required": false,
+          "help": "Minimum continuous prefix alignment pct"
+        },
+        "--gate": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Exit 1 when prefix alignment falls below threshold"
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit JSON output"
+        }
+      },
+      "examples": [
+        "python3 tools/context/transcript_benchmark.py --help"
+      ]
+    },
+    "session_snapshot": {
+      "path": "tools/core/session_snapshot.py",
+      "command": "python3 tools/core/session_snapshot.py",
+      "summary": "Bounded SessionStart workspace snapshot builder (6 KB cap, 2s timeout)",
+      "args": {
+        "--cwd": {
+          "type": "string",
+          "required": false,
+          "help": "Target workspace directory"
+        },
+        "--max-bytes": {
+          "type": "integer",
+          "default": 1500,
+          "required": false,
+          "help": "Max UTF-8 snapshot bytes"
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit JSON output"
+        }
+      },
+      "examples": [
+        "python3 tools/core/session_snapshot.py --help"
+      ]
+    },
+    "batch_editor": {
+      "path": "tools/runtime/batch_editor.py",
+      "command": "python3 tools/runtime/batch_editor.py",
+      "summary": "Atomic multi-hunk batch editor with CRLF preservation and read-only git guard",
+      "args": {
+        "--stdin": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Read JSON edit payload from stdin"
+        },
+        "--file": {
+          "type": "string",
+          "required": false,
+          "help": "Path to JSON edit payload file"
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit JSON result"
+        }
+      },
+      "examples": [
+        "python3 tools/runtime/batch_editor.py --help"
+      ]
     }
   },
   "excluded_internal_tools": {
