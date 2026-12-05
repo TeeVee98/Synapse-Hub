@@ -42,6 +42,9 @@ jobs:
       - name: Execute Autonomous Tournament (3 Rounds)
         run: python tools/core/self_evolving_loop.py --rounds 3 --tier fast
 
+      - name: Enforce Monotonic Benchmark Regression Ratchet
+        run: python tools/orchestration/workflow_cli.py improve --eval-benchmark --baseline-rate 90.0 --json
+
       - name: Harvest Technical Debt PR Digest
         id: debt_digest
         run: |

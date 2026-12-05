@@ -3289,6 +3289,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--repair-cmd", type=str, default="", help="Optional shell-free CLI repair runner hook executed per bounded repair round")
     parser.add_argument("--event-stream", type=str, default="", help="Path to cryptographic event stream JSONL log")
     parser.add_argument("--cross-llm", action="store_true", help="Enable opt-in orthogonal Cross-Family Semantic Auditor inside --purple")
+    parser.add_argument("--property-evidence", type=str, default="", help="Record or inspect local append-only Python contract property evidence DB")
+    parser.add_argument("--property-key", type=str, default=None, help="Contract property ID for --property-evidence (record or inspect)")
+    parser.add_argument("--property-function", type=str, default="", help="Python function name in --target to formally verify & record into --property-evidence")
+    parser.add_argument("--property-predicate", type=str, default=None, help="Optional contract predicate expression for --property-function")
+    parser.add_argument("--property-covers", nargs="*", default=None, help="Optional extra covered file paths for --property-evidence fingerprint")
     parser.add_argument("--json", action="store_true", help="Output results in JSON format")
     return parser
 

@@ -2724,6 +2724,33 @@
           "required": false,
           "help": "Enable opt-in orthogonal Cross-Family Semantic Auditor inside --purple"
         },
+        "--property-evidence": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Record or inspect local append-only Python contract property evidence DB"
+        },
+        "--property-key": {
+          "type": "string",
+          "required": false,
+          "help": "Contract property ID for --property-evidence (record or inspect)"
+        },
+        "--property-function": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Python function name in --target to formally verify & record into --property-evidence"
+        },
+        "--property-predicate": {
+          "type": "string",
+          "required": false,
+          "help": "Optional contract predicate expression for --property-function"
+        },
+        "--property-covers": {
+          "type": "array",
+          "required": false,
+          "help": "Optional extra covered file paths for --property-evidence fingerprint"
+        },
         "--json": {
           "type": "boolean",
           "default": false,
@@ -4381,6 +4408,11 @@
           "default": "auto",
           "required": false,
           "help": "Review profile: auto (default), code, or manual"
+        },
+        "--council-file": {
+          "type": "string",
+          "required": false,
+          "help": "Optional JSON file of multi-model review candidates to adjudicate via llm_council_engine"
         }
       }
     },
@@ -4614,8 +4646,9 @@
         },
         "--spec": {
           "type": "string",
+          "default": "",
           "required": false,
-          "help": "BRD/Story specification Markdown file"
+          "help": "JSON file defining SOP stages, transitions, and evidence steps"
         },
         "--target": {
           "type": "string",
@@ -4702,6 +4735,24 @@
           "required": false,
           "help": "Save the verified DoD result for the current review snapshot"
         },
+        "--require-approval": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Enforce SOP HITL ApprovalGate before shipping"
+        },
+        "--approver": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Approver identity granting HITL sign-off when --require-approval is set"
+        },
+        "--approval-reason": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Reason recorded on the HITL ApprovalReceiptDTO"
+        },
         "--task": {
           "type": "string",
           "default": "",
@@ -4741,6 +4792,30 @@
           "default": "",
           "required": false,
           "help": "Inspect signed worker results for an assigned run"
+        },
+        "--cases": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "JSON file defining eval cases, baseline/candidate outputs, and critic scores"
+        },
+        "--eval-benchmark": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Run ratchet against live 45-vector benchmarks/qa_eval/eval_runner.py"
+        },
+        "--baseline-rate": {
+          "type": "number",
+          "default": 90.0,
+          "required": false,
+          "help": "Baseline pass rate %% for --eval-benchmark (default: 90.0)"
+        },
+        "--demo": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Run deterministic PM->QA SOP demo"
         }
       },
       "examples": [

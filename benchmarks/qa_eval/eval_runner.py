@@ -881,7 +881,48 @@ def main():
     parser.add_argument("--synapse-only", action="store_true", help="Run Synapse only (legacy mode)")
     parser.add_argument("--quiet", action="store_true", help="Suppress progress logs entirely")
     parser.add_argument("--runs", type=int, default=1, help="Number of benchmark iterations for bootstrap CI (default: 1)")
+    parser.add_argument("--decontaminate", action="store_true", help="Run n-gram decontamination audit between tools/ heuristics and benchmark dataset")
     args = parser.parse_args()
+
+    if args.decontaminate:
+        from tools.lint.benchmark_decontaminator import BenchmarkDecontaminator
+
+        decontam = BenchmarkDecontaminator()
+        scanned_domains = ("heal", "lint", "security", "api")
+        sources = {}
+        for sub in scanned_domains:
+            sub_dir = os.path.join(QA_HUB_ROOT, "tools", sub)
+            if not os.path.isdir(sub_dir):
+                continue
+            for root_dir, _, files in os.walk(sub_dir):
+                for fn in files:
+                    if fn.endswith(".py"):
+                        fp = os.path.join(root_dir, fn)
+                        with open(fp, encoding="utf-8", errors="ignore") as sfh:
+                            sources[os.path.relpath(fp, QA_HUB_ROOT)] = sfh.read()
+        bench_texts = {}
+        for root_dir, _, files in os.walk(DATASET_DIR):
+            for fn in files:
+                if fn.endswith(".json"):
+                    fp = os.path.join(root_dir, fn)
+                    with open(fp, encoding="utf-8", errors="ignore") as bfh:
+                        bench_texts[os.path.relpath(fp, QA_HUB_ROOT)] = bfh.read()
+        matches = decontam.detect_contamination(sources, bench_texts)
+        payload = {
+            "status": "CLEAN" if not matches else "OVERLAP_FOUND",
+            "scanned_domains": list(scanned_domains),
+            "source_files_scanned": len(sources),
+            "benchmark_files_scanned": len(bench_texts),
+            "matches_count": len(matches),
+        }
+        if args.json:
+            print(json.dumps(payload, indent=2))
+        else:
+            print(
+                f"[DECONTAMINATION] status={payload['status']} domains={','.join(scanned_domains)} "
+                f"sources={len(sources)} benchmarks={len(bench_texts)} matches={len(matches)}"
+            )
+        return 0 if not matches else 1
 
     # Route logs to sys.stderr if --json is active so sys.stdout remains 100% pure JSON
     if args.quiet:

@@ -38,14 +38,18 @@ class TestCLIContracts(unittest.TestCase):
 
     def test_all_tools_exist_and_respond_to_help(self):
         """Verifies each registered tool responds to --help cleanly."""
-        tools = self.schema["tools"]
-        for tool_name, tool_info in tools.items():
-            rel_path = tool_info.get("path")
-            self.assertIsNotNone(rel_path, f"Tool {tool_name} missing 'path'")
-            abs_path = os.path.join(PROJECT_ROOT, rel_path)
-            self.assertTrue(os.path.isfile(abs_path), f"Tool {tool_name} script not found: {abs_path}")
+        from concurrent.futures import ThreadPoolExecutor
 
-            # Execute python <script> --help
+        tools = self.schema["tools"]
+
+        def _probe_tool(item):
+            tool_name, tool_info = item
+            rel_path = tool_info.get("path")
+            if rel_path is None:
+                return tool_name, "missing_path", ""
+            abs_path = os.path.join(PROJECT_ROOT, rel_path)
+            if not os.path.isfile(abs_path):
+                return tool_name, "missing_file", abs_path
             res = subprocess.run(
                 [sys.executable, abs_path, "--help"],
                 cwd=PROJECT_ROOT,
@@ -53,7 +57,18 @@ class TestCLIContracts(unittest.TestCase):
                 text=True,
                 timeout=15.0
             )
+            return tool_name, "ok", res
 
+        max_workers = min(8, os.cpu_count() or 4)
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            results = list(pool.map(_probe_tool, tools.items()))
+
+        for tool_name, status, payload in results:
+            if status == "missing_path":
+                self.fail(f"Tool {tool_name} missing 'path'")
+            if status == "missing_file":
+                self.fail(f"Tool {tool_name} script not found: {payload}")
+            res = payload
             self.assertEqual(
                 res.returncode, 0,
                 f"Tool '{tool_name}' failed --help with exit code {res.returncode}.\nStderr: {res.stderr}\nStdout: {res.stdout}"

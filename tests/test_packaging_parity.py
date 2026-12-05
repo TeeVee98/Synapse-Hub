@@ -302,21 +302,39 @@ def _resolve_local_cli_bin(client_dir: str) -> str:
     return os.path.join(client_dir, "node_modules", ".bin", name)
 
 
+_CACHED_NPM_TARBALL_DIR = None
+_CACHED_NPM_TARBALL_PATH = None
+
+
 def _pack_npm_tarball(pack_dir: str) -> str:
-    """Packs the repository npm tarball into pack_dir and returns the .tgz path."""
+    """Packs the repository npm tarball once per test worker and copies the .tgz into pack_dir."""
+    global _CACHED_NPM_TARBALL_DIR, _CACHED_NPM_TARBALL_PATH
+    if _CACHED_NPM_TARBALL_PATH and os.path.isfile(_CACHED_NPM_TARBALL_PATH):
+        dest = os.path.join(pack_dir, os.path.basename(_CACHED_NPM_TARBALL_PATH))
+        shutil.copy2(_CACHED_NPM_TARBALL_PATH, dest)
+        return dest
+
+    import atexit
+
     npm_bin = _resolve_npm_bin()
+    cache_dir = tempfile.mkdtemp(prefix="synapse_npm_tgz_cache_")
+    atexit.register(shutil.rmtree, cache_dir, True)
     with FileLock(_NPM_LOCK, timeout=240.0):
         res = subprocess.run(
-            [npm_bin, "pack", "--pack-destination", pack_dir],
+            [npm_bin, "pack", "--pack-destination", cache_dir],
             cwd=REPO_ROOT,
             capture_output=True,
             text=True,
             timeout=180,
         )
     assert res.returncode == 0, f"npm pack failed:\n{res.stderr}\n{res.stdout}"
-    tgz_files = glob.glob(os.path.join(pack_dir, "*.tgz"))
+    tgz_files = glob.glob(os.path.join(cache_dir, "*.tgz"))
     assert len(tgz_files) == 1, f"Expected 1 .tgz tarball, found: {tgz_files}"
-    return tgz_files[0]
+    _CACHED_NPM_TARBALL_DIR = cache_dir
+    _CACHED_NPM_TARBALL_PATH = tgz_files[0]
+    dest = os.path.join(pack_dir, os.path.basename(_CACHED_NPM_TARBALL_PATH))
+    shutil.copy2(_CACHED_NPM_TARBALL_PATH, dest)
+    return dest
 
 
 def _install_npm_tarball_locked(tarball: str, client_dir: str) -> None:

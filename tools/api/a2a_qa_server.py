@@ -144,7 +144,63 @@ class A2AQAServer:
                 }
 
         elif tool_name == "run_qa_sop":
-            sop_path = tool_args.get("sop_path", "standards/sop/smoke_test_sop.yaml")
+            sop_path = str(tool_args.get("sop_path", "standards/sop/smoke_test_sop.yaml"))
+            spec_cfg = tool_args.get("spec") if isinstance(tool_args.get("spec"), dict) else None
+            if spec_cfg is None and os.path.isfile(sop_path) and sop_path.lower().endswith(".json"):
+                with open(sop_path, "r", encoding="utf-8") as sfh:
+                    spec_cfg = json.load(sfh)
+            if spec_cfg is not None:
+                from tools.core.sop_schema import QASOPWorkflow, SOPStageDefinition
+                from tools.orchestration.sop_workflow_runtime import ApprovalGate, SOPWorkflowRuntime
+
+                stages = {
+                    sid: SOPStageDefinition(
+                        stage_id=sid,
+                        actor_role=str(sdef["actor_role"]),
+                        description=str(sdef.get("description", "")),
+                        required_evidence_fields=list(sdef.get("required_evidence_fields", [])),
+                        transitions=list(sdef.get("transitions", [])),
+                        approval_required=bool(sdef.get("approval_required", False)),
+                    )
+                    for sid, sdef in spec_cfg.get("stages", {}).items()
+                }
+                wf = QASOPWorkflow(
+                    sop_id=str(spec_cfg.get("sop_id", "a2a_sop")),
+                    version=str(spec_cfg.get("version", "1.0.0")),
+                    title=str(spec_cfg.get("title", "A2A QA SOP")),
+                    description=str(spec_cfg.get("description", "")),
+                    initial_stage=str(spec_cfg["initial_stage"]),
+                    final_stage=str(spec_cfg["final_stage"]),
+                    stages=stages,
+                )
+                rt = SOPWorkflowRuntime(wf)
+                steps_out = []
+                all_ok = True
+                for step in spec_cfg.get("steps", []):
+                    approval_obj = None
+                    if step.get("approver"):
+                        gate = ApprovalGate(f"a2a_{rt.current_stage}", rt.current_stage)
+                        approval_obj = gate.resolve(
+                            str(step.get("approval_decision", "approved")),
+                            approver=str(step["approver"]),
+                            reason=str(step.get("approval_reason", "")),
+                        )
+                    adv = rt.advance(str(step["next_stage"]), dict(step.get("evidence", {})), approval_receipt=approval_obj)
+                    steps_out.append(adv)
+                    if not adv.get("allowed"):
+                        all_ok = False
+                        break
+                completed = all_ok and (rt.current_stage == wf.final_stage)
+                return {
+                    "tool": tool_name,
+                    "sop_path": sop_path,
+                    "sop_id": wf.sop_id,
+                    "status": "COMPLETED" if completed else "BLOCKED",
+                    "completed": completed,
+                    "current_stage": rt.current_stage,
+                    "history": rt.history,
+                    "steps": steps_out,
+                }
             return {
                 "tool": tool_name,
                 "sop_path": sop_path,

@@ -126,6 +126,7 @@ markers = [
     "protocol: Protocol and content negotiation marker",
     "resilience: Concurrency and rate limit resilience marker",
     "mobile: Mobile Appium Screen Object Model test marker",
+    "slow: Slow subprocess/packaging/integration test marker",
 ]
 
 [tool.ruff]

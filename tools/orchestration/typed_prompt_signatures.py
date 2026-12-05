@@ -401,7 +401,20 @@ def main():
     parser.add_argument("--target", default="Playwright_TS", choices=["Playwright_TS", "Playwright_Py"], help="Target automation framework")
     parser.add_argument("--rca", default="", help="Diagnose failure log/error message and emit 2-line patch")
     parser.add_argument("--optimize", action="store_true", help="Run prompt candidate optimization against 10 Quality Gates")
+    parser.add_argument("--textgrad-target", default="", help="Run TextGrad textual-gradient optimization on a target skill/prompt file")
+    parser.add_argument("--textgrad-iterations", type=int, default=3, help="Max TextGrad iterations (default: 3)")
     args = parser.parse_args()
+
+    if args.textgrad_target:
+        from tools.ai.textgrad_optimizer import TextGradOptimizer
+
+        optimizer = TextGradOptimizer(
+            target_path=args.textgrad_target,
+            max_iterations=max(1, args.textgrad_iterations),
+        )
+        tg_res = optimizer.optimize()
+        print(json.dumps(tg_res, indent=2, default=str))
+        return 0
 
     if args.optimize:
         print("\n⚙️ Running Prompt Signature Optimization against Quality Gates DoD...")

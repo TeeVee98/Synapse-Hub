@@ -330,28 +330,51 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
             except OSError as _err:
                 sys.stderr.write(f"Notice: remove home config: {_err}\n")
 
+    @staticmethod
+    def _run_cli_inprocess(cli_args, env=None):
+        """Invoke tools.core.cli.main() in-process with isolated sys.argv, stdio, and env."""
+        import io
+        from contextlib import redirect_stdout, redirect_stderr
+        from types import SimpleNamespace
+        from tools.core import cli as cli_mod
+
+        orig_argv = list(sys.argv)
+        orig_env = dict(os.environ)
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        returncode = 0
+        try:
+            if env is not None:
+                os.environ.clear()
+                os.environ.update(env)
+            sys.argv = ["agent-qa", *cli_args]
+            with redirect_stdout(out_buf), redirect_stderr(err_buf):
+                try:
+                    cli_mod.main()
+                except SystemExit as exc:
+                    if isinstance(exc.code, int):
+                        returncode = exc.code
+                    elif exc.code is None:
+                        returncode = 0
+                    else:
+                        err_buf.write(str(exc.code))
+                        returncode = 1
+        finally:
+            sys.argv = orig_argv
+            os.environ.clear()
+            os.environ.update(orig_env)
+        return SimpleNamespace(returncode=returncode, stdout=out_buf.getvalue(), stderr=err_buf.getvalue())
+
     def test_cli_lang_en_and_vi_banners(self):
         """Tests that --lang en and --lang vi produce properly localized CLI banners."""
-        cli_tool = tools.resolve_tool_path("cli.py")
-
         # English
-        res_en = subprocess.run(
-            [sys.executable, cli_tool, "--lang", "en", "--help"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8"
-        )
+        res_en = self._run_cli_inprocess(["--lang", "en", "--help"])
         self.assertEqual(res_en.returncode, 0)
         self.assertIn("CORE & DAILY WORKFLOWS", res_en.stdout)
         self.assertIn("GENERAL OPTIONS", res_en.stdout)
 
         # Vietnamese
-        res_vi = subprocess.run(
-            [sys.executable, cli_tool, "--lang", "vi", "--help"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8"
-        )
+        res_vi = self._run_cli_inprocess(["--lang", "vi", "--help"])
         self.assertEqual(res_vi.returncode, 0)
         self.assertIn("LỆNH CỐT LÕI & THƯỜNG DÙNG", res_vi.stdout)
         self.assertIn("TÙY CHỌN CHUNG", res_vi.stdout)
@@ -395,51 +418,27 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
 
     def test_cli_typo_bilingual_messages(self):
         """Verifies fuzzy typo messages in both English and Vietnamese."""
-        cli_tool = tools.resolve_tool_path("cli.py")
-
         # English typo
-        res_en = subprocess.run(
-            [sys.executable, cli_tool, "--lang", "en", "docter"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8"
-        )
+        res_en = self._run_cli_inprocess(["--lang", "en", "docter"])
         self.assertEqual(res_en.returncode, 2)
         self.assertIn("Command 'docter' does not exist", res_en.stderr)
         self.assertIn("Did you mean", res_en.stderr)
 
         # Vietnamese typo
-        res_vi = subprocess.run(
-            [sys.executable, cli_tool, "--lang", "vi", "docter"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8"
-        )
+        res_vi = self._run_cli_inprocess(["--lang", "vi", "docter"])
         self.assertEqual(res_vi.returncode, 2)
         self.assertIn("Lệnh 'docter' không tồn tại", res_vi.stderr)
         self.assertIn("Có phải ý bạn là", res_vi.stderr)
 
     def test_english_typo_no_vietnamese_leakage(self):
         """Verifies that English typo suggestion has zero Vietnamese text contamination."""
-        cli_tool = tools.resolve_tool_path("cli.py")
-        res_en = subprocess.run(
-            [sys.executable, cli_tool, "--lang", "en", "docter"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8"
-        )
+        res_en = self._run_cli_inprocess(["--lang", "en", "docter"])
         self.assertEqual(res_en.returncode, 2)
         self.assertNotIn("Có phải ý bạn là", res_en.stderr)
 
     def test_cli_lang_short_flag(self):
         """Verifies that -l short flag operates identically to --lang."""
-        cli_tool = tools.resolve_tool_path("cli.py")
-        res = subprocess.run(
-            [sys.executable, cli_tool, "-l", "vi", "--help"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8"
-        )
+        res = self._run_cli_inprocess(["-l", "vi", "--help"])
         self.assertEqual(res.returncode, 0)
         self.assertIn("LỆNH CỐT LÕI & THƯỜNG DÙNG", res.stdout)
 
@@ -522,66 +521,34 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
 
     def test_cli_lang_equals_syntax_cli_execution(self):
         """Verifies CLI execution with -l=vi and -l=en flags."""
-        cli_tool = tools.resolve_tool_path("cli.py")
         env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1")
 
         # -l=vi
-        res_vi = subprocess.run(
-            [sys.executable, cli_tool, "-l=vi", "--help"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env
-        )
+        res_vi = self._run_cli_inprocess(["-l=vi", "--help"], env=env)
         self.assertEqual(res_vi.returncode, 0)
         self.assertIn("LỆNH CỐT LÕI & THƯỜNG DÙNG", res_vi.stdout)
 
         # -l=en
-        res_en = subprocess.run(
-            [sys.executable, cli_tool, "-l=en", "--help"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env
-        )
+        res_en = self._run_cli_inprocess(["-l=en", "--help"], env=env)
         self.assertEqual(res_en.returncode, 0)
         self.assertIn("CORE & DAILY WORKFLOWS", res_en.stdout)
 
     def test_cli_unknown_flag_rejection_at_root(self):
         """Verifies that unknown flags at root parser reject with code 2 (POSIX error)."""
-        cli_tool = tools.resolve_tool_path("cli.py")
         env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1")
 
         # 1. Invalid long flag
-        res1 = subprocess.run(
-            [sys.executable, cli_tool, "--invalid-flag"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env
-        )
+        res1 = self._run_cli_inprocess(["--invalid-flag"], env=env)
         self.assertEqual(res1.returncode, 2)
         self.assertIn("unrecognized arguments: --invalid-flag", res1.stderr)
 
         # 2. Invalid short flag
-        res2 = subprocess.run(
-            [sys.executable, cli_tool, "-z"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env
-        )
+        res2 = self._run_cli_inprocess(["-z"], env=env)
         self.assertEqual(res2.returncode, 2)
         self.assertIn("unrecognized arguments: -z", res2.stderr)
 
         # 3. Known flag followed by unknown flag without subcommand
-        res3 = subprocess.run(
-            [sys.executable, cli_tool, "--lang", "vi", "--unknown-flag"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env
-        )
+        res3 = self._run_cli_inprocess(["--lang", "vi", "--unknown-flag"], env=env)
         self.assertEqual(res3.returncode, 2)
         self.assertIn("unrecognized arguments: --unknown-flag", res3.stderr)
 
@@ -612,17 +579,10 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
 
     def test_cli_all_descriptions_localized(self):
         """Verifies that --all displays pure English or pure Vietnamese descriptions without mixed language."""
-        cli_tool = tools.resolve_tool_path("cli.py")
         env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1")
 
         # Pure English in --all
-        res_en = subprocess.run(
-            [sys.executable, cli_tool, "--all", "--lang", "en"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env
-        )
+        res_en = self._run_cli_inprocess(["--all", "--lang", "en"], env=env)
         self.assertEqual(res_en.returncode, 0)
         norm_en = re.sub(r"\s+", " ", res_en.stdout)
         self.assertIn("Available subcommands", norm_en)
@@ -632,13 +592,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
         self.assertNotIn("Kiểm tra toàn diện 10 Cổng Chất Lượng", norm_en)
 
         # Pure Vietnamese in --all
-        res_vi = subprocess.run(
-            [sys.executable, cli_tool, "--all", "--lang", "vi"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env
-        )
+        res_vi = self._run_cli_inprocess(["--all", "--lang", "vi"], env=env)
         self.assertEqual(res_vi.returncode, 0)
         norm_vi = re.sub(r"\s+", " ", res_vi.stdout)
         self.assertIn("Danh sách các lệnh khả dụng", norm_vi)
@@ -667,41 +621,21 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
 
     def test_cli_lang_uppercase_flags(self):
         """Verifies that uppercase flags like -l=VI and --lang EN work seamlessly."""
-        cli_tool = tools.resolve_tool_path("cli.py")
         env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1")
 
-        res_vi = subprocess.run(
-            [sys.executable, cli_tool, "-l=VI", "--help"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env
-        )
+        res_vi = self._run_cli_inprocess(["-l=VI", "--help"], env=env)
         self.assertEqual(res_vi.returncode, 0)
         self.assertIn("LỆNH CỐT LÕI & THƯỜNG DÙNG", res_vi.stdout)
 
-        res_en = subprocess.run(
-            [sys.executable, cli_tool, "--lang", "EN", "--help"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env
-        )
+        res_en = self._run_cli_inprocess(["--lang", "EN", "--help"], env=env)
         self.assertEqual(res_en.returncode, 0)
         self.assertIn("CORE & DAILY WORKFLOWS", res_en.stdout)
 
     def test_cli_invalid_option_choice_error(self):
         """Verifies that invalid -l/--lang choice reports POSIX option error rather than command error."""
-        cli_tool = tools.resolve_tool_path("cli.py")
         env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1")
 
-        res = subprocess.run(
-            [sys.executable, cli_tool, "-l=fr"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env
-        )
+        res = self._run_cli_inprocess(["-l=fr"], env=env)
         self.assertEqual(res.returncode, 2)
         self.assertIn("argument -l/--lang: invalid choice: 'fr'", res.stderr)
         self.assertNotIn("Command 'fr' does not exist", res.stderr)
@@ -746,176 +680,90 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
 
     def test_language_switch_suggestion_present(self):
         """Verifies CLI help output presents a clear tip for switching languages."""
-        cli_tool = tools.resolve_tool_path("cli.py")
         env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1")
 
         # English switch tip
-        res_en = subprocess.run(
-            [sys.executable, cli_tool, "--lang", "en", "--help"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env
-        )
+        res_en = self._run_cli_inprocess(["--lang", "en", "--help"], env=env)
         self.assertEqual(res_en.returncode, 0)
         self.assertIn("Switch language: agent-qa --lang vi (Vietnamese) | agent-qa --lang en (English)", res_en.stdout)
 
         # Vietnamese switch tip
-        res_vi = subprocess.run(
-            [sys.executable, cli_tool, "--lang", "vi", "--help"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env
-        )
+        res_vi = self._run_cli_inprocess(["--lang", "vi", "--help"], env=env)
         self.assertEqual(res_vi.returncode, 0)
         self.assertIn("Chuyển đổi ngôn ngữ: agent-qa --lang vi (Tiếng Việt) | agent-qa --lang en (Tiếng Anh)", res_vi.stdout)
 
     def test_set_lang_command(self):
         """Verifies agent-qa set-lang persists preference and updates subsequent commands."""
-        cli_tool = tools.resolve_tool_path("cli.py")
         with tempfile.TemporaryDirectory() as tmp_dir:
             test_cfg = os.path.join(tmp_dir, "test_synapse.json")
             env = dict(os.environ, SYNAPSE_CONFIG_PATH=test_cfg, SYNAPSE_NON_INTERACTIVE="1")
             env.pop("SYNAPSE_LANG", None)
 
             # 1. Set to Vietnamese
-            res_set_vi = subprocess.run(
-                [sys.executable, cli_tool, "set-lang", "vi"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=env
-            )
+            res_set_vi = self._run_cli_inprocess(["set-lang", "vi"], env=env)
             self.assertEqual(res_set_vi.returncode, 0)
             self.assertIn("Đã lưu cấu hình ngôn ngữ giao diện", res_set_vi.stdout)
 
             # 2. Subsequent command without --lang runs in Vietnamese
-            res_sub_vi = subprocess.run(
-                [sys.executable, cli_tool, "--help"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=env
-            )
+            res_sub_vi = self._run_cli_inprocess(["--help"], env=env)
             self.assertEqual(res_sub_vi.returncode, 0)
             self.assertIn("LỆNH CỐT LÕI & THƯỜNG DÙNG", res_sub_vi.stdout)
 
             # 3. Set to English
-            res_set_en = subprocess.run(
-                [sys.executable, cli_tool, "set-lang", "en"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=env
-            )
+            res_set_en = self._run_cli_inprocess(["set-lang", "en"], env=env)
             self.assertEqual(res_set_en.returncode, 0)
             self.assertIn("Interface language preference saved", res_set_en.stdout)
 
             # 4. Subsequent command without --lang runs in English
-            res_sub_en = subprocess.run(
-                [sys.executable, cli_tool, "--help"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=env
-            )
+            res_sub_en = self._run_cli_inprocess(["--help"], env=env)
             self.assertEqual(res_sub_en.returncode, 0)
             self.assertIn("CORE & DAILY WORKFLOWS", res_sub_en.stdout)
 
     def test_cli_lang_persistence_via_flag(self):
         """Verifies that passing --lang persists preference so subsequent commands use it."""
-        cli_tool = tools.resolve_tool_path("cli.py")
         with tempfile.TemporaryDirectory() as tmp_dir:
             test_cfg = os.path.join(tmp_dir, "test_synapse.json")
             env = dict(os.environ, SYNAPSE_CONFIG_PATH=test_cfg, SYNAPSE_NON_INTERACTIVE="1")
             env.pop("SYNAPSE_LANG", None)
 
             # 1. Standalone --lang vi switches and confirms immediately
-            res_flag_vi = subprocess.run(
-                [sys.executable, cli_tool, "--lang", "vi"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=env,
-                timeout=15
-            )
+            res_flag_vi = self._run_cli_inprocess(["--lang", "vi"], env=env)
             self.assertEqual(res_flag_vi.returncode, 0)
             self.assertIn("Đã lưu cấu hình ngôn ngữ giao diện", res_flag_vi.stdout)
 
             # 2. Subsequent command without --lang must now use Vietnamese
-            res2 = subprocess.run(
-                [sys.executable, cli_tool, "--help"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=env,
-                timeout=15
-            )
+            res2 = self._run_cli_inprocess(["--help"], env=env)
             self.assertEqual(res2.returncode, 0)
             self.assertIn("LỆNH CỐT LÕI & THƯỜNG DÙNG", res2.stdout)
 
             # 3. Standalone -l en switches back and confirms
-            res_flag_en = subprocess.run(
-                [sys.executable, cli_tool, "-l", "en"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=env,
-                timeout=15
-            )
+            res_flag_en = self._run_cli_inprocess(["-l", "en"], env=env)
             self.assertEqual(res_flag_en.returncode, 0)
             self.assertIn("Interface language preference saved", res_flag_en.stdout)
 
             # 4. Subsequent command without --lang must now use English
-            res3 = subprocess.run(
-                [sys.executable, cli_tool, "--help"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=env,
-                timeout=15
-            )
+            res3 = self._run_cli_inprocess(["--help"], env=env)
             self.assertEqual(res3.returncode, 0)
             self.assertIn("CORE & DAILY WORKFLOWS", res3.stdout)
 
     def test_set_lang_command_edge_cases(self):
         """Verifies agent-qa set-lang with zero args, invalid args, and localized output."""
-        cli_tool = tools.resolve_tool_path("cli.py")
         with tempfile.TemporaryDirectory() as tmp_dir:
             test_cfg = os.path.join(tmp_dir, "test_synapse.json")
             env = dict(os.environ, SYNAPSE_CONFIG_PATH=test_cfg, SYNAPSE_NON_INTERACTIVE="1")
             env.pop("SYNAPSE_LANG", None)
 
             # Query current language without args
-            res_cur_en = subprocess.run(
-                [sys.executable, cli_tool, "set-lang"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=env
-            )
+            res_cur_en = self._run_cli_inprocess(["set-lang"], env=env)
             self.assertEqual(res_cur_en.returncode, 0)
             self.assertIn("Current interface language: English", res_cur_en.stdout)
 
             # Set to vi
-            res_set = subprocess.run(
-                [sys.executable, cli_tool, "set-lang", "vi"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=env
-            )
+            res_set = self._run_cli_inprocess(["set-lang", "vi"], env=env)
             self.assertEqual(res_set.returncode, 0)
 
             # Query current language in vi mode
-            res_cur_vi = subprocess.run(
-                [sys.executable, cli_tool, "set-lang"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                env=env
-            )
+            res_cur_vi = self._run_cli_inprocess(["set-lang"], env=env)
             self.assertEqual(res_cur_vi.returncode, 0)
             self.assertIn("Ngôn ngữ giao diện hiện tại: Tiếng Việt", res_cur_vi.stdout)
 
@@ -985,17 +833,10 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
 
     def test_all_flag_no_mixed_strings(self):
         """Verifies that --all in en and vi modes contains clean localized section titles and options."""
-        cli_tool = tools.resolve_tool_path("cli.py")
         env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1")
 
         # In Vietnamese
-        res_vi = subprocess.run(
-            [sys.executable, cli_tool, "--lang", "vi", "--all"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env
-        )
+        res_vi = self._run_cli_inprocess(["--lang", "vi", "--all"], env=env)
         self.assertEqual(res_vi.returncode, 0)
         self.assertIn("Tham số và lệnh khả dụng:", res_vi.stdout)
         self.assertIn("Tùy chọn chung:", res_vi.stdout)
@@ -1004,13 +845,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
         self.assertNotIn("show this help message and exit", res_vi.stdout)
 
         # In English
-        res_en = subprocess.run(
-            [sys.executable, cli_tool, "--lang", "en", "--all"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=env
-        )
+        res_en = self._run_cli_inprocess(["--lang", "en", "--all"], env=env)
         self.assertEqual(res_en.returncode, 0)
         self.assertIn("positional arguments:", res_en.stdout)
         self.assertIn("general options:", res_en.stdout)

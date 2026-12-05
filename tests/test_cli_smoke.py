@@ -105,30 +105,35 @@ class TestCLISmokeMatrix(unittest.TestCase):
         self.assertIn("agent-qa", (stdout + stderr).lower())
 
     def test_all_core_cli_scripts_help(self):
-        """Verifies that all 53 primary CLI tools exit 0 on --help."""
-        failures = []
-        for script_rel in CORE_CLI_SCRIPTS:
+        """Verifies that all primary CLI tools exit 0 on --help."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        base_env = os.environ.copy()
+        base_env["PYTHONPATH"] = os.pathsep.join([REPO_ROOT, os.path.join(REPO_ROOT, "tools")])
+        base_env["PYTHONIOENCODING"] = "utf-8"
+
+        def _check_script(script_rel: str):
             script_path = os.path.join(REPO_ROOT, script_rel)
             if not os.path.exists(script_path):
-                failures.append(f"{script_rel}: file does not exist")
-                continue
-
-            env = os.environ.copy()
-            env["PYTHONPATH"] = os.pathsep.join([REPO_ROOT, os.path.join(REPO_ROOT, "tools")])
-            env["PYTHONIOENCODING"] = "utf-8"
+                return f"{script_rel}: file does not exist"
             res = subprocess.run(
                 [sys.executable, script_path, "--help"],
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=10,
+                timeout=15,
                 cwd=REPO_ROOT,
-                env=env,
+                env=base_env,
             )
             if res.returncode != 0:
                 stderr_text = (res.stderr or "").strip()[:120]
-                failures.append(f"{script_rel}: exit code {res.returncode}, stderr: {stderr_text}")
+                return f"{script_rel}: exit code {res.returncode}, stderr: {stderr_text}"
+            return None
+
+        max_workers = min(8, os.cpu_count() or 4)
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            failures = [err for err in pool.map(_check_script, CORE_CLI_SCRIPTS) if err]
 
         self.assertEqual(len(failures), 0, f"CLI smoke failures ({len(failures)}):\n" + "\n".join(failures))
 

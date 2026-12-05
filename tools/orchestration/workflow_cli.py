@@ -515,11 +515,42 @@ def run_ship_workflow(
     skip_verify: bool = False,
     dod_evidence: str = "",
     dod_evidence_out: str = "",
+    require_approval: bool = False,
+    approver: str = "",
+    approval_reason: str = "",
 ) -> Dict[str, Any]:
-    """Enforces APPROVED review receipt, DoD gates, debt/plan harvesting, and ephemeral cleanup."""
+    """Enforces APPROVED review receipt, DoD gates, SOP stage runtime, HITL approval, and cleanup."""
     from tools.core.debt_harvester import run_debt_harvest
+    from tools.core.sop_schema import QASOPWorkflow, SOPStageDefinition
     from tools.core.verify_all import run_all_gates_detailed
     from tools.design.plan_harvester import harvest_plan
+    from tools.orchestration.sop_workflow_runtime import ApprovalGate, SOPWorkflowRuntime
+
+    ship_sop = QASOPWorkflow(
+        sop_id="synapse_ship_closure_sop",
+        version="2.0.0",
+        title="Synapse /ship Closure SOP",
+        description="Role-gated review -> DoD -> HITL approval -> ship closure pipeline",
+        initial_stage="review_gate",
+        final_stage="shipped",
+        stages={
+            "review_gate": SOPStageDefinition(
+                "review_gate", "REVIEWER", "Verify signed /review receipt",
+                ["snapshot_digest", "review_approved"], ["dod_gate"],
+            ),
+            "dod_gate": SOPStageDefinition(
+                "dod_gate", "QA_GATEKEEPER", "Verify DoD quality gates",
+                ["dod_status"], ["release_approval"], approval_required=bool(require_approval),
+            ),
+            "release_approval": SOPStageDefinition(
+                "release_approval", "RELEASE_MANAGER", "Harvest debt, ADR and cleanup worktrees",
+                ["harvest_ready"], ["shipped"],
+            ),
+            "shipped": SOPStageDefinition("shipped", "SHIP_AUTOMATION", "Closure completed", [], []),
+        },
+    )
+    sop_rt = SOPWorkflowRuntime(ship_sop)
+    approval_receipt_dict: Optional[Dict[str, Any]] = None
 
     abs_root = os.path.abspath(repo_root or ".")
     gate_ok, review_gate = _verify_ship_review_receipt(abs_root, review_receipt_path, plan_path)
@@ -529,8 +560,13 @@ def run_ship_workflow(
             "passed": False,
             "dry_run": bool(dry_run),
             "review_gate": review_gate,
+            "sop_runtime": {"sop_id": ship_sop.sop_id, "current_stage": sop_rt.current_stage, "completed": False, "history": sop_rt.history},
             "error": review_gate.get("error", "Review gate blocked."),
         }
+    sop_rt.advance(
+        "dod_gate",
+        {"snapshot_digest": review_gate.get("snapshot_digest"), "review_approved": True},
+    )
 
     verify_summary: Dict[str, Any] = {"skipped": bool(skip_verify), "passed": None, "status": "SKIPPED"}
     mode = (verify_mode or "hub").upper()
@@ -601,6 +637,35 @@ def run_ship_workflow(
         except OSError as exc:
             return {"workflow": "ship", "passed": False, "error": f"Could not persist verified DoD evidence: {exc}"}
 
+    # Enforce SOP transition dod_gate -> release_approval (with optional HITL ApprovalGate)
+    approval_obj = None
+    if require_approval:
+        hitl_gate = ApprovalGate("ship_release_gate", "dod_gate")
+        if approver and approver.strip():
+            approval_obj = hitl_gate.resolve("approved", approver=approver.strip(), reason=approval_reason or "CLI ship approval")
+            approval_receipt_dict = approval_obj.to_dict()
+        else:
+            pending = hitl_gate.request_approval(reason=approval_reason or "Release ship requires explicit --approver sign-off")
+            approval_receipt_dict = pending.to_dict()
+            sop_block = sop_rt.advance("release_approval", {"dod_status": verify_summary["status"]}, approval_receipt=pending)
+            return {
+                "workflow": "ship",
+                "passed": False,
+                "dry_run": bool(dry_run),
+                "review_gate": review_gate,
+                "verify_summary": verify_summary,
+                "approval_receipt": approval_receipt_dict,
+                "sop_runtime": {
+                    "sop_id": ship_sop.sop_id,
+                    "current_stage": sop_rt.current_stage,
+                    "completed": False,
+                    "history": sop_rt.history,
+                    "blocked_transition": sop_block,
+                },
+                "error": sop_block.get("reason", "HITL approval required before shipping."),
+            }
+    sop_rt.advance("release_approval", {"dod_status": verify_summary["status"]}, approval_receipt=approval_obj)
+
     debt_res = run_debt_harvest(abs_root, as_json=True, return_payload=True)
 
     plan_harvest_info: Optional[Dict[str, Any]] = None
@@ -647,6 +712,11 @@ def run_ship_workflow(
                 plan_harvest_info["cleaned_up_plan"] = True
             except OSError as exc:
                 cleanup_error = f"Cannot remove harvested draft: {exc}"
+    sop_final = (
+        sop_rt.advance("shipped", {"harvest_ready": True})
+        if cleanup_error is None
+        else {"allowed": False, "completed": False, "reason": cleanup_error}
+    )
     return {
         "workflow": "ship",
         "passed": cleanup_error is None,
@@ -658,6 +728,13 @@ def run_ship_workflow(
         "plan_harvest": plan_harvest_info,
         "plan_harvest_applicable": bool(plan_path),
         "worktree_cleanup": wt_cleanup,
+        **({"approval_receipt": approval_receipt_dict} if approval_receipt_dict else {}),
+        "sop_runtime": {
+            "sop_id": ship_sop.sop_id,
+            "current_stage": sop_rt.current_stage,
+            "completed": bool(sop_final.get("completed")),
+            "history": sop_rt.history,
+        },
     }
 
 
@@ -891,6 +968,9 @@ def _add_ship_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--json", action="store_true", help="Output structured JSON")
     p.add_argument("--dod-evidence", default="", help="Reuse a signed DoD result for the same review snapshot")
     p.add_argument("--dod-evidence-out", default="", help="Save the verified DoD result for the current review snapshot")
+    p.add_argument("--require-approval", action="store_true", help="Enforce SOP HITL ApprovalGate before shipping")
+    p.add_argument("--approver", default="", help="Approver identity granting HITL sign-off when --require-approval is set")
+    p.add_argument("--approval-reason", default="", help="Reason recorded on the HITL ApprovalReceiptDTO")
 
 
 def _add_teamwork_args(p: argparse.ArgumentParser) -> None:
@@ -914,6 +994,16 @@ def build_parser() -> argparse.ArgumentParser:
     _add_manual_args(subparsers.add_parser("manual", help="Manual QA BRD audit, 25-field query & spec mutation"))
     _add_ship_args(subparsers.add_parser("ship", help="Verify APPROVED receipt, DoD gates, harvest ADR & cleanup"))
     _add_teamwork_args(subparsers.add_parser("teamwork", help="Verify disjoint DAG, worktrees & ActorQaBroker health"))
+    imp_p = subparsers.add_parser("improve", help="Run monotonic eval-ratchet self-improvement harness")
+    imp_p.add_argument("--cases", default="", help="JSON file defining eval cases, baseline/candidate outputs, and critic scores")
+    imp_p.add_argument("--eval-benchmark", action="store_true", help="Run ratchet against live 45-vector benchmarks/qa_eval/eval_runner.py")
+    imp_p.add_argument("--baseline-rate", type=float, default=90.0, help="Baseline pass rate %% for --eval-benchmark (default: 90.0)")
+    imp_p.add_argument("--demo", action="store_true", help="Run deterministic demo improve ratchet")
+    imp_p.add_argument("--json", action="store_true", help="Output structured JSON")
+    sop_p = subparsers.add_parser("sop", help="Execute role-gated SOP workflow runtime & HITL approval checks")
+    sop_p.add_argument("--spec", default="", help="JSON file defining SOP stages, transitions, and evidence steps")
+    sop_p.add_argument("--demo", action="store_true", help="Run deterministic PM->QA SOP demo")
+    sop_p.add_argument("--json", action="store_true", help="Output structured JSON")
     return parser
 
 
@@ -952,6 +1042,9 @@ def _dispatch_parsed(args: argparse.Namespace) -> int:
             skip_verify=args.skip_verify,
             dod_evidence=args.dod_evidence,
             dod_evidence_out=args.dod_evidence_out,
+            require_approval=bool(getattr(args, "require_approval", False)),
+            approver=str(getattr(args, "approver", "") or ""),
+            approval_reason=str(getattr(args, "approval_reason", "") or ""),
         )
         return _emit_output(payload, bool(args.json))
     if cmd == "teamwork":
@@ -966,6 +1059,125 @@ def _dispatch_parsed(args: argparse.Namespace) -> int:
             worktree_branch=args.worktree_branch,
             run_status=args.run_status,
         )
+        return _emit_output(payload, bool(args.json))
+    if cmd == "improve":
+        from tools.orchestration.self_improve_harness import (
+            CriticRubricEvaluator,
+            EvalCaseDTO,
+            EvalRegressionSuite,
+            SelfImproveHarness,
+            run_demo_improve,
+        )
+
+        if getattr(args, "cases", ""):
+            with open(args.cases, "r", encoding="utf-8") as cfh:
+                cfg = json.load(cfh)
+            cases = [
+                EvalCaseDTO(str(c["case_id"]), str(c["input_text"]), str(c["expected_substring"]))
+                for c in cfg.get("cases", [])
+            ]
+            suite = EvalRegressionSuite(str(cfg.get("suite_name", "custom_ratchet")), cases)
+            critic = CriticRubricEvaluator(
+                dict(cfg.get("rubric_weights", {"correctness": 1.0})),
+                veto_threshold=float(cfg.get("veto_threshold", 0.75)),
+            )
+            harness = SelfImproveHarness(suite, critic)
+            base_map = dict(cfg.get("baseline_outputs", {}))
+            cand_map = dict(cfg.get("candidate_outputs", {}))
+            res_dto = harness.evaluate_candidate(
+                baseline_solver=lambda text: str(base_map.get(text, "")),
+                candidate_solver=lambda text: str(cand_map.get(text, "")),
+                critic_scores={k: float(v) for k, v in cfg.get("critic_scores", {"correctness": 1.0}).items()},
+            )
+            passed = res_dto.verdict in ("accepted", "no_improvement")
+            payload = {"workflow": "improve", "mode": "cases", "passed": passed, "result": res_dto.to_dict()}
+            return _emit_output(payload, bool(args.json))
+
+        if getattr(args, "eval_benchmark", False):
+            from benchmarks.qa_eval.eval_runner import BenchmarkEvaluator
+
+            evaluator = BenchmarkEvaluator(log_stream=None, mode="synapse")
+            summary = evaluator.run_all()
+            cand_rate = float(summary.get("resolution_rate_pct", 0.0))
+            base_rate = float(getattr(args, "baseline_rate", 90.0))
+            passed = cand_rate >= base_rate
+            payload = {
+                "workflow": "improve",
+                "mode": "eval_benchmark",
+                "passed": passed,
+                "verdict": "accepted" if cand_rate > base_rate else ("no_improvement" if passed else "rejected_regression"),
+                "baseline_rate_pct": base_rate,
+                "candidate_rate_pct": cand_rate,
+                "total_challenges": summary.get("total_challenges", 0),
+            }
+            return _emit_output(payload, bool(args.json))
+
+        raw = run_demo_improve()
+        payload = {"workflow": "improve", "mode": "demo", "passed": True, "result": raw}
+        return _emit_output(payload, bool(args.json))
+    if cmd == "sop":
+        from tools.core.sop_schema import QASOPWorkflow, SOPStageDefinition
+        from tools.orchestration.sop_workflow_runtime import ApprovalGate, SOPWorkflowRuntime, run_demo_sop
+
+        if getattr(args, "spec", ""):
+            with open(args.spec, "r", encoding="utf-8") as sfh:
+                spec_cfg = json.load(sfh)
+            stages = {
+                sid: SOPStageDefinition(
+                    stage_id=sid,
+                    actor_role=str(sdef["actor_role"]),
+                    description=str(sdef.get("description", "")),
+                    required_evidence_fields=list(sdef.get("required_evidence_fields", [])),
+                    transitions=list(sdef.get("transitions", [])),
+                    approval_required=bool(sdef.get("approval_required", False)),
+                )
+                for sid, sdef in spec_cfg.get("stages", {}).items()
+            }
+            wf = QASOPWorkflow(
+                sop_id=str(spec_cfg.get("sop_id", "custom_sop")),
+                version=str(spec_cfg.get("version", "1.0.0")),
+                title=str(spec_cfg.get("title", "Custom SOP")),
+                description=str(spec_cfg.get("description", "")),
+                initial_stage=str(spec_cfg["initial_stage"]),
+                final_stage=str(spec_cfg["final_stage"]),
+                stages=stages,
+            )
+            rt = SOPWorkflowRuntime(wf)
+            step_results = []
+            all_ok = True
+            for step in spec_cfg.get("steps", []):
+                approval_obj = None
+                if step.get("approver"):
+                    gate = ApprovalGate(f"gate_{rt.current_stage}", rt.current_stage)
+                    approval_obj = gate.resolve(
+                        str(step.get("approval_decision", "approved")),
+                        approver=str(step["approver"]),
+                        reason=str(step.get("approval_reason", "")),
+                    )
+                adv = rt.advance(
+                    str(step["next_stage"]),
+                    dict(step.get("evidence", {})),
+                    approval_receipt=approval_obj,
+                )
+                step_results.append(adv)
+                if not adv.get("allowed"):
+                    all_ok = False
+                    break
+            completed = all_ok and (rt.current_stage == wf.final_stage)
+            payload = {
+                "workflow": "sop",
+                "mode": "spec",
+                "sop_id": wf.sop_id,
+                "passed": completed,
+                "current_stage": rt.current_stage,
+                "completed": completed,
+                "steps": step_results,
+                "history": rt.history,
+            }
+            return _emit_output(payload, bool(args.json))
+
+        raw = run_demo_sop()
+        payload = {"workflow": "sop", "mode": "demo", "passed": True, "result": raw}
         return _emit_output(payload, bool(args.json))
     return 1
 

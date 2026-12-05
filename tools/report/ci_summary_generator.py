@@ -517,6 +517,7 @@ def main() -> int:
     parser.add_argument("--artifacts-dir", default="artifacts", help="Path to downloaded artifacts")
     parser.add_argument("--output", default=None, help="Path to write output markdown (e.g. $GITHUB_STEP_SUMMARY)")
     parser.add_argument("--expected-shards", default=None, help="Comma-separated expected shard identifiers")
+    parser.add_argument("--release-pilot", default=None, help="Optional release pilot manifest JSON path to evaluate via release_pilot")
     args = parser.parse_args()
 
     cli_shards = (
@@ -525,6 +526,20 @@ def main() -> int:
         else None
     )
     summary_md, all_passed = generate_markdown_summary(args.artifacts_dir, expected_shards=cli_shards)
+
+    if args.release_pilot:
+        from tools.report.release_pilot import evaluate_pilot_manifest
+
+        with open(args.release_pilot, "r", encoding="utf-8") as pfh:
+            pilot_manifest = json.load(pfh)
+        pilot_res = evaluate_pilot_manifest(pilot_manifest, base_dir=os.path.dirname(os.path.abspath(args.release_pilot)))
+        pilot_ok = bool(pilot_res.get("passed"))
+        all_passed = all_passed and pilot_ok
+        summary_md += (
+            f"\n### Release Pilot Scorecard\n"
+            f"- **Pilot Status:** {'PASS' if pilot_ok else 'FAIL'}\n"
+            f"- **Verified Domains:** {pilot_res.get('verified_count', 0)}/{pilot_res.get('required_count', 0)}\n"
+        )
 
     if args.output:
         try:

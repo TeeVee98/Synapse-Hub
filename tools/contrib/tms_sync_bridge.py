@@ -774,6 +774,20 @@ def main():
     sync_p.add_argument("--results-file", help="Path to JSON test results file")
     sync_p.add_argument("--json", action="store_true", help="Output JSON format")
 
+    # Command: export (TestRail CSV/XML & Jira Xray CSV/JSON)
+    exp_p = subparsers.add_parser("export", help="Export ISO 29119-3 Markdown test cases to TestRail or Jira Xray")
+    exp_p.add_argument(
+        "--format",
+        required=True,
+        choices=["testrail-csv", "testrail-xml", "xray-csv", "xray-json"],
+        help="Target TMS export format",
+    )
+    exp_p.add_argument("--input", required=True, help="Path to Markdown test case specification file")
+    exp_p.add_argument("--output", default=None, help="Output file path")
+    exp_p.add_argument("--suite-name", default="Test Suite", help="TestRail XML suite name")
+    exp_p.add_argument("--project-key", default="SYN", help="Jira Xray project key")
+    exp_p.add_argument("--json", action="store_true", help="Output JSON summary")
+
     args = parser.parse_args()
     bridge = TMSBridge(
         provider=args.provider,
@@ -836,6 +850,42 @@ def main():
             print(f"\n📊 [TMS EXECUTION SYNCED] Plan: {sync['test_plan_key']}")
             print(f"   Total Synced: {sync['total_synced']} | Pass Rate: {sync['pass_rate_pct']}%")
             print(f"   Destination : {sync['destination']}\n")
+        return 0
+
+    elif args.command == "export":
+        from tools.contrib.testrail_exporter import export_testrail_csv_file, export_testrail_xml_file
+        from tools.contrib.xray_exporter import export_xray_csv_file, export_xray_json_file
+
+        if not os.path.isfile(args.input):
+            err_payload = {"status": "ERROR", "error": f"Input file not found: {args.input}"}
+            if args.json:
+                print(json.dumps(err_payload, indent=2))
+            else:
+                print(f"[ERROR] {err_payload['error']}", file=sys.stderr)
+            return 2
+
+        if args.format == "testrail-csv":
+            result = export_testrail_csv_file(args.input, output_file=args.output)
+        elif args.format == "testrail-xml":
+            result = export_testrail_xml_file(args.input, output_file=args.output, suite_name=args.suite_name)
+        elif args.format == "xray-csv":
+            result = export_xray_csv_file(args.input, output_file=args.output)
+        else:
+            result = export_xray_json_file(args.input, output_file=args.output, project_key=args.project_key)
+
+        summary = {
+            "status": "EXPORTED",
+            "format": args.format,
+            "input": args.input,
+            "output": args.output,
+            "items": len(result) if isinstance(result, list) else len(str(result).splitlines()),
+        }
+        if args.json:
+            print(json.dumps(summary, indent=2))
+        elif args.output:
+            print(f"[OK] Exported {args.format} from {args.input} -> {args.output}")
+        else:
+            print(json.dumps(result, indent=2) if isinstance(result, list) else result)
         return 0
 
     else:

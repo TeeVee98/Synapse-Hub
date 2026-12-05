@@ -117,12 +117,78 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
         or args.from_plan
         or args.lock_tests is not None
         or args.unlock_tests is not None
+        or getattr(args, "property_evidence", "")
     ):
         parser.print_help()
         return 0
 
     results: Dict[str, Any] = {}
     exit_code = 0
+
+    if getattr(args, "property_evidence", ""):
+        import types
+        from pathlib import Path
+        from tools.reasoning.property_evidence import (
+            inspect as inspect_property_evidence,
+            record as record_property_evidence,
+        )
+
+        prop_root = Path(runner._REPO_ROOT).resolve()
+        prop_db = Path(args.property_evidence)
+        prop_fn = str(getattr(args, "property_function", "") or "").strip()
+        prop_key = getattr(args, "property_key", None)
+        if prop_fn:
+            if not prop_key or not str(prop_key).strip():
+                err_payload = {"status": "ERROR", "error": "--property-key is required when recording --property-function"}
+                if args.json:
+                    print(json.dumps(err_payload, indent=2))
+                return 2
+            prop_module = str(args.target or "").strip()
+            if not prop_module:
+                err_payload = {"status": "ERROR", "error": "--target <module.py> is required when recording --property-function"}
+                if args.json:
+                    print(json.dumps(err_payload, indent=2))
+                return 2
+            rec_ns = types.SimpleNamespace(
+                id=str(prop_key).strip(),
+                module=prop_module,
+                function=prop_fn,
+                predicate=getattr(args, "property_predicate", None),
+                covers=list(getattr(args, "property_covers", None) or []),
+            )
+            try:
+                ev_report = record_property_evidence(prop_root, prop_db, rec_ns)
+            except (OSError, ValueError, SyntaxError) as exc:
+                err_payload = {"status": "ERROR", "error": str(exc)}
+                if args.json:
+                    print(json.dumps(err_payload, indent=2))
+                else:
+                    print(f"[PROPERTY EVIDENCE ERROR] {exc}")
+                return 2
+            ev_ok = ev_report.get("state") == "passed"
+            results["property_evidence"] = ev_report
+            if not ev_ok:
+                exit_code = 1
+            if not (args.green or args.neuro_symbolic or args.purple):
+                if args.json:
+                    print(json.dumps(ev_report, indent=2))
+                else:
+                    print(f"[PROPERTY EVIDENCE RECORDED] id={ev_report.get('id')} state={ev_report.get('state')}")
+                return 0 if ev_ok else 1
+        else:
+            ev_report = inspect_property_evidence(
+                root=prop_root,
+                db=prop_db,
+                key=prop_key,
+                history=False,
+            )
+            results["property_evidence"] = ev_report
+            if not (args.green or args.neuro_symbolic or args.purple):
+                if args.json:
+                    print(json.dumps(ev_report, indent=2))
+                else:
+                    print(f"[PROPERTY EVIDENCE] db={args.property_evidence} state={ev_report.get('state')}")
+                return 0
 
     if args.lock_tests is not None:
         target_files = args.lock_tests if args.lock_tests else ["tests"]

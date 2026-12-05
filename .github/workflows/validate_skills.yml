@@ -5,6 +5,7 @@ on:
     branches: [ main, develop ]
   pull_request:
     branches: [ main, develop ]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -14,24 +15,14 @@ permissions:
   contents: read
 
 jobs:
-  skills-matrix:
-    name: validate-skills (${{ matrix.os }}, ${{ matrix.python-version }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            python-version: "3.10"
-          - os: ubuntu-latest
-            python-version: "3.11"
-          - os: ubuntu-latest
-            python-version: "3.12"
-          - os: windows-latest
-            python-version: "3.11"
-          - os: macos-latest
-            python-version: "3.11"
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+  # ==========================================================================
+  # OS-independent static checks, schema validation, SAST & offline evals
+  # Executed ONCE on Ubuntu instead of duplicating across all 5 OS/Python legs
+  # ==========================================================================
+  static-checks:
+    name: static-checks (ubuntu-latest, 3.12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       PYTHONUNBUFFERED: "1"
       PYTHONUTF8: "1"
@@ -40,10 +31,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python ${{ matrix.python-version }}
+      - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements.lock"
 
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -74,7 +67,6 @@ jobs:
           mypy tools --ignore-missing-imports
 
       - name: Run Static Application Security Testing (SAST)
-        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.11'
         shell: bash
         run: |
           # Suppressions rationale: B103 (POSIX CLI chmod), B314 (stdlib JUnit XML parsing), B608 (local SQLite '?'-bound cache), B310 (stdlib urllib urlopen for release/Jira), B602 (mutation testing subprocess execution), B307/B102 (sandboxed formal contract AST verification)
@@ -85,17 +77,9 @@ jobs:
           pip-audit -r requirements-dev.txt --ignore-vuln PYSEC-2026-2447 --ignore-vuln CVE-2025-69872
 
       - name: Verify 10 DoD Quality Gates
-        # Native OS runner shell: Windows defaults to pwsh, Linux/macOS defaults to bash
+        shell: bash
         run: |
           python tools/core/verify_all.py --mode hub --fast
-
-      - name: Run Cross-Platform CLI Tools Smoke Test Matrix
-        run: |
-          python tests/test_cli_smoke.py
-
-      - name: Run Centralized Tooling Unit & Functional Tests with Line Coverage
-        run: |
-          python -m pytest tests --ignore=tests/aut_api -n auto -q --cov=tools --cov-report=term
 
       - name: Verify Documentation & Tool References Integrity
         shell: bash
@@ -107,7 +91,7 @@ jobs:
         run: |
           python tools/core/sync_agent_rules.py --check
 
-      - name: Verify Package Distribution Parity & Clean Install Smoke
+      - name: Verify NPM Tarball Hygiene
         shell: bash
         run: |
           TARBALL_OUTPUT=$(npm pack --dry-run 2>&1)
@@ -117,20 +101,96 @@ jobs:
             exit 1
           fi
           echo "[PASS] NPM tarball hygiene verified: Zero teamwork logs or private artifacts packaged."
-          python -m unittest tests/test_release_engineering_and_packaging.py -v
 
-      - name: Run Benchmark Evaluation Suite
+      - name: Run Benchmark Evaluation Suite & Decontamination Guard
+        shell: bash
         run: |
           python benchmarks/qa_eval/eval_runner.py
+          python benchmarks/qa_eval/eval_runner.py --decontaminate
+
+  # ==========================================================================
+  # Cross-OS & Cross-Python Runtime Test Matrix
+  # - PR lane: Full suite + coverage on ubuntu/3.12; fast cross-platform smoke
+  #   & portability suite on other OS/Python legs (unless labeled full-matrix)
+  # - Push to main/develop & manual dispatch: Full suite on all 5 matrix legs
+  # ==========================================================================
+  skills-matrix:
+    name: validate-skills (${{ matrix.os }}, ${{ matrix.python-version }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python-version: "3.10"
+            primary: false
+          - os: ubuntu-latest
+            python-version: "3.11"
+            primary: false
+          - os: ubuntu-latest
+            python-version: "3.12"
+            primary: true
+          - os: windows-latest
+            python-version: "3.11"
+            primary: false
+          - os: macos-latest
+            python-version: "3.11"
+            primary: false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      PYTHONUNBUFFERED: "1"
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+          cache-dependency-path: "requirements.lock"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - name: Install dependencies (Hermetic Lockfile)
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.lock
+
+      - name: Run Cross-Platform CLI Tools Smoke Test Matrix
+        run: |
+          python tests/test_cli_smoke.py
+
+      - name: Run Full Test Suite with Line Coverage (Primary Runner)
+        if: matrix.primary == true
+        run: |
+          python -m pytest tests --ignore=tests/aut_api -n auto --dist worksteal -q --cov=tools --cov-report=term
+
+      - name: Run Full Test Suite (Main/Develop/Dispatch or full-matrix PR)
+        if: matrix.primary == false && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix'))
+        run: |
+          python -m pytest tests --ignore=tests/aut_api -n auto --dist worksteal -q
+
+      - name: Run Fast Cross-Platform Portability & Packaging Suite (PR Secondary Runners)
+        if: matrix.primary == false && github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-matrix')
+        run: |
+          python -m pytest -n auto --dist worksteal -q tests/gates/test_gate_02_portability.py tests/test_workflow_release_acceptance.py tests/test_release_engineering_and_packaging.py tests/test_packaging_parity.py tests/test_tools.py
 
   validate-skills:
     if: ${{ always() }}
-    needs: skills-matrix
+    needs: [static-checks, skills-matrix]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Require the skills matrix to pass
+      - name: Require static-checks and skills-matrix to pass
         shell: bash
         env:
+          STATIC_RESULT: ${{ needs.static-checks.result }}
           MATRIX_RESULT: ${{ needs.skills-matrix.result }}
-        run: test "$MATRIX_RESULT" = success
+        run: test "$STATIC_RESULT" = success && test "$MATRIX_RESULT" = success

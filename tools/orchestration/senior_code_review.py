@@ -2062,6 +2062,60 @@ def evaluate_review(
     if solo_dto is not None and getattr(solo_dto, "certificate_chain", None):
         payload["certificate_chain"] = solo_dto.certificate_chain
     if cross_llm_summary is not None:
+        if cross_llm_summary.get("executed", cross_llm_summary.get("success")):
+            from tools.orchestration.llm_council_engine import CouncilCandidateDTO, LLMCouncilEngine
+
+            primary_findings = [f for f in findings if f not in cross_llm_lens_findings]
+            primary_must = sum(1 for f in primary_findings if getattr(f, "severity", "") == "Must fix")
+            primary_should = sum(1 for f in primary_findings if getattr(f, "severity", "") == "Should fix")
+            cross_must = sum(1 for f in cross_llm_lens_findings if getattr(f, "severity", "") == "Must fix")
+            cross_should = sum(1 for f in cross_llm_lens_findings if getattr(f, "severity", "") == "Should fix")
+            cross_verified = bool(cross_llm_summary.get("verified"))
+
+            primary_summary = f"verdict={verdict} primary_must={primary_must} primary_should={primary_should}"
+            cross_provider = str(cross_llm_summary.get("provider") or cross_llm_summary.get("family") or "cross_llm_external")
+            cross_model = str(cross_llm_summary.get("model") or "cross_llm_auditor")
+            cross_summary_txt = f"status={cross_llm_status} verified={cross_verified} cross_must={cross_must} cross_should={cross_should}"
+
+            disagreement = (cross_must > 0 and primary_must == 0) or (not cross_verified and primary_must == 0)
+            if cross_must > primary_must:
+                peer_ranks = ["FINAL RANKING: [Response B, Response A]", "FINAL RANKING: [Response B, Response A]"]
+            elif disagreement or cross_should > 0:
+                peer_ranks = ["FINAL RANKING: [Response A, Response B]", "FINAL RANKING: [Response B, Response A]"]
+            else:
+                peer_ranks = ["FINAL RANKING: [Response A, Response B]", "FINAL RANKING: [Response A, Response B]"]
+
+            council_verdict = LLMCouncilEngine().adjudicate_offline(
+                query=f"code_review:{target}",
+                candidates=[
+                    CouncilCandidateDTO("synapse_static_ast", "synapse_deterministic", primary_summary),
+                    CouncilCandidateDTO(cross_model, cross_provider, cross_summary_txt),
+                ],
+                peer_reviews=peer_ranks,
+            )
+            council_dict = {
+                **asdict(council_verdict),
+                "primary_must_fix": primary_must,
+                "cross_must_fix": cross_must,
+                "disagreement_escalated": bool(disagreement or cross_should > 0),
+            }
+            cross_llm_summary = {**cross_llm_summary, "council_consensus": council_dict}
+            executed_tools.append("llm_council_consensus")
+
+            if council_dict["disagreement_escalated"]:
+                esc_finding = Finding(
+                    severity="Should fix",
+                    title="Cross-Family LLM Council Disagreement",
+                    file_path=str(files[0]) if files else ".",
+                    line_no=1,
+                    what_is=f"Primary static review ({primary_summary}) diverged from orthogonal cross-LLM audit ({cross_summary_txt}).",
+                    problem="Orthogonal reviewer flagged issues or failed verification where deterministic static checks reported no blockers.",
+                    fix="Inspect cross-LLM findings and resolve or document rationale before shipping.",
+                    if_skipped="Semantic defects missed by static rules may reach production unreviewed.",
+                )
+                findings.append(esc_finding)
+                payload["findings"] = [f.to_dict() for f in findings]
+                payload["findings_count"] = len(findings)
         payload["cross_llm_audit"] = cross_llm_summary
     if signed_receipt is not None:
         payload["receipt_path"] = resolved_receipt_path
@@ -2158,8 +2212,31 @@ def main():
     _xlm_arg = parser.add_argument("--cross-llm", action="store_true", help="Enable opt-in orthogonal Cross-Family Semantic Auditor")
     parser.add_argument("--offline", action="store_true", help="Force offline review mode (skip secondary CLI and HTTP gateway calls)")
     parser.add_argument("--profile", choices=["auto", "code", "manual"], default="auto", help="Review profile: auto (default), code, or manual")
+    parser.add_argument("--council-file", default=None, help="Optional JSON file of multi-model review candidates to adjudicate via llm_council_engine")
 
     args = parser.parse_args()
+    if args.council_file:
+        from dataclasses import asdict
+        from tools.orchestration.llm_council_engine import CouncilCandidateDTO, LLMCouncilEngine
+
+        with open(args.council_file, "r", encoding="utf-8") as cfh:
+            council_cfg = json.load(cfh)
+        candidates = [
+            CouncilCandidateDTO(
+                model_id=str(item.get("model_id", "unknown")),
+                provider_family=str(item.get("provider_family", "unknown")),
+                response_text=str(item.get("response_text", "")),
+            )
+            for item in council_cfg.get("candidates", [])
+        ]
+        engine = LLMCouncilEngine()
+        verdict = engine.adjudicate_offline(
+            query=str(council_cfg.get("query", "code review consensus")),
+            candidates=candidates,
+            peer_reviews=list(council_cfg.get("peer_reviews", [])),
+        )
+        print(json.dumps(asdict(verdict), indent=2, default=str))
+        sys.exit(0)
     diff_target = "staged" if args.staged else (args.branch if args.branch else "uncommitted")
     extra_kwargs: Dict[str, Any] = {}
     if args.plan:

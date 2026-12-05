@@ -1336,6 +1336,8 @@ def main():
     parser.add_argument("--ledger", help="Session telemetry ledger for --telemetry-summary")
     parser.add_argument("--release-window", help="Filter skill usage in --telemetry-summary")
     parser.add_argument("--telemetry-summary", action="store_true", help="Display closed-loop MTTR and Tokens-per-Bug telemetry summary")
+    parser.add_argument("--audit-transcript", nargs="+", metavar="PATH", help="Run offline KV-cache prefix alignment & token bloat audit via transcript_benchmark")
+    parser.add_argument("--min-prefix-align", type=float, default=85.0, help="Minimum KV-cache prefix alignment percentage for --audit-transcript (default: 85.0)")
     parser.add_argument("--file", type=str, help="Direct path to any transcript JSONL file")
 
     args = parser.parse_args()
@@ -1346,6 +1348,23 @@ def main():
         b7 = parse_token_shorthand(args.set_budget_7d) if args.set_budget_7d else None
         save_budget_config(b5, b7)
         print(f"✅ Token budget updated: 5h = {format_token_shorthand(b5 or get_budget_config()['budget_5h'])}, 7d = {format_token_shorthand(b7 or get_budget_config()['budget_7d'])}")
+
+    # Offline KV-cache & transcript benchmark audit mode
+    if args.audit_transcript:
+        from dataclasses import asdict
+        from tools.context.transcript_benchmark import analyze_transcripts
+
+        metrics = analyze_transcripts(args.audit_transcript, min_prefix_align_pct=args.min_prefix_align)
+        if args.json:
+            print(json.dumps(asdict(metrics), indent=2, ensure_ascii=False))
+        else:
+            passed = metrics.prefix_alignment_pct >= args.min_prefix_align
+            print(
+                f"[TRANSCRIPT AUDIT] sessions={metrics.sessions_analyzed} turns={metrics.total_turns} "
+                f"prefix_align={metrics.prefix_alignment_pct:.1f}% cache_hit={metrics.cache_hit_rate_pct:.1f}% "
+                f"status={'PASS' if passed else 'WARN'}"
+            )
+        return
 
     # Telemetry summary mode (MTTR & Token/Bug closed-loop ledger)
     if args.telemetry_summary:

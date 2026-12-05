@@ -86,7 +86,9 @@ class TestObservabilityQuery(unittest.TestCase):
                 ],
             },
         }
-        with patch("urllib.request.urlopen", return_value=_FakeResponse(prom_payload)) as mock_open:
+        import socket as _socket
+        public_dns = [(_socket.AF_INET, _socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        with patch("socket.getaddrinfo", return_value=public_dns), patch("urllib.request.urlopen", return_value=_FakeResponse(prom_payload)) as mock_open:
             prom_res = execute_observability_query(
                 ObservabilityQueryInputDTO(
                     backend="promql",
@@ -115,7 +117,7 @@ class TestObservabilityQuery(unittest.TestCase):
                 ],
             },
         }
-        with patch("urllib.request.urlopen", return_value=_FakeResponse(loki_payload)) as mock_loki:
+        with patch("socket.getaddrinfo", return_value=public_dns), patch("urllib.request.urlopen", return_value=_FakeResponse(loki_payload)) as mock_loki:
             loki_res = execute_observability_query(
                 ObservabilityQueryInputDTO(
                     backend="logql",
@@ -168,7 +170,9 @@ class TestObservabilityQuery(unittest.TestCase):
             validate_endpoint_url("http://169.254.169.254", allow_private_net=True)
 
         # Network errors are caught cleanly without crashing
-        with patch("urllib.request.urlopen", side_effect=OSError("connection refused")):
+        import socket as _socket
+        public_dns = [(_socket.AF_INET, _socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        with patch("socket.getaddrinfo", return_value=public_dns), patch("urllib.request.urlopen", side_effect=OSError("connection refused")):
             err_res = execute_observability_query(
                 ObservabilityQueryInputDTO(
                     backend="logql",
@@ -248,8 +252,10 @@ class TestObservabilityQuery(unittest.TestCase):
             auth_spec.scheme = "none"  # type: ignore[misc]
         prom_payload = {"status": "success", "data": {"result": []}}
 
+        import socket as _socket
+        public_dns = [(_socket.AF_INET, _socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
         with patch.dict(os.environ, {"SYNAPSE_OBS_TEST_TOKEN": "tok-xyz"}):
-            with patch("urllib.request.urlopen", return_value=_FakeResponse(prom_payload)) as mock_open:
+            with patch("socket.getaddrinfo", return_value=public_dns), patch("urllib.request.urlopen", return_value=_FakeResponse(prom_payload)) as mock_open:
                 res = execute_observability_query(
                     ObservabilityQueryInputDTO(
                         backend="promql",
@@ -265,7 +271,7 @@ class TestObservabilityQuery(unittest.TestCase):
         # Basic auth & custom header + missing env var error
         basic_spec = oq.ObservabilityAuthSpecDTO(scheme="basic", token_env_var="SYNAPSE_OBS_BASIC")
         with patch.dict(os.environ, {"SYNAPSE_OBS_BASIC": "user:pass"}):
-            with patch("urllib.request.urlopen", return_value=_FakeResponse(prom_payload)) as mock_basic:
+            with patch("socket.getaddrinfo", return_value=public_dns), patch("urllib.request.urlopen", return_value=_FakeResponse(prom_payload)) as mock_basic:
                 res_b = execute_observability_query(
                     ObservabilityQueryInputDTO(
                         backend="promql",

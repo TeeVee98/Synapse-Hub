@@ -272,7 +272,20 @@ def main():
     parser.add_argument("--no-browser", action="store_true", help="Do not open the browser after generating the page")
     parser.add_argument("--open", action="store_true", help="Explicitly open the browser")
     parser.add_argument("--first-run", action="store_true", help="Only generate and open if running for the first time (e.g. npm install or first pull)")
+    parser.add_argument("--wizard", action="store_true", help="Run the role-based CLI onboarding wizard instead of HTML welcome page")
+    parser.add_argument("--role", default=None, help="Role persona for --wizard (manual_qa, automation_qa, qa_lead, ai_engineer)")
+    parser.add_argument("--json", action="store_true", help="Output machine-readable JSON when running --wizard")
     args = parser.parse_args()
+
+    if args.wizard:
+        from tools.core.onboarding_wizard import run_onboarding
+        rc = run_onboarding(
+            role_key=args.role,
+            lang=args.lang,
+            as_json=args.json,
+            interactive=(not args.json and args.role is None),
+        )
+        sys.exit(rc)
 
     target_dir = os.path.abspath(args.target) if args.target else HUB_ROOT
 

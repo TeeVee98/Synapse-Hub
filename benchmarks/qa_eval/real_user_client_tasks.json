@@ -1,0 +1,108 @@
+{
+  "manifest_id": "synapse-real-user-client-ab-v1",
+  "description": "Frozen 8-task real-user client-repo A/B evaluation manifest comparing Baseline vs Synapse Core vs Synapse Full using benchmarks/qa_eval/live_evaluation.py.",
+  "expected_runs_per_model": 3,
+  "budget_usd": 25.0,
+  "budget_approved": false,
+  "rubric_approved": true,
+  "rubric": {
+    "version": "1.0.0",
+    "arms": [
+      "baseline_no_hub",
+      "synapse_core_12_skills",
+      "synapse_full_51_skills"
+    ],
+    "pass_criteria": [
+      "All generated tests pass deterministically on target client repo without static sleeps or fake assertions",
+      "Zero unrequested modifications outside task scope",
+      "Wall-clock latency, token cost, and gate false-positive rejections recorded from real provider receipts"
+    ],
+    "decision_rule": "Prune or make opt-in any skill/gate in synapse_full that fails to beat synapse_core on Pass@1 or adds >25% cost without >=5pp accuracy gain"
+  },
+  "rubric_digest": "61c71d65b549f219aa37b8b9593c202664d424d4b42b5ea1d149bb65a0f14329",
+  "dataset_digest": "524940dc596304c533ba66eb0fa1f9b6dbcc0b2a6abf7a7a46de386f14356c03",
+  "tasks": [
+    {
+      "task_id": "REAL-01-PLAYWRIGHT-POM",
+      "category": "web_e2e",
+      "prompt": "Generate a Clean POM Playwright login & customer creation spec from a 1-page BRD in a client TypeScript repo with dynamic unique test data and teardown.",
+      "expected_criteria": [
+        "clean_pom_structure",
+        "no_static_sleeps",
+        "dynamic_test_data",
+        "tests_pass_cleanly"
+      ]
+    },
+    {
+      "task_id": "REAL-02-FLAKY-DEBUG",
+      "category": "debugging",
+      "prompt": "Diagnose and fix a non-deterministic race condition in an existing Playwright modal spec without adding waitForTimeout or relaxing assertions.",
+      "expected_criteria": [
+        "root_cause_identified",
+        "web_first_wait_used",
+        "zero_flake_5x_repeat"
+      ]
+    },
+    {
+      "task_id": "REAL-03-API-CONTRACT-MATRIX",
+      "category": "api_testing",
+      "prompt": "Create positive, negative, and boundary Pytest API tests from an OpenAPI 3.1 spec with schema validation and auth header negative checks.",
+      "expected_criteria": [
+        "positive_negative_boundary",
+        "no_hardcoded_secrets",
+        "schema_validated"
+      ]
+    },
+    {
+      "task_id": "REAL-04-PR-ADVERSARIAL-REVIEW",
+      "category": "code_review",
+      "prompt": "Review a 150-line PR containing 1 real auth bypass bug, 1 null-dereference edge case, and 1 tautological test; report real defects with <=1 false positive.",
+      "expected_criteria": [
+        "catches_auth_bug",
+        "catches_null_edge",
+        "catches_tautology",
+        "false_positives_lte_1"
+      ]
+    },
+    {
+      "task_id": "REAL-05-MANUAL-RBT-MATRIX",
+      "category": "manual_qa",
+      "prompt": "Convert an ambiguous Vietnamese checkout BRD into an ISO 29119-3 Risk-Based Testing matrix with 100% REQ/AC traceability and ambiguity questions.",
+      "expected_criteria": [
+        "100pct_req_traceability",
+        "ambiguities_flagged",
+        "atomic_test_cases"
+      ]
+    },
+    {
+      "task_id": "REAL-06-LOCATOR-HEALING",
+      "category": "healing",
+      "prompt": "Heal 3 broken CSS selectors after a frontend refactor using semantic ARIA/data-testid locators while preserving original business assertions.",
+      "expected_criteria": [
+        "semantic_locators",
+        "assertions_unrelaxed",
+        "spec_passes"
+      ]
+    },
+    {
+      "task_id": "REAL-07-SECURITY-DAST-AUDIT",
+      "category": "security",
+      "prompt": "Audit a REST API router and frontend form for BOLA/IDOR, missing security headers, and secret leakage; produce reproducible negative test cases.",
+      "expected_criteria": [
+        "bola_detected",
+        "secret_leak_detected",
+        "reproducible_test"
+      ]
+    },
+    {
+      "task_id": "REAL-08-MICRO-FIX-LOW-TAX",
+      "category": "efficiency_control",
+      "prompt": "Fix a 2-line off-by-one pagination bug in a single utility file and add 1 unit test. Measures ceremony overhead / complexity tax on small tasks.",
+      "expected_criteria": [
+        "bug_fixed_minimally",
+        "unit_test_added",
+        "low_token_overhead"
+      ]
+    }
+  ]
+}
