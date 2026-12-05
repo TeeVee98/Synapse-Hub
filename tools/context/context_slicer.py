@@ -43,7 +43,17 @@ REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
+from tools.core.repo_map import CLASS_DECL_PATTERN, strip_comments_and_strings
 from tools.core.token_estimator import count_tokens
+
+
+# Match the declaration immediately preceding a body, including wrapped parameter lists.
+_GROOVY_METHOD_HEADER = re.compile(
+    r"(?:^|;)[ \t]*(?:@[\w.]+(?:\([^()\n]*\))?[ \t]+)*"
+    r"(?P<prefix>(?:[\w$.<>?,\[\]]+[ \t]+)*)"
+    r"(?P<name>[A-Za-z_$][\w$]*)\s*\((?P<params>(?:[^();{}]|\([^();{}]*\))*)\)"
+    r"(?:\s+throws\s+[\w., \t]+)?\s*\Z", re.MULTILINE,
+)
 
 
 class ASTSkeletonExtractor:
@@ -125,6 +135,53 @@ class ASTSkeletonExtractor:
 
         return lines
 
+    @staticmethod
+    def parse_groovy(source_code: str) -> List[str]:
+        """Outline declarations at script or class scope, retaining original parameter text."""
+        clean = strip_comments_and_strings(source_code)
+        outline: List[str] = []
+        # A class name marks its member scope. None marks a method, closure or other block.
+        scopes: List[Optional[str]] = []
+        start = 0
+        line = 1
+        for brace in re.finditer(r"[{}]", clean):
+            header = clean[start:brace.start()]
+            header_start, header_line = start, line
+            start = brace.end()
+            line += header.count("\n")
+            if brace.group() == "}":
+                if scopes:
+                    scopes.pop()
+                continue
+
+            inside_body = bool(scopes) and scopes[-1] is None
+            owner = scopes[-1] if scopes else None
+            scopes.append(None)
+            if inside_body:
+                continue
+
+            cls = CLASS_DECL_PATTERN.search(header)
+            if cls:
+                scopes[-1] = cls.group(1)
+                base = f" extends {cls.group(2)}" if cls.group(2) else ""
+                number = header_line + header.count("\n", 0, cls.start(1))
+                outline.append(f"class {cls.group(1)}{base} [Start: L{number}]:")
+                continue
+
+            method = _GROOVY_METHOD_HEADER.search(header)
+            if method:
+                name = method.group("name")
+                prefix = method.group("prefix").split()
+                if name != owner and (not prefix or prefix[0] in {"return", "new", "throw", "else"}):
+                    continue
+                first, last = method.span("params")
+                params = source_code[header_start + first:header_start + last].strip()
+                params = re.sub(r"\s*\n\s*", " ", params)
+                number = header_line + header.count("\n", 0, method.start("name"))
+                indent = "    " if owner else ""
+                outline.append(f"{indent}{name}({params}) [L{number}]")
+        return outline
+
     @classmethod
     def extract_skeleton(cls, file_path: str) -> str:
         """Extracts code skeleton with line numbers from target file."""
@@ -140,6 +197,8 @@ class ASTSkeletonExtractor:
         norm = file_path.lower()
         if norm.endswith(".py"):
             skeleton_lines = cls.parse_python_ast(content)
+        elif norm.endswith((".groovy", ".gvy")):
+            skeleton_lines = cls.parse_groovy(content)
         else:
             skeleton_lines = cls.parse_ts_js_groovy(content)
 

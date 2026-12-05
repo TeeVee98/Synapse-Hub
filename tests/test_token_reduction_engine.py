@@ -1344,6 +1344,78 @@ class TestTier3InputAndAST:
         assert "def estimate_tokens" in skeleton
         assert "[L" in skeleton  # Contains line numbers
 
+    def test_positive_groovy_katalon_page_declarations(self):
+        pages = os.path.join(_REPO_ROOT, "examples", "katalon-suite", "Keywords", "pages")
+        outline = ASTSkeletonExtractor.extract_skeleton(os.path.join(pages, "LoginPage.groovy"))
+        assert outline.splitlines() == [
+            "class LoginPage extends BasePage [Start: L14]:",
+            "    makeTestObject(String xpath) [L21]",
+            "    navigate(String url) [L27]",
+            "    enterCredentials(String username, String password) [L34]",
+            "    submitLogin() [L40]",
+            "    isLoginSuccessful() [L45]",
+        ]
+        base = ASTSkeletonExtractor.extract_skeleton(os.path.join(pages, "BasePage.groovy"))
+        assert "    waitForReady(int timeoutSec = 10) [L18]" in base.splitlines()
+
+    def test_negative_groovy_calls_and_closures(self, tmp_path):
+        page = tmp_path / "Example.groovy"
+        page.write_text(
+            "class Example {\n"
+            "    def field = lookup()\n"
+            "    def handler = { waitForReady() }\n"
+            "    /*\n    void pretend() { }\n    */\n"
+            "    @Keyword def act() {\n"
+            "        waitForReady() { value -> use(value) }\n"
+            '        def example = "} class Fake {"\n'
+            "        return lookup()\n"
+            "    }\n"
+            "}\n", encoding="utf-8",
+        )
+        assert ASTSkeletonExtractor.extract_skeleton(str(page)).splitlines() == [
+            "class Example [Start: L1]:", "    act() [L7]",
+        ]
+
+    def test_boundary_groovy_script_with_calls_only(self, tmp_path):
+        script = tmp_path / "Script.groovy"
+        script.write_text("waitForReady()\nWebUI.click(button)\n", encoding="utf-8")
+        assert ASTSkeletonExtractor.extract_skeleton(str(script)) == (
+            "# [No top-level class/function signatures detected. Total lines: 2]"
+        )
+
+    def test_resilience_groovy_multiline_declarations(self, tmp_path):
+        page = tmp_path / "Example.groovy"
+        page.write_text(
+            "class Example\n{\n"
+            "    Example(String url) { open(url) }\n"
+            "    protected List<String> labels(\n"
+            '        String label = "a(b)", int count = 1\n'
+            "    )\n    { return [label] }\n"
+            "}\n"
+            "def helper() { return 1 }\n", encoding="utf-8",
+        )
+        assert ASTSkeletonExtractor.extract_skeleton(str(page)).splitlines() == [
+            "class Example [Start: L1]:", "    Example(String url) [L3]",
+            '    labels(String label = "a(b)", int count = 1) [L4]', "helper() [L9]",
+        ]
+
+    def test_groovy_nested_page_components_and_script_closure(self, tmp_path):
+        page = tmp_path / "Checkout.groovy"
+        page.write_text(
+            "class Checkout {\n"
+            "    static class Dialog {\n"
+            "        Dialog(String title) { open(title) }\n"
+            "        void close() { waitForReady() }\n"
+            "    }\n"
+            "    Checkout() { waitForReady() }\n"
+            "}\n"
+            "withBrowser() { visit() }\n", encoding="utf-8",
+        )
+        assert ASTSkeletonExtractor.extract_skeleton(str(page)).splitlines() == [
+            "class Checkout [Start: L1]:", "class Dialog [Start: L2]:",
+            "    Dialog(String title) [L3]", "    close() [L4]", "    Checkout() [L6]",
+        ]
+
     def test_high_density_toon_compression_and_reversibility(self):
         records = [
             {"id": f"TC_{i}", "name": f"Suite_{i}", "pass": True, "dur": 100 + i}
