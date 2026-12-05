@@ -52,6 +52,7 @@
 
 | [ADR-0049-qa-reasoning-evidence.md](./ADR-0049-qa-reasoning-evidence.md) | Evidence for QA reasoning outcomes | Accepted | 2026-12-03 |
 | [ADR-0050-agy-fast-latency-inline-budget-and-supply-chain-upgrade.md](./ADR-0050-agy-fast-latency-inline-budget-and-supply-chain-upgrade.md) | Clean-Room Adoption of `agy-fast` v0.3.4 Latency, 8.8 KB UTF-8 Inline Budgeting, SessionStart Snapshot, MCP Hardening, Atomic Batch Editing, Transcript Telemetry & Supply-Chain Integrity | Accepted (DoD Certified) | 2026-12-05 |
+| [ADR-0050-demolab-deep-research-governance-ui-critique-and-multi-ide-manifests.md](./ADR-0050-demolab-deep-research-governance-ui-critique-and-multi-ide-manifests.md) | Clean-Room Adoption of Deep Research Governance, Conflict-Aware STORM Synthesis, Mechanical UI Critique & Multi-IDE Plugin Manifests | Accepted (DoD Certified) | 2026-12-05 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*

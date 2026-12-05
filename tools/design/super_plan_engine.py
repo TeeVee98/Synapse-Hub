@@ -39,7 +39,13 @@ from tools.lint.plan_mutator import run_plan_mutation_audit
 from tools.lint.plan_quality_loss import evaluate_plan_markdown_loss
 from tools.context.polyglot_ast_parser import parse_polyglot_signatures
 from tools.context.call_graph_indexer import get_or_build_call_graph
-from tools.context.deep_research_engine import DeepResearchTree, EvidenceChunk
+from tools.context.deep_research_engine import (
+    ComplexityTier,
+    DeepResearchTree,
+    EvidenceChunk,
+    plan_research_tracks,
+)
+from tools.core.model_registry import ModelRegistry
 from tools.reasoning.step_back_engine import StepBackEngine
 from tools.reasoning.self_discover_engine import SelfDiscoverEngine
 from tools.reasoning.dynamic_budget_engine import DynamicBudgetEngine
@@ -879,6 +885,11 @@ class WorkflowResearchCueDTO:
     reason: str
     suggested_queries: Tuple[str, ...] = ()
     external_research_status: str = "PENDING_EXTERNAL_RESEARCH"
+    complexity_tier: ComplexityTier = "narrow"
+    recommended_tracks: int = 2
+    step_budget_per_track: int = 10
+    model_capped: bool = False
+    sub_questions: Tuple[str, ...] = ()
 
 
 _EXTERNAL_RESEARCH_KEYWORDS = (
@@ -896,12 +907,46 @@ _EXTERNAL_RESEARCH_KEYWORDS = (
     "documentation",
     "rfc",
 )
+_THINKING_MODEL_HEURISTICS = ("thinking", "reasoning", "deep_architect", "o1", "o3", "r1")
 
 
-def evaluate_external_research_cue(task: str, local_learnings_count: int) -> WorkflowResearchCueDTO:
+def _is_thinking_or_slow_model(model_id: Optional[str]) -> bool:
+    """Consults ModelRegistry.supports_thinking with a safe offline fallback heuristic."""
+    cleaned = str(model_id or "").strip()
+    if not cleaned:
+        return False
+    spec = ModelRegistry().get_model(cleaned)
+    if spec is not None:
+        return bool(spec.supports_thinking)
+    lowered = cleaned.casefold()
+    return any(token in lowered for token in _THINKING_MODEL_HEURISTICS)
+
+
+def evaluate_external_research_cue(
+    task: str,
+    local_learnings_count: int,
+    *,
+    model_id: Optional[str] = None,
+    step_budget: int = 10,
+) -> WorkflowResearchCueDTO:
     """Triggers an external research recommendation when local evidence is insufficient."""
     clean_task = " ".join((task or "").split()).strip()
     lowered = clean_task.lower()
+    slow_model = _is_thinking_or_slow_model(model_id)
+    tracks = plan_research_tracks(
+        clean_task or "external integration official documentation",
+        slow_or_high_thinking=slow_model,
+        step_budget=step_budget,
+    )
+    unbounded_tracks = plan_research_tracks(
+        clean_task or "external integration official documentation",
+        slow_or_high_thinking=False,
+        step_budget=step_budget,
+    )
+    complexity_tier: ComplexityTier = "broad" if len(unbounded_tracks) >= 3 else "narrow"
+    model_capped = bool(slow_model and complexity_tier == "broad" and len(tracks) < len(unbounded_tracks))
+    sub_questions = tuple(track.sub_question for track in tracks)
+
     if int(local_learnings_count) > 0:
         return WorkflowResearchCueDTO(
             external_research_recommended=False,
@@ -909,6 +954,11 @@ def evaluate_external_research_cue(task: str, local_learnings_count: int) -> Wor
             reason="Local codebase and documentation chunks produced sufficient evidence.",
             suggested_queries=(),
             external_research_status="LOCAL_SUFFICIENT",
+            complexity_tier=complexity_tier,
+            recommended_tracks=len(tracks),
+            step_budget_per_track=step_budget,
+            model_capped=model_capped,
+            sub_questions=sub_questions,
         )
     matched = [kw for kw in _EXTERNAL_RESEARCH_KEYWORDS if kw in lowered]
     if matched or not clean_task:
@@ -923,6 +973,11 @@ def evaluate_external_research_cue(task: str, local_learnings_count: int) -> Wor
             reason=f"Local research yielded 0 learnings and task references external terms ({', '.join(matched) or 'external dependency'}).",
             suggested_queries=queries,
             external_research_status="PENDING_EXTERNAL_RESEARCH",
+            complexity_tier=complexity_tier,
+            recommended_tracks=len(tracks),
+            step_budget_per_track=step_budget,
+            model_capped=model_capped,
+            sub_questions=sub_questions,
         )
     return WorkflowResearchCueDTO(
         external_research_recommended=True,
@@ -930,6 +985,11 @@ def evaluate_external_research_cue(task: str, local_learnings_count: int) -> Wor
         reason="Local research yielded 0 learnings; consider targeted web/doc lookup if external behavior is assumed.",
         suggested_queries=(f"{clean_task[:120]} documentation",),
         external_research_status="PENDING_EXTERNAL_RESEARCH",
+        complexity_tier=complexity_tier,
+        recommended_tracks=len(tracks),
+        step_budget_per_track=step_budget,
+        model_capped=model_capped,
+        sub_questions=sub_questions,
     )
 
 
@@ -939,6 +999,9 @@ def run_pre_plan_research(
     repo_root: Optional[str] = None,
     adr_dir: Optional[str] = None,
     max_context_words: int = 2000,
+    model_id: Optional[str] = None,
+    step_budget: int = 10,
+    high_stakes: bool = False,
 ) -> Dict[str, Any]:
     """Runs offline DeepResearchTree, STORM multi-perspective synthesis, and ADR novelty checking before planning."""
     effective_root = repo_root or _REPO_ROOT
@@ -947,19 +1010,28 @@ def run_pre_plan_research(
 
     novelty_dto = NoveltyCheckedIdeaGenerator(archive=resolved_adr_dir).evaluate(clean_topic)
     chunks = _collect_local_research_chunks(clean_topic, target_files, effective_root)
-    research_res = DeepResearchTree().research(
+    slow_model = _is_thinking_or_slow_model(model_id)
+    research_res = DeepResearchTree().research_governed(
         clean_topic,
         lambda _query: chunks,
-        depth=2,
-        breadth=2,
+        slow_or_high_thinking=slow_model,
+        step_budget=step_budget,
+        high_stakes=high_stakes,
         max_context_words=max_context_words,
     )
     storm_res = StormKnowledgeSynthesizer().synthesize_from_learnings(
         clean_topic,
         research_res.learnings,
+        remaining_gaps=research_res.remaining_gaps,
+        include_executive_summary=True,
     )
     citations = sorted({url for item in research_res.learnings for url in item.citations})
-    research_cue = evaluate_external_research_cue(clean_topic, research_res.learnings_count)
+    research_cue = evaluate_external_research_cue(
+        clean_topic,
+        research_res.learnings_count,
+        model_id=model_id,
+        step_budget=step_budget,
+    )
     return {
         "topic": clean_topic,
         "novelty": asdict(novelty_dto),
@@ -969,12 +1041,20 @@ def run_pre_plan_research(
             "kept_chunks": research_res.kept_chunks,
             "words_used": research_res.words_used,
             "citations": citations,
+            "track_outcomes": [asdict(outcome) for outcome in research_res.track_outcomes],
+            "remaining_gaps": list(research_res.remaining_gaps),
+            "followup_passes_used": research_res.followup_passes_used,
+            "high_stakes_verified": research_res.high_stakes_verified,
+            "model_capped": research_res.model_capped,
         },
         "storm_synthesis": {
             "persona_count": storm_res.persona_count,
             "node_count": storm_res.node_count,
             "verified_citations": storm_res.verified_citations,
             "report": storm_res.report,
+            "conflicts": [asdict(conflict) for conflict in storm_res.conflicts],
+            "remaining_gaps": list(storm_res.remaining_gaps),
+            "top_line_summary": storm_res.top_line_summary,
         },
         "external_research_status": research_cue.external_research_status,
         "research_cue": asdict(research_cue),
@@ -999,13 +1079,19 @@ def _format_pre_plan_research_block(research_brief: Dict[str, Any]) -> str:
     citations = deep.get("citations") or []
     sources_str = ", ".join(f"`{src}`" for src in citations[:5]) if citations else "None (no matching local docs indexed)"
     cue = research_brief.get("research_cue") or {}
+    tracks = deep.get("track_outcomes") or []
+    conflicts = storm.get("conflicts") or []
+    gaps = storm.get("remaining_gaps") or deep.get("remaining_gaps") or []
     lines = [
         "## Pre-Plan Research & Novelty Grounding",
         f"- **ADR Novelty Check:** {novelty_line}",
         f"- **Deep Research Evidence:** learnings=`{deep.get('learnings_count', 0)}` | "
-        f"kept_chunks=`{deep.get('kept_chunks', 0)}` | words_used=`{deep.get('words_used', 0)}`",
+        f"kept_chunks=`{deep.get('kept_chunks', 0)}` | words_used=`{deep.get('words_used', 0)}` | "
+        f"tracks=`{len(tracks)}` | model_capped=`{bool(deep.get('model_capped', False))}` | "
+        f"followup_passes=`{deep.get('followup_passes_used', 0)}`",
         f"- **STORM Multi-Perspective Synthesis:** personas=`{storm.get('persona_count', 0)}` | "
-        f"nodes=`{storm.get('node_count', 0)}` | verified_citations=`{storm.get('verified_citations', 0)}`",
+        f"nodes=`{storm.get('node_count', 0)}` | verified_citations=`{storm.get('verified_citations', 0)}` | "
+        f"Unresolved=`{len(conflicts)} conflicts, {len(gaps)} gaps`",
         f"- **Cited Sources:** {sources_str}",
     ]
     if cue.get("external_research_recommended"):

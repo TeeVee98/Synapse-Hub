@@ -196,3 +196,82 @@ def test_super_plan_new_cli_subcommands_json(tmp_path: Path) -> None:
     assert r2.returncode == 0, r2.stderr
     p2 = json.loads(r2.stdout)
     assert p2["remaining_milestones"] == ["M1"]
+
+
+def test_positive_governed_pre_plan_research_model_cap_and_block_format(tmp_path: Path) -> None:
+    """Positive: thinking model caps broad research at <=3 tracks and formats governance + unresolved metadata."""
+    from tools.design.super_plan_engine import (
+        _format_pre_plan_research_block,
+        evaluate_external_research_cue,
+        run_pre_plan_research,
+    )
+
+    broad_task = "Compare PostgreSQL vs SQLite WAL architecture, benchmarks, and replication tradeoffs"
+    cue_thinking = evaluate_external_research_cue(broad_task, 0, model_id="gemini-4-neon", step_budget=10)
+    assert cue_thinking.complexity_tier == "broad"
+    assert cue_thinking.model_capped is True
+    assert 2 <= cue_thinking.recommended_tracks <= 3
+    assert cue_thinking.step_budget_per_track == 10
+    assert len(cue_thinking.sub_questions) == cue_thinking.recommended_tracks
+
+    cue_fast = evaluate_external_research_cue(broad_task, 0, model_id="gemini-3.8-flash", step_budget=10)
+    assert cue_fast.complexity_tier == "broad"
+    assert cue_fast.model_capped is False
+    assert 3 <= cue_fast.recommended_tracks <= 5
+
+    doc = tmp_path / "README.md"
+    doc.write_text(
+        "# WAL Notes\nPostgreSQL and SQLite WAL architecture supports 1000 page checkpoints and concurrent readers.\n",
+        encoding="utf-8",
+    )
+    brief = run_pre_plan_research(
+        broad_task,
+        target_files=["README.md"],
+        repo_root=str(tmp_path),
+        adr_dir=str(tmp_path / "docs" / "adr"),
+        model_id="gemini-4-neon",
+        step_budget=9,
+    )
+    deep = brief["deep_research"]
+    storm = brief["storm_synthesis"]
+    assert deep["model_capped"] is True
+    assert 2 <= len(deep["track_outcomes"]) <= 3
+    assert deep["followup_passes_used"] <= 1
+    assert "conflicts" in storm
+    assert "top_line_summary" in storm
+
+    block = _format_pre_plan_research_block(brief)
+    assert "## Pre-Plan Research & Novelty Grounding" in block
+    assert "model_capped=`True`" in block
+    assert "Unresolved" in block
+
+
+def test_negative_governed_pre_plan_research_rejects_out_of_range_step_budget(tmp_path: Path) -> None:
+    """Negative: invalid step_budget (<8 or >12) raises ValueError deterministically."""
+    from tools.design.super_plan_engine import evaluate_external_research_cue, run_pre_plan_research
+
+    with pytest.raises(ValueError, match="8 and 12"):
+        evaluate_external_research_cue("SQLite WAL", 0, step_budget=6)
+    with pytest.raises(ValueError, match="8 and 12"):
+        run_pre_plan_research("SQLite WAL", repo_root=str(tmp_path), step_budget=15)
+
+
+def test_boundary_narrow_cue_and_unknown_model_fallback() -> None:
+    """Boundary: narrow lookup uses <=2 tracks, unknown non-thinking model does not cap."""
+    from tools.design.super_plan_engine import evaluate_external_research_cue
+
+    narrow_cue = evaluate_external_research_cue("SQLite WAL", 1, model_id="gemini-4-neon", step_budget=8)
+    assert narrow_cue.complexity_tier == "narrow"
+    assert narrow_cue.recommended_tracks <= 2
+    assert narrow_cue.model_capped is False
+    assert narrow_cue.step_budget_per_track == 8
+    assert narrow_cue.external_research_recommended is False
+
+    unknown_cue = evaluate_external_research_cue(
+        "Compare distributed consensus protocols, architecture, and tradeoffs",
+        0,
+        model_id="custom-fast-local-v1",
+        step_budget=12,
+    )
+    assert unknown_cue.model_capped is False
+    assert unknown_cue.step_budget_per_track == 12

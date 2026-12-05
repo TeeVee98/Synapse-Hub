@@ -52,6 +52,48 @@ class ReleaseAcceptanceReadinessDTO:
     verified_cli_rows_synced: bool
     adr_path: str
 
+
+@dataclass(frozen=True)
+class PluginManifestSyncResultDTO:
+    expected_version: str
+    manifest_versions: Dict[str, str]
+    in_sync: bool
+    mismatched_files: Tuple[str, ...] = ()
+
+
+MULTI_IDE_MANIFEST_TARGETS: Tuple[str, ...] = (
+    ".agents/plugins/marketplace.json",
+    ".codex-plugin/plugin.json",
+    ".cursor-plugin/plugin.json",
+)
+
+
+def _extract_marketplace_version(manifest_path: str) -> str:
+    with open(manifest_path, "r", encoding="utf-8") as f:
+        mkt_data = json.load(f)
+    for plugin in mkt_data.get("plugins", []):
+        if plugin.get("name") == "synapse-hub":
+            return str(plugin.get("version", ""))
+    return ""
+
+
+def check_multi_ide_plugin_manifests(repo_root: str, expected_version: str) -> PluginManifestSyncResultDTO:
+    """Checks version synchronization across Antigravity, Codex, and Cursor plugin manifests."""
+    extracted = extract_versions(repo_root)
+    manifest_versions: Dict[str, str] = {}
+    mismatched: List[str] = []
+    for rel_path in MULTI_IDE_MANIFEST_TARGETS:
+        found_ver = extracted.get(rel_path, "")
+        manifest_versions[rel_path] = found_ver
+        if found_ver != expected_version:
+            mismatched.append(rel_path)
+    return PluginManifestSyncResultDTO(
+        expected_version=expected_version,
+        manifest_versions=manifest_versions,
+        in_sync=len(mismatched) == 0,
+        mismatched_files=tuple(mismatched),
+    )
+
 def _find_repo_root() -> str:
     curr = os.path.dirname(os.path.abspath(__file__))
     while curr and curr != os.path.dirname(curr):
@@ -113,12 +155,23 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
     # 3c. .claude-plugin/marketplace.json
     cp_mkt = os.path.join(repo_root, ".claude-plugin", "marketplace.json")
     if os.path.exists(cp_mkt):
-        with open(cp_mkt, "r", encoding="utf-8") as f:
-            mkt_data = json.load(f)
-            for p in mkt_data.get("plugins", []):
-                if p.get("name") == "synapse-hub":
-                    versions[".claude-plugin/marketplace.json"] = p.get("version", "")
-                    break
+        mkt_ver = _extract_marketplace_version(cp_mkt)
+        if mkt_ver:
+            versions[".claude-plugin/marketplace.json"] = mkt_ver
+
+    # 3d. .agents/plugins/marketplace.json (Antigravity / Agent Marketplace)
+    ag_mkt = os.path.join(repo_root, ".agents", "plugins", "marketplace.json")
+    if os.path.exists(ag_mkt):
+        ag_ver = _extract_marketplace_version(ag_mkt)
+        if ag_ver:
+            versions[".agents/plugins/marketplace.json"] = ag_ver
+
+    # 3e. .codex-plugin/plugin.json & .cursor-plugin/plugin.json
+    for rel_manifest in (".codex-plugin/plugin.json", ".cursor-plugin/plugin.json"):
+        manifest_abs = os.path.join(repo_root, *rel_manifest.split("/"))
+        if os.path.exists(manifest_abs):
+            with open(manifest_abs, "r", encoding="utf-8") as f:
+                versions[rel_manifest] = json.load(f).get("version", "")
 
     # 4. skills_manifest.json
     manifest_path = os.path.join(repo_root, "skills_manifest.json")

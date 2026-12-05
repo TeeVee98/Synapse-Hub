@@ -184,6 +184,45 @@ def update_json_root_version(rel_path: str, new_ver: str, dry_run: bool = False)
         print(f"  [DRY-RUN] Would update {rel_path} (root version {old_ver} -> {new_ver})")
     return True
 
+
+def update_marketplace_manifest_version(rel_path: str, new_ver: str, dry_run: bool = False) -> bool:
+    """Atomically updates plugin entry versions in a marketplace.json manifest with rollback snapshot."""
+    full_path = os.path.join(REPO_ROOT, *rel_path.split("/"))
+    if not os.path.exists(full_path):
+        print(f"  [WARN] File not found: {rel_path}")
+        return False
+
+    with open(full_path, "r", encoding="utf-8") as f:
+        raw_mkt = f.read()
+
+    try:
+        mkt_data = json.loads(raw_mkt)
+    except json.JSONDecodeError as err:
+        print(f"  [ERROR] Invalid JSON in {rel_path}: {err}")
+        return False
+
+    updated_mkt = False
+    for plugin in mkt_data.get("plugins", []):
+        if plugin.get("version") != new_ver:
+            plugin["version"] = new_ver
+            updated_mkt = True
+
+    if not updated_mkt:
+        print(f"  [SKIP] {rel_path} already at v{new_ver}")
+        return False
+
+    if not dry_run and full_path not in ORIGINAL_SNAPSHOTS:
+        ORIGINAL_SNAPSHOTS[full_path] = raw_mkt
+
+    if not dry_run:
+        with open(full_path, "w", encoding="utf-8", newline="\n") as f:
+            json.dump(mkt_data, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+        print(f"  [UPDATED] {rel_path} ({new_ver})")
+    else:
+        print(f"  [DRY-RUN] Would update {rel_path} ({new_ver})")
+    return True
+
 def update_file(rel_path: str, pattern: str, replacement: str, dry_run: bool = False) -> bool:
     """Performs regex replacement within a target file to update version strings.
 
@@ -376,33 +415,12 @@ def main():
     # 1c. editors/vscode/package.json
     update_json_root_version("editors/vscode/package.json", new_ver, args.dry_run)
 
-    # 1d. .claude-plugin/plugin.json
+    # 1d. .claude-plugin/plugin.json & multi-IDE manifests
     update_json_root_version(".claude-plugin/plugin.json", new_ver, args.dry_run)
-
-    # 1e. .claude-plugin/marketplace.json
-    cl_mkt = os.path.join(REPO_ROOT, ".claude-plugin", "marketplace.json")
-    if os.path.exists(cl_mkt):
-        try:
-            with open(cl_mkt, "r", encoding="utf-8") as f:
-                raw_mkt = f.read()
-            mkt_data = json.loads(raw_mkt)
-            updated_mkt = False
-            for p in mkt_data.get("plugins", []):
-                if p.get("version") != new_ver:
-                    p["version"] = new_ver
-                    updated_mkt = True
-            if updated_mkt:
-                if not args.dry_run and cl_mkt not in ORIGINAL_SNAPSHOTS:
-                    ORIGINAL_SNAPSHOTS[cl_mkt] = raw_mkt
-                if not args.dry_run:
-                    with open(cl_mkt, "w", encoding="utf-8", newline="\n") as f:
-                        json.dump(mkt_data, f, indent=2, ensure_ascii=False)
-                        f.write("\n")
-                    print(f"  [UPDATED] .claude-plugin/marketplace.json ({new_ver})")
-                else:
-                    print(f"  [DRY-RUN] Would update .claude-plugin/marketplace.json ({new_ver})")
-        except Exception as e:
-            print(f"  [WARN] .claude-plugin/marketplace.json update notice: {e}")
+    update_marketplace_manifest_version(".claude-plugin/marketplace.json", new_ver, args.dry_run)
+    update_marketplace_manifest_version(".agents/plugins/marketplace.json", new_ver, args.dry_run)
+    update_json_root_version(".codex-plugin/plugin.json", new_ver, args.dry_run)
+    update_json_root_version(".cursor-plugin/plugin.json", new_ver, args.dry_run)
 
     # 2. pyproject.toml
     update_file("pyproject.toml", r'(?m)^(\s*version\s*=\s*")[^"]+(")', rf"\g<1>{new_ver}\g<2>", args.dry_run)

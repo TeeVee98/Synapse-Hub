@@ -180,6 +180,109 @@ class TestEcosystemIntegrations(unittest.TestCase):
         self.assertIn("verification-before-completion", lock["skills"])
         self.assertIn("systematic-debugging", lock["skills"])
 
+    def test_positive_mechanical_ui_gate_critique_warns_and_preserves_pass(self):
+        gate = MechanicalUIGate()
+        html = """<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    @keyframes pulse { from { opacity: 0.5; } to { opacity: 1; } }
+    .card { transition: all 0.3s ease; animation: pulse 2s infinite; font-size: 10px; }
+    .a { font-family: "Playfair Display", serif; }
+    .b { font-family: "Montserrat", sans-serif; }
+    .c { font-family: "Fira Code", monospace; }
+    .d { font-family: "Merriweather", serif; }
+  </style>
+</head>
+<body><h1>Dashboard</h1><p class="card">Metric</p></body>
+</html>"""
+        res = gate.audit_html_content(html)
+        self.assertTrue(res["passed"])
+        self.assertEqual(res["fail_count"], 0)
+        warn_ids = {f["id"] for f in res["findings"] if f["severity"] == "WARN"}
+        self.assertIn("transition-all-antipattern", warn_ids)
+        self.assertIn("missing-reduced-motion", warn_ids)
+        self.assertIn("excessive-font-families", warn_ids)
+        self.assertIn("tiny-font-size", warn_ids)
+        by_id = {f["id"]: f for f in res["findings"]}
+        self.assertIn("fira code", by_id["excessive-font-families"]["snippet"])
+        self.assertNotIn("font-family", by_id["excessive-font-families"]["snippet"])
+        self.assertTrue(by_id["tiny-font-size"]["snippet"].lower().startswith("font-size"))
+
+        from dataclasses import FrozenInstanceError
+        from tools.design.mechanical_ui_gate import UiCritiqueFindingDTO
+        dto = UiCritiqueFindingDTO("tiny-font-size", "WARN", "msg", "font-size: 10px")
+        with self.assertRaises(FrozenInstanceError):
+            dto.severity = "FAIL"  # type: ignore[misc]
+
+    def test_negative_mechanical_ui_gate_clean_css_and_reduced_motion_zero_warns(self):
+        gate = MechanicalUIGate()
+        html = """<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { .card { animation: none; } }
+    .card { transition: opacity 0.2s ease, transform 0.2s ease; animation: fadeIn 0.3s; font-size: 14px; font-family: "Inter", sans-serif; }
+    .g1 { font-family: sans-serif; }
+    .g2 { font-family: serif; }
+    .g3 { font-family: monospace; }
+    .g4 { font-family: system-ui; }
+    code { font-family: "JetBrains Mono", monospace; }
+  </style>
+</head>
+<body><h1>Clean</h1><p class="card">Readable</p></body>
+</html>"""
+        res = gate.audit_html_content(html)
+        self.assertTrue(res["passed"])
+        self.assertEqual(res["fail_count"], 0)
+        self.assertEqual(res["warn_count"], 0)
+
+    def test_boundary_mechanical_ui_gate_font_size_and_family_thresholds(self):
+        gate = MechanicalUIGate()
+        tiny = '<p style="font-size: 11px;">Small</p>'
+        res_tiny = gate.audit_html_content(tiny)
+        self.assertTrue(res_tiny["passed"])
+        self.assertIn("tiny-font-size", [f["id"] for f in res_tiny["findings"]])
+
+        ok_size = '<p style="font-size: 13px;">Readable</p>'
+        res_ok = gate.audit_html_content(ok_size)
+        self.assertTrue(res_ok["passed"])
+        self.assertNotIn("tiny-font-size", [f["id"] for f in res_ok["findings"]])
+
+        three_fonts = """<style>
+            .a { font-family: "Inter", sans-serif; }
+            .b { font-family: "Lora", serif; }
+            .c { font-family: "JetBrains Mono", monospace; }
+        </style><p>Three families ok</p>"""
+        self.assertNotIn("excessive-font-families", [f["id"] for f in gate.audit_html_content(three_fonts)["findings"]])
+
+        empty_res = gate.audit_html_content("")
+        self.assertTrue(empty_res["passed"])
+        self.assertEqual(empty_res["warn_count"], 0)
+
+    def test_cli_json_mechanical_ui_gate_critique_warnings(self):
+        import subprocess
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False, encoding="utf-8") as fh:
+            fh.write('<meta name="viewport" content="width=device-width"><p style="transition: all 0.2s; font-size: 11px;">Hi</p>')
+            tmp_html = fh.name
+        try:
+            script = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "tools", "design", "mechanical_ui_gate.py"))
+            proc = subprocess.run([sys.executable, script, tmp_html, "--json"], capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            payload = json.loads(proc.stdout)
+            self.assertTrue(payload["overall_passed"])
+            self.assertGreaterEqual(payload["total_warns"], 2)
+            ids = {f["id"] for f in payload["results"][0]["findings"]}
+            self.assertIn("transition-all-antipattern", ids)
+            self.assertIn("tiny-font-size", ids)
+        finally:
+            if os.path.exists(tmp_html):
+                os.remove(tmp_html)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -49,5 +49,119 @@
     "state_anchor_version": "1.1.0",
     "rolling_window_limit": 8,
     "machine_legible": true
+  },
+  "plan_calibration_history": [
+    {
+      "closure_id": "da1677ea7059380575ebc5da298504d29117cf7ba4e48f01ec78554eac424b13",
+      "accuracy_score": 0.786,
+      "drift_ratio": 0.214,
+      "semantic_accuracy_score": 0.462,
+      "semantic_drift_ratio": 0.538,
+      "calibrated_at": "2026-12-05T17:46:49.744195"
+    }
+  ],
+  "plan_calibration": {
+    "last_accuracy_score": 0.786,
+    "last_drift_ratio": 0.214,
+    "semantic_accuracy_score": 0.462,
+    "semantic_drift_ratio": 0.538,
+    "composite_accuracy_score": 0.624,
+    "composite_drift_ratio": 0.376,
+    "unplanned_files": [
+      ".agents/plugins/",
+      ".codex-plugin/",
+      ".cursor-plugin/"
+    ],
+    "drifted_symbols": [
+      "signatures",
+      "plan_research_tracks (arity drift: planned 5, got 1)",
+      "classify_source_tier (arity drift: planned 3, got 1)",
+      "primary_authority_score (arity drift: planned 4, got 1)",
+      "research_governed (arity drift: planned 10, got 2)",
+      "detect_source_conflicts (signature hash drift: planned 99949a47, got 85ff8fb5)",
+      "build_top_line_summary (signature hash drift: planned b4d91f2e, got d21c92ab)"
+    ],
+    "milestone_drift": {
+      "M1": {
+        "declared_files": [
+          "tools/context/deep_research_engine.py",
+          "tests/test_deep_research_engine.py"
+        ],
+        "touched_files": [
+          "tools/context/deep_research_engine.py",
+          "tests/test_deep_research_engine.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M2": {
+        "declared_files": [
+          "tools/design/storm_knowledge_synthesizer.py",
+          "tests/test_storm_knowledge_synthesizer.py"
+        ],
+        "touched_files": [
+          "tools/design/storm_knowledge_synthesizer.py",
+          "tests/test_storm_knowledge_synthesizer.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M3": {
+        "declared_files": [
+          "tools/design/super_plan_engine.py",
+          "tests/test_super_plan_reasoning_upgrades.py"
+        ],
+        "touched_files": [
+          "tools/design/super_plan_engine.py",
+          "tests/test_super_plan_reasoning_upgrades.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M4": {
+        "declared_files": [
+          "tools/design/mechanical_ui_gate.py",
+          "tests/test_ecosystem_integrations.py"
+        ],
+        "touched_files": [
+          "tools/design/mechanical_ui_gate.py",
+          "tests/test_ecosystem_integrations.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M5": {
+        "declared_files": [
+          ".agents/plugins/marketplace.json",
+          ".codex-plugin/plugin.json",
+          ".cursor-plugin/plugin.json"
+        ],
+        "touched_files": [],
+        "touched_ratio": 0.0
+      },
+      "M6": {
+        "declared_files": [
+          "tools/core/check_version_sync.py",
+          "tools/core/bump_version.py",
+          "tests/test_bump_version.py"
+        ],
+        "touched_files": [
+          "tools/core/check_version_sync.py",
+          "tools/core/bump_version.py",
+          "tests/test_bump_version.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M7": {
+        "declared_files": [
+          "docs/adr/ADR-0050-demolab-deep-research-governance-ui-critique-and-multi-ide-manifests.md",
+          "docs/adr/README.md"
+        ],
+        "touched_files": [],
+        "touched_ratio": 0.0
+      }
+    },
+    "last_calibrated_at": "2026-12-05T17:46:49.744213"
+  },
+  "coupling_memory": {
+    ".agents/plugins/": 1.0,
+    ".codex-plugin/": 1.0,
+    ".cursor-plugin/": 1.0
   }
 }

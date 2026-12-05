@@ -1,0 +1,36 @@
+{
+  "name": "synapse-hub",
+  "owner": {
+    "name": "Thế Vị (@TeeVee98)",
+    "url": "https://github.com/TeeVee98"
+  },
+  "metadata": {
+    "description": "Enterprise AI Agent Intelligence Hub & Autonomous Skill Network for QA & Test Automation"
+  },
+  "plugins": [
+    {
+      "name": "synapse-hub",
+      "source": "./",
+      "description": "Enterprise AI Agent Intelligence Hub - 51 Modular QA Skills, Closed-Loop /super-plan -> /solo -> /review -> /ship Pipeline, Clean POM, and Deterministic Quality Gates",
+      "version": "5.2.1",
+      "author": {
+        "name": "Thế Vị (@TeeVee98)",
+        "url": "https://github.com/TeeVee98"
+      },
+      "homepage": "https://github.com/TeeVee98/Synapse-Hub#readme",
+      "repository": "https://github.com/TeeVee98/Synapse-Hub",
+      "license": "MIT",
+      "skills": "./skills",
+      "category": "testing",
+      "keywords": [
+        "qa",
+        "testing",
+        "playwright",
+        "clean-pom",
+        "quality-gates",
+        "antigravity",
+        "truth-anchor"
+      ]
+    }
+  ]
+}

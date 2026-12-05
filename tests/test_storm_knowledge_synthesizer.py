@@ -149,3 +149,105 @@ def test_cli_json_synthesizes_cited_notes_and_rejects_null_source():
         capture_output=True, text=True, check=False,
     )
     assert invalid.returncode == 2 and json.loads(invalid.stdout)["error"]
+
+
+def test_positive_conflict_detection_two_sentence_summary_and_unresolved_section(engine):
+    """Positive: detects numeric & polarity conflicts, renders 2-sentence summary and ## Unresolved section."""
+    raw_sources = (
+        (1, "https://docs.sqlite.org/wal", "SQLite WAL checkpoint defaults to 1000 pages and supports concurrent readers."),
+        (2, "https://bench.example.org/wal", "SQLite WAL checkpoint defaults to 2500 pages under heavy workloads."),
+        (3, "https://critique.example.com/wal", "SQLite WAL does not support concurrent readers over NFS mounts."),
+    )
+    conflicts = engine.detect_source_conflicts(raw_sources)
+    kinds = {c.conflict_kind for c in conflicts}
+    assert "numeric_mismatch" in kinds
+    assert "polarity_contradiction" in kinds
+    assert all(isinstance(c, engine.SourceConflictDTO) for c in conflicts)
+    with pytest.raises(FrozenInstanceError):
+        setattr(conflicts[0], "topic_key", "mutated")
+
+    summary = engine.build_top_line_summary("SQLite WAL", 3, conflicts, ("Verify NFS lock behavior",))
+    sentences = [s.strip() for s in summary.split(".") if s.strip()]
+    assert len(sentences) == 2
+    assert "SQLite WAL" in summary
+    assert "3" in summary
+
+    sources = tuple(engine.InterviewSource(sid, url, text) for sid, url, text in raw_sources)
+    result = engine.StormKnowledgeSynthesizer().synthesize(
+        "SQLite WAL",
+        sources,
+        remaining_gaps=("Verify NFS lock behavior",),
+        include_executive_summary=True,
+    )
+    assert result.node_count == 6
+    assert len(result.conflicts) >= 2
+    assert result.remaining_gaps == ("Verify NFS lock behavior",)
+    assert result.top_line_summary == summary
+    assert "## Executive Summary" in result.report
+    assert summary in result.report
+    assert "## Unresolved" in result.report
+    assert "Verify NFS lock behavior" in result.report
+    assert "[1]" in result.report and "[2]" in result.report
+
+
+def test_negative_unrelated_numbers_no_false_conflict_and_invalid_summary_count(engine):
+    """Negative: unrelated units/topics do not trigger false numeric conflicts; negative learnings_count raises."""
+    unrelated = (
+        (1, "https://docs.example.gov/db", "SQLite WAL checkpoint interval is 1000 pages."),
+        (2, "https://docs.example.gov/net", "HTTP keepalive timeout defaults to 60 seconds."),
+    )
+    assert engine.detect_source_conflicts(unrelated) == ()
+
+    with pytest.raises(ValueError, match="non-negative"):
+        engine.build_top_line_summary("SQLite", -1, (), ())
+    with pytest.raises(ValueError, match="topic"):
+        engine.build_top_line_summary("   ", 0, (), ())
+
+
+def test_boundary_no_conflicts_zero_gaps_and_legacy_report_parity(engine):
+    """Boundary: single source or agreeing sources emit zero conflicts and preserve exact legacy report shape."""
+    agreeing = (
+        (1, "https://docs.example.gov/a", "SQLite WAL checkpoint defaults to 1000 pages."),
+        (2, "https://docs.example.edu/b", "SQLite WAL checkpoint uses 1000 pages by default."),
+    )
+    assert engine.detect_source_conflicts(agreeing) == ()
+    assert engine.detect_source_conflicts(()) == ()
+
+    clean_summary = engine.build_top_line_summary("SQLite", 2, (), ())
+    assert len([s for s in clean_summary.split(".") if s.strip()]) == 2
+    assert "No source conflicts" in clean_summary
+
+    # Legacy synthesize_from_learnings with remaining_gaps opt-in
+    learning = ResearchLearningDTO(1, "SQLite", "SQLite WAL checkpoint defaults to 1000 pages. [https://docs.example.gov/a]", ("https://docs.example.gov/a",), 3)
+    bridged = engine.StormKnowledgeSynthesizer().synthesize_from_learnings(
+        "SQLite",
+        [learning],
+        remaining_gaps=("Check crash recovery latency",),
+        include_executive_summary=True,
+    )
+    assert "## Unresolved" in bridged.report
+    assert "Check crash recovery latency" in bridged.report
+    assert "## Executive Summary" in bridged.report
+
+
+def test_cli_json_governed_storm_with_conflicts_and_unresolved_gaps():
+    """CLI contract: JSON output includes conflicts, remaining_gaps, top_line_summary, and ## Unresolved."""
+    command = [sys.executable, "-m", MODULE, "--json"]
+    data = {
+        "topic": "SQLite WAL",
+        "outline": "# SQLite WAL\n## Findings",
+        "include_executive_summary": True,
+        "remaining_gaps": ["Benchmark NVMe fsync latency"],
+        "sources": [
+            {"source_id": 1, "url": "https://docs.sqlite.org/wal", "excerpt": "SQLite WAL checkpoint defaults to 1000 pages."},
+            {"source_id": 2, "url": "https://bench.example.org/wal", "excerpt": "SQLite WAL checkpoint defaults to 4000 pages."},
+        ],
+    }
+    res = subprocess.run(command, cwd=ROOT, input=json.dumps(data), capture_output=True, text=True, check=False)
+    assert res.returncode == 0, res.stderr
+    payload = json.loads(res.stdout)
+    assert len(payload["conflicts"]) >= 1
+    assert payload["remaining_gaps"] == ["Benchmark NVMe fsync latency"]
+    assert payload["top_line_summary"]
+    assert "## Unresolved" in payload["report"]
+    assert "## Executive Summary" in payload["report"]

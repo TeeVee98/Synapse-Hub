@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+from typing import Literal
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _REPO_ROOT not in sys.path:
@@ -55,12 +56,25 @@ class ConversationTurn:
 
 
 @dataclass(frozen=True)
+class SourceConflictDTO:
+    topic_key: str
+    claim_a: str
+    source_a_id: int
+    claim_b: str
+    source_b_id: int
+    conflict_kind: Literal["numeric_mismatch", "polarity_contradiction"]
+
+
+@dataclass(frozen=True)
 class StormSynthesisDTO:
     persona_count: int
     node_count: int
     verified_citations: int
     report: str
     turns: tuple[ConversationTurn, ...]
+    conflicts: tuple[SourceConflictDTO, ...] = ()
+    remaining_gaps: tuple[str, ...] = ()
+    top_line_summary: str = ""
 
 
 @dataclass
@@ -75,6 +89,182 @@ _HEADING = re.compile(r"(#{1,6})[ \t]+(.+)")
 _CITATION = re.compile(r"(?<!\\)\[([0-9]+)\]")
 _WORD = re.compile(r"[^\W_]+")
 _MAX_CITATION_DIGITS = 18
+_CONFLICT_STOPWORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "by", "can", "defaults", "do", "does",
+    "for", "from", "has", "have", "in", "is", "it", "not", "of", "on", "or", "over",
+    "that", "the", "this", "to", "under", "uses", "with",
+})
+_NUMERIC_UNIT = re.compile(
+    r"\b(\d+(?:\.\d+)?)\s*(%|ms|s|sec|seconds?|minutes?|hours?|days?|kb|mb|gb|pages?|writes?|reads?|requests?|connections?|threads?|retries?|hops?|tracks?|steps?)\b",
+    re.IGNORECASE,
+)
+_UNIT_CANONICAL = {
+    "sec": "second", "seconds": "second", "s": "second",
+    "minutes": "minute", "hours": "hour", "days": "day",
+    "pages": "page", "writes": "write", "reads": "read",
+    "requests": "request", "connections": "connection",
+    "threads": "thread", "retries": "retry", "hops": "hop",
+    "tracks": "track", "steps": "step",
+}
+_POSITIVE_POLARITY = re.compile(
+    r"\b(?:supports?|enables?|guarantees?|allows?|requires?|recommended|safe|compatible|succeeds?|preserves?|enabled)\b",
+    re.IGNORECASE,
+)
+_NEGATIVE_POLARITY = re.compile(
+    r"\b(?:does not support|do not support|cannot|can not|forbids?|prohibits?|unsafe|incompatible|fails?|unsupported|not recommended|disabled|never|no longer|lacks?)\b",
+    re.IGNORECASE,
+)
+
+
+def _content_tokens(text: str) -> frozenset[str]:
+    return frozenset(
+        tok for tok in _WORD.findall(text.casefold())
+        if len(tok) > 2 and not tok.isdigit() and tok not in _CONFLICT_STOPWORDS
+    )
+
+
+def _extract_numeric_claims(text: str) -> tuple[tuple[str, float, str], ...]:
+    claims: list[tuple[str, float, str]] = []
+    for raw_num, raw_unit in _NUMERIC_UNIT.findall(text):
+        unit_key = raw_unit.casefold()
+        canonical = _UNIT_CANONICAL.get(unit_key, unit_key)
+        claims.append((canonical, float(raw_num), f"{raw_num} {raw_unit}"))
+    return tuple(claims)
+
+
+def _polarity_sign(text: str) -> int:
+    if _NEGATIVE_POLARITY.search(text):
+        return -1
+    if _POSITIVE_POLARITY.search(text):
+        return 1
+    return 0
+
+
+def _compare_source_pair(
+    left: tuple[int, str, str],
+    right: tuple[int, str, str],
+) -> list[SourceConflictDTO]:
+    left_id, _left_url, left_text = left
+    right_id, _right_url, right_text = right
+    if left_id == right_id:
+        return []
+    shared = sorted(_content_tokens(left_text) & _content_tokens(right_text))
+    if not shared:
+        return []
+    found: list[SourceConflictDTO] = []
+    topic_key = " ".join(shared[:3])
+
+    left_nums = _extract_numeric_claims(left_text)
+    right_nums = _extract_numeric_claims(right_text)
+    seen_units: set[str] = set()
+    for l_unit, l_val, _l_disp in left_nums:
+        for r_unit, r_val, _r_disp in right_nums:
+            if l_unit == r_unit and l_val != r_val and l_unit not in seen_units:
+                seen_units.add(l_unit)
+                found.append(
+                    SourceConflictDTO(
+                        topic_key=f"{topic_key}:{l_unit}",
+                        claim_a=left_text.strip(),
+                        source_a_id=left_id,
+                        claim_b=right_text.strip(),
+                        source_b_id=right_id,
+                        conflict_kind="numeric_mismatch",
+                    )
+                )
+
+    if len(shared) >= 2 and _polarity_sign(left_text) * _polarity_sign(right_text) == -1:
+        found.append(
+            SourceConflictDTO(
+                topic_key=topic_key,
+                claim_a=left_text.strip(),
+                source_a_id=left_id,
+                claim_b=right_text.strip(),
+                source_b_id=right_id,
+                conflict_kind="polarity_contradiction",
+            )
+        )
+    return found
+
+
+def detect_source_conflicts(
+    sources: Sequence[tuple[int, str, str]],
+) -> tuple[SourceConflictDTO, ...]:
+    """Detect numeric value mismatches and positive/negative polarity contradictions across cited excerpts."""
+    normalized: list[tuple[int, str, str]] = []
+    for item in sources:
+        if isinstance(item, InterviewSource):
+            normalized.append((item.source_id, item.url, item.excerpt))
+        else:
+            sid, url, excerpt = item
+            normalized.append((int(sid), str(url), str(excerpt)))
+    ordered = sorted(normalized, key=lambda entry: entry[0])
+    conflicts: list[SourceConflictDTO] = []
+    for idx, left in enumerate(ordered):
+        for right in ordered[idx + 1:]:
+            conflicts.extend(_compare_source_pair(left, right))
+    return tuple(conflicts)
+
+
+def build_top_line_summary(
+    topic: str,
+    learnings_count: int,
+    conflicts: Sequence[SourceConflictDTO],
+    remaining_gaps: Sequence[str],
+) -> str:
+    """Build a concise 2-sentence executive summary grounded in verified findings and unresolved count."""
+    clean_topic = _topic_title(topic)
+    if type(learnings_count) is not int or learnings_count < 0:
+        raise ValueError("learnings_count must be a non-negative integer")
+    s1 = f"Research on {clean_topic} synthesized {learnings_count} verified finding(s) from cited sources."
+    if not conflicts and not remaining_gaps:
+        s2 = "No source conflicts or unresolved research gaps remain."
+    else:
+        s2 = (
+            f"Unresolved items requiring verification: {len(conflicts)} source conflict(s) "
+            f"and {len(remaining_gaps)} remaining gap(s)."
+        )
+    return f"{s1} {s2}"
+
+
+def _format_unresolved_section(
+    conflicts: Sequence[SourceConflictDTO],
+    remaining_gaps: Sequence[str],
+) -> str:
+    lines: list[str] = ["## Unresolved"]
+    for conflict in conflicts:
+        lines.append(
+            f"- [{conflict.conflict_kind}] `{conflict.topic_key}`: "
+            f"{conflict.claim_a} [{conflict.source_a_id}] vs {conflict.claim_b} [{conflict.source_b_id}]"
+        )
+    for gap in remaining_gaps:
+        cleaned = " ".join(str(gap).split())
+        if cleaned:
+            lines.append(f"- [remaining_gap] {cleaned}")
+    return "\n".join(lines)
+
+
+def _augment_report_with_governance(
+    base_report: str,
+    *,
+    top_line_summary: str,
+    conflicts: Sequence[SourceConflictDTO],
+    remaining_gaps: Sequence[str],
+    include_executive_summary: bool,
+) -> str:
+    report = base_report
+    if include_executive_summary and top_line_summary:
+        parts = report.split("\n\n", 1)
+        exec_block = f"## Executive Summary\n\n{top_line_summary}"
+        report = f"{parts[0]}\n\n{exec_block}\n\n{parts[1]}" if len(parts) == 2 else f"{parts[0]}\n\n{exec_block}\n"
+    if conflicts or remaining_gaps:
+        unresolved_block = _format_unresolved_section(conflicts, remaining_gaps)
+        marker = "\n\n## Sources\n"
+        if marker in report:
+            head, tail = report.split(marker, 1)
+            report = f"{head}\n\n{unresolved_block}{marker}{tail}"
+        else:
+            report = report.rstrip("\n") + f"\n\n{unresolved_block}\n"
+    return report
 
 
 def _topic_title(topic: str) -> str:
@@ -288,7 +478,13 @@ class StormKnowledgeSynthesizer:
     """Compose perspective interviews and citation-checked outline sections."""
 
     def synthesize(
-        self, topic: str, sources: Sequence[InterviewSource], *, outline: str = "",
+        self,
+        topic: str,
+        sources: Sequence[InterviewSource],
+        *,
+        outline: str = "",
+        remaining_gaps: Sequence[str] = (),
+        include_executive_summary: bool = False,
     ) -> StormSynthesisDTO:
         knowledge = KnowledgeBase(topic)
         personas = PersonaGenerator().generate(topic)
@@ -304,13 +500,40 @@ class StormKnowledgeSynthesizer:
                 paths[index % len(paths)], f"**{turn.question}**\n\n{turn.answer}", citation_ids=turn.citation_ids,
             )
         knowledge.reorganize()
-        report = knowledge.to_report()
+        base_report = knowledge.to_report()
         nodes = knowledge.to_nodes()
         verified = {identifier for node in nodes for identifier in node.citation_ids}
-        return StormSynthesisDTO(len(personas), len(nodes), len(verified), report, turns)
+        clean_gaps = tuple(dict.fromkeys(" ".join(str(g).split()) for g in remaining_gaps if str(g).strip()))
+        conflicts = detect_source_conflicts(
+            tuple((source.source_id, source.url, source.excerpt) for source in sources)
+        )
+        top_line_summary = build_top_line_summary(topic, len(sources), conflicts, clean_gaps)
+        report = _augment_report_with_governance(
+            base_report,
+            top_line_summary=top_line_summary,
+            conflicts=conflicts,
+            remaining_gaps=clean_gaps,
+            include_executive_summary=include_executive_summary,
+        )
+        return StormSynthesisDTO(
+            len(personas),
+            len(nodes),
+            len(verified),
+            report,
+            turns,
+            conflicts=conflicts,
+            remaining_gaps=clean_gaps,
+            top_line_summary=top_line_summary,
+        )
 
     def synthesize_from_learnings(
-        self, topic: str, learnings: Sequence[ResearchLearningDTO], *, outline: str = "",
+        self,
+        topic: str,
+        learnings: Sequence[ResearchLearningDTO],
+        *,
+        outline: str = "",
+        remaining_gaps: Sequence[str] = (),
+        include_executive_summary: bool = False,
     ) -> StormSynthesisDTO:
         excerpts: dict[str, dict[str, None]] = {}
         for learning in learnings:
@@ -323,7 +546,13 @@ class StormKnowledgeSynthesizer:
             InterviewSource(index, url, " ".join(notes))
             for index, (url, notes) in enumerate(excerpts.items(), start=1)
         )
-        return self.synthesize(topic, sources, outline=outline)
+        return self.synthesize(
+            topic,
+            sources,
+            outline=outline,
+            remaining_gaps=remaining_gaps,
+            include_executive_summary=include_executive_summary,
+        )
 
 
 def _source_from_payload(source: object) -> InterviewSource:
@@ -345,8 +574,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         sources, outline = request.get("sources", []), request.get("outline", "")
         if not isinstance(sources, list) or not isinstance(outline, str):
             raise ValueError("sources must be an array and outline must be text")
+        raw_gaps = request.get("remaining_gaps", [])
+        if not isinstance(raw_gaps, list) or any(not isinstance(g, str) for g in raw_gaps):
+            raise ValueError("remaining_gaps must be an array of strings")
         result = StormKnowledgeSynthesizer().synthesize(
-            request["topic"], tuple(_source_from_payload(source) for source in sources), outline=outline,
+            request["topic"],
+            tuple(_source_from_payload(source) for source in sources),
+            outline=outline,
+            remaining_gaps=raw_gaps,
+            include_executive_summary=bool(request.get("include_executive_summary", False)),
         )
     except (ValueError, RecursionError) as error:
         print(json.dumps({"error": str(error)}) if args.json else str(error))

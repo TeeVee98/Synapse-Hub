@@ -25,12 +25,83 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
     pass
 
 
-import sys
-import os
 import re
 import json
 import argparse
-from typing import Dict, Any, Optional, Tuple
+from dataclasses import asdict, dataclass
+from typing import Any, Dict, List, Literal, Optional, Tuple
+
+
+@dataclass(frozen=True)
+class UiCritiqueFindingDTO:
+    id: str
+    severity: Literal["FAIL", "WARN"]
+    message: str
+    snippet: str
+
+
+_TRANSITION_ALL_RE = re.compile(r"\btransition(?:-property)?\s*:\s*all\b", re.IGNORECASE)
+_MOTION_DECLARATION_RE = re.compile(r"@keyframes\b|\banimation(?:-name)?\s*:", re.IGNORECASE)
+_REDUCED_MOTION_RE = re.compile(r"@media[^{]*prefers-reduced-motion", re.IGNORECASE)
+_FONT_FAMILY_DECL_RE = re.compile(r"\bfont-family\s*:\s*([^;}]+)", re.IGNORECASE)
+_FONT_SIZE_PX_RE = re.compile(r"\bfont-size\s*:\s*(\d+(?:\.\d+)?)\s*px\b", re.IGNORECASE)
+_GENERIC_FONT_FAMILIES = frozenset({
+    "sans-serif", "serif", "monospace", "cursive", "fantasy", "system-ui",
+    "ui-sans-serif", "ui-serif", "ui-monospace", "ui-rounded", "emoji", "math",
+    "fangsong", "inherit", "initial", "unset", "revert",
+    "-apple-system", "blinkmacsystemfont", "segoe ui", "roboto", "arial", "helvetica",
+})
+
+
+def _collect_ui_critique_warnings(html_text: str) -> List[Dict[str, str]]:
+    """Collect static WARN-level CSS/typography critique findings without failing valid HTML."""
+    warns: List[Dict[str, str]] = []
+    if not html_text:
+        return warns
+
+    trans_match = _TRANSITION_ALL_RE.search(html_text)
+    if trans_match:
+        warns.append(asdict(UiCritiqueFindingDTO(
+            id="transition-all-antipattern",
+            severity="WARN",
+            message="Avoid 'transition: all'; animate explicit GPU-composited properties (opacity, transform).",
+            snippet=trans_match.group(0)[:80],
+        )))
+
+    motion_match = _MOTION_DECLARATION_RE.search(html_text)
+    if motion_match and not _REDUCED_MOTION_RE.search(html_text):
+        warns.append(asdict(UiCritiqueFindingDTO(
+            id="missing-reduced-motion",
+            severity="WARN",
+            message="CSS animations/keyframes detected without a '@media (prefers-reduced-motion: reduce)' fallback.",
+            snippet=motion_match.group(0)[:80],
+        )))
+
+    primary_fonts: set[str] = set()
+    for match in _FONT_FAMILY_DECL_RE.finditer(html_text):
+        first_family = match.group(1).split(",")[0].strip().strip("\"'").casefold()
+        if first_family and first_family not in _GENERIC_FONT_FAMILIES:
+            primary_fonts.add(first_family)
+    if len(primary_fonts) > 3:
+        warns.append(asdict(UiCritiqueFindingDTO(
+            id="excessive-font-families",
+            severity="WARN",
+            message=f"Declared {len(primary_fonts)} distinct primary font families (recommended <= 3).",
+            snippet=", ".join(sorted(primary_fonts))[:80],
+        )))
+
+    for size_match in _FONT_SIZE_PX_RE.finditer(html_text):
+        px_val = float(size_match.group(1))
+        if px_val < 12.0:
+            warns.append(asdict(UiCritiqueFindingDTO(
+                id="tiny-font-size",
+                severity="WARN",
+                message=f"Font size {px_val:g}px is below the 12px readability threshold.",
+                snippet=size_match.group(0)[:80],
+            )))
+            break
+
+    return warns
 
 # Enforce UTF-8 stdout encoding
 if hasattr(sys.stdout, "reconfigure"):
@@ -166,6 +237,8 @@ class MechanicalUIGate:
                             "message": f"Color contrast ratio {ratio:.2f}:1 fails WCAG AA minimum ({self.min_contrast}:1).",
                             "snippet": sm.group(0)[:80]
                         })
+
+        findings.extend(_collect_ui_critique_warnings(html_text))
 
         fails = [f for f in findings if f["severity"] == "FAIL"]
         warns = [f for f in findings if f["severity"] == "WARN"]

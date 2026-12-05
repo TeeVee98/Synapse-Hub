@@ -327,6 +327,129 @@ class TestBumpVersion(unittest.TestCase):
             self.assertIn('target-version = "py39"', updated)
             self.assertIn('python_version = "3.9"', updated)
 
+    def _seed_multi_ide_manifests(self, root: Path, version: str = "4.8.1") -> None:
+        (root / ".agents" / "plugins").mkdir(parents=True, exist_ok=True)
+        (root / ".agents" / "plugins" / "marketplace.json").write_text(
+            json.dumps({
+                "name": "synapse-hub",
+                "plugins": [{"name": "synapse-hub", "version": version, "license": "MIT"}],
+            }, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        for folder in (".codex-plugin", ".cursor-plugin"):
+            (root / folder).mkdir(parents=True, exist_ok=True)
+            (root / folder / "plugin.json").write_text(
+                json.dumps({"name": "synapse-hub", "version": version, "license": "MIT", "skills": "./skills"}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+
+    def test_positive_multi_ide_manifests_sync_and_atomic_bump(self):
+        """Positive: extract_versions, check_multi_ide_plugin_manifests, and bump_version sync all 3 manifests."""
+        from tools.core import check_version_sync
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._create_temp_bump_repo(root, create_vsix=False)
+            self._seed_multi_ide_manifests(root, version="4.8.1")
+
+            extracted = check_version_sync.extract_versions(tmpdir)
+            self.assertEqual(extracted[".agents/plugins/marketplace.json"], "4.8.1")
+            self.assertEqual(extracted[".codex-plugin/plugin.json"], "4.8.1")
+            self.assertEqual(extracted[".cursor-plugin/plugin.json"], "4.8.1")
+
+            sync_ok = check_version_sync.check_multi_ide_plugin_manifests(tmpdir, "4.8.1")
+            self.assertIsInstance(sync_ok, check_version_sync.PluginManifestSyncResultDTO)
+            self.assertTrue(sync_ok.in_sync)
+            self.assertEqual(sync_ok.mismatched_files, ())
+            with self.assertRaises(FrozenInstanceError):
+                sync_ok.in_sync = False  # type: ignore[misc]
+
+            orig_root = bump_version.REPO_ROOT
+            bump_version.REPO_ROOT = tmpdir
+            bump_version.ORIGINAL_SNAPSHOTS.clear()
+            try:
+                with patch.object(sys, "argv", ["bump_version.py", "4.8.2", "--no-test"]):
+                    bump_version.main()
+
+                bumped = check_version_sync.check_multi_ide_plugin_manifests(tmpdir, "4.8.2")
+                self.assertTrue(bumped.in_sync)
+                self.assertEqual(bumped.manifest_versions[".agents/plugins/marketplace.json"], "4.8.2")
+                self.assertEqual(bumped.manifest_versions[".codex-plugin/plugin.json"], "4.8.2")
+                self.assertEqual(bumped.manifest_versions[".cursor-plugin/plugin.json"], "4.8.2")
+            finally:
+                bump_version.REPO_ROOT = orig_root
+                bump_version.ORIGINAL_SNAPSHOTS.clear()
+
+    def test_negative_multi_ide_manifest_drift_and_atomic_rollback(self):
+        """Negative: version drift flags mismatched manifest and atomic rollback restores all 3 manifests."""
+        from tools.core import check_version_sync
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._create_temp_bump_repo(root, create_vsix=False)
+            self._seed_multi_ide_manifests(root, version="4.8.1")
+            # Introduce drift in .codex-plugin/plugin.json
+            (root / ".codex-plugin" / "plugin.json").write_text(
+                json.dumps({"name": "synapse-hub", "version": "4.0.0", "license": "MIT"}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            drift = check_version_sync.check_multi_ide_plugin_manifests(tmpdir, "4.8.1")
+            self.assertFalse(drift.in_sync)
+            self.assertIn(".codex-plugin/plugin.json", drift.mismatched_files)
+
+            # Reset to clean 4.8.1, bump to 4.9.0, then rollback and assert all 3 restored to 4.8.1
+            self._seed_multi_ide_manifests(root, version="4.8.1")
+            orig_root = bump_version.REPO_ROOT
+            bump_version.REPO_ROOT = tmpdir
+            bump_version.ORIGINAL_SNAPSHOTS.clear()
+            try:
+                bump_version.update_marketplace_manifest_version(".agents/plugins/marketplace.json", "4.9.0")
+                bump_version.update_json_root_version(".codex-plugin/plugin.json", "4.9.0")
+                bump_version.update_json_root_version(".cursor-plugin/plugin.json", "4.9.0")
+                self.assertTrue(check_version_sync.check_multi_ide_plugin_manifests(tmpdir, "4.9.0").in_sync)
+
+                bump_version.rollback_all_files()
+                restored = check_version_sync.check_multi_ide_plugin_manifests(tmpdir, "4.8.1")
+                self.assertTrue(restored.in_sync)
+                self.assertEqual(restored.manifest_versions[".agents/plugins/marketplace.json"], "4.8.1")
+                self.assertEqual(restored.manifest_versions[".codex-plugin/plugin.json"], "4.8.1")
+                self.assertEqual(restored.manifest_versions[".cursor-plugin/plugin.json"], "4.8.1")
+            finally:
+                bump_version.REPO_ROOT = orig_root
+                bump_version.ORIGINAL_SNAPSHOTS.clear()
+
+    def test_boundary_multi_ide_manifests_missing_and_idempotent(self):
+        """Boundary: missing manifests reported as mismatched; idempotent update returns False."""
+        from tools.core import check_version_sync
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            missing = check_version_sync.check_multi_ide_plugin_manifests(tmpdir, "5.2.1")
+            self.assertFalse(missing.in_sync)
+            self.assertEqual(len(missing.mismatched_files), 3)
+
+            root = Path(tmpdir)
+            self._seed_multi_ide_manifests(root, version="5.2.1")
+            orig_root = bump_version.REPO_ROOT
+            bump_version.REPO_ROOT = tmpdir
+            bump_version.ORIGINAL_SNAPSHOTS.clear()
+            try:
+                self.assertFalse(
+                    bump_version.update_marketplace_manifest_version(".agents/plugins/marketplace.json", "5.2.1")
+                )
+            finally:
+                bump_version.REPO_ROOT = orig_root
+                bump_version.ORIGINAL_SNAPSHOTS.clear()
+
+    def test_cli_check_version_sync_includes_multi_ide_manifests(self):
+        """CLI contract: check_version_sync.py audits all 3 multi-IDE manifests and exits 0."""
+        import subprocess
+        script = os.path.join(REPO_ROOT, "tools", "core", "check_version_sync.py")
+        res = subprocess.run([sys.executable, script], capture_output=True, text=True, cwd=REPO_ROOT, check=False)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn(".agents/plugins/marketplace.json", res.stdout)
+        self.assertIn(".codex-plugin/plugin.json", res.stdout)
+        self.assertIn(".cursor-plugin/plugin.json", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

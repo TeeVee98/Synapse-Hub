@@ -159,3 +159,231 @@ def test_negative_curator_rejects_bad_scheme_or_missing_host_and_scores_transpor
     assert score("https://example.com/reference") == 0.55
     assert score("http://source.example.org/reference") == 0.35
     assert score("http://source.example.gov/reference") == 0.35
+
+
+def test_positive_governed_research_tracks_primary_authority_and_raw_quotes(engine):
+    """Positive: broad complexity routing, slow-model cap, primary-source ranking, raw quotes, high-stakes check."""
+    broad_query = "Compare PostgreSQL vs SQLite WAL architecture, throughput benchmarks, and replication tradeoffs"
+    broad_tracks = engine.plan_research_tracks(broad_query, complexity="broad", step_budget=10)
+    assert 3 <= len(broad_tracks) <= 5
+    assert len({t.track_id for t in broad_tracks}) == len(broad_tracks)
+    assert len({t.source_scope for t in broad_tracks}) == len(broad_tracks)
+    assert all(8 <= t.step_budget <= 12 for t in broad_tracks)
+
+    capped_tracks = engine.plan_research_tracks(
+        broad_query, complexity="broad", slow_or_high_thinking=True, step_budget=10,
+    )
+    assert 2 <= len(capped_tracks) <= 3
+
+    curator = engine.SourceCurator()
+    assert curator.classify_source_tier("https://www.nist.gov/specs/wal") == "primary_official"
+    assert curator.classify_source_tier("https://docs.python.org/3/library/sqlite3.html") == "primary_official"
+    assert curator.classify_source_tier("https://papers.example.com/sqlite-wal.pdf") == "primary_pdf"
+    assert curator.classify_source_tier("https://blog.example.com/wal-summary") == "secondary_summary"
+    assert curator.classify_source_tier("ftp://bad.example.com/file.pdf") == "unverified"
+    assert curator.classify_source_tier("https://user@docs.example.gov/spec") == "unverified"
+
+    assert curator.primary_authority_score("https://www.nist.gov/specs/wal") > curator.primary_authority_score(
+        "https://blog.example.com/wal-summary"
+    )
+    assert curator.primary_authority_score("https://papers.example.com/sqlite-wal.pdf") > curator.primary_authority_score(
+        "https://blog.example.com/wal-summary"
+    )
+    assert curator.primary_authority_score("ftp://bad.example.com/spec") == 0.0
+
+    # Legacy credibility_score contract remains untouched
+    assert curator.credibility_score("https://blog.example.com/wal-summary") == 0.55
+
+    secondary = engine.EvidenceChunk(
+        "sec-1",
+        "https://blog.example.com/wal-summary",
+        "PostgreSQL and SQLite WAL architecture benchmarks show 1200 writes per second.",
+        date(2025, 1, 1),
+    )
+    primary_pdf = engine.EvidenceChunk(
+        "pdf-1",
+        "https://archive.example.com/reports/wal-study.pdf",
+        "PostgreSQL vs SQLite WAL architecture measured 4500 writes per second under fsync.",
+        date(2024, 6, 1),
+        raw_quote="measured 4500 writes per second under fsync",
+    )
+    official = engine.EvidenceChunk(
+        "gov-1",
+        "https://docs.sqlite.org/wal.html",
+        "SQLite WAL architecture supports 1000 page automatic checkpoints and concurrent readers.",
+        date(2024, 1, 1),
+    )
+
+    result = engine.DeepResearchTree().research_governed(
+        broad_query,
+        lambda _q: (secondary, primary_pdf, official),
+        complexity="broad",
+        slow_or_high_thinking=True,
+        step_budget=9,
+        high_stakes=True,
+    )
+    assert isinstance(result, engine.DeepResearchResultDTO)
+    assert result.model_capped is True
+    assert 2 <= len(result.track_outcomes) <= 3
+    assert result.learnings_count >= 2
+    assert result.learnings[0].source_tier in ("primary_official", "primary_pdf")
+    assert any(item.raw_quote == "measured 4500 writes per second under fsync" for item in result.learnings)
+    assert all(item.raw_quote for item in result.learnings)
+    assert result.high_stakes_verified is True
+    assert result.followup_passes_used <= 1
+
+    with pytest.raises(FrozenInstanceError):
+        setattr(broad_tracks[0], "step_budget", 99)
+    with pytest.raises(FrozenInstanceError):
+        setattr(result.track_outcomes[0], "status", "failed")
+
+
+def test_negative_governed_step_budget_exhaustion_straggler_and_invalid_bounds(engine):
+    """Negative: invalid step budgets raise ValueError; exhausted tracks emit partial findings + gaps; stragglers cancel."""
+    with pytest.raises(ValueError, match="8 and 12"):
+        engine.plan_research_tracks("SQLite WAL", step_budget=7)
+    with pytest.raises(ValueError, match="8 and 12"):
+        engine.plan_research_tracks("SQLite WAL", step_budget=13)
+    with pytest.raises(ValueError, match="8 and 12"):
+        engine.plan_research_tracks("SQLite WAL", step_budget=True)
+
+    tree = engine.DeepResearchTree()
+    with pytest.raises(ValueError, match="8 and 12"):
+        tree.research_governed("SQLite WAL", lambda _q: (), step_budget=5)
+
+    step_counter = {"count": 0}
+
+    def noisy_search(q: str):
+        step_counter["count"] += 1
+        if "known limitations" in q.casefold() or "alternatives" in q.casefold():
+            raise TimeoutError("Simulated straggler stall")
+        return (
+            engine.EvidenceChunk(
+                f"c-{step_counter['count']}",
+                "https://docs.example.gov/wal",
+                f"SQLite WAL architecture benchmark {q} defaults to {step_counter['count']}00 pages.",
+            ),
+        )
+
+    def endless_expand(q: str, _learnings):
+        return [f"{q} deep-step-{idx}" for idx in range(1, 20)]
+
+    result = tree.research_governed(
+        "Compare SQLite WAL architecture, benchmarks, and tradeoffs",
+        noisy_search,
+        complexity="broad",
+        step_budget=8,
+        allow_followup=True,
+        expand=endless_expand,
+    )
+    statuses = {outcome.status for outcome in result.track_outcomes}
+    assert "partial_budget_exhausted" in statuses
+    assert "cancelled_straggler" in statuses
+    assert all(outcome.steps_used <= 8 for outcome in result.track_outcomes)
+    assert result.learnings_count >= 1
+    assert len(result.remaining_gaps) >= 1
+    assert result.followup_passes_used == 1
+
+    # High-stakes without any primary source cannot claim high_stakes_verified
+    secondary_only = engine.EvidenceChunk(
+        "blog-only",
+        "https://blog.example.com/post",
+        "SQLite WAL defaults to 1000 pages according to a blog post.",
+    )
+    unverified_hs = tree.research_governed(
+        "SQLite WAL",
+        lambda _q: (secondary_only,),
+        complexity="narrow",
+        step_budget=8,
+        allow_followup=False,
+        high_stakes=True,
+    )
+    assert unverified_hs.high_stakes_verified is False
+    assert unverified_hs.followup_passes_used == 0
+    assert any("primary" in gap.casefold() for gap in unverified_hs.remaining_gaps)
+
+
+def test_boundary_governed_narrow_vs_broad_empty_query_and_single_followup_cap(engine):
+    """Boundary: empty query, narrow <=2 tracks, exact min/max step bounds 8 and 12, and followup <= 1."""
+    default_dto = engine.DeepResearchResultDTO((), (), 0, 0)
+    assert default_dto.high_stakes_verified is False
+    assert default_dto.model_capped is False
+
+    assert engine.plan_research_tracks("   ", step_budget=8) == ()
+    short_narrow = engine.plan_research_tracks("SQLite WAL default", complexity="narrow", step_budget=8)
+    assert len(short_narrow) == 1
+    assert all(t.step_budget == 8 for t in short_narrow)
+
+    longer_narrow = engine.plan_research_tracks("SQLite WAL checkpoint page threshold", complexity="narrow", step_budget=8)
+    assert len(longer_narrow) == 2
+
+    auto_narrow = engine.plan_research_tracks("SQLite WAL", step_budget=12)
+    assert len(auto_narrow) == 1
+    assert all(t.step_budget == 12 for t in auto_narrow)
+
+    auto_broad_words = engine.plan_research_tracks("one two three four five six seven eight", step_budget=10)
+    assert len(auto_broad_words) >= 4
+    auto_broad_comma = engine.plan_research_tracks("SQLite, Postgres", step_budget=10)
+    assert len(auto_broad_comma) >= 4
+
+    auto_broad = engine.plan_research_tracks(
+        "Comprehensive comparison of distributed consensus tradeoffs and benchmarks",
+        step_budget=10,
+    )
+    assert 4 <= len(auto_broad) <= 5
+
+    tree = engine.DeepResearchTree()
+    empty_res = tree.research_governed("   ", lambda _q: (), step_budget=8)
+    assert empty_res.visited_queries == ()
+    assert empty_res.track_outcomes == ()
+    assert empty_res.followup_passes_used == 0
+
+    # Even with repeated empty results across all tracks, follow-up never exceeds 1
+    no_hit = tree.research_governed(
+        "Compare consensus protocols and replication tradeoffs",
+        lambda _q: (),
+        complexity="broad",
+        step_budget=8,
+        allow_followup=True,
+    )
+    assert no_hit.followup_passes_used <= 1
+    assert len(no_hit.remaining_gaps) >= 1
+
+
+def test_cli_json_governed_research_mode():
+    """CLI contract: governed mode emits track_outcomes, remaining_gaps, followup_passes_used, and validates bounds."""
+    args = [sys.executable, "-m", MODULE, "--json"]
+    payload = {
+        "query": "Compare SQLite WAL architecture, benchmarks, and tradeoffs",
+        "governed": True,
+        "complexity": "broad",
+        "slow_or_high_thinking": True,
+        "step_budget": 9,
+        "high_stakes": True,
+        "chunks": [
+            {
+                "chunk_id": "official-1",
+                "source_url": "https://docs.sqlite.org/wal.html",
+                "text": "SQLite WAL architecture benchmarks support 1000 page checkpoints and tradeoffs.",
+            }
+        ],
+    }
+    completed = subprocess.run(args, cwd=ROOT, input=json.dumps(payload), capture_output=True, text=True, check=False)
+    assert completed.returncode == 0, completed.stderr
+    output = json.loads(completed.stdout)
+    assert output["model_capped"] is True
+    assert 2 <= len(output["track_outcomes"]) <= 3
+    assert output["high_stakes_verified"] is True
+    assert output["followup_passes_used"] <= 1
+    assert output["learnings_count"] >= 1
+
+    bad_budget = subprocess.run(
+        args,
+        cwd=ROOT,
+        input=json.dumps(payload | {"step_budget": 20}),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad_budget.returncode == 2
+    assert "error" in json.loads(bad_budget.stdout)
