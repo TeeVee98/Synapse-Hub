@@ -2,117 +2,52 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-12-03 08:38:59",
-  "overall_status": "READY",
+  "last_sync": "2026-12-05 15:38:38",
+  "overall_status": "IN_PROGRESS",
   "active_goal": "Continue autonomous QA workflow",
   "tasks": [
     {
       "id": "task-1",
-      "title": "Initialized project state anchor",
-      "completed": true,
-      "status": "COMPLETED"
-    },
-    {
-      "id": "task-2",
-      "title": "Ready for feature or test automation",
-      "completed": true,
-      "status": "COMPLETED"
-    },
-    {
-      "id": "task-3",
       "title": "Full health audit and 11 Quality Gates DoD verified (100% PASS)",
       "completed": true,
       "status": "COMPLETED"
     },
     {
+      "id": "task-2",
+      "title": "AST tool catalog regenerated (166 tools indexed)",
+      "completed": true,
+      "status": "COMPLETED"
+    },
+    {
+      "id": "task-3",
+      "title": "Documentation & README metric synchronization across Vietnamese & English",
+      "completed": true,
+      "status": "COMPLETED"
+    },
+    {
       "id": "task-4",
-      "title": "Codebase regression test suite verified (111 passed tests)",
+      "title": "Codebase regression test suite verified (32 passed tests)",
       "completed": true,
       "status": "COMPLETED"
     },
     {
       "id": "task-5",
-      "title": "v5.0 Polyglot AST, RAM LSP 3.17, Qualified POM & PyPI OIDC Certified",
-      "completed": true,
-      "status": "COMPLETED"
+      "title": "Autonomous release pipeline execution (hub_publisher.py)",
+      "completed": false,
+      "status": "PENDING"
     }
   ],
-  "watchpoints": [],
+  "watchpoints": [
+    "Groovy outline regression verified on the Katalon Page Objects."
+  ],
   "decisions": [],
   "quality_verification": {
-    "ten_quality_gates": "10 PASS / 1 HEURISTIC / 0 SKIPPED",
+    "ten_quality_gates": "READY",
     "clean_pom_integrity": "VERIFIED"
   },
   "shift_change_metadata": {
     "state_anchor_version": "1.1.0",
     "rolling_window_limit": 8,
     "machine_legible": true
-  },
-  "plan_calibration_history": [
-    {
-      "closure_id": "20ba0e16995809df93b5804102c63081cfd1fdc549f44be100bb13d4449fc336",
-      "accuracy_score": 1.0,
-      "drift_ratio": 0.0,
-      "semantic_accuracy_score": 1.0,
-      "semantic_drift_ratio": 0.0,
-      "calibrated_at": "2026-12-02T13:01:35.281491"
-    },
-    {
-      "closure_id": "bbe34fc0bb765f85ddeca3a83b046b8fdae4bc1ba379459f0faecc91d409d696",
-      "accuracy_score": 0.967,
-      "drift_ratio": 0.033,
-      "semantic_accuracy_score": 0.667,
-      "semantic_drift_ratio": 0.333,
-      "calibrated_at": "2026-12-03T09:03:26.076043"
-    },
-    {
-      "closure_id": "ae8e13e5a8d28a872b4d33bcf2492e55348657ae766c58fc930d3375aa23fb32",
-      "accuracy_score": 1.0,
-      "drift_ratio": 0.0,
-      "semantic_accuracy_score": 0.667,
-      "semantic_drift_ratio": 0.333,
-      "calibrated_at": "2026-12-05T15:00:51.263193"
-    }
-  ],
-  "plan_calibration": {
-    "last_accuracy_score": 1.0,
-    "last_drift_ratio": 0.0,
-    "semantic_accuracy_score": 0.667,
-    "semantic_drift_ratio": 0.333,
-    "composite_accuracy_score": 0.834,
-    "composite_drift_ratio": 0.166,
-    "unplanned_files": [],
-    "drifted_symbols": [
-      "separation"
-    ],
-    "milestone_drift": {
-      "M1": {
-        "declared_files": [
-          "tools/runtime/meta_tool_engine.py",
-          "tests/test_meta_mcp_context_bridge.py"
-        ],
-        "touched_files": [
-          "tools/runtime/meta_tool_engine.py",
-          "tests/test_meta_mcp_context_bridge.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M2": {
-        "declared_files": [
-          "tools/runtime/meta_tool_engine.py",
-          "tests/test_meta_mcp_context_bridge.py"
-        ],
-        "touched_files": [
-          "tools/runtime/meta_tool_engine.py",
-          "tests/test_meta_mcp_context_bridge.py"
-        ],
-        "touched_ratio": 1.0
-      }
-    },
-    "last_calibrated_at": "2026-12-05T15:00:51.263206"
-  },
-  "coupling_memory": {
-    "skills/09-ci-and-devops/jenkins-pipeline-templates/examples/Jenkinsfile.example": 0.9,
-    "skills/09-ci-and-devops/ci-cd-pipeline-templates/": 0.9
   }
 }

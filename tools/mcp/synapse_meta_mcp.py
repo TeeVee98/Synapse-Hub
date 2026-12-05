@@ -19,7 +19,10 @@ import json
 import logging
 import os
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
+
+from tools.context.output_budget import DEFAULT_INLINE_MAX_BYTES
+from tools.mcp.mcp_server import enforce_mcp_inline_cap, sanitize_schema_to_minimal_subset
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -101,9 +104,19 @@ class SynapseMetaMCPServer:
         }
     ]
 
-    def __init__(self, repo_root: str = _REPO_ROOT, context_db_path: Optional[str] = None):
+    def __init__(
+        self,
+        repo_root: str = _REPO_ROOT,
+        context_db_path: Optional[str] = None,
+        schema_compat: Literal["standard", "minimal"] = "standard",
+        inline_max_bytes: int = DEFAULT_INLINE_MAX_BYTES,
+        spill_dir: Optional[str] = None,
+    ):
         self.repo_root = repo_root
         self.engine = MetaToolEngine(repo_root, context_db_path=context_db_path)
+        self.schema_compat = schema_compat
+        self.inline_max_bytes = max(256, int(inline_max_bytes))
+        self.spill_dir = spill_dir
 
     @staticmethod
     def _extract_records_for_filter(raw_text: str) -> List[Dict[str, Any]]:
@@ -170,20 +183,33 @@ class SynapseMetaMCPServer:
             fmt = tool_args.get("format", "json")
             results = self.engine.search_tools(query, domain, compact_format=fmt)
             text_out = results if isinstance(results, str) else json.dumps(results, indent=2, ensure_ascii=False)
-            return {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": text_out}]}}
+            capped = enforce_mcp_inline_cap(
+                "search_tools",
+                text_out,
+                max_bytes=self.inline_max_bytes,
+                spill_dir=self.spill_dir,
+            )
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": capped.text}]}}
 
         if tool_name != "execute_tool":
             return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method or tool '{tool_name}' not found"}}
 
         res = self._execute_tool_call(tool_args)
+        raw_payload = json.dumps(res, indent=2, ensure_ascii=False)
+        capped = enforce_mcp_inline_cap(
+            str(tool_args.get("name") or "execute_tool"),
+            raw_payload,
+            max_bytes=self.inline_max_bytes,
+            spill_dir=self.spill_dir,
+        )
         return {
             "jsonrpc": "2.0",
             "id": req_id,
             "result": {
-                "content": [{"type": "text", "text": json.dumps(res, indent=2, ensure_ascii=False)}],
+                "content": [{"type": "text", "text": capped.text}],
                 "isError": res.get("status") not in ("SUCCESS", "PARTIAL"),
-                "masked": bool(res.get("masked")),
-                "log_file": res.get("log_file"),
+                "masked": bool(res.get("masked")) or capped.truncated,
+                "log_file": res.get("log_file") or capped.spill_path,
                 "source_handle": res.get("source_handle"),
             },
         }
@@ -205,7 +231,15 @@ class SynapseMetaMCPServer:
         if method == "ping":
             return {"jsonrpc": "2.0", "id": req_id, "result": {}}
         if method == "tools/list":
-            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": self.TOOLS}}
+            tools_payload = (
+                [
+                    {**t, "inputSchema": sanitize_schema_to_minimal_subset(t["inputSchema"])}
+                    for t in self.TOOLS
+                ]
+                if self.schema_compat == "minimal"
+                else self.TOOLS
+            )
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": tools_payload}}
         if method == "tools/call":
             return self._handle_tools_call(req_id, params)
         return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unsupported method: {method}"}}

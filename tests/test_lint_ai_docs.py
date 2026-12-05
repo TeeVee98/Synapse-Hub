@@ -318,5 +318,80 @@ class TestLintAiDocsRelativeLinks(unittest.TestCase):
         self.assertNotIn("page.getByRole('heading', { name: 'Dashboard' })", webapp_skill)
 
 
+class TestRuleCapAndSessionStartHook(unittest.TestCase):
+    """4-scenario TDD suite for M3: 24,000 B rule-file cap ratchet & SessionStart snapshot hook."""
+
+    def test_m3_positive_rule_cap_passes_under_24kb_and_fresh_session_emits_snapshot(self):
+        from tools.core.agent_hooks import evaluate_context_guard_hook
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "AGENTS.md").write_text("# Agents\n" * 100, encoding="utf-8")
+            (root / "src").mkdir()
+            (root / "src" / "main.py").write_text("x = 1\n", encoding="utf-8")
+
+            cap_errors = lint_ai_docs.check_rule_file_byte_caps(tmpdir)
+            self.assertEqual(cap_errors, [])
+            lint_errors, _ = lint_ai_docs.lint_docs(tmpdir)
+            self.assertEqual(lint_errors, [])
+
+            verdict = evaluate_context_guard_hook("SessionStart", {"source": "startup"}, repo_root=tmpdir)
+            self.assertEqual(verdict.decision, "hint")
+            self.assertIn("Synapse Workspace Snapshot", verdict.output_text)
+            self.assertIn("src/", verdict.output_text)
+
+    def test_m3_negative_oversized_rule_file_fails_lint_docs(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "AGENTS.md").write_text("r" * 24_500, encoding="utf-8")
+            rules_dir = root / ".agent" / "rules"
+            rules_dir.mkdir(parents=True)
+            (rules_dir / "oversized.md").write_text("z" * 25_000, encoding="utf-8")
+
+            cap_errors = lint_ai_docs.check_rule_file_byte_caps(tmpdir)
+            self.assertEqual(len(cap_errors), 2)
+            lint_errors, _ = lint_ai_docs.lint_docs(tmpdir)
+            self.assertTrue(
+                any("24000" in err and "AGENTS.md" in err for err in lint_errors),
+                f"Expected 24000B cap error in lint_docs: {lint_errors}",
+            )
+
+    def test_m3_boundary_exact_24000_vs_24001_and_empty_workspace_session_start(self):
+        from tools.core.agent_hooks import evaluate_context_guard_hook
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            agents = root / "AGENTS.md"
+            agents.write_text("b" * 24_000, encoding="utf-8")
+            self.assertEqual(lint_ai_docs.check_rule_file_byte_caps(tmpdir), [])
+
+            agents.write_text("b" * 24_001, encoding="utf-8")
+            errs = lint_ai_docs.check_rule_file_byte_caps(tmpdir)
+            self.assertEqual(len(errs), 1)
+            self.assertIn("AGENTS.md", errs[0])
+
+        with tempfile.TemporaryDirectory() as empty_dir:
+            verdict = evaluate_context_guard_hook("SessionStart", {"source": "startup"}, repo_root=empty_dir)
+            self.assertEqual(verdict.decision, "allow")
+            self.assertEqual(verdict.output_text, "")
+
+    def test_m3_cli_resilience_session_start_compact_preserved_and_lint_cli_clean(self):
+        from tools.core.agent_hooks import evaluate_context_guard_hook
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "src").mkdir()
+            (root / "src" / "a.py").write_text("a = 1\n", encoding="utf-8")
+            compact_verdict = evaluate_context_guard_hook(
+                "SessionStart",
+                {"source": "compact", "session_id": "s1", "mem_db_path": str(root / "mem.db")},
+                repo_root=tmpdir,
+            )
+            self.assertEqual(compact_verdict.decision, "hint")
+            self.assertNotIn("Synapse Workspace Snapshot", compact_verdict.output_text)
+
+            self.assertEqual(lint_ai_docs.check_rule_file_byte_caps(REPO_ROOT), [])
+
+
 if __name__ == "__main__":
     unittest.main()

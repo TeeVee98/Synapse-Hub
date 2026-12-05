@@ -46,75 +46,154 @@ class ActionBundler:
     """Executes bundles of tool operations concurrently to eliminate API round-trips."""
 
     @classmethod
+    def _exec_run_cmd(cls, op_id: str, op: Dict[str, Any], repo_root: str) -> Dict[str, Any]:
+        cmd = op.get("cmd") or op.get("command")
+        if not cmd:
+            return {"id": op_id, "status": "ERROR", "error": "Missing cmd parameter"}
+        import shlex
+
+        cmd_args = shlex.split(cmd) if isinstance(cmd, str) else cmd
+        res = subprocess.run(
+            cmd_args,
+            shell=False,
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            timeout=op.get("timeout", 30),
+        )
+        stdout_raw = res.stdout.strip()
+        stderr_raw = res.stderr.strip()
+        use_head_tail = (
+            res.returncode != 0
+            or "max_stdout_bytes" in op
+            or "max_stderr_bytes" in op
+            or op.get("output_mode") == "head-tail"
+        )
+        if use_head_tail:
+            from tools.context.output_budget import fit_sections_to_utf8_budget
+
+            stdout = (
+                fit_sections_to_utf8_budget(
+                    [stdout_raw], max_bytes=int(op.get("max_stdout_bytes", 3200)), truncate_mode="head-tail"
+                ).text
+                if stdout_raw
+                else ""
+            )
+            stderr = (
+                fit_sections_to_utf8_budget(
+                    [stderr_raw], max_bytes=int(op.get("max_stderr_bytes", 1600)), truncate_mode="head-tail"
+                ).text
+                if stderr_raw
+                else ""
+            )
+        else:
+            stdout = stdout_raw[:1500] if len(stdout_raw) > 1500 else stdout_raw
+            stderr = stderr_raw[:500] if len(stderr_raw) > 500 else stderr_raw
+        return {
+            "id": op_id,
+            "status": "SUCCESS" if res.returncode == 0 else "FAILED",
+            "exit_code": res.returncode,
+            "stdout": stdout,
+            "stderr": stderr,
+        }
+
+    @classmethod
+    def _exec_read_slice(cls, op_id: str, op: Dict[str, Any], repo_root: str) -> Dict[str, Any]:
+        file_path = os.path.join(repo_root, op.get("path", ""))
+        if not os.path.exists(file_path):
+            return {"id": op_id, "status": "ERROR", "error": f"File not found: {file_path}"}
+        lines_range = op.get("lines", [1, 50])
+        start_l, end_l = lines_range[0], lines_range[1]
+        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+            all_lines = f.readlines()
+        return {
+            "id": op_id,
+            "status": "SUCCESS",
+            "action": "read_slice",
+            "path": op.get("path"),
+            "lines": [start_l, min(end_l, len(all_lines))],
+            "total_file_lines": len(all_lines),
+            "content": "".join(all_lines[max(0, start_l - 1) : end_l]),
+        }
+
+    @classmethod
+    def _exec_batch_edit(cls, op_id: str, op: Dict[str, Any], repo_root: str) -> Dict[str, Any]:
+        from tools.runtime.batch_editor import apply_batch_edits, parse_edit_requests_from_dicts
+
+        reqs = parse_edit_requests_from_dicts(op.get("edits") or [])
+        edit_res = apply_batch_edits(
+            cwd=repo_root,
+            edits=reqs,
+            dry_run=bool(op.get("dry_run", False)),
+            best_effort=bool(op.get("best_effort", False)),
+            diff=bool(op.get("diff", False)),
+            verify_cmd=op.get("verify"),
+        )
+        return {
+            "id": op_id,
+            "status": "SUCCESS" if edit_res.success else "FAILED",
+            "action": "batch_edit",
+            "modified_files": list(edit_res.modified_files),
+            "failed_files": list(edit_res.failed_files),
+            "diagnostics": list(edit_res.diagnostics),
+            "diff_text": edit_res.diff_text,
+        }
+
+    @classmethod
+    def _exec_git_query(cls, op_id: str, op: Dict[str, Any], repo_root: str) -> Dict[str, Any]:
+        from tools.context.output_budget import fit_sections_to_utf8_budget
+        from tools.runtime.batch_editor import validate_readonly_git_args
+
+        git_args = validate_readonly_git_args(str(op.get("pattern") or ""))
+        res = subprocess.run(
+            ["git", *git_args],
+            shell=False,
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            timeout=op.get("timeout", 15),
+            check=False,
+        )
+        fitted = fit_sections_to_utf8_budget([res.stdout.strip()], max_bytes=3200, truncate_mode="head").text
+        return {
+            "id": op_id,
+            "status": "SUCCESS" if res.returncode == 0 else "FAILED",
+            "action": "git_query",
+            "exit_code": res.returncode,
+            "stdout": fitted,
+            "stderr": res.stderr.strip()[:500],
+        }
+
+    @classmethod
+    def _exec_ast_slice(cls, op_id: str, op: Dict[str, Any], repo_root: str) -> Dict[str, Any]:
+        from tools.context.context_slicer import ASTSkeletonExtractor
+
+        file_path = os.path.join(repo_root, op.get("path", ""))
+        return {
+            "id": op_id,
+            "status": "SUCCESS",
+            "action": "ast_slice",
+            "path": op.get("path"),
+            "skeleton": ASTSkeletonExtractor.extract_skeleton(file_path),
+        }
+
+    @classmethod
     def execute_single_action(cls, op: Dict[str, Any], repo_root: str = _REPO_ROOT) -> Dict[str, Any]:
         """Executes a single operation item."""
         op_id = op.get("id", "op")
         action = op.get("action", "")
-
+        dispatch = {
+            "read_slice": cls._exec_read_slice,
+            "run_cmd": cls._exec_run_cmd,
+            "batch_edit": cls._exec_batch_edit,
+            "git_query": cls._exec_git_query,
+            "ast_slice": cls._exec_ast_slice,
+        }
+        handler = dispatch.get(action)
+        if handler is None:
+            return {"id": op_id, "status": "ERROR", "error": f"Unsupported bundled action: '{action}'"}
         try:
-            if action == "read_slice":
-                file_path = os.path.join(repo_root, op.get("path", ""))
-                if not os.path.exists(file_path):
-                    return {"id": op_id, "status": "ERROR", "error": f"File not found: {file_path}"}
-
-                lines_range = op.get("lines", [1, 50])
-                start_l, end_l = lines_range[0], lines_range[1]
-
-                with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-                    all_lines = f.readlines()
-
-                slice_content = "".join(all_lines[max(0, start_l - 1):end_l])
-                return {
-                    "id": op_id,
-                    "status": "SUCCESS",
-                    "action": "read_slice",
-                    "path": op.get("path"),
-                    "lines": [start_l, min(end_l, len(all_lines))],
-                    "total_file_lines": len(all_lines),
-                    "content": slice_content
-                }
-
-            elif action == "run_cmd":
-                cmd = op.get("cmd") or op.get("command")
-                if not cmd:
-                    return {"id": op_id, "status": "ERROR", "error": "Missing cmd parameter"}
-
-                import shlex
-                cmd_args = shlex.split(cmd) if isinstance(cmd, str) else cmd
-                timeout = op.get("timeout", 30)
-                res = subprocess.run(
-                    cmd_args,
-                    shell=False,
-                    cwd=repo_root,
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout
-                )
-                stdout = res.stdout.strip()
-                stderr = res.stderr.strip()
-                return {
-                    "id": op_id,
-                    "status": "SUCCESS" if res.returncode == 0 else "FAILED",
-                    "exit_code": res.returncode,
-                    "stdout": stdout[:1500] if len(stdout) > 1500 else stdout,
-                    "stderr": stderr[:500] if len(stderr) > 500 else stderr
-                }
-
-            elif action == "ast_slice":
-                from tools.context.context_slicer import ASTSkeletonExtractor
-                file_path = os.path.join(repo_root, op.get("path", ""))
-                skeleton = ASTSkeletonExtractor.extract_skeleton(file_path)
-                return {
-                    "id": op_id,
-                    "status": "SUCCESS",
-                    "action": "ast_slice",
-                    "path": op.get("path"),
-                    "skeleton": skeleton
-                }
-
-            else:
-                return {"id": op_id, "status": "ERROR", "error": f"Unsupported bundled action: '{action}'"}
-
+            return handler(op_id, op, repo_root)
         except Exception as e:
             return {"id": op_id, "status": "EXCEPTION", "error": str(e)}
 

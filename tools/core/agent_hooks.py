@@ -580,6 +580,14 @@ def evaluate_context_guard_hook(
             return _guard_post_tool_use(data, root, db_busy_timeout_ms)
         if hook_event == "SessionStart":
             if str(data.get("source") or "") != "compact":
+                if os.environ.get("SYNAPSE_SESSION_SNAPSHOT", "1").strip().lower() in ("0", "off", "false"):
+                    return ContextGuardVerdictDTO("SessionStart", "allow", "")
+                from tools.core.session_snapshot import MAX_SNAPSHOT_BYTES, build_workspace_snapshot
+
+                snap_root = str(data.get("cwd") or root)
+                snap = build_workspace_snapshot(snap_root, max_bytes=MAX_SNAPSHOT_BYTES)
+                if snap is not None and snap.snapshot_text:
+                    return ContextGuardVerdictDTO("SessionStart", "hint", snap.snapshot_text)
                 return ContextGuardVerdictDTO("SessionStart", "allow", "")
             from tools.core.qa_memory_os import QAMemoryOS, render_submodular_compaction_state
 

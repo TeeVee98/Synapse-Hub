@@ -19,9 +19,191 @@ import re
 import tempfile
 import threading
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Set
+from dataclasses import dataclass
+from typing import Dict, Any, List, Literal, Optional, Sequence, Set, Tuple
 from urllib.parse import urlparse
 from urllib.request import url2pathname
+
+from tools.context.output_budget import (
+    DEFAULT_INLINE_MAX_BYTES,
+    BudgetFitResultDTO,
+    fit_sections_to_utf8_budget,
+    truncate_head_tail_utf8_bytes,
+)
+from tools.context.output_offloader import reserve_secure_spill
+from tools.core.session_snapshot import is_home_or_system_root
+
+_MINIMAL_SCHEMA_STRIPPED_KEYWORDS = frozenset(
+    {
+        "minimum",
+        "maximum",
+        "exclusiveMinimum",
+        "exclusiveMaximum",
+        "minItems",
+        "maxItems",
+        "minLength",
+        "maxLength",
+        "pattern",
+        "multipleOf",
+    }
+)
+
+
+@dataclass(frozen=True)
+class McpServerRuntimeConfigDTO:
+    allowed_tools: Optional[Tuple[str, ...]] = None
+    schema_compat: Literal["standard", "minimal"] = "standard"
+    inline_max_bytes: int = DEFAULT_INLINE_MAX_BYTES
+    allow_non_workspace_cwd: bool = False
+
+
+def sanitize_schema_to_minimal_subset(schema_node: Dict[str, Any]) -> Dict[str, Any]:
+    """Recursively strips JSON Schema range/pattern keywords while preserving property names like 'pattern'."""
+    out: Dict[str, Any] = {}
+    for key, value in schema_node.items():
+        if key in _MINIMAL_SCHEMA_STRIPPED_KEYWORDS:
+            continue
+        if key == "properties" and isinstance(value, dict):
+            props: Dict[str, Any] = {}
+            for prop_name, prop_schema in value.items():
+                props[prop_name] = (
+                    sanitize_schema_to_minimal_subset(prop_schema)
+                    if isinstance(prop_schema, dict)
+                    else prop_schema
+                )
+            out["properties"] = props
+        elif isinstance(value, dict):
+            out[key] = sanitize_schema_to_minimal_subset(value)
+        elif isinstance(value, list):
+            out[key] = [
+                sanitize_schema_to_minimal_subset(item) if isinstance(item, dict) else item
+                for item in value
+            ]
+        else:
+            out[key] = value
+    return out
+
+
+def enforce_mcp_inline_cap(
+    tool_name: str,
+    raw_text: str,
+    max_bytes: int = DEFAULT_INLINE_MAX_BYTES,
+    spill_dir: Optional[str] = None,
+) -> BudgetFitResultDTO:
+    """Guarantees MCP tool text output is <= max_bytes UTF-8 and appends a spill footer on truncation."""
+    limit = max(64, int(max_bytes))
+    raw_bytes = len(raw_text.encode("utf-8", errors="replace"))
+    if raw_bytes <= limit:
+        return BudgetFitResultDTO(
+            text=raw_text,
+            byte_length=raw_bytes,
+            truncated=False,
+            collapsed_green_lines=0,
+            spill_path=None,
+        )
+
+    reservation = reserve_secure_spill(
+        tool_name=tool_name,
+        raw_content=raw_text,
+        available_body_bytes=limit,
+        total_max_bytes=limit,
+        spill_dir=spill_dir,
+    )
+    body_budget = limit - reservation.footer_bytes if reservation is not None else limit
+    fitted = fit_sections_to_utf8_budget([raw_text], max_bytes=body_budget, truncate_mode="head-tail")
+
+    footer = reservation.commit() if reservation is not None else None
+    if footer:
+        combined = f"{fitted.text}{footer}"
+        if len(combined.encode("utf-8")) > limit:
+            avail = max(64, limit - len(footer.encode("utf-8")))
+            combined = f"{truncate_head_tail_utf8_bytes(fitted.text, avail)}{footer}"
+        return BudgetFitResultDTO(
+            text=combined,
+            byte_length=len(combined.encode("utf-8")),
+            truncated=True,
+            collapsed_green_lines=fitted.collapsed_green_lines,
+            spill_path=reservation.candidate_path if reservation is not None else None,
+        )
+
+    return BudgetFitResultDTO(
+        text=fitted.text,
+        byte_length=fitted.byte_length,
+        truncated=True,
+        collapsed_green_lines=fitted.collapsed_green_lines,
+        spill_path=None,
+    )
+
+
+def _extract_cli_flag_values(argv: Sequence[str]) -> Tuple[Optional[str], Optional[str]]:
+    raw_tools: Optional[str] = None
+    raw_compat: Optional[str] = None
+    it = iter(argv)
+    for arg in it:
+        if arg.startswith("--tools="):
+            raw_tools = arg.split("=", 1)[1]
+            continue
+        if arg == "--tools":
+            raw_tools = next(it, raw_tools)
+            continue
+        if arg.startswith("--schema-compat="):
+            raw_compat = arg.split("=", 1)[1]
+            continue
+        if arg == "--schema-compat":
+            raw_compat = next(it, raw_compat)
+    return raw_tools, raw_compat
+
+
+def parse_mcp_server_cli_args(
+    argv: Sequence[str],
+    env: Optional[Dict[str, str]] = None,
+) -> McpServerRuntimeConfigDTO:
+    """Parses --tools and --schema-compat CLI args with env fallbacks."""
+    env_map = dict(os.environ) if env is None else dict(env)
+    valid_names = {tool["name"] for tool in MCP_TOOLS}
+    raw_tools, raw_compat = _extract_cli_flag_values(argv)
+    if raw_tools is None:
+        raw_tools = env_map.get("SYNAPSE_MCP_TOOLS", "").strip() or None
+    if raw_compat is None:
+        raw_compat = env_map.get("SYNAPSE_MCP_SCHEMA_COMPAT", "").strip().lower() or None
+
+    allowed_tools: Optional[Tuple[str, ...]] = None
+    if raw_tools is not None:
+        parts = [p.strip() for p in raw_tools.split(",") if p.strip()]
+        if not parts:
+            raise ValueError("--tools must specify at least one valid MCP tool name.")
+        unknown = [p for p in parts if p not in valid_names]
+        if unknown:
+            raise ValueError(f"Unknown tool(s): {', '.join(unknown)}")
+        allowed_tools = tuple(dict.fromkeys(parts))
+
+    schema_compat: Literal["standard", "minimal"] = "standard"
+    if raw_compat is not None:
+        norm = raw_compat.strip().lower()
+        if norm not in ("standard", "minimal"):
+            raise ValueError(f"Invalid --schema-compat value: {raw_compat!r} (expected standard | minimal)")
+        schema_compat = "minimal" if norm == "minimal" else "standard"
+
+    return McpServerRuntimeConfigDTO(
+        allowed_tools=allowed_tools,
+        schema_compat=schema_compat,
+        inline_max_bytes=DEFAULT_INLINE_MAX_BYTES,
+    )
+
+
+def validate_workspace_cwd_arg(
+    raw_cwd: Optional[str],
+    allow_non_workspace_cwd: bool = False,
+) -> Optional[str]:
+    """Refuses filesystem root or $HOME as implicit workspace cwd unless explicitly allowed."""
+    if not raw_cwd or not isinstance(raw_cwd, str) or not raw_cwd.strip():
+        return None
+    cleaned = raw_cwd.strip()
+    if not allow_non_workspace_cwd and is_home_or_system_root(cleaned):
+        raise ValueError(
+            f"Refusing non-workspace directory {cleaned!r}; pass an explicit project workspace path."
+        )
+    return os.path.abspath(cleaned)
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -1285,7 +1467,68 @@ def _format_update_instruction() -> Optional[str]:
     return f"Synapse-Hub {target} is available (installed {status.local_version}). Run agent-qa update or call synapse_update_status."
 
 
-def process_message(msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _select_mcp_tools(runtime_config: Optional[McpServerRuntimeConfigDTO]) -> List[Dict[str, Any]]:
+    tools_out: List[Dict[str, Any]] = []
+    allowed = set(runtime_config.allowed_tools) if (runtime_config and runtime_config.allowed_tools) else None
+    minimal = bool(runtime_config and runtime_config.schema_compat == "minimal")
+    for tool in MCP_TOOLS:
+        if allowed is not None and tool["name"] not in allowed:
+            continue
+        if minimal and isinstance(tool.get("inputSchema"), dict):
+            tools_out.append({**tool, "inputSchema": sanitize_schema_to_minimal_subset(tool["inputSchema"])})
+        else:
+            tools_out.append(tool)
+    return tools_out
+
+
+def _handle_rpc_tools_call(
+    msg_id: Any,
+    params: Dict[str, Any],
+    runtime_config: Optional[McpServerRuntimeConfigDTO],
+    spill_dir: Optional[str],
+) -> Dict[str, Any]:
+    tool_name = params.get("name")
+    arguments = params.get("arguments", {})
+    if (
+        runtime_config is not None
+        and runtime_config.allowed_tools is not None
+        and tool_name not in runtime_config.allowed_tools
+    ):
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "result": {
+                "content": [{"type": "text", "text": f"Error: Tool '{tool_name}' is not enabled under the active --tools allowlist."}],
+                "isError": True,
+            },
+        }
+    try:
+        if isinstance(arguments, dict) and isinstance(arguments.get("cwd"), str):
+            validate_workspace_cwd_arg(
+                arguments["cwd"],
+                allow_non_workspace_cwd=bool(runtime_config and runtime_config.allow_non_workspace_cwd),
+            )
+        output_text = handle_tool_call(tool_name, arguments)
+        cap_bytes = runtime_config.inline_max_bytes if runtime_config else DEFAULT_INLINE_MAX_BYTES
+        capped = enforce_mcp_inline_cap(str(tool_name or "mcp_tool"), output_text, max_bytes=cap_bytes, spill_dir=spill_dir)
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "result": {"content": [{"type": "text", "text": capped.text}], "isError": False},
+        }
+    except Exception as e:
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "result": {"content": [{"type": "text", "text": f"Error executing {tool_name}: {type(e).__name__}: {str(e)}"}], "isError": True},
+        }
+
+
+def process_message(
+    msg: Dict[str, Any],
+    runtime_config: Optional[McpServerRuntimeConfigDTO] = None,
+    spill_dir: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
     """Processes an incoming JSON-RPC 2.0 message."""
     global _STARTUP_SCHEDULED
     method = msg.get("method")
@@ -1296,91 +1539,58 @@ def process_message(msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             _PENDING_WORKSPACES[:] = _extract_workspace_paths(msg.get("params"))
         result: Dict[str, Any] = {
             "protocolVersion": "2024-11-05",
-            "capabilities": {
-                "tools": {}
-            },
-            "serverInfo": {
-                "name": SERVER_NAME,
-                "version": SERVER_VERSION
-            }
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
         }
         instructions = _format_update_instruction()
         if instructions:
             result["instructions"] = instructions
-        return {
-            "jsonrpc": "2.0",
-            "id": msg_id,
-            "result": result
-        }
+        return {"jsonrpc": "2.0", "id": msg_id, "result": result}
 
-    elif method in ("notifications/initialized", "initialized"):
+    if method in ("notifications/initialized", "initialized"):
         with _STARTUP_LOCK:
-            if not _STARTUP_SCHEDULED:
-                _STARTUP_SCHEDULED = True
-                workspaces = list(_PENDING_WORKSPACES)
-            else:
-                workspaces = None
+            workspaces = list(_PENDING_WORKSPACES) if not _STARTUP_SCHEDULED else None
+            _STARTUP_SCHEDULED = True
         if workspaces is not None:
             _start_deferred_startup(workspaces, SERVER_VERSION)
-        return None  # No response needed for notification
+        return None
 
-    elif method == "tools/list":
-        return {
-            "jsonrpc": "2.0",
-            "id": msg_id,
-            "result": {
-                "tools": MCP_TOOLS
-            }
-        }
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": _select_mcp_tools(runtime_config)}}
 
-    elif method == "tools/call":
-        params = msg.get("params", {})
-        tool_name = params.get("name")
-        arguments = params.get("arguments", {})
-        try:
-            output_text = handle_tool_call(tool_name, arguments)
-            return {
-                "jsonrpc": "2.0",
-                "id": msg_id,
-                "result": {
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": output_text
-                        }
-                    ],
-                    "isError": False
-                }
-            }
-        except Exception as e:
-            return {
-                "jsonrpc": "2.0",
-                "id": msg_id,
-                "result": {
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": f"Error executing {tool_name}: {type(e).__name__}: {str(e)}"
-                        }
-                    ],
-                    "isError": True
-                }
-            }
+    if method == "tools/call":
+        return _handle_rpc_tools_call(msg_id, msg.get("params", {}), runtime_config, spill_dir)
 
-    elif method == "ping":
+    if method == "ping":
         return {"jsonrpc": "2.0", "id": msg_id, "result": {}}
 
-    return {
-        "jsonrpc": "2.0",
-        "id": msg_id,
-        "error": {
-            "code": -32601,
-            "message": f"Method not found: {method}"
-        }
-    }
+    return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32601, "message": f"Method not found: {method}"}}
 
 
-def run_stdio_server():
+def _sync_codex_on_eof() -> None:
+    if _STARTUP_SCHEDULED:
+        return
+    with contextlib.redirect_stdout(sys.stderr):
+        try:
+            setup_project.auto_sync_codex_skills_if_stale()
+        except (OSError, ValueError, TypeError) as exc:
+            logger.debug("Auto-sync Codex skills skipped on EOF: %s", exc)
+
+
+def _dispatch_stdio_line(
+    line: str,
+    rpc_out: Any,
+    runtime_config: Optional[McpServerRuntimeConfigDTO],
+) -> None:
+    msg = json.loads(line)
+    with contextlib.redirect_stdout(sys.stderr):
+        response = process_message(msg, runtime_config=runtime_config)
+    if response is not None:
+        rpc_out.write(json.dumps(response) + "\n")
+        rpc_out.flush()
+
+
+def run_stdio_server(runtime_config: Optional[McpServerRuntimeConfigDTO] = None):
     """Runs the MCP server over standard input/output without blocking initialization."""
     _reset_startup_state()
     rpc_in = sys.stdin
@@ -1389,34 +1599,15 @@ def run_stdio_server():
         try:
             line = rpc_in.readline()
             if not line:
-                if not _STARTUP_SCHEDULED:
-                    with contextlib.redirect_stdout(sys.stderr):
-                        try:
-                            setup_project.auto_sync_codex_skills_if_stale()
-                        except (OSError, ValueError, TypeError) as exc:
-                            logger.debug("Auto-sync Codex skills skipped on EOF: %s", exc)
+                _sync_codex_on_eof()
                 break
-            line = line.strip()
-            if not line:
-                continue
-
-            msg = json.loads(line)
-            with contextlib.redirect_stdout(sys.stderr):
-                response = process_message(msg)
-            if response is not None:
-                rpc_out.write(json.dumps(response) + "\n")
-                rpc_out.flush()
+            stripped = line.strip()
+            if stripped:
+                _dispatch_stdio_line(stripped, rpc_out, runtime_config)
         except KeyboardInterrupt:
             break
         except Exception as e:
-            err_resp = {
-                "jsonrpc": "2.0",
-                "id": None,
-                "error": {
-                    "code": -32700,
-                    "message": f"Parse error: {str(e)}"
-                }
-            }
+            err_resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {str(e)}"}}
             rpc_out.write(json.dumps(err_resp) + "\n")
             rpc_out.flush()
 
@@ -1424,6 +1615,6 @@ def run_stdio_server():
 if __name__ == "__main__":
     if any(arg in sys.argv[1:] for arg in ("--help", "-h", "-v", "--version")):
         print("Synapse Hub Enterprise Model Context Protocol (FastMCP) JSON-RPC Stdio Server.")
-        print("Usage: python tools/mcp_server.py (Accepts JSON-RPC 2.0 frames over stdin/stdout)")
+        print("Usage: python tools/mcp/mcp_server.py [--tools t1,t2] [--schema-compat standard|minimal]")
         sys.exit(0)
-    run_stdio_server()
+    run_stdio_server(parse_mcp_server_cli_args(sys.argv[1:]))

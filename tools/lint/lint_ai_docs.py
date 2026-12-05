@@ -221,24 +221,217 @@ def find_doc_files(repo_root):
             doc_files.append(rel)
     return sorted(list(set(doc_files)))
 
+def _validate_skills_manifest_sync(
+    repo_root: str,
+    manifest_path: str,
+    skills_dir: str,
+    rules_dir: str,
+    workflows_dir: str,
+) -> List[str]:
+    if not (os.path.exists(manifest_path) and os.path.isdir(skills_dir)):
+        return []
+    import json
+
+    errors: List[str] = []
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as mf:
+            manifest_data = json.load(mf)
+        manifest_skill_ids = {s.get("id") for s in manifest_data.get("skills", [])}
+        actual_skill_dirs = {
+            s.get("id", "")
+            for s in manifest_data.get("skills", [])
+            if s.get("path", "") and os.path.isfile(os.path.join(repo_root, s.get("path", "")))
+        }
+        for domain_entry in os.listdir(skills_dir):
+            domain_path = os.path.join(skills_dir, domain_entry)
+            if not os.path.isdir(domain_path):
+                continue
+            for skill_entry in os.listdir(domain_path):
+                if os.path.isdir(os.path.join(domain_path, skill_entry)):
+                    actual_skill_dirs.add(skill_entry)
+
+        unregistered = actual_skill_dirs - manifest_skill_ids
+        if unregistered:
+            errors.append(f"[skills_manifest.json] Skills on disk not in manifest: {sorted(unregistered)}")
+        ghost_manifest = manifest_skill_ids - actual_skill_dirs
+        if ghost_manifest:
+            errors.append(f"[skills_manifest.json] Skills in manifest missing on disk: {sorted(ghost_manifest)}")
+        total_declared = manifest_data.get("totalSkills", len(manifest_skill_ids))
+        if total_declared != len(actual_skill_dirs):
+            errors.append(
+                f"[skills_manifest.json] totalSkills ({total_declared}) does not match actual count ({len(actual_skill_dirs)})"
+            )
+
+        actual_rules_count = len([f for f in os.listdir(rules_dir) if f.endswith(".md")]) if os.path.isdir(rules_dir) else 0
+        actual_workflows_count = len([f for f in os.listdir(workflows_dir) if f.endswith(".md")]) if os.path.isdir(workflows_dir) else 0
+
+        readme_path = os.path.join(repo_root, "README.md")
+        if os.path.exists(readme_path):
+            with open(readme_path, "r", encoding="utf-8", errors="ignore") as rf:
+                readme_text = rf.read()
+            m_rules = re.search(r"\((\d+)\s+Core Rules\)", readme_text)
+            if m_rules and int(m_rules.group(1)) != actual_rules_count:
+                errors.append(
+                    f"[README.md] Documented Core Rules count ({m_rules.group(1)}) differs from actual rules on disk ({actual_rules_count})"
+                )
+            m_wf = re.search(r"\((\d+)\s+Workflows\)", readme_text)
+            if m_wf and int(m_wf.group(1)) != actual_workflows_count:
+                errors.append(
+                    f"[README.md] Documented Workflows count ({m_wf.group(1)}) differs from actual workflows on disk ({actual_workflows_count})"
+                )
+            for sid in re.findall(r"\|\s*\d+\s*\|\s*`([a-z0-9\-]+)`\s*\|", readme_text):
+                if sid not in actual_skill_dirs:
+                    errors.append(f"[README.md] Non-existent skill referenced in skills table: '{sid}'")
+
+        arch_path = os.path.join(repo_root, "docs", "ARCHITECTURE.md")
+        if os.path.exists(arch_path):
+            with open(arch_path, "r", encoding="utf-8", errors="ignore") as af:
+                arch_text = af.read()
+            m_arch_skills = re.search(r'Catalog\["(\d+)\s+Standardized Skills', arch_text)
+            if m_arch_skills and int(m_arch_skills.group(1)) != len(actual_skill_dirs):
+                errors.append(
+                    f"[ARCHITECTURE.md] Documented skills count ({m_arch_skills.group(1)}) differs from actual skills on disk ({len(actual_skill_dirs)})"
+                )
+    except Exception as e:
+        errors.append(f"Failed to validate skills_manifest.json: {e}")
+    return errors
+
+
+def _lint_doc_line(
+    repo_root: str,
+    doc: str,
+    line_no: int,
+    line: str,
+    is_historical: bool,
+    is_managed_skill_doc: bool,
+    actual_pages: set,
+    actual_suites: set,
+    actual_cases: set,
+    class_methods: dict,
+    patterns: dict,
+    ignored_tool_refs: set,
+) -> List[str]:
+    errors: List[str] = []
+    if actual_pages and not (is_historical or is_managed_skill_doc):
+        for m in patterns["page"].finditer(line):
+            pname = m.group(1)
+            if pname not in actual_pages and pname not in GENERIC_PAGES:
+                errors.append(
+                    f"[{doc}:{line_no}] Non-existent Page Class referenced: '{pname}' (Must be one of {sorted(actual_pages)})"
+                )
+    if actual_suites and not (is_historical or is_managed_skill_doc):
+        for m in patterns["suite"].finditer(line):
+            sname = m.group(1)
+            if "xxx" not in sname.lower() and "example" not in sname.lower() and sname not in actual_suites:
+                errors.append(f"[{doc}:{line_no}] Non-existent Test Suite referenced: '{sname}'")
+    if not is_historical:
+        for m in patterns["tool"].finditer(line):
+            tool_path = m.group(1)
+            if os.path.basename(tool_path) in ignored_tool_refs or tool_path in ignored_tool_refs:
+                continue
+            if not os.path.isfile(os.path.join(repo_root, tool_path)) and not os.path.isfile(os.path.join(_REPO_ROOT, tool_path)):
+                errors.append(f"[{doc}:{line_no}] Non-existent tool script referenced: '{tool_path}'")
+    if actual_cases and not (is_historical or is_managed_skill_doc):
+        for m in patterns["tc_id"].finditer(line):
+            tcid = m.group(1)
+            num = int(tcid[3:])
+            if num < 1 or num > 259:
+                errors.append(
+                    f"[{doc}:{line_no}] Out-of-range Test Case ID referenced: '{tcid}' (Valid range: TC-1 to TC-259)"
+                )
+        for m in patterns["tc_path"].finditer(line):
+            tcname = m.group(1).strip()
+            if "xxx" in tcname.lower() or "*" in tcname or "example" in tcname.lower():
+                continue
+            tcname = tcname[:-3] if tcname.endswith(".tc") else tcname
+            if tcname not in actual_cases and not any(c.startswith(tcname) for c in actual_cases):
+                errors.append(f"[{doc}:{line_no}] Non-existent Test Case path referenced: 'Test Cases/{tcname}'")
+    for m in patterns["method"].finditer(line):
+        cname, mname = m.group(1), m.group(2)
+        if "xxx" in mname.lower() or "example" in mname.lower() or cname not in class_methods:
+            continue
+        valid_methods = class_methods[cname]
+        if cname != "BasePage" and "BasePage" in class_methods:
+            valid_methods = valid_methods.union(class_methods["BasePage"])
+        if mname not in valid_methods:
+            errors.append(
+                f"[{doc}:{line_no}] Non-existent method referenced: '{cname}.{mname}()' (Class '{cname}' does not define this method)"
+            )
+    return errors
+
+
+def _validate_hub_mode_parity(repo_root: str, tool_pattern: re.Pattern, ignored_tool_refs: set) -> List[str]:
+    from tools.core.gates.base import detect_repo_mode
+
+    if detect_repo_mode(repo_root) != "HUB":
+        return []
+    errors: List[str] = []
+    bilingual_pairs = [
+        ("README.md", "README.en.md"),
+        (os.path.join("docs", "ARCHITECTURE.md"), os.path.join("docs", "ARCHITECTURE.en.md")),
+    ]
+    for vi_rel, en_rel in bilingual_pairs:
+        vi_exists = os.path.exists(os.path.join(repo_root, vi_rel))
+        en_exists = os.path.exists(os.path.join(repo_root, en_rel))
+        if vi_exists and not en_exists:
+            errors.append(f"Missing English bilingual documentation counterpart for {vi_rel}: expected {en_rel}")
+        elif not vi_exists and en_exists:
+            errors.append(f"Missing Vietnamese bilingual documentation counterpart for {en_rel}: expected {vi_rel}")
+
+    if os.path.abspath(repo_root) == os.path.abspath(_REPO_ROOT):
+        import io as _io
+        from tools.core import sync_agent_rules
+
+        _old_out = sys.stdout
+        sys.stdout = _io.StringIO()
+        try:
+            sync_rc = sync_agent_rules.sync_all(check_only=True)
+        finally:
+            sys.stdout = _old_out
+        if sync_rc != 0:
+            errors.append(
+                "[sync_agent_rules] IDE bridge files (CLAUDE.md, .cursorrules, .windsurfrules, copilot-instructions.md) "
+                "drifted from canonical AGENTS.md. Run 'python tools/core/sync_agent_rules.py'."
+            )
+
+    ex_files = [
+        ex_file
+        for ex_ext in ("*.bats", "*.json", "*.sh")
+        for ex_file in glob.glob(os.path.join(repo_root, "skills", "**", "examples", ex_ext), recursive=True)
+    ]
+    for ex_file in ex_files:
+        try:
+            with open(ex_file, "r", encoding="utf-8", errors="ignore") as ef:
+                ex_text = ef.read()
+        except OSError:
+            continue
+        for m_tool in tool_pattern.finditer(ex_text):
+            t_rel = m_tool.group(1)
+            if os.path.basename(t_rel) in ignored_tool_refs or t_rel in ignored_tool_refs:
+                continue
+            if not os.path.isfile(os.path.join(repo_root, t_rel)):
+                rel_ex = os.path.relpath(ex_file, repo_root).replace("\\", "/")
+                errors.append(f"[{rel_ex}] Non-existent tool script referenced in skill example: '{t_rel}'")
+    return errors
+
+
 def lint_docs(repo_root):
     actual_pages, actual_suites, actual_cases, actual_tc_ids, actual_tools, class_methods = get_actual_entities(repo_root)
     doc_files = find_doc_files(repo_root)
 
-    page_pattern = re.compile(r'\b([A-Z][A-Za-z0-9]+Page)\b')
-    suite_pattern = re.compile(r'(?:Test Suites/|-Suite\s+["\'](?:Test Suites/)?|--testSuitePath=["\'](?:Test Suites/)?)([A-Za-z0-9_]+)')
-    tool_pattern = re.compile(r'\b(tools/[a-zA-Z0-9_\-/]+\.(?:py|sh|ps1|bat|js))\b')
-    tc_id_pattern = re.compile(r'\b(TC-\d+)\b')
-    tc_path_pattern = re.compile(r'Test Cases/([A-Za-z0-9_ \-\.\(\)]+?)(?:\.tc)?["\s\)]')
-    method_pattern = re.compile(r'\b(EnterpriseHelper|BasePage|[A-Z][a-zA-Z0-9]+Page)\.([a-z][a-zA-Z0-9_]+)\s*\(')
+    patterns = {
+        "page": re.compile(r"\b([A-Z][A-Za-z0-9]+Page)\b"),
+        "suite": re.compile(r'(?:Test Suites/|-Suite\s+["\'](?:Test Suites/)?|--testSuitePath=["\'](?:Test Suites/)?)([A-Za-z0-9_]+)'),
+        "tool": re.compile(r"\b(tools/[a-zA-Z0-9_\-/]+\.(?:py|sh|ps1|bat|js))\b"),
+        "tc_id": re.compile(r"\b(TC-\d+)\b"),
+        "tc_path": re.compile(r'Test Cases/([A-Za-z0-9_ \-\.\(\)]+?)(?:\.tc)?["\s\)]'),
+        "method": re.compile(r"\b(EnterpriseHelper|BasePage|[A-Z][a-zA-Z0-9]+Page)\.([a-z][a-zA-Z0-9_]+)\s*\("),
+    }
 
-    errors = []
-    warnings = []
-
-    # Ignored tool references (examples, output targets, artifacts)
+    errors: List[str] = []
+    warnings: List[str] = []
     ignored_tool_refs = {"api_matrix.json", "output.json", "report.json", "output.txt", "summary.json", "custom_security_headers.py"}
 
-    # 6. Hub Mode Metadata & Count Synchronization (Anti-Drift Guard for Skills, Rules, Workflows)
     manifest_path = os.path.join(repo_root, "skills_manifest.json")
     skills_dir = os.path.join(repo_root, "skills")
     if not os.path.isdir(skills_dir):
@@ -248,75 +441,7 @@ def lint_docs(repo_root):
     if not os.path.isdir(workflows_dir):
         workflows_dir = os.path.join(repo_root, ".agents", "workflows")
 
-    if os.path.exists(manifest_path) and os.path.isdir(skills_dir):
-        import json
-        try:
-            with open(manifest_path, "r", encoding="utf-8") as mf:
-                manifest_data = json.load(mf)
-            manifest_skill_ids = set(s.get("id") for s in manifest_data.get("skills", []))
-            # v4.0: skills are 2 levels deep (domain/skill-id/SKILL.md)
-            actual_skill_dirs = set()
-            for s in manifest_data.get("skills", []):
-                sp = s.get("path", "")
-                sid = s.get("id", "")
-                if sp and os.path.isfile(os.path.join(repo_root, sp)):
-                    actual_skill_dirs.add(sid)
-            if os.path.isdir(skills_dir):
-                for domain_entry in os.listdir(skills_dir):
-                    domain_path = os.path.join(skills_dir, domain_entry)
-                    if not os.path.isdir(domain_path):
-                        continue
-                    for skill_entry in os.listdir(domain_path):
-                        skill_path = os.path.join(domain_path, skill_entry)
-                        if os.path.isdir(skill_path):
-                            actual_skill_dirs.add(skill_entry)
-            unregistered = actual_skill_dirs - manifest_skill_ids
-            if unregistered:
-                errors.append(f"[skills_manifest.json] Skills on disk not in manifest: {sorted(unregistered)}")
-            ghost_manifest = manifest_skill_ids - actual_skill_dirs
-            if ghost_manifest:
-                errors.append(f"[skills_manifest.json] Skills in manifest missing on disk: {sorted(ghost_manifest)}")
-
-            total_declared = manifest_data.get("totalSkills", len(manifest_skill_ids))
-            if total_declared != len(actual_skill_dirs):
-                errors.append(f"[skills_manifest.json] totalSkills ({total_declared}) does not match actual count ({len(actual_skill_dirs)})")
-
-            if os.path.isdir(rules_dir):
-                actual_rules_count = len([f for f in os.listdir(rules_dir) if f.endswith(".md")])
-            else:
-                actual_rules_count = 0
-
-            if os.path.isdir(workflows_dir):
-                actual_workflows_count = len([f for f in os.listdir(workflows_dir) if f.endswith(".md")])
-            else:
-                actual_workflows_count = 0
-
-            readme_path = os.path.join(repo_root, "README.md")
-            if os.path.exists(readme_path):
-                with open(readme_path, "r", encoding="utf-8", errors="ignore") as rf:
-                    readme_text = rf.read()
-                m_rules = re.search(r'\((\d+)\s+Core Rules\)', readme_text)
-                if m_rules and int(m_rules.group(1)) != actual_rules_count:
-                    errors.append(f"[README.md] Documented Core Rules count ({m_rules.group(1)}) differs from actual rules on disk ({actual_rules_count})")
-
-                m_wf = re.search(r'\((\d+)\s+Workflows\)', readme_text)
-                if m_wf and int(m_wf.group(1)) != actual_workflows_count:
-                    errors.append(f"[README.md] Documented Workflows count ({m_wf.group(1)}) differs from actual workflows on disk ({actual_workflows_count})")
-
-                skill_table_matches = re.findall(r'\|\s*\d+\s*\|\s*`([a-z0-9\-]+)`\s*\|', readme_text)
-                for sid in skill_table_matches:
-                    if sid not in actual_skill_dirs:
-                        errors.append(f"[README.md] Non-existent skill referenced in skills table: '{sid}'")
-
-            arch_path = os.path.join(repo_root, "docs", "ARCHITECTURE.md")
-            if os.path.exists(arch_path):
-                with open(arch_path, "r", encoding="utf-8", errors="ignore") as af:
-                    arch_text = af.read()
-                m_arch_skills = re.search(r'Catalog\["(\d+)\s+Standardized Skills', arch_text)
-                if m_arch_skills and int(m_arch_skills.group(1)) != len(actual_skill_dirs):
-                    errors.append(f"[ARCHITECTURE.md] Documented skills count ({m_arch_skills.group(1)}) differs from actual skills on disk ({len(actual_skill_dirs)})")
-        except Exception as e:
-            errors.append(f"Failed to validate skills_manifest.json: {e}")
+    errors.extend(_validate_skills_manifest_sync(repo_root, manifest_path, skills_dir, rules_dir, workflows_dir))
 
     for doc in doc_files:
         full_path = os.path.join(repo_root, doc)
@@ -332,148 +457,38 @@ def lint_docs(repo_root):
             doc_normalized.startswith(".agents/skills/")
             and os.path.isfile(os.path.join(repo_root, ".agents", "skills", ".synapse-managed.json"))
         )
-        is_historical = (
-            "FINAL_REPORT.md" in doc_normalized
-            or "POM_REFACTORING_PLAN.md" in doc_normalized
-            or "CHANGELOG.md" in doc_normalized
-            or "AUDIT_REMEDIATION_PLAN.md" in doc_normalized
-            or "docs/reports" in doc_normalized
-            or "docs/research" in doc_normalized
+        is_historical = any(
+            token in doc_normalized
+            for token in ("FINAL_REPORT.md", "POM_REFACTORING_PLAN.md", "CHANGELOG.md", "AUDIT_REMEDIATION_PLAN.md", "docs/reports", "docs/research")
         )
-
         for line_no, line in enumerate(lines, 1):
-            # 1. Page Class Lint (Only strictly enforced if repository defines Page Classes in Keywords/pages)
-            if actual_pages:
-                for m in page_pattern.finditer(line):
-                    pname = m.group(1)
-                    if pname not in actual_pages and pname not in GENERIC_PAGES:
-                        if is_historical or is_managed_skill_doc:
-                            continue
-                        errors.append(f"[{doc}:{line_no}] Non-existent Page Class referenced: '{pname}' (Must be one of {sorted(actual_pages)})")
-
-            # 2. Test Suite Lint (Only strictly enforced if repository defines Test Suites)
-            if actual_suites:
-                for m in suite_pattern.finditer(line):
-                    sname = m.group(1)
-                    if "xxx" in sname.lower() or "example" in sname.lower():
-                        continue
-                    if is_historical or is_managed_skill_doc:
-                        continue
-                    if sname not in actual_suites:
-                        errors.append(f"[{doc}:{line_no}] Non-existent Test Suite referenced: '{sname}'")
-
-            # 3. Tool Script Lint (Physical file existence check on disk)
-            for m in tool_pattern.finditer(line):
-                tool_path = m.group(1)
-                tname = os.path.basename(tool_path)
-                if tname in ignored_tool_refs or tool_path in ignored_tool_refs:
-                    continue
-                if is_historical:
-                    continue
-                full_tool_path = os.path.join(repo_root, tool_path)
-                if not os.path.isfile(full_tool_path):
-                    hub_tool_path = os.path.join(_REPO_ROOT, tool_path)
-                    if not os.path.isfile(hub_tool_path):
-                        errors.append(f"[{doc}:{line_no}] Non-existent tool script referenced: '{tool_path}'")
-
-            # 4. Test Case Validation (Only strictly enforced if repository defines Test Cases)
-            if actual_cases and not (is_historical or is_managed_skill_doc):
-                # 4a. Validate TC-xxx numeric range
-                for m in tc_id_pattern.finditer(line):
-                    tcid = m.group(1)
-                    num = int(tcid[3:])
-                    if num < 1 or num > 259:
-                        errors.append(f"[{doc}:{line_no}] Out-of-range Test Case ID referenced: '{tcid}' (Valid range: TC-1 to TC-259)")
-
-                # 4b. Validate full Test Cases/... paths
-                for m in tc_path_pattern.finditer(line):
-                    tcname = m.group(1).strip()
-                    if "xxx" in tcname.lower() or "*" in tcname or "example" in tcname.lower():
-                        continue
-                    if tcname.endswith(".tc"):
-                        tcname = tcname[:-3]
-                    if tcname not in actual_cases:
-                        # Check prefix match
-                        matching = [c for c in actual_cases if c.startswith(tcname)]
-                        if not matching:
-                            errors.append(f"[{doc}:{line_no}] Non-existent Test Case path referenced: 'Test Cases/{tcname}'")
-
-            # 5. Method Call Lint (Cross-checks Class.method() against Groovy AST/regex)
-            for m in method_pattern.finditer(line):
-                cname = m.group(1)
-                mname = m.group(2)
-                if "xxx" in mname.lower() or "example" in mname.lower():
-                    continue
-                if cname in class_methods:
-                    valid_methods = class_methods[cname]
-                    # Also include inherited BasePage methods if it's a Page class
-                    if cname != "BasePage" and "BasePage" in class_methods:
-                        valid_methods = valid_methods.union(class_methods["BasePage"])
-
-                    if mname not in valid_methods:
-                        errors.append(f"[{doc}:{line_no}] Non-existent method referenced: '{cname}.{mname}()' (Class '{cname}' does not define this method)")
-
-    # 6. Documentation Metrics Consistency (Detects stale skill/tool/gate numbers)
-    metric_errors = check_doc_metrics_consistency(repo_root)
-    errors.extend(metric_errors)
-
-    # 7. Entry-Point Relative Markdown Link Verification (Anti-Broken-Link Guard)
-    link_errors = check_markdown_relative_links(repo_root, doc_paths=ENTRY_DOC_PATHS)
-    errors.extend(link_errors)
-
-    # 8. Canonical Skill Code-Fence Anti-Pattern Check (bans waitForTimeout / networkidle in SKILL.md)
-    fence_audit = check_skill_code_fences(repo_root)
-    errors.extend(fence_audit.violations)
-
-    # 9. Bilingual Documentation Parity & Single-Source Bridge Parity (Hub Mode only)
-    from tools.core.gates.base import detect_repo_mode
-
-    if detect_repo_mode(repo_root) == "HUB":
-        bilingual_pairs = [
-            ("README.md", "README.en.md"),
-            (os.path.join("docs", "ARCHITECTURE.md"), os.path.join("docs", "ARCHITECTURE.en.md")),
-        ]
-        for vi_rel, en_rel in bilingual_pairs:
-            vi_path = os.path.join(repo_root, vi_rel)
-            en_path = os.path.join(repo_root, en_rel)
-            if os.path.exists(vi_path) and not os.path.exists(en_path):
-                errors.append(f"Missing English bilingual documentation counterpart for {vi_rel}: expected {en_rel}")
-            elif not os.path.exists(vi_path) and os.path.exists(en_path):
-                errors.append(f"Missing Vietnamese bilingual documentation counterpart for {en_rel}: expected {vi_rel}")
-
-        # Verify zero drift across generated IDE rule bridges when checking canonical Hub root
-        if os.path.abspath(repo_root) == os.path.abspath(_REPO_ROOT):
-            import io as _io
-            from tools.core import sync_agent_rules
-            _old_out = sys.stdout
-            sys.stdout = _io.StringIO()
-            try:
-                sync_rc = sync_agent_rules.sync_all(check_only=True)
-            finally:
-                sys.stdout = _old_out
-            if sync_rc != 0:
-                errors.append(
-                    "[sync_agent_rules] IDE bridge files (CLAUDE.md, .cursorrules, .windsurfrules, copilot-instructions.md) "
-                    "drifted from canonical AGENTS.md. Run 'python tools/core/sync_agent_rules.py'."
+            errors.extend(
+                _lint_doc_line(
+                    repo_root, doc, line_no, line, is_historical, is_managed_skill_doc,
+                    actual_pages, actual_suites, actual_cases, class_methods, patterns, ignored_tool_refs,
                 )
+            )
 
-        # Verify tool script paths inside skill examples (.bats, .json, .sh)
-        for ex_ext in ("*.bats", "*.json", "*.sh"):
-            for ex_file in glob.glob(os.path.join(repo_root, "skills", "**", "examples", ex_ext), recursive=True):
-                try:
-                    with open(ex_file, "r", encoding="utf-8", errors="ignore") as ef:
-                        ex_text = ef.read()
-                    for m_tool in tool_pattern.finditer(ex_text):
-                        t_rel = m_tool.group(1)
-                        if os.path.basename(t_rel) in ignored_tool_refs or t_rel in ignored_tool_refs:
-                            continue
-                        if not os.path.isfile(os.path.join(repo_root, t_rel)):
-                            rel_ex = os.path.relpath(ex_file, repo_root).replace("\\", "/")
-                            errors.append(f"[{rel_ex}] Non-existent tool script referenced in skill example: '{t_rel}'")
-                except OSError:
-                    continue
-
+    errors.extend(check_doc_metrics_consistency(repo_root))
+    errors.extend(check_markdown_relative_links(repo_root, doc_paths=ENTRY_DOC_PATHS))
+    errors.extend(check_skill_code_fences(repo_root).violations)
+    errors.extend(_validate_hub_mode_parity(repo_root, patterns["tool"], ignored_tool_refs))
+    errors.extend(check_rule_file_byte_caps(repo_root))
     return errors, warnings
+
+
+def check_rule_file_byte_caps(repo_root: str, limit_bytes: int = 24_000) -> List[str]:
+    """Verifies workspace rule files do not exceed Antigravity's 24,000 B silent truncation cap."""
+    from tools.core.session_snapshot import detect_oversized_rule_files
+
+    oversized = detect_oversized_rule_files(repo_root, limit_bytes=limit_bytes)
+    return [
+        (
+            f"[{item.rel_path}] Workspace rule file is {item.size_bytes} bytes "
+            f"(exceeds {limit_bytes}B host truncation cap by {item.truncated_bytes} bytes; split rule file)"
+        )
+        for item in oversized
+    ]
 
 
 def check_skill_code_fences(repo_root: str) -> DocCodeFenceAuditDTO:

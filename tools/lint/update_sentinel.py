@@ -30,6 +30,7 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 import os
 import re
 import hashlib
+import hmac
 import tempfile
 import site
 import sysconfig
@@ -97,6 +98,195 @@ class UpdateExecutionResultDTO:
     client_assets_synced: bool = False
     error_code: Optional[str] = None
     error_message: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class ReleaseIntegrityVerdictDTO:
+    """Result of anti-tag-hijacking commit-SHA pinning & SHA256SUMS.txt verification."""
+
+    passed: bool
+    tag_name: str
+    observed_commit_sha: str
+    pinned_commit_sha: Optional[str]
+    checksums_verified: int
+    error_code: Optional[str] = None
+    detail: str = ""
+
+    def to_dict(self) -> dict:
+        return {
+            "passed": self.passed,
+            "tag_name": self.tag_name,
+            "observed_commit_sha": self.observed_commit_sha,
+            "pinned_commit_sha": self.pinned_commit_sha,
+            "checksums_verified": self.checksums_verified,
+            "error_code": self.error_code,
+            "detail": self.detail,
+        }
+
+
+_SHA1_HEX_RE = re.compile(r"^[0-9a-f]{40}$")
+_SHA256_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+[* ]?(.+?)\s*$")
+
+
+def parse_sha256sums(checksums_text: str) -> dict:
+    """Parses GNU coreutils / shasum SHA256SUMS.txt ignoring leading '#' comment lines."""
+    entries = {}
+    for raw_line in (checksums_text or "").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        match = _SHA256_LINE_RE.match(line)
+        if not match:
+            raise ValueError(f"Malformed SHA256SUMS line: {line!r}")
+        digest = match.group(1).lower()
+        rel_path = match.group(2).strip()
+        if rel_path.startswith("./"):
+            rel_path = rel_path[2:]
+        entries[rel_path] = digest
+    return entries
+
+
+def verify_tag_pin_and_checksums(
+    tag_name: str,
+    commit_sha: str,
+    checksums_text: Optional[str],
+    target_dir: str,
+    known_tag_commits: dict,
+    require_checksums: bool = False,
+) -> ReleaseIntegrityVerdictDTO:
+    """Enforces known_tag_commits immutability and constant-time hmac.compare_digest SHA256SUMS.txt validation."""
+    tag = str(tag_name or "").strip()
+    observed = str(commit_sha or "").strip().lower()
+    if not tag or not _SHA1_HEX_RE.match(observed):
+        return ReleaseIntegrityVerdictDTO(
+            passed=False,
+            tag_name=tag,
+            observed_commit_sha=observed,
+            pinned_commit_sha=known_tag_commits.get(tag),
+            checksums_verified=0,
+            error_code="INVALID_COMMIT_SHA",
+            detail=f"Expected 40-char hex commit SHA for tag {tag!r}, got {observed!r}.",
+        )
+
+    pinned = known_tag_commits.get(tag)
+    if pinned is not None and not hmac.compare_digest(str(pinned).lower(), observed):
+        return ReleaseIntegrityVerdictDTO(
+            passed=False,
+            tag_name=tag,
+            observed_commit_sha=observed,
+            pinned_commit_sha=str(pinned).lower(),
+            checksums_verified=0,
+            error_code="TAG_COMMIT_MISMATCH",
+            detail=f"Tag {tag!r} was previously pinned to {pinned}, refusing hijacked/re-tagged commit {observed}.",
+        )
+
+    must_have_sums = bool(require_checksums) or os.environ.get("SYNAPSE_REQUIRE_CHECKSUMS", "").strip() == "1"
+    if checksums_text is None:
+        if must_have_sums:
+            return ReleaseIntegrityVerdictDTO(
+                passed=False,
+                tag_name=tag,
+                observed_commit_sha=observed,
+                pinned_commit_sha=pinned,
+                checksums_verified=0,
+                error_code="CHECKSUMS_REQUIRED_MISSING",
+                detail="SHA256SUMS.txt is required (SYNAPSE_REQUIRE_CHECKSUMS=1 / require_checksums=True) but missing.",
+            )
+        known_tag_commits.setdefault(tag, observed)
+        return ReleaseIntegrityVerdictDTO(
+            passed=True,
+            tag_name=tag,
+            observed_commit_sha=observed,
+            pinned_commit_sha=known_tag_commits.get(tag),
+            checksums_verified=0,
+            detail="Commit SHA pin verified (no SHA256SUMS.txt supplied).",
+        )
+
+    try:
+        expected_map = parse_sha256sums(checksums_text)
+    except ValueError as exc:
+        return ReleaseIntegrityVerdictDTO(
+            passed=False,
+            tag_name=tag,
+            observed_commit_sha=observed,
+            pinned_commit_sha=pinned,
+            checksums_verified=0,
+            error_code="MALFORMED_CHECKSUMS",
+            detail=str(exc),
+        )
+
+    if not expected_map:
+        return ReleaseIntegrityVerdictDTO(
+            passed=False,
+            tag_name=tag,
+            observed_commit_sha=observed,
+            pinned_commit_sha=pinned,
+            checksums_verified=0,
+            error_code="EMPTY_CHECKSUMS",
+            detail="SHA256SUMS.txt contained zero valid digest entries.",
+        )
+
+    real_root = os.path.realpath(target_dir)
+    root_norm = os.path.normcase(real_root)
+    verified = 0
+    for rel_path, expected_digest in expected_map.items():
+        norm_rel = rel_path.replace("\\", "/")
+        parts = [p for p in norm_rel.split("/") if p]
+        if os.path.isabs(rel_path) or ".." in parts or not parts:
+            return ReleaseIntegrityVerdictDTO(
+                passed=False,
+                tag_name=tag,
+                observed_commit_sha=observed,
+                pinned_commit_sha=pinned,
+                checksums_verified=verified,
+                error_code="INVALID_CHECKSUM_PATH",
+                detail=f"Refusing unsafe path in SHA256SUMS.txt: {rel_path!r}",
+            )
+        candidate = os.path.join(real_root, rel_path)
+        real_cand = os.path.realpath(candidate)
+        cand_norm = os.path.normcase(real_cand)
+        if cand_norm != root_norm and not cand_norm.startswith(root_norm + os.sep):
+            return ReleaseIntegrityVerdictDTO(
+                passed=False,
+                tag_name=tag,
+                observed_commit_sha=observed,
+                pinned_commit_sha=pinned,
+                checksums_verified=verified,
+                error_code="INVALID_CHECKSUM_PATH",
+                detail=f"Checksum target escapes release root: {rel_path!r}",
+            )
+        if not os.path.isfile(real_cand):
+            return ReleaseIntegrityVerdictDTO(
+                passed=False,
+                tag_name=tag,
+                observed_commit_sha=observed,
+                pinned_commit_sha=pinned,
+                checksums_verified=verified,
+                error_code="CHECKSUM_FILE_MISSING",
+                detail=f"Missing file listed in SHA256SUMS.txt: {rel_path!r}",
+            )
+        actual_digest = hashlib.sha256(open(real_cand, "rb").read()).hexdigest().lower()
+        if not hmac.compare_digest(actual_digest, expected_digest):
+            return ReleaseIntegrityVerdictDTO(
+                passed=False,
+                tag_name=tag,
+                observed_commit_sha=observed,
+                pinned_commit_sha=pinned,
+                checksums_verified=verified,
+                error_code="CHECKSUM_MISMATCH",
+                detail=f"SHA-256 mismatch for {rel_path!r}: expected {expected_digest}, got {actual_digest}.",
+            )
+        verified += 1
+
+    known_tag_commits.setdefault(tag, observed)
+    return ReleaseIntegrityVerdictDTO(
+        passed=True,
+        tag_name=tag,
+        observed_commit_sha=observed,
+        pinned_commit_sha=known_tag_commits.get(tag),
+        checksums_verified=verified,
+        detail=f"Verified {verified} SHA-256 digest(s) and pinned {tag} -> {observed[:12]}.",
+    )
 
 
 def parse_semver(ver_str):
@@ -876,8 +1066,35 @@ def main():
     parser.add_argument("--update", action="store_true", help="Perform 1-click update to latest version")
     parser.add_argument("--auto", action="store_true", help="Non-interactive silent auto-update for Antigravity hooks")
     parser.add_argument("--force", action="store_true", help="Force refresh update check bypassing cache")
+    parser.add_argument("--verify-integrity", action="store_true", help="Verify tag commit pin and SHA256SUMS.txt")
+    parser.add_argument("--tag", default="", help="Release tag name for --verify-integrity")
+    parser.add_argument("--commit-sha", default="", help="Expected 40-char commit SHA for --verify-integrity")
+    parser.add_argument("--checksums-file", default="", help="Path to SHA256SUMS.txt for --verify-integrity")
+    parser.add_argument("--target-dir", default=HUB_ROOT, help="Target directory for --verify-integrity")
+    parser.add_argument("--require-checksums", action="store_true", help="Fail closed if checksums file is omitted")
+    parser.add_argument("--json", action="store_true", help="Emit JSON output")
     parser.add_argument("--refresh-worker", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.verify_integrity:
+        cache_data = read_update_cache()
+        known_pins = dict(cache_data.get("known_tag_commits") or {})
+        sums_text = open(args.checksums_file, "r", encoding="utf-8").read() if args.checksums_file else None
+        verdict = verify_tag_pin_and_checksums(
+            tag_name=args.tag,
+            commit_sha=args.commit_sha,
+            checksums_text=sums_text,
+            target_dir=args.target_dir,
+            known_tag_commits=known_pins,
+            require_checksums=args.require_checksums,
+        )
+        if verdict.passed:
+            cache_data["known_tag_commits"] = known_pins
+            write_update_cache(cache_data)
+        if args.json:
+            print(json.dumps(verdict.to_dict(), ensure_ascii=False))
+        else:
+            print(f"[{'PASS' if verdict.passed else 'FAIL'}] {verdict.detail}")
+        sys.exit(0 if verdict.passed else 1)
     if args.refresh_worker:
         if not re.fullmatch(r"[0-9a-f]{32}", args.refresh_worker):
             return
