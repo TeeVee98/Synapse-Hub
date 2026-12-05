@@ -170,17 +170,17 @@ jobs:
       - name: Run Full Test Suite with Line Coverage (Primary Runner)
         if: matrix.primary == true
         run: |
-          python -m pytest tests --ignore=tests/aut_api -n auto --dist worksteal -q --cov=tools --cov-report=term
+          python -m pytest tests --ignore=tests/aut_api -n auto --dist loadfile -q --cov=tools --cov-report=term
 
       - name: Run Full Test Suite (Main/Develop/Dispatch or full-matrix PR)
         if: matrix.primary == false && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix'))
         run: |
-          python -m pytest tests --ignore=tests/aut_api -n auto --dist worksteal -q
+          python -m pytest tests --ignore=tests/aut_api -n auto --dist loadfile -q
 
       - name: Run Fast Cross-Platform Portability & Packaging Suite (PR Secondary Runners)
         if: matrix.primary == false && github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-matrix')
         run: |
-          python -m pytest -n auto --dist worksteal -q tests/gates/test_gate_02_portability.py tests/test_workflow_release_acceptance.py tests/test_release_engineering_and_packaging.py tests/test_packaging_parity.py tests/test_tools.py
+          python -m pytest -n auto --dist loadfile -q tests/gates/test_gate_02_portability.py tests/test_workflow_release_acceptance.py tests/test_release_engineering_and_packaging.py tests/test_packaging_parity.py tests/test_tools.py
 
   validate-skills:
     if: ${{ always() }}

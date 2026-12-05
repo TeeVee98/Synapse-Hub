@@ -204,7 +204,16 @@ class TestVerifyAllGates(unittest.TestCase):
         finally:
             sys.stdout = old_stdout
 
-        self.assertEqual(code, 0, "All gates should pass in HUB mode")
+        failed_gates = []
+        try:
+            parsed_preview = json.loads(output)
+            failed_gates = [
+                g.get("name") for g in parsed_preview.get("gates", [])
+                if g.get("status") not in ("PASS", "SKIPPED", "HEURISTIC_PASS", "SKIPPED_NO_LOAD_ARTIFACT")
+            ]
+        except Exception:
+            failed_gates = [output[:300]]
+        self.assertEqual(code, 0, f"All gates should pass in HUB mode; failed_gates={failed_gates}")
         self.assertTrue(output.startswith("{"), f"JSON output must start with '{{', got: {output[:50]}")
         self.assertTrue(output.endswith("}"), f"JSON output must end with '}}', got: {output[-50:]}")
         parsed = json.loads(output)
