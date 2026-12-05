@@ -11,6 +11,9 @@ from __future__ import annotations
 import json
 import os
 import sys
+import subprocess
+from pathlib import Path
+from unittest.mock import patch
 import tempfile
 import unittest
 
@@ -233,6 +236,115 @@ class TestMetaMcpContextBridge(unittest.TestCase):
             self.assertFalse(srch_resp["result"]["isError"])
             payload = json.loads(srch_resp["result"]["content"][0]["text"])
             self.assertGreaterEqual(payload["hits_count"], 1)
+
+
+class TestBatchEvidence(unittest.TestCase):
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.server = SynapseMetaMCPServer(repo_root=str(self.root))
+
+    def call(self, name, **args):
+        request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                   "params": {"name": "execute_tool", "arguments": {"name": name, "args": args}}}
+        reply = self.server.handle_request(request)["result"]
+        return reply["isError"], json.loads(reply["content"][0]["text"])
+
+    def run_codes(self, codes):
+        commands = [f'"{sys.executable}" -c "raise SystemExit({code})"' for code in codes]
+        return self.call("batch_exec", commands=commands, queries=["SystemExit"])
+
+    def test_positive_batch_outcomes(self):
+        failed, result = self.run_codes([0, 0])
+        self.assertFalse(failed)
+        self.assertEqual(result.get("command_results"), [{"index": 0, "exit_code": 0}, {"index": 1, "exit_code": 0}])
+        self.assertTrue(result["source_handle"])
+
+    def test_negative_batch_outcomes(self):
+        for codes in ([7, 0], [0, 7], [7, 9]):
+            with self.subTest(codes=codes):
+                failed, result = self.run_codes(codes)
+                self.assertTrue(failed)
+                self.assertEqual(result["status"], "FAILED")
+                self.assertEqual(result["exit_code"], 7)
+                self.assertEqual([r["exit_code"] for r in result["command_results"]], list(codes))
+
+    def test_boundary_batch_outcomes(self):
+        failed, result = self.run_codes([])
+        self.assertTrue(failed)
+        self.assertEqual(result["status"], "ERROR")
+
+    def test_resilience_batch_outcomes(self):
+        failed, result = self.call("batch_exec", commands=["synapse-missing-check-binary", f'"{sys.executable}" -V'],
+                                   queries=["ERROR"])
+        self.assertTrue(failed)
+        self.assertNotEqual(result["exit_code"], 0)
+        self.assertIn("ERROR", result["stdout"])
+        with patch("tools.runtime.meta_tool_engine.subprocess.run", side_effect=subprocess.TimeoutExpired("check", 60)):
+            failed, result = self.run_codes([0])
+        self.assertTrue(failed)
+        self.assertEqual(result["command_results"][0]["exit_code"], 124)
+
+    def make_search_repo(self, text):
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        source = self.root / "case file.txt"
+        source.write_text(text, encoding="utf-8")
+        (self.root / "ignored.txt").write_text("needle", encoding="utf-8")
+        (self.root / "binary.dat").write_bytes(b"needle\x00")
+        subprocess.run(["git", "add", "--", source.name, "binary.dat"], cwd=self.root, check=True)
+        return source
+
+    def test_positive_workspace_search(self):
+        source = self.make_search_repo("old line")
+        source.write_text("--needle [literal]\nother [literal]\n", encoding="utf-8")
+        failed, result = self.call("workspace_search", queries=["--needle", "[literal]"])
+        self.assertFalse(failed)
+        self.assertEqual(result["stdout"].splitlines(),
+                         ["case file.txt:1:--needle [literal]", "case file.txt:2:other [literal]"])
+        self.assertEqual(result["raw_bytes"], len(result["stdout"].encode()))
+        self.assertFalse(result["masked"])
+        self.assertIsNone(result["log_file"])
+        names = MetaToolEngine(WORKTREE_ROOT).search_tools("workspace_search")
+        descriptor = next(item for item in names if item.get("name") == "workspace_search")
+        self.assertEqual(descriptor["args"]["queries"]["minItems"], 1)
+        self.assertEqual(descriptor["args"]["queries"]["maxItems"], 20)
+        self.assertFalse(list(self.root.rglob("search-*.log")))
+
+    def test_negative_workspace_search(self):
+        for queries in (None, [], [" "], [42], ["a\nb"], ["a\x00b"], ["z" * 513], ["x"] * 21):
+            with self.subTest(queries=queries):
+                failed, result = self.call("workspace_search", queries=queries)
+                self.assertTrue(failed)
+                self.assertEqual(result["exit_code"], 1)
+                self.assertIn("queries", result["error"])
+
+    def test_boundary_workspace_search(self):
+        self.make_search_repo("needle" + chr(0x1F642) * 400 + "\n")
+        failed, result = self.call("workspace_search", queries=["needle"] + ["unused"] * 19, output_cap_bytes=256)
+        self.assertFalse(failed)
+        self.assertTrue(result["masked"])
+        self.assertLessEqual(len(result["stdout"].encode()), 256)
+        full = Path(result["log_file"]).read_bytes()
+        self.assertTrue(full.startswith(result["stdout"].encode()))
+        self.assertEqual(result["raw_bytes"], len(full))
+        self.assertEqual(full.decode(), "case file.txt:1:needle" + chr(0x1F642) * 400 + "\n")
+        failed, miss = self.call("workspace_search", queries=["not present"])
+        self.assertFalse(failed)
+        self.assertEqual(miss["stdout"], "")
+        self.assertEqual(miss["raw_bytes"], 0)
+        for cap in (True, [], 255, 16385):
+            with self.subTest(cap=cap):
+                rejected, error = self.call("workspace_search", queries=["needle"], output_cap_bytes=cap)
+                self.assertTrue(rejected)
+                self.assertEqual(error["exit_code"], 1)
+
+    def test_resilience_workspace_search(self):
+        failed, result = self.call("workspace_search", queries=["demo"])
+        self.assertTrue(failed)
+        self.assertIn("git", result["error"].lower())
+        self.assertNotEqual(result["exit_code"], 0)
+        self.assertFalse(list(self.root.rglob("search-*.log")))
 
 
 if __name__ == "__main__":

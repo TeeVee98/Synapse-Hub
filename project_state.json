@@ -64,240 +64,55 @@
       "semantic_accuracy_score": 0.667,
       "semantic_drift_ratio": 0.333,
       "calibrated_at": "2026-12-03T09:03:26.076043"
+    },
+    {
+      "closure_id": "ae8e13e5a8d28a872b4d33bcf2492e55348657ae766c58fc930d3375aa23fb32",
+      "accuracy_score": 1.0,
+      "drift_ratio": 0.0,
+      "semantic_accuracy_score": 0.667,
+      "semantic_drift_ratio": 0.333,
+      "calibrated_at": "2026-12-05T15:00:51.263193"
     }
   ],
   "plan_calibration": {
-    "last_accuracy_score": 0.967,
-    "last_drift_ratio": 0.033,
+    "last_accuracy_score": 1.0,
+    "last_drift_ratio": 0.0,
     "semantic_accuracy_score": 0.667,
     "semantic_drift_ratio": 0.333,
-    "composite_accuracy_score": 0.817,
-    "composite_drift_ratio": 0.183,
-    "unplanned_files": [
-      "skills/09-ci-and-devops/jenkins-pipeline-templates/examples/Jenkinsfile.example",
-      "skills/09-ci-and-devops/ci-cd-pipeline-templates/"
-    ],
+    "composite_accuracy_score": 0.834,
+    "composite_drift_ratio": 0.166,
+    "unplanned_files": [],
     "drifted_symbols": [
-      "verify_skill_consolidation_parity (signature hash drift: planned c60e2fe3, got fe1deada)"
+      "separation"
     ],
     "milestone_drift": {
       "M1": {
         "declared_files": [
-          "skills/06-healing-and-resilience/failure-autopsy-and-healing/SKILL.md",
-          "skills/06-healing-and-resilience/failure-autopsy-and-healing/examples/aom_diff_sample.json",
-          "skills/06-healing-and-resilience/self-healing-locator/SKILL.md"
+          "tools/runtime/meta_tool_engine.py",
+          "tests/test_meta_mcp_context_bridge.py"
         ],
         "touched_files": [
-          "skills/06-healing-and-resilience/failure-autopsy-and-healing/SKILL.md",
-          "skills/06-healing-and-resilience/failure-autopsy-and-healing/examples/aom_diff_sample.json",
-          "skills/06-healing-and-resilience/self-healing-locator/SKILL.md"
+          "tools/runtime/meta_tool_engine.py",
+          "tests/test_meta_mcp_context_bridge.py"
         ],
         "touched_ratio": 1.0
       },
       "M2": {
         "declared_files": [
-          "skills/01-web-automation/e2e-testing-patterns/SKILL.md",
-          "skills/01-web-automation/e2e-testing-patterns/examples/server_lifecycle_playwright.py",
-          "skills/01-web-automation/playwright-webapp-testing/SKILL.md"
+          "tools/runtime/meta_tool_engine.py",
+          "tests/test_meta_mcp_context_bridge.py"
         ],
         "touched_files": [
-          "skills/01-web-automation/e2e-testing-patterns/SKILL.md",
-          "skills/01-web-automation/e2e-testing-patterns/examples/server_lifecycle_playwright.py",
-          "skills/01-web-automation/playwright-webapp-testing/SKILL.md"
+          "tools/runtime/meta_tool_engine.py",
+          "tests/test_meta_mcp_context_bridge.py"
         ],
         "touched_ratio": 1.0
-      },
-      "M3": {
-        "declared_files": [
-          "skills/09-ci-and-devops/ci-cd-pipeline-templates/SKILL.md",
-          "skills/09-ci-and-devops/github-actions-templates/SKILL.md",
-          "skills/09-ci-and-devops/gitlab-ci-templates/SKILL.md"
-        ],
-        "touched_files": [
-          "skills/09-ci-and-devops/github-actions-templates/SKILL.md",
-          "skills/09-ci-and-devops/gitlab-ci-templates/SKILL.md"
-        ],
-        "touched_ratio": 0.667
-      },
-      "M4": {
-        "declared_files": [
-          "skills/09-ci-and-devops/jenkins-pipeline-templates/SKILL.md",
-          "skills/01-web-automation/bats-testing-patterns/SKILL.md"
-        ],
-        "touched_files": [
-          "skills/09-ci-and-devops/jenkins-pipeline-templates/SKILL.md",
-          "skills/01-web-automation/bats-testing-patterns/SKILL.md"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M5": {
-        "declared_files": [
-          "skills/08-code-quality/repo-quality-audit/SKILL.md",
-          "skills/08-code-quality/technical-debt-harvester/SKILL.md",
-          "skills/08-code-quality/code-refactoring-refactor-clean/SKILL.md"
-        ],
-        "touched_files": [
-          "skills/08-code-quality/repo-quality-audit/SKILL.md",
-          "skills/08-code-quality/technical-debt-harvester/SKILL.md",
-          "skills/08-code-quality/code-refactoring-refactor-clean/SKILL.md"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M6": {
-        "declared_files": [
-          "skills/10-agent-orchestration/agent-orchestration-multi-agent-optimize/SKILL.md",
-          "skills/11-ai-and-prompting/mipro-prompt-compiler/SKILL.md"
-        ],
-        "touched_files": [
-          "skills/10-agent-orchestration/agent-orchestration-multi-agent-optimize/SKILL.md",
-          "skills/11-ai-and-prompting/mipro-prompt-compiler/SKILL.md"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M7": {
-        "declared_files": [
-          "skills_index.json",
-          "skills_manifest.json",
-          "skills-lock.json"
-        ],
-        "touched_files": [
-          "skills_index.json",
-          "skills_manifest.json",
-          "skills-lock.json"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M8": {
-        "declared_files": [
-          "tools/core/skill_utterances_registry.py",
-          "tools/core/rules_router.py",
-          "tools/core/onboarding_wizard.py"
-        ],
-        "touched_files": [
-          "tools/core/skill_utterances_registry.py",
-          "tools/core/rules_router.py",
-          "tools/core/onboarding_wizard.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M9": {
-        "declared_files": [
-          "AGENTS.md",
-          "tests/test_skills_schema.py",
-          "tests/test_release_catalog_inventory.py"
-        ],
-        "touched_files": [
-          "AGENTS.md",
-          "tests/test_skills_schema.py",
-          "tests/test_release_catalog_inventory.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M10": {
-        "declared_files": [
-          "tools/core/skill_canonical_digest.py",
-          "tests/test_wave3_skill_integrity.py",
-          "tests/test_skill_consolidation_parity.py"
-        ],
-        "touched_files": [
-          "tools/core/skill_canonical_digest.py",
-          "tests/test_wave3_skill_integrity.py",
-          "tests/test_skill_consolidation_parity.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M11": {
-        "declared_files": [
-          "tools/core/skill_router.py",
-          "tools/contrib/dashboard_generator.py"
-        ],
-        "touched_files": [
-          "tools/core/skill_router.py",
-          "tools/contrib/dashboard_generator.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M12": {
-        "declared_files": [
-          "README.md",
-          "README.en.md",
-          "docs/ARCHITECTURE.md"
-        ],
-        "touched_files": [
-          "README.md",
-          "README.en.md",
-          "docs/ARCHITECTURE.md"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M13": {
-        "declared_files": [
-          "docs/ARCHITECTURE.en.md",
-          "skills/01-web-automation/katalon-cli-runner/SKILL.md",
-          "skills/01-web-automation/playwright-live-interaction/SKILL.md"
-        ],
-        "touched_files": [
-          "docs/ARCHITECTURE.en.md",
-          "skills/01-web-automation/katalon-cli-runner/SKILL.md",
-          "skills/01-web-automation/playwright-live-interaction/SKILL.md"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M14": {
-        "declared_files": [
-          "skills/06-healing-and-resilience/systematic-debugging/SKILL.md",
-          "skills/08-code-quality/lean-code-ladder/SKILL.md",
-          "tests/test_context_domain_routing.py"
-        ],
-        "touched_files": [
-          "skills/06-healing-and-resilience/systematic-debugging/SKILL.md",
-          "skills/08-code-quality/lean-code-ladder/SKILL.md",
-          "tests/test_context_domain_routing.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M15": {
-        "declared_files": [
-          "tests/test_jmeter_upgrades_phase2.py",
-          "tests/test_lint_ai_docs.py",
-          "tests/test_rules_router.py"
-        ],
-        "touched_files": [
-          "tests/test_jmeter_upgrades_phase2.py",
-          "tests/test_lint_ai_docs.py",
-          "tests/test_rules_router.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M16": {
-        "declared_files": [
-          "tests/test_skill_profiles.py",
-          "tests/test_skill_router_precision.py",
-          "tests/test_token_cap_enforcement.py"
-        ],
-        "touched_files": [
-          "tests/test_skill_profiles.py",
-          "tests/test_skill_router_precision.py",
-          "tests/test_token_cap_enforcement.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M17": {
-        "declared_files": [
-          "tests/test_skill_router_vi_eval.py",
-          "skills/09-ci-and-devops/ci-cd-pipeline-templates/examples/Jenkinsfile.example",
-          "skills/09-ci-and-devops/ci-cd-pipeline-templates/examples/matrix_test_pipeline.yml"
-        ],
-        "touched_files": [
-          "tests/test_skill_router_vi_eval.py"
-        ],
-        "touched_ratio": 0.333
       }
     },
-    "last_calibrated_at": "2026-12-03T09:03:26.076043"
+    "last_calibrated_at": "2026-12-05T15:00:51.263206"
   },
   "coupling_memory": {
-    "skills/09-ci-and-devops/jenkins-pipeline-templates/examples/Jenkinsfile.example": 1.0,
-    "skills/09-ci-and-devops/ci-cd-pipeline-templates/": 1.0
+    "skills/09-ci-and-devops/jenkins-pipeline-templates/examples/Jenkinsfile.example": 0.9,
+    "skills/09-ci-and-devops/ci-cd-pipeline-templates/": 0.9
   }
 }

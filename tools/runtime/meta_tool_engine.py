@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import codecs
 import json
 import logging
 import os
@@ -27,7 +28,8 @@ import re
 import shlex
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+import tempfile
+from typing import Any, Dict, List, Optional, Tuple, TypedDict
 
 # Enforce UTF-8 stdout encoding
 if hasattr(sys.stdout, "reconfigure"):
@@ -54,7 +56,32 @@ from tools.runtime.trajectory_compressor import TrajectoryCompressor
 
 _logger = logging.getLogger(__name__)
 
+
+class CommandOutcome(TypedDict):
+    index: int
+    exit_code: int
+
+
+class BatchEvidence(TypedDict):
+    status: str
+    exit_code: int
+    command_results: List[CommandOutcome]
+    source_handle: str
+
+
 _VIRTUAL_CONTEXT_TOOLS: Dict[str, Dict[str, Any]] = {
+    "workspace_search": {
+        "command": "virtual:workspace_search",
+        "path": "tools/runtime/meta_tool_engine.py",
+        "summary": "Search 1-20 literal patterns together in Git-tracked working-tree text; return matching path:line:text and a log_file for overflow.",
+        "category": "Context & Retrieval",
+        "risk_level": "read_only",
+        "virtual": True,
+        "args": {
+            "queries": {"type": "array", "items": {"type": "string", "maxLength": 512}, "minItems": 1, "maxItems": 20},
+            "output_cap_bytes": {"type": "integer", "minimum": 256, "maximum": 16384, "default": 8192},
+        },
+    },
     "context_search": {
         "command": "virtual:context_search",
         "path": "tools/context/content_store.py",
@@ -98,7 +125,7 @@ _VIRTUAL_CONTEXT_TOOLS: Dict[str, Dict[str, Any]] = {
     "batch_exec": {
         "command": "virtual:batch_exec",
         "path": "tools/runtime/meta_tool_engine.py",
-        "summary": "Execute multiple guarded commands, index full stdout into FTS5 ContentStore, and return query-filtered slices",
+        "summary": "Run guarded commands in order, report each exit code and the first failure, and index stdout for query-filtered evidence",
         "category": "Context & Retrieval",
         "risk_level": "workspace_write",
         "virtual": True,
@@ -603,6 +630,47 @@ class MetaToolEngine:
             return text
         return encoded[:max_bytes].decode("utf-8", errors="ignore")
 
+    def _exec_workspace_search(self, args: Dict[str, Any]) -> Dict[str, Any]:
+        """Find literal patterns in a single pass through tracked working-tree text."""
+        queries = args.get("queries")
+        if not isinstance(queries, list) or not 1 <= len(queries) <= 20 or not all(
+            isinstance(q, str) and q.strip() and len(q) <= 512 and not re.search(r"[\r\n\x00]", q)
+            for q in queries
+        ):
+            return {"status": "ERROR", "exit_code": 1, "error": "Expected queries: 1-20 single-line literals of at most 512 characters."}
+        cap = args.get("output_cap_bytes", 8192)
+        if type(cap) is not int or not 256 <= cap <= 16384:
+            return {"status": "ERROR", "exit_code": 1, "error": "output_cap_bytes must be an integer from 256 to 16384."}
+
+        argv = ["git", "grep", "--no-color", "--no-heading", "--no-break", "--no-column", "-n", "-H", "-I", "-F"]
+        for pattern in queries:
+            argv.extend(["-e", pattern])
+        argv.extend(["--", "."])
+        log_path = None
+        keep_log = False
+        try:
+            directory = os.path.join(self.repo_root, ".synapse", "observations")
+            os.makedirs(directory, exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=directory, prefix="search-", suffix=".log", delete=False) as stream:
+                log_path = stream.name
+                result = subprocess.run(argv, cwd=self.repo_root, stdout=stream, stderr=subprocess.PIPE, timeout=30)
+                if result.returncode not in (0, 1):
+                    return {"status": "ERROR", "exit_code": result.returncode,
+                            "error": result.stderr[:2048].decode("utf-8", errors="replace")}
+                size = stream.tell()
+                stream.seek(0)
+                decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+                decoded = decoder.decode(stream.read(cap), final=size <= cap)
+                preview = self._trim_utf8_cap(decoded, cap)
+                keep_log = size > cap or preview != decoded
+                return {"status": "SUCCESS", "exit_code": 0, "stdout": preview, "raw_bytes": size,
+                        "masked": keep_log, "log_file": log_path if keep_log else None}
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            return {"status": "ERROR", "exit_code": 1, "error": f"git grep failed: {exc}"}
+        finally:
+            if log_path and not keep_log:
+                os.unlink(log_path)
+
     def _exec_batch_exec(self, args: Dict[str, Any]) -> Dict[str, Any]:
         commands = args.get("commands")
         queries = args.get("queries")
@@ -628,11 +696,12 @@ class MetaToolEngine:
                 }
 
         blocks: List[str] = []
-        last_exit = 0
+        command_results: List[CommandOutcome] = []
+        first_failure = 0
         child_env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-        for cmd in commands:
-            argv = self._split_cmd_argv(cmd)
+        for index, cmd in enumerate(commands):
             try:
+                argv = self._split_cmd_argv(cmd)
                 proc = subprocess.run(
                     argv,
                     cwd=worktree,
@@ -643,12 +712,15 @@ class MetaToolEngine:
                     env=child_env,
                     timeout=60,
                 )
-                last_exit = proc.returncode
+                exit_code = proc.returncode
                 combined = proc.stdout + (proc.stderr if proc.returncode != 0 else "")
                 blocks.append(f"$ {cmd}\n{combined.strip()}")
-            except (OSError, subprocess.TimeoutExpired) as exc:
-                last_exit = 1
+            except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                exit_code = 124 if isinstance(exc, subprocess.TimeoutExpired) else 1
                 blocks.append(f"$ {cmd}\nERROR: {exc}")
+
+            command_results.append({"index": index, "exit_code": exit_code})
+            first_failure = first_failure or exit_code
 
         full_output = "\n\n".join(blocks)
         store = self._get_content_store()
@@ -673,10 +745,14 @@ class MetaToolEngine:
         footer = f"\n[indexed {receipt.source_handle} ({receipt.bytes_total} B)]"
         avail = max(64, cap_bytes - len(footer.encode("utf-8")))
         stdout_final = self._trim_utf8_cap(body, avail) + footer
-        return {
-            "status": "SUCCESS" if last_exit == 0 else "FAILED",
-            "exit_code": last_exit,
+        evidence: BatchEvidence = {
+            "status": "SUCCESS" if first_failure == 0 else "FAILED",
+            "exit_code": first_failure,
+            "command_results": command_results,
             "source_handle": receipt.source_handle,
+        }
+        return {
+            **evidence,
             "raw_bytes": receipt.bytes_total,
             "hits_count": len(hits),
             "stdout": self._trim_utf8_cap(stdout_final, cap_bytes),
@@ -692,6 +768,8 @@ class MetaToolEngine:
     ) -> Dict[str, Any]:
         """Executes a tool by name with arguments via Python subprocess and optional observation masking."""
         original_args = args or {}
+        if name == "workspace_search":
+            return self._exec_workspace_search(original_args)
         if name == "context_index":
             return self._exec_context_index(original_args)
         if name == "context_search":
