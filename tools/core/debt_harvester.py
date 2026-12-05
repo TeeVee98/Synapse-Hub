@@ -110,11 +110,10 @@ IGNORED_DIRS = {
     "allure-results", "results", "execution_results", "bin", "Libs", "Drivers"
 }
 
-# Supported comment markers across major languages
-# Supports: # (Python, Bash, YAML), // (JS, TS, Java, Groovy, C, C++),
-# /* ... */, -- (SQL, Lua), <!-- (HTML, XML, Markdown)
+# Supported standalone comment markers across major languages
+# Anchored to line start (with optional indentation) to avoid matching string literals in tests.
 DEBT_REGEX = re.compile(
-    r'(?:#|//|/\*|--|<!--)\s*(?:shortcut|ponytail):\s*(.+?)(?:\*/|-->)?$',
+    r'^\s*(?:#|//|/\*|--|<!--)\s*(?:shortcut|ponytail):\s*(.+?)(?:\*/|-->)?$',
     re.IGNORECASE
 )
 
@@ -196,7 +195,7 @@ def scan_directory(target_dir: str, keyword: Optional[str] = None) -> List[Short
     if keyword:
         escaped = re.escape(keyword.rstrip(':'))
         pattern = re.compile(
-            rf'(?:#|//|/\*|--|<!--)\s*{escaped}:\s*(.+?)(?:\*/|-->)?$',
+            rf'^\s*(?:#|//|/\*|--|<!--)\s*{escaped}:\s*(.+?)(?:\*/|-->)?$',
             re.IGNORECASE
         )
 
@@ -205,9 +204,11 @@ def scan_directory(target_dir: str, keyword: Optional[str] = None) -> List[Short
         dirs[:] = [d for d in dirs if d not in IGNORED_DIRS and not d.startswith('.')]
 
         for f in sorted(files):
-            # Skip non-text or binary files
+            # Skip non-text, binary, and skill/readme instructional docs
             ext = os.path.splitext(f)[1].lower()
             if ext in {".png", ".jpg", ".jpeg", ".svg", ".zip", ".tar", ".gz", ".lock", ".ico", ".pdf"}:
+                continue
+            if f in {"SKILL.md", "README.md", "README.en.md", "AGENTS.md", "CLAUDE.md"}:
                 continue
 
             file_path = os.path.join(root, f)

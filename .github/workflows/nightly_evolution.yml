@@ -49,7 +49,12 @@ jobs:
         id: debt_digest
         run: |
           python tools/core/debt_harvester.py . --format pr-body --json > /tmp/debt_pr_payload.json
-          python tools/core/debt_harvester.py . --output reports/DEBT_LEDGER.md
+          ITEMS=$(python -c 'import json; print(json.load(open("/tmp/debt_pr_payload.json", encoding="utf-8")).get("items_count", 0))')
+          if [[ "$ITEMS" -gt 0 ]]; then
+            python tools/core/debt_harvester.py . --output reports/DEBT_LEDGER.md
+          else
+            echo "Zero genuine shortcut debt entries found; skipping DEBT_LEDGER.md generation."
+          fi
 
       - name: Open Evolution & Debt Cleanup PR (If Updated)
         env:
@@ -58,16 +63,14 @@ jobs:
           git config --global user.name "synapse-bot[bot]"
           git config --global user.email "synapse-bot@users.noreply.github.com"
           if [[ -n $(git status -s AGENTS.md reports/DEBT_LEDGER.md) ]]; then
-            PR_META=$(python -c 'import json; d=json.load(open("/tmp/debt_pr_payload.json", encoding="utf-8")); open("/tmp/debt_pr_body.md", "w", encoding="utf-8").write(d["pr_body"] + "\n"); print(d["branch_name"]); print(d["pr_title"])')
-            BRANCH=$(echo "$PR_META" | sed -n '1p')
-            PR_TITLE=$(echo "$PR_META" | sed -n '2p')
-            BRANCH="${BRANCH:-chore/harness-debt-$(date -u +%Y%m%d)}"
-            PR_TITLE="${PR_TITLE:-chore(harness): nightly evolution & debt cleanup}"
+            PR_META=$(python -c 'import json; d=json.load(open("/tmp/debt_pr_payload.json", encoding="utf-8")); open("/tmp/debt_pr_body.md", "w", encoding="utf-8").write(d["pr_body"] + "\n"); print(d["pr_title"])')
+            BRANCH="chore/harness-debt-nightly"
+            PR_TITLE="${PR_META:-chore(harness): nightly evolution & debt cleanup}"
             git checkout -B "$BRANCH"
-            git add AGENTS.md reports/DEBT_LEDGER.md
+            git add AGENTS.md reports/DEBT_LEDGER.md 2>/dev/null || git add -f reports/DEBT_LEDGER.md
             git commit -m "$PR_TITLE"
             git push -u origin "$BRANCH" --force-with-lease
-            gh pr create --title "$PR_TITLE" --body-file /tmp/debt_pr_body.md --base main --head "$BRANCH" || echo "PR already exists or skipped"
+            gh pr create --title "$PR_TITLE" --body-file /tmp/debt_pr_body.md --base main --head "$BRANCH" || echo "PR already exists or updated in place"
           else
             echo "Zero changes: Current harness is already optimal."
           fi

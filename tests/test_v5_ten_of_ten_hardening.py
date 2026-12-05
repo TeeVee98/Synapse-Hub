@@ -429,8 +429,13 @@ def test_cli_external_repo_benchmark_and_release_hygiene(tmp_path: Path) -> None
 
     # Verify 11 Quality Gates parity in cli.cmd_release docstring and PROJECT_STATE.md
     assert "11 Quality Gates" in (core_cli.cmd_release.__doc__ or "")
-    proj_state = (REPO_ROOT / "PROJECT_STATE.md").read_text(encoding="utf-8")
-    assert "11 Quality Gates" in proj_state
+    from tools.core import project_state as ps_mod
+    ps_mod.init_state(str(tmp_path))
+    generated_state = (tmp_path / "PROJECT_STATE.md").read_text(encoding="utf-8")
+    assert "11 Quality Gates" in generated_state
+    proj_state_path = REPO_ROOT / "PROJECT_STATE.md"
+    if proj_state_path.is_file():
+        assert "11 Quality Gates" in proj_state_path.read_text(encoding="utf-8")
 
     # Verify decisions.tsv is ignored by .gitignore
     gi_text = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")

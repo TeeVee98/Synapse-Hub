@@ -507,7 +507,7 @@ class BenchmarkEvaluator:
         }
         return outcome
 
-    def run_all(self, category_filter: str = "") -> Dict[str, Any]:
+    def run_all(self, category_filter: str = "", write_reports: bool = True) -> Dict[str, Any]:
         """Runs the entire benchmark suite and aggregates metrics."""
         challenges = self.load_challenges(category_filter=category_filter)
         if not challenges:
@@ -531,7 +531,8 @@ class BenchmarkEvaluator:
             self._log(f"      👉 {res['name']}")
 
         summary = self.calculate_summary()
-        self.export_results(summary)
+        if write_reports:
+            self.export_results(summary)
         return summary
 
     def calculate_summary(self) -> Dict[str, Any]:

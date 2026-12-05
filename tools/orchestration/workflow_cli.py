@@ -1097,7 +1097,7 @@ def _dispatch_parsed(args: argparse.Namespace) -> int:
             from benchmarks.qa_eval.eval_runner import BenchmarkEvaluator
 
             evaluator = BenchmarkEvaluator(log_stream=None, mode="synapse")
-            summary = evaluator.run_all()
+            summary = evaluator.run_all(write_reports=False)
             cand_rate = float(summary.get("resolution_rate_pct", 0.0))
             base_rate = float(getattr(args, "baseline_rate", 90.0))
             passed = cand_rate >= base_rate
