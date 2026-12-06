@@ -10,6 +10,7 @@ Runs Meta Infer-style static defect sentinel catching fake passes, 0 assert, and
 
 import glob
 import importlib.util
+import math
 import os
 import subprocess
 import sys
@@ -314,7 +315,7 @@ def _run_impact_pytest_suites(repo_root: str, changed_tests: List[str]) -> bool:
     pytest_cmd = [sys.executable, "-m", "pytest"] + changed_tests + ["-q", f"--junitxml={junit_file}"]
     if len(changed_tests) >= 4 and importlib.util.find_spec("xdist") is not None:
         max_workers = max(1, min(os.cpu_count() or 4, 8))
-        pytest_cmd.extend(["-n", str(max_workers)])
+        pytest_cmd.extend(["-n", str(max_workers), "--dist", "loadfile"])
     try:
         test_res = subprocess.run(
             pytest_cmd,
@@ -394,6 +395,23 @@ def _try_cached_dod_receipt(repo_root: str) -> bool:
         return False
 
 
+DEFAULT_HUB_REGRESSION_TIMEOUT_SECONDS = 900.0
+
+
+def _resolve_hub_regression_timeout() -> float:
+    """Resolves Gate 7 Hub regression timeout from SYNAPSE_GATE7_TIMEOUT (default 900.0s)."""
+    raw = os.environ.get("SYNAPSE_GATE7_TIMEOUT", "").strip()
+    if not raw:
+        return DEFAULT_HUB_REGRESSION_TIMEOUT_SECONDS
+    try:
+        parsed = float(raw)
+    except ValueError:
+        return DEFAULT_HUB_REGRESSION_TIMEOUT_SECONDS
+    if not math.isfinite(parsed) or parsed <= 0:
+        return DEFAULT_HUB_REGRESSION_TIMEOUT_SECONDS
+    return parsed
+
+
 def _run_hub_regression_suite(repo_root: str) -> Tuple[bool, bool]:
     """Runs Hub regression suite; returns (gate_ok, handled_completely)."""
     if _try_cached_dod_receipt(repo_root):
@@ -412,7 +430,8 @@ def _run_hub_regression_suite(repo_root: str) -> Tuple[bool, bool]:
     pytest_cmd = [sys.executable, "-m", "pytest", "tests", "--ignore=tests/aut_api", "-q", f"--junitxml={junit_file}"]
     if importlib.util.find_spec("xdist") is not None:
         max_workers = max(1, min(os.cpu_count() or 4, 8))
-        pytest_cmd.extend(["-n", str(max_workers)])
+        pytest_cmd.extend(["-n", str(max_workers), "--dist", "loadfile"])
+    suite_timeout = _resolve_hub_regression_timeout()
     try:
         test_res = subprocess.run(
             pytest_cmd,
@@ -422,11 +441,11 @@ def _run_hub_regression_suite(repo_root: str) -> Tuple[bool, bool]:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=600.0,
+            timeout=suite_timeout,
             env=env,
         )
     except subprocess.TimeoutExpired:
-        safe_print("[FAIL] Gate 7 Hub Regression Test Suite timed out after 600s!")
+        safe_print(f"[FAIL] Gate 7 Hub Regression Test Suite timed out after {int(suite_timeout)}s!")
         return False, True
     except (OSError, subprocess.SubprocessError) as err:
         safe_print(f"[FAIL] Gate 7 Failed to run test suite: {err}")

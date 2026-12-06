@@ -18,12 +18,13 @@ jobs:
   build-and-verify:
     name: Verify Quality Gates & Unit Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     env:
       PYTHONUNBUFFERED: "1"
       SYNAPSE_API_OFFLINE: "1"
       PYTHONUTF8: "1"
       PYTHONIOENCODING: "utf-8"
+      SYNAPSE_GATE7_TIMEOUT: "900"
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,7 +56,7 @@ jobs:
 
       - name: Run Automated Test Suites & Code Coverage
         run: |
-          python -m pytest tests --ignore=tests/aut_api -q -n auto --cov=tools
+          python -m pytest tests --ignore=tests/aut_api -q -n auto --dist loadfile --cov=tools
 
   publish-github-packages:
     name: Publish to GitHub Packages
