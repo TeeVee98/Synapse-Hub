@@ -321,7 +321,18 @@ def test_deep_mcp_full_a2a_bridge_council_and_property_evidence(tmp_path: Path) 
     bad = mcp_server.process_message({"jsonrpc": "2.0", "id": 5, "method": "a2a.nonexistent", "params": {}})
     assert bad["error"]["code"] == -32601
 
-    # 2. Live senior_code_review --cross-llm auto-adjudicates via LLMCouncilEngine
+    # 2. Live senior_code_review --cross-llm auto-adjudicates via LLMCouncilEngine (isolated git repo)
+    mini_repo = tmp_path / "council_repo"
+    mini_repo.mkdir()
+    subprocess.run(["git", "init"], cwd=str(mini_repo), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "qa@example.com"], cwd=str(mini_repo), check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "QA Bot"], cwd=str(mini_repo), check=True, capture_output=True)
+    app_py = mini_repo / "calc.py"
+    app_py.write_text("def add(a: int, b: int) -> int:\n    return a + b\n", encoding="utf-8")
+    subprocess.run(["git", "add", "calc.py"], cwd=str(mini_repo), check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=str(mini_repo), check=True, capture_output=True)
+    app_py.write_text("def add(a: int, b: int) -> int:\n    return int(a) + int(b)\n", encoding="utf-8")
+
     fake_cross = {
         "executed": True,
         "verified": True,
@@ -334,7 +345,7 @@ def test_deep_mcp_full_a2a_bridge_council_and_property_evidence(tmp_path: Path) 
         out_buf = io.StringIO()
         with redirect_stdout(out_buf):
             senior_code_review.run_review(
-                str(REPO_ROOT),
+                str(mini_repo),
                 "uncommitted",
                 as_json=True,
                 write_receipt=False,
@@ -358,7 +369,7 @@ def test_deep_mcp_full_a2a_bridge_council_and_property_evidence(tmp_path: Path) 
         out_buf2 = io.StringIO()
         with redirect_stdout(out_buf2):
             senior_code_review.run_review(
-                str(REPO_ROOT),
+                str(mini_repo),
                 "uncommitted",
                 as_json=True,
                 write_receipt=False,
