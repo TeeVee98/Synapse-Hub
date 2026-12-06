@@ -80,12 +80,17 @@ def test_m13_positive_negative_boundary_and_cli_load_evidence(tmp_path):
 
     class Fixture(BaseHTTPRequestHandler):
         count = 0
+        disable_nagle_algorithm = True
 
         def do_GET(self):
             type(self).count += 1
+            body = b'{"status":"ready"}'
             self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Connection", "close")
             self.end_headers()
-            self.wfile.write(b'{"status":"ready"}')
+            self.wfile.write(body)
 
         def log_message(self, *args):
             return
