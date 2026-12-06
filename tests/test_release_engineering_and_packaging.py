@@ -40,7 +40,7 @@ from tools.core.file_lock import FileLock
 _WHEEL_LOCK = os.path.join(tempfile.gettempdir(), "synapse_wheel_build.lock")
 
 with open(os.path.join(REPO_ROOT, "package.json"), "r", encoding="utf-8") as f:
-    CURRENT_VERSION = json.load(f).get("version", "5.2.1")
+    CURRENT_VERSION = json.load(f).get("version", "5.2.2")
 with open(os.path.join(REPO_ROOT, "skills_index.json"), encoding="utf-8") as f:
     CATALOG_SKILLS = json.load(f)["skills"]
 

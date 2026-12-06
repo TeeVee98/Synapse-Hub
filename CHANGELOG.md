@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.2.2] - 2026-12-06
+
+### Changed
+- Clarify natural conversational reply style in `AGENTS.md` (Section 2, preserving the byte-immutable Section 0-1.1 KV-cache prefix and `<= 3350` token budget) and `tools/core/sync_agent_rules.py` (`CLIENT_INVARIANTS_MD` #16 and `generate_codex_agents_md`) so Codex and client bridges reply naturally in the user's language without clipped/terse terminal phrasing or raw English rule-jargon mixing, while keeping code, identifiers, CLI commands, and commits strictly in English.
+- Re-sync client AI bridge templates (`templates/ai_bridges/*`) and add 4-scenario regression coverage in `tests/test_codex_reply_style_bridge.py`.
+
 ## [5.2.1] - 2026-12-01
 
 ### Fixed
