@@ -1184,3 +1184,14 @@ def test_m7_packaging_release_notification_cli_resilience(tmp_path: Path, _m7_sh
     assert hook_res.returncode == 0, hook_res.stdout + hook_res.stderr
     hook_payload = json.loads(hook_res.stdout)
     assert "9.9.9" in json.dumps(hook_payload)
+
+
+def test_consumer_hook_manifest_uses_installed_cli():
+    manifest = (Path(REPO_ROOT) / ".pre-commit-hooks.yaml").read_text(encoding="utf-8")
+    verify, lint = manifest.split("- id: synapse-lint")
+    assert "entry: synapse-hub verify . --mode target" in verify
+    assert "entry: synapse-hub lint ." in lint
+    assert "language: python" in verify and "language: python" in lint
+    assert "pass_filenames: false" in verify and "pass_filenames: false" in lint
+    types = re.search(r"types_or: \[([^\]]+)\]", lint)
+    assert types and {"python", "javascript", "ts", "groovy", "java"} <= set(types[1].split(", "))
