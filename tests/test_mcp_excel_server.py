@@ -40,7 +40,7 @@ class TestMcpExcelServer(unittest.TestCase):
 
     def setUp(self):
         # Create a mock minimal .xlsx file using zipfile
-        self.temp_dir = tempfile.TemporaryDirectory()
+        self.temp_dir = tempfile.TemporaryDirectory(dir=REPO_ROOT)
         self.xlsx_path = os.path.join(self.temp_dir.name, "test_cases.xlsx")
 
         workbook_xml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>

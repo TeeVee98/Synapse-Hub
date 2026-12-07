@@ -39,7 +39,7 @@ import mcp_docx_server as mds
 class TestMcpDocxServer(unittest.TestCase):
 
     def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
+        self.temp_dir = tempfile.TemporaryDirectory(dir=REPO_ROOT)
         self.docx_path = os.path.join(self.temp_dir.name, "spec_document.docx")
 
         # Create a mock .docx with headings, text, table, and embedded image
