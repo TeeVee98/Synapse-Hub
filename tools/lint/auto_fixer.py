@@ -84,19 +84,6 @@ def fix_hard_delays(content: str, ext: str) -> Tuple[str, List[str]]:
             flags=re.MULTILINE
         )
 
-        # Cypress: cy.wait(ms)
-        def _replace_cy_wait(m):
-            indent = m.group(1) or ""
-            fixes.append("Replaced cy.wait() static delay with smart assertion reminder")
-            return f"{indent}// Synapse: Replaced cy.wait with dynamic assertion\n{indent}cy.get('body').should('be.visible');"
-
-        updated = re.sub(
-            r'^([ \t]*)cy\.wait\s*\(\s*\d+\s*\)\s*;?',
-            _replace_cy_wait,
-            updated,
-            flags=re.MULTILINE
-        )
-
     elif ext == ".py":
         # Python: page.wait_for_timeout(ms) -> page.wait_for_load_state('domcontentloaded')
         def _replace_py_pw(m):
@@ -107,48 +94,6 @@ def fix_hard_delays(content: str, ext: str) -> Tuple[str, List[str]]:
         updated = re.sub(
             r'^([ \t]*)page\.wait_for_timeout\s*\(\s*\d+\s*\)',
             _replace_py_pw,
-            updated,
-            flags=re.MULTILINE
-        )
-
-        # Python: time.sleep(sec)
-        def _replace_py_sleep(m):
-            indent = m.group(1) or ""
-            fixes.append("Replaced time.sleep() with smart wait reminder")
-            if "page" in updated:
-                return f"{indent}page.wait_for_load_state('domcontentloaded')  # Replaced static sleep"
-            return f"{indent}# Synapse: Replaced static sleep with dynamic smart wait"
-
-        updated = re.sub(
-            r'^([ \t]*)time\.sleep\s*\(\s*[\d\.]+\s*\)',
-            _replace_py_sleep,
-            updated,
-            flags=re.MULTILINE
-        )
-
-    elif ext in (".groovy", ".java"):
-        # Katalon / Java: Thread.sleep(ms)
-        def _replace_thread_sleep(m):
-            indent = m.group(1) or ""
-            fixes.append("Replaced Thread.sleep() with dynamic smart wait")
-            return f"{indent}// Synapse: Replaced static Thread.sleep with dynamic smart wait"
-
-        updated = re.sub(
-            r'^([ \t]*)Thread\.sleep\s*\(\s*\d+\s*\)\s*;?',
-            _replace_thread_sleep,
-            updated,
-            flags=re.MULTILINE
-        )
-
-        # WebUI.delay(sec) -> WebUI.waitForPageLoad(10)
-        def _replace_webui_delay(m):
-            indent = m.group(1) or ""
-            fixes.append("Replaced WebUI.delay() with WebUI.waitForPageLoad(10)")
-            return f"{indent}WebUI.waitForPageLoad(10)"
-
-        updated = re.sub(
-            r'^([ \t]*)WebUI\.delay\s*\(\s*\d+\s*\)',
-            _replace_webui_delay,
             updated,
             flags=re.MULTILINE
         )
@@ -295,7 +240,9 @@ def generate_fixes_for_code(content: str, file_path: str) -> Tuple[str, List[str
     """
     ext = os.path.splitext(file_path)[1].lower()
     total_fixes = []
-    current_content = content
+    current_content = content.removeprefix("\ufeff")
+    if current_content != content:
+        total_fixes.append("Removed UTF-8 byte order mark")
 
     # 1. Unawaited async assertions
     current_content, fixes1 = fix_unawaited_expect(current_content, ext)
@@ -340,7 +287,7 @@ def apply_file_fix(file_path: str, dry_run: bool = False, create_backup: bool = 
         return {"file": file_path, "fixed": False, "fixes": [], "diff": "", "error": "File not found"}
 
     try:
-        with open(file_path, "r", encoding="utf-8") as f:
+        with open(file_path, "r", encoding="utf-8", newline="") as f:
             original_content = f.read()
     except Exception as e:
         return {"file": file_path, "fixed": False, "fixes": [], "diff": "", "error": str(e)}
@@ -350,15 +297,21 @@ def apply_file_fix(file_path: str, dry_run: bool = False, create_backup: bool = 
     if not fixes or new_content == original_content:
         return {"file": file_path, "fixed": False, "fixes": [], "diff": "", "error": None}
 
+    if file_path.lower().endswith(".py"):
+        try:
+            compile(new_content, file_path, "exec")
+        except (SyntaxError, ValueError) as exc:
+            return {"file": file_path, "fixed": False, "fixes": [], "diff": "", "error": str(exc)}
+
     if not dry_run:
         if create_backup:
             bak_path = file_path + ".bak"
             try:
-                with open(bak_path, "w", encoding="utf-8") as f:
+                with open(bak_path, "w", encoding="utf-8", newline="") as f:
                     f.write(original_content)
             except OSError as err:
                 sys.stderr.write(f"[WARN] Failed to write backup {bak_path}: {err}\n")
-        with open(file_path, "w", encoding="utf-8") as f:
+        with open(file_path, "w", encoding="utf-8", newline="") as f:
             f.write(new_content)
 
     return {

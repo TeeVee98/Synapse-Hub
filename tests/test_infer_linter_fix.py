@@ -190,3 +190,38 @@ class TestMentorshipAndScorecard(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_fix_declines_delay_without_readiness_condition(tmp_path):
+    path = tmp_path / "test_only.py"
+    original = b"import time\r\ndef test_only():\r\n    time.sleep(3)\r\n"
+    path.write_bytes(original)
+    for dry_run in (True, False, False):
+        result = apply_file_fix(str(path), dry_run=dry_run)
+        assert not result["fixed"]
+        assert path.read_bytes() == original
+        assert not (tmp_path / "test_only.py.bak").exists()
+
+
+def test_fix_bom_positive_boundary_and_idempotence(tmp_path):
+    path = tmp_path / "test_total.py"
+    plain = b"def test_total():\r\n    assert sum([2, 3]) == 5\r\n"
+    original = bytes.fromhex("efbbbf") + plain
+    path.write_bytes(original)
+    assert apply_file_fix(str(path), dry_run=True)["fixed"]
+    assert path.read_bytes() == original
+    assert apply_file_fix(str(path))["fixed"]
+    assert path.read_bytes() == plain
+    assert (tmp_path / "test_total.py.bak").read_bytes() == original
+    assert not apply_file_fix(str(path))["fixed"]
+
+
+def test_fix_refuses_invalid_python_before_writing(tmp_path):
+    path = tmp_path / "test_invalid.py"
+    original = b"if (:\n    page.wait_for_timeout(42)\n"
+    path.write_bytes(original)
+    result = apply_file_fix(str(path))
+    assert not result["fixed"]
+    assert result["error"]
+    assert path.read_bytes() == original
+    assert not (tmp_path / "test_invalid.py.bak").exists()
