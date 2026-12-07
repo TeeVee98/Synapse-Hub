@@ -4,9 +4,9 @@
 
 [🇻🇳 Tiếng Việt](README.md) | [🇬🇧 English Edition](README.en.md)
 
-> **Định vị cốt lõi:** Bộ Linter & Guardrails độc lập (zero external dependencies cho core engine & DoD gates) bảo vệ độ tin cậy của test suite khi AI viết code — Tự động bắt test "pass ảo" (0 assert, tautology), loại bỏ hoàn toàn sleep cố định, nén 95% log CI/CD, tối ưu token 15 tầng và chuẩn hóa cấu trúc Clean POM.  
+> **Định vị cốt lõi:** Bộ Linter & Guardrails độc lập (zero external dependencies cho core engine & DoD gates) bảo vệ độ tin cậy của test suite khi AI viết code — Tự động bắt test "pass ảo" (0 assert, tautology), phát hiện sleep cố định, rút gọn log CI/CD và giữ tín hiệu lỗi, tối ưu token 15 tầng và chuẩn hóa cấu trúc Clean POM.  
 > **Tác giả:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **Giấy phép:** [MIT License](LICENSE)  
-> **Phiên bản:** `v5.2.2` | **Quy mô:** 51 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 153 Lệnh CLI (166 Công cụ), 2,512 Bài Test.
+> **Phiên bản:** `v5.2.2` | **Quy mô:** 51 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 166 Lệnh CLI (241 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.
 
 [![npm version](docs/badges/npm-version.svg)](https://www.npmjs.com/package/@teevee98/synapse-hub)
 [![CI Quality Gates](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml/badge.svg)](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml)
@@ -30,9 +30,9 @@ Khi lập trình viên và QA dùng AI (Cursor, Copilot, Claude Code, Antigravit
 
 | Khi để AI tự viết test (Chưa có Synapse) | Khi có Synapse Hub gác cổng 🛡️ |
 | :--- | :--- |
-| ❌ **Test "pass ảo":** Chạy xanh nhưng có **0 câu lệnh assert**, không kiểm tra gì cả. | ✅ **Phát hiện trong 0.1s:** Báo lỗi test rỗng, bắt buộc assertion có ý nghĩa. |
+| ❌ **Test "pass ảo":** Chạy xanh nhưng có **0 câu lệnh assert**, không kiểm tra gì cả. | ✅ **Phân tích tĩnh:** Báo lỗi test rỗng, bắt buộc assertion có ý nghĩa. |
 | ❌ **Dùng sleep cứng:** Chèn `sleep(5000)` bừa bãi làm test chậm và flaky trên CI. | ✅ **Ép dùng Smart Wait:** Tự động phát hiện và hướng dẫn thay thế smart wait. |
-| ❌ **Tràn context AI:** Log CI dài 20.000 dòng làm AI quá tải, tốn token vô ích. | ✅ **Nén sạch 95% log:** Cô đọng còn ~30 dòng stacktrace nguyên nhân gốc. |
+| ❌ **Tràn context AI:** Log CI dài 20.000 dòng làm AI quá tải, tốn token vô ích. | ✅ **Tóm tắt log lỗi:** Giữ dấu hiệu lỗi được phát hiện và mã thoát nếu được cung cấp. |
 | ❌ **Thủng bảo mật:** AI vô tình commit mật khẩu hoặc API token dạng plaintext. | ✅ **Chốt chặn Gate 6:** Quét và chặn đứng chuỗi nhạy cảm trước khi commit. |
 
 ```mermaid
@@ -53,7 +53,7 @@ flowchart LR
     subgraph Outputs["3. Đầu Ra Đã Kiểm Định"]
         direction TB
         Pass["✅ <b>Test Suite Chuẩn Doanh Nghiệp</b><br/><i>(Đủ điều kiện Merge PR / Xanh CI/CD)</i>"]
-        Distill["⚡ <b>Cô Đọng 95% Log Lỗi (distill_log)</b><br/><i>(Chỉ giữ ~30 dòng stacktrace gốc)</i>"]
+        Distill["⚡ <b>Tóm tắt log lỗi (distill_log)</b><br/><i>(Giữ tín hiệu lỗi)</i>"]
         Reject["❌ <b>Hard Block Test Rác</b><br/><i>(Chặn đứng lỗi, tự sửa Reflexion K=3)</i>"]
     end
 
@@ -83,24 +83,24 @@ Bạn **không cần học hết 51 kỹ năng** hay 166 công cụ để bắt 
 * **Bước 3:** Nhấp **Export Excel Template** để sinh ngay bảng test case chuẩn Enterprise.
 * **Bước 4:** Tự động chuyển đổi test case Markdown thủ công thành mã Playwright Clean POM hoàn chỉnh:
   ```bash
-  npx @teevee98/synapse-hub scaffold-tc testcase.md --out tests/e2e/
+  npx @teevee98/synapse-hub scaffold-tc testcase.md --out .
   ```
 
 ### 🎓 2. Bạn là Sinh viên / Junior Automation (Playwright, Pytest)
-> *Mục tiêu: Tạo dự án test chuẩn Clean POM trong 5 giây, tự bắt test giả và tự động sửa sleep tĩnh.*
+> *Mục tiêu: Tạo dự án test mẫu, phát hiện test giả và xem trước các chỉnh sửa được hỗ trợ.*
 ```bash
 # 1. Khởi tạo dự án kiểm thử mẫu siêu tốc (Profile Starter thân thiện cho người mới):
 npx @teevee98/synapse-hub new my-tests --template playwright --profile starter
 
 # 2. Di chuyển vào thư mục và quét lỗi test pass ảo / sleep cứng ngay lập tức:
-cd my-tests && npx @teevee98/synapse-hub lint
+cd my-tests && npx @teevee98/synapse-hub lint ./tests
 
 # 3. Tự động sửa nhanh các lỗi kiểm thử phổ biến (sleep cứng, unawaited expect, empty catch):
-npx @teevee98/synapse-hub fix
+npx @teevee98/synapse-hub fix ./tests --dry-run
 
 # 4. Mở bảng điều khiển Web Studio tương tác trực quan hoặc xuất báo cáo HTML:
 npx @teevee98/synapse-hub ui
-# hoặc: npx @teevee98/synapse-hub lint --html
+# hoặc: npx @teevee98/synapse-hub lint ./tests --html
 ```
 
 ### 🛡️ 3. Bạn là Tech Lead / CI/CD Architect
@@ -116,11 +116,11 @@ npx @teevee98/synapse-hub init --profile standard
 npx @teevee98/synapse-hub setup --target .
 
 # 4. Chạy kiểm định toàn diện 11 Cổng DoD trên CI/CD:
-npx @teevee98/synapse-hub verify
+npx @teevee98/synapse-hub verify .
 ```
 
 > 💡 **Các Kênh Cài Đặt Chính Thức (Node.js CLI & Python GitHub Source):**  
-> - **Node.js / NPX (`npx @teevee98/synapse-hub` hoặc `npm install -g @teevee98/synapse-hub`):** Khuyên dùng — đóng gói đầy đủ toàn bộ kho kỹ năng, dự án mẫu `examples/`, và cầu nối AI IDE (gọi lõi Python 3.10+ qua `bin/agent-qa.js` với 153 lệnh cho phép).  
+> - **Node.js / NPX (`npx @teevee98/synapse-hub` hoặc `npm install -g @teevee98/synapse-hub`):** Khuyên dùng — đóng gói đầy đủ toàn bộ kho kỹ năng, dự án mẫu `examples/`, và cầu nối AI IDE (gọi lõi Python 3.10+ qua `bin/agent-qa.js` với 241 tên lệnh cho phép, tính cả bí danh).  
 > - **Python từ GitHub (`pip install git+https://github.com/TeeVee98/Synapse-Hub.git`):** Cài đặt lõi Python CLI + SDK (`synapse` / `synapse-hub` / `agent-qa`) trực tiếp từ mã nguồn GitHub với tùy chọn mở rộng `[excel,vision,treesitter,ai-optimizer,all]` (không cần Node.js). Các bản phát hành khác được lưu tại [GitHub Releases](https://github.com/TeeVee98/Synapse-Hub/releases/latest).
 >
 > 📦 **Kho Dự Án Mẫu Doanh Nghiệp (Reference Suites):** Xem các dự án mẫu đã chuẩn hóa Clean POM & Guardrails tại [`examples/`](examples/):  
@@ -135,18 +135,18 @@ npx @teevee98/synapse-hub verify
 synapse-hub lint ./tests
 
 # Chạy toàn diện 11 Cổng Kiểm Định DoD (Definition of Done):
-synapse-hub verify
+synapse-hub verify .
 
 # Chẩn đoán và xuất báo cáo sức khỏe dự án (PROJECT_HEALTH_REPORT.md):
 synapse-hub analyze
 
-# Nén 95% log CI thừa — lọc đúng nguyên nhân gốc rễ và stacktrace:
-synapse-hub distill path/to/ci.log
+# Tóm tắt log CI. Truyền --exit-code khi có mã thoát của runner:
+synapse-hub distill --file path/to/ci.log
 
-# Xuất User Story thành file Excel chuẩn 12 cột kèm ma trận rủi ro:
+# Tạo workbook test case trống gồm 12 cột (cần openpyxl):
 synapse-hub export-excel
 
-# Đo độ nhạy của các câu lệnh assert (Micro-Mutation testing ~0.1s):
+# Ước lượng độ nhạy của assertion. Truyền --test-cmd để chạy các đột biến:
 synapse-hub mutate ./tests
 
 # Kiểm tra chống lệch tài liệu/link, quét bảo mật Skill/ASVS & khởi chạy MCP Server:
@@ -154,6 +154,9 @@ synapse-hub lint-docs
 synapse-hub skillspector
 synapse-hub mcp-serve
 ```
+
+Với bảng Markdown, chạy `synapse-hub export-excel testcases.md -o cases.xlsx` để xuất các cột của bảng. Mẫu trống có trường xác suất và tác động rủi ro. Xem phạm vi kiểm chứng cho hệ điều hành, IDE và ứng dụng bên ngoài trong [Ma trận hỗ trợ](docs/CLIENT_SUPPORT_MATRIX.md).
+
 
 > 🤖 **Quy trình Agentic Verification (`/solo` & `/super-plan`):** Chạy vòng lặp đơn tác nhân Red QA → Blue Dev → Purple Auditor với kiểm thử đột biến trực tiếp (`>= 80%`) qua `python3 tools/orchestration/solo_runner.py` và lập kế hoạch Spec-Driven DAG qua `python3 tools/design/super_plan_engine.py`.
 
@@ -170,10 +173,10 @@ Mọi thay đổi mã nguồn kiểm thử đều được kiểm chứng qua 11
 - **Gate 5:** Danh Sách Đen File Tạm (Zero `.tmp`, heap dump làm bẩn git)
 - **Gate 6:** Bảo Vệ Bí Mật & Mật Khẩu (Zero hardcoded credentials)
 - **Gate 7:** Quét Lỗi Tĩnh & Bắt Test Pass Ảo (Zero 0-assert, zero sleep)
-- **Gate 8:** Đo Độ Nhạy Assert Micro-Mutation (Mutation Score $\ge 80\%$)
+- **Gate 8** ghi `HEURISTIC_PASS` cho kết quả phân tích tĩnh. Chạy đột biến cần lệnh kiểm thử.
 - **Gate 9:** Điều Phối Kỹ Năng & Ngăn Xung Đột (Similarity $< 0.75$)
-- **Gate 10:** Kiểm Soát Hiệu Năng & SLA Sentinel (P95 $\le$ 500ms, Error Rate $\le$ 1.0%)
-- **Gate 11:** Kiểm Soát Kiến Trúc Giảm Token 15 Tầng (KV-Cache Immutability, AST Slicer, TOON, CodeAct, Neuro-Symbolic)
+- **Gate 10** kiểm tra bằng chứng tải. Chế độ Hub ghi `SKIPPED_NO_LOAD_ARTIFACT` khi thiếu bằng chứng. Chế độ dự án yêu cầu số đo. Bộ dữ liệu loopback chỉ đo endpoint kiểm thử của nó.
+- **Gate 11** kiểm tra 9 tầng dùng trong môi trường thực tế và báo kết quả cho 6 tầng mô phỏng.
 
 *(Động cơ tích hợp sẵn cơ chế kiểm tra ngầm Pre-flight Integrity Guard bảo toàn bản quyền tác giả Thế Vị @TeeVee98 & giấy phép MIT. Xem chi tiết tiêu chuẩn, mã lỗi và cách khắc phục tại [docs/QUALITY_GATES.md](docs/QUALITY_GATES.md)).*
 
@@ -190,7 +193,7 @@ Mọi thay đổi mã nguồn kiểm thử đều được kiểm chứng qua 11
 
 # Hoặc chạy trực tiếp trên bất kỳ CI nào (GitLab, Bitbucket, Jenkins):
 - name: Run Synapse Hub Quality Gates
-  run: npx @teevee98/synapse-hub verify
+  run: npx @teevee98/synapse-hub verify .
 ```
 
 ```yaml
@@ -218,7 +221,7 @@ repos:
 | Nhóm Diátaxis | Tài Liệu | Mục Đích |
 | :--- | :--- | :--- |
 | **How-To Guides** | [🚀 Tích Hợp CI/CD](docs/CI_CD_INTEGRATION.md) • [🔌 Cài Đặt MCP Server](docs/MCP_SETUP.md) | Cấu hình GitHub Actions/GitLab CI và kết nối MCP với Cursor, Claude, Antigravity |
-| **Reference** | [📖 Cẩm Nang CLI](docs/CLI_REFERENCE.md) • [🛡️ 11 Cổng DoD](docs/QUALITY_GATES.md) • [🧩 Ma Trận Hỗ Trợ Client](docs/CLIENT_SUPPORT_MATRIX.md) | Tra cứu 153 lệnh CLI, mã lỗi Gate 1–11 và phạm vi hỗ trợ từng AI IDE |
+| **Reference** | [📖 Cẩm Nang CLI](docs/CLI_REFERENCE.md) • [🛡️ 11 Cổng DoD](docs/QUALITY_GATES.md) • [🧩 Ma Trận Hỗ Trợ Client](docs/CLIENT_SUPPORT_MATRIX.md) | Tra cứu 166 lệnh CLI, mã lỗi Gate 1–11 và phạm vi hỗ trợ từng AI IDE |
 | **Explanation** | [🏛️ Kiến Trúc & So Sánh](docs/ARCHITECTURE.md) • [📜 Lịch Sử Phiên Bản](CHANGELOG.md) | Phân tích kiến trúc hệ thống, Clean POM và lịch sử phát hành |
 | **Governance** | [🤝 Hướng Dẫn Đóng Góp](docs/CONTRIBUTING.md) • [🔒 Bảo Mật](SECURITY.md) • [⚖️ Quy Tắc Ứng Xử](.github/CODE_OF_CONDUCT.md) | Quy trình PR, báo cáo lỗ hổng bảo mật và chuẩn mực cộng đồng |
 

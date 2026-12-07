@@ -4,9 +4,9 @@
 
 [🇻🇳 Tiếng Việt](README.md) | [🇬🇧 English Edition](README.en.md)
 
-> **Core Mission:** A standalone linter and guardrail engine (zero external dependencies for core engine & DoD gates) safeguarding automated test suites when AI writes code — Automatically catching "fake-pass" tests (0 assertions, tautologies), eliminating fixed sleeps, compressing 95% of CI/CD log noise, enforcing 15-tier token optimization, and guarding Clean POM architecture.  
+> **Core Mission:** A standalone linter and guardrail engine (zero external dependencies for core engine & DoD gates) safeguarding automated test suites when AI writes code — Automatically catching "fake-pass" tests (0 assertions, tautologies), flagging fixed sleeps, preserving failure signals in condensed CI/CD logs, checking token optimization components, and guarding Clean POM architecture.  
 > **Author:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **License:** [MIT License](LICENSE)  
-> **Version:** `v5.2.2` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 153 CLI Commands (166 Tools), 2,512 Tests.
+> **Version:** `v5.2.2` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 166 CLI Commands (241 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
 
 [![npm version](docs/badges/npm-version.svg)](https://www.npmjs.com/package/@teevee98/synapse-hub)
 [![CI Quality Gates](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml/badge.svg)](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml)
@@ -30,9 +30,9 @@ When software engineers and QA teams use AI coding assistants (Cursor, Copilot, 
 
 | When AI Writes Tests Without Guardrails | When Protected by Synapse Hub 🛡️ |
 | :--- | :--- |
-| ❌ **"Fake-Pass" Tests:** Green checkmark, but contains **0 assertions** — verifies nothing. | ✅ **Detected in 0.1s:** Flags empty tests and requires concrete assertions. |
+| ❌ **"Fake-Pass" Tests:** Green checkmark, but contains **0 assertions** — verifies nothing. | ✅ **Static detection:** Flags empty tests and requires concrete assertions. |
 | ❌ **Hardcoded Sleeps:** Spams `sleep(5000)` indiscriminately, causing flaky CI builds. | ✅ **Smart Waits Enforced:** Flags hardcoded delays and guides dynamic wait adoption. |
-| ❌ **AI Context Overflow:** 20,000-line CI logs overwhelm LLM context windows. | ✅ **95% Log Noise Distilled:** Isolates exact failing stacktraces in ~30 lines. |
+| ❌ **AI Context Overflow:** 20,000-line CI logs overwhelm LLM context windows. | ✅ **Condensed failure output:** Preserves detected failures and exit status when supplied. |
 | ❌ **Security Leaks:** Accidental commits containing plaintext tokens or passwords. | ✅ **Gate 6 Sentinel:** Detects and blocks hardcoded secrets before commit. |
 
 ```mermaid
@@ -53,7 +53,7 @@ flowchart LR
     subgraph Outputs["3. Verified Deliverables"]
         direction TB
         Pass["✅ <b>Production-Ready Test Suite</b><br/><i>(Approved for PR Merge & Green CI/CD)</i>"]
-        Distill["⚡ <b>95% Log Noise Distillation</b><br/><i>(distill_log: pinpoints root cause in ~30 lines)</i>"]
+        Distill["⚡ <b>Condense failure logs</b><br/><i>(distill_log)</i>"]
         Reject["❌ <b>Hard Block Unreliable Tests</b><br/><i>(Triggers autonomous Reflexion K=3 self-healing)</i>"]
     end
 
@@ -83,24 +83,24 @@ You **never need to memorize 51 skills** or 166 internal tools. For a 1-page tea
 * **Step 3:** Click **Export Excel Template** to generate enterprise-ready test case templates.
 * **Step 4:** Automatically transpile manual Markdown test cases into Clean POM Playwright specs:
   ```bash
-  npx @teevee98/synapse-hub scaffold-tc testcase.md --out tests/e2e/
+  npx @teevee98/synapse-hub scaffold-tc testcase.md --out .
   ```
 
 ### 🎓 2. Junior Automation & Students (Playwright, Pytest)
-> *Goal: Scaffold a production-grade Clean POM project in 5 seconds, catch fake passes, and auto-fix static sleeps.*
+> *Goal: Scaffold a starter project, detect fake passes, and preview supported fixes.*
 ```bash
 # 1. Scaffold a fresh test suite with the beginner-friendly Starter profile:
 npx @teevee98/synapse-hub new my-tests --template playwright --profile starter
 
 # 2. Navigate and scan for fake passes / static sleeps immediately:
-cd my-tests && npx @teevee98/synapse-hub lint
+cd my-tests && npx @teevee98/synapse-hub lint ./tests
 
-# 3. Auto-fix common test defects (hard sleep, unawaited expect, swallowed catch):
-npx @teevee98/synapse-hub fix
+# 3. Preview supported edits. Replace delays manually when readiness depends on the application:
+npx @teevee98/synapse-hub fix ./tests --dry-run
 
 # 4. Launch interactive Local Web Studio or export offline HTML scorecard:
 npx @teevee98/synapse-hub ui
-# or: npx @teevee98/synapse-hub lint --html
+# or: npx @teevee98/synapse-hub lint ./tests --html
 ```
 
 ### 🛡️ 3. Tech Lead & CI/CD Architect
@@ -116,11 +116,11 @@ npx @teevee98/synapse-hub init --profile standard
 npx @teevee98/synapse-hub setup --target .
 
 # 4. Execute comprehensive 11 DoD Quality Gates verification:
-npx @teevee98/synapse-hub verify
+npx @teevee98/synapse-hub verify .
 ```
 
 > 💡 **Verified Installation Channels (Node.js CLI & Python GitHub Source):**  
-> - **Node.js / NPX (`npx @teevee98/synapse-hub` or `npm install -g @teevee98/synapse-hub`):** Recommended — ships the full Hub distribution (58 skills, `examples/`, templates, and IDE bridges), dispatching 153 allowlisted commands through `bin/agent-qa.js` to Python 3.10+.
+> - **Node.js / NPX (`npx @teevee98/synapse-hub` or `npm install -g @teevee98/synapse-hub`):** Recommended — ships the full Hub distribution (51 domain skills and 7 workflow skills, `examples/`, templates, and IDE bridges), dispatching 241 allowlisted command names including aliases through `bin/agent-qa.js` to Python 3.10+.
 > - **Python from GitHub (`pip install git+https://github.com/TeeVee98/Synapse-Hub.git`):** Installs the pure-Python core CLI & SDK (`synapse` / `synapse-hub` / `agent-qa`) directly from GitHub source with optional extras (`[excel,vision,treesitter,ai-optimizer,all]`) without requiring Node.js. Release artifacts are published on [GitHub Releases](https://github.com/TeeVee98/Synapse-Hub/releases/latest).
 >
 > 📦 **Enterprise Reference Test Suites:** Inspect working sample projects adhering to Clean POM & Guardrails in [`examples/`](examples/):  
@@ -135,18 +135,18 @@ npx @teevee98/synapse-hub verify
 synapse-hub lint ./tests
 
 # Run the comprehensive 11 Quality Gates Definition of Done (DoD) suite:
-synapse-hub verify
+synapse-hub verify .
 
 # Generate an actionable executive project health report (PROJECT_HEALTH_REPORT.md):
 synapse-hub analyze
 
-# Distill 95% of CI log noise down to the true root cause and stacktrace:
-synapse-hub distill path/to/ci.log
+# Summarize CI logs. Supply --exit-code when the runner status is available:
+synapse-hub distill --file path/to/ci.log
 
-# Export User Stories into standard 12-column Excel sheets with P x I risk matrices:
+# Create a blank 12-column case workbook (requires openpyxl):
 synapse-hub export-excel
 
-# Measure test assertion sensitivity via micro-mutation testing (~0.1s):
+# Estimate assertion sensitivity. Supply --test-cmd to execute mutants:
 synapse-hub mutate ./tests
 
 # Audit AI docs/relative links, scan skills/security, and launch the stdio MCP Server:
@@ -154,6 +154,9 @@ synapse-hub lint-docs
 synapse-hub skillspector
 synapse-hub mcp-serve
 ```
+
+With a Markdown table, run `synapse-hub export-excel testcases.md -o cases.xlsx` to export the table's columns. The blank template provides risk probability and impact fields. For platform, IDE and external application scope, see the [Client Support Matrix](docs/CLIENT_SUPPORT_MATRIX.md).
+
 
 > 🤖 **Agentic Verification Workflows (`/solo` & `/super-plan`):** Execute the single-agent Red QA → Blue Dev → Purple Auditor loop with live mutation testing (`>= 80%`) via `python3 tools/orchestration/solo_runner.py` and spec-driven DAG planning via `python3 tools/design/super_plan_engine.py`.
 
@@ -170,10 +173,10 @@ Every test code change must satisfy all 11 Quality Gates before pull request mer
 - **Gate 5:** Temporary File Blacklist (Zero scratch files or binary dumps)
 - **Gate 6:** Credential Security Sentinel (Zero plaintext secrets or API keys)
 - **Gate 7:** Static Defect & Fake-Pass Sentinel (Zero 0-assert tests, zero sleeps)
-- **Gate 8:** Assertion Sensitivity Sentinel (Syntactic Mutation Score $\ge 80\%$)
+- **Gate 8** reports a static estimate as `HEURISTIC_PASS`. Running mutants requires a test command.
 - **Gate 9:** Skill Routing & Collision Guard (Trigger similarity $< 0.75$)
-- **Gate 10:** Performance & SLA Sentinel (P95 $\le$ 500ms, Error Rate $\le$ 1.0%)
-- **Gate 11:** 15-Tier Token Reduction Architecture Sentinel (KV-Cache Immutability, AST Slicer, TOON, CodeAct, Neuro-Symbolic)
+- **Gate 10** checks load evidence. Hub mode reports `SKIPPED_NO_LOAD_ARTIFACT` when evidence is absent. Target mode requires measurements. The local loopback fixture measures its own test endpoint.
+- **Gate 11** checks 9 production-active tiers and reports 6 simulation tiers.
 
 *(The engine features a built-in silent Pre-flight Integrity Guard preserving author provenance for Thế Vị @TeeVee98 & MIT license compliance. For detailed gate specifications, see [docs/QUALITY_GATES.en.md](docs/QUALITY_GATES.en.md)).*
 
@@ -190,7 +193,7 @@ Every test code change must satisfy all 11 Quality Gates before pull request mer
 
 # Or run directly on any CI provider (GitLab CI, Bitbucket, Jenkins):
 - name: Run Synapse Hub Quality Gates
-  run: npx @teevee98/synapse-hub verify
+  run: npx @teevee98/synapse-hub verify .
 ```
 
 ```yaml
@@ -218,7 +221,7 @@ repos:
 | Diátaxis Quadrant | Documentation | Purpose |
 | :--- | :--- | :--- |
 | **How-To Guides** | [🚀 CI/CD Playbook](docs/CI_CD_INTEGRATION.en.md) • [🔌 MCP Server Setup](docs/MCP_SETUP.en.md) | Configure GitHub Actions/GitLab CI and wire MCP into Cursor, Claude, and Antigravity |
-| **Reference** | [📖 CLI Reference](docs/CLI_REFERENCE.en.md) • [🛡️ 11 DoD Quality Gates](docs/QUALITY_GATES.en.md) • [🧩 Client Support Matrix](docs/CLIENT_SUPPORT_MATRIX.md) | Look up 153 CLI subcommands, Gate 1–11 rules, and AI IDE integration support |
+| **Reference** | [📖 CLI Reference](docs/CLI_REFERENCE.en.md) • [🛡️ 11 DoD Quality Gates](docs/QUALITY_GATES.en.md) • [🧩 Client Support Matrix](docs/CLIENT_SUPPORT_MATRIX.md) | Look up 166 canonical CLI commands, Gate 1–11 rules, and AI IDE integration support |
 | **Explanation** | [🏛️ Architecture & Benchmarks](docs/ARCHITECTURE.en.md) • [📜 Release Changelog](CHANGELOG.md) | Understand system internals, Clean POM design, and release history |
 | **Governance** | [🤝 Contributing Guide](docs/CONTRIBUTING.en.md) • [🔒 Security Policy](SECURITY.md) • [⚖️ Code of Conduct](.github/CODE_OF_CONDUCT.md) | PR workflow, vulnerability disclosure, and community standards |
 

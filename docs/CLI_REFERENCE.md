@@ -16,7 +16,7 @@ synapse-hub <lệnh> [tùy_chọn]
 agent-qa <lệnh> [tùy_chọn]
 ```
 
-### Danh Mục Lệnh Cốt Lõi (153 Lệnh Đã Đăng Ký via `synapse-hub --help --all`)
+### Danh Mục Lệnh Cốt Lõi (166 Lệnh Chính, 241 Tên Tính Cả Bí Danh via `synapse-hub --help --all`)
 
 #### A. Cốt Lõi Kiểm Định & 11 Cổng DoD
 | Lệnh | Nhóm Chức Năng | Mô Tả Thực Tế | Ví Dụ |
@@ -49,8 +49,8 @@ agent-qa <lệnh> [tùy_chọn]
 | `heal` | Bộ Nhớ Tra Cứu | Tra cứu cách sửa lỗi đã được kiểm chứng (0 tốn token AI) | `synapse-hub heal query "StaleElement"` |
 | `auto-heal` | Tự Động Sửa Test | Tự động đọc file JUnit XML lỗi và cập nhật lại locator bị hỏng | `synapse-hub auto-heal` |
 | `heal-pr` | Mở PR Sửa Lỗi | Tự tạo nhánh Git và mở Pull Request kèm bản vá sửa test | `synapse-hub heal-pr --branch heal/fix-login` |
-| `distill` | Nén Log CI | Lọc sạch 95% log thừa, chỉ giữ lại đúng stacktrace nguyên nhân gốc | `synapse-hub distill build.log` |
-| `pinpoint-failure` | Khám Nghiệm Lỗi | Phân tích file JUnit XML, chỉ ra ngay dòng code gây fail trong 0.1s | `synapse-hub pinpoint-failure report.xml` |
+| `distill` | Nén Log CI | Rút gọn log và giữ dấu hiệu lỗi được phát hiện | `synapse-hub distill --file build.log` |
+| `pinpoint-failure` | Khám Nghiệm Lỗi | Phân tích file JUnit XML, chỉ ra dòng lỗi khi báo cáo có thông tin vị trí | `synapse-hub pinpoint-failure report.xml` |
 | `flaky` | Cách Ly Test Chập Chờn | Nhận diện test chạy chập chờn (flaky) và đưa vào vùng cách ly | `synapse-hub flaky --detect` |
 | `lookup-tc` | Tra Cứu Test Case | Tìm nhanh test case theo ID, tag, độ ưu tiên hoặc tên luồng | `synapse-hub lookup-tc TC-101` |
 | `lookup-xpath` | Bộ Nhớ Locator | Tìm locator hoặc XPath ổn định đã được cache trong bộ nhớ | `synapse-hub lookup-xpath "Submit"` |
@@ -77,7 +77,7 @@ agent-qa <lệnh> [tùy_chọn]
 | Lệnh | Nhóm Chức Năng | Mô Tả Thực Tế | Ví Dụ |
 | :--- | :--- | :--- | :--- |
 | `generate-tc` | Biên Dịch User Story | Chuyển đổi User Story ngôn ngữ tự nhiên thành test case Clean POM | `synapse-hub generate-tc story.md` |
-| `export-excel` | Xuất Báo Cáo Excel | Xuất các test case Markdown thành file Excel 12 cột tiêu chuẩn | `synapse-hub export-excel` |
+| `export-excel` | Xuất Excel | Tạo mẫu trống 12 cột hoặc xuất bảng Markdown. Cần `openpyxl`. | `synapse-hub export-excel` |
 | `gherkin` | Biên Dịch BDD | Biên dịch file Gherkin .feature thành kịch bản test thực thi | `synapse-hub gherkin specs/checkout.feature` |
 | `transpile` | Chuyển Đổi Framework | Chuyển đổi mã test qua lại giữa Playwright, Pytest, Katalon | `synapse-hub transpile tests/spec.ts --to pytest` |
 | `omni-scan` | Nhận Diện Framework | Tự động quét repo để nhận diện framework test đang sử dụng | `synapse-hub omni-scan` |
