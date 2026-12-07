@@ -436,45 +436,9 @@ def rewrite_python_for_standalone(
 
     # 5. Localize Vietnamese & Synapse-only CLI hints to clean English + graceful openpyxl guard
     if script_name == "template_excel_exporter.py":
-        old_usage = (
-            '    if not args.input_file or not args.input_file.strip():\n'
-            '        print("\\n❌ Lỗi: Bạn chưa cung cấp đường dẫn file Markdown test cases.")\n'
-            '        print("\\n💡 Hướng Dẫn Sử Dụng (Friendly Fix Hints):")\n'
-            '        print("   👉 Cú pháp cơ bản:")\n'
-            '        print("      agent-qa export-excel <duong_dan_file.md> [-o output.xlsx]")\n'
-            '        print("      python tools/template_excel_exporter.py <duong_dan_file.md> [tùy_chọn]")\n'
-            '        print("\\n   👉 Ví dụ thực tế:")\n'
-            '        print("      agent-qa export-excel docs/TEST_CASES.md -o reports/test_cases.xlsx")\n'
-            '        print("      agent-qa export-excel docs/TEST_CASES.md -t templates/template.xlsx --sheet-name \\"DangNhap\\"")\n'
-            '        print("\\n   👉 Khởi tạo file cấu hình .synapse.json cho dự án:")\n'
-            '        print("      agent-qa init-config\\n")\n'
-            '        sys.exit(1)\n'
-            '\n'
-            '    if not os.path.exists(args.input_file):\n'
-            '        print(f"\\n❌ Lỗi: Không tìm thấy file Markdown: \'{args.input_file}\'")\n'
-            '        print("💡 Hãy kiểm tra lại đường dẫn file hoặc tạo file Markdown test cases trước khi xuất Excel.")\n'
-            '        print("   Ví dụ: agent-qa export-excel docs/TEST_CASES.md -o output.xlsx\\n")\n'
-            '        sys.exit(1)'
-        )
-        new_usage = (
-            '    if not OPENPYXL_AVAILABLE:\n'
-            '        print("Error: Missing optional dependency \'openpyxl\'. Install it with: pip install -r requirements.txt", file=sys.stderr)\n'
-            '        sys.exit(1)\n'
-            '\n'
-            '    if not args.input_file or not args.input_file.strip():\n'
-            '        print("Error: Missing input Markdown test case file path.", file=sys.stderr)\n'
-            '        print("Usage: python scripts/template_excel_exporter.py <test_cases.md> -o output.xlsx")\n'
-            '        print("       python scripts/template_excel_exporter.py <test_cases.md> -t template.xlsx --sheet-name \\"Login\\"")\n'
-            '        sys.exit(1)\n'
-            '\n'
-            '    if not os.path.exists(args.input_file):\n'
-            '        print(f"Error: Markdown input file not found: \'{args.input_file}\'", file=sys.stderr)\n'
-            '        print("Example: python scripts/template_excel_exporter.py docs/TEST_CASES.md -o output.xlsx")\n'
-            '        sys.exit(1)'
-        )
-        if old_usage in text:
-            text = text.replace(old_usage, new_usage)
-            localized_cli = True
+        text = text.replace("from tools.contrib.md_to_xlsx import", "from md_to_xlsx import")
+        text = text.replace("pip install openpyxl", "pip install -r requirements.txt")
+        localized_cli = True
 
     if script_name == "md_to_xlsx.py":
         old_md_usage = (

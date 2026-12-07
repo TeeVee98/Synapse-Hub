@@ -806,6 +806,10 @@ def main():
 
     args = parser.parse_args()
 
+    if not OPENPYXL_AVAILABLE:
+        print("Excel export requires openpyxl. Install it with: pip install openpyxl", file=sys.stderr)
+        return 1
+
     # Auto-load from .synapse.json if available
     cfg = find_project_config()
     template_path = args.template
