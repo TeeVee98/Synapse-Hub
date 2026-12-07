@@ -159,3 +159,52 @@ class TestTestCaseTranspiler(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_positive_payment_outcome_contract():
+    data = {"title": "42 Payment", "steps": ['Click "Pay"', 'Click "Pay"'],
+            "expectations": ["Payment receipt is visible", "Payment receipt is visible"]}
+    page, filename, spec, _ = transpile_to_playwright_ts(data)
+    assert f"../pages/{filename[:-3]}" in spec
+    assert 'getByText("Payment receipt", { exact: true })' in page
+    assert 'name: "Pay"' in page
+    assert len(set(__import__("re").findall(r"async (\w+)\(", page))) == page.count("async ")
+    assert not filename[0].isdigit()
+
+
+def test_negative_unsupported_action_and_empty_expectations():
+    for steps, expectations in [(["Flip switch"], ["Ready"]), (['Click "Pay"'], []), ([], [])]:
+        with unittest.TestCase().assertRaises(ValueError):
+            transpile_to_playwright_ts({"steps": steps, "expectations": expectations})
+
+
+def test_cli_boundary_existing_spec_and_base(tmp_path):
+    from pathlib import Path
+    source = tmp_path / "flow.md"
+    source.write_text('# Payment\n## Steps\n1. Click "Pay"\n## Expected\n- Receipt is visible\n')
+    pages = tmp_path / "pages"
+    pages.mkdir()
+    base = pages / "BasePage.ts"
+    base.write_text("export class BasePage {}")
+    out = transpile_file(source, tmp_path)
+    assert "extends BasePage" in Path(out["page_path"]).read_text()
+    assert base.read_text() == "export class BasePage {}"
+    Path(out["spec_path"]).write_text("existing spec")
+    with unittest.TestCase().assertRaises(FileExistsError):
+        transpile_file(source, tmp_path)
+    assert Path(out["spec_path"]).read_text() == "existing spec"
+
+
+def test_generated_signatures_and_imports_for_standalone_pages():
+    data = {"title": "7 Day", "steps": ['Fill "x" in email'],
+            "expectations": ["Receipt is visible"] * 3}
+    page, name, spec, _ = transpile_to_playwright_ts(data)
+    assert name == "Workflow7DayPage.ts"
+    assert "from './BasePage'" not in page
+    assert "async enterEmail(value: string)" in page
+    assert "async verifyReceipt3()" in page
+    assert "verifyReceipt3();" in spec
+    data["title"] = "Payment Page"
+    assert transpile_to_playwright_ts(data)[1] == "PaymentPage.ts"
+    data["title"] = "Base Page"
+    assert transpile_to_playwright_ts(data)[1] == "BasePagePage.ts"
