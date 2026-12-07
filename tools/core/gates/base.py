@@ -15,6 +15,7 @@ import glob
 import json
 import logging
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -375,55 +376,27 @@ def detect_repo_mode(repo_root):
     if has_hub_tools and has_skills_manifest:
         return "HUB"
 
-    if os.path.exists(os.path.join(repo_root, "skills_manifest.json")) and not os.path.isdir(os.path.join(repo_root, "tests")):
-        return "TARGET"
-
-    if os.path.isdir(os.path.join(repo_root, ".agents", "skills")) and not has_hub_tools:
-        # Client project that installed skills locally via npx setup
-        return "TARGET"
-
-    if has_hub_tools:
-        return "HUB"
-
     return "TARGET"
 
 
 def resolve_target_repo(cli_target=None, cli_repo=None):
-    """
-    Resolves the target repository path with the following precedence:
-    1. Explicit CLI argument (--repo / --path or positional target).
-    2. Environment variable TARGET_PROJECT_DIR.
-    3. Current Working Directory (if different from Hub and contains project markers).
-    4. Default fallback: QA Hub root (parent of tools/).
-    """
-    hub_root = REPO_ROOT
-
-    # 1. Explicit CLI flag or positional target
-    chosen = cli_repo or cli_target
+    """Choose the explicit directory, configured directory or nearest project to cwd."""
+    chosen = cli_repo or cli_target or os.environ.get("TARGET_PROJECT_DIR")
     if chosen:
-        resolved = os.path.abspath(chosen)
-        if not os.path.exists(resolved):
-            raise FileNotFoundError(f"Specified target repository path does not exist: {resolved}")
-        return resolved
+        directory = Path(chosen).absolute()
+        if not directory.is_dir():
+            raise FileNotFoundError(f"Target repository is not an existing directory: {directory}")
+        return str(directory)
 
-    # 2. Environment variable
-    env_dir = os.environ.get("TARGET_PROJECT_DIR")
-    if env_dir and os.path.exists(env_dir):
-        return os.path.abspath(env_dir)
-
-    # 3. Current Working Directory detection
-    cwd = os.path.abspath(os.getcwd())
-    if cwd.lower() != hub_root.lower():
-        project_markers = [
-            "Scripts", "Keywords", "Test Cases", "Test Suites",
-            "playwright.config.ts", "playwright.config.js",
-            ".project", "pom.xml", "build.gradle", "package.json", "tests"
-        ]
-        if any(os.path.exists(os.path.join(cwd, marker)) for marker in project_markers):
-            return cwd
-
-    # 4. Default fallback to QA Hub root
-    return hub_root
+    cwd = Path.cwd()
+    markers = (".git", "synapse.config.json", ".synapse.json", "package.json",
+               ".project", "pom.xml", "build.gradle", "pyproject.toml", "Scripts",
+               "Keywords", "Test Cases", "Test Suites", "playwright.config.ts",
+               "playwright.config.js", "tests")
+    for directory in (cwd, *cwd.parents):
+        if any((directory / marker).exists() for marker in markers):
+            return str(directory)
+    return str(cwd)
 
 
 def verify_engine_preflight(repo_root, mode="AUTO", silent=True):

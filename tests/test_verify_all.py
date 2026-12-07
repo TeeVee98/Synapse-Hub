@@ -501,3 +501,58 @@ class TestVerifyAllGates(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_positive_client_discovery_and_cli_negative_link(tmp_path, monkeypatch):
+    from pathlib import Path
+    import pytest
+    root = tmp_path / "client"
+    nested = root / "docs" / "nested"
+    nested.mkdir(parents=True)
+    monkeypatch.delenv("TARGET_PROJECT_DIR", raising=False)
+    monkeypatch.chdir(nested)
+    assert verify_all.resolve_target_repo() == str(nested)
+    for marker in (".git", ".synapse.json", "synapse.config.json"):
+        path = root / marker
+        path.write_text("{}")
+        assert verify_all.resolve_target_repo() == str(root)
+        path.unlink()
+    (root / ".git").mkdir()
+    (root / "README.md").write_text("[Receipt](missing.md)")
+    cmd = [sys.executable, str(Path(REPO_ROOT) / "tools/lint/lint_ai_docs.py")]
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    assert result.returncode == 1 and "missing.md" in result.stdout
+    assert str(root) in result.stdout
+    (root / "missing.md").write_text("Receipt")
+    assert subprocess.run(cmd, capture_output=True).returncode == 0
+    monkeypatch.setenv("TARGET_PROJECT_DIR", str(tmp_path))
+    assert verify_all.resolve_target_repo() == str(tmp_path)
+    assert verify_all.resolve_target_repo(cli_repo=root) == str(root)
+    with pytest.raises((NotADirectoryError, FileNotFoundError)):
+        verify_all.resolve_target_repo(cli_repo=root / "README.md")
+    monkeypatch.setenv("TARGET_PROJECT_DIR", str(tmp_path / "absent"))
+    with pytest.raises(FileNotFoundError):
+        verify_all.resolve_target_repo()
+
+
+def test_boundary_partial_hub_identity_is_client(tmp_path):
+    root = tmp_path / "tools" / "core"
+    root.mkdir(parents=True)
+    (root / "verify_all.py").touch()
+    assert verify_all.detect_repo_mode(str(tmp_path)) == "TARGET"
+
+
+def test_lint_docs_cli_invalid_directory_reports_error(tmp_path, monkeypatch, capsys):
+    import pytest
+    from tools.lint import lint_ai_docs
+    absent = str(tmp_path / "absent")
+    cmd = [sys.executable, os.path.join(REPO_ROOT, "tools/lint/lint_ai_docs.py"), "--repo", absent]
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "not an existing directory" in result.stderr and absent in result.stderr
+    assert "Traceback" not in result.stderr
+    monkeypatch.setattr(sys, "argv", cmd[1:])
+    with pytest.raises(SystemExit) as stopped:
+        lint_ai_docs.main()
+    assert stopped.value.code == result.returncode
+    assert absent in capsys.readouterr().err

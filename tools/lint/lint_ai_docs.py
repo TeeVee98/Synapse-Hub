@@ -702,13 +702,13 @@ def main():
     parser.add_argument("--repo", default=None, help="Path to repository root to lint")
     args = parser.parse_args()
 
-    target_path = args.repo or args.target
-    if target_path:
-        repo_root = os.path.abspath(target_path)
-    else:
-        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+    from tools.core.gates.base import resolve_target_repo
+    try:
+        repo_root = resolve_target_repo(args.target, args.repo)
+    except FileNotFoundError as exc:
+        parser.exit(1, f"{exc}\n")
 
-    print(f"[AI-DOCS-LINT] Running Documentation & Artifact Linter on: {os.path.basename(repo_root)}")
+    print(f"[AI-DOCS-LINT] Running Documentation & Artifact Linter on: {repo_root}")
     errors, warnings = lint_docs(repo_root)
 
     if warnings:
