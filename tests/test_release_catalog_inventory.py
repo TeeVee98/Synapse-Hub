@@ -68,3 +68,12 @@ def test_negative_index_and_manifest_counts_report_each_mismatch(tmp_path):
         "skills_index.json declared 0 skills (expected 51)",
         "skills_manifest.json declared 0 skills (expected 51)",
     }
+
+
+def test_quickstarts_use_distill_file_flag():
+    root = Path(__file__).resolve().parents[1]
+    for name, log in [("README.md", "path/to/ci.log"), ("README.en.md", "path/to/ci.log"),
+                      ("docs/CLI_REFERENCE.md", "build.log")]:
+        body = (root / name).read_text(encoding="utf-8")
+        assert f"synapse-hub distill --file {log}" in body, name
+        assert f"synapse-hub distill {log}" not in body, name
