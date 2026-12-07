@@ -142,7 +142,7 @@ python tools/core/cache_resolver.py record-failed --error "StaleElement" --patch
 
 ### 2.4. Cô Đọng Log Lọc Rác CI
 ```bash
-python tools/core/distill_log.py execution.log
+python tools/core/distill_log.py --file execution.log
 ```
 
 ### 2.5. Thu Hoạch Nợ Kỹ Thuật (Technical Debt)

@@ -200,7 +200,7 @@ Every test code change must satisfy all 11 Quality Gates before pull request mer
 # Pre-commit hook (.pre-commit-config.yaml):
 repos:
   - repo: https://github.com/TeeVee98/Synapse-Hub
-    rev: v5.2.2
+    rev: <tag-or-commit-containing-these-hooks>
     hooks:
       - id: synapse-lint
       - id: synapse-verify

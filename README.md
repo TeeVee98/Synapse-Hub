@@ -95,7 +95,7 @@ npx @teevee98/synapse-hub new my-tests --template playwright --profile starter
 # 2. Di chuyển vào thư mục và quét lỗi test pass ảo / sleep cứng ngay lập tức:
 cd my-tests && npx @teevee98/synapse-hub lint ./tests
 
-# 3. Tự động sửa nhanh các lỗi kiểm thử phổ biến (sleep cứng, unawaited expect, empty catch):
+# 3. Xem trước các chỉnh sửa được hỗ trợ. Thay sleep thủ công khi điều kiện chờ phụ thuộc ứng dụng:
 npx @teevee98/synapse-hub fix ./tests --dry-run
 
 # 4. Mở bảng điều khiển Web Studio tương tác trực quan hoặc xuất báo cáo HTML:
@@ -200,7 +200,7 @@ Mọi thay đổi mã nguồn kiểm thử đều được kiểm chứng qua 11
 # Pre-commit hook (.pre-commit-config.yaml):
 repos:
   - repo: https://github.com/TeeVee98/Synapse-Hub
-    rev: v5.2.2
+    rev: <tag-or-commit-containing-these-hooks>
     hooks:
       - id: synapse-lint
       - id: synapse-verify
