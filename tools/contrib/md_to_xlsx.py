@@ -111,7 +111,7 @@ def parse_markdown_tables(content: str) -> List[Tuple[List[str], List[List[str]]
     return tables
 
 
-def create_styled_excel(tables: List[Tuple[List[str], List[List[str]]]], output_path: str, sheet_title: str = "Test Cases", sheet_name: str = None) -> int:
+def create_styled_excel(tables: List[Tuple[List[str], List[List[str]]]], output_path: str, sheet_title: str = "Test Cases", sheet_name: str = None, *, exclusive: bool = False) -> int:
     """Builds and styles the Excel workbook using openpyxl."""
     if not OPENPYXL_AVAILABLE:
         raise RuntimeError("openpyxl is not installed. Run: pip install openpyxl")
@@ -158,7 +158,8 @@ def create_styled_excel(tables: List[Tuple[List[str], List[List[str]]]], output_
     primary_headers = tables[0][0]
     all_rows = []
     for h, rows in tables:
-        # If headers match, stack rows; otherwise keep all
+        if h != primary_headers:
+            raise ValueError("Tables with different column headers require separate workbooks")
         all_rows.extend(rows)
 
     # 1. Write Header
@@ -286,7 +287,16 @@ def create_styled_excel(tables: List[Tuple[List[str], List[List[str]]]], output_
 
     # Ensure parent dir exists
     os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-    wb.save(output_path)
+    if exclusive:
+        target = open(output_path, "xb")
+        try:
+            with target:
+                wb.save(target)
+        except Exception:
+            os.unlink(output_path)
+            raise
+    else:
+        wb.save(output_path)
     return total_rows
 
 

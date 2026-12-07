@@ -273,3 +273,92 @@ Tiền điều kiện: Đăng nhập thành công với admin.
 if __name__ == "__main__":
     unittest.main()
 
+
+
+def test_positive_cli_template_and_existing_file_boundary(tmp_path, monkeypatch, capsys):
+    import json
+    from pathlib import Path
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["export-excel", "--json"])
+    assert tee.main() == 0
+    output = json.loads(capsys.readouterr().out)
+    path = Path(output["output_path"])
+    sheet = openpyxl.load_workbook(path).active
+    assert path.parent == tmp_path and sheet.max_row == 1 and sheet.max_column == 12
+    assert {"Risk Probability", "Risk Impact"} <= {c.value for c in sheet[1]}
+    saved = path.read_bytes()
+    assert tee.main() == 1 and path.read_bytes() == saved
+
+
+def test_negative_cli_markdown_and_actual_dimensions(tmp_path, monkeypatch, capsys):
+    import json
+    monkeypatch.chdir(tmp_path)
+    md = tmp_path / "case input.md"
+    dest = tmp_path / "case output.xlsx"
+    monkeypatch.setattr(sys, "argv", ["export-excel", str(md), "-o", str(dest), "--json"])
+    for content in ["As a user I want a receipt", "| A | B |\n|---|---|\n"]:
+        md.write_text(content, encoding="utf-8")
+        assert tee.main() == 1 and not dest.exists()
+    md.write_text("| Case | Outcome |\n|---|---|\n| Pay | Receipt |\n", encoding="utf-8")
+    capsys.readouterr()
+    assert tee.main() == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["columns"] == 2 and report["case_count"] == 1
+    assert list(openpyxl.load_workbook(dest).active.values) == [("Case", "Outcome"), ("Pay", "Receipt")]
+
+def test_cli_error_paths_keep_output_unchanged(tmp_path, monkeypatch, capsys):
+    from tools.contrib import md_to_xlsx
+    monkeypatch.chdir(tmp_path)
+    output = tmp_path / "target.xlsx"
+    source = tmp_path / "input.md"
+    monkeypatch.setattr(sys, "argv", ["export-excel", str(source), "-o", str(output)])
+    assert tee.main() == 1 and not output.exists()
+    monkeypatch.setattr(sys, "argv", ["export-excel", "--template", "missing.xlsx"])
+    assert tee.main() == 1 and "missing.xlsx" in capsys.readouterr().err
+    template = tmp_path / "template.xlsx"
+    openpyxl.Workbook().save(template)
+    monkeypatch.setattr(sys, "argv", ["export-excel", "--template", str(template)])
+    assert tee.main() == 1 and "Markdown" in capsys.readouterr().err
+    monkeypatch.setattr(sys, "argv", ["export-excel", "-o", str(output)])
+    monkeypatch.setattr(md_to_xlsx, "OPENPYXL_AVAILABLE", False)
+    assert tee.main() == 1 and not output.exists()
+    assert "openpyxl" in capsys.readouterr().err
+
+
+def test_conflicting_tables_require_distinct_column_mappings(tmp_path):
+    import pytest
+    from tools.contrib.md_to_xlsx import create_styled_excel
+    path = tmp_path / "mixed.xlsx"
+    with pytest.raises(ValueError, match="column"):
+        create_styled_excel([(["Case"], [["Pay"]]), (["Amount"], [["20"]])], path)
+    assert not path.exists()
+
+
+def test_workbook_save_failure_removes_partial_new_file(tmp_path, monkeypatch):
+    import pytest
+    from tools.contrib.md_to_xlsx import create_styled_excel
+
+    def fail_save(_workbook, output):
+        output.write(b"partial workbook")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(openpyxl.Workbook, "save", fail_save)
+    dest = tmp_path / "failed.xlsx"
+    with pytest.raises(OSError, match="disk full"):
+        create_styled_excel([(["A"], [])], dest, exclusive=True)
+    assert not dest.exists()
+
+
+def test_markdown_export_preserves_named_sheet_and_explicit_overwrite(tmp_path, monkeypatch, capsys):
+    from tools.contrib.md_to_xlsx import create_styled_excel
+
+    dest = tmp_path / "existing.xlsx"
+    dest.write_bytes(b"old content")
+    assert create_styled_excel([(["Case"], [["Payment"]])], dest) == 1
+    assert openpyxl.load_workbook(dest).active["A2"].value == "Payment"
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["export-excel", "--sheet-name", "Payments"])
+    assert tee.main() == 0
+    assert "12 columns" in capsys.readouterr().out
+    assert openpyxl.load_workbook(tmp_path / "test_cases_exported.xlsx").active.title == "Payments"

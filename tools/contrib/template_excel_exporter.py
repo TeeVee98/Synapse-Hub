@@ -13,7 +13,7 @@ merged headers, summary dashboards, fonts, borders, and column widths.
 Design Philosophy (Hub & Spoke):
   - Hub remains 100% generic, zero hardcoding of any specific client/project.
   - Client projects specify their template via `--template` or `.synapse.json`.
-  - If no template is provided, falls back cleanly to the Hub standard 12-column layout.
+  - If no template is provided, exports the Markdown table with its original columns.
 """
 import os
 import sys
@@ -849,47 +849,36 @@ def main():
             print(json.dumps(result, indent=2, ensure_ascii=False))
         return 0 if (result.get("comparison") or {}).get("passed", True) else 1
 
-    if not args.input_file or not args.input_file.strip():
-        print("\n❌ Lỗi: Bạn chưa cung cấp đường dẫn file Markdown test cases.")
-        print("\n💡 Hướng Dẫn Sử Dụng (Friendly Fix Hints):")
-        print("   👉 Cú pháp cơ bản:")
-        print("      agent-qa export-excel <duong_dan_file.md> [-o output.xlsx]")
-        print("      python tools/template_excel_exporter.py <duong_dan_file.md> [tùy_chọn]")
-        print("\n   👉 Ví dụ thực tế:")
-        print("      agent-qa export-excel docs/TEST_CASES.md -o reports/test_cases.xlsx")
-        print("      agent-qa export-excel docs/TEST_CASES.md -t templates/template.xlsx --sheet-name \"DangNhap\"")
-        print("\n   👉 Khởi tạo file cấu hình .synapse.json cho dự án:")
-        print("      agent-qa init-config\n")
-        sys.exit(1)
+    from tools.contrib.md_to_xlsx import create_styled_excel, parse_markdown_tables
 
-    if not os.path.exists(args.input_file):
-        print(f"\n❌ Lỗi: Không tìm thấy file Markdown: '{args.input_file}'")
-        print("💡 Hãy kiểm tra lại đường dẫn file hoặc tạo file Markdown test cases trước khi xuất Excel.")
-        print("   Ví dụ: agent-qa export-excel docs/TEST_CASES.md -o output.xlsx\n")
-        sys.exit(1)
-
-    with open(args.input_file, "r", encoding="utf-8") as f:
-        content = f.read()
+    if template_path and not os.path.isfile(template_path):
+        print(f"Template workbook does not exist: {template_path}", file=sys.stderr)
+        return 1
+    try:
+        if args.input_file is None:
+            if args.template:
+                raise ValueError("Provide Markdown input when cloning a corporate template")
+            headers = ["Case ID", "Title", "Requirement", "Preconditions", "Steps", "Test Data",
+                       "Expected Result", "Risk Probability", "Risk Impact", "Priority", "Status", "Owner"]
+            tables = [(headers, [])]
+        else:
+            content = Path(args.input_file).read_text(encoding="utf-8")
+            tables = None if template_path else parse_markdown_tables(content)
+            if tables == []:
+                raise ValueError("A Markdown table with headers and at least one case is required")
+        if tables is not None:
+            total = create_styled_excel(tables, output_path, sheet_name=args.sheet_name or "Test Cases", exclusive=True)
+            result = {"output_path": os.path.abspath(output_path), "columns": len(tables[0][0]), "case_count": total}
+            if args.json:
+                print(json.dumps(result))
+            else:
+                print(f"Saved {total} cases and {result['columns']} columns to {result['output_path']}")
+            return 0
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"Excel export failed: {exc}", file=sys.stderr)
+        return 1
 
     rows = parse_testcases_from_markdown(content)
-    if not template_path or not os.path.isfile(template_path):
-        if template_path:
-            print(f"Notice: Template file '{template_path}' not found or is not a valid file. Falling back to Hub default 12-column exporter.")
-        else:
-            print("Notice: No template file specified. Falling back to Hub default 12-column exporter.")
-        import importlib.util
-        md_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "md_to_xlsx.py")
-        md_spec = importlib.util.spec_from_file_location("md_to_xlsx", md_path)
-        md_to_xlsx = importlib.util.module_from_spec(md_spec)
-        md_spec.loader.exec_module(md_to_xlsx)
-        try:
-            total = md_to_xlsx.convert_markdown_to_xlsx(args.input_file, output_path, sheet_name=args.sheet_name or "Test Cases")
-            print(f"Successfully exported {total} test case(s) to '{output_path}' (Default Hub 12-Column Layout)")
-            return 0
-        except Exception as e:
-            print(f"Error: Failed to export test cases: {e}", file=sys.stderr)
-            return 1
-
     out = clone_and_export_template(
         rows=rows,
         output_path=output_path,
