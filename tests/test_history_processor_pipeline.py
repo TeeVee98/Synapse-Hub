@@ -70,7 +70,7 @@ def test_negative_review_rejects_invalid_syntax_pom_scope_and_bom(tmp_path):
     aci = SweQaAci(repo_root=str(tmp_path))
     receipt = aci.review_on_submit({
         "bad.py": "def incomplete(:\n",
-        "tests/test_ui.py": "selector = " + repr("x" + "path=" + "/" * 2 + "button"),
+        "tests/test_ui.py": "page.locator(" + repr("x" + "path=" + "/" * 2 + "button") + ")",
         "../out.py": "x = 1",
         "bom.py": "\ufeffx = 1",
         "bad.json": '{"foo":',

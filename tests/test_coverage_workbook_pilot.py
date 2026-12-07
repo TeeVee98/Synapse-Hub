@@ -19,6 +19,12 @@ import openpyxl
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def authorize_document_fixtures(tmp_path, monkeypatch):
+    """Treat each test's documents as an isolated client workspace."""
+    monkeypatch.setenv("SYNAPSE_PROJECT_ROOT", str(tmp_path))
+
+
 def _make_docx(path: Path, paragraphs: list[str]) -> Path:
     body = "".join(f"<w:p><w:r><w:t>{txt}</w:t></w:r></w:p>" for txt in paragraphs)
     xml = (

@@ -15,6 +15,12 @@ import zipfile
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def authorize_document_fixtures(tmp_path, monkeypatch):
+    """Treat each test's documents as an isolated client workspace."""
+    monkeypatch.setenv("SYNAPSE_PROJECT_ROOT", str(tmp_path))
+
+
 def _make_docx(path: Path, paragraphs: list[str], table_rows: list[list[str]] | None = None) -> Path:
     """Creates a minimal valid .docx archive with paragraphs and optional table rows."""
     p_xml = "".join(
