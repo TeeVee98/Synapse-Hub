@@ -146,6 +146,30 @@ python3 tools/contrib/generate_tc_from_story.py --story docs/story.md --json
 3. **Encoding:** 100% UTF-8 No BOM across all generated Page Classes and scripts.
 4. **Smart Waits:** 0 static sleeps (`Thread.sleep`, `time.sleep`, `waitForTimeout`).
 
+### Verify a generated payment outcome
+
+Generate a Page Class and test from this Markdown. Run Playwright with a project
+config that points `baseURL` at the local payment fixture.
+
+<!-- classification: illustrative -->
+```markdown
+# Payment receipt
+
+## Steps
+
+1. Click "Pay"
+
+## Expected
+
+- Payment receipt is visible
+```
+
+Use Playwright discovery to check the spec's import from `../pages/`. Run the
+spec against a page that renders **Payment receipt** after the click. Repeat
+against a page that renders **Payment denied** and verify that the receipt
+assertion fails. The Page Class owns the locator for the named outcome.
+
+
 ---
 
 ## 5. Handoff Protocol

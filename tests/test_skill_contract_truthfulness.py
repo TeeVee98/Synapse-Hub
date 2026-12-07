@@ -623,3 +623,16 @@ def test_truthfulness_adr_0036_exists_and_structured() -> None:
     text = ADR_0036.read_text(encoding="utf-8")
     for heading in ("## Context", "## Decision", "## Consequences"):
         assert heading in text, f"ADR-0036 missing section: {heading}"
+
+
+def test_clean_pom_skill_payment_pair_matches_generated_contract():
+    from tools.design.testcase_transpiler import parse_markdown_testcase, transpile_to_playwright_ts
+
+    path = REPO_ROOT / "skills/01-web-automation/clean-pom-crafter/SKILL.md"
+    skill = path.read_text(encoding="utf-8")
+    fixture = re.search(r"```markdown\n(# Payment receipt.*?)```", skill, re.S)
+    assert fixture is not None
+    page, filename, spec, _ = transpile_to_playwright_ts(parse_markdown_testcase(fixture[1]))
+    assert f"../pages/{filename[:-3]}" in spec
+    assert 'getByText("Payment receipt", { exact: true })' in page
+    assert "Payment denied" in skill and "fails" in skill
