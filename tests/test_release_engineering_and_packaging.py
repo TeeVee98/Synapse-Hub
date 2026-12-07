@@ -468,6 +468,21 @@ class TestCheckVersionSyncMovedEntrypoints(unittest.TestCase):
             self.assertFalse(synced)
             self.assertEqual(versions.get("tools/core/cli.py"), "0.0.1")
 
+    def test_checks_documented_action_pin_without_hook_release_tag(self):
+        from tools.core.check_version_sync import extract_versions
+
+        for name, heading in (("README.md", "Phiên bản"), ("README.en.md", "Version")):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as workspace:
+                (Path(workspace) / name).write_text(
+                    f"> **{heading}:** `v5.2.2`\n"
+                    "  uses: TeeVee98/Synapse-Hub@v5.0.0\n"
+                    "    rev: <tag-or-commit-containing-these-hooks>\n",
+                    encoding="utf-8",
+                )
+                versions = extract_versions(workspace)
+                self.assertEqual(versions[name], "5.2.2")
+                self.assertEqual(versions[f"{name} (GitHub Action pin)"], "5.0.0")
+
     def test_m3_check_version_sync_boundary_missing_and_empty(self):
         """Boundary: Empty repo returns False without crash; legacy paths remain supported."""
         import tools.core.check_version_sync as cvs

@@ -317,33 +317,25 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
                     versions["docs/ARCHITECTURE.en.md"] = m.group(1)
             break
 
-    # 11. README.md
-    readme_path = os.path.join(repo_root, "README.md")
-    if os.path.exists(readme_path):
-        with open(readme_path, "r", encoding="utf-8") as f:
-            content = f.read()
-            m_badge = re.search(r'Phiên bản(?: Hub)?:\*\*\s*`v([0-9]+\.[0-9]+\.[0-9]+)', content)
-            m_rev = re.search(r'rev:\s*v([0-9]+\.[0-9]+\.[0-9]+)', content)
-            if m_badge:
-                versions["README.md"] = m_badge.group(1)
-            elif m_rev:
-                versions["README.md"] = m_rev.group(1)
-            if m_badge and m_rev:
-                versions["README.md (rev)"] = m_rev.group(1)
-
-    # 12. README.en.md
-    readme_en_path = os.path.join(repo_root, "README.en.md")
-    if os.path.exists(readme_en_path):
-        with open(readme_en_path, "r", encoding="utf-8") as f:
-            content = f.read()
-            m_badge = re.search(r'(?:Hub )?Version:\*\*\s*`v([0-9]+\.[0-9]+\.[0-9]+)', content)
-            m_rev = re.search(r'rev:\s*v([0-9]+\.[0-9]+\.[0-9]+)', content)
-            if m_badge:
-                versions["README.en.md"] = m_badge.group(1)
-            elif m_rev:
-                versions["README.en.md"] = m_rev.group(1)
-            if m_badge and m_rev:
-                versions["README.en.md (rev)"] = m_rev.group(1)
+    # 11-12. README version headings, pre-commit revisions and GitHub Action pins
+    headings = {
+        "README.md": r"Phiên bản(?: Hub)?",
+        "README.en.md": r"(?:Hub )?Version",
+    }
+    for name, heading in headings.items():
+        path = Path(repo_root) / name
+        if not path.is_file():
+            continue
+        content = path.read_text(encoding="utf-8")
+        badge = re.search(rf"{heading}:\*\*\s*`v([0-9]+\.[0-9]+\.[0-9]+)", content)
+        hook = re.search(r"rev:\s*v([0-9]+\.[0-9]+\.[0-9]+)", content)
+        action = re.search(r"uses:\s*TeeVee98/Synapse-Hub@v([0-9]+\.[0-9]+\.[0-9]+)\b", content)
+        if badge or hook:
+            versions[name] = (badge or hook)[1]
+        if badge and hook:
+            versions[f"{name} (rev)"] = hook[1]
+        if action:
+            versions[f"{name} (GitHub Action pin)"] = action[1]
 
     # 13. SECURITY.md
     sec_path = os.path.join(repo_root, "SECURITY.md")
