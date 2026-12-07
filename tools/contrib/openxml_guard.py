@@ -30,7 +30,6 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 import os
 import sys
 import zipfile
-import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple, Union
@@ -115,6 +114,17 @@ def get_sensitive_prefixes() -> List[Path]:
     return prefixes
 
 
+def _workspace_path(raw_path: str, workspace_root: Optional[Union[str, Path]]) -> Path:
+    root = Path(workspace_root).resolve() if workspace_root is not None else get_workspace_root()
+    target = (root / raw_path.replace("\\", "/")).resolve()
+    if not target.is_relative_to(root):
+        raise PermissionError(f"Access denied: path outside authorized workspace '{root}'")
+    for prefix in get_sensitive_prefixes():
+        if target.is_relative_to(prefix.resolve()):
+            raise PermissionError(f"Access denied: protected system directory '{raw_path}'")
+    return target
+
+
 def validate_openxml_path(
     path: Union[str, Path],
     workspace_root: Optional[Union[str, Path]] = None,
@@ -146,58 +156,7 @@ def validate_openxml_path(
     if raw_path.startswith("\\\\") or raw_path.startswith("//"):
         raise PermissionError(f"Access denied: UNC paths are not permitted '{raw_path}'")
 
-    # Normalize backslashes to forward slashes for cross-platform path resolution
-    normalized_path = raw_path.replace("\\", "/")
-    target = Path(normalized_path).resolve()
-
-    # Determine boundary roots
-    root = Path(workspace_root).resolve() if workspace_root else get_workspace_root()
-    temp_dir = Path(tempfile.gettempdir()).resolve()
-
-    # Check sensitive system prefixes without swallowing PermissionError
-    sensitive_prefixes = get_sensitive_prefixes()
-    for prefix in sensitive_prefixes:
-        try:
-            resolved_prefix = prefix.resolve()
-        except (ValueError, OSError):
-            continue
-        if target == resolved_prefix or resolved_prefix in target.parents:
-            raise PermissionError(f"Access denied: path points to protected system directory '{raw_path}'")
-
-    # Enforce boundary: MUST be inside workspace root OR inside temp directory
-    is_in_root = False
-    try:
-        is_in_root = (target == root or root in target.parents or target.is_relative_to(root))
-    except (ValueError, AttributeError):
-        try:
-            target.relative_to(root)
-            is_in_root = True
-        except ValueError:
-            is_in_root = False
-
-    is_in_temp = False
-    try:
-        is_in_temp = (target == temp_dir or temp_dir in target.parents or target.is_relative_to(temp_dir))
-    except (ValueError, AttributeError):
-        try:
-            target.relative_to(temp_dir)
-            is_in_temp = True
-        except ValueError:
-            is_in_temp = False
-
-    repo_root = Path(__file__).resolve().parent.parent
-    is_in_repo = False
-    try:
-        is_in_repo = (target == repo_root or repo_root in target.parents or target.is_relative_to(repo_root))
-    except (ValueError, AttributeError):
-        try:
-            target.relative_to(repo_root)
-            is_in_repo = True
-        except ValueError:
-            is_in_repo = False
-
-    if not is_in_root and not is_in_temp and not is_in_repo:
-        raise PermissionError(f"Access denied: path '{raw_path}' resolves outside authorized workspace '{root}'")
+    target = _workspace_path(raw_path, workspace_root)
 
     if not target.exists():
         raise FileNotFoundError(f"File not found: '{raw_path}'")
@@ -259,53 +218,7 @@ def validate_output_path(
     if raw_path.startswith("\\\\") or raw_path.startswith("//"):
         raise PermissionError(f"Access denied: UNC paths are not permitted '{raw_path}'")
 
-    target = Path(raw_path).resolve()
-    root = Path(workspace_root).resolve() if workspace_root else get_workspace_root()
-    temp_dir = Path(tempfile.gettempdir()).resolve()
-
-    # Reject system directories
-    for prefix in get_sensitive_prefixes():
-        try:
-            resolved_prefix = prefix.resolve()
-        except (ValueError, OSError):
-            continue
-        if target == resolved_prefix or resolved_prefix in target.parents:
-            raise PermissionError(f"Access denied: output destination in protected directory '{raw_path}'")
-
-    # Enforce boundary
-    is_in_root = False
-    try:
-        is_in_root = (target == root or root in target.parents or target.is_relative_to(root))
-    except (ValueError, AttributeError):
-        try:
-            target.relative_to(root)
-            is_in_root = True
-        except ValueError:
-            is_in_root = False
-
-    is_in_temp = False
-    try:
-        is_in_temp = (target == temp_dir or temp_dir in target.parents or target.is_relative_to(temp_dir))
-    except (ValueError, AttributeError):
-        try:
-            target.relative_to(temp_dir)
-            is_in_temp = True
-        except ValueError:
-            is_in_temp = False
-
-    repo_root = Path(__file__).resolve().parent.parent
-    is_in_repo = False
-    try:
-        is_in_repo = (target == repo_root or repo_root in target.parents or target.is_relative_to(repo_root))
-    except (ValueError, AttributeError):
-        try:
-            target.relative_to(repo_root)
-            is_in_repo = True
-        except ValueError:
-            is_in_repo = False
-
-    if not is_in_root and not is_in_temp and not is_in_repo:
-        raise PermissionError(f"Access denied: output path '{raw_path}' resolves outside workspace '{root}'")
+    target = _workspace_path(raw_path, workspace_root)
 
     if allowed_extensions:
         ext = target.suffix.lower()

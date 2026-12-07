@@ -34,7 +34,7 @@ class TestAdversarialPathTraversal(unittest.TestCase):
     """Stress tests path traversal and sandbox escape vectors across all OpenXML server entry points."""
 
     def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
+        self.temp_dir = tempfile.TemporaryDirectory(dir=REPO_ROOT)
         self.safe_docx = Path(self.temp_dir.name) / "sample.docx"
         self.safe_xlsx = Path(self.temp_dir.name) / "sample.xlsx"
 
@@ -259,7 +259,7 @@ class TestAdversarialZipBombDefense(unittest.TestCase):
     """Stress tests zip-bomb defenses using actual multi-entry, high-ratio, and oversized archives."""
 
     def setUp(self):
-        self.temp_dir = tempfile.TemporaryDirectory()
+        self.temp_dir = tempfile.TemporaryDirectory(dir=REPO_ROOT)
 
     def tearDown(self):
         self.temp_dir.cleanup()
@@ -435,3 +435,24 @@ class TestAdversarialZipBombDefense(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_document_workspace_positive_negative_boundary(tmp_path, monkeypatch):
+    """Relative paths belong to the declared workspace and siblings require their own grant."""
+    import pytest
+    project = tmp_path / "client"
+    project.mkdir()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SYNAPSE_PROJECT_ROOT", str(project))
+    result = og.validate_output_path("reports/receipt.xlsx", allowed_extensions=(".xlsx",))
+    assert result == project / "reports" / "receipt.xlsx"
+    result.write_bytes(b"receipt")
+    assert og.validate_openxml_path("reports/receipt.xlsx") == result
+    sibling = tmp_path / "other" / "receipt.xlsx"
+    with pytest.raises(PermissionError):
+        og.validate_output_path(sibling)
+    assert not sibling.parent.exists()
+    with pytest.raises(PermissionError):
+        og.validate_openxml_path(sibling)
+    with pytest.raises(ValueError):
+        og.validate_openxml_path("")
