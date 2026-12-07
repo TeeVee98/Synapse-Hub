@@ -295,6 +295,25 @@ class SweQaAci:
                 (r'css=', "Explicit css= locator"),
                 (r'findTestObject\(', "Katalon findTestObject in script"),
             ]
+            if file_path.lower().endswith(".py"):
+                import textwrap
+                try:
+                    tree = ast.parse(textwrap.dedent(replacement_chunk))
+                except SyntaxError:
+                    # A surgical edit may supply a partial expression. Keep the lexical check.
+                    tree = None
+                if tree is not None:
+                    for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call)):
+                        name = getattr(call.func, "attr", getattr(call.func, "id", ""))
+                        if name in {"findTestObject", "find_element", "find_elements", "locator"}:
+                            return False, f"Clean POM violation: direct lookup {name} in {file_path}"
+                        if name in {"click", "fill", "wait_for_selector", "query_selector", "query_selector_all"}:
+                            arguments = call.args + [kw.value for kw in call.keywords if kw.arg == "selector"]
+                            for arg in arguments:
+                                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                                    if any(re.search(pat, arg.value) for pat, _ in forbidden):
+                                        return False, f"Clean POM violation: raw selector in {file_path}"
+                    return True, "CLEAN_POM_VERIFIED"
             for pat, desc in forbidden:
                 if re.search(pat, replacement_chunk):
                     return False, f"Clean POM violation: {desc} strictly forbidden in test scripts ({file_path})"

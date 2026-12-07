@@ -274,3 +274,18 @@ def test_m7_bracket_balance_mjs_review_and_dto_frozen(temp_repo):
     assert bad_verdict.validation_code == "SYNTAX_INVALID"
     assert len(bad_verdict.detail.strip()) > 0
 
+
+
+def test_python_review_distinguishes_fixture_text_from_locator_calls(temp_repo):
+    aci = SweQaAci(repo_root=temp_repo)
+    path = "tests/test_invoice.py"
+    fixture = '''sample = "WebUI.click(findTestObject('receipt'))"
+assert "css=.receipt" in diagnostic
+# page.locator("//button")
+'''
+    assert aci.check_clean_pom(path, fixture)[0]
+    assert aci.check_clean_pom(path, "")[0]
+    for code in ('page.locator("xpath=//button")', 'findTestObject("receipt")',
+                 'browser.find_element("xpath", "//button")'):
+        assert not aci.check_clean_pom(path, code)[0], code
+    assert aci.check_clean_pom("pages/invoice.py", 'page.locator("css=.receipt")')[0]
