@@ -77,3 +77,129 @@ def test_quickstarts_use_distill_file_flag():
         body = (root / name).read_text(encoding="utf-8")
         assert f"synapse-hub distill --file {log}" in body, name
         assert f"synapse-hub distill {log}" not in body, name
+
+
+def test_negative_release_claims_reject_stale_alias_and_distill_examples(tmp_path):
+    import shutil
+    root = Path(__file__).resolve().parents[1]
+    for name in ("README.md", "README.en.md", "docs/CLI_REFERENCE.md", "docs/CLI_REFERENCE.en.md"):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(root / name, path)
+    english = tmp_path / "README.en.md"
+    english.write_text(english.read_text(encoding="utf-8").replace("241 names", "240 names"))
+    vietnamese = tmp_path / "README.md"
+    vietnamese.write_text(vietnamese.read_text(encoding="utf-8").replace("166 Lệnh CLI", "165 Lệnh CLI"))
+    reference = tmp_path / "docs/CLI_REFERENCE.en.md"
+    reference.write_text(reference.read_text(encoding="utf-8").replace("distill --file", "distill"))
+    passed, errors = check_docs_as_code(str(tmp_path))
+    assert not passed
+    assert any("README.en.md" in issue and "241" in issue for issue in errors)
+    assert any("README.md" in issue and "166" in issue for issue in errors)
+    assert any("CLI_REFERENCE.en.md" in issue and "--file" in issue for issue in errors)
+
+
+def test_cli_reference_examples_keep_failure_and_reject_missing_input(tmp_path):
+    import re
+    import shlex
+    import subprocess
+
+    root = Path(__file__).resolve().parents[1]
+
+    def command(doc, name):
+        text = (root / doc).read_text(encoding="utf-8")
+        line = re.search(rf"synapse-hub {name}\b[^`\n]*", text)
+        assert line is not None, doc
+        return shlex.split(line.group())[1:]
+
+    def run(*args):
+        return subprocess.run(["node", str(root / "bin/agent-qa.js"), *args], cwd=tmp_path,
+                              capture_output=True, text=True, timeout=25)
+
+    for doc in ("README.md", "README.en.md", "docs/CLI_REFERENCE.md", "docs/CLI_REFERENCE.en.md"):
+        args = command(doc, "distill")
+        log = tmp_path / args[-1]
+        log.parent.mkdir(parents=True, exist_ok=True)
+        raw = "INFO polling payment status\n" * 600
+        raw += "AssertionError: Receipt was absent\n"
+        log.write_text(raw, encoding="utf-8")
+        result = run(*args, "--exit-code", "1")
+        assert result.returncode == 0, result.stderr
+        assert "Receipt was absent" in result.stdout and "Exit Code: 1" in result.stdout
+        assert len(result.stdout.encode()) < len(raw.encode())
+        assert run(*args[:-1], "absent.log").returncode != 0
+
+    output = tmp_path / "export.xlsx"
+    args = command("docs/CLI_REFERENCE.en.md", "export-excel")
+    output.write_bytes(b"")
+    assert run(*args, "-o", output.name).returncode != 0 and output.stat().st_size == 0
+    output.unlink()
+    assert run(*args, "-o", output.name).returncode == 0
+    from zipfile import ZipFile
+    with ZipFile(output) as workbook:
+        assert workbook.testzip() is None and "xl/workbook.xml" in workbook.namelist()
+
+
+def test_cli_quickstart_consumer_rejects_invalid_inputs(tmp_path):
+    import subprocess
+
+    root = Path(__file__).resolve().parents[1]
+
+    def run(*args):
+        return subprocess.run(["node", str(root / "bin/agent-qa.js"), *args], cwd=tmp_path,
+                              capture_output=True, text=True, timeout=30)
+
+    created = run("new", "my-tests", "--template", "playwright", "--profile", "starter")
+    assert created.returncode == 0 and (tmp_path / "my-tests/tests").is_dir(), created.stderr
+    assert run("new", "my-tests", "--template", "playwright", "--profile", "starter").returncode != 0
+    tests = tmp_path / "my-tests/tests"
+    (tests / "test_local_example.py").write_text("def test_payment():\n    assert True\n")
+    assert run("lint", str(tests), "--format", "json").returncode != 0
+    assert run("fix", str(tests), "--dry-run").returncode != 0
+    workflow = tmp_path / "case.md"
+    workflow.write_text('# Payment\n## Steps\n1. Click "Pay"\n')
+    assert run("scaffold-tc", workflow.name, "--out", "generated").returncode != 0
+    assert not (tmp_path / "generated").exists()
+    assert run("verify", "absent").returncode != 0
+    (tmp_path / "README.md").write_text("[Guide](absent.md)")
+    assert run("lint-docs", ".").returncode != 0
+
+
+def test_release_check_rejects_bad_catalog_total_and_launcher_allowlist(tmp_path):
+    root = Path(__file__).resolve().parents[1]
+    catalog = tmp_path / "tools/TOOL_CATALOG.json"
+    catalog.parent.mkdir()
+    catalog.write_text(json.dumps({"total_tools": 1, "tools": []}))
+    launcher = tmp_path / "bin/agent-qa.js"
+    launcher.parent.mkdir()
+    launcher.write_text("const ALLOWLIST_SUBCOMMANDS = new Set(['lint']);")
+    ok, errors = check_docs_as_code(str(tmp_path))
+    assert not ok
+    assert "Tool catalog declares 1 tools but contains 0" in errors
+    assert "Node command allowlist differs from the CLI parser" in errors
+    launcher.write_text("const no_command_names = [];")
+    assert "Node command allowlist differs from the CLI parser" in check_docs_as_code(str(tmp_path))[1]
+
+    catalog.write_bytes((root / "tools/TOOL_CATALOG.json").read_bytes())
+    launcher.write_bytes((root / "bin/agent-qa.js").read_bytes())
+    reference = tmp_path / "README.en.md"
+    reference.write_text("No release inventory or log example")
+    ok, errors = check_docs_as_code(str(tmp_path))
+    assert not ok
+    assert all("README.en.md" in issue for issue in errors)
+    assert any("--file" in issue for issue in errors)
+
+
+def test_malformed_release_inventories_return_diagnostics(tmp_path):
+    (tmp_path / "skills_index.json").write_text("null")
+    (tmp_path / "skills_manifest.json").write_text('{"skills": null}')
+    (tmp_path / "agents_manifest.json").write_text('{"personas": null, "specialists": []}')
+    issues = []
+    try:
+        passed, issues = check_docs_as_code(str(tmp_path))
+    except (TypeError, AttributeError) as error:
+        raise AssertionError("Invalid registries should yield a diagnostic") from error
+    assert not passed
+    assert any("skills_index.json" in issue and "object" in issue for issue in issues)
+    assert any("skills_manifest.json" in issue and "array" in issue for issue in issues)
+    assert any("agents_manifest.json" in issue and "personas" in issue for issue in issues)

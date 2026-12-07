@@ -16,7 +16,7 @@ synapse-hub <command> [options]
 agent-qa <command> [options]
 ```
 
-### Core Commands Reference (153 Registered Subcommands via `synapse-hub --help --all`)
+### Core Commands Reference (166 Canonical Commands, 241 Names Including Aliases via `synapse-hub --help --all`)
 
 #### A. Core Quality & DoD Gates
 | Command | Subsystem | Description | Example |
@@ -49,8 +49,8 @@ agent-qa <command> [options]
 | `heal` | Semantic Memory | Queries zero-token semantic error memory cache | `synapse-hub heal query "StaleElement"` |
 | `auto-heal` | Closed-Loop | Autonomous test healing engine parsing JUnit failures | `synapse-hub auto-heal` |
 | `heal-pr` | PR Automator | Creates automated Git branch and PR with healing patch | `synapse-hub heal-pr --branch heal/fix-login` |
-| `distill` | Token Optimizer | Filters verbose CLI/Gradle/CI logs by 95% | `synapse-hub distill build.log` |
-| `pinpoint-failure` | Failure Autopsy | Parses JUnit XML reports and locates exact failing lines in 0.1s | `synapse-hub pinpoint-failure report.xml` |
+| `distill` | Token Optimizer | Summarizes verbose logs and preserves detected failure signals | `synapse-hub distill --file build.log` |
+| `pinpoint-failure` | Failure Autopsy | Parses JUnit XML reports and reports failing lines when locations are available | `synapse-hub pinpoint-failure report.xml` |
 | `flaky` | Quarantine | Detects non-deterministic flaky tests and manages quarantine | `synapse-hub flaky --detect` |
 | `lookup-tc` | TC Index | Searches test cases by ID, tag, priority, or flow name | `synapse-hub lookup-tc TC-101` |
 | `lookup-xpath` | Selector Cache | Queries cached resilient XPath & AOM element locators | `synapse-hub lookup-xpath "Submit"` |
@@ -77,7 +77,7 @@ agent-qa <command> [options]
 | Command | Subsystem | Description | Example |
 | :--- | :--- | :--- | :--- |
 | `generate-tc` | Story Compiler | Compiles natural language user stories into Clean POM test cases | `synapse-hub generate-tc story.md` |
-| `export-excel` | Excel Reporter | Converts Markdown test cases to standard 12-column Excel | `synapse-hub export-excel` |
+| `export-excel` | Excel Reporter | Creates a blank 12-column workbook or exports a Markdown table. Requires `openpyxl`. | `synapse-hub export-excel` |
 | `gherkin` | BDD Compiler | Compiles Gherkin .feature specs into executable suites | `synapse-hub gherkin specs/checkout.feature` |
 | `transpile` | Omni Transpiler | Transpiles test code between Playwright, Pytest, Katalon | `synapse-hub transpile tests/spec.ts --to pytest` |
 | `omni-scan` | Engine Scanner | Scans polyglot repositories for test framework presence | `synapse-hub omni-scan` |
@@ -142,7 +142,7 @@ python tools/core/cache_resolver.py record-failed --error "StaleElement" --patch
 
 ### 2.4. Log Distiller
 ```bash
-python tools/core/distill_log.py execution.log
+python tools/core/distill_log.py --file execution.log
 ```
 
 ### 2.5. Technical Debt Harvester

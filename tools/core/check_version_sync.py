@@ -42,6 +42,7 @@ import sys
 import re
 import json
 import argparse
+from pathlib import Path
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
@@ -396,49 +397,94 @@ except ImportError:
 
 
 def check_docs_as_code(repo_root: str) -> Tuple[bool, List[str]]:
-    """Verifies Docs-as-Code consistency: registered skill count and tool catalog count (166)."""
+    """Compare published inventory and example syntax against the shipped registries."""
+    root = Path(repo_root)
+    hub = Path(REPO_ROOT)
     violations = []
 
-    for name in ("skills_manifest.json", "skills_index.json"):
-        path = os.path.join(repo_root, name)
-        if not os.path.exists(path):
-            continue
+    def read_inventory(name, *fields):
+        path = root / name
+        if not path.exists():
+            path = hub / name
         try:
-            with open(path, encoding="utf-8") as stream:
-                count = len(json.load(stream).get("skills", []))
-        except Exception as exc:
+            inventory = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(inventory, dict):
+                raise ValueError("expected a JSON object")
+            for field in fields:
+                if not isinstance(inventory.get(field), list):
+                    raise ValueError(f"{field} must be an array")
+            return inventory
+        except (OSError, ValueError) as exc:
             violations.append(f"Error reading {name}: {exc}")
-            continue
-        if count != TOTAL_REGISTERED_SKILLS:
+            return {}
+
+    skill_counts = {}
+    for name in ("skills_manifest.json", "skills_index.json"):
+        inventory = read_inventory(name, "skills")
+        count = len(inventory.get("skills", []))
+        skill_counts[name] = count
+        if inventory and count != TOTAL_REGISTERED_SKILLS:
             violations.append(f"{name} declared {count} skills (expected {TOTAL_REGISTERED_SKILLS})")
 
-    catalog_path = os.path.join(repo_root, "tools", "TOOL_CATALOG.json")
-    if os.path.exists(catalog_path):
-        try:
-            with open(catalog_path, encoding="utf-8") as stream:
-                catalog = json.load(stream)
-            tools = catalog.get("tools", catalog) if isinstance(catalog, dict) else catalog
-            count = len(tools)
-            if count != 166:
-                violations.append(f"tools/TOOL_CATALOG.json declared {count} tools (expected 166)")
-        except Exception as exc:
-            violations.append(f"Error reading TOOL_CATALOG.json: {exc}")
+    catalog = read_inventory("tools/TOOL_CATALOG.json", "tools")
+    tools = len(catalog.get("tools", []))
+    if catalog and catalog.get("total_tools") != tools:
+        violations.append(f"Tool catalog declares {catalog.get('total_tools')} tools but contains {tools}")
+    roles = read_inventory("agents_manifest.json", "personas", "specialists")
+    personas = len(roles.get("personas", []))
+    specialists = len(roles.get("specialists", []))
+    workflows = root / ".agent/skills"
+    if not workflows.is_dir():
+        workflows = hub / ".agent/skills"
+    workflow_count = len(list(workflows.glob("*/SKILL.md")))
 
-    skills_pattern = rf"\b{TOTAL_REGISTERED_SKILLS}\s+(?:Standardized QA Skills|Kỹ năng QA)\b"
-    for name in ("README.md", "README.en.md"):
-        path = os.path.join(repo_root, name)
-        if not os.path.exists(path):
+    cli = read_inventory("tools/core/cli_specs.json", "commands")
+    commands = cli.get("commands", [])
+    cli_count = len(commands)
+    cli_names = {name for command in commands for name in [command["name"], *command.get("aliases", [])]}
+    aliases_count = len(cli_names)
+    allowlist = root / "bin/agent-qa.js"
+    if allowlist.is_file():
+        launcher = allowlist.read_text(encoding="utf-8")
+        entries = re.search(r"ALLOWLIST_SUBCOMMANDS\s*=\s*new Set\(\[(.*?)\]\);", launcher, re.S)
+        if not entries or set(re.findall(r"'([^']+)'", entries[1])) != cli_names:
+            violations.append("Node command allowlist differs from the CLI parser")
+
+    readme_claims = {
+        r"Standardized QA Skills|Kỹ năng QA": skill_counts["skills_index.json"],
+        r"AI Agent Roles|Vai trò AI Agent": personas + specialists,
+        r"Personas": personas,
+        r"Specialists": specialists,
+        r"CLI Commands|Lệnh CLI": cli_count,
+        r"names including aliases|tên gồm bí danh": aliases_count,
+        r"Catalog Tools|Công cụ trong danh mục": tools,
+        r"Agent Workflows|Quy trình agent": workflow_count,
+    }
+    reference_claims = {
+        r"Canonical Commands|Lệnh Chính": cli_count,
+        r"Names Including Aliases|Tên Tính Cả Bí Danh": aliases_count,
+    }
+    for name in ("README.md", "README.en.md", "docs/CLI_REFERENCE.md", "docs/CLI_REFERENCE.en.md"):
+        path = root / name
+        if not path.is_file():
             continue
         try:
-            with open(path, encoding="utf-8") as stream:
-                content = stream.read()
-        except Exception as exc:
+            content = path.read_text(encoding="utf-8")
+        except (OSError, ValueError) as exc:
             violations.append(f"Error reading {name}: {exc}")
             continue
-        if not re.search(skills_pattern, content, re.I) or "166" not in content:
-            violations.append(f"{name} scale declaration does not match {TOTAL_REGISTERED_SKILLS} skills and 166 tools")
-
-    return len(violations) == 0, violations
+        is_readme = name.startswith("README")
+        claims = readme_claims if is_readme else reference_claims
+        anchor = r"^> .*?\*\*(?:Scale|Quy mô):\*\* (.*)$" if is_readme else r"^### .*?\((.*synapse-hub --help --all.*)\)"
+        line = re.search(anchor, content, re.M)
+        for label, value in claims.items():
+            pattern = rf"\b{value}\s+(?:{label})\b"
+            if not line or not re.search(pattern, line[1], re.I):
+                violations.append(f"{name} expected {value} ({label}) in its inventory declaration")
+        examples = re.findall(r"synapse-hub distill(?![\w-])([^`\n]*)", content)
+        if not examples or any(not re.match(r"\s+--file(?:\s+|=)\S", example) for example in examples):
+            violations.append(f"{name} must use distill --file <path> in its CLI example")
+    return not violations, violations
 
 
 def check_sync(repo_root: str, expected_version: Optional[str] = None) -> Tuple[bool, Dict[str, str], str]:
@@ -533,7 +579,7 @@ def main() -> int:
 
     docs_ok, docs_viols = check_docs_as_code(args.repo_root)
     docs_status = "[MATCH]" if docs_ok else "[MISMATCH]"
-    docs_msg = f"{TOTAL_REGISTERED_SKILLS} Skills, 166 Tools inventory verified across manifests & README" if docs_ok else "; ".join(docs_viols)
+    docs_msg = "Release inventory and CLI examples agree with their registries" if docs_ok else "; ".join(docs_viols)
     print(f"  {docs_status:<11} {'Docs-as-Code Parity':<26} -> {docs_msg}")
     if not docs_ok:
         all_matched = False
