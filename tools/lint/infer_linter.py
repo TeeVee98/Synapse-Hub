@@ -14,6 +14,7 @@ Detects:
   5. EMPTY_TEST_SCRIPT      : Test cases with zero executable statements.
 """
 import os
+from pathlib import Path
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -757,10 +758,10 @@ def classify_file_role(file_path: str, content: str = "") -> str:
     return "TEST_SCRIPT"
 
 
-def analyze_script(file_path, baseline_set=None, disabled_rules=None, assertion_map=None, source_content=None):
+def analyze_script(file_path, baseline_set=None, disabled_rules=None, assertion_map=None, source_content=None, repo_root=None):
     """Performs static rule scanning on a single test script or automation asset (on-disk or in-memory)."""
     try:
-        rel_path = os.path.relpath(file_path, REPO_ROOT)
+        rel_path = os.path.relpath(file_path, repo_root or REPO_ROOT)
     except ValueError:
         rel_path = os.path.abspath(file_path)
 
@@ -1179,15 +1180,33 @@ def _filter_script_paths(raw_files, scan_dir, extra_ignored):
     ]
 
 
+def _scan_project_root(target_dir, repo_root):
+    if repo_root:
+        return os.path.abspath(repo_root)
+    cwd = os.getcwd()
+    if not target_dir:
+        return cwd
+    target = Path(target_dir).resolve()
+    directory = target if target.is_dir() else target.parent
+    for parent in (directory, *directory.parents):
+        if parent == Path(cwd) or any((parent / marker).exists() for marker in
+                                      (".git", "synapse.config.json", ".synapse.json")):
+            return str(parent)
+    for parent in (directory, *directory.parents):
+        if parent.name in ("Scripts", "tests", "test", "e2e", "specs", "cypress"):
+            return str(parent.parent)
+    return str(directory)
+
+
 def run_infer_linter(target_dir=None, output_path=None, strict: bool = False,
                      output_format="text", baseline_path=None, generate_baseline_path=None, config_path=None,
                      fix: bool = False, dry_run: bool = False, changed_only: bool = False,
                      html_report=None, repo_root=None):
     """Scans test scripts across Groovy, TypeScript, JavaScript, Python, and Java with baseline, auto-fix, and SARIF support."""
     EXTENSIONS = ("*.groovy", "*.ts", "*.tsx", "*.js", "*.jsx", "*.py", "*.java")
-    base_root = repo_root or REPO_ROOT
+    base_root = _scan_project_root(target_dir, repo_root)
 
-    cfg = load_config(config_path=config_path)
+    cfg = load_config(repo_root=base_root, config_path=config_path)
     linter_cfg = cfg.get("infer_linter", {})
     extra_ignored = set(linter_cfg.get("exclude_paths", []))
     disabled_rules = set(linter_cfg.get("disabled_rules", []))
@@ -1226,12 +1245,13 @@ def run_infer_linter(target_dir=None, output_path=None, strict: bool = False,
                     raw_files.extend(glob.glob(os.path.join(cand_path, "**", ext), recursive=True))
                 filtered = _filter_script_paths(raw_files, cand_path, extra_ignored)
                 if filtered:
-                    script_files = filtered
-                    scan_dir = cand_path
-                    break
+                    script_files.extend(filtered)
+                    scan_dir = cand_path if is_hub else base_root
+                    if is_hub:
+                        break
 
     if changed_only:
-        changed_files = get_git_changed_files(REPO_ROOT)
+        changed_files = get_git_changed_files(base_root)
         if changed_files is not None:
             script_files = [f for f in script_files if os.path.abspath(f) in changed_files]
 
@@ -1276,7 +1296,7 @@ def run_infer_linter(target_dir=None, output_path=None, strict: bool = False,
     all_defects = []
 
     for s in sorted(set(script_files)):
-        res = analyze_script(s, baseline_set=baseline_set, disabled_rules=disabled_rules, assertion_map=assertion_map)
+        res = analyze_script(s, baseline_set=baseline_set, disabled_rules=disabled_rules, assertion_map=assertion_map, repo_root=base_root)
         results.append(res)
         total_cross_file_resolved += int(res.get("cross_file_assertions_resolved", 0))
         crit = sum(1 for d in res["defects"] if d["severity"] == "CRITICAL")
@@ -1369,7 +1389,7 @@ def run_infer_linter(target_dir=None, output_path=None, strict: bool = False,
         elif output_format == "html" and output_path:
             target_html = os.path.abspath(output_path)
         else:
-            target_html = os.path.join(REPO_ROOT, "reports", "synapse_health_scorecard.html")
+            target_html = os.path.join(base_root, "reports", "synapse_health_scorecard.html")
         generate_html_scorecard(report_data, target_html)
         print(f"✨ Executive Quality Scorecard saved to: {target_html}")
         if output_format == "html":
@@ -1406,23 +1426,8 @@ def run_infer_linter(target_dir=None, output_path=None, strict: bool = False,
 
     if output_path:
         dest_json = os.path.abspath(output_path)
-    elif target_dir and not os.path.abspath(target_dir).startswith(REPO_ROOT):
-        # Resolve target project root when scanning a file or subfolder (e.g. Scripts/, tests/)
-        abs_target = os.path.abspath(target_dir)
-        cur = abs_target if os.path.isdir(abs_target) else os.path.dirname(abs_target)
-        proj_root = cur
-        user_home = os.path.abspath(os.path.expanduser("~"))
-        while cur and cur != os.path.dirname(cur) and cur != REPO_ROOT and cur != user_home:
-            if os.path.isfile(os.path.join(cur, ".synapse.json")) or os.path.isdir(os.path.join(cur, ".git")):
-                proj_root = cur
-                break
-            if os.path.basename(cur) in ("Scripts", "tests", "test", "e2e", "specs", "cypress"):
-                proj_root = os.path.dirname(cur)
-                break
-            cur = os.path.dirname(cur)
-        dest_json = os.path.join(proj_root, "reports", "infer_linter_report.json")
     else:
-        dest_json = OUTPUT_JSON
+        dest_json = os.path.join(base_root, "reports", "infer_linter_report.json")
 
     os.makedirs(os.path.dirname(dest_json), exist_ok=True)
     with open(dest_json, "w", encoding="utf-8") as f:
@@ -1468,6 +1473,7 @@ def main():
 
     return run_infer_linter(
         target_dir=target_dir,
+        repo_root=args.repo,
         output_path=args.output_file,
         strict=args.strict,
         output_format=args.format,

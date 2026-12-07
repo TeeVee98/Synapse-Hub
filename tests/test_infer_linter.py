@@ -710,3 +710,69 @@ class TestInferLinter8Cases(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_client_lint_positive_negative_boundary_cli(tmp_path, monkeypatch):
+    """Compare default and explicit scans, including empty and multi-suite clients."""
+    from pathlib import Path
+
+    client = tmp_path / "client"
+    client.mkdir()
+    monkeypatch.chdir(client)
+    package = tmp_path / "installation"
+    package.mkdir()
+    monkeypatch.setattr(infer_linter, "REPO_ROOT", str(package))
+    monkeypatch.setattr(infer_linter, "OUTPUT_JSON", str(package / "reports" / "infer.json"))
+
+    def lint(*options):
+        monkeypatch.setattr(sys, "argv", ["lint", *options])
+        return infer_linter.main()
+
+    report = client / "reports" / "infer_linter_report.json"
+    assert lint() == 0
+    assert report.is_file()
+    assert json.loads(report.read_text())["total_scripts"] == 0
+    suite = client / "tests"
+    suite.mkdir()
+    (suite / "test_total.py").write_text("def test_total():\n    assert True\n")
+    assert lint("--html") == 1
+    default = json.loads(report.read_text())
+    assert default["critical_defects"] > 0
+    assert Path(default["all_defects"][0]["file"]) == Path("tests/test_total.py")
+    assert (client / "reports" / "synapse_health_scorecard.html").is_file()
+    assert lint("tests/test_total.py") == 1
+    assert json.loads(report.read_text())["all_defects"] == default["all_defects"]
+    (client / "e2e").mkdir()
+    (client / "e2e" / "test_clean.py").write_text("def test_clean():\n    assert sum([2, 3]) == 5\n")
+    assert lint("--fix") == 1
+    assert json.loads(report.read_text())["total_scripts"] == 2
+    assert list(package.iterdir()) == []
+
+
+def test_cli_explicit_nested_source_respects_project_boundary(tmp_path, monkeypatch):
+    """Reports for arbitrary nested sources belong to their project, even from a sibling cwd."""
+    from pathlib import Path
+    from subprocess import run
+
+    script = Path(REPO_ROOT, "tools", "lint", "infer_linter.py")
+    project = tmp_path / "service"
+    directory = project / "feature" / "checks"
+    directory.mkdir(parents=True)
+    case = directory / "test_invoice.py"
+    case.write_text("def test_invoice():\n    assert True\n")
+    report = project / "reports" / "infer_linter_report.json"
+    for cwd in (project, tmp_path):
+        if cwd == tmp_path:
+            (project / "synapse.config.json").write_text("{}")
+        result = run([sys.executable, str(script), str(case)], cwd=cwd, capture_output=True, text=True)
+        assert result.returncode == 1, result.stdout
+        assert report.is_file()
+        assert Path(json.loads(report.read_text())["all_defects"][0]["file"]) == case.relative_to(project)
+        report.unlink()
+        with monkeypatch.context() as context:
+            context.chdir(cwd)
+            context.setattr(sys, "argv", ["lint", str(case)])
+            assert infer_linter.main() == 1
+            assert report.is_file()
+            assert Path(json.loads(report.read_text())["all_defects"][0]["file"]) == case.relative_to(project)
+        report.unlink()
