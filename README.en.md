@@ -4,7 +4,7 @@
 
 [🇻🇳 Tiếng Việt](README.md) | [🇬🇧 English Edition](README.en.md)
 
-> **Core Mission:** A standalone linter and guardrail engine (zero external dependencies for core engine & DoD gates) safeguarding automated test suites when AI writes code — Automatically catching "fake-pass" tests (0 assertions, tautologies), flagging fixed sleeps, preserving failure signals in condensed CI/CD logs, checking token optimization components, and guarding Clean POM architecture.  
+> **Core Mission:** A standalone linter and guardrail engine (zero external dependencies for core engine & DoD gates) safeguarding automated test suites when AI writes code — Automatically catching "fake-pass" tests (0 assertions, tautologies), flagging fixed sleeps, preserving failure signals in condensed CI/CD logs, checking token optimization components, and guarding Clean POM architecture.\
 > **Author:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **License:** [MIT License](LICENSE)  
 > **Version:** `v5.2.2` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 166 CLI Commands (241 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
 

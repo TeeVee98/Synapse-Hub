@@ -4,7 +4,7 @@
 
 [🇻🇳 Tiếng Việt](README.md) | [🇬🇧 English Edition](README.en.md)
 
-> **Định vị cốt lõi:** Bộ Linter & Guardrails độc lập (zero external dependencies cho core engine & DoD gates) bảo vệ độ tin cậy của test suite khi AI viết code — Tự động bắt test "pass ảo" (0 assert, tautology), phát hiện sleep cố định, rút gọn log CI/CD và giữ tín hiệu lỗi, tối ưu token 15 tầng và chuẩn hóa cấu trúc Clean POM.  
+> **Định vị cốt lõi:** Bộ Linter & Guardrails độc lập (zero external dependencies cho core engine & DoD gates) bảo vệ độ tin cậy của test suite khi AI viết code — Tự động bắt test "pass ảo" (0 assert, tautology), phát hiện sleep cố định, rút gọn log CI/CD và giữ tín hiệu lỗi, tối ưu token 15 tầng và chuẩn hóa cấu trúc Clean POM.\
 > **Tác giả:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **Giấy phép:** [MIT License](LICENSE)  
 > **Phiên bản:** `v5.2.2` | **Quy mô:** 51 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 166 Lệnh CLI (241 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.
 
@@ -120,7 +120,7 @@ npx @teevee98/synapse-hub verify .
 ```
 
 > 💡 **Các Kênh Cài Đặt Chính Thức (Node.js CLI & Python GitHub Source):**  
-> - **Node.js / NPX (`npx @teevee98/synapse-hub` hoặc `npm install -g @teevee98/synapse-hub`):** Khuyên dùng — đóng gói đầy đủ toàn bộ kho kỹ năng, dự án mẫu `examples/`, và cầu nối AI IDE (gọi lõi Python 3.10+ qua `bin/agent-qa.js` với 241 tên lệnh cho phép, tính cả bí danh).  
+> - **Node.js / NPX (`npx @teevee98/synapse-hub` hoặc `npm install -g @teevee98/synapse-hub`):** Khuyên dùng — đóng gói đầy đủ toàn bộ kho kỹ năng, dự án mẫu `examples/`, và cầu nối AI IDE (gọi lõi Python 3.10+ qua `bin/agent-qa.js` với 241 tên lệnh cho phép, tính cả bí danh).\
 > - **Python từ GitHub (`pip install git+https://github.com/TeeVee98/Synapse-Hub.git`):** Cài đặt lõi Python CLI + SDK (`synapse` / `synapse-hub` / `agent-qa`) trực tiếp từ mã nguồn GitHub với tùy chọn mở rộng `[excel,vision,treesitter,ai-optimizer,all]` (không cần Node.js). Các bản phát hành khác được lưu tại [GitHub Releases](https://github.com/TeeVee98/Synapse-Hub/releases/latest).
 >
 > 📦 **Kho Dự Án Mẫu Doanh Nghiệp (Reference Suites):** Xem các dự án mẫu đã chuẩn hóa Clean POM & Guardrails tại [`examples/`](examples/):  
