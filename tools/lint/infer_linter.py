@@ -37,6 +37,8 @@ import glob
 import ast
 import html as html_lib
 import argparse
+from collections import Counter
+from difflib import SequenceMatcher
 import logging
 from datetime import datetime
 
@@ -761,20 +763,20 @@ def classify_file_role(file_path: str, content: str = "") -> str:
 
 def _python_assertion_reason(test):
     if isinstance(test, ast.Constant) and test.value is True:
-        return "Constant True assertion."
+        return "Constant True assertion. Assert the observed result against the expected value instead."
     if not isinstance(test, ast.Compare) or len(test.ops) != 1:
         return None
     op, right = test.ops[0], test.comparators[0]
     if isinstance(op, ast.Eq) and ast.dump(test.left) == ast.dump(right):
-        return "Both sides of comparison evaluate to identical AST expressions."
+        return "Both sides use the same expression, so there is no independent expected value. Compare the actual result with an expected value from the test case."
     if not isinstance(test.left, ast.Call) or getattr(test.left.func, "id", None) != "len":
         return None
     if isinstance(op, ast.GtE) and isinstance(right, ast.Constant) and right.value == 0:
-        return "len() is non-negative by definition."
+        return "len() is non-negative by definition. Compare the length with the expected count."
     if isinstance(op, ast.Gt) and isinstance(right, ast.UnaryOp) and isinstance(right.op, ast.USub):
         magnitude = right.operand
         if isinstance(magnitude, ast.Constant) and isinstance(magnitude.value, (int, float)) and magnitude.value > 0:
-            return "len() is non-negative by definition."
+            return "len() is non-negative by definition. Compare the length with the expected count."
     return None
 
 
@@ -979,7 +981,7 @@ def analyze_script(file_path, baseline_set=None, disabled_rules=None, assertion_
                     "type": "TAUTOLOGICAL_ASSERTION",
                     "severity": "CRITICAL",
                     "line": idx,
-                    "message": f"Tautological assertion detected ('{raw_line}'). Test assertion always evaluates to True without testing system state."
+                    "message": f"Tautological assertion detected ('{raw_line}'). This check cannot distinguish the expected behavior from an incorrect result. Compare the actual result with an independent expected value."
                 })
 
         # Rule 4.1: Dangling expect(...) calls without chained matcher
@@ -1184,13 +1186,69 @@ def _scan_project_root(target_dir, repo_root):
     return str(directory)
 
 
+def _scan_assertion_map(scan_dir):
+    assertion_map = None
+    if build_pom_assertion_index is not None and os.path.isdir(scan_dir):
+        index_root = scan_dir
+        if os.path.basename(os.path.abspath(scan_dir)).lower() in ("tests", "test", "e2e", "specs", "spec", "cypress", "scripts"):
+            parent_dir = os.path.dirname(os.path.abspath(scan_dir))
+            if parent_dir and parent_dir != os.path.dirname(parent_dir) and parent_dir != REPO_ROOT:
+                index_root = parent_dir
+        assertion_map = build_pom_assertion_index(index_root, max_depth=3)
+    return assertion_map
+
+
+def _filter_base_findings(result, current, previous, base_map, disabled_rules):
+    """Pair findings on unchanged source lines, preserving duplicate occurrences."""
+    if not previous.exists():
+        return
+    old_source = previous.read_text(encoding="utf-8", errors="ignore")
+    old = analyze_script(str(previous), source_content=old_source, assertion_map=base_map,
+                         disabled_rules=disabled_rules)
+    current_lines = current.read_text(encoding="utf-8", errors="ignore").splitlines()
+    previous_lines = old_source.splitlines()
+    matches = SequenceMatcher(None, previous_lines, current_lines, autojunk=False)
+    old_lines = {}
+    if previous_lines == current_lines:
+        old_lines = {line: line for line in range(1, len(current_lines) + 1)}
+    else:
+        for before, after, count in matches.get_matching_blocks():
+            old_lines.update((after + n + 1, before + n + 1) for n in range(count))
+    existing = Counter((d["type"], d["line"]) for d in old["defects"])
+    new = []
+    for defect in result["defects"]:
+        # File-wide rules use line one as a display location.
+        line = old_lines.get(defect["line"])
+        if defect["line"] == 1 and defect["type"] in (
+            "EMPTY_TEST_SCRIPT", "FAKE_PASS_NO_ASSERTION", "NO_ASSERTION_IN_TEST"
+        ):
+            line = 1
+        key = (defect["type"], line)
+        if existing[key]:
+            existing[key] -= 1
+        else:
+            new.append(defect)
+    result.update(defects=new, is_clean=not new)
+
+
 def run_infer_linter(target_dir=None, output_path=None, strict: bool = False,
                      output_format="text", baseline_path=None, generate_baseline_path=None, config_path=None,
                      fix: bool = False, dry_run: bool = False, changed_only: bool = False,
-                     html_report=None, repo_root=None):
+                     html_report=None, repo_root=None, base_dir=None):
     """Scans test scripts across Groovy, TypeScript, JavaScript, Python, and Java with baseline, auto-fix, and SARIF support."""
     EXTENSIONS = ("*.groovy", "*.ts", "*.tsx", "*.js", "*.jsx", "*.py", "*.java")
     base_root = _scan_project_root(target_dir, repo_root)
+
+    if base_dir:
+        if not target_dir or not os.path.isdir(target_dir) or not os.path.isdir(base_dir):
+            print("Baseline comparison unavailable: both target and base directories must exist.", file=sys.stderr)
+            return 2
+        if os.path.samefile(target_dir, base_dir):
+            print("Baseline comparison unavailable: target and base must be distinct directories.", file=sys.stderr)
+            return 2
+        if fix or dry_run or changed_only or generate_baseline_path or baseline_path:
+            print("Baseline comparison requires a full read-only scan.", file=sys.stderr)
+            return 2
 
     cfg = load_config(repo_root=base_root, config_path=config_path)
     linter_cfg = cfg.get("infer_linter", {})
@@ -1267,14 +1325,9 @@ def run_infer_linter(target_dir=None, output_path=None, strict: bool = False,
         print(f"{GREEN}✨ {mode_str} {total_fixes_count} fix(es) across {fixed_files_count} file(s).{RESET}\n")
 
     # Build cross-file POM assertion map once for the scan root
-    assertion_map = None
-    if build_pom_assertion_index is not None and script_files and os.path.isdir(scan_dir):
-        index_root = scan_dir
-        if os.path.basename(os.path.abspath(scan_dir)).lower() in ("tests", "test", "e2e", "specs", "spec", "cypress", "scripts"):
-            parent_dir = os.path.dirname(os.path.abspath(scan_dir))
-            if parent_dir and parent_dir != os.path.dirname(parent_dir) and parent_dir != REPO_ROOT:
-                index_root = parent_dir
-        assertion_map = build_pom_assertion_index(index_root, max_depth=3)
+    assertion_map = _scan_assertion_map(scan_dir) if script_files else None
+    if base_dir:
+        base_map = _scan_assertion_map(base_dir)
 
     results = []
     critical_count = 0
@@ -1285,6 +1338,13 @@ def run_infer_linter(target_dir=None, output_path=None, strict: bool = False,
 
     for s in sorted(set(script_files)):
         res = analyze_script(s, baseline_set=baseline_set, disabled_rules=disabled_rules, assertion_map=assertion_map, repo_root=base_root)
+        if base_dir:
+            previous = Path(base_dir) / os.path.relpath(s, target_dir)
+            try:
+                _filter_base_findings(res, Path(s), previous, base_map, disabled_rules)
+            except OSError as exc:
+                print(f"Baseline comparison unavailable: {exc}", file=sys.stderr)
+                return 2
         results.append(res)
         total_cross_file_resolved += int(res.get("cross_file_assertions_resolved", 0))
         crit = sum(1 for d in res["defects"] if d["severity"] == "CRITICAL")
@@ -1405,10 +1465,10 @@ def run_infer_linter(target_dir=None, output_path=None, strict: bool = False,
 
     if defect_scripts:
         print(f"{BOLD}Detected Items ({len(defect_scripts)} scripts):{RESET}\n")
-        for r in defect_scripts[:10]:
+        for r in (defect_scripts if base_dir else defect_scripts[:10]):
             for d in r["defects"]:
                 print(format_mentorship_card(d, r["file"]))
-        if len(defect_scripts) > 10:
+        if not base_dir and len(defect_scripts) > 10:
             print(f"  ... and {len(defect_scripts) - 10} more scripts (see full JSON report).\n")
         print(f"  {BOLD}💡 Mẹo thực thi / Pro Tip:{RESET} Chạy {CYAN}python tools/lint/infer_linter.py <target> --fix{RESET} (hoặc {CYAN}synapse fix{RESET}) để tự động sửa các lỗi phổ biến!\n")
 
@@ -1439,6 +1499,7 @@ def main():
     parser.add_argument("--out", "--output", dest="output_file", help="Path to save report")
     parser.add_argument("--format", choices=["text", "json", "sarif", "junit", "html"], default="text", help="Output format (default: text)")
     parser.add_argument("--html", nargs="?", const=True, default=False, help="Generate interactive single-file HTML health scorecard (optional destination path)")
+    parser.add_argument("--base-dir", help="Corresponding scan directory in a checkout of the PR base")
     parser.add_argument("--baseline", help="Path to baseline JSON file to ignore known technical debt")
     parser.add_argument("--generate-baseline", dest="generate_baseline", help="Generate a baseline JSON file from current findings")
     parser.add_argument("--config", help="Path to synapse.config.json")
@@ -1471,6 +1532,7 @@ def main():
         fix=args.fix,
         dry_run=args.dry_run,
         changed_only=args.changed_only,
+        base_dir=args.base_dir,
         html_report=args.html
     )
 

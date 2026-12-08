@@ -326,6 +326,11 @@
           "required": false,
           "help": "Generate interactive single-file HTML health scorecard (optional destination path)"
         },
+        "--base-dir": {
+          "type": "string",
+          "required": false,
+          "help": "Corresponding scan directory in a checkout of the PR base"
+        },
         "--baseline": {
           "type": "string",
           "required": false,

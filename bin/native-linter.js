@@ -801,7 +801,7 @@ function analyzeScript(filePath, opts = {}) {
           type: 'TAUTOLOGICAL_ASSERTION',
           severity: 'CRITICAL',
           line: i + 1,
-          message: `Tautological assertion detected ('${rawLine}').`
+          message: `Tautological assertion detected ('${rawLine}'). This check has no independent expectation. Compare the actual result with an expected value from the test case.`
         });
       }
     }

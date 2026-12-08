@@ -240,3 +240,14 @@ Synapse Hub stands on the shoulders of giants and is deeply inspired by the glob
 - **Platforms & Standards:** [Anthropic](https://github.com/anthropics/skills) (Agent Skills Standard & Webapp Testing), [Microsoft Playwright](https://github.com/microsoft/playwright-mcp) (Playwright MCP Contract), [GitHub](https://github.com/github/github-mcp-server) (GitHub MCP Server), [Firecrawl](https://github.com/firecrawl/firecrawl) (Web Data Extraction API), [NVIDIA SkillSpector](https://github.com/NVIDIA/SkillSpector) (Security Taxonomy).
 
 *Full legal attribution notices, licenses, and comprehensive citations are maintained in [NOTICE](NOTICE) and [docs/adopted-ecosystem-tools.md](docs/adopted-ecosystem-tools.md).*
+
+### New warnings in pull requests
+
+From the root of the PR branch, run `python tools/core/cli.py lint tests --base-dir ../base/tests`.
+`../base` is a separate checkout at the PR base branch SHA. In CI, the
+`New test findings` job checks out both SHAs from the pull request event and prints the file, line,
+and explanation for each new finding in `tests/`. Add `--format json`
+to inspect the `all_defects` list programmatically. CI runs the linter from the base branch against both revisions, so the base branch must support `--base-dir` before that job can succeed.
+Pre-existing lines shifted by line insertions are still matched by content.
+Renamed files are treated as new files. If the comparison directory is missing, the CLI reports an error
+and exits with code 2. A failed base-branch checkout stops the job before scanning.

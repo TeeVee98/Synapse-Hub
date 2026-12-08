@@ -240,3 +240,14 @@ Synapse Hub kế thừa tinh hoa và được truyền cảm hứng sâu sắc t
 - **Nền tảng & Tiêu chuẩn:** [Anthropic](https://github.com/anthropics/skills) (Agent Skills Standard & Webapp Testing), [Microsoft Playwright](https://github.com/microsoft/playwright-mcp) (Playwright MCP Contract), [GitHub](https://github.com/github/github-mcp-server) (GitHub MCP Server), [Firecrawl](https://github.com/firecrawl/firecrawl) (Web Data Extraction API), [NVIDIA SkillSpector](https://github.com/NVIDIA/SkillSpector) (Security Taxonomy).
 
 *Chi tiết toàn bộ trích dẫn bản quyền và danh mục các kho mã nguồn tham chiếu được lưu trữ tại [NOTICE](NOTICE) và [docs/adopted-ecosystem-tools.md](docs/adopted-ecosystem-tools.md).*
+
+### Cảnh báo mới trong pull request
+
+Từ thư mục gốc của nhánh PR, chạy `python tools/core/cli.py lint tests --base-dir ../base/tests`.
+Thư mục `../base` là checkout riêng tại SHA nhánh đích của PR. Trong CI, job
+`New test findings` lấy cả hai SHA từ sự kiện pull request và in tệp, dòng
+cùng giải thích cho từng cảnh báo mới trong `tests/`. Thêm `--format json`
+để đọc danh sách `all_defects` bằng máy. CI dùng bộ linter từ nhánh đích để đọc cả hai phiên bản. Nhánh đích cần có tùy chọn `--base-dir` trước khi job này có thể chạy thành công.
+Dòng cũ dịch chuyển do chèn dòng vẫn được đối chiếu theo nội dung.
+Tệp đổi tên được xem là tệp mới. Nếu thiếu thư mục đối chiếu, CLI báo lỗi
+và trả mã 2. Checkout nhánh gốc thất bại sẽ làm job dừng trước khi quét.

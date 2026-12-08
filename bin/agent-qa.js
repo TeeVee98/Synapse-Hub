@@ -213,6 +213,14 @@ function main() {
   const nativeSubcmd = normalizeNativeSubcommand(firstArg);
   const restArgs = cleaned.slice(1);
 
+  const comparesBase = nativeSubcmd === 'lint' && restArgs.some(
+    arg => arg === '--base-dir' || arg.startsWith('--base-dir=')
+  );
+  if (comparesBase && engine === 'native-js') {
+    console.error('Baseline comparison requires the Python engine.');
+    process.exit(2);
+  }
+
   if (engine === 'native-js') {
     if (!NATIVE_JS_SUBCOMMANDS.has(nativeSubcmd)) {
       console.error(`\n${BOLD}${RED}[ERROR] Subcommand '${nativeSubcmd}' is not supported by --engine native-js.${RESET}`);
@@ -226,6 +234,10 @@ function main() {
 
   const python = resolvePython();
 
+  if (!python && comparesBase) {
+    console.error('Baseline comparison unavailable: Python 3.10+ is required.');
+    process.exit(2);
+  }
   if (!python) {
     if (engine === 'auto' && NATIVE_JS_SUBCOMMANDS.has(nativeSubcmd)) {
       const { dispatchNative } = require('./native-linter');

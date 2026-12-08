@@ -31,6 +31,28 @@ permissions:
   pull-requests: write
 
 jobs:
+  pr-lint:
+    name: New test findings
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+          persist-credentials: false
+      - name: Check out PR base for comparison
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+      - name: Report new test findings with file and line
+        working-directory: base
+        run: python3 -I tools/core/cli.py lint ../head/tests --repo ../head --base-dir tests
+
   workflow-release-acceptance:
     name: Seven-workflow acceptance on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
