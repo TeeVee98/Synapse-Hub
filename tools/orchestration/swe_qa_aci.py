@@ -38,6 +38,7 @@ import sys
 import re
 import json
 import ast
+import logging
 import shutil
 import subprocess
 import tempfile
@@ -286,38 +287,53 @@ class SweQaAci:
         return False, verdict.detail
 
     def check_clean_pom(self, file_path: str, replacement_chunk: str) -> Tuple[bool, str]:
-        """Verifies Clean POM invariants: no raw selectors in test script files."""
-        is_test_script = any(part in file_path.lower() for part in ["tests/", "scripts/", ".spec.", ".test."])
-        if is_test_script:
-            forbidden = [
-                (r'(?<!:)//[\w*@\[\]]+', "Raw XPath (//...)"),
-                (r'xpath=', "Explicit xpath= locator"),
-                (r'css=', "Explicit css= locator"),
-                (r'findTestObject\(', "Katalon findTestObject in script"),
-            ]
-            if file_path.lower().endswith(".py"):
-                import textwrap
-                try:
-                    tree = ast.parse(textwrap.dedent(replacement_chunk))
-                except SyntaxError:
-                    # A surgical edit may supply a partial expression. Keep the lexical check.
-                    tree = None
-                if tree is not None:
-                    for call in (node for node in ast.walk(tree) if isinstance(node, ast.Call)):
-                        name = getattr(call.func, "attr", getattr(call.func, "id", ""))
-                        if name in {"findTestObject", "find_element", "find_elements", "locator"}:
-                            return False, f"Clean POM violation: direct lookup {name} in {file_path}"
-                        if name in {"click", "fill", "wait_for_selector", "query_selector", "query_selector_all"}:
-                            arguments = call.args + [kw.value for kw in call.keywords if kw.arg == "selector"]
-                            for arg in arguments:
-                                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                                    if any(re.search(pat, arg.value) for pat, _ in forbidden):
-                                        return False, f"Clean POM violation: raw selector in {file_path}"
-                    return True, "CLEAN_POM_VERIFIED"
-            for pat, desc in forbidden:
-                if re.search(pat, replacement_chunk):
-                    return False, f"Clean POM violation: {desc} strictly forbidden in test scripts ({file_path})"
+        """Verify that test scripts delegate selector lookups to page objects."""
+        path_lower = file_path.lower()
+        markers = ("tests/", "scripts/", ".spec.", ".test.")
+        if not any(part in path_lower for part in markers):
+            return True, "CLEAN_POM_VERIFIED"
+
+        forbidden = [
+            (r'(?<!:)//[\w*@\[\]]+', "Raw XPath (//...)"),
+            (r'xpath=', "Explicit xpath= locator"),
+            (r'css=', "Explicit css= locator"),
+            (r'findTestObject\(', "Katalon findTestObject in script"),
+        ]
+        if path_lower.endswith(".py"):
+            import textwrap
+
+            try:
+                tree = ast.parse(textwrap.dedent(replacement_chunk))
+            except SyntaxError as error:
+                # A surgical edit may be a partial expression.
+                logging.getLogger(__name__).debug("Checking partial edit as text: %s", error)
+            else:
+                violation = self._python_pom_violation(tree, forbidden)
+                if violation:
+                    return False, f"Clean POM violation: {violation} in {file_path}"
+                return True, "CLEAN_POM_VERIFIED"
+
+        for pattern, label in forbidden:
+            if re.search(pattern, replacement_chunk):
+                return False, f"Clean POM violation: {label} strictly forbidden in test scripts ({file_path})"
         return True, "CLEAN_POM_VERIFIED"
+
+    @staticmethod
+    def _python_pom_violation(tree, forbidden):
+        for call in ast.walk(tree):
+            if not isinstance(call, ast.Call):
+                continue
+            name = getattr(call.func, "attr", getattr(call.func, "id", ""))
+            if name in {"findTestObject", "find_element", "find_elements", "locator"}:
+                return f"direct lookup {name}"
+            if name not in {"click", "fill", "wait_for_selector", "query_selector", "query_selector_all"}:
+                continue
+            arguments = call.args + [kw.value for kw in call.keywords if kw.arg == "selector"]
+            if any(isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+                   and any(re.search(pattern, arg.value) for pattern, _ in forbidden)
+                   for arg in arguments):
+                return "raw selector"
+        return None
 
     def surgical_edit(self, file_path: str, target_chunk: str, replacement_chunk: str,
                       validate_syntax: bool = True, enforce_clean_pom: bool = True) -> Dict[str, Any]:

@@ -204,6 +204,18 @@ def create_styled_excel(tables: List[Tuple[List[str], List[List[str]]]], output_
         h_lower = header.lower().strip()
         col_types[idx] = h_lower
 
+    risk_badges = (
+        (("high", "critical"), fill_high, font_high),
+        (("med",), fill_med, font_med),
+        (("low",), fill_low, font_low),
+    )
+    automation_badges = {
+        "yes": (fill_yes, font_yes),
+        "true": (fill_yes, font_yes),
+        "no": (fill_no, font_no),
+        "false": (fill_no, font_no),
+    }
+
     # 2. Write Data Rows
     current_row_idx = 2
     for row_data in all_rows:
@@ -227,27 +239,16 @@ def create_styled_excel(tables: List[Tuple[List[str], List[List[str]]]], output_
             else:
                 cell.alignment = Alignment(horizontal="left", vertical="top")
 
-            # Badges
             if "risk" in h_name or "priority" in h_name:
-                if "high" in val_lower or "critical" in val_lower:
-                    cell.fill = fill_high
-                    cell.font = font_high
-                elif "med" in val_lower:
-                    cell.fill = fill_med
-                    cell.font = font_med
-                elif "low" in val_lower:
-                    cell.fill = fill_low
-                    cell.font = font_low
+                style = next(((fill, font) for terms, fill, font in risk_badges
+                              if any(term in val_lower for term in terms)), None)
             elif "automatable" in h_name:
-                if val_lower in ["yes", "true"]:
-                    cell.fill = fill_yes
-                    cell.font = font_yes
-                elif val_lower in ["no", "false"]:
-                    cell.fill = fill_no
-                    cell.font = font_no
-                elif "partial" in val_lower:
-                    cell.fill = fill_med
-                    cell.font = font_med
+                fallback = (fill_med, font_med) if "partial" in val_lower else None
+                style = automation_badges.get(val_lower, fallback)
+            else:
+                style = None
+            if style is not None:
+                cell.fill, cell.font = style
 
         current_row_idx += 1
 
@@ -272,16 +273,10 @@ def create_styled_excel(tables: List[Tuple[List[str], List[List[str]]]], output_
                 target_width = width
                 break
 
-        if not target_width:
-            # Dynamic max calculation
-            max_len = len(header)
-            for r in all_rows:
-                if col_idx - 1 < len(r):
-                    lines = str(r[col_idx - 1]).split('\n')
-                    for line_val in lines:
-                        if len(line_val) > max_len:
-                            max_len = len(line_val)
-            target_width = min(max(max_len + 3, 12), 45)
+        if target_width is None:
+            max_len = max((len(line) for row in all_rows if col_idx <= len(row)
+                           for line in str(row[col_idx - 1]).split("\n")), default=0)
+            target_width = min(max(max(max_len, len(header)) + 3, 12), 45)
 
         ws.column_dimensions[col_letter].width = target_width
 

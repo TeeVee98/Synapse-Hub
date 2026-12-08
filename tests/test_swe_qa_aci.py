@@ -285,7 +285,10 @@ assert "css=.receipt" in diagnostic
 '''
     assert aci.check_clean_pom(path, fixture)[0]
     assert aci.check_clean_pom(path, "")[0]
-    for code in ('page.locator("xpath=//button")', 'findTestObject("receipt")',
-                 'browser.find_element("xpath", "//button")'):
+    rejected_examples = """page.locator("xpath=//button")
+findTestObject("receipt")
+browser.find_element("xpath", "//button")
+"""
+    for code in rejected_examples.splitlines():
         assert not aci.check_clean_pom(path, code)[0], code
     assert aci.check_clean_pom("pages/invoice.py", 'page.locator("css=.receipt")')[0]

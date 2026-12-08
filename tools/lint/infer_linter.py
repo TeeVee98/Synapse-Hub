@@ -758,6 +758,87 @@ def classify_file_role(file_path: str, content: str = "") -> str:
     return "TEST_SCRIPT"
 
 
+def _python_assertion_reason(test):
+    if isinstance(test, ast.Constant) and test.value is True:
+        return "Constant True assertion."
+    if not isinstance(test, ast.Compare) or len(test.ops) != 1:
+        return None
+    op, right = test.ops[0], test.comparators[0]
+    if isinstance(op, ast.Eq) and ast.dump(test.left) == ast.dump(right):
+        return "Both sides of comparison evaluate to identical AST expressions."
+    if not isinstance(test.left, ast.Call) or getattr(test.left.func, "id", None) != "len":
+        return None
+    if isinstance(right, ast.Constant) and (
+        isinstance(op, ast.GtE) and right.value == 0
+        or isinstance(op, ast.Gt) and isinstance(right.value, (int, float)) and right.value < 0
+    ):
+        return "len() is non-negative by definition."
+    return None
+
+
+def _calls_without_teardown(function):
+    first_creation = None
+    for node in ast.walk(function):
+        if isinstance(node, ast.Try) and node.finalbody:
+            return None
+        if not isinstance(node, ast.Call):
+            continue
+        name = getattr(node.func, "id", getattr(node.func, "attr", ""))
+        if re.search(r"^(?:delete|teardown|cleanup|drop|purge|remove)\w*", name, re.I) or name == "addCleanup":
+            return None
+        if first_creation is None and (
+            re.search(r"^(?:create_entity|insert_entity|seed_data|generate_user|create_customer)\b", name, re.I)
+            or name in ("uniqueCode", "DataGenerator")
+        ):
+            first_creation = node
+    return first_creation
+
+
+def _scan_python_test_ast(content, file_path, raw_lines):
+    try:
+        try:
+            tree = ast.parse(content, filename=file_path)
+        except IndentationError:
+            import textwrap
+            tree = ast.parse(textwrap.dedent(content), filename=file_path)
+    except (SyntaxError, ValueError) as err:
+        logging.getLogger("infer_linter").debug("AST parse skipped due to syntax error: %s", err)
+        return []
+
+    findings = []
+    for node in ast.walk(tree):
+        line = node.lineno if hasattr(node, "lineno") else 1
+        raw = raw_lines[line - 1].strip() if line <= len(raw_lines) else ""
+        if isinstance(node, ast.Assert):
+            reason = _python_assertion_reason(node.test)
+            if reason:
+                findings.append({"type": "TAUTOLOGICAL_ASSERTION", "severity": "CRITICAL", "line": line,
+                                 "message": f"Tautological assertion detected via AST ('{raw}'). {reason}"})
+        elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and getattr(node.value.func, "id", None) == "expect":
+            findings.append({"type": "DANGLING_ASSERTION_NO_MATCHER", "severity": "CRITICAL", "line": line,
+                             "message": f"Dangling expect() call without matcher detected via AST ('{raw}')."})
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        if not (node.name.startswith("test_") or node.name.endswith("_test")):
+            continue
+        creation = _calls_without_teardown(node)
+        if creation is not None:
+            line = creation.lineno
+            raw = raw_lines[line - 1].strip() if line <= len(raw_lines) else ""
+            findings.append({"type": "ORPHAN_DATA_RISK", "severity": "WARNING", "line": line,
+                             "message": f"Test data creation detected without paired teardown cleanup ('{raw}'). Risk of DB state pollution per AGENTS.md Rule 1.3."})
+    return findings
+
+
+def _is_suppressed(line, defect_type):
+    match = re.search(r"synapse-ignore:\s*([A-Za-z0-9_,\s*\-]+)", line, re.I)
+    if not match:
+        return False
+    rules = {rule.strip().upper() for rule in match[1].split(",")}
+    return bool(rules & {"*", "ALL", defect_type})
+
+
 def analyze_script(file_path, baseline_set=None, disabled_rules=None, assertion_map=None, source_content=None, repo_root=None):
     """Performs static rule scanning on a single test script or automation asset (on-disk or in-memory)."""
     try:
@@ -825,22 +906,19 @@ def analyze_script(file_path, baseline_set=None, disabled_rules=None, assertion_
         if m_ms:
             arg = m_ms.group(1).strip()
             # F08: Ignore Cypress route alias waits like cy.wait('@getUsers')
-            if arg.startswith(("@", "'@", '"@')):
-                pass
-            elif arg.isdigit():
-                delay_val = int(arg)
-                if delay_val > 0:
-                    is_excessive = delay_val >= 3000
-                    d_type = "EXCESSIVE_HARD_DELAY" if is_excessive else "HARD_DELAY_ANTI_PATTERN"
-                    sev = "CRITICAL" if (is_excessive and role == "TEST_SCRIPT") else "WARNING"
-                    defects.append({
-                        "type": d_type,
-                        "severity": sev,
-                        "line": idx,
-                        "message": f"Static sleep of {delay_val}ms found ('{raw_line}'). {'Prohibited in test scripts by AGENTS.md Rule 1.4. ' if is_excessive else ''}Replace with dynamic Smart Wait (waitForElement/networkidle)."
-                    })
-                    continue
-            elif re.match(r'^[a-zA-Z_][a-zA-Z0-9_]*$', arg) and not line.strip().startswith("cy.wait"):
+            delay_val = int(arg) if arg.isdigit() else 0
+            if delay_val > 0:
+                is_excessive = delay_val >= 3000
+                d_type = "EXCESSIVE_HARD_DELAY" if is_excessive else "HARD_DELAY_ANTI_PATTERN"
+                sev = "CRITICAL" if (is_excessive and role == "TEST_SCRIPT") else "WARNING"
+                defects.append({
+                    "type": d_type,
+                    "severity": sev,
+                    "line": idx,
+                    "message": f"Static sleep of {delay_val}ms found ('{raw_line}'). {'Prohibited in test scripts by AGENTS.md Rule 1.4. ' if is_excessive else ''}Replace with dynamic Smart Wait (waitForElement/networkidle)."
+                })
+                continue
+            if re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", arg) and not line.strip().startswith("cy.wait"):
                 defects.append({
                     "type": "HARD_DELAY_ANTI_PATTERN",
                     "severity": "WARNING",
@@ -911,94 +989,8 @@ def analyze_script(file_path, baseline_set=None, disabled_rules=None, assertion_
                 "message": f"Dangling expect() call without matcher detected ('{d_raw}'). expect() returns an expectation object and does not perform any assertion without a matcher (e.g. .toBeVisible(), .toHaveText())."
             })
 
-        # Rule 4.2: Python AST Compiler-Grade Verification for .py Test Scripts
         if file_path.endswith(".py"):
-            try:
-                try:
-                    tree = ast.parse(content, filename=file_path)
-                except IndentationError:
-                    import textwrap
-                    tree = ast.parse(textwrap.dedent(content), filename=file_path)
-                for node in ast.walk(tree):
-                    if isinstance(node, ast.Assert):
-                        if isinstance(node.test, ast.Compare) and len(node.test.ops) == 1:
-                            op = node.test.ops[0]
-                            right = node.test.comparators[0]
-                            if isinstance(op, ast.Eq):
-                                if ast.dump(node.test.left) == ast.dump(right):
-                                    line_no = getattr(node, "lineno", 1)
-                                    raw_line = raw_lines[line_no - 1].strip() if line_no <= len(raw_lines) else ""
-                                    defects.append({
-                                        "type": "TAUTOLOGICAL_ASSERTION",
-                                        "severity": "CRITICAL",
-                                        "line": line_no,
-                                        "message": f"Tautological assertion detected via AST ('{raw_line}'). Both sides of comparison evaluate to identical AST expressions."
-                                    })
-                            elif isinstance(op, (ast.GtE, ast.Gt)):
-                                if isinstance(node.test.left, ast.Call) and getattr(node.test.left.func, 'id', None) == 'len':
-                                    if isinstance(right, ast.Constant):
-                                        if (isinstance(op, ast.GtE) and right.value == 0) or (isinstance(op, ast.Gt) and right.value < 0):
-                                            line_no = getattr(node, "lineno", 1)
-                                            raw_line = raw_lines[line_no - 1].strip() if line_no <= len(raw_lines) else ""
-                                            defects.append({
-                                                "type": "TAUTOLOGICAL_ASSERTION",
-                                                "severity": "CRITICAL",
-                                                "line": line_no,
-                                                "message": f"Tautological assertion detected via AST ('{raw_line}'). len() is non-negative by definition."
-                                            })
-                        elif isinstance(node.test, ast.Constant) and node.test.value is True:
-                            line_no = getattr(node, "lineno", 1)
-                            raw_line = raw_lines[line_no - 1].strip() if line_no <= len(raw_lines) else ""
-                            defects.append({
-                                "type": "TAUTOLOGICAL_ASSERTION",
-                                "severity": "CRITICAL",
-                                "line": line_no,
-                                "message": f"Tautological assertion detected via AST ('{raw_line}'). Constant True assertion."
-                            })
-                    elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
-                        if getattr(node.value.func, 'id', None) == 'expect':
-                            line_no = getattr(node, "lineno", 1)
-                            raw_line = raw_lines[line_no - 1].strip() if line_no <= len(raw_lines) else ""
-                            defects.append({
-                                "type": "DANGLING_ASSERTION_NO_MATCHER",
-                                "severity": "CRITICAL",
-                                "line": line_no,
-                                "message": f"Dangling expect() call without matcher detected via AST ('{raw_line}')."
-                            })
-
-                # Rule 4.3: Unpaired Dynamic Data Creation without Teardown Cleanup (AGENTS.md Rule 1.3)
-                for node in ast.walk(tree):
-                    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                        if node.name.startswith("test_") or node.name.endswith("_test"):
-                            has_creation = False
-                            creation_node = None
-                            has_teardown = False
-                            for child in ast.walk(node):
-                                if isinstance(child, ast.Call):
-                                    func_name = ""
-                                    if isinstance(child.func, ast.Name):
-                                        func_name = child.func.id
-                                    elif isinstance(child.func, ast.Attribute):
-                                        func_name = child.func.attr
-                                    if re.search(r'^(?:create_entity|insert_entity|seed_data|generate_user|create_customer)\b', func_name, re.IGNORECASE) or func_name in ("uniqueCode", "DataGenerator"):
-                                        has_creation = True
-                                        if not creation_node:
-                                            creation_node = child
-                                    if re.search(r'^(?:delete|teardown|cleanup|drop|purge|remove)\w*', func_name, re.IGNORECASE) or func_name in ("addCleanup", "cleanup"):
-                                        has_teardown = True
-                                elif isinstance(child, ast.Try) and child.finalbody:
-                                    has_teardown = True
-                            if has_creation and not has_teardown:
-                                line_no = getattr(creation_node, "lineno", node.lineno)
-                                raw_line = raw_lines[line_no - 1].strip() if line_no <= len(raw_lines) else ""
-                                defects.append({
-                                    "type": "ORPHAN_DATA_RISK",
-                                    "severity": "WARNING",
-                                    "line": line_no,
-                                    "message": f"Test data creation detected without paired teardown cleanup ('{raw_line}'). Risk of DB state pollution per AGENTS.md Rule 1.3."
-                                })
-            except (SyntaxError, ValueError) as err:
-                logging.getLogger("infer_linter").debug("AST parse skipped due to syntax error: %s", err)
+            defects.extend(_scan_python_test_ast(content, file_path, raw_lines))
 
         # Rule 5 (L4): Unawaited Playwright Assertions in JS/TS
         if file_path.endswith((".ts", ".tsx", ".js", ".jsx")):
@@ -1067,16 +1059,14 @@ def analyze_script(file_path, baseline_set=None, disabled_rules=None, assertion_
                     not any(tt.start() <= ta.start() < tt.end() for tt in b_tauts)
                     for ta in b_asserts
                 )
-                if not block_has_real_assert:
-                    if resolved_map is None:
-                        resolved_map = _discover_lazy_assertion_map(file_path)
-                    if resolved_map is not None:
-                        b_pom_hits = _match_cross_file_assertions(
-                            block_code, resolved_map, file_clean_code=clean_code
-                        )
-                        if b_pom_hits > 0:
-                            cross_file_resolved += b_pom_hits
-                            block_has_real_assert = True
+                if not block_has_real_assert and resolved_map is None:
+                    resolved_map = _discover_lazy_assertion_map(file_path)
+                if not block_has_real_assert and resolved_map is not None:
+                    b_pom_hits = _match_cross_file_assertions(
+                        block_code, resolved_map, file_clean_code=clean_code
+                    )
+                    cross_file_resolved += b_pom_hits
+                    block_has_real_assert = b_pom_hits > 0
                 b_has_interactions = any(
                     kw in block_code for kw in ["click", "select", "save", "delete", "create", "search", "navigate", "open", "fill", "goto", "post", "get"]
                 )
@@ -1128,21 +1118,8 @@ def analyze_script(file_path, baseline_set=None, disabled_rules=None, assertion_
         line_idx = d.get("line", 1)
 
         # Check suppression comment (# synapse-ignore or // synapse-ignore)
-        suppressed = False
-        candidates = []
-        if 1 <= line_idx <= len(raw_lines):
-            candidates.append(raw_lines[line_idx - 1])
-        if line_idx > 1 and line_idx - 1 <= len(raw_lines):
-            candidates.append(raw_lines[line_idx - 2])
-        for c in candidates:
-            if "synapse-ignore" in c.lower():
-                m = re.search(r'synapse-ignore:\s*([A-Za-z0-9_,\s\*\-]+)', c, re.IGNORECASE)
-                if m:
-                    rules = [r.strip().upper() for r in m.group(1).split(",") if r.strip()]
-                    if "*" in rules or "ALL" in rules or d_type in rules:
-                        suppressed = True
-                        break
-        if suppressed:
+        candidates = raw_lines[max(0, line_idx - 2):line_idx] if 1 <= line_idx <= len(raw_lines) + 1 else []
+        if any(_is_suppressed(line, d_type) for line in candidates):
             continue
 
         # Check baseline suppression
@@ -1239,16 +1216,18 @@ def run_infer_linter(target_dir=None, output_path=None, strict: bool = False,
             if cand == "Scripts" and cand not in root_entries:
                 continue
             cand_path = os.path.join(base_root, cand)
-            if os.path.isdir(cand_path):
-                raw_files = []
-                for ext in EXTENSIONS:
-                    raw_files.extend(glob.glob(os.path.join(cand_path, "**", ext), recursive=True))
-                filtered = _filter_script_paths(raw_files, cand_path, extra_ignored)
-                if filtered:
-                    script_files.extend(filtered)
-                    scan_dir = cand_path if is_hub else base_root
-                    if is_hub:
-                        break
+            if not os.path.isdir(cand_path):
+                continue
+            raw_files = []
+            for ext in EXTENSIONS:
+                raw_files.extend(glob.glob(os.path.join(cand_path, "**", ext), recursive=True))
+            filtered = _filter_script_paths(raw_files, cand_path, extra_ignored)
+            if not filtered:
+                continue
+            script_files.extend(filtered)
+            scan_dir = cand_path if is_hub else base_root
+            if is_hub:
+                break
 
     if changed_only:
         changed_files = get_git_changed_files(base_root)

@@ -776,3 +776,13 @@ def test_cli_explicit_nested_source_respects_project_boundary(tmp_path, monkeypa
             assert report.is_file()
             assert Path(json.loads(report.read_text())["all_defects"][0]["file"]) == case.relative_to(project)
         report.unlink()
+
+
+def test_incompatible_constant_does_not_interrupt_ast_assertion_scan(tmp_path):
+    source = tmp_path / "test_comparison.py"
+    source.write_text('def test_comparison(values):\n    assert len(values) > "0"\n    assert values == values\n')
+    report = infer_linter.analyze_script(str(source))
+    assert [
+        finding["line"] for finding in report["defects"]
+        if finding["type"] == "TAUTOLOGICAL_ASSERTION"
+    ] == [3]

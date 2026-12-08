@@ -194,7 +194,11 @@ if __name__ == "__main__":
 
 def test_fix_declines_delay_without_readiness_condition(tmp_path):
     path = tmp_path / "test_only.py"
-    original = b"import time\r\ndef test_only():\r\n    time.sleep(3)\r\n"
+    fixture = """import time
+def test_only():
+    time.sleep(3)
+"""
+    original = fixture.replace("\n", "\r\n").encode()
     path.write_bytes(original)
     for dry_run in (True, False, False):
         result = apply_file_fix(str(path), dry_run=dry_run)
