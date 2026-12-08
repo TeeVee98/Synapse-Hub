@@ -556,3 +556,18 @@ def test_lint_docs_cli_invalid_directory_reports_error(tmp_path, monkeypatch, ca
         lint_ai_docs.main()
     assert stopped.value.code == result.returncode
     assert absent in capsys.readouterr().err
+
+
+def test_resolve_target_repo_stops_before_user_home_markers(tmp_path, monkeypatch):
+    """Unmarked scratch folders under HOME must not resolve up to HOME config markers."""
+    fake_home = tmp_path / "home"
+    scratch = fake_home / "scratch" / "nested"
+    scratch.mkdir(parents=True)
+    (fake_home / ".synapse.json").write_text("{}")
+
+    monkeypatch.delenv("TARGET_PROJECT_DIR", raising=False)
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("USERPROFILE", str(fake_home))
+    monkeypatch.chdir(scratch)
+
+    assert verify_all.resolve_target_repo() == str(scratch)

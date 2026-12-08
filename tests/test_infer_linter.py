@@ -809,3 +809,23 @@ def test_ast_assertion_reasons_preserve_length_boundaries(tmp_path):
     assert all("len() is non-negative" in item["message"] for item in ast_findings[1:])
     assert any(item["line"] == 2 and item["type"] == "TAUTOLOGICAL_ASSERTION" for item in report["defects"])
     assert not any(item["line"] == 3 and item["type"] == "TAUTOLOGICAL_ASSERTION" for item in report["defects"])
+
+
+def test_scan_project_root_stops_before_home_and_temp_markers(tmp_path, monkeypatch):
+    """Home and system temp directory markers must not hijack project root discovery."""
+    fake_home = tmp_path / "home"
+    fake_temp = fake_home / "AppData" / "Temp"
+    workspace = fake_home / "workspace" / "app"
+    scratch = fake_temp / "run1"
+    other_cwd = tmp_path / "other"
+    for folder in (fake_home, fake_temp, workspace, scratch, other_cwd):
+        folder.mkdir(parents=True)
+    (fake_home / ".synapse.json").write_text("{}")
+
+    monkeypatch.setenv("HOME", str(fake_home))
+    monkeypatch.setenv("USERPROFILE", str(fake_home))
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(fake_temp))
+    monkeypatch.chdir(other_cwd)
+
+    assert infer_linter._scan_project_root(str(workspace), None) == str(workspace.resolve())
+    assert infer_linter._scan_project_root(str(scratch), None) == str(scratch.resolve())

@@ -83,13 +83,13 @@ def test_negative_redirect_never_forwards_credentials(guard, monkeypatch):
     assert connect.call_count == 1
 
 
-def test_boundary_real_path_for_missing_descendants(guard, tmp_path, monkeypatch):
+def test_boundary_real_path_for_missing_descendants(guard, tmp_path, monkeypatch, linked_path):
     root = tmp_path / "root"
     root.mkdir()
     outside = tmp_path / "root-other"
     outside.mkdir()
-    (root / "link").symlink_to(outside, target_is_directory=True)
-    escaped = root / "link" / "missing" / "leaf"
+    link = linked_path(outside, root / "link")
+    escaped = link / "missing" / "leaf"
     assert guard.real_source_path(str(escaped)) == str(outside / "missing" / "leaf")
     assert not guard.is_within(str(escaped), str(root))
     assert guard.is_within(str(root / "future"), str(root))

@@ -19,6 +19,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -389,11 +390,14 @@ def resolve_target_repo(cli_target=None, cli_repo=None):
         return str(directory)
 
     cwd = Path.cwd()
+    stops = {Path.home().resolve(), Path(tempfile.gettempdir()).resolve()}
     markers = (".git", "synapse.config.json", ".synapse.json", "package.json",
                ".project", "pom.xml", "build.gradle", "pyproject.toml", "Scripts",
                "Keywords", "Test Cases", "Test Suites", "playwright.config.ts",
                "playwright.config.js", "tests")
     for directory in (cwd, *cwd.parents):
+        if directory.resolve() in stops:
+            break
         if any((directory / marker).exists() for marker in markers):
             return str(directory)
     return str(cwd)

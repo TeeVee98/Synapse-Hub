@@ -16,6 +16,7 @@ Detects:
 import os
 from pathlib import Path
 import sys
+import tempfile
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -1161,16 +1162,23 @@ def _filter_script_paths(raw_files, scan_dir, extra_ignored):
 def _scan_project_root(target_dir, repo_root):
     if repo_root:
         return os.path.abspath(repo_root)
-    cwd = os.getcwd()
+    cwd = Path.cwd()
     if not target_dir:
-        return cwd
+        return str(cwd)
     target = Path(target_dir).resolve()
     directory = target if target.is_dir() else target.parent
+    boundary_stops = {Path.home().resolve(), Path(tempfile.gettempdir()).resolve()}
+    cwd_resolved = cwd.resolve()
+    bounded = []
     for parent in (directory, *directory.parents):
-        if parent == Path(cwd) or any((parent / marker).exists() for marker in
-                                      (".git", "synapse.config.json", ".synapse.json")):
+        if parent in boundary_stops:
+            break
+        bounded.append(parent)
+    for parent in bounded:
+        if parent == cwd_resolved or any((parent / marker).exists() for marker in
+                                         (".git", "synapse.config.json", ".synapse.json")):
             return str(parent)
-    for parent in (directory, *directory.parents):
+    for parent in bounded:
         if parent.name in ("Scripts", "tests", "test", "e2e", "specs", "cypress"):
             return str(parent.parent)
     return str(directory)
