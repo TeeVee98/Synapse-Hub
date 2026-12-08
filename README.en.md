@@ -241,13 +241,17 @@ Synapse Hub stands on the shoulders of giants and is deeply inspired by the glob
 
 *Full legal attribution notices, licenses, and comprehensive citations are maintained in [NOTICE](NOTICE) and [docs/adopted-ecosystem-tools.md](docs/adopted-ecosystem-tools.md).*
 
-### New warnings in pull requests
+### New warnings in pull requests (`--base-dir`)
 
-From the root of the PR branch, run `python tools/core/cli.py lint tests --base-dir ../base/tests`.
-`../base` is a separate checkout at the PR base branch SHA. In CI, the
-`New test findings` job checks out both SHAs from the pull request event and prints the file, line,
-and explanation for each new finding in `tests/`. Add `--format json`
-to inspect the `all_defects` list programmatically. CI runs the linter from the base branch against both revisions, so the base branch must support `--base-dir` before that job can succeed.
-Pre-existing lines shifted by line insertions are still matched by content.
-Renamed files are treated as new files. If the comparison directory is missing, the CLI reports an error
-and exits with code 2. A failed base-branch checkout stops the job before scanning.
+This mode **reports only new lint findings introduced by a PR**, filtering out pre-existing warnings already present on the target branch (such as `main`):
+
+- **Run locally:** From the root of your PR branch, keep a separate checkout of the target branch at `../base` and run:
+  ```bash
+  python tools/core/cli.py lint tests --base-dir ../base/tests
+  ```
+  *(Add `--format json` to read the `all_defects` list programmatically).*
+- **How CI runs it:** In GitHub Actions, the `New test findings` (`pr-lint`) job checks out both the PR `base` and `head` SHAs, runs the linter from `base` against `tests/`, and prints only new findings with their file, line, and explanation. Because CI executes the base branch linter, the target branch must already include `--base-dir` before that job can succeed.
+- **Matching & safety rules:**
+  - Pre-existing findings shifted down by inserted lines are still matched by content so they are not re-reported.
+  - Renamed files are treated as new files.
+  - If the `--base-dir` directory is missing, the CLI fails closed with exit code `2`; in CI, a failed base-branch checkout stops the job before scanning.

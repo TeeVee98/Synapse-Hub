@@ -241,13 +241,17 @@ Synapse Hub kế thừa tinh hoa và được truyền cảm hứng sâu sắc t
 
 *Chi tiết toàn bộ trích dẫn bản quyền và danh mục các kho mã nguồn tham chiếu được lưu trữ tại [NOTICE](NOTICE) và [docs/adopted-ecosystem-tools.md](docs/adopted-ecosystem-tools.md).*
 
-### Cảnh báo mới trong pull request
+### Cảnh báo mới trong pull request (`--base-dir`)
 
-Từ thư mục gốc của nhánh PR, chạy `python tools/core/cli.py lint tests --base-dir ../base/tests`.
-Thư mục `../base` là checkout riêng tại SHA nhánh đích của PR. Trong CI, job
-`New test findings` lấy cả hai SHA từ sự kiện pull request và in tệp, dòng
-cùng giải thích cho từng cảnh báo mới trong `tests/`. Thêm `--format json`
-để đọc danh sách `all_defects` bằng máy. CI dùng bộ linter từ nhánh đích để đọc cả hai phiên bản. Nhánh đích cần có tùy chọn `--base-dir` trước khi job này có thể chạy thành công.
-Dòng cũ dịch chuyển do chèn dòng vẫn được đối chiếu theo nội dung.
-Tệp đổi tên được xem là tệp mới. Nếu thiếu thư mục đối chiếu, CLI báo lỗi
-và trả mã 2. Checkout nhánh gốc thất bại sẽ làm job dừng trước khi quét.
+Chế độ này giúp **chỉ báo các lỗi lint mới phát sinh trong PR**, bỏ qua các cảnh báo cũ đã tồn tại trên nhánh đích (ví dụ `main`):
+
+- **Chạy trên máy local:** Đứng ở thư mục gốc nhánh PR, chuẩn bị một bản checkout của nhánh đích tại `../base`, rồi chạy:
+  ```bash
+  python tools/core/cli.py lint tests --base-dir ../base/tests
+  ```
+  *(Thêm `--format json` nếu cần đọc danh sách `all_defects` bằng script).*
+- **Cách CI hoạt động:** Trong GitHub Actions, job `New test findings` (`pr-lint`) tải cả hai phiên bản `base` và `head` của PR, chạy bộ linter từ nhánh đích (`base`) để đối chiếu `tests/`, rồi chỉ in tên file, số dòng cùng giải thích cho cảnh báo mới. Vì CI dùng linter của nhánh đích nên nhánh đích cần có sẵn `--base-dir` trước khi job này chạy thành công.
+- **Quy tắc đối chiếu & an toàn:**
+  - Lỗi cũ bị dời số dòng do chèn thêm dòng bên trên vẫn được khớp theo nội dung nên không bị báo lại.
+  - File bị đổi tên được tính như file mới.
+  - Nếu thiếu thư mục đối chiếu `--base-dir`, CLI báo lỗi và thoát với mã `2`; trong CI, bước checkout nhánh đích thất bại sẽ dừng job trước khi quét.
