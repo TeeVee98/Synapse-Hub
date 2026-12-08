@@ -768,11 +768,12 @@ def _python_assertion_reason(test):
         return "Both sides of comparison evaluate to identical AST expressions."
     if not isinstance(test.left, ast.Call) or getattr(test.left.func, "id", None) != "len":
         return None
-    if isinstance(right, ast.Constant) and (
-        isinstance(op, ast.GtE) and right.value == 0
-        or isinstance(op, ast.Gt) and isinstance(right.value, (int, float)) and right.value < 0
-    ):
+    if isinstance(op, ast.GtE) and isinstance(right, ast.Constant) and right.value == 0:
         return "len() is non-negative by definition."
+    if isinstance(op, ast.Gt) and isinstance(right, ast.UnaryOp) and isinstance(right.op, ast.USub):
+        magnitude = right.operand
+        if isinstance(magnitude, ast.Constant) and isinstance(magnitude.value, (int, float)) and magnitude.value > 0:
+            return "len() is non-negative by definition."
     return None
 
 

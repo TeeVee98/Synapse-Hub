@@ -786,3 +786,26 @@ def test_incompatible_constant_does_not_interrupt_ast_assertion_scan(tmp_path):
         finding["line"] for finding in report["defects"]
         if finding["type"] == "TAUTOLOGICAL_ASSERTION"
     ] == [3]
+
+
+def test_ast_assertion_reasons_preserve_length_boundaries(tmp_path):
+    source = tmp_path / "test_thresholds.py"
+    source.write_text("""def test_thresholds(values, measure, limit):
+    assert (True)
+    assert (False)
+    assert (len(values) >= 0)
+    assert (len(values) > -1)
+    assert (len(values) > -0.25)
+    assert (len(values) > -0)
+    assert (len(values) >= 1)
+    assert (len(values) > -limit)
+    assert (measure(values) >= 0)
+    assert (0 <= len(values) <= limit)
+    assert (values)
+""")
+    report = infer_linter.analyze_script(str(source))
+    ast_findings = [item for item in report["defects"] if "via AST" in item["message"]]
+    assert [item["line"] for item in ast_findings] == [2, 4, 5, 6]
+    assert all("len() is non-negative" in item["message"] for item in ast_findings[1:])
+    assert any(item["line"] == 2 and item["type"] == "TAUTOLOGICAL_ASSERTION" for item in report["defects"])
+    assert not any(item["line"] == 3 and item["type"] == "TAUTOLOGICAL_ASSERTION" for item in report["defects"])

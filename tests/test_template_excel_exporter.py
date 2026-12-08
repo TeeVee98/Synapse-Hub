@@ -362,3 +362,28 @@ def test_markdown_export_preserves_named_sheet_and_explicit_overwrite(tmp_path, 
     assert tee.main() == 0
     assert "12 columns" in capsys.readouterr().out
     assert openpyxl.load_workbook(tmp_path / "test_cases_exported.xlsx").active.title == "Payments"
+
+
+def test_markdown_export_keeps_badge_colors_and_dynamic_width(tmp_path):
+    from tools.contrib.md_to_xlsx import create_styled_excel
+
+    dest = tmp_path / "badges.xlsx"
+    tables = [(["Risk", "Automatable", "Notes"], [
+        ["critical", "yes", "Short"],
+        ["medium", "partially", "A longer line to size\nshort"],
+        ["low", "false", "Other"],
+        ["unrated", "manual", "Last"],
+    ])]
+    assert create_styled_excel(tables, dest) == 4
+    wb = openpyxl.load_workbook(dest)
+    try:
+        sheet = wb.active
+        assert [sheet[f"A{row}"].fill.fgColor.rgb for row in range(2, 6)] == [
+            "00FCE4D6", "00FFF2CC", "00E2EFDA", "00000000",
+        ]
+        assert [sheet[f"B{row}"].fill.fgColor.rgb for row in range(2, 6)] == [
+            "00E2EFDA", "00FFF2CC", "00F2F2F2", "00000000",
+        ]
+        assert sheet.column_dimensions["C"].width == len("A longer line to size") + 3
+    finally:
+        wb.close()

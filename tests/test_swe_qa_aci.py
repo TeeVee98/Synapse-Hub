@@ -292,3 +292,20 @@ browser.find_element("xpath", "//button")
     for code in rejected_examples.splitlines():
         assert not aci.check_clean_pom(path, code)[0], code
     assert aci.check_clean_pom("pages/invoice.py", 'page.locator("css=.receipt")')[0]
+
+
+def test_python_review_checks_keyword_selectors_and_incomplete_edits(temp_repo):
+    aci = SweQaAci(repo_root=temp_repo)
+    test_file = "tests/test_invoice.py"
+    accepted = """card.confirm_receipt()
+card.click("confirm")
+card.fill(selector="named field")
+"""
+    assert aci.check_clean_pom(test_file, accepted)[0]
+    rejected = """card.click(selector="xpath=//button")
+card.fill("css=.example", "value")
+card.click(selector="xpath=//button"
+"""
+    for code in rejected.splitlines():
+        allowed, message = aci.check_clean_pom(test_file, code)
+        assert not allowed and "Clean POM violation" in message
