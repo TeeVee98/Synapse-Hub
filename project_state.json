@@ -2,7 +2,7 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-12-09 08:57:23",
+  "last_sync": "2026-12-09 09:11:45",
   "overall_status": "READY",
   "active_goal": "Continue autonomous QA workflow",
   "tasks": [
@@ -50,90 +50,75 @@
   },
   "plan_calibration_history": [
     {
-      "closure_id": "251e3c79f40677e131a856d8c02a564b59d9732365fa19ecc234eed20e42f835",
-      "accuracy_score": 0.917,
-      "drift_ratio": 0.083,
-      "semantic_accuracy_score": 0.667,
-      "semantic_drift_ratio": 0.333,
-      "calibrated_at": "2026-12-09T08:57:31.869056"
+      "closure_id": "22b72343fa79f7f16f8b1d295770843e5642b65f8b297ba5f23cf41b3e79010d",
+      "accuracy_score": 0.857,
+      "drift_ratio": 0.143,
+      "semantic_accuracy_score": 0.429,
+      "semantic_drift_ratio": 0.571,
+      "calibrated_at": "2026-12-09T09:11:49.470212"
     }
   ],
   "plan_calibration": {
-    "last_accuracy_score": 0.917,
-    "last_drift_ratio": 0.083,
-    "semantic_accuracy_score": 0.667,
-    "semantic_drift_ratio": 0.333,
-    "composite_accuracy_score": 0.792,
-    "composite_drift_ratio": 0.208,
+    "last_accuracy_score": 0.857,
+    "last_drift_ratio": 0.143,
+    "semantic_accuracy_score": 0.429,
+    "semantic_drift_ratio": 0.571,
+    "composite_accuracy_score": 0.643,
+    "composite_drift_ratio": 0.357,
     "unplanned_files": [
       "project_state.json"
     ],
     "drifted_symbols": [
-      "evaluate_trajectory (signature hash drift: planned 4a6551a7, got 654e9f0a)",
-      "evaluate_prompt_injection_guardrails (signature hash drift: planned d1be6407, got c20123b5)",
-      "evaluate_turn_budgets (signature hash drift: planned cce39bc1, got 0e7cbea2)",
-      "run_agent_regression_case (signature hash drift: planned c60c57bf, got 5e3f6731)"
+      "build_workspace_rtm_index (signature hash drift: planned 3fa83d12, got 48e42705)",
+      "extract_symbol_badges (signature hash drift: planned 281f332d, got 8ee9a5a6)",
+      "build_lsp_code_lenses (signature hash drift: planned c0c2abaf, got ba21ce91)",
+      "resolve_rtm_definitions (signature hash drift: planned 7c8deb05, got 4bfd5429)"
     ],
     "milestone_drift": {
       "M1": {
         "declared_files": [
-          "tools/ai/agent_aut_harness.py",
-          "tests/test_agent_aut_harness.py"
+          "tools/mcp/qa_lsp_server.py",
+          "tests/test_qa_lsp_codelens_rtm.py"
         ],
         "touched_files": [
-          "tools/ai/agent_aut_harness.py",
-          "tests/test_agent_aut_harness.py"
+          "tools/mcp/qa_lsp_server.py",
+          "tests/test_qa_lsp_codelens_rtm.py"
         ],
         "touched_ratio": 1.0
       },
       "M2": {
         "declared_files": [
-          "tools/core/cli_specs.json",
-          "bin/agent-qa.js",
-          "tools/tools_schema.json"
+          "editors/vscode/src/codeLens.js",
+          "editors/vscode/tests/codelens.test.js"
         ],
         "touched_files": [
-          "tools/core/cli_specs.json",
-          "bin/agent-qa.js",
-          "tools/tools_schema.json"
+          "editors/vscode/src/codeLens.js",
+          "editors/vscode/tests/codelens.test.js"
         ],
         "touched_ratio": 1.0
       },
       "M3": {
         "declared_files": [
-          "skills/11-ai-and-prompting/ai-rag-and-llm-eval/SKILL.md",
-          "skills-lock.json"
+          "editors/vscode/src/extension.js",
+          "editors/vscode/package.json"
         ],
         "touched_files": [
-          "skills/11-ai-and-prompting/ai-rag-and-llm-eval/SKILL.md",
-          "skills-lock.json"
+          "editors/vscode/src/extension.js",
+          "editors/vscode/package.json"
         ],
         "touched_ratio": 1.0
       },
       "M4": {
         "declared_files": [
-          "README.md",
-          "README.en.md"
+          "tests/test_qa_lsp_codelens_rtm.py"
         ],
         "touched_files": [
-          "README.md",
-          "README.en.md"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M5": {
-        "declared_files": [
-          "docs/CLI_REFERENCE.md",
-          "docs/CLI_REFERENCE.en.md"
-        ],
-        "touched_files": [
-          "docs/CLI_REFERENCE.md",
-          "docs/CLI_REFERENCE.en.md"
+          "tests/test_qa_lsp_codelens_rtm.py"
         ],
         "touched_ratio": 1.0
       }
     },
-    "last_calibrated_at": "2026-12-09T08:57:31.869056"
+    "last_calibrated_at": "2026-12-09T09:11:49.470212"
   },
   "coupling_memory": {
     "project_state.json": 1.0

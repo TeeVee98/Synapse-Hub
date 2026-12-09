@@ -158,6 +158,18 @@
         "title": "Synapse Hub: Query Manual QA & Standards Checklist",
         "category": "Synapse Hub",
         "icon": "$(checklist)"
+      },
+      {
+        "command": "synapse.runFileImpact",
+        "title": "Synapse Hub: Run AST Impact Analysis for Symbol / File",
+        "category": "Synapse Hub",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "synapse.mutateSymbol",
+        "title": "Synapse Hub: Run Live Mutation Sentinel for Symbol / File",
+        "category": "Synapse Hub",
+        "icon": "$(flame)"
       }
     ],
     "keybindings": [
@@ -199,6 +211,16 @@
           "type": "boolean",
           "default": false,
           "description": "Use the Universal QA Language Server (synapse lsp, LSP 3.17 stdio) for cross-file POM diagnostics and Quick-Fix WorkspaceEdits."
+        },
+        "synapse.enableCodeLens": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show inline Synapse Hub CodeLens quality badges (RTM IDs, Run Impact, Mutate) above tests and Page Classes."
+        },
+        "synapse.enableLspBridge": {
+          "type": "boolean",
+          "default": false,
+          "description": "Opt-in stdio JSON-RPC bridge to tools/mcp/qa_lsp_server.py in trusted workspaces for CodeLens and bidirectional RTM Go-to-Definition."
         },
         "synapse.strictCleanPom": {
           "type": "boolean",

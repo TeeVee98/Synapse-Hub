@@ -10,11 +10,17 @@ const vscode = require('vscode');
 const { lintDocumentText } = require('./linter');
 const { SynapseQuickFixProvider } = require('./quickFix');
 const { SynapseTreeDataProvider } = require('./treeView');
-const { registerCommands } = require('./commands');
+const { registerCommands, runCliSubcommand } = require('./commands');
+const {
+  SynapseCodeLensProvider,
+  SynapseRtmDefinitionProvider,
+  LspStdioBridgeClient
+} = require('./codeLens');
 
 let diagnosticCollection = null;
 let lintTimeout = null;
 let releaseTimer = null;
+let lspBridgeClient = null;
 const sessionNotifiedKeys = new Set();
 
 function isOfflineEnv(env = process.env) {
@@ -402,8 +408,71 @@ function activate(context) {
     })
   );
 
-  // 6. Register Commands
+  // 6. Register Commands & CodeLens / RTM Providers
   registerCommands(context, vscode);
+
+  const hubRoot = resolveHubInstallRoot(vscode);
+  const wsFolders = vscode.workspace && Array.isArray(vscode.workspace.workspaceFolders)
+    ? vscode.workspace.workspaceFolders
+    : [];
+  const primaryWsRoot = wsFolders[0] && wsFolders[0].uri && wsFolders[0].uri.fsPath ? wsFolders[0].uri.fsPath : '.';
+  const lspServerScript = hubRoot ? path.join(hubRoot, 'tools', 'mcp', 'qa_lsp_server.py') : null;
+  lspBridgeClient = new LspStdioBridgeClient({
+    serverScript: lspServerScript,
+    workspaceRoot: primaryWsRoot,
+    outputChannel
+  });
+  context.subscriptions.push({
+    dispose: () => {
+      if (lspBridgeClient) {
+        lspBridgeClient.dispose();
+        lspBridgeClient = null;
+      }
+    }
+  });
+
+  const rtmSelector = [
+    ...supportedSelector,
+    { language: 'markdown' },
+    { language: 'feature' }
+  ];
+  if (typeof vscode.languages.registerCodeLensProvider === 'function') {
+    context.subscriptions.push(
+      vscode.languages.registerCodeLensProvider(
+        supportedSelector,
+        new SynapseCodeLensProvider(vscode, lspBridgeClient)
+      )
+    );
+  }
+  if (typeof vscode.languages.registerDefinitionProvider === 'function') {
+    context.subscriptions.push(
+      vscode.languages.registerDefinitionProvider(
+        rtmSelector,
+        new SynapseRtmDefinitionProvider(vscode, lspBridgeClient)
+      )
+    );
+  }
+
+  function runTrustedSymbolAction(subcommandPrefix, targetUri, symbolName) {
+    if (vscode.workspace && vscode.workspace.isTrusted === false) {
+      vscode.window.showWarningMessage('[Synapse Hub] Untrusted workspace: CLI execution is disabled.');
+      return;
+    }
+    const safeTarget = String(targetUri || '').replace(/["`$&;|]/g, '');
+    const safeSymbol = String(symbolName || '').replace(/["`$&;|]/g, '');
+    const suffix = safeTarget ? ` "${safeTarget}"` : '';
+    const extra = safeSymbol ? ` --symbol "${safeSymbol}"` : '';
+    runCliSubcommand(vscode, `${subcommandPrefix}${suffix}${extra}`);
+  }
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('synapse.runFileImpact', (targetUri, symbolName) => {
+      runTrustedSymbolAction('impact --target', targetUri, symbolName);
+    }),
+    vscode.commands.registerCommand('synapse.mutateSymbol', (targetUri, symbolName) => {
+      runTrustedSymbolAction('mutate --min-score 80 --target', targetUri, symbolName);
+    })
+  );
 
   // 7. Non-blocking Release Notification Check
   if (releaseTimer) {
@@ -438,6 +507,10 @@ function deactivate() {
   if (releaseTimer) {
     clearTimeout(releaseTimer);
     releaseTimer = null;
+  }
+  if (lspBridgeClient) {
+    lspBridgeClient.dispose();
+    lspBridgeClient = null;
   }
   sessionNotifiedKeys.clear();
 }
