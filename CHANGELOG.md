@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.3.0] - 2026-12-09
+
+### Added
+- **Playwright Trace & DevTools Recorder to Clean POM (`trace2pom` / `trace-to-pom`):** Add `tools/transpiler/trace_to_pom.py` with zip-slip/zip-bomb guards, semantic locator ranking (`role > test_id > label > placeholder > text > css > xpath`), PII redaction via `TrafficConverter`, `OmniEmitter` Clean POM generation, and `infer_linter` self-gate (`tests/test_trace_to_pom.py`, 95.0% live mutation score).
+- **Deterministic AI Agent-Under-Test Regression Harness (`aut-harness` / `agent-aut`):** Add `tools/ai/agent_aut_harness.py` for offline fail-closed cassette replay (`strict_consistency`), tool-call trajectory assertions (`exact_order`/`subsequence`/`unordered`, forbidden tools, required arguments, loop caps), indirect prompt-injection & secret exfiltration guardrails (reusing `ai_eval_sentinel.detect_adversarial_injection` and `vcr_cassette_guard.sanitize_payload`), and per-turn/aggregate token, latency, and USD cost budget gates (`tests/test_agent_aut_harness.py`, 100.0% live mutation score).
+- **VS Code Extension 2.0 — Inline CodeLens, Bidirectional RTM Go-to-Definition & RAM LSP 3.17 Bridge:** Extend `tools/mcp/qa_lsp_server.py` with `textDocument/codeLens` and `textDocument/definition` (`REQ`/`AC`/`YC` bidirectional navigation with `RLock` mtime-cached indexing and `didSave` invalidation); add zero-dependency `editors/vscode/src/codeLens.js` + `editors/vscode/tests/codelens.test.js` with strict `vscode.workspace.isTrusted` subprocess isolation, inline `Run Impact` / `Mutate` CodeLenses, and opt-in `synapse.enableLspBridge` stdio bridge (`tests/test_qa_lsp_codelens_rtm.py`, 85.0% live mutation score).
+
+### Changed
+- Register `trace2pom` and `aut-harness` declaratively in `tools/core/cli_specs.json`, `bin/agent-qa.js`, and `tools/tools_schema.json` (108/108 tools, 0 drift; 168 canonical CLI commands / 245 names including aliases), and sync `skills-lock.json` (51/51 skills) plus README & CLI Reference documentation.
+
 ## [5.2.2] - 2026-12-06
 
 ### Changed

@@ -80,22 +80,27 @@ def test_quickstarts_use_distill_file_flag():
 
 
 def test_negative_release_claims_reject_stale_alias_and_distill_examples(tmp_path):
+    import json
     import shutil
     root = Path(__file__).resolve().parents[1]
+    specs = json.loads((root / "tools/core/cli_specs.json").read_text(encoding="utf-8"))
+    commands = specs.get("commands", [])
+    canonical = len(commands)
+    total_names = sum(1 + len(c.get("aliases", [])) for c in commands)
     for name in ("README.md", "README.en.md", "docs/CLI_REFERENCE.md", "docs/CLI_REFERENCE.en.md"):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / name, path)
     english = tmp_path / "README.en.md"
-    english.write_text(english.read_text(encoding="utf-8").replace("241 names", "240 names"))
+    english.write_text(english.read_text(encoding="utf-8").replace(f"{total_names} names", f"{total_names - 1} names"))
     vietnamese = tmp_path / "README.md"
-    vietnamese.write_text(vietnamese.read_text(encoding="utf-8").replace("166 Lệnh CLI", "165 Lệnh CLI"))
+    vietnamese.write_text(vietnamese.read_text(encoding="utf-8").replace(f"{canonical} Lệnh CLI", f"{canonical - 1} Lệnh CLI"))
     reference = tmp_path / "docs/CLI_REFERENCE.en.md"
     reference.write_text(reference.read_text(encoding="utf-8").replace("distill --file", "distill"))
     passed, errors = check_docs_as_code(str(tmp_path))
     assert not passed
-    assert any("README.en.md" in issue and "241" in issue for issue in errors)
-    assert any("README.md" in issue and "166" in issue for issue in errors)
+    assert any("README.en.md" in issue and str(total_names) in issue for issue in errors)
+    assert any("README.md" in issue and str(canonical) in issue for issue in errors)
     assert any("CLI_REFERENCE.en.md" in issue and "--file" in issue for issue in errors)
 
 

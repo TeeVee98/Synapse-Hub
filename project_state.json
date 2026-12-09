@@ -2,7 +2,7 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-12-09 09:11:45",
+  "last_sync": "2026-12-09 10:10:42",
   "overall_status": "READY",
   "active_goal": "Continue autonomous QA workflow",
   "tasks": [
@@ -26,7 +26,7 @@
     },
     {
       "id": "task-4",
-      "title": "Codebase regression test suite verified (46 passed tests)",
+      "title": "Codebase regression test suite verified (93 passed tests)",
       "completed": true,
       "status": "COMPLETED"
     },
@@ -47,80 +47,5 @@
     "state_anchor_version": "1.1.0",
     "rolling_window_limit": 8,
     "machine_legible": true
-  },
-  "plan_calibration_history": [
-    {
-      "closure_id": "22b72343fa79f7f16f8b1d295770843e5642b65f8b297ba5f23cf41b3e79010d",
-      "accuracy_score": 0.857,
-      "drift_ratio": 0.143,
-      "semantic_accuracy_score": 0.429,
-      "semantic_drift_ratio": 0.571,
-      "calibrated_at": "2026-12-09T09:11:49.470212"
-    }
-  ],
-  "plan_calibration": {
-    "last_accuracy_score": 0.857,
-    "last_drift_ratio": 0.143,
-    "semantic_accuracy_score": 0.429,
-    "semantic_drift_ratio": 0.571,
-    "composite_accuracy_score": 0.643,
-    "composite_drift_ratio": 0.357,
-    "unplanned_files": [
-      "project_state.json"
-    ],
-    "drifted_symbols": [
-      "build_workspace_rtm_index (signature hash drift: planned 3fa83d12, got 48e42705)",
-      "extract_symbol_badges (signature hash drift: planned 281f332d, got 8ee9a5a6)",
-      "build_lsp_code_lenses (signature hash drift: planned c0c2abaf, got ba21ce91)",
-      "resolve_rtm_definitions (signature hash drift: planned 7c8deb05, got 4bfd5429)"
-    ],
-    "milestone_drift": {
-      "M1": {
-        "declared_files": [
-          "tools/mcp/qa_lsp_server.py",
-          "tests/test_qa_lsp_codelens_rtm.py"
-        ],
-        "touched_files": [
-          "tools/mcp/qa_lsp_server.py",
-          "tests/test_qa_lsp_codelens_rtm.py"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M2": {
-        "declared_files": [
-          "editors/vscode/src/codeLens.js",
-          "editors/vscode/tests/codelens.test.js"
-        ],
-        "touched_files": [
-          "editors/vscode/src/codeLens.js",
-          "editors/vscode/tests/codelens.test.js"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M3": {
-        "declared_files": [
-          "editors/vscode/src/extension.js",
-          "editors/vscode/package.json"
-        ],
-        "touched_files": [
-          "editors/vscode/src/extension.js",
-          "editors/vscode/package.json"
-        ],
-        "touched_ratio": 1.0
-      },
-      "M4": {
-        "declared_files": [
-          "tests/test_qa_lsp_codelens_rtm.py"
-        ],
-        "touched_files": [
-          "tests/test_qa_lsp_codelens_rtm.py"
-        ],
-        "touched_ratio": 1.0
-      }
-    },
-    "last_calibrated_at": "2026-12-09T09:11:49.470212"
-  },
-  "coupling_memory": {
-    "project_state.json": 1.0
   }
 }

@@ -246,7 +246,7 @@ from tools.transpiler import gherkin_suite
 from tools.api import api_fuzzer
 
 SERVER_NAME = "enterprise-agent-qa"
-SERVER_VERSION = "5.2.2"
+SERVER_VERSION = "5.3.0"
 
 MCP_TOOLS = [
     {
