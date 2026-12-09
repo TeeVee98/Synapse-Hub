@@ -5697,6 +5697,126 @@
       "examples": [
         "python3 tools/runtime/batch_editor.py --help"
       ]
+    },
+    "agent_aut_harness": {
+      "path": "tools/ai/agent_aut_harness.py",
+      "command": "python3 tools/ai/agent_aut_harness.py",
+      "summary": "Deterministic AI Agent-Under-Test (AUT) Regression Harness",
+      "args": {
+        "--cassette": {
+          "type": "string",
+          "required": true,
+          "help": "Path to sanitized AgentCassetteDTO JSON file."
+        },
+        "--transcript": {
+          "type": "string",
+          "required": true,
+          "help": "Path to observed tool-call transcript JSON file."
+        },
+        "--policy": {
+          "type": "string",
+          "required": false,
+          "help": "Optional trajectory and budget policy JSON file."
+        },
+        "--output": {
+          "type": "string",
+          "required": false,
+          "help": "Optional JSON report output file path."
+        },
+        "--gate": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Exit non-zero (1) when regression checks fail."
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit JSON report to stdout."
+        }
+      },
+      "examples": [
+        "python3 tools/ai/agent_aut_harness.py --help"
+      ]
+    },
+    "trace_to_pom": {
+      "path": "tools/transpiler/trace_to_pom.py",
+      "command": "python3 tools/transpiler/trace_to_pom.py",
+      "summary": "Playwright Trace (.zip) & Chrome DevTools Recorder JSON to Clean POM Generator",
+      "args": {
+        "--input": {
+          "type": "string",
+          "required": true,
+          "help": "Path to Playwright trace .zip or DevTools Recorder .json file"
+        },
+        "--format": {
+          "type": "string",
+          "choices": [
+            "auto",
+            "playwright_zip",
+            "devtools_json"
+          ],
+          "default": "auto",
+          "required": false,
+          "help": "Input trace format (default: auto)"
+        },
+        "--target": {
+          "type": "string",
+          "choices": [
+            "playwright-ts",
+            "playwright-python",
+            "cypress-js"
+          ],
+          "default": "playwright-ts",
+          "required": false,
+          "help": "Target framework for OmniEmitter code generation (default: playwright-ts)"
+        },
+        "--prefix": {
+          "type": "string",
+          "default": "Recorded",
+          "required": false,
+          "help": "Page Class name prefix (default: Recorded)"
+        },
+        "--output-dir": {
+          "type": "string",
+          "required": false,
+          "help": "Directory to write generated Page Classes and tests"
+        },
+        "--no-sanitize-pii": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Disable PII/credential redaction"
+        },
+        "--no-stubs": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Disable network route stub synthesis"
+        },
+        "--no-lint-gate": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Skip post-emit infer_linter validation"
+        },
+        "--gate": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Exit non-zero if conversion or lint gate fails"
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit structured JSON output"
+        }
+      },
+      "examples": [
+        "python3 tools/transpiler/trace_to_pom.py --help"
+      ]
     }
   },
   "excluded_internal_tools": {

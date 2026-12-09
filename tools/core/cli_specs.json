@@ -50,6 +50,11 @@
       "main",
       "contrib"
     ],
+    "cmd_aut_harness": [
+      "tools.ai.agent_aut_harness",
+      "main",
+      "contrib"
+    ],
     "cmd_cache_proxy": [
       "tools.core.cache_proxy",
       "main",
@@ -4065,6 +4070,19 @@
         "$vi": "[Offline Heuristic] Đánh giá ảo giác, độ phù hợp và an toàn của LLM/RAG theo NIST AI RMF"
       },
       "handler": "cmd_ai_eval"
+    },
+    {
+      "name": "aut-harness",
+      "group": "platform_and_tools",
+      "args": [],
+      "aliases": [
+        "agent-aut"
+      ],
+      "help": {
+        "$en": "Deterministic AI Agent-Under-Test (AUT) regression harness (trajectory, injection guardrails, budgets)",
+        "$vi": "Bộ kiểm thử hồi quy xác định cho AI Agent-Under-Test (quỹ đạo gọi công cụ, chống injection, ngân sách)"
+      },
+      "handler": "cmd_aut_harness"
     },
     {
       "name": "etl",

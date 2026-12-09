@@ -25,6 +25,7 @@ Prompt optimization belongs to the prompt compiler. Keep evaluation cases held o
 1. Freeze the query, expected passage identifiers, retrieved context, and observed answer for each evaluation case, covering answerable, unanswerable/abstention, and adversarial retrieval-poisoning cases.
 2. Run `agent-qa ai-eval` or `tools/lint/ai_eval_sentinel.py` with explicit faithfulness and prompt-injection safety gates (`--gate-faithfulness`, `--gate-safety`).
 3. Audit multi-turn conversation logs via `--audit-transcript` and compare retriever/prompt variants strictly on identical held-out fixtures, reporting retrieval recall misses separately from unsupported hallucinated claims.
+4. For multi-turn tool-calling AI Agents, run deterministic offline regression verification via `agent-qa aut-harness` (alias `agent-qa agent-aut` / `tools/ai/agent_aut_harness.py`) against sanitized JSON cassettes to enforce tool-call trajectories (`exact_order`/`subsequence`/`unordered`), loop caps, indirect prompt-injection & exfiltration guardrails, and per-turn token/latency/USD cost budgets.
 
 <!-- classification: illustrative -->
 ```bash
@@ -41,6 +42,15 @@ python3 tools/lint/ai_eval_sentinel.py \
 # 2. Batch benchmark evaluation or transcript hallucination audit
 agent-qa ai-eval --benchmark fixtures/rag_cases.json --gate-faithfulness 0.85 --json
 python3 tools/lint/ai_eval_sentinel.py --audit-transcript logs/transcript.jsonl --json
+
+# 3. Deterministic offline AI Agent-Under-Test (AUT) regression harness
+agent-qa aut-harness \
+  --cassette fixtures/agent_cassette.json \
+  --transcript logs/agent_transcript.json \
+  --policy fixtures/agent_policy.json \
+  --gate \
+  --json \
+  --output reports/aut_harness.json
 ```
 
 See the [worked case](examples/worked_case.md).
@@ -49,6 +59,7 @@ See the [worked case](examples/worked_case.md).
 
 1. Every unsupported claim is linked to its missing or contradicted source passage.
 2. Unanswerable cases verify explicit abstention (`faithfulness >= threshold`, 0 prompt-injection bypasses).
+3. Multi-turn Agent-Under-Test cassettes pass `aut-harness --gate` with zero trajectory, indirect prompt-injection, or budget violations.
 
 ## 5. Handoff Protocol
 

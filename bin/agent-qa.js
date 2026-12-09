@@ -59,10 +59,10 @@ function resolvePython() {
 }
 
 const ALLOWLIST_SUBCOMMANDS = new Set([
-  'aci', 'adaptive-rules', 'agentless', 'agentless-patch', 'ai-eval', 'all-pairs',
+  'aci', 'adaptive-rules', 'agent-aut', 'agentless', 'agentless-patch', 'ai-eval', 'all-pairs',
   'allure', 'analyze', 'analyze-jtl', 'analyze-newman', 'api-matrix',
   'architecture-diagram', 'assert-opt', 'assertion-optimizer', 'ast-cache', 'ast-map',
-  'asvs', 'auto-heal', 'auto-reflexion', 'bench-tool', 'benchmark-runner',
+  'asvs', 'aut-harness', 'auto-heal', 'auto-reflexion', 'bench-tool', 'benchmark-runner',
   'benchmark-swarm', 'brain-index', 'break-ui', 'browsergym', 'cache-ast', 'cache-proxy', 'canary',
   'canvas-diff', 'catalog', 'chaos', 'chaos-probe', 'check-host', 'check-skills',
   'check-version', 'checklist', 'ci-hook', 'cldr', 'clean', 'code-review',

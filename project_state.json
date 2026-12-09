@@ -2,7 +2,7 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-12-09 08:15:19",
+  "last_sync": "2026-12-09 08:57:23",
   "overall_status": "READY",
   "active_goal": "Continue autonomous QA workflow",
   "tasks": [
@@ -26,7 +26,7 @@
     },
     {
       "id": "task-4",
-      "title": "Codebase regression test suite verified (45 passed tests)",
+      "title": "Codebase regression test suite verified (46 passed tests)",
       "completed": true,
       "status": "COMPLETED"
     },
@@ -50,58 +50,62 @@
   },
   "plan_calibration_history": [
     {
-      "closure_id": "871c18ba6e38cbc888284b71bf7bd6ee17241204378a4f9a30c55b3b6386f01c",
-      "accuracy_score": 0.909,
-      "drift_ratio": 0.091,
-      "semantic_accuracy_score": 0.8,
-      "semantic_drift_ratio": 0.2,
-      "calibrated_at": "2026-12-09T08:15:34.676426"
+      "closure_id": "251e3c79f40677e131a856d8c02a564b59d9732365fa19ecc234eed20e42f835",
+      "accuracy_score": 0.917,
+      "drift_ratio": 0.083,
+      "semantic_accuracy_score": 0.667,
+      "semantic_drift_ratio": 0.333,
+      "calibrated_at": "2026-12-09T08:57:31.869056"
     }
   ],
   "plan_calibration": {
-    "last_accuracy_score": 0.909,
-    "last_drift_ratio": 0.091,
-    "semantic_accuracy_score": 0.8,
-    "semantic_drift_ratio": 0.2,
-    "composite_accuracy_score": 0.855,
-    "composite_drift_ratio": 0.145,
+    "last_accuracy_score": 0.917,
+    "last_drift_ratio": 0.083,
+    "semantic_accuracy_score": 0.667,
+    "semantic_drift_ratio": 0.333,
+    "composite_accuracy_score": 0.792,
+    "composite_drift_ratio": 0.208,
     "unplanned_files": [
       "project_state.json"
     ],
     "drifted_symbols": [
-      "detect_trace_format (signature hash drift: planned cfc363f6, got 229ed78b)",
-      "build_project_ir_from_trace (signature hash drift: planned 429620fe, got 7f18af96)"
+      "evaluate_trajectory (signature hash drift: planned 4a6551a7, got 654e9f0a)",
+      "evaluate_prompt_injection_guardrails (signature hash drift: planned d1be6407, got c20123b5)",
+      "evaluate_turn_budgets (signature hash drift: planned cce39bc1, got 0e7cbea2)",
+      "run_agent_regression_case (signature hash drift: planned c60c57bf, got 5e3f6731)"
     ],
     "milestone_drift": {
       "M1": {
         "declared_files": [
-          "tools/transpiler/trace_to_pom.py",
-          "tests/test_trace_to_pom.py"
+          "tools/ai/agent_aut_harness.py",
+          "tests/test_agent_aut_harness.py"
         ],
         "touched_files": [
-          "tools/transpiler/trace_to_pom.py",
-          "tests/test_trace_to_pom.py"
+          "tools/ai/agent_aut_harness.py",
+          "tests/test_agent_aut_harness.py"
         ],
         "touched_ratio": 1.0
       },
       "M2": {
         "declared_files": [
           "tools/core/cli_specs.json",
-          "bin/agent-qa.js"
+          "bin/agent-qa.js",
+          "tools/tools_schema.json"
         ],
         "touched_files": [
           "tools/core/cli_specs.json",
-          "bin/agent-qa.js"
+          "bin/agent-qa.js",
+          "tools/tools_schema.json"
         ],
         "touched_ratio": 1.0
       },
       "M3": {
         "declared_files": [
-          "skills/01-web-automation/clean-pom-crafter/SKILL.md",
+          "skills/11-ai-and-prompting/ai-rag-and-llm-eval/SKILL.md",
           "skills-lock.json"
         ],
         "touched_files": [
-          "skills/01-web-automation/clean-pom-crafter/SKILL.md",
+          "skills/11-ai-and-prompting/ai-rag-and-llm-eval/SKILL.md",
           "skills-lock.json"
         ],
         "touched_ratio": 1.0
@@ -129,7 +133,7 @@
         "touched_ratio": 1.0
       }
     },
-    "last_calibrated_at": "2026-12-09T08:15:34.676426"
+    "last_calibrated_at": "2026-12-09T08:57:31.869056"
   },
   "coupling_memory": {
     "project_state.json": 1.0
