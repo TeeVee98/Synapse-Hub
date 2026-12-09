@@ -2,50 +2,136 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-12-06 20:00:41",
+  "last_sync": "2026-12-09 08:15:19",
   "overall_status": "READY",
   "active_goal": "Continue autonomous QA workflow",
   "tasks": [
     {
       "id": "task-1",
-      "title": "Full health audit and 11 Quality Gates DoD verified (100% PASS)",
+      "title": "Initialized project state anchor",
       "completed": true,
       "status": "COMPLETED"
     },
     {
       "id": "task-2",
-      "title": "AST tool catalog regenerated (166 tools indexed)",
+      "title": "Ready for feature or test automation",
       "completed": true,
       "status": "COMPLETED"
     },
     {
       "id": "task-3",
-      "title": "Documentation & README metric synchronization across Vietnamese & English",
+      "title": "Full health audit and 11 Quality Gates DoD verified (100% PASS)",
       "completed": true,
       "status": "COMPLETED"
     },
     {
       "id": "task-4",
-      "title": "Codebase regression test suite verified (51 passed tests)",
+      "title": "Codebase regression test suite verified (45 passed tests)",
       "completed": true,
       "status": "COMPLETED"
     },
     {
       "id": "task-5",
-      "title": "Autonomous release pipeline execution (hub_publisher.py)",
-      "completed": false,
-      "status": "PENDING"
+      "title": "v5.0 Polyglot AST, RAM LSP 3.17, Qualified POM & PyPI OIDC Certified",
+      "completed": true,
+      "status": "COMPLETED"
     }
   ],
   "watchpoints": [],
   "decisions": [],
   "quality_verification": {
-    "ten_quality_gates": "9 PASS / 1 HEURISTIC / 1 SKIPPED",
+    "ten_quality_gates": "10 PASS / 1 HEURISTIC / 0 SKIPPED",
     "clean_pom_integrity": "VERIFIED"
   },
   "shift_change_metadata": {
     "state_anchor_version": "1.1.0",
     "rolling_window_limit": 8,
     "machine_legible": true
+  },
+  "plan_calibration_history": [
+    {
+      "closure_id": "871c18ba6e38cbc888284b71bf7bd6ee17241204378a4f9a30c55b3b6386f01c",
+      "accuracy_score": 0.909,
+      "drift_ratio": 0.091,
+      "semantic_accuracy_score": 0.8,
+      "semantic_drift_ratio": 0.2,
+      "calibrated_at": "2026-12-09T08:15:34.676426"
+    }
+  ],
+  "plan_calibration": {
+    "last_accuracy_score": 0.909,
+    "last_drift_ratio": 0.091,
+    "semantic_accuracy_score": 0.8,
+    "semantic_drift_ratio": 0.2,
+    "composite_accuracy_score": 0.855,
+    "composite_drift_ratio": 0.145,
+    "unplanned_files": [
+      "project_state.json"
+    ],
+    "drifted_symbols": [
+      "detect_trace_format (signature hash drift: planned cfc363f6, got 229ed78b)",
+      "build_project_ir_from_trace (signature hash drift: planned 429620fe, got 7f18af96)"
+    ],
+    "milestone_drift": {
+      "M1": {
+        "declared_files": [
+          "tools/transpiler/trace_to_pom.py",
+          "tests/test_trace_to_pom.py"
+        ],
+        "touched_files": [
+          "tools/transpiler/trace_to_pom.py",
+          "tests/test_trace_to_pom.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M2": {
+        "declared_files": [
+          "tools/core/cli_specs.json",
+          "bin/agent-qa.js"
+        ],
+        "touched_files": [
+          "tools/core/cli_specs.json",
+          "bin/agent-qa.js"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M3": {
+        "declared_files": [
+          "skills/01-web-automation/clean-pom-crafter/SKILL.md",
+          "skills-lock.json"
+        ],
+        "touched_files": [
+          "skills/01-web-automation/clean-pom-crafter/SKILL.md",
+          "skills-lock.json"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M4": {
+        "declared_files": [
+          "README.md",
+          "README.en.md"
+        ],
+        "touched_files": [
+          "README.md",
+          "README.en.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M5": {
+        "declared_files": [
+          "docs/CLI_REFERENCE.md",
+          "docs/CLI_REFERENCE.en.md"
+        ],
+        "touched_files": [
+          "docs/CLI_REFERENCE.md",
+          "docs/CLI_REFERENCE.en.md"
+        ],
+        "touched_ratio": 1.0
+      }
+    },
+    "last_calibrated_at": "2026-12-09T08:15:34.676426"
+  },
+  "coupling_memory": {
+    "project_state.json": 1.0
   }
 }

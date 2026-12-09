@@ -94,7 +94,7 @@ const ALLOWLIST_SUBCOMMANDS = new Set([
   'super-plan', 'swarm-bench', 'swarm-broker', 'swarm-contract', 'swe-aci', 'synapse-observer',
   'sync-jira', 'sync-rules', 'sync-schemas', 'task-mem', 'task-memory', 'teamwork',
   'test-summary', 'tmmi', 'tms-bridge', 'tms-sync', 'tokens', 'tool-catalog',
-  'tot-exploratory', 'tot-test', 'trace-data-flow', 'traffic-convert',
+  'tot-exploratory', 'tot-test', 'trace-data-flow', 'trace-to-pom', 'trace2pom', 'traffic-convert',
   'traffic-converter', 'transpile', 'trend', 'trends', 'ui', 'ui-chaos', 'uninstall',
   'update', 'validate-groovy', 'validate-skills', 'vault', 'vcr', 'verify',
   'verify-author', 'verify-manual', 'version', 'visual-mask', 'vpat', 'watch',

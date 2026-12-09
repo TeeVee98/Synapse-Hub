@@ -645,6 +645,11 @@
       "main",
       "contrib"
     ],
+    "cmd_trace2pom": [
+      "tools.transpiler.trace_to_pom",
+      "main",
+      "contrib"
+    ],
     "cmd_trace_data_flow": [
       "tools.context.trace_data_flow",
       "main",
@@ -4849,6 +4854,19 @@
         "$vi": "Bộ chạy benchmark hiệu năng headless"
       },
       "handler": "cmd_benchmark_runner"
+    },
+    {
+      "name": "trace2pom",
+      "group": "platform_and_tools",
+      "args": [],
+      "aliases": [
+        "trace-to-pom"
+      ],
+      "help": {
+        "$en": "Converts Playwright trace (.zip) or DevTools Recorder JSON into sanitized Clean POM suites",
+        "$vi": "Chuyển đổi Playwright trace (.zip) hoặc DevTools Recorder JSON thành bộ Clean POM đã làm sạch PII"
+      },
+      "handler": "cmd_trace2pom"
     },
     {
       "name": "traffic-convert",

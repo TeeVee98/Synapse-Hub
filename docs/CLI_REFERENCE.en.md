@@ -16,7 +16,7 @@ synapse-hub <command> [options]
 agent-qa <command> [options]
 ```
 
-### Core Commands Reference (166 Canonical Commands, 241 Names Including Aliases via `synapse-hub --help --all`)
+### Core Commands Reference (167 Canonical Commands, 243 Names Including Aliases via `synapse-hub --help --all`)
 
 #### A. Core Quality & DoD Gates
 | Command | Subsystem | Description | Example |

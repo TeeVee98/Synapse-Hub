@@ -124,17 +124,19 @@ Before authoring tests or Page Classes, verify the **4-Question Gate**:
 3. **Primary Boundary:** Owned by primary contract boundary without duplicate tests?
 4. **Zero Test-Only Seams:** No synthetic flags or test-only wrappers in Page Classes?
 
-### Phase 8: Story-to-POM Synthesis & Proven-vs-Owed Traceability (Integrated)
+### Phase 8: Story-to-POM & Trace-to-POM Synthesis (Integrated)
 
 When translating a User Story or Acceptance Criteria (see [worked user story](examples/user_story_sample.md)) into Clean POM automation scripts:
 1. Extract atomic workflow steps (`Login -> Navigate -> Mutate Dynamic Entity -> Assert -> Teardown`) tagged with `AC-xx`.
 2. Inspect existing Page Classes first via `tools/context/pom_assertion_indexer.py` / `tools/transpiler/omni_parser.py` and generate steps via `tools/contrib/generate_tc_from_story.py` (use `tools/transpiler/omni_emitter.py` when emitting across stacks).
-3. Maintain **Proven-vs-Owed** traceability: mark an `AC-xx` row `Proven` only when backed by a passing test referencing an existing Page Class method; keep missing Page Class methods marked `Owed` until implemented under `BasePage`.
+3. For recorded browser sessions (Playwright `.zip` traces or Chrome DevTools Recorder `.json`), synthesize PII-sanitized Clean POM Page Classes, network route stubs, and web-first specs deterministically via `agent-qa trace2pom` (`tools/transpiler/trace_to_pom.py`), ranking semantic locators (`role > test_id > label > placeholder > text > css`) and gating emitted code with `infer_linter`.
+4. Maintain **Proven-vs-Owed** traceability: mark an `AC-xx` row `Proven` only when backed by a passing test referencing an existing Page Class method; keep missing Page Class methods marked `Owed` until implemented under `BasePage`.
 
 <!-- classification: illustrative -->
 ```bash
 python3 tools/transpiler/omni_parser.py --dir pages/ --json
 python3 tools/contrib/generate_tc_from_story.py --story docs/story.md --json
+agent-qa trace2pom --input traces/checkout.zip --target playwright-ts --output-dir generated/ --gate --json
 ```
 
 ---

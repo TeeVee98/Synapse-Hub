@@ -16,7 +16,7 @@ synapse-hub <lệnh> [tùy_chọn]
 agent-qa <lệnh> [tùy_chọn]
 ```
 
-### Danh Mục Lệnh Cốt Lõi (166 Lệnh Chính, 241 Tên Tính Cả Bí Danh via `synapse-hub --help --all`)
+### Danh Mục Lệnh Cốt Lõi (167 Lệnh Chính, 243 Tên Tính Cả Bí Danh via `synapse-hub --help --all`)
 
 #### A. Cốt Lõi Kiểm Định & 11 Cổng DoD
 | Lệnh | Nhóm Chức Năng | Mô Tả Thực Tế | Ví Dụ |
