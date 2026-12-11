@@ -830,13 +830,13 @@ def shard_catalogs(catalog: Dict[str, Any], catalogs_dir: str) -> int:
         cat = t.get("category", "Auxiliary Utilities")
         by_category.setdefault(cat, []).append(t)
 
-    for cat, tools in by_category.items():
+    for cat, cat_tools in by_category.items():
         slug = re.sub(r"[^a-zA-Z0-9]+", "_", cat.strip()).lower().strip("_")
         cat_file = os.path.join(catalogs_dir, f"{slug}.json")
         payload = {
             "category": cat,
-            "total_tools": len(tools),
-            "tools": tools
+            "total_tools": len(cat_tools),
+            "tools": cat_tools
         }
         with open(cat_file, "w", encoding="utf-8") as f:
             json.dump(payload, f, indent=2, ensure_ascii=False)

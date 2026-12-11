@@ -60,10 +60,15 @@ def calculate_shannon_entropy(data: str) -> float:
 
 # Documented upstream library suppressions:
 # PYSEC-2026-2447 / CVE-2025-69872: Transitive dependency of dspy-ai (diskcache <= 5.6.3 default pickle serialization).
-# Synapse Hub does not invoke diskcache directly nor expose local disk caches to untrusted network inputs.
+# PYSEC-2026-4403..4406: Transitive dependency of optional dspy-ai/litellm extras (orjson 3.13.0, no upstream fix version yet).
+# Synapse Hub's stdlib core does not import diskcache or orjson directly nor expose untrusted network inputs to them.
 DOCUMENTED_PYPI_SUPPRESSIONS = {
     "PYSEC-2026-2447",
     "CVE-2025-69872",
+    "PYSEC-2026-4403",
+    "PYSEC-2026-4404",
+    "PYSEC-2026-4405",
+    "PYSEC-2026-4406",
 }
 
 
