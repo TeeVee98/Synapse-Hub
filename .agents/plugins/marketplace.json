@@ -12,7 +12,7 @@
       "name": "synapse-hub",
       "source": "./",
       "description": "Enterprise AI Agent Intelligence Hub - 51 Modular QA Skills, Closed-Loop /super-plan -> /solo -> /review -> /ship Pipeline, Clean POM, and Deterministic Quality Gates",
-      "version": "5.4.1",
+      "version": "5.4.2",
       "author": {
         "name": "Thế Vị (@TeeVee98)",
         "url": "https://github.com/TeeVee98"

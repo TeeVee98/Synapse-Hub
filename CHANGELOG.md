@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.4.2] - 2026-12-11
+
+### Fixed
+- **MCP Deferred Startup Concurrency & Stdio Isolation:** Guard superseded `synapse-mcp-startup` background workers across `_reset_startup_state()`, join completed startup workers with bounded deadlines in `wait_for_startup_ready()`, and replace non-thread-safe `contextlib.redirect_stdout` calls in `tools/mcp/mcp_server.py` with a ref-counted, lock-protected `_redirect_stdout_to_stderr()` guard (95.0% diff-scoped live mutation score, 5/5 cross-OS CI matrix pass).
+
 ## [5.4.1] - 2026-12-11
 
 ### Changed
