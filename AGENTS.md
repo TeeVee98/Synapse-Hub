@@ -77,19 +77,19 @@ Verify before emitting any token in final response across 3 Cognitive Pillars:
 
 ## 2. RECOMMENDED — Best Practices
 
-1. **POM & Lean:** `BasePage` workflows (<=1 inheritance), no raw selectors *(Manual QA exempt)*; Need->Repo->Stdlib->Native->Dep->1-liner->Min (`shortcut: <limit>, <upgrade>`).
-2. **Reply Style & Ceremonies:** Reply naturally in user's language with full sentences—avoid clipped/terse replies or raw English jargon mixing (English for code/IDs/CLI/commits; `*.en.md` preferred). `Ruling: <decision> — <rationale> — <cost>`; 3-scenario checks.
-3. **Hygiene & Context:** Purge dead fixtures; sync `PROJECT_STATE.md`/`project_state.json`; `/compact` >50k; `scratch/` exempt (never promote to `tests/`). Use `context_search`/`context_index`/`batch_exec`/`offset` over >16 KB reads; `OutputOffloader` indexes big logs.
+1. **POM & Lean:** `BasePage` workflows (<=1 inheritance), no raw selectors *(Manual QA exempt)*; reuse-first ladder (`Need->Repo->Stdlib->Native->Dep->Min`).
+2. **Reply Style & Ceremonies:** Reply naturally in user's language with complete sentences—avoid clipped/terse replies or raw English jargon mixing (English for code/IDs/CLI/commits; `*.en.md` preferred). Use `Ruling: <decision> — <rationale> — <cost>`.
+3. **Hygiene & Context:** Purge dead fixtures; sync `project_state.json`; `/compact` >50k; `scratch/` exempt. Prefer `context_search`/`offset` over >16 KB reads; `OutputOffloader` indexes large logs.
 
 ## 3. SYNAPSE-HUB-ONLY
 
 - **Client (`SYNAPSE_MODE=client`):** Native runners (`npm test`, `pytest`) or `npx @teevee98/synapse-hub`; no `./tools/`.
-- **Hub (`SYNAPSE_MODE=hub`):** Release via `bump_version.py` + `hub_publisher.py -y` (no `git push`). Gates: `verify_all.py --mode hub [--tier fast|impact]`, `infer_linter.py`, `sync_agent_rules.py`.
+- **Hub (`SYNAPSE_MODE=hub`):** Release via `bump_version.py` + `hub_publisher.py -y` (no `git push`). Gates: `verify_all.py --mode hub`, `infer_linter.py`, `sync_agent_rules.py`.
 
 ## 4. EXECUTION: /solo vs /teamwork
 
-Phase 0->1 (`skills_index.json` + `SKILL.md`)->2: `/solo` sequential `Red->Blue->Purple` (FORBIDDEN to spawn `swarm` unless `/teamwork`); `/teamwork`, `/debug`, `/manual`, `/ship` -> `.agent/skills/{teamwork,debug,manual,ship}/SKILL.md`.
+Phase 0->1 (`skills_index.json` + `SKILL.md`)->2: `/solo` sequential `Red->Blue->Purple` (FORBIDDEN to spawn `swarm` unless `/teamwork`); workflows in `.agent/skills/{teamwork,debug,manual,ship}/SKILL.md`.
 
 ## 5. SPEC-DRIVEN PLANNING (/plan & /super-plan)
 
-`.agent/skills/super-plan/SKILL.md` (`super_plan_engine.py`): **Tier 0** (<=2), **Tier 1** (3-5), **Tier 2** (>=6 + `docs/adr/`). Blast Radius (`::Symbol`), Interfaces, Atomic DAG (`<=3`/milestone, Rollback), Matrix; `/solo` default; `.synapse/plans/<slug>.md`, `agent-qa worktree create --agent-id <slug>`, clean post-DoD.
+`.agent/skills/super-plan/SKILL.md`: **Tier 0** (<=2), **Tier 1** (3-5), **Tier 2** (>=6 + `docs/adr/`). Blast Radius (`::Symbol`), Interfaces, Atomic DAG (`<=3`/milestone, Rollback), Matrix; `/solo` default; `.synapse/plans/<slug>.md`, `agent-qa worktree create`, clean post-DoD.

@@ -171,16 +171,24 @@ class TestDockerIntegration(unittest.TestCase):
             self.assertIn("Jenkins", content)
 
     def test_cli_launcher_allowlist_commands(self):
+        import json
+
         launcher_path = os.path.join(REPO_ROOT, "bin", "agent-qa.js")
+        specs_path = os.path.join(REPO_ROOT, "tools", "core", "cli_specs.json")
         self.assertTrue(os.path.isfile(launcher_path), "bin/agent-qa.js launcher must exist")
+        self.assertTrue(os.path.isfile(specs_path), "tools/core/cli_specs.json must exist")
 
         with open(launcher_path, "r", encoding="utf-8") as f:
             content = f.read()
+        with open(specs_path, "r", encoding="utf-8") as sf:
+            specs = json.load(sf)
 
         self.assertIn("ALLOWLIST_SUBCOMMANDS", content)
+        self.assertIn("loadAllowlistSubcommands", content)
         self.assertNotIn("PASSTHROUGH_CMDS", content)
+        allowed = set(specs.get("allowed_subcommands", []))
         for cmd in ["verify", "lint", "doctor", "setup"]:
-            self.assertIn(f"'{cmd}'", content)
+            self.assertIn(cmd, allowed)
 
     def test_utf8_no_bom_on_all_new_files(self):
         new_files = [

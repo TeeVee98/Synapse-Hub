@@ -76,5 +76,197 @@
     "blocked_reason": null,
     "recommended_action": null,
     "state_version": 1
+  },
+  "plan_calibration_history": [
+    {
+      "closure_id": "8daa46c69860eef2a9bbe1f9be8627f33544151490c9826c9f8934f1a8bdf062",
+      "accuracy_score": 0.9,
+      "drift_ratio": 0.1,
+      "semantic_accuracy_score": 0.5,
+      "semantic_drift_ratio": 0.5,
+      "calibrated_at": "2026-12-11T13:49:38.920925"
+    }
+  ],
+  "plan_calibration": {
+    "last_accuracy_score": 0.9,
+    "last_drift_ratio": 0.1,
+    "semantic_accuracy_score": 0.5,
+    "semantic_drift_ratio": 0.5,
+    "composite_accuracy_score": 0.7,
+    "composite_drift_ratio": 0.3,
+    "unplanned_files": [
+      "tests/test_docker_integration.py",
+      "tests/test_release_engineering_and_packaging.py",
+      "examples/playwright-crm-suite/pages/DashboardPortalPage.ts"
+    ],
+    "drifted_symbols": [
+      "validate_auto_heal_ref_env",
+      "load_gate_statuses_from_artifacts (arity drift: planned 1, got 4)",
+      "evaluate_dual_engine_token_budget",
+      "AutoHealTargetRefDTO",
+      "DualEngineTokenBudgetDTO"
+    ],
+    "milestone_drift": {
+      "M1": {
+        "declared_files": [
+          ".github/workflows/ci_auto_heal.yml",
+          "tests/test_ci_workflow_security.py"
+        ],
+        "touched_files": [
+          "tests/test_ci_workflow_security.py"
+        ],
+        "touched_ratio": 0.5
+      },
+      "M2": {
+        "declared_files": [
+          ".github/workflows/ci_quality_gates.yml",
+          "tests/test_ci_workflow_security.py"
+        ],
+        "touched_files": [
+          "tests/test_ci_workflow_security.py"
+        ],
+        "touched_ratio": 0.5
+      },
+      "M3": {
+        "declared_files": [
+          "tools/dashboard/serve_dashboard.py",
+          "tools/core/check_version_sync.py",
+          "tests/test_dashboard_serve.py"
+        ],
+        "touched_files": [
+          "tools/dashboard/serve_dashboard.py",
+          "tools/core/check_version_sync.py",
+          "tests/test_dashboard_serve.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M4": {
+        "declared_files": [
+          "tools/dashboard/serve_dashboard.py",
+          "examples/playwright-crm-suite/tests/dashboard.accessibility.spec.ts",
+          "tests/test_dashboard_serve.py"
+        ],
+        "touched_files": [
+          "tools/dashboard/serve_dashboard.py",
+          "examples/playwright-crm-suite/tests/dashboard.accessibility.spec.ts",
+          "tests/test_dashboard_serve.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M5": {
+        "declared_files": [
+          "AGENTS.md",
+          "tests/test_codex_reply_style_bridge.py"
+        ],
+        "touched_files": [
+          "AGENTS.md",
+          "tests/test_codex_reply_style_bridge.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M6": {
+        "declared_files": [
+          "tools/core/__init__.py",
+          "tools/core/cli.py",
+          "tests/test_cli_smoke.py"
+        ],
+        "touched_files": [
+          "tools/core/__init__.py",
+          "tools/core/cli.py",
+          "tests/test_cli_smoke.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M7": {
+        "declared_files": [
+          "bin/agent-qa.js",
+          "tools/core/cli_specs.json",
+          "tests/test_cli_contracts.py"
+        ],
+        "touched_files": [
+          "bin/agent-qa.js",
+          "tools/core/cli_specs.json",
+          "tests/test_cli_contracts.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M8": {
+        "declared_files": [
+          "tools/orchestration/solo_adapters.py",
+          "tools/orchestration/solo_runner.py",
+          "tests/test_solo_runner.py"
+        ],
+        "touched_files": [
+          "tools/orchestration/solo_adapters.py",
+          "tools/orchestration/solo_runner.py",
+          "tests/test_solo_runner.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M9": {
+        "declared_files": [
+          "tools/orchestration/review_ast_analyzer.py",
+          "tools/orchestration/senior_code_review.py",
+          "tests/test_senior_code_review.py"
+        ],
+        "touched_files": [
+          "tools/orchestration/review_ast_analyzer.py",
+          "tools/orchestration/senior_code_review.py",
+          "tests/test_senior_code_review.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M10": {
+        "declared_files": [
+          "tools/mcp/mcp_tool_handlers.py",
+          "tools/mcp/mcp_server.py",
+          "tests/test_mcp_unified_server.py"
+        ],
+        "touched_files": [
+          "tools/mcp/mcp_tool_handlers.py",
+          "tools/mcp/mcp_server.py",
+          "tests/test_mcp_unified_server.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M11": {
+        "declared_files": [
+          "pyproject.toml",
+          ".github/workflows/ci_quality_gates.yml"
+        ],
+        "touched_files": [
+          "pyproject.toml"
+        ],
+        "touched_ratio": 0.5
+      },
+      "M12": {
+        "declared_files": [
+          "README.md",
+          "README.en.md"
+        ],
+        "touched_files": [
+          "README.md",
+          "README.en.md"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M13": {
+        "declared_files": [
+          "docs/QUALITY_GATES.md",
+          "docs/QUALITY_GATES.en.md"
+        ],
+        "touched_files": [
+          "docs/QUALITY_GATES.md",
+          "docs/QUALITY_GATES.en.md"
+        ],
+        "touched_ratio": 1.0
+      }
+    },
+    "last_calibrated_at": "2026-12-11T13:49:38.920953"
+  },
+  "coupling_memory": {
+    "tests/test_docker_integration.py": 1.0,
+    "tests/test_release_engineering_and_packaging.py": 1.0,
+    "examples/playwright-crm-suite/pages/DashboardPortalPage.ts": 1.0
   }
 }

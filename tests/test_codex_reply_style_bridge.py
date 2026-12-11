@@ -33,14 +33,29 @@ EXPECTED_PREFIX_SHA = "e34aad61f15a5188911f9c61e13e5a42d03d8249938117f81d3d4e03e
 
 
 def test_positive_hub_and_codex_bridge_enforce_natural_reply_style() -> None:
+    import tools.core.token_estimator as te
+
     agents_text = (REPO_ROOT / "AGENTS.md").read_text(encoding="utf-8")
     partition = CachePrefixEnforcer.partition_prompt(agents_text, auto_isolate_volatile=False)
     prefix_sha = hashlib.sha256(partition["prefix"].encode("utf-8")).hexdigest()
     total_est = CachePrefixEnforcer.estimate_tokens(agents_text)
+    info = te.get_estimator_info()
 
     # Immutable Section 0-1.1 prefix must remain byte-for-byte identical
     assert prefix_sha == EXPECTED_PREFIX_SHA
-    assert total_est <= 3350
+    if info.get("is_exact"):
+        assert total_est <= 3350, f"Exact cl100k_base tokens {total_est} exceeded 3350"
+    else:
+        assert total_est <= 3550, f"Zero-dep heuristic tokens {total_est} exceeded 3550"
+
+    # Explicitly verify zero-dep heuristic budget even when tiktoken is installed
+    saved_encoder = te._TIKTOKEN_ENCODER
+    try:
+        te._TIKTOKEN_ENCODER = None
+        heuristic_est = CachePrefixEnforcer.estimate_tokens(agents_text)
+    finally:
+        te._TIKTOKEN_ENCODER = saved_encoder
+    assert heuristic_est <= 3550, f"Zero-dep heuristic tokens {heuristic_est} exceeded 3550"
 
     # Hub AGENTS.md Section 2 clearly guards against clipped/terse replies & raw English jargon mixing
     suffix_lower = partition["suffix"].lower()

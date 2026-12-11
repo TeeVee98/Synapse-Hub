@@ -2886,4 +2886,68 @@ def test_solo_cli_delegation_preserves_parser_and_status(monkeypatch, capsys):
     assert solo_cli.run_cli_main(solo_runner, []) == 0
 
 
+# ---------------------------------------------------------------------------
+# M8: Facade-Preserving Extraction of tools.orchestration.solo_adapters
+# ---------------------------------------------------------------------------
+
+
+def test_positive_solo_adapters_facade_parity():
+    """Verify solo_adapters symbols are re-exported identically on solo_runner."""
+    from tools.orchestration import solo_adapters, solo_runner
+
+    for sym in (
+        "_normalize_python_command",
+        "BaseTestAdapter",
+        "PytestAdapter",
+        "JestPlaywrightAdapter",
+        "JUnitXMLAdapter",
+        "resolve_test_adapter",
+        "_format_shard_command",
+        "_resolve_shard_tmp_root",
+        "_build_shard_command_args",
+        "shard_test_execution",
+        "extract_test_files_from_cmd",
+    ):
+        assert getattr(solo_runner, sym) is getattr(solo_adapters, sym), f"Facade mismatch for {sym}"
+
+
+def test_negative_solo_adapters_empty_command_and_invalid_xml():
+    """Verify BaseTestAdapter and JUnitXMLAdapter handle empty commands and missing XML safely."""
+    from tools.orchestration.solo_adapters import BaseTestAdapter, JUnitXMLAdapter
+
+    code, out = BaseTestAdapter().execute("", cwd=".")
+    assert code == 1 and "Empty test command" in out
+    assert JUnitXMLAdapter().parse_xml_report("/nonexistent/report.xml") == (0, 0, [])
+
+
+def test_boundary_solo_adapters_normalize_python_and_empty_extract():
+    """Verify Windows python3 rewriting and empty extract_test_files_from_cmd boundary."""
+    from tools.orchestration.solo_adapters import _normalize_python_command, extract_test_files_from_cmd
+
+    assert _normalize_python_command([]) == []
+    rewritten = _normalize_python_command(
+        ["python3", "-m", "pytest"],
+        platform_name="win32",
+        resolved_which="",
+        executable="C:\\Py\\python.exe",
+    )
+    assert rewritten == ["C:\\Py\\python.exe", "-m", "pytest"]
+    assert extract_test_files_from_cmd("") == []
+
+
+def test_cli_contract_solo_adapters_resolve_runner_overrides():
+    """Verify resolve_test_adapter honors explicit runner overrides and command heuristics."""
+    from tools.orchestration.solo_adapters import (
+        JestPlaywrightAdapter,
+        JUnitXMLAdapter,
+        PytestAdapter,
+        resolve_test_adapter,
+    )
+
+    assert isinstance(resolve_test_adapter("pytest tests/"), PytestAdapter)
+    assert isinstance(resolve_test_adapter("npx playwright test"), JestPlaywrightAdapter)
+    assert isinstance(resolve_test_adapter("pytest", runner_override="junit"), JUnitXMLAdapter)
+
+
+
 

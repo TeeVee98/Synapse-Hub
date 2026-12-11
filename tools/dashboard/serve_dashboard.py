@@ -4,8 +4,9 @@
 
 """
 Enterprise QA Hub - Unified All-in-One Web Portal & Mission Control.
-Consolidates Welcome Landing, Executive KPI, 10 DoD Quality Gates, 57 Skills,
-166 Tools, ALM Integration, and Live Interactive Console into a single unified portal.
+Consolidates Welcome Landing, Executive KPI, 11 DoD Quality Gates, dynamic Skills/Tools
+catalogs, ALM Integration, and Live Interactive Console with artifact-backed telemetry
+provenance (never presenting hardcoded demo figures as live operational metrics).
 
 Usage:
     python3 tools/dashboard/serve_dashboard.py                  # Start local server on port 8088
@@ -15,11 +16,17 @@ Usage:
     python3 tools/dashboard/serve_dashboard.py --open           # Open in default browser
 """
 
+from __future__ import annotations
+
 import argparse
+from dataclasses import asdict, dataclass
+import html as html_lib
 import json
 import os
+import re
+import subprocess
 import sys
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
 _TOOLS_ROOT = os.path.dirname(_CURRENT_DIR)
@@ -36,26 +43,247 @@ if hasattr(sys.stdout, "reconfigure"):
     except Exception:
         pass
 
+ProvenanceMode = Literal["LIVE_ARTIFACT", "UNVERIFIED"]
+GateStatus = Literal["PASS", "FAIL", "SKIPPED", "UNVERIFIED"]
+AssuranceTier = Literal["DETERMINISTIC", "HEURISTIC_OR_LIVE", "ARTIFACT_DEPENDENT", "MIXED_SIMULATION"]
 
-def collect_hub_telemetry() -> Dict[str, Any]:
-    """Collect real-time hub operational metrics, states, catalogs, and quality gates."""
+
+@dataclass(frozen=True)
+class TelemetryProvenanceDTO:
+    mode: ProvenanceMode
+    source_path: Optional[str]
+    generated_at: Optional[str]
+    commit_sha: Optional[str]
+
+
+@dataclass(frozen=True)
+class HubGateStatusDTO:
+    gate: int
+    name: str
+    status: GateStatus
+    assurance_tier: AssuranceTier
+    detail: str
+    tool: str
+    cmd: str
+    provenance: TelemetryProvenanceDTO
+
+
+_GATE_CATALOG: Tuple[Tuple[int, str, AssuranceTier, str, str, str], ...] = (
+    (1, "UTF-8 No BOM Encoding", "DETERMINISTIC", "Checks UTF-8 No BOM compliance across tracked files", "verify_all.py", "python3 tools/core/verify_all.py --mode hub"),
+    (2, "Path Portability", "DETERMINISTIC", "Detects machine-specific absolute paths in sources", "verify_all.py", "python3 tools/core/verify_all.py --mode hub"),
+    (3, "Clean POM Flat Architecture", "DETERMINISTIC", "Verifies selectors are encapsulated inside Page Classes", "gate_03_clean_pom.py", "python3 tools/core/verify_all.py --mode hub"),
+    (4, "Anti-Drift AI Documentation", "DETERMINISTIC", "Verifies documented symbols and relative Markdown links against AST", "lint_ai_docs.py", "python3 tools/lint/lint_ai_docs.py"),
+    (5, "Temporary File Blacklist", "DETERMINISTIC", "Detects banned temporary artifacts, dumps, or cache files", "gate_05_blacklist.py", "python3 tools/core/verify_all.py --mode hub"),
+    (6, "Credential & Secret Security", "DETERMINISTIC", "Scans sources and index for plaintext secrets, keys, and tokens", "gate_06_credentials.py", "python3 tools/core/verify_all.py --mode hub"),
+    (7, "Infer Static Defect & Fake-Pass Sentinel", "DETERMINISTIC", "Detects 0-assert tests, swallowed exceptions, and hard sleeps", "infer_linter.py", "python3 tools/lint/infer_linter.py"),
+    (8, "Syntactic Mutation Sensitivity", "HEURISTIC_OR_LIVE", "Measures assertion sensitivity (DoD threshold >= 80%)", "micro_mutator.py", "python3 tools/lint/micro_mutator.py"),
+    (9, "Skill Routing & Collision Guard", "DETERMINISTIC", "Validates skill index parity and routing cosine similarity < 0.75", "skill_collision_guard.py", "python3 tools/lint/skill_collision_guard.py"),
+    (10, "Performance SLA Sentinel", "ARTIFACT_DEPENDENT", "Evaluates P95 <= 500ms and error rate <= 1.0% from JTL/perf artifacts", "jtl_analyzer.py", "python3 tools/core/verify_all.py --mode hub"),
+    (11, "15-Tier Token Reduction Architecture", "MIXED_SIMULATION", "Verifies active token-reduction tiers and flags INFO/SIMULATION tiers", "gate_11_token_reduction.py", "python3 tools/core/gates/gate_11_token_reduction.py"),
+)
+
+
+def _read_json_file(path: str) -> Optional[Dict[str, Any]]:
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def resolve_hub_version(repo_root: str) -> str:
+    """Reads canonical Hub semantic version from package.json or pyproject.toml without hardcoding."""
+    pkg = _read_json_file(os.path.join(repo_root, "package.json"))
+    if pkg and isinstance(pkg.get("version"), str) and pkg["version"].strip():
+        return str(pkg["version"]).strip()
+
+    pyproject_path = os.path.join(repo_root, "pyproject.toml")
+    if os.path.isfile(pyproject_path):
+        try:
+            with open(pyproject_path, "r", encoding="utf-8") as fh:
+                text = fh.read()
+            match = re.search(r'^version\s*=\s*"([^"]+)"', text, re.MULTILINE)
+            if match:
+                return match.group(1).strip()
+        except OSError as err:
+            sys.stderr.write(f"[serve_dashboard] Could not read {pyproject_path}: {err}\n")
+    return "unknown"
+
+
+def _normalize_gate_status(raw_status: Any) -> GateStatus:
+    val = str(raw_status or "").strip().upper()
+    if val in ("PASS", "PASSED", "OK", "TRUE"):
+        return "PASS"
+    if val in ("FAIL", "FAILED", "ERROR", "FALSE"):
+        return "FAIL"
+    if val in ("SKIP", "SKIPPED", "N/A"):
+        return "SKIPPED"
+    return "UNVERIFIED"
+
+
+def _load_verify_artifact(repo_root: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    candidates = (
+        os.path.join(repo_root, "reports", "verify_all_ratchet.json"),
+        os.path.join(repo_root, "reports", "verify_all.json"),
+        os.path.join(repo_root, "reports", "quality_gates.json"),
+    )
+    for path in candidates:
+        data = _read_json_file(path)
+        if data is not None:
+            return data, os.path.relpath(path, repo_root).replace("\\", "/")
+    return None, None
+
+
+def _extract_gate_entry(verify_data: Dict[str, Any], gate_num: int) -> Optional[Dict[str, Any]]:
+    gates_obj = verify_data.get("gates")
+    key_candidates = (f"gate_{gate_num:02d}", f"gate_{gate_num}", str(gate_num))
+    if isinstance(gates_obj, dict):
+        for key in key_candidates:
+            entry = gates_obj.get(key)
+            if isinstance(entry, dict):
+                return entry
+    if isinstance(gates_obj, list):
+        for item in gates_obj:
+            if isinstance(item, dict) and item.get("gate") == gate_num:
+                return item
+    for key in key_candidates:
+        entry = verify_data.get(key)
+        if isinstance(entry, dict):
+            return entry
+    return None
+
+
+def _build_unverified_gate_detail(
+    gate_num: int,
+    default_detail: str,
+    mutation_score: Optional[float],
+    sla_p95_ms: Optional[float],
+    skills_total: int,
+) -> str:
+    if gate_num == 8 and mutation_score is not None:
+        return f"Measured mutation score: {mutation_score:.2f}% (verify_all artifact not present)"
+    if gate_num == 9 and skills_total > 0:
+        return f"{skills_total} indexed skills (verify_all artifact not present)"
+    if gate_num == 10 and sla_p95_ms is not None:
+        return f"Measured P95: {sla_p95_ms}ms (verify_all artifact not present)"
+    return f"{default_detail} (No fresh verification artifact found)"
+
+
+def load_gate_statuses_from_artifacts(
+    repo_root: str,
+    mutation_score: Optional[float] = None,
+    sla_p95_ms: Optional[float] = None,
+    skills_total: int = 0,
+) -> Tuple[HubGateStatusDTO, ...]:
+    """Builds all 11 DoD Quality Gate records backed by real artifacts or explicit UNVERIFIED provenance."""
+    verify_data, verify_rel = _load_verify_artifact(repo_root)
+    artifact_ts = str(verify_data.get("timestamp") or verify_data.get("generated_at") or "") if verify_data else None
+    artifact_commit = str(verify_data.get("commit") or verify_data.get("commit_sha") or "") if verify_data else None
+
+    records: List[HubGateStatusDTO] = []
+    for gate_num, name, tier, default_detail, tool_name, cmd in _GATE_CATALOG:
+        entry = _extract_gate_entry(verify_data, gate_num) if verify_data else None
+        if entry is not None and verify_rel is not None:
+            status = _normalize_gate_status(entry.get("status"))
+            detail_val = entry.get("detail")
+            detail = str(detail_val) if isinstance(detail_val, str) and detail_val.strip() else default_detail
+            provenance = TelemetryProvenanceDTO(
+                mode="LIVE_ARTIFACT" if status != "UNVERIFIED" else "UNVERIFIED",
+                source_path=verify_rel,
+                generated_at=artifact_ts or None,
+                commit_sha=artifact_commit or None,
+            )
+        else:
+            status = "UNVERIFIED"
+            detail = _build_unverified_gate_detail(
+                gate_num, default_detail, mutation_score, sla_p95_ms, skills_total
+            )
+            provenance = TelemetryProvenanceDTO(
+                mode="UNVERIFIED",
+                source_path=None,
+                generated_at=None,
+                commit_sha=None,
+            )
+
+        records.append(
+            HubGateStatusDTO(
+                gate=gate_num,
+                name=name,
+                status=status,
+                assurance_tier=tier,
+                detail=detail,
+                tool=tool_name,
+                cmd=cmd,
+                provenance=provenance,
+            )
+        )
+    return tuple(records)
+
+
+def _collect_tools_catalog(tools_root: str) -> Dict[str, Any]:
+    tools_data = _read_json_file(os.path.join(tools_root, "TOOL_INDEX.json"))
+    if tools_data is None:
+        return {"total": 0, "categories": {}, "list": []}
+    all_tools: List[Dict[str, str]] = []
+    seen_cmds = set()
+    cats: Dict[str, int] = {}
+    for role, role_content in tools_data.items():
+        if not isinstance(role_content, dict):
+            continue
+        for cmd, desc in role_content.items():
+            if not isinstance(cmd, str) or not cmd.startswith("python tools/") or cmd in seen_cmds:
+                continue
+            seen_cmds.add(cmd)
+            parts = cmd.split("/")
+            category = parts[1] if len(parts) > 2 else "root"
+            cats[category] = cats.get(category, 0) + 1
+            all_tools.append({
+                "command": cmd,
+                "name": os.path.basename(parts[-1]),
+                "category": category,
+                "role": str(role),
+                "description": str(desc),
+            })
+    return {"total": len(all_tools), "categories": cats, "list": all_tools}
+
+
+def collect_hub_telemetry(repo_root: Optional[str] = None) -> Dict[str, Any]:
+    """Collect operational metrics, catalogs, and 11 quality gates with explicit artifact provenance."""
+    root = os.path.abspath(repo_root) if repo_root else _REPO_ROOT
+    tools_root = os.path.join(root, "tools")
+
+    version = resolve_hub_version(root)
+    provenance_sources: List[str] = []
+    latest_timestamp: Optional[str] = None
+    latest_commit: Optional[str] = None
+
     telemetry: Dict[str, Any] = {
         "hub_name": "Synapse-Hub Enterprise QA",
         "author": "Thế Vị (@TeeVee98)",
-        "version": "4.7.2",
+        "version": version,
         "license": "MIT",
         "timestamp": "",
+        "telemetry_provenance": {
+            "mode": "UNVERIFIED",
+            "sources": [],
+            "generated_at": None,
+            "commit_sha": None,
+        },
         "project_state": {},
         "quality_gates": [],
-        "tools_summary": {"total": 0, "categories": {}, "list": []},
+        "tools_summary": _collect_tools_catalog(tools_root),
         "skills_summary": {"total": 0, "domains": {}, "list": []},
-        "mutation_score": 84.73,
+        "mutation_score": None,
         "test_suite_summary": {
-            "total_passed": 1701,
-            "total_skipped": 4,
-            "total_failed": 0,
-            "duration_sec": 42.71,
-            "sla_p95_ms": 1.0,
+            "status": "UNVERIFIED",
+            "total_passed": None,
+            "total_skipped": None,
+            "total_failed": None,
+            "duration_sec": None,
+            "sla_p95_ms": None,
         },
         "alm_status": {
             "jira": {"configured": False, "project_key": "AUTO", "base_url": "https://jira.example.com"},
@@ -65,109 +293,150 @@ def collect_hub_telemetry() -> Dict[str, Any]:
     }
 
     # 1. Project State
-    state_file = os.path.join(_REPO_ROOT, "project_state.json")
-    if os.path.exists(state_file):
-        try:
-            with open(state_file, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                telemetry["project_state"] = data
-                telemetry["timestamp"] = data.get("last_sync", "")
-        except (OSError, json.JSONDecodeError, KeyError) as err:
-            telemetry["project_state"] = {"status": "UNKNOWN", "error": str(err)}
+    state_file = os.path.join(root, "project_state.json")
+    state_data = _read_json_file(state_file)
+    if state_data is not None:
+        telemetry["project_state"] = state_data
+        telemetry["timestamp"] = str(state_data.get("last_sync", ""))
+    elif os.path.exists(state_file):
+        telemetry["project_state"] = {"status": "UNKNOWN", "error": "Invalid project_state.json"}
 
-    # 2. Skills Catalog
-    skills_file = os.path.join(_REPO_ROOT, "skills_index.json")
-    if os.path.exists(skills_file):
-        try:
-            with open(skills_file, "r", encoding="utf-8") as f:
-                skills_data = json.load(f)
-                skills_list = skills_data.get("skills", [])
-                telemetry["skills_summary"]["total"] = len(skills_list)
-                telemetry["skills_summary"]["list"] = skills_list
-                domains: Dict[str, int] = {}
-                for s in skills_list:
-                    dom = s.get("domain", "other")
-                    domains[dom] = domains.get(dom, 0) + 1
-                telemetry["skills_summary"]["domains"] = domains
-        except (OSError, json.JSONDecodeError, KeyError) as err:
-            telemetry["skills_summary"]["error"] = str(err)
+    # 2. Skills Catalog (dynamic from skills_index.json)
+    skills_file = os.path.join(root, "skills_index.json")
+    skills_data = _read_json_file(skills_file)
+    if skills_data is not None:
+        raw_skills = skills_data.get("skills", [])
+        skills_list = raw_skills if isinstance(raw_skills, list) else []
+        telemetry["skills_summary"]["total"] = len(skills_list)
+        telemetry["skills_summary"]["list"] = skills_list
+        domains: Dict[str, int] = {}
+        for skill in skills_list:
+            if isinstance(skill, dict):
+                dom = str(skill.get("domain", "other"))
+                domains[dom] = domains.get(dom, 0) + 1
+        telemetry["skills_summary"]["domains"] = domains
 
-    # 3. Tools Catalog
-    tools_file = os.path.join(_TOOLS_ROOT, "TOOL_INDEX.json")
-    if os.path.exists(tools_file):
-        try:
-            with open(tools_file, "r", encoding="utf-8") as f:
-                tools_data = json.load(f)
-                all_tools: List[Dict[str, str]] = []
-                seen_cmds = set()
-                cats: Dict[str, int] = {}
-                if isinstance(tools_data, dict):
-                    for role, role_content in tools_data.items():
-                        if isinstance(role_content, dict):
-                            for cmd, desc in role_content.items():
-                                if cmd.startswith("python tools/"):
-                                    if cmd not in seen_cmds:
-                                        seen_cmds.add(cmd)
-                                        parts = cmd.split("/")
-                                        category = parts[1] if len(parts) > 2 else "root"
-                                        cats[category] = cats.get(category, 0) + 1
-                                        tool_name = os.path.basename(parts[-1])
-                                        all_tools.append({
-                                            "command": cmd,
-                                            "name": tool_name,
-                                            "category": category,
-                                            "role": role,
-                                            "description": desc,
-                                        })
-                    telemetry["tools_summary"]["total"] = len(all_tools)
-                    telemetry["tools_summary"]["categories"] = cats
-                    telemetry["tools_summary"]["list"] = all_tools
-        except (OSError, json.JSONDecodeError, KeyError) as err:
-            telemetry["tools_summary"]["error"] = str(err)
+    # 4. Live Mutation Artifact (never hardcode demo percentage when absent)
+    mutant_path = os.path.join(root, "reports", "mutant_baseline.json")
+    mutant_data = _read_json_file(mutant_path)
+    if mutant_data is not None and isinstance(mutant_data.get("kill_rate_pct"), (int, float)):
+        telemetry["mutation_score"] = float(mutant_data["kill_rate_pct"])
+        provenance_sources.append("reports/mutant_baseline.json")
+        latest_timestamp = str(mutant_data.get("generated_at") or latest_timestamp or "") or None
+        latest_commit = str(mutant_data.get("commit") or latest_commit or "") or None
 
-    # 4. Mutant Baseline
-    mutant_file = os.path.join(_REPO_ROOT, "reports", "mutant_baseline.json")
-    if os.path.exists(mutant_file):
-        try:
-            with open(mutant_file, "r", encoding="utf-8") as f:
-                mdata = json.load(f)
-                telemetry["mutation_score"] = mdata.get("kill_rate_pct", 84.73)
-        except (OSError, json.JSONDecodeError, KeyError):
-            telemetry["mutation_score"] = 84.73
+    # 5. Live Performance Artifact
+    for perf_rel in ("reports/perf_metrics.json", "reports/perf/perf_metrics.json"):
+        perf_data = _read_json_file(os.path.join(root, perf_rel))
+        if perf_data is not None and isinstance(perf_data.get("p95_ms"), (int, float)):
+            telemetry["test_suite_summary"]["sla_p95_ms"] = float(perf_data["p95_ms"])
+            provenance_sources.append(perf_rel)
+            latest_timestamp = str(perf_data.get("generated_at") or latest_timestamp or "") or None
+            break
 
-    # 5. 10 DoD Quality Gates
-    telemetry["quality_gates"] = [
-        {"gate": 1, "name": "UTF-8 No BOM Encoding", "status": "PASS", "detail": "100% clean encoding, zero BOM bytes across all files", "tool": "verify_all.py", "cmd": "python tools/core/verify_all.py --mode hub"},
-        {"gate": 2, "name": "Path Portability", "status": "PASS", "detail": "Zero absolute machine paths in repo sources", "tool": "verify_all.py", "cmd": "python tools/core/verify_all.py --mode hub"},
-        {"gate": 3, "name": "Clean POM Flat Architecture", "status": "PASS", "detail": "100% selectors encapsulated in Page Classes (0 in test scripts)", "tool": "gate_03_clean_pom.py", "cmd": "python tools/core/verify_all.py --mode hub"},
-        {"gate": 4, "name": "Anti-Drift AI Documentation", "status": "PASS", "detail": "Zero hallucinated PageClasses or suites against codebase AST", "tool": "lint_ai_docs.py", "cmd": "python tools/lint/lint_ai_docs.py"},
-        {"gate": 5, "name": "Temporary File Blacklist", "status": "PASS", "detail": "Clean git working tree, no dump or cache files", "tool": "gate_05_blacklist.py", "cmd": "python tools/core/verify_all.py --mode hub"},
-        {"gate": 6, "name": "Credential & Secret Security", "status": "PASS", "detail": "Zero plaintext passwords, private keys, or API tokens", "tool": "gate_06_credentials.py", "cmd": "python tools/core/verify_all.py --mode hub"},
-        {"gate": 7, "name": "Infer Static Defect & Fake-Pass Sentinel", "status": "PASS", "detail": "Zero empty asserts, zero swallowed exceptions, 100% Ruff clean", "tool": "infer_linter.py", "cmd": "python tools/lint/infer_linter.py"},
-        {"gate": 8, "name": "Syntactic Mutation Sensitivity", "status": "PASS", "detail": f"Score {telemetry['mutation_score']}% >= 80% (AST Heuristic & Live Kill Rate)", "tool": "micro_mutator.py", "cmd": "python tools/lint/micro_mutator.py"},
-        {"gate": 9, "name": "Skill Routing & Collision Guard", "status": "PASS", "detail": "57 skills validated, collision cosine similarity < 0.75", "tool": "skill_collision_guard.py", "cmd": "python tools/lint/skill_collision_guard.py"},
-        {"gate": 10, "name": "Performance SLA Sentinel", "status": "PASS", "detail": "P95 <= 500ms (Current: 1.0ms), Error rate <= 1.0%", "tool": "jtl_analyzer.py", "cmd": "python tools/core/verify_all.py --mode hub"},
-    ]
+    # 6. Live Pytest Execution Summary Artifact
+    pytest_summary_path = os.path.join(root, "reports", "pytest_summary.json")
+    pytest_data = _read_json_file(pytest_summary_path)
+    if pytest_data is not None and isinstance(pytest_data.get("total_passed"), int):
+        telemetry["test_suite_summary"]["total_passed"] = int(pytest_data["total_passed"])
+        telemetry["test_suite_summary"]["total_skipped"] = int(pytest_data.get("total_skipped", 0))
+        telemetry["test_suite_summary"]["total_failed"] = int(pytest_data.get("total_failed", 0))
+        if isinstance(pytest_data.get("duration_sec"), (int, float)):
+            telemetry["test_suite_summary"]["duration_sec"] = float(pytest_data["duration_sec"])
+        telemetry["test_suite_summary"]["status"] = "LIVE_ARTIFACT"
+        provenance_sources.append("reports/pytest_summary.json")
+        latest_timestamp = str(pytest_data.get("generated_at") or latest_timestamp or "") or None
+
+    # 7. 11 DoD Quality Gates (artifact-backed or UNVERIFIED)
+    gate_dtos = load_gate_statuses_from_artifacts(
+        root,
+        mutation_score=telemetry["mutation_score"],
+        sla_p95_ms=telemetry["test_suite_summary"]["sla_p95_ms"],
+        skills_total=int(telemetry["skills_summary"]["total"]),
+    )
+    telemetry["quality_gates"] = [asdict(g) for g in gate_dtos]
+    if any(g.provenance.mode == "LIVE_ARTIFACT" for g in gate_dtos):
+        for g in gate_dtos:
+            if g.provenance.source_path and g.provenance.source_path not in provenance_sources:
+                provenance_sources.append(g.provenance.source_path)
+            if g.provenance.generated_at and not latest_timestamp:
+                latest_timestamp = g.provenance.generated_at
+            if g.provenance.commit_sha and not latest_commit:
+                latest_commit = g.provenance.commit_sha
+
+    if provenance_sources:
+        telemetry["telemetry_provenance"] = {
+            "mode": "LIVE_ARTIFACT",
+            "sources": provenance_sources,
+            "generated_at": latest_timestamp,
+            "commit_sha": latest_commit,
+        }
+        if telemetry["test_suite_summary"]["status"] == "UNVERIFIED" and telemetry["test_suite_summary"]["sla_p95_ms"] is not None:
+            telemetry["test_suite_summary"]["status"] = "PARTIAL_ARTIFACT"
 
     return telemetry
 
 
 def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
-    """Generate modern, responsive, all-in-one single-page HTML portal."""
+    """Generate responsive, artifact-honest single-page HTML portal."""
     telemetry_json = json.dumps(telemetry, ensure_ascii=False)
+    version = html_lib.escape(str(telemetry.get("version", "unknown")))
+    gates = telemetry.get("quality_gates", [])
+    gates_total = len(gates)
+    gates_passed = sum(1 for g in gates if g.get("status") == "PASS")
+    provenance_mode = str((telemetry.get("telemetry_provenance") or {}).get("mode", "UNVERIFIED"))
 
-    gates_html_list = []
-    for g in telemetry.get("quality_gates", []):
+    skills_total = int((telemetry.get("skills_summary") or {}).get("total", 0))
+    domains_total = len((telemetry.get("skills_summary") or {}).get("domains", {}))
+    tools_total = int((telemetry.get("tools_summary") or {}).get("total", 0))
+
+    suite = telemetry.get("test_suite_summary") or {}
+    passed_val = suite.get("total_passed")
+    skipped_val = suite.get("total_skipped")
+    failed_val = suite.get("total_failed")
+    passed_display = f"{passed_val:,}" if isinstance(passed_val, int) else "UNVERIFIED"
+    suite_desc = (
+        f"{failed_val or 0} Failures ({skipped_val or 0} Skipped)"
+        if isinstance(passed_val, int)
+        else "No fresh pytest artifact found (UNVERIFIED)"
+    )
+
+    mutation_val = telemetry.get("mutation_score")
+    mutation_display = f"{mutation_val:.2f}%" if isinstance(mutation_val, (int, float)) else "UNVERIFIED"
+    mutation_desc = (
+        "Measured Kill Rate (DoD threshold >= 80%)"
+        if isinstance(mutation_val, (int, float))
+        else "Run micro_mutator.py to generate live baseline"
+    )
+
+    if gates_passed == gates_total and gates_total > 0:
+        header_badge_cls = "badge-live"
+        header_badge_text = f'<span class="pulse-dot"></span> {gates_passed}/{gates_total} PASS'
+        gates_stat_value = f"{gates_passed} / {gates_total}"
+        gates_stat_desc = "Verified from live artifact"
+    else:
+        header_badge_cls = "badge-warning"
+        header_badge_text = f"UNVERIFIED ({gates_passed}/{gates_total} PASS)"
+        gates_stat_value = f"{gates_passed} / {gates_total}"
+        gates_stat_desc = f"Telemetry mode: {html_lib.escape(provenance_mode)}"
+
+    gates_html_list: List[str] = []
+    for g in gates:
+        g_status = html_lib.escape(str(g.get("status", "UNVERIFIED")))
+        g_tier = html_lib.escape(str(g.get("assurance_tier", "DETERMINISTIC")))
+        g_prov = (g.get("provenance") or {}).get("mode", "UNVERIFIED")
+        status_cls = "gate-status" if g_status == "PASS" else "gate-status gate-status-unverified"
         gates_html_list.append(f"""
             <div class="gate-card">
                 <div class="gate-header">
-                    <span class="gate-num">GATE {g.get('gate', '')}</span>
-                    <span class="gate-status">{g.get('status', 'PASS')}</span>
+                    <span class="gate-num">GATE {html_lib.escape(str(g.get('gate', '')))} · {g_tier}</span>
+                    <span class="{status_cls}">{g_status}</span>
                 </div>
-                <div class="gate-name">{g.get('name', '')}</div>
-                <div class="gate-detail">{g.get('detail', '')}</div>
+                <div class="gate-name">{html_lib.escape(str(g.get('name', '')))}</div>
+                <div class="gate-detail">{html_lib.escape(str(g.get('detail', '')))}</div>
+                <div class="gate-detail" style="font-size: 11px;">Provenance: <strong>{html_lib.escape(str(g_prov))}</strong></div>
                 <div class="gate-cmd-box">
-                    <code>{g.get('cmd', '')}</code>
+                    <code>{html_lib.escape(str(g.get('cmd', '')))}</code>
                 </div>
             </div>""")
     static_gates_html = "\n".join(gates_html_list)
@@ -200,13 +469,12 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
         * {{ margin: 0; padding: 0; box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
         body {{ background-color: var(--bg-primary); color: var(--text-primary); line-height: 1.5; padding: 24px 32px; min-height: 100vh; }}
 
-        /* Top Navigation Header */
         .header {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 20px; margin-bottom: 24px; flex-wrap: wrap; gap: 16px; }}
         .title-group {{ display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }}
         .logo-box {{ font-size: 26px; background: rgba(56, 189, 248, 0.15); border: 1px solid var(--border-highlight); padding: 8px 12px; border-radius: 10px; }}
-        .title-group h1 {{ font-size: 22px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 10px; }}
+        .title-group h1 {{ font-size: 22px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }}
         .badge-live {{ background: rgba(16, 185, 129, 0.2); color: var(--accent-success); border: 1px solid var(--accent-success); padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; }}
-        .badge-warning {{ background: rgba(245, 158, 11, 0.2); color: var(--accent-warning); border: 1px solid var(--accent-warning); padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; }}
+        .badge-warning {{ background: rgba(245, 158, 11, 0.2); color: var(--accent-warning); border: 1px solid var(--accent-warning); padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }}
         .pulse-dot {{ width: 8px; height: 8px; border-radius: 50%; background: var(--accent-success); box-shadow: 0 0 8px var(--accent-success); animation: pulse 2s infinite; }}
         @keyframes pulse {{ 0%, 100% {{ opacity: 1; }} 50% {{ opacity: 0.4; }} }}
         .meta {{ color: var(--text-secondary); font-size: 13px; margin-top: 2px; }}
@@ -218,7 +486,6 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
         .btn-primary:hover {{ background: #4f46e5; border-color: #4f46e5; }}
         .btn-success {{ background: rgba(16, 185, 129, 0.2); border-color: var(--accent-success); color: var(--accent-success); }}
 
-        /* Navigation Tabs */
         .tabs-nav {{ display: flex; gap: 6px; border-bottom: 1px solid var(--border-color); margin-bottom: 24px; overflow-x: auto; padding-bottom: 4px; }}
         .tab-btn {{ background: transparent; color: var(--text-secondary); border: none; padding: 10px 16px; border-radius: 8px 8px 0 0; font-size: 14px; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent; transition: all 0.2s; white-space: nowrap; display: flex; align-items: center; gap: 6px; }}
         .tab-btn:hover {{ color: var(--text-primary); background: rgba(255, 255, 255, 0.04); }}
@@ -227,7 +494,6 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
         .tab-content.active {{ display: block; animation: fadeIn 0.25s ease-out; }}
         @keyframes fadeIn {{ from {{ opacity: 0; transform: translateY(6px); }} to {{ opacity: 1; transform: translateY(0); }} }}
 
-        /* Stats Grid */
         .grid-stats {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 28px; }}
         .stat-card {{ background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 18px; position: relative; overflow: hidden; }}
         .stat-card::before {{ content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--accent-blue); }}
@@ -238,7 +504,6 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
         .stat-value {{ font-size: 30px; font-weight: 700; color: #fff; }}
         .stat-desc {{ font-size: 13px; color: var(--text-secondary); margin-top: 4px; }}
 
-        /* Panels and Grids */
         .section-title {{ font-size: 18px; font-weight: 600; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; }}
         .panel {{ background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 22px; margin-bottom: 24px; }}
         .feature-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-top: 16px; }}
@@ -246,28 +511,19 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
         .feature-card h4 {{ color: var(--accent-cyan); font-size: 15px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }}
         .feature-card p {{ font-size: 13px; color: var(--text-secondary); line-height: 1.6; }}
 
-        /* Comparison Table */
-        .table-wrap {{ overflow-x: auto; margin-top: 16px; }}
-        table {{ width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }}
-        th, td {{ padding: 12px 16px; border-bottom: 1px solid var(--border-color); }}
-        th {{ background: rgba(0, 0, 0, 0.3); color: var(--text-secondary); font-weight: 600; }}
-        tr:hover td {{ background: rgba(255, 255, 255, 0.02); }}
-
-        /* Gates Cards */
         .gates-container {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-bottom: 32px; }}
         .gate-card {{ background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; transition: transform 0.15s ease, border-color 0.15s ease; }}
         .gate-card:hover {{ transform: translateY(-2px); border-color: var(--accent-blue); }}
-        .gate-header {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }}
+        .gate-header {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }}
         .gate-num {{ font-size: 11px; font-weight: 700; color: var(--accent-blue); letter-spacing: 0.5px; }}
         .gate-status {{ font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.2); color: var(--accent-success); border: 1px solid var(--accent-success); }}
+        .gate-status-unverified {{ background: rgba(245, 158, 11, 0.2); color: var(--accent-warning); border-color: var(--accent-warning); }}
         .gate-name {{ font-size: 15px; font-weight: 600; color: #fff; margin-bottom: 6px; }}
-        .gate-detail {{ font-size: 13px; color: var(--text-secondary); margin-bottom: 10px; }}
+        .gate-detail {{ font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }}
         .gate-cmd-box {{ background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 6px 10px; font-family: monospace; font-size: 11px; color: var(--accent-cyan); overflow-x: auto; }}
 
-        /* Filter & Items Grid */
         .filter-bar {{ display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }}
         .search-input {{ background: var(--bg-secondary); border: 1px solid var(--border-color); color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; min-width: 280px; flex: 1; }}
-        .search-input:focus {{ outline: none; border-color: var(--accent-blue); }}
         .select-filter {{ background: var(--bg-secondary); border: 1px solid var(--border-color); color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; cursor: pointer; }}
         .items-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }}
         .item-card {{ background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; }}
@@ -280,184 +536,145 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
         .copy-btn {{ background: transparent; border: none; color: var(--text-secondary); cursor: pointer; font-size: 12px; }}
         .copy-btn:hover {{ color: #fff; }}
 
-        /* Console Box */
         .console-box {{ background: #030712; border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; font-family: monospace; font-size: 12px; color: #10b981; min-height: 280px; max-height: 460px; overflow-y: auto; white-space: pre-wrap; }}
-
+        .sr-only {{ position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }}
+        button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {{ outline: 2px solid var(--accent-blue); outline-offset: 2px; }}
+        @media (prefers-reduced-motion: reduce) {{
+            *, *::before, *::after {{ animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }}
+        }}
         footer {{ margin-top: 40px; text-align: center; color: var(--text-muted); font-size: 13px; border-top: 1px solid var(--border-color); padding-top: 20px; }}
     </style>
 </head>
 <body>
     <header class="header">
         <div class="title-group">
-            <div class="logo-box">🛡️</div>
+            <div class="logo-box" aria-hidden="true">🛡️</div>
             <div>
-                <h1>Synapse Hub Observability &amp; Unified Portal <span class="badge-live"><span class="pulse-dot"></span> 10/10 PASS</span></h1>
-                <div class="meta">All-in-One Enterprise Platform | Author: <strong>Thế Vị (@TeeVee98)</strong> | MIT License</div>
+                <h1>Synapse Hub Observability &amp; Unified Portal <span class="{header_badge_cls}">{header_badge_text}</span></h1>
+                <div class="meta">Version: <strong>v{version}</strong> | Telemetry Mode: <strong>{html_lib.escape(provenance_mode)}</strong> | Author: <strong>Thế Vị (@TeeVee98)</strong> | MIT License</div>
             </div>
         </div>
         <div class="header-actions">
-            <button class="btn btn-primary" onclick="switchTab('tab-terminal')">⚡ Mission Control</button>
-            <button class="btn btn-success" onclick="exportStaticReport()">📥 Export HTML</button>
-            <button class="btn" onclick="toggleLanguage()" id="lang-btn">🌐 Song Ngữ / Bilingual</button>
+            <button type="button" class="btn btn-primary" onclick="switchTab('tab-terminal')">⚡ Mission Control</button>
+            <button type="button" class="btn btn-success" onclick="exportStaticReport()">📥 Export HTML</button>
+            <button type="button" class="btn" onclick="toggleLanguage()" id="lang-btn">🌐 Bilingual</button>
         </div>
     </header>
 
-    <nav class="tabs-nav">
-        <button class="tab-btn active" onclick="switchTab('tab-welcome')">🏠 Giới Thiệu &amp; Nhập Môn</button>
-        <button class="tab-btn" onclick="switchTab('tab-kpi')">📊 Bảng Điều Hành KPI</button>
-        <button class="tab-btn" onclick="switchTab('tab-gates')">🚦 10 Cổng DoD Gates</button>
-        <button class="tab-btn" onclick="switchTab('tab-skills')">📦 57 Kỹ Năng (Skills)</button>
-        <button class="tab-btn" onclick="switchTab('tab-tools')">🛠️ 166 Công Cụ (Tools)</button>
-        <button class="tab-btn" onclick="switchTab('tab-alm')">🌐 Enterprise ALM Sync</button>
-        <button class="tab-btn" onclick="switchTab('tab-terminal')">⚡ Mission Control</button>
-        <button class="tab-btn" onclick="switchTab('tab-chat')">💬 QA Agent WebChat</button>
+    <nav class="tabs-nav" role="tablist" aria-label="Synapse Hub sections">
+        <button type="button" id="tab-btn-welcome" class="tab-btn active" role="tab" aria-selected="true" aria-controls="tab-welcome" tabindex="0" onclick="switchTab('tab-welcome')">🏠 Overview</button>
+        <button type="button" id="tab-btn-kpi" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-kpi" tabindex="-1" onclick="switchTab('tab-kpi')">📊 Executive KPI</button>
+        <button type="button" id="tab-btn-gates" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-gates" tabindex="-1" onclick="switchTab('tab-gates')">🚦 {gates_total} DoD Gates</button>
+        <button type="button" id="tab-btn-skills" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-skills" tabindex="-1" onclick="switchTab('tab-skills')">📦 {skills_total} Skills</button>
+        <button type="button" id="tab-btn-tools" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-tools" tabindex="-1" onclick="switchTab('tab-tools')">🛠️ {tools_total} Tools</button>
+        <button type="button" id="tab-btn-alm" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-alm" tabindex="-1" onclick="switchTab('tab-alm')">🌐 Enterprise ALM Sync</button>
+        <button type="button" id="tab-btn-terminal" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-terminal" tabindex="-1" onclick="switchTab('tab-terminal')">⚡ Mission Control</button>
+        <button type="button" id="tab-btn-chat" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-chat" tabindex="-1" onclick="switchTab('tab-chat')">💬 QA Agent WebChat</button>
     </nav>
 
     <main>
-        <!-- TAB 1: WELCOME & ONBOARDING -->
-        <section id="tab-welcome" class="tab-content active">
+        <section id="tab-welcome" class="tab-content active" role="tabpanel" aria-labelledby="tab-btn-welcome" tabindex="0">
             <div class="panel">
-                <h2 style="font-size: 20px; color: #fff; margin-bottom: 8px;">Chào mừng đến với Hệ Sinh Thái Synapse Hub Enterprise QA</h2>
+                <h2 style="font-size: 20px; color: #fff; margin-bottom: 8px;">Synapse Hub Enterprise QA Platform (v{version})</h2>
                 <p style="color: var(--text-secondary); font-size: 14px; max-width: 900px; line-height: 1.6;">
-                    Synapse Hub là nền tảng kiểm định chất lượng phần mềm tăng cường bằng AI (AI-Augmented QA Harness) theo mô hình <strong>Hub &amp; Spoke</strong>.
-                    Toàn bộ kỹ năng, linter chống pass ảo và công cụ tự động hóa được quản lý tập trung tại Hub, hoàn toàn tách biệt khỏi repository của dự án kiểm thử thực tế.
+                    Hub &amp; Spoke AI-Augmented QA Harness unifying {gates_total} DoD Quality Gates, {skills_total} Modular QA Skills, and {tools_total} deterministic CLI tools with explicit artifact provenance.
                 </p>
-
                 <div class="feature-grid">
                     <div class="feature-card">
                         <h4>🏛️ Clean POM Flat Architecture</h4>
-                        <p>100% selector nằm trong Page Class kế thừa từ <code>BasePage</code>. Tuyệt đối không để selector thô lọt vào file test. Smart wait động thay thế hoàn toàn sleep tĩnh.</p>
+                        <p>Encapsulates selectors inside Page Classes extending <code>BasePage</code> with smart waits.</p>
                     </div>
                     <div class="feature-card">
-                        <h4>🚦 10 Cổng Kiểm Định DoD</h4>
-                        <p>Bắt buộc kiểm tra trước khi commit: chặn test pass ảo, chặn 0 assert, quét bảo mật credential, đo độ nhạy đột biến (mutant kill rate &ge; 80%).</p>
+                        <h4>🚦 {gates_total} DoD Quality Gates</h4>
+                        <p>Reports real gate status backed by verification artifacts or explicit <code>UNVERIFIED</code> provenance.</p>
                     </div>
                     <div class="feature-card">
-                        <h4>🧠 57 Kỹ Năng &amp; Tự Sửa Lỗi</h4>
-                        <p>Tự động phục hồi locator khi UI thay đổi, kiểm toán khả năng tiếp cận WCAG 2.2, đo chỉ số Core Web Vitals và thiết lập pipeline song song.</p>
+                        <h4>🧠 {skills_total} Modular Skills</h4>
+                        <p>Indexed from <code>skills_index.json</code> across {domains_total} QA engineering domains.</p>
                     </div>
                     <div class="feature-card">
-                        <h4>⚡ 166 Tools Zero-Token</h4>
-                        <p>Xử lý nén log, cắt ngữ cảnh AST và mổ xẻ lỗi JUnit XML hoàn toàn bằng Python nội bộ, không lãng phí token LLM.</p>
+                        <h4>⚡ {tools_total} CLI Tools</h4>
+                        <p>Deterministic zero-token tooling for log distillation, AST slicing, linting, and mutation testing.</p>
                     </div>
-                </div>
-            </div>
-
-            <div class="panel">
-                <h3 style="font-size: 16px; color: #fff; margin-bottom: 12px;">Bảng So Sánh Với Công Cụ Truyền Thống</h3>
-                <div class="table-wrap">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Tiêu Chí So Sánh</th>
-                                <th>Synapse Hub QA Platform</th>
-                                <th>Công Cụ Truyền Thống (ESLint, Stryker, Healenium)</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr>
-                                <td><strong>Chống Pass Ảo &amp; Nuốt Lỗi</strong></td>
-                                <td><span style="color: var(--accent-success);">Tự động quét AST bắt 0 assert, catch pass, fake pass</span></td>
-                                <td>Chỉ bắt lỗi cú pháp cơ bản, không hiểu ngữ cảnh test</td>
-                            </tr>
-                            <tr>
-                                <td><strong>Tự Sửa Lỗi Locator</strong></td>
-                                <td><span style="color: var(--accent-success);">3-Layer Heuristic + Tự sửa đúng Page Class</span></td>
-                                <td>Cần cài thêm server proxy trung gian (Healenium)</td>
-                            </tr>
-                            <tr>
-                                <td><strong>Chi Phí Token Cho AI</strong></td>
-                                <td><span style="color: var(--accent-success);">Zero-Token CLI: Nén log &lt; 100 tokens, Slicer AST</span></td>
-                                <td>Đọc nguyên file hàng nghìn dòng, làm tràn context window</td>
-                            </tr>
-                            <tr>
-                                <td><strong>Quy Trình Kiểm Định</strong></td>
-                                <td><span style="color: var(--accent-success);">10 Quality Gates tự động hóa 1 lệnh (DoD 100%)</span></td>
-                                <td>Rời rạc, cần cấu hình nhiều file CI phức tạp</td>
-                            </tr>
-                        </tbody>
-                    </table>
                 </div>
             </div>
         </section>
 
-        <!-- TAB 2: EXECUTIVE KPI -->
-        <section id="tab-kpi" class="tab-content">
+        <section id="tab-kpi" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-kpi" tabindex="0" hidden>
             <div class="grid-stats">
                 <div class="stat-card success">
-                    <div class="stat-title">10 DoD Quality Gates</div>
-                    <div class="stat-value" style="color: var(--accent-success);">10 / 10</div>
-                    <div class="stat-desc">100% Compliant &amp; Verified</div>
+                    <div class="stat-title">{gates_total} DoD Quality Gates</div>
+                    <div class="stat-value" id="gates-stat">{gates_stat_value}</div>
+                    <div class="stat-desc">{gates_stat_desc}</div>
                 </div>
                 <div class="stat-card">
                     <div class="stat-title">Regression Tests Passed</div>
-                    <div class="stat-value" id="tests-passed">1,701</div>
-                    <div class="stat-desc">0 Critical Failures (4 Skipped)</div>
+                    <div class="stat-value" id="tests-passed">{html_lib.escape(passed_display)}</div>
+                    <div class="stat-desc">{html_lib.escape(suite_desc)}</div>
                 </div>
                 <div class="stat-card purple">
                     <div class="stat-title">Mutation Sensitivity</div>
-                    <div class="stat-value" id="mutation-score" style="color: var(--accent-purple);">84.73%</div>
-                    <div class="stat-desc">Kill Rate (DoD threshold &gt;= 80%)</div>
+                    <div class="stat-value" id="mutation-score" style="color: var(--accent-purple);">{html_lib.escape(mutation_display)}</div>
+                    <div class="stat-desc">{html_lib.escape(mutation_desc)}</div>
                 </div>
                 <div class="stat-card cyan">
-                    <div class="stat-title">Standardized Tools &amp; Skills</div>
-                    <div class="stat-value" id="scale-stat">166 / 57</div>
-                    <div class="stat-desc">166 CLI Tools | 57 Skills (11 Domains)</div>
+                    <div class="stat-title">Indexed Tools &amp; Skills</div>
+                    <div class="stat-value" id="scale-stat">{tools_total} / {skills_total}</div>
+                    <div class="stat-desc">{tools_total} CLI Tools | {skills_total} Skills ({domains_total} Domains)</div>
                 </div>
             </div>
 
             <div class="panel">
-                <h3 style="font-size: 16px; color: #fff; margin-bottom: 12px;">Tiến Độ &amp; Trạng Thái Thực Thi Dự Án (project_state.json)</h3>
+                <h3 style="font-size: 16px; color: #fff; margin-bottom: 12px;">Telemetry Provenance (v{version})</h3>
                 <div style="font-size: 13px; color: var(--text-secondary); line-height: 1.8;">
-                    <p><strong>Mục tiêu hiện tại:</strong> Continue autonomous QA workflow</p>
-                    <p><strong>Trạng thái hệ thống:</strong> <span style="color: var(--accent-success); font-weight: 700;">READY</span> | <strong>Kiến trúc Clean POM:</strong> <span style="color: var(--accent-success);">VERIFIED</span></p>
-                    <p><strong>Cổng chất lượng DoD:</strong> 10/10 PASS (100% DoD COMPLIANT)</p>
+                    <p><strong>Mode:</strong> {html_lib.escape(provenance_mode)}</p>
+                    <p><strong>Quality Gates Verified:</strong> {gates_passed} / {gates_total}</p>
                 </div>
             </div>
         </section>
 
-        <!-- TAB 3: GATES -->
-        <section id="tab-gates" class="tab-content">
+        <section id="tab-gates" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-gates" tabindex="0" hidden>
             <div class="section-title">
-                <span>🚦 10 Cổng Chất Lượng Bắt Buộc (10 DoD Quality Gates)</span>
+                <span>🚦 {gates_total} DoD Quality Gates</span>
             </div>
             <div class="gates-container">
 {static_gates_html}
             </div>
         </section>
 
-        <!-- TAB 4: SKILLS -->
-        <section id="tab-skills" class="tab-content">
+        <section id="tab-skills" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-skills" tabindex="0" hidden>
             <div class="section-title">
-                <span>📦 57 Standardized Modular QA Skills</span>
-                <span class="meta" id="skills-filter-count">Showing 57 skills</span>
+                <span>📦 {skills_total} Standardized Modular QA Skills</span>
+                <span class="meta" id="skills-filter-count" role="status" aria-live="polite">Showing {skills_total} skills</span>
             </div>
             <div class="filter-bar">
-                <input type="text" class="search-input" id="skills-search" placeholder="🔍 Search skills by name, domain, trigger..." oninput="filterSkills()">
-                <select class="select-filter" id="skills-domain-select" onchange="filterSkills()">
-                    <option value="ALL">All 11 Domains</option>
+                <label class="sr-only" for="skills-search">Search skills</label>
+                <input type="text" class="search-input" id="skills-search" aria-label="Search skills" placeholder="Search skills by name, domain, trigger..." oninput="filterSkills()">
+                <label class="sr-only" for="skills-domain-select">Filter skills by domain</label>
+                <select class="select-filter" id="skills-domain-select" aria-label="Filter skills by domain" onchange="filterSkills()">
+                    <option value="ALL">All {domains_total} Domains</option>
                 </select>
             </div>
             <div class="items-grid" id="skills-grid"></div>
         </section>
 
-        <!-- TAB 5: TOOLS -->
-        <section id="tab-tools" class="tab-content">
+        <section id="tab-tools" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-tools" tabindex="0" hidden>
             <div class="section-title">
-                <span>🛠️ 166 Zero-Token Deterministic CLI Tools</span>
-                <span class="meta" id="tools-filter-count">Showing 166 tools</span>
+                <span>🛠️ {tools_total} Zero-Token Deterministic CLI Tools</span>
+                <span class="meta" id="tools-filter-count" role="status" aria-live="polite">Showing {tools_total} tools</span>
             </div>
             <div class="filter-bar">
-                <input type="text" class="search-input" id="tools-search" placeholder="🔍 Search tools by command, category, role..." oninput="filterTools()">
-                <select class="select-filter" id="tools-category-select" onchange="filterTools()">
+                <label class="sr-only" for="tools-search">Search tools</label>
+                <input type="text" class="search-input" id="tools-search" aria-label="Search tools" placeholder="Search tools by command, category, role..." oninput="filterTools()">
+                <label class="sr-only" for="tools-category-select">Filter tools by category</label>
+                <select class="select-filter" id="tools-category-select" aria-label="Filter tools by category" onchange="filterTools()">
                     <option value="ALL">All Categories</option>
                 </select>
             </div>
             <div class="items-grid" id="tools-grid"></div>
         </section>
 
-        <!-- TAB 6: ALM SYNC -->
-        <section id="tab-alm" class="tab-content">
+        <section id="tab-alm" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-alm" tabindex="0" hidden>
             <div class="section-title">
                 <span>🌐 Enterprise ALM &amp; TMS Synchronization (Jira / Xray / TestRail)</span>
             </div>
@@ -476,84 +693,59 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
             <div class="panel">
                 <h3 style="font-size: 16px; margin-bottom: 12px; color: #fff;">Simulate Autonomous Bug Filing (Dry-Run)</h3>
                 <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;">Test filing a defect report into Jira/Xray without affecting live instances.</p>
-                <button class="btn btn-primary" onclick="simulateBugFiling()">⚡ Run Simulated Bug Filing</button>
-                <div id="alm-sim-output" style="margin-top: 14px; font-family: monospace; font-size: 12px; background: rgba(0,0,0,0.5); padding: 12px; border-radius: 6px; display: none;"></div>
+                <button type="button" class="btn btn-primary" onclick="simulateBugFiling()">⚡ Run Simulated Bug Filing</button>
+                <div id="alm-sim-output" role="status" aria-live="polite" style="margin-top: 14px; font-family: monospace; font-size: 12px; background: rgba(0,0,0,0.5); padding: 12px; border-radius: 6px; display: none;"></div>
             </div>
         </section>
 
-        <!-- TAB 7: MISSION CONTROL -->
-        <section id="tab-terminal" class="tab-content">
+        <section id="tab-terminal" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-terminal" tabindex="0" hidden>
             <div class="section-title">
                 <span>⚡ Interactive QA Mission Control</span>
-                <span id="server-status-pill" class="badge-live" style="font-size: 12px; padding: 4px 10px;">Checking server...</span>
+                <span id="server-status-pill" role="status" aria-live="polite" class="badge-live" style="font-size: 12px; padding: 4px 10px;">Checking server...</span>
             </div>
-
             <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 18px; margin-bottom: 20px;">
-                <h4 style="font-size: 14px; color: var(--accent-blue); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px;">🚦 Cổng Kiểm Định Chất Lượng &amp; Linter</h4>
+                <h4 style="font-size: 14px; color: var(--accent-blue); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px;">🚦 Quality Gates &amp; Linters</h4>
                 <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px;">
-                    <button class="btn btn-primary action-btn" onclick="runServerCommand('verify')">▶ Run 10 Quality Gates</button>
-                    <button class="btn action-btn" onclick="runServerCommand('lint')">🔍 Run Infer Linter</button>
-                    <button class="btn action-btn" onclick="runServerCommand('mutate')">🧬 Run Mutation Sentinel</button>
-                    <button class="btn action-btn" onclick="runServerCommand('clean-pom')">📐 Check Clean POM</button>
+                    <button type="button" class="btn btn-primary action-btn" onclick="runServerCommand('verify')">▶ Run {gates_total} Quality Gates</button>
+                    <button type="button" class="btn action-btn" onclick="runServerCommand('lint')">🔍 Run Infer Linter</button>
+                    <button type="button" class="btn action-btn" onclick="runServerCommand('mutate')">🧬 Run Mutation Sentinel</button>
+                    <button type="button" class="btn action-btn" onclick="runServerCommand('clean-pom')">📐 Check Clean POM</button>
                 </div>
-
-                <h4 style="font-size: 14px; color: var(--accent-purple); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px;">🩺 Chẩn Đoán &amp; Sức Khỏe Dự Án</h4>
-                <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px;">
-                    <button class="btn action-btn" onclick="runServerCommand('doctor')">🩺 Run Environment Doctor</button>
-                    <button class="btn action-btn" onclick="runServerCommand('analyze')">📊 Full Health &amp; AST Audit</button>
-                    <button class="btn action-btn" onclick="runServerCommand('flaky')">⚠️ Detect Flaky Tests</button>
-                    <button class="btn action-btn" onclick="runServerCommand('test-impact')">🎯 Test Impact Analysis</button>
-                    <button class="btn action-btn" onclick="runServerCommand('security')">🔒 Run Security Scanner</button>
-                </div>
-
-                <h4 style="font-size: 14px; color: var(--accent-success); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px;">🌐 Đồng Bộ Tri Thức &amp; ALM Sync</h4>
                 <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                    <button class="btn action-btn" onclick="runServerCommand('sync-rules')">🔄 Sync Agent Rules</button>
-                    <button class="btn action-btn" onclick="runServerCommand('alm-status')">🌐 Inspect ALM Status</button>
-                    <button class="btn action-btn" onclick="runServerCommand('alm-dryrun')">📝 Test Jira Bug Filing</button>
-                    <button id="cancel-job-btn" class="btn" style="display: none; border-color: #ef4444; color: #fca5a5;" onclick="cancelActiveJob()">Cancel Active Job</button>
-                    <button class="btn" onclick="clearConsole()">🧹 Clear Console</button>
+                    <button type="button" class="btn action-btn" onclick="runServerCommand('doctor')">🩺 Run Environment Doctor</button>
+                    <button type="button" class="btn action-btn" onclick="runServerCommand('analyze')">📊 Full Health &amp; AST Audit</button>
+                    <button type="button" class="btn action-btn" onclick="runServerCommand('security')">🔒 Run Security Scanner</button>
+                    <button type="button" id="cancel-job-btn" class="btn" style="display: none; border-color: #ef4444; color: #fca5a5;" onclick="cancelActiveJob()">Cancel Active Job</button>
+                    <button type="button" class="btn" onclick="clearConsole()">🧹 Clear Console</button>
                 </div>
             </div>
-
-            <div class="console-box" id="console-output">// Synapse Hub Interactive Mission Control Console
-// Real-time non-blocking execution stream...
+            <div class="console-box" id="console-output" role="log" aria-live="polite" aria-atomic="false" aria-label="Mission Control output">// Synapse Hub Interactive Mission Control Console
 $ ready.</div>
         </section>
 
-        <!-- TAB 8: INTERACTIVE QA CHAT -->
-        <section id="tab-chat" class="tab-content">
+        <section id="tab-chat" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-chat" tabindex="0" hidden>
             <div class="panel">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                     <div>
                         <h2 style="font-size: 18px; color: #fff;">💬 Interactive QA Agent WebChat</h2>
-                        <p style="color: var(--text-secondary); font-size: 13px;">Chat trực tiếp với Synapse QA Swarm, tự động định tuyến Model Router (Flash/Pro) và điều khiển kiểm thử.</p>
+                        <p style="color: var(--text-secondary); font-size: 13px;">Interactive QA command router for Mission Control tasks.</p>
                     </div>
-                    <span class="badge-live"><span class="pulse-dot"></span> Agent Online</span>
+                    <span class="badge-live" role="status"><span class="pulse-dot"></span> Agent Online</span>
                 </div>
-
-                <div id="chat-messages" style="height: 360px; overflow-y: auto; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; margin-bottom: 14px; font-family: monospace; font-size: 13px;">
-                    <div style="color: var(--accent-cyan); margin-bottom: 8px;">[Synapse-QA] Xin chào! Tôi là QA Specialist Agent. Bạn có thể yêu cầu tôi chạy test, phân tích log lỗi, hoặc kiểm tra 10 Quality Gates.</div>
+                <div id="chat-messages" role="log" aria-live="polite" aria-atomic="false" aria-label="QA Agent chat transcript" style="height: 360px; overflow-y: auto; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 16px; margin-bottom: 14px; font-family: monospace; font-size: 13px;">
+                    <div style="color: var(--accent-cyan); margin-bottom: 8px;">[Synapse-QA] Ready. Ask me to run fast gates, check Clean POM, or run doctor diagnostics.</div>
                 </div>
-
-                <div style="display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap;">
-                    <span style="color: var(--text-muted); font-size: 12px; align-self: center;">Gợi ý nhanh:</span>
-                    <button class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="sendQuickMessage('Chạy Fast Gates DoD')">⚡ Chạy Fast Gates</button>
-                    <button class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="sendQuickMessage('Quét lỗi Pass Ảo & Nuốt Lỗi')">🔍 Quét Pass Ảo</button>
-                    <button class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="sendQuickMessage('Kiểm tra Clean POM')">🏛️ Kiểm tra Clean POM</button>
-                    <button class="btn" style="padding: 4px 10px; font-size: 12px;" onclick="sendQuickMessage('Chẩn đoán môi trường (Doctor)')">🩺 Chẩn đoán Doctor</button>
-                </div>
-
                 <div style="display: flex; gap: 10px;">
-                    <input id="chat-input" type="text" placeholder="Nhập yêu cầu (ví dụ: Chạy smoke test, kiểm tra Clean POM, phân tích flaky locator)..." style="flex: 1; background: var(--bg-card); border: 1px solid var(--border-color); color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 13px;" onkeydown="if(event.key==='Enter') sendChatMessage()">
-                    <button class="btn btn-primary" onclick="sendChatMessage()">Gửi Lệnh 🚀</button>
+                    <label class="sr-only" for="chat-input">QA agent chat request</label>
+                    <input id="chat-input" type="text" aria-label="QA agent chat request" placeholder="Enter QA request (e.g., Run fast gates, check Clean POM)..." style="flex: 1; background: var(--bg-card); border: 1px solid var(--border-color); color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 13px;" onkeydown="if(event.key==='Enter') sendChatMessage()">
+                    <button type="button" class="btn btn-primary" onclick="sendChatMessage()">Send 🚀</button>
                 </div>
             </div>
         </section>
     </main>
 
     <footer>
-        <p>Synapse Hub is open-source software created by <strong>Thế Vị (@TeeVee98)</strong> under the MIT License.</p>
+        <p>Synapse Hub v{version} is open-source software created by <strong>Thế Vị (@TeeVee98)</strong> under the MIT License.</p>
     </footer>
 
     <script>
@@ -578,57 +770,57 @@ $ ready.</div>
             }}
         }}
 
-        function rehydrateLatestJob() {{
-            const consoleBox = document.getElementById('console-output');
-            if (portalState.activeJobId) return;
-            fetch(getApiUrl('/api/jobs/latest'))
-                .then(r => r.json())
-                .then(res => {{
-                    if (res && res.id && res.lines && res.lines.length > 0) {{
-                        if (consoleBox && (consoleBox.textContent.trim() === '$ ready.' || !consoleBox.textContent.includes(res.id))) {{
-                            consoleBox.textContent = res.lines.join('');
-                            consoleBox.scrollTop = consoleBox.scrollHeight;
-                            portalState.logOffset = res.next_offset || 0;
-                        }}
-                    }}
-                    if (res && res.id && (res.status === 'RUNNING' || res.status === 'CANCELLING')) {{
-                        portalState.activeJobId = res.id;
-                        portalState.jobState = 'running';
-                        portalState.pollRetries = 0;
-                        syncJobControls();
-                        pollJobUpdates(res.id);
-                    }}
-                }})
-                .catch(() => {{}});
-        }}
-
-        // Navigation
-        function switchTab(tabId) {{
-            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-            if (window.event && window.event.target && window.event.target.classList) {{
-                window.event.target.classList.add('active');
-            }}
-            document.querySelectorAll(`.tab-btn[onclick*="${{tabId}}"]`).forEach(b => b.classList.add('active'));
-            const target = document.getElementById(tabId);
-            if (target) target.classList.add('active');
-
+        function switchTab(tabId, moveFocus) {{
+            const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+            const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
+            tabs.forEach(btn => {{
+                const isTarget = btn.getAttribute('aria-controls') === tabId;
+                btn.classList.toggle('active', isTarget);
+                btn.setAttribute('aria-selected', isTarget ? 'true' : 'false');
+                btn.setAttribute('tabindex', isTarget ? '0' : '-1');
+                if (isTarget && moveFocus) {{
+                    btn.focus();
+                }}
+            }});
+            panels.forEach(panel => {{
+                const isTarget = panel.id === tabId;
+                panel.classList.toggle('active', isTarget);
+                panel.hidden = !isTarget;
+            }});
             if (tabId === 'tab-terminal') {{
                 rehydrateLatestJob();
             }}
         }}
 
-        // Populate skills
-        const skillsList = data.skills_summary.list || [];
+        const tablistEl = document.querySelector('[role="tablist"]');
+        if (tablistEl) {{
+            tablistEl.addEventListener('keydown', event => {{
+                const tabs = Array.from(tablistEl.querySelectorAll('[role="tab"]'));
+                const currentIdx = tabs.indexOf(document.activeElement);
+                if (currentIdx === -1) return;
+                let nextIdx = null;
+                if (event.key === 'ArrowRight') {{
+                    nextIdx = (currentIdx + 1) % tabs.length;
+                }} else if (event.key === 'ArrowLeft') {{
+                    nextIdx = (currentIdx - 1 + tabs.length) % tabs.length;
+                }} else if (event.key === 'Home') {{
+                    nextIdx = 0;
+                }} else if (event.key === 'End') {{
+                    nextIdx = tabs.length - 1;
+                }}
+                if (nextIdx !== null) {{
+                    event.preventDefault();
+                    const nextControls = tabs[nextIdx].getAttribute('aria-controls');
+                    if (nextControls) switchTab(nextControls, true);
+                }}
+            }});
+        }}
+
+        const skillsList = (data.skills_summary && data.skills_summary.list) || [];
         const skillsGrid = document.getElementById('skills-grid');
         const domainSelect = document.getElementById('skills-domain-select');
         const uniqueDomains = new Set();
-
-        skillsList.forEach(s => {{
-            const dom = s.domain || 'other';
-            uniqueDomains.add(dom);
-        }});
-
+        skillsList.forEach(s => uniqueDomains.add(s.domain || 'other'));
         uniqueDomains.forEach(d => {{
             const opt = document.createElement('option');
             opt.value = d;
@@ -642,24 +834,31 @@ $ ready.</div>
             filtered.forEach(s => {{
                 const card = document.createElement('div');
                 card.className = 'item-card';
-                card.innerHTML = `
-                    <div>
-                        <div class="item-header">
-                            <span class="item-title">${{s.id}}</span>
-                            <span class="item-badge">${{s.domain}}</span>
-                        </div>
-                        <div class="item-desc">${{s.summary || 'Enterprise QA Skill'}}</div>
-                    </div>
-                    <div class="item-cmd">
-                        <span>Trigger: ${{s.stack_triggers ? s.stack_triggers.join(', ') : 'automation'}}</span>
-                    </div>
-                `;
+                const title = document.createElement('span');
+                title.className = 'item-title';
+                title.textContent = s.id || '';
+                const badge = document.createElement('span');
+                badge.className = 'item-badge';
+                badge.textContent = s.domain || 'other';
+                const header = document.createElement('div');
+                header.className = 'item-header';
+                header.appendChild(title);
+                header.appendChild(badge);
+                const desc = document.createElement('div');
+                desc.className = 'item-desc';
+                desc.textContent = s.summary || 'Enterprise QA Skill';
+                const cmd = document.createElement('div');
+                cmd.className = 'item-cmd';
+                cmd.textContent = 'Trigger: ' + (s.stack_triggers ? s.stack_triggers.join(', ') : 'automation');
+                card.appendChild(header);
+                card.appendChild(desc);
+                card.appendChild(cmd);
                 skillsGrid.appendChild(card);
             }});
         }}
 
         function filterSkills() {{
-            const q = document.getElementById('skills-search').value.toLowerCase();
+            const q = (document.getElementById('skills-search').value || '').toLowerCase();
             const dom = domainSelect.value;
             const res = skillsList.filter(s => {{
                 const matchDomain = dom === 'ALL' || s.domain === dom;
@@ -669,16 +868,11 @@ $ ready.</div>
             renderSkills(res);
         }}
 
-        // Populate tools
-        const toolsList = data.tools_summary.list || [];
+        const toolsList = (data.tools_summary && data.tools_summary.list) || [];
         const toolsGrid = document.getElementById('tools-grid');
         const catSelect = document.getElementById('tools-category-select');
         const uniqueCats = new Set();
-
-        toolsList.forEach(t => {{
-            if (t.category) uniqueCats.add(t.category);
-        }});
-
+        toolsList.forEach(t => {{ if (t.category) uniqueCats.add(t.category); }});
         uniqueCats.forEach(c => {{
             const opt = document.createElement('option');
             opt.value = c;
@@ -692,25 +886,33 @@ $ ready.</div>
             filtered.forEach(t => {{
                 const card = document.createElement('div');
                 card.className = 'item-card';
-                card.innerHTML = `
-                    <div>
-                        <div class="item-header">
-                            <span class="item-title">${{t.name || 'tool.py'}}</span>
-                            <span class="item-badge">${{t.category || 'core'}}</span>
-                        </div>
-                        <div class="item-desc">${{t.description || 'Deterministic CLI Tool'}}</div>
-                    </div>
-                    <div class="item-cmd">
-                        <code>${{t.command}}</code>
-                        <button class="copy-btn" onclick="navigator.clipboard.writeText('${{t.command}}'); alert('Copied!');">📋</button>
-                    </div>
-                `;
+                const title = document.createElement('span');
+                title.className = 'item-title';
+                title.textContent = t.name || 'tool.py';
+                const badge = document.createElement('span');
+                badge.className = 'item-badge';
+                badge.textContent = t.category || 'core';
+                const header = document.createElement('div');
+                header.className = 'item-header';
+                header.appendChild(title);
+                header.appendChild(badge);
+                const desc = document.createElement('div');
+                desc.className = 'item-desc';
+                desc.textContent = t.description || 'Deterministic CLI Tool';
+                const cmd = document.createElement('div');
+                cmd.className = 'item-cmd';
+                const code = document.createElement('code');
+                code.textContent = t.command || '';
+                cmd.appendChild(code);
+                card.appendChild(header);
+                card.appendChild(desc);
+                card.appendChild(cmd);
                 toolsGrid.appendChild(card);
             }});
         }}
 
         function filterTools() {{
-            const q = document.getElementById('tools-search').value.toLowerCase();
+            const q = (document.getElementById('tools-search').value || '').toLowerCase();
             const cat = catSelect.value;
             const res = toolsList.filter(t => {{
                 const matchCat = cat === 'ALL' || t.category === cat;
@@ -720,7 +922,6 @@ $ ready.</div>
             renderTools(res);
         }}
 
-        // Initial render
         renderSkills(skillsList);
         renderTools(toolsList);
 
@@ -730,11 +931,7 @@ $ ready.</div>
             out.textContent = JSON.stringify({{
                 "status": "SIMULATED",
                 "ticket_id": "AUTO-SIM-101",
-                "url": "https://jira.example.com/browse/AUTO-SIM-101",
-                "severity": "High",
-                "summary": "[AUT Defect] Checkout button disabled",
-                "evidence": ["screenshot.png", "junit_trace.log"],
-                "note": "Validated in dry-run mode. 100% compliant with Jira API v3."
+                "note": "Validated in dry-run mode."
             }}, null, 2);
         }}
 
@@ -745,28 +942,28 @@ $ ready.</div>
             return endpoint;
         }}
 
-        function getTerminalCommand(cmd) {{
-            const cmdMap = {{
-                'verify': 'python3 tools/core/verify_all.py --mode hub',
-                'lint': 'python3 tools/lint/infer_linter.py',
-                'mutate': 'python3 tools/lint/micro_mutator.py tests --baseline reports/mutant_baseline.json --min-score 80',
-                'clean-pom': 'python3 tools/core/gates/gate_03_clean_pom.py --mode hub',
-                'doctor': 'python3 tools/core/check_env.py',
-                'analyze': 'python3 tools/core/analyze_project.py',
-                'flaky': 'python3 tools/lint/flaky_detector.py --history',
-                'test-impact': 'python3 tools/core/test_impact.py --git-diff',
-                'security': 'python3 tools/security/security_scanner.py',
-                'sync-rules': 'python3 tools/core/sync_agent_rules.py',
-                'alm-status': 'python3 tools/alm/alm_bridge.py status',
-                'alm-dryrun': 'python3 tools/alm/alm_bridge.py push-bug --summary "Sample Timeout" --trace "AssertionError" --dry-run'
-            }};
-            return cmdMap[cmd] || ('python3 tools/' + cmd);
+        function setActionButtonsDisabled(disabled) {{
+            document.querySelectorAll('.action-btn').forEach(btn => {{ btn.disabled = disabled; }});
         }}
 
-        function setActionButtonsDisabled(disabled) {{
-            document.querySelectorAll('.action-btn').forEach(btn => {{
-                btn.disabled = disabled;
-            }});
+        function rehydrateLatestJob() {{
+            const consoleBox = document.getElementById('console-output');
+            if (portalState.activeJobId) return;
+            fetch(getApiUrl('/api/jobs/latest'))
+                .then(r => r.json())
+                .then(res => {{
+                    if (res && res.id && res.lines && res.lines.length > 0 && consoleBox) {{
+                        consoleBox.textContent = res.lines.join('');
+                        portalState.logOffset = res.next_offset || 0;
+                    }}
+                    if (res && res.id && (res.status === 'RUNNING' || res.status === 'CANCELLING')) {{
+                        portalState.activeJobId = res.id;
+                        portalState.jobState = 'running';
+                        syncJobControls();
+                        pollJobUpdates(res.id);
+                    }}
+                }})
+                .catch(() => {{}});
         }}
 
         function checkServerStatus() {{
@@ -776,31 +973,19 @@ $ ready.</div>
                 .then(r => r.json())
                 .then(() => {{
                     portalState.connection = 'online';
-                    pill.innerHTML = '<span class="pulse-dot"></span> Live Server Connected (Port 8088)';
-                    pill.style.background = 'rgba(16, 185, 129, 0.2)';
-                    pill.style.color = '#10b981';
-                    pill.style.borderColor = '#10b981';
+                    pill.textContent = 'Live Server Connected';
                 }})
                 .catch(() => {{
                     portalState.connection = 'offline';
-                    pill.innerHTML = '⚠️ Standalone Mode (Start server for 1-click execution)';
-                    pill.style.background = 'rgba(245, 158, 11, 0.2)';
-                    pill.style.color = '#f59e0b';
-                    pill.style.borderColor = '#f59e0b';
+                    pill.textContent = 'Standalone Mode (Offline)';
                 }});
         }}
 
         function cancelActiveJob() {{
-            const consoleBox = document.getElementById('console-output');
             if (!portalState.activeJobId) return;
-            const targetId = portalState.activeJobId;
-            fetch(getApiUrl(`/api/jobs/${{targetId}}/cancel`), {{ method: 'POST' }})
+            fetch(getApiUrl(`/api/jobs/${{portalState.activeJobId}}/cancel`), {{ method: 'POST' }})
                 .then(r => r.json())
                 .then(res => {{
-                    if (consoleBox) {{
-                        consoleBox.textContent += `\\n[STATUS] Cancel response for ${{targetId}}: ${{res.status}}\\n`;
-                        consoleBox.scrollTop = consoleBox.scrollHeight;
-                    }}
                     if (res.status === 'CANCELLED') {{
                         if (portalState.pollTimer) clearTimeout(portalState.pollTimer);
                         portalState.activeJobId = null;
@@ -817,120 +1002,54 @@ $ ready.</div>
                 .then(r => r.json())
                 .then(res => {{
                     portalState.pollRetries = 0;
-                    portalState.connection = 'online';
-                    if (res && res.lines && res.lines.length > 0) {{
+                    if (res && res.lines && res.lines.length > 0 && consoleBox) {{
                         consoleBox.textContent += res.lines.join('');
-                        consoleBox.scrollTop = consoleBox.scrollHeight;
                         portalState.logOffset = res.next_offset;
                     }}
                     if (res.status === 'RUNNING' || res.status === 'CANCELLING') {{
-                        portalState.jobState = 'running';
                         portalState.pollTimer = setTimeout(() => pollJobUpdates(jobId), 400);
                     }} else {{
-                        consoleBox.textContent += `\\n[STATUS] Job completed with status: ${{res.status}}\\n`;
-                        consoleBox.scrollTop = consoleBox.scrollHeight;
                         portalState.activeJobId = null;
                         portalState.jobState = 'idle';
                         syncJobControls();
                     }}
                 }})
                 .catch(() => {{
-                    portalState.pollRetries += 1;
-                    if (portalState.pollRetries <= portalState.maxPollRetries) {{
-                        portalState.jobState = 'reconnecting';
-                        const delayMs = 400 * Math.pow(2, portalState.pollRetries - 1);
-                        portalState.pollTimer = setTimeout(() => pollJobUpdates(jobId), delayMs);
-                    }} else {{
-                        portalState.connection = 'offline';
-                        portalState.activeJobId = null;
-                        portalState.jobState = 'idle';
-                        syncJobControls();
-                        checkServerStatus();
-                    }}
+                    portalState.activeJobId = null;
+                    portalState.jobState = 'idle';
+                    syncJobControls();
                 }});
         }}
 
         function runServerCommand(cmd) {{
             const consoleBox = document.getElementById('console-output');
-            const termCmd = getTerminalCommand(cmd);
-
-            if (portalState.activeJobId) {{
-                consoleBox.textContent += `\\n⚠️ [CẢNH BÁO SPAM] Đang có tiến trình [${{portalState.activeJobId}}] đang chạy! Vui lòng đợi hoàn tất trước khi bấm lệnh khác.\\n`;
-                consoleBox.scrollTop = consoleBox.scrollHeight;
-                return;
-            }}
-
-            consoleBox.textContent += `\\n=======================================================\\n[ACTION] Triggering [${{cmd}}]...\\n$ ${{termCmd}}\\n=======================================================\\n`;
-            consoleBox.scrollTop = consoleBox.scrollHeight;
+            if (portalState.activeJobId) return;
             portalState.jobState = 'starting';
             syncJobControls();
-
-            const url = getApiUrl('/api/run/' + cmd);
-            fetch(url, {{
-                method: 'POST',
-                headers: {{ 'Content-Type': 'application/json' }}
-            }})
-            .then(r => r.json())
-            .then(res => {{
-                if (res.status === 'BUSY') {{
-                    consoleBox.textContent += `\\n${{res.message}}\\n`;
-                    consoleBox.scrollTop = consoleBox.scrollHeight;
+            fetch(getApiUrl('/api/run/' + cmd), {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }} }})
+                .then(r => r.json())
+                .then(res => {{
+                    if (res.status === 'STARTED' && res.job_id) {{
+                        portalState.activeJobId = res.job_id;
+                        portalState.jobState = 'running';
+                        portalState.logOffset = 0;
+                        syncJobControls();
+                        pollJobUpdates(res.job_id);
+                    }} else {{
+                        if (consoleBox) consoleBox.textContent += (res.output || res.message || '\\n[OK] Done.\\n');
+                        portalState.jobState = 'idle';
+                        syncJobControls();
+                    }}
+                }})
+                .catch(err => {{
                     portalState.jobState = 'idle';
                     syncJobControls();
-                }} else if (res.status === 'STARTED' && res.job_id) {{
-                    portalState.activeJobId = res.job_id;
-                    portalState.jobState = 'running';
-                    portalState.logOffset = 0;
-                    portalState.pollRetries = 0;
-                    syncJobControls();
-                    pollJobUpdates(res.job_id);
-                }} else {{
-                    consoleBox.textContent += (res.output || res.message || '[OK] Done.\\n');
-                    consoleBox.scrollTop = consoleBox.scrollHeight;
-                    portalState.jobState = 'idle';
-                    syncJobControls();
-                }}
-            }})
-            .catch(err => {{
-                portalState.jobState = 'idle';
-                syncJobControls();
-                consoleBox.textContent += `
-❌ [LỖI KẾT NỐI] Không thể gửi lệnh tới Mission Control Server: ${{err.message}}
-
-💡 NGUYÊN NHÂN:
-   Bạn đang xem trực tiếp file HTML tĩnh (file://) và máy chủ local chưa được khởi động trên cổng 8088.
-
-🚀 CÁCH KHẮC PHỤC TRONG 5 GIÂY:
-   Hãy mở Terminal tại thư mục dự án và chạy lệnh sau để bật Live Server:
-   $ python3 tools/dashboard/serve_dashboard.py --open
-
-📋 HOẶC BẠN CÓ THỂ COPY LỆNH NÀY CHẠY TRỰC TIẾP TỪ TERMINAL:
-   $ ${{termCmd}}
-`;
-                consoleBox.scrollTop = consoleBox.scrollHeight;
-            }});
+                    if (consoleBox) consoleBox.textContent += `\\n[ERROR] ${{err.message}}\\n`;
+                }});
         }}
-
-        // Run server status check and rehydrate active job on load + periodic refresh
-        setTimeout(() => {{
-            checkServerStatus();
-            rehydrateLatestJob();
-        }}, 400);
-        setInterval(checkServerStatus, 15000);
-        document.addEventListener('visibilitychange', () => {{
-            if (!document.hidden) checkServerStatus();
-        }});
 
         function clearConsole() {{
             document.getElementById('console-output').textContent = '$ ready.';
-        }}
-
-        function sendQuickMessage(txt) {{
-            const input = document.getElementById('chat-input');
-            if (input) {{
-                input.value = txt;
-                sendChatMessage();
-            }}
         }}
 
         function sendChatMessage() {{
@@ -938,79 +1057,44 @@ $ ready.</div>
             const box = document.getElementById('chat-messages');
             const text = (input.value || '').trim();
             if (!text) return;
-
             const userMsg = document.createElement('div');
-            userMsg.style.color = '#38bdf8';
-            userMsg.style.marginBottom = '8px';
             userMsg.textContent = `[User] ${{text}}`;
             box.appendChild(userMsg);
             input.value = '';
-            box.scrollTop = box.scrollHeight;
-
             const botMsg = document.createElement('div');
-            botMsg.style.color = '#9ca3af';
-            botMsg.style.marginBottom = '8px';
-            botMsg.textContent = '[Synapse-QA] Đang phân tích và định tuyến tác vụ...';
+            botMsg.textContent = '[Synapse-QA] Routing request...';
             box.appendChild(botMsg);
-            box.scrollTop = box.scrollHeight;
-
             fetch(getApiUrl('/api/chat'), {{
                 method: 'POST',
-                headers: {{'Content-Type': 'application/json'}},
-                body: JSON.stringify({{message: text}})
+                headers: {{ 'Content-Type': 'application/json' }},
+                body: JSON.stringify({{ message: text }})
             }})
-            .then(r => r.json())
-            .then(res => {{
-                botMsg.style.color = '#10b981';
-                botMsg.textContent = res.reply || '[Synapse-QA] Đã tiếp nhận yêu cầu.';
-
-                if (res.job && res.job.job_id && res.job.job_status === 'STARTED') {{
-                    const jid = res.job.job_id;
-                    const actionName = res.action || res.job.command || 'qa-job';
-                    activeJobId = jid;
-                    logOffset = 0;
-
-                    const consoleBox = document.getElementById('console-output');
-                    if (consoleBox) {{
-                        consoleBox.textContent += `\\n=======================================================\\n[CHAT-TRIGGERED] Job ${{jid}} (${{actionName}}) Started!\\n=======================================================\\n`;
-                        consoleBox.scrollTop = consoleBox.scrollHeight;
+                .then(r => r.json())
+                .then(res => {{
+                    botMsg.textContent = res.reply || '[Synapse-QA] Request accepted.';
+                    if (res.job && res.job.job_id && res.job.job_status === 'STARTED') {{
+                        portalState.activeJobId = res.job.job_id;
+                        portalState.jobState = 'running';
+                        portalState.logOffset = 0;
+                        syncJobControls();
+                        pollJobUpdates(res.job.job_id);
                     }}
-                    setActionButtonsDisabled(true);
-                    pollJobUpdates(jid);
-
-                    const jumpBtn = document.createElement('button');
-                    jumpBtn.className = 'btn btn-primary';
-                    jumpBtn.style.marginTop = '8px';
-                    jumpBtn.style.fontSize = '12px';
-                    jumpBtn.style.padding = '4px 12px';
-                    jumpBtn.textContent = '⚡ Chuyển sang Mission Control xem Live Stream';
-                    jumpBtn.onclick = () => switchTab('tab-terminal');
-                    botMsg.appendChild(document.createElement('br'));
-                    botMsg.appendChild(jumpBtn);
-                }}
-
-                box.scrollTop = box.scrollHeight;
-            }})
-            .catch(err => {{
-                botMsg.style.color = '#ef4444';
-                botMsg.textContent = `[Lỗi] Không thể kết nối tới server: ${{err.message}}`;
-            }});
+                }})
+                .catch(err => {{
+                    botMsg.textContent = `[Error] ${{err.message}}`;
+                }});
         }}
 
-        function exportStaticReport() {{
-            window.print();
-        }}
-
-        function toggleLanguage() {{
-            alert('Bilingual display active: Tiếng Việt & English synchronized.');
-        }}
+        function exportStaticReport() {{ window.print(); }}
+        function toggleLanguage() {{ checkServerStatus(); }}
+        setTimeout(() => {{ checkServerStatus(); rehydrateLatestJob(); }}, 300);
     </script>
 </body>
 </html>"""
     return html_content
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Synapse-Hub Unified All-in-One Observability Portal Renderer")
     parser.add_argument("--port", type=int, default=8088, help="Port to bind server (default: 8088)")
     parser.add_argument("--host", type=str, default="127.0.0.1", help="Host interface (default: 127.0.0.1)")
@@ -1031,8 +1115,6 @@ def main():
             f.write(html)
         print(f"[OK] Exported standalone unified portal to: {args.export}")
         return
-
-    import subprocess
 
     ui_server_path = os.path.join(_TOOLS_ROOT, "contrib", "ui_server.py")
     cmd = [sys.executable, ui_server_path, "--portal", "--host", args.host, "--port", str(args.port)]

@@ -211,6 +211,11 @@ module = [
     "tools.mcp.qa_lsp_server",
     "tools.lint.plan_schema_sentinel",
     "tools.lint.cli_schema_sentinel",
+    "tools.dashboard.serve_dashboard",
+    "tools.report.ci_summary_generator",
+    "tools.orchestration.solo_adapters",
+    "tools.orchestration.review_ast_analyzer",
+    "tools.mcp.mcp_tool_handlers",
 ]
 disable_error_code = []
 disallow_untyped_defs = false

@@ -13,19 +13,19 @@
 
 ## 📋 Quality Gates Matrix Overview
 
-| Gate | Name | Target Scope | Engine / Tool | Exit Code | Passing Criteria (DoD) |
-| :---: | :--- | :--- | :--- | :---: | :--- |
-| **Gate 1** | **UTF-8 No BOM Encoding** | All source & config files | `tools/core/verify_all.py` | 0 | Zero Byte Order Mark (`0xEF, 0xBB, 0xBF`) bytes across any file. |
-| **Gate 2** | **Path Portability** | All source & test files | `tools/core/verify_all.py` | 0 | Zero hardcoded personal/machine absolute paths (`/Users/...`, `C:\...`). |
-| **Gate 3** | **Clean POM & Flat Architecture** | Test scripts (`tests/`, `Scripts/`) | `tools/core/verify_all.py` | 0 | Zero raw XPaths or CSS selectors in test scripts; 100% locators encapsulated in Page Classes. |
-| **Gate 4** | **AI Documentation & Anti-Drift** | Entry Markdown docs & AST | `tools/lint/lint_ai_docs.py` | 0 | 0 hallucinated PageClasses; 0 broken relative Markdown links; 100% documented methods exist in codebase AST. |
-| **Gate 5** | **Temporary Files Blacklist** | Repository tree | `tools/core/verify_all.py` | 0 | Zero scratch files, heap dumps, or temporary artifacts (`*.tmp`, `.ruff_cache`, memory dumps). |
-| **Gate 6** | **Credential & Secret Security** | All files & git index | `tools/core/verify_all.py` | 0 | Zero plaintext passwords, API keys, private tokens, or AWS/JWT credentials committed. |
-| **Gate 7** | **Static Defect & Fake-Pass Sentinel** | Test scripts & tools | `tools/lint/infer_linter.py` | 0 | Zero empty assertions (0 assert), zero swallowed exceptions (`pass`), zero hardcoded sleeps (>= 3000ms). |
-| **Gate 8** | **Assertion Sensitivity (Mutation Score)** | Test assertions | `tools/lint/micro_mutator.py` | 0 | Mutation kill score >= 80% (heuristic static mutant detection catches >= 80% syntactic modifications). |
-| **Gate 9** | **Skill Routing & Collision Guard** | Skill descriptions | `tools/lint/skill_collision_guard.py` | 0 | Zero overlapping trigger collisions (semantic cosine similarity < 0.75 across all skill pairs). |
-| **Gate 10** | **Performance & SLA Sentinel** | `Reports/perf/` (`.jtl`, `.csv`, `summary.json`) | `tools/core/verify_all.py` | 0 | Meets SLA budgets (P95 $\le$ 500ms, P99 $\le$ 1000ms, Error Rate $\le$ 1.0%); automatically SKIPPED/PASS when no perf tests exist. |
-| **Gate 11** | **15-Tier Token Reduction Sentinel** | `AGENTS.md` & `tools/` subsystems | `tools/core/gates/gate_11_token_reduction.py` | 0 | All 15 token-reduction tiers (KV-Cache Prefix, MCP Meta-Tool, AST Slicer/TOON, CodeAct, Macro Cache, Neuro-Symbolic) verified operational; auto-SKIPPED in `TARGET` mode. |
+| Gate | Name | Assurance Tier | Target Scope | Engine / Tool | Exit Code | Passing Criteria (DoD) |
+| :---: | :--- | :--- | :--- | :--- | :---: | :--- |
+| **Gate 1** | **UTF-8 No BOM Encoding** | `DETERMINISTIC` | All source & config files | `tools/core/verify_all.py` | 0 | Zero Byte Order Mark (`0xEF, 0xBB, 0xBF`) bytes across any file. |
+| **Gate 2** | **Path Portability** | `DETERMINISTIC` | All source & test files | `tools/core/verify_all.py` | 0 | Zero hardcoded personal/machine absolute paths (`/Users/...`, `C:\...`). |
+| **Gate 3** | **Clean POM & Flat Architecture** | `DETERMINISTIC` | Test scripts (`tests/`, `Scripts/`) | `tools/core/verify_all.py` | 0 | Zero raw XPaths or CSS selectors in test scripts; 100% locators encapsulated in Page Classes. |
+| **Gate 4** | **AI Documentation & Anti-Drift** | `DETERMINISTIC` | Entry Markdown docs & AST | `tools/lint/lint_ai_docs.py` | 0 | 0 hallucinated PageClasses; 0 broken relative Markdown links; 100% documented methods exist in codebase AST. |
+| **Gate 5** | **Temporary Files Blacklist** | `DETERMINISTIC` | Repository tree | `tools/core/verify_all.py` | 0 | Zero scratch files, heap dumps, or temporary artifacts (`*.tmp`, `.ruff_cache`, memory dumps). |
+| **Gate 6** | **Credential & Secret Security** | `DETERMINISTIC` | All files & git index | `tools/core/verify_all.py` | 0 | Zero plaintext passwords, API keys, private tokens, or AWS/JWT credentials committed. |
+| **Gate 7** | **Static Defect & Fake-Pass Sentinel** | `DETERMINISTIC` | Test scripts & tools | `tools/lint/infer_linter.py` | 0 | Zero empty assertions (0 assert), zero swallowed exceptions (`pass`), zero hardcoded sleeps (>= 3000ms). |
+| **Gate 8** | **Assertion Sensitivity (Mutation Score)** | `HEURISTIC_OR_LIVE` | Test assertions | `tools/lint/micro_mutator.py` | 0 | Mutation kill score >= 80% (static mode logs `HEURISTIC_PASS`; live dynamic mutation requires `--test-cmd`). |
+| **Gate 9** | **Skill Routing & Collision Guard** | `DETERMINISTIC` | Skill descriptions | `tools/lint/skill_collision_guard.py` | 0 | Zero overlapping trigger collisions (semantic cosine similarity < 0.75 across all skill pairs). |
+| **Gate 10** | **Performance & SLA Sentinel** | `ARTIFACT_DEPENDENT` | `Reports/perf/` (`.jtl`, `.csv`, `summary.json`) | `tools/core/verify_all.py` | 0 | Meets SLA budgets (P95 $\le$ 500ms, P99 $\le$ 1000ms, Error Rate $\le$ 1.0%); Hub mode reports `SKIPPED_NO_LOAD_ARTIFACT` when absent. |
+| **Gate 11** | **15-Tier Token Reduction Sentinel** | `MIXED_SIMULATION` | `AGENTS.md` & `tools/` subsystems | `tools/core/gates/gate_11_token_reduction.py` | 0 | Verifies 9 production-active tiers and explicitly flags 6 `INFO / SIMULATION` tiers; auto-SKIPPED in `TARGET` mode. |
 
 ---
 

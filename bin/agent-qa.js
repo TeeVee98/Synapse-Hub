@@ -58,48 +58,25 @@ function resolvePython() {
   return null;
 }
 
-const ALLOWLIST_SUBCOMMANDS = new Set([
-  'aci', 'adaptive-rules', 'agent-aut', 'agentless', 'agentless-patch', 'ai-eval', 'all-pairs',
-  'allure', 'analyze', 'analyze-jtl', 'analyze-newman', 'api-matrix',
-  'architecture-diagram', 'assert-opt', 'assertion-optimizer', 'ast-cache', 'ast-map',
-  'asvs', 'aut-harness', 'auto-heal', 'auto-reflexion', 'bench-tool', 'benchmark-runner',
-  'benchmark-swarm', 'brain-index', 'break-ui', 'browsergym', 'cache-ast', 'cache-proxy', 'canary',
-  'canvas-diff', 'catalog', 'chaos', 'chaos-probe', 'check-host', 'check-skills',
-  'check-version', 'checklist', 'ci-hook', 'cldr', 'clean', 'code-review',
-  'collision-guard', 'commit-guard', 'compliance', 'context-slice', 'contract-check',
-  'contract-drift', 'correlate-telemetry', 'cov-report', 'cove', 'coverage',
-  'cso-ledger', 'cvss', 'cyclonedx', 'dag-heal', 'dashboard', 'db-sandbox', 'debug', 'debt',
-  'decouple-config', 'decision-log', 'diagram', 'distill', 'distill-skill', 'doc-lint', 'doctor',
-  'drift-check', 'etl', 'event-stream', 'export-excel', 'export-postman',
-  'export-slides', 'fix', 'flaky', 'flow', 'flow-probe', 'fpr-bench', 'fsm', 'fsm-guard',
-  'fuzz-api', 'fuzz-payloads', 'gen-catalog', 'generate-allure', 'generate-jmx',
-  'generate-tc', 'gherkin', 'git-worktree', 'grid', 'guard-push', 'gym-eval',
-  'har-to-k6', 'harvest', 'harvest-debt', 'harvest-journey', 'harvest-plan', 'heal',
-  'heal-pr', 'heap-leak', 'help', 'history', 'host-interop', 'hub-push', 'humanize',
-  'humanize-lint', 'impact', 'init', 'init-config', 'interview', 'interview-story',
-  'jira', 'jira-sync', 'knowledge-lake', 'lab', 'lang', 'leak-check', 'lint', 'lint-docs',
-  'lint-plan', 'list-skills', 'lookup-tc', 'lookup-xpath', 'lsp', 'manual', 'mcp', 'mcp-docx', 'mcp-excel',
-  'mcp-serve', 'memory-leak', 'memory-os', 'migrate', 'mobile-guard',
-  'mobile-sentinel', 'mock-shield', 'mutate', 'new', 'observability', 'observer',
-  'omni-scan', 'onboard', 'otel-tester', 'pairwise', 'payloads', 'payment-sim',
-  'payment-simulator', 'pentest', 'pentest-guard', 'perf-runner', 'pinpoint-failure',
-  'plan-mutate', 'pre-commit', 'pre-push', 'probe-flow', 'profiles', 'project-state', 'pstate',
-  'publish', 'push-hub', 'qa-bench', 'qa-broker', 'qa-events', 'qa-memory',
-  'reflexion', 'release', 'repo-map', 'report-bug', 'report-summary', 'rev-sandbox',
-  'review', 'review-spec', 'route-rules', 'rule-harvester', 'rules-router',
-  'safety-check', 'sandbox', 'sandbox-db', 'sbom', 'scaffold-tc', 'schedule',
-  'scope-guard', 'sec-scan', 'security-ledger', 'security-scan', 'set-lang', 'setup',
-  'shard', 'ship', 'skill-distill', 'skill-guard', 'skill-vault', 'skills', 'skillspector',
-  'slice', 'slides', 'slow-profiler', 'slow-tests', 'slowest-tests', 'solo', 'som',
-  'super-plan', 'swarm-bench', 'swarm-broker', 'swarm-contract', 'swe-aci', 'synapse-observer',
-  'sync-jira', 'sync-rules', 'sync-schemas', 'task-mem', 'task-memory', 'teamwork',
-  'test-summary', 'tmmi', 'tms-bridge', 'tms-sync', 'tokens', 'tool-catalog',
-  'tot-exploratory', 'tot-test', 'trace-data-flow', 'trace-to-pom', 'trace2pom', 'traffic-convert',
-  'traffic-converter', 'transpile', 'trend', 'trends', 'ui', 'ui-chaos', 'uninstall',
-  'update', 'validate-groovy', 'validate-skills', 'vault', 'vcr', 'verify',
-  'verify-author', 'verify-manual', 'version', 'visual-mask', 'vpat', 'watch',
-  'wcag-audit', 'welcome', 'worktree'
-]);
+const CLI_SPECS_PATH = path.join(REPO_ROOT, 'tools', 'core', 'cli_specs.json');
+
+/**
+ * Loads the canonical CLI subcommand allowlist from tools/core/cli_specs.json (fail-closed).
+ */
+function loadAllowlistSubcommands(specsPath = CLI_SPECS_PATH) {
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(specsPath, 'utf-8'));
+  } catch (err) {
+    throw new Error(`SYNAPSE_CLI_MANIFEST_ERROR: Failed to read CLI manifest '${specsPath}': ${err.message}`);
+  }
+  if (!parsed || !Array.isArray(parsed.allowed_subcommands) || parsed.allowed_subcommands.length === 0) {
+    throw new Error(`SYNAPSE_CLI_MANIFEST_ERROR: Invalid or missing 'allowed_subcommands' in '${specsPath}'.`);
+  }
+  return new Set(parsed.allowed_subcommands.filter((cmd) => typeof cmd === 'string' && cmd.length > 0));
+}
+
+const ALLOWLIST_SUBCOMMANDS = loadAllowlistSubcommands();
 
 /**
  * Spawns a child process inheriting standard IO with signal forwarding.
@@ -264,6 +241,7 @@ if (require.main === module) {
   module.exports = {
     resolvePython,
     parseEngineArg,
+    loadAllowlistSubcommands,
     ALLOWLIST_SUBCOMMANDS,
     ALLOWED_TOP_LEVEL_FLAGS,
     NATIVE_JS_SUBCOMMANDS,

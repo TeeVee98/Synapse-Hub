@@ -292,6 +292,17 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
                     versions["tools/report/sarif_exporter.py"] = m.group(1)
             break
 
+    # 9d. tools/dashboard/serve_dashboard.py (forbid hardcoded stale version; confirm dynamic manifest parity)
+    dash_path = os.path.join(repo_root, "tools", "dashboard", "serve_dashboard.py")
+    if os.path.exists(dash_path):
+        with open(dash_path, "r", encoding="utf-8") as f:
+            dash_content = f.read()
+        hardcoded = re.search(r'"version"\s*:\s*"(\d+\.\d+\.\d+[^"]*)"', dash_content)
+        if hardcoded:
+            versions["tools/dashboard/serve_dashboard.py"] = hardcoded.group(1)
+        elif "def resolve_hub_version" in dash_content and "package.json" in dash_content:
+            versions["tools/dashboard/serve_dashboard.py"] = versions.get("package.json", "")
+
     # 10. docs/ARCHITECTURE.md & docs/ARCHITECTURE.en.md
     for candidate in (
         os.path.join(repo_root, "docs", "guides", "ARCHITECTURE.md"),
@@ -439,7 +450,13 @@ def check_docs_as_code(repo_root: str) -> Tuple[bool, List[str]]:
     if allowlist.is_file():
         launcher = allowlist.read_text(encoding="utf-8")
         entries = re.search(r"ALLOWLIST_SUBCOMMANDS\s*=\s*new Set\(\[(.*?)\]\);", launcher, re.S)
-        if not entries or set(re.findall(r"'([^']+)'", entries[1])) != cli_names:
+        if entries:
+            node_cmds = set(re.findall(r"'([^']+)'", entries[1]))
+        elif "cli_specs.json" in launcher and "loadAllowlistSubcommands" in launcher:
+            node_cmds = set(cli.get("allowed_subcommands", []))
+        else:
+            node_cmds = set()
+        if node_cmds != cli_names:
             violations.append("Node command allowlist differs from the CLI parser")
 
     readme_claims = {

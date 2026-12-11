@@ -178,6 +178,15 @@ Mọi thay đổi mã nguồn kiểm thử đều được kiểm chứng qua 11
 - **Gate 10** kiểm tra bằng chứng tải. Chế độ Hub ghi `SKIPPED_NO_LOAD_ARTIFACT` khi thiếu bằng chứng. Chế độ dự án yêu cầu số đo. Bộ dữ liệu loopback chỉ đo endpoint kiểm thử của nó.
 - **Gate 11** kiểm tra 9 tầng dùng trong môi trường thực tế và báo kết quả cho 6 tầng mô phỏng.
 
+### Phân Loại Mức Đảm Bảo (Assurance Tier Classification)
+
+| Mức Đảm Bảo | Phạm Vi Áp Dụng | Bằng Chứng Cần Có |
+| :--- | :--- | :--- |
+| **Tự Động Quyết Định (`DETERMINISTIC`)** | Gates 1–7, Gate 9, kiểm tra đồng bộ phiên bản (`check_version_sync.py`), ranh giới quyền CI và parity CLI Node/Python. | Exit code `0` từ lần chạy cục bộ hoặc CI trên chính commit mục tiêu. |
+| **Heuristic / Chạy Đột Biến Trực Tiếp (`HEURISTIC_OR_LIVE`)** | Gate 8 (`micro_mutator.py`: chế độ tĩnh ghi `HEURISTIC_PASS`; chế độ live yêu cầu lệnh `--test-cmd`) và 6/15 tầng `INFO / SIMULATION` của Gate 11. | Chỉ tính là bằng chứng sống khi chạy với `--test-cmd` (live kill rate $\ge 80\%$). |
+| **Phụ Thuộc Artifact / Tích Hợp Thực (`ARTIFACT_DEPENDENT`)** | Gate 10 (`.jtl` / `perf_metrics.json`), Dashboard telemetry (`serve_dashboard.py` đánh dấu `UNVERIFIED` khi thiếu artifact), và lane `rc-evidence-lane` (staging secrets fail-closed). | Artifact có timestamp, commit SHA và mã thoát bằng `0`; không suy diễn từ giá trị mặc định. |
+| **Sàn Cấu Hình vs Kết Quả CI (`SCOPED_FLOOR`)** | Ngưỡng coverage `fail_under = 70` và nhóm `mypy` nghiêm ngặt theo gói (`disable_error_code = []` cho 12 module lõi trong `pyproject.toml`). | Cấu hình là mức sàn kiểm soát; số liệu thực tế luôn lấy từ báo cáo CI của commit hiện tại. |
+
 *(Động cơ tích hợp sẵn cơ chế kiểm tra ngầm Pre-flight Integrity Guard bảo toàn bản quyền tác giả Thế Vị @TeeVee98 & giấy phép MIT. Xem chi tiết tiêu chuẩn, mã lỗi và cách khắc phục tại [docs/QUALITY_GATES.md](docs/QUALITY_GATES.md)).*
 
 ---

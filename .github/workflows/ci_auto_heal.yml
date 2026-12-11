@@ -15,33 +15,26 @@ on:
         required: true
         type: string
       dry_run:
-        description: "Analyze and draft PR without pushing branch"
+        description: "Analyze and draft patch bundle without pushing branch or opening PR"
         required: false
         type: boolean
         default: false
-      copilot_mode:
-        description: "Copilot escalation mode when deterministic heal cannot fix"
-        required: false
-        type: choice
-        default: "auto"
-        options:
-          - auto
-          - cli
-          - issue
-          - off
 
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
   actions: read
-  copilot-requests: write
 
 jobs:
-  auto-heal-failed-ci:
-    name: "Auto-Heal Eligible CI Failures & Open PR"
+  # ==========================================================================
+  # JOB 1 (UNPRIVILEGED / READ-ONLY): Checkout target commit & generate patch
+  # ==========================================================================
+  analyze-and-heal:
+    name: "Analyze & Generate Verified Auto-Heal Patch (Read-Only)"
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     if: >
       github.event_name == 'workflow_dispatch' ||
       (
@@ -52,31 +45,66 @@ jobs:
         github.actor != 'github-actions[bot]' &&
         github.actor != 'Copilot'
       )
+    outputs:
+      run_id: ${{ steps.target.outputs.run_id }}
+      head_branch: ${{ steps.target.outputs.head_branch }}
+      head_sha: ${{ steps.target.outputs.head_sha }}
+      applied_count: ${{ steps.heal.outputs.applied_count }}
+      verified: ${{ steps.heal.outputs.verified }}
+      has_patch: ${{ steps.bundle.outputs.has_patch }}
+      patch_sha256: ${{ steps.bundle.outputs.patch_sha256 }}
 
     steps:
-      - name: Resolve Target Run, Commit & Branch
+      - name: Resolve & Strictly Validate Target Run, Branch & Commit SHA
         id: target
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+          WF_RUN_ID: ${{ github.event.workflow_run.id }}
+          WF_HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          WF_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            RUN_ID="${{ inputs.run_id }}"
-            HEAD_BRANCH=$(gh run view "$RUN_ID" --json headBranch -q '.headBranch')
-            HEAD_SHA=$(gh run view "$RUN_ID" --json headSha -q '.headSha')
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            RUN_ID="$INPUT_RUN_ID"
+            if ! [[ "$RUN_ID" =~ ^[0-9]{1,20}$ ]]; then
+              echo "::error::Invalid workflow_dispatch run_id"
+              exit 1
+            fi
+            HEAD_BRANCH="$(gh run view "$RUN_ID" --json headBranch -q '.headBranch')"
+            HEAD_SHA="$(gh run view "$RUN_ID" --json headSha -q '.headSha')"
           else
-            RUN_ID="${{ github.event.workflow_run.id }}"
-            HEAD_BRANCH="${{ github.event.workflow_run.head_branch }}"
-            HEAD_SHA="${{ github.event.workflow_run.head_sha }}"
+            RUN_ID="$WF_RUN_ID"
+            HEAD_BRANCH="$WF_HEAD_BRANCH"
+            HEAD_SHA="$WF_HEAD_SHA"
           fi
-          echo "run_id=${RUN_ID}" >> "$GITHUB_OUTPUT"
-          echo "head_branch=${HEAD_BRANCH}" >> "$GITHUB_OUTPUT"
-          echo "head_sha=${HEAD_SHA:-$HEAD_BRANCH}" >> "$GITHUB_OUTPUT"
 
-      - name: Checkout Exact Failed Commit
+          if ! [[ "$RUN_ID" =~ ^[0-9]{1,20}$ ]]; then
+            echo "::error::Invalid numeric run_id"
+            exit 1
+          fi
+          if ! [[ "$HEAD_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$ ]] || [[ "$HEAD_BRANCH" == *".."* ]] || [[ "$HEAD_BRANCH" == */ ]] || [[ "$HEAD_BRANCH" == *.lock ]]; then
+            echo "::error::Rejected unsafe head_branch format"
+            exit 1
+          fi
+          if ! [[ "$HEAD_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "::error::Rejected non-40-hex head_sha"
+            exit 1
+          fi
+
+          {
+            echo "run_id=${RUN_ID}"
+            echo "head_branch=${HEAD_BRANCH}"
+            echo "head_sha=${HEAD_SHA}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Checkout Exact Failed Commit (No Persisted Credentials)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.target.outputs.head_sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -92,16 +120,19 @@ jobs:
       - name: Download Failed CI Artifacts & Logs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_RUN_ID: ${{ steps.target.outputs.run_id }}
         run: |
           mkdir -p artifacts reports
-          gh run download "${{ steps.target.outputs.run_id }}" --dir artifacts/ || true
-          gh run view "${{ steps.target.outputs.run_id }}" --log-failed > artifacts/ci_failed.log || true
+          gh run download "$TARGET_RUN_ID" --dir artifacts/ || true
+          gh run view "$TARGET_RUN_ID" --log-failed > artifacts/ci_failed.log || true
 
-      - name: Run CI Auto-Healer & Quality Gate Verification
+      - name: Run Deterministic CI Auto-Healer & Quality Gate Verification
         id: heal
         env:
+          TARGET_RUN_ID: ${{ steps.target.outputs.run_id }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
         run: |
+          set -euo pipefail
           EXTRA_FLAG="--apply"
           if [ "$DRY_RUN" = "true" ]; then
             EXTRA_FLAG="--dry-run"
@@ -109,100 +140,85 @@ jobs:
           python tools/heal/ci_auto_healer.py \
             --repo-root . \
             --artifacts-dir artifacts/ \
-            --run-id "${{ steps.target.outputs.run_id }}" \
-            $EXTRA_FLAG \
+            --run-id "$TARGET_RUN_ID" \
+            "$EXTRA_FLAG" \
             --verify-cmd "python tools/core/verify_all.py --mode hub --tier impact" \
             --out-pr reports/auto_heal_pr.md \
             --out-copilot-prompt reports/copilot_heal_prompt.md \
             --json > reports/auto_heal_report.json
-          APPLIED=$(python -c "import json; d=json.load(open('reports/auto_heal_report.json')); print(d.get('applied_count', 0))")
-          VERIFIED=$(python -c "import json; d=json.load(open('reports/auto_heal_report.json')); print(str(d.get('verified', False)).lower())")
-          NEEDS_AI=$(python -c "import json; d=json.load(open('reports/auto_heal_report.json')); print(str(d.get('needs_ai_escalation', False)).lower())")
-          SKIPPED_AUT=$(python -c "import json; d=json.load(open('reports/auto_heal_report.json')); print(len(d.get('skipped_aut_defects', [])))")
-          echo "applied_count=${APPLIED}" >> "$GITHUB_OUTPUT"
-          echo "verified=${VERIFIED}" >> "$GITHUB_OUTPUT"
-          echo "needs_ai_escalation=${NEEDS_AI}" >> "$GITHUB_OUTPUT"
-          echo "skipped_aut=${SKIPPED_AUT}" >> "$GITHUB_OUTPUT"
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          with open("reports/auto_heal_report.json", "r", encoding="utf-8") as fh:
+              data = json.load(fh)
+          print(f"applied_count={int(data.get('applied_count', 0))}")
+          print(f"verified={str(bool(data.get('verified', False))).lower()}")
+          print(f"needs_ai_escalation={str(bool(data.get('needs_ai_escalation', False))).lower()}")
+          print(f"skipped_aut={len(data.get('skipped_aut_defects', []))}")
+          PY
 
-      - name: Set up Node.js 22 for Copilot CLI Fallback
-        if: >
-          (steps.heal.outputs.needs_ai_escalation == 'true') &&
-          (github.event_name != 'workflow_dispatch' || (inputs.dry_run != true && (inputs.copilot_mode == 'auto' || inputs.copilot_mode == 'cli')))
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "22"
-
-      - name: Run Copilot CLI Fallback (If Deterministic Heal Unresolved)
-        id: copilot_cli
-        if: >
-          (steps.heal.outputs.needs_ai_escalation == 'true') &&
-          (github.event_name != 'workflow_dispatch' || (inputs.dry_run != true && (inputs.copilot_mode == 'auto' || inputs.copilot_mode == 'cli')))
+      - name: Export Verified Unified Patch Bundle
+        id: bundle
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_RUN_ID: ${{ steps.target.outputs.run_id }}
+          TARGET_BRANCH: ${{ steps.target.outputs.head_branch }}
+          TARGET_SHA: ${{ steps.target.outputs.head_sha }}
+          HEAL_APPLIED: ${{ steps.heal.outputs.applied_count }}
+          HEAL_VERIFIED: ${{ steps.heal.outputs.verified }}
         run: |
-          npm install -g @github/copilot || true
-          python tools/heal/ci_auto_healer.py \
-            --repo-root . \
-            --artifacts-dir artifacts/ \
-            --run-id "${{ steps.target.outputs.run_id }}" \
-            --apply \
-            --copilot-fallback \
-            --verify-cmd "python tools/core/verify_all.py --mode hub --tier impact" \
-            --out-pr reports/copilot_cli_pr.md \
-            --out-copilot-prompt reports/copilot_heal_prompt.md \
-            --json > reports/copilot_cli_report.json || true
-          APPLIED=$(python -c "import json; d=json.load(open('reports/copilot_cli_report.json')); print(d.get('applied_count', 0))")
-          VERIFIED=$(python -c "import json; d=json.load(open('reports/copilot_cli_report.json')); print(str(d.get('verified', False)).lower())")
-          NEEDS_AI=$(python -c "import json; d=json.load(open('reports/copilot_cli_report.json')); print(str(d.get('needs_ai_escalation', False)).lower())")
-          echo "applied_count=${APPLIED}" >> "$GITHUB_OUTPUT"
-          echo "verified=${VERIFIED}" >> "$GITHUB_OUTPUT"
-          echo "needs_ai_escalation=${NEEDS_AI}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          mkdir -p reports/patch_bundle
+          if [ "$HEAL_APPLIED" != "0" ] && [ "$HEAL_VERIFIED" = "true" ]; then
+            python - <<'PY'
+          import hashlib, json, os, subprocess
 
-      - name: Escalate Unresolved Failures to Copilot Coding Agent Issue
-        if: >
-          (
-            (steps.copilot_cli.outputs.needs_ai_escalation == 'true') ||
-            (steps.copilot_cli.outcome == 'skipped' && (steps.heal.outputs.needs_ai_escalation == 'true' || steps.heal.outputs.skipped_aut != '0'))
-          ) &&
-          (github.event_name != 'workflow_dispatch' || (inputs.dry_run != true && (inputs.copilot_mode == 'auto' || inputs.copilot_mode == 'issue')))
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          python tools/heal/ci_auto_healer.py \
-            --repo-root . \
-            --artifacts-dir artifacts/ \
-            --run-id "${{ steps.target.outputs.run_id }}" \
-            --apply \
-            --copilot-issue \
-            --out-copilot-prompt reports/copilot_heal_prompt.md \
-            --json > reports/auto_heal_issue_report.json || true
-
-      - name: Create Auto-Heal Pull Request
-        if: >
-          (steps.heal.outputs.applied_count != '0' && steps.heal.outputs.verified == 'true') ||
-          (steps.copilot_cli.outputs.applied_count != '0' && steps.copilot_cli.outputs.verified == 'true')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git config user.name "synapse-bot[bot]"
-          git config user.email "synapse-bot@users.noreply.github.com"
-          BRANCH="auto-heal/ci-${{ steps.target.outputs.run_id }}-$(date -u +%Y%m%d%H%M%S)"
-          git checkout -b "$BRANCH"
-          git add -u
-          python -c "import json, os, subprocess; files=[]; [files.extend(os.path.relpath(p['file'], '.') for p in json.load(open(rp)).get('applied_patches', []) if p.get('file')) for rp in ('reports/auto_heal_report.json', 'reports/copilot_cli_report.json') if os.path.isfile(rp)]; files=sorted({f for f in files if os.path.exists(f)}); (subprocess.check_call(['git', 'add', '--', *files]) if files else None)"
-          if git diff --cached --quiet; then
-            echo "No verified changes staged for PR."
-            exit 0
+          with open("reports/auto_heal_report.json", "r", encoding="utf-8") as fh:
+              report = json.load(fh)
+          files = sorted({
+              os.path.relpath(p["file"], ".").replace("\\", "/")
+              for p in report.get("applied_patches", [])
+              if p.get("file") and os.path.exists(p["file"])
+          })
+          forbidden = (".github/", "pyproject.toml", "package.json", "requirements.lock")
+          safe_files = [
+              f for f in files
+              if not f.startswith("/") and ".." not in f.split("/")
+              and not any(f == bad or f.startswith(bad) for bad in forbidden)
+          ]
+          patch_bytes = b""
+          if safe_files:
+              proc = subprocess.run(
+                  ["git", "diff", "--binary", "--", *safe_files],
+                  capture_output=True,
+                  check=True,
+              )
+              patch_bytes = proc.stdout
+          patch_path = "reports/patch_bundle/auto_heal.patch"
+          with open(patch_path, "wb") as out:
+              out.write(patch_bytes)
+          digest = hashlib.sha256(patch_bytes).hexdigest() if patch_bytes else ""
+          meta = {
+              "run_id": os.environ["TARGET_RUN_ID"],
+              "head_branch": os.environ["TARGET_BRANCH"],
+              "head_sha": os.environ["TARGET_SHA"],
+              "changed_files": safe_files,
+              "patch_sha256": digest,
+              "has_patch": bool(patch_bytes),
+          }
+          with open("reports/patch_bundle/patch_meta.json", "w", encoding="utf-8") as mf:
+              json.dump(meta, mf, indent=2)
+          if os.path.isfile("reports/auto_heal_pr.md"):
+              with open("reports/auto_heal_pr.md", "rb") as src, open("reports/patch_bundle/auto_heal_pr.md", "wb") as dst:
+                  dst.write(src.read())
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as gh_out:
+              gh_out.write(f"has_patch={'true' if patch_bytes else 'false'}\n")
+              gh_out.write(f"patch_sha256={digest}\n")
+          PY
+          else
+            {
+              echo "has_patch=false"
+              echo "patch_sha256="
+            } >> "$GITHUB_OUTPUT"
           fi
-          if [ -f reports/copilot_cli_pr.md ] && [ "${{ steps.copilot_cli.outputs.verified }}" = "true" ]; then
-            cat reports/copilot_cli_pr.md >> reports/auto_heal_pr.md
-          fi
-          git commit -m "fix(ci): auto-heal eligible failures from run ${{ steps.target.outputs.run_id }}"
-          git push -u origin "$BRANCH"
-          gh pr create \
-            --base "${{ steps.target.outputs.head_branch }}" \
-            --title "fix(ci): auto-heal eligible failures (run ${{ steps.target.outputs.run_id }})" \
-            --body-file reports/auto_heal_pr.md
 
       - name: Publish Step Summary
         if: always()
@@ -211,17 +227,136 @@ jobs:
             cat reports/auto_heal_pr.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Upload Auto-Heal Reports
+      - name: Upload Verified Patch Bundle & Diagnostic Reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ci-auto-heal-report
+          name: ci-auto-heal-patch-bundle
           path: |
+            reports/patch_bundle/
             reports/auto_heal_report.json
             reports/auto_heal_pr.md
-            reports/copilot_cli_report.json
-            reports/copilot_cli_pr.md
             reports/copilot_heal_prompt.md
-            reports/auto_heal_issue_report.json
           retention-days: 14
           if-no-files-found: ignore
+
+  # ==========================================================================
+  # JOB 2 (PRIVILEGED / ENV-GATED): Validate patch & open PR cleanly
+  # ==========================================================================
+  publish-auto-heal-pr:
+    name: "Publish Verified Auto-Heal PR (Environment-Gated)"
+    needs: [analyze-and-heal]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: auto-heal-publish
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    if: >
+      (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) &&
+      needs.analyze-and-heal.outputs.verified == 'true' &&
+      needs.analyze-and-heal.outputs.has_patch == 'true'
+
+    steps:
+      - name: Download Verified Patch Bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-auto-heal-patch-bundle
+          path: incoming_bundle/
+
+      - name: Validate Patch Integrity, Ref Formats & Allowed Paths
+        env:
+          EXPECTED_RUN_ID: ${{ needs.analyze-and-heal.outputs.run_id }}
+          EXPECTED_BRANCH: ${{ needs.analyze-and-heal.outputs.head_branch }}
+          EXPECTED_SHA: ${{ needs.analyze-and-heal.outputs.head_sha }}
+          EXPECTED_PATCH_SHA256: ${{ needs.analyze-and-heal.outputs.patch_sha256 }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib, json, os, re, sys
+
+          run_id = os.environ["EXPECTED_RUN_ID"]
+          head_branch = os.environ["EXPECTED_BRANCH"]
+          head_sha = os.environ["EXPECTED_SHA"]
+          expected_digest = os.environ["EXPECTED_PATCH_SHA256"]
+
+          if not re.fullmatch(r"[0-9]{1,20}", run_id):
+              sys.exit("Invalid run_id")
+          if (
+              not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,127}", head_branch)
+              or ".." in head_branch
+              or head_branch.endswith("/")
+              or head_branch.endswith(".lock")
+          ):
+              sys.exit("Invalid head_branch")
+          if not re.fullmatch(r"[0-9a-fA-F]{40}", head_sha):
+              sys.exit("Invalid head_sha")
+
+          patch_path = "incoming_bundle/patch_bundle/auto_heal.patch"
+          meta_path = "incoming_bundle/patch_bundle/patch_meta.json"
+          if not os.path.isfile(patch_path) or not os.path.isfile(meta_path):
+              sys.exit("Missing verified patch bundle files")
+
+          patch_bytes = open(patch_path, "rb").read()
+          if not patch_bytes:
+              sys.exit("Empty patch file")
+          actual_digest = hashlib.sha256(patch_bytes).hexdigest()
+          if actual_digest != expected_digest:
+              sys.exit("Patch SHA-256 digest mismatch")
+
+          meta = json.load(open(meta_path, "r", encoding="utf-8"))
+          if (
+              meta.get("run_id") != run_id
+              or meta.get("head_branch") != head_branch
+              or meta.get("head_sha") != head_sha
+          ):
+              sys.exit("Patch metadata binding mismatch")
+
+          forbidden = (".github/", "pyproject.toml", "package.json", "requirements.lock")
+          diff_text = patch_bytes.decode("utf-8", errors="replace")
+          touched = re.findall(r"^(?:diff --git a/(.+?) b/(.+)|(?:\+\+\+|---) [ab]/(.+))$", diff_text, re.M)
+          extracted = [p for grp in touched for p in grp if p]
+          if not extracted:
+              sys.exit("Patch contains no valid diff headers")
+          for rel in extracted:
+              norm = rel.replace("\\", "/")
+              while norm.startswith("./"):
+                  norm = norm[2:]
+              if not norm or norm.startswith("/") or ".." in norm.split("/"):
+                  sys.exit(f"Unsafe traversal path in patch: {rel}")
+              for bad in forbidden:
+                  if norm == bad or norm.startswith(bad):
+                      sys.exit(f"Forbidden path modified by patch: {rel}")
+          print(f"Verified patch bundle digest {actual_digest} across {len(set(extracted))} path(s).")
+          PY
+
+      - name: Checkout Validated Target Commit (Privileged Publish Only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.analyze-and-heal.outputs.head_sha }}
+          fetch-depth: 0
+
+      - name: Apply Verified Patch, Push Branch & Open Pull Request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_RUN_ID: ${{ needs.analyze-and-heal.outputs.run_id }}
+          TARGET_BRANCH: ${{ needs.analyze-and-heal.outputs.head_branch }}
+        run: |
+          set -euo pipefail
+          git config user.name "synapse-bot[bot]"
+          git config user.email "synapse-bot@users.noreply.github.com"
+          BRANCH="auto-heal/ci-${TARGET_RUN_ID}-$(date -u +%Y%m%d%H%M%S)"
+          git checkout -b "$BRANCH"
+          git apply --check incoming_bundle/patch_bundle/auto_heal.patch
+          git apply --index incoming_bundle/patch_bundle/auto_heal.patch
+          if git diff --cached --quiet; then
+            echo "No verified changes staged for PR."
+            exit 0
+          fi
+          git commit -m "fix(ci): auto-heal eligible failures from run ${TARGET_RUN_ID}"
+          git push -u origin "$BRANCH"
+          gh pr create \
+            --base "$TARGET_BRANCH" \
+            --title "fix(ci): auto-heal eligible failures (run ${TARGET_RUN_ID})" \
+            --body-file incoming_bundle/patch_bundle/auto_heal_pr.md

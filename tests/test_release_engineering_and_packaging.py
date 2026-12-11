@@ -501,7 +501,7 @@ class TestCheckVersionSyncMovedEntrypoints(unittest.TestCase):
             text=True,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
-        self.assertIn("30 targets", res.stdout)
+        self.assertIn("31 targets", res.stdout)
 
 
 if __name__ == "__main__":

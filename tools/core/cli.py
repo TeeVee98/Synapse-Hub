@@ -214,28 +214,107 @@ def _forward_subcommand_args(args_or_name=None) -> list:
 
 # Declarative Lazy-Import Subcommand Registry (replaces 121 repetitive cmd_* wrappers)
 
-def _load_cli_bundle() -> dict[str, Any]:
-    """Loads declarative CLI registry, highlights, and command parser specs from cli_specs.json."""
-    spec_path = os.path.join(SCRIPT_DIR, "cli_specs.json")
-    with open(spec_path, "r", encoding="utf-8") as sf:
-        return json.load(sf)
+from dataclasses import dataclass
+from typing import Sequence
 
-_CLI_BUNDLE = _load_cli_bundle()
+
+@dataclass(frozen=True)
+class CliDispatchResultDTO:
+    subcommand: str
+    exit_code: int
+    degraded_code: Optional[str] = None
+    diagnostic_message: Optional[str] = None
+
+
+_CLI_BUNDLE_CACHE: Optional[dict[str, Any]] = None
+
+
+def _load_cli_bundle_from_path(spec_path: str) -> dict[str, Any]:
+    """Loads and validates declarative CLI registry, highlights, and command parser specs from a JSON manifest."""
+    try:
+        with open(spec_path, "r", encoding="utf-8") as sf:
+            data = json.load(sf)
+    except (OSError, ValueError) as err:
+        raise RuntimeError(f"SYNAPSE_CLI_MANIFEST_ERROR: Failed to load CLI manifest '{spec_path}': {err}") from err
+    if not isinstance(data, dict) or not all(
+        k in data for k in ("registry", "core_commands", "advanced_highlights")
+    ):
+        raise RuntimeError(
+            f"SYNAPSE_CLI_MANIFEST_ERROR: CLI manifest '{spec_path}' is missing required schema keys."
+        )
+    return data
+
+
+def _load_cli_bundle() -> dict[str, Any]:
+    """Loads and validates declarative CLI registry, highlights, and command parser specs from cli_specs.json."""
+    return _load_cli_bundle_from_path(os.path.join(SCRIPT_DIR, "cli_specs.json"))
+
+
+def _get_cli_bundle() -> dict[str, Any]:
+    """Returns cached validated CLI bundle."""
+    global _CLI_BUNDLE_CACHE
+    if _CLI_BUNDLE_CACHE is None:
+        _CLI_BUNDLE_CACHE = _load_cli_bundle()
+    return _CLI_BUNDLE_CACHE
+
+
+_CLI_BUNDLE = _get_cli_bundle()
 SUBCOMMAND_REGISTRY: dict[str, tuple[str, str, str]] = {
     k: (v[0], v[1], v[2]) for k, v in _CLI_BUNDLE["registry"].items()
 }
 CORE_COMMAND_SPECS = [tuple(x) for x in _CLI_BUNDLE["core_commands"]]
 ADVANCED_HIGHLIGHT_SPECS = [tuple(x) for x in _CLI_BUNDLE["advanced_highlights"]]
 
+
+def dispatch_subcommand(subcmd: str, argv: Sequence[str]) -> CliDispatchResultDTO:
+    """Dispatches a registered CLI subcommand with explicit argv forwarding and safe sys.argv restoration."""
+    spec = SUBCOMMAND_REGISTRY.get(subcmd)
+    if spec is None:
+        return CliDispatchResultDTO(
+            subcommand=subcmd,
+            exit_code=2,
+            degraded_code="SYNAPSE_CLI_UNKNOWN_COMMAND",
+            diagnostic_message=f"Unknown CLI subcommand '{subcmd}'.",
+        )
+    module_path, entrypoint, _tier = spec
+    import importlib
+    saved_argv = list(sys.argv)
+    try:
+        mod = importlib.import_module(module_path)
+        fn = getattr(mod, entrypoint)
+    except (ImportError, AttributeError) as err:
+        return CliDispatchResultDTO(
+            subcommand=subcmd,
+            exit_code=1,
+            degraded_code="SYNAPSE_CLI_IMPORT_ERROR",
+            diagnostic_message=f"Failed to load '{module_path}.{entrypoint}': {err}",
+        )
+    try:
+        sys.argv = [saved_argv[0] if saved_argv else "agent-qa"] + _strip_interface_lang_flags(list(argv))
+        res = fn()
+        code = res if isinstance(res, int) else 0
+        return CliDispatchResultDTO(subcommand=subcmd, exit_code=code)
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+        return CliDispatchResultDTO(subcommand=subcmd, exit_code=code)
+    finally:
+        sys.argv = saved_argv
+
+
 def _make_lazy_handler(module_path: str, entrypoint: str = 'main'):
     """Creates a lazy-import CLI subcommand handler forwarding arguments to module.entrypoint()."""
     def _handler(args):
         import importlib
-        mod = importlib.import_module(module_path)
-        fn = getattr(mod, entrypoint)
-        sys.argv = _forward_subcommand_args(args)
-        res = fn()
-        sys.exit(res if isinstance(res, int) else 0)
+        saved_argv = list(sys.argv)
+        try:
+            mod = importlib.import_module(module_path)
+            fn = getattr(mod, entrypoint)
+            sys.argv = _forward_subcommand_args(args)
+            res = fn()
+            code = res if isinstance(res, int) else 0
+        finally:
+            sys.argv = saved_argv
+        sys.exit(code)
     _handler.__name__ = f'lazy_{module_path.split(".")[-1]}'
     return _handler
 

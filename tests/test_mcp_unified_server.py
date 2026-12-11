@@ -567,5 +567,60 @@ def test_mcp_superseded_startup_worker_cannot_reconcile_across_reset(tmp_path, m
     mcp_srv._reset_startup_state()
 
 
+# ---------------------------------------------------------------------------
+# M10: Facade-Preserving Extraction of tools.mcp.mcp_tool_handlers
+# ---------------------------------------------------------------------------
+
+
+def test_positive_mcp_tool_handlers_facade_parity():
+    """Verify mcp_tool_handlers symbols are re-exported identically on mcp_server."""
+    from tools.mcp import mcp_server as mcp_srv, mcp_tool_handlers
+
+    for sym in (
+        "validate_workspace_cwd_arg",
+        "_validate_safe_path",
+        "_handle_verify_all_gates",
+        "_handle_analyze_project",
+        "_handle_setup_project",
+        "_handle_auto_heal_failure",
+        "_handle_check_action_safety",
+        "_handle_synapse_lint",
+        "_handle_synapse_update_status",
+        "TOOL_DISPATCH_TABLE",
+        "handle_tool_call",
+    ):
+        assert getattr(mcp_srv, sym) is getattr(mcp_tool_handlers, sym), f"Facade mismatch for {sym}"
+
+
+def test_negative_mcp_tool_handlers_rejects_unknown_tool_and_home_cwd():
+    """Verify unknown MCP tools and unsafe root/home cwd fail closed."""
+    import os
+    import pytest
+    from tools.mcp.mcp_tool_handlers import handle_tool_call, validate_workspace_cwd_arg
+
+    with pytest.raises(ValueError, match="Unknown MCP tool"):
+        handle_tool_call("nonexistent_tool_xyz", {})
+
+    with pytest.raises(ValueError, match="Refusing non-workspace directory"):
+        validate_workspace_cwd_arg(os.path.expanduser("~"), allow_non_workspace_cwd=False)
+
+
+def test_boundary_mcp_tool_handlers_empty_cwd_returns_none():
+    """Verify empty or whitespace cwd returns None safely."""
+    from tools.mcp.mcp_tool_handlers import validate_workspace_cwd_arg
+
+    assert validate_workspace_cwd_arg(None) is None
+    assert validate_workspace_cwd_arg("   ") is None
+
+
+def test_cli_contract_mcp_tool_handlers_dispatch_table_complete():
+    """Verify TOOL_DISPATCH_TABLE registers all core synapse_* and domain handlers."""
+    from tools.mcp.mcp_tool_handlers import TOOL_DISPATCH_TABLE
+
+    for expected in ("synapse_lint", "synapse_verify", "synapse_update_status", "verify_all_gates"):
+        assert expected in TOOL_DISPATCH_TABLE
+        assert callable(TOOL_DISPATCH_TABLE[expected])
+
+
 if __name__ == "__main__":
     unittest.main()

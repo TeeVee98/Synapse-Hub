@@ -1273,3 +1273,72 @@ def test_review_contracts_ignore_parallel_workspace_changes(tmp_path, monkeypatc
     assert len(snapshots) == 2
     assert snapshots[0] == snapshots[1]
     assert noise.read_text(encoding="utf-8") == "revision 2\n"
+
+
+# ---------------------------------------------------------------------------
+# M9: Facade-Preserving Extraction of tools.orchestration.review_ast_analyzer
+# ---------------------------------------------------------------------------
+
+
+def test_positive_review_ast_analyzer_facade_parity():
+    """Verify review_ast_analyzer symbols are re-exported identically on senior_code_review."""
+    from tools.orchestration import review_ast_analyzer, senior_code_review as scr
+
+    for sym in (
+        "Finding",
+        "UntrackedFileDiffDTO",
+        "ReportClaimVerificationDTO",
+        "DiffCoverageEntry",
+        "build_untracked_file_diff",
+        "get_git_diff",
+        "_unquote_git_path",
+        "parse_diff",
+        "_is_swallowed_handler_body",
+        "_is_mutable_default",
+        "_is_time_time_call",
+        "_max_control_nesting",
+        "_check_ast_except_handler",
+        "_check_ast_function_def",
+        "_check_ast_call_and_clock",
+        "_analyze_python_ast_added",
+    ):
+        assert getattr(scr, sym) is getattr(review_ast_analyzer, sym), f"Facade mismatch for {sym}"
+
+
+def test_negative_review_ast_analyzer_detects_swallowed_except_and_mutable_default(tmp_path):
+    """Verify _analyze_python_ast_added flags swallowed exception and mutable default directly."""
+    from tools.orchestration.review_ast_analyzer import _analyze_python_ast_added
+
+    code = [
+        "def bad(items=[]):",
+        "    try:",
+        "        return items.pop()",
+        "    except Exception:",
+        "        pass",
+    ]
+    sample = tmp_path / "sample.py"
+    sample.write_text("\n".join(code) + "\n", encoding="utf-8")
+    added = [(i + 1, ln) for i, ln in enumerate(code)]
+    findings = _analyze_python_ast_added("sample.py", added, str(tmp_path), set())
+    titles = [f.title.lower() for f in findings]
+    assert any("mutable" in t or "swallow" in t or "exception" in t for t in titles)
+
+
+def test_boundary_review_ast_analyzer_empty_diff_and_unquote():
+    """Verify parse_diff and _unquote_git_path handle empty and quoted paths cleanly."""
+    from tools.orchestration.review_ast_analyzer import _unquote_git_path, parse_diff
+
+    assert parse_diff("") == []
+    assert _unquote_git_path('"path with spaces.py"') == "path with spaces.py"
+
+
+def test_cli_contract_review_ast_analyzer_finding_to_dict():
+    """Verify Finding.to_dict returns canonical JSON-serializable review schema."""
+    from tools.orchestration.review_ast_analyzer import Finding
+
+    f = Finding("Must fix", "Title", "a.py", 10, "what", "prob", "fix", "skip")
+    d = f.to_dict()
+    assert d["severity"] == "Must fix"
+    assert d["file"] == "a.py"
+    assert d["line"] == 10
+

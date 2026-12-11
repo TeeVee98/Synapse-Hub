@@ -127,6 +127,22 @@ jobs:
           SYNAPSE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python tools/core/verify_all.py --mode hub --tier impact
 
+      - name: Strict Typed-Core Mypy Ratchet
+        run: >
+          python -m mypy
+          tools/core/skill_router.py
+          tools/lint/invariant_checker.py
+          tools/reasoning/formal_contract_verifier.py
+          tools/context/pom_assertion_indexer.py
+          tools/mcp/qa_lsp_server.py
+          tools/lint/plan_schema_sentinel.py
+          tools/lint/cli_schema_sentinel.py
+          tools/dashboard/serve_dashboard.py
+          tools/report/ci_summary_generator.py
+          tools/orchestration/solo_adapters.py
+          tools/orchestration/review_ast_analyzer.py
+          tools/mcp/mcp_tool_handlers.py
+
       - name: OWASP MASVS Manifest Security Audit
         run: |
           python tools/perf/mobile_resilience_sentinel.py --audit-manifest examples/mobile-crm-suite/manifests/AndroidManifest.xml
@@ -221,6 +237,7 @@ jobs:
       - name: Execute Playwright Test Shard
         working-directory: examples/playwright-crm-suite
         env:
+          SYNAPSE_WEB_MODE: offline
           CRM_USER: ${{ secrets.CRM_USER || 'admin@example.com' }}
           CRM_PASS: ${{ secrets.CRM_PASS || '123456' }}
         run: npx playwright test --shard=${{ matrix.shard }}
@@ -394,10 +411,13 @@ jobs:
           CRM_BASE_URL: ${{ vars.STAGING_CRM_URL || secrets.STAGING_CRM_URL }}
           APPIUM_SERVER_URL: ${{ vars.STAGING_APPIUM_URL || secrets.STAGING_APPIUM_URL }}
           K6_TARGET_URL: ${{ vars.STAGING_K6_URL || secrets.STAGING_K6_URL }}
+          AUT_TEST_PASSWORD: ${{ secrets.AUT_TEST_PASSWORD }}
+          CRM_USER: ${{ secrets.CRM_USER }}
+          CRM_PASS: ${{ secrets.CRM_PASS }}
         run: |
-          for v in BOOK_API_BASE_URL CRM_BASE_URL APPIUM_SERVER_URL K6_TARGET_URL; do
+          for v in BOOK_API_BASE_URL CRM_BASE_URL APPIUM_SERVER_URL K6_TARGET_URL AUT_TEST_PASSWORD CRM_USER CRM_PASS; do
             if [ -z "${!v}" ]; then
-              echo "::error::Missing required release-candidate target $v"
+              echo "::error::Missing required release-candidate target or staging secret $v"
               exit 1
             fi
           done
@@ -419,7 +439,9 @@ jobs:
           CRM_BASE_URL: ${{ vars.STAGING_CRM_URL || secrets.STAGING_CRM_URL }}
           APPIUM_SERVER_URL: ${{ vars.STAGING_APPIUM_URL || secrets.STAGING_APPIUM_URL }}
           K6_TARGET_URL: ${{ vars.STAGING_K6_URL || secrets.STAGING_K6_URL }}
-          AUT_TEST_PASSWORD: ${{ secrets.AUT_TEST_PASSWORD || 'CI_Test_Pass_2026!' }}
+          AUT_TEST_PASSWORD: ${{ secrets.AUT_TEST_PASSWORD }}
+          CRM_USER: ${{ secrets.CRM_USER }}
+          CRM_PASS: ${{ secrets.CRM_PASS }}
           SYNAPSE_API_OFFLINE: "0"
           SYNAPSE_WEB_MODE: staging
         run: |

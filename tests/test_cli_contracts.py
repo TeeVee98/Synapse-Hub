@@ -85,7 +85,6 @@ class TestCLIContracts(unittest.TestCase):
 
     def test_npm_launcher_allowlist_parity_with_cli_parser(self):
         """P0-4: bin/agent-qa.js ALLOWLIST_SUBCOMMANDS must stay 1:1 synchronized with cli.py."""
-        import re
         if PROJECT_ROOT not in sys.path:
             sys.path.insert(0, PROJECT_ROOT)
         from tools.core import cli
@@ -96,12 +95,19 @@ class TestCLIContracts(unittest.TestCase):
         for c in cmds:
             cli_names.update(c.get("aliases", []))
 
-        js_path = os.path.join(PROJECT_ROOT, "bin", "agent-qa.js")
-        with open(js_path, "r", encoding="utf-8") as jf:
-            js_text = jf.read()
-        match = re.search(r"ALLOWLIST_SUBCOMMANDS\s*=\s*new Set\(\[(.*?)\]\);", js_text, re.S)
-        self.assertIsNotNone(match, "ALLOWLIST_SUBCOMMANDS not found in bin/agent-qa.js")
-        js_names = set(re.findall(r"'([^']+)'", match.group(1)))
+        res = subprocess.run(
+            [
+                "node",
+                "-e",
+                "const m = require('./bin/agent-qa.js'); console.log(JSON.stringify(Array.from(m.ALLOWLIST_SUBCOMMANDS)));",
+            ],
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=15.0,
+        )
+        self.assertEqual(res.returncode, 0, f"Failed to load ALLOWLIST_SUBCOMMANDS from bin/agent-qa.js: {res.stderr}")
+        js_names = set(json.loads(res.stdout))
 
         missing_in_js = sorted(cli_names - js_names)
         phantom_in_js = sorted(js_names - cli_names)
@@ -317,3 +323,97 @@ def test_channel_update_apply_and_invalid_flags(monkeypatch, capsys):
             cli.main()
         assert exit.value.code == 2
         apply.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# M7: Single-Source Node & Python CLI Allowlist Parity
+# ---------------------------------------------------------------------------
+
+
+def test_positive_node_python_cli_allowlist_single_source_parity():
+    """Verify cli_specs.json::allowed_subcommands, bin/agent-qa.js, and Python CLI parser match 100%."""
+    from tools.core import cli
+
+    specs_path = os.path.join(PROJECT_ROOT, "tools", "core", "cli_specs.json")
+    with open(specs_path, "r", encoding="utf-8") as fh:
+        specs = json.load(fh)
+    assert "allowed_subcommands" in specs, "cli_specs.json must define canonical 'allowed_subcommands'"
+    spec_cmds = set(specs["allowed_subcommands"])
+
+    parser = cli.build_parser("en")
+    sub_actions = [a for a in parser._actions if hasattr(a, "choices") and isinstance(a.choices, dict)]
+    py_cmds = set(sub_actions[0].choices.keys())
+    assert spec_cmds == py_cmds, (
+        f"cli_specs.json drift vs Python CLI: only_spec={sorted(spec_cmds - py_cmds)}, only_py={sorted(py_cmds - spec_cmds)}"
+    )
+
+    js_source = open(os.path.join(PROJECT_ROOT, "bin", "agent-qa.js"), "r", encoding="utf-8").read()
+    assert "cli_specs.json" in js_source, "bin/agent-qa.js must load ALLOWLIST_SUBCOMMANDS from cli_specs.json"
+
+    node_proc = subprocess.run(
+        ["node", "-e", "const m = require('./bin/agent-qa.js'); console.log(JSON.stringify(Array.from(m.ALLOWLIST_SUBCOMMANDS).sort()));"],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert node_proc.returncode == 0, f"Node require failed: {node_proc.stderr}"
+    js_cmds = set(json.loads(node_proc.stdout))
+    assert js_cmds == py_cmds
+
+
+def test_negative_node_launcher_rejects_unauthorized_subcommand_and_corrupt_manifest(tmp_path):
+    """Verify unauthorized commands and corrupted manifest files fail closed in bin/agent-qa.js."""
+    proc = subprocess.run(
+        ["node", os.path.join(PROJECT_ROOT, "bin", "agent-qa.js"), "totally-bogus-cmd-xyz"],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert proc.returncode != 0
+    assert "unauthorized subcommand" in proc.stderr.lower()
+
+    bad_manifest = tmp_path / "bad_specs.json"
+    bad_manifest.write_text("{invalid", encoding="utf-8")
+    load_proc = subprocess.run(
+        [
+            "node",
+            "-e",
+            "const m = require('./bin/agent-qa.js'); m.loadAllowlistSubcommands(process.argv[1]);",
+            str(bad_manifest),
+        ],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert load_proc.returncode != 0
+
+
+def test_boundary_node_allowlist_sorted_unique_non_empty():
+    """Verify canonical allowed_subcommands in cli_specs.json is sorted, unique, and non-empty."""
+    specs_path = os.path.join(PROJECT_ROOT, "tools", "core", "cli_specs.json")
+    with open(specs_path, "r", encoding="utf-8") as fh:
+        specs = json.load(fh)
+    allowed = specs.get("allowed_subcommands", [])
+    assert len(allowed) >= 200
+    assert allowed == sorted(set(allowed))
+
+
+def test_cli_node_launcher_help_contract():
+    """Verify node bin/agent-qa.js --help exits 0 cleanly."""
+    proc = subprocess.run(
+        ["node", os.path.join(PROJECT_ROOT, "bin", "agent-qa.js"), "--help"],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert proc.returncode == 0, f"node bin/agent-qa.js --help failed: {proc.stderr}"
+    assert "agent-qa" in proc.stdout.lower()
+

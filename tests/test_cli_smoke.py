@@ -263,6 +263,66 @@ class TestCLISmokeMatrix(unittest.TestCase):
             self.assertEqual(flow_payload["status"], "OK")
             self.assertEqual(flow_payload["state"]["verified"], True)
 
+    def test_positive_module_cli_zero_runtime_warning_and_lazy_core_init(self):
+        """M6 Positive: python -m tools.core.cli --help emits zero RuntimeWarning and preserves tools.core.__all__."""
+        res = subprocess.run(
+            [sys.executable, "-m", "tools.core.cli", "--help"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            cwd=REPO_ROOT,
+        )
+        self.assertEqual(res.returncode, 0, f"-m tools.core.cli --help failed: {res.stderr}")
+        self.assertNotIn("RuntimeWarning", res.stderr, f"Unexpected RuntimeWarning: {res.stderr}")
+
+        import tools.core as core_pkg
+        self.assertTrue(hasattr(core_pkg, "__getattr__"), "tools.core must use PEP 562 lazy __getattr__")
+        self.assertIn("cli", core_pkg.__all__)
+        self.assertTrue(hasattr(core_pkg, "verify_all"))
+
+    def test_negative_cli_manifest_error_and_unknown_subcommand_diagnostics(self):
+        """M6 Negative: corrupt manifest and unknown subcommands surface structured diagnostic codes."""
+        import tempfile
+        import tools.core.cli as cli
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bad_spec = os.path.join(tmpdir, "bad_cli_specs.json")
+            with open(bad_spec, "w", encoding="utf-8") as fh:
+                fh.write("{corrupt")
+            with self.assertRaises(RuntimeError) as ctx:
+                cli._load_cli_bundle_from_path(bad_spec)
+            self.assertIn("SYNAPSE_CLI_MANIFEST_ERROR", str(ctx.exception))
+
+        res = cli.dispatch_subcommand("cmd_nonexistent_xyz", [])
+        self.assertNotEqual(res.exit_code, 0)
+        self.assertEqual(res.degraded_code, "SYNAPSE_CLI_UNKNOWN_COMMAND")
+
+    def test_boundary_dispatch_subcommand_restores_sys_argv(self):
+        """M6 Boundary: dispatch_subcommand never leaks mutated sys.argv to caller."""
+        import tools.core.cli as cli
+
+        original_argv = list(sys.argv)
+        res = cli.dispatch_subcommand("cmd_nonexistent_xyz", ["--flag", "val"])
+        self.assertEqual(sys.argv, original_argv)
+        self.assertEqual(res.subcommand, "cmd_nonexistent_xyz")
+
+    def test_cli_module_version_invocation_clean(self):
+        """M6 CLI Contract: python -m tools.core.cli version succeeds with zero RuntimeWarning."""
+        res = subprocess.run(
+            [sys.executable, "-m", "tools.core.cli", "version"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            cwd=REPO_ROOT,
+        )
+        self.assertEqual(res.returncode, 0, f"-m tools.core.cli version failed: {res.stderr}")
+        self.assertNotIn("RuntimeWarning", res.stderr)
+        self.assertIn("Agent-QA Hub CLI", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

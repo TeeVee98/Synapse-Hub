@@ -178,6 +178,15 @@ Every test code change must satisfy all 11 Quality Gates before pull request mer
 - **Gate 10** checks load evidence. Hub mode reports `SKIPPED_NO_LOAD_ARTIFACT` when evidence is absent. Target mode requires measurements. The local loopback fixture measures its own test endpoint.
 - **Gate 11** checks 9 production-active tiers and reports 6 simulation tiers.
 
+### Assurance Tier Classification Matrix
+
+| Assurance Tier | Covered Scope | Required Evidence |
+| :--- | :--- | :--- |
+| **Deterministic Automated (`DETERMINISTIC`)** | Gates 1–7, Gate 9, manifest version sync (`check_version_sync.py`), CI workflow privilege isolation, and single-source Node/Python CLI allowlist parity. | Exit code `0` from local or CI execution on the target commit. |
+| **Heuristic / Live Opt-In (`HEURISTIC_OR_LIVE`)** | Gate 8 (`micro_mutator.py`: static mode logs `HEURISTIC_PASS`; live dynamic mutation requires `--test-cmd`) and the 6/15 `INFO / SIMULATION` tiers of Gate 11. | Counts as live verification only when executed dynamically with `--test-cmd` (kill rate $\ge 80\%$). |
+| **Artifact / Integration-Dependent (`ARTIFACT_DEPENDENT`)** | Gate 10 (`.jtl` / `perf_metrics.json`), Dashboard telemetry (`serve_dashboard.py` marks missing artifacts `UNVERIFIED`), and staging `rc-evidence-lane` (fail-closed secrets). | Fresh artifact bound to commit SHA and timestamp; never inferred from demo defaults. |
+| **Scoped Policy Floor vs Live CI (`SCOPED_FLOOR`)** | `pyproject.toml` coverage floor (`fail_under = 70`) and package-scoped strict `mypy` (`disable_error_code = []` enforced in CI across 12 typed core modules). | Configuration defines enforcement floors; actual percentages come only from CI run artifacts. |
+
 *(The engine features a built-in silent Pre-flight Integrity Guard preserving author provenance for Thế Vị @TeeVee98 & MIT license compliance. For detailed gate specifications, see [docs/QUALITY_GATES.en.md](docs/QUALITY_GATES.en.md)).*
 
 ---
