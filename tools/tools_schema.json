@@ -6387,6 +6387,14 @@
     "tools/lint/arch_boundary_guard.py": {
       "category": "lint",
       "classification": "internal_helper"
+    },
+    "tools/core/state_machine.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/orchestration/delivery_state.py": {
+      "category": "orchestration",
+      "classification": "internal_helper"
     }
   }
 }

@@ -2,7 +2,7 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-12-11 11:19:04",
+  "last_sync": "2026-12-11 05:14:35 UTC",
   "overall_status": "READY",
   "active_goal": "Unified Typed StateMachine Kernel & 3-Wave Implicit FSM Convergence (ADR-0051)",
   "tasks": [
@@ -49,7 +49,14 @@
   ],
   "quality_verification": {
     "ten_quality_gates": "10 PASS / 1 HEURISTIC / 0 SKIPPED",
-    "clean_pom_integrity": "VERIFIED"
+    "clean_pom_integrity": "VERIFIED",
+    "universal_invariants_count": 17,
+    "rule_prefix_tokens": 2785,
+    "rule_total_tokens": 3347,
+    "rule_prefix_hash": "72345b09701519a6c51ef0d11ee1bd10d34d05c39c1e269f41b1d1a156a21b17",
+    "kv_cache_min_pct": 85.0,
+    "kv_cache_baseline_pct": 83.21,
+    "kv_cache_baseline_passed": false
   },
   "shift_change_metadata": {
     "state_anchor_version": "1.1.0",
