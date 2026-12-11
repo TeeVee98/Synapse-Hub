@@ -127,9 +127,13 @@ def rewrite_command_paths(cmd: str, source_root: str, sandbox_dir: str) -> str:
     src_abs = os.path.abspath(source_root)
     src_real = os.path.realpath(source_root)
     sbx_abs = os.path.abspath(sandbox_dir)
-    rewritten = cmd.replace(src_abs, sbx_abs)
-    if src_real != src_abs:
-        rewritten = rewritten.replace(src_real, sbx_abs)
+    sbx_posix = sbx_abs.replace("\\", "/")
+    rewritten = cmd
+    for candidate in dict.fromkeys((src_abs, src_real)):
+        rewritten = rewritten.replace(candidate, sbx_abs)
+        posix_candidate = candidate.replace("\\", "/")
+        if posix_candidate != candidate:
+            rewritten = rewritten.replace(posix_candidate, sbx_posix)
     return rewritten
 
 

@@ -19,9 +19,11 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -915,6 +917,41 @@ def record_instinct_observation(
         pass
 
 
+def _format_shard_command(cmd_parts: List[str]) -> str:
+    """Portably formats argv tokens into a command string preserving paths with spaces."""
+    if os.name == "nt":
+        return subprocess.list2cmdline(cmd_parts)
+    return shlex.join(cmd_parts)
+
+
+def _resolve_shard_tmp_root(sandbox_dir: str) -> str:
+    """Places isolated shard scratch dirs alongside workspace/ to avoid polluting the sandbox checkout."""
+    sbx_abs = os.path.abspath(sandbox_dir)
+    sbx_parent = os.path.dirname(sbx_abs) if os.path.basename(sbx_abs) == "workspace" else sbx_abs
+    return os.path.join(sbx_parent, ".shard_tmp")
+
+
+def _build_shard_command_args(
+    prefix_words: List[str],
+    shard_tests: List[str],
+    adapter_name: str,
+    shard_index: int,
+    shard_tmp_root: Optional[str] = None,
+) -> List[str]:
+    """Builds per-shard argv with isolated pytest cache_dir and basetemp to prevent parallel contention."""
+    args = list(prefix_words)
+    if adapter_name == "pytest" and shard_tmp_root:
+        shard_dir = os.path.join(shard_tmp_root, f"shard_{shard_index}")
+        has_cache_dir = any("cache_dir=" in tok for tok in args)
+        has_basetemp = any(tok == "--basetemp" or tok.startswith("--basetemp=") for tok in args)
+        if not has_cache_dir:
+            args.extend(["-o", f"cache_dir={os.path.join(shard_dir, 'cache')}"])
+        if not has_basetemp:
+            args.append(f"--basetemp={os.path.join(shard_dir, 'basetemp')}")
+    args.extend(shard_tests)
+    return args
+
+
 def shard_test_execution(
     test_files: List[str],
     num_shards: int = 2,
@@ -1692,21 +1729,36 @@ def certify_green_phase(
             return sbx_backend.execute(cmd_str, sandbox_dir, timeout=120.0)
         return adapter.execute(cmd_str, cwd=working_dir)
 
+    host_shard_tmp: Optional[str] = None
     try:
         # Actor Swarm Matrix Sharding execution if shard_count > 1
-        raw_words = test_cmd.split()
+        raw_words = split_cmd_portable(test_cmd)
         test_files = [w for w in raw_words if w.startswith("tests/") or w.endswith(".py") or w.endswith(".ts") or w.endswith(".groovy")]
         if shard_count > 1 and len(test_files) > 1:
             shards = shard_test_execution(test_files, num_shards=shard_count, target_dir=working_dir)
-            prefix_words = [w for w in raw_words if w not in test_files]
+            test_file_set = set(test_files)
+            prefix_words = [w for w in raw_words if w not in test_file_set]
             if not prefix_words:
                 prefix_words = [sys.executable, "-m", "pytest"]
+            if use_isolated_sandbox:
+                shard_tmp_root = _resolve_shard_tmp_root(sandbox_dir)
+            else:
+                host_shard_tmp = tempfile.mkdtemp(prefix="synapse_shard_")
+                shard_tmp_root = host_shard_tmp
             start_time = datetime.now(timezone.utc)
             shard_results = []
             with ThreadPoolExecutor(max_workers=min(len(shards), shard_count)) as executor:
                 def _run_shard(shard: Dict[str, Any]) -> Tuple[int, str, List[str]]:
-                    cmd_parts = prefix_words + shard["tests"]
-                    s_cmd = " ".join(cmd_parts)
+                    shard_idx = int(shard["shard_index"])
+                    os.makedirs(os.path.join(shard_tmp_root, f"shard_{shard_idx}"), exist_ok=True)
+                    cmd_parts = _build_shard_command_args(
+                        prefix_words,
+                        shard["tests"],
+                        adapter_name=adapter.name,
+                        shard_index=shard_idx,
+                        shard_tmp_root=shard_tmp_root,
+                    )
+                    s_cmd = _format_shard_command(cmd_parts)
                     s_code, s_out = _exec_cmd(s_cmd)
                     return s_code, s_out, shard["tests"]
 
@@ -1767,6 +1819,8 @@ def certify_green_phase(
                     "log_compression": green_comp,
                 }
     finally:
+        if host_shard_tmp and os.path.exists(host_shard_tmp):
+            shutil.rmtree(host_shard_tmp, ignore_errors=True)
         if use_isolated_sandbox:
             sbx_backend.cleanup(sandbox_dir)
 

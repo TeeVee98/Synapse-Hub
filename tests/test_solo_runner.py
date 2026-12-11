@@ -579,9 +579,135 @@ class TestSoloSwarmRunner:
                 cwd=td,
                 shard_count=2,
             )
-            assert green_res["status"] == "CERTIFIED_GREEN", green_res
+            assert green_res["status"] == "CERTIFIED_GREEN", (
+                f"status={green_res.get('status')} error={green_res.get('error')} "
+                f"excerpt={green_res.get('failure_excerpt')!r}"
+            )
             assert green_res["passed"] is True
             assert green_res["sharded"] is True
+
+    def test_green_phase_matrix_shards_isolation_and_spaces_four_scenarios(self, monkeypatch):
+        """Regression: parallel shards isolate pytest cache/basetemp per shard and preserve quoted paths with spaces."""
+        from tools.orchestration.sandbox_runner import rewrite_command_paths
+        from tools.orchestration.solo_runner import (
+            _build_shard_command_args,
+            _format_shard_command,
+            _resolve_shard_tmp_root,
+        )
+
+        with tempfile.TemporaryDirectory(prefix="synapse_space dir_") as td:
+            receipt = os.path.join(td, "receipt.json")
+            mod_file = os.path.join(td, "shard_mod.py")
+            t1 = os.path.join(td, "test_shard_a.py")
+            t2 = os.path.join(td, "test_shard_b.py")
+            with open(mod_file, "w", encoding="utf-8") as f:
+                f.write("def ready():\n    return False\n")
+            with open(t1, "w", encoding="utf-8") as f:
+                f.write(
+                    "from shard_mod import ready\n"
+                    "def test_a(tmp_path):\n"
+                    "    (tmp_path / 'a.txt').write_text('ok', encoding='utf-8')\n"
+                    "    assert ready() is True\n"
+                )
+            with open(t2, "w", encoding="utf-8") as f:
+                f.write(
+                    "from shard_mod import ready\n"
+                    "def test_b(tmp_path):\n"
+                    "    (tmp_path / 'b.txt').write_text('ok', encoding='utf-8')\n"
+                    "    assert ready() is True\n"
+                )
+
+            test_cmd = f'"{sys.executable}" -m pytest "{t1}" "{t2}"'
+            red_res = certify_red_phase(test_cmd=test_cmd, receipt_path=receipt, cwd=td)
+            assert red_res["status"] == "CERTIFIED_RED", red_res
+
+            with open(mod_file, "w", encoding="utf-8") as f:
+                f.write("def ready():\n    return True\n")
+            green_res = certify_green_phase(
+                test_cmd=test_cmd,
+                receipt_path=receipt,
+                cwd=td,
+                shard_count=2,
+            )
+            assert green_res["status"] == "CERTIFIED_GREEN", (
+                f"status={green_res.get('status')} error={green_res.get('error')} "
+                f"excerpt={green_res.get('failure_excerpt')!r}"
+            )
+            assert green_res["passed"] is True
+            assert green_res["sharded"] is True
+
+            # HostSandbox sharded execution also isolates shard temp dirs and cleans them up in finally
+            created_host_tmps = []
+            orig_mkdtemp = tempfile.mkdtemp
+
+            def _track_mkdtemp(*args, **kwargs):
+                path = orig_mkdtemp(*args, **kwargs)
+                created_host_tmps.append(path)
+                return path
+
+            monkeypatch.setattr(tempfile, "mkdtemp", _track_mkdtemp)
+            host_green = certify_green_phase(
+                test_cmd=test_cmd,
+                receipt_path=receipt,
+                cwd=td,
+                shard_count=2,
+                sandbox_mode="host",
+            )
+            assert host_green["status"] == "CERTIFIED_GREEN", host_green
+            assert len(created_host_tmps) == 1
+            assert not os.path.exists(created_host_tmps[0])
+
+            # Unit assertions on shard tmp root, portable command quoting, and forward-slash path rewriting
+            ws_sbx = os.path.join(td, "sbx_root", "workspace")
+            plain_sbx = os.path.join(td, "plain_sbx")
+            assert _resolve_shard_tmp_root(ws_sbx) == os.path.join(td, "sbx_root", ".shard_tmp")
+            assert _resolve_shard_tmp_root(plain_sbx) == os.path.join(plain_sbx, ".shard_tmp")
+
+            formatted = _format_shard_command([sys.executable, "-m", "pytest", t1])
+            if os.name == "nt":
+                assert f'"{t1}"' in formatted
+            else:
+                assert t1 in formatted or "'" in formatted
+
+            src_posix = os.path.abspath(td).replace("\\", "/")
+            sbx_posix = os.path.abspath(ws_sbx).replace("\\", "/")
+            rewritten = rewrite_command_paths(f'pytest "{src_posix}/test_shard_a.py"', td, ws_sbx)
+            assert f"{sbx_posix}/test_shard_a.py" in rewritten
+
+            # Unit assertions on per-shard isolation helper (Positive, Boundary, Non-Pytest)
+            shard_root = os.path.join(td, "shard_iso")
+            cmd1 = _build_shard_command_args(
+                [sys.executable, "-m", "pytest"], [t1], adapter_name="pytest", shard_index=1, shard_tmp_root=shard_root
+            )
+            cmd2 = _build_shard_command_args(
+                [sys.executable, "-m", "pytest"], [t2], adapter_name="pytest", shard_index=2, shard_tmp_root=shard_root
+            )
+            assert "-o" in cmd1 and any(a.startswith("cache_dir=") for a in cmd1)
+            assert any(a.startswith("--basetemp=") for a in cmd1)
+            cache1 = next(a for a in cmd1 if a.startswith("cache_dir="))
+            cache2 = next(a for a in cmd2 if a.startswith("cache_dir="))
+            base1 = next(a for a in cmd1 if a.startswith("--basetemp="))
+            base2 = next(a for a in cmd2 if a.startswith("--basetemp="))
+            assert cache1 != cache2
+            assert base1 != base2
+            assert cmd1[-1] == t1 and cmd2[-1] == t2
+
+            # Boundary: respect caller-supplied --basetemp and cache_dir without duplicating flags
+            custom_cmd = _build_shard_command_args(
+                [sys.executable, "-m", "pytest", "--basetemp=/tmp/custom", "-o", "cache_dir=/tmp/c"],
+                [t1],
+                adapter_name="pytest",
+                shard_index=1,
+                shard_tmp_root=shard_root,
+            )
+            assert sum(1 for a in custom_cmd if a.startswith("--basetemp")) == 1
+            assert sum(1 for a in custom_cmd if "cache_dir=" in a) == 1
+
+            # Negative/Non-Pytest: non-pytest runners stay untouched
+            jest_cmd = _build_shard_command_args(
+                ["npx", "jest"], ["a.spec.ts"], adapter_name="jest_playwright", shard_index=1, shard_tmp_root=shard_root
+            )
+            assert jest_cmd == ["npx", "jest", "a.spec.ts"]
 
     def test_custom_event_stream_path_integration(self):
         """Subagent Skill: event-stream-qa-orchestrator custom file routing."""
