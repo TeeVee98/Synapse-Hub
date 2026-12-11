@@ -166,7 +166,8 @@ def test_channel_update_positive(tmp_path, monkeypatch):
     mcp_srv._reset_startup_state()
     assert mcp_srv._PENDING_WORKSPACES == []
     mcp_srv.process_message({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})
-    # Wait briefly to verify no stale workspace from before reset got reconciled
+    assert mcp_srv.wait_for_startup_ready(timeout=2.0) is True
+    # Verify no stale workspace from before reset got reconciled
     assert not reconcile_calls, "Reset should clear _PENDING_WORKSPACES before notifications/initialized"
 
     # initialize + notifications/initialized must return immediately without waiting for slow background worker
@@ -196,6 +197,7 @@ def test_channel_update_positive(tmp_path, monkeypatch):
         assert reconcile_started.wait(timeout=2.0), "Background reconciliation should start after initialized"
     finally:
         release_reconcile.set()
+        assert mcp_srv.wait_for_startup_ready(timeout=2.0) is True
 
     # A second stdio session (after previous run set _STARTUP_SCHEDULED=True) must reset and reconcile again
     assert logging.getLogger("synapse.mcp_server") is not None
@@ -371,6 +373,7 @@ def test_channel_update_resilience(tmp_path, monkeypatch):
         mcp_srv.run_stdio_server()
     finally:
         gate.set()
+        assert mcp_srv.wait_for_startup_ready(timeout=2.0) is True
 
     out_lines = [ln for ln in buf_out.getvalue().splitlines() if ln.strip()]
     assert len(out_lines) == 2, f"Expected 2 JSON-RPC responses, got: {out_lines!r}"
@@ -431,8 +434,10 @@ def test_mcp_startup_lifecycle_state_machine_four_scenarios(tmp_path, monkeypatc
     assert started.wait(timeout=2.0)
     assert len(reconcile_count) == 1
 
-    # Boundary: bounded wait times out cleanly while RECONCILING
+    # Boundary: bounded wait times out cleanly while RECONCILING without blocking
+    t_wait = time.monotonic()
     assert mcp_srv.wait_for_startup_ready(timeout=0.01) is False
+    assert (time.monotonic() - t_wait) < 0.5
     assert mcp_srv.get_startup_state_envelope()["current_state"] == "RECONCILING"
 
     t0 = time.monotonic()
@@ -472,6 +477,94 @@ def test_mcp_startup_lifecycle_state_machine_four_scenarios(tmp_path, monkeypatc
     assert mcp_srv._PENDING_WORKSPACES == []
     assert mcp_srv._STARTUP_SCHEDULED is False
     assert mcp_srv.get_startup_state_envelope()["current_state"] == "UNINITIALIZED"
+
+
+def test_mcp_superseded_startup_worker_cannot_reconcile_across_reset(tmp_path, monkeypatch):
+    """Regression: a stale startup worker from a prior session must abort after _reset_startup_state()."""
+    import threading
+    import tools.mcp.mcp_server as mcp_srv
+    from tools.lint import update_sentinel
+
+    ws_stale = tmp_path / "stale_ws"
+    ws_fresh = tmp_path / "fresh_ws"
+    ws_stale.mkdir()
+    ws_fresh.mkdir()
+
+    stale_entered_refresh = threading.Event()
+    release_stale_refresh = threading.Event()
+    refresh_calls = []
+    reconciled_workspaces = []
+
+    def _controlled_refresh(owner, workspace=None):
+        refresh_calls.append(owner)
+        if len(refresh_calls) == 1:
+            stale_entered_refresh.set()
+            release_stale_refresh.wait(timeout=2.0)
+        return True
+
+    def _track_reconcile(workspace, _owner, _version):
+        reconciled_workspaces.append(str(mcp_srv.Path(workspace).resolve()))
+
+    monkeypatch.setattr(update_sentinel, "read_status", lambda owner: _fake_status(owner, "current", SERVER_VERSION))
+    monkeypatch.setattr(update_sentinel, "schedule_refresh", _controlled_refresh)
+    monkeypatch.setattr(mcp_srv.setup_project, "reconcile_assets", _track_reconcile)
+    monkeypatch.setattr(mcp_srv.setup_project, "auto_sync_codex_skills_if_stale", lambda *_a, **_kw: {"synced": False})
+
+    try:
+        # Session 1 starts deferred startup and pauses inside schedule_refresh
+        mcp_srv._reset_startup_state()
+        process_message(
+            {"jsonrpc": "2.0", "id": 201, "method": "initialize", "params": {"workspaceFolders": [{"uri": ws_stale.as_uri()}]}}
+        )
+        process_message({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})
+        assert stale_entered_refresh.wait(timeout=2.0)
+
+        # Reset supersedes Session 1 before its worker reaches _reconcile_workspaces
+        mcp_srv._reset_startup_state()
+        process_message(
+            {"jsonrpc": "2.0", "id": 202, "method": "initialize", "params": {"workspaceFolders": [{"uri": ws_fresh.as_uri()}]}}
+        )
+        process_message({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})
+        assert mcp_srv.wait_for_startup_ready(timeout=2.0) is True
+    finally:
+        release_stale_refresh.set()
+
+    # Wait briefly for the superseded worker thread to finish exiting if still alive
+    for th in threading.enumerate():
+        if th.name == "synapse-mcp-startup" and th is not threading.current_thread():
+            th.join(timeout=2.0)
+
+    assert reconciled_workspaces == [str(ws_fresh.resolve())]
+    assert mcp_srv.get_startup_state_envelope()["current_state"] == "READY"
+
+    # Nested stdout->stderr guard stays redirected until the outermost guard exits
+    orig_stdout = mcp_srv.sys.stdout
+    with mcp_srv._redirect_stdout_to_stderr():
+        assert mcp_srv.sys.stdout is mcp_srv.sys.stderr
+        with mcp_srv._redirect_stdout_to_stderr():
+            assert mcp_srv.sys.stdout is mcp_srv.sys.stderr
+        assert mcp_srv.sys.stdout is mcp_srv.sys.stderr
+    assert mcp_srv.sys.stdout is orig_stdout
+
+    # Terminal READY wait joins the startup worker with a bounded remaining timeout and skips self-join
+    join_timeouts = []
+
+    class _FakeWorker:
+        def join(self, timeout=None):
+            join_timeouts.append(timeout)
+
+    monkeypatch.setattr(mcp_srv, "_STARTUP_WORKER", _FakeWorker())
+    assert mcp_srv.wait_for_startup_ready(timeout=0.05) is True
+    assert len(join_timeouts) == 1
+    assert 0.0 <= join_timeouts[0] <= 0.1
+
+    monkeypatch.setattr(mcp_srv, "_STARTUP_WORKER", threading.current_thread())
+    assert mcp_srv.wait_for_startup_ready(timeout=0.05) is True
+    assert len(join_timeouts) == 1
+
+    monkeypatch.setattr(mcp_srv, "_STARTUP_WORKER", None)
+    assert mcp_srv.wait_for_startup_ready(timeout=0.05) is True
+    mcp_srv._reset_startup_state()
 
 
 if __name__ == "__main__":

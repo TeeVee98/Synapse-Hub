@@ -18,6 +18,7 @@ import logging
 import re
 import tempfile
 import threading
+import time
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Dict, Any, List, Literal, Optional, Sequence, Set, Tuple
@@ -1383,10 +1384,14 @@ MCP_STARTUP_TRANSITIONS: Dict[McpStartupState, Tuple[McpStartupState, ...]] = {
 }
 
 _STARTUP_LOCK = threading.Lock()
+_STDOUT_REDIRECT_LOCK = threading.Lock()
+_STDOUT_REDIRECT_DEPTH = 0
+_STDOUT_REDIRECT_ORIGINAL: Any = None
 _PENDING_WORKSPACES: List[str] = []
 _STARTUP_SCHEDULED = False
 _STARTUP_ERROR: Optional[str] = None
 _STARTUP_DONE_EVENT = threading.Event()
+_STARTUP_WORKER: Optional[threading.Thread] = None
 _STARTUP_FSM: StateMachine[McpStartupState] = StateMachine(
     machine="mcp_startup",
     initial_state=McpStartupState.UNINITIALIZED,
@@ -1395,31 +1400,72 @@ _STARTUP_FSM: StateMachine[McpStartupState] = StateMachine(
 )
 
 
+@contextlib.contextmanager
+def _redirect_stdout_to_stderr():
+    """Thread-safe ref-counted stdout->stderr guard preventing cross-thread clobbering."""
+    global _STDOUT_REDIRECT_DEPTH, _STDOUT_REDIRECT_ORIGINAL
+    with _STDOUT_REDIRECT_LOCK:
+        if _STDOUT_REDIRECT_DEPTH == 0:
+            _STDOUT_REDIRECT_ORIGINAL = sys.stdout
+            sys.stdout = sys.stderr
+        _STDOUT_REDIRECT_DEPTH += 1
+    try:
+        yield
+    finally:
+        with _STDOUT_REDIRECT_LOCK:
+            _STDOUT_REDIRECT_DEPTH -= 1
+            if _STDOUT_REDIRECT_DEPTH == 0 and _STDOUT_REDIRECT_ORIGINAL is not None:
+                sys.stdout = _STDOUT_REDIRECT_ORIGINAL
+                _STDOUT_REDIRECT_ORIGINAL = None
+
+
+def _is_active_startup_session(done_event: threading.Event) -> bool:
+    """Returns True while done_event still represents the active MCP startup session."""
+    with _STARTUP_LOCK:
+        return _STARTUP_DONE_EVENT is done_event
+
+
 def get_startup_state_envelope() -> Dict[str, Any]:
     """Returns a thread-safe self-describing StateEnvelopeDTO dict for MCP startup."""
     with _STARTUP_LOCK:
         return _STARTUP_FSM.envelope(blocked_reason=_STARTUP_ERROR).to_dict()
 
 
+def _join_startup_worker(worker: Optional[threading.Thread], deadline: float) -> None:
+    if worker is not None and worker is not threading.current_thread():
+        worker.join(timeout=max(0.0, deadline - time.monotonic()))
+
+
 def wait_for_startup_ready(timeout: float = 1.5) -> bool:
     """Bounded wait until deferred startup reaches a terminal state (READY or DEGRADED)."""
+    deadline = time.monotonic() + max(0.0, float(timeout))
     with _STARTUP_LOCK:
-        if _STARTUP_FSM.current_state in (McpStartupState.READY, McpStartupState.DEGRADED):
-            return True
-        if _STARTUP_FSM.current_state != McpStartupState.RECONCILING:
-            return False
+        state = _STARTUP_FSM.current_state
         done_event = _STARTUP_DONE_EVENT
-    return bool(done_event.wait(timeout=max(0.0, float(timeout))))
+        worker = _STARTUP_WORKER
+    if state in (McpStartupState.READY, McpStartupState.DEGRADED):
+        _join_startup_worker(worker, deadline)
+        return True
+    if state != McpStartupState.RECONCILING:
+        return False
+    if not done_event.wait(timeout=max(0.0, deadline - time.monotonic())):
+        return False
+    with _STARTUP_LOCK:
+        if _STARTUP_DONE_EVENT is done_event:
+            worker = _STARTUP_WORKER
+    _join_startup_worker(worker, deadline)
+    return True
 
 
 def _reset_startup_state() -> None:
     """Resets deferred startup tracking for an isolated stdio session."""
-    global _STARTUP_SCHEDULED, _STARTUP_ERROR, _STARTUP_DONE_EVENT
+    global _STARTUP_SCHEDULED, _STARTUP_ERROR, _STARTUP_DONE_EVENT, _STARTUP_WORKER
     with _STARTUP_LOCK:
         _PENDING_WORKSPACES.clear()
         _STARTUP_SCHEDULED = False
         _STARTUP_ERROR = None
         _STARTUP_DONE_EVENT = threading.Event()
+        _STARTUP_WORKER = None
         _STARTUP_FSM.reset(McpStartupState.UNINITIALIZED)
 
 
@@ -1464,7 +1510,7 @@ def _validate_workspace_dir(raw_path: str) -> Optional[str]:
 
 def _reconcile_workspaces(workspaces: List[str], local_version: str) -> None:
     seen: Set[str] = set()
-    with contextlib.redirect_stdout(sys.stderr):
+    with _redirect_stdout_to_stderr():
         for raw_ws in workspaces:
             safe_ws = _validate_workspace_dir(raw_ws)
             if not safe_ws:
@@ -1481,6 +1527,7 @@ def _reconcile_workspaces(workspaces: List[str], local_version: str) -> None:
 
 
 def _start_deferred_startup(workspaces: List[str], local_version: str) -> None:
+    global _STARTUP_WORKER
     with _STARTUP_LOCK:
         done_event = _STARTUP_DONE_EVENT
 
@@ -1488,11 +1535,15 @@ def _start_deferred_startup(workspaces: List[str], local_version: str) -> None:
         global _STARTUP_ERROR
         failed_reason: Optional[str] = None
         try:
-            with contextlib.redirect_stdout(sys.stderr):
+            if not _is_active_startup_session(done_event):
+                return
+            with _redirect_stdout_to_stderr():
                 try:
                     update_sentinel.schedule_refresh(HUB_ROOT)
                 except (OSError, ValueError) as exc:
                     logger.debug("Deferred MCP refresh scheduling skipped: %s", exc)
+            if not _is_active_startup_session(done_event):
+                return
             _reconcile_workspaces(workspaces, local_version)
         except Exception as exc:
             failed_reason = f"{type(exc).__name__}: {exc}"
@@ -1506,6 +1557,11 @@ def _start_deferred_startup(workspaces: List[str], local_version: str) -> None:
             done_event.set()
 
     worker = threading.Thread(target=_runner, name="synapse-mcp-startup", daemon=True)
+    with _STARTUP_LOCK:
+        if _STARTUP_DONE_EVENT is not done_event:
+            done_event.set()
+            return
+        _STARTUP_WORKER = worker
     worker.start()
 
 
@@ -1646,7 +1702,7 @@ def process_message(
 def _sync_codex_on_eof() -> None:
     if _STARTUP_SCHEDULED:
         return
-    with contextlib.redirect_stdout(sys.stderr):
+    with _redirect_stdout_to_stderr():
         try:
             setup_project.auto_sync_codex_skills_if_stale()
         except (OSError, ValueError, TypeError) as exc:
@@ -1659,7 +1715,7 @@ def _dispatch_stdio_line(
     runtime_config: Optional[McpServerRuntimeConfigDTO],
 ) -> None:
     msg = json.loads(line)
-    with contextlib.redirect_stdout(sys.stderr):
+    with _redirect_stdout_to_stderr():
         response = process_message(msg, runtime_config=runtime_config)
     if response is not None:
         rpc_out.write(json.dumps(response) + "\n")
