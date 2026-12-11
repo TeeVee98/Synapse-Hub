@@ -41,8 +41,15 @@ import shutil
 import argparse
 import subprocess
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, Any, List, Optional, Tuple
+from enum import Enum
+from typing import Dict, Any, List, Optional, Sequence, Tuple
+
+try:
+    from tools.core.state_machine import build_state_envelope
+except ImportError:
+    from core.state_machine import build_state_envelope
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if hasattr(sys.stdout, 'reconfigure'):
@@ -71,6 +78,170 @@ YELLOW = "\033[93m"
 CYAN = "\033[96m"
 BOLD = "\033[1m"
 RESET = "\033[0m"
+
+
+class QuarantineLifecycleState(str, Enum):
+    """Canonical lifecycle statuses for flaky test detection and quarantine recovery."""
+
+    NO_DATA = "NO_DATA"
+    STABLE = "STABLE"
+    DETERMINISTIC_FAIL = "DETERMINISTIC_FAIL"
+    MILD_FLAKE = "MILD_FLAKE"
+    SEVERE_FLAKE = "SEVERE_FLAKE"
+    QUARANTINED = "QUARANTINED"
+    PROBATION = "PROBATION"
+    RECOVERED = "RECOVERED"
+
+
+QUARANTINE_TRANSITIONS: Dict[QuarantineLifecycleState, Tuple[QuarantineLifecycleState, ...]] = {
+    QuarantineLifecycleState.NO_DATA: (
+        QuarantineLifecycleState.STABLE,
+        QuarantineLifecycleState.DETERMINISTIC_FAIL,
+        QuarantineLifecycleState.MILD_FLAKE,
+        QuarantineLifecycleState.SEVERE_FLAKE,
+        QuarantineLifecycleState.QUARANTINED,
+    ),
+    QuarantineLifecycleState.STABLE: (
+        QuarantineLifecycleState.STABLE,
+        QuarantineLifecycleState.DETERMINISTIC_FAIL,
+        QuarantineLifecycleState.MILD_FLAKE,
+        QuarantineLifecycleState.SEVERE_FLAKE,
+        QuarantineLifecycleState.QUARANTINED,
+    ),
+    QuarantineLifecycleState.DETERMINISTIC_FAIL: (
+        QuarantineLifecycleState.STABLE,
+        QuarantineLifecycleState.DETERMINISTIC_FAIL,
+        QuarantineLifecycleState.MILD_FLAKE,
+        QuarantineLifecycleState.SEVERE_FLAKE,
+        QuarantineLifecycleState.QUARANTINED,
+    ),
+    QuarantineLifecycleState.MILD_FLAKE: (
+        QuarantineLifecycleState.STABLE,
+        QuarantineLifecycleState.MILD_FLAKE,
+        QuarantineLifecycleState.SEVERE_FLAKE,
+        QuarantineLifecycleState.QUARANTINED,
+    ),
+    QuarantineLifecycleState.SEVERE_FLAKE: (
+        QuarantineLifecycleState.QUARANTINED,
+        QuarantineLifecycleState.MILD_FLAKE,
+        QuarantineLifecycleState.STABLE,
+    ),
+    QuarantineLifecycleState.QUARANTINED: (
+        QuarantineLifecycleState.QUARANTINED,
+        QuarantineLifecycleState.PROBATION,
+        QuarantineLifecycleState.RECOVERED,
+    ),
+    QuarantineLifecycleState.PROBATION: (
+        QuarantineLifecycleState.PROBATION,
+        QuarantineLifecycleState.RECOVERED,
+        QuarantineLifecycleState.QUARANTINED,
+    ),
+    QuarantineLifecycleState.RECOVERED: (
+        QuarantineLifecycleState.STABLE,
+        QuarantineLifecycleState.DETERMINISTIC_FAIL,
+        QuarantineLifecycleState.MILD_FLAKE,
+        QuarantineLifecycleState.SEVERE_FLAKE,
+        QuarantineLifecycleState.QUARANTINED,
+    ),
+}
+
+
+@dataclass(frozen=True)
+class QuarantineTransitionDTO:
+    """Deterministic transition decision for flaky test quarantine recovery."""
+
+    previous_state: str
+    next_state: str
+    consecutive_passes: int
+    unquarantine_recommended: bool
+    state_envelope: Dict[str, Any]
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "previous_state": self.previous_state,
+            "next_state": self.next_state,
+            "consecutive_passes": self.consecutive_passes,
+            "unquarantine_recommended": self.unquarantine_recommended,
+            "state_envelope": self.state_envelope,
+        }
+
+
+def _build_quarantine_envelope(state: str, quarantine: bool = False) -> Dict[str, Any]:
+    blocked: Optional[str] = None
+    rec: Optional[str] = None
+    if quarantine or state in (QuarantineLifecycleState.QUARANTINED.value, QuarantineLifecycleState.SEVERE_FLAKE.value):
+        blocked = f"Test stability state is {state}; isolated from gating suite."
+        rec = "Isolate via auto_quarantine_test_file() or run consecutive verification passes toward PROBATION."
+    elif state == QuarantineLifecycleState.PROBATION.value:
+        rec = "Run additional consecutive passing iterations to reach RECOVERED."
+    elif state == QuarantineLifecycleState.RECOVERED.value:
+        rec = "Call remove_quarantine_tag() to restore test to primary suite."
+    return build_state_envelope(
+        machine="flaky_quarantine",
+        current_state=state,
+        transitions=QUARANTINE_TRANSITIONS,
+        terminal_states=(),
+        blocked_reason=blocked,
+        recommended_action=rec,
+    ).to_dict()
+
+
+def _trailing_consecutive_passes(runs: Sequence[bool]) -> int:
+    count = 0
+    for passed in reversed(runs):
+        if not passed:
+            break
+        count += 1
+    return count
+
+
+def evaluate_quarantine_transition(
+    current_state: str,
+    recent_runs: Sequence[bool],
+    probation_threshold: int = 3,
+    recovery_threshold: int = 5,
+) -> QuarantineTransitionDTO:
+    """Evaluates bidirectional quarantine progression (QUARANTINED -> PROBATION -> RECOVERED)."""
+    valid_values = {s.value for s in QuarantineLifecycleState}
+    if current_state not in valid_values:
+        raise ValueError(f"Unknown quarantine lifecycle state: {current_state!r}")
+    if probation_threshold < 1:
+        raise ValueError("probation_threshold must be >= 1.")
+    if recovery_threshold < probation_threshold:
+        raise ValueError("recovery_threshold must be >= probation_threshold.")
+
+    runs_list = [bool(r) for r in recent_runs]
+    consecutive = _trailing_consecutive_passes(runs_list)
+    if not runs_list:
+        env = _build_quarantine_envelope(current_state, quarantine=current_state == QuarantineLifecycleState.QUARANTINED.value)
+        return QuarantineTransitionDTO(current_state, current_state, 0, False, env)
+
+    next_state = current_state
+    unquarantine = False
+    if current_state == QuarantineLifecycleState.QUARANTINED.value:
+        if consecutive >= recovery_threshold:
+            next_state = QuarantineLifecycleState.RECOVERED.value
+            unquarantine = True
+        elif consecutive >= probation_threshold:
+            next_state = QuarantineLifecycleState.PROBATION.value
+    elif current_state == QuarantineLifecycleState.PROBATION.value:
+        if not all(runs_list):
+            next_state = QuarantineLifecycleState.QUARANTINED.value
+        elif consecutive >= recovery_threshold:
+            next_state = QuarantineLifecycleState.RECOVERED.value
+            unquarantine = True
+    else:
+        stats = calculate_flakiness(runs_list)
+        next_state = QuarantineLifecycleState.QUARANTINED.value if stats["quarantine"] else stats["status"]
+
+    env = _build_quarantine_envelope(next_state, quarantine=next_state == QuarantineLifecycleState.QUARANTINED.value)
+    return QuarantineTransitionDTO(
+        previous_state=current_state,
+        next_state=next_state,
+        consecutive_passes=consecutive,
+        unquarantine_recommended=unquarantine,
+        state_envelope=env,
+    )
 
 
 def _split_runner_command(command: str) -> List[str]:
@@ -137,7 +308,8 @@ def calculate_flakiness(runs: List[bool]) -> Dict[str, Any]:
             "flips": 0,
             "flaky_ratio": 0.0,
             "status": "NO_DATA",
-            "quarantine": False
+            "quarantine": False,
+            "state_envelope": _build_quarantine_envelope("NO_DATA", quarantine=False),
         }
 
     passes = sum(1 for r in runs if r)
@@ -173,7 +345,8 @@ def calculate_flakiness(runs: List[bool]) -> Dict[str, Any]:
         "flips": flips,
         "flaky_ratio": flaky_ratio,
         "status": status,
-        "quarantine": quarantine
+        "quarantine": quarantine,
+        "state_envelope": _build_quarantine_envelope(status, quarantine=quarantine),
     }
 
 
@@ -336,6 +509,69 @@ def auto_quarantine_test_file(test_id: str, target_dir: str = ".") -> bool:
                 print(f"⚠️ Could not patch {file_path}: {e}")
 
     return annotated
+
+
+def _is_quarantine_marker_line(line: str, ext: str) -> bool:
+    stripped = line.strip()
+    if ext == ".py":
+        return stripped == "@pytest.mark.quarantine"
+    if ext == ".groovy":
+        return stripped.startswith("// @quarantine") or stripped == "@Tag('quarantine')"
+    if ext in (".ts", ".js"):
+        return stripped.startswith("// @quarantine")
+    return False
+
+
+def _strip_quarantine_markers_from_lines(lines: List[str], clean_id: str, ext: str) -> Tuple[List[str], bool]:
+    new_lines: List[str] = []
+    modified = False
+    for line in lines:
+        if clean_id in line and not line.strip().startswith("//"):
+            while new_lines and _is_quarantine_marker_line(new_lines[-1], ext):
+                new_lines.pop()
+                modified = True
+            if ext in (".ts", ".js") and "test.fixme(" in line:
+                line = line.replace("test.fixme(", "test(", 1)
+                modified = True
+        new_lines.append(line)
+    return new_lines, modified
+
+
+def _unquarantine_single_file(file_path: str, fname: str, clean_id: str, test_id: str, ext: str) -> bool:
+    try:
+        with open(file_path, "r", encoding="utf-8", errors="ignore") as fp:
+            content = fp.read()
+        if clean_id not in content and fname not in test_id:
+            return False
+        new_lines, file_modified = _strip_quarantine_markers_from_lines(
+            content.splitlines(keepends=True), clean_id, ext
+        )
+        if not file_modified:
+            return False
+        with open(file_path, "w", encoding="utf-8") as fp:
+            fp.writelines(new_lines)
+        return True
+    except OSError as err:
+        sys.stderr.write(f"[flaky_detector] Could not unquarantine {file_path}: {err}\n")
+        return False
+
+
+def remove_quarantine_tag(test_id: str, target_dir: str = ".") -> bool:
+    """Removes Synapse-injected quarantine markers adjacent to test_id after RECOVERED promotion."""
+    clean_id = test_id.split("#")[-1].strip()
+    if not clean_id:
+        return False
+    removed = False
+    for root, _, files in os.walk(target_dir):
+        if any(p in root for p in ("node_modules", ".git", "__pycache__", "reports")):
+            continue
+        for fname in files:
+            ext = os.path.splitext(fname)[1].lower()
+            if ext not in (".groovy", ".ts", ".js", ".py"):
+                continue
+            if _unquarantine_single_file(os.path.join(root, fname), fname, clean_id, test_id, ext):
+                removed = True
+    return removed
 
 
 def generate_quarantine_replay_artifacts(quarantined_tests: List[Dict[str, Any]]) -> str:

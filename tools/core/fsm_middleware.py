@@ -70,6 +70,12 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
 from fsm_enforcer import FsmEnforcer, STAGES_ORDER
+from state_machine import FsmSessionStatus, build_state_envelope
+
+_EMERGENCY_BREAKER_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
+    "CLOSED": ("OPEN",),
+    "OPEN": ("CLOSED",),
+}
 
 
 # Safe, read-only tools that never require stage prerequisites
@@ -149,7 +155,11 @@ class FsmMiddleware:
         status_val = str(st.get("status", "")).upper()
         completed = st.get("completed_stages", [])
         current_stage = st.get("current_stage")
-        return status_val in {"IN_PROGRESS", "ACTIVE", "COMPLETED"} or bool(completed) or (current_stage is not None)
+        return (
+            status_val in {FsmSessionStatus.IN_PROGRESS.value, FsmSessionStatus.COMPLETED.value}
+            or bool(completed)
+            or (current_stage is not None)
+        )
 
     def evaluate_guard_verdict(
         self,
@@ -192,12 +202,22 @@ class FsmMiddleware:
         return False, None
 
     def trip_circuit_breaker(self, reason: str = "Live Explorer CDP hung") -> Dict[str, Any]:
-        """Trips the emergency circuit breaker, recording audit reason and timestamp."""
+        """Trips the emergency circuit breaker, recording audit reason, state, and envelope."""
         self.enforcer._load_state()
+        envelope = build_state_envelope(
+            machine="fsm_emergency_circuit_breaker",
+            current_state="OPEN",
+            transitions=_EMERGENCY_BREAKER_TRANSITIONS,
+            terminal_states=(),
+            blocked_reason=reason,
+            recommended_action="Resolve live explorer outage then call reset_circuit_breaker().",
+        ).to_dict()
         self.enforcer.state["circuit_breaker"] = {
             "tripped": True,
+            "state": "OPEN",
             "reason": reason,
-            "timestamp": datetime.now(timezone.utc).isoformat()
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "state_envelope": envelope,
         }
         self.enforcer._save_state()
         return self.enforcer.state["circuit_breaker"]
@@ -205,10 +225,20 @@ class FsmMiddleware:
     def reset_circuit_breaker(self) -> Dict[str, Any]:
         """Resets the circuit breaker back to normal FSM enforcement mode."""
         self.enforcer._load_state()
+        envelope = build_state_envelope(
+            machine="fsm_emergency_circuit_breaker",
+            current_state="CLOSED",
+            transitions=_EMERGENCY_BREAKER_TRANSITIONS,
+            terminal_states=(),
+            blocked_reason=None,
+            recommended_action="Normal FSM precondition enforcement active.",
+        ).to_dict()
         self.enforcer.state["circuit_breaker"] = {
             "tripped": False,
+            "state": "CLOSED",
             "reason": None,
-            "timestamp": datetime.now(timezone.utc).isoformat()
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "state_envelope": envelope,
         }
         self.enforcer._save_state()
         return self.enforcer.state["circuit_breaker"]

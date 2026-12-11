@@ -46,6 +46,11 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional, Tuple
 
+try:
+    from tools.core.state_machine import JobStatus, build_job_envelope
+except ImportError:
+    from core.state_machine import JobStatus, build_job_envelope
+
 # Enforce UTF-8 stdout encoding
 if hasattr(sys.stdout, 'reconfigure'):
     try:
@@ -717,10 +722,17 @@ class ActorQaBroker:
             sys.stderr.write(f"Notice: Could not parse manifest ({e}).\n")
             if allow_mock:
                 return [], None
+            err_msg = f"Failed to parse manifest: {e}"
             return [], {
                 "status": "FAIL",
-                "error": f"Failed to parse manifest: {e}",
+                "error": err_msg,
                 "manifest": suite_manifest_path,
+                "state_envelope": build_job_envelope(
+                    JobStatus.FAILED.value,
+                    machine="actor_broker_run",
+                    blocked_reason=err_msg,
+                    recommended_action="Fix the shard manifest JSON syntax and retry dispatch_shards().",
+                ),
             }
 
     def dispatch_shards(self, suite_manifest_path: str, shard_count: int = 4,
@@ -744,13 +756,20 @@ class ActorQaBroker:
 
         if not test_items:
             if not allow_mock:
+                err_msg = f"Suite manifest not found or empty: {suite_manifest_path}"
                 return {
                     "status": "FAIL",
-                    "error": f"Suite manifest not found or empty: {suite_manifest_path}",
+                    "error": err_msg,
                     "manifest": suite_manifest_path,
                     "total_tests": 0,
                     "shard_count": shard_count,
-                    "shards": {}
+                    "shards": {},
+                    "state_envelope": build_job_envelope(
+                        JobStatus.FAILED.value,
+                        machine="actor_broker_run",
+                        blocked_reason=err_msg,
+                        recommended_action="Provide a valid non-empty suite manifest or pass allow_mock=True.",
+                    ),
                 }
             test_items = [f"tests/suite_part_{i}.spec.ts" for i in range(1, 13)]
 
@@ -784,7 +803,12 @@ class ActorQaBroker:
             "total_tests": len(test_items),
             "shard_count": shard_count,
             "shards": {w: len(items) for w, items in shards.items()},
-            "dispatched_to_role": worker_role
+            "dispatched_to_role": worker_role,
+            "state_envelope": build_job_envelope(
+                JobStatus.QUEUED.value,
+                machine="actor_broker_run",
+                recommended_action="Poll get_run_status(run_id) until workers commit signed results.",
+            ),
         }
 
     def _run_assignments(self, run_id: str) -> Dict[str, Dict[str, Any]]:
@@ -824,7 +848,18 @@ class ActorQaBroker:
         """Verifies current signed result evidence independently of queue health."""
         assignments = self._run_assignments(run_id)
         if not assignments:
-            return {"run_id": run_id, "status": "UNKNOWN_RUN", "worker_completion_verified": False, "shards": {}}
+            return {
+                "run_id": run_id,
+                "status": "UNKNOWN_RUN",
+                "worker_completion_verified": False,
+                "shards": {},
+                "state_envelope": build_job_envelope(
+                    "UNKNOWN_RUN",
+                    machine="actor_broker_run",
+                    blocked_reason=f"Run '{run_id}' has no shard assignments.",
+                    recommended_action="Dispatch shards via dispatch_shards() before querying run status.",
+                ),
+            }
         results = self.fetch_messages(f"teamwork:{run_id}", "TEAMWORK_RESULT", mark_read=False)
         verified = {}
         for message in results:
@@ -849,16 +884,49 @@ class ActorQaBroker:
             code, stamp = verified.get(actor, (None, assignment["timestamp"]))
             if code is None:
                 age = (now - datetime.fromisoformat(stamp)).total_seconds()
-                status = "TIMED_OUT" if age > timeout_sec else ("RUNNING" if actor in verified else "QUEUED")
+                status = (
+                    JobStatus.TIMED_OUT.value
+                    if age > timeout_sec
+                    else (JobStatus.RUNNING.value if actor in verified else JobStatus.QUEUED.value)
+                )
             else:
-                status = "COMPLETED" if code == 0 else "FAILED"
+                status = JobStatus.COMPLETED.value if code == 0 else JobStatus.FAILED.value
             shards[actor] = {"status": status, "returncode": code}
         states = {shard["status"] for shard in shards.values()}
-        completed = states == {"COMPLETED"}
-        for state in ("FAILED", "TIMED_OUT", "RUNNING", "QUEUED", "COMPLETED"):
-            if state in states:
+        completed = states == {JobStatus.COMPLETED.value}
+        state = JobStatus.QUEUED.value
+        for candidate in (
+            JobStatus.FAILED.value,
+            JobStatus.TIMED_OUT.value,
+            JobStatus.RUNNING.value,
+            JobStatus.QUEUED.value,
+            JobStatus.COMPLETED.value,
+        ):
+            if candidate in states:
+                state = candidate
                 break
-        return {"run_id": run_id, "status": state, "worker_completion_verified": completed, "shards": shards}
+        blocked_map = {
+            JobStatus.FAILED.value: "One or more worker shards failed.",
+            JobStatus.TIMED_OUT.value: "One or more worker shards timed out.",
+        }
+        rec_map = {
+            JobStatus.FAILED.value: "Inspect failing shard logs and re-dispatch.",
+            JobStatus.TIMED_OUT.value: "Re-dispatch timed-out shards or increase timeout_sec.",
+            JobStatus.RUNNING.value: "Wait for running shards to commit signed results.",
+            JobStatus.QUEUED.value: "Wait for workers to claim assigned shards.",
+        }
+        return {
+            "run_id": run_id,
+            "status": state,
+            "worker_completion_verified": completed,
+            "shards": shards,
+            "state_envelope": build_job_envelope(
+                state,
+                machine="actor_broker_run",
+                blocked_reason=blocked_map.get(state),
+                recommended_action=rec_map.get(state),
+            ),
+        }
 
     def check_health(self, timeout_sec: float = 300.0) -> Dict[str, Any]:
         """Scans mailboxes for unread backlogs, starvation, and circular deadlock indicators.

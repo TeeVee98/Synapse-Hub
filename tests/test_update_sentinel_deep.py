@@ -494,3 +494,96 @@ def test_git_update_refuses_diverged_branch(tmp_path):
         result = us._fast_forward_clean(tmp_path, {"git_relation": "diverged", "git_target": "f" * 40})
         assert result[0] is False
         git.assert_not_called()
+
+
+def test_m7_positive_canonical_computed_state_in_cache_and_release_status(tmp_path, monkeypatch):
+    """M7 Positive: write_update_cache emits canonical computed_state, computed_for_local_version, and state_envelope."""
+    monkeypatch.setattr(us, "CACHE_FILE", str(tmp_path / "m7_cache.json"))
+    monkeypatch.setattr(us, "get_local_version", lambda: "5.3.0")
+
+    assert us.UpdateReleaseState.AVAILABLE == "available"
+    assert us.UpdateReleaseState.CURRENT == "current"
+    assert us.UpdateReleaseState.OFFLINE == "offline"
+    assert us.UpdateReleaseState.UNKNOWN == "unknown"
+
+    us.write_update_cache({
+        "latest_remote_version": "6.0.0",
+        "last_check_timestamp": time.time(),
+        "observation_ok": True,
+    })
+    persisted = us.read_update_cache()
+    assert persisted["computed_state"] == "available"
+    assert persisted["computed_for_local_version"] == "5.3.0"
+    assert persisted["state_envelope"]["machine"] == "update_release"
+    assert persisted["state_envelope"]["current_state"] == "available"
+    assert "agent-qa update" in (persisted["state_envelope"]["recommended_action"] or "")
+    assert "v6.0.0" in (persisted["state_envelope"]["recommended_action"] or "")
+
+    with patch.dict(os.environ, {}, clear=True):
+        st = us.read_status(us.HUB_ROOT)
+    assert st.state == "available"
+    st_dict = st.to_dict()
+    assert st_dict["state"] == "available"
+    assert st_dict["local_version"] == "5.3.0"
+    assert st_dict["observed_version"] == "6.0.0"
+    assert st_dict["state_envelope"]["current_state"] == "available"
+
+    us.write_update_cache({
+        "latest_remote_version": "5.3.0",
+        "last_check_timestamp": time.time(),
+        "observation_ok": True,
+    })
+    persisted_cur = us.read_update_cache()
+    assert persisted_cur["computed_state"] == "current"
+    assert persisted_cur["state_envelope"]["recommended_action"] is None
+
+
+def test_m7_negative_offline_override_and_corrupt_or_failed_observation(tmp_path, monkeypatch):
+    """M7 Negative: Offline env overrides cached 'available' at read time; observation_ok=False resolves 'unknown'."""
+    monkeypatch.setattr(us, "CACHE_FILE", str(tmp_path / "m7_neg.json"))
+    monkeypatch.setattr(us, "get_local_version", lambda: "5.3.0")
+
+    # Even if written while offline, persisted computed_state reflects version comparison, not transient offline
+    with patch.dict(os.environ, {"SYNAPSE_OFFLINE": "1"}, clear=True):
+        us.write_update_cache({
+            "latest_remote_version": "7.0.0",
+            "last_check_timestamp": time.time(),
+            "observation_ok": True,
+        })
+        persisted = us.read_update_cache()
+        assert persisted["computed_state"] == "available"
+        st_off = us.read_status(us.HUB_ROOT)
+        assert st_off.state == "offline"
+        off_dict = st_off.to_dict()
+        assert off_dict["state_envelope"]["current_state"] == "offline"
+        assert "offline" in (off_dict["state_envelope"]["blocked_reason"] or "").lower()
+        assert off_dict["state_envelope"]["recommended_action"] is not None
+
+    assert us.compute_release_state("5.3.0", {"latest_remote_version": "5.3.0", "observation_ok": False}) == "unknown"
+    assert us.compute_release_state("5.3.0", {"latest_remote_version": "not-semver"}) == "unknown"
+    unk_env = us.build_update_state_envelope("unknown", "5.3.0")
+    assert unk_env["current_state"] == "unknown"
+    assert "update --check" in (unk_env["recommended_action"] or "")
+
+
+def test_m7_boundary_git_behind_same_semver_and_prerelease(tmp_path, monkeypatch):
+    """M7 Boundary: Equal semver with git_relation='behind' resolves 'available'; stable > prerelease."""
+    assert us.compute_release_state("5.3.0", {"latest_remote_version": "5.3.0", "git_relation": "behind"}) == "available"
+    env_git = us.build_update_state_envelope("available", "5.3.0", "5.3.0", git_relation="behind")
+    assert "upstream main" in (env_git["recommended_action"] or "")
+
+    assert us.compute_release_state("5.3.0-rc.1", {"latest_remote_version": "5.3.0", "observation_ok": True}) == "available"
+    assert us.compute_release_state("5.3.0", {"latest_remote_version": "5.3.0-rc.1", "observation_ok": True}) == "current"
+
+
+def test_m7_resilience_write_cache_does_not_mutate_caller_dict(tmp_path, monkeypatch):
+    """M7 Resilience: write_update_cache enriches persisted JSON without mutating caller's input dictionary."""
+    monkeypatch.setattr(us, "CACHE_FILE", str(tmp_path / "m7_res.json"))
+    monkeypatch.setattr(us, "get_local_version", lambda: "5.3.0")
+
+    caller_data = {"latest_remote_version": "5.4.0", "last_check_timestamp": time.time()}
+    us.write_update_cache(caller_data)
+    assert "computed_state" not in caller_data
+    on_disk = us.read_update_cache()
+    assert on_disk["computed_state"] == "available"
+    assert on_disk["computed_for_local_version"] == "5.3.0"

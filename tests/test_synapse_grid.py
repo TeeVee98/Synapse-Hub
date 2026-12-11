@@ -262,3 +262,131 @@ def test_journal_boundary_retry_exhaustion_and_empty_recovery(tmp_path):
     rec2 = g_retry2.recover_from_journal()
     assert rec2["timed_out"] == 1
     assert g_retry2.tasks[t_id].status == "TIMED_OUT"
+
+
+def test_m1_positive_job_status_kernel_and_grid_envelope():
+    """M1 Positive: Shared JobStatus enum and SynapseGrid task/run state_envelope."""
+    from tools.core.state_machine import (
+        JOB_STATUS_TRANSITIONS,
+        JobStatus,
+        build_job_envelope,
+    )
+
+    assert JobStatus.PENDING == "PENDING"
+    assert JobStatus.COMPLETED == "COMPLETED"
+    assert JobStatus.QUEUED == "QUEUED"
+    assert JobStatus.RUNNING == "RUNNING"
+    assert JobStatus.FAILED == "FAILED"
+    assert JobStatus.TIMED_OUT == "TIMED_OUT"
+    assert JobStatus.RUNNING in JOB_STATUS_TRANSITIONS[JobStatus.PENDING]
+    assert JobStatus.COMPLETED in JOB_STATUS_TRANSITIONS[JobStatus.RUNNING]
+    assert JOB_STATUS_TRANSITIONS[JobStatus.COMPLETED] == ()
+
+    pending_env = build_job_envelope(JobStatus.PENDING, machine="synapse_grid_task")
+    assert pending_env["machine"] == "synapse_grid_task"
+    assert pending_env["current_state"] == "PENDING"
+    assert pending_env["terminal"] is False
+    assert "RUNNING" in pending_env["allowed_next"]
+
+    grid = SynapseGrid(worker_count=1)
+    [task_id] = grid.enqueue_tests(["tests/test_alpha.py"])
+    pre_env = grid.get_task_state_envelope(task_id)
+    assert pre_env["machine"] == "synapse_grid_task"
+    assert pre_env["current_state"] == "PENDING"
+    assert pre_env["terminal"] is False
+    assert pre_env["recommended_action"] is None
+    assert "RUNNING" in pre_env["allowed_next"]
+
+    grid.tasks[task_id].status = JobStatus.RUNNING.value
+    running_env = grid.get_task_state_envelope(task_id)
+    assert running_env["current_state"] == "RUNNING"
+    assert running_env["recommended_action"] == "Wait for worker completion."
+    grid.tasks[task_id].status = JobStatus.PENDING.value
+
+    summary = grid.execute_all(test_runner_fn=lambda p: (0, "ok"), poll_interval_sec=0.01)
+    assert summary["status"] == "PASS"
+    assert summary["completed"] == 1
+    assert summary["failed"] == 0
+    run_env = summary["state_envelope"]
+    assert run_env["machine"] == "synapse_grid_run"
+    assert run_env["current_state"] == "COMPLETED"
+    assert run_env["terminal"] is True
+    assert run_env["allowed_next"] == []
+    assert run_env["blocked_reason"] is None
+
+    post_env = grid.get_task_state_envelope(task_id)
+    assert post_env["current_state"] == "COMPLETED"
+    assert post_env["terminal"] is True
+    assert post_env["recommended_action"] is None
+
+
+def test_m1_negative_unknown_task_and_failed_envelope():
+    """M1 Negative: Unknown task_id raises KeyError; failed grid run exposes blocked_reason."""
+    import pytest
+
+    grid = SynapseGrid(worker_count=1)
+    with pytest.raises(KeyError, match="Unknown grid task"):
+        grid.get_task_state_envelope("task_does_not_exist")
+
+    [task_id] = grid.enqueue_tests(["tests/test_boom.py"])
+    summary = grid.execute_all(test_runner_fn=lambda p: (1, "boom failure"), poll_interval_sec=0.01)
+    assert summary["status"] == "FAIL"
+    run_env = summary["state_envelope"]
+    assert run_env["current_state"] == "FAILED"
+    assert run_env["terminal"] is True
+    assert "1" in (run_env["blocked_reason"] or "")
+    assert run_env["recommended_action"] is not None
+
+    task_env = grid.get_task_state_envelope(task_id)
+    assert task_env["current_state"] == "FAILED"
+    assert task_env["terminal"] is True
+    assert "boom failure" in (task_env["blocked_reason"] or "")
+
+
+def test_m1_boundary_empty_grid_and_timed_out_task():
+    """M1 Boundary: Empty grid projects IDLE; TIMED_OUT task projects terminal envelope with reason."""
+    grid = SynapseGrid(worker_count=1)
+    summary = grid.execute_all(test_runner_fn=lambda p: (0, "ok"), poll_interval_sec=0.01)
+    assert summary["total_tasks"] == 0
+    assert summary["state_envelope"]["current_state"] == "IDLE"
+    assert summary["state_envelope"]["terminal"] is False
+    assert "enqueue" in (summary["state_envelope"]["recommended_action"] or "").lower()
+
+    [task_id] = grid.enqueue_tests(["tests/test_timeout.py"])
+    grid.tasks[task_id].status = "TIMED_OUT"
+    grid.tasks[task_id].error_message = "Lease expired"
+    t_env = grid.get_task_state_envelope(task_id)
+    assert t_env["current_state"] == "TIMED_OUT"
+    assert t_env["terminal"] is True
+    assert t_env["blocked_reason"] == "Lease expired"
+
+    timeout_run_env = grid._build_run_envelope(failed_count=1, timed_out_count=1)
+    assert timeout_run_env["current_state"] == "TIMED_OUT"
+    assert timeout_run_env["terminal"] is True
+    mixed_run_env = grid._build_run_envelope(failed_count=2, timed_out_count=1)
+    assert mixed_run_env["current_state"] == "FAILED"
+
+
+def test_m1_cli_and_resilience_job_status_catalog(capsys):
+    """M1 CLI & Resilience: state_machine CLI exposes extended JobStatus and custom overrides."""
+    import json
+    from tools.core import state_machine
+
+    rc = state_machine.main(["--json"])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert "PENDING" in payload["enums"]["JobStatus"]
+    assert "COMPLETED" in payload["enums"]["JobStatus"]
+
+    custom = state_machine.build_job_envelope(
+        "UNKNOWN_LEGACY",
+        machine="custom_job",
+        blocked_reason="corrupt state",
+        recommended_action="inspect job",
+    )
+    assert custom["machine"] == "custom_job"
+    assert custom["current_state"] == "UNKNOWN_LEGACY"
+    assert custom["allowed_next"] == []
+    assert custom["terminal"] is False
+    assert custom["blocked_reason"] == "corrupt state"
+    assert custom["recommended_action"] == "inspect job"

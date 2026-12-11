@@ -233,3 +233,72 @@ def test_task_graph_mutation_hardening_guards(tmp_path: Path) -> None:
     assert main(["--db", str(db_path), "snapshot", "--out", str(tmp_path / "snap.jsonl"), "--json"]) == 0
     assert main(["--db", str(db_path), "edge", "--from", "N2", "--to", "N1", "--type", "blocks", "--json"]) == 1
     assert main(["--db", str(db_path)]) == 1
+
+
+def test_task_graph_state_machine_guards_four_scenarios(tmp_path: Path) -> None:
+    """4-Scenario Battery for M3: TransitionGuardError, blocked/terminal claim guards, reopen, and state_envelope."""
+    from tools.core.state_machine import TransitionGuardError
+    from tools.core.task_graph_memory import TaskGraphMemory
+
+    db_path = tmp_path / ".synapse" / "tg_fsm.db"
+    mem = TaskGraphMemory(db_path=db_path)
+    try:
+        # Positive: state_envelope projection & valid transitions
+        t1 = mem.add_task("G-1", "Upstream blocker")
+        t2 = mem.add_task("G-2", "Downstream work")
+        mem.add_edge("G-1", "G-2", "blocks")
+
+        t1_dict = t1.to_dict()
+        assert t1_dict["state_envelope"]["machine"] == "task_graph"
+        assert t1_dict["state_envelope"]["current_state"] == "open"
+        assert t1_dict["state_envelope"]["terminal"] is False
+        assert t1_dict["state_envelope"]["blocked_reason"] is None
+        assert t1_dict["state_envelope"]["state_version"] == 1
+        assert "in_progress" in t1_dict["state_envelope"]["allowed_next"]
+
+        t2_loaded = mem.get_task("G-2")
+        assert t2_loaded is not None
+        t2_dict = t2_loaded.to_dict()
+        assert t2_dict["state_envelope"]["blocked_reason"] is not None
+        assert "G-1" in t2_dict["state_envelope"]["blocked_reason"]
+
+        # Negative: claiming a blocked task raises TransitionGuardError without bumping row_version
+        with pytest.raises(TransitionGuardError) as blk_exc:
+            mem.claim_task("G-2", owner="agent-x", ttl_sec=30.0)
+        assert isinstance(blk_exc.value, ValueError)
+        assert "G-1" in str(blk_exc.value)
+        assert mem.get_task("G-2").row_version == 1
+
+        # Complete G-1 -> terminal state_envelope & guard against illegal transitions
+        done_t1 = mem.update_status("G-1", "done")
+        assert done_t1.to_dict()["state_envelope"]["terminal"] is True
+        assert done_t1.to_dict()["state_envelope"]["allowed_next"] == []
+        assert done_t1.to_dict()["state_envelope"]["state_version"] == 2
+
+        with pytest.raises(TransitionGuardError) as term_upd:
+            mem.update_status("G-1", "in_progress")
+        assert term_upd.value.from_state == "done"
+        assert term_upd.value.to_state == "in_progress"
+        assert term_upd.value.allowed_next == ()
+        assert mem.get_task("G-1").status == "done"
+
+        with pytest.raises(TransitionGuardError) as term_claim:
+            mem.claim_task("G-1", owner="agent-x", ttl_sec=30.0)
+        assert term_claim.value.from_state == "done"
+        assert term_claim.value.to_state == "in_progress"
+
+        # Boundary: reopen=True only allows transitioning terminal -> open, not directly -> in_progress
+        with pytest.raises(TransitionGuardError):
+            mem.update_status("G-1", "in_progress", reopen=True)
+        reopened = mem.update_status("G-1", "open", reopen=True)
+        assert reopened.status == "open"
+        assert reopened.row_version == 3
+
+        # Resilience: re-closing G-1 unblocks G-2 so claim succeeds
+        mem.update_status("G-1", "done")
+        claimed_t2 = mem.claim_task("G-2", owner="agent-y", ttl_sec=30.0)
+        assert claimed_t2.status == "in_progress"
+        assert claimed_t2.lease_owner == "agent-y"
+        assert claimed_t2.to_dict()["state_envelope"]["current_state"] == "in_progress"
+    finally:
+        mem.close()

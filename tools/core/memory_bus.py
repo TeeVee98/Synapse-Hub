@@ -41,14 +41,58 @@ import sqlite3
 import hashlib
 import threading
 from datetime import datetime, timezone
+from enum import Enum
 from contextlib import contextmanager
 from typing import Dict, Any, List, Optional, Tuple, Generator
+
+try:
+    from tools.core.state_machine import build_state_envelope
+except ImportError:
+    from core.state_machine import build_state_envelope
 
 GENESIS_HASH = "0" * 64
 
 
+class MailboxMessageStatus(str, Enum):
+    """Canonical lifecycle statuses for UnifiedMemoryBus actor_mailbox messages."""
+
+    PENDING = "PENDING"
+    IN_FLIGHT = "IN_FLIGHT"
+    PROCESSED = "PROCESSED"
+    ABORTED = "ABORTED"
+    DEAD_LETTER = "DEAD_LETTER"
+
+
+MAILBOX_TRANSITIONS: Dict[MailboxMessageStatus, Tuple[MailboxMessageStatus, ...]] = {
+    MailboxMessageStatus.PENDING: (
+        MailboxMessageStatus.IN_FLIGHT,
+        MailboxMessageStatus.PROCESSED,
+        MailboxMessageStatus.ABORTED,
+    ),
+    MailboxMessageStatus.IN_FLIGHT: (
+        MailboxMessageStatus.PROCESSED,
+        MailboxMessageStatus.PENDING,
+        MailboxMessageStatus.DEAD_LETTER,
+        MailboxMessageStatus.ABORTED,
+    ),
+    MailboxMessageStatus.PROCESSED: (),
+    MailboxMessageStatus.ABORTED: (),
+    MailboxMessageStatus.DEAD_LETTER: (),
+}
+
+MAILBOX_TERMINAL_STATES: Tuple[MailboxMessageStatus, ...] = (
+    MailboxMessageStatus.PROCESSED,
+    MailboxMessageStatus.ABORTED,
+    MailboxMessageStatus.DEAD_LETTER,
+)
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _now_epoch() -> float:
+    return datetime.now(timezone.utc).timestamp()
 
 
 def _json_dumps(data: Any) -> str:
@@ -129,17 +173,26 @@ class UnifiedMemoryBus:
                     payload TEXT NOT NULL,
                     status TEXT NOT NULL DEFAULT 'PENDING',
                     created_at TEXT NOT NULL,
-                    read_at TEXT
+                    read_at TEXT,
+                    lease_expires_at REAL,
+                    delivery_attempts INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT
                 );
             """)
+            for col_sql in (
+                "ALTER TABLE actor_mailbox ADD COLUMN session_id TEXT;",
+                "ALTER TABLE actor_mailbox ADD COLUMN lease_expires_at REAL;",
+                "ALTER TABLE actor_mailbox ADD COLUMN delivery_attempts INTEGER NOT NULL DEFAULT 0;",
+                "ALTER TABLE actor_mailbox ADD COLUMN last_error TEXT;",
+            ):
+                try:
+                    cur.execute(col_sql)
+                except sqlite3.OperationalError as _err:
+                    import logging
+                    logging.getLogger("memory_bus").debug("Mailbox column migration skipped: %s", _err)
             cur.execute("CREATE INDEX IF NOT EXISTS idx_mailbox_recipient ON actor_mailbox(recipient, status);")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_mailbox_stage ON actor_mailbox(stage);")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_mailbox_session ON actor_mailbox(session_id);")
-            try:
-                cur.execute("ALTER TABLE actor_mailbox ADD COLUMN session_id TEXT;")
-            except sqlite3.OperationalError as _err:
-                import logging
-                logging.getLogger("memory_bus").debug("session_id column already exists: %s", _err)
 
             # 3. Skill Vault Partition
             cur.execute("""
@@ -200,6 +253,12 @@ class UnifiedMemoryBus:
     # Transaction Management & Abort Rollback
     # ---------------------------------------------------------------------------
 
+    @property
+    def savepoint_depth(self) -> int:
+        """Returns current active nested savepoint depth."""
+        with self._lock:
+            return self._savepoint_depth
+
     def begin(self):
         """Begins an explicit database transaction."""
         with self._lock:
@@ -213,6 +272,7 @@ class UnifiedMemoryBus:
             if self._in_transaction:
                 self._conn.execute("COMMIT;")
                 self._in_transaction = False
+                self._savepoint_depth = 0
 
     def rollback(self):
         """Rolls back active database transaction."""
@@ -220,6 +280,7 @@ class UnifiedMemoryBus:
             if self._in_transaction:
                 self._conn.execute("ROLLBACK;")
                 self._in_transaction = False
+                self._savepoint_depth = 0
 
     @contextmanager
     def transaction(self) -> Generator["UnifiedMemoryBus", None, None]:
@@ -240,12 +301,15 @@ class UnifiedMemoryBus:
                 # Nested transaction implemented via savepoint
                 sp_name = f"sp_{uuid.uuid4().hex[:8]}"
                 self._conn.execute(f"SAVEPOINT {sp_name};")
+                self._savepoint_depth += 1
                 try:
                     yield self
                     self._conn.execute(f"RELEASE SAVEPOINT {sp_name};")
                 except Exception:
                     self._conn.execute(f"ROLLBACK TO SAVEPOINT {sp_name};")
                     raise
+                finally:
+                    self._savepoint_depth = max(0, self._savepoint_depth - 1)
 
     @contextmanager
     def savepoint(self, name: Optional[str] = None) -> Generator[str, None, None]:
@@ -253,12 +317,15 @@ class UnifiedMemoryBus:
         with self._lock:
             sp_name = name or f"sp_{uuid.uuid4().hex[:8]}"
             self._conn.execute(f"SAVEPOINT {sp_name};")
+            self._savepoint_depth += 1
             try:
                 yield sp_name
                 self._conn.execute(f"RELEASE SAVEPOINT {sp_name};")
             except Exception:
                 self._conn.execute(f"ROLLBACK TO SAVEPOINT {sp_name};")
                 raise
+            finally:
+                self._savepoint_depth = max(0, self._savepoint_depth - 1)
 
     def abort_test(self, session_id: Optional[str] = None, reason: str = "Test aborted"):
         """
@@ -394,17 +461,53 @@ class UnifiedMemoryBus:
             cur.close()
             return msg_id
 
+    def _apply_mailbox_read_state(
+        self,
+        cur: sqlite3.Cursor,
+        msg_ids: List[str],
+        messages: List[Dict[str, Any]],
+        ack_mode: str,
+        lease_seconds: float,
+    ) -> None:
+        now = _now_iso()
+        placeholders = ",".join("?" for _ in msg_ids)
+        if ack_mode != "two_phase":
+            cur.execute(
+                f"UPDATE actor_mailbox SET status = 'PROCESSED', read_at = ? "
+                f"WHERE message_id IN ({placeholders});",
+                [now] + msg_ids,
+            )
+            return
+
+        lease_exp = _now_epoch() + float(lease_seconds)
+        cur.execute(
+            f"UPDATE actor_mailbox SET status = ?, read_at = ?, lease_expires_at = ?, "
+            f"delivery_attempts = COALESCE(delivery_attempts, 0) + 1 "
+            f"WHERE message_id IN ({placeholders});",
+            [MailboxMessageStatus.IN_FLIGHT.value, now, lease_exp] + msg_ids,
+        )
+        for msg in messages:
+            msg["status"] = MailboxMessageStatus.IN_FLIGHT.value
+            msg["read_at"] = now
+            msg["lease_expires_at"] = lease_exp
+            msg["delivery_attempts"] = int(msg["delivery_attempts"] or 0) + 1
+
     def receive_messages(
         self,
         recipient: str,
         stage: Optional[str] = None,
         status: str = "PENDING",
         mark_read: bool = True,
-        session_id: Optional[str] = None
+        session_id: Optional[str] = None,
+        ack_mode: str = "auto",
+        lease_seconds: float = 30.0,
     ) -> List[Dict[str, Any]]:
-        """Retrieves and atomically marks messages as PROCESSED for recipient across processes."""
+        """Retrieves and atomically claims messages (auto -> PROCESSED, two_phase -> IN_FLIGHT)."""
+        if ack_mode not in ("auto", "two_phase"):
+            raise ValueError(f"Unsupported ack_mode: {ack_mode!r}. Expected 'auto' or 'two_phase'.")
+        if ack_mode == "two_phase" and mark_read and lease_seconds <= 0.0:
+            raise ValueError("lease_seconds must be > 0 for two_phase ack_mode.")
         with self._lock:
-            # Multi-process atomic claim: acquire transaction if marking read and not in caller transaction
             import contextlib
             cm = self.transaction() if (mark_read and not self._in_transaction) else contextlib.nullcontext()
             with cm:
@@ -425,28 +528,168 @@ class UnifiedMemoryBus:
                 messages = []
                 msg_ids = []
                 for r in rows:
+                    row_keys = r.keys()
                     msg_ids.append(r["message_id"])
                     messages.append({
                         "message_id": r["message_id"],
-                        "session_id": r["session_id"] if "session_id" in r.keys() else None,
+                        "session_id": r["session_id"] if "session_id" in row_keys else None,
                         "sender": r["sender"],
                         "recipient": r["recipient"],
                         "stage": r["stage"],
                         "payload": _json_loads(r["payload"]),
                         "status": r["status"],
                         "created_at": r["created_at"],
-                        "read_at": r["read_at"]
+                        "read_at": r["read_at"],
+                        "lease_expires_at": r["lease_expires_at"] if "lease_expires_at" in row_keys else None,
+                        "delivery_attempts": r["delivery_attempts"] if "delivery_attempts" in row_keys else 0,
+                        "last_error": r["last_error"] if "last_error" in row_keys else None,
                     })
 
                 if mark_read and msg_ids:
-                    now = _now_iso()
-                    placeholders = ",".join("?" for _ in msg_ids)
-                    cur.execute(
-                        f"UPDATE actor_mailbox SET status = 'PROCESSED', read_at = ? WHERE message_id IN ({placeholders});",
-                        [now] + msg_ids
-                    )
+                    self._apply_mailbox_read_state(cur, msg_ids, messages, ack_mode, lease_seconds)
                 cur.close()
                 return messages
+
+    def ack_message(self, message_id: str) -> bool:
+        """Acknowledges an IN_FLIGHT message, transitioning it to PROCESSED."""
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute(
+                "UPDATE actor_mailbox SET status = ?, read_at = ?, lease_expires_at = NULL "
+                "WHERE message_id = ? AND status = ?;",
+                (
+                    MailboxMessageStatus.PROCESSED.value,
+                    _now_iso(),
+                    message_id,
+                    MailboxMessageStatus.IN_FLIGHT.value,
+                ),
+            )
+            updated = cur.rowcount > 0
+            cur.close()
+            return updated
+
+    def nack_message(
+        self,
+        message_id: str,
+        error: Optional[str] = None,
+        max_attempts: int = 3,
+    ) -> Dict[str, Any]:
+        """Negatively acknowledges an IN_FLIGHT message, requeuing to PENDING or moving to DEAD_LETTER."""
+        with self._lock:
+            cur = self._conn.cursor()
+            cur.execute(
+                "SELECT status, delivery_attempts FROM actor_mailbox WHERE message_id = ?;",
+                (message_id,),
+            )
+            row = cur.fetchone()
+            if row is None or row["status"] != MailboxMessageStatus.IN_FLIGHT.value:
+                cur.close()
+                return {
+                    "updated": False,
+                    "status": row["status"] if row else None,
+                    "dead_lettered": False,
+                    "delivery_attempts": int(row["delivery_attempts"]) if row else 0,
+                }
+            attempts = int(row["delivery_attempts"] or 0)
+            dead_lettered = attempts >= max_attempts
+            next_status = (
+                MailboxMessageStatus.DEAD_LETTER.value
+                if dead_lettered
+                else MailboxMessageStatus.PENDING.value
+            )
+            cur.execute(
+                "UPDATE actor_mailbox SET status = ?, lease_expires_at = NULL, last_error = ? "
+                "WHERE message_id = ? AND status = ?;",
+                (next_status, error, message_id, MailboxMessageStatus.IN_FLIGHT.value),
+            )
+            cur.close()
+            return {
+                "updated": True,
+                "status": next_status,
+                "dead_lettered": dead_lettered,
+                "delivery_attempts": attempts,
+            }
+
+    def reclaim_expired_leases(
+        self,
+        max_attempts: int = 3,
+        now_epoch: Optional[float] = None,
+    ) -> Dict[str, int]:
+        """Reclaims expired IN_FLIGHT leases back to PENDING or DEAD_LETTER when attempts are exhausted."""
+        cutoff = _now_epoch() if now_epoch is None else float(now_epoch)
+        requeued = 0
+        dead_lettered = 0
+        with self._lock:
+            import contextlib
+            cm = self.transaction() if not self._in_transaction else contextlib.nullcontext()
+            with cm:
+                cur = self._conn.cursor()
+                cur.execute(
+                    "SELECT message_id, delivery_attempts FROM actor_mailbox "
+                    "WHERE status = ? AND lease_expires_at IS NOT NULL AND lease_expires_at <= ?;",
+                    (MailboxMessageStatus.IN_FLIGHT.value, cutoff),
+                )
+                expired = cur.fetchall()
+                for row in expired:
+                    attempts = int(row["delivery_attempts"] or 0)
+                    if attempts >= max_attempts:
+                        target = MailboxMessageStatus.DEAD_LETTER.value
+                        dead_lettered += 1
+                    else:
+                        target = MailboxMessageStatus.PENDING.value
+                        requeued += 1
+                    cur.execute(
+                        "UPDATE actor_mailbox SET status = ?, lease_expires_at = NULL "
+                        "WHERE message_id = ?;",
+                        (target, row["message_id"]),
+                    )
+                cur.close()
+        return {"requeued": requeued, "dead_lettered": dead_lettered}
+
+    def get_mailbox_state_envelope(self, recipient: Optional[str] = None) -> Dict[str, Any]:
+        """Projects actor_mailbox queue counts into a standardized StateEnvelopeDTO dictionary."""
+        counts: Dict[str, int] = {s.value: 0 for s in MailboxMessageStatus}
+        with self._lock:
+            cur = self._conn.cursor()
+            if recipient:
+                cur.execute(
+                    "SELECT status, COUNT(*) AS cnt FROM actor_mailbox WHERE recipient = ? GROUP BY status;",
+                    (recipient,),
+                )
+            else:
+                cur.execute("SELECT status, COUNT(*) AS cnt FROM actor_mailbox GROUP BY status;")
+            for row in cur.fetchall():
+                counts[str(row["status"])] = int(row["cnt"])
+            cur.close()
+
+        if counts[MailboxMessageStatus.DEAD_LETTER.value] > 0:
+            state = MailboxMessageStatus.DEAD_LETTER.value
+            blocked: Optional[str] = (
+                f"{counts[MailboxMessageStatus.DEAD_LETTER.value]} dead-letter message(s) require triage."
+            )
+            rec: Optional[str] = "Inspect DEAD_LETTER rows in actor_mailbox and resolve failing consumers."
+        elif counts[MailboxMessageStatus.IN_FLIGHT.value] > 0:
+            state = MailboxMessageStatus.IN_FLIGHT.value
+            blocked = None
+            rec = "Await ack_message() or run reclaim_expired_leases() if workers stalled."
+        elif counts[MailboxMessageStatus.PENDING.value] > 0:
+            state = MailboxMessageStatus.PENDING.value
+            blocked = None
+            rec = "Consume pending messages via receive_messages(ack_mode='two_phase')."
+        else:
+            state = MailboxMessageStatus.PROCESSED.value
+            blocked = None
+            rec = None
+
+        env = build_state_envelope(
+            machine="actor_mailbox",
+            current_state=state,
+            transitions=MAILBOX_TRANSITIONS,
+            terminal_states=MAILBOX_TERMINAL_STATES,
+            blocked_reason=blocked,
+            recommended_action=rec,
+        ).to_dict()
+        return {"counts": counts, "state_envelope": env}
 
     def peek_messages(
         self,

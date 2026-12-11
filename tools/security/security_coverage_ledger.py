@@ -36,13 +36,20 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 
 
 import argparse
+import copy
 import json
 import re
 import sys
 import urllib.parse
 from dataclasses import asdict, dataclass, field
+from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
+
+try:
+    from tools.core.state_machine import TransitionGuardError, build_state_envelope
+except ImportError:
+    from core.state_machine import TransitionGuardError, build_state_envelope
 
 # Enforce UTF-8 output encoding
 if hasattr(sys.stdout, "reconfigure"):
@@ -52,16 +59,68 @@ if hasattr(sys.stdout, "reconfigure"):
     except Exception:
         pass
 
-VALID_STATUSES = {
-    "planned",
-    "in_progress",
-    "covered",
-    "candidate",
-    "blocked",
-    "deferred",
-    "out_of_scope",
-    "not_applicable",
+class CoverageUnitStatus(str, Enum):
+    """Canonical lifecycle statuses for Cloudflare-pattern security coverage units."""
+
+    PLANNED = "planned"
+    IN_PROGRESS = "in_progress"
+    COVERED = "covered"
+    CANDIDATE = "candidate"
+    BLOCKED = "blocked"
+    DEFERRED = "deferred"
+    OUT_OF_SCOPE = "out_of_scope"
+    NOT_APPLICABLE = "not_applicable"
+
+
+COVERAGE_UNIT_TRANSITIONS: Dict[CoverageUnitStatus, Tuple[CoverageUnitStatus, ...]] = {
+    CoverageUnitStatus.PLANNED: (
+        CoverageUnitStatus.IN_PROGRESS,
+        CoverageUnitStatus.DEFERRED,
+        CoverageUnitStatus.OUT_OF_SCOPE,
+        CoverageUnitStatus.NOT_APPLICABLE,
+    ),
+    CoverageUnitStatus.IN_PROGRESS: (
+        CoverageUnitStatus.COVERED,
+        CoverageUnitStatus.CANDIDATE,
+        CoverageUnitStatus.BLOCKED,
+        CoverageUnitStatus.DEFERRED,
+        CoverageUnitStatus.PLANNED,
+    ),
+    CoverageUnitStatus.BLOCKED: (
+        CoverageUnitStatus.IN_PROGRESS,
+        CoverageUnitStatus.DEFERRED,
+        CoverageUnitStatus.OUT_OF_SCOPE,
+        CoverageUnitStatus.NOT_APPLICABLE,
+    ),
+    CoverageUnitStatus.DEFERRED: (
+        CoverageUnitStatus.PLANNED,
+        CoverageUnitStatus.IN_PROGRESS,
+        CoverageUnitStatus.OUT_OF_SCOPE,
+        CoverageUnitStatus.NOT_APPLICABLE,
+    ),
+    CoverageUnitStatus.CANDIDATE: (
+        CoverageUnitStatus.COVERED,
+        CoverageUnitStatus.BLOCKED,
+    ),
+    CoverageUnitStatus.COVERED: (),
+    CoverageUnitStatus.OUT_OF_SCOPE: (),
+    CoverageUnitStatus.NOT_APPLICABLE: (),
 }
+
+COVERAGE_TERMINAL_STATES: Tuple[CoverageUnitStatus, ...] = (
+    CoverageUnitStatus.COVERED,
+    CoverageUnitStatus.OUT_OF_SCOPE,
+    CoverageUnitStatus.NOT_APPLICABLE,
+)
+
+LEDGER_OVERALL_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
+    "EMPTY": ("IN_PROGRESS", "COMPLETE"),
+    "IN_PROGRESS": ("IN_PROGRESS", "BLOCKED", "COMPLETE"),
+    "BLOCKED": ("IN_PROGRESS", "COMPLETE"),
+    "COMPLETE": ("IN_PROGRESS",),
+}
+
+VALID_STATUSES = {s.value for s in CoverageUnitStatus}
 
 WINDOWS_RESERVED_NAMES = {
     "con",
@@ -218,6 +277,72 @@ class CoverageLedgerManager:
 
         self.ledger_path.write_text(content, encoding="utf-8")
 
+    def _allowed_next_for_status(self, current_status: str) -> Tuple[str, ...]:
+        for key, targets in COVERAGE_UNIT_TRANSITIONS.items():
+            if key.value == current_status:
+                return tuple(t.value for t in targets)
+        return ()
+
+    def _update_existing_unit(
+        self,
+        existing: CoverageUnit,
+        *,
+        wave: int,
+        agent_id: Optional[str],
+        status: str,
+        reviewed_paths: Optional[List[str]],
+        local_checks: Optional[List[str]],
+        result_fingerprints: Optional[List[str]],
+        unresolved: Optional[List[str]],
+        notes: Optional[str],
+        strict: bool,
+    ) -> CoverageUnit:
+        old_status = existing.status
+        target_status = status if (strict or status != "planned") else old_status
+        allowed_next = self._allowed_next_for_status(old_status)
+        if strict and target_status != old_status and target_status not in allowed_next:
+            raise TransitionGuardError(
+                machine="security_coverage_unit",
+                from_state=old_status,
+                to_state=target_status,
+                allowed_next=allowed_next,
+            )
+
+        snapshot = copy.deepcopy(existing.__dict__)
+        if wave != 1:
+            existing.wave = wave
+        if agent_id is not None:
+            existing.agent_id = agent_id
+        if target_status != old_status:
+            existing.prior_status = old_status
+            existing.attempts += 1
+            existing.status = target_status
+        if reviewed_paths is not None and len(reviewed_paths) > 0:
+            existing.reviewed_paths = reviewed_paths
+        if local_checks is not None and len(local_checks) > 0:
+            existing.local_checks = local_checks
+        if result_fingerprints is not None and len(result_fingerprints) > 0:
+            existing.result_fingerprints = result_fingerprints
+        if unresolved is not None and len(unresolved) > 0:
+            existing.unresolved = unresolved
+        if notes is not None:
+            existing.notes = notes
+
+        if strict:
+            errors = self.validate()
+            if errors:
+                existing.__dict__.clear()
+                existing.__dict__.update(snapshot)
+                raise TransitionGuardError(
+                    machine="security_coverage_unit",
+                    from_state=old_status,
+                    to_state=target_status,
+                    allowed_next=allowed_next,
+                    reason="; ".join(errors),
+                )
+        self.save()
+        return existing
+
     def add_unit(
         self,
         surface: str,
@@ -233,31 +358,26 @@ class CoverageLedgerManager:
         result_fingerprints: Optional[List[str]] = None,
         unresolved: Optional[List[str]] = None,
         notes: Optional[str] = None,
+        strict: bool = False,
     ) -> CoverageUnit:
-        """Add or update a coverage unit."""
+        """Add or update a coverage unit with optional strict pre-save transition & invariant guard."""
         cov_id = self.canonical_id(
             surface, boundary, subsystem, attack_class, lifecycle=lifecycle
         )
         for existing in self.units:
             if existing.coverage_id == cov_id:
-                if wave != 1:
-                    existing.wave = wave
-                if agent_id is not None:
-                    existing.agent_id = agent_id
-                if status != "planned":
-                    existing.status = status
-                if reviewed_paths is not None and len(reviewed_paths) > 0:
-                    existing.reviewed_paths = reviewed_paths
-                if local_checks is not None and len(local_checks) > 0:
-                    existing.local_checks = local_checks
-                if result_fingerprints is not None and len(result_fingerprints) > 0:
-                    existing.result_fingerprints = result_fingerprints
-                if unresolved is not None and len(unresolved) > 0:
-                    existing.unresolved = unresolved
-                if notes is not None:
-                    existing.notes = notes
-                self.save()
-                return existing
+                return self._update_existing_unit(
+                    existing,
+                    wave=wave,
+                    agent_id=agent_id,
+                    status=status,
+                    reviewed_paths=reviewed_paths,
+                    local_checks=local_checks,
+                    result_fingerprints=result_fingerprints,
+                    unresolved=unresolved,
+                    notes=notes,
+                    strict=strict,
+                )
 
         refs = {
             "surface": surface,
@@ -278,6 +398,7 @@ class CoverageLedgerManager:
             wave=wave,
             agent_id=agent_id,
             canonical_refs=refs,
+            attempts=1 if status == CoverageUnitStatus.IN_PROGRESS.value else 0,
             reviewed_paths=reviewed_paths or [],
             local_checks=local_checks or [],
             result_fingerprints=result_fingerprints or [],
@@ -286,8 +407,40 @@ class CoverageLedgerManager:
             notes=notes,
         )
         self.units.append(unit)
+        if strict:
+            errors = self.validate()
+            if errors:
+                self.units.pop()
+                raise TransitionGuardError(
+                    machine="security_coverage_unit",
+                    from_state="NEW",
+                    to_state=status,
+                    allowed_next=tuple(sorted(VALID_STATUSES)),
+                    reason="; ".join(errors),
+                )
         self.save()
         return unit
+
+    def get_unit_state_envelope(self, coverage_id: str) -> Dict[str, Any]:
+        """Projects a single coverage unit into a standardized StateEnvelopeDTO dictionary."""
+        target = next((u for u in self.units if u.coverage_id == coverage_id), None)
+        if target is None:
+            raise KeyError(f"Unknown coverage unit: {coverage_id}")
+        blocked = "; ".join(target.unresolved) if target.status == CoverageUnitStatus.BLOCKED.value else None
+        rec_map = {
+            CoverageUnitStatus.PLANNED.value: "Assign an agent_id and transition to in_progress.",
+            CoverageUnitStatus.IN_PROGRESS.value: "Attach reviewed_paths and local_checks to mark covered/candidate.",
+            CoverageUnitStatus.BLOCKED.value: "Resolve unresolved blockers and transition back to in_progress.",
+            CoverageUnitStatus.CANDIDATE.value: "Verify finding fingerprints and close as covered or blocked.",
+        }
+        return build_state_envelope(
+            machine="security_coverage_unit",
+            current_state=target.status,
+            transitions=COVERAGE_UNIT_TRANSITIONS,
+            terminal_states=COVERAGE_TERMINAL_STATES,
+            blocked_reason=blocked,
+            recommended_action=rec_map.get(target.status),
+        ).to_dict()
 
     def validate(self) -> List[str]:
         """Validate all units against strict state machine and security invariants."""
@@ -430,6 +583,32 @@ class CoverageLedgerManager:
         coverage_pct = round((audited / in_scope * 100.0), 2) if in_scope > 0 else 0.0
         blocker_rate_pct = round((blocked / in_scope * 100.0), 2) if in_scope > 0 else 0.0
 
+        if total == 0:
+            ledger_state = "EMPTY"
+            blocked_reason = None
+            rec_action: Optional[str] = "Add planned coverage units via add_unit()."
+        elif blocked > 0:
+            ledger_state = "BLOCKED"
+            blocked_reason = f"{blocked} in-scope coverage unit(s) are blocked."
+            rec_action = "Unblock blocked coverage units and resume audit."
+        elif in_scope > 0 and audited == in_scope:
+            ledger_state = "COMPLETE"
+            blocked_reason = None
+            rec_action = None
+        else:
+            ledger_state = "IN_PROGRESS"
+            blocked_reason = None
+            rec_action = "Audit remaining planned/in_progress coverage units."
+
+        state_envelope = build_state_envelope(
+            machine="security_coverage_ledger",
+            current_state=ledger_state,
+            transitions=LEDGER_OVERALL_TRANSITIONS,
+            terminal_states=("COMPLETE",),
+            blocked_reason=blocked_reason,
+            recommended_action=rec_action,
+        ).to_dict()
+
         return {
             "total_units": total,
             "in_scope_units": in_scope,
@@ -438,6 +617,7 @@ class CoverageLedgerManager:
             "blocker_rate_pct": blocker_rate_pct,
             "status_breakdown": status_counts,
             "wave_breakdown": wave_counts,
+            "state_envelope": state_envelope,
         }
 
     def get_summary(self) -> Dict[str, int]:

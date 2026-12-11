@@ -44,7 +44,13 @@ import time
 import urllib.request
 import subprocess
 from dataclasses import dataclass
-from typing import Optional, Tuple
+from enum import Enum
+from typing import Dict, Mapping, Optional, Tuple
+
+try:
+    from tools.core.state_machine import build_state_envelope
+except ImportError:
+    from core.state_machine import build_state_envelope
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if hasattr(sys.stdout, 'reconfigure'):
@@ -72,6 +78,90 @@ RESET = "\033[0m"
 
 
 VALID_INSTALL_CHANNELS = ("git_clone", "npm_global", "npx_cache", "pip", "pipx", "uv", "local", "plugin")
+
+
+class UpdateReleaseState(str, Enum):
+    """Canonical release update status shared by CLI, hooks, and VSCode extension."""
+
+    UNKNOWN = "unknown"
+    OFFLINE = "offline"
+    CURRENT = "current"
+    AVAILABLE = "available"
+
+
+UPDATE_STATE_TRANSITIONS: Dict[UpdateReleaseState, Tuple[UpdateReleaseState, ...]] = {
+    UpdateReleaseState.UNKNOWN: (
+        UpdateReleaseState.CURRENT,
+        UpdateReleaseState.AVAILABLE,
+        UpdateReleaseState.OFFLINE,
+    ),
+    UpdateReleaseState.OFFLINE: (
+        UpdateReleaseState.UNKNOWN,
+        UpdateReleaseState.CURRENT,
+        UpdateReleaseState.AVAILABLE,
+    ),
+    UpdateReleaseState.CURRENT: (
+        UpdateReleaseState.AVAILABLE,
+        UpdateReleaseState.OFFLINE,
+        UpdateReleaseState.UNKNOWN,
+    ),
+    UpdateReleaseState.AVAILABLE: (
+        UpdateReleaseState.CURRENT,
+        UpdateReleaseState.OFFLINE,
+        UpdateReleaseState.UNKNOWN,
+    ),
+}
+
+
+def compute_release_state(
+    local_version: str,
+    cache: Mapping[str, object],
+    is_offline: bool = False,
+) -> str:
+    """Computes the single canonical update state from local version, cache, and offline flag."""
+    if is_offline:
+        return UpdateReleaseState.OFFLINE.value
+    remote = cache.get("latest_remote_version")
+    valid = _valid_version(remote)
+    if cache.get("git_relation") == "behind" or (valid and is_newer_version(str(remote), local_version)):
+        return UpdateReleaseState.AVAILABLE.value
+    if valid and cache.get("observation_ok", True):
+        return UpdateReleaseState.CURRENT.value
+    return UpdateReleaseState.UNKNOWN.value
+
+
+def build_update_state_envelope(
+    state: str,
+    local_version: str,
+    observed_version: Optional[str] = None,
+    git_relation: Optional[str] = None,
+) -> Dict[str, object]:
+    """Projects a canonical update state into a standardized StateEnvelopeDTO dictionary."""
+    blocked = (
+        "Offline or CI environment detected; upstream release checks are disabled."
+        if state == UpdateReleaseState.OFFLINE.value
+        else None
+    )
+    target = (
+        "upstream main"
+        if git_relation == "behind"
+        else (f"v{observed_version}" if observed_version else "latest")
+    )
+    rec_map = {
+        UpdateReleaseState.AVAILABLE.value: (
+            f"Upgrade Synapse-Hub from v{local_version} to {target} via 'agent-qa update'."
+        ),
+        UpdateReleaseState.UNKNOWN.value: "Run 'agent-qa update --check' to observe upstream release state.",
+        UpdateReleaseState.OFFLINE.value: "Disable AGENT_QA_OFFLINE / SYNAPSE_OFFLINE to check upstream releases.",
+    }
+    return build_state_envelope(
+        machine="update_release",
+        current_state=state,
+        transitions=UPDATE_STATE_TRANSITIONS,
+        terminal_states=(),
+        blocked_reason=blocked,
+        recommended_action=rec_map.get(state),
+    ).to_dict()
 
 
 @dataclass(frozen=True)
@@ -488,12 +578,25 @@ def read_update_cache():
 def write_update_cache(data):
     path = _cache_path()
     scratch = None
+    payload = dict(data) if isinstance(data, dict) else data
+    if isinstance(payload, dict):
+        local_ver = get_local_version()
+        computed = compute_release_state(local_ver, payload, is_offline=False)
+        remote = payload.get("latest_remote_version")
+        payload["computed_state"] = computed
+        payload["computed_for_local_version"] = local_ver
+        payload["state_envelope"] = build_update_state_envelope(
+            state=computed,
+            local_version=local_ver,
+            observed_version=str(remote) if _valid_version(remote) else None,
+            git_relation=payload.get("git_relation"),
+        )
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
                                          prefix=".synapse-update-", delete=False) as stream:
             scratch = stream.name
-            json.dump(data, stream, allow_nan=False)
+            json.dump(payload, stream, allow_nan=False)
         os.replace(scratch, path)
     except (OSError, ValueError) as exc:
         sys.stderr.write(f"[update_sentinel] Could not save status: {exc}\n")
@@ -513,6 +616,23 @@ class ReleaseStatus:
     stale: bool
     git_relation: Optional[str]
 
+    def to_dict(self) -> Dict[str, object]:
+        return {
+            "owner": self.owner,
+            "local_version": self.local_version,
+            "observed_version": self.observed_version,
+            "state": self.state,
+            "observed_at": self.observed_at,
+            "stale": self.stale,
+            "git_relation": self.git_relation,
+            "state_envelope": build_update_state_envelope(
+                state=self.state,
+                local_version=self.local_version,
+                observed_version=self.observed_version,
+                git_relation=self.git_relation,
+            ),
+        }
+
 
 def read_status(owner: str) -> ReleaseStatus:
     if os.path.realpath(owner) != os.path.realpath(HUB_ROOT):
@@ -521,13 +641,7 @@ def read_status(owner: str) -> ReleaseStatus:
     remote = cache.get("latest_remote_version")
     local = get_local_version()
     valid = _valid_version(remote)
-    state = "unknown"
-    if offline():
-        state = "offline"
-    elif cache.get("git_relation") == "behind" or (valid and is_newer_version(remote, local)):
-        state = "available"
-    elif valid and cache.get("observation_ok", True):
-        state = "current"
+    state = compute_release_state(local, cache, is_offline=offline())
     observed_at = cache.get("last_check_timestamp", 0) if _age(cache, "last_check_timestamp") < float("inf") else 0
     return ReleaseStatus(os.path.realpath(owner), local, remote if valid else None, state, observed_at,
                          _age(cache, "last_check_timestamp") >= CHECK_INTERVAL_SECONDS,

@@ -29,6 +29,7 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 import os
 import sys
 import json
+import logging
 import time
 import socket
 import argparse
@@ -39,6 +40,37 @@ import urllib.parse
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
 from typing import Dict, Any, List, Optional, Tuple
+
+from tools.core.state_machine import JobStatus, StateMachine, build_state_envelope
+
+PORTAL_JOB_TRANSITIONS: Dict[JobStatus, Tuple[JobStatus, ...]] = {
+    JobStatus.IDLE: (JobStatus.RUNNING,),
+    JobStatus.RUNNING: (JobStatus.CANCELLING, JobStatus.PASSED, JobStatus.FAILED),
+    JobStatus.CANCELLING: (JobStatus.CANCELLED, JobStatus.FAILED),
+    JobStatus.PASSED: (),
+    JobStatus.FAILED: (),
+    JobStatus.CANCELLED: (),
+}
+PORTAL_JOB_TERMINAL: Tuple[JobStatus, ...] = (
+    JobStatus.PASSED,
+    JobStatus.FAILED,
+    JobStatus.CANCELLED,
+)
+PORTAL_JOB_TRANSITIONS_STR: Dict[str, Tuple[str, ...]] = {
+    src.value: tuple(dst.value for dst in dsts)
+    for src, dsts in PORTAL_JOB_TRANSITIONS.items()
+}
+
+
+def _new_running_job_fsm() -> StateMachine[JobStatus]:
+    fsm: StateMachine[JobStatus] = StateMachine(
+        machine="portal_job",
+        initial_state=JobStatus.IDLE,
+        transitions=PORTAL_JOB_TRANSITIONS,
+        terminal_states=PORTAL_JOB_TERMINAL,
+    )
+    fsm.transition(JobStatus.RUNNING)
+    return fsm
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if hasattr(sys.stdout, 'reconfigure'):
@@ -109,11 +141,13 @@ class JobManager:
         cmd_list = get_command_for_target(command_name, exec_cwd)
         job_id = f"job_{int(time.time() * 1000)}"
 
+        fsm = _new_running_job_fsm()
         job = {
             "id": job_id,
             "command": command_name,
             "cmd_list": cmd_list,
-            "status": "RUNNING",
+            "status": fsm.current_state.value,
+            "fsm": fsm,
             "logs": [],
             "exit_code": None,
             "start_time": time.time(),
@@ -148,13 +182,18 @@ class JobManager:
                     proc.stdout.close()
                 proc.wait()
                 with self.lock:
-                    job["status"] = "PASSED" if proc.returncode == 0 else "FAILED"
+                    target_state = JobStatus.PASSED if proc.returncode == 0 else JobStatus.FAILED
+                    if job["fsm"].can_transition(target_state):
+                        job["fsm"].transition(target_state)
+                    job["status"] = job["fsm"].current_state.value
                     job["exit_code"] = proc.returncode
                     job["end_time"] = time.time()
             except Exception as e:
                 with self.lock:
                     job["logs"].append(f"[ERROR] Process execution failure: {str(e)}\n")
-                    job["status"] = "FAILED"
+                    if job["fsm"].can_transition(JobStatus.FAILED):
+                        job["fsm"].transition(JobStatus.FAILED)
+                    job["status"] = job["fsm"].current_state.value
                     job["exit_code"] = -1
                     job["end_time"] = time.time()
 
@@ -175,7 +214,8 @@ class JobManager:
                 "logs": logs,
                 "next_offset": len(j["logs"]),
                 "exit_code": j["exit_code"],
-                "duration": round((j["end_time"] or time.time()) - j["start_time"], 2)
+                "duration": round((j["end_time"] or time.time()) - j["start_time"], 2),
+                "state_envelope": j["fsm"].envelope().to_dict(),
             }
 
 
@@ -463,11 +503,14 @@ class DashboardJobManager:
                     }
 
             job_id = f"job_{int(time.time() * 1000)}"
+            fsm = _new_running_job_fsm()
             job_record: Dict[str, Any] = {
                 "id": job_id,
                 "command": cmd_type,
                 "cmd_list": cmd_list,
-                "status": "RUNNING",
+                "status": fsm.current_state.value,
+                "fsm": fsm,
+                "proc": None,
                 "logs": [f"🚀 Starting background execution of [{cmd_type}]...\n$ {' '.join(cmd_list)}\n\n"],
                 "exit_code": None,
                 "start_time": time.time(),
@@ -476,6 +519,7 @@ class DashboardJobManager:
             self.jobs[job_id] = job_record
             self.active_job_id = job_id
             self.latest_job_id = job_id
+            start_envelope = fsm.envelope().to_dict()
 
         def worker(jid: str, clist: List[str]) -> None:
             try:
@@ -493,6 +537,17 @@ class DashboardJobManager:
                     bufsize=1,
                     env=env,
                 )
+                with self.lock:
+                    self.jobs[jid]["proc"] = proc
+                    already_cancelled = self.jobs[jid]["fsm"].current_state in (
+                        JobStatus.CANCELLING,
+                        JobStatus.CANCELLED,
+                    )
+                if already_cancelled:
+                    try:
+                        proc.terminate()
+                    except OSError as term_err:
+                        logging.getLogger(__name__).debug("Subprocess already exited before terminate: %s", term_err)
                 if proc.stdout:
                     for line in iter(proc.stdout.readline, ""):
                         if not line:
@@ -502,23 +557,75 @@ class DashboardJobManager:
                     proc.stdout.close()
                 proc.wait()
                 with self.lock:
-                    self.jobs[jid]["status"] = "PASSED" if proc.returncode == 0 else "FAILED"
-                    self.jobs[jid]["exit_code"] = proc.returncode
-                    self.jobs[jid]["end_time"] = time.time()
-                    self.jobs[jid]["logs"].append(f"\n🏁 Finished with exit code: {proc.returncode}\n")
+                    job_fsm = self.jobs[jid]["fsm"]
+                    target_state = JobStatus.PASSED if proc.returncode == 0 else JobStatus.FAILED
+                    if job_fsm.can_transition(target_state):
+                        job_fsm.transition(target_state)
+                        self.jobs[jid]["status"] = job_fsm.current_state.value
+                        self.jobs[jid]["exit_code"] = proc.returncode
+                        self.jobs[jid]["end_time"] = time.time()
+                        self.jobs[jid]["logs"].append(f"\n🏁 Finished with exit code: {proc.returncode}\n")
             except Exception as exc:
                 with self.lock:
-                    self.jobs[jid]["status"] = "FAILED"
-                    self.jobs[jid]["exit_code"] = -1
-                    self.jobs[jid]["end_time"] = time.time()
-                    self.jobs[jid]["logs"].append(f"\n❌ Execution failure: {str(exc)}\n")
+                    job_fsm = self.jobs[jid]["fsm"]
+                    if job_fsm.can_transition(JobStatus.FAILED):
+                        job_fsm.transition(JobStatus.FAILED)
+                        self.jobs[jid]["status"] = job_fsm.current_state.value
+                        self.jobs[jid]["exit_code"] = -1
+                        self.jobs[jid]["end_time"] = time.time()
+                        self.jobs[jid]["logs"].append(f"\n❌ Execution failure: {str(exc)}\n")
             finally:
                 with self.lock:
                     if self.active_job_id == jid:
                         self.active_job_id = None
 
         threading.Thread(target=worker, args=(job_id, cmd_list), daemon=True).start()
-        return True, "STARTED", {"job_id": job_id, "command": cmd_type}
+        return True, "STARTED", {"job_id": job_id, "command": cmd_type, "state_envelope": start_envelope}
+
+    def cancel_job(self, job_id: str) -> Tuple[bool, str, Dict[str, Any]]:
+        """Transitions a running job through CANCELLING -> CANCELLED and terminates its subprocess."""
+        proc_to_stop = None
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if not job:
+                return False, "NOT_FOUND", {"message": f"Job '{job_id}' not found."}
+            job_fsm = job["fsm"]
+            if not job_fsm.can_transition(JobStatus.CANCELLING):
+                return False, "NOT_CANCELLABLE", {
+                    "job_id": job_id,
+                    "status": job_fsm.current_state.value,
+                    "state_envelope": job_fsm.envelope().to_dict(),
+                }
+            job_fsm.transition(JobStatus.CANCELLING)
+            job["status"] = job_fsm.current_state.value
+            proc_to_stop = job.get("proc")
+
+        if proc_to_stop is not None:
+            try:
+                proc_to_stop.terminate()
+                try:
+                    proc_to_stop.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    proc_to_stop.kill()
+            except OSError as stop_err:
+                logging.getLogger(__name__).debug("Subprocess already exited during cancel: %s", stop_err)
+
+        with self.lock:
+            job = self.jobs[job_id]
+            job_fsm = job["fsm"]
+            if job_fsm.can_transition(JobStatus.CANCELLED):
+                job_fsm.transition(JobStatus.CANCELLED)
+            job["status"] = job_fsm.current_state.value
+            job["end_time"] = time.time()
+            job["logs"].append("\n[CANCELLED] Job cancelled by user request.\n")
+            if self.active_job_id == job_id:
+                self.active_job_id = None
+            env_dict = job_fsm.envelope().to_dict()
+        return True, JobStatus.CANCELLED.value, {
+            "job_id": job_id,
+            "status": JobStatus.CANCELLED.value,
+            "state_envelope": env_dict,
+        }
 
     def get_job_update(self, job_id: str, offset: int = 0) -> Optional[Dict[str, Any]]:
         with self.lock:
@@ -533,6 +640,7 @@ class DashboardJobManager:
                 "exit_code": job["exit_code"],
                 "lines": logs[offset:],
                 "next_offset": len(logs),
+                "state_envelope": job["fsm"].envelope().to_dict(),
             }
 
     def get_latest_job_update(self, offset: int = 0) -> Optional[Dict[str, Any]]:
@@ -653,7 +761,17 @@ class DashboardHTTPHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/jobs/latest":
             offset_val = int(query["offset"][0]) if query.get("offset") and query["offset"][0].isdigit() else 0
-            self._send_portal_json(200, DASHBOARD_JOB_MANAGER.get_latest_job_update(offset=offset_val) or {"status": "IDLE", "lines": []})
+            idle_env = build_state_envelope(
+                machine="portal_job",
+                current_state=JobStatus.IDLE.value,
+                transitions=PORTAL_JOB_TRANSITIONS_STR,
+                terminal_states=tuple(s.value for s in PORTAL_JOB_TERMINAL),
+            ).to_dict()
+            self._send_portal_json(
+                200,
+                DASHBOARD_JOB_MANAGER.get_latest_job_update(offset=offset_val)
+                or {"status": JobStatus.IDLE.value, "lines": [], "state_envelope": idle_env},
+            )
             return
         if path.startswith("/api/jobs/"):
             job_id = path.replace("/api/jobs/", "").strip()
@@ -704,6 +822,11 @@ class DashboardHTTPHandler(BaseHTTPRequestHandler):
                 200,
                 {"status": "SUCCESS", "received_message": msg, "action": action, "job": job_payload, "route_decision": decision, "reply": reply},
             )
+        elif path.startswith("/api/jobs/") and path.endswith("/cancel"):
+            job_id = path[len("/api/jobs/"):-len("/cancel")].strip("/")
+            ok, status, payload = DASHBOARD_JOB_MANAGER.cancel_job(job_id)
+            http_code = 200 if ok else (404 if status == "NOT_FOUND" else 409)
+            self._send_portal_json(http_code, {"status": status, **payload})
         elif path.startswith("/api/run/"):
             cmd_type = path.replace("/api/run/", "").strip()
             ok, status, payload = DASHBOARD_JOB_MANAGER.start_job(cmd_type)

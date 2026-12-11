@@ -480,5 +480,169 @@ def test_m10_vscode_release_notice_cli_resilience(tmp_path):
     assert out["infoCount"] == 0
 
 
+def test_m8_positive_vscode_consumes_canonical_computed_state_and_envelope(tmp_path):
+    """M8 Positive: readCachedHubStatus and checkReleaseNotification consume Python-emitted cache.computed_state and state_envelope."""
+    import hashlib
+    import time
+
+    home_dir = tmp_path / "home_m8_pos"
+    hub_dir = tmp_path / "hub_m8_pos"
+    hub_dir.mkdir(parents=True, exist_ok=True)
+    (hub_dir / "skills_manifest.json").write_text(json.dumps({"version": "5.3.0"}), encoding="utf-8")
+
+    mem_dir = home_dir / ".agent_memory"
+    mem_dir.mkdir(parents=True, exist_ok=True)
+    owner = os.path.normcase(os.path.realpath(hub_dir))
+    digest = hashlib.sha256(owner.encode("utf-8")).hexdigest()[:24]
+    canonical_env = {
+        "machine": "update_release",
+        "current_state": "available",
+        "allowed_next": ["current", "offline", "unknown"],
+        "terminal": False,
+        "blocked_reason": None,
+        "recommended_action": "Upgrade Synapse-Hub from v5.3.0 to v6.1.0 via 'agent-qa update'.",
+        "state_version": 1,
+    }
+    (mem_dir / f"update_cache.{digest}.json").write_text(
+        json.dumps({
+            "last_check_timestamp": time.time(),
+            "latest_remote_version": "6.1.0",
+            "observation_ok": True,
+            "computed_state": "available",
+            "computed_for_local_version": "5.3.0",
+            "state_envelope": canonical_env,
+        }),
+        encoding="utf-8",
+    )
+
+    ext_js = os.path.join(EXT_DIR, "src", "extension.js")
+    script = f"""
+      const vscode = makeMockVscode({{ dismissChoice: 'Dismiss' }});
+      const ext = require({json.dumps(ext_js)});
+      const out = vscode.window.createOutputChannel('test');
+      const cached = ext.readCachedHubStatus({json.dumps(str(hub_dir))}, out);
+      const ctx = makeContext({{}}, '5.3.0');
+      const res = await ext.checkReleaseNotification(ctx, vscode, out, {{ hubRoot: {json.dumps(str(hub_dir))} }});
+      console.log(JSON.stringify({{ cached, res }}));
+    """
+    env = {"HOME": str(home_dir), "USERPROFILE": str(home_dir), "AGENT_QA_OFFLINE": "", "SYNAPSE_OFFLINE": "", "NO_UPDATE_NOTIFIER": ""}
+    out = _run_vscode_node_probe(script, env_overrides=env)
+    assert out["cached"]["state"] == "available"
+    assert out["cached"]["stateSource"] == "canonical_cache"
+    assert out["cached"]["state_envelope"]["machine"] == "update_release"
+    assert out["cached"]["state_envelope"]["current_state"] == "available"
+    assert "v6.1.0" in (out["cached"]["state_envelope"]["recommended_action"] or "")
+    assert out["res"]["state"] == "available"
+    assert out["res"]["state_source"] == "canonical_cache"
+    assert out["res"]["state_envelope"]["current_state"] == "available"
+
+
+def test_m8_negative_invalid_computed_state_falls_back_safely(tmp_path):
+    """M8 Negative: Invalid/unknown cache.computed_state is rejected and falls back cleanly without crashing."""
+    import hashlib
+    import time
+
+    home_dir = tmp_path / "home_m8_neg"
+    hub_dir = tmp_path / "hub_m8_neg"
+    hub_dir.mkdir(parents=True, exist_ok=True)
+    (hub_dir / "skills_manifest.json").write_text(json.dumps({"version": "5.3.0"}), encoding="utf-8")
+
+    mem_dir = home_dir / ".agent_memory"
+    mem_dir.mkdir(parents=True, exist_ok=True)
+    owner = os.path.normcase(os.path.realpath(hub_dir))
+    digest = hashlib.sha256(owner.encode("utf-8")).hexdigest()[:24]
+    (mem_dir / f"update_cache.{digest}.json").write_text(
+        json.dumps({
+            "last_check_timestamp": time.time(),
+            "latest_remote_version": "5.3.0",
+            "observation_ok": True,
+            "computed_state": "INVALID_INJECTED_STATE",
+            "computed_for_local_version": "5.3.0",
+        }),
+        encoding="utf-8",
+    )
+
+    ext_js = os.path.join(EXT_DIR, "src", "extension.js")
+    script = f"""
+      const vscode = makeMockVscode({{}});
+      const ext = require({json.dumps(ext_js)});
+      const out = vscode.window.createOutputChannel('test');
+      const cached = ext.readCachedHubStatus({json.dumps(str(hub_dir))}, out);
+      console.log(JSON.stringify({{ cached }}));
+    """
+    env = {"HOME": str(home_dir), "USERPROFILE": str(home_dir)}
+    out = _run_vscode_node_probe(script, env_overrides=env)
+    assert out["cached"]["state"] == "current"
+    assert out["cached"]["stateSource"] == "fallback_computed"
+    assert out["cached"]["state_envelope"]["current_state"] == "current"
+
+
+def test_m8_boundary_local_version_mismatch_invalidates_stale_computed_state(tmp_path):
+    """M8 Boundary: If local hubVersion upgraded past computed_for_local_version, stale computed_state is bypassed."""
+    import hashlib
+    import time
+
+    home_dir = tmp_path / "home_m8_bnd"
+    hub_dir = tmp_path / "hub_m8_bnd"
+    hub_dir.mkdir(parents=True, exist_ok=True)
+    # Hub has already been upgraded to 6.1.0 locally, but cache still has stale computed_state='available' from 5.3.0
+    (hub_dir / "skills_manifest.json").write_text(json.dumps({"version": "6.1.0"}), encoding="utf-8")
+
+    mem_dir = home_dir / ".agent_memory"
+    mem_dir.mkdir(parents=True, exist_ok=True)
+    owner = os.path.normcase(os.path.realpath(hub_dir))
+    digest = hashlib.sha256(owner.encode("utf-8")).hexdigest()[:24]
+    (mem_dir / f"update_cache.{digest}.json").write_text(
+        json.dumps({
+            "last_check_timestamp": time.time(),
+            "latest_remote_version": "6.1.0",
+            "observation_ok": True,
+            "computed_state": "available",
+            "computed_for_local_version": "5.3.0",
+        }),
+        encoding="utf-8",
+    )
+
+    ext_js = os.path.join(EXT_DIR, "src", "extension.js")
+    script = f"""
+      const vscode = makeMockVscode({{}});
+      const ext = require({json.dumps(ext_js)});
+      const out = vscode.window.createOutputChannel('test');
+      const cached = ext.readCachedHubStatus({json.dumps(str(hub_dir))}, out);
+      console.log(JSON.stringify({{ cached }}));
+    """
+    env = {"HOME": str(home_dir), "USERPROFILE": str(home_dir)}
+    out = _run_vscode_node_probe(script, env_overrides=env)
+    assert out["cached"]["state"] == "current"
+    assert out["cached"]["stateSource"] == "fallback_computed"
+    assert out["cached"]["state_envelope"]["current_state"] == "current"
+
+
+def test_m8_resilience_untrusted_and_offline_return_state_envelope(tmp_path):
+    """M8 Resilience: Untrusted workspace and offline checks return structured state_envelope without crashing."""
+    home_dir = tmp_path / "home_m8_res"
+    home_dir.mkdir(parents=True, exist_ok=True)
+    ext_js = os.path.join(EXT_DIR, "src", "extension.js")
+    script = f"""
+      const vscodeUntrusted = makeMockVscode({{ isTrusted: false }});
+      const ext = require({json.dumps(ext_js)});
+      const out = vscodeUntrusted.window.createOutputChannel('test');
+      const ctx = makeContext({{}}, '5.3.0');
+      const untrusted = await ext.checkReleaseNotification(ctx, vscodeUntrusted, out, {{}});
+      const vscodeTrusted = makeMockVscode({{ isTrusted: true }});
+      process.env.SYNAPSE_OFFLINE = '1';
+      const offline = await ext.checkReleaseNotification(ctx, vscodeTrusted, out, {{}});
+      console.log(JSON.stringify({{ untrusted, offline }}));
+    """
+    env = {"HOME": str(home_dir), "USERPROFILE": str(home_dir), "AGENT_QA_OFFLINE": "", "SYNAPSE_OFFLINE": ""}
+    out = _run_vscode_node_probe(script, env_overrides=env)
+    assert out["untrusted"]["state"] == "untrusted_workspace"
+    assert out["untrusted"]["state_envelope"]["current_state"] == "untrusted_workspace"
+    assert out["untrusted"]["state_envelope"]["blocked_reason"] is not None
+    assert out["offline"]["state"] == "offline"
+    assert out["offline"]["state_envelope"]["current_state"] == "offline"
+    assert out["offline"]["state_envelope"]["blocked_reason"] is not None
+
+
 if __name__ == "__main__":
     unittest.main()

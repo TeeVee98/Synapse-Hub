@@ -36,6 +36,8 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from tools.core.state_machine import TransitionGuardError, build_state_envelope
+
 logger = logging.getLogger(__name__)
 
 EdgeType = Literal["blocks", "discovered_from", "waits_for", "related"]
@@ -45,6 +47,13 @@ VALID_EDGE_TYPES: Tuple[str, ...] = ("blocks", "discovered_from", "waits_for", "
 BLOCKING_EDGE_TYPES: Tuple[str, ...] = ("blocks", "waits_for")
 VALID_STATUSES: Tuple[str, ...] = ("open", "in_progress", "done", "blocked", "cancelled")
 TERMINAL_STATUSES: Tuple[str, ...] = ("done", "cancelled")
+TASK_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
+    "open": ("in_progress", "done", "blocked", "cancelled"),
+    "in_progress": ("open", "done", "blocked", "cancelled"),
+    "blocked": ("open", "in_progress", "done", "cancelled"),
+    "done": (),
+    "cancelled": (),
+}
 
 
 class StaleRevisionError(RuntimeError):
@@ -72,6 +81,15 @@ class TaskNodeDTO:
         payload = asdict(self)
         payload["blocking_ids"] = list(self.blocking_ids)
         payload["verification_criteria"] = list(self.verification_criteria)
+        blocked_reason = f"Blocked by {', '.join(self.blocking_ids)}" if self.is_blocked else None
+        payload["state_envelope"] = build_state_envelope(
+            machine="task_graph",
+            current_state=self.status,
+            transitions=TASK_TRANSITIONS,
+            terminal_states=TERMINAL_STATUSES,
+            blocked_reason=blocked_reason,
+            state_version=self.row_version,
+        ).to_dict()
         return payload
 
 
@@ -283,6 +301,7 @@ class TaskGraphMemory:
         task_id: str,
         status: TaskLifecycleStatus,
         expected_version: Optional[int] = None,
+        reopen: bool = False,
     ) -> TaskNodeDTO:
         if status not in VALID_STATUSES:
             raise ValueError(f"Invalid status: {status}")
@@ -293,6 +312,15 @@ class TaskGraphMemory:
             raise StaleRevisionError(
                 f"Stale revision for {task_id}: expected {expected_version}, actual {existing.row_version}"
             )
+        if existing.status != status:
+            allowed = TASK_TRANSITIONS[existing.status]
+            if status not in allowed and not (reopen and existing.status in TERMINAL_STATUSES and status == "open"):
+                raise TransitionGuardError(
+                    machine="task_graph",
+                    from_state=existing.status,
+                    to_state=status,
+                    allowed_next=allowed,
+                )
         new_version = existing.row_version + 1
         now = time.time()
         clear_lease = status in TERMINAL_STATUSES or status == "open"
@@ -338,6 +366,22 @@ class TaskGraphMemory:
         existing = self.get_task(task_id)
         if existing is None:
             raise KeyError(f"Task not found: {task_id}")
+        if existing.status in TERMINAL_STATUSES:
+            raise TransitionGuardError(
+                machine="task_graph",
+                from_state=existing.status,
+                to_state="in_progress",
+                allowed_next=(),
+                reason=f"Cannot claim terminal task {task_id} in state '{existing.status}'.",
+            )
+        if existing.is_blocked:
+            raise TransitionGuardError(
+                machine="task_graph",
+                from_state=existing.status,
+                to_state="in_progress",
+                allowed_next=TASK_TRANSITIONS[existing.status],
+                reason=f"Cannot claim blocked task {task_id}; unresolved blockers: {', '.join(existing.blocking_ids)}.",
+            )
         now = time.time() if now_ts is None else float(now_ts)
         if (
             existing.lease_owner is not None

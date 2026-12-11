@@ -1297,6 +1297,7 @@ def _handle_synapse_update_status(arguments: Dict[str, Any]) -> str:
             "git_relation": None,
             "channel": channel_info.channel,
             "refresh_scheduled": False,
+            "startup_state": get_startup_state_envelope(),
         }
         return json.dumps(err_payload, indent=2)
 
@@ -1317,6 +1318,7 @@ def _handle_synapse_update_status(arguments: Dict[str, Any]) -> str:
         "git_relation": status.git_relation,
         "channel": channel_info.channel,
         "refresh_scheduled": refresh_scheduled,
+        "startup_state": get_startup_state_envelope(),
     }
     return json.dumps(payload, indent=2)
 
@@ -1370,17 +1372,55 @@ def handle_tool_call(name: str, arguments: Dict[str, Any]) -> str:
     return handler(arguments)
 
 
+from tools.core.state_machine import McpStartupState, StateMachine
+
+MCP_STARTUP_TRANSITIONS: Dict[McpStartupState, Tuple[McpStartupState, ...]] = {
+    McpStartupState.UNINITIALIZED: (McpStartupState.INITIALIZED,),
+    McpStartupState.INITIALIZED: (McpStartupState.RECONCILING,),
+    McpStartupState.RECONCILING: (McpStartupState.READY, McpStartupState.DEGRADED),
+    McpStartupState.READY: (),
+    McpStartupState.DEGRADED: (),
+}
+
 _STARTUP_LOCK = threading.Lock()
 _PENDING_WORKSPACES: List[str] = []
 _STARTUP_SCHEDULED = False
+_STARTUP_ERROR: Optional[str] = None
+_STARTUP_DONE_EVENT = threading.Event()
+_STARTUP_FSM: StateMachine[McpStartupState] = StateMachine(
+    machine="mcp_startup",
+    initial_state=McpStartupState.UNINITIALIZED,
+    transitions=MCP_STARTUP_TRANSITIONS,
+    terminal_states=(McpStartupState.READY, McpStartupState.DEGRADED),
+)
+
+
+def get_startup_state_envelope() -> Dict[str, Any]:
+    """Returns a thread-safe self-describing StateEnvelopeDTO dict for MCP startup."""
+    with _STARTUP_LOCK:
+        return _STARTUP_FSM.envelope(blocked_reason=_STARTUP_ERROR).to_dict()
+
+
+def wait_for_startup_ready(timeout: float = 1.5) -> bool:
+    """Bounded wait until deferred startup reaches a terminal state (READY or DEGRADED)."""
+    with _STARTUP_LOCK:
+        if _STARTUP_FSM.current_state in (McpStartupState.READY, McpStartupState.DEGRADED):
+            return True
+        if _STARTUP_FSM.current_state != McpStartupState.RECONCILING:
+            return False
+        done_event = _STARTUP_DONE_EVENT
+    return bool(done_event.wait(timeout=max(0.0, float(timeout))))
 
 
 def _reset_startup_state() -> None:
     """Resets deferred startup tracking for an isolated stdio session."""
-    global _STARTUP_SCHEDULED
+    global _STARTUP_SCHEDULED, _STARTUP_ERROR, _STARTUP_DONE_EVENT
     with _STARTUP_LOCK:
         _PENDING_WORKSPACES.clear()
         _STARTUP_SCHEDULED = False
+        _STARTUP_ERROR = None
+        _STARTUP_DONE_EVENT = threading.Event()
+        _STARTUP_FSM.reset(McpStartupState.UNINITIALIZED)
 
 
 def _uri_to_path(raw: Any) -> Optional[str]:
@@ -1441,13 +1481,29 @@ def _reconcile_workspaces(workspaces: List[str], local_version: str) -> None:
 
 
 def _start_deferred_startup(workspaces: List[str], local_version: str) -> None:
+    with _STARTUP_LOCK:
+        done_event = _STARTUP_DONE_EVENT
+
     def _runner() -> None:
-        with contextlib.redirect_stdout(sys.stderr):
-            try:
-                update_sentinel.schedule_refresh(HUB_ROOT)
-            except (OSError, ValueError) as exc:
-                logger.debug("Deferred MCP refresh scheduling skipped: %s", exc)
-        _reconcile_workspaces(workspaces, local_version)
+        global _STARTUP_ERROR
+        failed_reason: Optional[str] = None
+        try:
+            with contextlib.redirect_stdout(sys.stderr):
+                try:
+                    update_sentinel.schedule_refresh(HUB_ROOT)
+                except (OSError, ValueError) as exc:
+                    logger.debug("Deferred MCP refresh scheduling skipped: %s", exc)
+            _reconcile_workspaces(workspaces, local_version)
+        except Exception as exc:
+            failed_reason = f"{type(exc).__name__}: {exc}"
+            logger.debug("Deferred MCP startup degraded: %s", failed_reason)
+        finally:
+            with _STARTUP_LOCK:
+                if _STARTUP_DONE_EVENT is done_event and _STARTUP_FSM.current_state == McpStartupState.RECONCILING:
+                    _STARTUP_ERROR = failed_reason
+                    target = McpStartupState.DEGRADED if failed_reason else McpStartupState.READY
+                    _STARTUP_FSM.transition(target)
+            done_event.set()
 
     worker = threading.Thread(target=_runner, name="synapse-mcp-startup", daemon=True)
     worker.start()
@@ -1537,6 +1593,8 @@ def process_message(
     if method == "initialize":
         with _STARTUP_LOCK:
             _PENDING_WORKSPACES[:] = _extract_workspace_paths(msg.get("params"))
+            if _STARTUP_FSM.can_transition(McpStartupState.INITIALIZED):
+                _STARTUP_FSM.transition(McpStartupState.INITIALIZED)
         result: Dict[str, Any] = {
             "protocolVersion": "2024-11-05",
             "capabilities": {"tools": {}},
@@ -1550,7 +1608,12 @@ def process_message(
     if method in ("notifications/initialized", "initialized"):
         with _STARTUP_LOCK:
             workspaces = list(_PENDING_WORKSPACES) if not _STARTUP_SCHEDULED else None
-            _STARTUP_SCHEDULED = True
+            if workspaces is not None:
+                _STARTUP_SCHEDULED = True
+                if _STARTUP_FSM.can_transition(McpStartupState.INITIALIZED):
+                    _STARTUP_FSM.transition(McpStartupState.INITIALIZED)
+                if _STARTUP_FSM.can_transition(McpStartupState.RECONCILING):
+                    _STARTUP_FSM.transition(McpStartupState.RECONCILING)
         if workspaces is not None:
             _start_deferred_startup(workspaces, SERVER_VERSION)
         return None

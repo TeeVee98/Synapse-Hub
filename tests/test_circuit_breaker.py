@@ -164,6 +164,163 @@ class TestCircuitBreaker(unittest.TestCase):
         self.assertFalse(lcb.is_tripped("//btn[@id='save']"))
         self.assertNotIn("//btn[@id='save']", lcb.failure_history)
 
+    def test_locator_breaker_cooldown_positive_half_open_to_closed(self):
+        """Positive: OPEN transitions to HALF_OPEN after cooldown TTL and heals to CLOSED on success."""
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = os.path.join(tmp, "breaker.json")
+            lcb = LocatorRetryCircuitBreaker(max_failures=2, state_file=state_path, cooldown_seconds=10.0)
+            target = "//button[@id='checkout']"
+
+            self.assertEqual(lcb.get_target_state(target), CircuitBreakerState.CLOSED)
+            res1 = lcb.record_failure(target, "Timeout 1")
+            self.assertEqual(res1["state"], CircuitBreakerState.CLOSED.value)
+            self.assertEqual(res1["state_envelope"]["current_state"], "CLOSED")
+            self.assertIsNone(res1["state_envelope"]["blocked_reason"])
+            self.assertIn("OPEN", res1["state_envelope"]["allowed_next"])
+
+            res2 = lcb.record_failure(target, "Timeout 2")
+            self.assertTrue(res2["tripped"])
+            self.assertEqual(res2["state"], CircuitBreakerState.OPEN.value)
+            self.assertEqual(res2["state_envelope"]["current_state"], "OPEN")
+            self.assertIsNotNone(res2["state_envelope"]["blocked_reason"])
+            self.assertIn("HALF_OPEN", res2["state_envelope"]["allowed_next"])
+            self.assertTrue(lcb.is_tripped(target))
+
+            # Second instance observes persisted OPEN state via _load_state()
+            observer = LocatorRetryCircuitBreaker(max_failures=2, state_file=state_path, cooldown_seconds=10.0)
+            self.assertEqual(observer.get_target_state(target), CircuitBreakerState.OPEN)
+
+            # Advance past cooldown window deterministically without sleeping
+            from datetime import datetime, timezone
+            lcb.tripped_timestamps[target] = datetime.now(timezone.utc).timestamp() - 25.0
+            lcb._save_state()
+
+            self.assertEqual(lcb.get_target_state(target), CircuitBreakerState.HALF_OPEN)
+            # Persisted HALF_OPEN state survives reload from disk
+            reloaded = LocatorRetryCircuitBreaker(max_failures=2, state_file=state_path, cooldown_seconds=10.0)
+            self.assertEqual(reloaded.target_states.get(target), CircuitBreakerState.HALF_OPEN.value)
+            self.assertFalse(lcb.is_tripped(target))
+            guard = lcb.evaluate_retry_guard(target)
+            self.assertEqual(guard["state"], CircuitBreakerState.HALF_OPEN.value)
+            self.assertFalse(guard["tripped"])
+            self.assertIsNone(guard["state_envelope"]["blocked_reason"])
+            self.assertEqual(guard["state_envelope"]["current_state"], "HALF_OPEN")
+            self.assertEqual(guard["state_envelope"]["allowed_next"], ["CLOSED", "OPEN"])
+
+            # Recovery probe succeeds -> transitions to CLOSED
+            lcb.record_success(target)
+            self.assertEqual(lcb.get_target_state(target), CircuitBreakerState.CLOSED)
+            guard_after = lcb.evaluate_retry_guard(target)
+            self.assertEqual(guard_after["state"], CircuitBreakerState.CLOSED.value)
+            self.assertEqual(guard_after["failure_count"], 0)
+            status = lcb.get_status()
+            self.assertEqual(status["cooldown_seconds"], 10.0)
+            self.assertIn("target_states", status)
+
+    def test_locator_breaker_negative_half_open_probe_failure_retrips_open(self):
+        """Negative: Failing a probe in HALF_OPEN immediately re-trips to OPEN with fresh timestamp."""
+        import json
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = os.path.join(tmp, "breaker.json")
+            lcb = LocatorRetryCircuitBreaker(max_failures=2, state_file=state_path, cooldown_seconds=5.0)
+            target = "//input[@name='otp']"
+
+            lcb.record_failure(target, "Fail 1")
+            lcb.record_failure(target, "Fail 2")
+            from datetime import datetime, timezone
+            old_ts = datetime.now(timezone.utc).timestamp() - 30.0
+            lcb.tripped_timestamps[target] = old_ts
+            lcb._save_state()
+
+            self.assertEqual(lcb.get_target_state(target), CircuitBreakerState.HALF_OPEN)
+            re_trip = lcb.record_failure(target, "Probe failed")
+            self.assertTrue(re_trip["tripped"])
+            self.assertEqual(re_trip["state"], CircuitBreakerState.OPEN.value)
+            self.assertEqual(re_trip["state_envelope"]["current_state"], "OPEN")
+            self.assertTrue(lcb.is_tripped(target))
+            self.assertGreater(lcb.tripped_timestamps[target], old_ts)
+
+            # Verify legacy JSON file without target_states / tripped_timestamps loads cleanly
+            legacy_path = os.path.join(tmp, "legacy_breaker.json")
+            with open(legacy_path, "w", encoding="utf-8") as fh:
+                json.dump(
+                    {
+                        "max_failures": 2,
+                        "failure_history": {"legacy_btn": 2},
+                        "tripped_targets": {"legacy_btn": "Legacy trip"},
+                    },
+                    fh,
+                )
+            legacy_cb = LocatorRetryCircuitBreaker(max_failures=2, state_file=legacy_path, cooldown_seconds=300.0)
+            self.assertEqual(legacy_cb.target_states.get("legacy_btn"), CircuitBreakerState.OPEN.value)
+            self.assertEqual(legacy_cb.get_target_state("legacy_btn"), CircuitBreakerState.OPEN)
+            self.assertEqual(legacy_cb.get_target_state("unseen_target"), CircuitBreakerState.CLOSED)
+            self.assertTrue(legacy_cb.is_tripped("legacy_btn"))
+
+            # Sub-second positive cooldown_seconds (0.5s) must still trigger OPEN -> HALF_OPEN
+            sub_path = os.path.join(tmp, "sub_cooldown.json")
+            sub_cb = LocatorRetryCircuitBreaker(max_failures=1, state_file=sub_path, cooldown_seconds=0.5)
+            sub_cb.record_failure("fast_btn", "Timeout")
+            sub_cb.tripped_timestamps["fast_btn"] = datetime.now(timezone.utc).timestamp() - 2.0
+            sub_cb._save_state()
+            self.assertEqual(sub_cb.get_target_state("fast_btn"), CircuitBreakerState.HALF_OPEN)
+
+    def test_locator_breaker_boundary_zero_cooldown_and_reset(self):
+        """Boundary: cooldown_seconds=0.0 disables auto-HALF_OPEN and reset() clears all maps."""
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state_path = os.path.join(tmp, "breaker_zero.json")
+            lcb = LocatorRetryCircuitBreaker(max_failures=1, state_file=state_path, cooldown_seconds=0.0)
+            target = "#submit"
+            res = lcb.record_failure(target, "Immediate failure")
+            self.assertTrue(res["tripped"])
+            self.assertEqual(res["state"], CircuitBreakerState.OPEN.value)
+
+            from datetime import datetime, timezone
+            lcb.tripped_timestamps[target] = datetime.now(timezone.utc).timestamp() - 9999.0
+            lcb._save_state()
+            self.assertEqual(lcb.get_target_state(target), CircuitBreakerState.OPEN)
+            self.assertTrue(lcb.is_tripped(target))
+
+            lcb.reset()
+            self.assertEqual(lcb.get_target_state(target), CircuitBreakerState.CLOSED)
+            self.assertEqual(lcb.tripped_timestamps, {})
+            self.assertEqual(lcb.target_states, {})
+
+    def test_fsm_middleware_breaker_resilience_envelope_alignment(self):
+        """Resilience: FsmMiddleware emergency circuit breaker emits CircuitBreakerState and state_envelope."""
+        import os
+        import tempfile
+        from tools.core.fsm_enforcer import FsmEnforcer
+        from tools.core.fsm_middleware import FsmMiddleware
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state_file = os.path.join(tmp, "fsm_session.json")
+            enforcer = FsmEnforcer(state_file=state_file)
+            mw = FsmMiddleware(enforcer=enforcer)
+
+            tripped = mw.trip_circuit_breaker("CDP timeout during live probe")
+            self.assertTrue(tripped["tripped"])
+            self.assertEqual(tripped["state"], CircuitBreakerState.OPEN.value)
+            self.assertEqual(tripped["state_envelope"]["machine"], "fsm_emergency_circuit_breaker")
+            self.assertEqual(tripped["state_envelope"]["current_state"], "OPEN")
+            self.assertIn("CLOSED", tripped["state_envelope"]["allowed_next"])
+            self.assertEqual(tripped["state_envelope"]["blocked_reason"], "CDP timeout during live probe")
+
+            reset_res = mw.reset_circuit_breaker()
+            self.assertFalse(reset_res["tripped"])
+            self.assertEqual(reset_res["state"], CircuitBreakerState.CLOSED.value)
+            self.assertEqual(reset_res["state_envelope"]["current_state"], "CLOSED")
+            self.assertIsNone(reset_res["state_envelope"]["blocked_reason"])
+
 
 if __name__ == "__main__":
     unittest.main()

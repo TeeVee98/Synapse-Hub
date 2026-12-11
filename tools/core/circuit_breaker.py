@@ -38,6 +38,7 @@ import re
 import json
 import time
 import threading
+from datetime import datetime, timezone
 from enum import Enum
 from typing import List, Dict, Any, Optional, Set, Tuple
 from contextlib import contextmanager
@@ -48,6 +49,7 @@ from tools.core.model_registry import (
     ModelSpecDTO,
     ProviderFamily,
 )
+from tools.core.state_machine import build_state_envelope
 
 
 class CircuitBreakerState(str, Enum):
@@ -458,19 +460,37 @@ class RunawaySentinel:
 # Locator Retry & Action Circuit Breaker (Anti-Blind-Loop Sentinel)
 # ---------------------------------------------------------------------------
 
+def _utc_now() -> float:
+    """Returns current UTC epoch timestamp for cross-process cooldown TTL tracking."""
+    return datetime.now(timezone.utc).timestamp()
+
+
+LOCATOR_BREAKER_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
+    CircuitBreakerState.CLOSED.value: (CircuitBreakerState.OPEN.value,),
+    CircuitBreakerState.OPEN.value: (CircuitBreakerState.HALF_OPEN.value, CircuitBreakerState.CLOSED.value),
+    CircuitBreakerState.HALF_OPEN.value: (CircuitBreakerState.CLOSED.value, CircuitBreakerState.OPEN.value),
+}
+
+
 class LocatorRetryCircuitBreaker:
     """
     Prevents blind infinite locator healing retry loops.
-    Trips after 3 consecutive failures for the same target selector or step,
-    triggering graceful degraded fallback:
-      1. Visual testing fallback (Screenshot / Canvas diff)
-      2. Escalation to human developer (Recommend data-testid attribute)
+    Trips after max_failures consecutive failures for the same target selector or step,
+    using shared CircuitBreakerState (CLOSED -> OPEN -> HALF_OPEN) with cooldown TTL recovery.
     """
 
-    def __init__(self, max_failures: int = 3, state_file: Optional[str] = None):
+    def __init__(
+        self,
+        max_failures: int = 3,
+        state_file: Optional[str] = None,
+        cooldown_seconds: float = 300.0,
+    ):
         self.max_failures = max_failures
+        self.cooldown_seconds = max(0.0, float(cooldown_seconds))
         self.failure_history: Dict[str, int] = {}
         self.tripped_targets: Dict[str, str] = {}
+        self.target_states: Dict[str, str] = {}
+        self.tripped_timestamps: Dict[str, float] = {}
         self.state_file = state_file or os.path.join(_REPO_ROOT, "reports", "locator_breaker_state.json")
         self._lock = threading.Lock()
         self._load_state()
@@ -483,7 +503,13 @@ class LocatorRetryCircuitBreaker:
                 data = json.load(f)
                 self.failure_history = data.get("failure_history", {})
                 self.tripped_targets = data.get("tripped_targets", {})
-        except (OSError, json.JSONDecodeError) as err:
+                self.target_states = data.get("target_states", {})
+                self.tripped_timestamps = {
+                    k: float(v) for k, v in data.get("tripped_timestamps", {}).items()
+                }
+                for target in self.tripped_targets:
+                    self.target_states.setdefault(target, CircuitBreakerState.OPEN.value)
+        except (OSError, json.JSONDecodeError, ValueError, TypeError) as err:
             sys.stderr.write(f"Notice: Could not load circuit breaker state: {err}\n")
 
     def _save_state(self):
@@ -494,26 +520,86 @@ class LocatorRetryCircuitBreaker:
             with open(self.state_file, "w", encoding="utf-8") as f:
                 json.dump({
                     "max_failures": self.max_failures,
+                    "cooldown_seconds": self.cooldown_seconds,
                     "failure_history": self.failure_history,
                     "tripped_targets": self.tripped_targets,
+                    "target_states": self.target_states,
+                    "tripped_timestamps": self.tripped_timestamps,
                 }, f, indent=2)
         except OSError as err:
             sys.stderr.write(f"Notice: Could not save circuit breaker state: {err}\n")
+
+    def _resolve_state_unlocked(self, target_identifier: str) -> CircuitBreakerState:
+        raw_state = self.target_states.get(target_identifier)
+        if raw_state is None and (
+            target_identifier in self.tripped_targets
+            or self.failure_history.get(target_identifier, 0) >= self.max_failures
+        ):
+            raw_state = CircuitBreakerState.OPEN.value
+        if raw_state == CircuitBreakerState.OPEN.value:
+            tripped_at = self.tripped_timestamps.get(target_identifier)
+            if (
+                self.cooldown_seconds > 0.0
+                and tripped_at is not None
+                and (_utc_now() - tripped_at) >= self.cooldown_seconds
+            ):
+                self.target_states[target_identifier] = CircuitBreakerState.HALF_OPEN.value
+                self._save_state()
+                return CircuitBreakerState.HALF_OPEN
+            return CircuitBreakerState.OPEN
+        if raw_state == CircuitBreakerState.HALF_OPEN.value:
+            return CircuitBreakerState.HALF_OPEN
+        return CircuitBreakerState.CLOSED
+
+    def _build_envelope(
+        self,
+        state: CircuitBreakerState,
+        target_identifier: str,
+        reason: Optional[str] = None,
+    ) -> Dict[str, object]:
+        rec_map = {
+            CircuitBreakerState.CLOSED: f"Proceed with target '{target_identifier}'.",
+            CircuitBreakerState.OPEN: (
+                f"Wait for cooldown ({self.cooldown_seconds}s) or reset breaker for '{target_identifier}'."
+            ),
+            CircuitBreakerState.HALF_OPEN: (
+                f"Execute single recovery probe for '{target_identifier}' and call record_success/record_failure."
+            ),
+        }
+        return build_state_envelope(
+            machine="locator_retry_circuit_breaker",
+            current_state=state.value,
+            transitions=LOCATOR_BREAKER_TRANSITIONS,
+            terminal_states=(),
+            blocked_reason=reason if state == CircuitBreakerState.OPEN else None,
+            recommended_action=rec_map[state],
+        ).to_dict()
+
+    def get_target_state(self, target_identifier: str) -> CircuitBreakerState:
+        """Returns current CircuitBreakerState for target, advancing OPEN -> HALF_OPEN after cooldown."""
+        with self._lock:
+            self._load_state()
+            return self._resolve_state_unlocked(target_identifier)
 
     def record_failure(self, target_identifier: str, error_message: str = "") -> Dict[str, Any]:
         """Records a locator or action failure on a target. Returns fallback action if tripped."""
         with self._lock:
             self._load_state()
+            prior_state = self._resolve_state_unlocked(target_identifier)
             count = self.failure_history.get(target_identifier, 0) + 1
             self.failure_history[target_identifier] = count
 
-            if count >= self.max_failures:
+            if prior_state == CircuitBreakerState.HALF_OPEN or count >= self.max_failures:
                 reason = f"Locator target '{target_identifier}' failed {count} consecutive times: {error_message}"
                 self.tripped_targets[target_identifier] = reason
+                self.target_states[target_identifier] = CircuitBreakerState.OPEN.value
+                self.tripped_timestamps[target_identifier] = _utc_now()
                 clean_id = re.sub(r'[^a-zA-Z0-9_-]', '_', target_identifier).strip('_')[:24]
                 self._save_state()
                 return {
                     "tripped": True,
+                    "state": CircuitBreakerState.OPEN.value,
+                    "state_envelope": self._build_envelope(CircuitBreakerState.OPEN, target_identifier, reason),
                     "target": target_identifier,
                     "failure_count": count,
                     "action": "ESCALATE_TO_HUMAN",
@@ -525,56 +611,74 @@ class LocatorRetryCircuitBreaker:
                     ),
                 }
 
+            self.target_states[target_identifier] = CircuitBreakerState.CLOSED.value
             self._save_state()
             return {
                 "tripped": False,
+                "state": CircuitBreakerState.CLOSED.value,
+                "state_envelope": self._build_envelope(CircuitBreakerState.CLOSED, target_identifier),
                 "target": target_identifier,
                 "failure_count": count,
                 "attempts_remaining": self.max_failures - count,
             }
 
     def record_success(self, target_identifier: str):
-        """Resets failure count on success."""
+        """Resets failure count on success and heals target to CLOSED."""
         with self._lock:
             self._load_state()
             self.failure_history.pop(target_identifier, None)
             self.tripped_targets.pop(target_identifier, None)
+            self.target_states.pop(target_identifier, None)
+            self.tripped_timestamps.pop(target_identifier, None)
             self._save_state()
 
     def is_tripped(self, target_identifier: str) -> bool:
         with self._lock:
             self._load_state()
-            return target_identifier in self.tripped_targets
+            return self._resolve_state_unlocked(target_identifier) == CircuitBreakerState.OPEN
 
     def evaluate_retry_guard(self, target_identifier: str) -> Dict[str, Any]:
         """Returns deterministic state summary for solo_runner retry guardrails."""
         with self._lock:
             self._load_state()
             count = self.failure_history.get(target_identifier, 0)
-            tripped = target_identifier in self.tripped_targets or count >= self.max_failures
+            state = self._resolve_state_unlocked(target_identifier)
+            tripped = state == CircuitBreakerState.OPEN
+            reason = self.tripped_targets.get(target_identifier) if tripped else None
             return {
                 "target": target_identifier,
-                "state": "OPEN" if tripped else "CLOSED",
+                "state": state.value,
+                "state_envelope": self._build_envelope(state, target_identifier, reason),
                 "tripped": tripped,
                 "failure_count": count,
                 "max_failures": self.max_failures,
                 "attempts_remaining": max(0, self.max_failures - count),
-                "reason": self.tripped_targets.get(target_identifier),
+                "reason": reason,
             }
 
     def reset(self):
         with self._lock:
             self.failure_history.clear()
             self.tripped_targets.clear()
+            self.target_states.clear()
+            self.tripped_timestamps.clear()
             self._save_state()
 
     def get_status(self) -> Dict[str, Any]:
         with self._lock:
             self._load_state()
+            resolved_states = {
+                target: self._resolve_state_unlocked(target).value
+                for target in set(self.failure_history.keys())
+                | set(self.tripped_targets.keys())
+                | set(self.target_states.keys())
+            }
             return {
                 "max_failures": self.max_failures,
+                "cooldown_seconds": self.cooldown_seconds,
                 "active_failures": dict(self.failure_history),
                 "tripped_targets": dict(self.tripped_targets),
+                "target_states": resolved_states,
             }
 
 

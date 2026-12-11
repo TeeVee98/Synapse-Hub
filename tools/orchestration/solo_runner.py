@@ -2925,10 +2925,17 @@ def run_tournament(
     )
 
 
-def get_status(receipt_path: Optional[str] = None) -> Dict[str, Any]:
+def get_status(
+    receipt_path: Optional[str] = None,
+    repo_root: Optional[str] = None,
+    milestone_id: Optional[str] = None,
+    plan_slug: Optional[str] = None,
+) -> Dict[str, Any]:
     """
-    Returns current Solo-Swarm verification status.
+    Returns current Solo-Swarm verification status along with additive Delivery State Projection.
     """
+    from tools.orchestration.delivery_state import resolve_delivery_state
+
     target_receipt = receipt_path or DEFAULT_RECEIPT_PATH
     has_red = os.path.exists(target_receipt)
     red_data = None
@@ -2939,6 +2946,14 @@ def get_status(receipt_path: Optional[str] = None) -> Dict[str, Any]:
         except Exception:
             red_data = {"status": "CORRUPTED"}
 
+    root = repo_root or _REPO_ROOT
+    delivery_state = resolve_delivery_state(
+        repo_root=root,
+        milestone_id=milestone_id,
+        plan_slug=plan_slug,
+        receipt_path=target_receipt,
+    )
+
     return {
         "red_receipt_exists": has_red,
         "receipt_file": target_receipt,
@@ -2946,6 +2961,7 @@ def get_status(receipt_path: Optional[str] = None) -> Dict[str, Any]:
         "protocol": "Solo 4-Weapon Orchestrator",
         "standards_reference": "standards/qa-process/solo-protocol.md",
         "contrarian_perspectives_count": len(CONTRARIAN_PERSPECTIVES),
+        "delivery_state": delivery_state,
     }
 
 

@@ -1274,3 +1274,126 @@ def test_release_certificate_review_scope_rechecked_after_dod(tmp_path,monkeypat
     result=workflow_cli.run_ship_workflow(str(tmp_path),plan_path="scope.md",skip_verify=True,dry_run=True)
     assert not result["passed"] and visits==["scope.md","scope.md"]
     assert "changed" in result["error"]
+
+
+def test_delivery_projection_positive_solo_and_ship_envelopes(tmp_path: Path, monkeypatch) -> None:
+    """Positive: solo_runner.get_status exposes delivery_state and run_ship_workflow emits ship state_envelope."""
+    from tools.orchestration import solo_runner, workflow_cli
+    from tools.orchestration.plan_review_auditor import CallerCompatibilityDTO, sign_and_write_review_receipt
+
+    red_file = tmp_path / "reports" / "tdd_red_receipt.json"
+    red_file.parent.mkdir(parents=True, exist_ok=True)
+    red_file.write_text(json.dumps({"status": "CERTIFIED_RED", "passed": True}), encoding="utf-8")
+
+    solo_status = solo_runner.get_status(receipt_path=str(red_file), repo_root=str(tmp_path))
+    assert solo_status["red_receipt_exists"] is True
+    assert solo_status["receipt_file"] == str(red_file)
+    assert solo_status["red_details"]["status"] == "CERTIFIED_RED"
+    assert solo_status["delivery_state"]["current_phase"] == "CERTIFIED_RED"
+    assert solo_status["delivery_state"]["state_envelope"]["machine"] == "solo_delivery"
+    assert solo_status["delivery_state"]["state_envelope"]["current_state"] == "CERTIFIED_RED"
+
+    sign_and_write_review_receipt(
+        receipt_path=str(tmp_path / "reports" / "code_review_receipt.json"),
+        repo_root=str(tmp_path),
+        verdict="APPROVED",
+        passed=True,
+        target_scope="uncommitted",
+        files_changed=0,
+        must_fix_count=0,
+        should_fix_count=0,
+        nice_to_have_count=0,
+        plan_reconciliation=None,
+        solo_provenance=None,
+        caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
+    )
+    _simulate_complete_dod(monkeypatch)
+    ship_res = workflow_cli.run_ship_workflow(
+        repo_root=str(tmp_path),
+        review_receipt_path="reports/code_review_receipt.json",
+    )
+    assert ship_res["passed"] is True
+    assert ship_res["verify_summary"]["status"] == workflow_cli.ShipDodStatus.VERIFIED.value
+    assert ship_res["state_envelope"]["machine"] == "ship_workflow"
+    assert ship_res["state_envelope"]["current_state"] == "shipped"
+    assert ship_res["state_envelope"]["terminal"] is True
+    assert ship_res["state_envelope"]["blocked_reason"] is None
+
+
+def test_delivery_projection_negative_blocked_ship_envelope(tmp_path: Path, monkeypatch) -> None:
+    """Negative: Blocked review gate and failed DoD gate emit non-terminal ship state_envelope with blocked_reason."""
+    from tools.core import verify_all
+    from tools.orchestration import workflow_cli
+    from tools.orchestration.plan_review_auditor import CallerCompatibilityDTO, sign_and_write_review_receipt
+
+    blocked_review = workflow_cli.run_ship_workflow(repo_root=str(tmp_path), skip_verify=True)
+    assert blocked_review["passed"] is False
+    assert blocked_review["state_envelope"]["machine"] == "ship_workflow"
+    assert blocked_review["state_envelope"]["current_state"] == "review_gate"
+    assert blocked_review["state_envelope"]["terminal"] is False
+    assert blocked_review["state_envelope"]["blocked_reason"] is not None
+
+    (tmp_path / "reports").mkdir(parents=True, exist_ok=True)
+    sign_and_write_review_receipt(
+        receipt_path=str(tmp_path / "reports" / "code_review_receipt.json"),
+        repo_root=str(tmp_path),
+        verdict="APPROVED",
+        passed=True,
+        target_scope="uncommitted",
+        files_changed=0,
+        must_fix_count=0,
+        should_fix_count=0,
+        nice_to_have_count=0,
+        plan_reconciliation=None,
+        solo_provenance=None,
+        caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
+    )
+    monkeypatch.setattr(
+        verify_all,
+        "run_all_gates_detailed",
+        lambda **kwargs: (1, {"all_passed": False, "verification_completeness": "PARTIAL", "summary": {"skipped": 0}}),
+    )
+    failed_dod = workflow_cli.run_ship_workflow(
+        repo_root=str(tmp_path),
+        review_receipt_path="reports/code_review_receipt.json",
+    )
+    assert failed_dod["passed"] is False
+    assert failed_dod["verify_summary"]["status"] == workflow_cli.ShipDodStatus.FAILED.value
+    assert failed_dod["state_envelope"]["current_state"] == "dod_gate"
+    assert failed_dod["state_envelope"]["blocked_reason"] is not None
+
+
+def test_delivery_projection_boundary_dod_status_enum_and_legacy_get_status(tmp_path: Path) -> None:
+    """Boundary: ShipDodStatus enum matches legacy string values and solo_runner.get_status preserves 1-arg signature."""
+    from tools.orchestration import solo_runner, workflow_cli
+
+    assert workflow_cli.ShipDodStatus.SKIPPED == "SKIPPED"
+    assert workflow_cli.ShipDodStatus.PARTIAL == "PARTIAL"
+    assert workflow_cli.ShipDodStatus.VERIFIED_REUSED == "VERIFIED_REUSED"
+
+    missing_receipt = tmp_path / "reports" / "missing_red.json"
+    legacy_status = solo_runner.get_status(str(missing_receipt))
+    assert legacy_status["red_receipt_exists"] is False
+    assert legacy_status["red_details"] is None
+    assert "delivery_state" in legacy_status
+    assert legacy_status["delivery_state"]["state_envelope"]["machine"] == "solo_delivery"
+
+
+def test_delivery_projection_cli_delivery_status_subcommand(tmp_path: Path, capsys) -> None:
+    """CLI/Resilience: workflow_cli.py delivery-status --repo-root <dir> --json projects full delivery envelope."""
+    from tools.orchestration import workflow_cli
+
+    (tmp_path / "reports" / "solo_receipts").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "reports" / "solo_receipts" / "M5_red.json").write_text(
+        json.dumps({"status": "CERTIFIED_RED", "passed": True, "milestone_id": "M5"}),
+        encoding="utf-8",
+    )
+    rc = workflow_cli.main(["delivery-status", "--repo-root", str(tmp_path), "--milestone", "M5", "--json"])
+    assert rc == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["workflow"] == "delivery-status"
+    assert payload["passed"] is True
+    assert payload["current_phase"] == "CERTIFIED_RED"
+    assert payload["milestone_id"] == "M5"
+    assert payload["state_envelope"]["machine"] == "solo_delivery"
+

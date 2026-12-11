@@ -178,12 +178,17 @@ if hasattr(sys.stdout, "reconfigure"):
 
 import sqlite3
 
+try:
+    from tools.core.state_machine import JobStatus, build_job_envelope
+except ImportError:
+    from core.state_machine import JobStatus, build_job_envelope
+
 
 @dataclass
 class GridTask:
     task_id: str
     test_path: str
-    status: str = "PENDING"  # PENDING, RUNNING, COMPLETED, FAILED, TIMED_OUT
+    status: str = JobStatus.PENDING.value  # PENDING, RUNNING, COMPLETED, FAILED, TIMED_OUT
     assigned_worker: Optional[str] = None
     exit_code: Optional[int] = None
     duration_sec: float = 0.0
@@ -699,6 +704,52 @@ class SynapseGrid:
                 t.status = "TIMED_OUT"
                 t.error_message = message
 
+    def get_task_state_envelope(self, task_id: str) -> Dict[str, Any]:
+        """Projects a single grid task into a standardized StateEnvelopeDTO dictionary."""
+        with self.lock:
+            task = self.tasks.get(task_id)
+            if task is None:
+                raise KeyError(f"Unknown grid task: {task_id}")
+            status = task.status
+            err = task.error_message
+        blocked = err if status in (JobStatus.FAILED.value, JobStatus.TIMED_OUT.value) else None
+        rec = (
+            "Inspect failing task output and re-run target test."
+            if blocked
+            else ("Wait for worker completion." if status == JobStatus.RUNNING.value else None)
+        )
+        return build_job_envelope(
+            current_state=status,
+            machine="synapse_grid_task",
+            blocked_reason=blocked,
+            recommended_action=rec,
+        )
+
+    def _build_run_envelope(self, failed_count: int, timed_out_count: int) -> Dict[str, Any]:
+        total = len(self.tasks)
+        if total == 0:
+            return build_job_envelope(
+                current_state=JobStatus.IDLE.value,
+                machine="synapse_grid_run",
+                recommended_action="Enqueue tests via grid.enqueue_tests(...) before calling execute_all().",
+            )
+        if failed_count > 0:
+            run_state = (
+                JobStatus.TIMED_OUT.value
+                if timed_out_count == failed_count
+                else JobStatus.FAILED.value
+            )
+            return build_job_envelope(
+                current_state=run_state,
+                machine="synapse_grid_run",
+                blocked_reason=f"{failed_count} of {total} grid task(s) failed or timed out.",
+                recommended_action="Inspect failed task entries and rerun failed tests.",
+            )
+        return build_job_envelope(
+            current_state=JobStatus.COMPLETED.value,
+            machine="synapse_grid_run",
+        )
+
     def execute_all(
         self,
         test_runner_fn: Callable[[str], Tuple[int, str]],
@@ -764,8 +815,11 @@ class SynapseGrid:
             time.sleep(poll_interval_sec)  # synapse-ignore: HARD_DELAY_ANTI_PATTERN
 
         total_elapsed = round(time.monotonic() - start_time, 3)
-        completed_count = sum(1 for t in self.tasks.values() if t.status == "COMPLETED")
-        failed_count = sum(1 for t in self.tasks.values() if t.status in ("FAILED", "TIMED_OUT"))
+        completed_count = sum(1 for t in self.tasks.values() if t.status == JobStatus.COMPLETED.value)
+        timed_out_count = sum(1 for t in self.tasks.values() if t.status == JobStatus.TIMED_OUT.value)
+        failed_count = sum(
+            1 for t in self.tasks.values() if t.status in (JobStatus.FAILED.value, JobStatus.TIMED_OUT.value)
+        )
 
         return {
             "status": "PASS" if failed_count == 0 else "FAIL",
@@ -773,6 +827,7 @@ class SynapseGrid:
             "completed": completed_count,
             "failed": failed_count,
             "elapsed_sec": total_elapsed,
+            "state_envelope": self._build_run_envelope(failed_count, timed_out_count),
             "tasks": [
                 {
                     "task_id": t.task_id,

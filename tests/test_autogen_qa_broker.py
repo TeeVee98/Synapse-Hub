@@ -403,3 +403,105 @@ def test_m10_cli_needs_current_review_and_rejects_unverified_worker_messages(tmp
     ready = run_teamwork_workflow(repo, run_status=run_id)
     assert ready["passed"] and ready["integration_ready"]
     assert broker.get_run_status(run_id, repo)["worker_completion_verified"] is False
+
+
+def test_m2_positive_broker_dispatch_and_run_lifecycle_envelope(tmp_path):
+    """M2 Positive: dispatch_shards and get_run_status emit JobStatus state_envelope across QUEUED->RUNNING->COMPLETED."""
+    broker = ActorQaBroker(state_file=str(tmp_path / "broker_pos.db"))
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('["tests/a.py", "tests/b.py"]', encoding="utf-8")
+    key = b"wave3-m2-key"
+    repo = str(tmp_path)
+
+    dispatched = broker.dispatch_shards(str(manifest), shard_count=1, worker_role="worker", allow_mock=False)
+    assert dispatched["status"] == "PASS"
+    assert dispatched["worker_completion_verified"] is False
+    assert dispatched["state_envelope"]["machine"] == "actor_broker_run"
+    assert dispatched["state_envelope"]["current_state"] == "QUEUED"
+    assert dispatched["state_envelope"]["terminal"] is False
+    assert "RUNNING" in dispatched["state_envelope"]["allowed_next"]
+    assert dispatched["state_envelope"]["recommended_action"] is not None
+
+    run_id = dispatched["run_id"]
+    queued = broker.get_run_status(run_id, repo, key=key)
+    assert queued["status"] == "QUEUED"
+    assert queued["worker_completion_verified"] is False
+    assert queued["state_envelope"]["current_state"] == "QUEUED"
+    assert queued["state_envelope"]["terminal"] is False
+    assert queued["state_envelope"]["blocked_reason"] is None
+
+    actor = "worker:worker_1"
+    broker.record_worker_result(run_id, actor, repo, key=key)
+    running = broker.get_run_status(run_id, repo, key=key)
+    assert running["status"] == "RUNNING"
+    assert running["worker_completion_verified"] is False
+    assert running["state_envelope"]["current_state"] == "RUNNING"
+    assert running["state_envelope"]["terminal"] is False
+    assert "COMPLETED" in running["state_envelope"]["allowed_next"]
+
+    broker.record_worker_result(run_id, actor, repo, key=key, returncode=0, output=b"passed")
+    completed = broker.get_run_status(run_id, repo, key=key)
+    assert completed["status"] == "COMPLETED"
+    assert completed["worker_completion_verified"] is True
+    assert completed["state_envelope"]["current_state"] == "COMPLETED"
+    assert completed["state_envelope"]["terminal"] is True
+    assert completed["state_envelope"]["allowed_next"] == []
+    assert completed["state_envelope"]["blocked_reason"] is None
+
+
+def test_m2_negative_unknown_run_missing_manifest_and_failed_shard(tmp_path):
+    """M2 Negative: Missing manifest, unknown run_id, and failed shard emit blocked state_envelope."""
+    broker = ActorQaBroker(state_file=str(tmp_path / "broker_neg.db"))
+    key = b"wave3-m2-key"
+    repo = str(tmp_path)
+
+    missing_manifest = broker.dispatch_shards(str(tmp_path / "absent.json"), shard_count=1, allow_mock=False)
+    assert missing_manifest["status"] == "FAIL"
+    assert missing_manifest["total_tests"] == 0
+    assert missing_manifest["state_envelope"]["current_state"] == "FAILED"
+    assert missing_manifest["state_envelope"]["terminal"] is True
+    assert "not found" in (missing_manifest["state_envelope"]["blocked_reason"] or "").lower()
+
+    unknown = broker.get_run_status("run_missing_123", repo, key=key)
+    assert unknown["status"] == "UNKNOWN_RUN"
+    assert unknown["worker_completion_verified"] is False
+    assert unknown["state_envelope"]["current_state"] == "UNKNOWN_RUN"
+    assert unknown["state_envelope"]["terminal"] is False
+    assert "run_missing_123" in (unknown["state_envelope"]["blocked_reason"] or "")
+    assert unknown["state_envelope"]["recommended_action"] is not None
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('["tests/fail.py"]', encoding="utf-8")
+    run_id = broker.dispatch_shards(str(manifest), shard_count=1, worker_role="worker")["run_id"]
+    broker.record_worker_result(run_id, "worker:worker_1", repo, key=key, returncode=1, output=b"err")
+    failed = broker.get_run_status(run_id, repo, key=key)
+    assert failed["status"] == "FAILED"
+    assert failed["worker_completion_verified"] is False
+    assert failed["state_envelope"]["current_state"] == "FAILED"
+    assert failed["state_envelope"]["terminal"] is True
+    assert "failed" in (failed["state_envelope"]["blocked_reason"] or "").lower()
+
+
+def test_m2_boundary_timeout_shard_envelope(tmp_path):
+    """M2 Boundary: Timed-out shard projects TIMED_OUT terminal envelope with blocked_reason."""
+    broker = ActorQaBroker(state_file=str(tmp_path / "broker_bnd.db"))
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text('["tests/slow.py"]', encoding="utf-8")
+    run_id = broker.dispatch_shards(str(manifest), shard_count=1, worker_role="worker")["run_id"]
+    timed_out = broker.get_run_status(run_id, str(tmp_path), timeout_sec=-1.0, key=b"k")
+    assert timed_out["status"] == "TIMED_OUT"
+    assert timed_out["state_envelope"]["current_state"] == "TIMED_OUT"
+    assert timed_out["state_envelope"]["terminal"] is True
+    assert "timed out" in (timed_out["state_envelope"]["blocked_reason"] or "").lower()
+
+
+def test_m2_resilience_malformed_manifest_envelope(tmp_path):
+    """M2 Resilience: Corrupt manifest JSON returns FAIL with blocked FAILED state_envelope."""
+    broker = ActorQaBroker(state_file=str(tmp_path / "broker_res.db"))
+    bad_manifest = tmp_path / "bad.json"
+    bad_manifest.write_text("{broken-json", encoding="utf-8")
+    res = broker.dispatch_shards(str(bad_manifest), shard_count=1, allow_mock=False)
+    assert res["status"] == "FAIL"
+    assert res["state_envelope"]["current_state"] == "FAILED"
+    assert res["state_envelope"]["terminal"] is True
+    assert "parse manifest" in (res["state_envelope"]["blocked_reason"] or "").lower()

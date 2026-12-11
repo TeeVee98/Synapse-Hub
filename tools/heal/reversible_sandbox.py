@@ -48,13 +48,78 @@ import weakref
 import threading
 import tempfile
 import subprocess
+import uuid
 from dataclasses import dataclass, field
-from typing import List, Optional, Dict, Any
+from enum import Enum
+from typing import List, Optional, Dict, Any, Tuple
 
 from pentest_scope_guard import (
     resolve_contained_path,
     PathContainmentError,
 )
+from tools.core.state_machine import build_state_envelope
+
+
+class WalEntryState(str, Enum):
+    """Canonical append-only WAL entry lifecycle states."""
+
+    PREPARED = "PREPARED"
+    COMMITTED = "COMMITTED"
+    ROLLING_BACK = "ROLLING_BACK"
+    ROLLED_BACK = "ROLLED_BACK"
+    ROLLBACK_FAILED = "ROLLBACK_FAILED"
+    ABORTED = "ABORTED"
+
+
+WAL_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
+    "IDLE": (WalEntryState.PREPARED.value, WalEntryState.COMMITTED.value),
+    WalEntryState.PREPARED.value: (
+        WalEntryState.COMMITTED.value,
+        WalEntryState.ABORTED.value,
+        WalEntryState.ROLLING_BACK.value,
+    ),
+    WalEntryState.COMMITTED.value: (WalEntryState.ROLLING_BACK.value,),
+    WalEntryState.ROLLING_BACK.value: (
+        WalEntryState.ROLLED_BACK.value,
+        WalEntryState.ROLLBACK_FAILED.value,
+    ),
+    WalEntryState.ROLLED_BACK.value: (),
+    WalEntryState.ROLLBACK_FAILED.value: (WalEntryState.ROLLING_BACK.value,),
+    WalEntryState.ABORTED.value: (),
+}
+
+_WAL_TERMINAL_STATES = ("IDLE", WalEntryState.ROLLED_BACK.value, WalEntryState.ABORTED.value)
+
+
+def _normalize_wal_state(raw_state: Optional[str], legacy_status: str = "PENDING") -> str:
+    candidate = (raw_state or legacy_status or "PENDING").strip().upper()
+    alias_map = {
+        "PENDING": WalEntryState.COMMITTED.value,
+        "FAILED": WalEntryState.ROLLBACK_FAILED.value,
+        "RESOLVED": WalEntryState.ROLLED_BACK.value,
+    }
+    mapped = alias_map.get(candidate, candidate)
+    return mapped if mapped in WAL_TRANSITIONS else WalEntryState.COMMITTED.value
+
+
+def _build_wal_envelope(wal_state: str, error: Optional[str] = None) -> Dict[str, object]:
+    rec_map = {
+        "IDLE": "No pending WAL mutations.",
+        WalEntryState.PREPARED.value: "Run ExecutionSandbox.recover_from_wal() or --recover to unwind uncommitted action.",
+        WalEntryState.COMMITTED.value: "Call rollback_all() or --recover to unwind committed mutation.",
+        WalEntryState.ROLLING_BACK.value: "Interrupted rollback detected; run --recover to resume unwinding.",
+        WalEntryState.ROLLED_BACK.value: "Rollback completed cleanly.",
+        WalEntryState.ROLLBACK_FAILED.value: "Inspect rollback error and re-run --recover after remediation.",
+        WalEntryState.ABORTED.value: "Forward action aborted before commit; no rollback required.",
+    }
+    return build_state_envelope(
+        machine="reversible_sandbox_wal",
+        current_state=wal_state,
+        transitions=WAL_TRANSITIONS,
+        terminal_states=_WAL_TERMINAL_STATES,
+        blocked_reason=error if (error and wal_state == WalEntryState.ROLLBACK_FAILED.value) else None,
+        recommended_action=rec_map.get(wal_state),
+    ).to_dict()
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if hasattr(sys.stdout, 'reconfigure'):
@@ -98,20 +163,113 @@ class ReversibleAction:
     target_resource: str    # e.g., "users table", "tmp/test_export.csv", "Bearer token"
     undo_command: str       # Exact SQL DELETE, shell command, or callback instruction
     metadata: Dict[str, Any] = field(default_factory=dict)
+    action_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    wal_state: str = WalEntryState.COMMITTED.value
+
+
+def _fold_wal_records(target_wal: str) -> List[Dict[str, Any]]:
+    """Reads and folds append-only WAL JSONL records by action_id while preserving order."""
+    if not target_wal or not os.path.exists(target_wal) or os.path.getsize(target_wal) == 0:
+        return []
+    lines: List[str] = []
+    try:
+        try:
+            from tools.core.file_lock import file_lock
+            with file_lock(target_wal + ".lock", timeout=5.0):
+                with open(target_wal, "r", encoding="utf-8") as f:
+                    lines = [line.strip() for line in f if line.strip()]
+        except ImportError:
+            with open(target_wal, "r", encoding="utf-8") as f:
+                lines = [line.strip() for line in f if line.strip()]
+    except (OSError, IOError) as read_err:
+        sys.stderr.write(f"Notice: Failed to read WAL journal: {read_err}\n")
+        return []
+
+    folded: Dict[str, Dict[str, Any]] = {}
+    order: List[str] = []
+    for idx, line in enumerate(lines):
+        try:
+            data = json.loads(line)
+            if not isinstance(data, dict):
+                continue
+            key = str(data.get("action_id") or f"legacy-{idx}")
+            wal_state = _normalize_wal_state(data.get("wal_state"), str(data.get("status", "PENDING")))
+            record = dict(data)
+            record["action_id"] = key
+            record["wal_state"] = wal_state
+            if key not in folded:
+                order.append(key)
+            folded[key] = record
+        except (json.JSONDecodeError, KeyError, TypeError) as parse_err:
+            sys.stderr.write(f"Notice: Failed to parse WAL line: {parse_err}\n")
+            continue
+    return [folded[k] for k in order]
+
+
+_WAL_OVERALL_PRIORITY: Tuple[str, ...] = (
+    WalEntryState.ROLLBACK_FAILED.value,
+    WalEntryState.ROLLING_BACK.value,
+    WalEntryState.PREPARED.value,
+    WalEntryState.COMMITTED.value,
+    WalEntryState.ROLLED_BACK.value,
+    WalEntryState.ABORTED.value,
+)
+
+
+def _resolve_overall_wal_state(folded: List[Dict[str, Any]], states: List[str]) -> Tuple[str, Optional[str]]:
+    if not folded:
+        return "IDLE", None
+    state_set = set(states)
+    for candidate in _WAL_OVERALL_PRIORITY:
+        if candidate in state_set:
+            if candidate == WalEntryState.ROLLBACK_FAILED.value:
+                err_reason = next(
+                    (rec.get("error") for rec in folded if rec["wal_state"] == WalEntryState.ROLLBACK_FAILED.value),
+                    None,
+                )
+                return candidate, err_reason
+            return candidate, None
+    return WalEntryState.ABORTED.value, None
+
+
+def get_wal_state_summary(wal_path: Optional[str] = None) -> Dict[str, Any]:
+    """Folds append-only WAL records by action_id and returns a summary with state_envelope."""
+    target_wal = wal_path or DEFAULT_WAL_PATH
+    folded = _fold_wal_records(target_wal)
+    states = [rec["wal_state"] for rec in folded]
+    terminal_set = {WalEntryState.ROLLED_BACK.value, WalEntryState.ABORTED.value}
+    unresolved = [rec for rec in folded if rec["wal_state"] not in terminal_set]
+    rolled_back_count = sum(1 for st in states if st == WalEntryState.ROLLED_BACK.value)
+    failed_count = sum(1 for st in states if st == WalEntryState.ROLLBACK_FAILED.value)
+    aborted_count = sum(1 for st in states if st == WalEntryState.ABORTED.value)
+    overall, err_reason = _resolve_overall_wal_state(folded, states)
+
+    return {
+        "wal_path": target_wal,
+        "total_actions": len(folded),
+        "unresolved_count": len(unresolved),
+        "rolled_back_count": rolled_back_count,
+        "failed_count": failed_count,
+        "aborted_count": aborted_count,
+        "actions": folded,
+        "state_envelope": _build_wal_envelope(overall, error=err_reason),
+    }
 
 
 class ExecutionSandbox:
-    """Manages an undo stack of stateful mutations with WAL persistence for guaranteed cleanup."""
+    """Manages an undo stack of stateful mutations with append-only WAL persistence for guaranteed cleanup."""
 
     def __init__(
         self,
         auto_rollback_on_exit: bool = True,
         wal_path: Optional[str] = None,
-        sandbox_root: Optional[str] = None
+        sandbox_root: Optional[str] = None,
+        compact_on_complete: bool = True,
     ):
         self.undo_stack: List[ReversibleAction] = []
         self.failed_actions: List[ReversibleAction] = []
         self.auto_rollback_on_exit = auto_rollback_on_exit
+        self.compact_on_complete = bool(compact_on_complete)
         self.sandbox_root = os.path.realpath(os.path.abspath(sandbox_root)) if sandbox_root else None
         self.wal_path = wal_path if wal_path is not None else _resolve_wal_path()
         if self.wal_path:
@@ -147,18 +305,31 @@ class ExecutionSandbox:
             raise last_err or PathContainmentError(f"Path '{target_path}' escapes sandbox root containment.")
         return contained
 
-    def _append_wal(self, action: ReversibleAction, status: str = "PENDING"):
-        """Persists an undo action to disk before side-effects complete with durable fsync. Propagates errors."""
+    def _append_wal(
+        self,
+        action: ReversibleAction,
+        status: str = "PENDING",
+        wal_state: Optional[str] = None,
+        error: str = "",
+    ):
+        """Persists an append-only WAL state transition record to disk with durable fsync."""
         if not self.wal_path:
             return
-        entry = {
+        resolved_state = _normalize_wal_state(wal_state, status)
+        action.wal_state = resolved_state
+        entry: Dict[str, Any] = {
+            "action_id": action.action_id,
             "action_type": action.action_type,
             "target_resource": action.target_resource,
             "undo_command": action.undo_command,
             "metadata": action.metadata,
             "status": status,
-            "timestamp": time.time()
+            "wal_state": resolved_state,
+            "state_envelope": _build_wal_envelope(resolved_state, error=error or None),
+            "timestamp": time.time(),
         }
+        if error:
+            entry["error"] = error
         line = json.dumps(entry, ensure_ascii=False) + "\n"
         try:
             try:
@@ -268,20 +439,21 @@ class ExecutionSandbox:
         undo_cmd: str
     ) -> bool:
         """
-        Executes a forward shell command with strict Write-Ahead Logging (WAL) protocol:
+        Executes a forward shell command with strict append-only WAL state transitions:
         1. Persists PREPARED undo record with durable fsync BEFORE executing the side-effect.
         2. Executes forward command.
-        3. If forward command succeeds, registers action into undo_stack and transitions WAL to PENDING.
-        4. If forward command fails, reverts the PREPARED entry and aborts safely.
+        3. If forward command succeeds, registers action into undo_stack and appends COMMITTED.
+        4. If forward command fails, appends ABORTED and returns False safely.
         """
         action = ReversibleAction(
             action_type=action_type,
             target_resource=target_resource,
             undo_command=undo_cmd,
-            metadata={"forward_cmd": forward_cmd}
+            metadata={"forward_cmd": forward_cmd},
+            wal_state=WalEntryState.PREPARED.value,
         )
         try:
-            self._append_wal(action, status="PREPARED")
+            self._append_wal(action, status="PREPARED", wal_state=WalEntryState.PREPARED.value)
         except Exception as wal_err:
             sys.stderr.write(f"Abort stateful action: cannot write WAL prepared record: {wal_err}\n")
             return False
@@ -291,147 +463,140 @@ class ExecutionSandbox:
             res = subprocess.run(args, text=True, capture_output=True, timeout=60.0)
             if res.returncode == 0:
                 self.undo_stack.append(action)
-                self._update_wal_journal(self.undo_stack, failed_entries=None)
+                self._append_wal(action, status="COMMITTED", wal_state=WalEntryState.COMMITTED.value)
                 return True
             else:
-                self._update_wal_journal(self.undo_stack, failed_entries=None)
+                self._append_wal(action, status="ABORTED", wal_state=WalEntryState.ABORTED.value)
                 return False
         except Exception:
-            self._update_wal_journal(self.undo_stack, failed_entries=None)
+            self._append_wal(action, status="ABORTED", wal_state=WalEntryState.ABORTED.value)
             return False
 
+    def _execute_single_undo(self, cmd: str) -> Tuple[bool, str]:
+        """Executes a single undo command safely under sandbox containment rules."""
+        if cmd.startswith("FILE_DELETE:"):
+            fpath = cmd.split(":", 1)[1].strip()
+            try:
+                contained_fpath = self._validate_contained_path(fpath)
+                if os.path.exists(contained_fpath):
+                    os.remove(contained_fpath)
+                return True, ""
+            except (PathContainmentError, OSError) as err:
+                return False, str(err)
+        if cmd.startswith("DIR_DELETE:"):
+            dpath = cmd.split(":", 1)[1].strip()
+            try:
+                contained_dpath = self._validate_contained_path(dpath)
+                if os.path.isdir(contained_dpath):
+                    import shutil
+                    shutil.rmtree(contained_dpath, ignore_errors=True)
+                return True, ""
+            except Exception as err:
+                return False, str(err)
+        if cmd in ("NOOP", ":") or not cmd:
+            return True, ""
+        try:
+            args = _split_cmd(cmd) if isinstance(cmd, str) else cmd
+            res = subprocess.run(args, text=True, capture_output=True, timeout=60.0)
+            if res.returncode == 0:
+                return True, ""
+            return False, res.stderr.strip() or f"Command exited with code {res.returncode}"
+        except Exception as err:
+            return False, str(err)
+
     def rollback_all(self, silent: bool = False) -> List[Dict[str, Any]]:
-        """Unwinds the undo stack in strictly reverse (LIFO) order and preserves failed entries in WAL."""
+        """Unwinds the undo stack in LIFO order with append-only ROLLING_BACK -> ROLLED_BACK/ROLLBACK_FAILED records."""
         results = []
         failed_entries: List[Dict[str, Any]] = []
 
         while self.undo_stack:
             action = self.undo_stack[-1]
-            success = True
-            err_msg = ""
-            cmd = action.undo_command.strip()
+            self._append_wal(action, status="ROLLING_BACK", wal_state=WalEntryState.ROLLING_BACK.value)
+            success, err_msg = self._execute_single_undo(action.undo_command.strip())
 
-            if cmd.startswith("FILE_DELETE:"):
-                fpath = cmd.split(":", 1)[1].strip()
-                try:
-                    contained_fpath = self._validate_contained_path(fpath)
-                    if os.path.exists(contained_fpath):
-                        os.remove(contained_fpath)
-                except PathContainmentError as pce:
-                    success = False
-                    err_msg = str(pce)
-                except OSError as e:
-                    success = False
-                    err_msg = str(e)
-            elif cmd.startswith("DIR_DELETE:"):
-                dpath = cmd.split(":", 1)[1].strip()
-                try:
-                    contained_dpath = self._validate_contained_path(dpath)
-                    if os.path.isdir(contained_dpath):
-                        import shutil
-                        shutil.rmtree(contained_dpath, ignore_errors=True)
-                except PathContainmentError as pce:
-                    success = False
-                    err_msg = str(pce)
-                except Exception as e:
-                    success = False
-                    err_msg = str(e)
-            elif cmd in ("NOOP", ":"):
-                success = True
-            elif cmd:
-                try:
-                    args = _split_cmd(cmd) if isinstance(cmd, str) else cmd
-                    res = subprocess.run(args, text=True, capture_output=True, timeout=60.0)
-                    success = (res.returncode == 0)
-                    if not success:
-                        err_msg = res.stderr.strip() or f"Command exited with code {res.returncode}"
-                except Exception as e:
-                    success = False
-                    err_msg = str(e)
-
+            final_state = WalEntryState.ROLLED_BACK.value if success else WalEntryState.ROLLBACK_FAILED.value
+            final_envelope = _build_wal_envelope(final_state, error=err_msg or None)
             result_entry = {
+                "action_id": action.action_id,
                 "action_type": action.action_type,
                 "target_resource": action.target_resource,
                 "undo_command": action.undo_command,
                 "success": success,
-                "error": err_msg
+                "error": err_msg,
+                "wal_state": final_state,
+                "state_envelope": final_envelope,
             }
             results.append(result_entry)
 
             self.undo_stack.pop()
 
             if success:
-                self._update_wal_journal(self.undo_stack, failed_entries=failed_entries)
+                self._append_wal(action, status="ROLLED_BACK", wal_state=WalEntryState.ROLLED_BACK.value)
             else:
                 self.failed_actions.append(action)
+                self._append_wal(
+                    action,
+                    status="FAILED",
+                    wal_state=WalEntryState.ROLLBACK_FAILED.value,
+                    error=err_msg,
+                )
                 failed_entry = {
+                    "action_id": action.action_id,
                     "action_type": action.action_type,
                     "target_resource": action.target_resource,
                     "undo_command": action.undo_command,
                     "metadata": action.metadata,
                     "status": "FAILED",
+                    "wal_state": WalEntryState.ROLLBACK_FAILED.value,
+                    "state_envelope": final_envelope,
                     "error": err_msg,
-                    "timestamp": time.time()
+                    "timestamp": time.time(),
                 }
                 failed_entries.append(failed_entry)
-                self._update_wal_journal(self.undo_stack, failed_entries=failed_entries)
 
             if not silent:
                 status_icon = "✅" if success else "⚠️"
                 print(f"  {status_icon} [ROLLBACK] {action.action_type} on '{action.target_resource}': {action.undo_command}")
 
-        if not self.undo_stack and not self.failed_actions and not failed_entries:
-            self._clear_wal()
+        if self.compact_on_complete:
+            if not self.undo_stack and not self.failed_actions and not failed_entries:
+                self._clear_wal()
+            elif failed_entries:
+                self._update_wal_journal(self.undo_stack, failed_entries=failed_entries)
 
         return results
 
     @classmethod
     def recover_from_wal(cls, wal_path: Optional[str] = None, silent: bool = False) -> List[Dict[str, Any]]:
         """
-        Recovers and unwinds uncommitted actions from a previous crashed run's WAL journal.
+        Recovers and unwinds unresolved actions from a crashed run's WAL journal,
+        folding append-only transitions by action_id and skipping terminal ROLLED_BACK/ABORTED records.
         """
         target_wal = wal_path or DEFAULT_WAL_PATH
-        if not os.path.exists(target_wal) or os.path.getsize(target_wal) == 0:
+        folded = _fold_wal_records(target_wal)
+        if not folded:
             return []
 
+        terminal_states = {WalEntryState.ROLLED_BACK.value, WalEntryState.ABORTED.value}
         actions: List[ReversibleAction] = []
-        try:
-            lines = []
-            try:
-                from tools.core.file_lock import file_lock
-                with file_lock(target_wal + ".lock", timeout=5.0):
-                    with open(target_wal, "r", encoding="utf-8") as f:
-                        lines = [l.strip() for l in f if l.strip()]
-            except ImportError:
-                with open(target_wal, "r", encoding="utf-8") as f:
-                    lines = [l.strip() for l in f if l.strip()]
-
-            for line in lines:
-                try:
-                    data = json.loads(line)
-                    status = data.get("status", "PENDING")
-                    if status in ("ABORTED", "RESOLVED"):
-                        continue
-                    actions.append(ReversibleAction(
-                        action_type=data.get("action_type", "WAL_RECOVERED"),
-                        target_resource=data.get("target_resource", ""),
-                        undo_command=data.get("undo_command", ""),
-                        metadata=data.get("metadata", {})
-                    ))
-                except (json.JSONDecodeError, KeyError, TypeError) as parse_err:
-                    sys.stderr.write(f"Notice: Failed to parse WAL line: {parse_err}\n")
-                    continue
-        except (OSError, IOError) as read_err:
-            sys.stderr.write(f"Notice: Failed to read WAL journal: {read_err}\n")
-            return []
+        for data in folded:
+            if data["wal_state"] in terminal_states:
+                continue
+            actions.append(ReversibleAction(
+                action_type=data.get("action_type", "WAL_RECOVERED"),
+                target_resource=data.get("target_resource", ""),
+                undo_command=data.get("undo_command", ""),
+                metadata=data.get("metadata", {}),
+                action_id=data["action_id"],
+                wal_state=data["wal_state"],
+            ))
 
         if not actions:
             return []
 
         temp_sandbox = cls(auto_rollback_on_exit=False, wal_path=target_wal)
         temp_sandbox.undo_stack = actions
-        results = temp_sandbox.rollback_all(silent=silent)
-        return results
+        return temp_sandbox.rollback_all(silent=silent)
 
     def stack_size(self) -> int:
         """Returns the number of pending undo actions in the stack."""

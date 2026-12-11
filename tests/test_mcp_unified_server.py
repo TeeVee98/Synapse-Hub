@@ -380,5 +380,99 @@ def test_channel_update_resilience(tmp_path, monkeypatch):
     assert second["id"] == 2 and json.loads(second["result"]["content"][0]["text"])["refresh_scheduled"] is True
 
 
+def test_mcp_startup_lifecycle_state_machine_four_scenarios(tmp_path, monkeypatch, caplog):
+    """M5 4-Scenario Battery: MCP deferred startup FSM (UNINITIALIZED -> INITIALIZED -> RECONCILING -> READY/DEGRADED)."""
+    import logging
+    import threading
+    import time
+    import tools.mcp.mcp_server as mcp_srv
+    from tools.lint import update_sentinel
+
+    ws = tmp_path / "mcp_ws"
+    ws.mkdir()
+    refresh_calls = []
+    monkeypatch.setattr(update_sentinel, "read_status", lambda owner: _fake_status(owner, "current", SERVER_VERSION))
+    monkeypatch.setattr(
+        update_sentinel,
+        "schedule_refresh",
+        lambda owner, workspace=None: refresh_calls.append(owner) or True,
+    )
+
+    gate = threading.Event()
+    started = threading.Event()
+    reconcile_count = []
+
+    def _controlled_reconcile(*_a, **_kw):
+        reconcile_count.append(1)
+        started.set()
+        gate.wait(timeout=2.0)
+
+    monkeypatch.setattr(mcp_srv.setup_project, "reconcile_assets", _controlled_reconcile)
+    monkeypatch.setattr(mcp_srv.setup_project, "auto_sync_codex_skills_if_stale", lambda *_a, **_kw: {"synced": True})
+
+    # Positive + Boundary: UNINITIALIZED -> INITIALIZED -> RECONCILING -> READY
+    mcp_srv._reset_startup_state()
+    assert mcp_srv.wait_for_startup_ready(timeout=0.05) is False
+    env0 = mcp_srv.get_startup_state_envelope()
+    assert env0["machine"] == "mcp_startup"
+    assert env0["current_state"] == "UNINITIALIZED"
+    assert env0["allowed_next"] == ["INITIALIZED"]
+    assert env0["terminal"] is False
+
+    process_message({"jsonrpc": "2.0", "id": 101, "method": "initialize", "params": {"workspaceFolders": [{"uri": ws.as_uri()}]}})
+    env1 = mcp_srv.get_startup_state_envelope()
+    assert env1["current_state"] == "INITIALIZED"
+    assert env1["allowed_next"] == ["RECONCILING"]
+
+    process_message({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})
+    assert mcp_srv._STARTUP_SCHEDULED is True
+    # Duplicate notifications/initialized must be idempotent
+    process_message({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})
+    assert started.wait(timeout=2.0)
+    assert len(reconcile_count) == 1
+
+    # Boundary: bounded wait times out cleanly while RECONCILING
+    assert mcp_srv.wait_for_startup_ready(timeout=0.01) is False
+    assert mcp_srv.get_startup_state_envelope()["current_state"] == "RECONCILING"
+
+    t0 = time.monotonic()
+    gate.set()
+    assert mcp_srv.wait_for_startup_ready(timeout=2.0) is True
+    assert (time.monotonic() - t0) < 1.0
+    assert len(refresh_calls) >= 1
+    env_ready = mcp_srv.get_startup_state_envelope()
+    assert env_ready["current_state"] == "READY"
+    assert env_ready["terminal"] is True
+    assert env_ready["blocked_reason"] is None
+
+    # Positive: synapse_update_status exposes additive startup_state envelope
+    status_payload = json.loads(mcp_srv._handle_synapse_update_status({"refresh": False}))
+    assert status_payload["startup_state"]["current_state"] == "READY"
+    assert status_payload["startup_state"]["machine"] == "mcp_startup"
+
+    # Negative: unexpected failure during background startup transitions to DEGRADED and logs debug detail
+    mcp_srv._reset_startup_state()
+    monkeypatch.setattr(
+        mcp_srv,
+        "_reconcile_workspaces",
+        lambda *_a, **_kw: (_ for _ in ()).throw(RuntimeError("reconcile boom")),
+    )
+    with caplog.at_level(logging.DEBUG, logger="synapse.mcp_server"):
+        process_message({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})
+        assert mcp_srv.wait_for_startup_ready(timeout=2.0) is True
+    assert any("Deferred MCP startup degraded" in rec.getMessage() for rec in caplog.records)
+    env_deg = mcp_srv.get_startup_state_envelope()
+    assert env_deg["current_state"] == "DEGRADED"
+    assert env_deg["terminal"] is True
+    assert env_deg["blocked_reason"] is not None
+    assert "reconcile boom" in env_deg["blocked_reason"]
+
+    # Resilience: reset cleanly returns to UNINITIALIZED and clears _PENDING_WORKSPACES
+    mcp_srv._reset_startup_state()
+    assert mcp_srv._PENDING_WORKSPACES == []
+    assert mcp_srv._STARTUP_SCHEDULED is False
+    assert mcp_srv.get_startup_state_envelope()["current_state"] == "UNINITIALIZED"
+
+
 if __name__ == "__main__":
     unittest.main()

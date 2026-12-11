@@ -192,6 +192,119 @@ class TestUiServer(unittest.TestCase):
         hub_verify_cmd = get_command_for_target("verify", None)
         self.assertIn("hub", hub_verify_cmd)
 
+    def test_portal_job_state_machine_cancel_and_envelope_four_scenarios(self):
+        """M4 4-Scenario Battery: unified JobStatus FSM, cancel transition, state_envelope, and dashboard resilience."""
+        import threading
+        from tools.contrib.ui_server import DashboardJobManager, JobManager
+        from tools.dashboard.serve_dashboard import collect_hub_telemetry, generate_dashboard_html
+
+        waiter = threading.Event()
+
+        def _wait_terminal(fetch_fn, timeout_sec: float = 5.0):
+            deadline = time.monotonic() + timeout_sec
+            latest = None
+            while time.monotonic() < deadline:
+                latest = fetch_fn()
+                if latest and latest["status"] in ("PASSED", "FAILED"):
+                    return latest
+                waiter.wait(0.05)
+            return latest
+
+        # Positive: JobManager emits additive state_envelope alongside legacy logs
+        jm = JobManager()
+        jid_legacy = jm.start_job("version")
+        legacy_info = _wait_terminal(lambda: jm.get_job(jid_legacy))
+        self.assertIsNotNone(legacy_info)
+        self.assertEqual(legacy_info["status"], "PASSED")
+        self.assertLess(legacy_info["duration"], 60.0)
+        self.assertIn("state_envelope", legacy_info)
+        self.assertEqual(legacy_info["state_envelope"]["machine"], "portal_job")
+        self.assertEqual(legacy_info["state_envelope"]["current_state"], "PASSED")
+        self.assertTrue(legacy_info["state_envelope"]["terminal"])
+        self.assertEqual(legacy_info["state_envelope"]["allowed_next"], [])
+
+        # Positive + Boundary: DashboardJobManager normal completion, failure, and cancel transitions
+        djm = DashboardJobManager()
+        self.assertIsNone(djm.get_latest_job_update())
+        orig_spec = djm.get_command_spec
+
+        def _custom_spec(cmd):
+            if cmd == "sleep-test":
+                return [sys.executable, "-c", "import threading; print('started', flush=True); threading.Event().wait(3.0)"]
+            if cmd == "quick-ok":
+                return [sys.executable, "-c", "print('quick_ok')"]
+            if cmd == "spawn-fail":
+                return ["__nonexistent_synapse_binary_xyz__"]
+            return orig_spec(cmd)
+
+        djm.get_command_spec = _custom_spec
+
+        # 1. Normal completion: RUNNING -> PASSED
+        ok_q, st_q, payload_q = djm.start_job("quick-ok")
+        self.assertTrue(ok_q)
+        self.assertEqual(st_q, "STARTED")
+        qid = payload_q["job_id"]
+        q_upd = _wait_terminal(lambda: djm.get_job_update(qid))
+        self.assertIsNotNone(q_upd)
+        self.assertEqual(q_upd["status"], "PASSED")
+        self.assertEqual(q_upd["exit_code"], 0)
+        self.assertEqual(q_upd["state_envelope"]["current_state"], "PASSED")
+        self.assertTrue(any("Finished with exit code: 0" in ln for ln in q_upd["lines"]))
+
+        # 2. Subprocess spawn failure: RUNNING -> FAILED with exit_code -1
+        ok_f, _, payload_f = djm.start_job("spawn-fail")
+        self.assertTrue(ok_f)
+        fid = payload_f["job_id"]
+        f_upd = _wait_terminal(lambda: djm.get_job_update(fid))
+        self.assertIsNotNone(f_upd)
+        self.assertEqual(f_upd["status"], "FAILED")
+        self.assertEqual(f_upd["exit_code"], -1)
+        self.assertEqual(f_upd["state_envelope"]["current_state"], "FAILED")
+        self.assertTrue(any("Execution failure" in ln for ln in f_upd["lines"]))
+
+        # 3. Active job cancellation: RUNNING -> CANCELLING -> CANCELLED
+        ok, st, payload = djm.start_job("sleep-test")
+        self.assertTrue(ok)
+        self.assertEqual(st, "STARTED")
+        run_id = payload["job_id"]
+        self.assertEqual(payload["state_envelope"]["current_state"], "RUNNING")
+        self.assertIn("CANCELLING", payload["state_envelope"]["allowed_next"])
+
+        # Boundary: concurrent start rejected with BUSY
+        ok_busy, st_busy, busy_payload = djm.start_job("sleep-test")
+        self.assertFalse(ok_busy)
+        self.assertEqual(st_busy, "BUSY")
+        self.assertEqual(busy_payload["job_id"], run_id)
+
+        # Positive: cancel active job
+        c_ok, c_st, c_payload = djm.cancel_job(run_id)
+        self.assertTrue(c_ok)
+        self.assertEqual(c_st, "CANCELLED")
+        self.assertEqual(c_payload["status"], "CANCELLED")
+        self.assertTrue(c_payload["state_envelope"]["terminal"])
+        self.assertIsNone(djm.active_job_id)
+
+        # Negative: cancelling already-cancelled or missing job fails safely
+        c2_ok, c2_st, _ = djm.cancel_job(run_id)
+        self.assertFalse(c2_ok)
+        self.assertEqual(c2_st, "NOT_CANCELLABLE")
+
+        nf_ok, nf_st, _ = djm.cancel_job("job_does_not_exist")
+        self.assertFalse(nf_ok)
+        self.assertEqual(nf_st, "NOT_FOUND")
+
+        inv_ok, inv_st, _ = djm.start_job("nonexistent_portal_cmd")
+        self.assertFalse(inv_ok)
+        self.assertEqual(inv_st, "INVALID_COMMAND")
+
+        # Resilience: Dashboard HTML exposes unified portalState, rehydrate, backoff, and cancel action
+        html = generate_dashboard_html(collect_hub_telemetry())
+        self.assertIn("portalState", html)
+        self.assertIn("rehydrateLatestJob", html)
+        self.assertIn("cancelActiveJob", html)
+        self.assertIn("maxPollRetries", html)
+        self.assertIn("/cancel", html)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -26,9 +26,10 @@ Usage:
 import os
 import sys
 
-_TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_CORE_DIR = os.path.dirname(os.path.abspath(__file__))
+_TOOLS_ROOT = os.path.dirname(_CORE_DIR)
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
-for _p in (_REPO_ROOT, _TOOLS_ROOT):
+for _p in (_REPO_ROOT, _TOOLS_ROOT, _CORE_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
@@ -43,6 +44,14 @@ import hashlib
 import argparse
 from datetime import datetime, timezone
 from typing import Dict, Any, Optional, Tuple, List
+
+from state_machine import FsmSessionStatus, build_state_envelope
+
+FSM_SESSION_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
+    FsmSessionStatus.INITIALIZED.value: (FsmSessionStatus.IN_PROGRESS.value,),
+    FsmSessionStatus.IN_PROGRESS.value: (FsmSessionStatus.COMPLETED.value,),
+    FsmSessionStatus.COMPLETED.value: (),
+}
 
 STAGES_ORDER = [
     "DISCOVERY",
@@ -303,7 +312,7 @@ class FsmEnforcer:
             "current_stage": None,
             "stage_history": [],
             "completed_stages": {},
-            "status": "INITIALIZED",
+            "status": FsmSessionStatus.INITIALIZED.value,
             "created_at": datetime.now(timezone.utc).isoformat(),
             "updated_at": datetime.now(timezone.utc).isoformat()
         }
@@ -322,7 +331,7 @@ class FsmEnforcer:
         if session_id:
             self.state["session_id"] = session_id
         self.state["lane"] = lane_clean
-        self.state["status"] = "IN_PROGRESS"
+        self.state["status"] = FsmSessionStatus.IN_PROGRESS.value
 
         if sop_file:
             try:
@@ -400,12 +409,15 @@ class FsmEnforcer:
                 "evidence": evidence,
                 "evidence_hash": ev_hash,
                 "proof_token": proof_token,
-                "signed_at": now_iso
+                "signed_at": now_iso,
+                "timestamp": now_iso,
             }
             self.state["current_stage"] = stage_upper
-            self.state["stage_history"].append({"stage": stage_upper, "actor": actor, "signed_at": now_iso})
+            self.state["stage_history"].append(
+                {"stage": stage_upper, "actor": actor, "signed_at": now_iso, "timestamp": now_iso}
+            )
             if stage_upper == self.state.get("final_stage"):
-                self.state["status"] = "COMPLETED"
+                self.state["status"] = FsmSessionStatus.COMPLETED.value
             self._save_state()
             return {
                 "status": "PASS",
@@ -489,7 +501,8 @@ class FsmEnforcer:
             "proof_token": proof_token,
             "evidence_hash": ev_hash,
             "evidence": evidence,
-            "timestamp": now_iso
+            "timestamp": now_iso,
+            "signed_at": now_iso,
         }
 
         self.state["completed_stages"][stage_upper] = record
@@ -498,7 +511,7 @@ class FsmEnforcer:
         self.state["updated_at"] = now_iso
 
         if len(self.state["completed_stages"]) == len(STAGES_ORDER):
-            self.state["status"] = "COMPLETED"
+            self.state["status"] = FsmSessionStatus.COMPLETED.value
 
         self._save_state()
 
@@ -537,7 +550,7 @@ class FsmEnforcer:
                     s_name,
                     rec["actor"],
                     rec["evidence"],
-                    rec["signed_at"],
+                    rec.get("signed_at") or rec.get("timestamp", ""),
                     rec["proof_token"],
                 ):
                     tampered.append(s_name)
@@ -618,16 +631,32 @@ class FsmEnforcer:
         }
 
     def get_status(self) -> Dict[str, Any]:
-        """Returns current FSM status."""
+        """Returns current FSM status with additive typed state_envelope."""
         self._load_state()
         completed = self.state.get("completed_stages", {})
+        status_val = str(self.state.get("status", FsmSessionStatus.INITIALIZED.value))
+        next_stage = next((s for s in STAGES_ORDER if s not in completed), None)
+        recommended = None
+        if status_val == FsmSessionStatus.INITIALIZED.value:
+            recommended = "Start session via fsm_enforcer.py start"
+        elif next_stage is not None:
+            recommended = f"Advance stage '{next_stage}'"
+        envelope = build_state_envelope(
+            machine="fsm_session",
+            current_state=status_val,
+            transitions=FSM_SESSION_TRANSITIONS,
+            terminal_states=(FsmSessionStatus.COMPLETED.value,),
+            recommended_action=recommended,
+            state_version=len(self.state.get("stage_history", [])) + 1,
+        )
         return {
             "session_id": self.state["session_id"],
-            "status": self.state["status"],
+            "status": status_val,
             "current_stage": self.state.get("current_stage"),
             "completed_stages": list(completed.keys()),
             "progress_pct": round((len(completed) / len(STAGES_ORDER)) * 100.0, 1),
-            "history_count": len(self.state.get("stage_history", []))
+            "history_count": len(self.state.get("stage_history", [])),
+            "state_envelope": envelope.to_dict(),
         }
 
 

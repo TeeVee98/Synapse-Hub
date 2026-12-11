@@ -14,6 +14,7 @@ import hmac
 import ast
 from contextlib import redirect_stdout
 from dataclasses import asdict
+from enum import Enum
 import io
 import json
 import os
@@ -27,6 +28,43 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+
+from tools.core.state_machine import build_state_envelope
+
+
+class ShipDodStatus(str, Enum):
+    """Canonical DoD verification statuses inside /ship workflow."""
+
+    SKIPPED = "SKIPPED"
+    FAILED = "FAILED"
+    PARTIAL = "PARTIAL"
+    VERIFIED = "VERIFIED"
+    VERIFIED_REUSED = "VERIFIED_REUSED"
+
+
+_SHIP_WORKFLOW_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
+    "review_gate": ("dod_gate",),
+    "dod_gate": ("release_approval",),
+    "release_approval": ("shipped",),
+    "shipped": (),
+}
+
+
+def _build_ship_envelope(stage: str, blocked_reason: Optional[str] = None) -> Dict[str, object]:
+    rec_map = {
+        "review_gate": "Obtain an APPROVED signed /review receipt before running /ship.",
+        "dod_gate": "Resolve failing or incomplete DoD quality gates before shipping.",
+        "release_approval": "Complete HITL --approver sign-off and plan harvesting.",
+        "shipped": "Release closure completed.",
+    }
+    return build_state_envelope(
+        machine="ship_workflow",
+        current_state=stage,
+        transitions=_SHIP_WORKFLOW_TRANSITIONS,
+        terminal_states=("shipped",),
+        blocked_reason=blocked_reason,
+        recommended_action=rec_map.get(stage),
+    ).to_dict()
 
 
 def _resolve_repo_path(path_value: str, repo_root: str) -> str:
@@ -555,26 +593,34 @@ def run_ship_workflow(
     abs_root = os.path.abspath(repo_root or ".")
     gate_ok, review_gate = _verify_ship_review_receipt(abs_root, review_receipt_path, plan_path)
     if not gate_ok:
+        err_msg = review_gate.get("error", "Review gate blocked.")
         return {
             "workflow": "ship",
             "passed": False,
             "dry_run": bool(dry_run),
             "review_gate": review_gate,
             "sop_runtime": {"sop_id": ship_sop.sop_id, "current_stage": sop_rt.current_stage, "completed": False, "history": sop_rt.history},
-            "error": review_gate.get("error", "Review gate blocked."),
+            "state_envelope": _build_ship_envelope(sop_rt.current_stage, blocked_reason=str(err_msg)),
+            "error": err_msg,
         }
     sop_rt.advance(
         "dod_gate",
         {"snapshot_digest": review_gate.get("snapshot_digest"), "review_approved": True},
     )
 
-    verify_summary: Dict[str, Any] = {"skipped": bool(skip_verify), "passed": None, "status": "SKIPPED"}
+    verify_summary: Dict[str, Any] = {"skipped": bool(skip_verify), "passed": None, "status": ShipDodStatus.SKIPPED.value}
     mode = (verify_mode or "hub").upper()
     tier = verify_tier or "impact"
     if dod_evidence:
         verified = _read_ship_dod_evidence(dod_evidence, abs_root, review_gate["snapshot_digest"], mode, tier)
         if verified is None:
-            return {"workflow": "ship", "passed": False, "review_gate": review_gate, "error": "DoD evidence is invalid or stale."}
+            return {
+                "workflow": "ship",
+                "passed": False,
+                "review_gate": review_gate,
+                "state_envelope": _build_ship_envelope(sop_rt.current_stage, blocked_reason="DoD evidence is invalid or stale."),
+                "error": "DoD evidence is invalid or stale.",
+            }
         verify_summary = verified
     elif not skip_verify:
         with redirect_stdout(io.StringIO()):
@@ -584,19 +630,25 @@ def run_ship_workflow(
                 tier=tier,
             )
         complete = _has_complete_ship_dod(v_detail)
-        status = "FAILED" if v_code != 0 else ("VERIFIED" if complete else "PARTIAL")
+        status = (
+            ShipDodStatus.FAILED.value
+            if v_code != 0
+            else (ShipDodStatus.VERIFIED.value if complete else ShipDodStatus.PARTIAL.value)
+        )
         verify_summary = {
             "skipped": False, "exit_code": v_code, "detail": v_detail, "status": status,
-            "passed": None if status == "PARTIAL" else v_code == 0,
+            "passed": None if status == ShipDodStatus.PARTIAL.value else v_code == 0,
         }
         if v_code != 0:
+            err_msg = f"DoD verification failed with exit code {v_code}; aborted harvest/cleanup."
             return {
                 "workflow": "ship",
                 "passed": False,
                 "dry_run": bool(dry_run),
                 "review_gate": review_gate,
                 "verify_summary": verify_summary,
-                "error": f"DoD verification failed with exit code {v_code}; aborted harvest/cleanup.",
+                "state_envelope": _build_ship_envelope(sop_rt.current_stage, blocked_reason=err_msg),
+                "error": err_msg,
             }
 
     rechecked, latest_gate = _verify_ship_review_receipt(abs_root, review_receipt_path, plan_path)
@@ -735,6 +787,7 @@ def run_ship_workflow(
             "completed": bool(sop_final.get("completed")),
             "history": sop_rt.history,
         },
+        "state_envelope": _build_ship_envelope(sop_rt.current_stage, blocked_reason=cleanup_error),
     }
 
 
@@ -1004,6 +1057,10 @@ def build_parser() -> argparse.ArgumentParser:
     sop_p.add_argument("--spec", default="", help="JSON file defining SOP stages, transitions, and evidence steps")
     sop_p.add_argument("--demo", action="store_true", help="Run deterministic PM->QA SOP demo")
     sop_p.add_argument("--json", action="store_true", help="Output structured JSON")
+    from tools.orchestration.delivery_state import add_delivery_status_args
+
+    ds_p = subparsers.add_parser("delivery-status", help="Read-only unified Delivery State Projection (Plan->Solo->Review->Ship)")
+    add_delivery_status_args(ds_p)
     return parser
 
 
@@ -1178,6 +1235,19 @@ def _dispatch_parsed(args: argparse.Namespace) -> int:
 
         raw = run_demo_sop()
         payload = {"workflow": "sop", "mode": "demo", "passed": True, "result": raw}
+        return _emit_output(payload, bool(args.json))
+    if cmd == "delivery-status":
+        from tools.orchestration.delivery_state import resolve_delivery_state
+
+        projection = resolve_delivery_state(
+            repo_root=args.repo_root,
+            plan_path=args.plan,
+            milestone_id=args.milestone,
+            plan_slug=args.plan_slug,
+            receipt_path=args.receipt_path,
+            review_receipt_path=args.review_receipt,
+        )
+        payload = {"workflow": "delivery-status", "passed": True, **projection}
         return _emit_output(payload, bool(args.json))
     return 1
 

@@ -114,6 +114,42 @@ function resolveHubInstallRoot(vscodeApi = vscode, deps = {}) {
   return null;
 }
 
+const VALID_CANONICAL_UPDATE_STATES = new Set(['unknown', 'offline', 'current', 'available']);
+
+const UPDATE_RELEASE_TRANSITIONS = {
+  unknown: ['current', 'available', 'offline'],
+  offline: ['unknown', 'current', 'available'],
+  current: ['available', 'offline', 'unknown'],
+  available: ['current', 'offline', 'unknown'],
+  untrusted_workspace: ['unknown', 'current', 'available'],
+  standalone: ['unknown', 'current', 'available']
+};
+
+function buildUpdateEnvelopeFallback(state, hubVersion, observedVersion, gitRelation) {
+  const blockedMap = {
+    untrusted_workspace: 'Untrusted workspace: CLI execution and Hub release probing are disabled.',
+    offline: 'Offline or CI environment detected; upstream release checks are disabled.'
+  };
+  const target = gitRelation === 'behind'
+    ? 'upstream main'
+    : (observedVersion ? `v${observedVersion}` : 'latest');
+  const recMap = {
+    available: `Upgrade Synapse-Hub${hubVersion ? ` from v${hubVersion}` : ''} to ${target} via 'agent-qa update'.`,
+    unknown: "Run 'agent-qa update --check' to observe upstream release state.",
+    offline: 'Disable AGENT_QA_OFFLINE / SYNAPSE_OFFLINE to check upstream releases.',
+    untrusted_workspace: 'Trust this workspace in VS Code to enable Synapse Hub release checks.'
+  };
+  return {
+    machine: 'update_release',
+    current_state: state,
+    allowed_next: UPDATE_RELEASE_TRANSITIONS[state] || [],
+    terminal: false,
+    blocked_reason: blockedMap[state] || null,
+    recommended_action: recMap[state] || null,
+    state_version: 1
+  };
+}
+
 function readCachedHubStatus(ownerDir, outputChannel) {
   const owner = normalizeOwnerPath(ownerDir);
   const manifest = readJsonSafe(path.join(ownerDir, 'skills_manifest.json'), outputChannel);
@@ -123,18 +159,43 @@ function readCachedHubStatus(ownerDir, outputChannel) {
     ? String(cache.latest_remote_version).trim()
     : null;
   const gitRelation = (cache && cache.git_relation) || null;
+
+  const hasValidCanonical = Boolean(
+    cache &&
+    typeof cache.computed_state === 'string' &&
+    VALID_CANONICAL_UPDATE_STATES.has(cache.computed_state) &&
+    (!cache.computed_for_local_version || !hubVersion || String(cache.computed_for_local_version).trim() === String(hubVersion).trim())
+  );
+
   let state = 'unknown';
-  if (gitRelation === 'behind' || (observedVersion && hubVersion && compareSemver(observedVersion, hubVersion) > 0)) {
+  let stateSource = 'fallback_computed';
+  if (hasValidCanonical) {
+    state = cache.computed_state;
+    stateSource = 'canonical_cache';
+  } else if (gitRelation === 'behind' || (observedVersion && hubVersion && compareSemver(observedVersion, hubVersion) > 0)) {
     state = 'available';
   } else if (observedVersion && cache && cache.observation_ok !== false) {
     state = 'current';
   }
+
+  const canonicalEnvelope = (
+    stateSource === 'canonical_cache' &&
+    cache &&
+    cache.state_envelope &&
+    typeof cache.state_envelope === 'object' &&
+    cache.state_envelope.current_state === state
+  )
+    ? cache.state_envelope
+    : buildUpdateEnvelopeFallback(state, hubVersion, observedVersion, gitRelation);
+
   return {
     owner,
     hubVersion,
     observedVersion,
     state,
-    gitRelation
+    gitRelation,
+    stateSource,
+    state_envelope: canonicalEnvelope
   };
 }
 
@@ -152,7 +213,9 @@ async function checkReleaseNotification(context, vscodeApi = vscode, outputChann
       notified: false,
       hub_version: null,
       observed_version: null,
-      extension_version: extVersion
+      extension_version: extVersion,
+      state_source: 'workspace_trust_guard',
+      state_envelope: buildUpdateEnvelopeFallback('untrusted_workspace', null, null, null)
     };
   }
 
@@ -164,7 +227,9 @@ async function checkReleaseNotification(context, vscodeApi = vscode, outputChann
       notified: false,
       hub_version: null,
       observed_version: null,
-      extension_version: extVersion
+      extension_version: extVersion,
+      state_source: 'offline_env_guard',
+      state_envelope: buildUpdateEnvelopeFallback('offline', null, null, null)
     };
   }
 
@@ -190,7 +255,16 @@ async function checkReleaseNotification(context, vscodeApi = vscode, outputChann
             hubVersion: parsed.local_version || (status && status.hubVersion) || null,
             observedVersion: parsed.observed_version || null,
             state: parsed.state,
-            gitRelation: parsed.git_relation || null
+            gitRelation: parsed.git_relation || null,
+            stateSource: 'cli_status_probe',
+            state_envelope: (parsed.state_envelope && typeof parsed.state_envelope === 'object')
+              ? parsed.state_envelope
+              : buildUpdateEnvelopeFallback(
+                parsed.state,
+                parsed.local_version || (status && status.hubVersion) || null,
+                parsed.observed_version || null,
+                parsed.git_relation || null
+              )
           };
         }
       } catch (err) {
@@ -209,9 +283,19 @@ async function checkReleaseNotification(context, vscodeApi = vscode, outputChann
       notified: false,
       hub_version: null,
       observed_version: null,
-      extension_version: extVersion
+      extension_version: extVersion,
+      state_source: 'standalone_fallback',
+      state_envelope: buildUpdateEnvelopeFallback('standalone', null, null, null)
     };
   }
+
+  const resolvedEnvelope = status.state_envelope || buildUpdateEnvelopeFallback(
+    status.state,
+    status.hubVersion,
+    status.observedVersion,
+    status.gitRelation
+  );
+  const resolvedSource = status.stateSource || 'fallback_computed';
 
   if (status.state !== 'available') {
     return {
@@ -221,7 +305,9 @@ async function checkReleaseNotification(context, vscodeApi = vscode, outputChann
       notified: false,
       hub_version: status.hubVersion,
       observed_version: status.observedVersion,
-      extension_version: extVersion
+      extension_version: extVersion,
+      state_source: resolvedSource,
+      state_envelope: resolvedEnvelope
     };
   }
 
@@ -239,7 +325,9 @@ async function checkReleaseNotification(context, vscodeApi = vscode, outputChann
       notified: false,
       hub_version: status.hubVersion,
       observed_version: status.observedVersion,
-      extension_version: extVersion
+      extension_version: extVersion,
+      state_source: resolvedSource,
+      state_envelope: resolvedEnvelope
     };
   }
 
@@ -270,7 +358,9 @@ async function checkReleaseNotification(context, vscodeApi = vscode, outputChann
     notified: true,
     hub_version: status.hubVersion,
     observed_version: status.observedVersion,
-    extension_version: extVersion
+    extension_version: extVersion,
+    state_source: resolvedSource,
+    state_envelope: resolvedEnvelope
   };
 }
 

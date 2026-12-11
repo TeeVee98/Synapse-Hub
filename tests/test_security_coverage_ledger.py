@@ -402,6 +402,140 @@ class TestSecurityCoverageLedger(unittest.TestCase):
         self.assertEqual(updated.agent_id, "agent-01")
         self.assertEqual(updated.reviewed_paths, ["path1.ts"])
 
+    def test_m6_positive_strict_transitions_prior_status_attempts_and_envelopes(self):
+        """M6 Positive: strict=True allows valid planned->in_progress->covered transitions, tracks prior_status/attempts, and emits state_envelope."""
+        from tools.security.security_coverage_ledger import (
+            COVERAGE_UNIT_TRANSITIONS,
+            CoverageUnitStatus,
+        )
+
+        self.assertEqual(CoverageUnitStatus.PLANNED, "planned")
+        self.assertEqual(CoverageUnitStatus.COVERED, "covered")
+        self.assertIn(CoverageUnitStatus.IN_PROGRESS, COVERAGE_UNIT_TRANSITIONS[CoverageUnitStatus.PLANNED])
+
+        u1 = self.mgr.add_unit(
+            surface="api", boundary="auth", subsystem="jwt", attack_class="bypass",
+            status="planned", strict=True,
+        )
+        self.assertEqual(u1.attempts, 0)
+        self.assertIsNone(u1.prior_status)
+        env1 = self.mgr.get_unit_state_envelope(u1.coverage_id)
+        self.assertEqual(env1["machine"], "security_coverage_unit")
+        self.assertEqual(env1["current_state"], "planned")
+        self.assertFalse(env1["terminal"])
+        self.assertIn("in_progress", env1["allowed_next"])
+
+        u2 = self.mgr.add_unit(
+            surface="api", boundary="auth", subsystem="jwt", attack_class="bypass",
+            status="in_progress", agent_id="hunter-1", strict=True,
+        )
+        self.assertEqual(u2.prior_status, "planned")
+        self.assertEqual(u2.attempts, 1)
+
+        u3 = self.mgr.add_unit(
+            surface="api", boundary="auth", subsystem="jwt", attack_class="bypass",
+            status="covered", agent_id="hunter-1",
+            reviewed_paths=["auth/jwt.py"], local_checks=["pytest tests/test_jwt.py"],
+            strict=True,
+        )
+        self.assertEqual(u3.prior_status, "in_progress")
+        self.assertEqual(u3.attempts, 2)
+        env3 = self.mgr.get_unit_state_envelope(u3.coverage_id)
+        self.assertEqual(env3["current_state"], "covered")
+        self.assertTrue(env3["terminal"])
+        self.assertEqual(env3["allowed_next"], [])
+
+        metrics = self.mgr.get_metrics()
+        self.assertEqual(metrics["state_envelope"]["machine"], "security_coverage_ledger")
+        self.assertEqual(metrics["state_envelope"]["current_state"], "COMPLETE")
+        self.assertTrue(metrics["state_envelope"]["terminal"])
+
+    def test_m6_negative_strict_blocks_illegal_transition_and_invariant_without_saving(self):
+        """M6 Negative: strict=True raises TransitionGuardError on illegal transitions or missing evidence without mutating disk."""
+        from tools.core.state_machine import TransitionGuardError
+
+        with self.assertRaises(KeyError):
+            self.mgr.get_unit_state_envelope("missing::unit::id::none")
+
+        # Creating invalid unit with strict=True rejects before saving
+        with self.assertRaises(TransitionGuardError):
+            self.mgr.add_unit(
+                surface="api", boundary="auth", subsystem="jwt", attack_class="sqli",
+                status="covered", agent_id="hunter-1", strict=True,
+            )
+        self.assertEqual(len(self.mgr.units), 0)
+        self.assertFalse(self.ledger_file.exists())
+
+        # Valid planned -> in_progress -> covered
+        self.mgr.add_unit(surface="api", boundary="auth", subsystem="jwt", attack_class="sqli", status="planned", strict=True)
+        self.mgr.add_unit(surface="api", boundary="auth", subsystem="jwt", attack_class="sqli", status="in_progress", agent_id="h1", strict=True)
+        # Missing local_checks on covered must roll back in-memory state and not corrupt disk
+        with self.assertRaises(TransitionGuardError):
+            self.mgr.add_unit(
+                surface="api", boundary="auth", subsystem="jwt", attack_class="sqli",
+                status="covered", agent_id="h1", reviewed_paths=["a.py"], strict=True,
+            )
+        self.assertEqual(self.mgr.units[0].status, "in_progress")
+        self.assertEqual(self.mgr.units[0].attempts, 1)
+
+        # Complete validly, then attempt illegal terminal covered -> planned transition
+        self.mgr.add_unit(
+            surface="api", boundary="auth", subsystem="jwt", attack_class="sqli",
+            status="covered", agent_id="h1", reviewed_paths=["a.py"], local_checks=["check1"], strict=True,
+        )
+        with self.assertRaises(TransitionGuardError):
+            self.mgr.add_unit(
+                surface="api", boundary="auth", subsystem="jwt", attack_class="sqli",
+                status="planned", strict=True,
+            )
+        self.assertEqual(self.mgr.units[0].status, "covered")
+        reloaded = CoverageLedgerManager(self.ledger_file)
+        self.assertEqual(reloaded.units[0].status, "covered")
+
+    def test_m6_boundary_empty_blocked_and_in_progress_ledger_envelopes(self):
+        """M6 Boundary: Empty ledger emits EMPTY; blocked unit surfaces BLOCKED ledger envelope with reason."""
+        empty_metrics = self.mgr.get_metrics()
+        self.assertEqual(empty_metrics["state_envelope"]["current_state"], "EMPTY")
+        self.assertFalse(empty_metrics["state_envelope"]["terminal"])
+
+        u = self.mgr.add_unit(surface="web", boundary="ui", subsystem="cart", attack_class="xss", status="planned", strict=True)
+        in_prog_metrics = self.mgr.get_metrics()
+        self.assertEqual(in_prog_metrics["state_envelope"]["current_state"], "IN_PROGRESS")
+
+        self.mgr.add_unit(surface="web", boundary="ui", subsystem="cart", attack_class="xss", status="in_progress", agent_id="h2", strict=True)
+        self.mgr.add_unit(
+            surface="web", boundary="ui", subsystem="cart", attack_class="xss",
+            status="blocked", agent_id="h2", reviewed_paths=["cart.tsx"],
+            local_checks=["dom scan"], unresolved=["needs staging token"], strict=True,
+        )
+        unit_env = self.mgr.get_unit_state_envelope(u.coverage_id)
+        self.assertEqual(unit_env["current_state"], "blocked")
+        self.assertIn("needs staging token", unit_env["blocked_reason"] or "")
+
+        blocked_metrics = self.mgr.get_metrics()
+        self.assertEqual(blocked_metrics["state_envelope"]["current_state"], "BLOCKED")
+        self.assertIsNotNone(blocked_metrics["state_envelope"]["blocked_reason"])
+
+    def test_m6_resilience_legacy_non_strict_and_cli_summary_json(self):
+        """M6 CLI & Resilience: Legacy strict=False allows partial updates and CLI summary --json emits state_envelope."""
+        u = self.mgr.add_unit(surface="s", boundary="b", subsystem="sub", attack_class="csrf", status="planned")
+        updated = self.mgr.add_unit(
+            surface="s", boundary="b", subsystem="sub", attack_class="csrf",
+            status="covered", agent_id="h3", reviewed_paths=["x.py"], local_checks=["c1"],
+        )
+        self.assertEqual(updated.prior_status, "planned")
+        self.assertEqual(updated.attempts, 1)
+
+        script_path = tools.resolve_tool_path("security_coverage_ledger.py")
+        res = subprocess.run(
+            [sys.executable, str(script_path), "summary", str(self.ledger_file), "--json"],
+            capture_output=True, text=True, encoding="utf-8",
+        )
+        self.assertEqual(res.returncode, 0)
+        payload = json.loads(res.stdout)
+        self.assertEqual(payload["state_envelope"]["current_state"], "COMPLETE")
+        self.assertEqual(payload["total_units"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

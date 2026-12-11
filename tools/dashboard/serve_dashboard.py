@@ -511,6 +511,7 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
                     <button class="btn action-btn" onclick="runServerCommand('sync-rules')">🔄 Sync Agent Rules</button>
                     <button class="btn action-btn" onclick="runServerCommand('alm-status')">🌐 Inspect ALM Status</button>
                     <button class="btn action-btn" onclick="runServerCommand('alm-dryrun')">📝 Test Jira Bug Filing</button>
+                    <button id="cancel-job-btn" class="btn" style="display: none; border-color: #ef4444; color: #fca5a5;" onclick="cancelActiveJob()">Cancel Active Job</button>
                     <button class="btn" onclick="clearConsole()">🧹 Clear Console</button>
                 </div>
             </div>
@@ -557,9 +558,49 @@ $ ready.</div>
 
     <script>
         const data = {telemetry_json};
-        let activeJobId = null;
-        let pollTimer = null;
-        let logOffset = 0;
+        const portalState = {{
+            connection: 'connecting',
+            jobState: 'idle',
+            activeJobId: null,
+            pollTimer: null,
+            logOffset: 0,
+            pollRetries: 0,
+            maxPollRetries: 3
+        }};
+
+        function syncJobControls() {{
+            const busy = portalState.jobState === 'starting' || portalState.jobState === 'running' || portalState.jobState === 'reconnecting';
+            setActionButtonsDisabled(busy);
+            const cancelBtn = document.getElementById('cancel-job-btn');
+            if (cancelBtn) {{
+                cancelBtn.style.display = (portalState.activeJobId && busy) ? 'inline-flex' : 'none';
+                cancelBtn.disabled = !portalState.activeJobId;
+            }}
+        }}
+
+        function rehydrateLatestJob() {{
+            const consoleBox = document.getElementById('console-output');
+            if (portalState.activeJobId) return;
+            fetch(getApiUrl('/api/jobs/latest'))
+                .then(r => r.json())
+                .then(res => {{
+                    if (res && res.id && res.lines && res.lines.length > 0) {{
+                        if (consoleBox && (consoleBox.textContent.trim() === '$ ready.' || !consoleBox.textContent.includes(res.id))) {{
+                            consoleBox.textContent = res.lines.join('');
+                            consoleBox.scrollTop = consoleBox.scrollHeight;
+                            portalState.logOffset = res.next_offset || 0;
+                        }}
+                    }}
+                    if (res && res.id && (res.status === 'RUNNING' || res.status === 'CANCELLING')) {{
+                        portalState.activeJobId = res.id;
+                        portalState.jobState = 'running';
+                        portalState.pollRetries = 0;
+                        syncJobControls();
+                        pollJobUpdates(res.id);
+                    }}
+                }})
+                .catch(() => {{}});
+        }}
 
         // Navigation
         function switchTab(tabId) {{
@@ -573,26 +614,7 @@ $ ready.</div>
             if (target) target.classList.add('active');
 
             if (tabId === 'tab-terminal') {{
-                const consoleBox = document.getElementById('console-output');
-                if (!activeJobId) {{
-                    fetch(getApiUrl('/api/jobs/latest'))
-                        .then(r => r.json())
-                        .then(res => {{
-                            if (res && res.id && res.lines && res.lines.length > 0) {{
-                                if (consoleBox && (consoleBox.textContent.trim() === '$ ready.' || !consoleBox.textContent.includes(res.id))) {{
-                                    consoleBox.textContent = res.lines.join('');
-                                    consoleBox.scrollTop = consoleBox.scrollHeight;
-                                    logOffset = res.next_offset;
-                                    if (res.status === 'RUNNING') {{
-                                        activeJobId = res.id;
-                                        setActionButtonsDisabled(true);
-                                        pollJobUpdates(res.id);
-                                    }}
-                                }}
-                            }}
-                        }})
-                        .catch(() => {{}});
-                }}
+                rehydrateLatestJob();
             }}
         }}
 
@@ -753,12 +775,14 @@ $ ready.</div>
             fetch(getApiUrl('/api/status'))
                 .then(r => r.json())
                 .then(() => {{
+                    portalState.connection = 'online';
                     pill.innerHTML = '<span class="pulse-dot"></span> Live Server Connected (Port 8088)';
                     pill.style.background = 'rgba(16, 185, 129, 0.2)';
                     pill.style.color = '#10b981';
                     pill.style.borderColor = '#10b981';
                 }})
                 .catch(() => {{
+                    portalState.connection = 'offline';
                     pill.innerHTML = '⚠️ Standalone Mode (Start server for 1-click execution)';
                     pill.style.background = 'rgba(245, 158, 11, 0.2)';
                     pill.style.color = '#f59e0b';
@@ -766,28 +790,63 @@ $ ready.</div>
                 }});
         }}
 
-        function pollJobUpdates(jobId) {{
+        function cancelActiveJob() {{
             const consoleBox = document.getElementById('console-output');
-            fetch(getApiUrl(`/api/jobs/${{jobId}}?offset=${{logOffset}}`))
+            if (!portalState.activeJobId) return;
+            const targetId = portalState.activeJobId;
+            fetch(getApiUrl(`/api/jobs/${{targetId}}/cancel`), {{ method: 'POST' }})
                 .then(r => r.json())
                 .then(res => {{
+                    if (consoleBox) {{
+                        consoleBox.textContent += `\\n[STATUS] Cancel response for ${{targetId}}: ${{res.status}}\\n`;
+                        consoleBox.scrollTop = consoleBox.scrollHeight;
+                    }}
+                    if (res.status === 'CANCELLED') {{
+                        if (portalState.pollTimer) clearTimeout(portalState.pollTimer);
+                        portalState.activeJobId = null;
+                        portalState.jobState = 'idle';
+                        syncJobControls();
+                    }}
+                }})
+                .catch(() => {{}});
+        }}
+
+        function pollJobUpdates(jobId) {{
+            const consoleBox = document.getElementById('console-output');
+            fetch(getApiUrl(`/api/jobs/${{jobId}}?offset=${{portalState.logOffset}}`))
+                .then(r => r.json())
+                .then(res => {{
+                    portalState.pollRetries = 0;
+                    portalState.connection = 'online';
                     if (res && res.lines && res.lines.length > 0) {{
                         consoleBox.textContent += res.lines.join('');
                         consoleBox.scrollTop = consoleBox.scrollHeight;
-                        logOffset = res.next_offset;
+                        portalState.logOffset = res.next_offset;
                     }}
-                    if (res.status === 'RUNNING') {{
-                        pollTimer = setTimeout(() => pollJobUpdates(jobId), 400);
+                    if (res.status === 'RUNNING' || res.status === 'CANCELLING') {{
+                        portalState.jobState = 'running';
+                        portalState.pollTimer = setTimeout(() => pollJobUpdates(jobId), 400);
                     }} else {{
                         consoleBox.textContent += `\\n[STATUS] Job completed with status: ${{res.status}}\\n`;
                         consoleBox.scrollTop = consoleBox.scrollHeight;
-                        setActionButtonsDisabled(false);
-                        activeJobId = null;
+                        portalState.activeJobId = null;
+                        portalState.jobState = 'idle';
+                        syncJobControls();
                     }}
                 }})
                 .catch(() => {{
-                    setActionButtonsDisabled(false);
-                    activeJobId = null;
+                    portalState.pollRetries += 1;
+                    if (portalState.pollRetries <= portalState.maxPollRetries) {{
+                        portalState.jobState = 'reconnecting';
+                        const delayMs = 400 * Math.pow(2, portalState.pollRetries - 1);
+                        portalState.pollTimer = setTimeout(() => pollJobUpdates(jobId), delayMs);
+                    }} else {{
+                        portalState.connection = 'offline';
+                        portalState.activeJobId = null;
+                        portalState.jobState = 'idle';
+                        syncJobControls();
+                        checkServerStatus();
+                    }}
                 }});
         }}
 
@@ -795,15 +854,16 @@ $ ready.</div>
             const consoleBox = document.getElementById('console-output');
             const termCmd = getTerminalCommand(cmd);
 
-            if (activeJobId) {{
-                consoleBox.textContent += `\\n⚠️ [CẢNH BÁO SPAM] Đang có tiến trình [${{activeJobId}}] đang chạy! Vui lòng đợi hoàn tất trước khi bấm lệnh khác.\\n`;
+            if (portalState.activeJobId) {{
+                consoleBox.textContent += `\\n⚠️ [CẢNH BÁO SPAM] Đang có tiến trình [${{portalState.activeJobId}}] đang chạy! Vui lòng đợi hoàn tất trước khi bấm lệnh khác.\\n`;
                 consoleBox.scrollTop = consoleBox.scrollHeight;
                 return;
             }}
 
             consoleBox.textContent += `\\n=======================================================\\n[ACTION] Triggering [${{cmd}}]...\\n$ ${{termCmd}}\\n=======================================================\\n`;
             consoleBox.scrollTop = consoleBox.scrollHeight;
-            setActionButtonsDisabled(true);
+            portalState.jobState = 'starting';
+            syncJobControls();
 
             const url = getApiUrl('/api/run/' + cmd);
             fetch(url, {{
@@ -815,19 +875,25 @@ $ ready.</div>
                 if (res.status === 'BUSY') {{
                     consoleBox.textContent += `\\n${{res.message}}\\n`;
                     consoleBox.scrollTop = consoleBox.scrollHeight;
-                    setActionButtonsDisabled(false);
+                    portalState.jobState = 'idle';
+                    syncJobControls();
                 }} else if (res.status === 'STARTED' && res.job_id) {{
-                    activeJobId = res.job_id;
-                    logOffset = 0;
+                    portalState.activeJobId = res.job_id;
+                    portalState.jobState = 'running';
+                    portalState.logOffset = 0;
+                    portalState.pollRetries = 0;
+                    syncJobControls();
                     pollJobUpdates(res.job_id);
                 }} else {{
                     consoleBox.textContent += (res.output || res.message || '[OK] Done.\\n');
                     consoleBox.scrollTop = consoleBox.scrollHeight;
-                    setActionButtonsDisabled(false);
+                    portalState.jobState = 'idle';
+                    syncJobControls();
                 }}
             }})
             .catch(err => {{
-                setActionButtonsDisabled(false);
+                portalState.jobState = 'idle';
+                syncJobControls();
                 consoleBox.textContent += `
 ❌ [LỖI KẾT NỐI] Không thể gửi lệnh tới Mission Control Server: ${{err.message}}
 
@@ -845,8 +911,15 @@ $ ready.</div>
             }});
         }}
 
-        // Run server status check on load
-        setTimeout(checkServerStatus, 400);
+        // Run server status check and rehydrate active job on load + periodic refresh
+        setTimeout(() => {{
+            checkServerStatus();
+            rehydrateLatestJob();
+        }}, 400);
+        setInterval(checkServerStatus, 15000);
+        document.addEventListener('visibilitychange', () => {{
+            if (!document.hidden) checkServerStatus();
+        }});
 
         function clearConsole() {{
             document.getElementById('console-output').textContent = '$ ready.';

@@ -25,6 +25,11 @@ import uuid
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional
 
+try:
+    from tools.core.state_machine import JobStatus, build_job_envelope
+except ImportError:
+    from core.state_machine import JobStatus, build_job_envelope
+
 # Enforce UTF-8 stdout/stderr encoding
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -43,13 +48,33 @@ class ScheduledQATask:
     command: List[str]
     interval_seconds: Optional[float] = None
     webhook_url: Optional[str] = None
-    status: str = "PENDING"
+    status: str = JobStatus.PENDING.value
     last_run_iso: Optional[str] = None
     last_run_timestamp: Optional[float] = None
     last_result: Optional[Dict[str, Any]] = None
 
+    def state_envelope(self) -> Dict[str, Any]:
+        """Projects task lifecycle status into a standardized StateEnvelopeDTO dictionary."""
+        blocked: Optional[str] = None
+        if self.status == JobStatus.FAILED.value:
+            err = (self.last_result or {}).get("error") if isinstance(self.last_result, dict) else None
+            blocked = str(err) if err else f"Scheduled task '{self.task_id}' exited with failure."
+        rec: Optional[str] = None
+        if self.status == JobStatus.FAILED.value:
+            rec = "Inspect last_result output and re-run execute_task_sync()."
+        elif self.status == JobStatus.RUNNING.value:
+            rec = "Wait for background task execution to complete."
+        return build_job_envelope(
+            current_state=self.status,
+            machine="qa_scheduled_task",
+            blocked_reason=blocked,
+            recommended_action=rec,
+        )
+
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        payload = asdict(self)
+        payload["state_envelope"] = self.state_envelope()
+        return payload
 
 
 class QATaskScheduler:
@@ -126,6 +151,14 @@ class QATaskScheduler:
         with self._lock:
             return self._tasks.get(task_id)
 
+    def get_task_state_envelope(self, task_id: str) -> Dict[str, Any]:
+        """Projects a registered scheduled task into a standardized StateEnvelopeDTO dict."""
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if task is None:
+                raise KeyError(f"Unknown scheduled task: {task_id}")
+            return task.state_envelope()
+
     def list_tasks(self) -> List[Dict[str, Any]]:
         """Returns list of all registered tasks."""
         with self._lock:
@@ -159,8 +192,18 @@ class QATaskScheduler:
         with self._lock:
             task = self._tasks.get(task_id)
             if not task:
-                return {"status": "ERROR", "error": f"Task '{task_id}' not found"}
-            task.status = "RUNNING"
+                err_msg = f"Task '{task_id}' not found"
+                return {
+                    "status": "ERROR",
+                    "error": err_msg,
+                    "state_envelope": build_job_envelope(
+                        JobStatus.FAILED.value,
+                        machine="qa_scheduled_task",
+                        blocked_reason=err_msg,
+                        recommended_action="Register task via register_task() before calling execute_task_sync().",
+                    ),
+                }
+            task.status = JobStatus.RUNNING.value
 
         now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
@@ -168,17 +211,20 @@ class QATaskScheduler:
         try:
             from tools.core.agent_runner import execute_agent_run
 
-            run_res = execute_agent_run(task.command, label=task.name)
+            run_res = dict(execute_agent_run(task.command, label=task.name))
             exit_code = run_res.get("exit_code", 1)
-            status = "COMPLETED" if exit_code == 0 else "FAILED"
+            status = JobStatus.COMPLETED.value if exit_code == 0 else JobStatus.FAILED.value
         except (ImportError, Exception) as err:
-            run_res = {"status": "FAILED", "error": str(err)}
-            status = "FAILED"
+            run_res = {"status": JobStatus.FAILED.value, "error": str(err)}
+            status = JobStatus.FAILED.value
 
         with self._lock:
             task.status = status
             task.last_run_iso = now_iso
             task.last_result = run_res
+            envelope = task.state_envelope()
+
+        run_res["state_envelope"] = envelope
 
         # Fire webhook notification
         if task.webhook_url:
@@ -189,6 +235,7 @@ class QATaskScheduler:
                 "status": status,
                 "timestamp": now_iso,
                 "summary": run_res.get("summary", ""),
+                "state_envelope": envelope,
             }
             self.dispatch_webhook(task.webhook_url, payload)
 

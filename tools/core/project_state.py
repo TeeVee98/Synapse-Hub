@@ -27,6 +27,43 @@ import sys
 import json
 import logging
 from datetime import datetime
+from enum import Enum
+from typing import Any, Dict, List, Optional, Tuple
+
+from tools.core.state_machine import build_state_envelope
+
+logger = logging.getLogger(__name__)
+
+
+class ProjectOverallStatus(str, Enum):
+    """Canonical lifecycle statuses for the dual-anchor project execution state."""
+
+    READY = "READY"
+    IN_PROGRESS = "IN_PROGRESS"
+    BLOCKED = "BLOCKED"
+    COMPLETED = "COMPLETED"
+
+
+PROJECT_STATE_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
+    ProjectOverallStatus.READY.value: (
+        ProjectOverallStatus.IN_PROGRESS.value,
+        ProjectOverallStatus.BLOCKED.value,
+        ProjectOverallStatus.COMPLETED.value,
+    ),
+    ProjectOverallStatus.IN_PROGRESS.value: (
+        ProjectOverallStatus.READY.value,
+        ProjectOverallStatus.BLOCKED.value,
+        ProjectOverallStatus.COMPLETED.value,
+    ),
+    ProjectOverallStatus.BLOCKED.value: (
+        ProjectOverallStatus.IN_PROGRESS.value,
+        ProjectOverallStatus.READY.value,
+    ),
+    ProjectOverallStatus.COMPLETED.value: (
+        ProjectOverallStatus.READY.value,
+        ProjectOverallStatus.IN_PROGRESS.value,
+    ),
+}
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if hasattr(sys.stdout, 'reconfigure'):
@@ -49,27 +86,180 @@ def resolve_state_json(target_dir):
     return os.path.join(target_dir, "project_state.json")
 
 
-def _sync_state_json(target_dir, project_name, timestamp, overall_status, goal, tasks, watchpoints, gate_status, decisions=None):
-    """Persists machine-readable JSON state compliant with Anthropic long-running agent harness."""
-    json_file = resolve_state_json(target_dir)
-    structured_tasks = []
-    for idx, t in enumerate(tasks):
-        is_done = t.startswith("- [x]")
-        title = t.replace("- [x]", "").replace("- [ ]", "").strip()
-        structured_tasks.append({
-            "id": f"task-{idx + 1}",
+def _write_text_strict(path: str, content: str) -> None:
+    """Writes UTF-8 text atomically via file_lock when available; propagates OSError visibly."""
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    try:
+        from tools.core.file_lock import locked_write
+    except ImportError:
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        return
+    try:
+        locked_write(path, content)
+    except OSError as exc:
+        logger.warning("Failed to persist project state file '%s': %s", path, exc)
+        raise
+
+
+def _build_project_envelope(overall_status: str) -> Dict[str, object]:
+    status_val = overall_status if overall_status in PROJECT_STATE_TRANSITIONS else ProjectOverallStatus.READY.value
+    return build_state_envelope(
+        machine="project_state",
+        current_state=status_val,
+        transitions=PROJECT_STATE_TRANSITIONS,
+        terminal_states=(),
+    ).to_dict()
+
+
+def _cap_structured_tasks(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Enforces the rolling window cap of 8 tasks (up to 4 most recent completed + pending)."""
+    normalized: List[Dict[str, Any]] = []
+    for item in tasks:
+        if isinstance(item, str):
+            is_done = item.strip().startswith("- [x]")
+            title = item.replace("- [x]", "").replace("- [ ]", "").strip()
+        else:
+            is_done = bool(item.get("completed"))
+            title = str(item.get("title", "")).strip()
+        if not title:
+            continue
+        normalized.append({
+            "id": "",
             "title": title,
             "completed": is_done,
-            "status": "COMPLETED" if is_done else "PENDING"
+            "status": "COMPLETED" if is_done else "PENDING",
         })
+    if len(normalized) > 8:
+        pending = [t for t in normalized if not t["completed"]]
+        completed = [t for t in normalized if t["completed"]][-4:]
+        normalized = (completed + pending)[-8:]
+    for idx, task in enumerate(normalized, start=1):
+        task["id"] = f"task-{idx}"
+    return normalized
 
-    structured_watchpoints = []
+
+def _normalize_watchpoints(watchpoints: List[str]) -> List[str]:
+    cleaned: List[str] = []
     for w in watchpoints:
-        clean_w = w.lstrip("- ").strip()
-        if clean_w and not clean_w.startswith("Target Suite / Script: `[None]`"):
-            structured_watchpoints.append(clean_w)
+        item = str(w).lstrip("- ").strip()
+        if item and not item.startswith("Target Suite / Script: `[None]`") and not item.startswith("Failing Locator / Line: `[None]`"):
+            cleaned.append(item)
+    return cleaned[:3]
 
-    payload = {
+
+_LEGACY_SECTION_HEADERS: Tuple[Tuple[str, str], ...] = (
+    ("## 1. Active Goal", "goal"),
+    ("## 2. Task Checklist", "tasks"),
+    ("## 3. Active Watchpoints", "watch"),
+    ("## 4. Quality Verification", "quality"),
+)
+
+
+def _match_legacy_section(stripped: str) -> Optional[str]:
+    for prefix, name in _LEGACY_SECTION_HEADERS:
+        if stripped.startswith(prefix):
+            return name
+    return None
+
+
+def _parse_legacy_markdown(state_md: str) -> Dict[str, Any]:
+    """One-time legacy migration helper when PROJECT_STATE.md exists without project_state.json."""
+    with open(state_md, "r", encoding="utf-8") as fh:
+        lines = [line.rstrip() for line in fh.readlines()]
+    goal = "Continue autonomous QA workflow"
+    overall_status = ProjectOverallStatus.READY.value
+    gate_status = "READY"
+    tasks: List[str] = []
+    watchpoints: List[str] = []
+    section = ""
+    for line in lines:
+        stripped = line.strip()
+        matched_section = _match_legacy_section(stripped)
+        if matched_section is not None:
+            section = matched_section
+            continue
+        if stripped.startswith("- **Overall Status:**"):
+            overall_status = stripped.split(":**", 1)[1].strip().strip("`") or overall_status
+            continue
+        if section == "goal" and stripped.startswith("- "):
+            goal = stripped[2:].strip()
+        if section == "tasks" and stripped.startswith("- ["):
+            tasks.append(stripped)
+        if section == "watch" and stripped.startswith("- "):
+            watchpoints.append(stripped)
+        if section == "quality" and "Quality Gates:" in stripped:
+            gate_status = stripped.split(":", 1)[1].strip().strip("`") or gate_status
+    return {
+        "overall_status": overall_status,
+        "active_goal": goal,
+        "tasks": _cap_structured_tasks(tasks),
+        "watchpoints": _normalize_watchpoints(watchpoints),
+        "gate_status": gate_status,
+    }
+
+
+def render_project_state_markdown(payload: Dict[str, Any]) -> str:
+    """Deterministically renders PROJECT_STATE.md (< 50 lines) from structured project_state.json."""
+    project_name = str(payload.get("project", "Synapse-Hub"))
+    timestamp = str(payload.get("last_sync", ""))
+    overall_status = str(payload.get("overall_status", ProjectOverallStatus.READY.value))
+    goal = str(payload.get("active_goal", "Continue autonomous QA workflow"))
+    tasks = _cap_structured_tasks(list(payload.get("tasks", [])))
+    watchpoints = _normalize_watchpoints(list(payload.get("watchpoints", [])))
+    qv = payload.get("quality_verification") if isinstance(payload.get("quality_verification"), dict) else {}
+    gate_status = str(qv.get("ten_quality_gates", "READY"))
+    pom_status = str(qv.get("clean_pom_integrity", "VERIFIED"))
+
+    if tasks:
+        tasks_block = "\n".join(
+            f"- [{'x' if t['completed'] else ' '}] {t['title']}" for t in tasks
+        )
+    else:
+        tasks_block = "- [ ] Standby for instructions"
+
+    if watchpoints:
+        watch_block = "\n".join(f"- {w}" for w in watchpoints[:3])
+    else:
+        watch_block = "- Target Suite / Script: `[None]`\n- Failing Locator / Line: `[None]`"
+
+    return (
+        "# Project Execution State (`PROJECT_STATE.md`)\n\n"
+        f"- **Project:** `{project_name}`\n"
+        f"- **Last Sync:** `{timestamp}`\n"
+        f"- **Overall Status:** `{overall_status}`\n\n"
+        "## 1. Active Goal\n"
+        f"- {goal}\n\n"
+        "## 2. Task Checklist (Rolling Window - Max 8 active items)\n"
+        f"{tasks_block}\n\n"
+        "## 3. Active Watchpoints & Healing (Max 3 items)\n"
+        f"{watch_block}\n\n"
+        "## 4. Quality Verification\n"
+        f"- 11 Quality Gates: `{gate_status}`\n"
+        f"- Clean POM Integrity: `{pom_status}`\n"
+    )
+
+
+def _load_existing_json_extras(json_file: str) -> Dict[str, Any]:
+    if not os.path.isfile(json_file):
+        return {}
+    try:
+        with open(json_file, "r", encoding="utf-8") as fh:
+            loaded = json.load(fh)
+        return loaded if isinstance(loaded, dict) else {}
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.debug("Could not load prior project_state.json for extra-key preservation: %s", exc)
+        return {}
+
+
+def _sync_state_json(target_dir, project_name, timestamp, overall_status, goal, tasks, watchpoints, gate_status, decisions=None):
+    """Persists canonical project_state.json SOT preserving unknown top-level keys (e.g. coupling_memory)."""
+    json_file = resolve_state_json(target_dir)
+    existing = _load_existing_json_extras(json_file)
+    structured_tasks = _cap_structured_tasks(list(tasks))
+    structured_watchpoints = _normalize_watchpoints(list(watchpoints))
+
+    canonical = {
         "schema_version": "1.1.0",
         "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
         "project": project_name,
@@ -78,71 +268,127 @@ def _sync_state_json(target_dir, project_name, timestamp, overall_status, goal, 
         "active_goal": goal,
         "tasks": structured_tasks,
         "watchpoints": structured_watchpoints,
-        "decisions": decisions or [],
+        "decisions": decisions if decisions is not None else existing.get("decisions", []),
         "quality_verification": {
             "ten_quality_gates": gate_status,
-            "clean_pom_integrity": "VERIFIED"
+            "clean_pom_integrity": "VERIFIED",
         },
         "shift_change_metadata": {
             "state_anchor_version": "1.1.0",
             "rolling_window_limit": 8,
-            "machine_legible": True
-        }
+            "machine_legible": True,
+            "source_of_truth": "project_state.json",
+        },
+        "state_envelope": _build_project_envelope(overall_status),
     }
+    merged = dict(existing)
+    merged.update(canonical)
+    _write_text_strict(json_file, json.dumps(merged, indent=2, ensure_ascii=False) + "\n")
+    return merged
+
+
+def _write_sot_and_render(
+    target_dir: str,
+    project_name: str,
+    timestamp: str,
+    overall_status: str,
+    goal: str,
+    tasks: List[Any],
+    watchpoints: List[str],
+    gate_status: str,
+    decisions: Optional[List[Dict[str, Any]]] = None,
+) -> str:
+    payload = _sync_state_json(
+        target_dir=target_dir,
+        project_name=project_name,
+        timestamp=timestamp,
+        overall_status=overall_status,
+        goal=goal,
+        tasks=tasks,
+        watchpoints=watchpoints,
+        gate_status=gate_status,
+        decisions=decisions,
+    )
+    state_file = resolve_state_file(target_dir)
+    _write_text_strict(state_file, render_project_state_markdown(payload))
+    return state_file
+
+
+def verify_state_consistency(target_dir: str) -> Dict[str, Any]:
+    """Verifies parity between project_state.json (SOT) and rendered PROJECT_STATE.md."""
+    json_file = resolve_state_json(target_dir)
+    md_file = resolve_state_file(target_dir)
+    drift_reasons: List[str] = []
+
+    if not os.path.isfile(json_file):
+        drift_reasons.append("Missing canonical project_state.json source of truth.")
+        return {
+            "consistent": False,
+            "drift_reasons": drift_reasons,
+            "json_path": json_file,
+            "md_path": md_file,
+            "state_envelope": _build_project_envelope(ProjectOverallStatus.BLOCKED.value),
+        }
+
     try:
-        from tools.core.file_lock import locked_write
-        locked_write(json_file, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
-    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-        try:
-            with open(json_file, "w", encoding="utf-8") as f:
-                json.dump(payload, f, indent=2, ensure_ascii=False)
-                f.write("\n")
-        except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-            pass
-    return json_file
+        with open(json_file, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if not isinstance(data, dict):
+            raise ValueError("Root JSON payload must be an object.")
+    except (OSError, json.JSONDecodeError, ValueError) as exc:
+        drift_reasons.append(f"Corrupted project_state.json: {exc}")
+        return {
+            "consistent": False,
+            "drift_reasons": drift_reasons,
+            "json_path": json_file,
+            "md_path": md_file,
+            "state_envelope": _build_project_envelope(ProjectOverallStatus.BLOCKED.value),
+        }
+
+    expected_md = render_project_state_markdown(data)
+    if not os.path.isfile(md_file):
+        drift_reasons.append("Missing rendered PROJECT_STATE.md view.")
+    else:
+        with open(md_file, "r", encoding="utf-8") as fh:
+            actual_md = fh.read()
+        if actual_md != expected_md:
+            drift_reasons.append("PROJECT_STATE.md drift mismatch vs canonical project_state.json.")
+
+    envelope = data.get("state_envelope") or _build_project_envelope(
+        str(data.get("overall_status", ProjectOverallStatus.READY.value))
+    )
+    return {
+        "consistent": len(drift_reasons) == 0,
+        "drift_reasons": drift_reasons,
+        "json_path": json_file,
+        "md_path": md_file,
+        "state_envelope": envelope,
+    }
 
 
 def init_state(target_dir, goal="Initial Autonomous Setup"):
-    """Initializes PROJECT_STATE.md and project_state.json, strictly capped to < 50 lines."""
+    """Initializes project_state.json (SOT) and deterministic PROJECT_STATE.md (< 50 lines)."""
     state_file = resolve_state_file(target_dir)
-    if os.path.exists(state_file):
+    json_file = resolve_state_json(target_dir)
+    if os.path.isfile(json_file) and os.path.isfile(state_file):
         return state_file
 
-    os.makedirs(os.path.dirname(os.path.abspath(state_file)), exist_ok=True)
     project_name = os.path.basename(os.path.abspath(target_dir))
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-    content = f"""# Project Execution State (`PROJECT_STATE.md`)
-
-- **Project:** `{project_name}`
-- **Last Sync:** `{timestamp}`
-- **Overall Status:** `READY`
-
-## 1. Active Goal
-- {goal}
-
-## 2. Task Checklist (Rolling Window - Max 8 active items)
-- [x] Initialized project state anchor
-- [ ] Ready for feature or test automation
-
-## 3. Active Watchpoints & Healing (Max 3 items)
-- Target Suite / Script: `[None]`
-- Failing Locator / Line: `[None]`
-
-## 4. Quality Verification
-- 11 Quality Gates: `READY`
-- Clean POM Integrity: `VERIFIED`
-"""
-    try:
-        from tools.core.file_lock import locked_write
-        locked_write(state_file, content)
-    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-        with open(state_file, "w", encoding="utf-8") as f:
-            f.write(content)
-
-    initial_tasks = ["- [x] Initialized project state anchor", "- [ ] Ready for feature or test automation"]
-    _sync_state_json(target_dir, project_name, timestamp, "READY", goal, initial_tasks, [], "READY")
-    return state_file
+    initial_tasks = [
+        {"id": "task-1", "title": "Initialized project state anchor", "completed": True, "status": "COMPLETED"},
+        {"id": "task-2", "title": "Ready for feature or test automation", "completed": False, "status": "PENDING"},
+    ]
+    return _write_sot_and_render(
+        target_dir=target_dir,
+        project_name=project_name,
+        timestamp=timestamp,
+        overall_status=ProjectOverallStatus.READY.value,
+        goal=goal,
+        tasks=initial_tasks,
+        watchpoints=[],
+        gate_status="READY",
+    )
 
 
 def _sync_memory_os_state(
@@ -194,6 +440,38 @@ def _sync_memory_os_state(
             mem.close()
 
 
+def _load_or_migrate_state(target_dir: str, default_goal: str = "Active Task") -> Dict[str, Any]:
+    json_file = resolve_state_json(target_dir)
+    state_md = resolve_state_file(target_dir)
+    if os.path.isfile(json_file):
+        try:
+            with open(json_file, "r", encoding="utf-8") as fh:
+                loaded = json.load(fh)
+            if isinstance(loaded, dict):
+                return loaded
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("Could not parse project_state.json; falling back to migration/init: %s", exc)
+    if os.path.isfile(state_md):
+        migrated = _parse_legacy_markdown(state_md)
+        project_name = os.path.basename(os.path.abspath(target_dir))
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        _write_sot_and_render(
+            target_dir=target_dir,
+            project_name=project_name,
+            timestamp=timestamp,
+            overall_status=migrated["overall_status"],
+            goal=migrated["active_goal"],
+            tasks=migrated["tasks"],
+            watchpoints=migrated["watchpoints"],
+            gate_status=migrated["gate_status"],
+        )
+        with open(json_file, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    init_state(target_dir, default_goal)
+    with open(json_file, "r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
 def update_state(
     target_dir,
     goal=None,
@@ -204,112 +482,45 @@ def update_state(
     decisions=None,
     sync_memory_os=True,
 ):
-    """Updates state in-place while pruning old entries to guarantee < 50 lines (~200 tokens)."""
-    state_file = resolve_state_file(target_dir)
-    if not os.path.exists(state_file):
-        init_state(target_dir, goal or "Active Task")
-
-    with open(state_file, "r", encoding="utf-8") as f:
-        lines = [line.rstrip() for line in f.readlines()]
-
+    """Updates canonical project_state.json SOT and renders deterministic PROJECT_STATE.md (< 50 lines)."""
+    current_data = _load_or_migrate_state(target_dir, goal or "Active Task")
     project_name = os.path.basename(os.path.abspath(target_dir))
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-    # Parse existing tasks
-    existing_tasks = []
-    current_goal = goal or "Continue autonomous QA workflow"
-    current_watchpoints = []
-    current_gate = gate_status or "READY"
-
-    in_tasks = False
-    in_watch = False
-
-    for line in lines:
-        if line.startswith("## 1. Active Goal"):
-            in_tasks = False
-            in_watch = False
-        elif line.startswith("## 2. Task Checklist"):
-            in_tasks = True
-            in_watch = False
-            continue
-        elif line.startswith("## 3. Active Watchpoints"):
-            in_tasks = False
-            in_watch = True
-            continue
-        elif line.startswith("## 4. Quality Verification"):
-            in_tasks = False
-            in_watch = False
-            continue
-
-        if in_tasks and line.strip().startswith("- ["):
-            existing_tasks.append(line.strip())
-        elif in_watch and line.strip().startswith("- "):
-            current_watchpoints.append(line.strip())
-        elif line.startswith("- **Last Sync:**") and not goal:
-            pass
+    existing_tasks = _cap_structured_tasks(list(current_data.get("tasks", [])))
+    current_goal = goal or str(current_data.get("active_goal") or "Continue autonomous QA workflow")
+    current_watchpoints = list(current_data.get("watchpoints", []))
+    qv = current_data.get("quality_verification") if isinstance(current_data.get("quality_verification"), dict) else {}
+    current_gate = gate_status or str(qv.get("ten_quality_gates") or "READY")
 
     if completed_task:
-        existing_tasks.append(f"- [x] {completed_task}")
+        existing_tasks.append({"title": completed_task, "completed": True, "status": "COMPLETED"})
     if pending_task:
-        existing_tasks.append(f"- [ ] {pending_task}")
+        existing_tasks.append({"title": pending_task, "completed": False, "status": "PENDING"})
     if watchpoint:
-        current_watchpoints = [f"- Focus: {watchpoint}"]
+        current_watchpoints = [f"Focus: {watchpoint}"]
 
-    # Rolling window cap: Keep maximum 8 task items (purge oldest completed tasks)
-    if len(existing_tasks) > 8:
-        # Keep pending tasks and the most recent completed ones
-        pending = [t for t in existing_tasks if t.startswith("- [ ]")]
-        completed = [t for t in existing_tasks if t.startswith("- [x]")]
-        # Keep up to 4 completed and remaining pending
-        completed = completed[-4:]
-        existing_tasks = completed + pending
-        existing_tasks = existing_tasks[-8:]
+    existing_tasks = _cap_structured_tasks(existing_tasks)
+    active_decisions = decisions if decisions is not None else current_data.get("decisions", [])
 
-    # Resolve decisions
-    active_decisions = decisions
-    if active_decisions is None:
-        current_data = read_state_json(target_dir)
-        if current_data:
-            active_decisions = current_data.get("decisions", [])
-
-    # Reconstruct compact markdown (< 40 lines)
-    tasks_block = "\n".join(existing_tasks) if existing_tasks else "- [ ] Standby for instructions"
-    watch_block = "\n".join(current_watchpoints[:3]) if current_watchpoints else "- Target Suite / Script: `[None]`\n- Failing Locator / Line: `[None]`"
-
-    content = f"""# Project Execution State (`PROJECT_STATE.md`)
-
-- **Project:** `{project_name}`
-- **Last Sync:** `{timestamp}`
-- **Overall Status:** `IN_PROGRESS`
-
-## 1. Active Goal
-- {current_goal}
-
-## 2. Task Checklist (Rolling Window - Max 8 active items)
-{tasks_block}
-
-## 3. Active Watchpoints & Healing (Max 3 items)
-{watch_block}
-
-## 4. Quality Verification
-- 11 Quality Gates: `{current_gate}`
-- Clean POM Integrity: `VERIFIED`
-"""
-    try:
-        from tools.core.file_lock import locked_write
-        locked_write(state_file, content)
-    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-        with open(state_file, "w", encoding="utf-8") as f:
-            f.write(content)
-
-    _sync_state_json(target_dir, project_name, timestamp, "IN_PROGRESS", current_goal, existing_tasks, current_watchpoints, current_gate, decisions=active_decisions)
+    state_file = _write_sot_and_render(
+        target_dir=target_dir,
+        project_name=project_name,
+        timestamp=timestamp,
+        overall_status=ProjectOverallStatus.IN_PROGRESS.value,
+        goal=current_goal,
+        tasks=existing_tasks,
+        watchpoints=current_watchpoints,
+        gate_status=current_gate,
+        decisions=active_decisions,
+    )
     if sync_memory_os:
         _sync_memory_os_state(
             target_dir=target_dir,
             project_name=project_name,
             timestamp=timestamp,
             goal=current_goal,
-            tasks=existing_tasks,
+            tasks=[f"- [{'x' if t['completed'] else ' '}] {t['title']}" for t in existing_tasks],
             watchpoints=current_watchpoints,
             gate_status=current_gate,
         )
@@ -363,17 +574,18 @@ def read_state(target_dir):
 
 
 def read_state_json(target_dir):
-    """Reads structured state JSON, returning dictionary (Anthropic Shift-Change pattern)."""
+    """Reads structured state JSON SOT, migrating legacy PROJECT_STATE.md once if needed."""
     json_file = resolve_state_json(target_dir)
     state_md = resolve_state_file(target_dir)
-    if not os.path.exists(json_file) and os.path.exists(state_md):
-        update_state(target_dir)
-    if not os.path.exists(json_file):
+    if not os.path.isfile(json_file) and os.path.isfile(state_md):
+        return _load_or_migrate_state(target_dir)
+    if not os.path.isfile(json_file):
         return None
     try:
         with open(json_file, "r", encoding="utf-8") as f:
             return json.load(f)
-    except Exception:
+    except (OSError, json.JSONDecodeError) as exc:
+        logger.warning("Failed to read project_state.json: %s", exc)
         return None
 
 
@@ -393,38 +605,36 @@ def get_next_task(target_dir):
 
 
 def complete_task_by_id_or_title(target_dir, identifier):
-    """Marks a specific task as completed by ID (e.g., task-1) or title substring."""
-    state_file = resolve_state_file(target_dir)
-    if not os.path.exists(state_file):
-        init_state(target_dir)
-
-    with open(state_file, "r", encoding="utf-8") as f:
-        lines = [line.rstrip() for line in f.readlines()]
-
-    ident_lower = identifier.lower().strip()
+    """Marks a specific task as completed directly in project_state.json SOT and re-renders MD."""
+    current_data = _load_or_migrate_state(target_dir)
+    ident_lower = str(identifier).lower().strip()
+    tasks = _cap_structured_tasks(list(current_data.get("tasks", [])))
     updated = False
-    new_lines = []
-    task_counter = 0
+    for task in tasks:
+        if not task["completed"] and (ident_lower == task["id"].lower() or ident_lower in task["title"].lower()):
+            task["completed"] = True
+            task["status"] = "COMPLETED"
+            updated = True
+            break
 
-    for line in lines:
-        if line.strip().startswith("- [ ]"):
-            task_counter += 1
-            task_id = f"task-{task_counter}"
-            task_text = line.replace("- [ ]", "").strip()
-            if ident_lower == task_id or ident_lower in task_text.lower():
-                new_lines.append(f"- [x] {task_text}")
-                updated = True
-                continue
-        elif line.strip().startswith("- [x]"):
-            task_counter += 1
-        new_lines.append(line)
+    if not updated:
+        return False
 
-    if updated:
-        with open(state_file, "w", encoding="utf-8") as f:
-            f.write("\n".join(new_lines) + "\n")
-        update_state(target_dir)
-        return True
-    return False
+    project_name = os.path.basename(os.path.abspath(target_dir))
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    qv = current_data.get("quality_verification") if isinstance(current_data.get("quality_verification"), dict) else {}
+    _write_sot_and_render(
+        target_dir=target_dir,
+        project_name=project_name,
+        timestamp=timestamp,
+        overall_status=ProjectOverallStatus.IN_PROGRESS.value,
+        goal=str(current_data.get("active_goal") or "Continue autonomous QA workflow"),
+        tasks=tasks,
+        watchpoints=list(current_data.get("watchpoints", [])),
+        gate_status=str(qv.get("ten_quality_gates") or "READY"),
+        decisions=list(current_data.get("decisions", [])),
+    )
+    return True
 
 
 def add_task(target_dir, title):
@@ -433,103 +643,52 @@ def add_task(target_dir, title):
 
 
 def sync_project_state_dod(target_dir, gate_status="11/11 PASS (100% DoD COMPLIANT)", test_passed=None):
-    """Automatically synchronizes PROJECT_STATE.md and project_state.json with verified DoD metrics."""
-    state_file = resolve_state_file(target_dir)
-    if not os.path.exists(state_file):
-        init_state(target_dir)
-
-    with open(state_file, "r", encoding="utf-8") as f:
-        lines = [line.rstrip() for line in f.readlines()]
-
+    """Synchronizes canonical project_state.json SOT and renders PROJECT_STATE.md with verified DoD metrics."""
+    current_data = _load_or_migrate_state(target_dir)
     project_name = os.path.basename(os.path.abspath(target_dir))
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-    existing_tasks = []
-    current_goal = "Continue autonomous QA workflow"
-    in_tasks = False
-
-    for idx, line in enumerate(lines):
-        if line.startswith("## 1. Active Goal"):
-            in_tasks = False
-            if idx + 1 < len(lines) and lines[idx + 1].strip().startswith("- "):
-                current_goal = lines[idx + 1].strip().lstrip("- ").strip()
-        elif line.startswith("## 2. Task Checklist"):
-            in_tasks = True
-            continue
-        elif line.startswith("## 3. Active Watchpoints"):
-            in_tasks = False
-            continue
-        elif line.startswith("## 4. Quality Verification"):
-            in_tasks = False
-            continue
-
-        if in_tasks and line.strip().startswith("- ["):
-            existing_tasks.append(line.strip())
+    current_goal = str(current_data.get("active_goal") or "Continue autonomous QA workflow")
+    existing_tasks = _cap_structured_tasks(list(current_data.get("tasks", [])))
 
     dod_task_title = "Full health audit and 11 Quality Gates DoD verified (100% PASS)"
     test_task_prefix = "Codebase regression test suite verified"
-    updated_tasks = []
+    updated_tasks: List[Dict[str, Any]] = []
     has_dod = False
     has_test = False
 
     for t in existing_tasks:
-        if "10 Quality Gates" in t or "11 Quality Gates" in t or "health audit" in t:
-            updated_tasks.append(f"- [x] {dod_task_title}")
+        title = t["title"]
+        if "10 Quality Gates" in title or "11 Quality Gates" in title or "health audit" in title:
+            updated_tasks.append({"title": dod_task_title, "completed": True, "status": "COMPLETED"})
             has_dod = True
-        elif test_task_prefix in t:
-            if test_passed is not None and test_passed > 10:
-                updated_tasks.append(f"- [x] {test_task_prefix} ({test_passed:,} passed tests)")
-            else:
-                clean_title = t.replace("- [x]", "").replace("- [ ]", "").strip()
-                updated_tasks.append(f"- [x] {clean_title}")
+        elif test_task_prefix in title:
+            new_title = (
+                f"{test_task_prefix} ({test_passed:,} passed tests)"
+                if (test_passed is not None and test_passed > 10)
+                else title
+            )
+            updated_tasks.append({"title": new_title, "completed": True, "status": "COMPLETED"})
             has_test = True
         else:
             updated_tasks.append(t)
 
     if not has_dod:
-        updated_tasks.append(f"- [x] {dod_task_title}")
+        updated_tasks.append({"title": dod_task_title, "completed": True, "status": "COMPLETED"})
     if not has_test:
         default_count_str = f" ({test_passed:,} passed tests)" if (test_passed and test_passed > 10) else " (1,768 passed tests)"
-        updated_tasks.append(f"- [x] {test_task_prefix}{default_count_str}")
+        updated_tasks.append({"title": f"{test_task_prefix}{default_count_str}", "completed": True, "status": "COMPLETED"})
 
-    # Enforce rolling window cap <= 8
-    if len(updated_tasks) > 8:
-        pending = [t for t in updated_tasks if t.startswith("- [ ]")]
-        completed = [t for t in updated_tasks if t.startswith("- [x]")]
-        completed = completed[-4:]
-        updated_tasks = (completed + pending)[-8:]
-
-    tasks_block = "\n".join(updated_tasks) if updated_tasks else "- [ ] Standby for instructions"
-    watch_block = "- Target Suite / Script: `[None]`\n- Failing Locator / Line: `[None]`"
-
-    content = f"""# Project Execution State (`PROJECT_STATE.md`)
-
-- **Project:** `{project_name}`
-- **Last Sync:** `{timestamp}`
-- **Overall Status:** `READY`
-
-## 1. Active Goal
-- {current_goal}
-
-## 2. Task Checklist (Rolling Window - Max 8 active items)
-{tasks_block}
-
-## 3. Active Watchpoints & Healing (Max 3 items)
-{watch_block}
-
-## 4. Quality Verification
-- 11 Quality Gates: `{gate_status}`
-- Clean POM Integrity: `VERIFIED`
-"""
-    try:
-        from tools.core.file_lock import locked_write
-        locked_write(state_file, content)
-    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-        with open(state_file, "w", encoding="utf-8") as f:
-            f.write(content)
-
-    _sync_state_json(target_dir, project_name, timestamp, "READY", current_goal, updated_tasks, [], gate_status)
-    return state_file
+    return _write_sot_and_render(
+        target_dir=target_dir,
+        project_name=project_name,
+        timestamp=timestamp,
+        overall_status=ProjectOverallStatus.READY.value,
+        goal=current_goal,
+        tasks=_cap_structured_tasks(updated_tasks),
+        watchpoints=[],
+        gate_status=gate_status,
+        decisions=list(current_data.get("decisions", [])),
+    )
 
 
 def export_stateless_working_block(target_dir):

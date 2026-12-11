@@ -316,3 +316,135 @@ def test_api_engineer_stages(temp_fsm_state):
     assert r3["status"] == "PASS"
     assert r3["next_required_stage"] == "AUTOPSY_HEAL"
     assert enforcer.state["completed_stages"]["HEADLESS_EXEC"]["actor"] == "api-engineer"
+
+
+def test_fsm_state_envelope_and_unified_timestamps_positive(temp_fsm_state):
+    """Positive: get_status emits additive state_envelope and stage records unify timestamp & signed_at."""
+    enforcer = FsmEnforcer(state_file=temp_fsm_state)
+    enforcer.start_session("ENV_SESS_01")
+
+    st_in_progress = enforcer.get_status()
+    assert "state_envelope" in st_in_progress
+    env = st_in_progress["state_envelope"]
+    assert env["machine"] == "fsm_session"
+    assert env["current_state"] == "IN_PROGRESS"
+    assert env["allowed_next"] == ["COMPLETED"]
+    assert env["terminal"] is False
+    assert env["recommended_action"] == "Advance stage 'DISCOVERY'"
+    assert env["state_version"] == 1
+
+    enforcer.advance_stage("DISCOVERY", "live-explorer", {"selectors": ["#submit"]})
+    disc_rec = enforcer.state["completed_stages"]["DISCOVERY"]
+    assert disc_rec["timestamp"] == disc_rec["signed_at"]
+    assert isinstance(disc_rec["signed_at"], str) and len(disc_rec["signed_at"]) > 0
+    assert enforcer.get_status()["state_envelope"]["state_version"] == 2
+
+    enforcer.advance_stage("CODE_SYNTHESIS", "pom-crafter", {"pages": ["SubmitPage.ts"]})
+    enforcer.advance_stage("HEADLESS_EXEC", "test-runner", {"exit_code": 0})
+    enforcer.advance_stage("AUTOPSY_HEAL", "failure-analyst", {"verdict": "PASSED"})
+    enforcer.advance_stage("ACCEPTANCE_DOD", "quality-gatekeeper", {"gates_passed": 10})
+
+    st_done = enforcer.get_status()
+    assert st_done["state_envelope"]["current_state"] == "COMPLETED"
+    assert st_done["state_envelope"]["terminal"] is True
+    assert st_done["state_envelope"]["allowed_next"] == []
+    assert st_done["state_envelope"]["state_version"] == 6
+
+
+def test_fsm_sop_unified_timestamp_and_legacy_fallback(temp_fsm_state):
+    """Verifies SOP stage records persist both signed_at and timestamp, and legacy timestamp-only records verify."""
+    import json
+
+    sop_path = os.path.join(os.path.dirname(temp_fsm_state), "mini_sop.json")
+    sop_doc = {
+        "sop_id": "mini_sop_v1",
+        "version": "1.0.0",
+        "title": "Mini SOP",
+        "description": "Two-stage SOP",
+        "initial_stage": "PLAN",
+        "final_stage": "DONE",
+        "stages": {
+            "PLAN": {
+                "actor_role": "planner",
+                "description": "Plan",
+                "required_evidence_fields": ["spec"],
+                "transitions": ["DONE"],
+            },
+            "DONE": {
+                "actor_role": "reviewer",
+                "description": "Done",
+                "required_evidence_fields": ["ok"],
+                "transitions": [],
+            },
+        },
+    }
+    with open(sop_path, "w", encoding="utf-8") as fh:
+        json.dump(sop_doc, fh)
+
+    enforcer = FsmEnforcer(state_file=temp_fsm_state)
+    started = enforcer.start_session("SOP_SESS_01", sop_file=sop_path)
+    assert started["status"] == "PASS"
+    r1 = enforcer.advance_stage("PLAN", "planner", {"spec": "v1"})
+    assert r1["status"] == "PASS"
+    assert len(enforcer.state["stage_history"]) == 1
+    assert enforcer.state["completed_stages"]["PLAN"]["timestamp"] == enforcer.state["completed_stages"]["PLAN"]["signed_at"]
+    r2 = enforcer.advance_stage("DONE", "reviewer", {"ok": True})
+    assert r2["status"] == "PASS"
+    assert len(enforcer.state["stage_history"]) == 2
+    assert enforcer.verify_compliance()["status"] == "PASS"
+
+    # Simulate legacy record lacking signed_at (timestamp only)
+    enforcer.state["completed_stages"]["DONE"].pop("signed_at")
+    enforcer._save_state()
+    assert enforcer.verify_compliance()["status"] == "PASS"
+
+
+def test_fsm_middleware_rejects_phantom_active_status_negative(temp_fsm_state):
+    """Negative: FsmMiddleware ignores phantom 'ACTIVE' status when session has no real progress."""
+    from fsm_middleware import FsmMiddleware
+
+    enforcer = FsmEnforcer(state_file=temp_fsm_state)
+    middleware = FsmMiddleware(enforcer=enforcer)
+
+    assert middleware.is_workflow_active({
+        "status": "ACTIVE",
+        "completed_stages": [],
+        "current_stage": None,
+    }) is False
+    assert middleware.is_workflow_active({
+        "status": "IN_PROGRESS",
+        "completed_stages": [],
+        "current_stage": None,
+    }) is True
+
+
+def test_fsm_uninitialized_envelope_boundary(temp_fsm_state):
+    """Boundary: Uninitialized session exposes INITIALIZED envelope with IN_PROGRESS as next state."""
+    enforcer = FsmEnforcer(state_file=temp_fsm_state)
+    st_init = enforcer.get_status()
+    assert st_init["status"] == "INITIALIZED"
+    assert st_init["state_envelope"]["current_state"] == "INITIALIZED"
+    assert st_init["state_envelope"]["allowed_next"] == ["IN_PROGRESS"]
+    assert st_init["state_envelope"]["terminal"] is False
+
+
+def test_fsm_status_cli_json_resilience(temp_fsm_state):
+    """Resilience & CLI Contract: fsm_enforcer.py status outputs state_envelope with exit code 0."""
+    import json
+    import subprocess
+
+    script = os.path.join(ROOT_DIR, "tools", "core", "fsm_enforcer.py")
+    env = os.environ.copy()
+    env["FSM_STATE_FILE"] = temp_fsm_state
+    proc = subprocess.run(
+        [sys.executable, script, "status"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    payload = json.loads(proc.stdout)
+    assert payload["state_envelope"]["machine"] == "fsm_session"
+    assert payload["state_envelope"]["current_state"] == "INITIALIZED"
+

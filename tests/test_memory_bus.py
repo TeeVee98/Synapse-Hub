@@ -566,3 +566,171 @@ def test_actor_mailbox_session_isolation_and_abort(mem_bus):
     pending_s2 = mem_bus.peek_messages("pom-crafter", session_id="SESS_02")
     assert len(pending_s2) == 1
     assert pending_s2[0]["payload"]["task"] == "S2"
+
+
+def test_m4_positive_two_phase_ack_and_savepoint_depth(mem_bus):
+    """M4 Positive: two_phase claims PENDING->IN_FLIGHT->PROCESSED via ack_message; nested savepoints track depth."""
+    from tools.core.memory_bus import MailboxMessageStatus
+
+    assert MailboxMessageStatus.IN_FLIGHT == "IN_FLIGHT"
+    assert MailboxMessageStatus.DEAD_LETTER == "DEAD_LETTER"
+
+    msg_id = mem_bus.send_message("planner", "worker-1", "EXEC", {"step": 1}, session_id="SESS_M4")
+    claimed = mem_bus.receive_messages("worker-1", ack_mode="two_phase", lease_seconds=0.5)
+    assert len(claimed) == 1
+    assert claimed[0]["message_id"] == msg_id
+    assert claimed[0]["session_id"] == "SESS_M4"
+    assert claimed[0]["status"] == "IN_FLIGHT"
+    assert claimed[0]["delivery_attempts"] == 1
+    assert claimed[0]["lease_expires_at"] is not None
+
+    # Peek IN_FLIGHT preserves persisted lease_expires_at column
+    in_flight_rows = mem_bus.receive_messages("worker-1", status="IN_FLIGHT", mark_read=False)
+    assert len(in_flight_rows) == 1
+    assert in_flight_rows[0]["lease_expires_at"] is not None
+
+    # Second consumer cannot steal IN_FLIGHT message
+    assert mem_bus.receive_messages("worker-1", ack_mode="two_phase") == []
+
+    mb_in_flight = mem_bus.get_mailbox_state_envelope("worker-1")
+    assert mb_in_flight["counts"]["IN_FLIGHT"] == 1
+    assert mb_in_flight["state_envelope"]["machine"] == "actor_mailbox"
+    assert mb_in_flight["state_envelope"]["current_state"] == "IN_FLIGHT"
+    assert "PROCESSED" in mb_in_flight["state_envelope"]["allowed_next"]
+
+    assert mem_bus.ack_message(msg_id) is True
+    assert mem_bus.ack_message(msg_id) is False
+    mb_done = mem_bus.get_mailbox_state_envelope("worker-1")
+    assert mb_done["counts"]["PROCESSED"] == 1
+    assert mb_done["state_envelope"]["current_state"] == "PROCESSED"
+    assert mb_done["state_envelope"]["terminal"] is True
+
+    # Verify standalone savepoint and nested transaction savepoint_depth tracking
+    assert mem_bus.savepoint_depth == 0
+    with mem_bus.savepoint("standalone_sp"):
+        assert mem_bus.savepoint_depth == 1
+    assert mem_bus.savepoint_depth == 0
+    with mem_bus.transaction():
+        assert mem_bus.savepoint_depth == 0
+        with mem_bus.transaction():
+            assert mem_bus.savepoint_depth == 1
+            with mem_bus.savepoint("inner_sp"):
+                assert mem_bus.savepoint_depth == 2
+            assert mem_bus.savepoint_depth == 1
+        assert mem_bus.savepoint_depth == 0
+    assert mem_bus.savepoint_depth == 0
+
+
+def test_m4_negative_nack_dead_letter_and_invalid_ack_mode(mem_bus):
+    """M4 Negative: Repeated nack moves message to DEAD_LETTER; invalid ack_mode and lease raise ValueError."""
+    with pytest.raises(ValueError, match="Unsupported ack_mode"):
+        mem_bus.receive_messages("worker-neg", ack_mode="bogus")
+
+    msg_id = mem_bus.send_message("planner", "worker-neg", "EXEC", {"job": "bad"})
+    with pytest.raises(ValueError, match="lease_seconds"):
+        mem_bus.receive_messages("worker-neg", ack_mode="two_phase", lease_seconds=0.0)
+
+    # Attempt 1 -> nack requeues to PENDING (max_attempts=2)
+    claimed1 = mem_bus.receive_messages("worker-neg", ack_mode="two_phase", lease_seconds=30.0)
+    assert len(claimed1) == 1
+    nack1 = mem_bus.nack_message(msg_id, error="transient timeout", max_attempts=2)
+    assert nack1["updated"] is True
+    assert nack1["status"] == "PENDING"
+    assert nack1["dead_lettered"] is False
+    assert nack1["delivery_attempts"] == 1
+
+    # Attempt 2 -> nack exhausts max_attempts -> DEAD_LETTER
+    claimed2 = mem_bus.receive_messages("worker-neg", ack_mode="two_phase", lease_seconds=30.0)
+    assert len(claimed2) == 1
+    assert claimed2[0]["delivery_attempts"] == 2
+    nack2 = mem_bus.nack_message(msg_id, error="permanent failure", max_attempts=2)
+    assert nack2["updated"] is True
+    assert nack2["status"] == "DEAD_LETTER"
+    assert nack2["dead_lettered"] is True
+
+    # Nacking non-IN_FLIGHT or missing message returns updated=False
+    assert mem_bus.nack_message(msg_id)["updated"] is False
+    assert mem_bus.nack_message("msg_missing")["updated"] is False
+    assert mem_bus.ack_message("msg_missing") is False
+
+    mb_dlq = mem_bus.get_mailbox_state_envelope("worker-neg")
+    assert mb_dlq["counts"]["DEAD_LETTER"] == 1
+    assert mb_dlq["state_envelope"]["current_state"] == "DEAD_LETTER"
+    assert mb_dlq["state_envelope"]["terminal"] is True
+    assert "dead-letter" in (mb_dlq["state_envelope"]["blocked_reason"] or "").lower()
+
+
+def test_m4_boundary_reclaim_expired_leases_and_exception_depth_reset(mem_bus):
+    """M4 Boundary: Expired IN_FLIGHT leases reclaim to PENDING then DEAD_LETTER; failed savepoint decrements depth."""
+    m1 = mem_bus.send_message("planner", "worker-lease", "EXEC", {"k": 1})
+    claimed = mem_bus.receive_messages("worker-lease", ack_mode="two_phase", lease_seconds=10.0)
+    lease_exp = claimed[0]["lease_expires_at"]
+
+    # Before expiration: nothing reclaimed
+    before = mem_bus.reclaim_expired_leases(max_attempts=2, now_epoch=lease_exp - 1.0)
+    assert before == {"requeued": 0, "dead_lettered": 0}
+
+    # At/after expiration (attempt 1 < 2): requeued to PENDING
+    reclaimed1 = mem_bus.reclaim_expired_leases(max_attempts=2, now_epoch=lease_exp + 1.0)
+    assert reclaimed1 == {"requeued": 1, "dead_lettered": 0}
+
+    # Re-claim (attempt 2 == max_attempts) and expire -> DEAD_LETTER
+    claimed2 = mem_bus.receive_messages("worker-lease", ack_mode="two_phase", lease_seconds=10.0)
+    assert claimed2[0]["message_id"] == m1
+    assert claimed2[0]["delivery_attempts"] == 2
+    reclaimed2 = mem_bus.reclaim_expired_leases(max_attempts=2, now_epoch=claimed2[0]["lease_expires_at"] + 1.0)
+    assert reclaimed2 == {"requeued": 0, "dead_lettered": 1}
+
+    # Exception inside nested savepoint cleanly restores savepoint_depth to 0
+    with pytest.raises(RuntimeError, match="inner fail"):
+        with mem_bus.transaction():
+            with mem_bus.savepoint("sp_fail"):
+                assert mem_bus.savepoint_depth == 1
+                raise RuntimeError("inner fail")
+    assert mem_bus.savepoint_depth == 0
+
+
+def test_m4_resilience_default_auto_ack_and_empty_mailbox_envelope(mem_bus, tmp_path, caplog):
+    """M4 Resilience: Default ack_mode='auto' preserves legacy behavior, migrates legacy DBs, and logs skipped ALTERs."""
+    import logging
+    import sqlite3
+
+    empty_env = mem_bus.get_mailbox_state_envelope()
+    assert empty_env["counts"]["PENDING"] == 0
+    assert empty_env["state_envelope"]["current_state"] == "PROCESSED"
+    assert empty_env["state_envelope"]["terminal"] is True
+
+    mem_bus.send_message("a", "b", "STAGE", {"legacy": True})
+    mb_pending = mem_bus.get_mailbox_state_envelope("b")
+    assert mb_pending["state_envelope"]["current_state"] == "PENDING"
+    assert mb_pending["state_envelope"]["terminal"] is False
+
+    msgs = mem_bus.receive_messages("b")
+    assert len(msgs) == 1
+    assert mem_bus.peek_messages("b") == []
+    processed = mem_bus.receive_messages("b", status="PROCESSED", mark_read=False)
+    assert len(processed) == 1
+
+    # Legacy SQLite DB missing lease_expires_at/delivery_attempts/last_error migrates cleanly
+    legacy_db = str(tmp_path / "legacy_mailbox.db")
+    conn = sqlite3.connect(legacy_db)
+    conn.execute(
+        "CREATE TABLE actor_mailbox (message_id TEXT PRIMARY KEY, sender TEXT NOT NULL, "
+        "recipient TEXT NOT NULL, stage TEXT NOT NULL, payload TEXT NOT NULL, "
+        "status TEXT NOT NULL DEFAULT 'PENDING', created_at TEXT NOT NULL, read_at TEXT);"
+    )
+    conn.commit()
+    conn.close()
+    migrated = UnifiedMemoryBus(db_path=legacy_db)
+    try:
+        mid = migrated.send_message("s", "r", "ST", {"v": 1})
+        claimed = migrated.receive_messages("r", ack_mode="two_phase", lease_seconds=5.0)
+        assert len(claimed) == 1 and claimed[0]["message_id"] == mid
+        assert migrated.ack_message(mid) is True
+    finally:
+        migrated.close()
+
+    with caplog.at_level(logging.DEBUG, logger="memory_bus"):
+        reopened = UnifiedMemoryBus(db_path=legacy_db)
+        reopened.close()
+    assert any("Mailbox column migration skipped" in r.message for r in caplog.records)
