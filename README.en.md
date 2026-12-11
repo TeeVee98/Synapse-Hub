@@ -6,7 +6,7 @@
 
 > **Core Mission:** A standalone linter and guardrail engine (zero external dependencies for core engine & DoD gates) safeguarding automated test suites when AI writes code — Automatically catching "fake-pass" tests (0 assertions, tautologies), flagging fixed sleeps, preserving failure signals in condensed CI/CD logs, checking token optimization components, and guarding Clean POM architecture.\
 > **Author:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **License:** [MIT License](LICENSE)  
-> **Version:** `v5.4.0` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 168 CLI Commands (245 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
+> **Version:** `v5.4.1` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 168 CLI Commands (245 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
 
 [![npm version](docs/badges/npm-version.svg)](https://www.npmjs.com/package/@teevee98/synapse-hub)
 [![CI Quality Gates](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml/badge.svg)](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml)
@@ -187,7 +187,7 @@ Every test code change must satisfy all 11 Quality Gates before pull request mer
 ```yaml
 # GitHub Actions (.github/workflows/verify.yml):
 - name: Run Synapse Hub Quality Gates
-  uses: TeeVee98/Synapse-Hub@v5.4.0
+  uses: TeeVee98/Synapse-Hub@v5.4.1
   with:
     mode: 'target'
 
