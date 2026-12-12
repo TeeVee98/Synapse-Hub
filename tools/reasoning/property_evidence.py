@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import sqlite3
 import sys
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.reasoning import formal_contract_verifier as verifier
@@ -36,7 +37,7 @@ def _snapshot(root: Path, names: list[str]) -> dict[str, str]:
     return snapshot
 
 
-def _measure(source: bytes, function: str, predicate: str | None):
+def _measure(source: bytes, function: str, predicate: str | None) -> Any:
     tree = ast.parse(source)
     nodes = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == function]
     if len(nodes) != 1:
@@ -53,7 +54,7 @@ def _measure(source: bytes, function: str, predicate: str | None):
         contract, verifier._make_safe_ast_callable(nodes[0]))
 
 
-def record(root: Path, db: Path, args: argparse.Namespace) -> dict:
+def record(root: Path, db: Path, args: argparse.Namespace) -> dict[str, Any]:
     module = Path(args.module).as_posix()
     names = sorted({Path(n).as_posix() for n in (module, *args.covers)})
     if any(n in {"@ledger", "@verifier"} for n in names):
@@ -83,7 +84,7 @@ def record(root: Path, db: Path, args: argparse.Namespace) -> dict:
     return entry
 
 
-def _current(root: Path, row: dict) -> dict:
+def _current(root: Path, row: dict[str, Any]) -> dict[str, Any]:
     changed = []
     for name, old_hash in row["snapshot"].items():
         if name == "@verifier":
@@ -103,7 +104,7 @@ def _current(root: Path, row: dict) -> dict:
     return {**row, "state": "stale" if changed else row["state"], "changed": changed}
 
 
-def inspect(root: Path, db: Path, key: str | None, history: bool) -> dict:
+def inspect(root: Path, db: Path, key: str | None, history: bool) -> dict[str, Any]:
     rows = []
     if db.exists():
         with closing(sqlite3.connect(db.as_uri() + "?mode=ro", uri=True)) as conn:

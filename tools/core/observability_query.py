@@ -20,6 +20,7 @@ import ipaddress
 import json
 import os
 import socket
+import io
 import sys
 from typing import Any, Dict, List, Literal, Optional
 import urllib.error
@@ -32,9 +33,13 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass

@@ -25,6 +25,7 @@ Features:
 from __future__ import annotations
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -48,18 +49,22 @@ try:
     from PIL import Image, ImageDraw, ImageFont, ImageFilter
     HAS_PIL = True
 except ImportError:
-    Image = None  # type: ignore[assignment]
-    ImageDraw = None  # type: ignore[assignment]
-    ImageFont = None  # type: ignore[assignment]
-    ImageFilter = None  # type: ignore[assignment]
+    Image = None
+    ImageDraw = None
+    ImageFont = None
+    ImageFilter = None
     HAS_PIL = False
 
 ImageSourceType = Any
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -127,7 +132,7 @@ class VisualSoMHelper:
         self.db_path = db_path or DEFAULT_CACHE_DB
         self.init_cache_table()
 
-    def init_cache_table(self):
+    def init_cache_table(self) -> None:
         """Initializes the visual_som_cache SQLite table if not already present."""
         try:
             conn = sqlite3.connect(self.db_path, timeout=10.0)
@@ -450,7 +455,7 @@ class VisualSoMHelper:
         return "\n".join(lines)
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Multimodal Vision Grounding & Set-of-Marks Engine")
     parser.add_argument("--image", default="screenshot.png", help="Path to input screenshot image")
     parser.add_argument("--output", default="", help="Path to output marked image")

@@ -1089,7 +1089,7 @@ def _record_newly_owned_paths(
             owned_paths.add(norm_ws)
 
 
-def _strict_plan_policy(root, spec, plan_digest):
+def _strict_plan_policy(root: Any, spec: Any, plan_digest: Any) -> Any:
     from tools.orchestration.solo_contracts import certificate_policy_path, read_certificate_policy
 
     path = certificate_policy_path(root, spec.node_id)
@@ -1101,7 +1101,7 @@ def _strict_plan_policy(root, spec, plan_digest):
     return policy
 
 
-def _can_resume_certificate(root, resume_digest, spec, policies, slug):
+def _can_resume_certificate(root: Any, resume_digest: Any, spec: Any, policies: Any, slug: Any) -> Any:
     evidence = _resume_evidence(root, resume_digest, spec)
     if evidence is None or spec.node_id not in policies:
         return evidence
@@ -1119,8 +1119,8 @@ def _can_resume_certificate(root, resume_digest, spec, policies, slug):
     return None
 
 
-def _certify_plan_node(root, plan, slug, spec, policy, callbacks, sandbox_mode, diff_only, strict,
-                       do_mutation, do_purple, do_review, log, result, receipts):
+def _certify_plan_node(root: Any, plan: Any, slug: Any, spec: Any, policy: Any, callbacks: Any, sandbox_mode: Any, diff_only: Any, strict: Any,
+                       do_mutation: Any, do_purple: Any, do_review: Any, log: Any, result: Any, receipts: Any) -> None:
     from tools.orchestration.plan_review_auditor import certificate_archive_dir
     from tools.orchestration.senior_code_review import evaluate_review
     from tools.core.file_lock import FileLock

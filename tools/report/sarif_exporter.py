@@ -161,7 +161,7 @@ def export_sarif(findings: List[Dict[str, Any]], output_path: str) -> str:
     return output_path
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Export Synapse Hub QA Findings to OASIS SARIF v2.1.0")
     parser.add_argument("--input", help="Path to input JSON findings file")
     parser.add_argument("--output", default="reports/synapse_quality.sarif", help="Path to output SARIF file")

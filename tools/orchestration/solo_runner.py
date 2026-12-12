@@ -140,7 +140,7 @@ from tools.orchestration.solo_debate_oracle import (  # noqa: E402, F401
 
 
 @contextmanager
-def _sync_solo_runtime():
+def _sync_solo_runtime() -> None:
     targets = [
         (_solo_debate_oracle, "_REPO_ROOT", _REPO_ROOT),
         (_solo_debate_oracle, "record_solo_swarm_event", record_solo_swarm_event),

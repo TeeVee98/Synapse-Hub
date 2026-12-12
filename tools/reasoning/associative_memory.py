@@ -14,6 +14,7 @@ the "rules only grow" knowledge bloat.
 """
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,9 +28,13 @@ except (ImportError, Exception):  # synapse-ignore: SWALLOWED_EXCEPTION
     pass
 
 # Enforce UTF-8 stdio for cross-platform deterministic streaming
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -176,7 +181,7 @@ class AssociativeMemory:
     def __enter__(self) -> "AssociativeMemory":
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.close()
 
     @staticmethod

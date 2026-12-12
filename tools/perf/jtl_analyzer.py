@@ -30,6 +30,7 @@ Usage:
   agent-qa analyze-jtl results.jtl --sla-p95 400
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -53,9 +54,13 @@ from tools.core.safe_xml import safe_parse
 from typing import Dict, List, Any, Optional, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows/macOS/Linux console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -89,7 +94,7 @@ class SamplerStats:
         self.end_time: Optional[int] = None
         self.response_codes: Dict[str, int] = {}
 
-    def add_sample(self, elapsed: float, success: bool, timestamp: int, bytes_recv: int, response_code: str):
+    def add_sample(self, elapsed: float, success: bool, timestamp: int, bytes_recv: int, response_code: str) -> None:
         self.samples += 1
         if success:
             self.success_elapsed_times.append(elapsed)
@@ -476,7 +481,7 @@ def generate_markdown_report(
     return "\n".join(lines)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         description="Apache JMeter JTL Results Analyzer & CI/CD SLA Quality Gatekeeper."
     )

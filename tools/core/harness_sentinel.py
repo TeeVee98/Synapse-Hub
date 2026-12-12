@@ -20,6 +20,7 @@ Usage:
 """
 
 import os
+import io
 import sys
 import json
 import argparse
@@ -38,9 +39,13 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
     pass
 
 # UTF-8 stdout encoding for cross-platform compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass
@@ -335,7 +340,7 @@ class HarnessSentinel:
         }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="6-Step Autonomous Agent Harness Health & Readiness Sentinel")
     parser.add_argument("--json", action="store_true", help="Output diagnostic report in raw JSON format")
     args = parser.parse_args()

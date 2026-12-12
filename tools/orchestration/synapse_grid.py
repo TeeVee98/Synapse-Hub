@@ -29,6 +29,7 @@ Usage:
 import copy
 import os
 import re
+import io
 import sys
 import time
 import uuid
@@ -168,9 +169,13 @@ def redact_cloud_capabilities(caps: Dict[str, Any]) -> Dict[str, Any]:
 
     return _scrub(copy.deepcopy(caps))
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -762,7 +767,7 @@ class SynapseGrid:
         start_time = time.monotonic()
         threads: List[threading.Thread] = []
 
-        def worker_loop(worker_id: str):
+        def worker_loop(worker_id: str) -> None:
             while True:
                 with self.lock:
                     if not self.workers[worker_id].is_alive:

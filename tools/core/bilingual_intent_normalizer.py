@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 import json
 import re
+import io
 import sys
 from types import MappingProxyType
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
@@ -31,7 +32,7 @@ try:
         resolve_longest_match_rdr,
     )
 except ImportError:
-    from vietnamese_nlp_utils import (  # type: ignore[no-redef]
+    from vietnamese_nlp_utils import (
         RDRExceptionRuleDTO,
         SyllabicAnalysisDTO,
         canonicalize_vietnamese_orthography,
@@ -39,9 +40,13 @@ except ImportError:
     )
 
 # Enforce UTF-8 stdout/stderr encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass

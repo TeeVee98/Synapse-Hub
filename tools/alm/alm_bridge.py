@@ -24,6 +24,7 @@ import argparse
 import base64
 import json
 import os
+import io
 import sys
 import urllib.error
 import urllib.request
@@ -39,9 +40,13 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 
 from tools.core.safe_xml import safe_parse  # noqa: E402
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -542,7 +547,7 @@ class ALMBridge:
         }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Unified Enterprise ALM & TMS Sync Orchestrator")
     subparsers = parser.add_subparsers(dest="command", help="Sub-commands")
 

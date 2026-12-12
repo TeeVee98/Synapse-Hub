@@ -16,6 +16,7 @@ Multi-tier Resolution:
   4. Internal Hub archive fallback: archive/legacy_references/Enterprise_testcases.json
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,17 +34,22 @@ import sys
 import json
 import os
 import argparse
+from typing import Any, Dict, List, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
 
 
-def resolve_json_path(cli_file=None):
+def resolve_json_path(cli_file: Optional[str] = None) -> Optional[str]:
     """Resolves Test Case JSON file path via precedence order."""
     # 1. CLI flag
     if cli_file:
@@ -94,7 +100,7 @@ def resolve_json_path(cli_file=None):
     return None
 
 
-def normalize_testcase_data(raw_data):
+def normalize_testcase_data(raw_data: Any) -> List[Dict[str, Any]]:
     """Normalizes Test Case data across diverse JSON structures (list, dict, dict of dicts)."""
     if isinstance(raw_data, list):
         return raw_data
@@ -117,7 +123,7 @@ def normalize_testcase_data(raw_data):
     return []
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Fast Test Case lookup from project JSON specifications")
     parser.add_argument("query", help="Test Case ID (e.g., TC-132, 132) or search keyword")
     parser.add_argument("-f", "--file", dest="file", help="Path to JSON file containing test cases")

@@ -15,6 +15,7 @@ Usage:
   python3 tools/rule_harvester.py --json
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -38,9 +39,13 @@ from datetime import datetime
 from typing import Dict, List, Any, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -251,7 +256,7 @@ class DynamicRuleHarvester:
         return True
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Level 4 Dynamic Rule & Episodic Learning Harvester")
     parser.add_argument("--json", action="store_true", help="Output raw JSON telemetry")
     parser.add_argument("--suggest", action="store_true", help="Output actionable rule evolution suggestions")

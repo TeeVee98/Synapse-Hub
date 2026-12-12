@@ -289,7 +289,7 @@ class FsmEnforcer:
         os.makedirs(os.path.dirname(os.path.abspath(self.state_file)), exist_ok=True)
         self._load_state()
 
-    def _load_state(self):
+    def _load_state(self) -> None:
         if os.path.exists(self.state_file):
             try:
                 with open(self.state_file, "r", encoding="utf-8") as f:
@@ -299,7 +299,7 @@ class FsmEnforcer:
         else:
             self.state = self._empty_state()
 
-    def _save_state(self):
+    def _save_state(self) -> None:
         tmp_file = f"{self.state_file}.{uuid.uuid4().hex[:8]}.tmp"
         with open(tmp_file, "w", encoding="utf-8") as f:
             json.dump(self.state, f, indent=2, ensure_ascii=False)
@@ -660,7 +660,7 @@ class FsmEnforcer:
         }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Enterprise 5-Stage QA Multi-Agent FSM Enforcer")
     subparsers = parser.add_subparsers(dest="subcommand", help="FSM subcommand to run")
 

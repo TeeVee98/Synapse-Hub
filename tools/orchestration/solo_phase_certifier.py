@@ -204,14 +204,14 @@ def record_instinct_observation(
 
 
 
-def _strict_archive_paths(root, milestone, policy, phase):
+def _strict_archive_paths(root: Any, milestone: Any, policy: Any, phase: Any) -> Any:
     from tools.orchestration.plan_review_auditor import certificate_archive_dir
 
     archive = certificate_archive_dir(root, milestone, policy)
     return archive / (phase + ".json"), archive.parent.parent / "events.jsonl"
 
 
-def _store_immutable_certificate(path, payload):
+def _store_immutable_certificate(path: Any, payload: Any) -> None:
     from tools.core.file_lock import FileLock
 
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -223,7 +223,7 @@ def _store_immutable_certificate(path, payload):
         _write_json_atomic(str(path), payload)
 
 
-def _persist_witnessed_certificate(root, milestone, phase, policy, path, signed):
+def _persist_witnessed_certificate(root: Any, milestone: Any, phase: Any, policy: Any, path: Any, signed: Any) -> Any:
     """Commit the scoped row first and update compatibility aliases only after the event."""
     source = path
     if "plan_digest" in policy:
@@ -238,14 +238,14 @@ def _persist_witnessed_certificate(root, milestone, phase, policy, path, signed)
     return source, checkpoint
 
 
-def _phase_path(root, milestone, plan_slug, phase):
+def _phase_path(root: Any, milestone: Any, plan_slug: Any, phase: Any) -> Any:
     from pathlib import Path
 
     red = Path(resolve_red_receipt_path(root, milestone_id=milestone, plan_slug=plan_slug))
     return red if phase == "red" else red.with_name(f"{red.stem}.{phase}.json")
 
 
-def _current_parent(root, milestone, plan_slug, phase):
+def _current_parent(root: Any, milestone: Any, plan_slug: Any, phase: Any) -> Any:
     from tools.orchestration import solo_contracts as evidence
     from tools.orchestration.plan_review_auditor import compute_repo_identity_hash, compute_review_snapshot_digest
 
@@ -265,7 +265,7 @@ def _current_parent(root, milestone, plan_slug, phase):
     return parent
 
 
-def _publish_child(root, milestone, plan_slug, phase, parent, body):
+def _publish_child(root: Any, milestone: Any, plan_slug: Any, phase: Any, parent: Any, body: Any) -> Any:
     from tools.orchestration import solo_contracts as evidence
 
     identity = dict(parent["identity"], phase=phase, parent_digests=[parent["payload_digest"]])
@@ -343,7 +343,7 @@ def unlock_test_files(test_files: List[str], repo_root: Optional[str] = None) ->
     return unlocked
 
 
-def _unchanged_scope_digest(root, targets):
+def _unchanged_scope_digest(root: Any, targets: Any) -> Any:
     """Fingerprint current tracked and untracked changes outside the approved source files."""
     from pathlib import Path
     from tools.orchestration.plan_review_auditor import _is_snapshot_ephemeral
@@ -360,7 +360,7 @@ def _unchanged_scope_digest(root, targets):
     return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def _certify_witnessed_red(root, test_cmd, policy_path, milestone, receipt_file, targets, ttl):
+def _certify_witnessed_red(root: Any, test_cmd: Any, policy_path: Any, milestone: Any, receipt_file: Any, targets: Any, ttl: Any) -> Any:
     from tools.orchestration import solo_contracts as evidence
     from tools.orchestration.plan_review_auditor import compute_repo_identity_hash, compute_review_snapshot_digest
 
@@ -669,12 +669,12 @@ def _is_git_ancestor(older_commit: str, newer_commit: str, working_dir: str) -> 
         return False
 
 
-def _certify_witnessed_green(root, test_cmd, red, red_path, milestone, sandbox_mode, backend, shards):
+def _certify_witnessed_green(root: Any, test_cmd: Any, red: Any, red_path: Any, milestone: Any, sandbox_mode: Any, backend: Any, shards: Any) -> Any:
     from pathlib import Path
     from tools.orchestration import solo_contracts as evidence
     from tools.orchestration.plan_review_auditor import compute_repo_identity_hash, compute_review_snapshot_digest
 
-    def refused(status):
+    def refused(status: Any) -> Any:
         return {"status": status, "passed": False}
 
     try:

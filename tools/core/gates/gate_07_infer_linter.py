@@ -14,7 +14,7 @@ import math
 import os
 import subprocess
 import sys
-from typing import List, Tuple
+from typing import Any, List, Tuple
 
 from tools.core.gates.base import (
     BaseGate,
@@ -37,12 +37,12 @@ IMPACT_SMOKE_FALLBACKS = (
 )
 
 
-def get_impact_smoke_tests(repo_root: str) -> list:
+def get_impact_smoke_tests(repo_root: str) -> list[Any]:
     """Returns existing minimal smoke automation test suites for impact fallback."""
     return [p for p in IMPACT_SMOKE_FALLBACKS if os.path.isfile(os.path.join(repo_root, p))]
 
 
-def _build_exact_test_file_index(repo_root: str) -> dict:
+def _build_exact_test_file_index(repo_root: str) -> dict[str, Any]:
     """Maps lowercase relative paths under tests/ to their true on-disk casing (macOS/Windows safe)."""
     index = {}
     tests_dir = os.path.join(repo_root, "tests")
@@ -56,7 +56,7 @@ def _build_exact_test_file_index(repo_root: str) -> dict:
     return index
 
 
-def _resolve_existing_test_path(repo_root: str, rel_path: str, test_index: dict):
+def _resolve_existing_test_path(repo_root: str, rel_path: str, test_index: dict[str, Any]) -> Any:
     """Returns true-cased relative test path if present on disk, avoiding case-insensitive mismatch."""
     norm = rel_path.replace("\\", "/").strip()
     if test_index:
@@ -68,7 +68,7 @@ def collect_impact_diff_files(
     repo_root: str,
     base_sha: str = "",
     head_sha: str = "",
-) -> dict:
+) -> dict[str, Any]:
     """Collects changed file paths from explicit/CI commit pair (`base..head`) plus working tree modifications."""
     eff_base = (
         base_sha.strip()
@@ -82,7 +82,7 @@ def collect_impact_diff_files(
         or "HEAD"
     )
 
-    def _git_lines(cmd_args: list) -> tuple:
+    def _git_lines(cmd_args: list[Any]) -> tuple[Any, ...]:
         proc = subprocess.run(
             ["git"] + cmd_args,
             cwd=repo_root,
@@ -95,7 +95,7 @@ def collect_impact_diff_files(
 
     wt_rc, wt_tracked, _ = _git_lines(["diff", "--name-only", "HEAD"])
     un_rc, wt_untracked, _ = _git_lines(["ls-files", "--others", "--exclude-standard"])
-    working_files: list = []
+    working_files: list[Any] = []
     if wt_rc == 0:
         working_files.extend(wt_tracked)
     if un_rc == 0:
@@ -174,7 +174,7 @@ def collect_impact_diff_files(
     }
 
 
-def resolve_impact_test_files(repo_root: str, diff_files: list, include_smoke_fallback: bool = True) -> list:
+def resolve_impact_test_files(repo_root: str, diff_files: list[Any], include_smoke_fallback: bool = True) -> list[Any]:
     """Resolves relevant test suites affected by changes in tests/, tools/, examples/, templates/, or manifests."""
     tests_found = set()
     test_index = _build_exact_test_file_index(repo_root)
@@ -292,7 +292,7 @@ def _record_parent_runner_metrics(repo_root: str) -> None:
     safe_print(f"[PASS] Hub Mode Regression Test Suite: Verified via active parent test runner (Git commit: {commit_sha}).")
 
 
-def _pytest_child_env() -> dict:
+def _pytest_child_env() -> dict[str, Any]:
     """Keep outer mutation sampling separate from tests of individual gate modes."""
     env = os.environ.copy()
     env["SYNAPSE_GATE7_TESTING"] = "1"
@@ -741,6 +741,6 @@ class Gate07InferLinter(BaseGate):
     name = "Gate 7: Static Defect Sentinel"
     key = "gate_7_infer_linter"
 
-    def run(self, repo_root: str, mode: str = "AUTO", **kwargs) -> bool:
+    def run(self, repo_root: str, mode: str = "AUTO", **kwargs: Any) -> bool:
         fast = kwargs.get("fast", False)
         return gate_7_infer_linter(repo_root, mode=mode, fast=fast)

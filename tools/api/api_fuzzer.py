@@ -17,6 +17,7 @@ Three-Alarm Oracle Detection:
   3. SLA Latency Breach (> 3000ms response time - potential ReDoS or lock contention)
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -73,9 +74,13 @@ from pentest_scope_guard import (
 )
 
 # Enforce UTF-8 stdout encoding for Windows/macOS/Linux compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -206,7 +211,7 @@ class ApiFuzzer:
         """
         guard = PentestScopeGuard(allow_internal=True)
         ok, _ = guard.validate_target(f"http://{host}")
-        return ok
+        return bool(ok)
 
     def load_spec(self) -> Dict[str, Any]:
         """Loads OpenAPI or Swagger specification from file or URL."""
@@ -258,7 +263,8 @@ class ApiFuzzer:
             try:
                 with self.opener.open(req, timeout=10.0) as resp:
                     raw = resp.read().decode("utf-8")
-                    return json.loads(raw)
+                    parsed_spec: Dict[str, Any] = json.loads(raw)
+                    return parsed_spec
             except PentestScopeError as pse:
                 raise PermissionError(f"[PENTEST SCOPE GUARD] Redirect blocked during load_spec: {pse}")
         else:
@@ -279,7 +285,8 @@ class ApiFuzzer:
             if not os.path.exists(contained_path):
                 raise FileNotFoundError(f"OpenAPI spec not found: {self.spec_path}")
             with open(contained_path, "r", encoding="utf-8") as f:
-                return json.load(f)
+                loaded_spec: Dict[str, Any] = json.load(f)
+                return loaded_spec
 
     def extract_fuzz_targets(self, spec: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Extracts actionable API routes and property schemas from spec."""
@@ -1044,7 +1051,7 @@ class ApiFuzzer:
         return scorecard
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Enterprise Autonomous API Fuzzer & Chaos Breaker")
     parser.add_argument("--base-url", default="http://localhost:8080", help="Base URL of target API server")
     parser.add_argument("--spec", default=None, help="Path or URL to OpenAPI/Swagger JSON specification")

@@ -20,6 +20,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import json
 import os
+import io
 import sys
 from typing import Any, Dict, List
 
@@ -27,9 +28,9 @@ try:
     from tools.core.file_lock import FileLock
 except ImportError:
     try:
-        from file_lock import FileLock  # type: ignore[no-redef]
+        from file_lock import FileLock
     except ImportError:
-        class FileLock:  # type: ignore[no-redef]
+        class FileLock:
             """No-op fallback when file_lock is unavailable in isolated contexts."""
 
             def __init__(self, target_path: str, timeout: float = 10.0, **_kwargs: Any) -> None:
@@ -42,9 +43,13 @@ except ImportError:
             def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
                 pass
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass

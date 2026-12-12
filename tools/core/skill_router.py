@@ -499,7 +499,7 @@ _USER_MANUAL_DOC_RE = re.compile(
 )
 
 
-_CONTEXT_DOMAIN_CURATION: Tuple[Tuple[str, Tuple[re.Pattern, ...], Tuple[re.Pattern, ...], Tuple[str, ...], Tuple[str, ...]], ...] = (
+_CONTEXT_DOMAIN_CURATION: Tuple[Tuple[str, Tuple[re.Pattern[str], ...], Tuple[re.Pattern[str], ...], Tuple[str, ...], Tuple[str, ...]], ...] = (
     (
         "01-web-automation",
         (

@@ -12,6 +12,7 @@ Ensures zero locator guessing, validates semantic ARIA roles, and enforces
 latency measurement (< 200ms) for durable selectors.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,9 +33,13 @@ import argparse
 from typing import Dict, Any, List, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -125,7 +130,7 @@ def validate_contract_file(file_path: str) -> Tuple[bool, List[str]]:
         return False, [f"File read error: {err}"]
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Swarm Data Contract Validator")
     parser.add_argument("contract_path", nargs="?", default=None, help="Path to JSON Data Contract file")
     parser.add_argument("--schema", action="store_true", help="Print standard JSON schema and exit")

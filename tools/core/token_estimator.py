@@ -47,7 +47,7 @@ from typing import Any, Dict, List, Optional, Tuple
 _TIKTOKEN_ENCODER = None
 _TIKTOKEN_O200K_ENCODER = None
 try:
-    import tiktoken  # type: ignore
+    import tiktoken
 
     try:
         _TIKTOKEN_ENCODER = tiktoken.get_encoding("cl100k_base")
@@ -67,7 +67,7 @@ except ImportError:
     try:
         from core.provider_usage_adapter import get_repo_version_and_commit
     except ImportError:
-        def get_repo_version_and_commit(repo_root=None):
+        def get_repo_version_and_commit(repo_root: Any=None) -> Any:
             return "1.0.0", "unversioned"
 
 # Cache mapping canonical manifest_path -> (mtime, parsed_manifest)

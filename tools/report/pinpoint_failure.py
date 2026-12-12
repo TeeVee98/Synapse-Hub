@@ -13,6 +13,7 @@ Usage:
     python3 tools/pinpoint_failure.py path/to/JUnit_Report.xml
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,6 +32,7 @@ import sys
 import glob
 import xml.etree.ElementTree as ET
 import re
+from typing import Any, Dict, List, Optional, Tuple
 
 try:
     from cache_resolver import compute_error_fingerprint
@@ -38,17 +40,21 @@ except ImportError:
     try:
         from tools.core.cache_resolver import compute_error_fingerprint
     except ImportError:
-        def compute_error_fingerprint(t, m, a=""):
+        def compute_error_fingerprint(t: str, m: str, a: str = "") -> str:
             return f"fp_fallback_{hash((t, m, a)) & 0xffffffff:08x}"
 
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
 
-def find_latest_report(search_dir="."):
+def find_latest_report(search_dir: str = ".") -> Optional[str]:
     """Finds the latest JUnit XML report across Reports/, test-results/, and standard report directories."""
     candidate_patterns = [
         os.path.join(search_dir, "Reports", "**", "*.xml"),
@@ -81,7 +87,7 @@ def find_latest_report(search_dir="."):
     if not valid_reports:
         return None
 
-    def _safe_mtime(p):
+    def _safe_mtime(p: str) -> float:
         try:
             return os.path.getmtime(p)
         except OSError:
@@ -90,7 +96,7 @@ def find_latest_report(search_dir="."):
     valid_reports.sort(key=_safe_mtime, reverse=True)
     return valid_reports[0] if valid_reports else None
 
-def extract_failed_locations(text):
+def extract_failed_locations(text: str) -> List[Tuple[str, str]]:
     """Extracts failing file locations (file:line) across Groovy, Python, TypeScript, JavaScript, and Java."""
     locations = []
     # 1. Groovy Enterprise & Katalon script format: Enterprise.pages.LoginPage.groovy:48 or Script123.groovy:10 or TC-...:10
@@ -127,7 +133,7 @@ def _is_framework_frame(path_str: str) -> bool:
     return any(p in normalized for p in ("node_modules/", "site-packages/", "/_pytest/", "internal/modules/", "virtual_documents/"))
 
 
-def parse_failures(xml_path):
+def parse_failures(xml_path: str) -> List[Dict[str, Any]]:
     if not os.path.exists(xml_path):
         print(f"Error: {xml_path} does not exist.")
         return []
@@ -200,7 +206,7 @@ def parse_failures(xml_path):
 
 parse_junit_xml = parse_failures
 
-def main():
+def main() -> None:
     import argparse
     parser = argparse.ArgumentParser(description="Zero-Token Failure Pinpointer & Interactive Autopsy")
     parser.add_argument("report_file", nargs="?", default=None, help="Path to JUnit XML report")

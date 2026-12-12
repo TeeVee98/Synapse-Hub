@@ -22,7 +22,7 @@ import sys
 import importlib
 import importlib.util
 from importlib.abc import MetaPathFinder, Loader
-from typing import Dict, List
+from typing import Any, Dict, List
 
 _TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -94,19 +94,19 @@ def resolve_tool_path(tool_name: str, domain: str = "") -> str:
 
 
 class _AliasLoader(Loader):
-    def __init__(self, target_module):
+    def __init__(self, target_module: Any) -> None:
         self.target_module = target_module
 
-    def create_module(self, spec):
+    def create_module(self, spec: Any) -> Any:
         return self.target_module
 
-    def exec_module(self, module):
+    def exec_module(self, module: Any) -> None:
         pass
 
 
 class _ToolsDomainRedirectFinder(MetaPathFinder):
     """Dynamic MetaPathFinder providing transparent redirection from tools.<tool> to tools.<domain>.<tool>."""
-    def find_spec(self, fullname, path, target=None):
+    def find_spec(self, fullname: Any, path: Any, target: Any=None) -> Any:
         if fullname.startswith("tools."):
             parts = fullname.split(".")
             if len(parts) == 2:
@@ -129,7 +129,7 @@ if not any(isinstance(finder, _ToolsDomainRedirectFinder) for finder in sys.meta
     sys.meta_path.insert(0, _ToolsDomainRedirectFinder())
 
 
-def __getattr__(name: str):
+def __getattr__(name: str) -> Any:
     """Dynamic attribute resolver for bare tools.<name> access."""
     if name in _TOOL_DOMAIN_MAP:
         domain = _TOOL_DOMAIN_MAP[name]
@@ -143,7 +143,7 @@ def __getattr__(name: str):
     raise AttributeError(f"module 'tools' has no attribute '{name}'")
 
 
-def __dir__():
+def __dir__() -> Any:
     return sorted(list(globals().keys()) + list(_TOOL_DOMAIN_MAP.keys()) + _DOMAINS)
 
 

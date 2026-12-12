@@ -25,6 +25,7 @@ import re
 import shlex
 import stat
 import subprocess
+import io
 import sys
 import uuid
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -35,9 +36,13 @@ if _REPO_ROOT not in sys.path:
 
 from tools.context.output_budget import DEFAULT_INLINE_MAX_BYTES, fit_sections_to_utf8_budget
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError):
+        sys.stderr.write("")
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except (AttributeError, OSError):
         sys.stderr.write("")
@@ -311,8 +316,8 @@ def _classify_whitespace_mismatch(
 ) -> List[str]:
     reasons: List[str] = []
     for f_line, t_line in zip(file_slice, target_lines):
-        f_lead = re.match(r"^[\t ]*", f_line).group(0)  # type: ignore[union-attr]
-        t_lead = re.match(r"^[\t ]*", t_line).group(0)  # type: ignore[union-attr]
+        f_lead = re.match(r"^[\t ]*", f_line).group(0)
+        t_lead = re.match(r"^[\t ]*", t_line).group(0)
         if f_lead == t_lead:
             continue
         if "\t" in f_lead and "\t" not in t_lead:

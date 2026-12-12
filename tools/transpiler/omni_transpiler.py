@@ -133,7 +133,7 @@ def scan_repository(repo_path: str) -> Dict[str, Any]:
     return inventory
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Omni-Transpiler & Polyglot Test Inventory Scanner")
     sub = parser.add_subparsers(dest="cmd")
 

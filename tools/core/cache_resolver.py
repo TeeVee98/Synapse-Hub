@@ -15,6 +15,7 @@ Features:
    preventing AI Agents from falling into Blind Retry Loops.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -39,16 +40,23 @@ import time
 import functools
 from collections import Counter
 from datetime import datetime
+from typing import Any, Callable, Literal, TypeVar, cast
+
+_F = TypeVar("_F", bound=Callable[..., Any])
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
 
-def _find_project_root():
+def _find_project_root() -> Any:
     """Traverses up from CWD or script directory to find the target project root."""
     curr = os.path.abspath(os.getcwd())
     while True:
@@ -67,7 +75,7 @@ LOCAL_DIR = os.path.join(_find_project_root(), ".synapse")
 LOCAL_DB = os.path.join(LOCAL_DIR, "cache.db")
 
 
-def resolve_db_path(use_local=False):
+def resolve_db_path(use_local: bool=False) -> Any:
     """
     Returns the SQLite database path.
     Defaults to project-local store (.synapse/cache.db) to prevent cross-project NDA/IP leakage.
@@ -92,7 +100,7 @@ SECRET_PATTERNS = [
 ]
 
 
-def sanitize_text(text):
+def sanitize_text(text: Any) -> Any:
     """Redacts passwords, API tokens, and private keys before persisting to SQLite memory."""
     if not text or not isinstance(text, str):
         return text or ""
@@ -141,7 +149,7 @@ def compute_error_fingerprint(error_type: str, error_msg: str, stack_anchor: str
     return f"fp_{djb2_hash(raw)}"
 
 
-def group_errors_by_fingerprint(error_list: list, repeat_threshold: int = 3) -> dict:
+def group_errors_by_fingerprint(error_list: list[Any], repeat_threshold: int = 3) -> dict[str, Any]:
     """
     Groups error events by fingerprint and detects repeated errors (exceeding repeat_threshold).
     """
@@ -261,11 +269,11 @@ SEED_FAILED_FIXES = [
 ]
 
 
-def retry_on_locked(max_retries=5, initial_delay=0.05, backoff=2.0):
+def retry_on_locked(max_retries: int = 5, initial_delay: float = 0.05, backoff: float = 2.0) -> Callable[[_F], _F]:
     """Decorator to retry SQLite operations if database is locked or busy."""
-    def decorator(func):
+    def decorator(func: _F) -> _F:
         @functools.wraps(func)
-        def wrapper(*args, **kwargs):
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
             delay = initial_delay
             last_err = None
             for attempt in range(max_retries):
@@ -281,20 +289,21 @@ def retry_on_locked(max_retries=5, initial_delay=0.05, backoff=2.0):
                         raise
             if last_err:
                 raise last_err
-        return wrapper
+        return cast(_F, wrapper)
     return decorator
 
 
 class ManagedConnection(sqlite3.Connection):
     """Resilient SQLite connection that automatically commits/rollbacks and closes on context exit."""
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> Literal[False]:
         try:
             super().__exit__(exc_type, exc_val, exc_tb)
         finally:
             self.close()
+        return False
 
 
-def get_db(db_path=None, timeout=30.0):
+def get_db(db_path: Any=None, timeout: float=30.0) -> Any:
     """Returns a resilient SQLite connection configured with WAL mode, busy timeout, and auto-close."""
     target = db_path or resolve_db_path()
     parent_dir = os.path.dirname(os.path.abspath(target))
@@ -312,7 +321,7 @@ def get_db(db_path=None, timeout=30.0):
 
 
 @retry_on_locked()
-def init_db(seed=True, target_db=None):
+def init_db(seed: bool=True, target_db: Any=None) -> None:
     current_db = target_db or DB_FILE
     with get_db(current_db) as conn:
         cursor = conn.cursor()
@@ -465,7 +474,7 @@ STOP_WORDS = {
 }
 
 
-def tokenize(text):
+def tokenize(text: Any) -> Any:
     """
     Extracts tokens with CamelCase decomposition and Stop-words stripping.
     Preserves specific domain identifiers while eliminating generic stacktrace noise.
@@ -491,7 +500,7 @@ def tokenize(text):
     return tokens
 
 
-def compute_tfidf_similarities(query, documents):
+def compute_tfidf_similarities(query: Any, documents: Any) -> Any:
     """
     Computes TF-IDF weighted cosine similarity between a query and a candidate document corpus.
     Applies inverse document frequency to dampen frequent boilerplate words and amplify
@@ -514,14 +523,14 @@ def compute_tfidf_similarities(query, documents):
     # Smoothed IDF: ln(1 + N / (1 + df)) + 1
     idf = {t: math.log(1.0 + total_docs / (1.0 + freq)) + 1.0 for t, freq in df.items()}
 
-    def get_tfidf_vec(tokens):
+    def get_tfidf_vec(tokens: Any) -> Any:
         tf = Counter(tokens)
         vec = {}
         for t, count in tf.items():
             vec[t] = (1.0 + math.log(count)) * idf.get(t, 1.0)
         return vec
 
-    def norm(vec):
+    def norm(vec: Any) -> Any:
         return math.sqrt(sum(val ** 2 for val in vec.values()))
 
     query_vec = get_tfidf_vec(query_tokens)
@@ -545,7 +554,7 @@ def compute_tfidf_similarities(query, documents):
     return scores
 
 
-def compute_cosine_similarity(text1, text2):
+def compute_cosine_similarity(text1: Any, text2: Any) -> Any:
     """
     Computes tokenized Cosine Similarity between two texts with stop-words filtration.
     """
@@ -567,7 +576,7 @@ def compute_cosine_similarity(text1, text2):
     return float(numerator) / denominator
 
 
-def get_failed_fixes(error_signature):
+def get_failed_fixes(error_signature: Any) -> Any:
     """Retrieves all previously recorded failed fix attempts for this error signature."""
     init_db(seed=True)
     with get_db() as conn:
@@ -581,7 +590,7 @@ def get_failed_fixes(error_signature):
 
 
 @retry_on_locked()
-def record_failed_fix(error_signature, attempted_patch, failure_reason, agent_role="pom-crafter"):
+def record_failed_fix(error_signature: Any, attempted_patch: Any, failure_reason: Any, agent_role: str="pom-crafter") -> Any:
     """Records a failed bug fix attempt into negative memory so AI agents will never repeat it."""
     error_signature = sanitize_text(error_signature)
     attempted_patch = sanitize_text(attempted_patch)
@@ -597,7 +606,7 @@ def record_failed_fix(error_signature, attempted_patch, failure_reason, agent_ro
         return True
 
 
-def query_solution(error_signature, module_name="GLOBAL", threshold=0.35):
+def query_solution(error_signature: str, module_name: str = "GLOBAL", threshold: float = 0.35) -> Any:
     """
     Two-Way Query:
     1. Returns verified working patch from positive memory.
@@ -690,7 +699,7 @@ def query_solution(error_signature, module_name="GLOBAL", threshold=0.35):
 
 
 @retry_on_locked()
-def learn_solution(error_signature, module_name, symptom, root_cause, groovy_patch, code_patch=None):
+def learn_solution(error_signature: Any, module_name: Any, symptom: Any, root_cause: Any, groovy_patch: Any, code_patch: Any=None) -> Any:
     """Saves a verified solution into positive memory."""
     patch = sanitize_text(code_patch or groovy_patch)
     error_signature = sanitize_text(error_signature)
@@ -713,7 +722,7 @@ def learn_solution(error_signature, module_name, symptom, root_cause, groovy_pat
 
 
 @retry_on_locked()
-def sync_db():
+def sync_db() -> Any:
     """Bidirectional synchronization between Global Central Memory and Local Project Cache."""
     global DB_FILE
     # Initialize schemas for both Global and Local stores prior to sync
@@ -771,7 +780,7 @@ def sync_db():
 
 
 @retry_on_locked()
-def record_lesson(page_context, error_signature, root_cause, failed_attempt, successful_fix, lesson_summary):
+def record_lesson(page_context: Any, error_signature: Any, root_cause: Any, failed_attempt: Any, successful_fix: Any, lesson_summary: Any) -> Any:
     """
     Episodic Reflexion Memory:
     Records a concise lesson learned (maximum 2 lines) into SQLite for cross-session reflection after secret sanitization.
@@ -794,7 +803,7 @@ def record_lesson(page_context, error_signature, root_cause, failed_attempt, suc
         return True
 
 
-def query_lessons(context_or_keyword, limit=2):
+def query_lessons(context_or_keyword: Any, limit: int=2) -> Any:
     """
     Episodic Reflexion Memory Query:
     Retrieves the top N (default: 2) most relevant historical lessons learned for a given page, flow, or error.
@@ -835,7 +844,7 @@ def query_lessons(context_or_keyword, limit=2):
 
 
 @retry_on_locked()
-def record_test_telemetry(test_id, status, is_retry=0, duration_ms=0.0, error_signature="", context="", target_db=None):
+def record_test_telemetry(test_id: Any, status: Any, is_retry: int=0, duration_ms: float=0.0, error_signature: str="", context: str="", target_db: Any=None) -> Any:
     """
     Records an individual test execution into persistent SQLite telemetry.
     Used for computing 30-day historical flakiness index and auto-quarantine decisions.
@@ -854,7 +863,7 @@ def record_test_telemetry(test_id, status, is_retry=0, duration_ms=0.0, error_si
         return True
 
 
-def get_flaky_telemetry(days=30, min_runs=2, threshold=0.15, target_db=None):
+def get_flaky_telemetry(days: int=30, min_runs: int=2, threshold: float=0.15, target_db: Any=None) -> Any:
     """
     Queries historical test telemetry and calculates the Flaky Ratio across the given window.
     Flaky Ratio = (retry_pass_count + fail_then_pass_transitions) / total_runs.
@@ -902,7 +911,7 @@ def get_flaky_telemetry(days=30, min_runs=2, threshold=0.15, target_db=None):
         return candidates
 
 
-def get_stats():
+def get_stats() -> Any:
     init_db(seed=True)
     with get_db() as conn:
         cursor = conn.cursor()
@@ -936,7 +945,7 @@ def get_stats():
 
 
 @retry_on_locked()
-def purge_cache(keep_seeds=True, target_db=None):
+def purge_cache(keep_seeds: bool=True, target_db: Any=None) -> Any:
     """Clears SQLite memory cache, preserving default seed solutions if keep_seeds=True."""
     target = target_db or DB_FILE
     init_db(seed=False, target_db=target)
@@ -955,7 +964,7 @@ def purge_cache(keep_seeds=True, target_db=None):
     return True
 
 
-def export_cache(target_db=None):
+def export_cache(target_db: Any=None) -> Any:
     """Exports all positive solutions, negative failed fixes, and lessons learned to a structured dictionary."""
     target = target_db or DB_FILE
     init_db(seed=True, target_db=target)
@@ -974,7 +983,7 @@ def export_cache(target_db=None):
     }
 
 
-def main():
+def main() -> None:
     global DB_FILE
     parser = argparse.ArgumentParser(description="Enterprise Central Agent Memory & Self-Healing Resolver")
     parser.add_argument("--local", action="store_true", help="Force local project memory_cache.db instead of Global Central Memory")

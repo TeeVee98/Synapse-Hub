@@ -24,6 +24,7 @@ Reference:
   - Synapse-Hub Subsystem 5: Section 6.6 of agent_skill_training_analysis.md.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -122,9 +123,13 @@ def _build_wal_envelope(wal_state: str, error: Optional[str] = None) -> Dict[str
     ).to_dict()
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -283,7 +288,7 @@ class ExecutionSandbox:
     def _validate_contained_path(self, target_path: str) -> str:
         """Ensures file or directory path is strictly contained within sandbox roots."""
         if self.sandbox_root:
-            return resolve_contained_path(self.sandbox_root, target_path)
+            return str(resolve_contained_path(self.sandbox_root, target_path))
 
         allowed_roots = [
             os.path.realpath(os.path.abspath(os.getcwd())),
@@ -303,7 +308,7 @@ class ExecutionSandbox:
 
         if contained is None:
             raise last_err or PathContainmentError(f"Path '{target_path}' escapes sandbox root containment.")
-        return contained
+        return str(contained)
 
     def _append_wal(
         self,
@@ -311,7 +316,7 @@ class ExecutionSandbox:
         status: str = "PENDING",
         wal_state: Optional[str] = None,
         error: str = "",
-    ):
+    ) -> None:
         """Persists an append-only WAL state transition record to disk with durable fsync."""
         if not self.wal_path:
             return
@@ -348,7 +353,7 @@ class ExecutionSandbox:
             sys.stderr.write(f"Error: Failed to write undo WAL journal: {e}\n")
             raise RuntimeError(f"Failed to write undo WAL journal: {e}") from e
 
-    def _clear_wal(self):
+    def _clear_wal(self) -> None:
         """Clears or resets WAL journal when stack has been completely unwound without errors."""
         if not self.wal_path or not os.path.exists(self.wal_path):
             return
@@ -370,7 +375,7 @@ class ExecutionSandbox:
         self,
         pending_actions: List[ReversibleAction],
         failed_entries: Optional[List[Dict[str, Any]]] = None
-    ):
+    ) -> None:
         """
         Synchronously updates WAL journal with pending and failed actions (Incremental 2PC).
         Clears the journal only when 100% of actions are resolved without failure.
@@ -420,7 +425,7 @@ class ExecutionSandbox:
         target_resource: str,
         undo_command: str,
         metadata: Optional[Dict[str, Any]] = None
-    ):
+    ) -> None:
         """Pushes a rollback action onto the LIFO undo stack and appends to WAL journal."""
         action = ReversibleAction(
             action_type=action_type,
@@ -602,10 +607,10 @@ class ExecutionSandbox:
         """Returns the number of pending undo actions in the stack."""
         return len(self.undo_stack)
 
-    def __enter__(self):
+    def __enter__(self) -> "ExecutionSandbox":
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         if exc_type is not None or self.auto_rollback_on_exit:
             self.rollback_all(silent=True)
 
@@ -613,15 +618,15 @@ class ExecutionSandbox:
 GLOBAL_SANDBOX = ExecutionSandbox(auto_rollback_on_exit=False)
 
 
-def record_mutation(action_type: str, target: str, undo_cmd: str):
+def record_mutation(action_type: str, target: str, undo_cmd: str) -> None:
     GLOBAL_SANDBOX.record_mutation(action_type, target, undo_cmd)
 
 
-def rollback_all():
+def rollback_all() -> List[Dict[str, Any]]:
     return GLOBAL_SANDBOX.rollback_all()
 
 
-def rollback_all_active_sandboxes(silent: bool = True):
+def rollback_all_active_sandboxes(silent: bool = True) -> None:
     """Rolls back all active sandboxes and the global singleton sandbox."""
     for sb in list(_ACTIVE_SANDBOXES):
         try:
@@ -633,14 +638,14 @@ def rollback_all_active_sandboxes(silent: bool = True):
         GLOBAL_SANDBOX.rollback_all(silent=silent)
 
 
-def _register_teardown_handlers():
+def _register_teardown_handlers() -> None:
     """Registers OS signal and atexit handlers for graceful recovery & rollback across all active sandboxes."""
     # Register atexit auto-cleanup
     atexit.register(lambda: rollback_all_active_sandboxes(silent=True))
 
     # Register OS signals only in the main thread
     if threading.current_thread() is threading.main_thread():
-        def _sig_handler(signum, frame):
+        def _sig_handler(signum: int, frame: Any) -> None:
             try:
                 rollback_all_active_sandboxes(silent=True)
             finally:
@@ -656,7 +661,7 @@ def _register_teardown_handlers():
 _register_teardown_handlers()
 
 
-def main(argv=None):
+def main(argv: Optional[List[str]] = None) -> int:
     import argparse
     parser = argparse.ArgumentParser(description="GoEx Reversible Teardown Sandbox Stack")
     parser.add_argument("--demo", action="store_true", help="Run reversible stack demonstration")

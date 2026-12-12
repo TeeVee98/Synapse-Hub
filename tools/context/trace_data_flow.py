@@ -14,6 +14,7 @@ Detects orphan test junk that pollutes test environments.
 Supports dynamic target repository resolution (CLI flag, CWD auto-detect, ENV var).
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,12 +34,17 @@ import re
 import json
 import glob
 import argparse
+from typing import Any, Dict, Optional
 from datetime import datetime
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -85,7 +91,7 @@ SINK_PATTERNS = [
 ]
 
 
-def resolve_target_repo(cli_target=None, cli_repo=None):
+def resolve_target_repo(cli_target: Optional[str] = None, cli_repo: Optional[str] = None) -> str:
     """
     Resolves the target repository path:
     1. Explicit CLI flag: --repo / --path or positional target.
@@ -112,7 +118,7 @@ def resolve_target_repo(cli_target=None, cli_repo=None):
     return HUB_ROOT
 
 
-def trace_script_dataflow(file_path, repo_root=None):
+def trace_script_dataflow(file_path: str, repo_root: Optional[str] = None) -> Dict[str, Any]:
     """Traces source, propagation, and sink in a test script."""
     with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
         content = f.read()
@@ -162,7 +168,7 @@ def trace_script_dataflow(file_path, repo_root=None):
     }
 
 
-def resolve_test_scan_dir(repo_root):
+def resolve_test_scan_dir(repo_root: str) -> str:
     """Dynamically resolves test script directory across frameworks (tests/, e2e/, cypress/, Scripts/)."""
     scripts_d = os.path.join(repo_root, "Scripts")
     if os.path.isdir(scripts_d) and any(glob.glob(os.path.join(scripts_d, "**", "*.groovy"), recursive=True)):
@@ -178,7 +184,7 @@ def resolve_test_scan_dir(repo_root):
     return repo_root
 
 
-def run_data_flow_tracer(target_dir=None, repo_root=None):
+def run_data_flow_tracer(target_dir: Optional[str] = None, repo_root: Optional[str] = None) -> int:
     """Scans all test cases in target directory and traces data flow."""
     root = repo_root or HUB_ROOT
     scan_dir = target_dir or resolve_test_scan_dir(root)
@@ -244,7 +250,7 @@ def run_data_flow_tracer(target_dir=None, repo_root=None):
     return 0
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Universal Data Flow & Teardown Tracer")
     parser.add_argument("target", nargs="?", default=None, help="Target repository or directory containing test scripts")
     parser.add_argument("--repo", default=None, help="Target repository root")

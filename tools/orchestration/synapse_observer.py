@@ -19,6 +19,7 @@ Core Principles:
 from __future__ import annotations
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -43,9 +44,13 @@ from pathlib import Path
 from typing import List, Optional, Tuple, Union
 
 # Enforce UTF-8 output encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -383,7 +388,7 @@ def get_git_diff(staged: bool = False, timeout: float = 30.0) -> str:
         return ""
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         description="Synapse Cognitive Observer & Tradeoff Sentinel"
     )

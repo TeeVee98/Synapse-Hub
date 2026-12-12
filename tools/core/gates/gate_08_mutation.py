@@ -321,7 +321,7 @@ class Gate08Mutation(BaseGate):
     name = "Gate 8: Assertion Sensitivity & Syntactic Mutation Sentinel"
     key = "gate_8_micro_mutator"
 
-    def run(self, repo_root: str, mode: str = "AUTO", **kwargs) -> bool:
+    def run(self, repo_root: str, mode: str = "AUTO", **kwargs: Any) -> bool:
         test_cmd = kwargs.get("test_cmd", "")
         scoped_test_cmd = kwargs.get("scoped_test_cmd", "")
         changed_only = kwargs.get("changed_only", False)

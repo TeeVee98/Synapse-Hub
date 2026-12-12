@@ -14,6 +14,7 @@ Guarantees 0% schema drift between Hub engine and Spoke CLI runners.
 """
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,9 +32,13 @@ import argparse
 from typing import Dict, Any, List
 
 # Enforce UTF-8 stdio
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -284,7 +289,7 @@ __all__ = ["SynapseConfig", "QualityGateConfig"]
     return 0
 
 
-def main():
+def main() -> Any:
     parser = argparse.ArgumentParser(description="Synchronize JSON Schemas to Python and TypeScript models")
     parser.add_argument("--check", action="store_true", help="Check for drift without writing files")
     args = parser.parse_args()

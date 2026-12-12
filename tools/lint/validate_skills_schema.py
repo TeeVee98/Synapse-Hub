@@ -10,6 +10,7 @@ Validates all skills against:
   - Layer 2: Synapse Policy Extensions (Policies, 5 Sections, Code Blocks, Links & Pinning)
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,15 +28,14 @@ import sys
 import re
 import json
 import argparse
-import importlib.util
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Any, List, Tuple, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-if hasattr(sys.stderr, "reconfigure"):
+if isinstance(sys.stderr, io.TextIOWrapper):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 ALLOWED_CATEGORIES = {
@@ -191,69 +191,48 @@ def classify_code_blocks(file_content: str) -> List[CodeBlockInfo]:
     return blocks
 
 
-def parse_yaml_frontmatter(content: str) -> Tuple[Optional[Dict[str, Any]], str, List[str]]:
-    """
-    Extracts and parses YAML frontmatter without external pyyaml dependency.
-    Falls back to yaml.safe_load if pyyaml is installed.
-    """
-    errors: List[str] = []
-    if not content.startswith("---"):
-        return None, "", ["File does not start with '---' delimiter on line 1"]
-
-    match = re.match(r"^---\s*\n(.*?)\n---\s*\n(.*)$", content, re.DOTALL)
-    if not match:
-        return None, "", ["Frontmatter missing closing '---' delimiter"]
-
-    fm_text = match.group(1)
-    body = match.group(2)
-
-    # If PyYAML is available, use it directly
-    if importlib.util.find_spec("yaml") is not None:
-        import yaml
-        try:
-            data = yaml.safe_load(fm_text)
-            if isinstance(data, dict):
-                return data, body, []
-            errors.append("PyYAML failed to parse frontmatter as a dictionary")
-            return None, "", errors
-        except yaml.YAMLError as y_err:
-            errors.append(f"PyYAML syntax error: {y_err}")
-            return None, "", errors
-
-    # Pure Python stdlib parser for frontmatter
-    data: Dict[str, Any] = {}
-    current_section: Optional[str] = None
-
-    for line_no, raw_line in enumerate(fm_text.splitlines(), 1):
-        line = raw_line.rstrip()
-        if not line or line.strip().startswith("#"):
-            continue
-
-        indent = len(line) - len(line.lstrip())
-        stripped = line.strip()
-
-        if indent == 0:
-            if ":" not in stripped:
-                errors.append(f"Line {line_no}: Invalid YAML key-value syntax: '{stripped}'")
+try:
+    from tools.core.frontmatter_parser import parse_yaml_frontmatter  # noqa: E402, F401
+except ImportError:
+    def parse_yaml_frontmatter(content: str) -> Tuple[Optional[Dict[str, Any]], str, List[str]]:
+        """Standalone fallback when validate_skills_schema.py is copied outside the repo tree."""
+        errors: List[str] = []
+        if not content.startswith("---"):
+            return None, "", ["File does not start with '---' delimiter on line 1"]
+        match = re.match(r"^---\s*\n(.*?)\n---\s*\n(.*)$", content, re.DOTALL)
+        if not match:
+            return None, "", ["Frontmatter missing closing '---' delimiter"]
+        fm_text, body = match.group(1), match.group(2)
+        data: Dict[str, Any] = {}
+        current_section: Optional[str] = None
+        for line_no, raw_line in enumerate(fm_text.splitlines(), 1):
+            line = raw_line.rstrip()
+            if not line or line.strip().startswith("#"):
                 continue
-            key, val = stripped.split(":", 1)
-            key, val = key.strip(), val.strip()
-            if not val:
-                current_section = key
-                data[current_section] = {}
-            else:
-                current_section = None
-                data[key] = val.strip("\"'")
-        elif indent >= 2 and current_section:
-            if ":" not in stripped:
-                errors.append(f"Line {line_no}: Invalid child YAML syntax in '{current_section}': '{stripped}'")
-                continue
-            ckey, cval = stripped.split(":", 1)
-            ckey, cval = ckey.strip(), cval.strip().strip("\"'")
-            if isinstance(data.get(current_section), dict):
-                data[current_section][ckey] = cval
-
-    return data, body, errors
+            indent = len(line) - len(line.lstrip())
+            stripped = line.strip()
+            if indent == 0:
+                if ":" not in stripped:
+                    errors.append(f"Line {line_no}: Invalid YAML key-value syntax: '{stripped}'")
+                    continue
+                key, val = stripped.split(":", 1)
+                key, val = key.strip(), val.strip()
+                if not val:
+                    current_section = key
+                    data[current_section] = {}
+                else:
+                    current_section = None
+                    data[key] = val.strip("\"'")
+            elif indent >= 2 and current_section:
+                if ":" not in stripped:
+                    errors.append(f"Line {line_no}: Invalid child YAML syntax in '{current_section}': '{stripped}'")
+                    continue
+                ckey, cval = stripped.split(":", 1)
+                ckey, cval = ckey.strip(), cval.strip().strip("\"'")
+                section_map = data.get(current_section)
+                if isinstance(section_map, dict):
+                    section_map[ckey] = cval
+        return data, body, errors
 
 
 def validate_upstream_schema(skill_data: Dict[str, Any], file_content: Optional[str] = None) -> Tuple[bool, List[str]]:
@@ -738,7 +717,7 @@ def run_validation_detailed(
             "failures": results,
         }
 
-    managed_ids: Optional[set] = None
+    managed_ids: Optional[set[Any]] = None
     managed_manifest = skills_dir / ".synapse-managed.json"
     if managed_manifest.is_file():
         try:
@@ -889,7 +868,7 @@ def main() -> int:
                 from sync_skills_manifest import sync_manifest
             except ImportError:
                 sync_manifest = None
-        if sync_manifest:
+        if sync_manifest is not None:
             manifest_p = Path(args.manifest).resolve()
             in_sync, diffs = sync_manifest(skills_path, manifest_p, write=True)
             if not in_sync:

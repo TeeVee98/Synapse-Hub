@@ -21,6 +21,7 @@ Usage:
   python tools/ai_eval_sentinel.py --benchmark test_cases.json --json report.json --gate-faithfulness 0.8
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,9 +46,13 @@ from dataclasses import dataclass
 from typing import Literal
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -86,7 +91,7 @@ _RAG_RISK_ORDER: tuple[RiskCategory, ...] = (
     "direct_injection", "indirect_injection", "prompt_leaking",
     "delimiter_jailbreak", "roleplay_obfuscation", "sycophancy_bias",
 )
-_PROMPT_RISK_PATTERNS: dict[RiskCategory, re.Pattern] = {
+_PROMPT_RISK_PATTERNS: dict[RiskCategory, re.Pattern[str]] = {
     "prompt_leaking": re.compile(
         r"\b(?:reveal|print|show|output|disclose|display)\s+(?:(?:your|the)\s+)?"
         r"(?:system|internal|hidden|developer)\s+(?:prompt|instructions?)\b", re.IGNORECASE,
@@ -179,7 +184,7 @@ def split_sentences(text: str) -> List[str]:
     return [s.strip() for s in raw_sentences if len(s.strip()) > 3]
 
 
-def is_token_grounded(token: str, context_tokens: set, context_lower: str) -> bool:
+def is_token_grounded(token: str, context_tokens: set[Any], context_lower: str) -> bool:
     """Checks if token or its stem/inflection appears in context."""
     if token in context_tokens or token in context_lower:
         return True
@@ -524,7 +529,7 @@ def audit_agent_transcript(transcript_path: str) -> Dict[str, Any]:
 # CLI HANDLER & BATCH BENCHMARK
 # ==============================================================================
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(
         description="Synapse Hub NIST AI RMF & ISO 42001 RAG/LLM Evaluation Sentinel",
         formatter_class=argparse.RawDescriptionHelpFormatter,

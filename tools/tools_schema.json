@@ -5817,6 +5817,57 @@
       "examples": [
         "python3 tools/transpiler/trace_to_pom.py --help"
       ]
+    },
+    "lockfile_hash_auditor": {
+      "path": "tools/lint/lockfile_hash_auditor.py",
+      "command": "python3 tools/lint/lockfile_hash_auditor.py",
+      "summary": "Hermetic Supply-Chain Lockfile (--hash=sha256) & Dockerfile Apt-Pin Auditor",
+      "args": {
+        "--lockfile": {
+          "type": "string",
+          "required": false,
+          "help": "Path to requirements.lock"
+        },
+        "--dockerfile": {
+          "type": "string",
+          "required": false,
+          "help": "Optional path to Dockerfile for apt-get version-pin auditing"
+        },
+        "--check": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Run offline supply-chain verification (default mode)"
+        },
+        "--generate": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Fetch all cross-platform PyPI SHA-256 digests and write hashed lockfile"
+        },
+        "--write": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "With --generate, overwrite --lockfile in place instead of printing to stdout"
+        },
+        "--timeout": {
+          "type": "number",
+          "default": 10.0,
+          "required": false,
+          "help": "Per-package HTTP timeout in seconds for --generate"
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit JSON output"
+        }
+      },
+      "examples": [
+        "python3 tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json",
+        "python3 tools/lint/lockfile_hash_auditor.py --generate --write --json"
+      ]
     }
   },
   "excluded_internal_tools": {

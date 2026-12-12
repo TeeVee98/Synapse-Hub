@@ -259,7 +259,7 @@ exit 0
         return False, str(e)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Synapse Hub Pre-Push Multi-Session Audit & Quality Gate")
     parser.add_argument("--sessions", "-n", type=int, default=3, help="Number of recent Antigravity sessions to audit (default: 3)")
     parser.add_argument("--strict", action="store_true", help="Enforce strict faithfulness score thresholds")

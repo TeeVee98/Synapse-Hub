@@ -16,6 +16,7 @@ Design Philosophy (Hub & Spoke):
   - If no template is provided, exports the Markdown table with its original columns.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -50,9 +51,13 @@ class TraceCellMismatchDTO:
     actual: str
 
 # Enforce UTF-8 stdio
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -80,7 +85,7 @@ def find_project_config(start_dir: Optional[str] = None) -> Optional[Dict[str, A
                 with open(cfg_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
                     data["_config_dir"] = str(p)
-                    return data
+                    return dict(data)
             except Exception:
                 continue
     return None
@@ -241,7 +246,7 @@ def clone_and_export_template(
             cell.font = font_case
             cell.alignment = align_top
 
-    def apply_status_style(cell, val):
+    def apply_status_style(cell: Any, val: Any) -> None:
         val_str = str(val or "").strip()
         if val_str.lower() == "pass":
             cell.fill = fill_pass
@@ -485,7 +490,7 @@ def find_header_columns(
     ws: Any,
     label_map: Dict[str, Any],
     header_row: Optional[int] = None,
-) -> tuple:
+) -> tuple[Any, ...]:
     """Finds header row and canonical role -> 1-based column index mapping by label."""
     alias_to_role: Dict[str, str] = {}
     for role, aliases in label_map.items():
@@ -558,8 +563,8 @@ def _compare_sheet_cells(
     sws: Any,
     ows: Any,
     skip_after_row: Optional[int] = None,
-    allowed_cols: Optional[set] = None,
-) -> tuple:
+    allowed_cols: Optional[set[int]] = None,
+) -> tuple[Any, ...]:
     """Checks non-trace cells for unchanged formulas and unrelated cell values."""
     formulas_ok = True
     unrelated_ok = True
@@ -787,7 +792,7 @@ def export_versioned_trace_workbook(
     }
 
 
-def main():
+def main() -> int:
     import argparse
     parser = argparse.ArgumentParser(description="Template-driven Excel test case exporter for Synapse Hub.")
     parser.add_argument("input_file", nargs="?", help="Path to markdown test cases file")

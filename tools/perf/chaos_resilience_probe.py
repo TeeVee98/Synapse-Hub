@@ -30,6 +30,7 @@ Usage:
   python tools/chaos_resilience_probe.py --scenario latency_injection --target-rto 15.0
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -52,9 +53,13 @@ from datetime import datetime, timezone
 from typing import Dict, List, Any
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -321,7 +326,7 @@ class ChaosResilienceEngine:
         return "\n".join(lines)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Chaos Engineering & ISO 25010 Reliability Sentinel")
     parser.add_argument("--scenario", choices=["gateway_outage_circuit_breaker", "latency_injection", "container_disruption", "disk_pressure"], default="gateway_outage_circuit_breaker", help="Chaos scenario to inject")
     parser.add_argument("--service", default="OrderProcessingService", help="Target service name")

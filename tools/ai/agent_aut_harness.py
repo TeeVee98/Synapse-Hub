@@ -25,6 +25,7 @@ import dataclasses
 import json
 import os
 import re
+import io
 import sys
 import tempfile
 from typing import Dict, List, Literal, Optional, Sequence, Tuple
@@ -656,8 +657,9 @@ def _emit_report(payload: Dict[str, object], as_json: bool) -> None:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    if hasattr(sys.stdout, "reconfigure"):
+    if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")
+    if isinstance(sys.stderr, io.TextIOWrapper):
         sys.stderr.reconfigure(encoding="utf-8")
     parser = _build_arg_parser()
     args = parser.parse_args(argv)

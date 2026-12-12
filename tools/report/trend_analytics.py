@@ -12,6 +12,7 @@ Tracks test suite performance over time:
 3. Analyzes flakiness and performance regression across sprints.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,9 +34,13 @@ import argparse
 from typing import Dict, Any, List, Optional, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -59,7 +64,7 @@ def load_history_ledger(ledger_path: Optional[str] = None) -> List[Dict[str, Any
     return []
 
 
-def save_history_ledger(entries: List[Dict[str, Any]], ledger_path: Optional[str] = None):
+def save_history_ledger(entries: List[Dict[str, Any]], ledger_path: Optional[str] = None) -> None:
     """Saves rolling history ledger (capped at MAX_HISTORY_ENTRIES)."""
     path = ledger_path or LEDGER_PATH
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
@@ -112,7 +117,7 @@ def record_snapshot(
     return snapshot
 
 
-def seed_sample_history_if_empty(ledger_path: Optional[str] = None):
+def seed_sample_history_if_empty(ledger_path: Optional[str] = None) -> None:
     """Seeds realistic historical trend data if ledger has fewer than 5 records."""
     ledger = load_history_ledger(ledger_path)
     if len(ledger) >= 5:
@@ -271,7 +276,7 @@ def generate_duration_svg(
     return "\n".join(svg)
 
 
-def print_trend_summary_terminal(ledger_path: Optional[str] = None):
+def print_trend_summary_terminal(ledger_path: Optional[str] = None) -> None:
     """Prints a clean ASCII/Unicode scorecard summarizing historical trends in the console."""
     ledger = load_history_ledger(ledger_path)
     if not ledger:
@@ -300,7 +305,7 @@ def print_trend_summary_terminal(ledger_path: Optional[str] = None):
         print("=" * 70 + "\n")
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Synapse Hub Historical Quality Trend Engine")
     parser.add_argument("--record", action="store_true", help="Record a new execution snapshot to history ledger")
     parser.add_argument("--summary", action="store_true", help="Display ASCII trend summary in terminal")

@@ -18,6 +18,7 @@ Usage:
   python tools/generate_sbom.py --output reports/synapse_hub_sbom.spdx.json
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,9 +42,13 @@ from datetime import datetime, timezone
 from typing import Dict, List, Any, Optional
 
 # Enforce UTF-8 console output
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -57,7 +62,7 @@ def get_version(repo_root: str) -> str:
         try:
             with open(pkg_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                return data.get("version", "1.0.0").strip()
+                return str(data.get("version", "1.0.0")).strip()
         except (OSError, json.JSONDecodeError, KeyError) as err:
             sys.stderr.write(f"Warning: Failed to parse package.json: {err}\n")
     return "1.0.0"

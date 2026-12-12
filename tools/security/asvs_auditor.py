@@ -21,6 +21,7 @@ Usage:
   python tools/asvs_auditor.py --export-checklist asvs_checklist.md --level 2
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -44,9 +45,13 @@ import argparse
 from typing import Dict, List, Any, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -373,7 +378,7 @@ def run_asvs_audit(target_url: Optional[str], level: int = 1, chapter: Optional[
     }
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(
         description="Synapse Hub OWASP ASVS 4.0.3 Verification Engine",
         formatter_class=argparse.RawDescriptionHelpFormatter,

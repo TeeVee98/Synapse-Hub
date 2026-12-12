@@ -27,12 +27,18 @@ import sys
 import shutil
 import subprocess
 import argparse
+from typing import Optional
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 
 
-def generate_allure_report(results_dir=None, report_dir=None, clean=True, open_browser=False):
+def generate_allure_report(
+    results_dir: Optional[str] = None,
+    report_dir: Optional[str] = None,
+    clean: bool = True,
+    open_browser: bool = False,
+) -> int:
     """Generates an Allure HTML report from raw result files."""
     results_path = results_dir or os.path.join(PROJECT_ROOT, "allure-results")
     report_path = report_dir or os.path.join(PROJECT_ROOT, "allure-report")
@@ -84,7 +90,7 @@ def generate_allure_report(results_dir=None, report_dir=None, clean=True, open_b
     return 0
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Generate and serve Allure HTML test reports")
     parser.add_argument("--results-dir", default=None, help="Directory containing raw allure-results")
     parser.add_argument("--report-dir", default=None, help="Output directory for generated HTML report")

@@ -472,11 +472,11 @@ class ReadOnlyTestGuard:
         self._orig_modes.clear()
         return unlocked
 
-    def __enter__(self):
+    def __enter__(self) -> Any:
         self.lock()
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.unlock()
 
 
@@ -579,7 +579,7 @@ REQUIRED_RED_SCENARIOS: Tuple[str, ...] = (
     "cli_or_resilience",
 )
 
-_SCENARIO_PATTERNS: Dict[str, re.Pattern] = {
+_SCENARIO_PATTERNS: Dict[str, re.Pattern[str]] = {
     "positive": re.compile(
         r"\b(positive|happy|valid|success|succeed|normal|nominal|standard|creates?|returns?|passes?|accepts?)\b",
         re.IGNORECASE,

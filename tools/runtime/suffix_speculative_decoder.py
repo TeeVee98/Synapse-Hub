@@ -25,14 +25,19 @@ import argparse
 import json
 import os
 import re
+import io
 import sys
 import time
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass

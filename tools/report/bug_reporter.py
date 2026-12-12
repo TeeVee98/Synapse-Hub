@@ -230,7 +230,7 @@ class BugReporter:
         return "\n".join(md)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Autonomous Bug Reporter & RCA Ticket Generator")
     parser.add_argument("--test-id", default="TC_AUTO_001", help="Test Case Identifier")
     parser.add_argument("--title", required=True, help="Test Case Title")

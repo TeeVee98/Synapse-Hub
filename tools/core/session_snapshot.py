@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import subprocess
+import io
 import sys
 import time
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -33,9 +34,13 @@ from tools.context.output_budget import truncate_utf8_bytes
 
 _logger = logging.getLogger(__name__)
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError):
+        sys.stderr.write("")
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except (AttributeError, OSError):
         sys.stderr.write("")

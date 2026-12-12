@@ -20,6 +20,7 @@ Usage:
   python tools/regulatory_compliance.py --audit-pci sample_data.json --gate
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -42,9 +43,13 @@ from datetime import datetime, timezone
 from typing import Dict, List, Any, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -269,7 +274,7 @@ def verify_record_retention_policy(
 # CLI HANDLER & BATCH SCANNER
 # ==============================================================================
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(
         description="Synapse Hub Regulatory & Compliance Audit Sentinel (GDPR, PCI-DSS, ISO 15489)",
         formatter_class=argparse.RawDescriptionHelpFormatter,

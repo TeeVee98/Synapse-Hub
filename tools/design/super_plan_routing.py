@@ -110,7 +110,8 @@ def _get_planning_config(repo_root: str) -> Dict[str, Any]:
         try:
             with open(cfg_path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                return data.get("planning", {})
+                planning_cfg: Dict[str, Any] = data.get("planning", {})
+                return planning_cfg
         except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
             pass
     return {}

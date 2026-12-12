@@ -21,6 +21,7 @@ Features:
   - Automatic browser launching on setup, pull, or CLI dispatch.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -44,9 +45,13 @@ from datetime import datetime
 from typing import Dict, Any, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -192,7 +197,7 @@ def is_first_run(target_repo: Optional[str] = None) -> bool:
     return True
 
 
-def mark_first_run_completed(target_repo: Optional[str] = None):
+def mark_first_run_completed(target_repo: Optional[str] = None) -> None:
     """
     Records that the landing page has been shown so it does not open again.
     """
@@ -264,7 +269,7 @@ def generate_welcome_page(target_repo: Optional[str] = None, output_path: Option
     return out_file
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Synapse Hub Visual Landing Page Generator (Bilingual VI/EN)")
     parser.add_argument("target", nargs="?", default=None, help="Target repository directory (default: current directory)")
     parser.add_argument("--output", "-o", default=None, help="Output HTML file path (default: reports/WELCOME.html)")

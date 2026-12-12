@@ -60,9 +60,13 @@ except ImportError as exc:
     logger.debug("Optional tools package bootstrap skipped: %s", exc)
 
 # Ensure UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError, ValueError) as exc:
+        logger.debug("UTF-8 stdio reconfigure skipped: %s", exc)
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except (AttributeError, OSError, ValueError) as exc:
         logger.debug("UTF-8 stdio reconfigure skipped: %s", exc)

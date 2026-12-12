@@ -33,7 +33,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 try:
     from tools.core.qa_memory_os import ManagedConnection, SECRET_PATTERNS, TestMemoryOS, test_memory_main
 except ImportError:
-    from core.qa_memory_os import ManagedConnection, SECRET_PATTERNS, TestMemoryOS, test_memory_main  # type: ignore[import-not-found]
+    from core.qa_memory_os import ManagedConnection, SECRET_PATTERNS, TestMemoryOS, test_memory_main
 
 __all__ = ["ManagedConnection", "SECRET_PATTERNS", "TestMemoryOS", "main"]
 

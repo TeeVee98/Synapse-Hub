@@ -13,6 +13,7 @@ Decouples them into standardized environment configurations:
   3. Replaces hardcoded literals in AST/sources with process.env / os.getenv references.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -34,9 +35,13 @@ import argparse
 from typing import Dict, List, Any, Tuple, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -76,7 +81,7 @@ class ConfigDecoupler:
 
         return self.findings
 
-    def _scan_file(self, file_path: str):
+    def _scan_file(self, file_path: str) -> None:
         try:
             with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
                 content = f.read()
@@ -216,7 +221,7 @@ class ConfigDecoupler:
         return modified_count
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Automated Environment & Secret Decoupling Engine")
     parser.add_argument("target", nargs="?", default=os.getcwd(), help="Target project root directory")
     parser.add_argument("--fix", action="store_true", help="Apply decoupling modifications in-place to files")

@@ -250,7 +250,7 @@ Review the diff above and **Merge PR** to lock the healed locator into main bran
         return patch_info
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="CI/CD Silent Self-Healing Pipeline Hook")
     parser.add_argument("--file", required=True, help="Target Page Object / Test file")
     parser.add_argument("--old-loc", required=True, help="Old failing locator")

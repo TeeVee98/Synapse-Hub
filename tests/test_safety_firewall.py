@@ -88,6 +88,84 @@ class TestSafetyFirewallExtended(unittest.TestCase):
         inspections_safe = inspect_code_snippet(code_safe, force=False)
         self.assertTrue(all(item["authorized"] for item in inspections_safe))
 
+        # Generic destructive dispatch line & short history boundary
+        disp = inspect_code_snippet("trigger_delete_all_records(); delete()", force=False)
+        self.assertTrue(any(not item["authorized"] for item in disp))
+        self.assertFalse(detect_action_loop(["only_one"])["loop_detected"])
+
+    def test_safety_firewall_cli_modes(self):
+        """Covers main() CLI across --history/--check-loop, --code, --file, --stdin, --json, --dry-run, and single-action."""
+        from contextlib import redirect_stdout
+        import io
+        import json
+        import sys
+        import tempfile
+        from unittest.mock import patch
+        import tools.security.safety_firewall as mod
+
+        # 1. Loop check CLI (JSON + text, loop detected & clear)
+        buf = io.StringIO()
+        with patch.object(sys, "argv", ["safety_firewall.py", "--history", '["a","b","a","b"]', "--json"]):
+            with redirect_stdout(buf):
+                rc = mod.main()
+        self.assertEqual(rc, 1)
+        self.assertTrue(json.loads(buf.getvalue())["loop_detected"])
+
+        buf = io.StringIO()
+        with patch.object(sys, "argv", ["safety_firewall.py", "--history", "step1,step2,step3", "--check-loop"]):
+            with redirect_stdout(buf):
+                rc = mod.main()
+        self.assertEqual(rc, 0)
+        self.assertIn("LOOP_CLEAR", buf.getvalue())
+
+        # 2. --code blocked + text dry-run + --json
+        buf = io.StringIO()
+        with patch.object(sys, "argv", ["safety_firewall.py", "--code", "page.click('button.btn-danger')", "--dry-run"]):
+            with redirect_stdout(buf):
+                rc = mod.main()
+        self.assertEqual(rc, 1)
+        self.assertIn("[BLOCKED]", buf.getvalue())
+
+        buf = io.StringIO()
+        with patch.object(sys, "argv", ["safety_firewall.py", "--code", "page.click('#ok')", "--json"]):
+            with redirect_stdout(buf):
+                rc = mod.main()
+        self.assertEqual(rc, 0)
+        self.assertTrue(json.loads(buf.getvalue())["authorized"])
+
+        # 3. --file & --stdin JSON payload & single-action modes
+        with tempfile.TemporaryDirectory() as tmpdir:
+            script = f"{tmpdir}/sample.ts"
+            with open(script, "w", encoding="utf-8") as fh:
+                fh.write("page.click('#save-btn');\n")
+            buf = io.StringIO()
+            with patch.object(sys, "argv", ["safety_firewall.py", "--file", script]):
+                with redirect_stdout(buf):
+                    rc = mod.main()
+            self.assertEqual(rc, 0)
+
+        buf = io.StringIO()
+        fake_stdin = io.StringIO(json.dumps({"action": "click", "text": "Drop Database"}))
+        with patch.object(sys, "stdin", fake_stdin), patch.object(sys, "argv", ["safety_firewall.py", "--stdin", "--json"]):
+            with redirect_stdout(buf):
+                rc = mod.main()
+        self.assertEqual(rc, 1)
+        self.assertFalse(json.loads(buf.getvalue())["authorized"])
+
+        buf = io.StringIO()
+        with patch.object(sys, "argv", ["safety_firewall.py", "--action", "click", "--text", "Drop Database", "--force", "--dry-run"]):
+            with redirect_stdout(buf):
+                rc = mod.main()
+        self.assertEqual(rc, 0)
+        self.assertIn("BYPASS", buf.getvalue())
+
+        buf = io.StringIO()
+        with patch.object(sys, "argv", ["safety_firewall.py", "--action", "click", "--text", "Drop Database"]):
+            with redirect_stdout(buf):
+                rc = mod.main()
+        self.assertEqual(rc, 1)
+        self.assertIn("BLOCKED", buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

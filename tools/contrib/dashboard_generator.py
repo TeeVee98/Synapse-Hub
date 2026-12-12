@@ -23,6 +23,7 @@ Features:
   - Smart Target Resolution: Automatically detects whether CWD is a Target Project or the Hub.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -51,9 +52,13 @@ from pathlib import Path
 from typing import Dict, Any, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -210,7 +215,8 @@ def load_manifest(hub_root: str) -> Dict[str, Any]:
     if os.path.exists(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
-                return json.load(f)
+                loaded: Dict[str, Any] = json.load(f)
+                return loaded
         except (OSError, json.JSONDecodeError) as err:
             import logging
             logging.getLogger("dashboard_generator").debug("Failed to load skills_manifest: %s", err)
@@ -712,7 +718,7 @@ def generate_dashboard(
     return out_file
 
 
-def main():
+def main() -> int:
     """CLI entrypoint for standalone HTML dashboard generation."""
     parser = argparse.ArgumentParser(description="Standalone One-Page Enterprise QA HTML Dashboard Generator")
     parser.add_argument("target", nargs="?", default=None, help="Target repository directory (defaults to current working directory or Hub)")

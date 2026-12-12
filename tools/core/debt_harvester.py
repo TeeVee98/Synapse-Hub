@@ -17,6 +17,7 @@ Usage:
   python3 tools/debt_harvester.py [target_dir] --keyword "custom-tag:"
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -93,9 +94,13 @@ def build_cleanup_pr_payload(
     )
 
 # UTF-8 stdout encoding enforcement
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -131,7 +136,7 @@ class ShortcutEntry:
         self.has_trigger = False
         self._parse()
 
-    def _parse(self):
+    def _parse(self) -> None:
         text = self.raw_comment
         # Format patterns:
         # 1. shortcut: <desc>, ceiling: <limit>, upgrade: <trigger>, owner: <owner>, sla: <date>
@@ -336,7 +341,7 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
     return int(run_debt_harvest(args.target, args.keyword, args.output, args.json))
 
 
-def main():
+def main() -> None:
     sys.exit(run_cli())
 
 

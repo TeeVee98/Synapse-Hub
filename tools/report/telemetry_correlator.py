@@ -33,6 +33,7 @@ Usage:
   agent-qa correlate-telemetry --jtl results.jtl --server-metrics server.csv
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -95,9 +96,13 @@ def parse_jtl_timestamp(raw_val: Any) -> int:
     raise ValueError(f"Unrecognized JTL timestamp format: {text} ({_last_err})")
 
 # Enforce UTF-8 stdout encoding for Windows/macOS/Linux console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -506,7 +511,7 @@ def format_rca_markdown(analysis: Dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         description="Full-Stack APM & Server Telemetry Performance Correlator (Senior QC Performance Suite)."
     )

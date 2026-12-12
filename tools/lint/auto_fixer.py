@@ -70,7 +70,7 @@ def fix_hard_delays(content: str, ext: str) -> Tuple[str, List[str]]:
 
     if ext in (".ts", ".tsx", ".js", ".jsx"):
         # Playwright TS/JS: await page.waitForTimeout(...) -> await page.waitForLoadState('domcontentloaded')
-        def _replace_pw_sleep(m):
+        def _replace_pw_sleep(m: Any) -> Any:
             indent = m.group(1) or ""
             has_await = bool(m.group(2))
             fixes.append("Replaced static waitForTimeout with dynamic waitForLoadState('domcontentloaded')")
@@ -86,7 +86,7 @@ def fix_hard_delays(content: str, ext: str) -> Tuple[str, List[str]]:
 
     elif ext == ".py":
         # Python: page.wait_for_timeout(ms) -> page.wait_for_load_state('domcontentloaded')
-        def _replace_py_pw(m):
+        def _replace_py_pw(m: Any) -> Any:
             indent = m.group(1) or ""
             fixes.append("Replaced page.wait_for_timeout() with page.wait_for_load_state('domcontentloaded')")
             return f"{indent}page.wait_for_load_state('domcontentloaded')"
@@ -134,7 +134,7 @@ def fix_swallowed_exceptions(content: str, ext: str) -> Tuple[str, List[str]]:
 
     if ext in (".ts", ".tsx", ".js", ".jsx", ".groovy", ".java"):
         # Pattern: catch (e) { } or catch (e) { console.log(e); }
-        def _replace_empty_catch(m):
+        def _replace_empty_catch(m: Any) -> Any:
             err_var = m.group(1) or "err"
             fixes.append(f"Fixed swallowed exception in catch ({err_var}) by re-throwing error")
             return f"catch ({err_var}) {{\n    throw {err_var};\n  }}"
@@ -146,7 +146,7 @@ def fix_swallowed_exceptions(content: str, ext: str) -> Tuple[str, List[str]]:
         )
 
         # Pattern: .catch(() => {}) -> .catch(err => { throw err; })
-        def _replace_catch_callback(m):
+        def _replace_catch_callback(m: Any) -> Any:
             fixes.append("Fixed swallowed Promise .catch() callback by re-throwing error")
             return ".catch((err) => { throw err; })"
 
@@ -158,7 +158,7 @@ def fix_swallowed_exceptions(content: str, ext: str) -> Tuple[str, List[str]]:
 
     elif ext == ".py":
         # Python: except: pass -> except Exception as err: raise err
-        def _replace_py_except(m):
+        def _replace_py_except(m: Any) -> Any:
             indent = m.group(1) or ""
             fixes.append("Fixed swallowed exception in except block by raising error")
             sub_indent = indent + "    "

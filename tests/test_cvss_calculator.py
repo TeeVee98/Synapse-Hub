@@ -88,3 +88,79 @@ def test_cvss_invalid_vectors():
 
     with pytest.raises(ValueError):
         calculate_cvss_v40("CVSS:4.0/AV:INVALID")
+
+
+def test_cvss_v40_boundaries_error_branches_and_cli(tmp_path, monkeypatch, capsys):
+    """Covers v3.1/v4.0 boundary vectors, parser errors, batch --file, --out-file, and quality gates."""
+    import json
+    import sys
+    import tools.security.cvss_calculator as mod
+
+    # Boundary: v4.0 zero impact -> 0.0 NONE; passive/active UI + E metric
+    zero_v4 = calculate_cvss_v40("CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:N/VI:N/VA:N/SC:N/SI:N/SA:N")
+    assert zero_v4["base_score"] == 0.0 and zero_v4["severity"] == "NONE"
+
+    passive_v4 = calculate_cvss_v40("CVSS:4.0/AV:L/AC:H/AT:P/PR:L/UI:P/VC:L/VI:N/VA:N/SC:L/SI:N/SA:N/E:P")
+    assert 0.1 <= passive_v4["base_score"] <= 10.0 and "/E:P" in passive_v4["vector"]
+
+    active_v4 = calculate_cvss_v40("CVSS:4.0/AV:P/AC:L/AT:N/PR:N/UI:A/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N")
+    assert 0.1 <= active_v4["base_score"] <= 10.0
+
+    # Negative: wrong version & missing mandatory metrics & invalid values
+    with pytest.raises(ValueError):
+        calculate_cvss_v31("CVSS:4.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")
+    with pytest.raises(ValueError):
+        calculate_cvss_v31("CVSS:3.1/AV:Z/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")
+    with pytest.raises(ValueError):
+        calculate_cvss_v40("CVSS:3.1/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N")
+    with pytest.raises(ValueError):
+        calculate_cvss_v40("CVSS:4.0/AV:N/AC:L")
+    with pytest.raises(ValueError):
+        mod.parse_vector_string("CVSS:3.1/MALFORMED_TOKEN")
+
+    # CLI: missing args, invalid vector, --json, text scorecard + temporal, gates
+    monkeypatch.setattr(sys, "argv", ["cvss_calculator.py"])
+    assert mod.main() == 2
+
+    monkeypatch.setattr(sys, "argv", ["cvss_calculator.py", "BAD_VEC"])
+    assert mod.main() == 2
+    capsys.readouterr()
+
+    crit_vec = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:P/RL:O"
+    monkeypatch.setattr(sys, "argv", ["cvss_calculator.py", crit_vec, "--json"])
+    assert mod.main() == 0
+    assert json.loads(capsys.readouterr().out)["base_score"] == 9.8
+
+    monkeypatch.setattr(sys, "argv", ["cvss_calculator.py", crit_vec, "--gate-critical"])
+    assert mod.main() == 1
+    assert "CVSS VULNERABILITY SCORECARD" in capsys.readouterr().out
+
+    monkeypatch.setattr(sys, "argv", ["cvss_calculator.py", "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N", "--gate-high"])
+    assert mod.main() == 1
+
+    # CLI: batch --file missing, valid batch with --out-file + gates
+    monkeypatch.setattr(sys, "argv", ["cvss_calculator.py", "--file", str(tmp_path / "missing.json")])
+    assert mod.main() == 2
+
+    in_file = tmp_path / "findings.json"
+    out_file = tmp_path / "scored.json"
+    in_file.write_text(
+        json.dumps([
+            {"id": "F1", "cvss_vector": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"},
+            {"id": "F2", "vector": "BAD_VECTOR"},
+            {"id": "F3"},
+        ]),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys, "argv", ["cvss_calculator.py", "--file", str(in_file), "--out-file", str(out_file), "--gate-critical"])
+    assert mod.main() == 1
+    scored = json.loads(out_file.read_text(encoding="utf-8"))
+    assert scored["total"] == 3 and "cvss_error" in scored["findings"][1]
+
+    monkeypatch.setattr(sys, "argv", ["cvss_calculator.py", "--file", str(in_file), "--gate-high"])
+    assert mod.main() == 1
+
+    low_file = tmp_path / "low.json"
+    low_file.write_text(json.dumps({"findings": [{"vector": "CVSS:3.1/AV:P/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N"}]}), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["cvss_calculator.py", "--file", str(low_file)])
+    assert mod.main() == 0

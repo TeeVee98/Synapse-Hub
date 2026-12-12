@@ -22,6 +22,7 @@ Features:
 from __future__ import annotations
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -52,9 +53,13 @@ except ImportError:
     from core.state_machine import TransitionGuardError, build_state_envelope
 
 # Enforce UTF-8 output encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -180,7 +185,7 @@ class CoverageUnit:
     lifecycle: Optional[str] = None
     notes: Optional[str] = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if self.canonical_refs is None:
             refs = {
                 "surface": self.surface,
@@ -628,7 +633,7 @@ class CoverageLedgerManager:
         return counts
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         description="Mathematical Security Coverage Ledger Manager (Cloudflare Pattern)"
     )

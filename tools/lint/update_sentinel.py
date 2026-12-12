@@ -14,6 +14,7 @@ Features:
 3. 1-Click upgrade engine: `synapse-hub update` / `agent-qa update`.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,7 +46,7 @@ import urllib.request
 import subprocess
 from dataclasses import dataclass
 from enum import Enum
-from typing import Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 try:
     from tools.core.state_machine import build_state_envelope
@@ -53,9 +54,13 @@ except ImportError:
     from core.state_machine import build_state_envelope
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -202,7 +207,7 @@ class ReleaseIntegrityVerdictDTO:
     error_code: Optional[str] = None
     detail: str = ""
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "passed": self.passed,
             "tag_name": self.tag_name,
@@ -218,7 +223,7 @@ _SHA1_HEX_RE = re.compile(r"^[0-9a-f]{40}$")
 _SHA256_LINE_RE = re.compile(r"^([0-9a-fA-F]{64})\s+[* ]?(.+?)\s*$")
 
 
-def parse_sha256sums(checksums_text: str) -> dict:
+def parse_sha256sums(checksums_text: str) -> dict[str, Any]:
     """Parses GNU coreutils / shasum SHA256SUMS.txt ignoring leading '#' comment lines."""
     entries = {}
     for raw_line in (checksums_text or "").splitlines():
@@ -241,7 +246,7 @@ def verify_tag_pin_and_checksums(
     commit_sha: str,
     checksums_text: Optional[str],
     target_dir: str,
-    known_tag_commits: dict,
+    known_tag_commits: dict[str, Any],
     require_checksums: bool = False,
 ) -> ReleaseIntegrityVerdictDTO:
     """Enforces known_tag_commits immutability and constant-time hmac.compare_digest SHA256SUMS.txt validation."""
@@ -379,7 +384,7 @@ def verify_tag_pin_and_checksums(
     )
 
 
-def parse_semver(ver_str):
+def parse_semver(ver_str: Any) -> Any:
     """Parses a version string into a numeric 3-tuple (major, minor, patch)."""
     clean = str(ver_str or "").strip().lstrip("v")
     core = clean.partition("-")[0].partition("+")[0]
@@ -470,7 +475,7 @@ def detect_install_channel(hub_root: Optional[str] = None) -> InstallChannelDTO:
     )
 
 
-def get_local_version():
+def get_local_version() -> Any:
     """Reads the local version from package.json or skills_manifest.json."""
     pkg_file = os.path.join(HUB_ROOT, "package.json")
     if os.path.exists(pkg_file):
@@ -493,7 +498,7 @@ def get_local_version():
     return "5.4.2"
 
 
-def fetch_remote_version():
+def fetch_remote_version() -> Any:
     """Queries NPM registry or GitHub raw for the latest published version."""
     headers = {"User-Agent": "synapse-hub-update-sentinel"}
 
@@ -534,27 +539,27 @@ def fetch_remote_version():
     return None, None
 
 
-def offline():
+def offline() -> Any:
     return bool(os.environ.get("GITHUB_ACTIONS")) or any(
         os.environ.get(key, "").lower() in ("1", "true")
         for key in ("CI", "AGENT_QA_OFFLINE", "SYNAPSE_OFFLINE")
     )
 
 
-def _valid_version(value):
+def _valid_version(value: Any) -> Any:
     return isinstance(value, str) and len(value) <= 128 and bool(
         re.fullmatch(r"v?\d+\.\d+\.\d+(?:[-+.]?[0-9A-Za-z]+(?:[.+-][0-9A-Za-z]+)*)?", value)
     )
 
 
-def _cache_path():
+def _cache_path() -> Any:
     owner = os.path.normcase(os.path.realpath(HUB_ROOT))
     digest = hashlib.sha256(owner.encode("utf-8")).hexdigest()[:24]
     legacy = Path(CACHE_FILE)
     return legacy.parent / (legacy.stem + "." + digest + ".json")
 
 
-def _read_object(path):
+def _read_object(path: Any) -> Any:
     try:
         with open(path, encoding="utf-8") as stream:
             value = json.load(stream)
@@ -563,7 +568,7 @@ def _read_object(path):
         return {}
 
 
-def read_update_cache():
+def read_update_cache() -> Any:
     path = _cache_path()
     if path.exists():
         return _read_object(path)
@@ -575,7 +580,7 @@ def read_update_cache():
     return {}
 
 
-def write_update_cache(data):
+def write_update_cache(data: Any) -> None:
     path = _cache_path()
     scratch = None
     payload = dict(data) if isinstance(data, dict) else data
@@ -648,7 +653,7 @@ def read_status(owner: str) -> ReleaseStatus:
                          cache.get("git_relation"))
 
 
-def _age(record, key):
+def _age(record: Any, key: Any) -> Any:
     value = record.get(key)
     now = time.time()  # Persisted observations use Unix time across process and machine restarts.
     if type(value) not in (float, int) or not 0 < value <= now:
@@ -656,7 +661,7 @@ def _age(record, key):
     return now - value
 
 
-def _reclaim_expired(root, ttl):
+def _reclaim_expired(root: Any, ttl: Any) -> None:
     now = time.time()
     with suppress(FileNotFoundError):
         for marker in root.iterdir():
@@ -666,7 +671,7 @@ def _reclaim_expired(root, ttl):
             root.rmdir()
 
 
-def _claim(kind, ttl):
+def _claim(kind: Any, ttl: Any) -> Any:
     """Publish a populated lease directory; only the unique generation can release it."""
     root = _cache_path().with_suffix("." + kind)
     root.parent.mkdir(parents=True, exist_ok=True)
@@ -686,7 +691,7 @@ def _claim(kind, ttl):
     return root / token
 
 
-def _release(lease):
+def _release(lease: Any) -> None:
     if lease:
         with suppress(FileNotFoundError):
             lease.unlink()
@@ -694,7 +699,7 @@ def _release(lease):
             lease.parent.rmdir()
 
 
-def _refresh_observation():
+def _refresh_observation() -> Any:
     cache = read_update_cache()
     now = time.time()
     version, source = fetch_remote_version()
@@ -708,13 +713,13 @@ def _refresh_observation():
     return cache
 
 
-def _git_observation(cwd=None):
+def _git_observation(cwd: Any=None) -> Any:
     cwd = cwd or HUB_ROOT
     result = {"git_relation": "unknown", "git_target": None}
     if not _is_trusted_remote(cwd):
         return result
 
-    def git(*args):
+    def git(*args: Any) -> Any:
         return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=8, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
 
@@ -757,7 +762,7 @@ def schedule_refresh(owner: str, workspace: Optional[Path] = None) -> bool:
         return False
 
 
-def check_for_updates(force=False, notify=True):
+def check_for_updates(force: bool=False, notify: bool=True) -> Any:
     local = get_local_version()
     if offline():
         return False, local, None
@@ -777,7 +782,7 @@ def check_for_updates(force=False, notify=True):
     return available, local, remote
 
 
-def print_update_banner(local_ver, remote_ver):
+def print_update_banner(local_ver: Any, remote_ver: Any) -> None:
     """Prints a clean ASCII alert banner when an update is available."""
     banner = f"""
 {CYAN}┌────────────────────────────────────────────────────────────────────────┐
@@ -792,7 +797,7 @@ def print_update_banner(local_ver, remote_ver):
     print(banner)
 
 
-def _is_trusted_remote(cwd):
+def _is_trusted_remote(cwd: Any) -> Any:
     """Verifies that git remote origin points to official Synapse Hub repository."""
     try:
         res = subprocess.run(
@@ -813,7 +818,7 @@ def _is_trusted_remote(cwd):
     return False
 
 
-def verify_git_provenance(cwd):
+def verify_git_provenance(cwd: Any) -> Any:
     """
     Supply-chain security guard: Verifies that commits pulled into the agent environment
     originate from trusted upstream and do not contain forged signatures.
@@ -873,7 +878,7 @@ def check_git_upstream_drift(cwd: str, branch: str = "main") -> Tuple[bool, Opti
         return False, None, None
 
 
-def _package_upgrade_command(channel: str) -> list:
+def _package_upgrade_command(channel: str) -> list[Any]:
     if channel == "pip":
         return [sys.executable, "-m", "pip", "install", "--upgrade", "synapse-hub"]
     if channel == "pipx":
@@ -909,12 +914,12 @@ def _refresh_global_antigravity_plugin(silent: bool = False) -> bool:
         return False
 
 
-def _fast_forward_clean(root, observation):
+def _fast_forward_clean(root: Any, observation: Any) -> Any:
     sha = observation.get("git_target")
     if observation.get("git_relation") != "behind" or not re.fullmatch("[0-9a-f]{40,64}", sha or ""):
         return False, "GIT_MANUAL", "Check the tracked branch and upstream manually."
 
-    def git(*args):
+    def git(*args: Any) -> Any:
         return subprocess.run(["git", *args], cwd=root, stdin=subprocess.DEVNULL, capture_output=True,
                               text=True, timeout=30, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
 
@@ -966,7 +971,7 @@ def _upgrade_package_channel(active_channel: str, silent: bool = False) -> Tuple
     return False, "PACKAGE_UPGRADE_FAILED", err_msg
 
 
-def _manager_owns_install(channel):
+def _manager_owns_install(channel: Any) -> Any:
     root = Path(HUB_ROOT).resolve()
     if channel == "pip":
         python_roots = [sysconfig.get_path("purelib"), sysconfig.get_path("platlib"), site.getusersitepackages()]
@@ -989,7 +994,7 @@ def _manager_owns_install(channel):
     return env_root == Path(sys.prefix).resolve() and root.is_relative_to(env_root)
 
 
-def _active_installed_version(channel):
+def _active_installed_version(channel: Any) -> Any:
     """Read the owning distribution from disk with a new isolated interpreter."""
     probe = (
         "import json,sys,pathlib; p=pathlib.Path(sys.argv[1])/'package.json'; "
@@ -1008,7 +1013,7 @@ def _active_installed_version(channel):
         return None
 
 
-def _enrolled_workspace(workspace):
+def _enrolled_workspace(workspace: Any) -> Any:
     if workspace is None:
         return None
     path = Path(workspace).resolve()
@@ -1032,7 +1037,7 @@ class UpgradeOutcome:
     client_synced: bool = False
 
 
-def _sync_verified(version, workspace):
+def _sync_verified(version: Any, workspace: Any) -> Any:
     global_expected = Path(GLOBAL_PLUGIN_DIR).exists() and Path(GLOBAL_PLUGIN_DIR).resolve() != Path(HUB_ROOT).resolve()
     plugin = _refresh_global_antigravity_plugin(silent=True)
     workspace = _enrolled_workspace(workspace)
@@ -1050,7 +1055,7 @@ def _sync_verified(version, workspace):
     return UpgradeOutcome(True, version, None, global_refreshed=plugin, client_synced=synced)
 
 
-def _apply_owned(channel, workspace):
+def _apply_owned(channel: Any, workspace: Any) -> Any:
     if channel == "git_clone":
         observation = _git_observation()
         if observation["git_relation"] == "equal":
@@ -1118,7 +1123,7 @@ def execute_update(silent: bool = False, channel_override: Optional[str] = None)
     return result
 
 
-def perform_update(silent=False, channel_override: Optional[str] = None):
+def perform_update(silent: bool=False, channel_override: Optional[str] = None) -> Any:
     """
     Executes 1-click update (fail-closed):
     1. Detects runtime install channel (git_clone, npm_global, npx_cache, pip, pipx, uv) and upgrades.
@@ -1128,7 +1133,7 @@ def perform_update(silent=False, channel_override: Optional[str] = None):
     return execute_update(silent=silent, channel_override=channel_override).success
 
 
-def run_auto_update_hook(force=False, auto_apply=False):
+def run_auto_update_hook(force: bool=False, auto_apply: bool=False) -> None:
     """
     Executes automated update check for Antigravity SessionStart lifecycle hook.
     Defaults to notify-only mode (zero silent git-pull / supply-chain safe).
@@ -1173,7 +1178,7 @@ def run_auto_update_hook(force=False, auto_apply=False):
         print(json.dumps({"injectSteps": []}))
 
 
-def main():
+def main() -> None:
     import argparse
     parser = argparse.ArgumentParser(description="Synapse-Hub Auto-Update & Drift Sentinel")
     parser.add_argument("--check", action="store_true", help="Check for available updates without applying")

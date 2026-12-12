@@ -20,6 +20,7 @@ Core Capabilities:
 from __future__ import annotations
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -43,9 +44,13 @@ from typing import Any, Dict, List
 
 logger = logging.getLogger("heap_leak_analyzer")
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -227,8 +232,10 @@ def main() -> int:
         def load_metrics(val: str) -> Dict[str, Any]:
             if os.path.isfile(val):
                 with open(val, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            return json.loads(val)
+                    loaded: Dict[str, Any] = json.load(f)
+                    return loaded
+            parsed: Dict[str, Any] = json.loads(val)
+            return parsed
 
         try:
             m0 = load_metrics(args.t0)

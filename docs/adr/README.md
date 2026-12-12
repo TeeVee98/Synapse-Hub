@@ -56,6 +56,7 @@
 | [ADR-0051-unified-typed-state-machines-and-state-envelopes.md](./ADR-0051-unified-typed-state-machines-and-state-envelopes.md) | Unified Typed StateMachine Kernel, Self-Describing State Envelopes & 3-Wave Implicit FSM Convergence | Accepted (DoD Certified) | 2026-12-11 |
 | [ADR-0052-token-efficiency-provenance-paired-benchmark-and-gateway-wiring.md](./ADR-0052-token-efficiency-provenance-paired-benchmark-and-gateway-wiring.md) | Token Efficiency Provenance, 5-Bucket Taxonomy, Paired-Provider Benchmarking, and Opt-In Gateway Wiring | Accepted (DoD Certified) | 2026-12-11 |
 | [ADR-0053-hub-maintainability-hardening.md](./ADR-0053-hub-maintainability-hardening.md) | Hub Maintainability Hardening, Single-Source Governance & Facade-Preserving Monolith Decomposition | Accepted (DoD Certified) | 2026-12-12 |
+| [ADR-0054-zero-cycle-strict-typing-hermetic-supply-chain.md](./ADR-0054-zero-cycle-strict-typing-hermetic-supply-chain.md) | Zero-Cycle Architecture, Global Strict Mypy, Hermetic Supply Chain & Modular Native Linter | Accepted (DoD Certified) | 2026-12-12 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*

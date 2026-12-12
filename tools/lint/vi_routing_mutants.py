@@ -3,6 +3,7 @@
 
 """Single-site mutations for Vietnamese routing data that operator inversion cannot reach."""
 
+from typing import Any
 import ast
 import io
 import tokenize
@@ -14,11 +15,11 @@ from pathlib import Path
 _HISTORICAL_PHRASES = ("cay tro nang", "cong kiem dinh", "kham nghiem log", "kiem toan suc khoe")
 
 
-def _span(first, last):
+def _span(first: Any, last: Any) -> Any:
     return first.lineno, first.col_offset, last.end_lineno, last.end_col_offset
 
 
-def _lexicon_edits(tree):
+def _lexicon_edits(tree: Any) -> Any:
     for stmt in tree.body:
         if not isinstance(stmt, (ast.Assign, ast.AnnAssign)) or not isinstance(stmt.value, ast.Dict):
             continue
@@ -37,7 +38,7 @@ def _lexicon_edits(tree):
                 yield phrase, _span(key, value), "**{}", f"Omit phrase {phrase!r}"
 
 
-def _imperative_edits(pattern, lines):
+def _imperative_edits(pattern: Any, lines: Any) -> Any:
     branch = r"thu\s+(?:thập|thap)|"
     if not isinstance(pattern, ast.Constant) or not isinstance(pattern.value, str) or branch not in pattern.value:
         return
@@ -57,7 +58,7 @@ def _imperative_edits(pattern, lines):
             return
 
 
-def _manual_trigger_edits(value):
+def _manual_trigger_edits(value: Any) -> Any:
     if not isinstance(value, ast.List):
         return
     strings = [elt for elt in value.elts if isinstance(elt, ast.Constant)]
@@ -68,7 +69,7 @@ def _manual_trigger_edits(value):
             yield "manual-spec-mutation", _span(elt, elt), "*()", "Omit manual workflow trigger spec_mutation"
 
 
-def _router_edits(tree, lines):
+def _router_edits(tree: Any, lines: Any) -> Any:
     for stmt in ast.walk(tree):
         if not isinstance(stmt, ast.Assign) or len(stmt.targets) != 1 or not isinstance(stmt.targets[0], ast.Name):
             continue
@@ -79,7 +80,7 @@ def _router_edits(tree, lines):
             yield from _imperative_edits(value.args[0], lines)
 
 
-def generate_vi_routing_mutants(code, file_path, target_lines, limit):
+def generate_vi_routing_mutants(code: Any, file_path: Any, target_lines: Any, limit: Any) -> Any:
     """Emit compile-checked single edits, preserving unrelated source and UTF-8 byte columns."""
     module = Path(file_path).name
     if module not in {"bilingual_intent_normalizer.py", "skill_router.py"} or target_lines == set():

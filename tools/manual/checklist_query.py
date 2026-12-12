@@ -17,15 +17,20 @@ Usage:
 """
 
 import os
+import io
 import sys
 import re
 import json
 import argparse
 from typing import Dict, Any, List, Optional
 
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass

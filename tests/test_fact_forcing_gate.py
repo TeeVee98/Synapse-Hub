@@ -66,6 +66,65 @@ class TestFactForcingGate(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(len(errs), 0)
 
+    def test_check_loop_pre_hook_and_cli_subcommands(self):
+        """Covers check_loop_pre_hook circuit breaker (4 consecutive calls) and main() CLI check/verify-content/pre-hook."""
+        from contextlib import redirect_stdout
+        import io
+        import os
+        import sys
+        import tempfile
+        from unittest.mock import patch
+        import tools.core.fact_forcing_gate as mod
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            # 1. Loop pre-hook allows 1..3 calls and trips on 4th consecutive identical call
+            for i in range(3):
+                ok, msg = mod.check_loop_pre_hook("Edit", "tests/a.py", tmpdir)
+                self.assertTrue(ok, f"Call {i + 1} should pass: {msg}")
+            ok4, msg4 = mod.check_loop_pre_hook("Edit", "tests/a.py", tmpdir)
+            self.assertFalse(ok4)
+            self.assertIn("Infinite tool loop", msg4)
+
+            # Different file resets streak
+            ok_reset, _ = mod.check_loop_pre_hook("Edit", "tests/b.py", tmpdir)
+            self.assertTrue(ok_reset)
+
+            # 2. CLI check: clean file -> exit 0, bad file -> exit 1, missing -> exit 1
+            clean_file = os.path.join(tmpdir, "test_ok.py")
+            with open(clean_file, "w", encoding="utf-8") as fh:
+                fh.write("def test_ok(p):\n    assert p.ready()\n")
+            bad_file = os.path.join(tmpdir, "test_bad.py")
+            with open(bad_file, "w", encoding="utf-8") as fh:
+                fh.write("import time\ndef test_bad():\n    time.sleep(2)\n")
+
+            for argv, expected_code in (
+                (["fact_forcing_gate.py", "check", "--target", clean_file], 0),
+                (["fact_forcing_gate.py", "check", "--target", bad_file], 1),
+                (["fact_forcing_gate.py", "check", "--target", os.path.join(tmpdir, "missing.py")], 1),
+                (["fact_forcing_gate.py", "verify-content", "--target", "tests/test_x.py", "--content-file", clean_file], 0),
+                (["fact_forcing_gate.py", "verify-content", "--target", "tests/test_x.py", "--content-file", bad_file], 1),
+                (["fact_forcing_gate.py", "verify-content", "--target", "tests/test_x.py", "--content-file", os.path.join(tmpdir, "nope.py")], 1),
+            ):
+                buf = io.StringIO()
+                with patch.object(sys, "argv", argv), redirect_stdout(buf):
+                    with self.assertRaises(SystemExit) as cm:
+                        mod.main()
+                self.assertEqual(cm.exception.code, expected_code, f"argv={argv} out={buf.getvalue()}")
+
+            # 3. CLI pre-hook: safe file edit -> exit 0, destructive bash -> exit 3
+            with patch.object(mod, "REPO_ROOT", tmpdir):
+                buf = io.StringIO()
+                with patch.object(sys, "argv", ["fact_forcing_gate.py", "pre-hook", "--tool", "Edit", "--file-path", "tests/test_clean.py"]), redirect_stdout(buf):
+                    with self.assertRaises(SystemExit) as cm:
+                        mod.main()
+                self.assertEqual(cm.exception.code, 0)
+
+                buf = io.StringIO()
+                with patch.object(sys, "argv", ["fact_forcing_gate.py", "pre-hook", "--tool", "Bash", "--command", "rm -rf /"]), redirect_stdout(buf):
+                    with self.assertRaises(SystemExit) as cm:
+                        mod.main()
+                self.assertEqual(cm.exception.code, 3)
+
 
 if __name__ == "__main__":
     unittest.main()

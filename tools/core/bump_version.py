@@ -27,7 +27,9 @@ Usage:
   python3 tools/bump_version.py patch --commit --push  # Bump + commit + git push + tag
   python3 tools/bump_version.py patch --dry-run        # Preview only
 """
+from typing import Any
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -60,16 +62,20 @@ class VsixBumpDecisionDTO:
     rewritten: bool
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
-def parse_semver(v_str: str):
+def parse_semver(v_str: str) -> Any:
     """Parses a semantic version string into major, minor, patch integers and optional suffix.
 
     Args:
@@ -128,7 +134,7 @@ def get_current_version() -> str:
 
 ORIGINAL_SNAPSHOTS = {}
 
-def rollback_all_files():
+def rollback_all_files() -> None:
     """Restores all modified files to their original snapshot on failure."""
     if not ORIGINAL_SNAPSHOTS:
         return
@@ -330,7 +336,7 @@ def run_tests(tier: str = "full") -> bool:
         return False
     return True
 
-def git_commit_and_tag(version: str, push: bool = False):
+def git_commit_and_tag(version: str, push: bool = False) -> None:
     """Creates a conventional Git release commit and tags the repository.
 
     Args:
@@ -376,7 +382,7 @@ def git_commit_and_tag(version: str, push: bool = False):
             subprocess.run(["git", "push", "origin", "HEAD", "--tags"], cwd=REPO_ROOT, check=True, timeout=60.0)
         print("✅ Remote origin synchronized.")
 
-def main():
+def main() -> None:
     """CLI entrypoint for bumping Synapse Hub version synchronously across manifests."""
     parser = argparse.ArgumentParser(description="Atomic Universal Version Bumper for Synapse Hub")
     parser.add_argument("action", nargs="?", default="patch", help="patch | minor | major | <explicit_version> (default: patch)")

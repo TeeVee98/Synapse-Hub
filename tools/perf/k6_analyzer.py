@@ -16,6 +16,7 @@ Usage:
 """
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -54,9 +55,13 @@ def _fmt_ms(value: Optional[float]) -> str:
         return "N/A (missing)"
     return f"{value} ms"
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -342,7 +347,7 @@ def format_markdown_report(metrics: Dict[str, Any], violations: List[str]) -> st
     return "\n".join(lines)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Enterprise k6 Performance Results Analyzer & Gatekeeper")
     parser.add_argument("file", help="Path to k6 summary JSON or line-delimited results file")
     parser.add_argument("--sla-p95", type=float, default=500.0, help="Max acceptable P95 latency in ms (default: 500)")

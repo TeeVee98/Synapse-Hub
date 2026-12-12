@@ -10,7 +10,7 @@ Scans for plaintext passwords, API tokens, and private keys across codebase.
 
 import os
 import re
-from typing import List, Tuple
+from typing import Any, List, Tuple
 
 from tools.core.gates.base import (
     BaseGate,
@@ -186,6 +186,6 @@ class Gate06Credentials(BaseGate):
     name = "Gate 6: Credential Security"
     key = "gate_6_credential_security"
 
-    def run(self, repo_root: str, mode: str = "AUTO", **kwargs) -> bool:
+    def run(self, repo_root: str, mode: str = "AUTO", **kwargs: Any) -> bool:
         fast = kwargs.get("fast", False)
         return gate_6_credential_security(repo_root, mode=mode, fast=fast)

@@ -11,6 +11,7 @@ reducing test case bloat by 80-90% while guaranteeing pairwise boundary coverage
 100% UTF-8 No BOM.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,9 +31,13 @@ import argparse
 from typing import Dict, List, Any, Set, Tuple
 
 # Enforce UTF-8 stdout encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -135,7 +140,7 @@ def generate_pairwise(parameters: Dict[str, List[Any]]) -> List[Dict[str, Any]]:
 
     return test_cases
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Generate pairwise (2-way) combinatorial test suites.")
     parser.add_argument("--params", "-p", help="JSON string or file path containing parameter domains.")
     parser.add_argument("--json", action="store_true", help="Output JSON format.")

@@ -22,6 +22,7 @@ Usage:
   python3 tools/senior_code_review.py [target_dir] --json
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -78,9 +79,13 @@ from tools.orchestration.plan_review_auditor import (
     sign_and_write_review_receipt,
 )
 
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass
@@ -1547,7 +1552,7 @@ def run_review(
     return exit_code
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         description="Senior Developer Quality & Lean Diff Reviewer (bugs, security, scale, tests, bloat, plan/solo audit)"
     )

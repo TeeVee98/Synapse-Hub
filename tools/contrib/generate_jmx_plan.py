@@ -46,6 +46,7 @@ Usage:
   python tools/generate_jmx_plan.py --jdbc-sample -o jdbc_plan.jmx
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -75,9 +76,13 @@ def _xml_attr(val: Any) -> str:
     return xml_escape(str(val), {'"': "&quot;", "'": "&apos;"})
 
 # Enforce UTF-8 stdout encoding for Windows/macOS/Linux console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -1141,7 +1146,7 @@ def generate_locustfile(
     )
 
 
-def parse_openapi_for_jmeter(spec_data: Dict[str, Any]) -> tuple:
+def parse_openapi_for_jmeter(spec_data: Dict[str, Any]) -> Tuple[Any, ...]:
     """Extracts base configuration and samplers list from OpenAPI spec."""
     info_dict = spec_data.get("info", {})
     plan_name = info_dict.get("title", "Enterprise Performance Test Plan")
@@ -1175,7 +1180,7 @@ def parse_openapi_for_jmeter(spec_data: Dict[str, Any]) -> tuple:
             op = path_item[method]
             summary = op.get("summary") or f"{method.upper()} {path_str}"
 
-            def replace_path_param(match):
+            def replace_path_param(match: Any) -> str:
                 pname = match.group(1)
                 plow = pname.lower()
                 if plow in ("itemid", "productid", "item_id", "product_id"):
@@ -1275,7 +1280,7 @@ def parse_openapi_for_jmeter(spec_data: Dict[str, Any]) -> tuple:
     return plan_name, base_host, protocol, port, samplers
 
 
-def parse_postman_for_jmeter(postman_data: Dict[str, Any]) -> tuple:
+def parse_postman_for_jmeter(postman_data: Dict[str, Any]) -> Tuple[Any, ...]:
     """Extracts samplers from Postman Collection v2.1.0."""
     info = postman_data.get("info", {})
     plan_name = info.get("name", "Postman Converted Performance Plan")
@@ -1286,7 +1291,7 @@ def parse_postman_for_jmeter(postman_data: Dict[str, Any]) -> tuple:
 
     samplers = []
 
-    def recurse_items(items):
+    def recurse_items(items: List[Dict[str, Any]]) -> None:
         for it in items:
             if "item" in it:
                 recurse_items(it["item"])
@@ -1323,7 +1328,7 @@ def parse_postman_for_jmeter(postman_data: Dict[str, Any]) -> tuple:
     return plan_name, base_host, protocol, port, samplers
 
 
-def parse_har_for_jmeter(har_data: Dict[str, Any]) -> tuple:
+def parse_har_for_jmeter(har_data: Dict[str, Any]) -> Tuple[Any, ...]:
     """Extracts samplers from HTTP Archive (HAR)."""
     entries = har_data.get("log", {}).get("entries", [])
     plan_name = "HAR Recorded Performance Test Plan"
@@ -1361,7 +1366,7 @@ def parse_har_for_jmeter(har_data: Dict[str, Any]) -> tuple:
     return plan_name, base_host, protocol, port, samplers
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate Apache JMeter 5.x Test Plan XML (.jmx) with Pinnacle JMeter 360° Capabilities."
     )
@@ -1488,7 +1493,7 @@ def main():
             raw_spec = f.read()
         if args.spec.lower().endswith((".yaml", ".yml")):
             try:
-                import yaml  # type: ignore
+                import yaml
             except ImportError:
                 print("❌ Error: PyYAML is required to parse YAML OpenAPI specs (or convert to JSON).", file=sys.stderr)
                 sys.exit(2)

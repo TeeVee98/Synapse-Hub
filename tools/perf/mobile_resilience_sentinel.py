@@ -22,6 +22,7 @@ Usage:
   python tools/mobile_resilience_sentinel.py --simulate-interrupt call --phone 0987654321
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,9 +41,13 @@ import argparse
 from typing import Dict, List, Any
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -52,7 +57,7 @@ class MobileInterruptSimulator:
     """Generates and executes ADB/iOS device interrupt commands."""
 
     @staticmethod
-    def get_interrupt_commands(interrupt_type: str, **kwargs) -> List[str]:
+    def get_interrupt_commands(interrupt_type: str, **kwargs: Any) -> List[str]:
         """
         Returns CLI commands to trigger physical device interruptions.
         Supported types: 'incoming_call', 'sms', 'battery_low', 'network_drop', 'background_app'
@@ -230,7 +235,7 @@ class DesignGuidelinesAuditor:
         }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Mobile Resilience & Compliance Sentinel")
     parser.add_argument("--sample", action="store_true", help="Run full self-verification sample")
     parser.add_argument("--audit-manifest", help="Path to AndroidManifest.xml")

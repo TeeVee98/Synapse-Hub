@@ -15,6 +15,7 @@ Inspired by fcakyon/claude-codex-settings and Wikipedia's Signs of AI Writing.
 from __future__ import annotations
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,9 +38,13 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 # Enforce UTF-8 output encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -238,7 +243,7 @@ PUNCTUATION_MARKS: Dict[str, Tuple[str, str]] = {
 }
 
 
-def build_inflection_pattern(word: str) -> re.Pattern:
+def build_inflection_pattern(word: str) -> re.Pattern[str]:
     """Build regex pattern matching word and its common verb/noun inflections."""
     w = word.lower()
     prefix = r"(?<![a-zA-Z0-9])"
@@ -417,7 +422,7 @@ def format_cli_report(issues: List[LintIssue], source_name: str) -> str:
     return "\n".join(out)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         description="Humanize & Anti-AI Slop Linter for Enterprise QA"
     )

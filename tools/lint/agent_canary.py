@@ -48,7 +48,7 @@ import tempfile
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple
 
 # Relative & Central paths
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -96,7 +96,7 @@ RESET = "\033[0m"
 
 
 class MutationVector:
-    def __init__(self, vector_id, name, category, description, symptom, expected_root_cause):
+    def __init__(self, vector_id: Any, name: Any, category: Any, description: Any, symptom: Any, expected_root_cause: Any) -> None:
         self.vector_id = vector_id
         self.name = name
         self.category = category
@@ -104,13 +104,13 @@ class MutationVector:
         self.symptom = symptom
         self.expected_root_cause = expected_root_cause
 
-    def inject_and_test(self):
+    def inject_and_test(self) -> Any:
         """Must be implemented by subclasses. Returns dict with results."""
         raise NotImplementedError
 
 
 class OverlayInterceptVector(MutationVector):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(
             "V1_OVERLAY",
             "PrimeNG Backdrop Overlay Interception",
@@ -120,7 +120,7 @@ class OverlayInterceptVector(MutationVector):
             "Angular PrimeNG animation fade-out latency / non-dismissed backdrop."
         )
 
-    def inject_and_test(self):
+    def inject_and_test(self) -> Any:
         start = time.time()
         # 1. Query memory cache for offline resolution
         healed = False
@@ -157,7 +157,7 @@ class OverlayInterceptVector(MutationVector):
 
 
 class LocatorDriftVector(MutationVector):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(
             "V2_DRIFT",
             "Stale Element & Locator Drift",
@@ -167,7 +167,7 @@ class LocatorDriftVector(MutationVector):
             "Angular re-rendered DOM node after async API response."
         )
 
-    def inject_and_test(self):
+    def inject_and_test(self) -> Any:
         start = time.time()
         healed = False
         patch = None
@@ -198,7 +198,7 @@ class LocatorDriftVector(MutationVector):
 
 
 class FormValidationStallVector(MutationVector):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(
             "V3_FORM_STALL",
             "Angular Reactive Form Validation Block",
@@ -208,7 +208,7 @@ class FormValidationStallVector(MutationVector):
             "Angular Reactive Form missing synthetic input/change event or required field empty."
         )
 
-    def inject_and_test(self):
+    def inject_and_test(self) -> Any:
         start = time.time()
         # Verify browser helper has instant form audit capability
         helper_path = os.path.join(_TOOLS_ROOT, "browser_helpers.js")
@@ -230,7 +230,7 @@ class FormValidationStallVector(MutationVector):
 
 
 class DataCollisionVector(MutationVector):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(
             "V4_COLLISION",
             "Static Test Identifier Collision",
@@ -240,7 +240,7 @@ class DataCollisionVector(MutationVector):
             "Hardcoded static test identifier collided with pre-existing database record."
         )
 
-    def inject_and_test(self):
+    def inject_and_test(self) -> Any:
         start = time.time()
         # Verify DataGenerator & uniqueCode dynamic pattern
         generator_path = os.path.join(REPO_ROOT, "Keywords", "helpers", "DataGenerator.groovy")
@@ -286,7 +286,7 @@ class DataCollisionVector(MutationVector):
 
 
 class BomContaminationVector(MutationVector):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(
             "V5_BOM",
             "UTF-8 Byte Order Mark Contamination",
@@ -296,7 +296,7 @@ class BomContaminationVector(MutationVector):
             "Editor saved file with UTF-8 BOM encoding."
         )
 
-    def inject_and_test(self):
+    def inject_and_test(self) -> Any:
         start = time.time()
         test_file = os.path.join(tempfile.gettempdir(), ".canary_bom_probe.tmp")
         detected = False
@@ -339,7 +339,7 @@ class BomContaminationVector(MutationVector):
 
 
 class MachinePathLeakVector(MutationVector):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(
             "V6_PATH_LEAK",
             "Absolute Machine Path Leakage",
@@ -349,7 +349,7 @@ class MachinePathLeakVector(MutationVector):
             "Hardcoded local directory path instead of relative repository path."
         )
 
-    def inject_and_test(self):
+    def inject_and_test(self) -> Any:
         start = time.time()
         leaked_literal = "C:" + "\\Workspace\\Project\\tools\\core\\verify_all.py"
         clean_rel = os.path.relpath(os.path.join(REPO_ROOT, "tools", "core", "verify_all.py"), REPO_ROOT).replace("\\", "/")
@@ -398,7 +398,7 @@ class MachinePathLeakVector(MutationVector):
 
 
 class RawXPathInScriptVector(MutationVector):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(
             "V7_CLEAN_POM",
             "Clean POM Flat Architecture Violation",
@@ -408,7 +408,7 @@ class RawXPathInScriptVector(MutationVector):
             "Raw XPath locator hardcoded directly into test scenario script."
         )
 
-    def inject_and_test(self):
+    def inject_and_test(self) -> Any:
         start = time.time()
         from tools.core.fact_forcing_gate import evaluate_content
 
@@ -463,7 +463,7 @@ class RawXPathInScriptVector(MutationVector):
 
 
 class AsyncRaceConditionVector(MutationVector):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(
             "V8_ASYNC_SYNC",
             "Async Race Condition & Network Jitter",
@@ -473,7 +473,7 @@ class AsyncRaceConditionVector(MutationVector):
             "Absence of framework readiness sync; relying on fragile hardcoded delays."
         )
 
-    def inject_and_test(self):
+    def inject_and_test(self) -> Any:
         start = time.time()
         helper_path = os.path.join(_TOOLS_ROOT, "browser_helpers.js")
         healed = False
@@ -494,7 +494,7 @@ class AsyncRaceConditionVector(MutationVector):
 
 
 class CanaryArena:
-    def __init__(self):
+    def __init__(self) -> None:
         self.vectors = [
             OverlayInterceptVector(),
             LocatorDriftVector(),
@@ -506,7 +506,7 @@ class CanaryArena:
             AsyncRaceConditionVector(),
         ]
 
-    def display_banner(self):
+    def display_banner(self) -> None:
         print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
         print(f"{BOLD}{CYAN}      ENTERPRISE AUTONOMOUS AGENT CANARY & MUTATION TESTING ARENA           {RESET}")
         print(f"{BOLD}{CYAN}            (Dry-Run Simulation Benchmark - Heuristic Evaluation)                 {RESET}")
@@ -516,7 +516,7 @@ class CanaryArena:
         print(f"Total Vectors     : {len(self.vectors)} Failure Vectors")
         print(f"Timestamp         : {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
 
-    def run_benchmark(self):
+    def run_benchmark(self) -> Any:
         global CACHE_DB
         self.display_banner()
         orig_cache_db = CACHE_DB
@@ -626,7 +626,7 @@ class CanaryArena:
         return 0 if resolution_rate == 100 and dod_pass else 1
 
 
-def main():
+def main() -> Any:
     parser = argparse.ArgumentParser(description="ENTERPRISE AUTONOMOUS AGENT Canary & Mutation Benchmark")
     parser.add_argument("--run", action="store_true", help="Execute complete mutation benchmark suite")
     parser.add_argument("--list", action="store_true", help="List all available failure vectors")

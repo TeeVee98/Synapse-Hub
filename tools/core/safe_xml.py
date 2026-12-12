@@ -19,11 +19,11 @@ from __future__ import annotations
 import io
 import os
 import re
-from typing import Any, Union
+from typing import Any, Union, cast
 import xml.etree.ElementTree as _STDLIB_ET
 
 try:
-    from defusedxml import ElementTree as _DEFUSED_ET  # type: ignore[import-untyped]
+    from defusedxml import ElementTree as _DEFUSED_ET
 except ImportError:
     _DEFUSED_ET = None
 
@@ -42,7 +42,7 @@ def safe_fromstring(text: Union[str, bytes]) -> _STDLIB_ET.Element:
     raw = text.encode("utf-8", errors="replace") if isinstance(text, str) else bytes(text)
     _reject_xxe_payload(raw)
     if _DEFUSED_ET is not None:
-        return _DEFUSED_ET.fromstring(raw)
+        return cast(_STDLIB_ET.Element, _DEFUSED_ET.fromstring(raw))
     return _STDLIB_ET.fromstring(raw)  # XXE-guarded stdlib fallback (owner:@TeeVee98 review:2027-06-30)  # nosec B314
 
 
@@ -53,7 +53,7 @@ def safe_parse(source: Union[str, os.PathLike[str], Any]) -> _STDLIB_ET.ElementT
             raw = fh.read()
         _reject_xxe_payload(raw)
         if _DEFUSED_ET is not None:
-            return _DEFUSED_ET.parse(io.BytesIO(raw))
+            return cast("_STDLIB_ET.ElementTree[Any]", _DEFUSED_ET.parse(io.BytesIO(raw)))
         return _STDLIB_ET.parse(io.BytesIO(raw))  # XXE-guarded stdlib fallback (owner:@TeeVee98 review:2027-06-30)  # nosec B314
 
     if hasattr(source, "read"):
@@ -61,7 +61,7 @@ def safe_parse(source: Union[str, os.PathLike[str], Any]) -> _STDLIB_ET.ElementT
         raw = data.encode("utf-8", errors="replace") if isinstance(data, str) else bytes(data)
         _reject_xxe_payload(raw)
         if _DEFUSED_ET is not None:
-            return _DEFUSED_ET.parse(io.BytesIO(raw))
+            return cast("_STDLIB_ET.ElementTree[Any]", _DEFUSED_ET.parse(io.BytesIO(raw)))
         return _STDLIB_ET.parse(io.BytesIO(raw))  # XXE-guarded stdlib fallback (owner:@TeeVee98 review:2027-06-30)  # nosec B314
 
     raise TypeError(f"Unsupported XML source type: {type(source).__name__}")

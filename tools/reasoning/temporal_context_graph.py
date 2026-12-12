@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import io
 import sys
 from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 import uuid
@@ -30,9 +31,13 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass
@@ -40,7 +45,7 @@ if hasattr(sys.stdout, "reconfigure"):
 try:
     from tools.core.file_lock import acquire_file_lock
 except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    acquire_file_lock = None  # type: ignore[assignment]
+    acquire_file_lock = None
 
 SearchMode = Literal["local", "global", "hybrid"]
 VALID_SEARCH_MODES: Tuple[str, ...] = ("local", "global", "hybrid")
@@ -130,7 +135,7 @@ class TemporalContextGraph:
         self.conn.execute("PRAGMA foreign_keys=ON;")
         self._init_schema()
 
-    def _lock_ctx(self):
+    def _lock_ctx(self) -> Any:
         if self._is_memory or acquire_file_lock is None:
             return nullcontext()
         return acquire_file_lock(f"{self.db_path}.lock", timeout=5.0)
@@ -191,7 +196,7 @@ class TemporalContextGraph:
     def __enter__(self) -> "TemporalContextGraph":
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.close()
 
     def _upsert_fact_edge(

@@ -11,6 +11,7 @@ with zero Mermaid dependencies, guaranteed text contrast, and mathematical conta
 100% UTF-8 No BOM.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,9 +30,13 @@ import os
 import argparse
 
 # Enforce UTF-8 stdout encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -206,7 +211,7 @@ def build_html_wrapper(svg_content: str, title: str = "Synapse Hub Architecture 
 </body>
 </html>"""
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Generate self-contained standalone architectural diagrams.")
     parser.add_argument("--type", choices=["fsm", "clean-pom"], default="fsm", help="Diagram type to generate.")
     parser.add_argument("--output", "-o", help="Target output file path (.svg or .html).")

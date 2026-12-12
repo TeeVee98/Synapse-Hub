@@ -12,7 +12,9 @@ Zero external dependencies (Pure Python Standard Library).
 Autonomously detects Target Project or QA Hub (CLI, CWD, ENV).
 ==============================================================================
 """
+from typing import Any
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -38,9 +40,13 @@ import ssl
 from pathlib import Path
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -59,7 +65,7 @@ if platform.system() == "Windows" and not os.environ.get("WT_SESSION"):
 HUB_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
-def resolve_target_repo(cli_target=None, cli_repo=None):
+def resolve_target_repo(cli_target: Any=None, cli_repo: Any=None) -> Any:
     """
     Resolves the target repository path:
     1. Explicit CLI flag: --repo / --path or positional target.
@@ -86,7 +92,7 @@ def resolve_target_repo(cli_target=None, cli_repo=None):
 
 
 class DiagnosticRunner:
-    def __init__(self, target_dir=None, insecure: bool = False):
+    def __init__(self, target_dir: Any=None, insecure: bool = False) -> None:
         self.target_dir = Path(target_dir or HUB_ROOT).resolve()
         self.insecure = insecure
         self.results = []
@@ -95,7 +101,7 @@ class DiagnosticRunner:
         self.is_standalone = False
         self._detected_runner = None
 
-    def log_check(self, name, status, message, fix_hint=""):
+    def log_check(self, name: Any, status: Any, message: Any, fix_hint: str="") -> None:
         badge = f"{GREEN}[PASS]{RESET}" if status == "PASS" else (f"{YELLOW}[WARN]{RESET}" if status == "WARN" else f"{RED}[FAIL]{RESET}")
         print(f" {badge} {BOLD}{name:<32}{RESET} : {message}")
         if fix_hint and status in ("WARN", "FAIL"):
@@ -105,7 +111,7 @@ class DiagnosticRunner:
             else:
                 self.warnings.append((name, fix_hint))
 
-    def run_command(self, cmd, timeout: float = 15.0):
+    def run_command(self, cmd: Any, timeout: float = 15.0) -> Any:
         try:
             if isinstance(cmd, str):
                 cmd_args = shlex.split(cmd, posix=(platform.system() != "Windows"))
@@ -117,14 +123,14 @@ class DiagnosticRunner:
         except Exception as e:
             return False, str(e)
 
-    def check_os(self):
+    def check_os(self) -> None:
         """Verifies operating system platform, kernel version, and architecture."""
         os_name = platform.system()
         os_ver = platform.release()
         arch = platform.machine()
         self.log_check("Operating System", "PASS", f"{os_name} {os_ver} ({arch})")
 
-    def check_git(self):
+    def check_git(self) -> None:
         """Verifies presence of Git in PATH for repository hooks and version control."""
         found, out = self.run_command("git --version")
         if found and out:
@@ -133,7 +139,7 @@ class DiagnosticRunner:
             self.log_check("Git Version Control", "FAIL", "Command 'git' not found in PATH",
                            "Install Git from https://git-scm.com/ to enable repository hooks and version control.")
 
-    def check_chrome(self):
+    def check_chrome(self) -> None:
         """Checks for Google Chrome, Chromium, Brave, or Playwright browser runtimes."""
         # 1. Search via 'where' (Windows) or 'which' (Unix)
         cmd = "where chrome" if platform.system() == "Windows" else "which google-chrome google-chrome-stable chromium chromium-browser"
@@ -176,7 +182,7 @@ class DiagnosticRunner:
         self.log_check("Google Chrome (Browser)", "FAIL", "Google Chrome browser not found on system",
                        "Download and install Google Chrome from https://www.google.com/chrome/")
 
-    def check_java(self):
+    def check_java(self) -> None:
         """Verifies presence of Java JRE/JDK runtime via CLI or JAVA_HOME."""
         found, out = self.run_command("java -version")
         if found or "version" in out:
@@ -190,7 +196,7 @@ class DiagnosticRunner:
                 self.log_check("Java Runtime (JRE/JDK)", "WARN", "Command 'java' not found in PATH or JAVA_HOME",
                                "Optional for Playwright/Cypress/Python; for Java/Allure/Jenkins or Katalon runners, install OpenJDK 17.")
 
-    def detect_test_runner(self):
+    def detect_test_runner(self) -> Any:
         """
         Autonomously detects the active test runner / automation framework
         used by the target repository without requiring manual flags.
@@ -341,7 +347,7 @@ class DiagnosticRunner:
         """Determines whether the target directory is an active Katalon Studio project."""
         return self.detect_test_runner()["category"] == "katalon"
 
-    def check_katalon(self):
+    def check_katalon(self) -> None:
         """Verifies Katalon Studio / Katalon Runtime Engine installation if applicable."""
         found, out = self.run_command("where katalonc" if platform.system() == "Windows" else "which katalonc")
         if found and out:
@@ -366,7 +372,7 @@ class DiagnosticRunner:
         self.log_check("Katalon Studio IDE", "WARN", "Katalon Studio installation not found in standard paths",
                        "Download and install Katalon Studio from https://katalon.com/download or ensure 'katalonc' is in PATH.")
 
-    def check_node_allure(self):
+    def check_node_allure(self) -> None:
         """Verifies presence of Node.js runtime for test runners and Allure reports."""
         found_node, node_ver = self.run_command("node -v")
         if found_node:
@@ -375,7 +381,7 @@ class DiagnosticRunner:
             self.log_check("Allure Reporting Engine", "WARN", "Node.js not installed (required to serve Allure reports)",
                            "Install Node.js from https://nodejs.org/ to execute 'python tools/generate_allure_report.py serve'")
 
-    def check_python_runner(self):
+    def check_python_runner(self) -> None:
         """Verifies active Python environment and optional virtual environment presence."""
         py_ver = sys.version.split()[0]
         venv_path = self.target_dir / ".venv"
@@ -385,7 +391,7 @@ class DiagnosticRunner:
         else:
             self.log_check("Python Virtual Environment", "PASS", f"Python {py_ver} (Optional: create .venv if using auxiliary runners)")
 
-    def check_openpyxl(self):
+    def check_openpyxl(self) -> None:
         """Checks if openpyxl is available for template-driven Excel export."""
         try:
             import openpyxl
@@ -395,7 +401,7 @@ class DiagnosticRunner:
             self.log_check("Excel Engine (openpyxl)", "WARN", "openpyxl is not installed",
                            "Run: pip install openpyxl (needed for Excel export: agent-qa export-excel)")
 
-    def check_project_structure(self):
+    def check_project_structure(self) -> None:
         """Audits folder layout and configuration integrity for Hub or Spoke projects."""
         category = self.detect_test_runner()["category"]
 
@@ -479,7 +485,7 @@ class DiagnosticRunner:
         self.log_check("Project Structure", "WARN", "No automated test directories detected (tests/, Scripts/, cypress/)",
                        "Run 'agent-qa setup .' to initialize Clean POM / Playwright configuration for this project.")
 
-    def check_network(self):
+    def check_network(self) -> None:
         """Audits AUT network reachability via BASE_URL configured in environment."""
         env_file = self.target_dir / ".env"
         if env_file.exists():
@@ -528,7 +534,7 @@ class DiagnosticRunner:
             self.log_check("Network / Server Base URL", "WARN", f"Direct connection failed ({e})",
                            "Check internet connection or enable VPN if corporate network required.")
 
-    def run_all(self):
+    def run_all(self) -> Any:
         """Runs the complete diagnostic suite tailored to the detected test runner."""
         print(f"\n{BOLD}{'='*70}{RESET}")
         print(f"{BOLD}{CYAN} ENTERPRISE AUTOMATION - ENVIRONMENT & ONBOARDING DIAGNOSTIC{RESET}")
@@ -609,7 +615,7 @@ class DiagnosticRunner:
         return 0 if not self.errors else 1
 
 
-def main():
+def main() -> Any:
     parser = argparse.ArgumentParser(description="Enterprise Environment Diagnostic Tool")
     parser.add_argument("target", nargs="?", default=None, help="Target repository path to diagnose")
     parser.add_argument("--repo", "--path", dest="repo_path", default=None, help="Target repository path")

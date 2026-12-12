@@ -32,6 +32,7 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
     pass
 
 
+import io
 import json
 import os
 import sys
@@ -39,7 +40,7 @@ import glob
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 ENTRY_DOC_PATHS = [
     "README.md",
@@ -107,9 +108,13 @@ class DocCodeFenceAuditDTO:
     violations: List[str] = field(default_factory=list)
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -119,7 +124,7 @@ GENERIC_PAGES = {
     "BasePage", "Page", "SinglePage", "MultiPage"
 }
 
-def extract_groovy_methods(file_path):
+def extract_groovy_methods(file_path: Any) -> Any:
     """Extracts standard public/static methods from a Groovy class file."""
     methods = set()
     if not os.path.exists(file_path):
@@ -144,7 +149,7 @@ def extract_groovy_methods(file_path):
         sys.stderr.write(f"Notice: Parse methods skipped for {file_path}: {err}\n")
     return methods
 
-def get_actual_entities(repo_root):
+def get_actual_entities(repo_root: Any) -> Any:
     pages_dir = os.path.join(repo_root, "Keywords", "pages")
     helpers_dir = os.path.join(repo_root, "Keywords", "helpers")
     suites_dir = os.path.join(repo_root, "Test Suites")
@@ -196,7 +201,7 @@ def get_actual_entities(repo_root):
 
     return actual_pages, actual_suites, actual_cases, actual_tc_ids, actual_tools, class_methods
 
-def find_doc_files(repo_root):
+def find_doc_files(repo_root: Any) -> Any:
     md_patterns = [
         os.path.join(repo_root, ".agents", "**", "*.md"),
         os.path.join(repo_root, "ai-agents", "**", "*.md"),
@@ -232,7 +237,6 @@ def _validate_skills_manifest_sync(
 ) -> List[str]:
     if not (os.path.exists(manifest_path) and os.path.isdir(skills_dir)):
         return []
-    import json
 
     errors: List[str] = []
     try:
@@ -306,12 +310,12 @@ def _lint_doc_line(
     line: str,
     is_historical: bool,
     is_managed_skill_doc: bool,
-    actual_pages: set,
-    actual_suites: set,
-    actual_cases: set,
-    class_methods: dict,
-    patterns: dict,
-    ignored_tool_refs: set,
+    actual_pages: set[Any],
+    actual_suites: set[Any],
+    actual_cases: set[Any],
+    class_methods: dict[str, Any],
+    patterns: dict[str, Any],
+    ignored_tool_refs: set[Any],
 ) -> List[str]:
     errors: List[str] = []
     if actual_pages and not (is_historical or is_managed_skill_doc):
@@ -362,7 +366,7 @@ def _lint_doc_line(
     return errors
 
 
-def _validate_hub_mode_parity(repo_root: str, tool_pattern: re.Pattern, ignored_tool_refs: set) -> List[str]:
+def _validate_hub_mode_parity(repo_root: str, tool_pattern: re.Pattern[str], ignored_tool_refs: set[Any]) -> List[str]:
     from tools.core.gates.base import detect_repo_mode
 
     if detect_repo_mode(repo_root) != "HUB":
@@ -417,7 +421,7 @@ def _validate_hub_mode_parity(repo_root: str, tool_pattern: re.Pattern, ignored_
     return errors
 
 
-def lint_docs(repo_root):
+def lint_docs(repo_root: Any) -> Any:
     actual_pages, actual_suites, actual_cases, actual_tc_ids, actual_tools, class_methods = get_actual_entities(repo_root)
     doc_files = find_doc_files(repo_root)
 
@@ -747,10 +751,10 @@ def _audit_lockfile_sync(repo_root: Path) -> Tuple[bool, List[GovernanceDriftFin
 
     locked: Dict[str, List[Tuple[int, ...]]] = {}
     for raw_line in lock_path.read_text(encoding="utf-8", errors="ignore").splitlines():
-        line = raw_line.split("#", 1)[0].strip()
+        line = raw_line.split("#", 1)[0].strip().rstrip("\\").strip()
         if not line or line.startswith("-"):
             continue
-        req_part = line.split(";", 1)[0].strip()
+        req_part = line.split(";", 1)[0].strip().rstrip("\\").strip()
         if "==" not in req_part:
             continue
         pkg, ver = req_part.split("==", 1)
@@ -958,7 +962,7 @@ def audit_quality_gate_and_manifest_drift(
         findings=tuple(findings),
     )
 
-def main():
+def main() -> int:
     import argparse
     parser = argparse.ArgumentParser(description="Enterprise AI Documentation & Artifact Linter")
     parser.add_argument("target", nargs="?", default=None, help="Path to repository root to lint")

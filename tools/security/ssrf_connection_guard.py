@@ -11,6 +11,7 @@ import ipaddress
 import os
 from pathlib import Path
 import socket
+from typing import Optional, Tuple
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request
@@ -69,7 +70,11 @@ def safe_urlopen(request: str | Request, timeout: float = 30.0) -> http.client.H
     connection_type = http.client.HTTPSConnection if target.scheme == "https" else http.client.HTTPConnection
     connection = connection_type(check.hostname, target.port, timeout=timeout)
 
-    def connect_checked(endpoint, socket_timeout, source_address=None):
+    def connect_checked(
+        endpoint: Tuple[str, int],
+        socket_timeout: Optional[float],
+        source_address: Optional[Tuple[str, int]] = None,
+    ) -> socket.socket:
         # Keep the original host on the connection for Host, SNI and certificate verification.
         last_error: OSError = OSError("No resolved addresses")
         for ip in check.resolved_ips:

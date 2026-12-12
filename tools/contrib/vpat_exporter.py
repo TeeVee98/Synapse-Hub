@@ -24,6 +24,7 @@ Usage:
   python tools/vpat_exporter.py --html-file path/to/index.html --out-md VPAT.md
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -44,9 +45,13 @@ from datetime import datetime, timezone
 from typing import Dict, List, Any
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -373,7 +378,7 @@ def export_vpat_html(vpat_data: Dict[str, Any]) -> str:
 # CLI HANDLER
 # ==============================================================================
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(
         description="Synapse Hub Section 508 & EN 301 549 VPAT Exporter",
         formatter_class=argparse.RawDescriptionHelpFormatter,

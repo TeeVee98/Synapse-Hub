@@ -21,6 +21,7 @@ Automated actions:
      - Generates in-project health report (PROJECT_HEALTH_REPORT.md).
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -47,12 +48,16 @@ import tempfile
 from tools.core.file_lock import FileLock
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, List, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -73,7 +78,7 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 
-def resolve_target_repo(cli_target=None, cli_repo=None):
+def resolve_target_repo(cli_target: Any=None, cli_repo: Any=None) -> Any:
     chosen = cli_repo or cli_target
     if chosen:
         resolved = os.path.abspath(chosen)
@@ -104,7 +109,7 @@ def resolve_target_repo(cli_target=None, cli_repo=None):
     sys.exit(1)
 
 
-def detect_tech_stack(target_dir):
+def detect_tech_stack(target_dir: Any) -> Any:
     """Detects target project automation framework and script language."""
     target_path = Path(target_dir)
 
@@ -193,7 +198,7 @@ def detect_tech_stack(target_dir):
     }
 
 
-def ensure_project_ai_guide(target_dir, stack_info, profile="full"):
+def ensure_project_ai_guide(target_dir: Any, stack_info: Any, profile: str="full") -> Any:
     """Generates PROJECT_AI_GUIDE.md tailored to the target project if missing."""
     guide_path = os.path.join(target_dir, "PROJECT_AI_GUIDE.md")
     if os.path.exists(guide_path):
@@ -232,7 +237,7 @@ def ensure_project_ai_guide(target_dir, stack_info, profile="full"):
     return True
 
 
-def ensure_synapse_config(target_dir, profile="auto"):
+def ensure_synapse_config(target_dir: Any, profile: str="auto") -> Any:
     """Auto-generates canonical synapse.config.json (preserving legacy .synapse.json read fallback)."""
     canonical_cfg = os.path.join(target_dir, "synapse.config.json")
     legacy_cfg = os.path.join(target_dir, ".synapse.json")
@@ -258,7 +263,7 @@ def _upsert_git_hook_block(
     start_marker: str,
     end_marker: str,
     hook_snippet: str,
-    legacy_markers: tuple = (),
+    legacy_markers: tuple[Any, ...] = (),
 ) -> str:
     """Installs, appends, or upgrades a delimited Synapse hook block in place.
 
@@ -339,7 +344,7 @@ echo "[AI-GUARD - READY] Pushing to remote...\\n"
 # --- End Synapse-Hub Quality Gate ---"""
 
 
-def _git_hooks_dir(target_dir):
+def _git_hooks_dir(target_dir: Any) -> Any:
     root = Path(target_dir).resolve()
     if not (root / ".git").exists():
         return None
@@ -350,7 +355,7 @@ def _git_hooks_dir(target_dir):
     return str(root / ".git/hooks") if (root / ".git").is_dir() else None
 
 
-def install_git_pre_push_hook(target_dir):
+def install_git_pre_push_hook(target_dir: Any) -> Any:
     """
     Installs, appends, or upgrades an automated pre-push hook into target project's .git repository.
     Safely backs up any existing pre-push hook (e.g. Husky, Lefthook) to prevent side-effects.
@@ -393,7 +398,7 @@ def install_git_pre_push_hook(target_dir):
         return False
 
 
-def ensure_gitignore_protection(target_dir):
+def ensure_gitignore_protection(target_dir: Any) -> Any:
     """Ensures local cache and generated AST intelligence artifacts are ignored in target repo."""
     gitignore_path = os.path.join(target_dir, ".gitignore")
     entries = [".synapse/", "repo_map.txt", "repo_map.json"]
@@ -428,7 +433,7 @@ fi
 # --- End Synapse-Hub Post-Merge ---"""
 
 
-def install_git_post_merge_hook(target_dir):
+def install_git_post_merge_hook(target_dir: Any) -> Any:
     """
     Installs, appends, or upgrades an automated post-merge hook into target project's .git repository.
     When a developer pulls code via 'git pull', this triggers first-run welcome once and
@@ -460,7 +465,7 @@ def install_git_post_merge_hook(target_dir):
         return False
 
 
-def register_session_hook(settings: Path, host: str):
+def register_session_hook(settings: Path, host: str) -> None:
     """Install the opted-in native handler while retaining unrelated host settings."""
     script = Path(HUB_ROOT).resolve() / "ai-agents/hooks/session_start.py"
     argv = [sys.executable, "-I", str(script), "--host", host]
@@ -484,7 +489,7 @@ def register_session_hook(settings: Path, host: str):
             _save_manifest(settings, data)
 
 
-def inject_antigravity_global_plugin(session_hook=False):
+def inject_antigravity_global_plugin(session_hook: bool=False) -> Any:
     root = Path(HUB_ROOT).resolve()
     dest = Path(os.path.expanduser("~/.gemini/config/plugins/synapse-hub"))
     if dest == root or dest.is_symlink() or (dest / ".git").exists():
@@ -522,12 +527,12 @@ def inject_antigravity_global_plugin(session_hook=False):
 @dataclass(frozen=True)
 class CodexSkillDeployResultDTO:
     """Typed result of deploying Synapse skills into target .agents/skills/."""
-    installed_skills: list
-    skipped_existing: list
+    installed_skills: list[Any]
+    skipped_existing: list[Any]
     target_dir: str
-    pruned_skills: list = field(default_factory=list)
-    changed: list = field(default_factory=list)
-    conflicts: list = field(default_factory=list)
+    pruned_skills: list[Any] = field(default_factory=list[Any])
+    changed: list[Any] = field(default_factory=list[Any])
+    conflicts: list[Any] = field(default_factory=list[Any])
 
 
 @dataclass(frozen=True)
@@ -539,8 +544,8 @@ class ClientAssetRefreshResultDTO:
     updated_workflows: List[str] = field(default_factory=list)
     hooks_updated: bool = False
     hub_version: str = ""
-    changed: list = field(default_factory=list)
-    conflicts: list = field(default_factory=list)
+    changed: list[Any] = field(default_factory=list[Any])
+    conflicts: list[Any] = field(default_factory=list[Any])
 
 
 def _normalize_skill_frontmatter(raw_text: str) -> str:
@@ -569,7 +574,7 @@ class AssetSyncResult:
     failures: tuple[str, ...] = ()
 
 
-def _read_manifest(path):
+def _read_manifest(path: Any) -> Any:
     if path.is_symlink():
         raise ValueError(f"Refusing linked manifest: {path}")
     if not path.exists():
@@ -580,7 +585,7 @@ def _read_manifest(path):
     return value
 
 
-def _replace_bytes(path, data):
+def _replace_bytes(path: Any, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
         staged = Path(stream.name)
@@ -598,7 +603,7 @@ def _replace_bytes(path, data):
         staged.unlink(missing_ok=True)
 
 
-def _save_manifest(path, value):
+def _save_manifest(path: Any, value: Any) -> None:
     data = (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
     if not path.exists() or path.read_bytes() != data:
         _replace_bytes(path, data)
@@ -607,7 +612,7 @@ def _save_manifest(path, value):
 class _OwnedAssets:
     """Apply changes only to bytes matching their last installed digest."""
 
-    def __init__(self, root, manifest):
+    def __init__(self, root: Any, manifest: Any) -> None:
         self.root = Path(root).resolve()
         self.manifest = self.root / manifest
         self.data = _read_manifest(self.manifest)
@@ -617,7 +622,7 @@ class _OwnedAssets:
         self.changed = []
         self.conflicts = []
 
-    def apply(self, key, desired):
+    def apply(self, key: Any, desired: Any) -> None:
         path = self.root / key
         if path.resolve() != path or not path.is_relative_to(self.root) or path == self.root:
             self.conflicts.append(key)
@@ -641,14 +646,14 @@ class _OwnedAssets:
         else:
             self.baselines[key] = hashlib.sha256(desired).hexdigest()
 
-    def save(self, **metadata):
+    def save(self, **metadata: Any) -> None:
         self.data.update(metadata)
         _save_manifest(self.manifest, self.data)
 
 
 
 
-def _iter_codex_skill_sources() -> list:
+def _iter_codex_skill_sources() -> list[Any]:
     """Returns sorted (skill_id, src_dir) tuples for all Hub domain and workflow skills."""
     candidate_dirs = []
     domain_skills_root = os.path.join(HUB_ROOT, "skills")
@@ -672,7 +677,7 @@ def _iter_codex_skill_sources() -> list:
     return candidate_dirs
 
 
-def _iter_skill_package_files(src_path: str) -> list:
+def _iter_skill_package_files(src_path: str) -> list[Any]:
     """Returns sorted non-cache file paths inside a skill package directory."""
     files = []
     for cand in sorted(Path(src_path).rglob("*")):
@@ -686,7 +691,7 @@ def _iter_skill_package_files(src_path: str) -> list:
     return files
 
 
-def compute_codex_skills_digest(skill_sources: list = None) -> str:
+def compute_codex_skills_digest(skill_sources: list[Any] = None) -> str:
     """Computes a deterministic SHA-256 digest over all Hub skill packages (SKILL.md + supporting files)."""
     hasher = hashlib.sha256()
     sources = skill_sources if skill_sources is not None else _iter_codex_skill_sources()
@@ -748,7 +753,7 @@ def install_codex_skills(target_dir: str, profile: str = "auto") -> CodexSkillDe
                                     owned.changed, owned.conflicts)
 
 
-def auto_sync_codex_skills_if_stale(target_dir: str = None) -> dict:
+def auto_sync_codex_skills_if_stale(target_dir: str = None) -> dict[str, Any]:
     """Silently refreshes managed .agents/skills/ when Hub SKILL.md digest changes (zero stdout)."""
     if os.environ.get("SYNAPSE_AUTO_SYNC_SKILLS", "1").strip().lower() in ("0", "false", "no", "off"):
         return {"synced": False, "reason": "disabled_by_env"}
@@ -822,12 +827,12 @@ def _deploy_or_append_bridge(
     marker: str,
     label_created: str,
     label_appended: str,
-    deployed: list,
+    deployed: list[Any],
     separator: str = "\n\n",
     block_start: str = _MD_BRIDGE_START,
     block_end: str = _MD_BRIDGE_END,
     label_refreshed: Optional[str] = None,
-    owned=None,
+    owned: Any=None,
 ) -> None:
     """Copies a bridge file if missing, appends a delimited block, or refreshes an existing delimited block."""
     if not os.path.exists(src_path):
@@ -1032,7 +1037,7 @@ def _cleanup_bridge_file(
     return 0
 
 
-def install_universal_ai_bridges(target_dir, ide="all"):
+def install_universal_ai_bridges(target_dir: Any, ide: str="all") -> Any:
     """
     Deploys Universal AI Bridge configuration files into the target project workspace
     for seamless integration with Codex, Cursor, Claude Code, GitHub Copilot, and Windsurf.
@@ -1166,7 +1171,7 @@ def _refresh_codex_skills_for_target(resolved_target: str) -> List[str]:
         return []
 
 
-def _semver_sort_key(ver_str: str):
+def _semver_sort_key(ver_str: str) -> Any:
     """Returns a prerelease-aware semver comparison tuple without cyclic imports."""
     clean = str(ver_str or "").strip().lstrip("v")
     core, sep, pre = clean.partition("-")
@@ -1571,7 +1576,7 @@ def uninstall_setup(target_repo: str, dry_run: bool = False) -> int:
     return 0
 
 
-def _resolve_active_profile(profile: str, stack_info: dict) -> str:
+def _resolve_active_profile(profile: str, stack_info: dict[str, Any]) -> str:
     """Resolves 'auto' setup profile into a concrete stack profile."""
     if profile != "auto":
         return profile
@@ -1585,7 +1590,17 @@ def _resolve_active_profile(profile: str, stack_info: dict) -> str:
     return "full"
 
 
-def run_setup(target_repo, dry_run=False, profile="auto", no_global=True, no_git_hook=False, no_browser=True, open_browser=False, ide="all", session_hooks=False):
+def run_setup(
+    target_repo: str,
+    dry_run: bool = False,
+    profile: str = "auto",
+    no_global: bool = True,
+    no_git_hook: bool = False,
+    no_browser: bool = True,
+    open_browser: bool = False,
+    ide: str = "all",
+    session_hooks: bool = False,
+) -> int:
     """Main execution entrypoint for automated project setup."""
     print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
     print(f"{BOLD}{CYAN}      AUTONOMOUS ZERO-COMMAND PROJECT BOOTSTRAP (AI-READY SETUP)     {RESET}")
@@ -1702,7 +1717,7 @@ def run_setup(target_repo, dry_run=False, profile="auto", no_global=True, no_git
     return analysis_code
 
 
-def main():
+def main() -> Any:
     parser = argparse.ArgumentParser(description="Autonomous Enterprise QA Project Setup")
     parser.add_argument("target", nargs="?", default=None, help="Target repository path to setup")
     parser.add_argument("--target", "--repo", "--path", dest="repo_path", default=None, help="Target repository path")

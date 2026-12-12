@@ -10,6 +10,7 @@ semantic memory cache for proven patches, and orchestrates targeted re-tests.
 Dispatched automatically by AI Agents when test runs encounter failures.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,9 +31,13 @@ import json
 import argparse
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -74,7 +79,7 @@ def capture_live_aom_snapshot(url: str, timeout: float = 10.0) -> Optional[Dict[
             page.goto(url, timeout=int(timeout * 1000), wait_until="domcontentloaded")
             snapshot = page.accessibility.snapshot()
             browser.close()
-            return snapshot
+            return dict(snapshot)
     except Exception as _err:
         import logging
         logging.getLogger("auto_heal").debug("Playwright snapshot capture failed: %s", _err)
@@ -221,7 +226,7 @@ def _query_associative_matches(
     return matches
 
 
-def _discover_report_failure(target_dir):
+def _discover_report_failure(target_dir: str) -> Optional[Dict[str, Any]]:
     """Use the latest report when available, then fall back to legacy report folders."""
     finder = getattr(pinpoint_failure, "find_latest_report", None)
     latest = finder(target_dir) if finder else None
@@ -235,11 +240,17 @@ def _discover_report_failure(target_dir):
                     continue
                 failures = pinpoint_failure.parse_junit_xml(os.path.join(directory, name))
                 if failures:
-                    return failures[0]
+                    return dict(failures[0])
     return None
 
 
-def diagnose_and_plan_heal(target_dir=HUB_ROOT, junit_xml_path=None, failure_info=None, live_url=None, aom_snapshot=None):
+def diagnose_and_plan_heal(
+    target_dir: str = HUB_ROOT,
+    junit_xml_path: Optional[str] = None,
+    failure_info: Optional[Dict[str, Any]] = None,
+    live_url: Optional[str] = None,
+    aom_snapshot: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """
     Parses test failure, checks memory cache, updates project state watchpoints,
     and returns a structured healing plan.
@@ -401,14 +412,14 @@ def diagnose_and_plan_heal(target_dir=HUB_ROOT, junit_xml_path=None, failure_inf
 
 
 def record_heal_lesson(
-    page_context,
-    error_signature,
-    root_cause,
-    failed_attempt,
-    successful_fix,
-    lesson_summary,
-    target_dir=HUB_ROOT,
-):
+    page_context: str,
+    error_signature: str,
+    root_cause: str,
+    failed_attempt: str,
+    successful_fix: str,
+    lesson_summary: str,
+    target_dir: str = HUB_ROOT,
+) -> bool:
     """Saves a 2-line practical lesson learned into SQLite and AssociativeMemory after successful healing."""
     recorded = cache_resolver.record_lesson(
         page_context=page_context,
@@ -453,10 +464,10 @@ def record_heal_lesson(
     except Exception as exc:
         import logging
         logging.getLogger("auto_heal").debug("AssociativeMemory record failed: %s", exc)
-    return recorded
+    return bool(recorded)
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Autonomous Closed-Loop Test Healer")
     parser.add_argument("target", nargs="?", default=os.getcwd(), help="Target project root directory")
     parser.add_argument("--xml", default=None, help="Path to JUnit XML test report")

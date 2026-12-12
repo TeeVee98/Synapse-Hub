@@ -8,6 +8,7 @@ Gate 9: Tier-2 Skill Routing & Collision Guard.
 Scans skill descriptions and rules to ensure semantic trigger overlap remains < 0.75 (Addy Osmani pattern).
 """
 
+from typing import Any
 import os
 import subprocess
 import sys
@@ -122,5 +123,5 @@ class Gate09Collisions(BaseGate):
     name = "Gate 9: Tier-2 Skill Routing & Collision Guard"
     key = "gate_9_skill_collision"
 
-    def run(self, repo_root: str, mode: str = "AUTO", **kwargs) -> bool:
+    def run(self, repo_root: str, mode: str = "AUTO", **kwargs: Any) -> bool:
         return gate_9_skill_collision(repo_root, mode=mode)

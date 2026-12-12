@@ -452,7 +452,7 @@ def certify_mutation_phase(
     return result
 
 
-def _publish_purple_checks(root, milestone, plan_slug, parent, raw):
+def _publish_purple_checks(root: Any, milestone: Any, plan_slug: Any, parent: Any, raw: Any) -> Any:
     from tools.orchestration import solo_contracts as evidence
 
     try:

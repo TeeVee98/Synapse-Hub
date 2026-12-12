@@ -13,6 +13,7 @@ and embedded screenshots/images from Microsoft Word (.docx) documents.
 Works 100% offline with Python Standard Library (zipfile + xml.etree.ElementTree).
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -67,9 +68,13 @@ except ImportError:
     )
 
 # Enforce UTF-8 stdio encoding for Windows/Linux/macOS console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -786,7 +791,7 @@ def process_message(msg: Any) -> Optional[Dict[str, Any]]:
     return jsonrpc_error_response(METHOD_NOT_FOUND, f"Method not found: '{method}'", req_id=msg_id)
 
 
-def run_stdio_server():
+def run_stdio_server() -> None:
     """Runs standard JSON-RPC 2.0 stdio server loop."""
     for line in sys.stdin:
         line = line.strip()
@@ -814,7 +819,7 @@ def run_stdio_server():
             sys.stdout.flush()
 
 
-def main():
+def main() -> None:
     """CLI dispatcher and stdio server entry point."""
     parser = argparse.ArgumentParser(description="Synapse Hub MCP Microsoft Word (.docx) Inspection & Extraction Server")
     parser.add_argument("command", nargs="?", default="mcp", choices=["mcp", "inspect", "read", "extract-images", "tables", "search"], help="Operation to perform (default: mcp)")

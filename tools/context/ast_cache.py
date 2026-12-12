@@ -167,7 +167,7 @@ def get_ast_cache(repo_root: Optional[str] = None) -> ASTValidationCache:
     return _GLOBAL_CACHE
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="AST Dataflow Pre-Validation Cache (Boost B3)")
     parser.add_argument("--clear", action="store_true", help="Clear persisted AST cache")
     parser.add_argument("--stats", action="store_true", help="Print cache statistics")

@@ -21,6 +21,7 @@ Usage:
   python tools/spec_drift_sentinel.py --spec <spec_file> --code <test_file> --json
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,9 +42,13 @@ import json
 import argparse
 from typing import List, Dict, Any, Tuple
 
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -189,7 +194,7 @@ def normalize_stem(word: str) -> str:
     return w
 
 
-def tokenize_text(text: str) -> set:
+def tokenize_text(text: str) -> set[str]:
     """Extracts meaningful normalized words from text with camelCase splitting."""
     expanded = split_camel_case(text)
     words = re.findall(r'[a-zA-Z0-9_\u00C0-\u1EF9]+', expanded.lower())
@@ -335,7 +340,7 @@ def generate_markdown_report(result: Dict[str, Any], spec_file: str, code_path: 
     return "\n".join(md)
 
 
-def print_cli_report(result: Dict[str, Any], spec_file: str, code_path: str):
+def print_cli_report(result: Dict[str, Any], spec_file: str, code_path: str) -> None:
     print("=" * 70)
     print("  SPEC-TO-CODE DRIFT SENTINEL — ALIGNMENT & FIDELITY AUDIT")
     print("  Inspired by Google Elephant-Goldfish Model (EGM)")
@@ -396,7 +401,7 @@ def collect_code_files(code_path: str) -> List[Tuple[str, str]]:
     return files
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         description="Spec-to-Code Drift Sentinel — Audits code alignment against test specifications."
     )

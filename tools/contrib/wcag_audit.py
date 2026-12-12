@@ -15,6 +15,7 @@ Checks WCAG 2.2 Level A and AA criteria:
 - WCAG 1.3.1: Heading hierarchy gaps (e.g., h1 to h3)
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,6 +30,7 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 
 
 import argparse
+from typing import Any, List, Optional, Tuple
 import os
 import sys
 import urllib.request
@@ -36,16 +38,20 @@ import urllib.parse
 from html.parser import HTMLParser
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
 
 
 class WCAGAuditor(HTMLParser):
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.violations = []
         self.tag_stack = []
@@ -59,7 +65,7 @@ class WCAGAuditor(HTMLParser):
         self.has_main = False
         self.elements_scanned = 0
 
-    def handle_starttag(self, tag, attrs):
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
         self.elements_scanned += 1
         attr_dict = dict(attrs)
 
@@ -110,13 +116,13 @@ class WCAGAuditor(HTMLParser):
             self.a_text = ""
             self.a_attrs = attr_dict
 
-    def handle_data(self, data):
+    def handle_data(self, data: str) -> None:
         if self.in_button:
             self.button_text += data.strip()
         if self.in_a:
             self.a_text += data.strip()
 
-    def handle_endtag(self, tag):
+    def handle_endtag(self, tag: str) -> None:
         if tag == "button" and self.in_button:
             has_name = bool(self.button_text) or "aria-label" in self.button_attrs or "title" in self.button_attrs
             if not has_name:
@@ -141,7 +147,7 @@ class WCAGAuditor(HTMLParser):
             self.in_a = False
 
 
-def run_audit(target, is_url=False):
+def run_audit(target: str, is_url: bool = False) -> Any:
     """Executes a WCAG 2.2 accessibility audit against an HTML file or live web URL.
 
     Args:
@@ -170,7 +176,7 @@ def run_audit(target, is_url=False):
     return auditor
 
 
-def format_markdown_report(target, auditor):
+def format_markdown_report(target: str, auditor: Any) -> str:
     """Generates an executive WCAG 2.2 audit markdown report.
 
     Args:
@@ -224,7 +230,7 @@ def format_markdown_report(target, auditor):
     return "\n".join(out)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Automated WCAG 2.2 Accessibility Auditor for Web & Enterprise Applications.")
     parser.add_argument("target", help="HTML file path or URL to audit.")
     parser.add_argument("--url", action="store_true", help="Treat target as a live URL.")

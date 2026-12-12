@@ -15,6 +15,7 @@ Usage:
 """
 
 import os
+import io
 import sys
 import re
 import argparse
@@ -28,9 +29,13 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
         sys.path.insert(0, _p)
 
 # UTF-8 terminal encoding
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -296,7 +301,7 @@ def parse_markdown_tables(content: str) -> List[Dict[str, Any]]:
 
 
 def _scan_blacklist_defects(
-    spec_cells: List[tuple],
+    spec_cells: List[tuple[Any, ...]],
     line_no: int,
     tc_id: str,
 ) -> List[Dict[str, Any]]:
@@ -351,7 +356,7 @@ def _detect_compound_test_case(title: str, steps: str) -> Optional[str]:
     return None
 
 
-def _find_xlsx_header_row(ws_rows: List[tuple]) -> Optional[tuple]:
+def _find_xlsx_header_row(ws_rows: List[tuple[Any, ...]]) -> Optional[tuple[Any, ...]]:
     """Finds (row_idx_1based, cleaned_headers) for a worksheet test-case table within first 25 rows."""
     for row_idx, raw_row in enumerate(ws_rows[:25], start=1):
         cells = [str(c).strip() if c is not None else "" for c in raw_row]
@@ -363,10 +368,10 @@ def _find_xlsx_header_row(ws_rows: List[tuple]) -> Optional[tuple]:
     return None
 
 
-def parse_xlsx_test_tables(file_path: str) -> tuple:
+def parse_xlsx_test_tables(file_path: str) -> tuple[Any, ...]:
     """Parses multi-sheet enterprise .xlsx workbooks into normalized test tables + has_qa_sheet flag."""
     try:
-        import openpyxl  # type: ignore[import-untyped]
+        import openpyxl
     except ImportError:
         return [], False
 
@@ -867,7 +872,7 @@ def lint_test_case_file(file_path: str, profile: Optional[str] = None, strict_se
     }
 
 
-def main():
+def main() -> Any:
     parser = argparse.ArgumentParser(description="Manual QA Test Case Linter & Completeness Guard")
     parser.add_argument("paths", nargs="*", help="Path to markdown test case files")
     parser.add_argument("--profile", "-p", choices=list(LINTER_PROFILES.keys()), default=None, help="Golden Ratio context profile (default, crud, auth-payment, api-integration, ui-readonly)")

@@ -220,11 +220,20 @@ def test_maintainability_governance_resilience() -> None:
     lock_text = (REPO_ROOT / "requirements.lock").read_text(encoding="utf-8")
     assert "skips = []" in pyproject_text
     assert "twine==" in lock_text and "defusedxml==" in lock_text and "tiktoken==" in lock_text
-    # Every active requirement in requirements.lock must use exact == pin
-    for raw_line in lock_text.splitlines():
-        cleaned = raw_line.split("#", 1)[0].strip()
-        if cleaned and not cleaned.startswith("-"):
-            assert "==" in cleaned, f"Unpinned requirement in requirements.lock: {raw_line}"
+    assert "--require-hashes -r requirements.lock" in dockerfile
+    assert "--require-hashes -r requirements.lock" in validate_wf
+    assert "--require-hashes -r requirements.lock" in gitlab_ci
+
+    from tools.lint.lockfile_hash_auditor import audit_lockfile_hashes
+
+    supply_chain_report = audit_lockfile_hashes(
+        str(REPO_ROOT / "requirements.lock"),
+        dockerfile_path=str(REPO_ROOT / "Dockerfile"),
+    )
+    assert supply_chain_report.passed, supply_chain_report.findings
+    assert supply_chain_report.packages_checked == supply_chain_report.hashed_packages
+    assert supply_chain_report.apt_packages_checked == supply_chain_report.pinned_apt_packages
+    assert supply_chain_report.apt_packages_checked >= 20
 
     # Monotonic B314 Ratchet: no scattered # nosec B314 outside safe_xml.py and openxml_guard.py
     allowed_b314 = {"tools/core/safe_xml.py", "tools/contrib/openxml_guard.py"}
@@ -234,3 +243,27 @@ def test_maintainability_governance_resilience() -> None:
         if rel not in allowed_b314 and "nosec B314" in py_file.read_text(encoding="utf-8", errors="ignore"):
             stray_b314.append(rel)
     assert stray_b314 == [], f"Scattered # nosec B314 must migrate to tools.core.safe_xml: {stray_b314}"
+
+    # Native Node linter facade modularity ratchet (<= 450 LOC, 4 bin/lib modules)
+    native_facade = REPO_ROOT / "bin" / "native-linter.js"
+    assert len(native_facade.read_text(encoding="utf-8").splitlines()) <= 450
+    for lib_name in (
+        "lexer-and-roles.js",
+        "pom-indexer.js",
+        "rule-scanner-fixer.js",
+        "update-manager.js",
+    ):
+        assert (REPO_ROOT / "bin" / "lib" / lib_name).is_file(), f"Missing bin/lib/{lib_name}"
+
+    # ADR-0054 Monotonic Ratchets: 0 SCC cycles, global mypy strict = true, fail_under >= 75, gitignore !/bin/lib/
+    from tools.lint.arch_boundary_guard import audit_import_cycles
+
+    scc_audit = audit_import_cycles(str(REPO_ROOT / "tools"))
+    assert scc_audit.passed and scc_audit.cycle_groups == [], f"Circular imports detected: {scc_audit.cycle_groups}"
+
+    assert "strict = true" in pyproject_text
+    assert "fail_under = 75" in pyproject_text or "fail_under = 80" in pyproject_text
+    assert "!/bin/lib/" in (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
+    adr_0054 = REPO_ROOT / "docs" / "adr" / "ADR-0054-zero-cycle-strict-typing-hermetic-supply-chain.md"
+    assert adr_0054.is_file()
+    assert "ADR-0054-zero-cycle-strict-typing-hermetic-supply-chain.md" in (REPO_ROOT / "docs" / "adr" / "README.md").read_text(encoding="utf-8")

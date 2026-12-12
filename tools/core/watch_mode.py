@@ -19,6 +19,7 @@ Usage:
   python3 tools/watch_mode.py [target] --once
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,9 +42,13 @@ from datetime import datetime
 from typing import Dict, List, Optional, Tuple, Any
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except (OSError, AttributeError):
+        sys.stderr.flush()
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except (OSError, AttributeError):
         sys.stderr.flush()
@@ -208,7 +213,7 @@ def run_incremental_audit(file_path: str, target_dir: str) -> Dict[str, Any]:
     return results
 
 
-def print_hud_banner(target_dir: str):
+def print_hud_banner(target_dir: str) -> None:
     print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
     print(f"{BOLD}{CYAN}     ⚡ SYNAPSE-HUB REAL-TIME WATCH MODE SENTINEL (INCREMENTAL HUD)   {RESET}")
     print(f"{BOLD}{CYAN}======================================================================{RESET}")
@@ -218,7 +223,7 @@ def print_hud_banner(target_dir: str):
     print(f"{DIM}Press {RESET}{BOLD}Ctrl+C{RESET}{DIM} to pause or stop watching.\n{RESET}")
 
 
-def print_audit_result(res: Dict[str, Any], change_type: str = "MOD"):
+def print_audit_result(res: Dict[str, Any], change_type: str = "MOD") -> None:
     timestamp = datetime.now().strftime("%H:%M:%S")
     rel_path = res["file"]
     duration = res["duration_ms"]
@@ -306,7 +311,7 @@ def watch_directory(target_dir: str, debounce: float = 0.8, run_once: bool = Fal
         return 0
 
 
-def main():
+def main() -> Any:
     parser = argparse.ArgumentParser(description="Real-Time Incremental Watch Mode Sentinel")
     parser.add_argument("target", nargs="?", default=".", help="Directory to monitor (default: current directory)")
     parser.add_argument("--debounce", type=float, default=0.8, help="Debounce interval in seconds (default: 0.8)")

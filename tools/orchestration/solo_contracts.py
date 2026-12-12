@@ -968,12 +968,12 @@ def _canonical_receipt_paths(paths: list[str]) -> list[str]:
     return sorted(canonical)
 
 
-def _receipt_bytes(value: dict) -> bytes:
+def _receipt_bytes(value: dict[str, Any]) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False,
                       separators=(",", ":")).encode("utf-8")
 
 
-def sign_phase_receipt(payload: dict, *, key: bytes) -> dict:
+def sign_phase_receipt(payload: dict[str, Any], *, key: bytes) -> dict[str, Any]:
     """Seal the complete v3 claim, including scope, lineage, key ID and optional fields."""
     if not key or payload.get("format_version") != 3:
         raise ValueError("Unsupported certificate version or missing signing key")
@@ -1006,7 +1006,7 @@ def sign_phase_receipt(payload: dict, *, key: bytes) -> dict:
     return json.loads(_receipt_bytes(body))
 
 
-def verify_phase_receipt(payload: dict, *, key: Optional[bytes] = None,
+def verify_phase_receipt(payload: dict[str, Any], *, key: Optional[bytes] = None,
                          repo_root: Optional[str] = None) -> bool:
     """Verify the stored canonical representation without creating a signing key."""
     secret = key if key is not None else get_receipt_hmac_key_readonly(repo_root)
@@ -1020,14 +1020,14 @@ def verify_phase_receipt(payload: dict, *, key: Optional[bytes] = None,
 
 
 
-def certificate_policy_path(root, milestone):
+def certificate_policy_path(root: Any, milestone: Any) -> Any:
     if not milestone or not re.fullmatch(r"[\w-]+", milestone):
         return None
     path = Path(root, ".synapse", "certificates", milestone + ".json")
     return path if path.is_file() else None
 
 
-def read_certificate_policy(path, root):
+def read_certificate_policy(path: Any, root: Any) -> Any:
     value = json.loads(path.read_bytes())
     if not isinstance(value, dict):
         raise ValueError("Expected a certificate policy object")
@@ -1053,11 +1053,11 @@ def read_certificate_policy(path, root):
     return value
 
 
-def certificate_input_hashes(root, names):
+def certificate_input_hashes(root: Any, names: Any) -> Any:
     return {name: hashlib.sha256(Path(root, name).read_bytes()).hexdigest() for name in names}
 
 
-def _witness_pytest_main(policy_file, output_file, argv):
+def _witness_pytest_main(policy_file: Any, output_file: Any, argv: Any) -> Any:
     """Collect case-level runtime witnesses in the test process, including actual assertion lines."""
     import pytest
 
@@ -1072,7 +1072,7 @@ def _witness_pytest_main(policy_file, output_file, argv):
     outcomes = {}
 
     class Witness:
-        def pytest_collection_modifyitems(self, config, items):
+        def pytest_collection_modifyitems(self, config: Any, items: Any) -> None:
             selected = policy.get("selected_ids")
             if selected is None:
                 return
@@ -1084,12 +1084,12 @@ def _witness_pytest_main(policy_file, output_file, argv):
             items[:] = kept
 
         @pytest.hookimpl(hookwrapper=True, tryfirst=True)
-        def pytest_runtest_call(self, item):
+        def pytest_runtest_call(self, item: Any) -> None:
             reached = set()
             assertions = set()
             old = sys.gettrace()
 
-            def trace(frame, event, arg):
+            def trace(frame: Any, event: Any, arg: Any) -> Any:
                 filename = os.path.normcase(frame.f_code.co_filename)
                 if event == "call" and filename in targets:
                     reached.add(targets[filename])
@@ -1115,7 +1115,7 @@ def _witness_pytest_main(policy_file, output_file, argv):
                 file = os.path.normcase(traceback.tb_frame.f_code.co_filename)
                 record["failing_assertion"] = assertion_lines.get(file, {}).get(traceback.tb_lineno)
 
-        def pytest_runtest_logreport(self, report):
+        def pytest_runtest_logreport(self, report: Any) -> None:
             case = outcomes.setdefault(report.nodeid, {})
             if report.when == "call":
                 case["executions"] = case.get("executions", 0) + 1
@@ -1128,7 +1128,7 @@ def _witness_pytest_main(policy_file, output_file, argv):
     return int(rc)
 
 
-def run_witnessed_pytest(test_cmd, policy, root, *, env=None):
+def run_witnessed_pytest(test_cmd: Any, policy: Any, root: Any, *, env: Any=None) -> Any:
     import tempfile
 
     parts = split_cmd_portable(test_cmd)
@@ -1151,7 +1151,7 @@ def run_witnessed_pytest(test_cmd, policy, root, *, env=None):
     return proc.returncode, outcomes
 
 
-def red_witness_verdict(policy, code, outcomes):
+def red_witness_verdict(policy: Any, code: Any, outcomes: Any) -> Any:
     if code != 1:
         return "FAKE_RED_REJECTED" if code == 0 else "RUNNER_FAILURE"
     failures = {name for name, row in outcomes.items() if row.get("outcome") == "failed"}
@@ -1173,7 +1173,7 @@ def red_witness_verdict(policy, code, outcomes):
 
 
 
-def scoped_test_inputs(root, policy):
+def scoped_test_inputs(root: Any, policy: Any) -> Any:
     """Include pytest discovery configuration and inherited fixtures in the signed manifest."""
     base = Path(root).resolve()
     files = set(policy["test_inputs"])
@@ -1190,7 +1190,7 @@ def scoped_test_inputs(root, policy):
     return sorted(files)
 
 
-def verify_green_selection(required, rows):
+def verify_green_selection(required: Any, rows: Any) -> Any:
     if (not required or len(required) != len(rows) or len(set(required)) != len(required)
             or not all(isinstance(item, str) and item.strip() for item in required)):
         return False
@@ -1198,13 +1198,13 @@ def verify_green_selection(required, rows):
             and {row.get("id") for row in rows} == set(required))
 
 
-def native_case_outcomes(adapter, report):
+def native_case_outcomes(adapter: Any, report: Any) -> Any:
     """Normalize individual native results; preserve repeated attempts and skipped cases."""
     if adapter == "jest":
         return [{"id": test["fullName"], "outcome": test["status"]} for suite in report["testResults"]
                 for test in suite["assertionResults"]]
     if adapter == "playwright":
-        def walk(suites):
+        def walk(suites: Any) -> Any:
             for suite in suites:
                 for spec in suite.get("specs", []):
                     for test in spec.get("tests", []):
@@ -1281,7 +1281,7 @@ def verify_phase_chain(identity: ReceiptIdentity, outcomes: tuple[CheckOutcome, 
     return tuple(errors)
 
 
-def oracle_program_evidence(arguments, root):
+def oracle_program_evidence(arguments: Any, root: Any) -> Any:
     """Fingerprint the executable and file arguments observed on the local host."""
     import shutil
 
@@ -1305,12 +1305,12 @@ def oracle_program_evidence(arguments, root):
     return records
 
 
-def purple_check_manifest(raw, required, *, snapshot, targets, green_cases, reviewer=None, caller_probe=None):
+def purple_check_manifest(raw: Any, required: Any, *, snapshot: Any, targets: Any, green_cases: Any, reviewer: Any=None, caller_probe: Any=None) -> Any:
     """Record the instruments, inputs, and witnesses that support each requested claim."""
     accepted = {"sampled", "exhaustive"}
     checks = {}
 
-    def record(name, instrument, outcome, count, **detail):
+    def record(name: Any, instrument: Any, outcome: Any, count: Any, **detail: Any) -> None:
         checks[name] = {"instrument": instrument, "input_digest": snapshot, "required": name in required,
                         "outcome": outcome, "witness_count": count, **detail}
 

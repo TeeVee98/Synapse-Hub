@@ -20,6 +20,7 @@ Usage:
   python tools/swe_qa_aci.py run-distilled --command "pytest" --max-lines 50
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -65,9 +66,13 @@ class AciSyntaxVerdictDTO:
     detail: str
 
 # Enforce UTF-8 stdout encoding
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -319,7 +324,7 @@ class SweQaAci:
         return True, "CLEAN_POM_VERIFIED"
 
     @staticmethod
-    def _python_pom_violation(tree, forbidden):
+    def _python_pom_violation(tree: Any, forbidden: Any) -> Any:
         for call in ast.walk(tree):
             if not isinstance(call, ast.Call):
                 continue
@@ -500,7 +505,7 @@ class SweQaAci:
         }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="QA Agent-Computer Interface (SWE-agent ACI)")
     subparsers = parser.add_subparsers(dest="subcommand", help="Subcommand to execute")
 

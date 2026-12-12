@@ -19,6 +19,7 @@ Key Capabilities:
 """
 
 import os
+import io
 import sys
 import re
 import json
@@ -34,9 +35,13 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
         sys.path.insert(0, _p)
 
 # UTF-8 terminal encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -136,7 +141,7 @@ class DOMElement:
 class DOMParser(HTMLParser):
     """Fast stdlib HTML parser that extracts interactive form and action elements."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.elements: List[DOMElement] = []
         self.labels: Dict[str, str] = {}  # for_id -> label_text
@@ -147,7 +152,7 @@ class DOMParser(HTMLParser):
         self._curr_label_text: List[str] = []
         self._hidden_tag_stack: List[str] = []
 
-    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]):
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
         attr_dict = {k.lower(): (v or "") for k, v in attrs}
         tag_lower = tag.lower()
 
@@ -172,13 +177,13 @@ class DOMParser(HTMLParser):
                     elem.is_hidden = True
                 self.elements.append(elem)
 
-    def handle_data(self, data: str):
+    def handle_data(self, data: str) -> None:
         if self._curr_label_for is not None:
             self._curr_label_text.append(data)
         if self._curr_tag in ("button", "a"):
             self._curr_text.append(data)
 
-    def handle_endtag(self, tag: str):
+    def handle_endtag(self, tag: str) -> None:
         tag_lower = tag.lower()
         if tag_lower == "label":
             if self._curr_label_for:
@@ -199,7 +204,7 @@ class DOMParser(HTMLParser):
         if self._hidden_tag_stack and self._hidden_tag_stack[-1] == tag_lower:
             self._hidden_tag_stack.pop()
 
-    def finalize(self):
+    def finalize(self) -> None:
         # Associate label texts with matching inputs by id
         for elem in self.elements:
             if elem.id and elem.id in self.labels:
@@ -215,7 +220,7 @@ class AutoSanityEngine:
         if target_url_or_html:
             self.load_target(target_url_or_html)
 
-    def load_target(self, target: str):
+    def load_target(self, target: str) -> None:
         """Loads HTML content from local path or raw string and parses DOM elements."""
         self.target = target
         html_content = target
@@ -499,7 +504,8 @@ const {{ chromium }} = pw;
             if res.returncode == 0 and res.stdout.strip():
                 lines = [line.strip() for line in res.stdout.splitlines() if line.strip().startswith("{")]
                 if lines:
-                    return json.loads(lines[-1])
+                    parsed_out: Dict[str, Any] = json.loads(lines[-1])
+                    return parsed_out
             return {"success": False, "error": res.stderr or "Playwright execution failed"}
         except Exception as e:
             return {"success": False, "error": str(e)}
@@ -623,7 +629,7 @@ const {{ chromium }} = pw;
         return "\n".join(annotated_lines)
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Auto-Sanity Headless Playwright Verification Engine")
     parser.add_argument("test_cases", help="Path to ISO 29119-3 12-column test cases markdown file")
     parser.add_argument("--html", help="Path to target HTML file or mock UI for DOM/AOM contract verification")

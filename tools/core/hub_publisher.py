@@ -20,6 +20,7 @@ Usage:
   python tools/hub_publisher.py --dry-run
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,9 +46,13 @@ import urllib.error
 from typing import Optional, Tuple, List
 
 # Enforce UTF-8 stdout encoding and line buffering for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8', line_buffering=True)
     except Exception:
         pass
@@ -63,21 +68,21 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 
-def log_step(step_num: int, title: str):
+def log_step(step_num: int, title: str) -> None:
     """Outputs a prominent visual header for the current pipeline stage."""
     print(f"\n{CYAN}{BOLD}[STEP {step_num}/5] {title}{RESET}")
     print(f"{CYAN}{'-' * 65}{RESET}")
 
 
-def log_success(msg: str):
+def log_success(msg: str) -> None:
     print(f"{GREEN}  [PASS] {msg}{RESET}")
 
 
-def log_warn(msg: str):
+def log_warn(msg: str) -> None:
     print(f"{YELLOW}  [WARN] {msg}{RESET}")
 
 
-def log_error(msg: str):
+def log_error(msg: str) -> None:
     print(f"{RED}  [FAIL] {msg}{RESET}")
 
 

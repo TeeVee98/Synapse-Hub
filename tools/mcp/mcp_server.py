@@ -29,27 +29,17 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from tools.context.output_budget import (
+from tools.context.output_budget import (  # noqa: E402, F401
     DEFAULT_INLINE_MAX_BYTES,
     BudgetFitResultDTO,
     fit_sections_to_utf8_budget,
     truncate_head_tail_utf8_bytes,
 )
-from tools.context.output_offloader import reserve_secure_spill
-
-_MINIMAL_SCHEMA_STRIPPED_KEYWORDS = frozenset(
-    {
-        "minimum",
-        "maximum",
-        "exclusiveMinimum",
-        "exclusiveMaximum",
-        "minItems",
-        "maxItems",
-        "minLength",
-        "maxLength",
-        "pattern",
-        "multipleOf",
-    }
+from tools.context.output_offloader import reserve_secure_spill  # noqa: E402, F401
+from tools.mcp.mcp_schema_utils import (  # noqa: E402, F401
+    _MINIMAL_SCHEMA_STRIPPED_KEYWORDS,
+    enforce_mcp_inline_cap,
+    sanitize_schema_to_minimal_subset,
 )
 
 
@@ -59,84 +49,6 @@ class McpServerRuntimeConfigDTO:
     schema_compat: Literal["standard", "minimal"] = "standard"
     inline_max_bytes: int = DEFAULT_INLINE_MAX_BYTES
     allow_non_workspace_cwd: bool = False
-
-
-def sanitize_schema_to_minimal_subset(schema_node: Dict[str, Any]) -> Dict[str, Any]:
-    """Recursively strips JSON Schema range/pattern keywords while preserving property names like 'pattern'."""
-    out: Dict[str, Any] = {}
-    for key, value in schema_node.items():
-        if key in _MINIMAL_SCHEMA_STRIPPED_KEYWORDS:
-            continue
-        if key == "properties" and isinstance(value, dict):
-            props: Dict[str, Any] = {}
-            for prop_name, prop_schema in value.items():
-                props[prop_name] = (
-                    sanitize_schema_to_minimal_subset(prop_schema)
-                    if isinstance(prop_schema, dict)
-                    else prop_schema
-                )
-            out["properties"] = props
-        elif isinstance(value, dict):
-            out[key] = sanitize_schema_to_minimal_subset(value)
-        elif isinstance(value, list):
-            out[key] = [
-                sanitize_schema_to_minimal_subset(item) if isinstance(item, dict) else item
-                for item in value
-            ]
-        else:
-            out[key] = value
-    return out
-
-
-def enforce_mcp_inline_cap(
-    tool_name: str,
-    raw_text: str,
-    max_bytes: int = DEFAULT_INLINE_MAX_BYTES,
-    spill_dir: Optional[str] = None,
-) -> BudgetFitResultDTO:
-    """Guarantees MCP tool text output is <= max_bytes UTF-8 and appends a spill footer on truncation."""
-    limit = max(64, int(max_bytes))
-    raw_bytes = len(raw_text.encode("utf-8", errors="replace"))
-    if raw_bytes <= limit:
-        return BudgetFitResultDTO(
-            text=raw_text,
-            byte_length=raw_bytes,
-            truncated=False,
-            collapsed_green_lines=0,
-            spill_path=None,
-        )
-
-    reservation = reserve_secure_spill(
-        tool_name=tool_name,
-        raw_content=raw_text,
-        available_body_bytes=limit,
-        total_max_bytes=limit,
-        spill_dir=spill_dir,
-    )
-    body_budget = limit - reservation.footer_bytes if reservation is not None else limit
-    fitted = fit_sections_to_utf8_budget([raw_text], max_bytes=body_budget, truncate_mode="head-tail")
-
-    footer = reservation.commit() if reservation is not None else None
-    if footer:
-        combined = f"{fitted.text}{footer}"
-        if len(combined.encode("utf-8")) > limit:
-            avail = max(64, limit - len(footer.encode("utf-8")))
-            combined = f"{truncate_head_tail_utf8_bytes(fitted.text, avail)}{footer}"
-        return BudgetFitResultDTO(
-            text=combined,
-            byte_length=len(combined.encode("utf-8")),
-            truncated=True,
-            collapsed_green_lines=fitted.collapsed_green_lines,
-            spill_path=reservation.candidate_path if reservation is not None else None,
-        )
-
-    return BudgetFitResultDTO(
-        text=fitted.text,
-        byte_length=fitted.byte_length,
-        truncated=True,
-        collapsed_green_lines=fitted.collapsed_green_lines,
-        spill_path=None,
-    )
 
 
 def _extract_cli_flag_values(argv: Sequence[str]) -> Tuple[Optional[str], Optional[str]]:
@@ -200,10 +112,18 @@ from tools.mcp.mcp_tool_handlers import validate_workspace_cwd_arg  # noqa: E402
 logger = logging.getLogger("synapse.mcp_server")
 
 # Enforce UTF-8 stdio encoding
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except (AttributeError, io.UnsupportedOperation) as exc:
+        logger.debug("Failed to reconfigure stdio encoding: %s", exc)
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
+    except (AttributeError, io.UnsupportedOperation) as exc:
+        logger.debug("Failed to reconfigure stdio encoding: %s", exc)
+if isinstance(sys.stdin, io.TextIOWrapper):
+    try:
         sys.stdin.reconfigure(encoding='utf-8')
     except (AttributeError, io.UnsupportedOperation) as exc:
         logger.debug("Failed to reconfigure stdio encoding: %s", exc)
@@ -756,7 +676,7 @@ _STARTUP_FSM: StateMachine[McpStartupState] = StateMachine(
 
 
 @contextlib.contextmanager
-def _redirect_stdout_to_stderr():
+def _redirect_stdout_to_stderr() -> None:
     """Thread-safe ref-counted stdout->stderr guard preventing cross-thread clobbering."""
     global _STDOUT_REDIRECT_DEPTH, _STDOUT_REDIRECT_ORIGINAL
     with _STDOUT_REDIRECT_LOCK:
@@ -1077,7 +997,7 @@ def _dispatch_stdio_line(
         rpc_out.flush()
 
 
-def run_stdio_server(runtime_config: Optional[McpServerRuntimeConfigDTO] = None):
+def run_stdio_server(runtime_config: Optional[McpServerRuntimeConfigDTO] = None) -> None:
     """Runs the MCP server over standard input/output without blocking initialization."""
     _reset_startup_state()
     rpc_in = sys.stdin

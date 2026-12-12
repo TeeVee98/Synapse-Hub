@@ -137,7 +137,7 @@ class UnifiedMemoryBus:
         self._savepoint_depth = 0
         self._init_pragmas_and_schema()
 
-    def _init_pragmas_and_schema(self):
+    def _init_pragmas_and_schema(self) -> None:
         with self._lock:
             cur = self._conn.cursor()
             if self.db_path != ":memory:":
@@ -259,14 +259,14 @@ class UnifiedMemoryBus:
         with self._lock:
             return self._savepoint_depth
 
-    def begin(self):
+    def begin(self) -> None:
         """Begins an explicit database transaction."""
         with self._lock:
             if not self._in_transaction:
                 self._conn.execute("BEGIN IMMEDIATE;")
                 self._in_transaction = True
 
-    def commit(self):
+    def commit(self) -> None:
         """Commits active database transaction."""
         with self._lock:
             if self._in_transaction:
@@ -274,7 +274,7 @@ class UnifiedMemoryBus:
                 self._in_transaction = False
                 self._savepoint_depth = 0
 
-    def rollback(self):
+    def rollback(self) -> None:
         """Rolls back active database transaction."""
         with self._lock:
             if self._in_transaction:
@@ -327,7 +327,7 @@ class UnifiedMemoryBus:
             finally:
                 self._savepoint_depth = max(0, self._savepoint_depth - 1)
 
-    def abort_test(self, session_id: Optional[str] = None, reason: str = "Test aborted"):
+    def abort_test(self, session_id: Optional[str] = None, reason: str = "Test aborted") -> None:
         """
         Synchronous test abort handler. Rolls back active uncommitted transactions,
         cancels pending mailbox messages, and records an abort event if session_id is provided.
@@ -1127,7 +1127,7 @@ class UnifiedMemoryBus:
             cur.close()
             return stats
 
-    def clear_all(self):
+    def clear_all(self) -> None:
         """Clears all records across all partitions (test teardown helper)."""
         with self._lock:
             cur = self._conn.cursor()
@@ -1138,7 +1138,7 @@ class UnifiedMemoryBus:
             cur.execute("DELETE FROM event_stream;")
             cur.close()
 
-    def close(self):
+    def close(self) -> None:
         """Closes the underlying SQLite connection."""
         with self._lock:
             try:
@@ -1150,7 +1150,7 @@ class UnifiedMemoryBus:
     def __enter__(self) -> "UnifiedMemoryBus":
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.close()
 
 

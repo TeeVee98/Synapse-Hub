@@ -66,7 +66,7 @@ def evaluate_baseline_regression(
     return delta_pct <= max_regression_pct, round(delta_pct, 2)
 
 
-def _http_summary_error(metrics, duration, sample_count, max_p99):
+def _http_summary_error(metrics: Any, duration: Any, sample_count: Any, max_p99: Any) -> Any:
     from math import isfinite
 
     p99 = float(duration.get("p(99)", float("inf")))
@@ -77,7 +77,7 @@ def _http_summary_error(metrics, duration, sample_count, max_p99):
     return ""
 
 
-def _run_cpu_benchmark(repo_root):
+def _run_cpu_benchmark(repo_root: Any) -> Any:
     try:
         from tools.perf.benchmark_perf_runner import run_benchmark
     except ImportError:
@@ -86,7 +86,7 @@ def _run_cpu_benchmark(repo_root):
     return run_benchmark(iterations=50, output_dir=os.path.join(repo_root, "reports", "perf"))
 
 
-def _load_jtl_analyzer():
+def _load_jtl_analyzer() -> Any:
     try:
         from tools.perf.jtl_analyzer import parse_jtl, evaluate_sla, evaluate_tiered_sampler_sla
     except ImportError:
@@ -449,5 +449,5 @@ class Gate10PerfSLA(BaseGate):
     name = "Gate 10: Performance & SLA Sentinel"
     key = "gate_10_performance_sla"
 
-    def run(self, repo_root: str, mode: str = "AUTO", **kwargs) -> bool:
+    def run(self, repo_root: str, mode: str = "AUTO", **kwargs: Any) -> bool:
         return gate_10_performance_sla(repo_root, mode=mode)

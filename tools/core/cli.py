@@ -10,6 +10,7 @@ Provides a centralized command-line interface for the Synapse Hub ecosystem.
 Dispatches commands to underlying specialized tools in tools/.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,9 +30,13 @@ import argparse
 from typing import Any, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -48,11 +53,11 @@ except ImportError:
     try:
         from core.i18n import resolve_language, t, persist_language_preference
     except ImportError:
-        def resolve_language(lang=None):
+        def resolve_language(lang: Any=None) -> Any:
             return "en"
-        def t(key, lang=None, **kwargs):
+        def t(key: Any, lang: Any=None, **kwargs: Any) -> Any:
             return key
-        def persist_language_preference(lang, target_dir=None):
+        def persist_language_preference(lang: Any, target_dir: Any=None) -> Any:
             return ""
 
 # ANSI Color formatting
@@ -71,7 +76,7 @@ RED = "\033[91m" if _use_color else ""
 BOLD = "\033[1m" if _use_color else ""
 RESET = "\033[0m" if _use_color else ""
 
-def cmd_set_lang(args):
+def cmd_set_lang(args: Any) -> None:
     """Sets and persists the CLI interface language preference."""
     target_lang = getattr(args, "language", None)
     if not target_lang:
@@ -136,7 +141,7 @@ def _resolve_manifest_path(repo_root: Optional[str] = None) -> Optional[str]:
         res_load_err = str(res_err)
     return None
 
-def _read_catalog_metadata(path):
+def _read_catalog_metadata(path: Any) -> Any:
     """Read catalog metadata when a distribution includes the file."""
     if path:
         try:
@@ -149,7 +154,7 @@ def _read_catalog_metadata(path):
     return {}
 
 
-def cmd_version(args):
+def cmd_version(args: Any) -> None:
     """Display the current Hub version and available catalog metadata."""
     catalog = _read_catalog_metadata(_resolve_manifest_path())
     version = catalog.get("version", "5.0.0")
@@ -166,7 +171,7 @@ def cmd_version(args):
     print("Created by: Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>")
     print("License   : MIT (Attribution Required)")
 
-def cmd_verify_author(args):
+def cmd_verify_author(args: Any) -> None:
     """Validates author attribution and MIT provenance integrity across the repository."""
     from author_integrity import verify_author_attribution, get_canonical_watermark, enforce_author_attribution
     valid, violations = verify_author_attribution()
@@ -176,7 +181,7 @@ def cmd_verify_author(args):
     else:
         enforce_author_attribution(strict=True)
 
-def _strip_interface_lang_flags(args: list) -> list:
+def _strip_interface_lang_flags(args: list[Any]) -> list[Any]:
     """Strips global interface language flags (--lang/ -l {en,vi}) from forwarded args.
 
     CRITICAL DOMAIN INVARIANT: Only strips when the language value is in ('en', 'vi').
@@ -200,7 +205,7 @@ def _strip_interface_lang_flags(args: list) -> list:
         filtered.append(a)
     return filtered
 
-def _forward_subcommand_args(args_or_name=None) -> list:
+def _forward_subcommand_args(args_or_name: Any=None) -> list[Any]:
     """Safely extracts and forwards arguments intended for the underlying subcommand tool."""
     subcmd = args_or_name if isinstance(args_or_name, str) else getattr(args_or_name, "subcommand", None)
     if subcmd and subcmd in sys.argv:
@@ -299,9 +304,9 @@ def dispatch_subcommand(subcmd: str, argv: Sequence[str]) -> CliDispatchResultDT
         sys.argv = saved_argv
 
 
-def _make_lazy_handler(module_path: str, entrypoint: str = 'main'):
+def _make_lazy_handler(module_path: str, entrypoint: str = 'main') -> Any:
     """Creates a lazy-import CLI subcommand handler forwarding arguments to module.entrypoint()."""
-    def _handler(args):
+    def _handler(args: Any) -> None:
         import importlib
         saved_argv = list(sys.argv)
         try:
@@ -316,7 +321,7 @@ def _make_lazy_handler(module_path: str, entrypoint: str = 'main'):
     _handler.__name__ = f'lazy_{module_path.split(".")[-1]}'
     return _handler
 
-def _dispatch(cmd_name: str):
+def _dispatch(cmd_name: str) -> Any:
     """Returns a lazy CLI handler for a registered subcommand name (static-AST F821 safe)."""
     mod_path, ep, _tier = SUBCOMMAND_REGISTRY[cmd_name]
     return _make_lazy_handler(mod_path, ep)
@@ -324,7 +329,7 @@ def _dispatch(cmd_name: str):
 for _cmd_name, (_mod_path, _ep, _tier) in SUBCOMMAND_REGISTRY.items():
     globals()[_cmd_name] = _make_lazy_handler(_mod_path, _ep)
 
-def cmd_fix(args):
+def cmd_fix(args: Any) -> None:
     """Automatically fixes common test defects (hard sleep, unawaited expect, swallowed catch)."""
     from infer_linter import main as lint_main
     forwarded = _forward_subcommand_args(args)
@@ -334,7 +339,7 @@ def cmd_fix(args):
     sys.exit(lint_main())
 
 
-def _run_workflow_entrypoint(args, entrypoint: str):
+def _run_workflow_entrypoint(args: Any, entrypoint: str) -> None:
     from tools.orchestration import workflow_cli
 
     sys.argv = _forward_subcommand_args(args)
@@ -342,25 +347,25 @@ def _run_workflow_entrypoint(args, entrypoint: str):
     sys.exit(res if isinstance(res, int) else 0)
 
 
-def cmd_debug(args):
+def cmd_debug(args: Any) -> None:
     """Executes the /debug root-cause triage workflow via tools/orchestration/workflow_cli.py."""
     _forward_subcommand_args  # preserve help delegation AST marker
     _run_workflow_entrypoint(args, "debug_main")
 
 
-def cmd_manual(args):
+def cmd_manual(args: Any) -> None:
     """Executes the /manual QA & ISO 29119-3 workflow via tools/orchestration/workflow_cli.py."""
     _forward_subcommand_args  # preserve help delegation AST marker
     _run_workflow_entrypoint(args, "manual_main")
 
 
-def cmd_ship(args):
+def cmd_ship(args: Any) -> None:
     """Executes the /ship post-review DoD closure workflow via tools/orchestration/workflow_cli.py."""
     _forward_subcommand_args  # preserve help delegation AST marker
     _run_workflow_entrypoint(args, "ship_main")
 
 
-def cmd_teamwork(args):
+def cmd_teamwork(args: Any) -> None:
     """Executes the /teamwork parallel broker & DAG workflow via tools/orchestration/workflow_cli.py."""
     _forward_subcommand_args  # preserve help delegation AST marker
     _run_workflow_entrypoint(args, "teamwork_main")
@@ -397,7 +402,7 @@ _CLI_FALLBACK_HELP = {
 }
 
 
-def cmd_lsp(args):
+def cmd_lsp(args: Any) -> None:
     """Starts the zero-dependency Universal QA Language Server (LSP 3.17 over stdio)."""
     import importlib
     mod = importlib.import_module("tools.mcp.qa_lsp_server")
@@ -406,7 +411,7 @@ def cmd_lsp(args):
     sys.exit(res if isinstance(res, int) else 0)
 
 
-def cmd_fpr_bench(args):
+def cmd_fpr_bench(args: Any) -> None:
     """Runs the empirical real-world False-Positive Rate & latency benchmark runner."""
     import importlib
     mod = importlib.import_module("benchmarks.real_world_fpr_runner")
@@ -415,7 +420,7 @@ def cmd_fpr_bench(args):
     sys.exit(res if isinstance(res, int) else 0)
 
 
-def cmd_lab(args):
+def cmd_lab(args: Any) -> Any:
     """Two-tier router exposing specialized contrib/research tools via `synapse lab <cmd>`."""
     core_set = set(CORE_12_COMMANDS) | {"lab", "help", "version"}
     lab_specs = [
@@ -466,7 +471,7 @@ def cmd_lab(args):
     res = handler_fn(args)
     sys.exit(res if isinstance(res, int) else 0)
 
-def cmd_clean(args):
+def cmd_clean(args: Any) -> None:
     """Cleans temporary build files, __pycache__, and compiled bytecode across the repository."""
     import shutil
     removed_count = 0
@@ -490,14 +495,14 @@ def cmd_clean(args):
                     getattr(args, "verbose", False) and print(f"Notice: Could not remove {f}: {err}")
     print(f"✅ Cleanup finished: {removed_count} build artifacts and caches removed.")
 
-def cmd_uninstall(args):
+def cmd_uninstall(args: Any) -> None:
     """Reverts and cleans configuration files and Git hooks installed by setup in target project."""
     from setup_project import uninstall_setup, resolve_target_repo
     target = getattr(args, "target", None)
     target_repo = resolve_target_repo(cli_target=target)
     sys.exit(uninstall_setup(target_repo, dry_run=bool(getattr(args, "dry_run", False))))
 
-def cmd_transpile(args):
+def cmd_transpile(args: Any) -> None:
     from omni_transpiler import transpile_file
     res = transpile_file(args.source, args.to, args.out)
     print(f"✅ Transpiled '{args.source}' -> {args.to} ({len(res)} files):")
@@ -508,7 +513,7 @@ def cmd_transpile(args):
             print(code)
             print("---")
 
-def cmd_omni_scan(args):
+def cmd_omni_scan(args: Any) -> None:
     from omni_transpiler import scan_repository
     inv = scan_repository(args.path)
     if getattr(args, "json", False):
@@ -527,7 +532,7 @@ def cmd_omni_scan(args):
         print(f"🧪 Test Cases Found   : {len(inv['test_cases'])}")
         print("======================================================================")
 
-def cmd_migrate(args):
+def cmd_migrate(args: Any) -> None:
     """Migrates an entire legacy test suite (Katalon, Cypress, Selenium) to modern target (Playwright TS)."""
     from omni_transpiler import transpile_file
     src = getattr(args, "src", None)
@@ -554,14 +559,15 @@ def cmd_migrate(args):
         transpile_file(src, target, output_dir=dest, hermetic=True)
         print(f"✅ [MIGRATION COMPLETE] '{src}' -> {target} in '{dest}'.")
 
-def cmd_new(args):
+def cmd_new(args: Any) -> None:
     """Scaffolds a new QA test project from standardized templates in 5 seconds."""
     try:
         from tools.core.scaffold import main as scaffold_main
     except ImportError:
         from scaffold import main as scaffold_main
     sys.argv = _forward_subcommand_args(args)
-    sys.exit(scaffold_main())
+    scaffold_main()
+    sys.exit(0)
 
 def get_registered_commands(parser: Optional[argparse.ArgumentParser] = None, lang: str = "en") -> list[dict[str, Any]]:
     """
@@ -599,7 +605,7 @@ def get_registered_commands(parser: Optional[argparse.ArgumentParser] = None, la
     commands.sort(key=lambda c: c["name"])
     return commands
 
-def cmd_help(args):
+def cmd_help(args: Any) -> None:
     """Displays command-line help and usage documentation."""
     parser = getattr(args, "_parser", None)
     if not parser:
@@ -632,7 +638,7 @@ def cmd_help(args):
     print("Run 'agent-qa --help' to view command-line usage.")
     sys.exit(0)
 
-def cmd_update(args):
+def cmd_update(args: Any) -> None:
     from dataclasses import asdict
     import update_sentinel
 
@@ -661,7 +667,7 @@ def cmd_update(args):
         print(json.dumps(asdict(outcome)))
     sys.exit(0 if outcome.success else 1)
 
-def cmd_release(args):
+def cmd_release(args: Any) -> None:
     """1-Click atomic release: bumps version across all files, runs 11 Quality Gates, tags & pushes to trigger NPM/PyPI Trusted Publishing."""
     from bump_version import main as bump_main
     forwarded = _forward_subcommand_args(args)
@@ -672,13 +678,13 @@ def cmd_release(args):
     sys.argv = forwarded
     sys.exit(bump_main())
 
-def cmd_ui(args):
+def cmd_ui(args: Any) -> None:
     """Launches the interactive QA Mission Control Web UI."""
     from tools.contrib.ui_server import run_server
     target = getattr(args, "target", None) or getattr(args, "repo", None)
     run_server(host=args.host, port=args.port, open_browser=not args.no_browser, target_dir=target)
 
-def cmd_knowledge_lake(args):
+def cmd_knowledge_lake(args: Any) -> None:
     """Queries Federated Knowledge Lake patterns cleanly with bounded SQLite lifecycle."""
     from tools.core.federated_knowledge_lake import FederatedKnowledgeLake
     db_path = getattr(args, "db_path", None)
@@ -692,7 +698,7 @@ def cmd_knowledge_lake(args):
         print(f"Federated Knowledge Lake: {len(matches)} pattern(s) matched.")
     sys.exit(0)
 
-def cmd_harvest_journey(args):
+def cmd_harvest_journey(args: Any) -> None:
     """Clusters JSON telemetry events into Clean POM journeys without side effects."""
     from tools.core.journey_harvester import JourneyHarvester
     events_file = getattr(args, "events_file", "") or ""
@@ -724,7 +730,7 @@ def cmd_harvest_journey(args):
         print(f"JourneyHarvester: ingested {ingested} events into {len(journeys)} journey(s).")
     sys.exit(0)
 
-def cmd_grid(args):
+def cmd_grid(args: Any) -> None:
     """Inspects SynapseGrid distributed execution readiness without blocking."""
     from tools.orchestration.synapse_grid import SynapseGrid
     workers = max(1, int(getattr(args, "workers", 2) or 2))
@@ -736,7 +742,7 @@ def cmd_grid(args):
         print(f"SynapseGrid ready with {grid.worker_count} worker(s).")
     sys.exit(0)
 
-def cmd_schedule(args):
+def cmd_schedule(args: Any) -> None:
     """Inspects QATaskScheduler tasks without starting background daemon loops."""
     from tools.orchestration.qa_task_scheduler import QATaskScheduler
     scheduler = QATaskScheduler()
@@ -748,7 +754,7 @@ def cmd_schedule(args):
         print(f"QATaskScheduler ready ({len(tasks)} registered tasks).")
     sys.exit(0)
 
-def cmd_flow(args):
+def cmd_flow(args: Any) -> None:
     """Compiles and dry-runs a deterministic Synapse Flow StateGraph."""
     from tools.core.synapse_flow import END, StateGraph
     graph = StateGraph()
@@ -862,7 +868,7 @@ def build_parser(active_lang: str) -> SynapseArgumentParser:
     _register_platform_and_tools_commands(subparsers, lang=parser.lang)
     return parser
 
-def main():
+def main() -> Any:
     cli_lang = _extract_cli_lang()
     if cli_lang:
         try:

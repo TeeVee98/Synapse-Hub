@@ -16,11 +16,13 @@ from __future__ import annotations
 
 import argparse
 import ast
+from collections import defaultdict
 from dataclasses import asdict, dataclass
 import json
 import os
+import io
 import sys
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -28,9 +30,13 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass
@@ -62,6 +68,34 @@ class ArchBoundaryViolationDTO:
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
+
+
+@dataclass(frozen=True)
+class CycleGroupDTO:
+    """Strongly connected component representing a Python import cycle."""
+
+    nodes: List[str]
+    edges: List[Tuple[str, str]]
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"nodes": list(self.nodes), "edges": [[u, v] for u, v in self.edges]}
+
+
+@dataclass(frozen=True)
+class AcyclicGraphAuditDTO:
+    """Result of Tarjan SCC verification across tools/**/*.py."""
+
+    modules_scanned: int
+    cycle_groups: List[CycleGroupDTO]
+    passed: bool
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "modules_scanned": self.modules_scanned,
+            "cycles_count": len(self.cycle_groups),
+            "cycle_groups": [cg.to_dict() for cg in self.cycle_groups],
+            "passed": self.passed,
+        }
 
 
 def _classify_source_layer(rel_path: str) -> Optional[str]:
@@ -139,28 +173,120 @@ def audit_layer_boundaries(tools_root: str) -> List[ArchBoundaryViolationDTO]:
     return violations
 
 
+def audit_import_cycles(tools_root: str) -> AcyclicGraphAuditDTO:
+    """Detects circular import SCCs across all Python modules under tools_root via Tarjan's algorithm."""
+    if not isinstance(tools_root, str) or not os.path.isdir(tools_root):
+        raise FileNotFoundError(f"tools_root directory not found: {tools_root}")
+
+    mods: Dict[str, str] = {}
+    for walk_root, dirs, files in os.walk(tools_root):
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__" and not d.startswith("."))
+        for fname in sorted(files):
+            if not fname.endswith(".py"):
+                continue
+            full_path = os.path.join(walk_root, fname)
+            rel_path = os.path.relpath(full_path, tools_root).replace("\\", "/")
+            mod_name = "tools." + rel_path[:-3].replace("/", ".")
+            if mod_name.endswith(".__init__"):
+                mod_name = mod_name[:-9]
+            mods[mod_name] = full_path
+
+    graph: Dict[str, Set[str]] = defaultdict(set)
+    for mod_name, full_path in sorted(mods.items()):
+        try:
+            with open(full_path, "r", encoding="utf-8", errors="replace") as fh:
+                tree = ast.parse(fh.read(), filename=full_path)
+        except (OSError, SyntaxError):
+            continue
+        for imported, _line in _iter_imported_modules(tree, top_level_only=False):
+            if imported in mods and imported != mod_name:
+                graph[mod_name].add(imported)
+
+    index_counter = [0]
+    indices: Dict[str, int] = {}
+    lowlink: Dict[str, int] = {}
+    stack: List[str] = []
+    on_stack: Set[str] = set()
+    cycle_groups: List[CycleGroupDTO] = []
+
+    def _strongconnect(vertex: str) -> None:
+        indices[vertex] = lowlink[vertex] = index_counter[0]
+        index_counter[0] += 1
+        stack.append(vertex)
+        on_stack.add(vertex)
+
+        for neighbor in sorted(graph.get(vertex, set())):
+            if neighbor not in indices:
+                _strongconnect(neighbor)
+                lowlink[vertex] = min(lowlink[vertex], lowlink[neighbor])
+            elif neighbor in on_stack:
+                lowlink[vertex] = min(lowlink[vertex], indices[neighbor])
+
+        if lowlink[vertex] == indices[vertex]:
+            scc: List[str] = []
+            while True:
+                popped = stack.pop()
+                on_stack.remove(popped)
+                scc.append(popped)
+                if popped == vertex:
+                    break
+            if len(scc) > 1:
+                sorted_nodes = sorted(scc)
+                node_set = set(sorted_nodes)
+                edges = [
+                    (u, v)
+                    for u in sorted_nodes
+                    for v in sorted(graph.get(u, set()))
+                    if v in node_set
+                ]
+                cycle_groups.append(CycleGroupDTO(nodes=sorted_nodes, edges=edges))
+
+    for mod_name in sorted(mods):
+        if mod_name not in indices:
+            _strongconnect(mod_name)
+
+    return AcyclicGraphAuditDTO(
+        modules_scanned=len(mods),
+        cycle_groups=cycle_groups,
+        passed=len(cycle_groups) == 0,
+    )
+
+
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="AST Import-Layer Structural Boundary Enforcer")
+    parser = argparse.ArgumentParser(description="AST Import-Layer Structural Boundary & Cycle Enforcer")
     parser.add_argument("--tools-root", default=_TOOLS_ROOT, help="Path to tools/ root directory")
     parser.add_argument("--json", action="store_true", help="Emit JSON output")
     args = parser.parse_args(argv)
 
     violations = audit_layer_boundaries(args.tools_root)
+    cycle_audit = audit_import_cycles(args.tools_root)
+    passed = not violations and cycle_audit.passed
     report = {
-        "status": "PASS" if not violations else "VIOLATIONS_DETECTED",
+        "status": "PASS" if passed else "VIOLATIONS_DETECTED",
         "tools_root": os.path.abspath(args.tools_root),
         "violations_count": len(violations),
         "violations": [v.to_dict() for v in violations],
+        "modules_scanned": cycle_audit.modules_scanned,
+        "cycles_count": len(cycle_audit.cycle_groups),
+        "cycle_groups": [cg.to_dict() for cg in cycle_audit.cycle_groups],
     }
     if args.json:
         print(json.dumps(report, indent=2))
     else:
-        if not violations:
-            print("[PASS] Zero architectural layer boundary violations detected.")
+        if passed:
+            print(
+                f"[PASS] Zero architectural layer boundary violations and zero import cycles "
+                f"across {cycle_audit.modules_scanned} modules."
+            )
         else:
             for v in violations:
-                print(f"[BOUNDARY VIOLATION] {v.source_file}:{v.line_no} ({v.source_layer} -> {v.target_layer}): {v.remediation}")
-    return 0 if not violations else 1
+                print(
+                    f"[BOUNDARY VIOLATION] {v.source_file}:{v.line_no} "
+                    f"({v.source_layer} -> {v.target_layer}): {v.remediation}"
+                )
+            for cg in cycle_audit.cycle_groups:
+                print(f"[IMPORT CYCLE] SCC ({len(cg.nodes)} modules): {' -> '.join(cg.nodes)}")
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ Gate 4: AI Documentation & Artifact Linter.
 Reconciles PROJECT_AI_GUIDE.md against physical AST to prevent hallucinated classes.
 """
 
+from typing import Any
 import os
 import subprocess
 import sys
@@ -106,5 +107,5 @@ class Gate04AIDocs(BaseGate):
     name = "Gate 4: AI Documentation Linter"
     key = "gate_4_ai_docs_lint"
 
-    def run(self, repo_root: str, mode: str = "AUTO", **kwargs) -> bool:
+    def run(self, repo_root: str, mode: str = "AUTO", **kwargs: Any) -> bool:
         return gate_4_ai_docs_lint(repo_root, mode=mode)

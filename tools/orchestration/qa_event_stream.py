@@ -19,6 +19,7 @@ Usage:
   python tools/qa_event_stream.py rollback --stream .agent_memory/timeline.jsonl --to-checkpoint CHECKPOINT_PRE_CHECKOUT
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,9 +42,13 @@ from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 
 # Enforce UTF-8 stdout encoding
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -185,11 +190,11 @@ class QaEventStream:
         }
 
     @staticmethod
-    def _certificate_mac(body, key):
+    def _certificate_mac(body: Any, key: Any) -> Any:
         encoded = json.dumps(body, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
         return hmac.new(key, encoded, hashlib.sha256).hexdigest()
 
-    def _inspect_certificates(self, path, key):
+    def _inspect_certificates(self, path: Any, key: Any) -> Any:
         """Stream records under the caller's lock and retain the last authenticated position."""
         previous, count, offset = GENESIS_HASH, 0, 0
         seen = {}
@@ -226,20 +231,20 @@ class QaEventStream:
         return {"status": "PASS", "verified": True, "run_id": run_id,
                 "events_verified": count, "final_event_hash": previous, "historical_gap": gap}, seen
 
-    def verify_certificate_stream(self, stream_file, *, key):
+    def verify_certificate_stream(self, stream_file: Any, *, key: Any) -> Any:
         path = Path(self.repo_root, stream_file)
         with FileLock(str(path)):
             result, _ = self._inspect_certificates(path, key)
             return result
 
     @staticmethod
-    def _existing_attempt(record, payload):
+    def _existing_attempt(record: Any, payload: Any) -> Any:
         old_payload, old_hash = record
         if old_payload != payload:
             raise ValueError("Attempt already exists with different evidence")
         return {"status": "PASS", "event_hash": old_hash}
 
-    def append_certificate_event(self, stream_file, run_id, attempt_id, payload, *, key):
+    def append_certificate_event(self, stream_file: Any, run_id: Any, attempt_id: Any, payload: Any, *, key: Any) -> Any:
         """Publish an idempotent event and durable head; refuse incomplete prior attempts."""
         path = Path(self.repo_root, stream_file)
         head_path = path.with_suffix(path.suffix + ".head")
@@ -278,7 +283,7 @@ class QaEventStream:
         except (OSError, ValueError, TypeError, TimeoutError) as err:
             return {"status": "FAIL", "error": str(err)}
 
-    def _legacy_gap(self, source):
+    def _legacy_gap(self, source: Any) -> Any:
         """Verify the historical format up to the first discontinuity."""
         previous, offset, count = GENESIS_HASH, 0, 0
         with source.open("rb") as stream:
@@ -300,7 +305,7 @@ class QaEventStream:
                 offset += len(raw)
         return {"verified": True} if count else None
 
-    def recover_certificate_stream(self, original, destination, run_id, *, key):
+    def recover_certificate_stream(self, original: Any, destination: Any, run_id: Any, *, key: Any) -> Any:
         """Reference the damaged bytes without modifying or re-signing their claims."""
         source = Path(self.repo_root, original)
         target = Path(self.repo_root, destination)
@@ -446,7 +451,7 @@ class QaEventStream:
         }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="QA Event Stream Engine (OpenHands Pattern)")
     subparsers = parser.add_subparsers(dest="subcommand", help="Subcommand to execute")
 

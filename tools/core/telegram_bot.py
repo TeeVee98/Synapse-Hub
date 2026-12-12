@@ -39,6 +39,7 @@ import json
 import logging
 import os
 import subprocess
+import io
 import sys
 import time
 import urllib.error
@@ -60,9 +61,13 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
     pass
 
 # Ensure UTF-8 stdout encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass
@@ -212,7 +217,7 @@ class TelegramAdapter:
         boundary = f"----WebKitFormBoundary{uuid.uuid4().hex}"
         body = bytearray()
 
-        def _add_field(name: str, val: str):
+        def _add_field(name: str, val: str) -> None:
             body.extend(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n".encode("utf-8"))
 
         _add_field("chat_id", target_chat)

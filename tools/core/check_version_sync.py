@@ -44,7 +44,7 @@ import json
 import argparse
 from pathlib import Path
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -405,7 +405,7 @@ def check_docs_as_code(repo_root: str) -> Tuple[bool, List[str]]:
     hub = Path(REPO_ROOT)
     violations = []
 
-    def read_inventory(name, *fields):
+    def read_inventory(name: Any, *fields: Any) -> Any:
         path = root / name
         if not path.exists():
             path = hub / name

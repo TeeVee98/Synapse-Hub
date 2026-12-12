@@ -167,7 +167,7 @@ class ASTErrorSignatureExtractor:
         }
 
     @staticmethod
-    def extract_from_schema_drift(tool_name: str, given_args: dict, expected_schema: dict) -> Dict[str, Any]:
+    def extract_from_schema_drift(tool_name: str, given_args: dict[str, Any], expected_schema: dict[str, Any]) -> Dict[str, Any]:
         """
         Extracts canonical error signature when tool arguments drift from expected schema.
         Detects renamed params, missing required params, unknown extra params.
@@ -265,7 +265,7 @@ class ASTErrorSignatureExtractor:
         }
 
     @staticmethod
-    def extract_from_type_error(err: TypeError, context_info: dict) -> Dict[str, Any]:
+    def extract_from_type_error(err: TypeError, context_info: dict[str, Any]) -> Dict[str, Any]:
         """
         Extracts canonical error signature from TypeError and context information.
         Detects string vs int, json string vs object, single vs list.
@@ -536,7 +536,7 @@ class MacroCacheEngine:
         return conn
 
     @contextmanager
-    def _open_connection(self):
+    def _open_connection(self) -> Any:
         """Context manager that commits/rolls back AND always closes the SQLite connection."""
         conn = self._get_connection()
         try:
@@ -575,7 +575,7 @@ class MacroCacheEngine:
         """Computes deterministic context hash."""
         return self.hasher.compute_context_hash(context_str)
 
-    def extract_error_signature(self, error: Exception | dict, source_or_context: Any = "") -> Dict[str, Any]:
+    def extract_error_signature(self, error: Exception | dict[str, Any], source_or_context: Any = "") -> Dict[str, Any]:
         """Extracts canonical error signature and category."""
         if isinstance(error, SyntaxError):
             code = source_or_context if isinstance(source_or_context, str) else str(source_or_context)
@@ -622,7 +622,7 @@ class MacroCacheEngine:
         context_hash: str,
         error_sig: str,
         action_type: str,
-        params: dict,
+        params: dict[str, Any],
         error_category: str = "syntax",
         confidence: float = 0.8,
     ) -> str:
@@ -741,7 +741,7 @@ class MacroCacheEngine:
             )
             conn.commit()
 
-    def execute_zero_token_repair(self, context: Any, error: Exception | dict) -> Dict[str, Any]:
+    def execute_zero_token_repair(self, context: Any, error: Exception | dict[str, Any]) -> Dict[str, Any]:
         """
         Executes local in-memory macro fix with verifiable 0 tokens consumed.
         Returns:
@@ -894,7 +894,7 @@ def main() -> int:
             print("[EMPTY CONTEXT] No context provided to repair.")
         return 0
 
-    error_obj: Union[Exception, dict]
+    error_obj: Union[Exception, dict[str, Any]]
     if args.error_type == "syntax":
         syntax_err = None
         if isinstance(parsed_context, str):

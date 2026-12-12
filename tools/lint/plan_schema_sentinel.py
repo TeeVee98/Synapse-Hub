@@ -31,6 +31,7 @@ import json
 import os
 import re
 import shutil
+import io
 import sys
 from typing import Any, Dict, List, Optional, Set, Tuple
 
@@ -46,9 +47,13 @@ except ImportError:
     parse_polyglot_signatures = None
 
 # Enforce UTF-8 stdout/stderr encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -477,7 +482,7 @@ def verify_plan_ast_grounding(content: str, repo_root: str = _REPO_ROOT) -> Dict
                         or re.match(r"^L\d+(-L?\d+)?$", clean_sym, re.IGNORECASE)):
                     continue
                 try:
-                    sigs_info = parse_polyglot_signatures(full_path, repo_root=repo_root) if parse_polyglot_signatures else {}
+                    sigs_info = parse_polyglot_signatures(full_path, repo_root=repo_root) if parse_polyglot_signatures is not None else {}
                     found = False
                     for s in sigs_info.get("symbols", []):
                         s_name = s.get("name", "")

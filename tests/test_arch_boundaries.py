@@ -21,7 +21,12 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 import tools.lint.arch_boundary_guard as abg
-from tools.lint.arch_boundary_guard import ArchBoundaryViolationDTO, audit_layer_boundaries
+from tools.lint.arch_boundary_guard import (
+    AcyclicGraphAuditDTO,
+    ArchBoundaryViolationDTO,
+    audit_import_cycles,
+    audit_layer_boundaries,
+)
 from tools.lint.invariant_checker import evaluate_invariants
 
 
@@ -151,6 +156,36 @@ class TestArchBoundaries(unittest.TestCase):
             flagged_files = {v.source_file for v in violations}
             self.assertTrue(any("sneaky_core.py" in f for f in flagged_files))
             self.assertFalse(any(f.endswith("cli.py") for f in flagged_files))
+
+    def test_no_circular_import_sccs(self):
+        """Tarjan SCC ratchet: live tools/ has zero circular imports; synthetic cycles are caught fail-closed."""
+        live_audit = audit_import_cycles(os.path.join(REPO_ROOT, "tools"))
+        self.assertIsInstance(live_audit, AcyclicGraphAuditDTO)
+        self.assertGreater(live_audit.modules_scanned, 300)
+        self.assertTrue(live_audit.passed, f"Detected circular import SCCs: {live_audit.cycle_groups}")
+        self.assertEqual(live_audit.cycle_groups, [])
+
+        # Negative: synthetic 2-node cycle is detected and fails CLI exit code
+        with tempfile.TemporaryDirectory() as tmpdir:
+            os.makedirs(os.path.join(tmpdir, "alpha"), exist_ok=True)
+            with open(os.path.join(tmpdir, "alpha", "one.py"), "w", encoding="utf-8") as fh:
+                fh.write("import tools.alpha.two\n")
+            with open(os.path.join(tmpdir, "alpha", "two.py"), "w", encoding="utf-8") as fh:
+                fh.write("from tools.alpha.one import x\n")
+            bad_audit = audit_import_cycles(tmpdir)
+            self.assertFalse(bad_audit.passed)
+            self.assertEqual(len(bad_audit.cycle_groups), 1)
+            self.assertEqual(bad_audit.cycle_groups[0].nodes, ["tools.alpha.one", "tools.alpha.two"])
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = abg.main(["--tools-root", tmpdir, "--json"])
+            self.assertEqual(rc, 1)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["cycles_count"], 1)
+
+        # Boundary: missing tools_root raises FileNotFoundError
+        with self.assertRaises(FileNotFoundError):
+            audit_import_cycles("/nonexistent/tools_root_scc")
 
 
 if __name__ == "__main__":

@@ -31,6 +31,7 @@ Exit codes: 0 = compiled (warnings allowed), 1 = parse/authoring errors
 (report and plan are still emitted so the suite can be iterated on).
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -56,9 +57,13 @@ from datetime import datetime
 from typing import Dict, List, Optional, Any
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -104,13 +109,13 @@ LANGUAGE_HEADER_RE = re.compile(r"^#\s*language\s*:\s*([a-zA-Z\-]+)", re.IGNOREC
 class GherkinLocaleConfigDTO:
     """Language-aware keyword definitions for English and Vietnamese Gherkin files."""
     language_code: str
-    feature_re: re.Pattern
-    rule_re: re.Pattern
-    background_re: re.Pattern
-    outline_re: re.Pattern
-    scenario_re: re.Pattern
-    examples_re: re.Pattern
-    step_re: re.Pattern
+    feature_re: re.Pattern[str]
+    rule_re: re.Pattern[str]
+    background_re: re.Pattern[str]
+    outline_re: re.Pattern[str]
+    scenario_re: re.Pattern[str]
+    examples_re: re.Pattern[str]
+    step_re: re.Pattern[str]
     concrete_canonical_map: Dict[str, str]
 
 
@@ -248,7 +253,7 @@ def _dedent_doc_line(line: str, indent: int) -> str:
 class GherkinParser:
     """Parses English Gherkin text into a GherkinFeature model."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.errors: List[str] = []
 
     def _err(self, message: str) -> None:
@@ -531,7 +536,7 @@ def _first_quoted(text: str) -> Optional[str]:
     return None
 
 
-def _after_word(text: str, words: tuple) -> Optional[str]:
+def _after_word(text: str, words: tuple[str, ...]) -> Optional[str]:
     for w in words:
         m = re.search(r"\b" + w + r"\s+(.+)$", text, re.IGNORECASE)
         if m:

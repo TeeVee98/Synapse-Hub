@@ -11,6 +11,7 @@ Works 100% offline with Python Standard Library (zipfile + xml.etree.ElementTree
 with transparent fallback to openpyxl if installed.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -61,9 +62,13 @@ except ImportError:
     )
 
 # Enforce UTF-8 stdio
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -440,7 +445,7 @@ def process_message(msg: Any) -> Optional[Dict[str, Any]]:
     return jsonrpc_error_response(METHOD_NOT_FOUND, f"Method not found: '{method}'", req_id=msg_id)
 
 
-def main():
+def main() -> None:
     """Main stdio loop for JSON-RPC 2.0 communication."""
     if len(sys.argv) > 1 and any(arg in sys.argv for arg in ("-h", "--help")):
         print("Usage: python3 tools/mcp_excel_server.py")

@@ -52,8 +52,8 @@ try:
     from ctypes import wintypes
     _HAS_CTYPES = True
 except ImportError:
-    ctypes = None  # type: ignore
-    wintypes = None  # type: ignore
+    ctypes = None
+    wintypes = None
     _HAS_CTYPES = False
 
 if _HAS_CTYPES:
@@ -66,7 +66,7 @@ if _HAS_CTYPES:
             ("hEvent", getattr(wintypes, "HANDLE", ctypes.c_void_p)),
         ]
 else:
-    _OVERLAPPED = None  # type: ignore
+    _OVERLAPPED = None
 
 
 def _win32_lock(fd: int, shared: bool = False) -> bool:
@@ -289,7 +289,7 @@ class FileLock:
                     )
                 time.sleep(self.poll_interval)
 
-    def release(self):
+    def release(self) -> None:
         """Releases the advisory lock and closes the descriptor."""
         if self._fd is not None:
             try:
@@ -307,7 +307,7 @@ class FileLock:
     def __enter__(self) -> FileLock:
         return self.acquire()
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.release()
 
 

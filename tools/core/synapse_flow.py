@@ -78,7 +78,7 @@ class Checkpointer:
         self._conn = sqlite3.connect(self.db_path, check_same_thread=False)
         self._init_db()
 
-    def _init_db(self):
+    def _init_db(self) -> None:
         with self._conn:
             if not self._is_memory:
                 try:
@@ -167,17 +167,17 @@ class Checkpointer:
             for r in rows
         ]
 
-    def close(self):
+    def close(self) -> None:
         """Closes the underlying database connection."""
         try:
             self._conn.close()
         except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
             pass
 
-    def __enter__(self):
+    def __enter__(self) -> Any:
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.close()
 
 
@@ -204,15 +204,15 @@ class CompiledGraph:
         self.pre_node_hooks = pre_node_hooks or []
         self.post_node_hooks = post_node_hooks or []
 
-    def close(self):
+    def close(self) -> None:
         """Releases checkpointer connections."""
         if self.checkpointer:
             self.checkpointer.close()
 
-    def __enter__(self):
+    def __enter__(self) -> Any:
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.close()
 
     def invoke(
@@ -315,7 +315,7 @@ class CompiledGraph:
 class StateGraph:
     """Builder for constructing a state graph with cyclic support and checkpoints."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.nodes: Dict[str, Callable[[Dict[str, Any]], Union[Dict[str, Any], None]]] = {}
         self.edges: Dict[str, str] = {}
         self.conditional_edges: Dict[str, Tuple[Callable[[Dict[str, Any]], str], Dict[str, str]]] = {}

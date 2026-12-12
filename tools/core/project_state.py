@@ -9,6 +9,7 @@ Maintains persistent execution state across long-running AI sessions and Antigra
 Enforces a strict Rolling Window (< 50 lines, ~200 tokens) to guarantee zero token bloat.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -66,9 +67,13 @@ PROJECT_STATE_TRANSITIONS: Dict[str, Tuple[str, ...]] = {
 }
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass
@@ -78,11 +83,11 @@ HUB_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 TEMPLATES_DIR = os.path.join(HUB_ROOT, "templates")
 
 
-def resolve_state_file(target_dir):
+def resolve_state_file(target_dir: Any) -> Any:
     return os.path.join(target_dir, "PROJECT_STATE.md")
 
 
-def resolve_state_json(target_dir):
+def resolve_state_json(target_dir: Any) -> Any:
     return os.path.join(target_dir, "project_state.json")
 
 
@@ -252,7 +257,7 @@ def _load_existing_json_extras(json_file: str) -> Dict[str, Any]:
         return {}
 
 
-def _sync_state_json(target_dir, project_name, timestamp, overall_status, goal, tasks, watchpoints, gate_status, decisions=None):
+def _sync_state_json(target_dir: Any, project_name: Any, timestamp: Any, overall_status: Any, goal: Any, tasks: Any, watchpoints: Any, gate_status: Any, decisions: Any=None) -> Any:
     """Persists canonical project_state.json SOT preserving unknown top-level keys (e.g. coupling_memory)."""
     json_file = resolve_state_json(target_dir)
     existing = _load_existing_json_extras(json_file)
@@ -366,7 +371,7 @@ def verify_state_consistency(target_dir: str) -> Dict[str, Any]:
     }
 
 
-def init_state(target_dir, goal="Initial Autonomous Setup"):
+def init_state(target_dir: Any, goal: str="Initial Autonomous Setup") -> Any:
     """Initializes project_state.json (SOT) and deterministic PROJECT_STATE.md (< 50 lines)."""
     state_file = resolve_state_file(target_dir)
     json_file = resolve_state_json(target_dir)
@@ -392,14 +397,14 @@ def init_state(target_dir, goal="Initial Autonomous Setup"):
 
 
 def _sync_memory_os_state(
-    target_dir,
-    project_name,
-    timestamp,
-    goal,
-    tasks,
-    watchpoints,
-    gate_status,
-):
+    target_dir: Any,
+    project_name: Any,
+    timestamp: Any,
+    goal: Any,
+    tasks: Any,
+    watchpoints: Any,
+    gate_status: Any,
+) -> Any:
     """Mirrors project state & active watchpoints to QAMemoryOS core block with secret scrubbing."""
     db_path = os.path.join(os.path.abspath(target_dir), ".agent_memory", "qa_memory.db")
     mem = None
@@ -473,15 +478,15 @@ def _load_or_migrate_state(target_dir: str, default_goal: str = "Active Task") -
 
 
 def update_state(
-    target_dir,
-    goal=None,
-    completed_task=None,
-    pending_task=None,
-    watchpoint=None,
-    gate_status=None,
-    decisions=None,
-    sync_memory_os=True,
-):
+    target_dir: Any,
+    goal: Any=None,
+    completed_task: Any=None,
+    pending_task: Any=None,
+    watchpoint: Any=None,
+    gate_status: Any=None,
+    decisions: Any=None,
+    sync_memory_os: bool=True,
+) -> Any:
     """Updates canonical project_state.json SOT and renders deterministic PROJECT_STATE.md (< 50 lines)."""
     current_data = _load_or_migrate_state(target_dir, goal or "Active Task")
     project_name = os.path.basename(os.path.abspath(target_dir))
@@ -527,7 +532,7 @@ def update_state(
     return state_file
 
 
-def record_decision(target_dir, decision, why="", cost_if_wrong="", scope="general", author="agent", evidence="", tags=None):
+def record_decision(target_dir: Any, decision: Any, why: str="", cost_if_wrong: str="", scope: str="general", author: str="agent", evidence: str="", tags: Any=None) -> Any:
     """Records an architectural ruling (Jesse Vincent Ruling: <decision> — <why> — <cost if wrong>)."""
     state_file = resolve_state_file(target_dir)
     if not os.path.exists(state_file):
@@ -564,7 +569,7 @@ def record_decision(target_dir, decision, why="", cost_if_wrong="", scope="gener
     return new_entry
 
 
-def read_state(target_dir):
+def read_state(target_dir: Any) -> Any:
     """Reads state file if exists, returning condensed text."""
     state_file = resolve_state_file(target_dir)
     if not os.path.exists(state_file):
@@ -573,7 +578,7 @@ def read_state(target_dir):
         return f.read()
 
 
-def read_state_json(target_dir):
+def read_state_json(target_dir: Any) -> Any:
     """Reads structured state JSON SOT, migrating legacy PROJECT_STATE.md once if needed."""
     json_file = resolve_state_json(target_dir)
     state_md = resolve_state_file(target_dir)
@@ -589,7 +594,7 @@ def read_state_json(target_dir):
         return None
 
 
-def get_next_task(target_dir):
+def get_next_task(target_dir: Any) -> Any:
     """Returns the single next pending task for the Coding Agent (Anthropic shift-change pattern)."""
     state_data = read_state_json(target_dir)
     if not state_data or "tasks" not in state_data:
@@ -604,7 +609,7 @@ def get_next_task(target_dir):
     return None
 
 
-def complete_task_by_id_or_title(target_dir, identifier):
+def complete_task_by_id_or_title(target_dir: Any, identifier: Any) -> Any:
     """Marks a specific task as completed directly in project_state.json SOT and re-renders MD."""
     current_data = _load_or_migrate_state(target_dir)
     ident_lower = str(identifier).lower().strip()
@@ -637,12 +642,12 @@ def complete_task_by_id_or_title(target_dir, identifier):
     return True
 
 
-def add_task(target_dir, title):
+def add_task(target_dir: Any, title: Any) -> Any:
     """Appends a new pending task and keeps the rolling window capped under 8 items."""
     return update_state(target_dir, pending_task=title)
 
 
-def sync_project_state_dod(target_dir, gate_status="11/11 PASS (100% DoD COMPLIANT)", test_passed=None):
+def sync_project_state_dod(target_dir: Any, gate_status: str="11/11 PASS (100% DoD COMPLIANT)", test_passed: Any=None) -> Any:
     """Synchronizes canonical project_state.json SOT and renders PROJECT_STATE.md with verified DoD metrics."""
     current_data = _load_or_migrate_state(target_dir)
     project_name = os.path.basename(os.path.abspath(target_dir))
@@ -691,7 +696,7 @@ def sync_project_state_dod(target_dir, gate_status="11/11 PASS (100% DoD COMPLIA
     )
 
 
-def export_stateless_working_block(target_dir):
+def export_stateless_working_block(target_dir: Any) -> Any:
     """
     Exports an ultra-compact (~150 tokens) Rolling WorkingState block
     designed for the Tier 4 Stateless Loop Architecture ($O(1)$ memory).
@@ -735,7 +740,7 @@ def export_stateless_working_block(target_dir):
     return block
 
 
-def main(argv=None):
+def main(argv: Any=None) -> int:
     if argv is None:
         argv = sys.argv[1:]
     if argv and argv[0] in ("-h", "--help"):

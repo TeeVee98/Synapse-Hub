@@ -17,6 +17,7 @@ Features:
   4. Quarantine Board JSON & Allure/CI metadata export
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -52,9 +53,13 @@ except ImportError:
     from core.state_machine import build_state_envelope
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -620,7 +625,7 @@ def generate_quarantine_replay_artifacts(quarantined_tests: List[Dict[str, Any]]
     return board_file
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Enterprise Flaky Test Detector & Quarantine Sentinel")
     parser.add_argument("--cmd", "-c", default=None, help="Test command to execute repeatedly")
     parser.add_argument("--repeat", "-r", type=int, default=5, help="Number of repetitions (default: 5)")

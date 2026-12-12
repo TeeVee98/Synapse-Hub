@@ -21,6 +21,7 @@ Features:
        and state assertions replicating authentic production user journeys.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -43,9 +44,13 @@ from typing import Dict, Any, List
 from urllib.parse import urlparse
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -219,7 +224,7 @@ class TrafficConverter:
         return "\n".join(lines)
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Shift-Right Traffic & User Session Replay Engine")
     parser.add_argument("input_file", help="Path to input .har or network session JSON file")
     parser.add_argument("--output", "-o", default="", help="Path to save generated test file")

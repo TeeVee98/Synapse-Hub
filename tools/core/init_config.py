@@ -15,6 +15,7 @@ Supports:
   - Direct integration with template_excel_exporter and Definition-of-Done quality gates
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,9 +38,13 @@ from pathlib import Path
 from typing import Dict, Any, Optional
 
 # Enforce UTF-8 stdio for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except (OSError, ValueError) as _err:
+        _ = _err
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except (OSError, ValueError) as _err:
         _ = _err
@@ -341,7 +346,7 @@ def init_config(
 initialize_config = init_config
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         prog="agent-qa init-config",
         description="Khởi tạo file cấu hình .synapse.json chuẩn hóa cho dự án mục tiêu (Spoke)."

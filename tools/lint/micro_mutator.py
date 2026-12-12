@@ -213,8 +213,8 @@ except ImportError:
             build_pom_assertion_index,
         )
     except ImportError:
-        CrossFileAssertionMapDTO = None  # type: ignore
-        build_pom_assertion_index = None  # type: ignore
+        CrossFileAssertionMapDTO = None
+        build_pom_assertion_index = None
 
 # Assertion and verification patterns
 ASSERTION_PATTERN = re.compile(
@@ -437,23 +437,23 @@ def generate_ast_mutants_python(
     mutant_id = 1
 
     class AstTargetCollector(ast.NodeVisitor):
-        def __init__(self):
+        def __init__(self) -> None:
             self.targets = []
 
-        def visit_Compare(self, node):
+        def visit_Compare(self, node: Any) -> None:
             lineno = getattr(node, "lineno", 0)
             if target_lines is None or lineno in target_lines:
                 for idx, op in enumerate(node.ops):
                     self.targets.append(("compare", lineno, getattr(node, "col_offset", 0), type(node), idx, type(op)))
             self.generic_visit(node)
 
-        def visit_BoolOp(self, node):
+        def visit_BoolOp(self, node: Any) -> None:
             lineno = getattr(node, "lineno", 0)
             if target_lines is None or lineno in target_lines:
                 self.targets.append(("boolop", lineno, getattr(node, "col_offset", 0), type(node), 0, type(node.op)))
             self.generic_visit(node)
 
-        def visit_Constant(self, node):
+        def visit_Constant(self, node: Any) -> None:
             lineno = getattr(node, "lineno", 0)
             if target_lines is None or lineno in target_lines:
                 if isinstance(node.value, bool):
@@ -463,13 +463,13 @@ def generate_ast_mutants_python(
                         self.targets.append(("num_const", lineno, getattr(node, "col_offset", 0), type(node), 0, node.value))
             self.generic_visit(node)
 
-        def visit_BinOp(self, node):
+        def visit_BinOp(self, node: Any) -> None:
             lineno = getattr(node, "lineno", 0)
             if target_lines is None or lineno in target_lines:
                 self.targets.append(("binop", lineno, getattr(node, "col_offset", 0), type(node), 0, type(node.op)))
             self.generic_visit(node)
 
-        def visit_Expr(self, node):
+        def visit_Expr(self, node: Any) -> None:
             lineno = getattr(node, "lineno", 0)
             if target_lines is None or lineno in target_lines:
                 if isinstance(node.value, ast.Call):
@@ -587,7 +587,7 @@ def generate_ast_mutants_python(
             mut_snippet = f"pass  # MUTANT_DELETED: {orig_val}"
 
             class StmtReplacer(ast.NodeTransformer):
-                def visit(self, node):
+                def visit(self, node: Any) -> Any:
                     if hasattr(node, "body") and isinstance(node.body, list):
                         new_body = []
                         for stmt in node.body:
@@ -816,7 +816,7 @@ def _generate_syntactic_mutants(
     return mutants
 
 
-def audit_mutation_sample(details, critical_manifest, threshold):
+def audit_mutation_sample(details: Any, critical_manifest: Any, threshold: Any) -> Any:
     """Recompute the live score and critical coverage from individual observations."""
     valid = {"KILLED", "SURVIVED", "TIMED_OUT"}
     excluded = {"INVALID_SYNTAX", "INVALID", "EQUIVALENT", "INCONCLUSIVE_CRASH"}
@@ -1151,7 +1151,7 @@ def _has_valid_mutant_syntax(mutant: Dict[str, Any], file_path: str) -> bool:
     return True
 
 
-def _apply_mutant_subprocess_outcome(m: Dict[str, Any], proc: subprocess.CompletedProcess) -> Tuple[int, int]:
+def _apply_mutant_subprocess_outcome(m: Dict[str, Any], proc: subprocess.CompletedProcess[Any]) -> Tuple[int, int]:
     """Update mutant status from subprocess returncode and return (killed_delta, valid_delta)."""
     if proc.returncode == 0:
         m["status"] = "SURVIVED"
@@ -1766,7 +1766,7 @@ def _get_run_provenance() -> Dict[str, str]:
     }
 
 
-def main():
+def main() -> Any:
     parser = argparse.ArgumentParser(description="Assertion Sensitivity & Syntactic Micro-Mutation Sentinel (Heuristic)")
     parser.add_argument("target", nargs="?", default=os.getcwd(), help="Target script or directory to mutate")
     parser.add_argument("--min-score", "--threshold", type=float, default=80.0, dest="min_score",

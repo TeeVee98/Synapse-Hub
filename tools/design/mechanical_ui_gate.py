@@ -12,6 +12,7 @@ tap targets, and zero empty/unstyled placeholder divs.
 100% UTF-8 No BOM.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -104,9 +105,13 @@ def _collect_ui_critique_warnings(html_text: str) -> List[Dict[str, str]]:
     return warns
 
 # Enforce UTF-8 stdout encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -271,7 +276,7 @@ class MechanicalUIGate:
                 "findings": []
             }
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Mechanical layout and UI quality gate checker.")
     parser.add_argument("paths", nargs="*", help="HTML files or directories to audit.")
     parser.add_argument("--json", action="store_true", help="Output JSON format.")

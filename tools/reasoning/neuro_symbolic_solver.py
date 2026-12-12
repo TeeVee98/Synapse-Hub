@@ -29,14 +29,19 @@ from __future__ import annotations
 
 import argparse
 import json
+import io
 import sys
 import time
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass
@@ -45,7 +50,7 @@ if hasattr(sys.stdout, "reconfigure"):
 # Check for optional Z3 library
 HAS_Z3 = False
 try:
-    import z3  # type: ignore
+    import z3
 
     HAS_Z3 = True
 except ImportError:

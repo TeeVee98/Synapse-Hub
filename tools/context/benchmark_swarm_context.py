@@ -16,6 +16,7 @@ Guarantees full scientific honesty: distinguishes synthetic estimates from real 
 from __future__ import annotations
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,12 +37,16 @@ import json
 import os
 import re
 import sys
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 # Enforce UTF-8 console output
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -73,7 +78,7 @@ except ImportError:
     try:
         from core.provider_usage_adapter import get_repo_version_and_commit
     except ImportError:
-        def get_repo_version_and_commit(repo_root=None):
+        def get_repo_version_and_commit(repo_root: Optional[str] = None) -> Tuple[str, str]:
             return "1.0.0", "unversioned"
 
 
@@ -299,7 +304,8 @@ def load_workload_scenarios(dataset_dir: Optional[str] = None) -> List[Dict[str,
     try:
         with open(scenarios_path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return data.get("scenarios", WORKLOAD_SCENARIOS)
+        scenarios: List[Dict[str, Any]] = data.get("scenarios", WORKLOAD_SCENARIOS)
+        return scenarios
     except Exception:
         return WORKLOAD_SCENARIOS
 

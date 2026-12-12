@@ -23,6 +23,7 @@ Reference:
   - Synapse-Hub Subsystem 2: Section 6.3 of agent_skill_training_analysis.md.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,9 +46,13 @@ from dataclasses import dataclass
 from typing import List, Optional, Callable, Tuple, Dict, Any
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -165,7 +170,7 @@ def analyze_aom_semantic_discrepancy(failing_selector: str, aom_data: Any) -> Di
     # Flatten nodes for fast inspection
     nodes: List[Dict[str, Any]] = []
 
-    def _collect(n: Any):
+    def _collect(n: Any) -> None:
         if isinstance(n, dict):
             nodes.append(n)
             for child in n.get("children", []):
@@ -396,7 +401,7 @@ class ClosedLoopHealer:
             patch_attempt=patch_attempt,
             previous_error=previous_error
         )
-        return res["verbal_reflection"]
+        return str(res["verbal_reflection"])
 
     def execute_healing_loop(
         self,
@@ -432,7 +437,7 @@ class ClosedLoopHealer:
 
             # Synthesize next patch conditioned on reflection memory
             try:
-                if patch_synthesizer:
+                if patch_synthesizer is not None:
                     candidate_patch = patch_synthesizer(failing_test, reflection, self.memory_buffer)
                 else:
                     sem = generate_semantic_reflexion(initial_error, failing_selector, aom_tree=aom_tree)
@@ -469,7 +474,7 @@ class ClosedLoopHealer:
         self._record_negative_memory(initial_error, self.memory_buffer[-1].patch_attempt, f"Failed across {self.max_trials} multi-trial attempts")
         return False, None, self.memory_buffer
 
-    def _record_positive_memory(self, page_context: str, error_sig: str, patch: str, reflection: str):
+    def _record_positive_memory(self, page_context: str, error_sig: str, patch: str, reflection: str) -> None:
         try:
             cache_resolver.record_lesson(
                 page_context=page_context,
@@ -482,7 +487,7 @@ class ClosedLoopHealer:
         except Exception as e:
             sys.stderr.write(f"Notice: Failed to record positive memory: {e}\n")
 
-    def _record_negative_memory(self, error_sig: str, failed_patch: str, reason: str):
+    def _record_negative_memory(self, error_sig: str, failed_patch: str, reason: str) -> None:
         try:
             cache_resolver.record_failed_fix(
                 error_signature=error_sig,
@@ -494,7 +499,7 @@ class ClosedLoopHealer:
             sys.stderr.write(f"Notice: Failed to record negative memory: {e}\n")
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Multi-Trial Episodic Reflexion Self-Healer with AOM Semantic Analysis")
     parser.add_argument("--test", default="SampleTest", help="Failing test identifier")
     parser.add_argument("--error", default="ElementClickInterceptedException", help="Initial error signature")

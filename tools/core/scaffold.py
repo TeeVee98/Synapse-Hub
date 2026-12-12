@@ -122,7 +122,7 @@ def scaffold_project(
     return 0
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         prog="synapse new",
         description="Scaffold a standardized QA automation project from template."

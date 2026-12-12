@@ -15,6 +15,7 @@ styled Excel workbooks with:
   - Smart column widths and multi-line text wrapping (replaces <br> with newlines)
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -35,9 +36,13 @@ import argparse
 from typing import List, Tuple
 
 # UTF-8 terminal encoding
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -310,7 +315,7 @@ def convert_markdown_to_xlsx(input_path: str, output_path: str, sheet_name: str 
     return create_styled_excel(tables, output_path, sheet_name=sheet_name)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Convert Markdown Test Cases into Styled Excel (.xlsx)")
     parser.add_argument("input", nargs="?", default=None, help="Path to input Markdown file (.md)")
     parser.add_argument("-o", "--output", help="Path to output Excel file (.xlsx). Defaults to same name as input.")

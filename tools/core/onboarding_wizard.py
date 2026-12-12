@@ -12,6 +12,7 @@ and synthesizes personalized quick-start recommendations with zero cognitive ove
 """
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,9 +32,13 @@ import subprocess
 from typing import Dict, Any, Optional
 
 # Enforce UTF-8 stdout encoding for cross-platform compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -203,7 +208,7 @@ def run_onboarding(role_key: Optional[str] = None, lang: str = "vi", as_json: bo
     return 0
 
 
-def main():
+def main() -> Any:
     parser = argparse.ArgumentParser(
         description="Synapse Hub Guided Onboarding & Persona Setup Wizard"
     )

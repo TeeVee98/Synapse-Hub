@@ -67,14 +67,14 @@ class _PublicGatewayHandler(urllib.request.BaseHandler):
 
     handler_order = 0
 
-    def synapsepublic_open(self, request: urllib.request.Request):
+    def synapsepublic_open(self, request: urllib.request.Request) -> Any:
         return safe_urlopen(request, timeout=request.timeout)
 
 
 _PUBLIC_OPENER = urllib.request.build_opener(_PublicGatewayHandler())
 
 
-def _open_provider_request(provider: ProviderFamily, request: urllib.request.Request, timeout: float):
+def _open_provider_request(provider: ProviderFamily, request: urllib.request.Request, timeout: float) -> Any:
     if provider != ProviderFamily.LOCAL_OPENAI and urllib.request.urlopen is _STDLIB_URLOPEN:
         # Use a module-private opener so process-global urllib.request._opener stays untouched,
         # while honoring monkeypatched urllib.request.urlopen in tests.

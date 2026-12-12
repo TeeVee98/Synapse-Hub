@@ -26,6 +26,7 @@ Usage:
   python tools/fsm_middleware.py status
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -58,9 +59,13 @@ class FailClosedGuardVerdict:
     code_write_permission: bool
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -137,7 +142,7 @@ class FsmMiddleware:
         tool_or_action: str,
         required_stage: str,
         custom_validator: Optional[Callable[[Dict[str, Any]], Tuple[bool, Optional[str]]]] = None
-    ):
+    ) -> None:
         """Registers a custom precondition guard for a specific tool or action name."""
         self._custom_guards[tool_or_action.lower()] = (required_stage.upper(), custom_validator)
 
@@ -421,7 +426,7 @@ class FsmMiddleware:
         }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Runtime FSM Interceptor & Tool Proxy Middleware")
     subparsers = parser.add_subparsers(dest="subcommand", help="Command to run")
 

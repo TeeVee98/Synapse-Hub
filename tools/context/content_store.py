@@ -24,6 +24,7 @@ import logging
 import os
 import re
 import sqlite3
+import io
 import sys
 import time
 from typing import Dict, Iterator, List, Literal, Optional, Sequence, Set, Tuple
@@ -38,9 +39,13 @@ from tools.core.bm25_retriever import BM25Index, char_ngrams
 
 _logger = logging.getLogger(__name__)
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError) as exc:
+        _logger.debug("stdio utf-8 reconfigure skipped: %s", exc)
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except (AttributeError, OSError) as exc:
         _logger.debug("stdio utf-8 reconfigure skipped: %s", exc)

@@ -27,6 +27,7 @@ import os
 import re
 import shlex
 import subprocess
+import io
 import sys
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
@@ -41,9 +42,13 @@ from tools.lint.plan_schema_sentinel import (
     split_chained_commands,
     validate_rollback_hook_safety,
 )
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass

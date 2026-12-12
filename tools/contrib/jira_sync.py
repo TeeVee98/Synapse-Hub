@@ -15,6 +15,7 @@ Bridges Synapse Hub with Atlassian Jira Cloud & Data Center:
 5. test-conn: Verifies API connectivity and credentials.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -42,9 +43,13 @@ import urllib.request
 import urllib.error
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -116,7 +121,8 @@ class JiraConfig:
         if os.path.isfile(cfg_path):
             try:
                 with open(cfg_path, "r", encoding="utf-8") as f:
-                    return json.load(f)
+                    loaded_cfg: Dict[str, Any] = json.load(f)
+                    return loaded_cfg
             except Exception:
                 return {}
         return {}
@@ -170,7 +176,8 @@ class JiraClient:
                 resp_bytes = resp.read()
                 if not resp_bytes:
                     return {"status": resp.status}
-                return json.loads(resp_bytes.decode("utf-8"))
+                parsed_resp: Dict[str, Any] = json.loads(resp_bytes.decode("utf-8"))
+                return parsed_resp
         except urllib.error.HTTPError as err:
             err_body = err.read().decode("utf-8", errors="replace")
             raise RuntimeError(f"Jira API Error [{err.code}] {err.reason}: {err_body}")
@@ -247,7 +254,8 @@ class JiraClient:
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=30.0) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
-                return json.loads(resp.read().decode("utf-8"))
+                parsed_issue: Dict[str, Any] = json.loads(resp.read().decode("utf-8"))
+                return parsed_issue
         except urllib.error.HTTPError as err:
             err_body = err.read().decode("utf-8", errors="replace")
             raise RuntimeError(f"Failed to attach file to {issue_key}: [{err.code}] {err_body}")
@@ -346,7 +354,7 @@ def parse_junit_xml(xml_path: str) -> Dict[str, Any]:
     }
 
 
-def pull_story(client: JiraClient, story_key: str, out_dir: str = "requirements/jira"):
+def pull_story(client: JiraClient, story_key: str, out_dir: str = "requirements/jira") -> str:
     """Pulls a Jira User Story and generates clean requirement Markdown and attachments."""
     print(f"📥 Pulling Jira requirement for '{story_key}'...")
     issue = client.get_issue(story_key)
@@ -511,7 +519,7 @@ h4. Test Case Breakdown
     return res
 
 
-def main():
+def main() -> None:
     parent_parser = argparse.ArgumentParser(add_help=False)
     parent_parser.add_argument("--url", default=None, help="Jira Base URL (or via JIRA_BASE_URL)")
     parent_parser.add_argument("--email", default=None, help="Jira Email address (or via JIRA_EMAIL)")

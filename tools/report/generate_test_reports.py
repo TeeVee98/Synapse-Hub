@@ -27,13 +27,14 @@ import os
 import sys
 import glob
 import argparse
+from typing import List, Optional, Tuple
 
 from tools.core.safe_xml import safe_parse
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 
 
-def find_latest_junit_report(search_dirs):
+def find_latest_junit_report(search_dirs: List[str]) -> Optional[str]:
     """Finds the most recent JUnit XML file across the given search directories."""
     candidates = []
     for d in search_dirs:
@@ -51,7 +52,7 @@ def find_latest_junit_report(search_dirs):
     return candidates[0][1]
 
 
-def parse_junit_xml(xml_path):
+def parse_junit_xml(xml_path: str) -> Tuple[int, int, int, int]:
     """Parses a JUnit XML file and returns (passed, failures, errors, skipped)."""
     try:
         tree = safe_parse(xml_path)
@@ -93,7 +94,7 @@ def parse_junit_xml(xml_path):
     return passed, failures, errors, skipped
 
 
-def generate_reports(target_dir=None, project_name="Enterprise-Automation"):
+def generate_reports(target_dir: Optional[str] = None, project_name: str = "Enterprise-Automation") -> int:
     """Aggregates reports and outputs summaryTemp.txt."""
     root_dir = target_dir or PROJECT_ROOT
     reports_dir = os.path.join(root_dir, "Reports")
@@ -143,7 +144,7 @@ def generate_reports(target_dir=None, project_name="Enterprise-Automation"):
     return 0
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Aggregate test reports and generate summaryTemp.txt")
     parser.add_argument("target", nargs="?", default=None, help="Target project root directory")
     parser.add_argument("--project-name", default="Enterprise-Automation", help="Project label for summary")

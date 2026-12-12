@@ -27,14 +27,19 @@ import os
 import re
 import shlex
 import subprocess
+import io
 import sys
 import tempfile
 from typing import Any, Dict, List, Optional, Tuple, TypedDict
 
 # Enforce UTF-8 stdout encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -563,7 +568,7 @@ class MetaToolEngine:
 
         hits = store.search(
             raw_queries,
-            scope=scope,  # type: ignore[arg-type]
+            scope=scope,
             session_id=session_id,
             worktree=worktree,
             source_filter=source_filter,

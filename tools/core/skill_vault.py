@@ -15,6 +15,7 @@ Reference:
   - Synapse-Hub Subsystem 1: Section 6.2 of agent_skill_training_analysis.md.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,9 +41,13 @@ from dataclasses import dataclass
 from typing import List, Optional, Dict, Any, Set
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -131,11 +136,12 @@ class PageClassPrimitive:
 
 class ManagedConnection(sqlite3.Connection):
     """SQLite connection that automatically commits/rollbacks and closes on context exit."""
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> Any:
         try:
             super().__exit__(exc_type, exc_val, exc_tb)
         finally:
             self.close()
+        return False
 
 
 class SkillVault:
@@ -161,7 +167,7 @@ class SkillVault:
             sys.stderr.write(f"Notice: SQLite PRAGMA configuration skipped: {err}\n")
         return conn
 
-    def _init_schema(self):
+    def _init_schema(self) -> None:
         with self._get_connection() as conn:
             conn.execute("""
                 CREATE TABLE IF NOT EXISTS page_primitives (
@@ -371,7 +377,7 @@ class SkillVault:
         return json.dumps({"count": len(primitives), "primitives": primitives}, indent=2)
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="SkillVault Lifelong POM Library")
     parser.add_argument("--query", default=None, help="Query verified primitives by keyword (fuzzy semantic search)")
     parser.add_argument("--tag", default=None, help="Filter primitives by domain tag (e.g. auth, table, invoice)")

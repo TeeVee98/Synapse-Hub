@@ -17,15 +17,20 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import io
 import sys
 import uuid
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 # Enforce UTF-8 stdout/stderr encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass

@@ -15,6 +15,7 @@ Detects:
 """
 import os
 from pathlib import Path
+import io
 import sys
 import tempfile
 
@@ -41,11 +42,16 @@ from collections import Counter
 from difflib import SequenceMatcher
 import logging
 from datetime import datetime
+from typing import Any, Dict
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -82,7 +88,7 @@ except ImportError:
         generate_html_scorecard = None
 
 
-def get_git_changed_files(repo_root):
+def get_git_changed_files(repo_root: Any) -> Any:
     """Discovers modified, staged, and untracked files using standard git command."""
     import subprocess
     try:
@@ -107,7 +113,7 @@ def get_git_changed_files(repo_root):
     return None
 
 
-def format_mentorship_card(defect, file_rel):
+def format_mentorship_card(defect: Any, file_rel: Any) -> Any:
     """
     Renders a bilingual, empathetic, actionable Mentorship Diagnostic card.
     """
@@ -198,7 +204,7 @@ except ImportError:
         build_pom_assertion_index = None
         load_optional_tree_sitter_parser = None
 
-def parse_with_tree_sitter(file_path, content):
+def parse_with_tree_sitter(file_path: Any, content: Any) -> Any:
     """
     Optional compiler-grade AST parsing via tree-sitter-language-pack when installed.
     Extracts syntactic AST trees for TypeScript, JavaScript, Java, Groovy, and C#.
@@ -239,7 +245,7 @@ _IMPORT_AS_ALIAS_RE = re.compile(
 )
 
 
-def _resolve_import_alias(class_name, alias_map):
+def _resolve_import_alias(class_name: Any, alias_map: Any) -> Any:
     current = class_name
     visited = set()
     for _ in range(5):
@@ -250,7 +256,7 @@ def _resolve_import_alias(class_name, alias_map):
     return current
 
 
-def _extract_receiver_class_bindings(clean_code, fixture_bindings=None, barrel_aliases=None):
+def _extract_receiver_class_bindings(clean_code: Any, fixture_bindings: Any=None, barrel_aliases: Any=None) -> Any:
     """Infers local/fixture variable -> ClassName bindings from instantiations, type annotations, fixtures, and aliased imports."""
     alias_map = dict(barrel_aliases or {})
     if clean_code:
@@ -275,14 +281,14 @@ def _extract_receiver_class_bindings(clean_code, fixture_bindings=None, barrel_a
     return bindings
 
 
-def _receiver_matches_class_stem(receiver, class_name):
+def _receiver_matches_class_stem(receiver: Any, class_name: Any) -> Any:
     """True when `receiver` (e.g. `orderPage`, `my_order_page`) matches `class_name` (`OrderPage`)."""
     r_norm = receiver.replace("_", "").lower()
     c_norm = class_name.replace("_", "").lower()
     return bool(c_norm) and r_norm.endswith(c_norm)
 
 
-def extract_tree_sitter_test_spans(ts_tree, source_bytes):
+def extract_tree_sitter_test_spans(ts_tree: Any, source_bytes: Any) -> Any:
     """
     Walks a Tree-Sitter CST/AST tree to extract `(start_line_1_based, block_text)`
     for top-level/nested `test(...)`, `it(...)`, and `@Test` method declarations.
@@ -296,10 +302,10 @@ def extract_tree_sitter_test_spans(ts_tree, source_bytes):
     spans = []
     seen = set()
 
-    def _slice(node):
+    def _slice(node: Any) -> Any:
         return source_bytes[node.start_byte : node.end_byte].decode("utf-8", errors="replace")
 
-    def _walk(node):
+    def _walk(node: Any) -> None:
         ntype = getattr(node, "type", "")
         if ntype == "call_expression":
             child_by_field = getattr(node, "child_by_field_name", None)
@@ -336,7 +342,7 @@ def extract_tree_sitter_test_spans(ts_tree, source_bytes):
     return spans
 
 
-def _match_cross_file_assertions(clean_code, assertion_map, file_clean_code=None):
+def _match_cross_file_assertions(clean_code: Any, assertion_map: Any, file_clean_code: Any=None) -> Any:
     """
     Counts invocations of verified cross-file Page Object assertion helpers in `clean_code`
     with receiver-class disambiguation to prevent unqualified method collisions.
@@ -397,7 +403,7 @@ def _match_cross_file_assertions(clean_code, assertion_map, file_clean_code=None
     return hits
 
 
-def _discover_lazy_assertion_map(file_path):
+def _discover_lazy_assertion_map(file_path: Any) -> Any:
     """Lazily builds a small local POM assertion index for standalone analyze_script() calls."""
     if build_pom_assertion_index is None:
         return None
@@ -455,7 +461,7 @@ TAUTOLOGY_PATTERN = re.compile(
 )
 
 
-def find_dangling_expects(clean_code, raw_lines):
+def find_dangling_expects(clean_code: Any, raw_lines: Any) -> Any:
     """
     Detects dangling expect(...) calls lacking chained matchers (e.g. expect(page) without .toBeVisible()).
     Correctly handles nested parentheses and multiline expect(...) chains.
@@ -544,7 +550,7 @@ _LEXER_CSTYLE_PATTERN = re.compile(
 )
 
 
-def strip_comments_and_strings(source_code, preserve_newlines=True, file_ext=".py"):
+def strip_comments_and_strings(source_code: Any, preserve_newlines: bool=True, file_ext: str=".py") -> Any:
     """
     Lexically strips block comments, line comments, multiline strings,
     and quoted literals scoped by file extension while preserving line numbering.
@@ -559,7 +565,7 @@ def strip_comments_and_strings(source_code, preserve_newlines=True, file_ext=".p
     else:
         pattern = _LEXER_CSTYLE_PATTERN
 
-    def replacer(match):
+    def replacer(match: Any) -> Any:
         text = match.group(0)
         if preserve_newlines:
             return re.sub(r'[^\r\n]', ' ', text)
@@ -568,7 +574,7 @@ def strip_comments_and_strings(source_code, preserve_newlines=True, file_ext=".p
     return pattern.sub(replacer, source_code)
 
 
-def _is_benign_empty_catch(clean_code, match_start):
+def _is_benign_empty_catch(clean_code: Any, match_start: Any) -> Any:
     """
     True when an empty catch block exclusively guards whitelisted best-effort
     calls (e.g. sys.stdout.reconfigure(), os.chmod()) - an intentional
@@ -587,7 +593,7 @@ def _is_benign_empty_catch(clean_code, match_start):
     return False
 
 
-def load_config(repo_root=None, config_path=None):
+def load_config(repo_root: Any=None, config_path: Any=None) -> Any:
     """Loads configuration from synapse.config.json if present."""
     if config_path and os.path.exists(config_path):
         try:
@@ -613,7 +619,7 @@ def load_config(repo_root=None, config_path=None):
     return {}
 
 
-def load_baseline(baseline_path):
+def load_baseline(baseline_path: Any) -> Any:
     """Loads existing baseline findings to suppress known technical debt."""
     if not baseline_path or not os.path.exists(baseline_path):
         return set()
@@ -636,7 +642,7 @@ def load_baseline(baseline_path):
         return set()
 
 
-def save_baseline(baseline_path, all_defects):
+def save_baseline(baseline_path: Any, all_defects: Any) -> None:
     """Saves current findings into a baseline JSON file."""
     os.makedirs(os.path.dirname(os.path.abspath(baseline_path)), exist_ok=True)
     with open(baseline_path, "w", encoding="utf-8") as f:
@@ -647,7 +653,7 @@ def save_baseline(baseline_path, all_defects):
         }, f, indent=2, ensure_ascii=False)
 
 
-def format_sarif(report_data):
+def format_sarif(report_data: Any) -> Any:
     """Formats findings in standard SARIF 2.1.0 JSON format for GitHub Code Scanning."""
     results = []
     rules_dict = {}
@@ -689,7 +695,7 @@ def format_sarif(report_data):
     return json.dumps(sarif_doc, indent=2, ensure_ascii=False)
 
 
-def format_junit(report_data):
+def format_junit(report_data: Any) -> Any:
     """Formats findings in standard JUnit XML format."""
     total = max(1, report_data.get("total_scripts", 0))
     defects = report_data.get("all_defects", [])
@@ -761,7 +767,7 @@ def classify_file_role(file_path: str, content: str = "") -> str:
     return "TEST_SCRIPT"
 
 
-def _python_assertion_reason(test):
+def _python_assertion_reason(test: Any) -> Any:
     if isinstance(test, ast.Constant) and test.value is True:
         return "Constant True assertion. Assert the observed result against the expected value instead."
     if not isinstance(test, ast.Compare) or len(test.ops) != 1:
@@ -780,7 +786,7 @@ def _python_assertion_reason(test):
     return None
 
 
-def _calls_without_teardown(function):
+def _calls_without_teardown(function: Any) -> Any:
     first_creation = None
     for node in ast.walk(function):
         if isinstance(node, ast.Try) and node.finalbody:
@@ -798,7 +804,7 @@ def _calls_without_teardown(function):
     return first_creation
 
 
-def _scan_python_test_ast(content, file_path, raw_lines):
+def _scan_python_test_ast(content: Any, file_path: Any, raw_lines: Any) -> Any:
     try:
         try:
             tree = ast.parse(content, filename=file_path)
@@ -835,7 +841,7 @@ def _scan_python_test_ast(content, file_path, raw_lines):
     return findings
 
 
-def _is_suppressed(line, defect_type):
+def _is_suppressed(line: Any, defect_type: Any) -> Any:
     match = re.search(r"synapse-ignore:\s*([A-Za-z0-9_,\s*\-]+)", line, re.I)
     if not match:
         return False
@@ -843,7 +849,14 @@ def _is_suppressed(line, defect_type):
     return bool(rules & {"*", "ALL", defect_type})
 
 
-def analyze_script(file_path, baseline_set=None, disabled_rules=None, assertion_map=None, source_content=None, repo_root=None):
+def analyze_script(
+    file_path: str,
+    baseline_set: Any = None,
+    disabled_rules: Any = None,
+    assertion_map: Any = None,
+    source_content: Any = None,
+    repo_root: Any = None,
+) -> Dict[str, Any]:
     """Performs static rule scanning on a single test script or automation asset (on-disk or in-memory)."""
     try:
         rel_path = os.path.relpath(file_path, repo_root or REPO_ROOT)
@@ -1146,7 +1159,7 @@ def analyze_script(file_path, baseline_set=None, disabled_rules=None, assertion_
     }
 
 
-def _filter_script_paths(raw_files, scan_dir, extra_ignored):
+def _filter_script_paths(raw_files: Any, scan_dir: Any, extra_ignored: Any) -> Any:
     """Filters out tool/build/artifact directories and non-test setup files."""
     ignored_parts = {
         "tools", "bin", "node_modules", ".git", "__pycache__", "venv", ".venv",
@@ -1161,7 +1174,7 @@ def _filter_script_paths(raw_files, scan_dir, extra_ignored):
     ]
 
 
-def _scan_project_root(target_dir, repo_root):
+def _scan_project_root(target_dir: Any, repo_root: Any) -> Any:
     if repo_root:
         return os.path.abspath(repo_root)
     cwd = Path.cwd()
@@ -1186,7 +1199,7 @@ def _scan_project_root(target_dir, repo_root):
     return str(directory)
 
 
-def _scan_assertion_map(scan_dir):
+def _scan_assertion_map(scan_dir: Any) -> Any:
     assertion_map = None
     if build_pom_assertion_index is not None and os.path.isdir(scan_dir):
         index_root = scan_dir
@@ -1198,7 +1211,7 @@ def _scan_assertion_map(scan_dir):
     return assertion_map
 
 
-def _filter_base_findings(result, current, previous, base_map, disabled_rules):
+def _filter_base_findings(result: Any, current: Any, previous: Any, base_map: Any, disabled_rules: Any) -> None:
     """Pair findings on unchanged source lines, preserving duplicate occurrences."""
     if not previous.exists():
         return
@@ -1231,10 +1244,10 @@ def _filter_base_findings(result, current, previous, base_map, disabled_rules):
     result.update(defects=new, is_clean=not new)
 
 
-def run_infer_linter(target_dir=None, output_path=None, strict: bool = False,
-                     output_format="text", baseline_path=None, generate_baseline_path=None, config_path=None,
+def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool = False,
+                     output_format: str="text", baseline_path: Any=None, generate_baseline_path: Any=None, config_path: Any=None,
                      fix: bool = False, dry_run: bool = False, changed_only: bool = False,
-                     html_report=None, repo_root=None, base_dir=None):
+                     html_report: Any=None, repo_root: Any=None, base_dir: Any=None) -> Any:
     """Scans test scripts across Groovy, TypeScript, JavaScript, Python, and Java with baseline, auto-fix, and SARIF support."""
     EXTENSIONS = ("*.groovy", "*.ts", "*.tsx", "*.js", "*.jsx", "*.py", "*.java")
     base_root = _scan_project_root(target_dir, repo_root)
@@ -1491,7 +1504,7 @@ def run_infer_linter(target_dir=None, output_path=None, strict: bool = False,
     return 0 if critical_count == 0 else 1
 
 
-def main():
+def main() -> Any:
     parser = argparse.ArgumentParser(description="Universal QA Static Defect & Assertion Sentinel")
     parser.add_argument("target", nargs="?", default=None, help="Target directory or script to scan")
     parser.add_argument("--dir", help="Target directory to scan (defaults to Scripts/)")

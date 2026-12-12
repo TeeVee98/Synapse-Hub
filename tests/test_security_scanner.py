@@ -75,6 +75,81 @@ class TestSecurityScannerAndSBOM(unittest.TestCase):
             self.assertFalse(ok)
             self.assertTrue(any("package-lock.json missing" in f for f in findings))
 
+    def test_npm_audit_sarif_and_cli_modes(self):
+        """Covers npm audit parsing/errors, SARIF v2.1.0 formatting, and main() CLI flags (--json, --sarif, text)."""
+        from contextlib import redirect_stdout
+        import io
+        import tempfile
+        import tools.security.security_scanner as mod
+
+        # 1. npm audit with vulnerabilities, bad JSON, and OSError (strict & non-strict)
+        with patch("os.path.exists", return_value=True):
+            with patch("subprocess.run", return_value=MagicMock(returncode=1, stdout='{"metadata":{"vulnerabilities":{"total":2}}}')):
+                ok, findings = mod.audit_npm_dependencies(REPO_ROOT, strict=True)
+                self.assertFalse(ok)
+                self.assertIn("2 vulnerable packages", findings[0])
+
+            with patch("subprocess.run", return_value=MagicMock(returncode=1, stdout="not-json")):
+                ok, findings = mod.audit_npm_dependencies(REPO_ROOT, strict=True)
+                self.assertFalse(ok)
+                self.assertIn("parse error", findings[0])
+
+            with patch("subprocess.run", side_effect=OSError("npm missing")):
+                ok, findings = mod.audit_npm_dependencies(REPO_ROOT, strict=True)
+                self.assertFalse(ok)
+                self.assertIn("execution failed", findings[0])
+
+        # 2. pip-audit non-JSON & non-zero version probe in strict mode
+        with patch("subprocess.run", return_value=MagicMock(returncode=1, stdout="bad", stderr="")):
+            ok, findings = mod.audit_python_dependencies(REPO_ROOT, strict=True)
+            self.assertFalse(ok)
+
+        with patch("subprocess.run", side_effect=[MagicMock(returncode=0), MagicMock(returncode=1, stdout="plain error", stderr="")]):
+            ok, findings = mod.audit_python_dependencies(REPO_ROOT, strict=True)
+            self.assertFalse(ok)
+
+        # 3. format_sarif with findings across all 3 checks
+        synthetic_report = {
+            "status": "FAIL",
+            "timestamp": "2026-12-12T00:00:00Z",
+            "checks": {
+                "python_dependencies": {"passed": False, "findings": ["CVE-1"]},
+                "npm_dependencies": {"passed": False, "findings": ["NPM-1"]},
+                "threat_model_firewall": {"passed": False, "findings": ["FW-1"]},
+            },
+        }
+        sarif = mod.format_sarif(synthetic_report)
+        self.assertEqual(sarif["version"], "2.1.0")
+        self.assertEqual(len(sarif["runs"][0]["results"]), 3)
+
+        # 4. CLI main() with --sarif + --json (PASS) and text scorecard (FAIL)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            sarif_out = os.path.join(tmpdir, "sec.sarif.json")
+            pass_report = {
+                "status": "PASS",
+                "timestamp": "2026-12-12T00:00:00Z",
+                "checks": {
+                    "python_dependencies": {"passed": True, "findings": []},
+                    "npm_dependencies": {"passed": True, "findings": []},
+                    "threat_model_firewall": {"passed": True, "findings": []},
+                },
+            }
+            buf = io.StringIO()
+            with patch.object(mod, "run_security_scan", return_value=pass_report), \
+                 patch.object(sys, "argv", ["security_scanner.py", "--sarif", sarif_out, "--json"]):
+                with redirect_stdout(buf):
+                    rc = mod.main()
+            self.assertEqual(rc, 0)
+            self.assertTrue(os.path.isfile(sarif_out))
+
+            buf = io.StringIO()
+            with patch.object(mod, "run_security_scan", return_value=synthetic_report), \
+                 patch.object(sys, "argv", ["security_scanner.py"]):
+                with redirect_stdout(buf):
+                    rc = mod.main()
+            self.assertEqual(rc, 1)
+            self.assertIn("SECURITY AUDIT FAILED", buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

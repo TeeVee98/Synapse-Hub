@@ -15,6 +15,7 @@ Reference:
   - Synapse-Hub Subsystem 5: Section 6.6 of agent_skill_training_analysis.md.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -50,9 +51,13 @@ class ToolBenchEvalDTO:
     passed: bool
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -464,7 +469,7 @@ class SynapseQABench:
         corpus_docs = self._build_corpus_docs(candidates)
         return score_action_aligned_tool_candidates(intent, candidates, abstain_threshold=0.25, corpus_docs=corpus_docs)
 
-    def run_benchmark(self, tool_resolver_fn=None) -> Dict[str, Any]:
+    def run_benchmark(self, tool_resolver_fn: Any=None) -> Dict[str, Any]:
         """
         Runs the benchmark suite using either a custom resolver or the built-in
         open-pool IDF docstring/catalog/schema resolver and AST argparse flag validation.
@@ -547,7 +552,7 @@ class SynapseQABench:
         }
 
 
-def main():
+def main() -> Any:
     parser = argparse.ArgumentParser(description="Synapse-QA-Bench Tool Function Calling Benchmark")
     parser.add_argument("--json", action="store_true", help="Output results in JSON format")
     args = parser.parse_args()

@@ -11,6 +11,7 @@ Enables AI Agents to discover all available methods and signatures with < 600 to
 Supports dynamic target repository resolution (CLI flag, CWD auto-detect, ENV var).
 Saves a persistent in-place copy (repo_map.txt) inside the target project directory.
 """
+from typing import Any
 import os
 import sys
 
@@ -47,7 +48,7 @@ CLASS_DECL_PATTERN = re.compile(
 CONTROL_KEYWORDS = {"if", "for", "while", "switch", "catch", "synchronized", "constructor"}
 
 
-def resolve_target_repo(cli_target=None, cli_repo=None):
+def resolve_target_repo(cli_target: Any=None, cli_repo: Any=None) -> Any:
     """
     Resolves the target repository path for repo mapping:
     1. Explicit CLI flag: --repo / --path or positional target.
@@ -128,7 +129,7 @@ def clean_param_sig(p: str) -> str:
     return ", ".join(res)
 
 
-def _extract_classes_py(content: str, rel_path: str, raw_size_bytes: int, line_count: int) -> list:
+def _extract_classes_py(content: str, rel_path: str, raw_size_bytes: int, line_count: int) -> list[Any]:
     """Uses Python built-in AST to extract class definitions and direct methods, ignoring nested local functions."""
     try:
         tree = ast.parse(content)
@@ -188,7 +189,7 @@ def _extract_classes_py(content: str, rel_path: str, raw_size_bytes: int, line_c
     return classes
 
 
-def _extract_classes_brace(content: str, rel_path: str, raw_size_bytes: int, line_count: int) -> list:
+def _extract_classes_brace(content: str, rel_path: str, raw_size_bytes: int, line_count: int) -> list[Any]:
     """
     Parses TS, JS, Groovy, Java tracking brace depth to only capture methods at direct class body level (depth 1).
     Eliminates false-positive method calls inside function bodies.
@@ -350,7 +351,7 @@ def _extract_classes_brace(content: str, rel_path: str, raw_size_bytes: int, lin
     return classes
 
 
-def extract_class_info(file_path, repo_root=None):
+def extract_class_info(file_path: Any, repo_root: Any=None) -> Any:
     """Parses a Groovy, TypeScript, JavaScript, or Python file and extracts class names and direct methods."""
     with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
         content = f.read()
@@ -373,7 +374,7 @@ def extract_class_info(file_path, repo_root=None):
     return []
 
 
-def build_repo_map(target_repo=None, output_txt=None, output_json=None):
+def build_repo_map(target_repo: Any=None, output_txt: Any=None, output_json: Any=None) -> Any:
     """Scans Page Classes across polyglot targets (Groovy, TypeScript, Python) and builds map."""
     repo = target_repo or resolve_target_repo()
     txt_dest = output_txt or OUTPUT_TXT
@@ -495,10 +496,10 @@ def build_repo_map(target_repo=None, output_txt=None, output_json=None):
         try:
             from core.file_lock import locked_write, locked_json_write
         except ImportError:
-            def locked_write(p, c, **kw):
+            def locked_write(p: Any, c: Any, **kw: Any) -> None:
                 with open(p, "w", encoding="utf-8") as f:
                     f.write(c)
-            def locked_json_write(p, d, **kw):
+            def locked_json_write(p: Any, d: Any, **kw: Any) -> None:
                 with open(p, "w", encoding="utf-8") as f:
                     json.dump(d, f, indent=2, ensure_ascii=False)
 
@@ -555,7 +556,7 @@ def build_repo_map(target_repo=None, output_txt=None, output_json=None):
     }
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Enterprise Repository Map Compressor")
     parser.add_argument("target", nargs="?", default=None, help="Target repository containing Page Classes (pages/, Keywords/, src/pages/)")
     parser.add_argument("--target", "--repo", "--path", dest="repo_path", default=None, help="Target repository path")

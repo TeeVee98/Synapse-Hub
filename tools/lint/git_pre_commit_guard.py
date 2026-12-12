@@ -12,6 +12,7 @@ Ensures:
   3. Path Portability: Zero absolute machine paths (Users/, phungcao, /path/to/project).
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,12 +32,16 @@ import re
 import shlex
 import subprocess
 import json
-from typing import List
+from typing import Any, List
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -47,7 +52,7 @@ FORBIDDEN_HUB_PREFIXES = (
     "e2e/", "pages/", "cypress/"
 )
 
-def check_no_verify_attempt(args: list) -> bool:
+def check_no_verify_attempt(args: list[Any]) -> bool:
     """Block any bypass attempt using --no-verify flag (Inspired by wshobson block-no-verify)."""
     if any(arg in ("--no-verify", "-n") for arg in args):
         print("❌ [CRITICAL SECURITY BLOCKED] Git pre-commit bypass flag (--no-verify / -n) is strictly forbidden in Synapse Hub.")
@@ -126,7 +131,7 @@ def find_hub_polluting_files(staged_files: List[str]) -> List[str]:
             polluting_files.append(f)
     return polluting_files
 
-def run_cmd(cmd, timeout: float = 60.0):
+def run_cmd(cmd: Any, timeout: float = 60.0) -> Any:
     if isinstance(cmd, str):
         cmd = shlex.split(cmd)
     try:
@@ -134,7 +139,7 @@ def run_cmd(cmd, timeout: float = 60.0):
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(cmd, returncode=124, stdout="", stderr=f"Command timed out after {timeout}s")
 
-def check_bom(files):
+def check_bom(files: Any) -> Any:
     bom_files = []
     for f in files:
         if not os.path.exists(f):
@@ -147,7 +152,7 @@ def check_bom(files):
             sys.stderr.write(f"Notice: Could not read {f}: {err}\n")
     return bom_files
 
-def check_forbidden_paths(files=None, diff_text=None):
+def check_forbidden_paths(files: Any=None, diff_text: Any=None) -> Any:
     r"""
     Checks for forbidden absolute machine paths (Users/, /home/, C:\Workspace, etc.).
     When diff_text is provided, scans ONLY added lines in the diff (+ lines),
@@ -226,7 +231,7 @@ def check_forbidden_paths(files=None, diff_text=None):
 
     return violations
 
-def check_scripts_clean_pom(files):
+def check_scripts_clean_pom(files: Any) -> Any:
     violations = []
     is_hub = os.path.exists("skills_manifest.json") and os.path.isdir(".agents")
     xpath_pattern = re.compile(
@@ -296,7 +301,7 @@ POLYGLOT_FALLBACK_PATTERNS = [
 ]
 
 
-def check_secrets(files=None, diff_text=None):
+def check_secrets(files: Any=None, diff_text: Any=None) -> Any:
     """
     Scans staged files and/or git diff text for high-confidence secrets (Gate 6).
     Honors # gate6-allowlist comments on the same line to support synthetic fixtures.
@@ -420,7 +425,7 @@ def check_secrets(files=None, diff_text=None):
 scan_secrets = check_secrets
 
 
-def check_author_integrity(files=None, repo_root=None):
+def check_author_integrity(files: Any=None, repo_root: Any=None) -> Any:
     """
     Pre-flight author integrity check ensuring staged source files preserve
     mandatory SPDX and author attribution headers.
@@ -497,7 +502,7 @@ def check_project_state_invariants(repo_root: str) -> List[str]:
     return violations
 
 
-def main():
+def main() -> None:
     # If called with --install
     if len(sys.argv) > 1 and sys.argv[1] == "--install":
         git_dir = run_cmd("git rev-parse --git-dir").stdout.strip()

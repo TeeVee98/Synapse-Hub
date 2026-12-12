@@ -34,7 +34,7 @@ logger = logging.getLogger("synapse.ast_engine")
 
 # Optional Tree-Sitter backend
 try:
-    import tree_sitter  # type: ignore # noqa: F401
+    import tree_sitter # noqa: F401
     HAS_TREE_SITTER = True
 except ImportError:
     HAS_TREE_SITTER = False

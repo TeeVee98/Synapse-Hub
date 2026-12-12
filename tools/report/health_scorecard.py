@@ -53,7 +53,7 @@ def generate_html_scorecard(report_data: Dict[str, Any], output_path: Optional[s
 
     # SVG Radar polygon calculation (Center at 150, 150; Radius 100)
     import math
-    def get_radar_point(angle_deg, value_pct):
+    def get_radar_point(angle_deg: float, value_pct: float) -> tuple[float, float]:
         r = (value_pct / 100.0) * 95
         rad = math.radians(angle_deg - 90)
         return round(150 + r * math.cos(rad), 1), round(150 + r * math.sin(rad), 1)
@@ -374,7 +374,7 @@ def generate_html_scorecard(report_data: Dict[str, Any], output_path: Optional[s
     return html_content
 
 
-def main():
+def main() -> int:
     """CLI runner to convert an infer_linter JSON report to HTML."""
     import argparse
     parser = argparse.ArgumentParser(description="Synapse Executive HTML Scorecard Generator")

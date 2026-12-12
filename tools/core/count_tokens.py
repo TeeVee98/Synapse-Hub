@@ -305,7 +305,7 @@ def get_budget_config() -> Dict[str, int]:
     }
 
 
-def save_budget_config(budget_5h: Optional[int] = None, budget_7d: Optional[int] = None):
+def save_budget_config(budget_5h: Optional[int] = None, budget_7d: Optional[int] = None) -> None:
     """Saves updated token budget configuration with advisory file locking."""
     cfg = get_budget_config()
     if budget_5h is not None:
@@ -872,7 +872,7 @@ def detect_platform_from_file(file_path: str) -> str:
     return "antigravity"
 
 
-def get_adapter(platform: str):
+def get_adapter(platform: str) -> Any:
     """Factory retrieving the designated platform adapter."""
     p = platform.lower()
     if p == "cursor":
@@ -1068,7 +1068,7 @@ def get_preflight_block_lines(platform: str = "antigravity", model_key: str = DE
 # Output Formatters
 # ---------------------------------------------------------------------------
 
-def print_rolling_quota(rolling: Dict[str, Any], model_key: str = DEFAULT_MODEL):
+def print_rolling_quota(rolling: Dict[str, Any], model_key: str = DEFAULT_MODEL) -> None:
     """Outputs a rich terminal card for 5h and 7d rolling window quota."""
     CYAN = "\033[96m"
     GREEN = "\033[92m"
@@ -1101,7 +1101,7 @@ def print_rolling_quota(rolling: Dict[str, Any], model_key: str = DEFAULT_MODEL)
     print(f"{BOLD}{CYAN}{'='*75}{RESET}\n")
 
 
-def print_savings_card(savings: Dict[str, Any]):
+def print_savings_card(savings: Dict[str, Any]) -> None:
     """Outputs a rich comparison card: With Synapse-Hub vs. Without Hub."""
     CYAN = "\033[96m"
     GREEN = "\033[92m"
@@ -1128,7 +1128,7 @@ def print_savings_card(savings: Dict[str, Any]):
     print(f"{BOLD}{CYAN}{'='*75}{RESET}\n")
 
 
-def format_table(parsed_data: Dict[str, Any], title: str, model_key: str = DEFAULT_MODEL, show_turns: bool = False, last_task_only: bool = False):
+def format_table(parsed_data: Dict[str, Any], title: str, model_key: str = DEFAULT_MODEL, show_turns: bool = False, last_task_only: bool = False) -> None:
     """Outputs a clean, rich terminal box with formatted metrics."""
     cost_info = calculate_cost(
         parsed_data["input_tokens"],
@@ -1287,7 +1287,7 @@ def export_opentelemetry_genai_spans(parsed: Dict[str, Any], session_id: str = "
     }
 
 
-def list_sessions(conversations: List[Dict[str, Any]], limit: int = 15):
+def list_sessions(conversations: List[Dict[str, Any]], limit: int = 15) -> None:
     """Lists recent conversations across platforms."""
     CYAN = "\033[96m"
     BOLD = "\033[1m"
@@ -1315,7 +1315,7 @@ def list_sessions(conversations: List[Dict[str, Any]], limit: int = 15):
 # Main CLI Entrypoint
 # ---------------------------------------------------------------------------
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Cross-Platform Token & Cost Auditor (Antigravity, Cursor, Claude Code)")
     parser.add_argument("--platform", "-p", choices=["auto", "antigravity", "cursor", "claude", "all"], default="auto", help="AI platform to audit (default: auto)")
     parser.add_argument("--session", type=str, help="Specific session ID or index to audit")

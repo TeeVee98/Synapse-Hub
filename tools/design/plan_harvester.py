@@ -23,6 +23,7 @@ import json
 import os
 from pathlib import Path
 import re
+import io
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -35,9 +36,13 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 from tools.context.polyglot_ast_parser import parse_polyglot_signatures
 
 # Enforce UTF-8 stdout/stderr encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass
@@ -653,7 +658,7 @@ def _archive_harvest_once(
         for row in rows:
             previous = json.loads(row["payload_json"])
             if previous.get("closure_id") == closure_id:
-                return previous
+                return dict(previous)
         recorded = {**calibration, "closure_id": closure_id}
         memory.archive_plan_snapshot(slug, f"Harvested plan '{title}'", recorded)
     return recorded

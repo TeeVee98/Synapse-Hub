@@ -10,6 +10,7 @@ runtimes and the Greedy LPT (Longest Processing Time First) Bin-Packing algorith
 Eliminates CI runner bottlenecks where one worker runs for 15m while others finish in 2m.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,9 +33,13 @@ from pathlib import Path
 from typing import List, Dict, Any
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -123,7 +128,7 @@ def shard_tests_lpt(test_files: List[str], target_dir: str, num_shards: int) -> 
     return shards
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Duration-Balanced Test Matrix Sharder")
     parser.add_argument("target", nargs="?", default=os.getcwd(), help="Target repository root")
     parser.add_argument("--shards", "-n", type=int, default=4, help="Number of parallel shards/workers (default: 4)")

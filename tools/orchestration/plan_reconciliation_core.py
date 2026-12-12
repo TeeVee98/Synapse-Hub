@@ -612,7 +612,7 @@ def _audit_verification_matrix(
                     _audit_matrix_py_dir(repo_root, cand_dir, k_expr, scoped_files, missing_tests, findings)
                     continue
             if cells and tc_row_re.match(cells[0]):
-                tc_id = tc_row_re.match(cells[0]).group(1)  # type: ignore[union-attr]
+                tc_id = tc_row_re.match(cells[0]).group(1)
                 checks_count += 1
                 missing_tests.append(f"{tc_id} (unverifiable matrix command)")
                 findings.append(

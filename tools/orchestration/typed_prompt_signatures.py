@@ -11,6 +11,7 @@ Enables prompt evaluation and candidate optimization directly against Synapse-Hu
 Zero-dependency offline execution engine with typed dataclass validation.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,30 +32,34 @@ import argparse
 from typing import Dict, Any, Optional, Tuple, List
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
 
 # Native typed declarative signature engine
 class _SignatureMeta(type):
-    def __new__(cls, name, bases, dct):
+    def __new__(cls, name: Any, bases: Any, dct: Any) -> Any:
         dct["__doc__"] = dct.get("__doc__", "")
         return super().__new__(cls, name, bases, dct)
 
 class TypedSignature(metaclass=_SignatureMeta):
-    def __init__(self, **kwargs):
+    def __init__(self, **kwargs: Any) -> None:
         for k, v in kwargs.items():
             setattr(self, k, v)
 
 class InputField:
-    def __init__(self, desc=""):
+    def __init__(self, desc: str="") -> None:
         self.desc = desc
 
 class OutputField:
-    def __init__(self, desc=""):
+    def __init__(self, desc: str="") -> None:
         self.desc = desc
 
 # Compatibility namespace
@@ -393,7 +398,7 @@ class TypedPromptOptimizer:
 MIPROv2PromptOptimizer = TypedPromptOptimizer
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Declarative Typed QA Signature Engine")
     parser.add_argument("--demo", action="store_true", help="Run signature demonstration")
     parser.add_argument("--check", action="store_true", help="Check availability and signature registration")

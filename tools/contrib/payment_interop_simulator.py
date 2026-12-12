@@ -18,6 +18,7 @@ Usage:
   python tools/payment_interop_simulator.py --verify-webhook --payload '{"id":"evt_1"}' --secret "sec_123" --signature "..."
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,9 +41,13 @@ import argparse
 from typing import Dict, Any, Optional, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -72,7 +77,7 @@ class ISO8583Message:
         self.mti = mti
         self.fields: Dict[int, str] = {}
 
-    def set_field(self, field_num: int, value: str):
+    def set_field(self, field_num: int, value: str) -> None:
         self.fields[field_num] = str(value)
 
     def get_field(self, field_num: int) -> Optional[str]:
@@ -172,7 +177,7 @@ class ISO8583Message:
 class PaymentInteropSentinel:
     """Interoperability Sentinel for Webhooks, Signatures, and Idempotency."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._idempotency_store: Dict[str, Dict[str, Any]] = {}
 
     @staticmethod
@@ -288,7 +293,7 @@ class PaymentInteropSentinel:
         return msg
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Payment & Financial Interoperability Sentinel")
     parser.add_argument("--sample", action="store_true", help="Run self-verifying sample interoperability matrix")
     args = parser.parse_args()

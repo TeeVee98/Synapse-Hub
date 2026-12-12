@@ -41,6 +41,7 @@ from datetime import datetime, timezone
 import json
 import logging
 import os
+import io
 import sys
 import time
 from typing import Any, Dict, List, Optional
@@ -57,9 +58,13 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
     pass
 
 # Ensure UTF-8 stdout encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass

@@ -36,9 +36,13 @@ from typing import Dict, List, Optional, Set, Tuple, Any
 
 logger = logging.getLogger("worktree_manager")
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, io.UnsupportedOperation) as exc:
+        logger.debug("Failed to reconfigure stdout/stderr encoding: %s", exc)
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except (AttributeError, io.UnsupportedOperation) as exc:
         logger.debug("Failed to reconfigure stdout/stderr encoding: %s", exc)
@@ -48,7 +52,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _AUTO_CLEANUP_PATHS: Set[str] = set()
 
 
-def _atexit_cleanup_handler():
+def _atexit_cleanup_handler() -> None:
     """Emergency atexit handler to ensure no active agent worktrees are orphaned."""
     mgr = WorktreeManager()
     for path in list(_AUTO_CLEANUP_PATHS):
@@ -61,7 +65,7 @@ def _atexit_cleanup_handler():
 atexit.register(_atexit_cleanup_handler)
 
 
-def _remove_readonly(func, path, exc_info=None):
+def _remove_readonly(func: Any, path: Any, exc_info: Any=None) -> None:
     """Windows-safe error handler for shutil.rmtree to unlink read-only git files."""
     try:
         os.chmod(path, stat.S_IWRITE)
@@ -426,7 +430,7 @@ def _dispatch_cli_command(mgr: WorktreeManager, args: argparse.Namespace) -> Non
     print(f"[WORKTREE CLEANUP] {msg}")
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Multi-Agent Git Worktree Orchestration Harness")
     subparsers = parser.add_subparsers(dest="command")
 

@@ -742,5 +742,5 @@ def handle_tool_call(name: str, arguments: Dict[str, Any]) -> str:
     handler = TOOL_DISPATCH_TABLE.get(name)
     if not handler:
         raise ValueError(f"Unknown MCP tool: {name}")
-    return handler(arguments)
+    return str(handler(arguments))
 

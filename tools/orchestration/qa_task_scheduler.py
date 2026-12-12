@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import io
 import sys
 import threading
 import time
@@ -31,9 +32,13 @@ except ImportError:
     from core.state_machine import JobStatus, build_job_envelope
 
 # Enforce UTF-8 stdout/stderr encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass

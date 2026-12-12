@@ -246,7 +246,7 @@ class NetworkMockShield:
         return cls.PRESETS[preset_name]
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="API Network Mocking & Chaos Shield Generator")
     parser.add_argument("--url", default="**/api/**", help="URL pattern to intercept")
     parser.add_argument("--preset", choices=list(NetworkMockShield.PRESETS.keys()), default=None, help="Use pre-configured mock scenario")

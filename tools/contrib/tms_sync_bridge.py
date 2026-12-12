@@ -26,6 +26,7 @@ Enterprise Test Management Systems:
        requiring live enterprise credentials.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -50,9 +51,13 @@ from datetime import datetime
 from typing import Dict, Any, List, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -87,7 +92,7 @@ def adf_to_text(adf_data: Any) -> str:
         return str(adf_data) if adf_data is not None else ""
     text_parts: List[str] = []
 
-    def _extract(node: Any):
+    def _extract(node: Any) -> None:
         if isinstance(node, dict):
             node_type = node.get("type")
             if node_type == "text" and "text" in node:
@@ -305,7 +310,8 @@ class TMSBridge:
                 if not resp_content.strip():
                     return {"status_code": resp.status, "message": "OK (empty body)"}
                 try:
-                    return json.loads(resp_content)
+                    parsed_body: Dict[str, Any] = json.loads(resp_content)
+                    return parsed_body
                 except json.JSONDecodeError:
                     return {"status_code": resp.status, "raw": resp_content}
         except urllib.error.HTTPError as exc:
@@ -539,7 +545,8 @@ class TMSBridge:
         resp = self._execute_request(endpoint, method="GET")
         if isinstance(resp, list):
             return resp
-        return resp.get("tests", [])
+        tests_list: List[Dict[str, Any]] = resp.get("tests", [])
+        return tests_list
 
     def testrail_get_case(self, case_id: int) -> Dict[str, Any]:
         """
@@ -658,7 +665,7 @@ class TMSBridge:
             token = resp.read().decode("utf-8").strip().strip('"')
             self.api_token = token
             self.auth_type = "bearer"
-            return token
+            return str(token)
 
     # -------------------------------------------------------------------------
     # 5. EXECUTION SYNC: Push Run Execution Outcomes
@@ -743,7 +750,7 @@ class TMSBridge:
         return sync_report
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Enterprise ALM & TMS Sync Bridge")
     parser.add_argument("--provider", default="jira", choices=["jira", "xray", "testrail"], help="TMS Provider")
     parser.add_argument("--base-url", default="", help="Base URL of TMS")

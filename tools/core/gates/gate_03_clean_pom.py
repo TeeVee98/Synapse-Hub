@@ -12,7 +12,7 @@ import glob
 import os
 import re
 import sys
-from typing import List, Tuple
+from typing import Any, List, Tuple
 
 _GATES_DIR = os.path.dirname(os.path.abspath(__file__))
 _CORE_DIR = os.path.dirname(_GATES_DIR)
@@ -124,7 +124,7 @@ class Gate03CleanPOM(BaseGate):
     name = "Gate 3: Clean POM & Flat Architecture"
     key = "gate_3_clean_pom"
 
-    def run(self, repo_root: str, mode: str = "AUTO", **kwargs) -> bool:
+    def run(self, repo_root: str, mode: str = "AUTO", **kwargs: Any) -> bool:
         return gate_3_clean_pom(repo_root, mode=mode)
 
 

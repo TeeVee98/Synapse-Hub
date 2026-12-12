@@ -28,6 +28,7 @@ Usage:
   python tools/reasoning/entropy_pruning.py --file script.py --budget-tokens 100 --output out.py
 """
 
+import io
 import sys
 import re
 import ast
@@ -39,9 +40,13 @@ from pathlib import Path
 from typing import Dict, Any, List, Set, Tuple, Optional
 
 # Enforce UTF-8 stdio
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -59,13 +64,13 @@ def count_tokens(text: str) -> int:
     return len(TOKEN_REGEX.findall(text))
 
 
-def compute_token_frequencies(text: str) -> Counter:
+def compute_token_frequencies(text: str) -> Counter[str]:
     """Computes unigram token frequency counts."""
     tokens = TOKEN_REGEX.findall(text)
     return Counter(tokens)
 
 
-def compute_surprisal(token: str, frequencies: Counter, total_count: int) -> float:
+def compute_surprisal(token: str, frequencies: Counter[str], total_count: int) -> float:
     """Computes Shannon surprisal (self-information) in bits: I(t) = -log2(P(t))."""
     if total_count <= 0:
         return 0.0
@@ -98,7 +103,7 @@ class IdentifierVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-        self.visit_FunctionDef(node)  # type: ignore
+        self.visit_FunctionDef(node)
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self.class_names.add(node.name)
@@ -399,7 +404,7 @@ class EntropyPruner:
             stripped = re.sub(r"->\s*[^:]+:", ":", code)
 
             # Strip parameter annotations: name: Type = val -> name = val
-            def clean_param_types(match: re.Match) -> str:
+            def clean_param_types(match: re.Match[str]) -> str:
                 sig = match.group(0)
                 # Replace : Type before = or , or )
                 sig = re.sub(r":\s*[^,=)]+?(?=\s*[,=)])", "", sig)
@@ -493,7 +498,7 @@ class EntropyPruner:
         cls,
         code: str,
         target_tokens: int,
-        frequencies: Counter,
+        frequencies: Counter[str],
         total_tokens: int,
     ) -> str:
         """Aggressively prunes non-essential lines when preserve_identifiers=False."""

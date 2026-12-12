@@ -41,6 +41,7 @@ Usage:
 from __future__ import annotations
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -67,9 +68,13 @@ from pathlib import Path
 from typing import Any, Dict, List, Literal, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -106,7 +111,7 @@ class Finding:
     remediation: str
     match_fingerprint: str = ""
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         if not self.match_fingerprint:
             raw = f"{self.rule_id}:{self.file_path}:{self.line_number}:{self.matched_text.strip()}"
             self.match_fingerprint = hashlib.sha256(raw.encode("utf-8", errors="ignore")).hexdigest()[:16]
@@ -818,7 +823,7 @@ class BehavioralASTVisitor(ast.NodeVisitor):
         self.file_path = file_path
         self.findings: List[Finding] = []
 
-    def visit_Call(self, node: ast.Call):
+    def visit_Call(self, node: ast.Call) -> None:
         call_name = self._resolve_call_name(node.func)
 
         # AST1: exec()
@@ -1215,7 +1220,7 @@ def is_path_ignored(file_or_dir_path: str, repo_anchor: Path, patterns: List[str
 
     # Try pathspec if available for full gitignore compliance
     try:
-        import pathspec  # type: ignore
+        import pathspec
         spec = pathspec.PathSpec.from_lines("gitignore", patterns)
         if spec.match_file(rel_posix):
             return True

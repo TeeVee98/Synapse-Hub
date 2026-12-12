@@ -11,6 +11,7 @@ schema ingestion, $ref dereferencing, endpoint extraction, and boundary
 value test scenario synthesis across API testing tools.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,9 +30,13 @@ import sys
 import json
 from typing import Dict, Any, List
 
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -46,9 +51,11 @@ def load_spec(spec_input: Any) -> Dict[str, Any]:
     if isinstance(spec_input, str):
         if os.path.exists(spec_input):
             with open(spec_input, "r", encoding="utf-8") as f:
-                return json.load(f)
+                loaded: Dict[str, Any] = json.load(f)
+                return loaded
         try:
-            return json.loads(spec_input)
+            parsed: Dict[str, Any] = json.loads(spec_input)
+            return parsed
         except Exception:
             raise ValueError(f"Unable to parse spec input as JSON file or string: {spec_input[:100]}")
     raise TypeError(f"Expected dict, str path, or JSON string; got {type(spec_input)}")

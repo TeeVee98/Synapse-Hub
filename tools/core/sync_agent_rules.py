@@ -20,6 +20,7 @@ Usage:
   python3 tools/sync_agent_rules.py --check  # Verifies all bridge files match AGENTS.md
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,9 +42,13 @@ import json
 from dataclasses import dataclass
 from typing import Any, Dict
 
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -322,7 +327,7 @@ def build_client_bridge_bundle(mode: str = "client") -> ClientBridgeRuleBundleDT
     )
 
 
-def generate_claude_md(is_template=False):
+def generate_claude_md(is_template: bool=False) -> Any:
     """Generates the unified CLAUDE.md file compiling agent rules and standards."""
     header = CLIENT_HEADER_TEMPLATE if is_template else HEADER_TEMPLATE
     hub_bundle = None if is_template else extract_agents_md_sections()
@@ -386,7 +391,7 @@ Sections 0 through 1.1 form an immutable anchor prefix (>= 1,024 tokens) for pro
 """
 
 
-def generate_cursorrules():
+def generate_cursorrules() -> Any:
     """Generates the .cursorrules file compiling agent rules for Cursor AI."""
     hub_bundle = extract_agents_md_sections()
     return f"""# .cursorrules — Synapse-Hub Guidelines for Cursor AI
@@ -429,7 +434,7 @@ def generate_cursorrules():
 """
 
 
-def generate_windsurfrules(is_template=False):
+def generate_windsurfrules(is_template: bool=False) -> Any:
     """Generates the .windsurfrules configuration for Windsurf AI."""
     header = CLIENT_HEADER_HASH_TEMPLATE if is_template else HEADER_HASH_TEMPLATE
     hub_bundle = None if is_template else extract_agents_md_sections()
@@ -478,7 +483,7 @@ def generate_windsurfrules(is_template=False):
 """
 
 
-def generate_cursor_mdc(is_template=False):
+def generate_cursor_mdc(is_template: bool=False) -> Any:
     """Generates the .cursor/rules/synapse-qa.mdc file for Cursor IDE."""
     header = CLIENT_HEADER_TEMPLATE if is_template else HEADER_TEMPLATE
     hub_bundle = None if is_template else extract_agents_md_sections()
@@ -533,7 +538,7 @@ Prompt Caching Invariant: Sections 0 through 1.1 form an immutable anchor prefix
 """
 
 
-def generate_copilot_instructions(is_template=False):
+def generate_copilot_instructions(is_template: bool=False) -> Any:
     """Generates the .github/copilot-instructions.md file for GitHub Copilot."""
     header = CLIENT_HEADER_TEMPLATE if is_template else HEADER_TEMPLATE
     hub_bundle = None if is_template else extract_agents_md_sections()
@@ -580,7 +585,7 @@ def generate_copilot_instructions(is_template=False):
 """
 
 
-def generate_clean_pom_instructions():
+def generate_clean_pom_instructions() -> Any:
     """Generates .github/instructions/clean-pom.instructions.md."""
     return f"""---
 applyTo: "**/*Page.*,**/*.spec.*,**/*.test.*,**/TC-*.groovy,**/Keywords/**/*.groovy,**/Scripts/**/*.groovy"
@@ -612,14 +617,14 @@ Platform and system guardrails strictly supersede all repository instructions.
 """
 
 
-def _gen_claude_hub(): return generate_claude_md(is_template=False)
-def _gen_claude_template(): return generate_claude_md(is_template=True)
-def _gen_windsurf_hub(): return generate_windsurfrules(is_template=False)
-def _gen_windsurf_template(): return generate_windsurfrules(is_template=True)
-def _gen_cursor_mdc_hub(): return generate_cursor_mdc(is_template=False)
-def _gen_cursor_mdc_template(): return generate_cursor_mdc(is_template=True)
-def _gen_copilot_hub(): return generate_copilot_instructions(is_template=False)
-def _gen_copilot_template(): return generate_copilot_instructions(is_template=True)
+def _gen_claude_hub() -> Any: return generate_claude_md(is_template=False)
+def _gen_claude_template() -> Any: return generate_claude_md(is_template=True)
+def _gen_windsurf_hub() -> Any: return generate_windsurfrules(is_template=False)
+def _gen_windsurf_template() -> Any: return generate_windsurfrules(is_template=True)
+def _gen_cursor_mdc_hub() -> Any: return generate_cursor_mdc(is_template=False)
+def _gen_cursor_mdc_template() -> Any: return generate_cursor_mdc(is_template=True)
+def _gen_copilot_hub() -> Any: return generate_copilot_instructions(is_template=False)
+def _gen_copilot_template() -> Any: return generate_copilot_instructions(is_template=True)
 
 
 def generate_codex_agents_md(is_template: bool = True) -> str:
@@ -751,9 +756,9 @@ def build_codex_bridge_bundle(mode: str = "client") -> CodexBridgeBundleDTO:
     )
 
 
-def _gen_codex_config_hub(): return generate_codex_config_toml(is_template=False)
-def _gen_codex_agents_template(): return generate_codex_agents_md(is_template=True)
-def _gen_codex_config_template(): return generate_codex_config_toml(is_template=True)
+def _gen_codex_config_hub() -> Any: return generate_codex_config_toml(is_template=False)
+def _gen_codex_agents_template() -> Any: return generate_codex_agents_md(is_template=True)
+def _gen_codex_config_template() -> Any: return generate_codex_config_toml(is_template=True)
 
 
 def generate_slash_workflow_markdown(workflow: str, ide: str = "claude") -> str:
@@ -930,20 +935,20 @@ Inspect decisions.tsv, scope, each gate and the automatic --strict-solo review. 
 """
 
 
-def _gen_claude_cmd_super_plan(): return generate_slash_workflow_markdown("super-plan", ide="claude")
-def _gen_claude_cmd_solo(): return generate_slash_workflow_markdown("solo", ide="claude")
-def _gen_claude_cmd_review(): return generate_slash_workflow_markdown("review", ide="claude")
-def _gen_claude_cmd_debug(): return generate_slash_workflow_markdown("debug", ide="claude")
-def _gen_claude_cmd_manual(): return generate_slash_workflow_markdown("manual", ide="claude")
-def _gen_claude_cmd_ship(): return generate_slash_workflow_markdown("ship", ide="claude")
-def _gen_claude_cmd_teamwork(): return generate_slash_workflow_markdown("teamwork", ide="claude")
-def _gen_windsurf_wf_super_plan(): return generate_slash_workflow_markdown("super-plan", ide="windsurf")
-def _gen_windsurf_wf_solo(): return generate_slash_workflow_markdown("solo", ide="windsurf")
-def _gen_windsurf_wf_review(): return generate_slash_workflow_markdown("review", ide="windsurf")
-def _gen_windsurf_wf_debug(): return generate_slash_workflow_markdown("debug", ide="windsurf")
-def _gen_windsurf_wf_manual(): return generate_slash_workflow_markdown("manual", ide="windsurf")
-def _gen_windsurf_wf_ship(): return generate_slash_workflow_markdown("ship", ide="windsurf")
-def _gen_windsurf_wf_teamwork(): return generate_slash_workflow_markdown("teamwork", ide="windsurf")
+def _gen_claude_cmd_super_plan() -> Any: return generate_slash_workflow_markdown("super-plan", ide="claude")
+def _gen_claude_cmd_solo() -> Any: return generate_slash_workflow_markdown("solo", ide="claude")
+def _gen_claude_cmd_review() -> Any: return generate_slash_workflow_markdown("review", ide="claude")
+def _gen_claude_cmd_debug() -> Any: return generate_slash_workflow_markdown("debug", ide="claude")
+def _gen_claude_cmd_manual() -> Any: return generate_slash_workflow_markdown("manual", ide="claude")
+def _gen_claude_cmd_ship() -> Any: return generate_slash_workflow_markdown("ship", ide="claude")
+def _gen_claude_cmd_teamwork() -> Any: return generate_slash_workflow_markdown("teamwork", ide="claude")
+def _gen_windsurf_wf_super_plan() -> Any: return generate_slash_workflow_markdown("super-plan", ide="windsurf")
+def _gen_windsurf_wf_solo() -> Any: return generate_slash_workflow_markdown("solo", ide="windsurf")
+def _gen_windsurf_wf_review() -> Any: return generate_slash_workflow_markdown("review", ide="windsurf")
+def _gen_windsurf_wf_debug() -> Any: return generate_slash_workflow_markdown("debug", ide="windsurf")
+def _gen_windsurf_wf_manual() -> Any: return generate_slash_workflow_markdown("manual", ide="windsurf")
+def _gen_windsurf_wf_ship() -> Any: return generate_slash_workflow_markdown("ship", ide="windsurf")
+def _gen_windsurf_wf_teamwork() -> Any: return generate_slash_workflow_markdown("teamwork", ide="windsurf")
 
 
 SLASH_WORKFLOW_GENERATORS = [
@@ -1137,7 +1142,7 @@ def _validate_protected_stack_rules(target_rel_paths: set[str], check_only: bool
     return drift_detected
 
 
-def sync_all(check_only=False, hook_hosts=None):
+def sync_all(check_only: bool=False, hook_hosts: Any=None) -> Any:
     """Synchronizes AGENTS.md rules across all IDE and assistant bridge files.
 
     Args:
@@ -1209,7 +1214,7 @@ def sync_all(check_only=False, hook_hosts=None):
     return 0
 
 
-def main():
+def main() -> Any:
     """CLI entrypoint for synchronizing AI agent rules."""
     parser = argparse.ArgumentParser(description="Synchronize AGENTS.md to all AI IDE bridges")
     parser.add_argument("--check", action="store_true", help="Check for drift without modifying files")

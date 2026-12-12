@@ -15,6 +15,7 @@ Usage:
   python3 tools/test_impact.py "D:/target-project" --git-diff
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -35,12 +36,16 @@ import glob
 import re
 import argparse
 import subprocess
-from typing import List, Optional
+from typing import Any, List, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -49,7 +54,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 HUB_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 
 
-def resolve_target_repo(cli_target=None, cli_repo=None):
+def resolve_target_repo(cli_target: Any=None, cli_repo: Any=None) -> Any:
     """
     Resolves the target repository path for test impact analysis:
     1. Explicit CLI flag: --repo / --path or positional target.
@@ -75,7 +80,7 @@ def resolve_target_repo(cli_target=None, cli_repo=None):
     return HUB_ROOT
 
 
-def build_fallback_graph(repo_root):
+def build_fallback_graph(repo_root: Any) -> Any:
     """
     Builds a lightweight in-memory AST/token dependency graph when graphify-out/graph.json is absent.
     Scans Keywords/ (or src/) for classes and Scripts/ (or tests/) for references.
@@ -140,7 +145,7 @@ def build_fallback_graph(repo_root):
     return {"nodes": nodes, "edges": edges}
 
 
-def merge_graphs(primary, fallback):
+def merge_graphs(primary: Any, fallback: Any) -> Any:
     """Unions two graph dicts (nodes by id, edges by (source, target)).
 
     The Graphify graph can silently miss edges (its Groovy extractor fails on
@@ -162,7 +167,7 @@ def merge_graphs(primary, fallback):
     return merged
 
 
-def load_graph(repo_root=None):
+def load_graph(repo_root: Any=None) -> Any:
     root = repo_root or HUB_ROOT
     graph_data = None
     graph_path = os.path.join(root, "graphify-out", "graph.json")
@@ -184,7 +189,7 @@ def load_graph(repo_root=None):
     return merge_graphs(graph_data, fallback)
 
 
-def get_git_modified_files(repo_root=None):
+def get_git_modified_files(repo_root: Any=None) -> Any:
     root = repo_root or HUB_ROOT
     try:
         res = subprocess.run(
@@ -202,7 +207,7 @@ def get_git_modified_files(repo_root=None):
         return []
 
 
-def get_total_test_cases(workspace_dir=None, graph_data=None, override_total=None):
+def get_total_test_cases(workspace_dir: Any=None, graph_data: Any=None, override_total: Any=None) -> Any:
     """Dynamically counts test cases in repository or knowledge graph."""
     if override_total is not None and override_total > 0:
         return override_total
@@ -247,7 +252,7 @@ def get_total_test_cases(workspace_dir=None, graph_data=None, override_total=Non
     return 0
 
 
-def analyze_impact(graph_data, target_files):
+def analyze_impact(graph_data: Any, target_files: Any) -> Any:
     nodes = {n["id"]: n for n in graph_data.get("nodes", [])}
     edges = graph_data.get("edges", [])
 
@@ -357,7 +362,7 @@ def get_impacted_test_files(target_files: List[str], repo_root: Optional[str] = 
 
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Universal Test Impact Analyzer")
     parser.add_argument("target", nargs="?", default=None, help="Target repository path to analyze")
     parser.add_argument("--repo", "--path", dest="repo_path", default=None, help="Target repository path")

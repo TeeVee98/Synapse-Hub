@@ -16,6 +16,7 @@ Reference:
   - Synapse-Hub Subsystem 6: Section 6.7 of agent_skill_training_analysis.md.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,9 +37,13 @@ import argparse
 from typing import List, Dict, Any
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -192,7 +197,7 @@ class PocockGriller:
         return questions
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Pocock Grilling Primitive Engine")
     parser.add_argument("story", nargs="?", default="", help="User story or requirement text")
     parser.add_argument("--story-file", default="", help="Path to a Markdown or text file containing the user story")

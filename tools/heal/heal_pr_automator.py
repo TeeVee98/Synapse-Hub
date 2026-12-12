@@ -12,6 +12,7 @@ Pull Request description with visual diff metrics, before/after evidence, and
 Playwright trace artifacts to allow Tech Leads to review and merge in < 5 seconds.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -38,9 +39,13 @@ if SCRIPT_DIR not in sys.path:
 import ci_healing_hook
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -171,7 +176,7 @@ def generate_pr_draft(
     }
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Self-Healing Confidence Scorer & PR Automator")
     parser.add_argument("--page", required=True, help="Target Page Class file path")
     parser.add_argument("--old", required=True, help="Original/stale locator string")

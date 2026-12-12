@@ -95,3 +95,59 @@ def test_iso_15489_retention_policy():
         action_timestamp_iso="2026-11-17T00:00:00Z",
     )
     assert res_expired["is_compliant"] is True
+
+
+def test_regulatory_compliance_edge_cases_and_cli(tmp_path, monkeypatch, capsys):
+    """Covers invalid PAN/ISO dates, incomplete consent logs, and main() CLI modes (--scan-text, --scan-file, --audit-gdpr, --gate)."""
+    import json
+    import sys
+    import tools.security.regulatory_compliance as mod
+
+    # Boundary: short PAN masking & invalid ISO date & missing consent fields
+    assert mask_pan("12345") == "****"
+    assert luhn_checksum_valid("4111-1111-1111-1111") is True
+    bad_date = verify_record_retention_policy("not-a-date", 5, "DELETE")
+    assert bad_date["is_compliant"] is False and "Invalid ISO date" in bad_date["error"]
+
+    bad_consent = verify_consent_audit_log({"user_id": "U1", "opt_in_state": False, "ip_address": "10.0.0.5"})
+    assert bad_consent["is_compliant"] is False
+    assert "timestamp" in bad_consent["missing_fields"]
+    assert bad_consent["ip_anonymized"] is False
+
+    # CLI: no args -> exit 2
+    monkeypatch.setattr(sys, "argv", ["regulatory_compliance.py"])
+    assert mod.main() == 2
+    capsys.readouterr()
+
+    # CLI: --scan-text with PCI leak + --gate -> exit 1; --json output
+    monkeypatch.setattr(sys, "argv", ["regulatory_compliance.py", "--scan-text", "card 4111-1111-1111-1111 cvv: 123", "--gate"])
+    assert mod.main() == 1
+    assert "Masked suggestion" in capsys.readouterr().out
+
+    monkeypatch.setattr(sys, "argv", ["regulatory_compliance.py", "--scan-text", "clean text", "--json"])
+    assert mod.main() == 0
+    assert json.loads(capsys.readouterr().out)["total_violations"] == 0
+
+    # CLI: --scan-file missing (2) & present with violation (1 with --gate)
+    monkeypatch.setattr(sys, "argv", ["regulatory_compliance.py", "--scan-file", str(tmp_path / "nope.txt")])
+    assert mod.main() == 2
+    leak_file = tmp_path / "log.txt"
+    leak_file.write_text("PAN=4111111111111111", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["regulatory_compliance.py", "--scan-file", str(leak_file), "--gate", "--json"])
+    assert mod.main() == 1
+
+    # CLI: --audit-gdpr missing (2), non-compliant (1 with --gate), compliant (0)
+    monkeypatch.setattr(sys, "argv", ["regulatory_compliance.py", "--audit-gdpr", str(tmp_path / "nope.json")])
+    assert mod.main() == 2
+
+    gdpr_bad = tmp_path / "gdpr_bad.json"
+    gdpr_bad.write_text(json.dumps({"users": [{"id": "U9", "email": "u9@example.com"}]}), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["regulatory_compliance.py", "--audit-gdpr", str(gdpr_bad), "--user-id", "U9", "--gate"])
+    assert mod.main() == 1
+    assert "NON-COMPLIANT" in capsys.readouterr().out
+
+    gdpr_ok = tmp_path / "gdpr_ok.json"
+    gdpr_ok.write_text(json.dumps({"users": []}), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["regulatory_compliance.py", "--audit-gdpr", str(gdpr_ok), "--user-id", "U9"])
+    assert mod.main() == 0
+    assert "COMPLIANT" in capsys.readouterr().out

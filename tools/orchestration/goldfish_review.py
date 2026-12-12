@@ -22,6 +22,7 @@ Usage:
   python tools/goldfish_review.py --json <path_to_spec>
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -42,9 +43,13 @@ import json
 import argparse
 from typing import Any, Optional
 
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -99,7 +104,7 @@ BUSINESS_RULES_PATTERNS = [
 ]
 
 
-def evaluate_spec_content(content: str, filename: str = "", mode: str = "automation-ready") -> dict:
+def evaluate_spec_content(content: str, filename: str = "", mode: str = "automation-ready") -> dict[str, Any]:
     """
     Evaluates a test specification content through the Goldfish vectors.
     Supports two modes:
@@ -425,7 +430,7 @@ def read_bounded_spec_document(
     return content, None, sources
 
 
-def review_file(filepath: str, mode: str = "automation-ready") -> dict:
+def review_file(filepath: str, mode: str = "automation-ready") -> dict[str, Any]:
     content, err, _ = read_bounded_spec_document(filepath)
     if content is None:
         status = "ERROR"
@@ -444,7 +449,7 @@ def review_file(filepath: str, mode: str = "automation-ready") -> dict:
     return evaluate_spec_content(content, filename=filepath, mode=mode)
 
 
-def print_cli_report(result: dict):
+def print_cli_report(result: dict[str, Any]) -> None:
     print("=" * 70)
     print("  GOLDFISH SPECIFICATION AUDITOR — ZERO-CONTEXT VERIFICATION")
     print("  Inspired by Google Elephant-Goldfish Model (EGM)")
@@ -479,7 +484,7 @@ def print_cli_report(result: dict):
     print("=" * 70)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(
         description="Goldfish Spec Reviewer — Zero-context stress-test for specifications and user stories."
     )

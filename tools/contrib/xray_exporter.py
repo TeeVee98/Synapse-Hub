@@ -21,9 +21,13 @@ import sys
 from typing import Any
 
 # Ensure UTF-8 stdio
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -56,7 +60,7 @@ try:
         split_steps_text,
     )
 except ImportError:
-    from tms_export_core import (  # type: ignore[import-not-found]
+    from tms_export_core import (
         TestCase,
         align_steps,
         is_automated_type,

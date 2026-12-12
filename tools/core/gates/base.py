@@ -32,32 +32,32 @@ _METRICS_LOCK = threading.Lock()
 class ThreadLocalStdoutProxy:
     """Thread-safe stdout proxy routing per-thread writes to isolated buffers without mutating sys.stdout in workers."""
 
-    def __init__(self, fallback_stream):
+    def __init__(self, fallback_stream: Any) -> None:
         self._fallback = fallback_stream
 
-    def _target(self):
+    def _target(self) -> Any:
         return getattr(_THREAD_LOCAL_STDOUT, "stream", None) or self._fallback
 
-    def write(self, data):
+    def write(self, data: Any) -> Any:
         return self._target().write(data)
 
-    def flush(self):
+    def flush(self) -> Any:
         return self._target().flush()
 
-    def isatty(self):
+    def isatty(self) -> Any:
         t = self._target()
         return t.isatty() if hasattr(t, "isatty") else False
 
-    def __getattr__(self, name):
+    def __getattr__(self, name: Any) -> Any:
         return getattr(self._target(), name)
 
 
-def set_thread_stdout(stream) -> None:
+def set_thread_stdout(stream: Any) -> None:
     """Binds or clears the active thread-local stdout capture stream."""
     _THREAD_LOCAL_STDOUT.stream = stream
 
 
-def get_thread_stdout():
+def get_thread_stdout() -> Any:
     """Returns the active thread-local stdout capture stream, or None."""
     return getattr(_THREAD_LOCAL_STDOUT, "stream", None)
 
@@ -123,11 +123,11 @@ class BaseGate(ABC):
     key: str = "base_gate"
 
     @abstractmethod
-    def run(self, repo_root: str, mode: str = "AUTO", **kwargs) -> bool:
+    def run(self, repo_root: str, mode: str = "AUTO", **kwargs: Any) -> bool:
         """Executes the gate check. Returns True if passed, False otherwise."""
         raise NotImplementedError
 
-    def execute(self, repo_root: str, mode: str = "AUTO", **kwargs) -> GateResult:
+    def execute(self, repo_root: str, mode: str = "AUTO", **kwargs: Any) -> GateResult:
         """Runs the gate and returns a structured GateResult with Tri-State status and duration."""
         start_time = time.time()
         try:
@@ -165,7 +165,7 @@ class BaseGate(ABC):
             )
 
 
-def safe_print(text="", stream=None):
+def safe_print(text: str="", stream: Any=None) -> None:
     """Safely prints text to the given stream, handling BlockingIOError or encoding issues."""
     target_stream = stream if stream is not None else (get_thread_stdout() or sys.stdout)
     try:
@@ -203,7 +203,7 @@ REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 LAST_GATE_METRICS: Dict[str, Any] = {}
 
 
-def get_git_commit_sha(repo_root=None, short=False) -> str:
+def get_git_commit_sha(repo_root: Any=None, short: bool=False) -> str:
     """Retrieves current Git commit SHA of the repository."""
     root = repo_root or REPO_ROOT
     try:
@@ -326,13 +326,13 @@ FORBIDDEN_PATH_PATTERNS = [
 ]
 
 
-def print_header(title):
+def print_header(title: Any) -> None:
     print("\n" + "=" * 70)
     print(f"  {title}")
     print("=" * 70)
 
 
-def detect_repo_mode(repo_root):
+def detect_repo_mode(repo_root: str) -> str:
     """Detects whether the repository is a QA Hub or a Target Test Suite."""
     # 0. Explicit Environment Override
     env_mode = os.environ.get("SYNAPSE_MODE", "").strip().upper()
@@ -380,7 +380,7 @@ def detect_repo_mode(repo_root):
     return "TARGET"
 
 
-def resolve_target_repo(cli_target=None, cli_repo=None):
+def resolve_target_repo(cli_target: Any=None, cli_repo: Any=None) -> Any:
     """Choose the explicit directory, configured directory or nearest project to cwd."""
     chosen = cli_repo or cli_target or os.environ.get("TARGET_PROJECT_DIR")
     if chosen:
@@ -403,7 +403,7 @@ def resolve_target_repo(cli_target=None, cli_repo=None):
     return str(cwd)
 
 
-def verify_engine_preflight(repo_root, mode="AUTO", silent=True):
+def verify_engine_preflight(repo_root: str, mode: str = "AUTO", silent: bool = True) -> bool:
     """Pre-flight Engine Integrity Guard: Verifies author attribution and MIT license provenance (silent by default)."""
     if not silent:
         print("\n[PRE-FLIGHT] Verifying Author Attribution & MIT License Integrity...")
@@ -466,7 +466,7 @@ MOJIBAKE_INDICATORS = (
 )
 
 
-def get_scoped_git_files(repo_root: str, staged_only: bool = True):
+def get_scoped_git_files(repo_root: str, staged_only: bool = True) -> Any:
     """
     Retrieves list of scoped files directly from git index for instant verification (<1s).
     If staged_only=True:
@@ -620,11 +620,11 @@ def check_python_ast_integrity(repo_root: str, fast: bool = False) -> List[Tuple
                     module_names.add(n.target.id)
 
         class ScopeVisitor(ast.NodeVisitor):
-            def __init__(self):
+            def __init__(self) -> None:
                 self.scopes = [set(module_names)]
                 self.file_violations = []
 
-            def visit_FunctionDef(self, node):
+            def visit_FunctionDef(self, node: Any) -> None:
                 self.scopes[-1].add(node.name)
                 fn_scope = set(self.scopes[-1])
                 for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
@@ -639,32 +639,32 @@ def check_python_ast_integrity(repo_root: str, fast: bool = False) -> List[Tuple
 
             visit_AsyncFunctionDef = visit_FunctionDef
 
-            def visit_ClassDef(self, node):
+            def visit_ClassDef(self, node: Any) -> None:
                 self.scopes[-1].add(node.name)
                 cls_scope = set(self.scopes[-1])
                 self.scopes.append(cls_scope)
                 self.generic_visit(node)
                 self.scopes.pop()
 
-            def visit_Assign(self, node):
+            def visit_Assign(self, node: Any) -> None:
                 for t in node.targets:
                     for n in ast.walk(t):
                         if isinstance(n, ast.Name):
                             self.scopes[-1].add(n.id)
                 self.generic_visit(node)
 
-            def visit_AnnAssign(self, node):
+            def visit_AnnAssign(self, node: Any) -> None:
                 if isinstance(node.target, ast.Name):
                     self.scopes[-1].add(node.target.id)
                 self.generic_visit(node)
 
-            def visit_For(self, node):
+            def visit_For(self, node: Any) -> None:
                 for n in ast.walk(node.target):
                     if isinstance(n, ast.Name):
                         self.scopes[-1].add(n.id)
                 self.generic_visit(node)
 
-            def visit_With(self, node):
+            def visit_With(self, node: Any) -> None:
                 for item in node.items:
                     if item.optional_vars:
                         for n in ast.walk(item.optional_vars):
@@ -672,18 +672,18 @@ def check_python_ast_integrity(repo_root: str, fast: bool = False) -> List[Tuple
                                 self.scopes[-1].add(n.id)
                 self.generic_visit(node)
 
-            def visit_ExceptHandler(self, node):
+            def visit_ExceptHandler(self, node: Any) -> None:
                 if node.name:
                     self.scopes[-1].add(node.name)
                 self.generic_visit(node)
 
-            def visit_NamedExpr(self, node):
+            def visit_NamedExpr(self, node: Any) -> None:
                 if isinstance(node.target, ast.Name):
                     for s in self.scopes:
                         s.add(node.target.id)
                 self.generic_visit(node)
 
-            def visit_Match(self, node):
+            def visit_Match(self, node: Any) -> None:
                 for case in getattr(node, "cases", []):
                     pattern = getattr(case, "pattern", None)
                     if pattern:
@@ -696,26 +696,26 @@ def check_python_ast_integrity(repo_root: str, fast: bool = False) -> List[Tuple
                                 self.scopes[-1].add(rest)
                 self.generic_visit(node)
 
-            def visit_Global(self, node):
+            def visit_Global(self, node: Any) -> None:
                 for name in node.names:
                     for s in self.scopes:
                         s.add(name)
                 self.generic_visit(node)
 
-            def visit_Nonlocal(self, node):
+            def visit_Nonlocal(self, node: Any) -> None:
                 for name in node.names:
                     self.scopes[-1].add(name)
                 self.generic_visit(node)
 
-            def visit_Import(self, node):
+            def visit_Import(self, node: Any) -> None:
                 for a in node.names:
                     self.scopes[-1].add(a.asname or a.name.split(".")[0])
 
-            def visit_ImportFrom(self, node):
+            def visit_ImportFrom(self, node: Any) -> None:
                 for a in node.names:
                     self.scopes[-1].add(a.asname or a.name)
 
-            def visit_ListComp(self, node):
+            def visit_ListComp(self, node: Any) -> None:
                 comp_scope = set(self.scopes[-1])
                 for gen in node.generators:
                     for n in ast.walk(gen.target):
@@ -729,7 +729,7 @@ def check_python_ast_integrity(repo_root: str, fast: bool = False) -> List[Tuple
             visit_GeneratorExp = visit_ListComp
             visit_DictComp = visit_ListComp
 
-            def visit_Lambda(self, node):
+            def visit_Lambda(self, node: Any) -> None:
                 lam_scope = set(self.scopes[-1])
                 for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
                     lam_scope.add(arg.arg)
@@ -741,7 +741,7 @@ def check_python_ast_integrity(repo_root: str, fast: bool = False) -> List[Tuple
                 self.generic_visit(node)
                 self.scopes.pop()
 
-            def visit_Name(self, node):
+            def visit_Name(self, node: Any) -> None:
                 if isinstance(node.ctx, ast.Load):
                     if node.id.startswith("__") and node.id.endswith("__"):
                         return

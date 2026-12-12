@@ -15,7 +15,7 @@ from pathlib import Path
 import os
 import re
 import argparse
-from typing import Dict, Tuple, Any
+from typing import Any, Dict, Optional, Tuple
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
@@ -91,7 +91,7 @@ def to_camel_case(text: str) -> str:
     return pascal[0].lower() + pascal[1:]
 
 
-def transpile_to_playwright_ts(tc_data: Dict[str, Any], *, use_base=False) -> Tuple[str, str, str, str]:
+def transpile_to_playwright_ts(tc_data: Dict[str, Any], *, use_base: bool = False) -> Tuple[str, str, str, str]:
     """Render actions and observable outcomes into a page and its sibling spec."""
     title = tc_data.get("title") or "AppWorkflow"
     name = to_pascal_case(title)
@@ -104,7 +104,7 @@ def transpile_to_playwright_ts(tc_data: Dict[str, Any], *, use_base=False) -> Tu
     used = {"navigate"}
     quote = json.dumps
 
-    def add(method, body, arg=None):
+    def add(method: str, body: str, arg: Optional[str] = None) -> None:
         unique = method
         for suffix in range(2, len(used) + 3):
             if unique not in used:
@@ -196,7 +196,7 @@ def transpile_file(input_file: str, out_dir: str = ".") -> Dict[str, str]:
     return {"page_path": str(artifacts[0][0]), "spec_path": str(artifacts[1][0]), "title": data["title"]}
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Generate a Playwright page and workflow spec")
     parser.add_argument("input_file")
     parser.add_argument("--out", "-o", default=".")

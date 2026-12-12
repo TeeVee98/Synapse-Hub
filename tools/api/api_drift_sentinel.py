@@ -10,6 +10,7 @@ breaking changes (deleted endpoints, removed fields, newly required parameters, 
 before UI test suites run and fail due to backend contract drift.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,9 +31,13 @@ import argparse
 from typing import Dict, List, Any
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -43,7 +48,8 @@ def load_spec(file_path: str) -> Dict[str, Any]:
     if not os.path.exists(file_path):
         raise FileNotFoundError(f"Spec file not found: {file_path}")
     with open(file_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+        loaded: Dict[str, Any] = json.load(f)
+        return loaded
 
 
 def compare_specs(old_spec: Dict[str, Any], new_spec: Dict[str, Any]) -> Dict[str, Any]:
@@ -189,7 +195,7 @@ def generate_markdown_report(analysis: Dict[str, Any], old_path: str, new_path: 
     return "\n".join(lines)
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="API Contract Drift & Schema Diff Sentinel")
     parser.add_argument("--old", "--baseline", dest="old_spec", required=True, help="Path to baseline OpenAPI/Swagger JSON")
     parser.add_argument("--new", "--current", dest="new_spec", required=True, help="Path to current OpenAPI/Swagger JSON")

@@ -21,6 +21,7 @@ Usage:
   python tools/agentless_patcher.py generate-candidates --file src/pages/LoginPage.ts --line 35
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -44,9 +45,13 @@ import argparse
 from typing import Dict, Any, List, Optional, Tuple
 
 # Enforce UTF-8 stdout encoding
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -368,7 +373,7 @@ class AgentlessPatcher:
         }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Agentless 3-Stage Deterministic Patcher")
     subparsers = parser.add_subparsers(dest="subcommand", help="Subcommand to execute")
 

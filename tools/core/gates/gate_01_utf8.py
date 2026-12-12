@@ -9,7 +9,7 @@ Verifies 100% UTF-8 encoding with zero Byte Order Mark (BOM) bytes and zero corr
 """
 
 import os
-from typing import List
+from typing import Any, List
 
 from tools.core.gates.base import (
     BaseGate,
@@ -125,6 +125,6 @@ class Gate01UTF8(BaseGate):
     name = "Gate 1: UTF-8 No BOM"
     key = "gate_1_bom_check"
 
-    def run(self, repo_root: str, mode: str = "AUTO", **kwargs) -> bool:
+    def run(self, repo_root: str, mode: str = "AUTO", **kwargs: Any) -> bool:
         fast = kwargs.get("fast", False)
         return gate_1_bom_check(repo_root, mode=mode, fast=fast)

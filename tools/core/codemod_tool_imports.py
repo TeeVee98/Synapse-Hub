@@ -7,6 +7,7 @@ AST / Regex Codemod tool to update all legacy `tools.<tool>` imports and hardcod
 `tools/<tool>.py` paths to their canonical domain locations `tools.<domain>.<tool>`
 across test suites and tools.
 """
+from typing import Any
 import os
 import sys
 
@@ -48,7 +49,7 @@ def refactor_file(file_path: str, dry_run: bool = False) -> int:
     changes = 0
 
     # 1. Refactor `from tools.<tool> import ...`
-    def repl_from(m):
+    def repl_from(m: Any) -> Any:
         nonlocal changes
         tool_name = m.group(1)
         rest = m.group(2)
@@ -61,7 +62,7 @@ def refactor_file(file_path: str, dry_run: bool = False) -> int:
     content = re.sub(r"from\s+tools\.(\w+)\s+import\s+([^\n]+)", repl_from, content)
 
     # 2. Refactor `import tools.<tool> as ...` or `import tools.<tool>`
-    def repl_import(m):
+    def repl_import(m: Any) -> Any:
         nonlocal changes
         tool_name = m.group(1)
         as_clause = m.group(2) or ""
@@ -91,7 +92,7 @@ def refactor_test_paths(file_path: str, dry_run: bool = False) -> int:
     changes = 0
 
     # Pattern: "tools/name.py" or 'tools/name.py' (or backslash)
-    def repl_path(m):
+    def repl_path(m: Any) -> Any:
         nonlocal changes
         quote = m.group(1)
         sep = m.group(2)
@@ -105,7 +106,7 @@ def refactor_test_paths(file_path: str, dry_run: bool = False) -> int:
     content = re.sub(r"([\"'])tools([\\/])(\w+)\.py([\"'])", repl_path, content)
 
     # Handle os.path.join(..., "tools", "name.py")
-    def repl_join(m):
+    def repl_join(m: Any) -> Any:
         nonlocal changes
         prefix = m.group(1)
         quote = m.group(2)
@@ -125,7 +126,7 @@ def refactor_test_paths(file_path: str, dry_run: bool = False) -> int:
     return changes
 
 
-def main():
+def main() -> None:
     import argparse
     parser = argparse.ArgumentParser(description="Codemod tool imports and paths to domains.")
     parser.add_argument("--dry-run", action="store_true", help="Print changes without writing.")

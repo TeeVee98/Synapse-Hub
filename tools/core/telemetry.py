@@ -288,7 +288,7 @@ def log_event(
     module: Optional[str] = None,
     duration_ms: Optional[float] = None,
     logger_name: str = "synapse",
-    **extra_payload
+    **extra_payload: Any
 ) -> Dict[str, Any]:
     """
     Emits a structured JSON log event directly.
@@ -339,7 +339,7 @@ def trace_span(
     event: str,
     module: Optional[str] = None,
     logger_name: str = "synapse",
-    **attributes
+    **attributes: Any
 ) -> Generator[TraceContext, None, None]:
     """
     Context manager that starts a child span, measures latency,

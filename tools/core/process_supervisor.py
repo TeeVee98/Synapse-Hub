@@ -70,7 +70,7 @@ def kill_process_tree(pid: int, timeout: float = 2.0) -> bool:
 
     # 1. Try psutil if installed
     try:
-        import psutil  # type: ignore
+        import psutil
         try:
             parent = psutil.Process(pid)
             children = parent.children(recursive=True)
@@ -227,7 +227,7 @@ def reap_orphan_processes(
     reaped = 0
 
     try:
-        import psutil  # type: ignore
+        import psutil
         current_pid = os.getpid()
         for proc in psutil.process_iter(attrs=["pid", "name", "ppid"]):
             try:
@@ -389,7 +389,7 @@ class ProcessSupervisor:
             duration_sec=elapsed
         )
 
-    def cleanup_all(self):
+    def cleanup_all(self) -> None:
         """Emergency cleanup of any active process groups tracked by this supervisor."""
         for pid in list(self._active_pids):
             kill_process_tree(pid)
@@ -398,7 +398,7 @@ class ProcessSupervisor:
     def __enter__(self) -> ProcessSupervisor:
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.cleanup_all()
 
 

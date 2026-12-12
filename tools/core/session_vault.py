@@ -25,6 +25,7 @@ Features:
 from __future__ import annotations
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -48,9 +49,13 @@ from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -232,7 +237,7 @@ class SessionVault:
         return pruned
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Enterprise Session State Vault CLI")
     subparsers = parser.add_subparsers(dest="command", help="Session vault subcommands")
 

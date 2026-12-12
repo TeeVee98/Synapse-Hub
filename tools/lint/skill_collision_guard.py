@@ -18,6 +18,7 @@ Usage:
   python tools/skill_collision_guard.py [--dir .agents/skills] [--threshold 0.75] [--json]
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,9 +42,13 @@ import argparse
 from collections import Counter
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -349,7 +354,7 @@ def run_guard(
     return 0
 
 
-def main():
+def main() -> Any:
     parser = argparse.ArgumentParser(description="Tier-2 Skill Routing & Collision Guard")
     parser.add_argument("--dir", default=".agents/skills", help="Directory containing skill packages")
     parser.add_argument("--threshold", type=float, default=0.75, help="Critical similarity threshold (default: 0.75)")

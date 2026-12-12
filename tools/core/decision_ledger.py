@@ -27,7 +27,7 @@ try:
     from tools.core.file_lock import FileLock
 except ImportError:
     # Graceful fallback if invoked outside package context
-    class FileLock:  # type: ignore[no-redef]
+    class FileLock:
         def __init__(self, target_path: str, timeout: float = 10.0, **_kwargs: Any):
             self.target_path = target_path
             self.timeout = timeout

@@ -22,13 +22,18 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import io
 import sys
 from typing import Any, Dict
 
 # Enforce UTF-8 stdout
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass

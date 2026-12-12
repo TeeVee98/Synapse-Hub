@@ -26,6 +26,7 @@ Usage:
 """
 
 import os
+import io
 import sys
 import json
 import sqlite3
@@ -33,9 +34,13 @@ import hashlib
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -52,7 +57,7 @@ class FederatedKnowledgeLake:
         self._conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=10.0)
         self._init_db()
 
-    def _init_db(self):
+    def _init_db(self) -> None:
         with self._conn:
             if not self._is_memory:
                 try:
@@ -182,15 +187,15 @@ class FederatedKnowledgeLake:
             "competing_actions": len(scores)
         }
 
-    def close(self):
+    def close(self) -> None:
         """Closes the database connection."""
         try:
             self._conn.close()
         except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
             pass
 
-    def __enter__(self):
+    def __enter__(self) -> Any:
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.close()

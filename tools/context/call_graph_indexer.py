@@ -75,7 +75,8 @@ class CallGraphIndex:
                     break
         if not f_info:
             return []
-        return f_info.get("refs", [])
+        refs: List[str] = f_info.get("refs", [])
+        return refs
 
     def _normalize_target(self, target: str) -> str:
         if os.path.isabs(target):

@@ -4,6 +4,7 @@
 """FIFO permits held by consumers for the lifetime of an open stream."""
 
 from __future__ import annotations
+from typing import Any
 
 from collections import deque
 from dataclasses import dataclass
@@ -29,7 +30,7 @@ class _Permit:
     def __enter__(self) -> _Permit:
         return self
 
-    def __exit__(self, exc_type, exc, traceback) -> None:
+    def __exit__(self, exc_type: Any, exc: Any, traceback: Any) -> None:
         self.release()
 
 

@@ -27,15 +27,20 @@ Usage:
   >>> test_code = harvester.synthesize_clean_pom_suite(top_journeys[0], suite_name="LoginJourneySuite")
 """
 
+import io
 import sys
 import re
 from typing import Dict, Any, List, Optional
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -58,7 +63,7 @@ class ClusteredJourney:
 class JourneyHarvester:
     """Ingests telemetry traces and synthesizes Clean POM test suites."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.raw_sessions: Dict[str, List[JourneyStep]] = defaultdict(list)
 
     @staticmethod

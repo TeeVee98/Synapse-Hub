@@ -29,7 +29,7 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 
 
 import re
-from typing import Dict
+from typing import Any, Dict, List, Tuple
 
 try:
     from tools.transpiler.universal_ir import (
@@ -97,7 +97,7 @@ class OmniEmitter:
         return output_files
 
     @classmethod
-    def _build_pom_context(cls, project: ProjectIR):
+    def _build_pom_context(cls, project: ProjectIR) -> Tuple[List[Any], Dict[str, Any]]:
         """Returns (all_pages, step_locator_map) with Clean POM encapsulation for raw test selectors."""
         pages = list(project.pages)
         existing_locs = {}

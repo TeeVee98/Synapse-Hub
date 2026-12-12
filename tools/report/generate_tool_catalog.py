@@ -19,6 +19,7 @@ Generates:
   - docs/TOOL_CATALOG.md    (Human-readable comprehensive runbook)
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -180,9 +181,13 @@ def infer_tool_risk_and_cli_metadata(filepath: str, fname: str) -> Dict[str, obj
     }
 
 # Enforce UTF-8 console output
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -825,7 +830,7 @@ def shard_catalogs(catalog: Dict[str, Any], catalogs_dir: str) -> int:
     """Shards full schemas into per-category Tier-2 catalogs."""
     import re
     os.makedirs(catalogs_dir, exist_ok=True)
-    by_category: Dict[str, list] = {}
+    by_category: Dict[str, List[Dict[str, Any]]] = {}
     for t in catalog["tools"]:
         cat = t.get("category", "Auxiliary Utilities")
         by_category.setdefault(cat, []).append(t)

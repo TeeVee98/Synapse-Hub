@@ -27,13 +27,13 @@ import sys
 import shutil
 import argparse
 import subprocess
-from typing import List
+from typing import List, Optional
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 
 
-def find_katalon_binary():
+def find_katalon_binary() -> Optional[str]:
     """Locates the katalonc binary across Windows, macOS, and Linux."""
     from_path = shutil.which("katalonc") or shutil.which("katalon")
     if from_path:
@@ -89,7 +89,11 @@ def _run_cmd_supervised(cmd: List[str], timeout: float, error_label: str) -> int
             return 124
 
 
-def run_prober(mode="playwright", suite_path="Test Suites/PROBE_E2E_Flow", timeout=DEFAULT_TIMEOUT):
+def run_prober(
+    mode: str = "playwright",
+    suite_path: str = "Test Suites/PROBE_E2E_Flow",
+    timeout: int = DEFAULT_TIMEOUT,
+) -> int:
     """Dispatches flow prober according to selected mode with explicit timeout guards and process supervision."""
     print("==========================================================")
     print("   ENTERPRISE AUTOMATION - E2E FLOW PROBER & XPATH CRAWLER")
@@ -131,7 +135,7 @@ def run_prober(mode="playwright", suite_path="Test Suites/PROBE_E2E_Flow", timeo
         return 2
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="E2E Flow Prober and DOM Crawler Dispatcher")
     parser.add_argument("--mode", choices=["playwright", "katalon"], default="playwright",
                         help="Execution engine for prober (default: playwright)")

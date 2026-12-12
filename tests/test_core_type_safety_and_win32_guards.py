@@ -46,17 +46,12 @@ def test_positive_pyproject_ratchet_and_gate11_simulation_classification() -> No
     assert cov_match is not None, "Missing [tool.coverage.report] fail_under in pyproject.toml"
     assert int(cov_match.group(1)) >= 70
 
-    for pkg in (
-        "tools.core.*",
-        "tools.lint.*",
-        "tools.context.*",
-        "tools.mcp.*",
-        "tools.alm.*",
-        "tools.transpiler.*",
-        "tools.runtime.codeact_engine",
-        "tools.perf.benchmark_perf_runner",
-    ):
-        assert pkg in pyproject_text, f"Missing strict mypy override for {pkg} in pyproject.toml"
+    mypy_match = re.search(
+        r"\[tool\.mypy\][^\[]*?strict\s*=\s*true",
+        pyproject_text,
+        re.DOTALL,
+    )
+    assert mypy_match is not None, "Missing global [tool.mypy] strict = true in pyproject.toml (ADR-0054)"
 
     assert gate_11_token_reduction(str(REPO_ROOT), mode="HUB", fast=True) is True
     metrics = LAST_GATE_METRICS.get("gate_11", {})

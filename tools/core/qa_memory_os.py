@@ -29,6 +29,7 @@ import difflib
 import html
 import logging
 import os
+import io
 import sys
 import re
 import json
@@ -52,9 +53,13 @@ _COMPACTION_WEIGHTS: Dict[str, int] = {
     "index": 200,
 }
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -133,7 +138,7 @@ class QAMemoryOS:
         self._conn = sqlite3.connect(self.db_path, check_same_thread=False, timeout=10.0)
         self._init_db()
 
-    def _init_db(self):
+    def _init_db(self) -> None:
         with self._conn:
             if not self._is_memory:
                 try:
@@ -669,17 +674,17 @@ class QAMemoryOS:
             except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
                 pass
 
-    def close(self):
+    def close(self) -> None:
         """Safely closes connection."""
         try:
             self._conn.close()
         except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
             pass
 
-    def __enter__(self):
+    def __enter__(self) -> Any:
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.close()
 
 
@@ -836,7 +841,7 @@ def _run_compact_state_cli(args: argparse.Namespace) -> None:
         mem.close()
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Synapse Hub QA Memory OS CLI")
     subparsers = parser.add_subparsers(dest="command")
 
@@ -882,11 +887,12 @@ def main():
 class ManagedConnection(sqlite3.Connection):
     """SQLite connection that automatically commits/rollbacks and closes on context exit."""
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> Any:
         try:
             super().__exit__(exc_type, exc_val, exc_tb)
         finally:
             self.close()
+        return False
 
 
 class TestMemoryOS:

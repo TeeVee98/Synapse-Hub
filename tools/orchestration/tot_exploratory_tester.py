@@ -19,6 +19,7 @@ Usage:
   python tools/tot_exploratory_tester.py rca-hypotheses --error-log reports/failed.log
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -38,9 +39,13 @@ from dataclasses import dataclass, field
 from typing import Dict, Any, List, Optional, Tuple, cast
 
 # Enforce UTF-8 stdout encoding
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -486,7 +491,7 @@ class TotExploratoryTester:
         }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Tree-of-Thoughts Exploratory Testing Engine")
     subparsers = parser.add_subparsers(dest="subcommand", help="Subcommand to execute")
 

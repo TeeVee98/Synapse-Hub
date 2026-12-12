@@ -19,6 +19,7 @@ Usage:
 """
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -37,9 +38,13 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
 
 # Enforce UTF-8 stdio
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass
@@ -911,7 +916,8 @@ class ConstrainedDecoder:
             parsed_data, schema_repairs = self.validate_schema(parsed_data, schema)
             self.last_repaired_errors.extend(schema_repairs)
 
-        return parsed_data
+        result_dict: Dict[str, Any] = parsed_data
+        return result_dict
 
     def project_patch(self, thought_text: str, target_file: Optional[str] = None) -> str:
         """

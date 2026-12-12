@@ -19,6 +19,7 @@ Core Capabilities:
 from __future__ import annotations
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -44,9 +45,13 @@ from typing import Any, Dict, List, Optional, Set
 
 logger = logging.getLogger("vcr_cassette_guard")
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -251,7 +256,8 @@ class VCRCassetteGuard:
                 req.get("method", "").upper() == target_method
                 and req.get("url", "") == target_url
             ):
-                return entry.get("response", {})
+                resp_obj: Dict[str, Any] = entry.get("response", {})
+                return resp_obj
 
         raise CassetteMismatchError(
             f"No matching interaction found in {os.path.basename(path)} for "

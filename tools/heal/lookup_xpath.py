@@ -16,6 +16,7 @@ Multi-tier Resolution:
   4. Internal Hub archive fallback: archive/legacy_references/Enterprise_scraped_xpaths.json
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,17 +34,22 @@ import sys
 import json
 import os
 import argparse
+from typing import Any, Dict, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
 
 
-def resolve_json_path(cli_file=None):
+def resolve_json_path(cli_file: Optional[str] = None) -> Optional[str]:
     """Resolves Selector/XPath JSON file path via precedence order."""
     # 1. CLI flag
     if cli_file:
@@ -95,7 +101,7 @@ def resolve_json_path(cli_file=None):
     return None
 
 
-def normalize_selector_data(raw_data):
+def normalize_selector_data(raw_data: Any) -> Dict[str, Any]:
     """Normalizes Selector data across PageClass dictionary or flat list schemas."""
     if isinstance(raw_data, dict):
         return raw_data
@@ -120,7 +126,7 @@ def _safe_source_label(json_path: str) -> str:
         return json_path
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Fast Selector / XPath lookup from project JSON specifications")
     parser.add_argument("query", help="PageClass name or selector identifier keyword (e.g., TargetPlanPage, TXT_CODE)")
     parser.add_argument("-f", "--file", dest="file", help="Path to JSON file containing selector/xpaths")

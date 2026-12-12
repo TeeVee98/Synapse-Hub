@@ -36,14 +36,15 @@ jobs:
           cache: "pip"
           cache-dependency-path: "requirements.lock"
 
-      - name: Install dependencies (Hermetic Lockfile)
+      - name: Install dependencies (Hermetic Lockfile with SHA-256 Verification)
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.lock
+          pip install --require-hashes -r requirements.lock
 
-      - name: Verify Root NPM Zero-Dependency Policy
+      - name: Verify Root NPM Zero-Dependency Policy & Native Node Unit Tests
         run: |
           python3 -c "import json, pathlib; pkg=json.loads(pathlib.Path('package.json').read_text(encoding='utf-8')); assert not pkg.get('dependencies') and not pkg.get('devDependencies'), 'Root package.json must remain zero-dependency or add package-lock.json'"
+          node --test tests/test_native_linter_units.mjs
 
       - name: Verify Tag matches Universal Version Synchronization
         if: startsWith(github.ref, 'refs/tags/v')

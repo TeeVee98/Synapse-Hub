@@ -26,6 +26,7 @@ import sys
 import os
 import json
 import argparse
+from typing import Any, Dict, List
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
@@ -37,7 +38,7 @@ except ImportError:
     get_field_fuzz_scenarios = None
 
 
-def generate_field_boundaries(field_name, field_schema):
+def generate_field_boundaries(field_name: str, field_schema: Dict[str, Any]) -> List[Dict[str, Any]]:
     f_type = field_schema.get("type", "string")
     boundaries = []
 
@@ -81,7 +82,7 @@ def generate_field_boundaries(field_name, field_schema):
     return boundaries
 
 
-def parse_spec(spec_data):
+def parse_spec(spec_data: Dict[str, Any]) -> List[Dict[str, Any]]:
     matrix = []
     paths = spec_data.get("paths", {})
 
@@ -136,7 +137,7 @@ def parse_spec(spec_data):
     return matrix
 
 
-def to_markdown(matrix):
+def to_markdown(matrix: List[Dict[str, Any]]) -> str:
     lines = []
     lines.append("# Automated E2E & API Contract Testing Matrix")
     lines.append("")
@@ -149,7 +150,7 @@ def to_markdown(matrix):
     return "\n".join(lines)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Generate E2E Positive, Boundary, and Negative test matrix from OpenAPI/Swagger schema.")
     parser.add_argument("--spec", "-s", help="Path to OpenAPI / Swagger JSON schema file.")
     parser.add_argument("--format", "-f", choices=["md", "json"], default="md", help="Output format (markdown or json).")

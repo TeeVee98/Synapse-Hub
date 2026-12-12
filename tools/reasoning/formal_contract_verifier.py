@@ -379,7 +379,7 @@ class FormalContractVerifier:
         return bool(res.evaluated and res.is_safe and res.value)
 
     @classmethod
-    def _check_sample(cls, contract: FunctionContract, func: Callable, inputs: dict) -> tuple[bool, str, str]:
+    def _check_sample(cls, contract: FunctionContract, func: Callable[..., Any], inputs: Dict[str, Any]) -> tuple[bool, str, str]:
         """Return whether the body ran, the evaluation gap and the observed violation."""
         for predicate in contract.requires:
             check = cls.evaluate_ast_predicate_safe(predicate, inputs)
@@ -407,7 +407,7 @@ class FormalContractVerifier:
     def verify_function_contract(
         cls,
         contract: FunctionContract,
-        func: Optional[Callable] = None,
+        func: Optional[Callable[..., Any]] = None,
         test_inputs: Optional[List[Dict[str, Any]]] = None,
     ) -> ContractVerificationResult:
         """

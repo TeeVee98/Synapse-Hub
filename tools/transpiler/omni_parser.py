@@ -251,7 +251,7 @@ class OmniParser:
     # TypeScript / JavaScript Parser
     # -------------------------------------------------------------------------
     @classmethod
-    def _parse_ts_js(cls, content: str, project: ProjectIR, framework: str):
+    def _parse_ts_js(cls, content: str, project: ProjectIR, framework: str) -> None:
         ts_tree = cls._try_optional_tree_sitter("typescript", content)
         ast_cls_name = cls._extract_class_name_from_ts_tree(ts_tree, content.encode("utf-8"))
         class_match = re.search(r"class\s+([A-Za-z0-9_]+)(?:\s+extends\s+([A-Za-z0-9_]+))?", content)
@@ -340,7 +340,7 @@ class OmniParser:
     # Java Parser (Selenium & Playwright)
     # -------------------------------------------------------------------------
     @classmethod
-    def _parse_java(cls, content: str, project: ProjectIR, framework: str):
+    def _parse_java(cls, content: str, project: ProjectIR, framework: str) -> None:
         cls._try_optional_tree_sitter("java", content)
         class_match = re.search(r"public\s+class\s+([A-Za-z0-9_]+)(?:\s+extends\s+([A-Za-z0-9_]+))?", content)
         page_name = class_match.group(1) if class_match else f"{project.name}Page"
@@ -408,7 +408,7 @@ class OmniParser:
     # Groovy / Katalon Parser (Clean POM Flat Architecture)
     # -------------------------------------------------------------------------
     @classmethod
-    def _parse_groovy(cls, content: str, project: ProjectIR, framework: str):
+    def _parse_groovy(cls, content: str, project: ProjectIR, framework: str) -> None:
         cls._try_optional_tree_sitter("groovy", content)
         class_match = re.search(r"class\s+([A-Za-z0-9_]+)(?:\s+extends\s+([A-Za-z0-9_]+))?", content)
         page_name = class_match.group(1) if class_match else f"{project.name}Page"
@@ -457,7 +457,7 @@ class OmniParser:
     # Python Parser (Pytest / Playwright / Selenium)
     # -------------------------------------------------------------------------
     @classmethod
-    def _parse_python(cls, content: str, project: ProjectIR, framework: str):
+    def _parse_python(cls, content: str, project: ProjectIR, framework: str) -> None:
         class_match = re.search(r"class\s+([A-Za-z0-9_]+)(?:\(([^)]+)\))?:", content)
         page_name = class_match.group(1) if class_match else f"{project.name}Page"
         base_class = class_match.group(2) if (class_match and class_match.group(2)) else "BasePage"
@@ -503,7 +503,7 @@ class OmniParser:
     # C# Parser (.NET Selenium / Playwright)
     # -------------------------------------------------------------------------
     @classmethod
-    def _parse_csharp(cls, content: str, project: ProjectIR, framework: str):
+    def _parse_csharp(cls, content: str, project: ProjectIR, framework: str) -> None:
         class_match = re.search(r"class\s+([A-Za-z0-9_]+)(?:\s*:\s*([A-Za-z0-9_]+))?", content)
         page_name = class_match.group(1) if class_match else f"{project.name}Page"
         base_class = class_match.group(2) if (class_match and class_match.group(2)) else "BasePage"
@@ -515,7 +515,7 @@ class OmniParser:
     # Generic Fallback Parser
     # -------------------------------------------------------------------------
     @classmethod
-    def _parse_generic(cls, content: str, project: ProjectIR):
+    def _parse_generic(cls, content: str, project: ProjectIR) -> None:
         page = PageClassIR(name=f"{project.name}Page")
         steps = cls._extract_steps_from_body(content)
         project.test_cases.append(TestCaseIR(id="TC_001", title=project.name, steps=steps))

@@ -8,7 +8,9 @@ Catches syntax errors, broken GString escape sequences, and structural balance i
 before running tests in CI, ensuring 100% parity with Katalon compiler checks.
 Supports dynamic target repository resolution (CLI flag, CWD auto-detect, ENV var).
 """
+from typing import Any
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,9 +31,13 @@ import argparse
 from pathlib import Path
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -39,7 +45,7 @@ if hasattr(sys.stdout, 'reconfigure'):
 HUB_ROOT = Path(__file__).resolve().parent.parent.parent
 
 
-def resolve_target_repo(cli_target=None, cli_repo=None):
+def resolve_target_repo(cli_target: Any=None, cli_repo: Any=None) -> Any:
     """
     Resolves the target repository path:
     1. Explicit CLI flag: --repo / --path or positional target.
@@ -82,13 +88,13 @@ def strip_comments_and_strings(source_code: str) -> str:
 
     # Strip slashy regexes (e.g., ~/regex/ or = /regex/) while avoiding arithmetic division (e.g. a / b + c / d)
     # In Groovy, slashy regex only appears after operators ~, =, (, [, {, :, ,, ;
-    def strip_slashy(m):
+    def strip_slashy(m: Any) -> Any:
         return (m.group(1) or '') + ' '
 
     return re.sub(r'([=~:,(\[{;]\s*)/(?:\\/|[^/\r\n])+/(?![/*])', strip_slashy, code)
 
 
-def check_file(file_path: Path) -> list:
+def check_file(file_path: Path) -> list[Any]:
     errors = []
     try:
         content = file_path.read_text(encoding='utf-8')
@@ -123,7 +129,7 @@ def check_file(file_path: Path) -> list:
     return errors
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Enterprise Groovy Syntax & Structural Validator")
     parser.add_argument("target", nargs="?", default=None, help="Target repository or file/directory to validate")
     parser.add_argument("--repo", "--path", dest="repo_path", default=None, help="Target repository root")

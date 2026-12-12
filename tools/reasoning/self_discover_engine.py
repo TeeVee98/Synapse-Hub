@@ -19,6 +19,7 @@ Usage:
 """
 
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -39,9 +40,13 @@ from typing import Dict, Any, List, Optional
 from tools.core.bilingual_intent_normalizer import normalize_bilingual_intent
 
 # Enforce UTF-8 stdio
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -62,7 +67,8 @@ class SelfDiscoverEngine:
             raise FileNotFoundError(f"Reasoning catalog not found: {self.modules_file}")
         with open(self.modules_file, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return data.get("modules", [])
+        modules: List[Dict[str, Any]] = data.get("modules", [])
+        return modules
 
     def select(self, task_text: str, top_k: int = 4) -> List[Dict[str, Any]]:
         """

@@ -33,7 +33,8 @@ static-defect-sentinel:
   image: python:3.12-slim
   before_script:
     - python -m pip install --upgrade pip
-    - pip install -r requirements.lock
+    - python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
+    - pip install --require-hashes -r requirements.lock
   script:
     - python tools/core/verify_all.py --mode hub --parallel
     - python -m pytest tests --ignore=tests/aut_api -n auto --dist loadfile -q

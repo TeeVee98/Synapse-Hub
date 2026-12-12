@@ -12,7 +12,7 @@ import glob
 import os
 import subprocess
 import sys
-from typing import List
+from typing import Any, List
 
 _GATES_DIR = os.path.dirname(os.path.abspath(__file__))
 _REPO_ROOT = os.path.abspath(os.path.join(_GATES_DIR, "..", "..", ".."))
@@ -120,7 +120,7 @@ class Gate05Blacklist(BaseGate):
     name = "Gate 5: Temporary Files Blacklist"
     key = "gate_5_cleanup_blacklist"
 
-    def run(self, repo_root: str, mode: str = "AUTO", **kwargs) -> bool:
+    def run(self, repo_root: str, mode: str = "AUTO", **kwargs: Any) -> bool:
         return gate_5_cleanup_blacklist(repo_root, mode=mode)
 
 

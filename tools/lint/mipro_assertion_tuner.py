@@ -20,6 +20,7 @@ Usage:
   python tools/mipro_assertion_tuner.py evaluate --module compiled/assertion_gen.json
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -42,9 +43,13 @@ from dataclasses import asdict, dataclass
 from typing import Dict, Any, List, Literal, Optional, Sequence, Tuple
 
 # Enforce UTF-8 stdout encoding
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -131,7 +136,7 @@ class MiproAssertionTuner:
             evaluate_target_fn = getattr(_mm, "evaluate_target", None)
         except ImportError:
             try:
-                import lint.micro_mutator as _mm_local  # type: ignore[import-not-found]
+                import lint.micro_mutator as _mm_local
                 analyze_file = getattr(_mm_local, "analyze_file", None)
                 evaluate_target_fn = getattr(_mm_local, "evaluate_target", None)
             except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
@@ -393,7 +398,7 @@ class GEPAReflectiveOptimizer:
         }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="MIPROv2 + GEPA Reflective Prompt Assertion Tuner")
     subparsers = parser.add_subparsers(dest="subcommand", help="Subcommand to execute")
 

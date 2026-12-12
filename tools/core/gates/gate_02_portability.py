@@ -10,7 +10,7 @@ Scans for and rejects machine-specific absolute filepaths in code.
 
 import os
 import subprocess
-from typing import Iterable, List, Tuple
+from typing import Any, Iterable, List, Tuple
 
 from tools.core.gates.base import (
     BaseGate,
@@ -131,7 +131,7 @@ class Gate02Portability(BaseGate):
     name = "Gate 2: Path Portability"
     key = "gate_2_path_portability"
 
-    def run(self, repo_root: str, mode: str = "AUTO", **kwargs) -> bool:
+    def run(self, repo_root: str, mode: str = "AUTO", **kwargs: Any) -> bool:
         fast = kwargs.get("fast", False)
         return gate_2_path_portability(repo_root, mode=mode, fast=fast)
 

@@ -38,7 +38,7 @@ try:
         strip_comments_and_strings,
     )
 except ImportError:  # pragma: no cover - standalone fallback
-    from polyglot_ast_parser import (  # type: ignore[no-redef]
+    from polyglot_ast_parser import (
         detect_language,
         strip_comments_and_strings,
     )
@@ -294,7 +294,7 @@ def load_optional_tree_sitter_parser(language: str) -> Optional[Any]:
 
     parser: Optional[Any] = None
     try:
-        from tree_sitter_language_pack import get_parser  # type: ignore[import-not-found]
+        from tree_sitter_language_pack import get_parser
 
         parser = get_parser(normalized)
     except (ImportError, KeyError, ValueError, RuntimeError, OSError):

@@ -15,6 +15,7 @@ This is an offline deterministic rule-based AST optimization scaffold that opera
 directly on the abstract syntax tree without external API hallucination risks.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,9 +37,13 @@ import argparse
 from typing import List, Dict, Any, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -203,7 +208,7 @@ class ASTAssertionOptimizer:
 TextualGradientOptimizer = ASTAssertionOptimizer
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="AST-Directed Assertion Optimizer")
     parser.add_argument("--code", default="", help="Input test code snippet")
     parser.add_argument("--file", default="", help="Path to input test script")

@@ -23,6 +23,7 @@ import logging
 import math
 import os
 import re
+import io
 import sys
 from typing import Dict, List, Literal, Optional, Sequence, Set, Tuple
 
@@ -34,9 +35,13 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 
 from tools.core.bm25_retriever import BM25Index
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError) as exc:
+        logging.getLogger(__name__).debug("stdio utf-8 reconfigure skipped: %s", exc)
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except (AttributeError, OSError) as exc:
         logging.getLogger(__name__).debug("stdio utf-8 reconfigure skipped: %s", exc)
@@ -251,17 +256,17 @@ class ShapeDigestEngine:
             if not all(
                 isinstance(o.get(k), (int, float))
                 and not isinstance(o.get(k), bool)
-                and math.isfinite(float(o[k]))  # type: ignore[arg-type]
+                and math.isfinite(float(o[k]))
                 for o in objs
             ):
                 continue
             hi = 0
             lo = 0
             for i in range(1, len(objs)):
-                val = float(objs[i][k])  # type: ignore[arg-type]
-                if val > float(objs[hi][k]):  # type: ignore[arg-type]
+                val = float(objs[i][k])
+                if val > float(objs[hi][k]):
                     hi = i
-                if val < float(objs[lo][k]):  # type: ignore[arg-type]
+                if val < float(objs[lo][k]):
                     lo = i
             if hi == lo:
                 continue
@@ -296,7 +301,7 @@ class ShapeDigestEngine:
             candidates = groups.setdefault(g_key, [])
             matched: Optional[Dict[str, object]] = None
             for cl in candidates:
-                tpl: List[str] = cl["tpl"]  # type: ignore[assignment]
+                tpl: List[str] = cl["tpl"]
                 if not tpl:
                     matched = cl
                     break
@@ -318,32 +323,32 @@ class ShapeDigestEngine:
                 candidates.append(matched)
                 clusters.append(matched)
             else:
-                tpl = matched["tpl"]  # type: ignore[assignment]
+                tpl = matched["tpl"]
                 for i in range(len(tpl)):
                     if tpl[i] != norm_toks[i]:
                         tpl[i] = "<*>"
 
-            matched["count"] = int(matched["count"]) + 1  # type: ignore[arg-type]
-            line_list: List[int] = matched["lines"]  # type: ignore[assignment]
+            matched["count"] = int(matched["count"]) + 1
+            line_list: List[int] = matched["lines"]
             if len(line_list) <= SHAPE_RARE_MAX:
                 line_list.append(line_idx)
-            pos_counts: List[Dict[str, int]] = matched["pos_counts"]  # type: ignore[assignment]
-            pos_positions: List[Dict[str, List[int]]] = matched["pos_positions"]  # type: ignore[assignment]
+            pos_counts: List[Dict[str, int]] = matched["pos_counts"]
+            pos_positions: List[Dict[str, List[int]]] = matched["pos_positions"]
             for i, tok in enumerate(raw_toks):
                 pos_counts[i][tok] = pos_counts[i].get(tok, 0) + 1
                 pos_positions[i].setdefault(tok, []).append(line_idx)
 
-        common_clusters = [c for c in clusters if int(c["count"]) > SHAPE_RARE_MAX]  # type: ignore[arg-type]
+        common_clusters = [c for c in clusters if int(c["count"]) > SHAPE_RARE_MAX]
         if not common_clusters or len(common_clusters) > SHAPE_COMMON_MAX:
             return None
 
         rare_line_indices: Set[int] = set()
         for cl in clusters:
-            if int(cl["count"]) <= SHAPE_RARE_MAX:  # type: ignore[arg-type]
-                rare_line_indices.update(cl["lines"])  # type: ignore[arg-type]
+            if int(cl["count"]) <= SHAPE_RARE_MAX:
+                rare_line_indices.update(cl["lines"])
             else:
-                cnt = int(cl["count"])  # type: ignore[arg-type]
-                for p_cnt, p_pos in zip(cl["pos_counts"], cl["pos_positions"]):  # type: ignore[arg-type]
+                cnt = int(cl["count"])
+                for p_cnt, p_pos in zip(cl["pos_counts"], cl["pos_positions"]):
                     rare_line_indices.update(_rare_from_distribution(cnt, p_pos, p_cnt))
 
         if not rare_line_indices or len(rare_line_indices) > SHAPE_RARE_UNITS_MAX:

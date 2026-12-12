@@ -43,13 +43,13 @@ try:
     from PIL import Image, ImageChops, ImageStat
     HAS_PIL = True
 except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    Image = None  # type: ignore[assignment]
-    ImageChops = None  # type: ignore[assignment]
-    ImageStat = None  # type: ignore[assignment]
+    Image = None
+    ImageChops = None
+    ImageStat = None
     HAS_PIL = False
 
 
-def _require_pillow():
+def _require_pillow() -> None:
     if not HAS_PIL or Image is None or ImageStat is None:
         print("❌ Error: Pillow library not installed. Please install: pip install Pillow")
         sys.exit(1)
@@ -114,7 +114,7 @@ def compare_canvas_images(
         return (is_match, diff_ratio, diff_count)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Enterprise Canvas Visual Diff & Regression Checker")
     subparsers = parser.add_subparsers(dest="command", required=True)
 

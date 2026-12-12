@@ -28,47 +28,7 @@ import argparse
 from pathlib import Path
 from typing import Dict, Any, List, Tuple
 
-# Try importing from validate_skills_schema, or fall back to internal parser
-try:
-    from tools.lint.validate_skills_schema import parse_yaml_frontmatter
-except ImportError:
-    try:
-        from validate_skills_schema import parse_yaml_frontmatter
-    except ImportError:
-        import re
-
-        def parse_yaml_frontmatter(content: str):
-            match = re.match(r"^---\s*\n(.*?)\n---\s*\n(.*)$", content, re.DOTALL)
-            if not match:
-                return None, "", ["No frontmatter"]
-            fm_text = match.group(1)
-            body = match.group(2)
-            data: Dict[str, Any] = {}
-            current_section = None
-            for line in fm_text.splitlines():
-                line = line.rstrip()
-                if not line or line.strip().startswith("#"):
-                    continue
-                indent = len(line) - len(line.lstrip())
-                stripped = line.strip()
-                if indent == 0:
-                    if ":" not in stripped:
-                        continue
-                    k, v = stripped.split(":", 1)
-                    k, v = k.strip(), v.strip().strip("\"'")
-                    if not v:
-                        current_section = k
-                        data[current_section] = {}
-                    else:
-                        current_section = None
-                        data[k] = v
-                elif indent >= 2 and current_section:
-                    if ":" not in stripped:
-                        continue
-                    ck, cv = stripped.split(":", 1)
-                    if isinstance(data.get(current_section), dict):
-                        data[current_section][ck.strip()] = cv.strip().strip("\"'")
-            return data, body, []
+from tools.core.frontmatter_parser import parse_yaml_frontmatter  # noqa: E402
 
 
 def sync_manifest(skills_dir: Path, manifest_path: Path, write: bool = False) -> Tuple[bool, List[str]]:
@@ -148,7 +108,7 @@ def sync_manifest(skills_dir: Path, manifest_path: Path, write: bool = False) ->
     return in_sync, diffs
 
 
-def generate_skills_index(manifest_data: Dict[str, Any], output_path: Path):
+def generate_skills_index(manifest_data: Dict[str, Any], output_path: Path) -> None:
     """Generates Tier-1 lightweight skills index sorted by (domain, id) without '..' truncation."""
     existing_by_id: Dict[str, Dict[str, Any]] = {}
     if output_path.is_file():

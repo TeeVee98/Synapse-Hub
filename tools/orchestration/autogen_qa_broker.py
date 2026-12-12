@@ -20,6 +20,7 @@ Usage:
   python tools/autogen_qa_broker.py check-health
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -52,9 +53,13 @@ except ImportError:
     from core.state_machine import JobStatus, build_job_envelope
 
 # Enforce UTF-8 stdout encoding
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -629,7 +634,7 @@ class ActorQaBroker:
         conn.row_factory = sqlite3.Row
         return conn
 
-    def _init_db(self):
+    def _init_db(self) -> None:
         """Backward-compatibility database initialization."""
         self.backend.init_backend()
 
@@ -937,7 +942,7 @@ class ActorQaBroker:
         return res
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Asynchronous Actor QA Message Broker")
     parser.add_argument("--redis-url", help="Optional Redis connection URL for distributed backend")
     subparsers = parser.add_subparsers(dest="subcommand", help="Subcommand to execute")

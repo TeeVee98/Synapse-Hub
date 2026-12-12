@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import dataclass
+from typing import Any, Dict
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,7 @@ def _same_literal(value: object, literal: object) -> bool:
     return type(value) is type(literal) and value == literal
 
 
-def _matches(value: object, schema: dict) -> bool:
+def _matches(value: object, schema: Dict[str, Any]) -> bool:
     """Check the supported discriminators together, declining unconstrained coercion."""
     if not schema.keys() & {"type", "enum", "choices", "anyOf", "const"}:
         return False
@@ -58,7 +59,7 @@ def _matches(value: object, schema: dict) -> bool:
     return True
 
 
-def _has_membership(schema: dict) -> bool:
+def _has_membership(schema: Dict[str, Any]) -> bool:
     if schema.keys() & {"enum", "choices", "const"}:
         return True
     branches = schema.get("anyOf")

@@ -111,7 +111,7 @@ def p90(data: List[float]) -> float:
 
 def bootstrap_ci(
     data: List[float],
-    stat_fn=lambda x: sum(x) / len(x) if x else 0.0,
+    stat_fn: Any=lambda x: sum(x) / len(x) if x else 0.0,
     n_resamples: int = 1000,
     ci: float = 0.95,
     seed: int = 42,
@@ -149,7 +149,7 @@ class BenchmarkEvaluator:
         self.mode = mode
         self.results: List[Dict[str, Any]] = []
 
-    def _log(self, *args, **kwargs):
+    def _log(self, *args: Any, **kwargs: Any) -> None:
         """Routes console output to log_stream (redirected to sys.stderr when --json is active)."""
         if self.log_stream is not None:
             kwargs.setdefault("file", self.log_stream)
@@ -683,7 +683,7 @@ class BenchmarkEvaluator:
 
         return summary
 
-    def export_results(self, summary: Dict[str, Any]):
+    def export_results(self, summary: Dict[str, Any]) -> None:
         """Exports evaluation results to JSON and Markdown reports."""
         os.makedirs(REPORTS_DIR, exist_ok=True)
         json_path = os.path.join(REPORTS_DIR, "eval_results.json")
@@ -873,7 +873,7 @@ To maintain strict engineering rigor (**Truth Anchor**), the following operation
         return report
 
 
-def main():
+def main() -> Any:
     parser = argparse.ArgumentParser(description="QA Agent Benchmark Evaluation Runner")
     parser.add_argument("--category", default="", help="Filter evaluation by category (e.g. locator_drift, api_contract_drift)")
     parser.add_argument("--json", action="store_true", help="Print summary in strictly pure JSON format")

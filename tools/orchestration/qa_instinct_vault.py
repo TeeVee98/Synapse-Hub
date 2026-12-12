@@ -36,9 +36,13 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger("qa_instinct_vault")
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, io.UnsupportedOperation) as exc:
+        logger.debug("Failed to reconfigure stdout/stderr encoding: %s", exc)
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except (AttributeError, io.UnsupportedOperation) as exc:
         logger.debug("Failed to reconfigure stdout/stderr encoding: %s", exc)
@@ -111,13 +115,13 @@ class QAInstinctVault:
         self.db_path = db_path or DEFAULT_DB_PATH
         self.conn = init_database(self.db_path)
 
-    def __enter__(self):
+    def __enter__(self) -> Any:
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
         self.close()
 
-    def close(self):
+    def close(self) -> None:
         """Closes the underlying SQLite connection."""
         if hasattr(self, "conn") and self.conn:
             try:
@@ -294,7 +298,7 @@ class QAInstinctVault:
         return promoted
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="QA Flakiness & Defect Instinct Bank")
     parser.add_argument("--db-path", default=DEFAULT_DB_PATH, help="Path to SQLite database")
     subparsers = parser.add_subparsers(dest="command")

@@ -20,6 +20,7 @@ Generates & Updates In-Place inside the Target Project:
   - repo_map.txt (AST method map inside target project root)
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -36,13 +37,18 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 import os
 import sys
 import argparse
+from typing import Any
 from datetime import datetime
 from pathlib import Path
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -66,7 +72,7 @@ BOLD = "\033[1m"
 RESET = "\033[0m"
 
 
-def resolve_target_repo(cli_target=None, cli_repo=None):
+def resolve_target_repo(cli_target: Any=None, cli_repo: Any=None) -> Any:
     chosen = cli_repo or cli_target
     if chosen:
         resolved = os.path.abspath(chosen)
@@ -85,7 +91,7 @@ def resolve_target_repo(cli_target=None, cli_repo=None):
     return HUB_ROOT
 
 
-def run_full_analysis(target_repo):
+def run_full_analysis(target_repo: str) -> Any:
     """Executes the complete diagnostic and AST intelligence suite."""
     start_time = datetime.now()
     mode = verify_all.detect_repo_mode(target_repo)
@@ -272,7 +278,7 @@ def run_full_analysis(target_repo):
     return 0 if gates_passed else 1
 
 
-def main():
+def main() -> Any:
     parser = argparse.ArgumentParser(description="Comprehensive Enterprise QA Project Analyzer")
     parser.add_argument("target", nargs="?", default=None, help="Target repository path to analyze")
     parser.add_argument("--repo", "--path", dest="repo_path", default=None, help="Target repository path")

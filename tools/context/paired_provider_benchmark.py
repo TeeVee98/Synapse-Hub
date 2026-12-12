@@ -226,7 +226,7 @@ def load_verified_receipt(file_path: str) -> Dict[str, Any]:
         raise ValueError(
             f"Receipt integrity verification failed for {file_path}: expected={expected} actual={actual}"
         )
-    return payload
+    return dict(payload)
 
 
 def _record_from_dict(data: Dict[str, Any]) -> ProviderUsageRecord:

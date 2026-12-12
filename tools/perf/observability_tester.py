@@ -23,6 +23,7 @@ Usage:
   python tools/observability_tester.py --scan-log app.log --trace-file traces.json
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -42,9 +43,13 @@ import argparse
 from typing import Dict, List, Any, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -183,7 +188,7 @@ class LogHygieneSentinel:
         }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="OpenTelemetry Observability & Log Hygiene Sentinel")
     parser.add_argument("--sample", action="store_true", help="Run self-verifying sample observability audit")
     args = parser.parse_args()

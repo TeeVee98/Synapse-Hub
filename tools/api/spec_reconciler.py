@@ -18,6 +18,7 @@ Key Capabilities:
 """
 
 import os
+import io
 import sys
 import re
 import json
@@ -31,9 +32,13 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
         sys.path.insert(0, _p)
 
 # UTF-8 terminal encoding
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -652,7 +657,7 @@ class SpecReconciler:
         return "\n".join(lines)
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Ingestion Agent Đối Soát OpenAPI/Swagger + User Story")
     parser.add_argument("story", help="Path to User Story markdown file or raw text string")
     parser.add_argument("spec", help="Path to OpenAPI / Swagger JSON spec file")

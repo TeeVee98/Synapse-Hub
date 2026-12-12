@@ -118,7 +118,7 @@ class SmartVisualMasker:
 }})();"""
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Smart Visual Masker & Anti-Flake Visual Engine")
     parser.add_argument("--css", action="store_true", help="Print anti-flake CSS")
     parser.add_argument("--js-script", action="store_true", help="Print browser in-page masking JavaScript")

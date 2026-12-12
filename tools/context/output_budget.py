@@ -19,12 +19,17 @@ import argparse
 from dataclasses import asdict, dataclass
 import json
 import re
+import io
 import sys
 from typing import Dict, List, Literal, Optional, Sequence, Tuple
 
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, OSError):
+        sys.stderr.write("")
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except (AttributeError, OSError):
         sys.stderr.write("")

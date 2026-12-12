@@ -26,6 +26,7 @@ Usage:
   python tools/etl_data_reconciler.py --reconcile --source source.csv --target target.csv --key id --gate
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -49,9 +50,13 @@ from datetime import datetime, timezone
 from typing import Dict, List, Any, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -78,6 +83,7 @@ def load_dataset(file_path: str) -> List[Dict[str, Any]]:
                     if isinstance(v, list) and v and isinstance(v[0], dict):
                         return v
                 return [data]
+            return []
     elif ext in (".csv", ".tsv"):
         delimiter = "\t" if ext == ".tsv" else ","
         rows = []
@@ -379,7 +385,7 @@ def reconcile_etl_datasets(
 # CLI HANDLER
 # ==============================================================================
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(
         description="Synapse Hub Data Quality (ISO 25012) & ETL Reconciliation (DAMA-DMBOK) Engine",
         formatter_class=argparse.RawDescriptionHelpFormatter,

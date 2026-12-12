@@ -15,6 +15,7 @@ Supports:
   - Pre-execution validation hooks before Playwright/CDP browser dispatch
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -44,9 +45,13 @@ except ImportError:
         reversible_sandbox = None
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -376,7 +381,7 @@ def detect_action_loop(action_history: List[str], repeat_threshold: int = 4) -> 
     return {"loop_detected": False, "reason": "No loop patterns detected", "severity": "none", "pattern": []}
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description="Action Safety Firewall & Blast Radius Containment Engine")
     parser.add_argument("--action", default="click", help="Action type (click, fill, submit)")
     parser.add_argument("--text", default="", help="Text content of target element")

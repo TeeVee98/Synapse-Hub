@@ -16,7 +16,7 @@ import difflib
 import os
 import re
 import sys
-from typing import Any, Callable, Optional
+from typing import Any, Callable, NoReturn, Optional
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -78,7 +78,7 @@ def sync_cli_help_context(
         _handlers_ns = handlers_ns
 
 
-def _hub_version():
+def _hub_version() -> Any:
     manifest_path = _resolve_manifest_path()
     version = "5.4.2"
     if manifest_path and os.path.exists(manifest_path):
@@ -90,7 +90,7 @@ def _hub_version():
             version = "5.4.2"
     return version
 
-def _extract_cli_lang(argv: Optional[list] = None) -> Optional[str]:
+def _extract_cli_lang(argv: Optional[list[Any]] = None) -> Optional[str]:
     """Scans argv (or sys.argv) early for explicit --lang {en,vi} or -l {en,vi} flag."""
     target_args = argv if argv is not None else sys.argv
     for i, arg in enumerate(target_args):
@@ -149,12 +149,12 @@ def _render_tiered_cli_help(lang: str) -> str:
 class SynapseArgumentParser(argparse.ArgumentParser):
     """Enhanced ArgumentParser providing bilingual support and fuzzy Did-You-Mean suggestions."""
 
-    def __init__(self, *args, lang: Optional[str] = None, **kwargs):
+    def __init__(self, *args: Any, lang: Optional[str] = None, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.lang = lang or resolve_language(_extract_cli_lang())
         self._localize_argparse_groups()
 
-    def _localize_argparse_groups(self):
+    def _localize_argparse_groups(self) -> None:
         """Applies active language localization to built-in argparse section titles and help."""
         if self.lang == "vi":
             if self.prog == "agent-qa":
@@ -177,7 +177,7 @@ class SynapseArgumentParser(argparse.ArgumentParser):
                 if a.dest == "help":
                     a.help = "show this help message and exit"
 
-    def error(self, message):
+    def error(self, message: str) -> NoReturn:
         m = re.search(r"(?:argument\s+)?subcommand:\s+invalid choice:\s+'([^']+)'", message)
         if m:
             bad_choice = m.group(1)
@@ -201,7 +201,7 @@ class SynapseArgumentParser(argparse.ArgumentParser):
             sys.exit(2)
         super().error(message)
 
-    def _delegate_subcommand_help(self):
+    def _delegate_subcommand_help(self) -> None:
         """Attempts to delegate help display to underlying tool if handler forwards args."""
         custom_actions = [a for a in self._actions if not isinstance(a, argparse._HelpAction)]
         if custom_actions:
@@ -222,7 +222,7 @@ class SynapseArgumentParser(argparse.ArgumentParser):
                     import logging
                     logging.getLogger("cli").debug("Argparse error formatting: %s", _err)
 
-    def format_help(self):
+    def format_help(self) -> Any:
         self._localize_argparse_groups()
 
         # If this is a subcommand parser (e.g. agent-qa mutate --help)
@@ -267,7 +267,7 @@ def _resolve_spec_value(val: Any) -> Any:
             return os.getcwd()
     return val
 
-def _register_commands_from_specs(subparsers, group: Optional[str] = None, lang: Optional[str] = None):
+def _register_commands_from_specs(subparsers: Any, group: Optional[str] = None, lang: Optional[str] = None) -> None:
     """Registers CLI subparsers declaratively from cli_specs.json."""
     active_lang = lang or resolve_language(_extract_cli_lang())
     for spec in _CLI_BUNDLE["commands"]:
@@ -296,23 +296,23 @@ def _register_commands_from_specs(subparsers, group: Optional[str] = None, lang:
         handler_fn = _handlers_ns.get(handler_name) or globals().get(handler_name) or _dispatch(handler_name)
         sub_p.set_defaults(func=handler_fn)
 
-def _register_core_and_setup_commands(subparsers, lang: Optional[str] = None):
+def _register_core_and_setup_commands(subparsers: Any, lang: Optional[str] = None) -> None:
     """Registers core environment, setup, and informational subcommands."""
     _register_commands_from_specs(subparsers, group="core_and_setup", lang=lang)
 
-def _register_testing_and_execution_commands(subparsers, lang: Optional[str] = None):
+def _register_testing_and_execution_commands(subparsers: Any, lang: Optional[str] = None) -> None:
     """Registers QA execution, linting, mutation, healing, and CI gating subcommands."""
     _register_commands_from_specs(subparsers, group="testing_and_execution", lang=lang)
 
-def _register_audit_and_inspection_commands(subparsers, lang: Optional[str] = None):
+def _register_audit_and_inspection_commands(subparsers: Any, lang: Optional[str] = None) -> None:
     """Registers codebase analysis, security audit, and artifact inspection subcommands."""
     _register_commands_from_specs(subparsers, group="audit_and_inspection", lang=lang)
 
-def _register_platform_and_tools_commands(subparsers, lang: Optional[str] = None):
+def _register_platform_and_tools_commands(subparsers: Any, lang: Optional[str] = None) -> None:
     """Registers protocol generators, converters, MCP servers, and utility subcommands."""
     _register_commands_from_specs(subparsers, group="platform_and_tools", lang=lang)
 
-def _handle_interactive_wizard(parser, args):
+def _handle_interactive_wizard(parser: Any, args: Any) -> Any:
     """Offers a friendly quick-start menu if running in an interactive terminal."""
     is_interactive = hasattr(sys.stdin, "isatty") and sys.stdin.isatty() and not os.environ.get("CI") and not os.environ.get("SYNAPSE_NON_INTERACTIVE")
     if is_interactive:

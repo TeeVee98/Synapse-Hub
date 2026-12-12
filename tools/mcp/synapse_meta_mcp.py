@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import io
 import sys
 from typing import Any, Dict, List, Literal, Optional
 
@@ -28,13 +29,21 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
         sys.path.insert(0, _p)
 
 from tools.context.output_budget import DEFAULT_INLINE_MAX_BYTES
-from tools.mcp.mcp_server import enforce_mcp_inline_cap, sanitize_schema_to_minimal_subset
+from tools.mcp.mcp_schema_utils import enforce_mcp_inline_cap, sanitize_schema_to_minimal_subset
 
 # Enforce UTF-8 stdio
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stdin, io.TextIOWrapper):
+    try:
         sys.stdin.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -128,7 +137,8 @@ class SynapseMetaMCPServer:
         if isinstance(parsed, list):
             return parsed
         if isinstance(parsed, dict) and isinstance(parsed.get("records"), list):
-            return parsed["records"]
+            records: List[Dict[str, Any]] = parsed["records"]
+            return records
         return [{"line": idx + 1, "text": ln} for idx, ln in enumerate(raw_text.splitlines())]
 
     def _apply_filter_to_result(self, res: Dict[str, Any], records: List[Dict[str, Any]], filter_expr: str) -> None:

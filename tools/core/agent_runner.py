@@ -22,6 +22,7 @@ import os
 import re
 import signal
 import subprocess
+import io
 import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -33,9 +34,13 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
         sys.path.insert(0, _p)
 
 # Enforce UTF-8 stdout/stderr encoding
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -116,7 +121,7 @@ def _try_docker_sandbox(command: List[str], timeout_sec: float) -> Tuple[bool, s
     return False, "", 0, "PASSED"
 
 
-def _terminate_timed_out_process(proc: subprocess.Popen, is_posix: bool) -> str:
+def _terminate_timed_out_process(proc: subprocess.Popen[Any], is_posix: bool) -> str:
     """Terminates a timed-out subprocess tree and drains any buffered output."""
     if is_posix:
         try:

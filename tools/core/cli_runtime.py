@@ -31,7 +31,7 @@ import json
 from typing import Any, Optional
 
 
-def setup_utf8_output():
+def setup_utf8_output() -> None:
     """Configures sys.stdout and sys.stderr with UTF-8 encoding safely."""
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -67,13 +67,13 @@ def get_repo_root(start_file: Optional[str] = None) -> str:
     return os.path.abspath(os.getcwd())
 
 
-def print_json(data: Any, indent: int = 2, file=None):
+def print_json(data: Any, indent: int = 2, file: Any=None) -> None:
     """Prints serializable data as UTF-8 formatted JSON."""
     out = json.dumps(data, indent=indent, ensure_ascii=False, default=str)
     print(out, file=file or sys.stdout)
 
 
-def exit_with_error(message: str, code: int = 1):
+def exit_with_error(message: str, code: int = 1) -> None:
     """Prints a formatted error message to stderr and exits."""
     sys.stderr.write(f"[ERROR] {message}\n")
     sys.exit(code)

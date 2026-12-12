@@ -24,6 +24,7 @@ Usage:
 """
 
 import os
+import io
 import sys
 import re
 import json
@@ -32,9 +33,13 @@ from datetime import datetime
 from typing import List, Tuple
 
 # UTF-8 stdout encoding for cross-platform compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass
@@ -199,7 +204,7 @@ def check_loop_pre_hook(tool_name: str, file_path: str, repo_root: str) -> Tuple
     return True, ""
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="QA Fact-Forcing Gate Sentinel")
     subparsers = parser.add_subparsers(dest="subcommand")
 
@@ -271,7 +276,7 @@ def main():
                     from lint.pre_bash_guard import validate_shell_command
                 except ImportError:
                     validate_shell_command = None
-            if validate_shell_command and target_cmd:
+            if validate_shell_command is not None and target_cmd:
                 approved, reason = validate_shell_command(target_cmd, cwd=REPO_ROOT)
                 if not approved:
                     print(f"🛑 [PERMISSION DENIED] Destructive command blocked by Fail-Closed Pre-Bash Guard: {reason}")

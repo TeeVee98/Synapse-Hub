@@ -870,7 +870,7 @@ def sign_and_write_review_receipt(
         snapshot_digest=eff_digest,
     )
 
-def certificate_archive_dir(root, milestone, policy):
+def certificate_archive_dir(root: Any, milestone: Any, policy: Any) -> Any:
     from pathlib import Path
 
     digest = policy["plan_digest"]
@@ -888,7 +888,7 @@ def certificate_archive_dir(root, milestone, policy):
     return path
 
 
-def _validate_strict_phase(phase, body, policy, root, snapshot, red):
+def _validate_strict_phase(phase: Any, body: Any, policy: Any, root: Any, snapshot: Any, red: Any) -> None:
     import tools.orchestration.solo_contracts as evidence
     from tools.lint.micro_mutator import audit_mutation_sample
 
@@ -927,7 +927,7 @@ def _validate_strict_phase(phase, body, policy, root, snapshot, red):
             raise ValueError("Purple lacks required checks")
 
 
-def reconcile_certificate_chain(repo_root, milestone, plan_slug=None):
+def reconcile_certificate_chain(repo_root: Any, milestone: Any, plan_slug: Any=None) -> Any:
     """Independently validate the signed phase records for a single live candidate."""
     import tools.orchestration.solo_contracts as evidence
     from tools.orchestration.qa_event_stream import QaEventStream
@@ -989,7 +989,7 @@ def reconcile_certificate_chain(repo_root, milestone, plan_slug=None):
         return {"passed":False,"milestone":milestone,"phase":phase,"error":str(err)}
 
 
-def verify_release_certificates(data, repo_root, requested_plan=None):
+def verify_release_certificates(data: Any, repo_root: Any, requested_plan: Any=None) -> Any:
     """Re-read strict siblings and their approvals before release, using only existing keys."""
     from pathlib import Path
     from tools.orchestration.solo_contracts import certificate_policy_path, read_certificate_policy

@@ -223,17 +223,17 @@ class TokenCircuitBreaker:
 
             return None
 
-    def trip(self, reason: str):
+    def trip(self, reason: str) -> None:
         """Manually forces the circuit breaker into OPEN state."""
         with self._lock:
             self._trip_unlocked(reason)
 
-    def _trip_unlocked(self, reason: str):
+    def _trip_unlocked(self, reason: str) -> None:
         self.state = CircuitBreakerState.OPEN
         self.tripped_timestamp = time.time()
         self.trip_reason = reason
 
-    def reset(self):
+    def reset(self) -> None:
         """Resets all token counters, error state, and restores CLOSED state."""
         with self._lock:
             self.state = CircuitBreakerState.CLOSED
@@ -294,7 +294,7 @@ class TokenCircuitBreaker:
             }
 
     @contextmanager
-    def protect_execution(self, estimated_tokens: int = 0):
+    def protect_execution(self, estimated_tokens: int = 0) -> Any:
         """
         Context manager that gates execution through circuit breaker and records tokens.
         """
@@ -495,7 +495,7 @@ class LocatorRetryCircuitBreaker:
         self._lock = threading.Lock()
         self._load_state()
 
-    def _load_state(self):
+    def _load_state(self) -> None:
         if not self.state_file or not os.path.isfile(self.state_file):
             return
         try:
@@ -512,7 +512,7 @@ class LocatorRetryCircuitBreaker:
         except (OSError, json.JSONDecodeError, ValueError, TypeError) as err:
             sys.stderr.write(f"Notice: Could not load circuit breaker state: {err}\n")
 
-    def _save_state(self):
+    def _save_state(self) -> None:
         if not self.state_file:
             return
         try:
@@ -622,7 +622,7 @@ class LocatorRetryCircuitBreaker:
                 "attempts_remaining": self.max_failures - count,
             }
 
-    def record_success(self, target_identifier: str):
+    def record_success(self, target_identifier: str) -> None:
         """Resets failure count on success and heals target to CLOSED."""
         with self._lock:
             self._load_state()
@@ -656,7 +656,7 @@ class LocatorRetryCircuitBreaker:
                 "reason": reason,
             }
 
-    def reset(self):
+    def reset(self) -> None:
         with self._lock:
             self.failure_history.clear()
             self.tripped_targets.clear()

@@ -21,6 +21,7 @@ Usage:
   python tools/cldr_l10n_verifier.py --scan-html template.html
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -43,9 +44,13 @@ from typing import Dict, List, Any, Tuple
 from html.parser import HTMLParser
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, "reconfigure"):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding="utf-8")
     except Exception:
         pass
@@ -202,7 +207,7 @@ def verify_collation_order(items: List[str], locale_code: str = "vi-VN") -> Tupl
     vi_alphabet = "aàáảãạăằắẳẵặâầấẩẫậbcdđeèéẻẽẹêềếểễệghiìíỉĩịklmnoòóỏõọôồốổỗộơờớởỡợpqrstuùúủũụưừứửữựvxyỳýỷỹỵ"
     char_weight = {c: i for i, c in enumerate(vi_alphabet)}
 
-    def vi_sort_key(s: str):
+    def vi_sort_key(s: str) -> List[Any]:
         key = []
         for ch in s.lower():
             key.append(char_weight.get(ch, ord(ch) + 1000))
@@ -224,16 +229,16 @@ def verify_collation_order(items: List[str], locale_code: str = "vi-VN") -> Tupl
 class HTMLHardcodedStringAuditor(HTMLParser):
     """Scans HTML documents to find untranslated, hardcoded text nodes."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
         self.hardcoded_strings: List[Dict[str, Any]] = []
         self.current_tag = ""
         self.ignored_tags = {"script", "style", "code", "pre", "svg", "noscript"}
 
-    def handle_starttag(self, tag, attrs):
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Any]]) -> None:
         self.current_tag = tag.lower()
 
-    def handle_data(self, data):
+    def handle_data(self, data: str) -> None:
         if self.current_tag in self.ignored_tags:
             return
         cleaned = data.strip()
@@ -251,7 +256,7 @@ class HTMLHardcodedStringAuditor(HTMLParser):
 # CLI HANDLER
 # ==============================================================================
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(
         description="Synapse Hub Unicode CLDR & L10n/I18n Verification Engine",
         formatter_class=argparse.RawDescriptionHelpFormatter,

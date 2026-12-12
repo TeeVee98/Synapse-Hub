@@ -13,6 +13,7 @@ Provides real-time interactive QA dashboard:
 3. Interactive repository health, diagnostics, and Excel export.
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -73,9 +74,13 @@ def _new_running_job_fsm() -> StateMachine[JobStatus]:
     return fsm
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -97,7 +102,7 @@ COMMAND_MAP = {
 }
 
 
-def get_command_for_target(command_name: str, target_dir: Optional[str] = None) -> list:
+def get_command_for_target(command_name: str, target_dir: Optional[str] = None) -> List[Any]:
     """Resolves command execution arguments scoped to target project or Hub mode."""
     target = os.path.abspath(target_dir) if target_dir else None
     is_target_mode = target is not None and target != REPO_ROOT
@@ -157,7 +162,7 @@ class JobManager:
         with self.lock:
             self.jobs[job_id] = job
 
-        def worker():
+        def worker() -> None:
             try:
                 env = os.environ.copy()
                 env["PYTHONUNBUFFERED"] = "1"
@@ -240,11 +245,11 @@ def _is_allowed_origin(origin: str) -> bool:
 class SynapseUiHandler(BaseHTTPRequestHandler):
     """HTTP Request Handler serving SPA interface and REST APIs."""
 
-    def log_message(self, format, *args):
+    def log_message(self, format: str, *args: Any) -> None:
         # Suppress routine GET log spam to keep console clean
         pass
 
-    def send_json(self, status_code: int, data: Any):
+    def send_json(self, status_code: int, data: Any) -> None:
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -260,7 +265,7 @@ class SynapseUiHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
         self.close_connection = True
 
-    def do_OPTIONS(self):
+    def do_OPTIONS(self) -> None:
         self.send_response(200)
         origin = self.headers.get("Origin", "")
         if _is_allowed_origin(origin):
@@ -271,7 +276,7 @@ class SynapseUiHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
@@ -370,7 +375,7 @@ class SynapseUiHandler(BaseHTTPRequestHandler):
 
         self.send_error(404, "Endpoint not found.")
 
-    def do_POST(self):
+    def do_POST(self) -> None:
         parsed = urllib.parse.urlparse(self.path)
         if parsed.path == "/api/run":
             length = int(self.headers.get("Content-Length", 0))
@@ -398,7 +403,7 @@ def find_free_port(start_port: int = 8080, max_attempts: int = 20) -> int:
     return start_port
 
 
-def run_server(host: str = "127.0.0.1", port: int = 8080, open_browser: bool = True, target_dir: Optional[str] = None):
+def run_server(host: str = "127.0.0.1", port: int = 8080, open_browser: bool = True, target_dir: Optional[str] = None) -> None:
     """Starts the Synapse Hub Mission Control HTTP server."""
     if target_dir:
         JOB_MANAGER.target_dir = os.path.abspath(target_dir)
@@ -425,7 +430,7 @@ def run_server(host: str = "127.0.0.1", port: int = 8080, open_browser: bool = T
     print("  [INFO] Press Ctrl+C in terminal to stop server.\n")
 
     if open_browser:
-        def opener():
+        def opener() -> None:
             time.sleep(0.5)  # synapse-ignore: HARD_DELAY_ANTI_PATTERN
             webbrowser.open(url)
         threading.Thread(target=opener, daemon=True).start()
@@ -837,11 +842,11 @@ class DashboardHTTPHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"Not Found")
 
-    def log_message(self, format, *args) -> None:
+    def log_message(self, format: str, *args: Any) -> None:
         pass
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Launch Synapse Hub Interactive QA Mission Control Web UI")
     parser.add_argument("target", nargs="?", default=None, help="Target project directory (defaults to CWD or Hub root)")
     parser.add_argument("--target", dest="target_opt", default=None, help="Target project directory")

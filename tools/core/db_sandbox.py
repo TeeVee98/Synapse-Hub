@@ -26,6 +26,7 @@ Features:
        WaitStrategy taxonomy, Apache-2.0, re-implemented stdlib-only).
 """
 import os
+import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -64,9 +65,13 @@ from pentest_scope_guard import (
 )
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
-if hasattr(sys.stdout, 'reconfigure'):
+if isinstance(sys.stdout, io.TextIOWrapper):
     try:
         sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+if isinstance(sys.stderr, io.TextIOWrapper):
+    try:
         sys.stderr.reconfigure(encoding='utf-8')
     except Exception:
         pass
@@ -75,7 +80,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 QA_HUB_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 
 
-def _resolve_snapshot_dir():
+def _resolve_snapshot_dir() -> Any:
     cwd = os.path.abspath(os.getcwd())
     try:
         is_hub = os.path.samefile(cwd, QA_HUB_ROOT)
@@ -823,7 +828,7 @@ def wait_for_ready(target: str, strategy: str = "auto", timeout_sec: float = 30.
     }
 
 
-def main():
+def main() -> Any:
     parser = argparse.ArgumentParser(description="Zero-Pollution Database Sandbox & Ephemeral Teardown")
     subparsers = parser.add_subparsers(dest="command", help="Sandbox command")
 
