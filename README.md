@@ -156,28 +156,28 @@ Nếu đã có bảng test case dạng Markdown, chạy `synapse-hub export-exce
 
 ## Đội ngũ AI Agent & quy trình (15 vai trò · 7 workflows)
 
-Synapse Hub tổ chức **15 vai trò AI Agent** (khai báo tại [agents_manifest.json](agents_manifest.json)) đi qua một cổng điều phối duy nhất (`orchestrator`) theo **máy trạng thái 5 pha (FSM)**, kết hợp **6 chuyên gia** gọi theo tình huống và phân tầng năng lực model (`fast_explorer`, `code_workhorse`, `deep_architect`, `adversarial_auditor`):
+Synapse Hub tổ chức **15 vai trò AI Agent** (định nghĩa tại [`ai-agents/personas/`](ai-agents/personas/), [`ai-agents/specialists/`](ai-agents/specialists/) và [agents_manifest.json](agents_manifest.json)) đi qua cổng điều phối duy nhất [`orchestrator`](ai-agents/personas/orchestrator.md) theo **máy trạng thái 5 pha (FSM)**, kèm phân tầng năng lực model (`fast_explorer`, `code_workhorse`, `deep_architect`, `adversarial_auditor`):
 
-| Pha FSM | Vai trò phụ trách | Nhiệm vụ chính |
+| Pha FSM | Persona (`ai-agents/personas/`) | Nhiệm vụ chính |
 | :--- | :--- | :--- |
-| **Front-Door** | `orchestrator` | Cổng vào duy nhất: phân tích ý định, định tuyến kỹ năng và điều phối luồng |
-| **1. Discovery** | `live-explorer` · `test-designer` | Khảo sát DOM/AOM thực tế, ánh xạ selector, thiết kế ma trận test theo rủi ro |
-| **2. Synthesis** | `pom-crafter` · `api-engineer` | Sinh mã Clean POM (PageClass phẳng) và bộ test API / contract |
-| **3. Execution** | `test-runner` · `perf-engineer` · `api-engineer` | Chạy headless CLI, thu JUnit XML, đo hiệu năng k6 / Locust / Web Vitals |
-| **4. Autopsy & Heal** | `failure-analyst` | Phân tích nguyên nhân gốc từ log/screenshot và tự sửa selector lỗi |
-| **5. Acceptance DoD** | `quality-gatekeeper` | Chốt 11 cổng kiểm định DoD và kiểm toán chéo trước khi bàn giao |
+| **Front-Door** | [`orchestrator`](ai-agents/personas/orchestrator.md) | Cổng vào duy nhất: phân tích ý định, định tuyến kỹ năng và điều phối các agent chuyên biệt |
+| **1. Discovery** | [`live-explorer`](ai-agents/personas/live-explorer.md) · [`test-designer`](ai-agents/personas/test-designer.md) | Quét DOM/AOM thực tế bằng Playwright, ánh xạ selector, thiết kế ma trận RBT & file Excel |
+| **2. Synthesis** | [`pom-crafter`](ai-agents/personas/pom-crafter.md) · [`api-engineer`](ai-agents/personas/api-engineer.md) | Sinh Clean POM (Flat Architecture), test script web/mobile và bộ test API / contract |
+| **3. Execution** | [`test-runner`](ai-agents/personas/test-runner.md) · [`perf-engineer`](ai-agents/personas/perf-engineer.md) · [`api-engineer`](ai-agents/personas/api-engineer.md) | Chạy headless CLI, thu JUnit XML, đo hiệu năng JMeter / k6 / Locust & Web Vitals |
+| **4. Autopsy & Heal** | [`failure-analyst`](ai-agents/personas/failure-analyst.md) | Phân tích nguyên nhân gốc từ JUnit XML/log/screenshot và tự sửa selector lỗi (closed-loop) |
+| **5. Acceptance DoD** | [`quality-gatekeeper`](ai-agents/personas/quality-gatekeeper.md) | Chốt 11 cổng kiểm định DoD, mutation score `>= 80%` và kiểm toán đối kháng trước bàn giao |
 
 <details>
 <summary><b>Xem đủ 6 chuyên gia hỗ trợ (Specialists) trong <code>ai-agents/specialists/</code></b></summary>
 
 | Chuyên gia | Trọng tâm xử lý |
 | :--- | :--- |
-| `silent-failure-hunter` | Săn lỗi nuốt ngoại lệ (`try-catch`), test rỗng và test pass ảo |
-| `pr-test-analyzer` | Đánh giá coverage delta và vùng ảnh hưởng (blast radius) của PR |
-| `spec-miner` | Trích xuất tiêu chí kiểm thử từ tài liệu BRD / OpenAPI spec |
-| `code-simplifier` | Tinh gọn code theo thang Lean Code, dọn mã thừa |
-| `database-reviewer` | Kiểm tra migration, query index và fixture dữ liệu test |
-| `build-error-resolver` | Gỡ lỗi biên dịch, xung đột dependency và đồng bộ phiên bản |
+| [`silent-failure-hunter`](ai-agents/specialists/silent-failure-hunter.md) | Săn lỗi nuốt ngoại lệ (`try-catch`), test rỗng và test pass ảo |
+| [`pr-test-analyzer`](ai-agents/specialists/pr-test-analyzer.md) | Đánh giá coverage delta và vùng ảnh hưởng (blast radius) của PR |
+| [`spec-miner`](ai-agents/specialists/spec-miner.md) | Trích xuất tiêu chí kiểm thử từ tài liệu BRD / OpenAPI spec |
+| [`code-simplifier`](ai-agents/specialists/code-simplifier.md) | Tinh gọn code theo thang Lean Code, dọn mã thừa |
+| [`database-reviewer`](ai-agents/specialists/database-reviewer.md) | Kiểm tra migration, query index và fixture dữ liệu test |
+| [`build-error-resolver`](ai-agents/specialists/build-error-resolver.md) | Gỡ lỗi biên dịch, xung đột dependency và đồng bộ phiên bản |
 
 </details>
 

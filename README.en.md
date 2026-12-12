@@ -156,28 +156,28 @@ For a Markdown table, run `synapse-hub export-excel testcases.md -o cases.xlsx` 
 
 ## AI agent team & workflows (15 roles · 7 workflows)
 
-Synapse Hub organizes **15 declarative AI agent roles** (defined in [agents_manifest.json](agents_manifest.json)) behind a single front-door `orchestrator` across a **5-stage FSM**, paired with **6 on-demand specialists** and model capability tiers (`fast_explorer`, `code_workhorse`, `deep_architect`, `adversarial_auditor`):
+Synapse Hub organizes **15 declarative AI agent roles** (defined in [`ai-agents/personas/`](ai-agents/personas/), [`ai-agents/specialists/`](ai-agents/specialists/), and [agents_manifest.json](agents_manifest.json)) behind a single front-door [`orchestrator`](ai-agents/personas/orchestrator.md) across a **5-stage FSM**, with model capability tiers (`fast_explorer`, `code_workhorse`, `deep_architect`, `adversarial_auditor`):
 
-| FSM stage | Assigned personas | Responsibility |
+| FSM stage | Personas (`ai-agents/personas/`) | Responsibility |
 | :--- | :--- | :--- |
-| **Front-Door** | `orchestrator` | Single entry point: intent resolution, skill routing, and workflow dispatch |
-| **1. Discovery** | `live-explorer` · `test-designer` | Live DOM/AOM inspection, selector mapping, and risk-based test matrix design |
-| **2. Synthesis** | `pom-crafter` · `api-engineer` | Clean POM PageClasses (flat architecture) and API/contract test suites |
-| **3. Execution** | `test-runner` · `perf-engineer` · `api-engineer` | Headless CLI execution, JUnit XML capture, k6 / Locust / Web Vitals profiling |
-| **4. Autopsy & Heal** | `failure-analyst` | JUnit failure triage, root-cause analysis, and closed-loop selector healing |
-| **5. Acceptance DoD** | `quality-gatekeeper` | 11 DoD Quality Gates enforcement and orthogonal adversarial sign-off |
+| **Front-Door** | [`orchestrator`](ai-agents/personas/orchestrator.md) | Single entry point: intent resolution, skill routing, and subagent coordination |
+| **1. Discovery** | [`live-explorer`](ai-agents/personas/live-explorer.md) · [`test-designer`](ai-agents/personas/test-designer.md) | Live DOM/AOM probing with Playwright, selector mapping, RBT matrices & Excel suites |
+| **2. Synthesis** | [`pom-crafter`](ai-agents/personas/pom-crafter.md) · [`api-engineer`](ai-agents/personas/api-engineer.md) | Clean POM PageClasses (flat architecture), web/mobile scripts, and API/contract suites |
+| **3. Execution** | [`test-runner`](ai-agents/personas/test-runner.md) · [`perf-engineer`](ai-agents/personas/perf-engineer.md) · [`api-engineer`](ai-agents/personas/api-engineer.md) | Headless CLI execution, JUnit XML capture, JMeter / k6 / Locust & Web Vitals profiling |
+| **4. Autopsy & Heal** | [`failure-analyst`](ai-agents/personas/failure-analyst.md) | Root-cause triage from JUnit XML, logs & screenshots with closed-loop selector healing |
+| **5. Acceptance DoD** | [`quality-gatekeeper`](ai-agents/personas/quality-gatekeeper.md) | 11 DoD Quality Gates enforcement, mutation `>= 80%`, and adversarial sign-off |
 
 <details>
 <summary><b>View all 6 on-demand specialists in <code>ai-agents/specialists/</code></b></summary>
 
 | Specialist | Focus area |
 | :--- | :--- |
-| `silent-failure-hunter` | Swallowed exceptions, assertion-free tests, and fake-pass detection |
-| `pr-test-analyzer` | Test coverage delta and PR impact blast-radius analysis |
-| `spec-miner` | Extracting concrete test criteria from BRDs and OpenAPI specs |
-| `code-simplifier` | Lean code ladder, dead-code removal, and YAGNI refactoring |
-| `database-reviewer` | Schema migrations, query indexing, and isolated test fixtures |
-| `build-error-resolver` | Compiler errors, dependency conflicts, and version drift |
+| [`silent-failure-hunter`](ai-agents/specialists/silent-failure-hunter.md) | Swallowed exceptions, assertion-free tests, and fake-pass detection |
+| [`pr-test-analyzer`](ai-agents/specialists/pr-test-analyzer.md) | Test coverage delta and PR impact blast-radius analysis |
+| [`spec-miner`](ai-agents/specialists/spec-miner.md) | Extracting concrete test criteria from BRDs and OpenAPI specs |
+| [`code-simplifier`](ai-agents/specialists/code-simplifier.md) | Lean code ladder, dead-code removal, and YAGNI refactoring |
+| [`database-reviewer`](ai-agents/specialists/database-reviewer.md) | Schema migrations, query indexing, and isolated test fixtures |
+| [`build-error-resolver`](ai-agents/specialists/build-error-resolver.md) | Compiler errors, dependency conflicts, and version drift |
 
 </details>
 
