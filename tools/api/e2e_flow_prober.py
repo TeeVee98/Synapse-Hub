@@ -27,7 +27,7 @@ import sys
 import shutil
 import argparse
 import subprocess
-from typing import List, Optional
+from typing import Any, List, Optional
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
@@ -67,16 +67,15 @@ except (ValueError, TypeError):
 
 def _run_cmd_supervised(cmd: List[str], timeout: float, error_label: str) -> int:
     """Runs a command with process group supervision, guaranteeing descendant reaping on timeout."""
+    proc_sup_cls: Optional[Any]
     try:
-        from tools.core.process_supervisor import ProcessSupervisor
+        from tools.core.process_supervisor import ProcessSupervisor as _ProcessSupervisor
+        proc_sup_cls = _ProcessSupervisor
     except ImportError:
-        try:
-            from core.process_supervisor import ProcessSupervisor
-        except ImportError:
-            ProcessSupervisor = None
+        proc_sup_cls = None
 
-    if ProcessSupervisor is not None:
-        sup = ProcessSupervisor(default_timeout=timeout)
+    if proc_sup_cls is not None:
+        sup = proc_sup_cls(default_timeout=timeout)
         res = sup.run(cmd, timeout=timeout, capture_output=False)
         if res.timed_out:
             print(f"[ERROR] {error_label} timed out after {timeout} seconds.")
@@ -92,7 +91,7 @@ def _run_cmd_supervised(cmd: List[str], timeout: float, error_label: str) -> int
 def run_prober(
     mode: str = "playwright",
     suite_path: str = "Test Suites/PROBE_E2E_Flow",
-    timeout: int = DEFAULT_TIMEOUT,
+    timeout: float = DEFAULT_TIMEOUT,
 ) -> int:
     """Dispatches flow prober according to selected mode with explicit timeout guards and process supervision."""
     print("==========================================================")

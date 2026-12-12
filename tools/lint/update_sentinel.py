@@ -48,10 +48,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Dict, Mapping, Optional, Tuple
 
-try:
-    from tools.core.state_machine import build_state_envelope
-except ImportError:
-    from core.state_machine import build_state_envelope
+from tools.core.state_machine import build_state_envelope
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -1241,7 +1238,7 @@ def main() -> None:
         if ch.channel == "git_clone":
             drifted, local_sha, remote_sha = check_git_upstream_drift(HUB_ROOT)
             if drifted:
-                print(f"{YELLOW}⚠️ Upstream git commits detected on main ({local_sha[:8]} -> {remote_sha[:8]}). Run 'agent-qa update' to pull.{RESET}")
+                print(f"{YELLOW}⚠️ Upstream git commits detected on main ({(local_sha or '')[:8]} -> {(remote_sha or '')[:8]}). Run 'agent-qa update' to pull.{RESET}")
                 sys.exit(1)
         print(f"{GREEN}✅ Synapse-Hub is up to date.{RESET}")
         sys.exit(0)

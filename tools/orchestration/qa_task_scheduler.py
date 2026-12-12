@@ -26,10 +26,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional
 
-try:
-    from tools.core.state_machine import JobStatus, build_job_envelope
-except ImportError:
-    from core.state_machine import JobStatus, build_job_envelope
+from tools.core.state_machine import JobStatus, build_job_envelope
 
 # Enforce UTF-8 stdout/stderr encoding
 if isinstance(sys.stdout, io.TextIOWrapper):

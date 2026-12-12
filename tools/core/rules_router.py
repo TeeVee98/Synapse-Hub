@@ -69,55 +69,46 @@ try:
         get_estimator_info,
     )
 except ImportError:
-    try:
-        from core.token_estimator import (
-            count_file_tokens,
-            count_tokens,
-            calculate_hydration_payload,
-            get_full_unrouted_baseline,
-            get_estimator_info,
-        )
-    except ImportError:
-        def count_tokens(text: str, model_hint: str = "cl100k") -> int:
-            return max(1, len(text) // 4)
+    def count_tokens(text: str, model_hint: str = "cl100k") -> int:
+        return max(1, len(text) // 4)
 
-        def count_file_tokens(path: str) -> int:
-            if not os.path.isfile(path):
-                return 0
-            return max(1, os.path.getsize(path) // 4)
+    def count_file_tokens(file_path: str) -> int:
+        if not os.path.isfile(file_path):
+            return 0
+        return max(1, os.path.getsize(file_path) // 4)
 
-        def calculate_hydration_payload(repo_root: str, rules: List[str], skills: List[str]) -> Dict[str, Any]:
-            r_tokens = len(rules) * 500
-            s_cat = len(skills) * 70
-            s_full = len(skills) * 1165
-            return {
-                "rule_tokens": r_tokens,
-                "rule_bytes": r_tokens * 4,
-                "skill_catalog_tokens": s_cat,
-                "skill_full_body_tokens": s_full,
-                "skill_full_bytes": s_full * 4,
-                "total_summary_tokens": r_tokens + s_cat,
-                "total_hydrated_tokens": r_tokens + s_full,
-                "total_hydrated_bytes": (r_tokens + s_full) * 4,
-            }
+    def calculate_hydration_payload(repo_root: str, rules: List[str], skills: List[str]) -> Dict[str, Any]:
+        r_tokens = len(rules) * 500
+        s_cat = len(skills) * 70
+        s_full = len(skills) * 1165
+        return {
+            "rule_tokens": r_tokens,
+            "rule_bytes": r_tokens * 4,
+            "skill_catalog_tokens": s_cat,
+            "skill_full_body_tokens": s_full,
+            "skill_full_bytes": s_full * 4,
+            "total_summary_tokens": r_tokens + s_cat,
+            "total_hydrated_tokens": r_tokens + s_full,
+            "total_hydrated_bytes": (r_tokens + s_full) * 4,
+        }
 
-        def get_full_unrouted_baseline(repo_root: str) -> Dict[str, Any]:
-            return {
-                "rule_count": 14,
-                "rule_tokens": 8420,
-                "rule_bytes": 31927,
-                "skill_count": 51,
-                "skill_full_body_tokens": 61769,
-                "skill_full_bytes": 232833,
-                "skill_catalog_tokens": 3750,
-                "total_summary_baseline": 12170,
-                "total_full_baseline": 70189,
-                "total_full_bytes": 264760,
-                "estimator_info": {"engine": "fallback_heuristic", "is_exact": False},
-            }
+    def get_full_unrouted_baseline(repo_root: str) -> Dict[str, Any]:
+        return {
+            "rule_count": 14,
+            "rule_tokens": 8420,
+            "rule_bytes": 31927,
+            "skill_count": 51,
+            "skill_full_body_tokens": 61769,
+            "skill_full_bytes": 232833,
+            "skill_catalog_tokens": 3750,
+            "total_summary_baseline": 12170,
+            "total_full_baseline": 70189,
+            "total_full_bytes": 264760,
+            "estimator_info": {"engine": "fallback_heuristic", "is_exact": False},
+        }
 
-        def get_estimator_info() -> Dict[str, Any]:
-            return {"engine": "fallback_heuristic", "is_exact": False}
+    def get_estimator_info() -> Dict[str, Any]:
+        return {"engine": "fallback_heuristic", "is_exact": False}
 
 # Base rules always recommended (Attribution guard, communication style, precedence)
 CORE_BASE_RULES = [

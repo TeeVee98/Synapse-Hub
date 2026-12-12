@@ -45,7 +45,7 @@ def _imperative_edits(pattern: Any, lines: Any) -> Any:
     # The AST joins adjacent regex literals. Tokens locate the one changed alternative.
     text = b"".join(lines).decode("utf-8")
     for token in tokenize.generate_tokens(io.StringIO(text).readline):
-        if token.type != tokenize.STRING or not pattern.lineno <= token.start[0] <= pattern.end_lineno:
+        if token.type != tokenize.STRING or pattern.end_lineno is None or not pattern.lineno <= token.start[0] <= pattern.end_lineno:
             continue
         literal = ast.literal_eval(token.string)
         if isinstance(literal, str) and branch in literal:

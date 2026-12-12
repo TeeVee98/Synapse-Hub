@@ -27,7 +27,7 @@ Usage:
   python3 tools/bump_version.py patch --commit --push  # Bump + commit + git push + tag
   python3 tools/bump_version.py patch --dry-run        # Preview only
 """
-from typing import Any
+from typing import Any, Dict
 import os
 import io
 import sys
@@ -132,7 +132,7 @@ def get_current_version() -> str:
         raise ValueError("package.json does not contain a valid 'version' field.")
     return version
 
-ORIGINAL_SNAPSHOTS = {}
+ORIGINAL_SNAPSHOTS: Dict[Any, Any] = {}
 
 def rollback_all_files() -> None:
     """Restores all modified files to their original snapshot on failure."""

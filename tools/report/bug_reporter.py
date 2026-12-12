@@ -33,15 +33,12 @@ from datetime import datetime
 try:
     from tools.core.cache_resolver import compute_error_fingerprint
 except ImportError:
-    try:
-        from cache_resolver import compute_error_fingerprint
-    except ImportError:
-        def compute_error_fingerprint(error_type: str, error_msg: str, stack_anchor: str = "") -> str:
-            raw = f"{(error_type or '').strip().lower()}:{(error_msg or '').strip()[:200]}"
-            h = 5381
-            for b in raw.encode("utf-8", errors="ignore"):
-                h = (((h << 5) + h) + b) & 0xFFFFFFFF
-            return f"fp_{h:08x}"
+    def compute_error_fingerprint(error_type: str, error_msg: str, stack_anchor: str = "") -> str:
+        raw = f"{(error_type or '').strip().lower()}:{(error_msg or '').strip()[:200]}"
+        h = 5381
+        for b in raw.encode("utf-8", errors="ignore"):
+            h = (((h << 5) + h) + b) & 0xFFFFFFFF
+        return f"fp_{h:08x}"
 
 
 class BugReporter:

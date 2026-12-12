@@ -58,7 +58,7 @@ class SpecReconciler:
 
     def parse_user_story(self, text: str) -> Dict[str, Any]:
         """Extracts title, acceptance criteria, and mentioned field rules from User Story."""
-        model = {
+        model: Dict[str, Any] = {
             "title": "Untitled Story",
             "module": "General",
             "acceptance_criteria": [],
@@ -446,7 +446,7 @@ class SpecReconciler:
         method = recon_result["method"]
 
         # Base valid sample payload
-        valid_sample = {}
+        valid_sample: Dict[str, Any] = {}
         for p_name, p in props.items():
             if p["type"] == "string":
                 if p.get("format") == "email":

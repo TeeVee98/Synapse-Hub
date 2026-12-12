@@ -514,8 +514,9 @@ class SemanticEntropyEngine:
                 "total_hypotheses_evaluated": 0
             }
 
-        clusters = SemanticClusterer.cluster(hypotheses)
-        total_n = len(hypotheses)
+        clean_hypotheses = [h for h in hypotheses if h is not None]
+        clusters = SemanticClusterer.cluster(clean_hypotheses)
+        total_n = len(clean_hypotheses)
         k_clusters = len(clusters)
 
         # Shannon Entropy: H = -sum(p * log2(p))

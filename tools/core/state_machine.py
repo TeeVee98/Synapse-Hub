@@ -22,7 +22,7 @@ from enum import Enum
 import json
 import sys
 import threading
-from typing import Callable, Dict, Generic, Mapping, Optional, Sequence, Tuple, TypeVar
+from typing import Any, Callable, Dict, Generic, Mapping, Optional, Sequence, Tuple, TypeVar
 
 S = TypeVar("S", bound=str)
 
@@ -164,9 +164,9 @@ class StateEnvelopeDTO:
 
 def build_state_envelope(
     machine: str,
-    current_state: str,
-    transitions: Mapping[str, Sequence[str]],
-    terminal_states: Sequence[str] = (),
+    current_state: Any,
+    transitions: Mapping[Any, Sequence[Any]],
+    terminal_states: Sequence[Any] = (),
     blocked_reason: Optional[str] = None,
     recommended_action: Optional[str] = None,
     state_version: int = 1,

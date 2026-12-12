@@ -202,8 +202,7 @@ def run_regression_tests(repo_root: Optional[str] = None) -> Tuple[bool, str]:
             m = re.search(r"(\d+)\s+passed", output)
             if m and int(m.group(1)) > 0:
                 collected_positive = True
-            elif re.search(r"collected\s+(\d+)\s+items", output):
-                mc = re.search(r"collected\s+(\d+)\s+items", output)
+            elif (mc := re.search(r"collected\s+(\d+)\s+items", output)):
                 if int(mc.group(1)) > 0:
                     collected_positive = True
             elif "passed" in output and "0 passed" not in output:

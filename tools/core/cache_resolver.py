@@ -40,7 +40,7 @@ import time
 import functools
 from collections import Counter
 from datetime import datetime
-from typing import Any, Callable, Literal, TypeVar, cast
+from typing import Any, Callable, Literal, TypeVar, cast, Dict
 
 _F = TypeVar("_F", bound=Callable[..., Any])
 
@@ -153,7 +153,7 @@ def group_errors_by_fingerprint(error_list: list[Any], repeat_threshold: int = 3
     """
     Groups error events by fingerprint and detects repeated errors (exceeding repeat_threshold).
     """
-    grouped = {}
+    grouped: Dict[Any, Any] = {}
     for item in error_list:
         err_type = item.get("error_type") or item.get("type") or "UnknownError"
         err_msg = item.get("error_message") or item.get("message") or item.get("symptom") or ""
@@ -515,7 +515,7 @@ def compute_tfidf_similarities(query: Any, documents: Any) -> Any:
     total_docs = len(all_docs)
 
     # Document Frequency across the combined corpus
-    df = Counter()
+    df: Counter[str] = Counter()
     for doc in all_docs:
         for token in set(doc):
             df[token] += 1

@@ -61,14 +61,7 @@ except ImportError:
     _TIKTOKEN_ENCODER = None
     _TIKTOKEN_O200K_ENCODER = None
 
-try:
-    from tools.core.provider_usage_adapter import get_repo_version_and_commit
-except ImportError:
-    try:
-        from core.provider_usage_adapter import get_repo_version_and_commit
-    except ImportError:
-        def get_repo_version_and_commit(repo_root: Any=None) -> Any:
-            return "1.0.0", "unversioned"
+from tools.core.provider_usage_adapter import get_repo_version_and_commit
 
 # Cache mapping canonical manifest_path -> (mtime, parsed_manifest)
 _SKILLS_MANIFEST_CACHE: Dict[str, Any] = {}

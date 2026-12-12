@@ -1368,10 +1368,7 @@ def main() -> None:
 
     # Telemetry summary mode (MTTR & Token/Bug closed-loop ledger)
     if args.telemetry_summary:
-        try:
-            from tools.core.telemetry import get_telemetry_summary_for_window
-        except ImportError:
-            from core.telemetry import get_telemetry_summary_for_window
+        from tools.core.telemetry import get_telemetry_summary_for_window
         summary = get_telemetry_summary_for_window(args.ledger, args.release_window)
         if args.json:
             print(json.dumps(summary, indent=2, ensure_ascii=False))

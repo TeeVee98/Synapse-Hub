@@ -147,7 +147,7 @@ def validate_endpoint_url(
             except socket.gaierror:
                 return
             for info in infos:
-                addr = info[4][0] if isinstance(info[4], tuple) and info[4] else ""
+                addr = str(info[4][0]) if isinstance(info[4], tuple) and info[4] else ""
                 if not addr:
                     continue
                 try:
@@ -232,13 +232,16 @@ def _fetch_json(
 
 
 def _extract_promql_records(payload: Dict[str, Any], limit: int) -> List[Dict[str, str]]:
-    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
-    items = data.get("result") if isinstance(data.get("result"), list) else []
+    raw_data = payload.get("data")
+    data: Dict[str, Any] = raw_data if isinstance(raw_data, dict) else {}
+    raw_items = data.get("result")
+    items: List[Any] = raw_items if isinstance(raw_items, list) else []
     records: List[Dict[str, str]] = []
     for item in items[:limit]:
         if not isinstance(item, dict):
             continue
-        metric = item.get("metric") if isinstance(item.get("metric"), dict) else {}
+        raw_metric = item.get("metric")
+        metric: Dict[str, Any] = raw_metric if isinstance(raw_metric, dict) else {}
         val = item.get("value")
         val_str = str(val[1]) if isinstance(val, list) and len(val) >= 2 else ""
         rec = {str(k): str(v) for k, v in metric.items()}
@@ -248,14 +251,18 @@ def _extract_promql_records(payload: Dict[str, Any], limit: int) -> List[Dict[st
 
 
 def _extract_logql_records(payload: Dict[str, Any], limit: int) -> List[Dict[str, str]]:
-    data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
-    streams = data.get("result") if isinstance(data.get("result"), list) else []
+    raw_data = payload.get("data")
+    data: Dict[str, Any] = raw_data if isinstance(raw_data, dict) else {}
+    raw_streams = data.get("result")
+    streams: List[Any] = raw_streams if isinstance(raw_streams, list) else []
     records: List[Dict[str, str]] = []
     for stream in streams:
         if not isinstance(stream, dict):
             continue
-        labels = stream.get("stream") if isinstance(stream.get("stream"), dict) else {}
-        values = stream.get("values") if isinstance(stream.get("values"), list) else []
+        raw_labels = stream.get("stream")
+        labels: Dict[str, Any] = raw_labels if isinstance(raw_labels, dict) else {}
+        raw_values = stream.get("values")
+        values: List[Any] = raw_values if isinstance(raw_values, list) else []
         for entry in values:
             if not isinstance(entry, list) or len(entry) < 2:
                 continue

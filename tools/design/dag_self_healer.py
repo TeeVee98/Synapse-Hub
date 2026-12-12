@@ -469,7 +469,7 @@ class SelfHealingDAGExecutor:
             if not norm_w:
                 continue
             cur_entry = cur_entries.get(norm_w)
-            base_entry = self.workspace_baseline.entries.get(norm_w)
+            base_entry = self.workspace_baseline.entries.get(norm_w) if self.workspace_baseline is not None else None
             if cur_entry is None and base_entry is None:
                 continue
             if norm_w not in self.session_owned_paths:

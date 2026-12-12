@@ -676,7 +676,7 @@ _STARTUP_FSM: StateMachine[McpStartupState] = StateMachine(
 
 
 @contextlib.contextmanager
-def _redirect_stdout_to_stderr() -> None:
+def _redirect_stdout_to_stderr() -> Any:
     """Thread-safe ref-counted stdout->stderr guard preventing cross-thread clobbering."""
     global _STDOUT_REDIRECT_DEPTH, _STDOUT_REDIRECT_ORIGINAL
     with _STDOUT_REDIRECT_LOCK:
@@ -861,8 +861,9 @@ def _select_mcp_tools(runtime_config: Optional[McpServerRuntimeConfigDTO]) -> Li
     for tool in MCP_TOOLS:
         if allowed is not None and tool["name"] not in allowed:
             continue
-        if minimal and isinstance(tool.get("inputSchema"), dict):
-            tools_out.append({**tool, "inputSchema": sanitize_schema_to_minimal_subset(tool["inputSchema"])})
+        raw_schema = tool.get("inputSchema")
+        if minimal and isinstance(raw_schema, dict):
+            tools_out.append({**tool, "inputSchema": sanitize_schema_to_minimal_subset(raw_schema)})
         else:
             tools_out.append(tool)
     return tools_out
@@ -895,7 +896,7 @@ def _handle_rpc_tools_call(
                 arguments["cwd"],
                 allow_non_workspace_cwd=bool(runtime_config and runtime_config.allow_non_workspace_cwd),
             )
-        output_text = handle_tool_call(tool_name, arguments)
+        output_text = handle_tool_call(str(tool_name or ""), arguments)
         cap_bytes = runtime_config.inline_max_bytes if runtime_config else DEFAULT_INLINE_MAX_BYTES
         capped = enforce_mcp_inline_cap(str(tool_name or "mcp_tool"), output_text, max_bytes=cap_bytes, spill_dir=spill_dir)
         return {

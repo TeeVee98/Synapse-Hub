@@ -557,7 +557,8 @@ def map_step_to_ir(step: GherkinStep) -> StepIR:
 
     if role == "assert":
         if re.search(r"\burl\b", lower) and re.search(r"\b(should|must|is|contains)\b", lower):
-            expected = quoted or (URL_PATTERN.search(text).group(0) if URL_PATTERN.search(text) else text)
+            url_m = URL_PATTERN.search(text)
+            expected = quoted or (url_m.group(0) if url_m else text)
             return StepIR(action=ActionType.ASSERT, assertion_type=AssertionType.URL_CONTAINS,
                           expected=expected, description=text)
         # A quoted expectation ("should see "Order Confirmed"") is a text

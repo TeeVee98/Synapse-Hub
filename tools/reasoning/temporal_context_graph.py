@@ -42,8 +42,10 @@ if isinstance(sys.stderr, io.TextIOWrapper):
     except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
         pass
 
+acquire_file_lock: Optional[Any] = None
 try:
-    from tools.core.file_lock import acquire_file_lock
+    from tools.core import file_lock as _file_lock_mod
+    acquire_file_lock = getattr(_file_lock_mod, "acquire_file_lock", None)
 except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
     acquire_file_lock = None
 

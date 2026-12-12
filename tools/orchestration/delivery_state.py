@@ -344,8 +344,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(json.dumps(payload, indent=2))
     else:
         env = payload["state_envelope"]
-        print(f"Delivery Phase: {payload['current_phase']} (v{env['state_version']})")
-        print(f"Recommended Next: {env['recommended_action']}")
+        if isinstance(env, dict):
+            print(f"Delivery Phase: {payload['current_phase']} (v{env['state_version']})")
+            print(f"Recommended Next: {env['recommended_action']}")
     return 0
 
 

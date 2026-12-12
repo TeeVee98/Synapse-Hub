@@ -178,7 +178,7 @@ class SkillCollisionGuard:
 
     def load_rules(self, rules_dir: str = ".agents/rules") -> Dict[str, str]:
         """Loads all markdown rule files from rules_dir and extracts their text content."""
-        rules = {}
+        rules: Dict[Any, Any] = {}
         effective_rules = rules_dir
         if not os.path.exists(effective_rules) and effective_rules == ".agents/rules":
             if os.path.exists("standards"):

@@ -780,20 +780,20 @@ def main() -> int:
                 print(f"👉 {res['recommendation']}")
         return 0
 
-    status = {
+    cb_status = {
         "token_circuit_breaker": GLOBAL_CIRCUIT_BREAKER.get_status(),
         "locator_circuit_breaker": GLOBAL_LOCATOR_BREAKER.get_status(),
     }
     if args.json or not sys.stdout.isatty():
-        print(json.dumps(status, indent=2))
+        print(json.dumps(cb_status, indent=2))
     else:
         print("\n=======================================================")
         print("        SYNAPSE HUB — IN-FLIGHT CIRCUIT BREAKER        ")
         print("=======================================================")
-        print(f"Token Budget State   : {status['token_circuit_breaker']['state']}")
-        print(f"Active Model         : {status['token_circuit_breaker']['active_model']}")
-        print(f"Task Tokens Consumed : {status['token_circuit_breaker']['task_tokens']} / {status['token_circuit_breaker']['task_token_budget']}")
-        print(f"Locator Breakers     : {len(status['locator_circuit_breaker']['tripped_targets'])} tripped targets")
+        print(f"Token Budget State   : {cb_status['token_circuit_breaker']['state']}")
+        print(f"Active Model         : {cb_status['token_circuit_breaker']['active_model']}")
+        print(f"Task Tokens Consumed : {cb_status['token_circuit_breaker']['task_tokens']} / {cb_status['token_circuit_breaker']['task_token_budget']}")
+        print(f"Locator Breakers     : {len(cb_status['locator_circuit_breaker']['tripped_targets'])} tripped targets")
         print("=======================================================\n")
     return 0
 

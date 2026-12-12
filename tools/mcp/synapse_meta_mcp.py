@@ -243,7 +243,12 @@ class SynapseMetaMCPServer:
         if method == "tools/list":
             tools_payload = (
                 [
-                    {**t, "inputSchema": sanitize_schema_to_minimal_subset(t["inputSchema"])}
+                    {
+                        **t,
+                        "inputSchema": sanitize_schema_to_minimal_subset(raw_s)
+                        if isinstance((raw_s := t.get("inputSchema")), dict)
+                        else raw_s,
+                    }
                     for t in self.TOOLS
                 ]
                 if self.schema_compat == "minimal"

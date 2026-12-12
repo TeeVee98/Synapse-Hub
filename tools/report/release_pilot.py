@@ -163,7 +163,7 @@ def _evaluate_pilot_manifest(
     receipt_checksums: Dict[str, str] = {}
 
     for domain_id, binding_kind, audit_pts, target_pts, max_pts in _PILOT_DOMAINS:
-        rec = receipts.get(domain_id)
+        rec = receipts.get(domain_id) if isinstance(receipts, dict) else None
         if isinstance(rec, dict) and rec:
             receipt_checksums[domain_id] = _sha256_canonical(rec)
         entry = _evaluate_domain_receipt(

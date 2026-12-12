@@ -338,7 +338,8 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
         else:
             print(payload.pr_body)
         return 0
-    return int(run_debt_harvest(args.target, args.keyword, args.output, args.json))
+    res = run_debt_harvest(args.target, args.keyword, args.output, args.json)
+    return int(res) if isinstance(res, int) else 0
 
 
 def main() -> None:

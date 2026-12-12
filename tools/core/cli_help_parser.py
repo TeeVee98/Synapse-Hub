@@ -24,13 +24,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-try:
-    from tools.core.i18n import resolve_language, t
-except ImportError:
-    def resolve_language(lang: Optional[str] = None) -> str:
-        return "en"
-    def t(key: str, lang: Optional[str] = None, **kwargs: Any) -> str:
-        return key
+from tools.core.i18n import resolve_language, t
 
 # Runtime context bindings synced from tools.core.cli
 CYAN = ""
@@ -43,8 +37,8 @@ _CLI_BUNDLE: Any = {}
 _CLI_FALLBACK_HELP: Any = {}
 CORE_COMMAND_SPECS: Any = ()
 ADVANCED_HIGHLIGHT_SPECS: Any = ()
-_dispatch: Optional[Callable[..., Any]] = None
-_resolve_manifest_path: Optional[Callable[..., Any]] = None
+_dispatch: Any = None
+_resolve_manifest_path: Any = None
 _handlers_ns: dict[str, Any] = {}
 
 

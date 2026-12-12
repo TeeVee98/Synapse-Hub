@@ -184,11 +184,13 @@ class A2AQAServer:
                     approval_obj = None
                     if step.get("approver"):
                         gate = ApprovalGate(f"a2a_{rt.current_stage}", rt.current_stage)
-                        approval_obj = gate.resolve(
-                            str(step.get("approval_decision", "approved")),
-                            approver=str(step["approver"]),
-                            reason=str(step.get("approval_reason", "")),
-                        )
+                        raw_decision = str(step.get("approval_decision", "approved"))
+                        if raw_decision == "rejected":
+                            approval_obj = gate.resolve("rejected", approver=str(step["approver"]), reason=str(step.get("approval_reason", "")))
+                        elif raw_decision == "pending":
+                            approval_obj = gate.resolve("pending", approver=str(step["approver"]), reason=str(step.get("approval_reason", "")))
+                        else:
+                            approval_obj = gate.resolve("approved", approver=str(step["approver"]), reason=str(step.get("approval_reason", "")))
                     adv = rt.advance(str(step["next_stage"]), dict(step.get("evidence", {})), approval_receipt=approval_obj)
                     steps_out.append(adv)
                     if not adv.get("allowed"):

@@ -86,7 +86,7 @@ def _usage_tokens(turn: dict[str, object]) -> int:
         counts = (usage.get("input_tokens", usage.get("prompt_tokens", 0)),
                   usage.get("output_tokens", usage.get("completion_tokens", 0)))
         if all(type(count) is int and count >= 0 for count in counts):
-            total = sum(counts)
+            total = sum(c for c in counts if isinstance(c, int))
     return total if type(total) is int and total > 0 else 0
 
 

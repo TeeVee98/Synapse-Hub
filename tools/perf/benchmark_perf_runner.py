@@ -247,7 +247,7 @@ def run_benchmark(
         }
     }
     if http_url:
-        metadata["command"] += f" --http-url {http_url}"
+        metadata["command"] = f"{metadata['command']} --http-url {http_url}"
     k6_data["metadata"] = metadata
 
     with open(k6_path, "w", encoding="utf-8") as f:

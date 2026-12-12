@@ -649,10 +649,12 @@ def _emit_report(payload: Dict[str, object], as_json: bool) -> None:
         print(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False))
         return
     status = "PASS" if payload.get("passed") else "FAIL"
+    violations = payload.get("violations", [])
+    violations_count = len(violations) if isinstance(violations, (list, tuple, set, dict)) else 0
     print(
         f"[AUT-HARNESS] {status} | case={payload.get('case_id')} | "
         f"calls={payload.get('total_tool_calls')} | tokens={payload.get('total_tokens')} | "
-        f"cost=${payload.get('estimated_cost_usd')} | violations={len(payload.get('violations', []))}"
+        f"cost=${payload.get('estimated_cost_usd')} | violations={violations_count}"
     )
 
 

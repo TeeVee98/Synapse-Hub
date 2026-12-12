@@ -35,6 +35,7 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 import os
 import sys
 import json
+from typing import Any
 import argparse
 
 # Enforce UTF-8 stdio
@@ -56,29 +57,26 @@ for _p in (SCRIPT_DIR, TOOLS_DIR):
         sys.path.insert(0, _p)
 
 # Safe imports from underlying assertion engines
+typed_prompt_signatures: Any
+mipro_assertion_tuner: Any
+ast_assertion_optimizer: Any
 try:
-    from tools.orchestration import typed_prompt_signatures
+    from tools.orchestration import typed_prompt_signatures as _tps
+    typed_prompt_signatures = _tps
 except ImportError:
-    try:
-        import typed_prompt_signatures
-    except ImportError:
-        typed_prompt_signatures = None
+    typed_prompt_signatures = None
 
 try:
-    from tools.lint import mipro_assertion_tuner
+    from tools.lint import mipro_assertion_tuner as _mat
+    mipro_assertion_tuner = _mat
 except ImportError:
-    try:
-        import mipro_assertion_tuner
-    except ImportError:
-        mipro_assertion_tuner = None
+    mipro_assertion_tuner = None
 
 try:
-    from tools.heal import ast_assertion_optimizer
+    from tools.heal import ast_assertion_optimizer as _aao
+    ast_assertion_optimizer = _aao
 except ImportError:
-    try:
-        import ast_assertion_optimizer
-    except ImportError:
-        ast_assertion_optimizer = None
+    ast_assertion_optimizer = None
 
 
 def run_signatures_cmd(args: argparse.Namespace) -> int:

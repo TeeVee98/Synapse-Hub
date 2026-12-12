@@ -32,16 +32,9 @@ import sys
 import glob
 import xml.etree.ElementTree as ET
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
-try:
-    from cache_resolver import compute_error_fingerprint
-except ImportError:
-    try:
-        from tools.core.cache_resolver import compute_error_fingerprint
-    except ImportError:
-        def compute_error_fingerprint(t: str, m: str, a: str = "") -> str:
-            return f"fp_fallback_{hash((t, m, a)) & 0xffffffff:08x}"
+from tools.core.cache_resolver import compute_error_fingerprint as compute_error_fingerprint
 
 if isinstance(sys.stdout, io.TextIOWrapper):
     try:
@@ -96,7 +89,7 @@ def find_latest_report(search_dir: str = ".") -> Optional[str]:
     valid_reports.sort(key=_safe_mtime, reverse=True)
     return valid_reports[0] if valid_reports else None
 
-def extract_failed_locations(text: str) -> List[Tuple[str, str]]:
+def extract_failed_locations(text: str) -> List[str]:
     """Extracts failing file locations (file:line) across Groovy, Python, TypeScript, JavaScript, and Java."""
     locations = []
     # 1. Groovy Enterprise & Katalon script format: Enterprise.pages.LoginPage.groovy:48 or Script123.groovy:10 or TC-...:10
@@ -235,10 +228,7 @@ def main() -> None:
         print(f"    Line:  {', '.join(f['failed_at'])}")
 
     if args.html:
-        try:
-            from tools.report.failure_autopsy import generate_failure_autopsy_html
-        except ImportError:
-            from failure_autopsy import generate_failure_autopsy_html
+        from tools.report.failure_autopsy import generate_failure_autopsy_html
 
         target_html = args.html if isinstance(args.html, str) and args.html not in ("True", "true", "1") else os.path.join(REPO_ROOT, "reports", "failure_autopsy.html")
         generate_failure_autopsy_html(failures, xml_path=xml_path, output_path=target_html)

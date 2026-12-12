@@ -54,13 +54,19 @@ class TypedSignature(metaclass=_SignatureMeta):
         for k, v in kwargs.items():
             setattr(self, k, v)
 
-class InputField:
-    def __init__(self, desc: str="") -> None:
+class _FieldSpec:
+    def __init__(self, desc: str = "") -> None:
         self.desc = desc
 
-class OutputField:
-    def __init__(self, desc: str="") -> None:
-        self.desc = desc
+
+class InputField(_FieldSpec):
+    def __new__(cls, desc: str = "") -> Any:
+        return super().__new__(cls)
+
+
+class OutputField(_FieldSpec):
+    def __new__(cls, desc: str = "") -> Any:
+        return super().__new__(cls)
 
 # Compatibility namespace
 class dspy:

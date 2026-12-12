@@ -258,7 +258,7 @@ class TotExploratoryTester:
         # 1. Happy Path
         # 2. Boundary / Session Interruption / Race Condition
         # 3. Negative / Chaos / Backend Fault
-        branches = [
+        branches: List[Dict[str, Any]] = [
             {
                 "branch_id": "BRANCH_HAPPY_PATH",
                 "name": "Standard Happy Business Path",

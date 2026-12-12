@@ -48,28 +48,20 @@ XRAY_CSV_HEADERS: list[str] = [
 ]
 
 
-try:
-    from tools.contrib.tms_export_core import (
-        TestCase,
-        align_steps,
-        is_automated_type,
-        map_table_headers,
-        normalize_priority,
-        parse_markdown_test_cases,
-        parse_tags,
-        split_steps_text,
-    )
-except ImportError:
-    from tms_export_core import (
-        TestCase,
-        align_steps,
-        is_automated_type,
-        map_table_headers,
-        normalize_priority,
-        parse_markdown_test_cases,
-        parse_tags,
-        split_steps_text,
-    )
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from tools.contrib.tms_export_core import (
+    TestCase,
+    align_steps,
+    is_automated_type,
+    map_table_headers,
+    normalize_priority,
+    parse_markdown_test_cases,
+    parse_tags,
+    split_steps_text,
+)
 
 __all__ = [
     "XRAY_CSV_HEADERS",

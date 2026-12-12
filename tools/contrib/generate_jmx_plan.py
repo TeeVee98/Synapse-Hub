@@ -1423,7 +1423,7 @@ def main() -> None:
         base_host = "localhost"
         protocol = "ws"
         port = "8080"
-        samplers = []
+        samplers: List[Any] = []
         ws_config = {
             "server": "localhost",
             "port": 8080,

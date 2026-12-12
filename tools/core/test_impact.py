@@ -36,7 +36,7 @@ import glob
 import re
 import argparse
 import subprocess
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Dict
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -152,7 +152,7 @@ def merge_graphs(primary: Any, fallback: Any) -> Any:
     GString/closure-heavy files), so the grep-based fallback graph is always
     merged in. Over-inclusion is the safe direction for impact analysis.
     """
-    merged = {"nodes": [], "edges": []}
+    merged: Dict[str, List[Any]] = {"nodes": [], "edges": []}
     seen_nodes, seen_edges = set(), set()
     for node in list(primary.get("nodes", [])) + list(fallback.get("nodes", [])):
         node_id = node.get("id")
@@ -272,7 +272,7 @@ def analyze_impact(graph_data: Any, target_files: Any) -> Any:
         return []
 
     # Build reverse dependency graph (who calls target)
-    callers = {}
+    callers: Dict[Any, Any] = {}
     for edge in edges:
         src = edge.get("source")
         tgt = edge.get("target")
@@ -333,7 +333,7 @@ def get_impacted_test_files(target_files: List[str], repo_root: Optional[str] = 
     if not target_node_ids and not impacted_files:
         return []
 
-    callers = {}
+    callers: Dict[Any, Any] = {}
     for edge in edges:
         src = edge.get("source")
         tgt = edge.get("target")

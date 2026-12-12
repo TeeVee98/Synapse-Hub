@@ -47,10 +47,7 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-try:
-    from tools.core.state_machine import TransitionGuardError, build_state_envelope
-except ImportError:
-    from core.state_machine import TransitionGuardError, build_state_envelope
+from tools.core.state_machine import TransitionGuardError, build_state_envelope
 
 # Enforce UTF-8 output encoding
 if isinstance(sys.stdout, io.TextIOWrapper):

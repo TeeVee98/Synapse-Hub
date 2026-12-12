@@ -47,10 +47,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional, Tuple
 
-try:
-    from tools.core.state_machine import JobStatus, build_job_envelope
-except ImportError:
-    from core.state_machine import JobStatus, build_job_envelope
+from tools.core.state_machine import JobStatus, build_job_envelope
 
 # Enforce UTF-8 stdout encoding
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -374,7 +371,7 @@ class RedisStorageBackend(StorageBackend):
     ):
         self.key_prefix = key_prefix.rstrip(":")
         self.redis_url = redis_url or os.environ.get("SYNAPSE_REDIS_URL")
-        self.client = client
+        self.client: Any = client
 
         if self.client is None:
             import importlib.util
@@ -778,7 +775,7 @@ class ActorQaBroker:
                 }
             test_items = [f"tests/suite_part_{i}.spec.ts" for i in range(1, 13)]
 
-        shards = {f"worker_{i+1}": [] for i in range(shard_count)}
+        shards: Dict[str, List[Any]] = {f"worker_{i+1}": [] for i in range(shard_count)}
         for idx, item in enumerate(test_items):
             worker_id = f"worker_{(idx % shard_count) + 1}"
             shards[worker_id].append(item)

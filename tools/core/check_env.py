@@ -12,7 +12,7 @@ Zero external dependencies (Pure Python Standard Library).
 Autonomously detects Target Project or QA Hub (CLI, CWD, ENV).
 ==============================================================================
 """
-from typing import Any
+from typing import Any, Dict, List, Optional
 import os
 import io
 import sys
@@ -95,11 +95,11 @@ class DiagnosticRunner:
     def __init__(self, target_dir: Any=None, insecure: bool = False) -> None:
         self.target_dir = Path(target_dir or HUB_ROOT).resolve()
         self.insecure = insecure
-        self.results = []
-        self.warnings = []
-        self.errors = []
+        self.results: List[Any] = []
+        self.warnings: List[Any] = []
+        self.errors: List[Any] = []
         self.is_standalone = False
-        self._detected_runner = None
+        self._detected_runner: Optional[Dict[str, Any]] = None
 
     def log_check(self, name: Any, status: Any, message: Any, fix_hint: str="") -> None:
         badge = f"{GREEN}[PASS]{RESET}" if status == "PASS" else (f"{YELLOW}[WARN]{RESET}" if status == "WARN" else f"{RED}[FAIL]{RESET}")
@@ -174,9 +174,9 @@ class DiagnosticRunner:
                 os.path.expandvars(r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"),
                 os.path.expandvars(r"%LocalAppData%\Google\Chrome\Application\chrome.exe"),
             ]
-            for p in paths:
-                if os.path.exists(p):
-                    self.log_check("Google Chrome (Browser)", "PASS", f"Installed at {p}")
+            for win_path in paths:
+                if os.path.exists(win_path):
+                    self.log_check("Google Chrome (Browser)", "PASS", f"Installed at {win_path}")
                     return
 
         self.log_check("Google Chrome (Browser)", "FAIL", "Google Chrome browser not found on system",

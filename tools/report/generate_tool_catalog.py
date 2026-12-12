@@ -701,7 +701,7 @@ CANONICAL_TOOL_FILES = {
 
 def build_catalog() -> Dict[str, Any]:
     """Scans all Python scripts in tools/ and builds a comprehensive catalog."""
-    catalog = {
+    catalog: Dict[str, Any] = {
         "schema_version": "1.0.0",
         "updated_at": datetime.now(timezone.utc).isoformat(),
         "total_tools": 0,
@@ -725,7 +725,8 @@ def build_catalog() -> Dict[str, Any]:
         inferred = infer_tool_risk_and_cli_metadata(full_path, fname)
 
         if meta:
-            cmd = meta["command"].replace("tools/", f"tools/{rel_file.split('/')[1]}/") if "tools/" in meta["command"] and "/" not in meta["command"].split("tools/")[1] else meta["command"]
+            raw_cmd = str(meta["command"])
+            cmd = raw_cmd.replace("tools/", f"tools/{rel_file.split('/')[1]}/") if "tools/" in raw_cmd and "/" not in raw_cmd.split("tools/")[1] else raw_cmd
             entry = {
                 "file": rel_file,
                 "command": cmd,

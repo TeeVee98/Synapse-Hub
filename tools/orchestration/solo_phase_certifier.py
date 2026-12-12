@@ -233,7 +233,7 @@ def _persist_witnessed_certificate(root: Any, milestone: Any, phase: Any, policy
     else:
         _write_json_atomic(path, signed)
     checkpoint = record_solo_swarm_event(phase.upper()+"_CERTIFIED",phase,{},repo_root=root,certificate_path=source)
-    if checkpoint["status"] == "PASS" and source != path and os.path.dirname(source) != os.path.dirname(path):
+    if checkpoint is not None and checkpoint["status"] == "PASS" and source != path and os.path.dirname(source) != os.path.dirname(path):
         _write_json_atomic(path, signed)
     return source, checkpoint
 
@@ -712,7 +712,8 @@ def _certify_witnessed_green(root: Any, test_cmd: Any, red: Any, red_path: Any, 
             names = sorted(red["outcomes"])
             if not 1 <= shards <= len(names):
                 return refused("INVALID_SHARD_COUNT")
-            outcomes, executed_shards = {}, []
+            outcomes: Dict[str, Any] = {}
+            executed_shards: List[Any] = []
             for index in range(shards):
                 selected = names[index::shards]
                 rc, observed = evidence.run_witnessed_pytest(test_cmd, dict(policy, selected_ids=selected), workspace, env=env)
@@ -1054,7 +1055,7 @@ def certify_green_phase(
             failed_shards = [sr for sr in shard_results if sr["exit_code"] != 0]
             if failed_shards:
                 shard_excerpt, shard_comp = compress_solo_log_history(
-                    failed_shards[0]["output"], keep_last=2, max_excerpt_lines=20
+                    str(failed_shards[0]["output"]), keep_last=2, max_excerpt_lines=20
                 )
                 triage = _build_green_failure_triage(adapter.name, test_cmd, shard_excerpt)
                 breaker.record_failure(breaker_target, error_message=f"{len(failed_shards)}/{len(shards)} shards failed")

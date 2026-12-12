@@ -38,34 +38,19 @@ from tools.core.safe_xml import safe_parse
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Union
 
-try:
-    from tools.contrib.openxml_guard import (
-        validate_openxml_path,
-        validate_output_path,
-        safe_open_zip,
-        safe_parse_xml,
-        jsonrpc_error_response,
-        PARSE_ERROR,
-        INVALID_REQUEST,
-        METHOD_NOT_FOUND,
-        INVALID_PARAMS,
-        INTERNAL_ERROR,
-        MAX_ZIP_ENTRIES
-    )
-except ImportError:
-    from tools.contrib.openxml_guard import (
-        validate_openxml_path,
-        validate_output_path,
-        safe_open_zip,
-        safe_parse_xml,
-        jsonrpc_error_response,
-        PARSE_ERROR,
-        INVALID_REQUEST,
-        METHOD_NOT_FOUND,
-        INVALID_PARAMS,
-        INTERNAL_ERROR,
-        MAX_ZIP_ENTRIES
-    )
+from tools.contrib.openxml_guard import (
+    validate_openxml_path,
+    validate_output_path,
+    safe_open_zip,
+    safe_parse_xml as safe_parse_xml,
+    jsonrpc_error_response,
+    PARSE_ERROR,
+    INVALID_REQUEST,
+    METHOD_NOT_FOUND,
+    INVALID_PARAMS,
+    INTERNAL_ERROR,
+    MAX_ZIP_ENTRIES,
+)
 
 # Enforce UTF-8 stdio encoding for Windows/Linux/macOS console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -120,7 +105,7 @@ def get_docx_zip(docx_path: str) -> zipfile.ZipFile:
 
 def get_docx_relationships(z: zipfile.ZipFile) -> Dict[str, str]:
     """Reads word/_rels/document.xml.rels and returns mapping of rId -> target media path."""
-    rels_map = {}
+    rels_map: Dict[Any, Any] = {}
     rels_entry = "word/_rels/document.xml.rels"
     if rels_entry not in z.namelist():
         return rels_map
@@ -507,7 +492,7 @@ def read_docx_content(docx_path: str, heading_filter: Optional[str] = None, max_
 
 def read_docx_tables(docx_path: str, table_index: Optional[int] = None) -> List[Dict[str, Any]]:
     """Extracts tables from a docx file as structured matrices and Markdown strings."""
-    tables = []
+    tables: List[Any] = []
     with get_docx_zip(docx_path) as z:
         doc_entry = "word/document.xml"
         if doc_entry not in z.namelist():
@@ -546,7 +531,7 @@ def search_docx(docx_path: str, query: str, max_results: int = 10) -> List[Dict[
     if not query:
         raise ValueError("Search query cannot be empty")
 
-    results = []
+    results: List[Any] = []
     q_lower = query.lower()
 
     with get_docx_zip(docx_path) as z:

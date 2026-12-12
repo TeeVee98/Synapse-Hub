@@ -68,7 +68,7 @@ class _PublicGatewayHandler(urllib.request.BaseHandler):
     handler_order = 0
 
     def synapsepublic_open(self, request: urllib.request.Request) -> Any:
-        return safe_urlopen(request, timeout=request.timeout)
+        return safe_urlopen(request, timeout=float(request.timeout) if request.timeout is not None else 30.0)
 
 
 _PUBLIC_OPENER = urllib.request.build_opener(_PublicGatewayHandler())
@@ -371,13 +371,13 @@ def build_provider_http_request(
 def _extract_completion_text(payload: Dict[str, Any], provider: ProviderFamily) -> str:
     """Extracts assistant text from Gemini, Anthropic, or OpenAI-compatible JSON responses."""
     if provider == ProviderFamily.GEMINI:
-        first_cand = next(iter(payload.get("candidates", ())), {})
-        first_part = next(iter(first_cand.get("content", {}).get("parts", ())), {})
+        first_cand: Dict[str, Any] = next(iter(payload.get("candidates", ())), {})
+        first_part: Dict[str, Any] = next(iter(first_cand.get("content", {}).get("parts", ())), {})
         return str(first_part.get("text", ""))
     if provider == ProviderFamily.ANTHROPIC:
         blocks = payload.get("content", ())
         return "".join(str(b.get("text", "")) for b in blocks if isinstance(b, dict))
-    first_choice = next(iter(payload.get("choices", ())), {})
+    first_choice: Dict[str, Any] = next(iter(payload.get("choices", ())), {})
     return str(first_choice.get("message", {}).get("content", ""))
 
 
@@ -639,7 +639,8 @@ def _parse_sse_data_line(
         return "", (), False
 
     if provider == ProviderFamily.GEMINI:
-        parts = next(iter(payload.get("candidates", ())), {}).get("content", {}).get("parts", ())
+        first_cand: Dict[str, Any] = next(iter(payload.get("candidates", ())), {})
+        parts = first_cand.get("content", {}).get("parts", ())
         texts: List[str] = []
         calls: List[NormalizedToolCallDTO] = []
         reasoning = False
@@ -679,7 +680,8 @@ def _parse_sse_data_line(
             return str(delta.get("text", "")), (), delta.get("type") == "thinking_delta"
         return "", (), False
 
-    delta = next(iter(payload.get("choices", ())), {}).get("delta", {})
+    first_choice: Dict[str, Any] = next(iter(payload.get("choices", ())), {})
+    delta = first_choice.get("delta", {})
     delta_text = str(delta.get("content") or "")
     oai_calls = tuple(
         NormalizedToolCallDTO(

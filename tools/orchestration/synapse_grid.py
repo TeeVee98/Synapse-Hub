@@ -183,10 +183,7 @@ if isinstance(sys.stderr, io.TextIOWrapper):
 
 import sqlite3
 
-try:
-    from tools.core.state_machine import JobStatus, build_job_envelope
-except ImportError:
-    from core.state_machine import JobStatus, build_job_envelope
+from tools.core.state_machine import JobStatus, build_job_envelope
 
 
 @dataclass
@@ -249,6 +246,7 @@ class SynapseGrid:
             self._init_journal()
 
     def _connect(self) -> sqlite3.Connection:
+        assert self.journal_path is not None
         conn = sqlite3.connect(self.journal_path, timeout=10.0, isolation_level=None)
         conn.row_factory = sqlite3.Row
         return conn
@@ -647,12 +645,12 @@ class SynapseGrid:
             # 2. Safety guard: Reschedule any orphaned RUNNING tasks whose assigned worker is dead or inactive
             for task in self.tasks.values():
                 if task.status == "RUNNING":
-                    worker_id = task.assigned_worker
+                    assigned_wid = task.assigned_worker
                     is_worker_active = (
-                        worker_id is not None
-                        and worker_id in self.workers
-                        and self.workers[worker_id].is_alive
-                        and self.workers[worker_id].current_task_id == task.task_id
+                        assigned_wid is not None
+                        and assigned_wid in self.workers
+                        and self.workers[assigned_wid].is_alive
+                        and self.workers[assigned_wid].current_task_id == task.task_id
                     )
                     if not is_worker_active:
                         task.retry_count += 1

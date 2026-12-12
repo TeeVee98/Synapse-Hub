@@ -31,14 +31,9 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 import re
 from typing import Any, Dict, List, Tuple
 
-try:
-    from tools.transpiler.universal_ir import (
-        ProjectIR, PageClassIR, LocatorIR, ActionType, LocatorStrategy
-    )
-except ImportError:
-    from universal_ir import (
-        ProjectIR, PageClassIR, LocatorIR, ActionType, LocatorStrategy
-    )
+from tools.transpiler.universal_ir import (
+    ProjectIR, PageClassIR, LocatorIR, ActionType, LocatorStrategy
+)
 
 
 def escape_js(s: str) -> str:
@@ -608,10 +603,11 @@ export async function safeInteract(
                     f"    public static void {m.name}({params_decl}) {{",
                 ])
                 for s in m.steps:
+                    target_upper = (s.target or "").upper()
                     if s.action == ActionType.CLICK:
-                        code.append(f"        clickJS({s.target.upper()})")
+                        code.append(f"        clickJS({target_upper})")
                     elif s.action == ActionType.FILL:
-                        code.append(f'        setTextSafe({s.target.upper()}, "{escape_java(s.value or "")}")')
+                        code.append(f'        setTextSafe({target_upper}, "{escape_java(s.value or "")}")')
                     elif s.action == ActionType.GOTO:
                         code.append(f'        WebUI.navigateToUrl("{escape_java(s.value or "")}")')
                     else:

@@ -23,20 +23,11 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 
-try:
-    from tools.core.file_lock import FileLock
-except ImportError:
-    # Graceful fallback if invoked outside package context
-    class FileLock:
-        def __init__(self, target_path: str, timeout: float = 10.0, **_kwargs: Any):
-            self.target_path = target_path
-            self.timeout = timeout
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
-        def __enter__(self) -> Any:
-            return self
-
-        def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
-            pass
+from tools.core.file_lock import FileLock
 
 
 LEDGER_FILENAME = "decisions.jsonl"

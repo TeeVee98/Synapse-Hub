@@ -79,7 +79,7 @@ ASVS_CHAPTERS = {
 }
 
 # Curated high-impact ASVS requirements covering L1, L2, L3
-ASVS_REQUIREMENTS = [
+ASVS_REQUIREMENTS: List[Dict[str, Any]] = [
     # V1: Architecture
     {"id": "V1.1.1", "chapter": "V1", "level": 1, "cwe": "CWE-1027", "desc": "Verify that secure development lifecycle is followed and threat modeling was performed.", "automated": False},
     {"id": "V1.4.1", "chapter": "V1", "level": 1, "cwe": "CWE-1188", "desc": "Verify that untrusted data from all boundaries is validated or sanitized.", "automated": False},

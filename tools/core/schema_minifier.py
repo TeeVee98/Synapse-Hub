@@ -52,7 +52,7 @@ class SchemaMinifier:
         if not isinstance(schema, dict):
             return schema
 
-        minified = {}
+        minified: Dict[str, Any] = {}
         for k, v in schema.items():
             if aggressive and k in cls.EXCLUDED_KEYS:
                 continue

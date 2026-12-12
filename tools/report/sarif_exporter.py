@@ -174,7 +174,8 @@ def main() -> None:
             if isinstance(data, list):
                 findings = data
             elif isinstance(data, dict):
-                findings = data.get("findings", data.get("defects", []))
+                raw_findings = data.get("findings", data.get("defects", []))
+                findings = raw_findings if isinstance(raw_findings, list) else []
 
     exported = export_sarif(findings, args.output)
     print(f"[SARIF EXPORT] Successfully exported {len(findings)} finding(s) to: {exported}")

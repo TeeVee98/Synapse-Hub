@@ -45,8 +45,8 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 from tools.core.decision_log import audit_decision_log
 from tools.design.dag_self_healer import parse_plan_to_dag
 from tools.orchestration.solo_contracts import (
-    _get_receipt_hmac_key,
-    get_receipt_hmac_key_readonly,
+    _get_receipt_hmac_key as _get_receipt_hmac_key,
+    get_receipt_hmac_key_readonly as get_receipt_hmac_key_readonly,
 )
 
 MAX_CALLER_FILES = 50
@@ -54,7 +54,7 @@ HIGH_FAN_IN_THRESHOLD = 15
 
 from tools.orchestration.plan_reconciliation_core import (  # noqa: F401
     _EPHEMERAL_PREFIXES,
-    PlanReconciliationDTO,
+    PlanReconciliationDTO as PlanReconciliationDTO,
     _norm_rel,
     _safe_relpath,
     _is_test_file,
@@ -78,8 +78,8 @@ from tools.orchestration.plan_reconciliation_core import (  # noqa: F401
 )
 
 from tools.orchestration.plan_review_provenance import (  # noqa: F401
-    SoloProvenanceAuditDTO,
-    CallerCompatibilityDTO,
+    SoloProvenanceAuditDTO as SoloProvenanceAuditDTO,
+    CallerCompatibilityDTO as CallerCompatibilityDTO,
     _compute_live_test_tree_hash,
     _extract_survived_mutants,
     _verify_red_receipt_payload,
@@ -93,7 +93,7 @@ from tools.orchestration.plan_review_provenance import (  # noqa: F401
     _collect_import_from_bindings,
     _collect_imported_bindings_for_target,
     _scan_dependent_caller_ast,
-    _audit_callers_and_cycles,
+    _audit_callers_and_cycles as _audit_callers_and_cycles,
     _audit_solo_provenance as _audit_solo_provenance_impl,
 )
 
@@ -953,7 +953,7 @@ def reconcile_certificate_chain(repo_root: Any, milestone: Any, plan_slug: Any=N
             raise ValueError("Corrupt certificate journal")
         red = None
         chain = {}
-        parents = []
+        parents: List[Any] = []
         for phase in ("red", "green", "mutation", "purple"):
             path = red_path if phase == "red" else red_path.with_name(f"{red_path.stem}.{phase}.json")
             if "plan_digest" in policy:

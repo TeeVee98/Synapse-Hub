@@ -39,15 +39,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 # Import cross-platform advisory file lock
-try:
-    from tools.core.file_lock import locked_json_read, locked_json_write
-except ImportError:
-    try:
-        from core.file_lock import locked_json_read, locked_json_write
-    except ImportError:
-        # Fallback in case tools is executed without root in sys.path
-        sys.path.insert(0, os.path.dirname(__file__))
-        from core.file_lock import locked_json_read, locked_json_write
+from tools.core.file_lock import locked_json_read, locked_json_write
 
 DEFAULT_CACHE_REL = os.path.join(".synapse", "ast_cache.json")
 

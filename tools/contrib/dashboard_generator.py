@@ -49,7 +49,7 @@ import xml.etree.ElementTree as ET
 from tools.core.safe_xml import safe_parse
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -453,7 +453,7 @@ def scan_target_project_assets(target_dir: str, stack_info: Dict[str, str]) -> D
             if tpath.exists():
                 try:
                     with open(tpath, "r", encoding="utf-8") as f:
-                        cur_cls = None
+                        cur_cls: Optional[Dict[str, Any]] = None
                         cur_file = ""
                         for line in f:
                             stripped = line.strip()
@@ -583,7 +583,7 @@ def scan_target_project_assets(target_dir: str, stack_info: Dict[str, str]) -> D
                     })
 
     # 3. Discover Test Suites
-    suites = []
+    suites: List[Any] = []
     suites_dir = target_path / "Test Suites"
     if suites_dir.is_dir():
         for sfile in suites_dir.glob("**/*"):

@@ -268,7 +268,7 @@ def extract_ast_subparsers(
             elif isinstance(val_node, (ast.List, ast.Tuple)) and all(
                 isinstance(item, ast.Constant) for item in val_node.elts
             ):
-                module_sequences[target_name] = [item.value for item in val_node.elts]
+                module_sequences[target_name] = [item.value for item in val_node.elts if isinstance(item, ast.Constant)]
             elif isinstance(val_node, ast.Dict):
                 keys = [k.value for k in val_node.keys if isinstance(k, ast.Constant)]
                 if len(keys) == len(val_node.keys):

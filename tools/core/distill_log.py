@@ -61,11 +61,8 @@ if _REPO_ROOT not in sys.path:
 try:
     from tools.core.token_estimator import count_tokens
 except ImportError:
-    try:
-        from core.token_estimator import count_tokens
-    except ImportError:
-        def count_tokens(text: str, model_hint: str = "cl100k") -> int:
-            return max(1, len(text) // 4)
+    def count_tokens(text: str, model_hint: str = "cl100k") -> int:
+        return max(1, len(text) // 4)
 
 
 def truncate_to_tokens(text: str, max_tokens: int) -> str:
@@ -435,7 +432,7 @@ def distill(
 
     if is_compact_envelope:
         output.append(f"\n[DISTILLER METRICS] Truncated: {truncated}{omitted_clause} | Token Budget: {token_budget}")
-        if raw_log_path and count_tokens("\n".join(output) + f"\n[RAW LOG ARTIFACT] {raw_log_path}") <= token_budget:
+        if raw_log_path and token_budget is not None and count_tokens("\n".join(output) + f"\n[RAW LOG ARTIFACT] {raw_log_path}") <= token_budget:
             output.append(f"[RAW LOG ARTIFACT] file://{os.path.abspath(raw_log_path)}")
     else:
         output.append(

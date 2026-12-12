@@ -97,7 +97,7 @@ def resolve_actor_model_binding(actor_id: str, repo_root: Optional[str] = None) 
     with open(manifest_path, "r", encoding="utf-8") as mfh:
         manifest = json.load(mfh)
     entries = list(manifest.get("personas", [])) + list(manifest.get("specialists", []))
-    matched = next((item for item in entries if item.get("id") == actor_id), {})
+    matched: Dict[str, Any] = next((item for item in entries if item.get("id") == actor_id), {})
     tier_key = str(matched.get("capability_tier", "code_workhorse")).strip().lower()
     tier_enum = LEGACY_TIER_ALIASES.get(tier_key, LEGACY_TIER_ALIASES["code_workhorse"])
     reg = ModelRegistry(
@@ -159,7 +159,7 @@ def load_persona_prompt(actor_id: str, repo_root: Optional[str] = None) -> Dict[
     }
 
 # Formal Stage Evidence Contract Schemas
-STAGE_EVIDENCE_SCHEMAS = {
+STAGE_EVIDENCE_SCHEMAS: Dict[str, Dict[str, Any]] = {
     "DISCOVERY": {
         "required_any": ["selectors", "locators", "target_url", "url", "target", "element", "elements", "dom_hash", "aom_nodes", "test_cases", "matrix", "story", "spec", "requirements"],
         "description": "Requires DOM/AOM discovery contract (target URL, selectors, elements list, or requirement/test matrix specification)."

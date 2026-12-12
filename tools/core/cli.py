@@ -27,7 +27,7 @@ import os
 import sys
 import json
 import argparse
-from typing import Any, Optional
+from typing import Any, Optional, List
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -47,18 +47,7 @@ sys.path.insert(0, SCRIPT_DIR)
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-try:
-    from tools.core.i18n import resolve_language, t, persist_language_preference
-except ImportError:
-    try:
-        from core.i18n import resolve_language, t, persist_language_preference
-    except ImportError:
-        def resolve_language(lang: Any=None) -> Any:
-            return "en"
-        def t(key: Any, lang: Any=None, **kwargs: Any) -> Any:
-            return key
-        def persist_language_preference(lang: Any, target_dir: Any=None) -> Any:
-            return ""
+from tools.core.i18n import resolve_language, t, persist_language_preference
 
 # ANSI Color formatting
 def _is_color_allowed() -> bool:
@@ -561,10 +550,7 @@ def cmd_migrate(args: Any) -> None:
 
 def cmd_new(args: Any) -> None:
     """Scaffolds a new QA test project from standardized templates in 5 seconds."""
-    try:
-        from tools.core.scaffold import main as scaffold_main
-    except ImportError:
-        from scaffold import main as scaffold_main
+    from tools.core.scaffold import main as scaffold_main
     sys.argv = _forward_subcommand_args(args)
     scaffold_main()
     sys.exit(0)
@@ -703,7 +689,7 @@ def cmd_harvest_journey(args: Any) -> None:
     from tools.core.journey_harvester import JourneyHarvester
     events_file = getattr(args, "events_file", "") or ""
     suite_name = getattr(args, "suite_name", "HarvestedJourney") or "HarvestedJourney"
-    events = []
+    events: List[Any] = []
     if events_file:
         if not os.path.isfile(events_file):
             msg = f"Events file not found: {events_file}"
@@ -855,10 +841,15 @@ def build_parser(active_lang: str) -> SynapseArgumentParser:
         dest="lang",
         help=t("opt_lang", lang=parser.lang)
     )
+    class _LangSubParser(SynapseArgumentParser):
+        def __init__(self, *sp_args: Any, **sp_kwargs: Any) -> None:
+            sp_kwargs.setdefault("lang", parser.lang)
+            super().__init__(*sp_args, **sp_kwargs)
+
     subparsers = parser.add_subparsers(
         dest="subcommand",
         help=t("subcommands_help", lang=parser.lang),
-        parser_class=lambda **kw: SynapseArgumentParser(lang=parser.lang, **kw)
+        parser_class=_LangSubParser,
     )
 
     # Modular command registration (Refactored Command Dispatcher Pattern)

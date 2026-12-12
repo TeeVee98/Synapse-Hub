@@ -14,7 +14,7 @@ from datetime import date
 import json
 import re
 import sys
-from typing import Literal
+from typing import Literal, Any
 from urllib.parse import urlsplit
 
 
@@ -703,14 +703,15 @@ def _run_cli_request(request: dict[str, object], chunks: tuple[EvidenceChunk, ..
             lambda _query: chunks,
             complexity=complexity,
             slow_or_high_thinking=bool(request.get("slow_or_high_thinking", False)),
-            step_budget=step_budget,  # validated inside research_governed
+            step_budget=step_budget if isinstance(step_budget, int) else int(str(step_budget)),  # validated inside research_governed
             allow_followup=bool(request.get("allow_followup", True)),
             high_stakes=bool(request.get("high_stakes", False)),
             max_context_words=max_words,
         )
-    limits = {name: request[name] for name in ("depth", "breadth", "max_context_words") if name in request}
-    if any(type(value) is not int for value in limits.values()):
+    limits_raw = {name: request[name] for name in ("depth", "breadth", "max_context_words") if name in request}
+    if any(type(value) is not int for value in limits_raw.values()):
         raise ValueError("Research limits must be integers")
+    limits: dict[str, Any] = {k: int(v) for k, v in limits_raw.items() if isinstance(v, int)}
     return DeepResearchTree().research(query, lambda _query: chunks, **limits)
 
 

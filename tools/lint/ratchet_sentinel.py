@@ -203,17 +203,17 @@ def evaluate_ratchet(
         improvements: Dict[str, int] = {}
 
         # Check all current files
-        for f, c_count in current_files.items():
-            b_count = int(baseline_files.get(f, 0))
+        for fname, c_count in current_files.items():
+            b_count = int(baseline_files.get(fname, 0))
             if c_count > b_count:
-                regressions[f] = c_count - b_count
+                regressions[fname] = c_count - b_count
             elif c_count < b_count:
-                improvements[f] = b_count - c_count
+                improvements[fname] = b_count - c_count
 
         # Check baseline files that might now be completely clean (count = 0)
-        for f, b_count in baseline_files.items():
-            if f not in current_files and b_count > 0:
-                improvements[f] = b_count
+        for fname, b_count in baseline_files.items():
+            if fname not in current_files and b_count > 0:
+                improvements[fname] = b_count
 
         delta = current_total - baseline_total
 
@@ -342,7 +342,7 @@ def evaluate_ratchet(
                 }, 1
 
         baseline_score = float(baseline_data.get("score", 0.0))
-        delta = round(current_score - baseline_score, 2)
+        score_delta = round(current_score - baseline_score, 2)
 
         if current_score < baseline_score:
             return {
@@ -350,11 +350,11 @@ def evaluate_ratchet(
                 "metric": metric,
                 "baseline_total": baseline_score,
                 "current_total": current_score,
-                "delta": delta,
+                "delta": score_delta,
                 "ratcheted": False,
                 "regressions": {"score_drop": round(baseline_score - current_score, 2)},
                 "improvements": {},
-                "message": f"Score regressed from {baseline_score}% to {current_score}% (delta: {delta}%).",
+                "message": f"Score regressed from {baseline_score}% to {current_score}% (delta: {score_delta}%).",
             }, 1
 
         if current_score > baseline_score:
@@ -372,10 +372,10 @@ def evaluate_ratchet(
                     "metric": metric,
                     "baseline_total": baseline_score,
                     "current_total": current_score,
-                    "delta": delta,
+                    "delta": score_delta,
                     "ratcheted": True,
                     "regressions": {},
-                    "improvements": {"score_gain": delta},
+                    "improvements": {"score_gain": score_delta},
                     "message": f"Baseline ratcheted up to {current_score}%. Locked in improvement.",
                 }, 0
             else:
@@ -384,10 +384,10 @@ def evaluate_ratchet(
                     "metric": metric,
                     "baseline_total": baseline_score,
                     "current_total": current_score,
-                    "delta": delta,
+                    "delta": score_delta,
                     "ratcheted": False,
                     "regressions": {},
-                    "improvements": {"score_gain": delta},
+                    "improvements": {"score_gain": score_delta},
                     "message": f"Baseline is stale! Score improved from {baseline_score}% to {current_score}%. Run with --update to lock in the higher baseline.",
                 }, 1
 

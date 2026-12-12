@@ -464,12 +464,13 @@ def drain_spool(repo_root: str = "", db_path: Optional[str] = None) -> int:
         try:
             with open(fpath, "r", encoding="utf-8") as fh:
                 rec = json.load(fh)
+            raw_kind = str(rec.get("kind") or "content")
             store.index_text(
                 session_id=str(rec.get("session_id") or "default"),
                 worktree=str(rec.get("worktree") or (repo_root or _REPO_ROOT)),
                 label=str(rec.get("label") or "spooled_output"),
                 content=str(rec.get("content") or ""),
-                kind=str(rec.get("kind") or "content"),
+                kind="path" if raw_kind == "path" else ("url" if raw_kind == "url" else "content"),
             )
             os.remove(fpath)
             drained += 1
@@ -524,7 +525,8 @@ def _guard_pre_read(payload: Dict[str, Any], tool_input: Dict[str, Any], root: s
 
 def _guard_pre_tool_use(payload: Dict[str, Any], root: str) -> ContextGuardVerdictDTO:
     tool_name = str(payload.get("tool_name") or "")
-    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+    raw_ti = payload.get("tool_input")
+    tool_input: Dict[str, Any] = raw_ti if isinstance(raw_ti, dict) else {}
     if tool_name == "Bash" or "command" in tool_input:
         res = run_pre_bash_from_payload(payload, cwd=root)
         if res["permissionDecision"] != "allow":
@@ -669,19 +671,20 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.post_edit_stdin:
         payload = _read_stdin_json()
-        tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+        raw_ti = payload.get("tool_input")
+        tool_input: Dict[str, Any] = raw_ti if isinstance(raw_ti, dict) else {}
         target = str(tool_input.get("file_path") or payload.get("file_path") or "")
         if not target:
             out = AgentHookVerdictDTO("PostToolUse", "", True, 0, []).to_dict()
             print(json.dumps(out, indent=2, ensure_ascii=False))
             return 0
-        verdict = run_post_edit_hook(target, repo_root=args.repo_root)
-        print(json.dumps(verdict.to_dict(), indent=2, ensure_ascii=False))
-        return 0 if verdict.passed else 1
+        edit_verdict = run_post_edit_hook(target, repo_root=args.repo_root)
+        print(json.dumps(edit_verdict.to_dict(), indent=2, ensure_ascii=False))
+        return 0 if edit_verdict.passed else 1
 
     if args.post_edit is not None:
         try:
-            verdict = run_post_edit_hook(args.post_edit, repo_root=args.repo_root)
+            edit_verdict = run_post_edit_hook(args.post_edit, repo_root=args.repo_root)
         except ValueError as exc:
             if args.json:
                 print(json.dumps({"hook_event": "PostToolUse", "passed": False, "error": str(exc)}))
@@ -689,11 +692,11 @@ def main(argv: Optional[List[str]] = None) -> int:
                 print(f"[ERROR] {exc}", file=sys.stderr)
             return 1
         if args.json:
-            print(json.dumps(verdict.to_dict(), indent=2, ensure_ascii=False))
+            print(json.dumps(edit_verdict.to_dict(), indent=2, ensure_ascii=False))
         else:
-            status = "PASS" if verdict.passed else "FAIL"
-            print(f"[{status}] PostToolUse {verdict.file_path} ({verdict.violations_count} violation(s))")
-        return 0 if verdict.passed else 1
+            status = "PASS" if edit_verdict.passed else "FAIL"
+            print(f"[{status}] PostToolUse {edit_verdict.file_path} ({edit_verdict.violations_count} violation(s))")
+        return 0 if edit_verdict.passed else 1
 
     if args.sync or args.check:
         hosts = [h.strip() for h in str(args.hosts).split(",") if h.strip()]

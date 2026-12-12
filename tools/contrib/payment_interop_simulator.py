@@ -150,26 +150,26 @@ class ISO8583Message:
                 if spec:
                     name, length, fmt = spec
                     if fmt in ("n", "an", "ans"):
-                        val = raw_msg[offset:offset + length]
+                        fval = raw_msg[offset:offset + length]
                         offset += length
                     elif fmt == "llvar":
                         var_len = int(raw_msg[offset:offset + 2])
                         offset += 2
-                        val = raw_msg[offset:offset + var_len]
+                        fval = raw_msg[offset:offset + var_len]
                         offset += var_len
                     elif fmt == "lllvar":
                         var_len = int(raw_msg[offset:offset + 3])
                         offset += 3
-                        val = raw_msg[offset:offset + var_len]
+                        fval = raw_msg[offset:offset + var_len]
                         offset += var_len
                     else:
-                        val = ""
-                    msg.set_field(field_num, val.strip())
+                        fval = ""
+                    msg.set_field(field_num, fval.strip())
                 else:
                     # Generic fallback
-                    val = raw_msg[offset:offset + 6]
+                    fval = raw_msg[offset:offset + 6]
                     offset += 6
-                    msg.set_field(field_num, val)
+                    msg.set_field(field_num, fval)
 
         return msg
 

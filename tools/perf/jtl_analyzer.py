@@ -187,10 +187,7 @@ class SamplerStats:
         }
 
 
-try:
-    from tools.report.telemetry_correlator import parse_jtl_timestamp
-except ImportError:
-    from telemetry_correlator import parse_jtl_timestamp
+from tools.report.telemetry_correlator import parse_jtl_timestamp
 
 
 def _aggregate_samples(

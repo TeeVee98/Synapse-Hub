@@ -200,7 +200,7 @@ def main() -> None:
     # 1. Distributed Trace Continuity
     print("\n[1] Evaluating OpenTelemetry Distributed Trace Continuity...")
     trace_id = "4bf92f3577b34da6a3ce929d0e0e4736"
-    sample_spans = [
+    sample_spans: List[Dict[str, Any]] = [
         {"trace_id": trace_id, "span_id": "0000000000000001", "parent_span_id": None, "service_name": "web-frontend", "name": "HTTP GET /checkout"},
         {"trace_id": trace_id, "span_id": "0000000000000002", "parent_span_id": "0000000000000001", "service_name": "api-gateway", "name": "RouteRequest"},
         {"trace_id": trace_id, "span_id": "0000000000000003", "parent_span_id": "0000000000000002", "service_name": "order-service", "name": "CreateOrder"},

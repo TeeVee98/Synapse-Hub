@@ -203,7 +203,7 @@ class SessionVault:
 
     def list_sessions(self) -> List[Dict[str, Any]]:
         """Enumerates all sessions stored in the vault with their validity status."""
-        results = []
+        results: List[Any] = []
         if not os.path.exists(self.vault_dir):
             return results
 

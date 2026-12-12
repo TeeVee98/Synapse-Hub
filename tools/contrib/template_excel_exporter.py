@@ -37,7 +37,7 @@ import json
 import datetime
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 
 
 @dataclass(frozen=True)
@@ -508,9 +508,9 @@ def find_header_columns(
         found: Dict[str, int] = {}
         for c, val in enumerate(row_vals, start=1):
             if isinstance(val, str):
-                role = alias_to_role.get(val.strip().lower())
-                if role and role not in found:
-                    found[role] = c
+                mapped_role = alias_to_role.get(val.strip().lower())
+                if mapped_role and mapped_role not in found:
+                    found[mapped_role] = c
         if "case_id" in found:
             return r, found
     raise ValueError(f"Could not resolve required header column 'case_id' ({label_map.get('case_id')}) in sheet '{ws.title}'.")
@@ -869,7 +869,7 @@ def main() -> int:
                 raise ValueError("Provide Markdown input when cloning a corporate template")
             headers = ["Case ID", "Title", "Requirement", "Preconditions", "Steps", "Test Data",
                        "Expected Result", "Risk Probability", "Risk Impact", "Priority", "Status", "Owner"]
-            tables = [(headers, [])]
+            tables: Optional[List[Tuple[List[str], List[List[str]]]]] = [(headers, [])]
         else:
             content = Path(args.input_file).read_text(encoding="utf-8")
             tables = None if template_path else parse_markdown_tables(content)

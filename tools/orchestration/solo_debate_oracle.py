@@ -374,7 +374,7 @@ def verify_neuro_symbolic_constraints(
         cases_exercised = sum(row["scope"]["cases_exercised"]
                               for row in (formal_report or {}).get("results", []))
         if not contract_ok:
-            status_val = formal_report["status"]
+            status_val = str((formal_report or {}).get("status", "UNKNOWN"))
         elif has_cycle:
             status_val = "CYCLE_DETECTED"
         else:

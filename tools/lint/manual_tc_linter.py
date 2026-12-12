@@ -276,7 +276,7 @@ def parse_markdown_tables(content: str) -> List[Dict[str, Any]]:
         while i < len(lines) and lines[i].strip().startswith("|") and lines[i].strip().endswith("|"):
             cols = [c.strip() for c in lines[i].strip().split("|")[1:-1]]
             if len(cols) == len(headers):
-                row_dict = {headers[k]: cols[k] for k in range(len(headers))}
+                row_dict: Dict[str, Any] = {headers[k]: cols[k] for k in range(len(headers))}
                 row_dict["__line_number__"] = i + 1
                 rows.append(row_dict)
             i += 1

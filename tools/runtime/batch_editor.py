@@ -316,8 +316,10 @@ def _classify_whitespace_mismatch(
 ) -> List[str]:
     reasons: List[str] = []
     for f_line, t_line in zip(file_slice, target_lines):
-        f_lead = re.match(r"^[\t ]*", f_line).group(0)
-        t_lead = re.match(r"^[\t ]*", t_line).group(0)
+        f_m = re.match(r"^[\t ]*", f_line)
+        t_m = re.match(r"^[\t ]*", t_line)
+        f_lead = f_m.group(0) if f_m else ""
+        t_lead = t_m.group(0) if t_m else ""
         if f_lead == t_lead:
             continue
         if "\t" in f_lead and "\t" not in t_lead:

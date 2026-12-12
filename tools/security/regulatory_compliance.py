@@ -158,7 +158,7 @@ def scan_text_for_pci_violations(text: str) -> List[Dict[str, Any]]:
 def audit_right_to_be_forgotten(
     target_user_id: str,
     db_tables_snapshot: Dict[str, List[Dict[str, Any]]],
-    pii_keywords: List[str] = None,
+    pii_keywords: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """
     Verifies Article 17 GDPR (Right to Erasure).
@@ -288,7 +288,7 @@ def main() -> int:
 
     args = parser.parse_args()
 
-    results = {"audit_timestamp": datetime.now(timezone.utc).isoformat(), "violations": []}
+    results: Dict[str, Any] = {"audit_timestamp": datetime.now(timezone.utc).isoformat(), "violations": []}
     has_critical = False
 
     if args.scan_text:

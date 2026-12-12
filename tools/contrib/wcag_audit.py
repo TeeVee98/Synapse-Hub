@@ -35,6 +35,7 @@ import os
 import sys
 import urllib.request
 import urllib.parse
+from typing import Dict
 from html.parser import HTMLParser
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
@@ -53,15 +54,15 @@ if isinstance(sys.stderr, io.TextIOWrapper):
 class WCAGAuditor(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
-        self.violations = []
-        self.tag_stack = []
+        self.violations: List[Any] = []
+        self.tag_stack: List[Any] = []
         self.current_heading_level = 0
         self.in_button = False
         self.button_text = ""
-        self.button_attrs = {}
+        self.button_attrs: Dict[str, Any] = {}
         self.in_a = False
         self.a_text = ""
-        self.a_attrs = {}
+        self.a_attrs: Dict[str, Any] = {}
         self.has_main = False
         self.elements_scanned = 0
 

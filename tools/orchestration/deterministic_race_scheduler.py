@@ -83,7 +83,7 @@ class DeterministicRaceScheduler:
         """Yield FIFO interleavings in actor order, retaining only the active path."""
         positions = [0] * len(actions_remaining)
         total = sum(map(len, actions_remaining))
-        path = []
+        path: List[Any] = []
         # Explicit DFS frames also allow long single-actor schedules.
         stack = [iter(range(len(positions)))]
         while stack:

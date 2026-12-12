@@ -75,8 +75,8 @@ def extract_spec_criteria(spec_text: str) -> List[Dict[str, Any]]:
             continue
 
         # Gherkin Scenario
-        if re.match(r'^(Scenario|Scenario Outline):\s*(.+)', stripped, re.IGNORECASE):
-            match = re.match(r'^(Scenario|Scenario Outline):\s*(.+)', stripped, re.IGNORECASE)
+        match = re.match(r'^(Scenario|Scenario Outline):\s*(.+)', stripped, re.IGNORECASE)
+        if match:
             criteria.append({
                 "id": f"AC-{idx:02d}",
                 "type": "scenario",
@@ -88,8 +88,8 @@ def extract_spec_criteria(spec_text: str) -> List[Dict[str, Any]]:
             continue
 
         # Acceptance criteria checklist: - [ ] or - [x] or * [ ]
-        if re.match(r'^[-*]\s*\[[ xX]\]\s*(.+)', stripped):
-            match = re.match(r'^[-*]\s*\[[ xX]\]\s*(.+)', stripped)
+        match = re.match(r'^[-*]\s*\[[ xX]\]\s*(.+)', stripped)
+        if match:
             criteria.append({
                 "id": f"AC-{idx:02d}",
                 "type": "checklist",

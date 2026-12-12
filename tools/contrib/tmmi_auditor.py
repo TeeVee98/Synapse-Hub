@@ -55,7 +55,7 @@ if isinstance(sys.stderr, io.TextIOWrapper):
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 
-TMMI_LEVEL_CRITERIA = {
+TMMI_LEVEL_CRITERIA: Dict[int, Dict[str, Any]] = {
     2: {
         "title": "Level 2: Managed",
         "description": "Fundamental test management: Test Policy, Test Planning, Test Monitoring, Test Design Techniques.",

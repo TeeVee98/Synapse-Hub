@@ -32,16 +32,10 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-try:
-    from tools.context.polyglot_ast_parser import (
-        detect_language,
-        strip_comments_and_strings,
-    )
-except ImportError:  # pragma: no cover - standalone fallback
-    from polyglot_ast_parser import (
-        detect_language,
-        strip_comments_and_strings,
-    )
+from tools.context.polyglot_ast_parser import (
+    detect_language,
+    strip_comments_and_strings,
+)
 
 
 SUPPORTED_EXTENSIONS: Tuple[str, ...] = (

@@ -29,10 +29,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-try:
-    from tools.core.init_config import build_default_config, format_config_json
-except ImportError:
-    from init_config import build_default_config, format_config_json
+from tools.core.init_config import build_default_config, format_config_json
 
 GREEN = "\033[92m"
 CYAN = "\033[96m"

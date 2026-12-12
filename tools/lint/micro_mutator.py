@@ -33,13 +33,7 @@ try:
 except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
     pass
 
-try:
-    from tools.lint.equivalent_mutant_filter import EquivalentMutantDetector
-except ImportError:
-    try:
-        from lint.equivalent_mutant_filter import EquivalentMutantDetector
-    except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-        from equivalent_mutant_filter import EquivalentMutantDetector
+from tools.lint.equivalent_mutant_filter import EquivalentMutantDetector
 
 
 import ast
@@ -56,14 +50,13 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-try:
-    from tools.lint.vi_routing_mutants import generate_vi_routing_mutants
-except ImportError:
-    try:
-        from vi_routing_mutants import generate_vi_routing_mutants
-    except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-        generate_vi_routing_mutants = None
 from typing import List, Dict, Any, Tuple, Optional, Set
+generate_vi_routing_mutants: Any
+try:
+    from tools.lint.vi_routing_mutants import generate_vi_routing_mutants as _gen_vi_mut
+    generate_vi_routing_mutants = _gen_vi_mut
+except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
+    generate_vi_routing_mutants = None
 
 
 @dataclass(frozen=True)
@@ -101,13 +94,12 @@ HUB_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
+test_impact: Any
 try:
-    import test_impact
+    from tools.core import test_impact as _test_impact
+    test_impact = _test_impact
 except ImportError:
-    try:
-        from tools import test_impact
-    except ImportError:
-        test_impact = None
+    test_impact = None
 
 
 def resolve_scoped_test_cmd(scoped_template: str, target_file: str, repo_root: Optional[str] = None) -> Tuple[str, List[str]]:
@@ -201,20 +193,18 @@ ACTION_STATEMENT_PATTERN = re.compile(
     re.IGNORECASE
 )
 
+CrossFileAssertionMapDTO: Any
+build_pom_assertion_index: Any
 try:
     from tools.context.pom_assertion_indexer import (
-        CrossFileAssertionMapDTO,
-        build_pom_assertion_index,
+        CrossFileAssertionMapDTO as _CFAMDTO,
+        build_pom_assertion_index as _b_pom_idx,
     )
+    CrossFileAssertionMapDTO = _CFAMDTO
+    build_pom_assertion_index = _b_pom_idx
 except ImportError:
-    try:
-        from context.pom_assertion_indexer import (
-            CrossFileAssertionMapDTO,
-            build_pom_assertion_index,
-        )
-    except ImportError:
-        CrossFileAssertionMapDTO = None
-        build_pom_assertion_index = None
+    CrossFileAssertionMapDTO = None
+    build_pom_assertion_index = None
 
 # Assertion and verification patterns
 ASSERTION_PATTERN = re.compile(
@@ -438,7 +428,7 @@ def generate_ast_mutants_python(
 
     class AstTargetCollector(ast.NodeVisitor):
         def __init__(self) -> None:
-            self.targets = []
+            self.targets: List[Any] = []
 
         def visit_Compare(self, node: Any) -> None:
             lineno = getattr(node, "lineno", 0)
@@ -820,7 +810,7 @@ def audit_mutation_sample(details: Any, critical_manifest: Any, threshold: Any) 
     """Recompute the live score and critical coverage from individual observations."""
     valid = {"KILLED", "SURVIVED", "TIMED_OUT"}
     excluded = {"INVALID_SYNTAX", "INVALID", "EQUIVALENT", "INCONCLUSIVE_CRASH"}
-    report = {"passed": False, "score": 0.0, "killed": 0, "denominator": 0, "generated": 0,
+    report: Dict[str, Any] = {"passed": False, "score": 0.0, "killed": 0, "denominator": 0, "generated": 0,
               "targets": {}, "critical_gaps": []}
     if not details or set(details) != set(critical_manifest) or not 80 <= threshold <= 100:
         return report

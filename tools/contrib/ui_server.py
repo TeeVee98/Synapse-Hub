@@ -147,7 +147,7 @@ class JobManager:
         job_id = f"job_{int(time.time() * 1000)}"
 
         fsm = _new_running_job_fsm()
-        job = {
+        job: Dict[str, Any] = {
             "id": job_id,
             "command": command_name,
             "cmd_list": cmd_list,

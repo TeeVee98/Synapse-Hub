@@ -106,7 +106,7 @@ def normalize_selector_data(raw_data: Any) -> Dict[str, Any]:
     if isinstance(raw_data, dict):
         return raw_data
     elif isinstance(raw_data, list):
-        grouped = {}
+        grouped: Dict[Any, Any] = {}
         for item in raw_data:
             page = item.get("page") or item.get("page_class") or "GLOBAL"
             if page not in grouped:

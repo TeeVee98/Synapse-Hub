@@ -53,7 +53,7 @@ def calculate_shannon_entropy(data: str) -> float:
         return 0.0
     entropy = 0.0
     length = len(data)
-    char_counts = {}
+    char_counts: Dict[Any, Any] = {}
     for c in data:
         char_counts[c] = char_counts.get(c, 0) + 1
     for count in char_counts.values():

@@ -1092,7 +1092,7 @@ def main() -> int:
         if mode == "json":
             result = decoder.project_json(raw_text, schema=schema_dict)
             output_content = json.dumps(result, indent=2)
-            projected_for_json = result
+            projected_for_json: Any = result
         elif mode == "patch":
             result_str = decoder.project_patch(raw_text)
             output_content = result_str

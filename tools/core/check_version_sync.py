@@ -341,8 +341,9 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
         badge = re.search(rf"{heading}:\*\*\s*`v([0-9]+\.[0-9]+\.[0-9]+)", content)
         hook = re.search(r"rev:\s*v([0-9]+\.[0-9]+\.[0-9]+)", content)
         action = re.search(r"uses:\s*TeeVee98/Synapse-Hub@v([0-9]+\.[0-9]+\.[0-9]+)\b", content)
-        if badge or hook:
-            versions[name] = (badge or hook)[1]
+        matched_ver = badge or hook
+        if matched_ver:
+            versions[name] = matched_ver[1]
         if badge and hook:
             versions[f"{name} (rev)"] = hook[1]
         if action:
@@ -385,18 +386,11 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
     return versions
 
 
-try:
-    from tools.core.skill_canonical_digest import (
-        TOTAL_REGISTERED_SKILLS,
-        validate_lockfile_integrity,
-        update_skills_lockfile,
-    )
-except ImportError:
-    from skill_canonical_digest import (
-        TOTAL_REGISTERED_SKILLS,
-        validate_lockfile_integrity,
-        update_skills_lockfile,
-    )
+from tools.core.skill_canonical_digest import (
+    TOTAL_REGISTERED_SKILLS,
+    validate_lockfile_integrity,
+    update_skills_lockfile,
+)
 
 
 def check_docs_as_code(repo_root: str) -> Tuple[bool, List[str]]:

@@ -478,13 +478,14 @@ class TelegramAdapter:
 
         icon = "✅" if rc == 0 else "🚨"
         status_text = "100% DoD COMPLIANT" if rc == 0 else "GATES FAILED"
-        mut_score = g8.get("mutation_score", 95.44)
+        raw_mut = g8.get("mutation_score")
+        mut_label = f"{float(raw_mut):0.2f}%" if isinstance(raw_mut, (int, float)) else "N/A"
 
         return (
             f"<b>{icon} KẾT QUẢ 10 CỔNG CHẤT LƯỢNG (DoD)</b>\n\n"
             f"• <b>Trạng thái:</b> <b>{status_text}</b> (Mã: {rc})\n"
             f"• <b>Thời gian chạy:</b> <code>{elapsed}s</code> (Fast Tier)\n"
-            f"• <b>Độ nhạy Mutation:</b> <code>{mut_score:0.2f}%</code> (micro_mutator)\n"
+            f"• <b>Độ nhạy Mutation:</b> <code>{mut_label}</code> (micro_mutator)\n"
             f"• <b>AST & Linters:</b> <code>PASS (Zero critical defects)</code>\n"
             f"• <b>Quy tắc UTF-8 & POM:</b> <code>100% Compliant</code>\n\n"
             f"<i>{'Toàn bộ 10 cổng chất lượng xanh 100%.' if rc == 0 else 'Phát hiện lỗi, cần kiểm tra.'}</i>"

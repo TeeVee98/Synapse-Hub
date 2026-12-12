@@ -1207,11 +1207,13 @@ def _dispatch_parsed(args: argparse.Namespace) -> int:
                 approval_obj = None
                 if step.get("approver"):
                     gate = ApprovalGate(f"gate_{rt.current_stage}", rt.current_stage)
-                    approval_obj = gate.resolve(
-                        str(step.get("approval_decision", "approved")),
-                        approver=str(step["approver"]),
-                        reason=str(step.get("approval_reason", "")),
-                    )
+                    raw_dec = str(step.get("approval_decision", "approved"))
+                    if raw_dec == "rejected":
+                        approval_obj = gate.resolve("rejected", approver=str(step["approver"]), reason=str(step.get("approval_reason", "")))
+                    elif raw_dec == "pending":
+                        approval_obj = gate.resolve("pending", approver=str(step["approver"]), reason=str(step.get("approval_reason", "")))
+                    else:
+                        approval_obj = gate.resolve("approved", approver=str(step["approver"]), reason=str(step.get("approval_reason", "")))
                 adv = rt.advance(
                     str(step["next_stage"]),
                     dict(step.get("evidence", {})),

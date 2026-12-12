@@ -357,7 +357,7 @@ class KnowledgeBase:
         node.citation_ids = tuple(sorted(set(node.citation_ids).union(citation_ids)))
 
     def _walk(self) -> Iterator[tuple[tuple[str, ...], KnowledgeNode]]:
-        stack = [((self.root.title,), self.root)]
+        stack: list[tuple[tuple[str, ...], KnowledgeNode]] = [((self.root.title,), self.root)]
         while stack:
             path, node = stack.pop()
             yield path, node

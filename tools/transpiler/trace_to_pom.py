@@ -22,7 +22,7 @@ import io
 import sys
 import zipfile
 from dataclasses import dataclass
-from typing import Dict, List, Literal, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -212,7 +212,7 @@ def _parse_ndjson_dicts(raw_text: str) -> List[Dict[str, object]]:
 
 
 def _parse_playwright_trace_entry(
-    entry: Dict[str, object],
+    entry: Dict[str, Any],
     current_url: str,
     sanitize_pii: bool,
 ) -> Tuple[Optional[TraceActionEventDTO], str, int]:
@@ -220,7 +220,8 @@ def _parse_playwright_trace_entry(
         return None, current_url, 0
 
     api_name = str(entry.get("apiName") or entry.get("method") or "").lower()
-    params = entry.get("params") if isinstance(entry.get("params"), dict) else {}
+    raw_params = entry.get("params")
+    params: Dict[str, Any] = raw_params if isinstance(raw_params, dict) else {}
     wall_time = float(entry.get("wallTime", 0.0) or 0.0)
 
     if api_name.endswith(".goto") or api_name == "goto":
@@ -287,7 +288,7 @@ def _count_redacted_headers(headers: object, sanitize_pii: bool) -> int:
 
 
 def _parse_playwright_network_entry(
-    entry: Dict[str, object],
+    entry: Dict[str, Any],
     converter: TrafficConverter,
     sanitize_pii: bool,
     seen_stub_keys: set[Tuple[str, str]],
@@ -295,9 +296,12 @@ def _parse_playwright_network_entry(
     if entry.get("type") != "resource-snapshot":
         return None, 0, 0
 
-    snapshot = entry.get("snapshot") if isinstance(entry.get("snapshot"), dict) else {}
-    req = snapshot.get("request") if isinstance(snapshot.get("request"), dict) else {}
-    resp = snapshot.get("response") if isinstance(snapshot.get("response"), dict) else {}
+    raw_snapshot = entry.get("snapshot")
+    snapshot: Dict[str, Any] = raw_snapshot if isinstance(raw_snapshot, dict) else {}
+    raw_req = snapshot.get("request")
+    req: Dict[str, Any] = raw_req if isinstance(raw_req, dict) else {}
+    raw_resp = snapshot.get("response")
+    resp: Dict[str, Any] = raw_resp if isinstance(raw_resp, dict) else {}
     url = str(req.get("url") or "").strip()
     if not url:
         return None, 0, 0
@@ -305,7 +309,8 @@ def _parse_playwright_network_entry(
         return None, 1, 0
 
     redactions = _count_redacted_headers(req.get("headers"), sanitize_pii)
-    content = resp.get("content") if isinstance(resp.get("content"), dict) else {}
+    raw_content = resp.get("content")
+    content: Dict[str, Any] = raw_content if isinstance(raw_content, dict) else {}
     raw_body = str(content.get("text") or "{}")
     sanitized_body = converter.sanitize_payload(raw_body) if sanitize_pii else raw_body
     if sanitized_body != raw_body:

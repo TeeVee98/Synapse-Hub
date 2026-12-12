@@ -34,13 +34,12 @@ import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
+parse_yaml_frontmatter: Any
 try:
-    from tools.lint.validate_skills_schema import parse_yaml_frontmatter
+    from tools.lint.validate_skills_schema import parse_yaml_frontmatter as _parse_yaml_fm
+    parse_yaml_frontmatter = _parse_yaml_fm
 except ImportError:
-    try:
-        from validate_skills_schema import parse_yaml_frontmatter
-    except ImportError:
-        parse_yaml_frontmatter = None
+    parse_yaml_frontmatter = None
 
 PERSONA_KEYWORDS = {
     "identity", "role", "tone", "communication", "telemetry", "badge",

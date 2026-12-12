@@ -226,7 +226,7 @@ class SkillVault:
         combines exact tokens, synonym expansion, n-gram substring match, and SequenceMatcher similarity.
         """
         words = re.findall(r'[a-zA-Z0-9_-]+', query)
-        raw_tokens = []
+        raw_tokens: List[Any] = []
         for w in words:
             sub = split_identifier(w)
             raw_tokens.extend(sub if sub else [w.lower()])
@@ -250,7 +250,7 @@ class SkillVault:
         for r in rows:
             corpus_text = f"{r['page_class']} {r['method_signature']} {r['semantic_docstring'] or ''} {r['tags'] or ''}".lower()
             corpus_words = re.findall(r'[a-zA-Z0-9_-]+', corpus_text)
-            corpus_tokens = []
+            corpus_tokens: List[Any] = []
             for cw in corpus_words:
                 sub = split_identifier(cw)
                 corpus_tokens.extend(sub if sub else [cw.lower()])

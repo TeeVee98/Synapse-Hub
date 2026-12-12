@@ -254,7 +254,7 @@ def resolve_red_receipt_ttl(
     return max(1, int(default_ttl))
 
 
-from tools.orchestration.solo_tautology_and_context import split_cmd_portable  # noqa: F401
+from tools.orchestration.solo_tautology_and_context import split_cmd_portable as split_cmd_portable  # noqa: F401
 
 
 def normalize_test_command(test_cmd: str) -> str:
@@ -437,25 +437,25 @@ def _write_json_atomic(path: str, payload: Dict[str, Any]) -> None:
 
 
 from tools.orchestration.solo_tautology_and_context import (  # noqa: E402, F401
-    MicroContextPayload,
-    MicroContextExtractor,
-    SpeculativeCandidatePrompt,
-    AstTautologyAnalyzer,
-    is_literal_constant,
-    is_tautological_assertion,
-    detect_tautological_red,
-    classify_test_failure,
-    ReadOnlyTestGuard,
-    calculate_composite_fitness_score,
-    compute_pareto_front,
-    select_tournament_winner,
-    REQUIRED_RED_SCENARIOS,
-    _SCENARIO_PATTERNS,
-    analyze_four_scenario_coverage,
-    _extract_target_identifiers,
-    verify_red_target_relevance,
-    _extract_file_imports,
-    _build_transitive_import_edges,
+    MicroContextPayload as MicroContextPayload,
+    MicroContextExtractor as MicroContextExtractor,
+    SpeculativeCandidatePrompt as SpeculativeCandidatePrompt,
+    AstTautologyAnalyzer as AstTautologyAnalyzer,
+    is_literal_constant as is_literal_constant,
+    is_tautological_assertion as is_tautological_assertion,
+    detect_tautological_red as detect_tautological_red,
+    classify_test_failure as classify_test_failure,
+    ReadOnlyTestGuard as ReadOnlyTestGuard,
+    calculate_composite_fitness_score as calculate_composite_fitness_score,
+    compute_pareto_front as compute_pareto_front,
+    select_tournament_winner as select_tournament_winner,
+    REQUIRED_RED_SCENARIOS as REQUIRED_RED_SCENARIOS,
+    _SCENARIO_PATTERNS as _SCENARIO_PATTERNS,
+    analyze_four_scenario_coverage as analyze_four_scenario_coverage,
+    _extract_target_identifiers as _extract_target_identifiers,
+    verify_red_target_relevance as verify_red_target_relevance,
+    _extract_file_imports as _extract_file_imports,
+    _build_transitive_import_edges as _build_transitive_import_edges,
 )
 
 
@@ -998,7 +998,8 @@ def sign_phase_receipt(payload: dict[str, Any], *, key: bytes) -> dict[str, Any]
     body = dict(payload)
     body.pop("receipt_hmac", None)
     body.pop("payload_digest", None)
-    body["target_paths"] = _canonical_receipt_paths(body.get("target_paths"))
+    raw_tp = body.get("target_paths")
+    body["target_paths"] = _canonical_receipt_paths(raw_tp if isinstance(raw_tp, list) else [])
     body["key_id"] = hashlib.sha256(key).hexdigest()
     encoded = _receipt_bytes(body)
     body["payload_digest"] = hashlib.sha256(encoded).hexdigest()
@@ -1069,7 +1070,7 @@ def _witness_pytest_main(policy_file: Any, output_file: Any, argv: Any) -> Any:
             tree = ast.parse(Path(filename).read_bytes())
             assertion_lines[os.path.normcase(os.path.abspath(filename))] = {
                 n.lineno: ast.unparse(n.test) for n in ast.walk(tree) if isinstance(n, ast.Assert)}
-    outcomes = {}
+    outcomes: Dict[Any, Any] = {}
 
     class Witness:
         def pytest_collection_modifyitems(self, config: Any, items: Any) -> None:
@@ -1084,7 +1085,7 @@ def _witness_pytest_main(policy_file: Any, output_file: Any, argv: Any) -> Any:
             items[:] = kept
 
         @pytest.hookimpl(hookwrapper=True, tryfirst=True)
-        def pytest_runtest_call(self, item: Any) -> None:
+        def pytest_runtest_call(self, item: Any) -> Any:
             reached = set()
             assertions = set()
             old = sys.gettrace()

@@ -622,7 +622,7 @@ def check_python_ast_integrity(repo_root: str, fast: bool = False) -> List[Tuple
         class ScopeVisitor(ast.NodeVisitor):
             def __init__(self) -> None:
                 self.scopes = [set(module_names)]
-                self.file_violations = []
+                self.file_violations: List[Any] = []
 
             def visit_FunctionDef(self, node: Any) -> None:
                 self.scopes[-1].add(node.name)

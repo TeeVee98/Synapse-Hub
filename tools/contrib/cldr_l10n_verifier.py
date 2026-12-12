@@ -60,7 +60,7 @@ if isinstance(sys.stderr, io.TextIOWrapper):
 # UNICODE CLDR LOCALE DEFINITIONS & SPECIFICATIONS
 # ==============================================================================
 
-CLDR_LOCALES = {
+CLDR_LOCALES: Dict[str, Dict[str, Any]] = {
     "en-US": {
         "name": "English (United States)",
         "decimal": ".",

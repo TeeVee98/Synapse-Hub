@@ -611,8 +611,8 @@ def _audit_verification_matrix(
                     checks_count += 1
                     _audit_matrix_py_dir(repo_root, cand_dir, k_expr, scoped_files, missing_tests, findings)
                     continue
-            if cells and tc_row_re.match(cells[0]):
-                tc_id = tc_row_re.match(cells[0]).group(1)
+            if cells and (tc_m := tc_row_re.match(cells[0])):
+                tc_id = tc_m.group(1)
                 checks_count += 1
                 missing_tests.append(f"{tc_id} (unverifiable matrix command)")
                 findings.append(
@@ -889,7 +889,7 @@ def _reconcile_plan(
     contract_checks = 0
     is_milestone_scoped = bool(milestone_id and milestone_id.strip() and len(dag.nodes) > 1)
     milestone_block_text = ""
-    if is_milestone_scoped:
+    if is_milestone_scoped and milestone_id is not None:
         ms_key = milestone_id.strip()
         m_blk = re.search(
             rf"(###?\s*[^\n]*\b{re.escape(ms_key)}\b.*?)(?=(?:###?\s*(?:Milestone\s*\d+|Node\s*[A-Za-z0-9]+))|(?:\n##+\s+)|\Z)",

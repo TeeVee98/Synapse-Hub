@@ -126,7 +126,7 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
     exit_code = 0
 
     if getattr(args, "property_evidence", ""):
-        import types
+        import argparse
         from pathlib import Path
         from tools.reasoning.property_evidence import (
             inspect as inspect_property_evidence,
@@ -149,7 +149,7 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
                 if args.json:
                     print(json.dumps(err_payload, indent=2))
                 return 2
-            rec_ns = types.SimpleNamespace(
+            rec_ns = argparse.Namespace(
                 id=str(prop_key).strip(),
                 module=prop_module,
                 function=prop_fn,

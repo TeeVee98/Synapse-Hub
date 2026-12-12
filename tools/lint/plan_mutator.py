@@ -476,8 +476,8 @@ def _run_plan_mutation_audit_body(plan_content: str, threshold: float = 90.0) ->
     applicable = 0
     not_applicable = 0
     killed = 0
-    survived: List[str] = []
-    details: Dict[str, Any] = {}
+    survived = []
+    details = {}
 
     for name, func in mutators:
         outcome, verdict = func(plan_content)

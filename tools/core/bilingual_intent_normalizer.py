@@ -17,6 +17,7 @@ import argparse
 from dataclasses import dataclass
 from functools import lru_cache
 import json
+import os
 import re
 import io
 import sys
@@ -24,20 +25,16 @@ from types import MappingProxyType
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import unicodedata
 
-try:
-    from tools.core.vietnamese_nlp_utils import (
-        RDRExceptionRuleDTO,
-        SyllabicAnalysisDTO,
-        canonicalize_vietnamese_orthography,
-        resolve_longest_match_rdr,
-    )
-except ImportError:
-    from vietnamese_nlp_utils import (
-        RDRExceptionRuleDTO,
-        SyllabicAnalysisDTO,
-        canonicalize_vietnamese_orthography,
-        resolve_longest_match_rdr,
-    )
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from tools.core.vietnamese_nlp_utils import (
+    RDRExceptionRuleDTO,
+    SyllabicAnalysisDTO,
+    canonicalize_vietnamese_orthography,
+    resolve_longest_match_rdr,
+)
 
 # Enforce UTF-8 stdout/stderr encoding
 if isinstance(sys.stdout, io.TextIOWrapper):

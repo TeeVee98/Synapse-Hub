@@ -669,7 +669,7 @@ def check_ambiguities(
         if str(k).strip() and str(v).strip()
     }
 
-    active_defs = MANUAL_AMBIGUITY_DEFINITIONS if profile == "manual" else AMBIGUITY_DEFINITIONS
+    active_defs: Any = MANUAL_AMBIGUITY_DEFINITIONS if profile == "manual" else AMBIGUITY_DEFINITIONS
     for category, pattern, question_text, options_data, keyword_maps in active_defs:
         if category == "auth_security" and is_non_auth_token_context(task_description or ""):
             if not re.search(r"\b(?:auth|jwt|session|oauth|security|credential)\b", canonical_task, re.I):

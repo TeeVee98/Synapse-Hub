@@ -46,7 +46,7 @@ if isinstance(sys.stderr, io.TextIOWrapper):
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 HUB_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 
-ROLES = {
+ROLES: Dict[str, Dict[str, Any]] = {
     "manual": {
         "title_vi": "👔 Manual QA / QC (Zero-Code)",
         "title_en": "👔 Manual QA / QC (Zero-Code)",

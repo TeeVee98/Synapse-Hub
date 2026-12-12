@@ -175,7 +175,7 @@ def _parse_legacy_markdown(state_md: str) -> Dict[str, Any]:
     goal = "Continue autonomous QA workflow"
     overall_status = ProjectOverallStatus.READY.value
     gate_status = "READY"
-    tasks: List[str] = []
+    tasks: List[Any] = []
     watchpoints: List[str] = []
     section = ""
     for line in lines:
@@ -212,7 +212,8 @@ def render_project_state_markdown(payload: Dict[str, Any]) -> str:
     goal = str(payload.get("active_goal", "Continue autonomous QA workflow"))
     tasks = _cap_structured_tasks(list(payload.get("tasks", [])))
     watchpoints = _normalize_watchpoints(list(payload.get("watchpoints", [])))
-    qv = payload.get("quality_verification") if isinstance(payload.get("quality_verification"), dict) else {}
+    raw_qv = payload.get("quality_verification")
+    qv: Dict[str, Any] = raw_qv if isinstance(raw_qv, dict) else {}
     gate_status = str(qv.get("ten_quality_gates", "READY"))
     pom_status = str(qv.get("clean_pom_integrity", "VERIFIED"))
 
@@ -495,7 +496,8 @@ def update_state(
     existing_tasks = _cap_structured_tasks(list(current_data.get("tasks", [])))
     current_goal = goal or str(current_data.get("active_goal") or "Continue autonomous QA workflow")
     current_watchpoints = list(current_data.get("watchpoints", []))
-    qv = current_data.get("quality_verification") if isinstance(current_data.get("quality_verification"), dict) else {}
+    raw_qv = current_data.get("quality_verification")
+    qv: Dict[str, Any] = raw_qv if isinstance(raw_qv, dict) else {}
     current_gate = gate_status or str(qv.get("ten_quality_gates") or "READY")
 
     if completed_task:
@@ -627,7 +629,8 @@ def complete_task_by_id_or_title(target_dir: Any, identifier: Any) -> Any:
 
     project_name = os.path.basename(os.path.abspath(target_dir))
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    qv = current_data.get("quality_verification") if isinstance(current_data.get("quality_verification"), dict) else {}
+    raw_qv = current_data.get("quality_verification")
+    qv: Dict[str, Any] = raw_qv if isinstance(raw_qv, dict) else {}
     _write_sot_and_render(
         target_dir=target_dir,
         project_name=project_name,

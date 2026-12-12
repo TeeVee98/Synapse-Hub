@@ -36,13 +36,12 @@ import json
 import argparse
 from typing import List, Dict, Any, Tuple
 
+reversible_sandbox: Any
 try:
-    from tools.heal import reversible_sandbox
+    from tools.heal import reversible_sandbox as _rev_sb
+    reversible_sandbox = _rev_sb
 except ImportError:
-    try:
-        import reversible_sandbox
-    except ImportError:
-        reversible_sandbox = None
+    reversible_sandbox = None
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):

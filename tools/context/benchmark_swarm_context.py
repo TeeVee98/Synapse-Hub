@@ -59,27 +59,21 @@ if REPO_ROOT not in sys.path:
 try:
     from tools.core.token_estimator import count_tokens, get_estimator_info
 except ImportError:
-    try:
-        from core.token_estimator import count_tokens, get_estimator_info
-    except ImportError:
-        def count_tokens(text: str, model_hint: str = "cl100k") -> int:
-            if not text:
-                return 0
-            words = len(re.findall(r"\w+|[^\w\s]", text, re.UNICODE))
-            char_estimate = len(text) / 3.85
-            return int(max(words, char_estimate))
+    def count_tokens(text: str, model_hint: str = "cl100k") -> int:
+        if not text:
+            return 0
+        words = len(re.findall(r"\w+|[^\w\s]", text, re.UNICODE))
+        char_estimate = len(text) / 3.85
+        return int(max(words, char_estimate))
 
-        def get_estimator_info() -> Dict[str, Any]:
-            return {"engine": "fallback_words", "is_exact": False, "encoding": "cl100k_base"}
+    def get_estimator_info() -> Dict[str, Any]:
+        return {"engine": "fallback_words", "is_exact": False, "encoding": "cl100k_base"}
 
 try:
     from tools.core.provider_usage_adapter import get_repo_version_and_commit
 except ImportError:
-    try:
-        from core.provider_usage_adapter import get_repo_version_and_commit
-    except ImportError:
-        def get_repo_version_and_commit(repo_root: Optional[str] = None) -> Tuple[str, str]:
-            return "1.0.0", "unversioned"
+    def get_repo_version_and_commit(repo_root: Optional[str] = None) -> Tuple[str, str]:
+        return "1.0.0", "unversioned"
 
 
 def estimate_tokens(text: str) -> int:
@@ -388,10 +382,7 @@ def run_synthetic_benchmark(dataset_dir: Optional[str] = None) -> Dict[str, Any]
 
 def run_empirical_projects_benchmark() -> Dict[str, Any]:
     """Runs Track 2: Empirical Reference Suites Benchmark on real project directories."""
-    try:
-        from tools.core.rules_router import route_rules
-    except ImportError:
-        from rules_router import route_rules
+    from tools.core.rules_router import route_rules
 
     project_folders = [
         ("Playwright CRM Suite", os.path.join(REPO_ROOT, "examples", "playwright-crm-suite")),
@@ -478,7 +469,8 @@ def run_benchmark(dataset_dir: Optional[str] = None) -> Dict[str, Any]:
     is_exact = bool(info.get("is_exact", False))
     exactness_label = str(info.get("exactness_label", "exact_bpe" if is_exact else "heuristic_fallback"))
     active_encoding = str(info.get("active_encoding", "cl100k_base" if is_exact else "heuristic_polyglot"))
-    error_bound_pct = float(info.get("error_bound_pct", 0.0 if is_exact else 15.0))
+    raw_bound = info.get("error_bound_pct", 0.0 if is_exact else 15.0)
+    error_bound_pct = float(raw_bound) if isinstance(raw_bound, (int, float, str)) else (0.0 if is_exact else 15.0)
     cross_mode_warning = (
         None
         if is_exact

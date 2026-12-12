@@ -45,8 +45,13 @@ import json
 import sqlite3
 import argparse
 from typing import Dict, Any, List, Optional, Tuple
+Image: Any
+ImageDraw: Any
+ImageFont: Any
+ImageFilter: Any
 try:
-    from PIL import Image, ImageDraw, ImageFont, ImageFilter
+    from PIL import Image as _PILImage, ImageDraw as _PILImageDraw, ImageFont as _PILImageFont, ImageFilter as _PILImageFilter
+    Image, ImageDraw, ImageFont, ImageFilter = _PILImage, _PILImageDraw, _PILImageFont, _PILImageFilter
     HAS_PIL = True
 except ImportError:
     Image = None

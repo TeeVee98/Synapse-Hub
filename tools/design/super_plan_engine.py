@@ -167,19 +167,19 @@ def calculate_risk_routing(*args: Any, **kwargs: Any) -> Tuple[PlanningTier, Ris
 
 
 @contextmanager
-def _sync_scaffold_runtime() -> None:
+def _sync_scaffold_runtime() -> Any:
     prev_os = _super_plan_scaffold.os
     prev_sys = _super_plan_scaffold.sys
-    prev_synth = _super_plan_scaffold.synthesize_cognitive_planning_brief
+    prev_synth: Any = _super_plan_scaffold.synthesize_cognitive_planning_brief
     _super_plan_scaffold.os = os
     _super_plan_scaffold.sys = sys
-    _super_plan_scaffold.synthesize_cognitive_planning_brief = synthesize_cognitive_planning_brief
+    setattr(_super_plan_scaffold, "synthesize_cognitive_planning_brief", synthesize_cognitive_planning_brief)
     try:
         yield
     finally:
         _super_plan_scaffold.os = prev_os
         _super_plan_scaffold.sys = prev_sys
-        _super_plan_scaffold.synthesize_cognitive_planning_brief = prev_synth
+        setattr(_super_plan_scaffold, "synthesize_cognitive_planning_brief", prev_synth)
 
 
 def _scaffold_pass_gate(*args: Any, **kwargs: Any) -> str:
@@ -342,7 +342,7 @@ def run_super_plan_pipeline(
     chosen_tier = tier or computed_tier
     context_routing = _resolve_plan_context_routing(
         task=task,
-        target_files=list(target_files),
+        target_files=list(target_files or []),
         repo_root=effective_root,
         profile=profile,
     )

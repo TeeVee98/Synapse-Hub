@@ -81,7 +81,7 @@ def get_severity_rating(score: float) -> str:
 # CVSS v3.1 IMPLEMENTATION
 # ==============================================================================
 
-CVSS_V31_METRICS = {
+CVSS_V31_METRICS: Dict[str, Dict[str, Any]] = {
     # Base Metrics
     "AV": {"N": 0.85, "A": 0.62, "L": 0.55, "P": 0.2},
     "AC": {"L": 0.77, "H": 0.44},

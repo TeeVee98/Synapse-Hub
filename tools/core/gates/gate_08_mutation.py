@@ -99,7 +99,7 @@ def gate_8_micro_mutator(
         print(f"\n[GATE 8] Running Assertion Sensitivity & Scoped Syntactic Mutation Sentinel [PR / CHANGED CODE MODE] (Min Score >= {min_score_str}%)...")
         modified_files: List[str] = []
         try:
-            from tools import test_impact
+            from tools.core import test_impact
             if hasattr(test_impact, "get_git_modified_files"):
                 modified_files = test_impact.get_git_modified_files(repo_root)
         except ImportError as err:

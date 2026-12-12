@@ -740,7 +740,8 @@ class QALanguageServer:
             with self._lock:
                 text = self._documents.get(uri, "")
                 stored_diags = self._diagnostics.get(uri, [])
-            diag_source = ctx.get("diagnostics") if isinstance(ctx, dict) and ctx.get("diagnostics") else stored_diags
+            ctx_diags = ctx.get("diagnostics") if isinstance(ctx, dict) else None
+            diag_source: List[Any] = ctx_diags if isinstance(ctx_diags, list) and ctx_diags else stored_diags
             lines = text.splitlines()
             actions: List[Dict[str, Any]] = []
             for d in diag_source:

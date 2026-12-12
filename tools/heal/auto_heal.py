@@ -351,7 +351,7 @@ def diagnose_and_plan_heal(
     if aom_data:
         plan["pruned_aom"] = auto_heal_reflexion.prune_aom_tree(aom_data, target_selector=err_sig)
 
-    if macro_cache_match:
+    if macro_cache_match and macro_repair is not None:
         print(
             f"  {GREEN}[TIER 10 MACRO HIT] Zero-token repair ready "
             f"({macro_repair.get('macro_id')}): {macro_repair.get('signature')}{RESET}"

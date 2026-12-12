@@ -42,7 +42,7 @@ from collections import Counter
 from difflib import SequenceMatcher
 import logging
 from datetime import datetime
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -70,22 +70,22 @@ CYAN = "\033[96m"
 BOLD = "\033[1m"
 RESET = "\033[0m"
 
+apply_file_fix: Any
+colorize_diff: Any
 try:
-    from tools.lint.auto_fixer import apply_file_fix, colorize_diff
+    from tools.lint.auto_fixer import apply_file_fix as _apply_file_fix, colorize_diff as _colorize_diff
+    apply_file_fix = _apply_file_fix
+    colorize_diff = _colorize_diff
 except ImportError:
-    try:
-        from auto_fixer import apply_file_fix, colorize_diff
-    except ImportError:
-        apply_file_fix = None
-        colorize_diff = None
+    apply_file_fix = None
+    colorize_diff = None
 
+generate_html_scorecard: Any
 try:
-    from tools.report.health_scorecard import generate_html_scorecard
+    from tools.report.health_scorecard import generate_html_scorecard as _gen_html_sc
+    generate_html_scorecard = _gen_html_sc
 except ImportError:
-    try:
-        from health_scorecard import generate_html_scorecard
-    except ImportError:
-        generate_html_scorecard = None
+    generate_html_scorecard = None
 
 
 def get_git_changed_files(repo_root: Any) -> Any:
@@ -186,23 +186,22 @@ def format_mentorship_card(defect: Any, file_rel: Any) -> Any:
     card.append(f"  {BOLD}╰──────────────────────────────────────────────────────────────────────────{RESET}\n")
     return "\n".join(card)
 
+CrossFileAssertionMapDTO: Any
+build_pom_assertion_index: Any
+load_optional_tree_sitter_parser: Any
 try:
     from tools.context.pom_assertion_indexer import (
-        CrossFileAssertionMapDTO,
-        build_pom_assertion_index,
-        load_optional_tree_sitter_parser,
+        CrossFileAssertionMapDTO as _CFAMDTO,
+        build_pom_assertion_index as _b_pom_idx,
+        load_optional_tree_sitter_parser as _load_ts,
     )
+    CrossFileAssertionMapDTO = _CFAMDTO
+    build_pom_assertion_index = _b_pom_idx
+    load_optional_tree_sitter_parser = _load_ts
 except ImportError:
-    try:
-        from context.pom_assertion_indexer import (
-            CrossFileAssertionMapDTO,
-            build_pom_assertion_index,
-            load_optional_tree_sitter_parser,
-        )
-    except ImportError:
-        CrossFileAssertionMapDTO = None
-        build_pom_assertion_index = None
-        load_optional_tree_sitter_parser = None
+    CrossFileAssertionMapDTO = None
+    build_pom_assertion_index = None
+    load_optional_tree_sitter_parser = None
 
 def parse_with_tree_sitter(file_path: Any, content: Any) -> Any:
     """
@@ -582,7 +581,7 @@ def _is_benign_empty_catch(clean_code: Any, match_start: Any) -> Any:
     Conservative by design: only Python-style 'try:' blocks are whitelisted;
     C-style brace bodies still get flagged.
     """
-    body_lines = []
+    body_lines: List[Any] = []
     for line in reversed(clean_code[:match_start].splitlines()):
         stripped = line.strip()
         if not stripped:
@@ -949,10 +948,10 @@ def analyze_script(
         if m_sec:
             arg = m_sec.group(1).strip()
             try:
-                delay_val = float(arg)
-                if delay_val > 0:
-                    delay_ms = int(delay_val * 1000)
-                    delay_str = f"{delay_val:g}"
+                delay_sec = float(arg)
+                if delay_sec > 0:
+                    delay_ms = int(delay_sec * 1000)
+                    delay_str = f"{delay_sec:g}"
                     is_excessive = delay_ms >= 3000
                     d_type = "EXCESSIVE_HARD_DELAY" if is_excessive else "HARD_DELAY_ANTI_PATTERN"
                     sev = "CRITICAL" if (is_excessive and role == "TEST_SCRIPT") else "WARNING"
@@ -1315,7 +1314,7 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
             script_files = [f for f in script_files if os.path.abspath(f) in changed_files]
 
     # Auto-Fix execution if requested
-    if (fix or dry_run) and apply_file_fix:
+    if (fix or dry_run) and apply_file_fix is not None:
         print(f"\n{BOLD}{CYAN}⚡ Synapse Autonomous Test Code Auto-Fixer {'(DRY RUN)' if dry_run else ''}{RESET}")
         print(f"{CYAN}──────────────────────────────────────────────────────────────────────{RESET}")
         fixed_files_count = 0
@@ -1444,7 +1443,7 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
             print(json_out)
         return 1 if critical_count > 0 else 0
 
-    if (html_report or output_format == "html") and generate_html_scorecard:
+    if (html_report or output_format == "html") and generate_html_scorecard is not None:
         if isinstance(html_report, str) and html_report not in ("True", "true", "1"):
             target_html = os.path.abspath(html_report)
         elif output_format == "html" and output_path:

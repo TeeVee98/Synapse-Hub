@@ -14,7 +14,7 @@ import json
 import math
 import re
 import sys
-from typing import Literal
+from typing import Literal, Any, List
 import unicodedata
 
 
@@ -99,7 +99,7 @@ def _strip_citations(report: str, fraction: float) -> str:
     matches = list(_CITATION.finditer(body))
     count = math.ceil(len(matches) * fraction)
     cursor = 0
-    parts = []
+    parts: List[Any] = []
     for match in matches[len(matches) - count:]:
         parts.extend((body[cursor:match.start()], match["label"] or ""))
         cursor = match.end()

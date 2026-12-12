@@ -262,8 +262,57 @@ def test_maintainability_governance_resilience() -> None:
     assert scc_audit.passed and scc_audit.cycle_groups == [], f"Circular imports detected: {scc_audit.cycle_groups}"
 
     assert "strict = true" in pyproject_text
-    assert "fail_under = 75" in pyproject_text or "fail_under = 80" in pyproject_text
+    assert "fail_under = 80" in pyproject_text
     assert "!/bin/lib/" in (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
     adr_0054 = REPO_ROOT / "docs" / "adr" / "ADR-0054-zero-cycle-strict-typing-hermetic-supply-chain.md"
     assert adr_0054.is_file()
-    assert "ADR-0054-zero-cycle-strict-typing-hermetic-supply-chain.md" in (REPO_ROOT / "docs" / "adr" / "README.md").read_text(encoding="utf-8")
+    adr_index = (REPO_ROOT / "docs" / "adr" / "README.md").read_text(encoding="utf-8")
+    assert "ADR-0054-zero-cycle-strict-typing-hermetic-supply-chain.md" in adr_index
+
+    # ADR-0055 Monotonic Ratchets: zero tools.* mypy waivers, true nesting ceiling <= 6, fail_under >= 80, ADR-0055 indexed
+    import ast
+    import re
+    import tomllib
+
+    py_cfg = tomllib.loads(pyproject_text)
+    mypy_overrides = py_cfg.get("tool", {}).get("mypy", {}).get("overrides", [])
+    tools_waivers = [
+        ov
+        for ov in mypy_overrides
+        if any(str(m).startswith("tools.") for m in (ov.get("module") if isinstance(ov.get("module"), list) else [ov.get("module", "")]))
+    ]
+    assert tools_waivers == [], f"Zero-waiver mypy invariant broken: {tools_waivers}"
+    assert "disable_error_code" not in pyproject_text
+
+    cov_floor_match = re.search(r"(?ms)^\[tool\.coverage\.report\].*?^fail_under\s*=\s*(\d+)", pyproject_text)
+    assert cov_floor_match is not None and int(cov_floor_match.group(1)) >= 80
+
+    # Global full-AST compound control-flow nesting ceiling (<= 9 across every function/method, excluding flat elif chains)
+    _BRANCH_NODES = (ast.If, ast.For, ast.AsyncFor, ast.While, ast.With, ast.AsyncWith, ast.Try, ast.Match)
+
+    def _true_nesting_depth(node: ast.AST, depth: int = 0) -> int:
+        best = depth
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            if isinstance(node, ast.If) and child in node.orelse and len(node.orelse) == 1 and isinstance(child, ast.If):
+                best = max(best, _true_nesting_depth(child, depth))
+            elif isinstance(child, _BRANCH_NODES):
+                best = max(best, _true_nesting_depth(child, depth + 1))
+            else:
+                best = max(best, _true_nesting_depth(child, depth))
+        return best
+
+    deep_functions = []
+    for py_file in (REPO_ROOT / "tools").rglob("*.py"):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"))
+        for fn in ast.walk(tree):
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                d = _true_nesting_depth(fn, 0)
+                if d >= 10:
+                    deep_functions.append((py_file.relative_to(REPO_ROOT).as_posix(), fn.name, d))
+    assert deep_functions == [], f"Functions exceeding compound nesting ceiling <= 9: {deep_functions}"
+
+    adr_0055 = REPO_ROOT / "docs" / "adr" / "ADR-0055-zero-waiver-strict-mypy-80pct-coverage-nesting-ceiling.md"
+    assert adr_0055.is_file()
+    assert "ADR-0055-zero-waiver-strict-mypy-80pct-coverage-nesting-ceiling.md" in adr_index

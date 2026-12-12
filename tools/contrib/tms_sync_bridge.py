@@ -871,6 +871,7 @@ def main() -> int:
                 print(f"[ERROR] {err_payload['error']}", file=sys.stderr)
             return 2
 
+        result: Any
         if args.format == "testrail-csv":
             result = export_testrail_csv_file(args.input, output_file=args.output)
         elif args.format == "testrail-xml":

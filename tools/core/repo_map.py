@@ -11,7 +11,7 @@ Enables AI Agents to discover all available methods and signatures with < 600 to
 Supports dynamic target repository resolution (CLI flag, CWD auto-detect, ENV var).
 Saves a persistent in-place copy (repo_map.txt) inside the target project directory.
 """
-from typing import Any
+from typing import Any, Optional, Dict
 import os
 import sys
 
@@ -29,7 +29,6 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 import os
 import sys
 import re
-import json
 import argparse
 import ast
 import copy
@@ -201,10 +200,10 @@ def _extract_classes_brace(content: str, rel_path: str, raw_size_bytes: int, lin
     classes = []
 
     current_class = None
-    pending_class = None
+    pending_class: Optional[Any] = None
     class_depth = 0
     depth = 0
-    pending_method = None
+    pending_method: Optional[Dict[str, Any]] = None
     in_multiline_annotation = False
 
     for idx, (orig_line, clean_line) in enumerate(zip(orig_lines, clean_lines)):
@@ -490,18 +489,7 @@ def build_repo_map(target_repo: Any=None, output_txt: Any=None, output_json: Any
     }
 
     # 1. Save to primary destination (tools/repo_map.txt in Hub) with cross-platform advisory locking
-    try:
-        from tools.core.file_lock import locked_write, locked_json_write
-    except ImportError:
-        try:
-            from core.file_lock import locked_write, locked_json_write
-        except ImportError:
-            def locked_write(p: Any, c: Any, **kw: Any) -> None:
-                with open(p, "w", encoding="utf-8") as f:
-                    f.write(c)
-            def locked_json_write(p: Any, d: Any, **kw: Any) -> None:
-                with open(p, "w", encoding="utf-8") as f:
-                    json.dump(d, f, indent=2, ensure_ascii=False)
+    from tools.core.file_lock import locked_write, locked_json_write
 
     try:
         is_hub_target = os.path.samefile(repo, HUB_ROOT)

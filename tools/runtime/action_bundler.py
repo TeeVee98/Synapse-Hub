@@ -253,7 +253,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.demo:
-        demo_ops = [
+        demo_ops: List[Dict[str, Any]] = [
             {"id": "read_agents_anchor", "action": "read_slice", "path": "AGENTS.md", "lines": [1, 20]},
             {"id": "ast_check_enforcer", "action": "ast_slice", "path": "tools/core/cache_prefix_enforcer.py"},
             {"id": "lint_prefix_check", "action": "run_cmd", "cmd": [sys.executable, "tools/lint/lint_cache_prefix.py"]},

@@ -47,10 +47,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Dict, Any, List, Optional, Sequence, Tuple
 
-try:
-    from tools.core.state_machine import build_state_envelope
-except ImportError:
-    from core.state_machine import build_state_envelope
+from tools.core.state_machine import build_state_envelope
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):

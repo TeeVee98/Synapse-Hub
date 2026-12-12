@@ -40,7 +40,7 @@ import glob
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Set
 
 ENTRY_DOC_PATHS = [
     "README.md",
@@ -126,7 +126,7 @@ GENERIC_PAGES = {
 
 def extract_groovy_methods(file_path: Any) -> Any:
     """Extracts standard public/static methods from a Groovy class file."""
-    methods = set()
+    methods: Set[Any] = set()
     if not os.path.exists(file_path):
         return methods
     try:

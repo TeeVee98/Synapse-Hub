@@ -109,25 +109,37 @@ def check_rule_2_truth_anchor(repo_root: str) -> List[Dict[str, Any]]:
     return violations
 
 
+def _scan_file_for_static_sleeps(
+    file_path: str,
+    repo_root: str,
+    sleep_pattern: re.Pattern[str],
+) -> List[Dict[str, Any]]:
+    """Scans a single test file for prohibited static sleep calls."""
+    found: List[Dict[str, Any]] = []
+    try:
+        with open(file_path, "r", encoding="utf-8", errors="replace") as fp:
+            for line_idx, line in enumerate(fp, 1):
+                if not sleep_pattern.search(line) or "synapse-ignore: STATIC_SLEEP" in line:
+                    continue
+                rel_p = os.path.relpath(file_path, repo_root)
+                found.append({
+                    "rule": 3,
+                    "name": "Dynamic Smart Waits Only",
+                    "file": rel_p,
+                    "line": line_idx,
+                    "message": f"Static sleep detected in test file: {rel_p}:{line_idx}",
+                })
+    except OSError:
+        return found
+    return found
+
+
 def check_rule_3_dynamic_waits(repo_root: str) -> List[Dict[str, Any]]:
     """Invariant 3: Dynamic Smart Waits Only (no static sleep in test scripts)."""
     violations: List[Dict[str, Any]] = []
-    # Identify test directories to scan based on hub vs client mode
     is_hub = os.path.isfile(os.path.join(repo_root, "tools", "core", "verify_all.py"))
-    candidate_dirs: List[str] = []
-    if is_hub:
-        # In hub source repo, only automation scripts in tests/e2e and Scripts are subject to Invariant 3
-        e2e_dir = os.path.join(repo_root, "tests", "e2e")
-        scripts_dir = os.path.join(repo_root, "Scripts")
-        for d in (e2e_dir, scripts_dir):
-            if os.path.isdir(d):
-                candidate_dirs.append(d)
-    else:
-        for folder in ("tests", "Scripts", "cypress", "e2e"):
-            d = os.path.join(repo_root, folder)
-            if os.path.isdir(d):
-                candidate_dirs.append(d)
-
+    candidate_names = (os.path.join("tests", "e2e"), "Scripts") if is_hub else ("tests", "Scripts", "cypress", "e2e")
+    candidate_dirs = [os.path.join(repo_root, folder) for folder in candidate_names if os.path.isdir(os.path.join(repo_root, folder))]
     if not candidate_dirs:
         return violations
 
@@ -138,24 +150,7 @@ def check_rule_3_dynamic_waits(repo_root: str) -> List[Dict[str, Any]]:
                 dirs.remove("__pycache__")
             for f in files:
                 if f.endswith((".py", ".ts", ".js", ".groovy")):
-                    p = os.path.join(root, f)
-                    try:
-                        with open(p, "r", encoding="utf-8", errors="replace") as fp:
-                            for line_idx, line in enumerate(fp, 1):
-                                if sleep_pattern.search(line):
-                                    # check for allowed exemption comment
-                                    if "synapse-ignore: STATIC_SLEEP" in line:
-                                        continue
-                                    rel_p = os.path.relpath(p, repo_root)
-                                    violations.append({
-                                        "rule": 3,
-                                        "name": "Dynamic Smart Waits Only",
-                                        "file": rel_p,
-                                        "line": line_idx,
-                                        "message": f"Static sleep detected in test file: {rel_p}:{line_idx}",
-                                    })
-                    except OSError:
-                        continue
+                    violations.extend(_scan_file_for_static_sleeps(os.path.join(root, f), repo_root, sleep_pattern))
     return violations
 
 

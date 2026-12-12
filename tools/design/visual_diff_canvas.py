@@ -37,10 +37,15 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 
 import os
 import sys
+from typing import Any
 import argparse
 
+Image: Any
+ImageChops: Any
+ImageStat: Any
 try:
-    from PIL import Image, ImageChops, ImageStat
+    from PIL import Image as _PILImage, ImageChops as _PILImageChops, ImageStat as _PILImageStat
+    Image, ImageChops, ImageStat = _PILImage, _PILImageChops, _PILImageStat
     HAS_PIL = True
 except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
     Image = None

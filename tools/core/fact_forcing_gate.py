@@ -30,7 +30,7 @@ import re
 import json
 import argparse
 from datetime import datetime
-from typing import List, Tuple
+from typing import List, Tuple, Any
 
 # UTF-8 stdout encoding for cross-platform compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -269,15 +269,14 @@ def main() -> None:
         # 1. Shell Permission Guard (Fail-Closed) for shell/bash commands (Step 5)
         if tool_name.lower() in ("bash", "shell", "run_command", "terminal", "exec") or cmd_str:
             target_cmd = cmd_str or file_path
+            validate_fn: Any
             try:
-                from tools.lint.pre_bash_guard import validate_shell_command
+                from tools.lint.pre_bash_guard import validate_shell_command as _val_sh
+                validate_fn = _val_sh
             except ImportError:
-                try:
-                    from lint.pre_bash_guard import validate_shell_command
-                except ImportError:
-                    validate_shell_command = None
-            if validate_shell_command is not None and target_cmd:
-                approved, reason = validate_shell_command(target_cmd, cwd=REPO_ROOT)
+                validate_fn = None
+            if validate_fn is not None and target_cmd:
+                approved, reason = validate_fn(target_cmd, cwd=REPO_ROOT)
                 if not approved:
                     print(f"🛑 [PERMISSION DENIED] Destructive command blocked by Fail-Closed Pre-Bash Guard: {reason}")
                     sys.exit(3)

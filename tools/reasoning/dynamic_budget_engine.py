@@ -46,7 +46,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 try:
     from tools.core.token_estimator import count_tokens
 except ImportError:
-    def count_tokens(text: str) -> int:
+    def count_tokens(text: str, model_hint: str = "cl100k") -> int:
         if not text:
             return 0
         return max(1, int(len(text) / 3.85))

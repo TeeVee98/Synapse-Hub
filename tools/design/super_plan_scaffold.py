@@ -14,10 +14,10 @@ anchoring, manual/code super-plan scaffolding, and context routing formatting.
 
 from __future__ import annotations
 
-import os
+import os as os
 import re
 import shlex
-import sys
+import sys as sys
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -38,7 +38,7 @@ from tools.design.super_plan_routing import (
     check_ambiguities,
     extract_file_signatures,
     run_pre_plan_research,
-    synthesize_cognitive_planning_brief,
+    synthesize_cognitive_planning_brief as synthesize_cognitive_planning_brief,
     tokenize_text,
 )
 from tools.orchestration.solo_contracts import (

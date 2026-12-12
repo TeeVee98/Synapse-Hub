@@ -45,7 +45,7 @@ if isinstance(sys.stderr, io.TextIOWrapper):
 try:
     from tools.core.token_estimator import count_tokens
 except ImportError:
-    def count_tokens(text: str) -> int:
+    def count_tokens(text: str, model_hint: str = "cl100k") -> int:
         return max(1, len(text) // 4)
 
 

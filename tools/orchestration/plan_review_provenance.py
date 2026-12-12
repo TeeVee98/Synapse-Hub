@@ -185,7 +185,11 @@ def _verify_red_receipt_payload(
         )
         return False
 
-    live_tree, tampered_paths = _compute_live_test_tree_hash(repo_root, recorded_files, executed_tests)
+    live_tree, tampered_paths = _compute_live_test_tree_hash(
+        repo_root,
+        recorded_files if isinstance(recorded_files, dict) else {},
+        executed_tests,
+    )
     tree_mismatch = not hmac.compare_digest(expected_tree, live_tree)
     if tampered_paths or tree_mismatch:
         flagged = tampered_paths or [_norm_rel(str(t)) for t in executed_tests] or [rel_rf]
@@ -227,7 +231,7 @@ def _audit_solo_provenance(
 
     if strict_solo and milestone_id:
         red_path = Path(resolve_red_receipt_path(repo_root,milestone_id=milestone_id,plan_slug=plan_slug))
-        if certificate_policy_path(repo_root,milestone_id) or red_path.with_name(red_path.stem+".green.json").exists():
+        if (certificate_policy_path(repo_root,milestone_id) or red_path.with_name(red_path.stem+".green.json").exists()) and reconcile_chain_fn is not None:
             chain = reconcile_chain_fn(repo_root,milestone_id,plan_slug)
             log_ok = True
             log_path = Path(repo_root,decision_log_path or "decisions.tsv")
@@ -383,7 +387,7 @@ def _audit_solo_provenance(
             hmac_key=hmac_key,
             hub_fallback_key=hub_fallback_key,
             ms_label=ms_label,
-            executed_tests=exec_tests_raw,
+            executed_tests=exec_tests_raw if isinstance(exec_tests_raw, list) else [],
             tampered_receipts=tampered_receipts,
             post_red_tampered=post_red_tampered,
             findings=findings,

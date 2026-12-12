@@ -276,7 +276,7 @@ class ExecutionSandbox:
         self.auto_rollback_on_exit = auto_rollback_on_exit
         self.compact_on_complete = bool(compact_on_complete)
         self.sandbox_root = os.path.realpath(os.path.abspath(sandbox_root)) if sandbox_root else None
-        self.wal_path = wal_path if wal_path is not None else _resolve_wal_path()
+        self.wal_path: Optional[str] = wal_path if wal_path is not None else _resolve_wal_path()
         if self.wal_path:
             try:
                 os.makedirs(os.path.dirname(os.path.abspath(self.wal_path)), exist_ok=True)

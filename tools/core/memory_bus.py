@@ -45,10 +45,7 @@ from enum import Enum
 from contextlib import contextmanager
 from typing import Dict, Any, List, Optional, Tuple, Generator
 
-try:
-    from tools.core.state_machine import build_state_envelope
-except ImportError:
-    from core.state_machine import build_state_envelope
+from tools.core.state_machine import build_state_envelope
 
 GENESIS_HASH = "0" * 64
 

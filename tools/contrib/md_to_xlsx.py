@@ -33,7 +33,7 @@ import os
 import sys
 import re
 import argparse
-from typing import List, Tuple
+from typing import List, Tuple, Optional
 
 # UTF-8 terminal encoding
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -116,7 +116,7 @@ def parse_markdown_tables(content: str) -> List[Tuple[List[str], List[List[str]]
     return tables
 
 
-def create_styled_excel(tables: List[Tuple[List[str], List[List[str]]]], output_path: str, sheet_title: str = "Test Cases", sheet_name: str = None, *, exclusive: bool = False) -> int:
+def create_styled_excel(tables: List[Tuple[List[str], List[List[str]]]], output_path: str, sheet_title: str = "Test Cases", sheet_name: Optional[str] = None, *, exclusive: bool = False) -> int:
     """Builds and styles the Excel workbook using openpyxl."""
     if not OPENPYXL_AVAILABLE:
         raise RuntimeError("openpyxl is not installed. Run: pip install openpyxl")

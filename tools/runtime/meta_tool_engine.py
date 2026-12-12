@@ -507,7 +507,7 @@ class MetaToolEngine:
         label = str(args.get("label") or file_arg or "inline_content")
         session_id = str(args.get("session_id") or "default")
         worktree = str(args.get("worktree") or self.repo_root)
-        ctype = "md" if label.lower().endswith(".md") else "text"
+        ctype: Any = "md" if label.lower().endswith(".md") else "text"
         receipt = self._get_content_store().index_text(
             session_id=session_id,
             worktree=worktree,
@@ -568,7 +568,7 @@ class MetaToolEngine:
 
         hits = store.search(
             raw_queries,
-            scope=scope,
+            scope="project" if scope == "project" else ("worktree" if scope == "worktree" else "session"),
             session_id=session_id,
             worktree=worktree,
             source_filter=source_filter,

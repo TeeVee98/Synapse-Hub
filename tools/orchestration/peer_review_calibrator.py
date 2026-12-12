@@ -114,7 +114,19 @@ class CalibratedPeerReviewer:
             and scores["confidence"] >= self.minimum_confidence
             and scores["soundness"] >= 2
         )
-        return replace(review, **scores, decision="Accept" if accept else "Reject")
+        return replace(
+            review,
+            originality=scores["originality"],
+            quality=scores["quality"],
+            clarity=scores["clarity"],
+            significance=scores["significance"],
+            soundness=scores["soundness"],
+            presentation=scores["presentation"],
+            contribution=scores["contribution"],
+            overall=scores["overall"],
+            confidence=scores["confidence"],
+            decision="Accept" if accept else "Reject",
+        )
 
     def synthesize_meta_review(self, reviews: Sequence[PeerReviewRubricDTO]) -> MetaReviewReceiptDTO:
         if not reviews:

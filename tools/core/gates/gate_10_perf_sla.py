@@ -20,7 +20,6 @@ from typing import Any, Dict, List
 
 from tools.core.gates.base import (
     BaseGate,
-    SCRIPT_DIR,
     get_git_commit_sha,
     load_synapse_config,
     set_gate_metric,
@@ -78,21 +77,12 @@ def _http_summary_error(metrics: Any, duration: Any, sample_count: Any, max_p99:
 
 
 def _run_cpu_benchmark(repo_root: Any) -> Any:
-    try:
-        from tools.perf.benchmark_perf_runner import run_benchmark
-    except ImportError:
-        sys.path.insert(0, os.path.join(repo_root, "tools"))
-        from perf.benchmark_perf_runner import run_benchmark
+    from tools.perf.benchmark_perf_runner import run_benchmark
     return run_benchmark(iterations=50, output_dir=os.path.join(repo_root, "reports", "perf"))
 
 
 def _load_jtl_analyzer() -> Any:
-    try:
-        from tools.perf.jtl_analyzer import parse_jtl, evaluate_sla, evaluate_tiered_sampler_sla
-    except ImportError:
-        if SCRIPT_DIR not in sys.path:
-            sys.path.insert(0, SCRIPT_DIR)
-        from jtl_analyzer import parse_jtl, evaluate_sla, evaluate_tiered_sampler_sla
+    from tools.perf.jtl_analyzer import parse_jtl, evaluate_sla, evaluate_tiered_sampler_sla
     return parse_jtl, evaluate_sla, evaluate_tiered_sampler_sla
 
 
@@ -401,8 +391,8 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
             all_passed = False
             print(f"[FAIL] Failed to parse k6 summary {rel_path}: {e}")
 
-    sample_path = (k6_candidates or jtl_candidates)[0] if (k6_candidates or jtl_candidates) else None
-    mtime_epoch = os.path.getmtime(sample_path) if sample_path and os.path.exists(sample_path) else None
+    final_sample_path = (k6_candidates or jtl_candidates)[0] if (k6_candidates or jtl_candidates) else None
+    mtime_epoch = os.path.getmtime(final_sample_path) if final_sample_path and os.path.exists(final_sample_path) else None
     default_gen_str = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime_epoch)) if mtime_epoch else None
 
     final_metrics = {

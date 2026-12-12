@@ -28,16 +28,10 @@ import os
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-try:
-    from tools.transpiler.universal_ir import (
-        ProjectIR, PageClassIR, TestCaseIR, MethodIR, StepIR, LocatorIR,
-        ActionType, LocatorStrategy, AssertionType, WaitStrategy
-    )
-except ImportError:
-    from universal_ir import (
-        ProjectIR, PageClassIR, TestCaseIR, MethodIR, StepIR, LocatorIR,
-        ActionType, LocatorStrategy, AssertionType, WaitStrategy
-    )
+from tools.transpiler.universal_ir import (
+    ProjectIR, PageClassIR, TestCaseIR, MethodIR, StepIR, LocatorIR,
+    ActionType, LocatorStrategy, AssertionType, WaitStrategy
+)
 
 
 def extract_quoted_string(match_groups: Tuple[Optional[str], Optional[str]]) -> str:

@@ -84,7 +84,7 @@ class HighDensityEncoder:
             parts = line.split(delimiter)
             # Pad or truncate to match header length
             parts += [""] * (len(headers) - len(parts))
-            record = {}
+            record: Dict[str, Any] = {}
             for h, p in zip(headers, parts):
                 p_clean = p.strip()
                 # Attempt basic type conversions

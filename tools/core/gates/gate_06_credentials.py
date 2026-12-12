@@ -18,6 +18,37 @@ from tools.core.gates.base import (
 )
 
 
+def _scan_file_for_credentials(
+    full_path: str,
+    rel_path: str,
+    token_patterns: List[Tuple[re.Pattern[str], str]],
+    polyglot_fallback_patterns: List[Tuple[re.Pattern[str], str]],
+    password_patterns: List[Tuple[re.Pattern[str], str]],
+    password_allowlist_indicators: List[str],
+) -> List[Tuple[str, int, str]]:
+    """Scans a single file line-by-line for hardcoded secrets, tokens, or plaintext passwords."""
+    found: List[Tuple[str, int, str]] = []
+    try:
+        with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
+            for line_no, line in enumerate(fp, 1):
+                if "# gate6-allowlist" in line or "# pragma: allowlist secret" in line:
+                    continue
+                for pat, desc in token_patterns:
+                    if pat.search(line):
+                        found.append((rel_path, line_no, desc))
+                for pat, desc in polyglot_fallback_patterns:
+                    if pat.search(line):
+                        found.append((rel_path, line_no, desc))
+                if any(ind in line for ind in password_allowlist_indicators):
+                    continue
+                for pat, desc in password_patterns:
+                    if pat.search(line):
+                        found.append((rel_path, line_no, desc))
+    except (OSError, PermissionError):
+        return found
+    return found
+
+
 def gate_6_credential_security(repo_root: str, mode: str = "AUTO", fast: bool = False) -> bool:
     """Gate 6: Scans for plaintext passwords, API tokens, and private keys across codebase."""
     print("\n[GATE 6] Checking Credential Security across repository...")
@@ -108,32 +139,17 @@ def gate_6_credential_security(repo_root: str, mode: str = "AUTO", fast: bool = 
             parts = rel_path.split("/")
             if any(p in ignored_dirs or p.endswith(".egg-info") or p.startswith(("synapse_hub-", "synapse-hub-", ".temp-")) for p in parts[:-1]):
                 continue
-            filename = parts[-1]
-            if not filename.endswith(valid_exts):
+            if not parts[-1].endswith(valid_exts):
                 continue
             norm_rel = rel_path.replace("\\", "/")
             if norm_rel in exempt_files or norm_rel.endswith(("/verify_all.py", "/gate_06_credentials.py", "/test_tools.py", "/test_git_pre_commit_guard.py", "/AUDIT_REMEDIATION_PLAN.md")):
                 continue
             full_path = os.path.join(repo_root, *parts)
-            if not os.path.isfile(full_path):
-                continue
-            try:
-                with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
-                    for line_no, line in enumerate(fp, 1):
-                        if "# gate6-allowlist" in line or "# pragma: allowlist secret" in line:
-                            continue
-                        for pat, desc in token_patterns:
-                            if pat.search(line):
-                                violations.append((rel_path, line_no, desc))
-                        for pat, desc in polyglot_fallback_patterns:
-                            if pat.search(line):
-                                violations.append((rel_path, line_no, desc))
-                        if not any(ind in line for ind in password_allowlist_indicators):
-                            for pat, desc in password_patterns:
-                                if pat.search(line):
-                                    violations.append((rel_path, line_no, desc))
-            except (OSError, PermissionError):
-                continue
+            if os.path.isfile(full_path):
+                violations.extend(_scan_file_for_credentials(
+                    full_path, rel_path, token_patterns, polyglot_fallback_patterns,
+                    password_patterns, password_allowlist_indicators,
+                ))
     else:
         # Full scan via os.walk
         for root, dirs, files in os.walk(repo_root):
@@ -143,28 +159,13 @@ def gate_6_credential_security(repo_root: str, mode: str = "AUTO", fast: bool = 
                     continue
                 full_path = os.path.join(root, f)
                 rel_path = os.path.relpath(full_path, repo_root)
-
                 norm_rel = rel_path.replace("\\", "/")
                 if norm_rel in exempt_files or norm_rel.endswith(("/verify_all.py", "/gate_06_credentials.py", "/test_tools.py", "/test_git_pre_commit_guard.py", "/AUDIT_REMEDIATION_PLAN.md")):
                     continue
-
-                try:
-                    with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
-                        for line_no, line in enumerate(fp, 1):
-                            if "# gate6-allowlist" in line or "# pragma: allowlist secret" in line:
-                                continue
-                            for pat, desc in token_patterns:
-                                if pat.search(line):
-                                    violations.append((rel_path, line_no, desc))
-                            for pat, desc in polyglot_fallback_patterns:
-                                if pat.search(line):
-                                    violations.append((rel_path, line_no, desc))
-                            if not any(ind in line for ind in password_allowlist_indicators):
-                                for pat, desc in password_patterns:
-                                    if pat.search(line):
-                                        violations.append((rel_path, line_no, desc))
-                except (OSError, PermissionError):
-                    continue
+                violations.extend(_scan_file_for_credentials(
+                    full_path, rel_path, token_patterns, polyglot_fallback_patterns,
+                    password_patterns, password_allowlist_indicators,
+                ))
 
     if violations:
         print(f"[FAIL] {len(violations)} hardcoded secrets/credentials detected on disk:")

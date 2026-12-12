@@ -79,7 +79,7 @@ def calculate_sha256(file_path: str) -> Optional[str]:
 
 
 def parse_requirements_txt(file_path: str) -> List[Dict[str, str]]:
-    packages = []
+    packages: List[Any] = []
     if not os.path.exists(file_path):
         return packages
 
@@ -101,7 +101,7 @@ def parse_requirements_txt(file_path: str) -> List[Dict[str, str]]:
 
 
 def parse_package_json(file_path: str) -> List[Dict[str, str]]:
-    packages = []
+    packages: List[Any] = []
     if not os.path.exists(file_path):
         return packages
 

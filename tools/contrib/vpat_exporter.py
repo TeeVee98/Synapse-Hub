@@ -57,13 +57,12 @@ if isinstance(sys.stderr, io.TextIOWrapper):
         pass
 
 # Import wcag_audit dynamically if present
+WCAGAuditor: Any
 try:
-    from tools.contrib.wcag_audit import WCAGAuditor
+    from tools.contrib.wcag_audit import WCAGAuditor as _WCAGAuditor
+    WCAGAuditor = _WCAGAuditor
 except ImportError:
-    try:
-        from tools.contrib.wcag_audit import WCAGAuditor
-    except ImportError:
-        WCAGAuditor = None
+    WCAGAuditor = None
 
 
 # ==============================================================================
@@ -395,7 +394,7 @@ def main() -> int:
 
     args = parser.parse_args()
 
-    violations = []
+    violations: List[Any] = []
 
     if args.input:
         with open(args.input, "r", encoding="utf-8") as f:

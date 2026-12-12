@@ -192,7 +192,7 @@ def classify_code_blocks(file_content: str) -> List[CodeBlockInfo]:
 
 
 try:
-    from tools.core.frontmatter_parser import parse_yaml_frontmatter  # noqa: E402, F401
+    from tools.core.frontmatter_parser import parse_yaml_frontmatter as parse_yaml_frontmatter  # noqa: E402, F401
 except ImportError:
     def parse_yaml_frontmatter(content: str) -> Tuple[Optional[Dict[str, Any]], str, List[str]]:
         """Standalone fallback when validate_skills_schema.py is copied outside the repo tree."""
@@ -861,16 +861,15 @@ def main() -> int:
             return 1
 
     if args.sync_manifest:
+        sync_manifest_fn: Any
         try:
-            from tools.core.sync_skills_manifest import sync_manifest
+            from tools.core.sync_skills_manifest import sync_manifest as _sync_manifest
+            sync_manifest_fn = _sync_manifest
         except ImportError:
-            try:
-                from sync_skills_manifest import sync_manifest
-            except ImportError:
-                sync_manifest = None
-        if sync_manifest is not None:
+            sync_manifest_fn = None
+        if sync_manifest_fn is not None:
             manifest_p = Path(args.manifest).resolve()
-            in_sync, diffs = sync_manifest(skills_path, manifest_p, write=True)
+            in_sync, diffs = sync_manifest_fn(skills_path, manifest_p, write=True)
             if not in_sync:
                 print(f"🔄 Synchronized {len(diffs)} items in {manifest_p}")
             else:

@@ -61,10 +61,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 
-try:
-    import cache_resolver
-except ImportError:
-    from tools import cache_resolver
+from tools.core import cache_resolver
 
 
 @dataclass
@@ -223,7 +220,7 @@ def analyze_aom_semantic_discrepancy(failing_selector: str, aom_data: Any) -> Di
     if candidate_node:
         role = candidate_node.get("role", "button")
         name = candidate_node.get("name", "")
-        test_id = candidate_node.get("testId") or candidate_node.get("data-testid")
+        test_id = str(candidate_node.get("testId") or candidate_node.get("data-testid") or "")
         is_disabled = candidate_node.get("disabled", False)
 
         if is_disabled:
@@ -491,8 +488,8 @@ class ClosedLoopHealer:
         try:
             cache_resolver.record_failed_fix(
                 error_signature=error_sig,
-                patch=failed_patch,
-                reason=reason,
+                attempted_patch=failed_patch,
+                failure_reason=reason,
                 agent_role="failure-analyst"
             )
         except Exception as e:

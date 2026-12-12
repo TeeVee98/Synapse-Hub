@@ -14,7 +14,7 @@ import math
 import os
 import subprocess
 import sys
-from typing import Any, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from tools.core.gates.base import (
     BaseGate,
@@ -44,7 +44,7 @@ def get_impact_smoke_tests(repo_root: str) -> list[Any]:
 
 def _build_exact_test_file_index(repo_root: str) -> dict[str, Any]:
     """Maps lowercase relative paths under tests/ to their true on-disk casing (macOS/Windows safe)."""
-    index = {}
+    index: Dict[Any, Any] = {}
     tests_dir = os.path.join(repo_root, "tests")
     if not os.path.isdir(tests_dir):
         return index

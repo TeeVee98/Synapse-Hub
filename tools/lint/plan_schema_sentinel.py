@@ -41,8 +41,10 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+parse_polyglot_signatures: Any
 try:
-    from tools.context.polyglot_ast_parser import parse_polyglot_signatures
+    from tools.context.polyglot_ast_parser import parse_polyglot_signatures as _parse_poly_sig
+    parse_polyglot_signatures = _parse_poly_sig
 except ImportError:
     parse_polyglot_signatures = None
 

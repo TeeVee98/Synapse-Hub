@@ -23,9 +23,10 @@ import logging
 import math
 import os
 import re
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import io
 import sys
-from typing import Dict, List, Literal, Optional, Sequence, Set, Tuple
+from typing import Literal
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -256,17 +257,20 @@ class ShapeDigestEngine:
             if not all(
                 isinstance(o.get(k), (int, float))
                 and not isinstance(o.get(k), bool)
-                and math.isfinite(float(o[k]))
+                and math.isfinite(float(o[k]))  # type: ignore[arg-type]
                 for o in objs
             ):
                 continue
             hi = 0
             lo = 0
             for i in range(1, len(objs)):
-                val = float(objs[i][k])
-                if val > float(objs[hi][k]):
+                val_raw = objs[i][k]
+                hi_raw = objs[hi][k]
+                lo_raw = objs[lo][k]
+                val = float(val_raw) if isinstance(val_raw, (int, float)) else 0.0
+                if val > (float(hi_raw) if isinstance(hi_raw, (int, float)) else 0.0):
                     hi = i
-                if val < float(objs[lo][k]):
+                if val < (float(lo_raw) if isinstance(lo_raw, (int, float)) else 0.0):
                     lo = i
             if hi == lo:
                 continue
@@ -291,15 +295,15 @@ class ShapeDigestEngine:
         if len(lines) < SHAPE_MIN_ROWS:
             return None
 
-        clusters: List[Dict[str, object]] = []
-        groups: Dict[Tuple[int, str], List[Dict[str, object]]] = {}
+        clusters: List[Dict[str, Any]] = []
+        groups: Dict[Tuple[int, str], List[Dict[str, Any]]] = {}
 
         for line_idx, raw_line in enumerate(lines):
             raw_toks = [t for t in raw_line.split(" ") if t]
             norm_toks = ["<*>" if _has_digit(t) else t for t in raw_toks]
             g_key = (len(norm_toks), norm_toks[0] if norm_toks else "")
             candidates = groups.setdefault(g_key, [])
-            matched: Optional[Dict[str, object]] = None
+            matched: Optional[Dict[str, Any]] = None
             for cl in candidates:
                 tpl: List[str] = cl["tpl"]
                 if not tpl:

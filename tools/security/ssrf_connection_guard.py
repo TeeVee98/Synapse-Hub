@@ -49,7 +49,7 @@ def verify_public_url_target(url: str, allow_loopback: bool = False) -> PublicAd
             raise ValueError("Expected an HTTP(S) host without user information")
         port = target.port if target.port is not None else (443 if target.scheme == "https" else 80)
         answers = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
-        ips = tuple(dict.fromkeys(entry[4][0] for entry in answers))
+        ips = tuple(dict.fromkeys(str(entry[4][0]) for entry in answers))
         if not ips:
             raise ValueError("Host has no addresses")
         for ip in ips:
@@ -65,7 +65,7 @@ def safe_urlopen(request: str | Request, timeout: float = 30.0) -> http.client.H
     req = Request(request) if isinstance(request, str) else request
     check = verify_public_url_target(req.full_url)
     if not check.allowed:
-        raise URLError(check.blocked_reason)
+        raise URLError(check.blocked_reason or "Blocked non-public target")
     target = urlsplit(req.full_url)
     connection_type = http.client.HTTPSConnection if target.scheme == "https" else http.client.HTTPConnection
     connection = connection_type(check.hostname, target.port, timeout=timeout)
@@ -84,7 +84,7 @@ def safe_urlopen(request: str | Request, timeout: float = 30.0) -> http.client.H
                 last_error = error
         raise last_error
 
-    connection._create_connection = connect_checked
+    setattr(connection, "_create_connection", connect_checked)
     try:
         headers = dict(req.header_items())
         headers["Connection"] = "close"

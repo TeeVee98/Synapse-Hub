@@ -47,24 +47,31 @@ else:
 LOCKFILE_FAIL_IMMEDIATELY = 0x00000001
 LOCKFILE_EXCLUSIVE_LOCK = 0x00000002
 
+ctypes: Any
+wintypes: Any
 try:
-    import ctypes
-    from ctypes import wintypes
+    import ctypes as _ctypes
+    from ctypes import wintypes as _wintypes
+    ctypes = _ctypes
+    wintypes = _wintypes
     _HAS_CTYPES = True
 except ImportError:
     ctypes = None
     wintypes = None
     _HAS_CTYPES = False
 
+_OVERLAPPED: Any
 if _HAS_CTYPES:
-    class _OVERLAPPED(ctypes.Structure):
+    import ctypes as _ct_struct
+    class _OverlappedStruct(_ct_struct.Structure):
         _fields_ = [
-            ("Internal", getattr(wintypes, "ULONG_PTR", ctypes.c_size_t)),
-            ("InternalHigh", getattr(wintypes, "ULONG_PTR", ctypes.c_size_t)),
-            ("Offset", getattr(wintypes, "DWORD", ctypes.c_ulong)),
-            ("OffsetHigh", getattr(wintypes, "DWORD", ctypes.c_ulong)),
-            ("hEvent", getattr(wintypes, "HANDLE", ctypes.c_void_p)),
+            ("Internal", getattr(wintypes, "ULONG_PTR", _ct_struct.c_size_t)),
+            ("InternalHigh", getattr(wintypes, "ULONG_PTR", _ct_struct.c_size_t)),
+            ("Offset", getattr(wintypes, "DWORD", _ct_struct.c_ulong)),
+            ("OffsetHigh", getattr(wintypes, "DWORD", _ct_struct.c_ulong)),
+            ("hEvent", getattr(wintypes, "HANDLE", _ct_struct.c_void_p)),
         ]
+    _OVERLAPPED = _OverlappedStruct
 else:
     _OVERLAPPED = None
 

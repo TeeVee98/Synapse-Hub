@@ -31,14 +31,9 @@ import argparse
 from typing import Dict, Any, Optional
 
 # Dynamic imports
-try:
-    from tools.transpiler.universal_ir import resolve_hermetic_fixtures
-    from tools.transpiler.omni_parser import OmniParser
-    from tools.transpiler.omni_emitter import OmniEmitter
-except ImportError:
-    from universal_ir import resolve_hermetic_fixtures
-    from omni_parser import OmniParser
-    from omni_emitter import OmniEmitter
+from tools.transpiler.universal_ir import resolve_hermetic_fixtures
+from tools.transpiler.omni_parser import OmniParser
+from tools.transpiler.omni_emitter import OmniEmitter
 
 
 def transpile_file(

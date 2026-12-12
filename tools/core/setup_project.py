@@ -473,6 +473,7 @@ def register_session_hook(settings: Path, host: str) -> None:
     handler = {"type": "command", "command": command, "timeout": 10}
     with FileLock(str(settings), timeout=2):
         data = _read_manifest(settings)
+        entry: Any
         if host == "claude":
             sessions = data.setdefault("hooks", {}).setdefault("SessionStart", [])
             entry = {"hooks": [handler]}
@@ -619,8 +620,8 @@ class _OwnedAssets:
         self.baselines = self.data.setdefault("baselines", {})
         if not isinstance(self.baselines, dict):
             raise ValueError(f"Invalid asset baselines: {self.manifest}")
-        self.changed = []
-        self.conflicts = []
+        self.changed: List[Any] = []
+        self.conflicts: List[Any] = []
 
     def apply(self, key: Any, desired: Any) -> None:
         path = self.root / key
@@ -691,7 +692,7 @@ def _iter_skill_package_files(src_path: str) -> list[Any]:
     return files
 
 
-def compute_codex_skills_digest(skill_sources: list[Any] = None) -> str:
+def compute_codex_skills_digest(skill_sources: Optional[list[Any]] = None) -> str:
     """Computes a deterministic SHA-256 digest over all Hub skill packages (SKILL.md + supporting files)."""
     hasher = hashlib.sha256()
     sources = skill_sources if skill_sources is not None else _iter_codex_skill_sources()
@@ -753,7 +754,7 @@ def install_codex_skills(target_dir: str, profile: str = "auto") -> CodexSkillDe
                                     owned.changed, owned.conflicts)
 
 
-def auto_sync_codex_skills_if_stale(target_dir: str = None) -> dict[str, Any]:
+def auto_sync_codex_skills_if_stale(target_dir: Optional[str] = None) -> dict[str, Any]:
     """Silently refreshes managed .agents/skills/ when Hub SKILL.md digest changes (zero stdout)."""
     if os.environ.get("SYNAPSE_AUTO_SYNC_SKILLS", "1").strip().lower() in ("0", "false", "no", "off"):
         return {"synced": False, "reason": "disabled_by_env"}

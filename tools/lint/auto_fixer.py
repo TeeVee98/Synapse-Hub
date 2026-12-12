@@ -105,7 +105,7 @@ def fix_unawaited_expect(content: str, ext: str) -> Tuple[str, List[str]]:
     """
     Prepends missing 'await ' to Playwright async assertions in TS/JS.
     """
-    fixes = []
+    fixes: List[Any] = []
     if ext not in (".ts", ".tsx", ".js", ".jsx"):
         return content, fixes
 
@@ -178,7 +178,7 @@ def fix_dangling_expects(content: str, ext: str) -> Tuple[str, List[str]]:
     """
     Fixes dangling expect(locator); by appending .toBeVisible();
     """
-    fixes = []
+    fixes: List[Any] = []
     if ext not in (".ts", ".tsx", ".js", ".jsx"):
         return content, fixes
 

@@ -15,26 +15,13 @@ import os
 import re
 import io
 import sys
-from typing import Any, Dict, List, Set
+from typing import Dict, List, Set
 
-try:
-    from tools.core.file_lock import FileLock
-except ImportError:
-    try:
-        from file_lock import FileLock
-    except ImportError:
-        class FileLock:
-            """No-op fallback when file_lock is unavailable in isolated contexts."""
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
 
-            def __init__(self, target_path: str, timeout: float = 10.0, **_kwargs: Any) -> None:
-                self.target_path = target_path
-                self.timeout = timeout
-
-            def __enter__(self) -> Any:
-                return self
-
-            def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
-                pass
+from tools.core.file_lock import FileLock
 
 if isinstance(sys.stdout, io.TextIOWrapper):
     try:

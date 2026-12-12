@@ -321,7 +321,7 @@ def _unquote_git_path(raw: str) -> str:
 def parse_diff(diff_text: str) -> List[Dict[str, Any]]:
     """Parses unified diff output into file hunks and added lines."""
     files: List[Dict[str, Any]] = []
-    current_file = None
+    current_file: Optional[Dict[str, Any]] = None
     current_hunk_line = 0
     in_hunk = False
 

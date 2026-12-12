@@ -490,7 +490,7 @@ class SynapseQABench:
                 candidates = [t for t in ([expected_tool] + [str(t) for t in case.get("irrelevant_tools", [])]) if t]
 
             if tool_resolver_fn is None:
-                selected_tool = self._default_tool_resolver(case["intent"], candidates)
+                selected_tool = self._default_tool_resolver(str(case["intent"]), candidates)
             else:
                 selected_tool = tool_resolver_fn(case["intent"])
 
@@ -512,10 +512,11 @@ class SynapseQABench:
                 else:
                     selected_path = self._resolve_tool_file(selected_tool)
                     tool_exists = bool(selected_path and os.path.exists(selected_path))
+                    raw_valid_args = case.get("valid_args", [])
                     args_valid, missing_flags = self._validate_args_ast(
                         selected_tool,
                         selected_path,
-                        case.get("valid_args", []),
+                        list(raw_valid_args) if isinstance(raw_valid_args, (list, tuple)) else [],
                     )
                 irrelevant_check = not any(selected_tool == irr for irr in case.get("irrelevant_tools", []))
 

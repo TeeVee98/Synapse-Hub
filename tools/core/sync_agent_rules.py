@@ -331,8 +331,8 @@ def generate_claude_md(is_template: bool=False) -> Any:
     """Generates the unified CLAUDE.md file compiling agent rules and standards."""
     header = CLIENT_HEADER_TEMPLATE if is_template else HEADER_TEMPLATE
     hub_bundle = None if is_template else extract_agents_md_sections()
-    invariants = CLIENT_INVARIANTS_MD if is_template else hub_bundle.invariants_markdown
-    checklist = CLIENT_CHECKLIST_MD if is_template else hub_bundle.checklist_markdown
+    invariants = CLIENT_INVARIANTS_MD if hub_bundle is None else hub_bundle.invariants_markdown
+    checklist = CLIENT_CHECKLIST_MD if hub_bundle is None else hub_bundle.checklist_markdown
     super_plan = (
         CLIENT_SUPER_PLAN_MD
         if is_template
@@ -438,8 +438,8 @@ def generate_windsurfrules(is_template: bool=False) -> Any:
     """Generates the .windsurfrules configuration for Windsurf AI."""
     header = CLIENT_HEADER_HASH_TEMPLATE if is_template else HEADER_HASH_TEMPLATE
     hub_bundle = None if is_template else extract_agents_md_sections()
-    invariants_bullets = CLIENT_INVARIANTS_BULLETS if is_template else hub_bundle.invariants_bullets
-    checklist = CLIENT_CHECKLIST_MD if is_template else hub_bundle.checklist_markdown
+    invariants_bullets = CLIENT_INVARIANTS_BULLETS if hub_bundle is None else hub_bundle.invariants_bullets
+    checklist = CLIENT_CHECKLIST_MD if hub_bundle is None else hub_bundle.checklist_markdown
     telemetry_cmd = "npx @teevee98/synapse-hub verify" if is_template else "/synapse-*, verify_all.py"
     hub_section = "" if is_template else """
 ## 3. SYNAPSE-HUB-ONLY — Repository-Specific Automation
@@ -487,8 +487,8 @@ def generate_cursor_mdc(is_template: bool=False) -> Any:
     """Generates the .cursor/rules/synapse-qa.mdc file for Cursor IDE."""
     header = CLIENT_HEADER_TEMPLATE if is_template else HEADER_TEMPLATE
     hub_bundle = None if is_template else extract_agents_md_sections()
-    invariants = CLIENT_INVARIANTS_MD if is_template else hub_bundle.invariants_markdown
-    checklist = CLIENT_CHECKLIST_MD if is_template else hub_bundle.checklist_markdown
+    invariants = CLIENT_INVARIANTS_MD if hub_bundle is None else hub_bundle.invariants_markdown
+    checklist = CLIENT_CHECKLIST_MD if hub_bundle is None else hub_bundle.checklist_markdown
     telemetry_cmd = "npx @teevee98/synapse-hub verify" if is_template else "/synapse-*, verify_all.py"
     hub_section = "" if is_template else """
 ## 3. SYNAPSE-HUB-ONLY — Repository-Specific Automation
@@ -542,8 +542,8 @@ def generate_copilot_instructions(is_template: bool=False) -> Any:
     """Generates the .github/copilot-instructions.md file for GitHub Copilot."""
     header = CLIENT_HEADER_TEMPLATE if is_template else HEADER_TEMPLATE
     hub_bundle = None if is_template else extract_agents_md_sections()
-    invariants_bullets = CLIENT_INVARIANTS_BULLETS if is_template else hub_bundle.invariants_bullets
-    checklist = CLIENT_CHECKLIST_MD if is_template else hub_bundle.checklist_markdown
+    invariants_bullets = CLIENT_INVARIANTS_BULLETS if hub_bundle is None else hub_bundle.invariants_bullets
+    checklist = CLIENT_CHECKLIST_MD if hub_bundle is None else hub_bundle.checklist_markdown
     hub_section = "" if is_template else """
 ## 3. SYNAPSE-HUB-ONLY — Repository-Specific Automation
 - Validate Quality Gates before completing any task in Hub: `python tools/core/verify_all.py --mode hub` (Fast: `--tier fast`, Impact: `--tier impact`).
@@ -631,8 +631,8 @@ def generate_codex_agents_md(is_template: bool = True) -> str:
     """Generates Client-Mode AGENTS.md instructions tailored for OpenAI Codex."""
     header = CLIENT_HEADER_TEMPLATE if is_template else HEADER_TEMPLATE
     hub_bundle = None if is_template else extract_agents_md_sections()
-    invariants = CLIENT_INVARIANTS_MD if is_template else hub_bundle.invariants_markdown
-    checklist = CLIENT_CHECKLIST_MD if is_template else hub_bundle.checklist_markdown
+    invariants = CLIENT_INVARIANTS_MD if hub_bundle is None else hub_bundle.invariants_markdown
+    checklist = CLIENT_CHECKLIST_MD if hub_bundle is None else hub_bundle.checklist_markdown
     super_plan = CLIENT_SUPER_PLAN_MD if is_template else CANONICAL_SUPER_PLAN_MD
     telemetry_cmd = "npx @teevee98/synapse-hub verify" if is_template else "verify_all.py"
 

@@ -473,7 +473,7 @@ def check_project_state_invariants(repo_root: str) -> List[str]:
     2. There is no desynchronization drift with PROJECT_STATE.md.
     3. Blocks commit if schema is corrupted.
     """
-    violations = []
+    violations: List[Any] = []
     json_path = os.path.join(repo_root, "project_state.json")
     md_path = os.path.join(repo_root, "PROJECT_STATE.md")
 

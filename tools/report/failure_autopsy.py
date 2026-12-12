@@ -299,7 +299,7 @@ def generate_failure_autopsy_html(failures: List[Dict[str, Any]], xml_path: str 
 """
     if output_path:
         os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-        with open(output_path, "w", encoding="utf-8") as f:
-            f.write(html_content)
+        with open(output_path, "w", encoding="utf-8") as out_fh:
+            out_fh.write(html_content)
 
     return html_content

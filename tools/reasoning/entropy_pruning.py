@@ -103,7 +103,15 @@ class IdentifierVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-        self.visit_FunctionDef(node)
+        self.function_names.add(node.name)
+        for arg in node.args.args + node.args.posonlyargs + node.args.kwonlyargs:
+            self.arg_names.add(arg.arg)
+        if node.args.vararg:
+            self.arg_names.add(node.args.vararg.arg)
+        if node.args.kwarg:
+            self.arg_names.add(node.args.kwarg.arg)
+        self._check_docstring(node)
+        self.generic_visit(node)
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         self.class_names.add(node.name)
@@ -616,7 +624,8 @@ def main() -> int:
     if args.gate:
         sample_code = "def authenticate(user: str, token: str) -> bool:\n    # Logging check\n    if not token:\n        return False\n    return True\n"
         pruned, meta = EntropyPruner.compress(sample_code, target_ratio=0.6, preserve_identifiers=True)
-        passed = isinstance(pruned, str) and meta.get("preserved_identifiers_pct") == 100.0 and meta.get("compression_ratio") <= 1.0
+        ratio = meta.get("compression_ratio")
+        passed = isinstance(pruned, str) and meta.get("preserved_identifiers_pct") == 100.0 and ratio is not None and ratio <= 1.0
         if args.json:
             print(json.dumps({"gate": "entropy_pruning", "status": "PASS" if passed else "FAIL"}, indent=2))
         else:

@@ -350,14 +350,14 @@ class BM25Index:
         doc_map = {d.doc_id: d for d in self.documents}
         results: List[Dict[str, Any]] = []
         for rank, (score, did) in enumerate(rrf_scored[:top_k], start=1):
-            doc = doc_map.get(did)
-            if not doc:
+            matched_doc = doc_map.get(did)
+            if not matched_doc:
                 continue
             results.append({
                 "rank": rank,
                 "score": round(score, 6),
-                "doc_id": doc.doc_id,
-                "title": doc.title,
+                "doc_id": matched_doc.doc_id,
+                "title": matched_doc.title,
                 "snippet": doc.snippet(truncate_at),
                 "source": doc.source,
                 "bm25_rank": bm25_ranks.get(did),

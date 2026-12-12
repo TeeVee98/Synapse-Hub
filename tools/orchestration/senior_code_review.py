@@ -113,8 +113,8 @@ from tools.orchestration.review_ast_analyzer import (  # noqa: E402, F401
     _tracked_diff_coverage,
     _unquote_git_path,
     build_untracked_file_diff,
-    get_git_diff,
-    parse_diff,
+    get_git_diff as get_git_diff,
+    parse_diff as parse_diff,
 )
 
 
@@ -506,7 +506,7 @@ def score_review_lens_to_rubric(
         contribution=contribution,
         overall=overall,
         confidence=bounded_conf,
-        decision=decision,
+        decision="Accept" if decision == "Accept" else "Reject",
         strengths=resolved_strengths,
         weaknesses=weaknesses,
     )
@@ -1122,14 +1122,14 @@ def evaluate_review(
                 fix="Stage the file and rerun review on a scope that covers its full diff.",
                 if_skipped="Approval would cover text that the reviewer did not inspect.",
             ))
-    for item in dispositions:
-        if item.status in {"BINARY", "VANISHED", "UNREADABLE"}:
+    for disp in dispositions:
+        if disp.status in {"BINARY", "VANISHED", "UNREADABLE"}:
             findings.append(Finding(
-                severity="Must fix", title=f"Review coverage incomplete: {item.status}",
-                file_path=item.path, line_no=1,
+                severity="Must fix", title=f"Review coverage incomplete: {disp.status}",
+                file_path=disp.path, line_no=1,
                 what_is=(
-                    f"Git lists blob {item.blob_oid} in the review scope."
-                    if item.blob_oid else "Git lists the path in the review scope."
+                    f"Git lists blob {disp.blob_oid} in the review scope."
+                    if disp.blob_oid else "Git lists the path in the review scope."
                 ),
                 problem="Its content could not be verified by the text review.",
                 fix="Restore readable review evidence or submit the binary in a dedicated reviewed change.",
@@ -1163,10 +1163,10 @@ def evaluate_review(
             baseline_files=baseline_files,
             profile=effective_profile,
         )
-        for item in audit_findings:
-            converted = _dict_to_finding(item)
+        for af_item in audit_findings:
+            converted = _dict_to_finding(af_item)
             findings.append(converted)
-            if item.get("code") in _CALLER_AUDIT_CODES:
+            if af_item.get("code") in _CALLER_AUDIT_CODES:
                 caller_lens_findings.append(converted)
             else:
                 plan_solo_lens_findings.append(converted)
@@ -1178,8 +1178,8 @@ def evaluate_review(
             diff_text=diff_text,
             findings=caller_findings,
         )
-        for item in caller_findings:
-            converted = _dict_to_finding(item)
+        for cf_item in caller_findings:
+            converted = _dict_to_finding(cf_item)
             findings.append(converted)
             caller_lens_findings.append(converted)
 
