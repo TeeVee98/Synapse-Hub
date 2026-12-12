@@ -156,38 +156,46 @@ Nếu đã có bảng test case dạng Markdown, chạy `synapse-hub export-exce
 
 ## Đội ngũ AI Agent & quy trình (15 vai trò · 7 workflows)
 
-Synapse Hub tổ chức **15 vai trò AI Agent** (định nghĩa tại [`ai-agents/personas/`](ai-agents/personas/), [`ai-agents/specialists/`](ai-agents/specialists/) và [agents_manifest.json](agents_manifest.json)) đi qua cổng điều phối duy nhất [`orchestrator`](ai-agents/personas/orchestrator.md) theo **máy trạng thái 5 pha (FSM)**, kèm phân tầng năng lực model (`fast_explorer`, `code_workhorse`, `deep_architect`, `adversarial_auditor`):
+### `/solo` — Vòng lặp kiểm chứng mặc định (Single-Agent Verification Loop)
 
-| Pha FSM | Persona (`ai-agents/personas/`) | Nhiệm vụ chính |
-| :--- | :--- | :--- |
-| **Front-Door** | [`orchestrator`](ai-agents/personas/orchestrator.md) | Cổng vào duy nhất: phân tích ý định, định tuyến kỹ năng và điều phối các agent chuyên biệt |
-| **1. Discovery** | [`live-explorer`](ai-agents/personas/live-explorer.md) · [`test-designer`](ai-agents/personas/test-designer.md) | Quét DOM/AOM thực tế bằng Playwright, ánh xạ selector, thiết kế ma trận RBT & file Excel |
-| **2. Synthesis** | [`pom-crafter`](ai-agents/personas/pom-crafter.md) · [`api-engineer`](ai-agents/personas/api-engineer.md) | Sinh Clean POM (Flat Architecture), test script web/mobile và bộ test API / contract |
-| **3. Execution** | [`test-runner`](ai-agents/personas/test-runner.md) · [`perf-engineer`](ai-agents/personas/perf-engineer.md) · [`api-engineer`](ai-agents/personas/api-engineer.md) | Chạy headless CLI, thu JUnit XML, đo hiệu năng JMeter / k6 / Locust & Web Vitals |
-| **4. Autopsy & Heal** | [`failure-analyst`](ai-agents/personas/failure-analyst.md) | Phân tích nguyên nhân gốc từ JUnit XML/log/screenshot và tự sửa selector lỗi (closed-loop) |
-| **5. Acceptance DoD** | [`quality-gatekeeper`](ai-agents/personas/quality-gatekeeper.md) | Chốt 11 cổng kiểm định DoD, mutation score `>= 80%` và kiểm toán đối kháng trước bàn giao |
+Trong hầu hết tác vụ hằng ngày, Synapse Hub chạy qua **`/solo`** (kết hợp lập kế hoạch DAG bằng **`/super-plan`**) trên một phiên duy nhất để tránh chi phí và rủi ro xung đột của đa tác nhân. Mọi thay đổi đều phải đi qua **4 pha bắt buộc có biên lai ký HMAC** (`tools/orchestration/solo_runner.py`):
 
-<details>
-<summary><b>Xem đủ 6 chuyên gia hỗ trợ (Specialists) trong <code>ai-agents/specialists/</code></b></summary>
+1. **Red QA (`--red`):** Viết test fail trước (đủ 4 kịch bản Positive, Negative, Boundary, Resilience) và đóng dấu biên lai fail thực tế.
+2. **Blue Dev (`--green`):** Cài đặt tối thiểu để test chuyển xanh, không nới lỏng assertion.
+3. **Live Mutation (`--mutation`):** Bơm đột biến AST vào code mới và bắt buộc kill score **`>= 80%`**.
+4. **Purple Auditor (`--purple`):** Tự kiểm toán đối kháng trên diff, dò lỗi biên/null/tautology, kiểm tra downstream callers (`call_graph_indexer.py`) và chốt 11 cổng DoD.
 
-| Chuyên gia | Trọng tâm xử lý |
-| :--- | :--- |
-| [`silent-failure-hunter`](ai-agents/specialists/silent-failure-hunter.md) | Săn lỗi nuốt ngoại lệ (`try-catch`), test rỗng và test pass ảo |
-| [`pr-test-analyzer`](ai-agents/specialists/pr-test-analyzer.md) | Đánh giá coverage delta và vùng ảnh hưởng (blast radius) của PR |
-| [`spec-miner`](ai-agents/specialists/spec-miner.md) | Trích xuất tiêu chí kiểm thử từ tài liệu BRD / OpenAPI spec |
-| [`code-simplifier`](ai-agents/specialists/code-simplifier.md) | Tinh gọn code theo thang Lean Code, dọn mã thừa |
-| [`database-reviewer`](ai-agents/specialists/database-reviewer.md) | Kiểm tra migration, query index và fixture dữ liệu test |
-| [`build-error-resolver`](ai-agents/specialists/build-error-resolver.md) | Gỡ lỗi biên dịch, xung đột dependency và đồng bộ phiên bản |
+```bash
+# Chạy /solo theo từng pha hoặc đọc trực tiếp từ kế hoạch /super-plan:
+python3 tools/orchestration/solo_runner.py --red --test-cmd "pytest tests/test_target.py -q"
+python3 tools/orchestration/solo_runner.py --green --mutation --purple --test-cmd "pytest tests/test_target.py -q"
+```
 
-</details>
-
-Toàn bộ 15 vai trò này vận hành qua **7 quy trình chuẩn** (`/super-plan`, `/solo`, `/teamwork`, `/review`, `/debug`, `/manual`, `/ship`):
+### 7 quy trình & đội ngũ 15 AI Agent (mở rộng khi cần)
 
 | Chế độ | Khi nào dùng | Cơ chế thực thi & kiểm soát |
 | :--- | :--- | :--- |
-| **`/super-plan` -> `/solo`** *(mặc định)* | Tác vụ từ nhỏ đến vừa, chỉnh sửa tuần tự trong 1 phiên | Lập kế hoạch DAG theo spec (`super_plan_engine.py`), chạy vòng lặp `Red QA -> Blue Dev -> Purple Auditor` kèm mutation live (`>= 80%`) và biên lai HMAC (`solo_runner.py`). |
-| **`/teamwork`** *(đa tác nhân, opt-in)* | Dự án lớn, nhiều module hoặc bộ test độc lập (`[PARALLEL_OK]`) | Tự kiểm tra không trùng vùng ghi (`Write Set`), chia tải LPT (`matrix_sharder.py`), cấp **git worktree cô lập** cho từng worker (`worktree_manager.py`), điều phối sự kiện qua **Actor QA message broker** (`autogen_qa_broker.py`) rồi hợp nhất qua `/review`. |
-| **`/manual` · `/debug` · `/review` · `/ship`** | Thiết kế test thủ công, truy gốc lỗi, review đối kháng & đóng gói | Audit BRD & xuất bảng RBT chuẩn ISO 29119-3 (`/manual`), debug 4 pha (`/debug`), đối chiếu diff + call-graph (`senior_code_review.py`) và thu hoạch ADR + dọn worktree (`/ship`). |
+| **`/super-plan` -> `/solo`** *(mặc định)* | Hầu hết các tác vụ code, sửa bug, viết test tự động | Lập kế hoạch DAG theo spec (`super_plan_engine.py`), chạy tuần tự `Red -> Blue -> Mutation >= 80% -> Purple` với biên lai HMAC (`solo_runner.py`). |
+| **`/manual` · `/debug` · `/review` · `/ship`** | Test thủ công, truy gốc lỗi, review đối kháng & đóng gói | Audit BRD & xuất bảng RBT chuẩn ISO 29119-3 (`/manual`), debug 4 pha (`/debug`), đối chiếu diff + call-graph (`senior_code_review.py`) và thu hoạch ADR (`/ship`). |
+| **`/teamwork`** *(đa tác nhân, opt-in)* | Chỉ bật khi dự án lớn có các module tách biệt vùng ghi (`[PARALLEL_OK]`) | Chia tải LPT (`matrix_sharder.py`), cấp **git worktree cô lập** (`worktree_manager.py`), điều phối qua **Actor QA message broker** (`autogen_qa_broker.py`), rồi hợp nhất qua `/review`. |
+
+<details>
+<summary><b>Kiến trúc 15 vai trò AI Agent (<code>ai-agents/personas/</code> & <code>ai-agents/specialists/</code>)</b></summary>
+
+Khai báo tại [agents_manifest.json](agents_manifest.json), đi qua cổng vào [`orchestrator`](ai-agents/personas/orchestrator.md) theo 5 pha FSM và 4 tầng năng lực model (`fast_explorer`, `code_workhorse`, `deep_architect`, `adversarial_auditor`):
+
+| Pha FSM | Persona (`ai-agents/personas/`) | Nhiệm vụ chính |
+| :--- | :--- | :--- |
+| **Front-Door** | [`orchestrator`](ai-agents/personas/orchestrator.md) | Phân tích ý định, định tuyến kỹ năng và điều phối các agent chuyên biệt |
+| **1. Discovery** | [`live-explorer`](ai-agents/personas/live-explorer.md) · [`test-designer`](ai-agents/personas/test-designer.md) | Quét DOM/AOM bằng Playwright, ánh xạ selector, thiết kế ma trận RBT & Excel |
+| **2. Synthesis** | [`pom-crafter`](ai-agents/personas/pom-crafter.md) · [`api-engineer`](ai-agents/personas/api-engineer.md) | Sinh Clean POM (Flat Architecture), test web/mobile và bộ test API / contract |
+| **3. Execution** | [`test-runner`](ai-agents/personas/test-runner.md) · [`perf-engineer`](ai-agents/personas/perf-engineer.md) · [`api-engineer`](ai-agents/personas/api-engineer.md) | Chạy headless CLI, thu JUnit XML, đo hiệu năng JMeter / k6 / Locust & Web Vitals |
+| **4. Autopsy & Heal** | [`failure-analyst`](ai-agents/personas/failure-analyst.md) | Truy gốc lỗi từ JUnit XML/log/screenshot và tự sửa selector lỗi (closed-loop) |
+| **5. Acceptance DoD** | [`quality-gatekeeper`](ai-agents/personas/quality-gatekeeper.md) | Chốt 11 cổng DoD, mutation score `>= 80%` và kiểm toán đối kháng trước bàn giao |
+
+**6 chuyên gia gọi theo tình huống (`ai-agents/specialists/`):** [`silent-failure-hunter`](ai-agents/specialists/silent-failure-hunter.md) (săn pass ảo & nuốt ngoại lệ) · [`pr-test-analyzer`](ai-agents/specialists/pr-test-analyzer.md) (coverage delta & blast radius) · [`spec-miner`](ai-agents/specialists/spec-miner.md) (trích tiêu chí từ BRD/OpenAPI) · [`code-simplifier`](ai-agents/specialists/code-simplifier.md) (tinh gọn code) · [`database-reviewer`](ai-agents/specialists/database-reviewer.md) (migration & fixture DB) · [`build-error-resolver`](ai-agents/specialists/build-error-resolver.md) (gỡ lỗi build & dependency).
+
+</details>
 
 <details>
 <summary><b>Chạy nhanh <code>/teamwork</code> (đa tác nhân song song trên worktree cô lập)</b></summary>

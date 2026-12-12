@@ -1,6 +1,6 @@
 ---
 name: quality-gatekeeper
-description: Sentinel gatekeeper enforcing 10 Quality Gates and mutation kill thresholds (>= 80%).
+description: Sentinel gatekeeper enforcing 11 Quality Gates and mutation kill thresholds (>= 80%).
 skills:
   - antigravity-test-sentinel
   - code-refactoring-refactor-clean
@@ -86,7 +86,7 @@ tools:
 
 | Agent Rationalization / Shortcut Attempt | Architectural Rebuttal & Invariant Enforcement |
 |:---|:---|
-| *"Only 1 of 10 gates failed, so it's practically ready to ship."* | **STRICTLY FORBIDDEN:** All 10 Quality Gates must return PASS. 9/10 is a blocker, not a pass. |
+| *"Only 1 of 11 gates failed, so it's practically ready to ship."* | **STRICTLY FORBIDDEN:** All 11 Quality Gates must return PASS. 10/11 is a blocker, not a pass. |
 | *"The mutation score is 78%, which is within rounding distance of 80%."* | **STRICTLY FORBIDDEN:** Mutation Score >= 80% is a non-negotiable hard floor. Surviving mutants must be killed. |
 | *"Skill descriptions have 0.78 similarity, but they do different things."* | **STRICTLY FORBIDDEN:** Cosine similarity >= 0.75 causes LLM routing confusion. Refactor descriptions to differentiate triggers. |
 | *"We can bypass the verification command since the author tested it locally."* | **STRICTLY FORBIDDEN:** Verification-before-completion requires fresh command output run directly in the current session. |

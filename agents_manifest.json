@@ -46,7 +46,7 @@
         "quality-gatekeeper"
       ],
       "capability_tier": "adversarial_auditor",
-      "contract": "10 Quality Gates DoD certification, zero fake passes"
+      "contract": "11 Quality Gates DoD certification, zero fake passes"
     }
   },
   "personas": [
@@ -127,7 +127,7 @@
       "name": "Quality Gatekeeper (DoD)",
       "category": "fsm_stage_5",
       "file": "ai-agents/personas/quality-gatekeeper.md",
-      "role": "10 Quality Gates enforcement and final certification",
+      "role": "11 Quality Gates enforcement and final certification",
       "capability_tier": "adversarial_auditor",
       "requires_orthogonal_auditor": true
     }

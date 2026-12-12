@@ -156,38 +156,46 @@ For a Markdown table, run `synapse-hub export-excel testcases.md -o cases.xlsx` 
 
 ## AI agent team & workflows (15 roles · 7 workflows)
 
-Synapse Hub organizes **15 declarative AI agent roles** (defined in [`ai-agents/personas/`](ai-agents/personas/), [`ai-agents/specialists/`](ai-agents/specialists/), and [agents_manifest.json](agents_manifest.json)) behind a single front-door [`orchestrator`](ai-agents/personas/orchestrator.md) across a **5-stage FSM**, with model capability tiers (`fast_explorer`, `code_workhorse`, `deep_architect`, `adversarial_auditor`):
+### `/solo` — Default Single-Agent Verification Loop
+
+For day-to-day engineering work, Synapse Hub defaults to **`/solo`** (paired with spec-driven DAG planning in **`/super-plan`**) in a single session — avoiding multi-agent coordination overhead and merge collisions. Every non-trivial change passes **4 mandatory phases backed by HMAC-signed receipts** (`tools/orchestration/solo_runner.py`):
+
+1. **Red QA (`--red`):** Write a failing test first (covering Positive, Negative, Boundary, and Resilience) and certify the real failure receipt.
+2. **Blue Dev (`--green`):** Implement the minimal fix until tests turn green without weakening assertions.
+3. **Live Mutation (`--mutation`):** Inject AST mutants into changed logic and require **`>= 80%`** kill rate.
+4. **Purple Auditor (`--purple`):** Run an adversarial self-audit across the diff, probe edge/null/tautology vectors, verify downstream callers (`call_graph_indexer.py`), and pass all 11 DoD gates.
+
+```bash
+# Run /solo phase-by-phase or directly from a /super-plan file:
+python3 tools/orchestration/solo_runner.py --red --test-cmd "pytest tests/test_target.py -q"
+python3 tools/orchestration/solo_runner.py --green --mutation --purple --test-cmd "pytest tests/test_target.py -q"
+```
+
+### 7 workflows & 15 AI agent roles (scale up when needed)
+
+| Mode | When to use | Execution & verification model |
+| :--- | :--- | :--- |
+| **`/super-plan` -> `/solo`** *(default)* | Everyday coding, bug fixes, and automated test authoring | Spec-driven DAG planning (`super_plan_engine.py`) and sequential `Red -> Blue -> Mutation >= 80% -> Purple` loop with HMAC receipts (`solo_runner.py`). |
+| **`/manual` · `/debug` · `/review` · `/ship`** | Manual QA design, root-cause debugging, adversarial review & closure | ISO 29119-3 BRD/RBT auditing (`/manual`), 4-phase debugging (`/debug`), call-graph & diff audit (`senior_code_review.py`), and ADR archiving (`/ship`). |
+| **`/teamwork`** *(multi-agent, opt-in)* | Only when large workloads have strictly disjoint write sets (`[PARALLEL_OK]`) | LPT shard balancing (`matrix_sharder.py`), **isolated git worktrees** (`worktree_manager.py`), **Actor QA message broker** (`autogen_qa_broker.py`), then combined `/review`. |
+
+<details>
+<summary><b>15 declarative AI agent roles (<code>ai-agents/personas/</code> & <code>ai-agents/specialists/</code>)</b></summary>
+
+Defined in [agents_manifest.json](agents_manifest.json) behind front-door [`orchestrator`](ai-agents/personas/orchestrator.md) across a 5-stage FSM and 4 model capability tiers (`fast_explorer`, `code_workhorse`, `deep_architect`, `adversarial_auditor`):
 
 | FSM stage | Personas (`ai-agents/personas/`) | Responsibility |
 | :--- | :--- | :--- |
-| **Front-Door** | [`orchestrator`](ai-agents/personas/orchestrator.md) | Single entry point: intent resolution, skill routing, and subagent coordination |
+| **Front-Door** | [`orchestrator`](ai-agents/personas/orchestrator.md) | Intent resolution, skill routing, and subagent coordination |
 | **1. Discovery** | [`live-explorer`](ai-agents/personas/live-explorer.md) · [`test-designer`](ai-agents/personas/test-designer.md) | Live DOM/AOM probing with Playwright, selector mapping, RBT matrices & Excel suites |
 | **2. Synthesis** | [`pom-crafter`](ai-agents/personas/pom-crafter.md) · [`api-engineer`](ai-agents/personas/api-engineer.md) | Clean POM PageClasses (flat architecture), web/mobile scripts, and API/contract suites |
 | **3. Execution** | [`test-runner`](ai-agents/personas/test-runner.md) · [`perf-engineer`](ai-agents/personas/perf-engineer.md) · [`api-engineer`](ai-agents/personas/api-engineer.md) | Headless CLI execution, JUnit XML capture, JMeter / k6 / Locust & Web Vitals profiling |
 | **4. Autopsy & Heal** | [`failure-analyst`](ai-agents/personas/failure-analyst.md) | Root-cause triage from JUnit XML, logs & screenshots with closed-loop selector healing |
 | **5. Acceptance DoD** | [`quality-gatekeeper`](ai-agents/personas/quality-gatekeeper.md) | 11 DoD Quality Gates enforcement, mutation `>= 80%`, and adversarial sign-off |
 
-<details>
-<summary><b>View all 6 on-demand specialists in <code>ai-agents/specialists/</code></b></summary>
-
-| Specialist | Focus area |
-| :--- | :--- |
-| [`silent-failure-hunter`](ai-agents/specialists/silent-failure-hunter.md) | Swallowed exceptions, assertion-free tests, and fake-pass detection |
-| [`pr-test-analyzer`](ai-agents/specialists/pr-test-analyzer.md) | Test coverage delta and PR impact blast-radius analysis |
-| [`spec-miner`](ai-agents/specialists/spec-miner.md) | Extracting concrete test criteria from BRDs and OpenAPI specs |
-| [`code-simplifier`](ai-agents/specialists/code-simplifier.md) | Lean code ladder, dead-code removal, and YAGNI refactoring |
-| [`database-reviewer`](ai-agents/specialists/database-reviewer.md) | Schema migrations, query indexing, and isolated test fixtures |
-| [`build-error-resolver`](ai-agents/specialists/build-error-resolver.md) | Compiler errors, dependency conflicts, and version drift |
+**6 on-demand specialists (`ai-agents/specialists/`):** [`silent-failure-hunter`](ai-agents/specialists/silent-failure-hunter.md) (fake passes & swallowed exceptions) · [`pr-test-analyzer`](ai-agents/specialists/pr-test-analyzer.md) (coverage delta & blast radius) · [`spec-miner`](ai-agents/specialists/spec-miner.md) (BRD/OpenAPI test criteria) · [`code-simplifier`](ai-agents/specialists/code-simplifier.md) (lean code cleanup) · [`database-reviewer`](ai-agents/specialists/database-reviewer.md) (migrations & DB fixtures) · [`build-error-resolver`](ai-agents/specialists/build-error-resolver.md) (build & dependency fixes).
 
 </details>
-
-These 15 roles operate through **7 structured workflows** (`/super-plan`, `/solo`, `/teamwork`, `/review`, `/debug`, `/manual`, `/ship`):
-
-| Mode | When to use | Execution & verification model |
-| :--- | :--- | :--- |
-| **`/super-plan` -> `/solo`** *(default)* | Small-to-medium tasks executed sequentially in one session | Spec-driven DAG planning (`super_plan_engine.py`) and single-agent `Red QA -> Blue Dev -> Purple Auditor` loop with live mutation (`>= 80%`) and signed HMAC receipts (`solo_runner.py`). |
-| **`/teamwork`** *(multi-agent, opt-in)* | Large projects with independent modules or test suites (`[PARALLEL_OK]`) | Enforces zero write-set overlap, balances shards via LPT (`matrix_sharder.py`), provisions **isolated git worktrees** per worker (`worktree_manager.py`), coordinates events through an **Actor QA message broker** (`autogen_qa_broker.py`), and reconciles the combined diff via `/review`. |
-| **`/manual` · `/debug` · `/review` · `/ship`** | Manual QA design, root-cause debugging, adversarial review & closure | ISO 29119-3 BRD/RBT auditing (`/manual`), 4-phase debugging (`/debug`), call-graph & contract diff audit (`senior_code_review.py`), and ADR archiving + worktree cleanup (`/ship`). |
 
 <details>
 <summary><b>Running <code>/teamwork</code> (opt-in parallel multi-agent execution on isolated worktrees)</b></summary>
