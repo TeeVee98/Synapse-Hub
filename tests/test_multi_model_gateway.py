@@ -559,3 +559,148 @@ def test_gateway_live_llm_opt_in_smoke():
         available_providers=(ProviderFamily.LOCAL_OPENAI,),
     )
     assert isinstance(resp, StdlibGatewayResponseDTO)
+
+
+def test_m4_positive_gateway_opt_in_optimizations_and_usage_record_surfaced(monkeypatch, tmp_path):
+    """Positive: Opt-in cache prefix, dynamic budget, and trajectory masking wire cleanly and surface usage_record + cost."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "ant-m4-key")
+    long_prefix = "Invariant block.\n" * 400 + "\n<!-- DYNAMIC_PROMPT_BOUNDARY -->\nDynamic turn detail."
+    history = (
+        {"role": "tool", "name": "pytest", "args": {"file": "a.py"}, "content": "\n".join(f"line {i}: ok" for i in range(40))},
+        {"role": "user", "content": "check"},
+        {"role": "assistant", "content": "checked"},
+        {"role": "user", "content": "final"},
+    )
+    req = StdlibGatewayRequestDTO(
+        model_id="claude-sonnet-5.5",
+        system_prefix=long_prefix,
+        user_prompt="Summarize failure",
+        fsm_stage="AUTOPSY_RCA",
+        network_opt_in=True,
+        enable_cache_prefix=True,
+        enable_dynamic_budget=True,
+        enable_trajectory_masking=True,
+        conversation_history=history,
+        workload_id="wl_m4_01",
+        decoding_config_hash="dec_m4",
+        tool_schema_hash="sch_m4",
+    )
+
+    _, headers, body = build_provider_http_request(req)
+    assert isinstance(body["system"], list)
+    assert body["system"][0].get("cache_control") == {"type": "ephemeral"}
+    assert body["thinking"]["budget_tokens"] >= 2048
+    assert any("[Observation Masked:" in str(m.get("content", "")) for m in body["messages"])
+
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda http_req, timeout=30.0: _MockHttpResponse(
+            {
+                "model": "claude-sonnet-5.5",
+                "content": [{"type": "text", "text": "Root cause isolated."}],
+                "usage": {
+                    "input_tokens": 3000,
+                    "output_tokens": 200,
+                    "cache_read_input_tokens": 2100,
+                    "cache_creation_input_tokens": 0,
+                },
+            }
+        ),
+    )
+    resp = execute_stdlib_gateway_call(req, available_providers=(ProviderFamily.ANTHROPIC,))
+    assert resp.success is True
+    assert resp.usage_record is not None
+    assert resp.usage_record.provider_reported_input_tokens == 3000
+    assert resp.usage_record.provider_cached_tokens == 2100
+    assert resp.usage_record.workload_id == "wl_m4_01"
+    assert resp.usage_record.cost_usd is not None and resp.usage_record.cost_usd > 0.0
+    assert resp.latency_ms >= 0.0
+    assert resp.cache_prefix_sha256 is not None and len(resp.cache_prefix_sha256) == 64
+    assert "cache_prefix" in resp.applied_optimizations
+    assert "dynamic_budget" in resp.applied_optimizations
+    assert "trajectory_masking" in resp.applied_optimizations
+
+
+def test_m4_negative_default_flags_enabled_and_opt_out_disables_with_fence_stop_guard():
+    """Negative: Optimizations default to True (enabled automatically), explicit False disables them, and code-fenced stop marker does not prematurely truncate."""
+    from tools.reasoning.dynamic_budget_engine import DynamicBudgetEngine
+
+    default_req = StdlibGatewayRequestDTO(
+        model_id="claude-sonnet-5.5",
+        system_prefix="Legacy system string",
+        user_prompt="Hello",
+    )
+    assert default_req.enable_cache_prefix is True
+    assert default_req.enable_dynamic_budget is True
+    assert default_req.enable_trajectory_masking is True
+    # Short (< 1024 tokens) system prefix stays plain string without unnecessary cache_control overhead
+    _, _, short_body = build_provider_http_request(default_req)
+    assert short_body["system"] == "Legacy system string"
+
+    # Explicit opt-out (False) keeps long prefix untouched as plain string
+    long_prefix = "Invariant block.\n" * 400
+    opt_out_req = StdlibGatewayRequestDTO(
+        model_id="claude-sonnet-5.5",
+        system_prefix=long_prefix,
+        user_prompt="Hello",
+        enable_cache_prefix=False,
+        enable_dynamic_budget=False,
+        enable_trajectory_masking=False,
+    )
+    _, _, opt_out_body = build_provider_http_request(opt_out_req)
+    assert opt_out_body["system"] == long_prefix
+    assert opt_out_body["max_tokens"] == 2048
+
+    fenced_text = (
+        "Here is an example snippet:\n"
+        "```xml\n"
+        "<tool_call>demo()</tool_call>\n"
+        "```\n"
+        "Actual explanation continues here.\n"
+        "</tool_call>\n"
+        "Trailing chatter to prune."
+    )
+    trimmed, hit, saved = DynamicBudgetEngine.truncate_stream(
+        fenced_text, ["</tool_call>"], respect_code_fences=True
+    )
+    assert hit is True
+    assert "Actual explanation continues here." in trimmed
+    assert "Trailing chatter to prune." not in trimmed
+    assert saved > 0
+
+
+def test_m4_boundary_only_fenced_stop_marker_does_not_truncate():
+    """Boundary: If stop marker appears solely inside a fenced code block, respect_code_fences=True does not truncate."""
+    from tools.reasoning.dynamic_budget_engine import DynamicBudgetEngine
+
+    only_fenced = "Example:\n```text\n</tool_call>\n```\nFinal answer stays intact."
+    trimmed, hit, saved = DynamicBudgetEngine.truncate_stream(
+        only_fenced, ["</tool_call>"], respect_code_fences=True
+    )
+    assert hit is False
+    assert saved == 0
+    assert trimmed == only_fenced
+
+
+def test_m4_resilience_gateway_missing_usage_payload_still_succeeds_cleanly(monkeypatch):
+    """Resilience: Provider response without usage metadata keeps usage_record=None without crashing."""
+    monkeypatch.setenv("OPENAI_API_KEY", "oai-m4-key")
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda http_req, timeout=30.0: _MockHttpResponse(
+            {"choices": [{"message": {"content": "ok-no-usage"}}]}
+        ),
+    )
+    resp = execute_stdlib_gateway_call(
+        StdlibGatewayRequestDTO(
+            model_id="gpt-6.2-sol",
+            system_prefix="Sys",
+            user_prompt="Check",
+            network_opt_in=True,
+        ),
+        available_providers=(ProviderFamily.OPENAI,),
+    )
+    assert resp.success is True
+    assert resp.content == "ok-no-usage"
+    assert resp.usage_record is None
+    assert resp.latency_ms >= 0.0

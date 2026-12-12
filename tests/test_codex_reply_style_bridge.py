@@ -43,10 +43,8 @@ def test_positive_hub_and_codex_bridge_enforce_natural_reply_style() -> None:
 
     # Immutable Section 0-1.1 prefix must remain byte-for-byte identical
     assert prefix_sha == EXPECTED_PREFIX_SHA
-    if info.get("is_exact"):
-        assert total_est <= 3350, f"Exact cl100k_base tokens {total_est} exceeded 3350"
-    else:
-        assert total_est <= 3550, f"Zero-dep heuristic tokens {total_est} exceeded 3550"
+    expected_ceiling = CachePrefixEnforcer.get_rule_token_ceiling(is_exact=bool(info.get("is_exact")))
+    assert total_est <= expected_ceiling, f"Rule tokens {total_est} exceeded shared ceiling {expected_ceiling}"
 
     # Explicitly verify zero-dep heuristic budget even when tiktoken is installed
     saved_encoder = te._TIKTOKEN_ENCODER
@@ -55,7 +53,9 @@ def test_positive_hub_and_codex_bridge_enforce_natural_reply_style() -> None:
         heuristic_est = CachePrefixEnforcer.estimate_tokens(agents_text)
     finally:
         te._TIKTOKEN_ENCODER = saved_encoder
-    assert heuristic_est <= 3550, f"Zero-dep heuristic tokens {heuristic_est} exceeded 3550"
+    assert heuristic_est <= CachePrefixEnforcer.MAX_RULE_TOKENS_HEURISTIC, (
+        f"Zero-dep heuristic tokens {heuristic_est} exceeded {CachePrefixEnforcer.MAX_RULE_TOKENS_HEURISTIC}"
+    )
 
     # Hub AGENTS.md Section 2 clearly guards against clipped/terse replies & raw English jargon mixing
     suffix_lower = partition["suffix"].lower()
@@ -158,3 +158,110 @@ def test_cli_sync_check_and_invariant_rule16_pass() -> None:
     payload = json.loads(inv_proc.stdout)
     violations = payload.get("violations", [])
     assert violations == [], f"Rule 16 violations detected: {violations}"
+
+
+def test_m8_positive_shared_rule_ceilings_and_linter_json_provenance() -> None:
+    """Positive: CachePrefixEnforcer defines canonical 3350/3550/5000 ceilings and lint_cache_prefix --json reports them."""
+    assert CachePrefixEnforcer.MAX_RULE_TOKENS_EXACT == 3350
+    assert CachePrefixEnforcer.MAX_RULE_TOKENS_HEURISTIC == 3550
+    assert CachePrefixEnforcer.MAX_RULE_TOKENS_HARD_IDE == 5000
+    assert CachePrefixEnforcer.get_rule_token_ceiling(is_exact=True) == 3350
+    assert CachePrefixEnforcer.get_rule_token_ceiling(is_exact=False) == 3550
+
+    lint_proc = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "tools" / "lint" / "lint_cache_prefix.py"), "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert lint_proc.returncode == 0, f"lint_cache_prefix --json failed:\n{lint_proc.stdout}\n{lint_proc.stderr}"
+    report = json.loads(lint_proc.stdout)
+    assert report["passed"] is True
+    assert report["ceiling_applied"] in (3350, 3550)
+    assert report["exactness_label"] in ("exact_bpe", "heuristic_fallback")
+    assert "estimator_engine" in report
+    assert report["total_tokens"] <= report["ceiling_applied"]
+
+
+def test_m8_negative_oversized_rule_rejected_at_shared_ceiling(tmp_path: Path) -> None:
+    """Negative: A rule file at ~3800 tokens (under old 5000 cap but over 3350/3550) fails default prefix lint."""
+    from tools.lint.lint_cache_prefix import run_prefix_lint
+
+    bloated = (
+        "## 0.2 PROMPT CACHING & IMMUTABLE PREFIX ARCHITECTURE\n"
+        + ("Static invariant rule line ensuring deterministic cache prefix stability.\n" * 180)
+        + "\n## 1.1 PRE-FLIGHT REASONING CHECKLIST\nChecklist body.\n---\n"
+        + ("Extra dynamic section sentence inflating rule file size past strict budget.\n" * 220)
+    )
+    rule_file = tmp_path / "BLOATED_AGENTS.md"
+    rule_file.write_text(bloated, encoding="utf-8")
+
+    passed, issues = run_prefix_lint(str(rule_file))
+    assert passed is False
+    assert any("exceeds" in issue.lower() for issue in issues)
+
+
+def test_m8_boundary_max_tokens_override_capped_at_ide_hard_limit(tmp_path: Path) -> None:
+    """Boundary: Custom --max-tokens cannot exceed MAX_RULE_TOKENS_HARD_IDE (5000) and fallback selects 3550."""
+    from unittest.mock import patch
+    import tools.core.token_estimator as te
+    from tools.lint.lint_cache_prefix import run_prefix_lint_report
+
+    with patch.object(te, "_TIKTOKEN_ENCODER", None):
+        rep = run_prefix_lint_report(str(REPO_ROOT / "AGENTS.md"))
+        assert rep["exactness_label"] == "heuristic_fallback"
+        assert rep["ceiling_applied"] == 3550
+        assert rep["passed"] is True
+
+    capped = run_prefix_lint_report(str(REPO_ROOT / "AGENTS.md"), max_tokens=99999)
+    assert capped["ceiling_applied"] == CachePrefixEnforcer.MAX_RULE_TOKENS_HARD_IDE
+
+    min_clamped = run_prefix_lint_report(str(REPO_ROOT / "AGENTS.md"), max_tokens=0)
+    assert min_clamped["ceiling_applied"] == 1
+    assert min_clamped["passed"] is False
+
+    missing = run_prefix_lint_report(str(tmp_path / "missing_agents.md"))
+    assert missing["passed"] is False
+    assert missing["total_tokens"] == 0
+    assert missing["prefix_tokens"] == 0
+    assert len(missing["issues"]) == 1
+    assert "does not exist" in missing["issues"][0]
+
+    import io
+    from contextlib import redirect_stderr, redirect_stdout
+    import tools.lint.lint_cache_prefix as lcp
+
+    orig_argv = sys.argv[:]
+    try:
+        buf_out = io.StringIO()
+        sys.argv = ["lint_cache_prefix.py", str(REPO_ROOT / "AGENTS.md"), "--max-tokens", "4000", "--json"]
+        with redirect_stdout(buf_out):
+            rc_pass_json = lcp.main()
+        assert rc_pass_json == 0
+        parsed_pass = json.loads(buf_out.getvalue())
+        assert parsed_pass["passed"] is True
+        assert parsed_pass["ceiling_applied"] == 4000
+
+        buf_fail_json = io.StringIO()
+        sys.argv = ["lint_cache_prefix.py", str(tmp_path / "missing_agents.md"), "--json"]
+        with redirect_stdout(buf_fail_json):
+            rc_fail_json = lcp.main()
+        assert rc_fail_json == 1
+        assert json.loads(buf_fail_json.getvalue())["passed"] is False
+
+        buf_pass_txt = io.StringIO()
+        sys.argv = ["lint_cache_prefix.py", str(REPO_ROOT / "AGENTS.md")]
+        with redirect_stdout(buf_pass_txt):
+            rc_pass_txt = lcp.main()
+        assert rc_pass_txt == 0
+        assert "PASS:" in buf_pass_txt.getvalue()
+
+        buf_fail_err = io.StringIO()
+        sys.argv = ["lint_cache_prefix.py", str(tmp_path / "missing_agents.md")]
+        with redirect_stderr(buf_fail_err):
+            rc_fail_txt = lcp.main()
+        assert rc_fail_txt == 1
+        assert "FAIL:" in buf_fail_err.getvalue()
+    finally:
+        sys.argv = orig_argv

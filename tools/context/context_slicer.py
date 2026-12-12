@@ -44,7 +44,7 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from tools.core.repo_map import CLASS_DECL_PATTERN, strip_comments_and_strings
-from tools.core.token_estimator import count_tokens
+from tools.core.token_estimator import count_tokens, get_estimator_info
 
 
 # Match the declaration immediately preceding a body, including wrapped parameter lists.
@@ -212,28 +212,34 @@ class ASTSkeletonExtractor:
     def extract_spec_micro_context(cls, file_path: str, max_tokens: int = 250) -> Dict[str, Any]:
         """
         Milestone 1 (MCI Swarm): Extracts compact AST skeleton and signature metadata bounded within max_tokens.
+        Uses unified token_estimator.count_tokens and attaches estimator provenance.
         """
         skeleton = cls.extract_skeleton(file_path)
         lines = skeleton.splitlines()
-        est_tokens = len(skeleton) // 4
+        est_tokens = count_tokens(skeleton)
+        trunc_marker = "... [truncated to respect micro-context ceiling]"
         if est_tokens > max_tokens and lines:
-            pruned = []
-            cur_tokens = 0
+            pruned: List[str] = []
+            marker_tokens = count_tokens(trunc_marker)
+            effective_budget = max(1, max_tokens - marker_tokens)
             for line in lines:
-                tok_line = len(line) // 4 + 1
-                if cur_tokens + tok_line > max_tokens:
-                    pruned.append("... [truncated to respect micro-context ceiling]")
+                candidate = "\n".join(pruned + [line])
+                if pruned and count_tokens(candidate) > effective_budget:
+                    break
+                if not pruned and count_tokens(line) > effective_budget:
+                    pruned.append(line)
                     break
                 pruned.append(line)
-                cur_tokens += tok_line
+            pruned.append(trunc_marker)
             skeleton = "\n".join(pruned)
-            est_tokens = cur_tokens
+            est_tokens = count_tokens(skeleton)
 
         return {
             "file_path": file_path,
             "skeleton": skeleton,
             "symbols_count": len(lines),
             "estimated_tokens": est_tokens,
+            "estimator_info": get_estimator_info(),
         }
 
 

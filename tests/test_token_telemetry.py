@@ -36,6 +36,154 @@ class TestTokenTelemetry(unittest.TestCase):
         self.assertEqual(summary["count"], 0)
         self.assertEqual(summary["median_mttr_s"], 0.0)
 
+    def test_m6_positive_paired_receipt_persistence_and_benchmark_taxonomy(self):
+        """Positive: TokenTelemetryStore records paired receipts with 5-bucket separation; benchmark emits taxonomy."""
+        from tools.context.benchmark_swarm_context import format_markdown_report, run_benchmark
+
+        trial = {
+            "trial_id": "t_pos_1",
+            "category": "ci_log_triage",
+            "optimization_toggle": "log_distill",
+            "provider": "anthropic",
+            "model": "claude-sonnet-5.5",
+            "commit_sha": "58347565",
+            "receipt_path": "/tmp/t_pos_1.json",
+            "input_reduction_pct": 35.0,
+            "output_reduction_pct": 12.0,
+            "cache_hit_ratio_pct": 68.0,
+            "latency_delta_ms": -210.0,
+            "cost_delta_usd": -0.005,
+            "quality_parity_passed": True,
+            "accepted": True,
+            "taxonomy": {
+                "measurement_kind": "paired_provider_observed",
+                "provider_observed": True,
+                "input_tokens_avoided": 1400,
+                "cache_economics": {
+                    "prefix_tokens": 2000,
+                    "provider_cached_tokens": 1800,
+                    "cache_creation_tokens": 200,
+                    "cache_hit_ratio_pct": 68.0,
+                },
+                "output_thinking_tokens_avoided": 120,
+                "avoided_disk_io_bytes": 4096,
+                "offline_estimated_tokens_saved": 0,
+            },
+        }
+        self.store.record_paired_receipt(trial)
+        summary = self.store.get_paired_receipt_summary()
+        self.assertEqual(summary["paired_runs_count"], 1)
+        self.assertEqual(summary["provider_observed_runs"], 1)
+        self.assertEqual(summary["total_input_tokens_avoided"], 1400)
+        self.assertEqual(summary["total_provider_cached_tokens"], 1800)
+        self.assertEqual(summary["total_output_tokens_avoided"], 120)
+        self.assertEqual(summary["total_avoided_disk_io_bytes"], 4096)
+        self.assertAlmostEqual(summary["cache_hit_ratio_p50_pct"], 68.0, places=2)
+        self.assertAlmostEqual(summary["input_reduction_p50_pct"], 35.0, places=2)
+        self.assertEqual(summary["quality_parity_pass_rate"], 1.0)
+
+        bench = run_benchmark()
+        self.assertIn("taxonomy", bench)
+        self.assertFalse(bench["taxonomy"]["provider_observed"])
+        self.assertIn("exactness_label", bench)
+        self.assertIn("cross_mode_comparison_warning", bench)
+        md = format_markdown_report(bench)
+        self.assertIn("5-Bucket", md)
+
+    def test_m6_negative_offline_receipt_not_counted_as_provider_observed(self):
+        """Negative: Offline dry-run receipts stay separated from provider_observed_runs."""
+        dry_trial = {
+            "trial_id": "t_dry_1",
+            "category": "code_navigation",
+            "optimization_toggle": "context_slice",
+            "provider": "offline_dry_run",
+            "model": "gemini-4-neon",
+            "commit_sha": "58347565",
+            "input_reduction_pct": 50.0,
+            "output_reduction_pct": 0.0,
+            "cache_hit_ratio_pct": 0.0,
+            "latency_delta_ms": 0.0,
+            "cost_delta_usd": None,
+            "quality_parity_passed": True,
+            "accepted": True,
+            "taxonomy": {
+                "measurement_kind": "offline_dry_run",
+                "provider_observed": False,
+                "input_tokens_avoided": 0,
+                "cache_economics": None,
+                "output_thinking_tokens_avoided": 0,
+                "avoided_disk_io_bytes": 0,
+                "offline_estimated_tokens_saved": 900,
+            },
+        }
+        self.store.record_paired_receipt(dry_trial)
+        summary = self.store.get_paired_receipt_summary()
+        self.assertEqual(summary["paired_runs_count"], 1)
+        self.assertEqual(summary["provider_observed_runs"], 0)
+        self.assertEqual(summary["total_offline_estimated_tokens_saved"], 900)
+        self.assertEqual(summary["total_input_tokens_avoided"], 0)
+
+    def test_m6_boundary_empty_paired_receipts_and_fallback_warning(self):
+        """Boundary: Empty paired_provider_receipts returns zeroed summary; heuristic fallback emits explicit warning."""
+        from unittest.mock import patch
+        import tools.core.token_estimator as te
+        from tools.context.benchmark_swarm_context import run_benchmark
+
+        empty = self.store.get_paired_receipt_summary()
+        self.assertEqual(empty["paired_runs_count"], 0)
+        self.assertEqual(empty["cache_hit_ratio_p50_pct"], 0.0)
+        self.assertEqual(empty["quality_parity_pass_rate"], 0.0)
+
+        with patch.object(te, "_TIKTOKEN_ENCODER", None):
+            bench = run_benchmark()
+            self.assertEqual(bench["exactness_label"], "heuristic_fallback")
+            self.assertIsNotNone(bench["cross_mode_comparison_warning"])
+
+    def test_m6_resilience_idempotent_store_reinit_and_cli_paired_summary(self):
+        """Resilience: Re-initializing TokenTelemetryStore on same DB preserves paired receipts and CLI outputs JSON."""
+        import json
+        import subprocess
+
+        self.store.record_paired_receipt(
+            {
+                "trial_id": "t_reinit_1",
+                "category": "retrieval",
+                "optimization_toggle": "dynamic_budget",
+                "provider": "gemini",
+                "model": "gemini-4-neon",
+                "commit_sha": "58347565",
+                "input_reduction_pct": 20.0,
+                "output_reduction_pct": 40.0,
+                "cache_hit_ratio_pct": 0.0,
+                "latency_delta_ms": -50.0,
+                "cost_delta_usd": -0.001,
+                "quality_parity_passed": True,
+                "accepted": True,
+                "taxonomy": {
+                    "measurement_kind": "paired_provider_observed",
+                    "provider_observed": True,
+                    "input_tokens_avoided": 200,
+                    "cache_economics": None,
+                    "output_thinking_tokens_avoided": 300,
+                    "avoided_disk_io_bytes": 0,
+                    "offline_estimated_tokens_saved": 0,
+                },
+            }
+        )
+        reopened = TokenTelemetryStore(self.db_path)
+        self.assertEqual(reopened.get_paired_receipt_summary()["paired_runs_count"], 1)
+
+        script = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "tools", "context", "token_telemetry.py"))
+        proc = subprocess.run(
+            [sys.executable, script, "--db-path", self.db_path, "--paired-summary", "--json"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        data = json.loads(proc.stdout)
+        self.assertEqual(data["paired_runs_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

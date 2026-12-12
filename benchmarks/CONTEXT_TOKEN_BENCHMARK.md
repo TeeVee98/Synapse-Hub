@@ -1,11 +1,21 @@
 # Empirical Context & Token Reduction Benchmark (Dual-Track)
 
 > **Scientific Disclosure:** This benchmark distinguishes between:
-> 1. **Track 1 (Synthetic Micro-Workloads):** Deterministic micro-workloads evaluating isolated context patterns.
-> 2. **Track 2 (Empirical Reference Suites):** Live static file inspections on real example workspaces within the repository.
-> - **Tokenizer Engine:** `cl100k_base` (Exact: `True`)
-> - **Encoding Scope:** `cl100k_base` (Standard OpenAI BPE encoding for LLMs).
-> - **Billing Notice:** Offline estimates do not represent live LLM provider billing usage. Live provider usage reduction is only verified when real provider response metrics are paired.
+> 1. **Track 1 (Synthetic Micro-Workloads):** Deterministic micro-workloads evaluating isolated context patterns (`provider_observed=false`).
+> 2. **Track 2 (Empirical Reference Suites):** Live static file inspections on real example workspaces within the repository (`provider_observed=false`).
+> - **Tokenizer Engine:** `cl100k_base` (Exact: `True`) — Mode: `exact_bpe`, Error Bound: `+/-0.0%`
+> - **Active Encoding / Reference Scope:** `cl100k_base` (Reference: `cl100k_base` — Standard OpenAI BPE encoding for LLMs).
+> - **Billing Notice:** Offline estimates do not represent live LLM provider billing usage. Live provider ROI is only verified via paired provider runs (`tools/context/paired_provider_benchmark.py --live` / `--replay-receipts`).
+
+## 5-Bucket Savings Taxonomy Summary (Non-Summable)
+
+| Bucket | Value | Provenance |
+|---|---:|---|
+| 1. Input Tokens Avoided (Live Provider) | `0` | `provider_observed=False` (not measured here) |
+| 2. Provider Cache Economics | `Unobserved` | Measured only via live/replayed provider receipts |
+| 3. Output / Thinking Tokens Avoided | `0` | `provider_observed=False` (not measured here) |
+| 4. Avoided Disk Read (I/O Bytes) | `1,578,736` bytes | Track 2 static workspace filesystem delta |
+| 5. Offline Estimated Tokens Saved | `1,973` | Track 1 synthetic micro-workloads (`exact_bpe`) |
 
 ## Track 1: Deterministic Micro-Workload Benchmark (Synthetic)
 
@@ -43,4 +53,4 @@
 3. **Flat Clean POM Separation:** Scopes business methods without cluttering scripts with raw selectors.
 4. **Pinpoint Log Distillation:** Replaces hundreds of lines of noise with focused, evidence-preserving triage blocks.
 
-*Report generated: `2026-12-09T02:50:05.870143+00:00` by `tools/benchmark_swarm_context.py`*
+*Report generated: `2026-12-11T14:20:40.933714+00:00` by `tools/benchmark_swarm_context.py`*

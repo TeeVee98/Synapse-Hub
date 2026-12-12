@@ -243,6 +243,104 @@ class TestTokenEstimator(unittest.TestCase):
             tokens = count_tokens("Hello world from unit test fallback!")
             self.assertGreater(tokens, 0)
 
+    def test_m1_positive_estimate_with_provenance_exact_and_slicer_unified(self):
+        """Positive: estimate_with_provenance returns TokenEstimateProvenanceDTO and slicer uses count_tokens."""
+        from tools.core.token_estimator import (
+            TokenEstimateProvenanceDTO,
+            count_tokens as te_count_tokens,
+            estimate_with_provenance,
+            get_estimator_info as te_get_estimator_info,
+        )
+        from tools.context.context_slicer import ASTSkeletonExtractor
+
+        sample = "def verify_invoice(invoice_id: str) -> bool:\n    return bool(invoice_id)\n"
+        prov = estimate_with_provenance(sample, model_hint="cl100k")
+        self.assertIsInstance(prov, TokenEstimateProvenanceDTO)
+        self.assertEqual(prov.token_count, te_count_tokens(sample))
+        self.assertEqual(prov.reference_encoding, "cl100k_base")
+        self.assertEqual(prov.model_hint, "cl100k")
+
+        info = te_get_estimator_info()
+        self.assertIn("active_encoding", info)
+        self.assertIn("reference_encoding", info)
+        self.assertIn("exactness_label", info)
+        self.assertIn("error_bound_pct", info)
+        if info["is_exact"]:
+            self.assertEqual(prov.exactness_label, "exact_bpe")
+            self.assertEqual(prov.encoding, "cl100k_base")
+            self.assertEqual(prov.error_bound_pct, 0.0)
+            self.assertIsNone(prov.fallback_reason)
+
+        with tempfile.NamedTemporaryFile("w", suffix=".py", encoding="utf-8", delete=False) as f:
+            f.write(sample)
+            temp_py = f.name
+        try:
+            micro = ASTSkeletonExtractor.extract_spec_micro_context(temp_py, max_tokens=200)
+            self.assertEqual(micro["estimated_tokens"], te_count_tokens(micro["skeleton"]))
+            self.assertIn("estimator_info", micro)
+            self.assertIn("exactness_label", micro["estimator_info"])
+        finally:
+            if os.path.exists(temp_py):
+                os.remove(temp_py)
+
+    def test_m1_negative_fallback_provenance_never_claims_exact(self):
+        """Negative: When tiktoken is unavailable, provenance explicitly labels heuristic_fallback and error bound."""
+        from unittest.mock import patch
+        import tools.core.token_estimator as te
+
+        with patch.object(te, "_TIKTOKEN_ENCODER", None):
+            info = te.get_estimator_info()
+            self.assertEqual(info["engine"], "heuristic_polyglot")
+            self.assertFalse(info["is_exact"])
+            self.assertEqual(info["encoding"], "cl100k_base")
+            self.assertEqual(info["active_encoding"], "heuristic_polyglot")
+            self.assertEqual(info["reference_encoding"], "cl100k_base")
+            self.assertEqual(info["exactness_label"], "heuristic_fallback")
+            self.assertGreater(info["error_bound_pct"], 0.0)
+            self.assertEqual(info["fallback_reason"], "tiktoken_unavailable")
+
+            prov = te.estimate_with_provenance("Fallback provenance test text", model_hint="gpt-4o")
+            self.assertFalse(prov.is_exact)
+            self.assertEqual(prov.engine, "heuristic_polyglot")
+            self.assertEqual(prov.encoding, "heuristic_polyglot")
+            self.assertEqual(prov.reference_encoding, "cl100k_base")
+            self.assertEqual(prov.exactness_label, "heuristic_fallback")
+            self.assertEqual(prov.error_bound_pct, 15.0)
+            self.assertEqual(prov.fallback_reason, "tiktoken_unavailable")
+
+    def test_m1_boundary_empty_text_and_tight_slicer_budget(self):
+        """Boundary: Empty input returns 0 tokens with provenance; tiny slicer budget enforces max_tokens cap."""
+        from tools.core.token_estimator import estimate_with_provenance
+        from tools.context.context_slicer import ASTSkeletonExtractor
+
+        empty_prov = estimate_with_provenance("")
+        self.assertEqual(empty_prov.token_count, 0)
+        self.assertEqual(empty_prov.reference_encoding, "cl100k_base")
+
+        big_py = "\n".join(f"def fn_{i}(arg_a: str, arg_b: int) -> bool:\n    return True\n" for i in range(40))
+        with tempfile.NamedTemporaryFile("w", suffix=".py", encoding="utf-8", delete=False) as f:
+            f.write(big_py)
+            temp_py = f.name
+        try:
+            micro = ASTSkeletonExtractor.extract_spec_micro_context(temp_py, max_tokens=30)
+            self.assertLessEqual(micro["estimated_tokens"], 35)
+            self.assertIn("truncated", micro["skeleton"])
+        finally:
+            if os.path.exists(temp_py):
+                os.remove(temp_py)
+
+    def test_m1_resilience_provenance_idempotent_and_backward_compat_keys(self):
+        """Resilience: Repeated calls are deterministic and preserve all legacy get_estimator_info keys."""
+        from tools.core.token_estimator import estimate_with_provenance, get_estimator_info as te_info
+
+        text = "class TokenAudit:\n    pass\n"
+        first = estimate_with_provenance(text)
+        second = estimate_with_provenance(text)
+        self.assertEqual(first, second)
+        info = te_info()
+        for legacy_key in ("engine", "is_exact", "encoding", "package_version", "calibrated_ratios"):
+            self.assertIn(legacy_key, info)
+
 
 def test_router_telemetry_cli_positive_and_read_only(tmp_path, monkeypatch):
     from tools.core import skill_router, telemetry

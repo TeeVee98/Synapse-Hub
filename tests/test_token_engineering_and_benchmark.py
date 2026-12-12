@@ -314,6 +314,197 @@ class TestPairedProviderVerification(unittest.TestCase):
         with self.assertRaises(TypeError):
             compare_paired_provider_runs({"input": 100}, {"input": 50})  # type: ignore
 
+    def test_m3_positive_five_bucket_taxonomy_separates_cache_from_input(self):
+        """Positive: 5-bucket taxonomy separates input avoided, cache economics, output avoided, disk I/O, and offline estimates."""
+        from tools.core.provider_usage_adapter import CacheEconomicsDTO, TokenSavingsTaxonomyDTO
+
+        baseline = ProviderUsageRecord(
+            provider="anthropic",
+            model="claude-sonnet-5.5",
+            measurement_kind="provider_observed",
+            provider_reported_input_tokens=8000,
+            provider_reported_output_tokens=1000,
+            provider_cached_tokens=0,
+            total_provider_tokens=9000,
+            timestamp="2026-12-11T10:00:00Z",
+            version="5.4.2",
+            commit="abc123",
+            raw_usage={},
+            cache_creation_input_tokens=2000,
+            latency_ms=1450.0,
+            cost_usd=0.026,
+            context_hash="ctx_a",
+            workload_id="wl_triage_01",
+            decoding_config_hash="dec_temp0",
+            tool_schema_hash="schema_v1",
+            quality_score=0.95,
+            quality_passed=True,
+        )
+        optimized = ProviderUsageRecord(
+            provider="anthropic",
+            model="claude-sonnet-5.5",
+            measurement_kind="provider_observed",
+            provider_reported_input_tokens=6000,
+            provider_reported_output_tokens=700,
+            provider_cached_tokens=4500,
+            total_provider_tokens=6700,
+            timestamp="2026-12-11T10:01:00Z",
+            version="5.4.2",
+            commit="abc123",
+            raw_usage={},
+            cache_creation_input_tokens=0,
+            latency_ms=920.0,
+            cost_usd=0.014,
+            context_hash="ctx_b",
+            workload_id="wl_triage_01",
+            decoding_config_hash="dec_temp0",
+            tool_schema_hash="schema_v1",
+            quality_score=0.94,
+            quality_passed=True,
+        )
+
+        comp = compare_paired_provider_runs(baseline, optimized)
+        self.assertTrue(comp["verified_provider_savings"])
+        self.assertTrue(comp["quality_parity_passed"])
+        self.assertTrue(comp["accepted"])
+        self.assertEqual(comp["input_tokens_saved"], 2000)
+        self.assertAlmostEqual(comp["input_reduction_pct"], 25.0, places=2)
+        self.assertAlmostEqual(comp["output_reduction_pct"], 30.0, places=2)
+        self.assertAlmostEqual(comp["cache_hit_ratio_pct"], 75.0, places=2)
+        self.assertAlmostEqual(comp["latency_delta_ms"], -530.0, places=2)
+        self.assertAlmostEqual(comp["cost_delta_usd"], -0.012, places=4)
+
+        tax = comp["taxonomy"]
+        self.assertEqual(tax["input_tokens_avoided"], 2000)
+        self.assertEqual(tax["output_thinking_tokens_avoided"], 300)
+        self.assertEqual(tax["offline_estimated_tokens_saved"], 0)
+        self.assertEqual(tax["cache_economics"]["provider_cached_tokens"], 4500)
+        self.assertAlmostEqual(tax["cache_economics"]["cache_hit_ratio_pct"], 75.0, places=2)
+        # Ensure DTO classes exist and round-trip cleanly
+        ce = CacheEconomicsDTO(prefix_tokens=2000, provider_cached_tokens=4500, cache_creation_tokens=0, cache_hit_ratio_pct=75.0)
+        dto = TokenSavingsTaxonomyDTO(
+            measurement_kind="paired_provider_observed",
+            provider_observed=True,
+            input_tokens_avoided=2000,
+            cache_economics=ce,
+            output_thinking_tokens_avoided=300,
+            avoided_disk_io_bytes=0,
+            offline_estimated_tokens_saved=0,
+        )
+        self.assertTrue(dto.provider_observed)
+
+    def test_m3_negative_parity_mismatch_and_quality_regression_rejected(self):
+        """Negative: Model/workload/schema mismatch raises ValueError; quality drop > tolerance rejects optimization."""
+        base = ProviderUsageRecord(
+            provider="gemini",
+            model="gemini-4-neon",
+            measurement_kind="provider_observed",
+            provider_reported_input_tokens=5000,
+            provider_reported_output_tokens=500,
+            provider_cached_tokens=0,
+            total_provider_tokens=5500,
+            timestamp="2026-12-11T10:00:00Z",
+            version="5.4.2",
+            commit="abc",
+            raw_usage={},
+            workload_id="wl_01",
+            decoding_config_hash="dec_1",
+            tool_schema_hash="sch_1",
+            quality_score=0.95,
+            quality_passed=True,
+        )
+        wrong_model = ProviderUsageRecord(
+            provider="gemini",
+            model="gemini-3.8-flash",
+            measurement_kind="provider_observed",
+            provider_reported_input_tokens=2000,
+            provider_reported_output_tokens=400,
+            provider_cached_tokens=0,
+            total_provider_tokens=2400,
+            timestamp="2026-12-11T10:01:00Z",
+            version="5.4.2",
+            commit="abc",
+            raw_usage={},
+            workload_id="wl_01",
+            decoding_config_hash="dec_1",
+            tool_schema_hash="sch_1",
+        )
+        with self.assertRaises(ValueError):
+            compare_paired_provider_runs(base, wrong_model)
+
+        wrong_workload = ProviderUsageRecord(
+            provider="gemini",
+            model="gemini-4-neon",
+            measurement_kind="provider_observed",
+            provider_reported_input_tokens=2000,
+            provider_reported_output_tokens=400,
+            provider_cached_tokens=0,
+            total_provider_tokens=2400,
+            timestamp="2026-12-11T10:01:00Z",
+            version="5.4.2",
+            commit="abc",
+            raw_usage={},
+            workload_id="wl_99",
+            decoding_config_hash="dec_1",
+            tool_schema_hash="sch_1",
+        )
+        with self.assertRaises(ValueError):
+            compare_paired_provider_runs(base, wrong_workload)
+
+        degraded_quality = ProviderUsageRecord(
+            provider="gemini",
+            model="gemini-4-neon",
+            measurement_kind="provider_observed",
+            provider_reported_input_tokens=2000,
+            provider_reported_output_tokens=400,
+            provider_cached_tokens=0,
+            total_provider_tokens=2400,
+            timestamp="2026-12-11T10:01:00Z",
+            version="5.4.2",
+            commit="abc",
+            raw_usage={},
+            workload_id="wl_01",
+            decoding_config_hash="dec_1",
+            tool_schema_hash="sch_1",
+            quality_score=0.70,
+            quality_passed=False,
+        )
+        res = compare_paired_provider_runs(base, degraded_quality, max_quality_drop=0.05)
+        self.assertFalse(res["quality_parity_passed"])
+        self.assertFalse(res["accepted"])
+
+    def test_m3_boundary_zero_tokens_and_cache_creation_parsing(self):
+        """Boundary: Zero input/cached tokens divide safely without ZeroDivisionError; Anthropic cache_creation_input_tokens parsed."""
+        payload = {
+            "model": "claude-sonnet-5.5",
+            "usage": {
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "cache_creation_input_tokens": 1200,
+            },
+        }
+        rec = parse_provider_usage(payload, provider_hint="anthropic")
+        self.assertEqual(rec.cache_creation_input_tokens, 1200)
+        comp = compare_paired_provider_runs(rec, rec)
+        self.assertEqual(comp["cache_hit_ratio_pct"], 0.0)
+        self.assertEqual(comp["input_reduction_pct"], 0.0)
+
+    def test_m3_resilience_taxonomy_rejects_invalid_provider_observed_claim(self):
+        """Resilience: Offline taxonomy cannot claim provider_observed=True."""
+        from tools.core.provider_usage_adapter import TokenSavingsTaxonomyDTO
+
+        with self.assertRaises(ValueError):
+            TokenSavingsTaxonomyDTO(
+                measurement_kind="offline_estimate",
+                provider_observed=True,
+                input_tokens_avoided=0,
+                cache_economics=None,
+                output_thinking_tokens_avoided=0,
+                avoided_disk_io_bytes=0,
+                offline_estimated_tokens_saved=100,
+            )
+
 
 class TestFallbackHeuristicExactness(unittest.TestCase):
     """Verifies that fallback heuristic mode always declares is_exact: False."""

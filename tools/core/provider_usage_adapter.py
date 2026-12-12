@@ -79,6 +79,42 @@ def get_repo_version_and_commit(repo_root: Optional[str] = None) -> Tuple[str, s
 
 
 @dataclass(frozen=True)
+class CacheEconomicsDTO:
+    """Separates provider cache-read economics from eliminated input tokens."""
+
+    prefix_tokens: int
+    provider_cached_tokens: int
+    cache_creation_tokens: int
+    cache_hit_ratio_pct: float
+    estimated_cache_discount_usd: Optional[float] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class TokenSavingsTaxonomyDTO:
+    """Strictly separates the 5 non-summable token/cost/I-O optimization buckets."""
+
+    measurement_kind: str  # "paired_provider_observed" | "offline_estimate" | "offline_dry_run"
+    provider_observed: bool
+    input_tokens_avoided: int
+    cache_economics: Optional[CacheEconomicsDTO]
+    output_thinking_tokens_avoided: int
+    avoided_disk_io_bytes: int
+    offline_estimated_tokens_saved: int
+
+    def __post_init__(self) -> None:
+        if self.provider_observed and self.measurement_kind not in ("provider_observed", "paired_provider_observed"):
+            raise ValueError(
+                f"Cannot claim provider_observed=True with measurement_kind={self.measurement_kind!r}"
+            )
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
 class ProviderUsageRecord:
     """Immutable, audited record of actual live LLM provider usage."""
     provider: str
@@ -92,6 +128,15 @@ class ProviderUsageRecord:
     version: str
     commit: str
     raw_usage: Dict[str, Any]
+    cache_creation_input_tokens: Optional[int] = None
+    latency_ms: Optional[float] = None
+    cost_usd: Optional[float] = None
+    context_hash: Optional[str] = None
+    workload_id: Optional[str] = None
+    decoding_config_hash: Optional[str] = None
+    tool_schema_hash: Optional[str] = None
+    quality_score: Optional[float] = None
+    quality_passed: Optional[bool] = None
 
     def __post_init__(self) -> None:
         if self.measurement_kind != "provider_observed":
@@ -213,22 +258,23 @@ def parse_provider_usage(
     version, commit = get_repo_version_and_commit(repo_root)
     now_iso = datetime.now(timezone.utc).isoformat()
 
-    # 1. Google GenAI (Gemini SDK) format: usage_metadata
-    if "usage_metadata" in response and isinstance(response["usage_metadata"], dict):
-        um = response["usage_metadata"]
-        in_tok = um.get("prompt_token_count")
-        out_tok = um.get("candidates_token_count", 0)
-        cache_tok = um.get("cached_content_token_count")
+    # 1. Google GenAI (Gemini SDK or REST) format: usage_metadata / usageMetadata
+    um_raw = response.get("usage_metadata") if isinstance(response.get("usage_metadata"), dict) else response.get("usageMetadata")
+    if isinstance(um_raw, dict):
+        um = um_raw
+        in_tok = um.get("prompt_token_count", um.get("promptTokenCount"))
+        out_tok = um.get("candidates_token_count", um.get("candidatesTokenCount", 0))
+        cache_tok = um.get("cached_content_token_count", um.get("cachedContentTokenCount"))
         model = response.get("model") or model_hint or "gemini"
         provider = provider_hint or "google"
         if in_tok is not None:
-            total = in_tok + out_tok
+            total = int(in_tok) + int(out_tok or 0)
             return ProviderUsageRecord(
                 provider=provider,
                 model=model,
                 measurement_kind="provider_observed",
                 provider_reported_input_tokens=int(in_tok),
-                provider_reported_output_tokens=int(out_tok),
+                provider_reported_output_tokens=int(out_tok or 0),
                 provider_cached_tokens=int(cache_tok) if cache_tok is not None else None,
                 total_provider_tokens=total,
                 timestamp=now_iso,
@@ -270,6 +316,7 @@ def parse_provider_usage(
             in_tok = u["input_tokens"]
             out_tok = u.get("output_tokens", 0)
             cache_tok = u.get("cache_read_input_tokens")
+            cache_create_tok = u.get("cache_creation_input_tokens")
             provider = provider_hint or ("anthropic" if "claude" in model.lower() else "llm_provider")
             total = in_tok + out_tok
             return ProviderUsageRecord(
@@ -284,6 +331,7 @@ def parse_provider_usage(
                 version=version,
                 commit=commit,
                 raw_usage=u,
+                cache_creation_input_tokens=int(cache_create_tok) if cache_create_tok is not None else None,
             )
 
     # 3. Direct / Antigravity transcript step format: input_tokens, output_tokens directly in root
@@ -358,11 +406,13 @@ def decompose_prompt_context(
 def compare_paired_provider_runs(
     baseline_run: ProviderUsageRecord,
     optimized_run: ProviderUsageRecord,
+    enforce_parity: bool = True,
+    max_quality_drop: float = 0.05,
+    avoided_disk_io_bytes: int = 0,
 ) -> Dict[str, Any]:
     """
-    Computes verified token reduction between two live provider runs.
-    Enforces scientific honesty: strictly refuses to claim live provider reduction unless
-    BOTH baseline and optimized runs originate from real provider_observed responses.
+    Computes verified token reduction between two live provider runs with strict parity and
+    5-bucket taxonomy separation (input reduction vs cache economics vs output reduction).
     """
     if not isinstance(baseline_run, ProviderUsageRecord) or not isinstance(optimized_run, ProviderUsageRecord):
         raise TypeError("Both baseline_run and optimized_run must be verified ProviderUsageRecord instances.")
@@ -370,10 +420,73 @@ def compare_paired_provider_runs(
     if baseline_run.measurement_kind != "provider_observed" or optimized_run.measurement_kind != "provider_observed":
         raise ValueError("Both runs must have measurement_kind == 'provider_observed' to claim live provider reduction.")
 
+    if enforce_parity:
+        if baseline_run.provider != optimized_run.provider:
+            raise ValueError(
+                f"Paired provider mismatch: baseline={baseline_run.provider!r} vs optimized={optimized_run.provider!r}"
+            )
+        if baseline_run.model != optimized_run.model:
+            raise ValueError(
+                f"Paired model mismatch: baseline={baseline_run.model!r} vs optimized={optimized_run.model!r}"
+            )
+        for field_name in ("workload_id", "decoding_config_hash", "tool_schema_hash"):
+            b_val = getattr(baseline_run, field_name)
+            o_val = getattr(optimized_run, field_name)
+            if (b_val is not None or o_val is not None) and b_val != o_val:
+                raise ValueError(f"Paired {field_name} mismatch: baseline={b_val!r} vs optimized={o_val!r}")
+
     in_saved = baseline_run.provider_reported_input_tokens - optimized_run.provider_reported_input_tokens
     out_saved = baseline_run.provider_reported_output_tokens - optimized_run.provider_reported_output_tokens
     total_saved = baseline_run.total_provider_tokens - optimized_run.total_provider_tokens
-    reduction_pct = round((total_saved / max(1, baseline_run.total_provider_tokens)) * 100.0, 2)
+
+    base_in = baseline_run.provider_reported_input_tokens
+    base_out = baseline_run.provider_reported_output_tokens
+    base_total = baseline_run.total_provider_tokens
+
+    input_reduction_pct = round((in_saved / base_in) * 100.0, 2) if base_in > 0 else 0.0
+    output_reduction_pct = round((out_saved / base_out) * 100.0, 2) if base_out > 0 else 0.0
+    reduction_pct = round((total_saved / base_total) * 100.0, 2) if base_total > 0 else 0.0
+
+    opt_cached = optimized_run.provider_cached_tokens or 0
+    opt_cache_create = optimized_run.cache_creation_input_tokens or 0
+    opt_in = optimized_run.provider_reported_input_tokens
+    cache_hit_ratio_pct = round((opt_cached / opt_in) * 100.0, 2) if opt_in > 0 else 0.0
+
+    latency_delta_ms: Optional[float] = None
+    if baseline_run.latency_ms is not None and optimized_run.latency_ms is not None:
+        latency_delta_ms = round(optimized_run.latency_ms - baseline_run.latency_ms, 3)
+
+    cost_delta_usd: Optional[float] = None
+    if baseline_run.cost_usd is not None and optimized_run.cost_usd is not None:
+        cost_delta_usd = round(optimized_run.cost_usd - baseline_run.cost_usd, 6)
+
+    quality_parity_passed = True
+    quality_delta: Optional[float] = None
+    if baseline_run.quality_passed is True and optimized_run.quality_passed is False:
+        quality_parity_passed = False
+    if baseline_run.quality_score is not None and optimized_run.quality_score is not None:
+        quality_delta = round(optimized_run.quality_score - baseline_run.quality_score, 4)
+        if (baseline_run.quality_score - optimized_run.quality_score) > max_quality_drop:
+            quality_parity_passed = False
+
+    cache_econ = CacheEconomicsDTO(
+        prefix_tokens=opt_cached + opt_cache_create,
+        provider_cached_tokens=opt_cached,
+        cache_creation_tokens=opt_cache_create,
+        cache_hit_ratio_pct=cache_hit_ratio_pct,
+        estimated_cache_discount_usd=(
+            round(abs(cost_delta_usd), 6) if (cost_delta_usd is not None and cost_delta_usd < 0 and opt_cached > 0) else None
+        ),
+    )
+    taxonomy = TokenSavingsTaxonomyDTO(
+        measurement_kind="paired_provider_observed",
+        provider_observed=True,
+        input_tokens_avoided=in_saved,
+        cache_economics=cache_econ,
+        output_thinking_tokens_avoided=out_saved,
+        avoided_disk_io_bytes=avoided_disk_io_bytes,
+        offline_estimated_tokens_saved=0,
+    )
 
     return {
         "verified_provider_savings": True,
@@ -388,9 +501,20 @@ def compare_paired_provider_runs(
         "optimized_input_tokens": optimized_run.provider_reported_input_tokens,
         "optimized_output_tokens": optimized_run.provider_reported_output_tokens,
         "optimized_total_tokens": optimized_run.total_provider_tokens,
+        "optimized_cached_tokens": opt_cached,
+        "optimized_cache_creation_tokens": opt_cache_create,
         "input_tokens_saved": in_saved,
         "output_tokens_saved": out_saved,
         "net_tokens_saved": total_saved,
+        "input_reduction_pct": input_reduction_pct,
+        "output_reduction_pct": output_reduction_pct,
+        "cache_hit_ratio_pct": cache_hit_ratio_pct,
         "reduction_pct": reduction_pct,
+        "latency_delta_ms": latency_delta_ms,
+        "cost_delta_usd": cost_delta_usd,
+        "quality_delta": quality_delta,
+        "quality_parity_passed": quality_parity_passed,
+        "accepted": quality_parity_passed,
+        "taxonomy": taxonomy.to_dict(),
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }

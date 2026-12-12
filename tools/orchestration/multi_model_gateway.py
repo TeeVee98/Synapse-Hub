@@ -25,12 +25,14 @@ Security & Governance Invariants:
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+import hashlib
 import http.client
 import json
 import os
 import re
 import sys
+import time
 from typing import Any, Dict, List, Optional, Tuple
 import urllib.error
 import urllib.request
@@ -41,13 +43,16 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from tools.core.cache_proxy import ContextCachingProxy
 from tools.core.circuit_breaker import resolve_tier_preserving_failover
 from tools.core.model_registry import (
     ModelRegistry,
     ModelSpecDTO,
     ProviderFamily,
 )
-from tools.core.provider_usage_adapter import parse_provider_usage
+from tools.core.provider_usage_adapter import ProviderUsageRecord, parse_provider_usage
+from tools.reasoning.dynamic_budget_engine import DynamicBudgetEngine
+from tools.runtime.trajectory_compressor import TrajectoryCompressor
 
 from tools.orchestration.narration_guard import NarrationGuard
 from tools.orchestration.stream_admission_pool import StreamAdmissionPool
@@ -95,6 +100,9 @@ _PROVIDER_BASE_URLS: Dict[ProviderFamily, str] = {
 }
 
 
+DEFAULT_GATEWAY_MAX_TOKENS = 2048
+
+
 @dataclass(frozen=True)
 class StdlibGatewayRequestDTO:
     model_id: str
@@ -102,9 +110,16 @@ class StdlibGatewayRequestDTO:
     user_prompt: str
     fsm_stage: str = "CODE_SYNTHESIS"
     timeout_sec: float = 30.0
-    max_tokens: int = 2048
+    max_tokens: int = DEFAULT_GATEWAY_MAX_TOKENS
     thinking_budget: int = 0
     network_opt_in: bool = False
+    enable_cache_prefix: bool = True
+    enable_dynamic_budget: bool = True
+    enable_trajectory_masking: bool = True
+    conversation_history: Tuple[Dict[str, Any], ...] = ()
+    workload_id: Optional[str] = None
+    decoding_config_hash: Optional[str] = None
+    tool_schema_hash: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -116,6 +131,11 @@ class StdlibGatewayResponseDTO:
     http_status: int
     failover_attempts: int
     error_code: Optional[str] = None
+    usage_record: Optional[ProviderUsageRecord] = None
+    latency_ms: float = 0.0
+    cache_prefix_sha256: Optional[str] = None
+    applied_optimizations: Tuple[str, ...] = ()
+    stop_sequence_hit: bool = False
 
 
 @dataclass(frozen=True)
@@ -153,6 +173,77 @@ def _resolve_model_spec(model_id: str, registry: ModelRegistry) -> ModelSpecDTO:
     return next(iter(registry.list_models()))
 
 
+def _estimate_provider_cost_usd(spec: ModelSpecDTO, usage: ProviderUsageRecord) -> float:
+    """Computes approximate USD cost using ModelSpecDTO per-million-token rates."""
+    cached = max(0, usage.provider_cached_tokens or 0)
+    uncached_in = max(0, usage.provider_reported_input_tokens - cached)
+    out_tok = max(0, usage.provider_reported_output_tokens)
+    cost = (
+        (uncached_in / 1_000_000.0) * float(spec.input_per_m)
+        + (cached / 1_000_000.0) * float(spec.cache_per_m)
+        + (out_tok / 1_000_000.0) * float(spec.output_per_m)
+    )
+    return round(cost, 6)
+
+
+def _prepare_gateway_optimizations(
+    request: StdlibGatewayRequestDTO,
+    spec: ModelSpecDTO,
+) -> Tuple[Any, List[Dict[str, Any]], int, int, Optional[str], Tuple[str, ...]]:
+    """
+    Applies enabled-by-default (opt-out) token optimizations (cache prefix, dynamic budget,
+    trajectory masking) while honoring explicit caller max_tokens / thinking_budget overrides.
+    Returns `(system_payload, history_messages, eff_max_tokens, eff_thinking, prefix_sha256, applied_opts)`.
+    """
+    applied: List[str] = []
+    system_payload: Any = request.system_prefix
+    prefix_sha256: Optional[str] = None
+    eff_max_tokens = request.max_tokens
+    eff_thinking = request.thinking_budget if (spec.supports_thinking and request.thinking_budget) else 0
+
+    if request.enable_cache_prefix:
+        proxy_provider = (
+            "anthropic"
+            if spec.provider == ProviderFamily.ANTHROPIC
+            else ("gemini" if spec.provider == ProviderFamily.GEMINI else "standard")
+        )
+        assembled = ContextCachingProxy.assemble_prompt_payload(
+            request.system_prefix,
+            provider=proxy_provider,
+            repo_root=_REPO_ROOT,
+        )
+        prefix_sha256 = str(assembled.get("prefix_sha256") or "") or None
+        is_eligible = bool(assembled.get("is_cache_eligible", False))
+        if spec.provider == ProviderFamily.ANTHROPIC and is_eligible:
+            anth_sys = assembled.get("payload", {}).get("system")
+            if isinstance(anth_sys, list) and anth_sys:
+                system_payload = anth_sys
+        elif spec.provider == ProviderFamily.GEMINI and is_eligible:
+            gem_cached = assembled.get("payload", {}).get("cached_content", {}).get("text", "")
+            gem_dyn = assembled.get("payload", {}).get("dynamic_contents", {}).get("text", "")
+            system_payload = f"{gem_cached}\n{gem_dyn}".strip() if gem_dyn else gem_cached
+        applied.append("cache_prefix")
+
+    if request.enable_dynamic_budget:
+        budget = DynamicBudgetEngine.resolve_budget(fsm_stage=request.fsm_stage)
+        if request.max_tokens == DEFAULT_GATEWAY_MAX_TOKENS:
+            eff_max_tokens = int(budget.get("max_tokens", eff_max_tokens))
+        if request.thinking_budget == 0:
+            resolved_think = int(budget.get("thinking_budget", 0))
+            eff_thinking = resolved_think if spec.supports_thinking else 0
+        applied.append("dynamic_budget")
+
+    history_messages: List[Dict[str, Any]] = [dict(m) for m in request.conversation_history]
+    if request.enable_trajectory_masking and history_messages:
+        history_messages, _saved = TrajectoryCompressor.compress_conversation_messages(
+            history_messages,
+            keep_recent_turns=1,
+        )
+        applied.append("trajectory_masking")
+
+    return system_payload, history_messages, eff_max_tokens, eff_thinking, prefix_sha256, tuple(applied)
+
+
 def build_provider_http_request(
     request: StdlibGatewayRequestDTO,
     registry: Optional[ModelRegistry] = None,
@@ -161,19 +252,26 @@ def build_provider_http_request(
     reg = registry or ModelRegistry()
     spec = _resolve_model_spec(request.model_id, reg)
     api_key = os.environ.get(spec.auth_env_var, "").strip()
-    eff_thinking = request.thinking_budget if (spec.supports_thinking and request.thinking_budget) else 0
+    system_payload, history_messages, eff_max_tokens, eff_thinking, _prefix_sha, _applied = (
+        _prepare_gateway_optimizations(request, spec)
+    )
     headers: Dict[str, str] = {"Content-Type": "application/json"}
 
     if spec.provider == ProviderFamily.GEMINI:
         url = f"{_PROVIDER_BASE_URLS[ProviderFamily.GEMINI]}/{spec.model_id}:generateContent"
         if api_key:
             headers["x-goog-api-key"] = api_key
-        gen_cfg: Dict[str, Any] = {"maxOutputTokens": request.max_tokens}
+        gen_cfg: Dict[str, Any] = {"maxOutputTokens": eff_max_tokens}
         if eff_thinking:
             gen_cfg["thinkingConfig"] = {"thinkingBudget": eff_thinking}
+        gem_contents: List[Dict[str, Any]] = []
+        for msg in history_messages:
+            gem_role = "model" if str(msg.get("role", "")) == "assistant" else "user"
+            gem_contents.append({"role": gem_role, "parts": [{"text": str(msg.get("content", ""))}]})
+        gem_contents.append({"role": "user", "parts": [{"text": request.user_prompt}]})
         body: Dict[str, Any] = {
-            "systemInstruction": {"parts": [{"text": request.system_prefix}]},
-            "contents": [{"role": "user", "parts": [{"text": request.user_prompt}]}],
+            "systemInstruction": {"parts": [{"text": str(system_payload)}]},
+            "contents": gem_contents,
             "generationConfig": gen_cfg,
         }
         return url, headers, body
@@ -183,11 +281,16 @@ def build_provider_http_request(
         if api_key:
             headers["x-api-key"] = api_key
         headers["anthropic-version"] = "2023-06-01"
+        anth_messages: List[Dict[str, Any]] = []
+        for msg in history_messages:
+            role = "assistant" if str(msg.get("role", "")) == "assistant" else "user"
+            anth_messages.append({"role": role, "content": str(msg.get("content", ""))})
+        anth_messages.append({"role": "user", "content": request.user_prompt})
         body = {
             "model": spec.model_id,
-            "max_tokens": request.max_tokens,
-            "system": request.system_prefix,
-            "messages": [{"role": "user", "content": request.user_prompt}],
+            "max_tokens": eff_max_tokens,
+            "system": system_payload,
+            "messages": anth_messages,
         }
         if eff_thinking:
             body["thinking"] = {"type": "enabled", "budget_tokens": eff_thinking}
@@ -200,30 +303,32 @@ def build_provider_http_request(
         local_token = os.environ.get("SYNAPSE_LOCAL_API_KEY", "").strip()
         if local_token:
             headers["Authorization"] = f"Bearer {local_token}"
+        local_msgs: List[Dict[str, Any]] = [{"role": "system", "content": str(system_payload)}]
+        for msg in history_messages:
+            local_msgs.append({"role": str(msg.get("role", "user")), "content": str(msg.get("content", ""))})
+        local_msgs.append({"role": "user", "content": request.user_prompt})
         body = {
             "model": spec.model_id,
-            "max_tokens": request.max_tokens,
-            "messages": [
-                {"role": "system", "content": request.system_prefix},
-                {"role": "user", "content": request.user_prompt},
-            ],
+            "max_tokens": eff_max_tokens,
+            "messages": local_msgs,
         }
         return url, headers, body
 
     url = _PROVIDER_BASE_URLS[spec.provider]
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
+    oai_msgs: List[Dict[str, Any]] = [{"role": "system", "content": str(system_payload)}]
+    for msg in history_messages:
+        oai_msgs.append({"role": str(msg.get("role", "user")), "content": str(msg.get("content", ""))})
+    oai_msgs.append({"role": "user", "content": request.user_prompt})
     body = {
         "model": spec.model_id,
-        "messages": [
-            {"role": "system", "content": request.system_prefix},
-            {"role": "user", "content": request.user_prompt},
-        ],
+        "messages": oai_msgs,
     }
     if spec.provider == ProviderFamily.OPENAI:
-        body["max_completion_tokens"] = request.max_tokens
+        body["max_completion_tokens"] = eff_max_tokens
     else:
-        body["max_tokens"] = request.max_tokens
+        body["max_tokens"] = eff_max_tokens
         body["thinking"] = {"type": "enabled" if eff_thinking else "disabled"}
     return url, headers, body
 
@@ -267,8 +372,8 @@ def _invoke_single_candidate(
     base_req: StdlibGatewayRequestDTO,
     reg: ModelRegistry,
     timeout_sec: float,
-) -> Tuple[bool, int, str, Optional[str]]:
-    """Executes one stdlib HTTP request and returns `(ok, status_code, text_or_err, error_code)`."""
+) -> Tuple[bool, int, str, Optional[str], Optional[ProviderUsageRecord], float, Optional[str], Tuple[str, ...]]:
+    """Executes one stdlib HTTP request and returns response text, parsed usage record, latency, and optimization metadata."""
     cand_req = StdlibGatewayRequestDTO(
         model_id=cand.model_id,
         system_prefix=base_req.system_prefix,
@@ -278,34 +383,58 @@ def _invoke_single_candidate(
         max_tokens=base_req.max_tokens,
         thinking_budget=base_req.thinking_budget,
         network_opt_in=base_req.network_opt_in,
+        enable_cache_prefix=base_req.enable_cache_prefix,
+        enable_dynamic_budget=base_req.enable_dynamic_budget,
+        enable_trajectory_masking=base_req.enable_trajectory_masking,
+        conversation_history=base_req.conversation_history,
+        workload_id=base_req.workload_id,
+        decoding_config_hash=base_req.decoding_config_hash,
+        tool_schema_hash=base_req.tool_schema_hash,
     )
+    _, _, _, _, prefix_sha, applied_opts = _prepare_gateway_optimizations(cand_req, cand)
     url, headers, body = build_provider_http_request(cand_req, registry=reg)
+    payload_bytes = json.dumps(body).encode("utf-8")
+    context_hash = hashlib.sha256(payload_bytes).hexdigest()[:16]
     http_req = urllib.request.Request(
         url=url,
-        data=json.dumps(body).encode("utf-8"),
+        data=payload_bytes,
         headers=headers,
         method="POST",
     )
     secret_val = os.environ.get(cand.auth_env_var, "")
+    t0 = time.perf_counter()
     try:
         with _open_provider_request(cand.provider, http_req, timeout_sec) as resp:
             raw_bytes = resp.read()
             status_code = int(getattr(resp, "status", 200))
     except urllib.error.HTTPError as http_err:
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         code = int(http_err.code)
         safe_msg = scrub_gateway_secrets(str(http_err), extra_secrets=(secret_val,))
-        return False, code, safe_msg, f"HTTP_{code}"
+        return False, code, safe_msg, f"HTTP_{code}", None, latency_ms, prefix_sha, applied_opts
     except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as net_err:
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         safe_msg = scrub_gateway_secrets(str(net_err), extra_secrets=(secret_val,))
-        return False, 503, safe_msg, "NETWORK_TRANSPORT_ERROR"
+        return False, 503, safe_msg, "NETWORK_TRANSPORT_ERROR", None, latency_ms, prefix_sha, applied_opts
 
+    latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
     parsed = json.loads(raw_bytes.decode("utf-8", errors="replace"))
+    usage_rec: Optional[ProviderUsageRecord]
     try:
-        _usage_rec = parse_provider_usage(parsed, provider_hint=cand.provider.value, model_hint=cand.model_id)
+        raw_usage_rec = parse_provider_usage(parsed, provider_hint=cand.provider.value, model_hint=cand.model_id)
+        usage_rec = replace(
+            raw_usage_rec,
+            latency_ms=latency_ms,
+            cost_usd=_estimate_provider_cost_usd(cand, raw_usage_rec),
+            context_hash=context_hash,
+            workload_id=base_req.workload_id,
+            decoding_config_hash=base_req.decoding_config_hash,
+            tool_schema_hash=base_req.tool_schema_hash,
+        )
     except ValueError:
-        _usage_rec = None
+        usage_rec = None
     text = _extract_completion_text(parsed, cand.provider)
-    return True, status_code, text, None
+    return True, status_code, text, None, usage_rec, latency_ms, prefix_sha, applied_opts
 
 
 def execute_stdlib_gateway_call(
@@ -380,11 +509,13 @@ def execute_stdlib_gateway_call(
         if cand.provider in failed_providers:
             continue
         last_spec = cand
-        ok, status_code, text_or_err, err_code = _invoke_single_candidate(
-            cand=cand,
-            base_req=request,
-            reg=reg,
-            timeout_sec=clamped_timeout,
+        ok, status_code, text_or_err, err_code, usage_rec, latency_ms, prefix_sha, applied_opts = (
+            _invoke_single_candidate(
+                cand=cand,
+                base_req=request,
+                reg=reg,
+                timeout_sec=clamped_timeout,
+            )
         )
         if ok:
             return StdlibGatewayResponseDTO(
@@ -395,6 +526,10 @@ def execute_stdlib_gateway_call(
                 http_status=status_code,
                 failover_attempts=attempts,
                 error_code=None,
+                usage_record=usage_rec,
+                latency_ms=latency_ms,
+                cache_prefix_sha256=prefix_sha,
+                applied_optimizations=applied_opts,
             )
         last_status = status_code
         last_err = err_code or "GATEWAY_CALL_FAILED"

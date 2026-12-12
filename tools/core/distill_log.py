@@ -171,6 +171,24 @@ LINE_NUM_PATTERN = re.compile(
 )
 
 
+def _prepend_prev_context_line(
+    lines: List[str],
+    index: int,
+    current_block: List[str],
+    failing_tcs: Set[str],
+) -> None:
+    """Prepends the immediately preceding non-noise line to a newly opened failure block."""
+    if index <= 0:
+        return
+    prev_line = lines[index - 1].strip()
+    if not prev_line or any(p.search(prev_line) for p in NOISE_PATTERNS):
+        return
+    current_block.append(prev_line)
+    m_prev_tc = TC_PATTERN.search(prev_line)
+    if m_prev_tc:
+        failing_tcs.add(m_prev_tc.group(1))
+
+
 def distill(
     log_text: str,
     max_lines: int = 40,
@@ -231,14 +249,7 @@ def distill(
             if not in_failure_block:
                 in_failure_block = True
                 current_block = []
-                # Context line: keep previous line if it was a test name or relevant context
-                if i > 0:
-                    prev_line = lines[i - 1].strip()
-                    if prev_line and not any(p.search(prev_line) for p in NOISE_PATTERNS):
-                        current_block.append(prev_line)
-                        m_prev_tc = TC_PATTERN.search(prev_line)
-                        if m_prev_tc:
-                            failing_tcs.add(m_prev_tc.group(1))
+                _prepend_prev_context_line(lines, i, current_block, failing_tcs)
 
             current_block.append(line.rstrip())
 
@@ -260,21 +271,22 @@ def distill(
                 if current_block:
                     captured_failures.append(current_block[:15])
                     current_block = []
-            else:
-                current_block.append(line.rstrip())
-                if m_tc:
-                    failing_tcs.add(m_tc.group(1))
+                continue
 
-                # Line numbers inside trace
-                m_loc = LINE_NUM_PATTERN.search(line)
-                if m_loc:
-                    failing_locs.append(m_loc.group(1) or f"{m_loc.group(3)}:{m_loc.group(4)}")
+            current_block.append(line.rstrip())
+            if m_tc:
+                failing_tcs.add(m_tc.group(1))
 
-                # Limit individual block length
-                if len(current_block) >= 15:
-                    in_failure_block = False
-                    captured_failures.append(current_block)
-                    current_block = []
+            # Line numbers inside trace
+            m_loc = LINE_NUM_PATTERN.search(line)
+            if m_loc:
+                failing_locs.append(m_loc.group(1) or f"{m_loc.group(3)}:{m_loc.group(4)}")
+
+            # Limit individual block length
+            if len(current_block) >= 15:
+                in_failure_block = False
+                captured_failures.append(current_block)
+                current_block = []
 
     if current_block:
         captured_failures.append(current_block[:15])
@@ -375,6 +387,7 @@ def distill(
     current_lines = 0
     current_payload_tokens = 0
     truncated = False
+    emitted_block_count = 0
 
     for block in captured_failures[:5]:
         block_text = "\n".join(block)
@@ -403,6 +416,11 @@ def distill(
         assembled_blocks.append(block_text)
         current_lines += block_lines
         current_payload_tokens += block_tokens
+        emitted_block_count += 1
+
+    omitted_failure_blocks = max(0, len(captured_failures) - emitted_block_count)
+    if omitted_failure_blocks > 0:
+        truncated = True
 
     output.append("\n---\n".join(assembled_blocks))
 
@@ -412,15 +430,16 @@ def distill(
     distilled_body_bytes = len(distilled_body_text.encode("utf-8"))
     distilled_tokens = count_tokens(distilled_body_text)
     reduction_pct = round(((raw_bytes - distilled_body_bytes) / max(1, raw_bytes)) * 100, 1)
+    omitted_clause = f" | Omitted Failure Blocks: {omitted_failure_blocks}" if omitted_failure_blocks > 0 else ""
 
     if is_compact_envelope:
-        output.append(f"\n[DISTILLER METRICS] Truncated: {truncated} | Token Budget: {token_budget}")
+        output.append(f"\n[DISTILLER METRICS] Truncated: {truncated}{omitted_clause} | Token Budget: {token_budget}")
         if raw_log_path and count_tokens("\n".join(output) + f"\n[RAW LOG ARTIFACT] {raw_log_path}") <= token_budget:
             output.append(f"[RAW LOG ARTIFACT] file://{os.path.abspath(raw_log_path)}")
     else:
         output.append(
             f"\n[DISTILLER METRICS] Distilled Body: {body_lines} lines ({distilled_body_bytes:,} bytes, ~{distilled_tokens} tokens) | "
-            f"Reduction: {reduction_pct}% | Truncated: {truncated} | Token Budget: {token_budget if token_budget is not None else 'unlimited'}"
+            f"Reduction: {reduction_pct}% | Truncated: {truncated}{omitted_clause} | Token Budget: {token_budget if token_budget is not None else 'unlimited'}"
         )
         if raw_log_path:
             output.append(f"[RAW LOG ARTIFACT] file://{os.path.abspath(raw_log_path)}")

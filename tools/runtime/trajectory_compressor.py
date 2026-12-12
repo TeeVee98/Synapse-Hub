@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 import sys
 from typing import Any, Dict, List, Tuple
 
@@ -32,7 +33,21 @@ if hasattr(sys.stdout, "reconfigure"):
         pass
 
 _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from tools.core.token_estimator import estimate_with_provenance
+
 DEFAULT_LOG_DIR = os.path.join(_REPO_ROOT, ".synapse", "observations")
+
+_HIGH_PRIORITY_FAILURE_RE = re.compile(
+    r"\b(?:traceback|assertionerror|exception|typeerror|valueerror|keyerror|runtimeerror|timeout)\b",
+    re.IGNORECASE,
+)
+_GENERAL_FAILURE_RE = re.compile(
+    r"(?:\b(?:fail(?:ed|ure)?|error|fatal|panic)\b|\bexit\s+code\s+[1-9]\d*\b)",
+    re.IGNORECASE,
+)
 
 
 class TrajectoryCompressor:
@@ -47,6 +62,21 @@ class TrajectoryCompressor:
         return log_dir
 
     @classmethod
+    def _summarize_observation(cls, raw_output: str, lines: List[str]) -> str:
+        """Extracts prioritized failure diagnostics before falling back to pass/line-count summaries."""
+        high_line = next((line.strip() for line in lines if _HIGH_PRIORITY_FAILURE_RE.search(line)), "")
+        if high_line:
+            return f"FAIL: {high_line[:100]}"
+        gen_line = next((line.strip() for line in lines if _GENERAL_FAILURE_RE.search(line)), "")
+        if gen_line:
+            return f"FAIL: {gen_line[:100]}"
+        if _GENERAL_FAILURE_RE.search(raw_output):
+            return "FAIL: Execution failed"
+        if re.search(r"\bpass(?:ed)?\b", raw_output, re.IGNORECASE):
+            return "Execution passed"
+        return f"{len(lines)} lines extracted"
+
+    @classmethod
     def mask_tool_observation(
         cls,
         tool_name: str,
@@ -57,17 +87,21 @@ class TrajectoryCompressor:
     ) -> Dict[str, Any]:
         """
         Evaluates a tool output. If exceeding line/char threshold, saves raw output to disk
-        and returns an ultra-compact pointer mask.
+        and returns an ultra-compact pointer mask with unified tokenizer provenance.
         """
         lines = raw_output.splitlines()
         char_count = len(raw_output)
+        raw_prov = estimate_with_provenance(raw_output)
 
         if len(lines) <= cls.MAX_INLINE_LINES and char_count <= cls.MAX_INLINE_CHARS:
             return {
                 "masked": False,
                 "content": raw_output,
                 "saved_tokens": 0,
-                "log_file": None
+                "log_file": None,
+                "measurement_kind": "offline_estimate",
+                "estimator_exactness_label": raw_prov.exactness_label,
+                "estimator_engine": raw_prov.engine,
             }
 
         cls.ensure_storage_dir(log_dir)
@@ -78,23 +112,16 @@ class TrajectoryCompressor:
         with open(file_path, "w", encoding="utf-8") as f:
             f.write(raw_output)
 
-        # Generate smart summary
         arg_summary = ", ".join(f"{k}={v}" for k, v in list(tool_args.items())[:2]) if tool_args else "none"
-        if "error" in raw_output.lower() or "failed" in raw_output.lower():
-            # Extract first failure signature line
-            failure_line = next((l.strip() for l in lines if any(k in l.lower() for k in ["fail", "error", "exception"])), "")
-            summary = f"FAIL: {failure_line[:80]}" if failure_line else "Execution failed"
-        elif "pass" in raw_output.lower():
-            summary = "Execution passed"
-        else:
-            summary = f"{len(lines)} lines extracted"
+        summary = cls._summarize_observation(raw_output, lines)
 
         mask_text = (
             f"[Observation Masked: {tool_name}({arg_summary}) -> {len(lines)} lines. "
             f"Summary: {summary}. Full log: file://{file_path}]"
         )
 
-        saved_tokens = max(0, int((char_count - len(mask_text)) / 3.8))
+        mask_prov = estimate_with_provenance(mask_text)
+        saved_tokens = max(0, raw_prov.token_count - mask_prov.token_count)
 
         return {
             "masked": True,
@@ -102,7 +129,10 @@ class TrajectoryCompressor:
             "saved_tokens": saved_tokens,
             "log_file": file_path,
             "original_lines": len(lines),
-            "original_chars": char_count
+            "original_chars": char_count,
+            "measurement_kind": "offline_estimate",
+            "estimator_exactness_label": raw_prov.exactness_label,
+            "estimator_engine": raw_prov.engine,
         }
 
     @classmethod
@@ -110,23 +140,25 @@ class TrajectoryCompressor:
         cls,
         messages: List[Dict[str, Any]],
         keep_recent_turns: int = 2,
-        log_dir: str = DEFAULT_LOG_DIR
+        log_dir: str = DEFAULT_LOG_DIR,
+        mask_system_roles: bool = False,
     ) -> Tuple[List[Dict[str, Any]], int]:
         """
         Compresses an entire message trajectory.
-        Older tool turns (prior to keep_recent_turns) have their outputs automatically masked.
+        Older tool/observation turns (prior to keep_recent_turns) have their outputs automatically masked.
+        Preserves 'system' messages by default unless mask_system_roles=True.
         """
         compressed = []
         total_saved_tokens = 0
         total_msgs = len(messages)
         cutoff_index = max(0, total_msgs - (keep_recent_turns * 2))
+        maskable_roles = ("tool", "observation", "system") if mask_system_roles else ("tool", "observation")
 
         for idx, msg in enumerate(messages):
             role = msg.get("role")
             content = msg.get("content", "")
 
-            # If it's a tool output message and belongs to older turns
-            if role in ("tool", "system", "observation") and idx < cutoff_index and isinstance(content, str):
+            if role in maskable_roles and idx < cutoff_index and isinstance(content, str):
                 tool_name = msg.get("name", "tool_call")
                 tool_args = msg.get("args", {})
                 res = cls.mask_tool_observation(tool_name, tool_args, content, turn_index=idx, log_dir=log_dir)

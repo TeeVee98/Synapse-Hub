@@ -55,7 +55,17 @@ class CachePrefixEnforcer:
     """Enforces byte-level prompt prefix immutability for optimal KV-caching."""
 
     MIN_CACHE_TOKENS = 1024  # Standard threshold for automatic caching (Gemini / Claude)
-    MAX_RULE_TOKENS = 5000  # Ceiling to prevent exceeding IDE customization budgets (Antigravity 20k budget)
+    MAX_RULE_TOKENS_EXACT = 3350  # Canonical exact cl100k_base rule budget ceiling
+    MAX_RULE_TOKENS_HEURISTIC = 3550  # Canonical zero-dep heuristic rule budget ceiling
+    MAX_RULE_TOKENS_HARD_IDE = 5000  # Hard IDE safety ceiling (Antigravity 20k budget)
+    MAX_RULE_TOKENS = MAX_RULE_TOKENS_HARD_IDE  # Backward-compatible alias
+
+    @classmethod
+    def get_rule_token_ceiling(cls, is_exact: bool | None = None) -> int:
+        """Returns the single-source-of-truth rule token ceiling for exact BPE vs heuristic mode."""
+        if is_exact is None:
+            is_exact = bool(get_estimator_info().get("is_exact", False))
+        return cls.MAX_RULE_TOKENS_EXACT if is_exact else cls.MAX_RULE_TOKENS_HEURISTIC
 
     @classmethod
     def estimate_tokens(cls, text: str) -> int:

@@ -1456,6 +1456,71 @@ class TestTier4TrajectoryAndState:
         # Ensure under 250 tokens (~950 chars)
         assert len(block) < 950
 
+    def test_m2_positive_unified_tokenizer_and_provenance(self, tmp_path):
+        from tools.core.token_estimator import count_tokens, get_estimator_info
+
+        verbose_output = "\n".join([f"STEP {i}: verified order item {i} successfully" for i in range(60)])
+        res = TrajectoryCompressor.mask_tool_observation(
+            "pytest_runner",
+            {"suite": "orders"},
+            verbose_output,
+            turn_index=2,
+            log_dir=str(tmp_path),
+        )
+        assert res["masked"] is True
+        expected_saved = max(0, count_tokens(verbose_output) - count_tokens(res["content"]))
+        assert res["saved_tokens"] == expected_saved
+        assert res["measurement_kind"] == "offline_estimate"
+        assert res["estimator_exactness_label"] == get_estimator_info()["exactness_label"]
+
+    def test_m2_negative_failure_signal_overrides_pass_substring(self, tmp_path):
+        mixed_log = "\n".join(
+            ["12 passed in setup check"] * 18
+            + ["AssertionError: expected status 200 but received 500 on /api/checkout"]
+            + ["exit code 1"]
+        )
+        res = TrajectoryCompressor.mask_tool_observation(
+            "run_pytest",
+            {"target": "checkout"},
+            mixed_log,
+            turn_index=3,
+            log_dir=str(tmp_path),
+        )
+        assert res["masked"] is True
+        assert "FAIL:" in res["content"]
+        assert "AssertionError" in res["content"]
+        assert "Execution passed" not in res["content"]
+
+    def test_m2_boundary_system_role_preserved_by_default(self, tmp_path):
+        long_system = "\n".join([f"Invariant {i}: Always verify truth anchor." for i in range(40)])
+        long_tool = "\n".join([f"Tool output row {i}: ok" for i in range(40)])
+        messages = [
+            {"role": "system", "content": long_system},
+            {"role": "tool", "name": "read_file", "args": {"path": "a.py"}, "content": long_tool},
+            {"role": "user", "content": "next"},
+            {"role": "assistant", "content": "ok"},
+            {"role": "user", "content": "final"},
+            {"role": "assistant", "content": "done"},
+        ]
+        compressed, saved = TrajectoryCompressor.compress_conversation_messages(
+            messages, keep_recent_turns=1, log_dir=str(tmp_path)
+        )
+        assert compressed[0]["content"] == long_system
+        assert "[Observation Masked:" in compressed[1]["content"]
+        assert saved > 0
+
+        # Explicit opt-in allows masking system role when caller requests it
+        compressed_opt, _ = TrajectoryCompressor.compress_conversation_messages(
+            messages, keep_recent_turns=1, log_dir=str(tmp_path), mask_system_roles=True
+        )
+        assert "[Observation Masked:" in compressed_opt[0]["content"]
+
+    def test_m2_resilience_empty_and_short_observations_unmasked(self, tmp_path):
+        empty_res = TrajectoryCompressor.mask_tool_observation("noop", {}, "", log_dir=str(tmp_path))
+        assert empty_res["masked"] is False
+        assert empty_res["saved_tokens"] == 0
+        assert empty_res["measurement_kind"] == "offline_estimate"
+
 
 # -----------------------------------------------------------------------------
 # Tier 5 Tests: Output Diff Sentinel & Telegraphic Reasoning

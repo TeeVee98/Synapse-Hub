@@ -241,36 +241,61 @@ class DynamicBudgetEngine:
         limit = cls.PROVIDER_STOP_LIMITS.get(provider.lower().strip(), 10)
         return base_seqs[:limit]
 
+    @staticmethod
+    def _find_fenced_code_spans(text: str) -> List[Tuple[int, int]]:
+        """Identifies `(start, end)` character spans enclosed by triple-backtick code fences."""
+        spans: List[Tuple[int, int]] = []
+        pos = 0
+        open_start: Optional[int] = None
+        for line in text.splitlines(keepends=True):
+            stripped = line.lstrip()
+            if stripped.startswith("```"):
+                if open_start is None:
+                    open_start = pos
+                else:
+                    spans.append((open_start, pos + len(line)))
+                    open_start = None
+            pos += len(line)
+        if open_start is not None:
+            spans.append((open_start, len(text)))
+        return spans
+
     @classmethod
     def truncate_stream(
         cls,
         text: str,
         stop_sequences: List[str],
+        respect_code_fences: bool = False,
     ) -> Tuple[str, bool, int]:
         """
         Intercepts and truncates stream or text at the earliest stop sequence,
         cutting conversational chatter and calculating saved tokens.
-
-        Returns:
-            Tuple of:
-              - truncated_text: Output truncated immediately after the stop sequence
-              - hit_stop_sequence: True if a stop sequence was encountered
-              - tokens_saved: Number of conversational tokens pruned
+        When `respect_code_fences=True`, stop markers inside fenced code blocks are ignored
+        to prevent accidental mid-content truncation.
         """
         if not text or not stop_sequences:
             return text or "", False, 0
 
+        fenced_spans = cls._find_fenced_code_spans(text) if respect_code_fences else []
         earliest_idx = -1
         matching_seq = ""
 
         for seq in stop_sequences:
             if not seq:
                 continue
-            idx = text.find(seq)
-            if idx != -1:
+            search_from = 0
+            while True:
+                idx = text.find(seq, search_from)
+                if idx == -1:
+                    break
+                inside_fence = any(start <= idx < end for start, end in fenced_spans)
+                if inside_fence:
+                    search_from = idx + len(seq)
+                    continue
                 if earliest_idx == -1 or idx < earliest_idx:
                     earliest_idx = idx
                     matching_seq = seq
+                break
 
         if earliest_idx != -1:
             cut_point = earliest_idx + len(matching_seq)

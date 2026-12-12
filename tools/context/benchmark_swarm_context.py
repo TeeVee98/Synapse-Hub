@@ -454,25 +454,61 @@ def run_empirical_projects_benchmark() -> Dict[str, Any]:
 
 
 def run_benchmark(dataset_dir: Optional[str] = None) -> Dict[str, Any]:
-    """Runs combined dual-track benchmark."""
+    """Runs combined dual-track benchmark with 5-bucket taxonomy and tokenizer-mode provenance."""
+    from tools.core.provider_usage_adapter import TokenSavingsTaxonomyDTO
+
     synthetic = run_synthetic_benchmark(dataset_dir)
     empirical = run_empirical_projects_benchmark()
-    info = get_estimator_info() if callable(globals().get("get_estimator_info")) else {"engine": "heuristic_polyglot", "is_exact": False, "encoding": "cl100k_base"}
+    info = get_estimator_info() if callable(globals().get("get_estimator_info")) else {
+        "engine": "heuristic_polyglot",
+        "is_exact": False,
+        "encoding": "cl100k_base",
+        "active_encoding": "heuristic_polyglot",
+        "exactness_label": "heuristic_fallback",
+        "error_bound_pct": 15.0,
+    }
     version, commit = get_repo_version_and_commit(REPO_ROOT)
     now_iso = datetime.now(timezone.utc).isoformat()
+    is_exact = bool(info.get("is_exact", False))
+    exactness_label = str(info.get("exactness_label", "exact_bpe" if is_exact else "heuristic_fallback"))
+    active_encoding = str(info.get("active_encoding", "cl100k_base" if is_exact else "heuristic_polyglot"))
+    error_bound_pct = float(info.get("error_bound_pct", 0.0 if is_exact else 15.0))
+    cross_mode_warning = (
+        None
+        if is_exact
+        else (
+            "Heuristic fallback mode active (tiktoken unavailable; +/-15% error bound). "
+            "Do NOT directly compare these offline counts against exact cl100k_base snapshots."
+        )
+    )
+    total_avoided_disk_bytes = sum(int(p.get("avoided_disk_bytes", 0)) for p in empirical.get("results", []))
+    taxonomy = TokenSavingsTaxonomyDTO(
+        measurement_kind="offline_estimate",
+        provider_observed=False,
+        input_tokens_avoided=0,
+        cache_economics=None,
+        output_thinking_tokens_avoided=0,
+        avoided_disk_io_bytes=total_avoided_disk_bytes,
+        offline_estimated_tokens_saved=int(synthetic["net_saved_tokens"]),
+    )
 
     return {
         "timestamp": now_iso,
         "measurement_kind": "dual_track_benchmark",
         "tokenizer_engine": info.get("engine", "heuristic_polyglot"),
         "encoding": info.get("encoding", "cl100k_base"),
-        "is_exact": info.get("is_exact", False),
+        "active_encoding": active_encoding,
+        "is_exact": is_exact,
+        "exactness_label": exactness_label,
+        "error_bound_pct": error_bound_pct,
+        "cross_mode_comparison_warning": cross_mode_warning,
         "version": version,
         "commit": commit,
         "provider_observed": False,
         "provider_reported_input_tokens": None,
         "provider_reported_output_tokens": None,
         "provider_cached_tokens": None,
+        "taxonomy": taxonomy.to_dict(),
         "synthetic_track": synthetic,
         "empirical_track": empirical,
         # Backward compatibility fields
@@ -490,16 +526,30 @@ def format_markdown_report(bench: Dict[str, Any]) -> str:
     syn = bench.get("synthetic_track", bench)
     emp = bench.get("empirical_track", {})
     info = get_estimator_info() if callable(globals().get("get_estimator_info")) else {"engine": "heuristic_polyglot", "is_exact": False, "encoding": "cl100k_base"}
+    exactness_label = bench.get("exactness_label", info.get("exactness_label", "exact_bpe" if info.get("is_exact") else "heuristic_fallback"))
+    active_encoding = bench.get("active_encoding", info.get("active_encoding", info.get("encoding", "cl100k_base")))
+    error_bound_pct = bench.get("error_bound_pct", info.get("error_bound_pct", 0.0))
+    taxonomy = bench.get("taxonomy", {})
 
     md = [
         "# Empirical Context & Token Reduction Benchmark (Dual-Track)",
         "",
         "> **Scientific Disclosure:** This benchmark distinguishes between:",
-        "> 1. **Track 1 (Synthetic Micro-Workloads):** Deterministic micro-workloads evaluating isolated context patterns.",
-        "> 2. **Track 2 (Empirical Reference Suites):** Live static file inspections on real example workspaces within the repository.",
-        f"> - **Tokenizer Engine:** `{info.get('engine', 'heuristic_polyglot')}` (Exact: `{info.get('is_exact', False)}`)",
-        f"> - **Encoding Scope:** `{info.get('encoding', 'cl100k_base')}` (Standard OpenAI BPE encoding for LLMs).",
-        "> - **Billing Notice:** Offline estimates do not represent live LLM provider billing usage. Live provider usage reduction is only verified when real provider response metrics are paired.",
+        "> 1. **Track 1 (Synthetic Micro-Workloads):** Deterministic micro-workloads evaluating isolated context patterns (`provider_observed=false`).",
+        "> 2. **Track 2 (Empirical Reference Suites):** Live static file inspections on real example workspaces within the repository (`provider_observed=false`).",
+        f"> - **Tokenizer Engine:** `{info.get('engine', 'heuristic_polyglot')}` (Exact: `{info.get('is_exact', False)}`) — Mode: `{exactness_label}`, Error Bound: `+/-{error_bound_pct}%`",
+        f"> - **Active Encoding / Reference Scope:** `{active_encoding}` (Reference: `{info.get('encoding', 'cl100k_base')}` — Standard OpenAI BPE encoding for LLMs).",
+        "> - **Billing Notice:** Offline estimates do not represent live LLM provider billing usage. Live provider ROI is only verified via paired provider runs (`tools/context/paired_provider_benchmark.py --live` / `--replay-receipts`).",
+        "",
+        "## 5-Bucket Savings Taxonomy Summary (Non-Summable)",
+        "",
+        "| Bucket | Value | Provenance |",
+        "|---|---:|---|",
+        f"| 1. Input Tokens Avoided (Live Provider) | `{taxonomy.get('input_tokens_avoided', 0):,}` | `provider_observed=False` (not measured here) |",
+        "| 2. Provider Cache Economics | `Unobserved` | Measured only via live/replayed provider receipts |",
+        f"| 3. Output / Thinking Tokens Avoided | `{taxonomy.get('output_thinking_tokens_avoided', 0):,}` | `provider_observed=False` (not measured here) |",
+        f"| 4. Avoided Disk Read (I/O Bytes) | `{taxonomy.get('avoided_disk_io_bytes', 0):,}` bytes | Track 2 static workspace filesystem delta |",
+        f"| 5. Offline Estimated Tokens Saved | `{taxonomy.get('offline_estimated_tokens_saved', syn.get('net_saved_tokens', 0)):,}` | Track 1 synthetic micro-workloads (`{exactness_label}`) |",
         "",
         "## Track 1: Deterministic Micro-Workload Benchmark (Synthetic)",
         "",

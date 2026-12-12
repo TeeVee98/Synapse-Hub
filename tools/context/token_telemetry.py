@@ -106,6 +106,35 @@ class TokenTelemetryStore:
                 )
             """)
             cursor.execute("CREATE INDEX IF NOT EXISTS idx_ctx_savings_session ON context_savings(session_id)")
+            cursor.execute("""
+                CREATE TABLE IF NOT EXISTS paired_provider_receipts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    trial_id TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    optimization_toggle TEXT NOT NULL,
+                    provider TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    commit_sha TEXT NOT NULL DEFAULT 'unversioned',
+                    measurement_kind TEXT NOT NULL,
+                    provider_observed INTEGER NOT NULL DEFAULT 0,
+                    input_tokens_avoided INTEGER NOT NULL DEFAULT 0,
+                    provider_cached_tokens INTEGER NOT NULL DEFAULT 0,
+                    cache_creation_tokens INTEGER NOT NULL DEFAULT 0,
+                    output_tokens_avoided INTEGER NOT NULL DEFAULT 0,
+                    avoided_disk_io_bytes INTEGER NOT NULL DEFAULT 0,
+                    offline_estimated_tokens_saved INTEGER NOT NULL DEFAULT 0,
+                    input_reduction_pct REAL NOT NULL DEFAULT 0.0,
+                    output_reduction_pct REAL NOT NULL DEFAULT 0.0,
+                    cache_hit_ratio_pct REAL NOT NULL DEFAULT 0.0,
+                    latency_delta_ms REAL NOT NULL DEFAULT 0.0,
+                    cost_delta_usd REAL,
+                    quality_parity_passed INTEGER NOT NULL DEFAULT 1,
+                    accepted INTEGER NOT NULL DEFAULT 1,
+                    receipt_path TEXT,
+                    created_at TEXT NOT NULL
+                )
+            """)
+            cursor.execute("CREATE INDEX IF NOT EXISTS idx_paired_receipts_cat ON paired_provider_receipts(category)")
             conn.commit()
         finally:
             conn.close()
@@ -288,12 +317,134 @@ class TokenTelemetryStore:
             out.append(ContextSavingReceiptDTO(str(sid), str(tname), int(raw_b), int(ret_b), int(sav_b), pct))
         return out
 
+    def record_paired_receipt(self, trial: Dict[str, Any]) -> int:
+        """Persists a paired benchmark trial record with separated 5-bucket taxonomy metrics."""
+        tax = dict(trial.get("taxonomy") or {})
+        ce = dict(tax.get("cache_economics") or {})
+        created_at = datetime.now(timezone.utc).isoformat()
+        conn = sqlite3.connect(self.db_path)
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                INSERT INTO paired_provider_receipts (
+                    trial_id, category, optimization_toggle, provider, model, commit_sha,
+                    measurement_kind, provider_observed,
+                    input_tokens_avoided, provider_cached_tokens, cache_creation_tokens,
+                    output_tokens_avoided, avoided_disk_io_bytes, offline_estimated_tokens_saved,
+                    input_reduction_pct, output_reduction_pct, cache_hit_ratio_pct,
+                    latency_delta_ms, cost_delta_usd, quality_parity_passed, accepted,
+                    receipt_path, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    str(trial.get("trial_id", "unknown")),
+                    str(trial.get("category", "unknown")),
+                    str(trial.get("optimization_toggle", "unknown")),
+                    str(trial.get("provider", "unknown")),
+                    str(trial.get("model", "unknown")),
+                    str(trial.get("commit_sha", "unversioned")),
+                    str(tax.get("measurement_kind", "offline_dry_run")),
+                    1 if tax.get("provider_observed") else 0,
+                    int(tax.get("input_tokens_avoided", 0)),
+                    int(ce.get("provider_cached_tokens", 0)),
+                    int(ce.get("cache_creation_tokens", 0)),
+                    int(tax.get("output_thinking_tokens_avoided", 0)),
+                    int(tax.get("avoided_disk_io_bytes", 0)),
+                    int(tax.get("offline_estimated_tokens_saved", 0)),
+                    float(trial.get("input_reduction_pct", 0.0)),
+                    float(trial.get("output_reduction_pct", 0.0)),
+                    float(trial.get("cache_hit_ratio_pct", 0.0)),
+                    float(trial.get("latency_delta_ms", 0.0)),
+                    trial.get("cost_delta_usd"),
+                    1 if trial.get("quality_parity_passed", True) else 0,
+                    1 if trial.get("accepted", True) else 0,
+                    trial.get("receipt_path"),
+                    created_at,
+                ),
+            )
+            conn.commit()
+            return int(cursor.lastrowid or 0)
+        finally:
+            conn.close()
+
+    def get_paired_receipt_summary(self, category: Optional[str] = None) -> Dict[str, Any]:
+        """Aggregates paired receipt telemetry while strictly separating cache hits from input/offline savings."""
+        conn = sqlite3.connect(self.db_path)
+        try:
+            cursor = conn.cursor()
+            if category:
+                cursor.execute(
+                    """
+                    SELECT provider_observed, input_tokens_avoided, provider_cached_tokens,
+                           cache_creation_tokens, output_tokens_avoided, avoided_disk_io_bytes,
+                           offline_estimated_tokens_saved, input_reduction_pct, cache_hit_ratio_pct,
+                           quality_parity_passed
+                    FROM paired_provider_receipts WHERE category = ?
+                    """,
+                    (category,),
+                )
+            else:
+                cursor.execute(
+                    """
+                    SELECT provider_observed, input_tokens_avoided, provider_cached_tokens,
+                           cache_creation_tokens, output_tokens_avoided, avoided_disk_io_bytes,
+                           offline_estimated_tokens_saved, input_reduction_pct, cache_hit_ratio_pct,
+                           quality_parity_passed
+                    FROM paired_provider_receipts
+                    """
+                )
+            rows = cursor.fetchall()
+        finally:
+            conn.close()
+
+        total = len(rows)
+        if total == 0:
+            return {
+                "paired_runs_count": 0,
+                "provider_observed_runs": 0,
+                "total_input_tokens_avoided": 0,
+                "total_provider_cached_tokens": 0,
+                "total_cache_creation_tokens": 0,
+                "total_output_tokens_avoided": 0,
+                "total_avoided_disk_io_bytes": 0,
+                "total_offline_estimated_tokens_saved": 0,
+                "input_reduction_p50_pct": 0.0,
+                "cache_hit_ratio_p50_pct": 0.0,
+                "quality_parity_pass_rate": 0.0,
+            }
+
+        def _median(vals: List[float]) -> float:
+            s = sorted(vals)
+            n = len(s)
+            mid = n // 2
+            return round(s[mid] if n % 2 == 1 else (s[mid - 1] + s[mid]) / 2.0, 4)
+
+        provider_obs = sum(1 for r in rows if int(r[0]) == 1)
+        in_pcts = [float(r[7]) for r in rows if int(r[0]) == 1] or [float(r[7]) for r in rows]
+        cache_pcts = [float(r[8]) for r in rows if int(r[0]) == 1] or [float(r[8]) for r in rows]
+        q_pass = sum(1 for r in rows if int(r[9]) == 1)
+        return {
+            "paired_runs_count": total,
+            "provider_observed_runs": provider_obs,
+            "total_input_tokens_avoided": sum(int(r[1]) for r in rows if int(r[0]) == 1),
+            "total_provider_cached_tokens": sum(int(r[2]) for r in rows if int(r[0]) == 1),
+            "total_cache_creation_tokens": sum(int(r[3]) for r in rows if int(r[0]) == 1),
+            "total_output_tokens_avoided": sum(int(r[4]) for r in rows if int(r[0]) == 1),
+            "total_avoided_disk_io_bytes": sum(int(r[5]) for r in rows),
+            "total_offline_estimated_tokens_saved": sum(int(r[6]) for r in rows),
+            "input_reduction_p50_pct": _median(in_pcts),
+            "cache_hit_ratio_p50_pct": _median(cache_pcts),
+            "quality_parity_pass_rate": round(q_pass / total, 4),
+        }
+
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Live LLM Token & MTTR Telemetry Engine")
     parser.add_argument("--db-path", type=str, default=DEFAULT_DB_PATH, help="Path to telemetry SQLite DB")
     parser.add_argument("--report", action="store_true", help="Display telemetry summary report")
     parser.add_argument("--context-savings", action="store_true", help="Display byte-level context savings summary")
+    parser.add_argument("--paired-summary", action="store_true", help="Display 5-bucket paired provider receipt summary")
     parser.add_argument("--session-id", type=str, default=None, help="Filter context savings by session ID")
     parser.add_argument("--json", action="store_true", help="Output summary in JSON format")
     parser.add_argument("--record-fix", action="store_true", help="Record a verified bug fix telemetry entry")
@@ -307,6 +458,18 @@ def main() -> int:
     args = parser.parse_args()
 
     store = TokenTelemetryStore(db_path=args.db_path)
+
+    if args.paired_summary:
+        ps = store.get_paired_receipt_summary()
+        if args.json:
+            print(json.dumps(ps, indent=2))
+        else:
+            print(
+                f"Paired Receipts: runs={ps['paired_runs_count']} (provider_observed={ps['provider_observed_runs']}) "
+                f"p50_in_red={ps['input_reduction_p50_pct']}% p50_cache_hit={ps['cache_hit_ratio_p50_pct']}% "
+                f"quality_pass_rate={ps['quality_parity_pass_rate']}"
+            )
+        return 0
 
     if args.context_savings:
         cs_summary = store.compute_context_savings_summary(session_id=args.session_id)

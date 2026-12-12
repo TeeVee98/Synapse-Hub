@@ -34,6 +34,7 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
     pass
 
 
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 import glob
 import hashlib
@@ -73,25 +74,69 @@ def clear_skills_manifest_cache() -> None:
     _SKILLS_MANIFEST_CACHE.clear()
 
 
+HEURISTIC_ERROR_BOUND_PCT = 15.0
+
+
+@dataclass(frozen=True)
+class TokenEstimateProvenanceDTO:
+    """Typed token estimate paired with honest tokenizer exactness and error-bound metadata."""
+
+    token_count: int
+    engine: str
+    encoding: str
+    reference_encoding: str
+    is_exact: bool
+    exactness_label: str
+    error_bound_pct: float
+    model_hint: str
+    fallback_reason: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
 def get_estimator_info() -> Dict[str, Any]:
-    """Returns active tokenizer engine metadata, exactness status, and model hint."""
+    """Returns active tokenizer engine metadata, exactness status, error bound, and encoding provenance."""
     pkg_version = None
-    if _TIKTOKEN_ENCODER is not None:
+    is_exact = _TIKTOKEN_ENCODER is not None
+    if is_exact:
         try:
             pkg_version = getattr(tiktoken, "__version__", None)
         except Exception:
             pkg_version = None
 
     return {
-        "engine": "cl100k_base" if _TIKTOKEN_ENCODER is not None else "heuristic_polyglot",
-        "is_exact": _TIKTOKEN_ENCODER is not None,
+        "engine": "cl100k_base" if is_exact else "heuristic_polyglot",
+        "is_exact": is_exact,
         "encoding": "cl100k_base",
+        "active_encoding": "cl100k_base" if is_exact else "heuristic_polyglot",
+        "reference_encoding": "cl100k_base",
+        "exactness_label": "exact_bpe" if is_exact else "heuristic_fallback",
+        "error_bound_pct": 0.0 if is_exact else HEURISTIC_ERROR_BOUND_PCT,
+        "fallback_reason": None if is_exact else "tiktoken_unavailable",
         "package_version": pkg_version,
         "calibrated_ratios": {
             "ascii_chars_per_token": 3.85,
             "non_ascii_chars_per_token": 1.80,
         },
     }
+
+
+def estimate_with_provenance(text: str, model_hint: str = "cl100k") -> TokenEstimateProvenanceDTO:
+    """Counts or estimates tokens and returns full provenance without conflating fallback with exact BPE."""
+    info = get_estimator_info()
+    tokens = count_tokens(text, model_hint=model_hint)
+    return TokenEstimateProvenanceDTO(
+        token_count=tokens,
+        engine=str(info["engine"]),
+        encoding=str(info["active_encoding"]),
+        reference_encoding=str(info["reference_encoding"]),
+        is_exact=bool(info["is_exact"]),
+        exactness_label=str(info["exactness_label"]),
+        error_bound_pct=float(info["error_bound_pct"]),
+        model_hint=model_hint,
+        fallback_reason=info["fallback_reason"],
+    )
 
 
 def count_tokens(text: str, model_hint: str = "cl100k") -> int:
