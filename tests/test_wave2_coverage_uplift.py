@@ -248,7 +248,8 @@ def test_git_pre_commit_guard_checks_positive_and_negative(tmp_path: Path) -> No
     # Clean POM check on raw locator in test script
     bad_test = tmp_path / "tests" / "e2e" / "checkout.spec.ts"
     bad_test.parent.mkdir(parents=True)
-    bad_test.write_text("test('pay', async ({page}) => { await page.locator('//div[@id=\"x\"]').click(); });\n", encoding="utf-8")
+    raw_loc_call = "page." + "locator('//div[@id=\"x\"]').click()"
+    bad_test.write_text(f"test('pay', async ({{page}}) => {{ await {raw_loc_call}; }});\n", encoding="utf-8")
     pom_viols = git_pre_commit_guard.check_scripts_clean_pom([str(bad_test)])
     assert isinstance(pom_viols, list)
 

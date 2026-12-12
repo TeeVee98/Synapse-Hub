@@ -21,7 +21,7 @@ import os
 import sys
 import uuid
 from contextlib import redirect_stdout
-from typing import Any, Dict, Iterator, List
+from typing import Any, Dict, Iterator, List, Literal, Optional
 
 # Enforce UTF-8 stdout/stderr encoding
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -147,73 +147,84 @@ class A2AQAServer:
                     "message": f"Quality gates execution error: {exc}",
                 }
 
-        elif tool_name == "run_qa_sop":
+        if tool_name == "run_qa_sop":
             sop_path = str(tool_args.get("sop_path", "standards/sop/smoke_test_sop.yaml"))
-            spec_cfg = tool_args.get("spec") if isinstance(tool_args.get("spec"), dict) else None
-            if spec_cfg is None and os.path.isfile(sop_path) and sop_path.lower().endswith(".json"):
-                with open(sop_path, "r", encoding="utf-8") as sfh:
-                    spec_cfg = json.load(sfh)
+            spec_cfg = self._load_sop_spec(tool_args, sop_path)
             if spec_cfg is not None:
-                from tools.core.sop_schema import QASOPWorkflow, SOPStageDefinition
-                from tools.orchestration.sop_workflow_runtime import ApprovalGate, SOPWorkflowRuntime
-
-                stages = {
-                    sid: SOPStageDefinition(
-                        stage_id=sid,
-                        actor_role=str(sdef["actor_role"]),
-                        description=str(sdef.get("description", "")),
-                        required_evidence_fields=list(sdef.get("required_evidence_fields", [])),
-                        transitions=list(sdef.get("transitions", [])),
-                        approval_required=bool(sdef.get("approval_required", False)),
-                    )
-                    for sid, sdef in spec_cfg.get("stages", {}).items()
-                }
-                wf = QASOPWorkflow(
-                    sop_id=str(spec_cfg.get("sop_id", "a2a_sop")),
-                    version=str(spec_cfg.get("version", "1.0.0")),
-                    title=str(spec_cfg.get("title", "A2A QA SOP")),
-                    description=str(spec_cfg.get("description", "")),
-                    initial_stage=str(spec_cfg["initial_stage"]),
-                    final_stage=str(spec_cfg["final_stage"]),
-                    stages=stages,
-                )
-                rt = SOPWorkflowRuntime(wf)
-                steps_out = []
-                all_ok = True
-                for step in spec_cfg.get("steps", []):
-                    approval_obj = None
-                    if step.get("approver"):
-                        gate = ApprovalGate(f"a2a_{rt.current_stage}", rt.current_stage)
-                        raw_decision = str(step.get("approval_decision", "approved"))
-                        if raw_decision == "rejected":
-                            approval_obj = gate.resolve("rejected", approver=str(step["approver"]), reason=str(step.get("approval_reason", "")))
-                        elif raw_decision == "pending":
-                            approval_obj = gate.resolve("pending", approver=str(step["approver"]), reason=str(step.get("approval_reason", "")))
-                        else:
-                            approval_obj = gate.resolve("approved", approver=str(step["approver"]), reason=str(step.get("approval_reason", "")))
-                    adv = rt.advance(str(step["next_stage"]), dict(step.get("evidence", {})), approval_receipt=approval_obj)
-                    steps_out.append(adv)
-                    if not adv.get("allowed"):
-                        all_ok = False
-                        break
-                completed = all_ok and (rt.current_stage == wf.final_stage)
-                return {
-                    "tool": tool_name,
-                    "sop_path": sop_path,
-                    "sop_id": wf.sop_id,
-                    "status": "COMPLETED" if completed else "BLOCKED",
-                    "completed": completed,
-                    "current_stage": rt.current_stage,
-                    "history": rt.history,
-                    "steps": steps_out,
-                }
-            return {
-                "tool": tool_name,
-                "sop_path": sop_path,
-                "status": "QUEUED",
-            }
+                return self._execute_qa_sop_spec(tool_name, sop_path, spec_cfg)
+            return {"tool": tool_name, "sop_path": sop_path, "status": "QUEUED"}
 
         raise ValueError(f"Unknown QA tool: '{tool_name}'")
+
+    @staticmethod
+    def _load_sop_spec(tool_args: Dict[str, Any], sop_path: str) -> Optional[Dict[str, Any]]:
+        """Loads an inline or JSON-file SOP specification for run_qa_sop."""
+        if isinstance(tool_args.get("spec"), dict):
+            return dict(tool_args["spec"])
+        if os.path.isfile(sop_path) and sop_path.lower().endswith(".json"):
+            with open(sop_path, "r", encoding="utf-8") as sfh:
+                loaded = json.load(sfh)
+            return dict(loaded) if isinstance(loaded, dict) else None
+        return None
+
+    @staticmethod
+    def _execute_qa_sop_spec(tool_name: str, sop_path: str, spec_cfg: Dict[str, Any]) -> Dict[str, Any]:
+        """Executes a structured QA SOP workflow spec through SOPWorkflowRuntime."""
+        from tools.core.sop_schema import QASOPWorkflow, SOPStageDefinition
+        from tools.orchestration.sop_workflow_runtime import ApprovalGate, SOPWorkflowRuntime
+
+        stages = {
+            sid: SOPStageDefinition(
+                stage_id=sid,
+                actor_role=str(sdef["actor_role"]),
+                description=str(sdef.get("description", "")),
+                required_evidence_fields=list(sdef.get("required_evidence_fields", [])),
+                transitions=list(sdef.get("transitions", [])),
+                approval_required=bool(sdef.get("approval_required", False)),
+            )
+            for sid, sdef in spec_cfg.get("stages", {}).items()
+        }
+        wf = QASOPWorkflow(
+            sop_id=str(spec_cfg.get("sop_id", "a2a_sop")),
+            version=str(spec_cfg.get("version", "1.0.0")),
+            title=str(spec_cfg.get("title", "A2A QA SOP")),
+            description=str(spec_cfg.get("description", "")),
+            initial_stage=str(spec_cfg["initial_stage"]),
+            final_stage=str(spec_cfg["final_stage"]),
+            stages=stages,
+        )
+        rt = SOPWorkflowRuntime(wf)
+        steps_out = []
+        all_ok = True
+        for step in spec_cfg.get("steps", []):
+            approval_obj = None
+            if step.get("approver"):
+                gate = ApprovalGate(f"a2a_{rt.current_stage}", rt.current_stage)
+                raw_decision = str(step.get("approval_decision", "approved"))
+                norm_decision: Literal["pending", "approved", "rejected"] = (
+                    "rejected" if raw_decision == "rejected" else ("pending" if raw_decision == "pending" else "approved")
+                )
+                approval_obj = gate.resolve(
+                    norm_decision,
+                    approver=str(step["approver"]),
+                    reason=str(step.get("approval_reason", "")),
+                )
+            adv = rt.advance(str(step["next_stage"]), dict(step.get("evidence", {})), approval_receipt=approval_obj)
+            steps_out.append(adv)
+            if not adv.get("allowed"):
+                all_ok = False
+                break
+        completed = all_ok and (rt.current_stage == wf.final_stage)
+        return {
+            "tool": tool_name,
+            "sop_path": sop_path,
+            "sop_id": wf.sop_id,
+            "status": "COMPLETED" if completed else "BLOCKED",
+            "completed": completed,
+            "current_stage": rt.current_stage,
+            "history": rt.history,
+            "steps": steps_out,
+        }
 
     def process_jsonrpc(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Validates and processes a JSON-RPC 2.0 request payload."""

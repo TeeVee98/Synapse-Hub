@@ -1366,6 +1366,74 @@ def parse_har_for_jmeter(har_data: Dict[str, Any]) -> Tuple[Any, ...]:
     return plan_name, base_host, protocol, port, samplers
 
 
+def _resolve_jmx_plan_inputs(args: Any) -> Tuple[str, str, str, str, List[Any], Dict[str, Any]]:
+    """Resolves JMX plan metadata, samplers, and protocol configs from parsed CLI arguments."""
+    extras: Dict[str, Any] = {
+        "jdbc_config": None,
+        "ws_config": None,
+        "grpc_config": None,
+        "kafka_config": None,
+        "jms_config": None,
+    }
+    if args.ws_sample:
+        extras["ws_config"] = {"server": "localhost", "port": 8080, "path": "/ws/feed"}
+        return "Enterprise WebSocket Real-Time Stream Benchmark", "localhost", "ws", "8080", [], extras
+    if args.grpc_sample:
+        extras["grpc_config"] = {"host": "localhost", "port": 50051, "service": "enterprise.OrderService/ProcessOrder"}
+        return "Enterprise gRPC Microservices Benchmark", "localhost", "grpc", "50051", [], extras
+    if args.kafka_sample:
+        extras["kafka_config"] = {"brokers": "localhost:9092", "topic": "enterprise.orders.stream"}
+        return "Enterprise Kafka Event Stream Benchmark", "localhost", "kafka", "9092", [], extras
+    if args.jms_sample:
+        extras["jms_config"] = {"provider_url": "tcp://localhost:61616", "destination": "enterprise.orders.queue"}
+        return "Enterprise JMS Queue Benchmark", "localhost", "jms", "61616", [], extras
+    if args.jdbc_sample:
+        extras["jdbc_config"] = {
+            "pool_name": "PostgresEnterprisePool",
+            "url": "jdbc:postgresql://localhost:5432/enterprise_db",
+            "driver": "org.postgresql.Driver",
+            "user": "postgres",
+            "password": "SecretDBPassword#2026",
+            "queries": [
+                {"name": "Query High-Frequency Catalogs", "sql": "SELECT id, code, name, price FROM catalogs WHERE active = true LIMIT 50;", "type": "Select Statement"},
+                {"name": "Insert Synthetic Audit Log", "sql": "INSERT INTO audit_logs(event_name, created_at) VALUES ('PERF_LOAD_RUN', NOW());", "type": "Update Statement"},
+            ],
+        }
+        return "Enterprise Database Performance Benchmark (JDBC)", "localhost", "http", "80", [], extras
+    if args.har and os.path.exists(args.har):
+        with open(args.har, "r", encoding="utf-8") as f:
+            har_data = json.load(f)
+        return (*parse_har_for_jmeter(har_data), extras)
+    if args.postman:
+        if not os.path.exists(args.postman):
+            print(f"❌ Error: Postman collection not found: {args.postman}", file=sys.stderr)
+            sys.exit(1)
+        with open(args.postman, "r", encoding="utf-8") as f:
+            postman_data = json.load(f)
+        return (*parse_postman_for_jmeter(postman_data), extras)
+    if args.spec and os.path.exists(args.spec):
+        spec_data = _load_openapi_spec_file(args.spec)
+        return (*parse_openapi_for_jmeter(spec_data), extras)
+
+    from tools.contrib.export_postman_collection import get_domain_spec
+    spec_data = get_domain_spec("ecommerce")
+    return (*parse_openapi_for_jmeter(spec_data), extras)
+
+
+def _load_openapi_spec_file(spec_path: str) -> Dict[str, Any]:
+    """Loads an OpenAPI spec from JSON or YAML."""
+    with open(spec_path, "r", encoding="utf-8") as f:
+        raw_spec = f.read()
+    if not spec_path.lower().endswith((".yaml", ".yml")):
+        return dict(json.loads(raw_spec))
+    try:
+        import yaml
+    except ImportError:
+        print("❌ Error: PyYAML is required to parse YAML OpenAPI specs (or convert to JSON).", file=sys.stderr)
+        sys.exit(2)
+    return dict(yaml.safe_load(raw_spec))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate Apache JMeter 5.x Test Plan XML (.jmx) with Pinnacle JMeter 360° Capabilities."
@@ -1412,100 +1480,12 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    jdbc_config = None
-    ws_config = None
-    grpc_config = None
-    kafka_config = None
-    jms_config = None
-
-    if args.ws_sample:
-        plan_name = "Enterprise WebSocket Real-Time Stream Benchmark"
-        base_host = "localhost"
-        protocol = "ws"
-        port = "8080"
-        samplers: List[Any] = []
-        ws_config = {
-            "server": "localhost",
-            "port": 8080,
-            "path": "/ws/feed"
-        }
-    elif args.grpc_sample:
-        plan_name = "Enterprise gRPC Microservices Benchmark"
-        base_host = "localhost"
-        protocol = "grpc"
-        port = "50051"
-        samplers = []
-        grpc_config = {
-            "host": "localhost",
-            "port": 50051,
-            "service": "enterprise.OrderService/ProcessOrder"
-        }
-    elif args.kafka_sample:
-        plan_name = "Enterprise Kafka Event Stream Benchmark"
-        base_host = "localhost"
-        protocol = "kafka"
-        port = "9092"
-        samplers = []
-        kafka_config = {
-            "brokers": "localhost:9092",
-            "topic": "enterprise.orders.stream"
-        }
-    elif args.jms_sample:
-        plan_name = "Enterprise JMS Queue Benchmark"
-        base_host = "localhost"
-        protocol = "jms"
-        port = "61616"
-        samplers = []
-        jms_config = {
-            "provider_url": "tcp://localhost:61616",
-            "destination": "enterprise.orders.queue"
-        }
-    elif args.jdbc_sample:
-        plan_name = "Enterprise Database Performance Benchmark (JDBC)"
-        base_host = "localhost"
-        protocol = "http"
-        port = "80"
-        samplers = []
-        jdbc_config = {
-            "pool_name": "PostgresEnterprisePool",
-            "url": "jdbc:postgresql://localhost:5432/enterprise_db",
-            "driver": "org.postgresql.Driver",
-            "user": "postgres",
-            "password": "SecretDBPassword#2026",
-            "queries": [
-                {"name": "Query High-Frequency Catalogs", "sql": "SELECT id, code, name, price FROM catalogs WHERE active = true LIMIT 50;", "type": "Select Statement"},
-                {"name": "Insert Synthetic Audit Log", "sql": "INSERT INTO audit_logs(event_name, created_at) VALUES ('PERF_LOAD_RUN', NOW());", "type": "Update Statement"}
-            ]
-        }
-    elif args.har and os.path.exists(args.har):
-        with open(args.har, "r", encoding="utf-8") as f:
-            har_data = json.load(f)
-        plan_name, base_host, protocol, port, samplers = parse_har_for_jmeter(har_data)
-    elif args.postman:
-        if not os.path.exists(args.postman):
-            print(f"❌ Error: Postman collection not found: {args.postman}", file=sys.stderr)
-            sys.exit(1)
-        with open(args.postman, "r", encoding="utf-8") as f:
-            postman_data = json.load(f)
-        plan_name, base_host, protocol, port, samplers = parse_postman_for_jmeter(postman_data)
-    elif args.spec and os.path.exists(args.spec):
-        with open(args.spec, "r", encoding="utf-8") as f:
-            raw_spec = f.read()
-        if args.spec.lower().endswith((".yaml", ".yml")):
-            try:
-                import yaml
-            except ImportError:
-                print("❌ Error: PyYAML is required to parse YAML OpenAPI specs (or convert to JSON).", file=sys.stderr)
-                sys.exit(2)
-            spec_data = yaml.safe_load(raw_spec)
-        else:
-            spec_data = json.loads(raw_spec)
-        plan_name, base_host, protocol, port, samplers = parse_openapi_for_jmeter(spec_data)
-    else:
-        # Fallback to built-in sample spec
-        from tools.contrib.export_postman_collection import get_domain_spec
-        spec_data = get_domain_spec("ecommerce")
-        plan_name, base_host, protocol, port, samplers = parse_openapi_for_jmeter(spec_data)
+    plan_name, base_host, protocol, port, samplers, extras = _resolve_jmx_plan_inputs(args)
+    jdbc_config = extras["jdbc_config"]
+    ws_config = extras["ws_config"]
+    grpc_config = extras["grpc_config"]
+    kafka_config = extras["kafka_config"]
+    jms_config = extras["jms_config"]
 
     # Base URL override if provided
     if args.base_url:

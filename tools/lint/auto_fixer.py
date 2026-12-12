@@ -174,6 +174,22 @@ def fix_swallowed_exceptions(content: str, ext: str) -> Tuple[str, List[str]]:
     return updated, fixes
 
 
+def _find_matching_expect_end(content: str, start_idx: int) -> Tuple[int, int]:
+    """Advances from the opening '(' of expect(...) to the matching ')' or line/statement boundary."""
+    depth = 1
+    curr = start_idx
+    while curr < len(content) and depth > 0:
+        ch = content[curr]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif ch in (";", "\n"):
+            break
+        curr += 1
+    return curr, depth
+
+
 def fix_dangling_expects(content: str, ext: str) -> Tuple[str, List[str]]:
     """
     Fixes dangling expect(locator); by appending .toBeVisible();
@@ -192,40 +208,23 @@ def fix_dangling_expects(content: str, ext: str) -> Tuple[str, List[str]]:
             updated_parts.append(content[pos:])
             break
 
-        # Append content before match
         updated_parts.append(content[pos:m.start()])
-        start_idx = m.end()
-        depth = 1
-        curr = start_idx
-        while curr < len(content) and depth > 0:
-            ch = content[curr]
-            if ch == '(':
-                depth += 1
-            elif ch == ')':
-                depth -= 1
-            elif ch in (';', '\n') and depth > 0:
-                break
-            curr += 1
+        curr, depth = _find_matching_expect_end(content, m.end())
 
         if depth == 0:
-            # Found closing parenthesis of expect(...)
             matched_expect = content[m.start():curr]
             rest = content[curr:]
             rest_lstrip = rest.lstrip()
-            # If rest doesn't start with '.', it's a dangling assertion
-            if not rest_lstrip.startswith('.'):
-                if rest_lstrip.startswith(';'):
-                    semi_idx = rest.find(';')
-                    ws = rest[:semi_idx]
-                    updated_parts.append(f"{matched_expect}{ws}.toBeVisible();")
+            if not rest_lstrip.startswith("."):
+                fixes.append("Appended missing '.toBeVisible()' matcher to dangling expect() call")
+                if rest_lstrip.startswith(";"):
+                    semi_idx = rest.find(";")
+                    updated_parts.append(f"{matched_expect}{rest[:semi_idx]}.toBeVisible();")
                     pos = curr + semi_idx + 1
-                    fixes.append("Appended missing '.toBeVisible()' matcher to dangling expect() call")
-                    continue
                 else:
                     updated_parts.append(f"{matched_expect}.toBeVisible()")
                     pos = curr
-                    fixes.append("Appended missing '.toBeVisible()' matcher to dangling expect() call")
-                    continue
+                continue
 
         updated_parts.append(content[m.start():curr])
         pos = curr

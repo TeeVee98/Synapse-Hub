@@ -397,207 +397,204 @@ def load_latest_execution_results(target_dir: str) -> Dict[str, Any]:
     }
 
 
-def scan_target_project_assets(target_dir: str, stack_info: Dict[str, str]) -> Dict[str, Any]:
-    """Scans target project for Page Classes, Test Scripts, and Test Suites."""
-    target_path = Path(target_dir)
-
-    # 1. Discover Page Classes
-    classes_list = []
-
-    # Priority A: Check repo_map.json
-    json_candidates = [
-        target_path / "repo_map.json",
-        target_path / "tools" / "repo_map.json",
-        Path(HUB_ROOT) / "tools" / "repo_map.json"
+def _parse_repo_map_txt_candidates(target_path: Path) -> List[Dict[str, Any]]:
+    """Parses page class definitions from repo_map.txt candidates if present."""
+    txt_candidates = [
+        target_path / "repo_map.txt",
+        target_path / "tools" / "repo_map.txt",
+        Path(HUB_ROOT) / "tools" / "repo_map.txt",
     ]
-    for jpath in json_candidates:
-        if jpath.exists():
-            try:
-                with open(jpath, "r", encoding="utf-8") as f:
-                    data = json.load(f)
-                t_repo = data.get("target_repository")
-                if t_repo and os.path.abspath(t_repo).lower() != os.path.abspath(target_dir).lower() and not (target_path / "Keywords").is_dir():
-                    continue
-                for c in data.get("classes", []):
-                    methods = []
-                    for m in c.get("methods", []):
-                        if isinstance(m, dict):
-                            m_name = m.get("name", "")
-                            m_params = m.get("params", "")
-                            methods.append(f"{m_name}({m_params})" if m_params else f"{m_name}()")
-                        elif isinstance(m, str):
-                            methods.append(m)
-                    c_name = c.get("class_name") or c.get("name", "UnknownClass")
-                    c_file = c.get("rel_path") or c.get("file", "")
-                    c_extends = c.get("extends") or "BasePage"
-                    classes_list.append({
-                        "name": c_name,
-                        "extends": c_extends,
-                        "file": c_file,
-                        "methods": methods or ["(Indexed Methods)"],
-                        "line_count": c.get("line_count", 0)
-                    })
-                if classes_list:
-                    break
-            except (json.JSONDecodeError, OSError, KeyError):
-                continue
+    for tpath in txt_candidates:
+        if not tpath.exists():
+            continue
+        parsed = _parse_single_repo_map_txt(tpath)
+        if parsed:
+            return parsed
+    return []
 
-    # Priority B: Parse repo_map.txt
-    if not classes_list:
-        txt_candidates = [
-            target_path / "repo_map.txt",
-            target_path / "tools" / "repo_map.txt",
-            Path(HUB_ROOT) / "tools" / "repo_map.txt"
-        ]
-        for tpath in txt_candidates:
-            if tpath.exists():
-                try:
-                    with open(tpath, "r", encoding="utf-8") as f:
-                        cur_cls: Optional[Dict[str, Any]] = None
-                        cur_file = ""
-                        for line in f:
-                            stripped = line.strip()
-                            if not stripped or stripped.startswith("#") or stripped.startswith("="):
-                                continue
-                            file_m = re.match(r'^([\w\/\.\-]+)\s+\(\d+\s+lines\)', stripped)
-                            if file_m:
-                                cur_file = file_m.group(1)
-                                continue
-                            cls_m1 = re.match(r'^(?:public\s+|export\s+)?class\s+(\w+)(?:\s+extends\s+(\w+))?:?', stripped)
-                            cls_m2 = re.match(r'^(?:CLASS|PageClass):\s*(\w+)(?:\s*\((.*?)\))?(?:\s*\[(.*?)\])?', stripped)
-                            if cls_m1:
-                                cur_cls = {
-                                    "name": cls_m1.group(1),
-                                    "extends": cls_m1.group(2) or "BasePage",
-                                    "file": cur_file,
-                                    "methods": []
-                                }
-                                classes_list.append(cur_cls)
-                            elif cls_m2:
-                                cur_cls = {
-                                    "name": cls_m2.group(1),
-                                    "extends": cls_m2.group(2) or "BasePage",
-                                    "file": cls_m2.group(3) or cur_file,
-                                    "methods": []
-                                }
-                                classes_list.append(cur_cls)
-                            elif cur_cls:
-                                method_m = re.match(r'^(?:-\s+|def\s+|async\s+|public\s+|void\s+)?([a-zA-Z_]\w*\s*\(.*?\))', stripped)
-                                if method_m:
-                                    cur_cls["methods"].append(method_m.group(1))
-                                elif stripped.startswith("-"):
-                                    cur_cls["methods"].append(stripped.lstrip("- ").strip())
-                    if classes_list:
-                        break
-                except (OSError, UnicodeDecodeError):
-                    continue
 
-    # Priority C: Scan filesystem directly if repo_map files were missing
-    if not classes_list:
-        search_dirs = [
-            target_path / "Keywords",
-            target_path / "src" / "pages",
-            target_path / "pages",
-            target_path / "cypress" / "pages"
-        ]
-        found_files = []
-        for sdir in search_dirs:
-            if sdir.is_dir():
-                for ext in ("*.groovy", "*.java", "*.ts", "*.js", "*.py"):
-                    found_files.extend(list(sdir.glob(f"**/{ext}")))
+def _parse_single_repo_map_txt(tpath: Path) -> List[Dict[str, Any]]:
+    """Extracts class and method entries from one repo_map.txt file."""
+    classes_list: List[Dict[str, Any]] = []
+    try:
+        lines = tpath.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return classes_list
+    cur_cls: Optional[Dict[str, Any]] = None
+    cur_file = ""
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith(("#", "=")):
+            continue
+        file_m = re.match(r"^([\w\/\.\-]+)\s+\(\d+\s+lines\)", stripped)
+        if file_m:
+            cur_file = file_m.group(1)
+            continue
+        cls_m1 = re.match(r"^(?:public\s+|export\s+)?class\s+(\w+)(?:\s+extends\s+(\w+))?:?", stripped)
+        cls_m2 = re.match(r"^(?:CLASS|PageClass):\s*(\w+)(?:\s*\((.*?)\))?(?:\s*\[(.*?)\])?", stripped)
+        if cls_m1:
+            cur_cls = {"name": cls_m1.group(1), "extends": cls_m1.group(2) or "BasePage", "file": cur_file, "methods": []}
+            classes_list.append(cur_cls)
+            continue
+        if cls_m2:
+            cur_cls = {"name": cls_m2.group(1), "extends": cls_m2.group(2) or "BasePage", "file": cls_m2.group(3) or cur_file, "methods": []}
+            classes_list.append(cur_cls)
+            continue
+        if cur_cls is None:
+            continue
+        method_m = re.match(r"^(?:-\s+|def\s+|async\s+|public\s+|void\s+)?([a-zA-Z_]\w*\s*\(.*?\))", stripped)
+        if method_m:
+            cur_cls["methods"].append(method_m.group(1))
+        elif stripped.startswith("-"):
+            cur_cls["methods"].append(stripped.lstrip("- ").strip())
+    return classes_list
 
-        if not found_files:
-            for ext in ("*Page.groovy", "*Page.ts", "*Page.js", "*Page.py", "*Page.java", "*Helper.groovy", "*Helper.ts"):
-                for p in target_path.glob(f"**/{ext}"):
-                    if not any(ign in str(p) for ign in [".git", "bin", "Libs", "node_modules", ".cache"]):
-                        found_files.append(p)
 
-        for pfile in found_files:
-            try:
-                content = pfile.read_text(encoding="utf-8", errors="ignore")
-                c_m = re.search(r'class\s+(\w+)(?:\s+extends\s+(\w+))?', content)
-                cname = c_m.group(1) if c_m else pfile.stem
-                cextends = c_m.group(2) if (c_m and c_m.group(2)) else "BasePage"
-                methods = re.findall(r'(?:def|void|public|async)\s+([a-zA-Z_]\w*)\s*\(([^)]*)\)', content)
-                m_list = [f"{m[0]}({m[1]})" for m in methods[:15]]
-                classes_list.append({
-                    "name": cname,
-                    "extends": cextends,
-                    "file": str(pfile.relative_to(target_path)),
-                    "methods": m_list or ["(Defined in source)"]
-                })
-            except (OSError, UnicodeDecodeError):
-                continue
+def _scan_page_classes_from_disk(target_path: Path) -> List[Dict[str, Any]]:
+    """Fallback filesystem scanner for page classes when repo_map is absent."""
+    search_dirs = [
+        target_path / "Keywords",
+        target_path / "src" / "pages",
+        target_path / "pages",
+        target_path / "cypress" / "pages",
+    ]
+    found_files: List[Path] = []
+    for sdir in search_dirs:
+        if not sdir.is_dir():
+            continue
+        for ext in ("*.groovy", "*.java", "*.ts", "*.js", "*.py"):
+            found_files.extend(list(sdir.glob(f"**/{ext}")))
 
-    # 2. Discover Test Cases
-    test_files = []
-    has_katalon_scripts = (target_path / "Scripts").is_dir() and any((target_path / "Scripts").glob("**/*.groovy"))
+    if not found_files:
+        ignored = (".git", "bin", "Libs", "node_modules", ".cache")
+        for ext in ("*Page.groovy", "*Page.ts", "*Page.js", "*Page.py", "*Page.java", "*Helper.groovy", "*Helper.ts"):
+            found_files.extend(p for p in target_path.glob(f"**/{ext}") if not any(ign in str(p) for ign in ignored))
 
-    # 2A. Check Scripts/ (for Katalon suites with .groovy or .feature)
+    classes_list: List[Dict[str, Any]] = []
+    for pfile in found_files:
+        try:
+            content = pfile.read_text(encoding="utf-8", errors="ignore")
+        except (OSError, UnicodeDecodeError):
+            continue
+        c_m = re.search(r"class\s+(\w+)(?:\s+extends\s+(\w+))?", content)
+        cname = c_m.group(1) if c_m else pfile.stem
+        cextends = c_m.group(2) if (c_m and c_m.group(2)) else "BasePage"
+        methods = re.findall(r"(?:def|void|public|async)\s+([a-zA-Z_]\w*)\s*\(([^)]*)\)", content)
+        m_list = [f"{m[0]}({m[1]})" for m in methods[:15]]
+        classes_list.append({
+            "name": cname,
+            "extends": cextends,
+            "file": str(pfile.relative_to(target_path)),
+            "methods": m_list or ["(Defined in source)"],
+        })
+    return classes_list
+
+
+def _discover_test_files(target_path: Path) -> List[Dict[str, Any]]:
+    """Discovers test scripts across Katalon, Playwright, Cypress, and Pytest layouts."""
+    test_files: List[Dict[str, Any]] = []
     scripts_dir = target_path / "Scripts"
-    if scripts_dir.is_dir() and has_katalon_scripts:
+    if scripts_dir.is_dir() and any(scripts_dir.glob("**/*.groovy")):
         for ext in ("*.groovy", "*.feature"):
             for tfile in scripts_dir.glob(f"**/{ext}"):
                 rel = str(tfile.relative_to(target_path))
-                # If Katalon Script<timestamp>.groovy, extract meaningful parent name
-                if tfile.stem.startswith("Script") and len(tfile.parent.name) > 3:
-                    tname = tfile.parent.name
-                else:
-                    tname = tfile.stem
+                tname = tfile.parent.name if (tfile.stem.startswith("Script") and len(tfile.parent.name) > 3) else tfile.stem
                 parts = rel.split(os.sep)
-                cat = parts[1] if len(parts) > 2 else "Core"
-                test_files.append({
-                    "name": tname,
-                    "rel_path": rel,
-                    "category": cat,
-                    "type": tfile.suffix.lstrip(".").upper()
-                })
+                test_files.append({"name": tname, "rel_path": rel, "category": parts[1] if len(parts) > 2 else "Core", "type": tfile.suffix.lstrip(".").upper()})
 
-    # 2B. Check Test Cases/ (Katalon .tc files or generic test cases)
     tc_dir = target_path / "Test Cases"
     if tc_dir.is_dir() and not test_files:
         for tfile in tc_dir.glob("**/*.tc"):
             rel = str(tfile.relative_to(target_path))
             parts = rel.split(os.sep)
-            cat = parts[1] if len(parts) > 2 else "Core"
-            test_files.append({
-                "name": tfile.stem,
-                "rel_path": rel,
-                "category": cat,
-                "type": "TC"
-            })
+            test_files.append({"name": tfile.stem, "rel_path": rel, "category": parts[1] if len(parts) > 2 else "Core", "type": "TC"})
 
-    # 2C. Check tests/, e2e/, cypress/e2e/, src/test/
-    for candidate_test_dir in [target_path / "tests", target_path / "e2e", target_path / "cypress" / "e2e", target_path / "src" / "test"]:
-        if candidate_test_dir.is_dir():
-            for ext in ("*.ts", "*.js", "*.py", "*.groovy", "*.java"):
-                for tfile in candidate_test_dir.glob(f"**/{ext}"):
-                    rel = str(tfile.relative_to(target_path))
-                    parts = rel.split(os.sep)
-                    cat = parts[1] if len(parts) > 2 else "Core"
-                    test_files.append({
-                        "name": tfile.stem,
-                        "rel_path": rel,
-                        "category": cat,
-                        "type": tfile.suffix.lstrip(".").upper()
-                    })
-
-    # 3. Discover Test Suites
-    suites: List[Any] = []
-    suites_dir = target_path / "Test Suites"
-    if suites_dir.is_dir():
-        for sfile in suites_dir.glob("**/*"):
-            if sfile.is_file() and sfile.suffix in (".ts", ".groovy"):
-                rel = str(sfile.relative_to(target_path))
+    for cdir in (target_path / "tests", target_path / "e2e", target_path / "cypress" / "e2e", target_path / "src" / "test"):
+        if not cdir.is_dir():
+            continue
+        for ext in ("*.ts", "*.js", "*.py", "*.groovy", "*.java"):
+            for tfile in cdir.glob(f"**/{ext}"):
+                rel = str(tfile.relative_to(target_path))
                 parts = rel.split(os.sep)
-                cat = parts[1] if len(parts) > 2 else "Root"
-                sname = sfile.stem
-                if not any(s["name"] == sname and s["category"] == cat for s in suites):
-                    suites.append({
-                        "name": sname,
-                        "category": cat,
-                        "rel_path": rel
-                    })
+                test_files.append({"name": tfile.stem, "rel_path": rel, "category": parts[1] if len(parts) > 2 else "Core", "type": tfile.suffix.lstrip(".").upper()})
+    return test_files
+
+
+def _discover_test_suites(target_path: Path) -> List[Dict[str, Any]]:
+    """Discovers Katalon/TypeScript test suite files under Test Suites/."""
+    suites: List[Dict[str, Any]] = []
+    suites_dir = target_path / "Test Suites"
+    if not suites_dir.is_dir():
+        return suites
+    for sfile in suites_dir.glob("**/*"):
+        if not (sfile.is_file() and sfile.suffix in (".ts", ".groovy")):
+            continue
+        rel = str(sfile.relative_to(target_path))
+        parts = rel.split(os.sep)
+        cat = parts[1] if len(parts) > 2 else "Root"
+        sname = sfile.stem
+        if not any(s["name"] == sname and s["category"] == cat for s in suites):
+            suites.append({"name": sname, "category": cat, "rel_path": rel})
+    return suites
+
+
+def _load_repo_map_json_candidates(target_dir: str, target_path: Path) -> List[Dict[str, Any]]:
+    """Loads page classes from repo_map.json candidates if matching target_dir."""
+    json_candidates = [
+        target_path / "repo_map.json",
+        target_path / "tools" / "repo_map.json",
+        Path(HUB_ROOT) / "tools" / "repo_map.json",
+    ]
+    for jpath in json_candidates:
+        if not jpath.exists():
+            continue
+        try:
+            with open(jpath, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (json.JSONDecodeError, OSError):
+            continue
+        t_repo = data.get("target_repository")
+        if t_repo and os.path.abspath(t_repo).lower() != os.path.abspath(target_dir).lower() and not (target_path / "Keywords").is_dir():
+            continue
+        classes_list: List[Dict[str, Any]] = []
+        for c in data.get("classes", []):
+            methods = [
+                (f"{m.get('name', '')}({m.get('params', '')})" if m.get("params") else f"{m.get('name', '')}()")
+                if isinstance(m, dict)
+                else str(m)
+                for m in c.get("methods", [])
+                if isinstance(m, (dict, str))
+            ]
+            classes_list.append({
+                "name": c.get("class_name") or c.get("name", "UnknownClass"),
+                "extends": c.get("extends") or "BasePage",
+                "file": c.get("rel_path") or c.get("file", ""),
+                "methods": methods or ["(Indexed Methods)"],
+                "line_count": c.get("line_count", 0),
+            })
+        if classes_list:
+            return classes_list
+    return []
+
+
+def scan_target_project_assets(target_dir: str, stack_info: Dict[str, str]) -> Dict[str, Any]:
+    """Scans target project for Page Classes, Test Scripts, and Test Suites."""
+    target_path = Path(target_dir)
+
+    # 1. Discover Page Classes
+    classes_list = _load_repo_map_json_candidates(target_dir, target_path)
+
+    # Priority B: Parse repo_map.txt
+    if not classes_list:
+        classes_list.extend(_parse_repo_map_txt_candidates(target_path))
+
+    # Priority C: Scan filesystem directly if repo_map files were missing
+    if not classes_list:
+        classes_list.extend(_scan_page_classes_from_disk(target_path))
+
+    # 2. Discover Test Cases & 3. Discover Test Suites
+    test_files = _discover_test_files(target_path)
+    suites = _discover_test_suites(target_path)
 
     total_methods = sum(len(c["methods"]) for c in classes_list)
     return {

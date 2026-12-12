@@ -839,17 +839,8 @@ def main() -> int:
             print(f"   Artifact: {ticket['screenshot_attachment'] or 'None'}\n")
         return 0
 
-    elif args.command == "sync-run":
-        res_list = []
-        if args.results_file and os.path.exists(args.results_file):
-            with open(args.results_file, "r", encoding="utf-8") as f:
-                res_list = json.load(f)
-        else:
-            res_list = [
-                {"tc_id": "TC-01", "status": "PASS", "duration_sec": 1.2},
-                {"tc_id": "TC-02", "status": "PASS", "duration_sec": 0.8},
-                {"tc_id": "TC-03", "status": "FAIL", "duration_sec": 2.5}
-            ]
+    if args.command == "sync-run":
+        res_list = _load_sync_run_results(args.results_file)
         sync = bridge.sync_execution_results(args.plan_key, res_list)
         if args.json:
             print(json.dumps(sync, indent=2))
@@ -859,46 +850,63 @@ def main() -> int:
             print(f"   Destination : {sync['destination']}\n")
         return 0
 
-    elif args.command == "export":
-        from tools.contrib.testrail_exporter import export_testrail_csv_file, export_testrail_xml_file
-        from tools.contrib.xray_exporter import export_xray_csv_file, export_xray_json_file
+    if args.command == "export":
+        return _handle_export_cli(args)
 
-        if not os.path.isfile(args.input):
-            err_payload = {"status": "ERROR", "error": f"Input file not found: {args.input}"}
-            if args.json:
-                print(json.dumps(err_payload, indent=2))
-            else:
-                print(f"[ERROR] {err_payload['error']}", file=sys.stderr)
-            return 2
+    parser.print_help()
+    return 0
 
-        result: Any
-        if args.format == "testrail-csv":
-            result = export_testrail_csv_file(args.input, output_file=args.output)
-        elif args.format == "testrail-xml":
-            result = export_testrail_xml_file(args.input, output_file=args.output, suite_name=args.suite_name)
-        elif args.format == "xray-csv":
-            result = export_xray_csv_file(args.input, output_file=args.output)
-        else:
-            result = export_xray_json_file(args.input, output_file=args.output, project_key=args.project_key)
 
-        summary = {
-            "status": "EXPORTED",
-            "format": args.format,
-            "input": args.input,
-            "output": args.output,
-            "items": len(result) if isinstance(result, list) else len(str(result).splitlines()),
-        }
+def _load_sync_run_results(results_file: Optional[str]) -> List[Dict[str, Any]]:
+    """Loads execution results JSON or returns built-in sample results."""
+    if results_file and os.path.exists(results_file):
+        with open(results_file, "r", encoding="utf-8") as f:
+            return list(json.load(f))
+    return [
+        {"tc_id": "TC-01", "status": "PASS", "duration_sec": 1.2},
+        {"tc_id": "TC-02", "status": "PASS", "duration_sec": 0.8},
+        {"tc_id": "TC-03", "status": "FAIL", "duration_sec": 2.5},
+    ]
+
+
+def _handle_export_cli(args: Any) -> int:
+    """Handles the 'export' subcommand for TestRail and Xray exporters."""
+    from tools.contrib.testrail_exporter import export_testrail_csv_file, export_testrail_xml_file
+    from tools.contrib.xray_exporter import export_xray_csv_file, export_xray_json_file
+
+    if not os.path.isfile(args.input):
+        err_payload = {"status": "ERROR", "error": f"Input file not found: {args.input}"}
         if args.json:
-            print(json.dumps(summary, indent=2))
-        elif args.output:
-            print(f"[OK] Exported {args.format} from {args.input} -> {args.output}")
+            print(json.dumps(err_payload, indent=2))
         else:
-            print(json.dumps(result, indent=2) if isinstance(result, list) else result)
-        return 0
+            print(f"[ERROR] {err_payload['error']}", file=sys.stderr)
+        return 2
 
+    exporters = {
+        "testrail-csv": lambda: export_testrail_csv_file(args.input, output_file=args.output),
+        "testrail-xml": lambda: export_testrail_xml_file(args.input, output_file=args.output, suite_name=args.suite_name),
+        "xray-csv": lambda: export_xray_csv_file(args.input, output_file=args.output),
+    }
+    export_fn = exporters.get(
+        args.format,
+        lambda: export_xray_json_file(args.input, output_file=args.output, project_key=args.project_key),
+    )
+    result: Any = export_fn()
+
+    summary = {
+        "status": "EXPORTED",
+        "format": args.format,
+        "input": args.input,
+        "output": args.output,
+        "items": len(result) if isinstance(result, list) else len(str(result).splitlines()),
+    }
+    if args.json:
+        print(json.dumps(summary, indent=2))
+    elif args.output:
+        print(f"[OK] Exported {args.format} from {args.input} -> {args.output}")
     else:
-        parser.print_help()
-        return 0
+        print(json.dumps(result, indent=2) if isinstance(result, list) else result)
+    return 0
 
 
 if __name__ == "__main__":

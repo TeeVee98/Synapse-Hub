@@ -112,20 +112,17 @@ def get_docx_relationships(z: zipfile.ZipFile) -> Dict[str, str]:
 
     try:
         with z.open(rels_entry) as f:
-            tree = safe_parse(f)
-            root = tree.getroot()
-            for elem in root:
-                rid = elem.attrib.get("Id")
-                target = elem.attrib.get("Target")
-                if rid and target:
-                    # Normalize target to relative zip path inside word/
-                    if not target.startswith("word/") and not target.startswith("/"):
-                        norm_target = f"word/{target}" if not target.startswith("media/") else f"word/{target}"
-                    else:
-                        norm_target = target.lstrip("/")
-                    rels_map[rid] = norm_target
+            root = safe_parse(f).getroot()
     except (ET.ParseError, KeyError, UnicodeDecodeError, ValueError) as err:
         sys.stderr.write(f"Warning: Failed to parse relationships: {err}\n")
+        return rels_map
+
+    for elem in root:
+        rid = elem.attrib.get("Id")
+        target = elem.attrib.get("Target")
+        if not (rid and target):
+            continue
+        rels_map[rid] = target.lstrip("/") if target.startswith(("word/", "/")) else f"word/{target}"
 
     return rels_map
 
@@ -552,24 +549,26 @@ def search_docx(docx_path: str, query: str, max_results: int = 10) -> List[Dict[
         p_index = 0
 
         for elem in body:
-            if elem.tag == f"{NS_W}p":
-                p_index += 1
-                level = _extract_heading_level(elem)
-                text = _extract_paragraph_text(elem)
+            if elem.tag != f"{NS_W}p":
+                continue
+            p_index += 1
+            level = _extract_heading_level(elem)
+            text = _extract_paragraph_text(elem)
 
-                if level is not None and text:
-                    current_heading = text
+            if level is not None and text:
+                current_heading = text
 
-                if text and q_lower in text.lower():
-                    imgs = _find_images_in_paragraph(elem, rels_map)
-                    results.append({
-                        "paragraph_index": p_index,
-                        "heading": current_heading,
-                        "matched_text": text,
-                        "images": [img["filename"] for img in imgs],
-                    })
-                    if len(results) >= max_results:
-                        break
+            if not (text and q_lower in text.lower()):
+                continue
+            imgs = _find_images_in_paragraph(elem, rels_map)
+            results.append({
+                "paragraph_index": p_index,
+                "heading": current_heading,
+                "matched_text": text,
+                "images": [img["filename"] for img in imgs],
+            })
+            if len(results) >= max_results:
+                break
 
     return results
 

@@ -33,6 +33,7 @@ import argparse
 import ast
 import copy
 from datetime import datetime
+from typing import List, Tuple
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 HUB_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
@@ -188,6 +189,106 @@ def _extract_classes_py(content: str, rel_path: str, raw_size_bytes: int, line_c
     return classes
 
 
+def _consume_paren_params(text: str, start_depth: int, param_parts: List[str]) -> Tuple[int, bool]:
+    """Scans characters for balanced parentheses, appending inner param chars."""
+    paren_depth = start_depth
+    for char in text:
+        if char == "(":
+            paren_depth += 1
+            if paren_depth > 1:
+                param_parts.append(char)
+            continue
+        if char == ")":
+            paren_depth -= 1
+            if paren_depth == 0:
+                return 0, True
+            param_parts.append(char)
+            continue
+        param_parts.append(char)
+    return paren_depth, False
+
+
+def _parse_method_header(
+    clean_strip: str,
+    orig_lines: List[str],
+    idx: int,
+    class_name: str,
+) -> Optional[Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]]:
+    """Extracts a completed or multiline-pending method signature from a brace-language class line."""
+    eq_pos = clean_strip.find("=")
+    paren_pos = clean_strip.find("(")
+    if paren_pos == -1 or (eq_pos != -1 and paren_pos >= eq_pos):
+        return None
+    meth_start_m = re.search(
+        r"(?:public\s+|protected\s+|private\s+|static\s+|async\s+|def\s+|void\s+|[\w<>\[\],]+\s+)*([a-zA-Z_]\w*)\s*\(",
+        clean_strip,
+    )
+    if not meth_start_m:
+        return None
+    name = meth_start_m.group(1)
+    if name in CONTROL_KEYWORDS or name == class_name:
+        return None
+    param_parts: List[str] = []
+    paren_depth, finished = _consume_paren_params(clean_strip[meth_start_m.end() - 1 :], 0, param_parts)
+    comment = orig_lines[idx - 1].strip().lstrip("/ ").strip() if (idx > 0 and orig_lines[idx - 1].strip().startswith("//")) else ""
+    if finished:
+        raw_params = "".join(param_parts).strip()
+        return {"name": name, "params": clean_param_sig(re.sub(r"\s+", " ", raw_params)), "comment": comment}, None
+    return None, {"name": name, "comment": comment, "paren_depth": paren_depth, "param_parts": param_parts}
+
+
+def _advance_pending_method(
+    pending_method: Dict[str, Any],
+    clean_line: str,
+    current_class: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Continues collecting multiline method parameters, appending to current_class when complete."""
+    parts_obj = pending_method["param_parts"]
+    param_list = parts_obj if isinstance(parts_obj, list) else []
+    new_depth, finished = _consume_paren_params(clean_line, int(pending_method["paren_depth"]), param_list)
+    pending_method["paren_depth"] = new_depth
+    if not finished:
+        return pending_method
+    raw_params = "".join(str(p) for p in param_list).strip()
+    current_class["methods"].append({
+        "name": pending_method["name"],
+        "params": clean_param_sig(re.sub(r"\s+", " ", raw_params)),
+        "comment": pending_method["comment"],
+    })
+    return None
+
+
+def _try_extract_class_method(
+    clean_strip: str,
+    orig_lines: List[str],
+    idx: int,
+    current_class: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Parses a class-body method declaration; returns a pending dict if multiline."""
+    parsed_meth = _parse_method_header(clean_strip, orig_lines, idx, str(current_class["class_name"]))
+    if parsed_meth is None:
+        return None
+    done_meth, new_pending = parsed_meth
+    if done_meth is not None:
+        current_class["methods"].append(done_meth)
+        return None
+    return new_pending
+
+
+def _finalize_brace_class(current_class: Dict[str, Any], classes: List[Dict[str, Any]]) -> None:
+    """Deduplicates extracted methods and appends a completed class record."""
+    seen: set[str] = set()
+    unique_methods: List[Dict[str, Any]] = []
+    for meth in current_class["methods"]:
+        sig = f"{meth['name']}({meth['params']})"
+        if sig not in seen:
+            seen.add(sig)
+            unique_methods.append(meth)
+    current_class["methods"] = unique_methods
+    current_class.pop("decl_depth", None)
+    classes.append(current_class)
+
+
 def _extract_classes_brace(content: str, rel_path: str, raw_size_bytes: int, line_count: int) -> list[Any]:
     """
     Parses TS, JS, Groovy, Java tracking brace depth to only capture methods at direct class body level (depth 1).
@@ -197,7 +298,7 @@ def _extract_classes_brace(content: str, rel_path: str, raw_size_bytes: int, lin
     clean = strip_comments_and_strings(content)
     orig_lines = content.splitlines()
     clean_lines = clean.splitlines()
-    classes = []
+    classes: List[Dict[str, Any]] = []
 
     current_class = None
     pending_class: Optional[Any] = None
@@ -256,93 +357,16 @@ def _extract_classes_brace(content: str, rel_path: str, raw_size_bytes: int, lin
                     clean_strip = re.sub(r'^\s*@\w+(?:\([^)]*\))?\s*', '', clean_strip).strip()
 
             if pending_method is not None:
-                # Accumulate multiline parameters
-                for char in clean_line:
-                    if char == "(":
-                        pending_method["paren_depth"] += 1
-                        pending_method["param_parts"].append(char)
-                    elif char == ")":
-                        pending_method["paren_depth"] -= 1
-                        if pending_method["paren_depth"] == 0:
-                            parts_obj = pending_method["param_parts"]
-                            raw_params = "".join(str(p) for p in parts_obj).strip() if isinstance(parts_obj, list) else ""
-                            current_class["methods"].append({
-                                "name": pending_method["name"],
-                                "params": clean_param_sig(re.sub(r'\s+', ' ', raw_params)),
-                                "comment": pending_method["comment"]
-                            })
-                            pending_method = None
-                            break
-                        else:
-                            pending_method["param_parts"].append(char)
-                    else:
-                        pending_method["param_parts"].append(char)
-
+                pending_method = _advance_pending_method(pending_method, clean_line, current_class)
             elif depth == class_depth and clean_strip:
-                eq_pos = clean_strip.find("=")
-                paren_pos = clean_strip.find("(")
-                if paren_pos != -1 and (eq_pos == -1 or paren_pos < eq_pos):
-                    meth_start_m = re.search(
-                        r'(?:public\s+|protected\s+|private\s+|static\s+|async\s+|def\s+|void\s+|[\w<>\[\],]+\s+)*([a-zA-Z_]\w*)\s*\(',
-                        clean_strip
-                    )
-                    if meth_start_m:
-                        name = meth_start_m.group(1)
-                        if name not in CONTROL_KEYWORDS and name != current_class["class_name"]:
-                            start_p = meth_start_m.end() - 1
-                            paren_depth = 0
-                            param_parts = []
-                            finished = False
-                            for char in clean_strip[start_p:]:
-                                if char == "(":
-                                    paren_depth += 1
-                                    if paren_depth > 1:
-                                        param_parts.append(char)
-                                elif char == ")":
-                                    paren_depth -= 1
-                                    if paren_depth == 0:
-                                        finished = True
-                                        break
-                                    else:
-                                        param_parts.append(char)
-                                else:
-                                    param_parts.append(char)
-
-                            comment = ""
-                            if idx > 0 and orig_lines[idx - 1].strip().startswith("//"):
-                                comment = orig_lines[idx - 1].strip().lstrip("/ ").strip()
-
-                            if finished:
-                                raw_params = "".join(param_parts).strip()
-                                current_class["methods"].append({
-                                    "name": name,
-                                    "params": clean_param_sig(re.sub(r'\s+', ' ', raw_params)),
-                                    "comment": comment
-                                })
-                            else:
-                                pending_method = {
-                                    "name": name,
-                                    "comment": comment,
-                                    "paren_depth": paren_depth,
-                                    "param_parts": param_parts
-                                }
+                pending_method = _try_extract_class_method(clean_strip, orig_lines, idx, current_class)
 
             open_braces = clean_line.count("{")
             close_braces = clean_line.count("}")
             depth += (open_braces - close_braces)
 
             if depth < class_depth:
-                seen = set()
-                unique_methods = []
-                for meth in current_class["methods"]:
-                    sig = f"{meth['name']}({meth['params']})"
-                    if sig not in seen:
-                        seen.add(sig)
-                        unique_methods.append(meth)
-                current_class["methods"] = unique_methods
-                if "decl_depth" in current_class:
-                    del current_class["decl_depth"]
-                classes.append(current_class)
+                _finalize_brace_class(current_class, classes)
                 current_class = None
                 class_depth = 0
                 pending_method = None
@@ -373,6 +397,40 @@ def extract_class_info(file_path: Any, repo_root: Any=None) -> Any:
     return []
 
 
+def _collect_repo_map_files(candidate_dirs: List[str]) -> List[str]:
+    """Collects unique sorted polyglot page-class files across candidate directories."""
+    scanned: set[str] = set()
+    ordered: List[str] = []
+    ignored_dirs = (".git", "node_modules", "__pycache__", ".venv")
+    for d in candidate_dirs:
+        if not os.path.isdir(d):
+            continue
+        for root, _, files in os.walk(d):
+            if any(ign in root for ign in ignored_dirs):
+                continue
+            for fname in sorted(files):
+                if not fname.endswith((".groovy", ".ts", ".js", ".py", ".java")):
+                    continue
+                full_path = os.path.join(root, fname)
+                if full_path not in scanned:
+                    scanned.add(full_path)
+                    ordered.append(full_path)
+    return ordered
+
+
+def _discover_example_page_dirs(repo: str) -> List[str]:
+    """Discovers page-object directories inside examples/ for Hub mode repos."""
+    found: List[str] = []
+    examples_dir = os.path.join(repo, "examples")
+    if not os.path.isdir(examples_dir):
+        return found
+    for root, dirs, _ in os.walk(examples_dir):
+        if any(ignored in root for ignored in (".git", "node_modules", "__pycache__", ".venv")):
+            continue
+        found.extend(os.path.join(root, dname) for dname in ("pages", "Keywords", "page-objects", "page_objects") if dname in dirs)
+    return found
+
+
 def build_repo_map(target_repo: Any=None, output_txt: Any=None, output_json: Any=None) -> Any:
     """Scans Page Classes across polyglot targets (Groovy, TypeScript, Python) and builds map."""
     repo = target_repo or resolve_target_repo()
@@ -394,37 +452,21 @@ def build_repo_map(target_repo: Any=None, output_txt: Any=None, output_json: Any
 
     # If target repo is Hub mode or no root page dirs found, scan polyglot suites in examples/
     if not any(os.path.isdir(d) for d in candidate_dirs):
-        examples_dir = os.path.join(repo, "examples")
-        if os.path.isdir(examples_dir):
-            for root, dirs, _ in os.walk(examples_dir):
-                if any(ignored in root for ignored in (".git", "node_modules", "__pycache__", ".venv")):
-                    continue
-                for dname in ("pages", "Keywords", "page-objects", "page_objects"):
-                    if dname in dirs:
-                        candidate_dirs.append(os.path.join(root, dname))
+        candidate_dirs.extend(_discover_example_page_dirs(repo))
 
-    scanned_files = set()
-    for d in candidate_dirs:
-        if os.path.isdir(d):
-            for root, _, files in os.walk(d):
-                if any(ignored in root for ignored in (".git", "node_modules", "__pycache__", ".venv")):
-                    continue
-                for fname in sorted(files):
-                    if fname.endswith((".groovy", ".ts", ".js", ".py", ".java")):
-                        full_path = os.path.join(root, fname)
-                        if full_path not in scanned_files:
-                            scanned_files.add(full_path)
-                            file_classes = extract_class_info(full_path, repo_root=repo)
-                            if isinstance(file_classes, dict):
-                                file_classes = [file_classes]
-                            file_counted = False
-                            for info in (file_classes or []):
-                                if info and info.get("methods"):
-                                    classes.append(info)
-                                    if not file_counted:
-                                        total_raw_bytes += info["raw_size_bytes"]
-                                        total_raw_lines += info["line_count"]
-                                        file_counted = True
+    for full_path in _collect_repo_map_files(candidate_dirs):
+        file_classes = extract_class_info(full_path, repo_root=repo)
+        if isinstance(file_classes, dict):
+            file_classes = [file_classes]
+        file_counted = False
+        for info in (file_classes or []):
+            if not (info and info.get("methods")):
+                continue
+            classes.append(info)
+            if not file_counted:
+                total_raw_bytes += info["raw_size_bytes"]
+                total_raw_lines += info["line_count"]
+                file_counted = True
 
     # Sort classes: BasePage first, then alphabetical
     classes.sort(key=lambda c: (0 if c["class_name"] == "BasePage" else 1, c["class_name"]))

@@ -196,21 +196,23 @@ def run_regression_tests(repo_root: Optional[str] = None) -> Tuple[bool, str]:
             timeout=60,
         )
         output = (proc.stdout or "") + "\n" + (proc.stderr or "")
-        collected_positive = False
-        if proc.returncode == 0 and proc.returncode != 5:
-            import re
-            m = re.search(r"(\d+)\s+passed", output)
-            if m and int(m.group(1)) > 0:
-                collected_positive = True
-            elif (mc := re.search(r"collected\s+(\d+)\s+items", output)):
-                if int(mc.group(1)) > 0:
-                    collected_positive = True
-            elif "passed" in output and "0 passed" not in output:
-                collected_positive = True
-
-        return (proc.returncode == 0 and collected_positive), proc.stdout or proc.stderr
+        if proc.returncode != 0:
+            return False, proc.stdout or proc.stderr
+        return _has_positive_pytest_collection(output), proc.stdout or proc.stderr
     except Exception as e:
         return False, str(e)
+
+
+def _has_positive_pytest_collection(output: str) -> bool:
+    """Returns True when pytest output confirms at least one passing/collected test."""
+    import re
+    m = re.search(r"(\d+)\s+passed", output)
+    if m and int(m.group(1)) > 0:
+        return True
+    mc = re.search(r"collected\s+(\d+)\s+items", output)
+    if mc and int(mc.group(1)) > 0:
+        return True
+    return "passed" in output and "0 passed" not in output
 
 
 def install_git_pre_push_hook(repo_root: Optional[str] = None, session_count: int = 3) -> Tuple[bool, str]:

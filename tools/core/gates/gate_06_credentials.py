@@ -30,22 +30,23 @@ def _scan_file_for_credentials(
     found: List[Tuple[str, int, str]] = []
     try:
         with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
-            for line_no, line in enumerate(fp, 1):
-                if "# gate6-allowlist" in line or "# pragma: allowlist secret" in line:
-                    continue
-                for pat, desc in token_patterns:
-                    if pat.search(line):
-                        found.append((rel_path, line_no, desc))
-                for pat, desc in polyglot_fallback_patterns:
-                    if pat.search(line):
-                        found.append((rel_path, line_no, desc))
-                if any(ind in line for ind in password_allowlist_indicators):
-                    continue
-                for pat, desc in password_patterns:
-                    if pat.search(line):
-                        found.append((rel_path, line_no, desc))
+            lines = fp.readlines()
     except (OSError, PermissionError):
         return found
+    for line_no, line in enumerate(lines, 1):
+        if "# gate6-allowlist" in line or "# pragma: allowlist secret" in line:
+            continue
+        for pat, desc in token_patterns:
+            if pat.search(line):
+                found.append((rel_path, line_no, desc))
+        for pat, desc in polyglot_fallback_patterns:
+            if pat.search(line):
+                found.append((rel_path, line_no, desc))
+        if any(ind in line for ind in password_allowlist_indicators):
+            continue
+        for pat, desc in password_patterns:
+            if pat.search(line):
+                found.append((rel_path, line_no, desc))
     return found
 
 

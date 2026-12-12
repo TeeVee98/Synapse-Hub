@@ -37,7 +37,7 @@ import sys
 import re
 import math
 import json
-from typing import Dict, List, Tuple, Any
+from typing import Any, Dict, List, Optional, Tuple
 import argparse
 from collections import Counter
 
@@ -187,16 +187,23 @@ class SkillCollisionGuard:
             return rules
         for root, _, files in os.walk(effective_rules):
             for f in files:
-                if f.endswith(".md"):
-                    full_path = os.path.join(root, f)
-                    rel_key = os.path.relpath(full_path, effective_rules)
-                    try:
-                        with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
-                            content = fp.read()
-                        rules[rel_key] = content
-                    except OSError:
-                        continue
+                if not f.endswith(".md"):
+                    continue
+                full_path = os.path.join(root, f)
+                rel_key = os.path.relpath(full_path, effective_rules)
+                content = self._read_rule_text(full_path)
+                if content is not None:
+                    rules[rel_key] = content
         return rules
+
+    @staticmethod
+    def _read_rule_text(full_path: str) -> Optional[str]:
+        """Reads a markdown rule file safely, returning None on OS errors."""
+        try:
+            with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
+                return fp.read()
+        except OSError:
+            return None
 
     def audit_rules(self, rules_dir: str = ".agents/rules") -> Tuple[bool, List[Dict[str, Any]]]:
         """Computes pairwise similarity across all rule files."""

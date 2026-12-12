@@ -408,6 +408,111 @@ def get_git_diff_modified_lines(file_path: str, repo_root: Optional[str] = None)
         return set()
 
 
+_COMPARE_OP_MUTATIONS: Dict[type, Tuple[type, str]] = {
+    ast.Eq: (ast.NotEq, "Equality Inversion (AST: == to !=)"),
+    ast.NotEq: (ast.Eq, "Equality Inversion (AST: != to ==)"),
+    ast.Gt: (ast.LtE, "Relational Inversion (AST: > to <=)"),
+    ast.GtE: (ast.Lt, "Relational Inversion (AST: >= to <)"),
+    ast.Lt: (ast.GtE, "Relational Inversion (AST: < to >=)"),
+    ast.LtE: (ast.Gt, "Relational Inversion (AST: <= to >)"),
+    ast.In: (ast.NotIn, "Relational Inversion (AST: in to not in)"),
+    ast.NotIn: (ast.In, "Relational Inversion (AST: not in to in)"),
+    ast.Is: (ast.IsNot, "Equality Inversion (AST: is to is not)"),
+    ast.IsNot: (ast.Is, "Equality Inversion (AST: is not to is)"),
+}
+
+
+_BINOP_MUTATIONS: Dict[type, Tuple[type, str]] = {
+    ast.Add: (ast.Sub, "Arithmetic Inversion (AST: + to -)"),
+    ast.Sub: (ast.Add, "Arithmetic Inversion (AST: - to +)"),
+    ast.Mult: (ast.FloorDiv, "Arithmetic Inversion (AST: * to //)"),
+}
+
+_BOOLOP_MUTATIONS: Dict[type, Tuple[type, str]] = {
+    ast.And: (ast.Or, "Boolean Inversion (AST: and to or)"),
+    ast.Or: (ast.And, "Boolean Inversion (AST: or to and)"),
+}
+
+
+class _AstStmtReplacer(ast.NodeTransformer):
+    """Replaces one target AST statement node with ast.Pass in body/orelse lists."""
+
+    def __init__(self, target: ast.AST, replacement: ast.AST) -> None:
+        self._target = target
+        self._replacement = replacement
+
+    def visit(self, node: Any) -> Any:
+        for attr in ("body", "orelse"):
+            seq = getattr(node, attr, None)
+            if isinstance(seq, list):
+                setattr(
+                    node,
+                    attr,
+                    [self._replacement if stmt is self._target else self.visit(stmt) for stmt in seq],
+                )
+        return self.generic_visit(node)
+
+
+def _apply_python_ast_mutation(
+    tree_copy: ast.Module,
+    kind: str,
+    matched: ast.AST,
+    idx: int,
+    lineno: int,
+    col_offset: int,
+    orig_val: Any,
+) -> Optional[Tuple[ast.Module, str, str, str]]:
+    """Applies a single AST mutation kind and returns (tree, desc, orig_snippet, mut_snippet)."""
+    if kind == "compare" and isinstance(matched, ast.Compare):
+        if idx >= len(matched.ops):
+            return None
+        compare_mut = _COMPARE_OP_MUTATIONS.get(type(matched.ops[idx]))
+        if compare_mut is None:
+            return None
+        orig_snippet = ast.unparse(matched)
+        op_cls, desc = compare_mut
+        matched.ops[idx] = op_cls()
+        return tree_copy, desc, orig_snippet, ast.unparse(matched)
+
+    if kind == "boolop" and isinstance(matched, ast.BoolOp):
+        bool_mut = _BOOLOP_MUTATIONS.get(type(matched.op))
+        if bool_mut is None:
+            return None
+        orig_snippet = ast.unparse(matched)
+        op_cls, desc = bool_mut
+        matched.op = op_cls()
+        return tree_copy, desc, orig_snippet, ast.unparse(matched)
+
+    if kind == "bool_const" and isinstance(matched, ast.Constant):
+        orig_snippet = str(matched.value)
+        matched.value = not matched.value
+        return tree_copy, f"Return Value Inversion (AST: {orig_snippet} to {matched.value})", orig_snippet, str(matched.value)
+
+    if kind == "num_const" and isinstance(matched, ast.Constant):
+        orig_snippet = str(matched.value)
+        matched.value = 1 if matched.value == 0 else 0
+        return tree_copy, f"Boundary Shift (AST: {orig_snippet} to {matched.value})", orig_snippet, str(matched.value)
+
+    if kind == "binop" and isinstance(matched, ast.BinOp):
+        bin_mut = _BINOP_MUTATIONS.get(type(matched.op))
+        if bin_mut is None:
+            return None
+        orig_snippet = ast.unparse(matched)
+        op_cls, desc = bin_mut
+        matched.op = op_cls()
+        return tree_copy, desc, orig_snippet, ast.unparse(matched)
+
+    if kind == "statement_deletion":
+        orig_snippet = ast.unparse(matched)
+        pass_node = ast.Pass()
+        pass_node.lineno = lineno
+        pass_node.col_offset = col_offset
+        mutated_tree = _AstStmtReplacer(matched, pass_node).visit(tree_copy)
+        return mutated_tree, f"Statement Deletion (AST: omit {orig_val})", orig_snippet, f"pass  # MUTANT_DELETED: {orig_val}"
+
+    return None
+
+
 def generate_ast_mutants_python(
     code: str,
     file_path: str = "",
@@ -486,120 +591,10 @@ def generate_ast_mutants_python(
         if not matched:
             continue
 
-        desc = ""
-        orig_snippet = ""
-        mut_snippet = ""
-
-        if kind == "compare" and isinstance(matched, ast.Compare):
-            if idx >= len(matched.ops):
-                continue
-            op = matched.ops[idx]
-            orig_snippet = ast.unparse(matched)
-            if isinstance(op, ast.Eq):
-                matched.ops[idx] = ast.NotEq()
-                desc = "Equality Inversion (AST: == to !=)"
-            elif isinstance(op, ast.NotEq):
-                matched.ops[idx] = ast.Eq()
-                desc = "Equality Inversion (AST: != to ==)"
-            elif isinstance(op, ast.Gt):
-                matched.ops[idx] = ast.LtE()
-                desc = "Relational Inversion (AST: > to <=)"
-            elif isinstance(op, ast.GtE):
-                matched.ops[idx] = ast.Lt()
-                desc = "Relational Inversion (AST: >= to <)"
-            elif isinstance(op, ast.Lt):
-                matched.ops[idx] = ast.GtE()
-                desc = "Relational Inversion (AST: < to >=)"
-            elif isinstance(op, ast.LtE):
-                matched.ops[idx] = ast.Gt()
-                desc = "Relational Inversion (AST: <= to >)"
-            elif isinstance(op, ast.In):
-                matched.ops[idx] = ast.NotIn()
-                desc = "Relational Inversion (AST: in to not in)"
-            elif isinstance(op, ast.NotIn):
-                matched.ops[idx] = ast.In()
-                desc = "Relational Inversion (AST: not in to in)"
-            elif isinstance(op, ast.Is):
-                matched.ops[idx] = ast.IsNot()
-                desc = "Equality Inversion (AST: is to is not)"
-            elif isinstance(op, ast.IsNot):
-                matched.ops[idx] = ast.Is()
-                desc = "Equality Inversion (AST: is not to is)"
-            else:
-                continue
-            mut_snippet = ast.unparse(matched)
-
-        elif kind == "boolop" and isinstance(matched, ast.BoolOp):
-            orig_snippet = ast.unparse(matched)
-            if isinstance(matched.op, ast.And):
-                matched.op = ast.Or()
-                desc = "Boolean Inversion (AST: and to or)"
-            elif isinstance(matched.op, ast.Or):
-                matched.op = ast.And()
-                desc = "Boolean Inversion (AST: or to and)"
-            else:
-                continue
-            mut_snippet = ast.unparse(matched)
-
-        elif kind == "bool_const" and isinstance(matched, ast.Constant):
-            orig_snippet = str(matched.value)
-            matched.value = not matched.value
-            desc = f"Return Value Inversion (AST: {orig_snippet} to {matched.value})"
-            mut_snippet = str(matched.value)
-
-        elif kind == "num_const" and isinstance(matched, ast.Constant):
-            orig_snippet = str(matched.value)
-            matched.value = 1 if matched.value == 0 else 0
-            desc = f"Boundary Shift (AST: {orig_snippet} to {matched.value})"
-            mut_snippet = str(matched.value)
-
-        elif kind == "binop" and isinstance(matched, ast.BinOp):
-            orig_snippet = ast.unparse(matched)
-            if isinstance(matched.op, ast.Add):
-                matched.op = ast.Sub()
-                desc = "Arithmetic Inversion (AST: + to -)"
-            elif isinstance(matched.op, ast.Sub):
-                matched.op = ast.Add()
-                desc = "Arithmetic Inversion (AST: - to +)"
-            elif isinstance(matched.op, ast.Mult):
-                matched.op = ast.FloorDiv()
-                desc = "Arithmetic Inversion (AST: * to //)"
-            else:
-                continue
-            mut_snippet = ast.unparse(matched)
-
-        elif kind == "statement_deletion":
-            orig_snippet = ast.unparse(matched)
-            pass_node = ast.Pass()
-            pass_node.lineno = lineno
-            pass_node.col_offset = col_offset
-            desc = f"Statement Deletion (AST: omit {orig_val})"
-            mut_snippet = f"pass  # MUTANT_DELETED: {orig_val}"
-
-            class StmtReplacer(ast.NodeTransformer):
-                def visit(self, node: Any) -> Any:
-                    if hasattr(node, "body") and isinstance(node.body, list):
-                        new_body = []
-                        for stmt in node.body:
-                            if stmt is matched:
-                                new_body.append(pass_node)
-                            else:
-                                new_body.append(self.visit(stmt))
-                        node.body = new_body
-                    if hasattr(node, "orelse") and isinstance(node.orelse, list):
-                        new_orelse = []
-                        for stmt in node.orelse:
-                            if stmt is matched:
-                                new_orelse.append(pass_node)
-                            else:
-                                new_orelse.append(self.visit(stmt))
-                        node.orelse = new_orelse
-                    return self.generic_visit(node)
-
-            tree_copy = StmtReplacer().visit(tree_copy)
-
-        else:
+        applied = _apply_python_ast_mutation(tree_copy, kind, matched, idx, lineno, col_offset, orig_val)
+        if applied is None:
             continue
+        tree_copy, desc, orig_snippet, mut_snippet = applied
 
         ast.fix_missing_locations(tree_copy)
         try:

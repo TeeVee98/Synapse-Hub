@@ -70,6 +70,23 @@ class HighDensityEncoder:
 
         return "\n".join(lines)
 
+    @staticmethod
+    def _parse_toon_cell(p_clean: str) -> Any:
+        """Converts a single TOON cell string into a typed Python scalar or JSON object."""
+        lower = p_clean.lower()
+        if lower == "true":
+            return True
+        if lower == "false":
+            return False
+        if p_clean.isdigit():
+            return int(p_clean)
+        if p_clean.startswith(("{", "[")):
+            try:
+                return json.loads(p_clean)
+            except Exception:
+                return p_clean
+        return p_clean
+
     @classmethod
     def decode_toon_to_records(cls, toon_text: str, delimiter: str = "|") -> List[Dict[str, Any]]:
         """Reverses TOON formatted text back to a list of Python dicts."""
@@ -82,25 +99,8 @@ class HighDensityEncoder:
 
         for line in lines[1:]:
             parts = line.split(delimiter)
-            # Pad or truncate to match header length
             parts += [""] * (len(headers) - len(parts))
-            record: Dict[str, Any] = {}
-            for h, p in zip(headers, parts):
-                p_clean = p.strip()
-                # Attempt basic type conversions
-                if p_clean.lower() == "true":
-                    record[h] = True
-                elif p_clean.lower() == "false":
-                    record[h] = False
-                elif p_clean.isdigit():
-                    record[h] = int(p_clean)
-                elif p_clean.startswith("{") or p_clean.startswith("["):
-                    try:
-                        record[h] = json.loads(p_clean)
-                    except Exception:
-                        record[h] = p_clean
-                else:
-                    record[h] = p_clean
+            record: Dict[str, Any] = {h: cls._parse_toon_cell(p.strip()) for h, p in zip(headers, parts)}
             records.append(record)
 
         return records

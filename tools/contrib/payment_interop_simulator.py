@@ -127,6 +127,25 @@ class ISO8583Message:
         return "".join(packed_data)
 
     @classmethod
+    def _unpack_single_field(cls, raw_msg: str, offset: int, field_num: int) -> Tuple[str, int]:
+        """Decodes one ISO 8583 bitmap field starting at offset and returns (value, next_offset)."""
+        spec = cls.FIELD_SPECS.get(field_num)
+        if not spec:
+            return raw_msg[offset:offset + 6], offset + 6
+        _, length, fmt = spec
+        if fmt in ("n", "an", "ans"):
+            return raw_msg[offset:offset + length].strip(), offset + length
+        if fmt == "llvar":
+            var_len = int(raw_msg[offset:offset + 2])
+            start = offset + 2
+            return raw_msg[start:start + var_len].strip(), start + var_len
+        if fmt == "lllvar":
+            var_len = int(raw_msg[offset:offset + 3])
+            start = offset + 3
+            return raw_msg[start:start + var_len].strip(), start + var_len
+        return "", offset
+
+    @classmethod
     def unpack(cls, raw_msg: str) -> "ISO8583Message":
         """Unpacks wire string into ISO8583Message object."""
         if len(raw_msg) < 20:
@@ -144,32 +163,11 @@ class ISO8583Message:
 
         offset = 20
         for i in range(1, 64):
+            if bits[i] != 1:
+                continue
             field_num = i + 1
-            if bits[i] == 1:
-                spec = cls.FIELD_SPECS.get(field_num)
-                if spec:
-                    name, length, fmt = spec
-                    if fmt in ("n", "an", "ans"):
-                        fval = raw_msg[offset:offset + length]
-                        offset += length
-                    elif fmt == "llvar":
-                        var_len = int(raw_msg[offset:offset + 2])
-                        offset += 2
-                        fval = raw_msg[offset:offset + var_len]
-                        offset += var_len
-                    elif fmt == "lllvar":
-                        var_len = int(raw_msg[offset:offset + 3])
-                        offset += 3
-                        fval = raw_msg[offset:offset + var_len]
-                        offset += var_len
-                    else:
-                        fval = ""
-                    msg.set_field(field_num, fval.strip())
-                else:
-                    # Generic fallback
-                    fval = raw_msg[offset:offset + 6]
-                    offset += 6
-                    msg.set_field(field_num, fval)
+            fval, offset = cls._unpack_single_field(raw_msg, offset, field_num)
+            msg.set_field(field_num, fval)
 
         return msg
 

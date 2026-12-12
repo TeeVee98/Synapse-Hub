@@ -20,7 +20,7 @@ import json
 import os
 import re
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _TOOLS_ROOT = os.path.dirname(_SCRIPT_DIR)
@@ -1208,12 +1208,14 @@ def _dispatch_parsed(args: argparse.Namespace) -> int:
                 if step.get("approver"):
                     gate = ApprovalGate(f"gate_{rt.current_stage}", rt.current_stage)
                     raw_dec = str(step.get("approval_decision", "approved"))
-                    if raw_dec == "rejected":
-                        approval_obj = gate.resolve("rejected", approver=str(step["approver"]), reason=str(step.get("approval_reason", "")))
-                    elif raw_dec == "pending":
-                        approval_obj = gate.resolve("pending", approver=str(step["approver"]), reason=str(step.get("approval_reason", "")))
-                    else:
-                        approval_obj = gate.resolve("approved", approver=str(step["approver"]), reason=str(step.get("approval_reason", "")))
+                    norm_dec: Literal["pending", "approved", "rejected"] = (
+                        "rejected" if raw_dec == "rejected" else ("pending" if raw_dec == "pending" else "approved")
+                    )
+                    approval_obj = gate.resolve(
+                        norm_dec,
+                        approver=str(step["approver"]),
+                        reason=str(step.get("approval_reason", "")),
+                    )
                 adv = rt.advance(
                     str(step["next_stage"]),
                     dict(step.get("evidence", {})),

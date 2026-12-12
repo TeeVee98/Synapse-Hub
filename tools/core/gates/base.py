@@ -528,6 +528,47 @@ def is_page_class_path(file_path: str) -> bool:
     return False
 
 
+def _collect_module_scope_names(tree: ast.Module, builtin_names: Set[str]) -> Set[str]:
+    """Collects top-level defined names, imports, and walrus targets in a Python module."""
+    module_names = set(builtin_names)
+    for stmt in tree.body:
+        _add_stmt_names(stmt, module_names)
+        module_names.update(
+            n.target.id
+            for n in ast.walk(stmt)
+            if hasattr(ast, "NamedExpr") and isinstance(n, ast.NamedExpr) and isinstance(getattr(n, "target", None), ast.Name)
+        )
+    return module_names
+
+
+def _add_stmt_names(stmt: ast.stmt, module_names: Set[str]) -> None:
+    """Adds names bound by a single top-level AST statement to module_names."""
+    if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+        module_names.add(stmt.name)
+        return
+    if isinstance(stmt, ast.Import):
+        module_names.update(a.asname or a.name.split(".")[0] for a in stmt.names)
+        return
+    if isinstance(stmt, ast.ImportFrom):
+        module_names.update(a.asname or a.name for a in stmt.names)
+        return
+    if isinstance(stmt, (ast.Assign, ast.AnnAssign)):
+        targets = [stmt.target] if isinstance(stmt, ast.AnnAssign) else stmt.targets
+        for t in targets:
+            module_names.update(n.id for n in ast.walk(t) if isinstance(n, ast.Name))
+
+
+def _load_ast_cache_safe(repo_root: str) -> Any:
+    """Attempts to initialize the optional AST pre-validation cache."""
+    for mod_name in ("ast_cache", "tools.context.ast_cache"):
+        try:
+            mod = __import__(mod_name, fromlist=["get_ast_cache"])
+            return mod.get_ast_cache(repo_root)
+        except Exception:
+            continue
+    return None
+
+
 def check_python_ast_integrity(repo_root: str, fast: bool = False) -> List[Tuple[str, int, str]]:
     """
     Performs static AST validation across Python files in the repository.
@@ -559,21 +600,7 @@ def check_python_ast_integrity(repo_root: str, fast: bool = False) -> List[Tuple
     violations: List[Tuple[str, int, str]] = []
 
     # Boost B3: Initialize AST Pre-Validation Cache
-    try:
-        from ast_cache import get_ast_cache
-        cache = get_ast_cache(repo_root)
-    except Exception:
-        try:
-            from tools.context.ast_cache import get_ast_cache
-            cache = get_ast_cache(repo_root)
-        except Exception:
-            try:
-                if SCRIPT_DIR not in sys.path:
-                    sys.path.insert(0, SCRIPT_DIR)
-                from ast_cache import get_ast_cache
-                cache = get_ast_cache(repo_root)
-            except Exception:
-                cache = None
+    cache = _load_ast_cache_safe(repo_root)
 
     for file_path in sorted(py_files):
         rel_path = os.path.relpath(file_path, repo_root)
@@ -599,25 +626,7 @@ def check_python_ast_integrity(repo_root: str, fast: bool = False) -> List[Tuple
                 cache.put_result(rel_path, sig[0], sig[1], {"violations": [[syntax_viol[1], syntax_viol[2]]]})
             continue
 
-        module_names = set(builtin_names)
-        for stmt in tree.body:
-            if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                module_names.add(stmt.name)
-            elif isinstance(stmt, ast.Import):
-                for a in stmt.names:
-                    module_names.add(a.asname or a.name.split(".")[0])
-            elif isinstance(stmt, ast.ImportFrom):
-                for a in stmt.names:
-                    module_names.add(a.asname or a.name)
-            elif isinstance(stmt, (ast.Assign, ast.AnnAssign)):
-                targets = [stmt.target] if isinstance(stmt, ast.AnnAssign) else stmt.targets
-                for t in targets:
-                    for n in ast.walk(t):
-                        if isinstance(n, ast.Name):
-                            module_names.add(n.id)
-            for n in ast.walk(stmt):
-                if hasattr(ast, "NamedExpr") and isinstance(n, ast.NamedExpr) and isinstance(getattr(n, "target", None), ast.Name):
-                    module_names.add(n.target.id)
+        module_names = _collect_module_scope_names(tree, builtin_names)
 
         class ScopeVisitor(ast.NodeVisitor):
             def __init__(self) -> None:

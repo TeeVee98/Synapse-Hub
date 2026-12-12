@@ -165,29 +165,24 @@ def audit_right_to_be_forgotten(
     Ensures user records and associated PII are completely purged or anonymized.
     """
     pii_keywords = pii_keywords or ["email", "phone", "full_name", "address", "ssn", "cccd", "ip_address"]
-    lingering_records = []
+    lingering_records: List[Dict[str, Any]] = []
 
+    target_norm = str(target_user_id).strip()
     for table_name, rows in db_tables_snapshot.items():
         for idx, row in enumerate(rows):
-            # Check direct user_id match
-            is_matched_user = False
-            for col_val in row.values():
-                if str(col_val).strip() == str(target_user_id).strip():
-                    is_matched_user = True
-                    break
-
-            if is_matched_user:
-                # Check if fields still contain non-empty PII
-                for k, v in row.items():
-                    k_lower = k.lower()
-                    if any(kw in k_lower for kw in pii_keywords) and v:
-                        lingering_records.append({
-                            "table": table_name,
-                            "row_index": idx,
-                            "field": k,
-                            "residual_value": str(v),
-                            "issue": "PII field retained after account erasure request.",
-                        })
+            if not any(str(col_val).strip() == target_norm for col_val in row.values()):
+                continue
+            lingering_records.extend(
+                {
+                    "table": table_name,
+                    "row_index": idx,
+                    "field": k,
+                    "residual_value": str(v),
+                    "issue": "PII field retained after account erasure request.",
+                }
+                for k, v in row.items()
+                if v and any(kw in k.lower() for kw in pii_keywords)
+            )
 
     compliant = len(lingering_records) == 0
     return {

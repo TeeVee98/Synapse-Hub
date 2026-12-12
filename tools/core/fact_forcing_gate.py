@@ -262,36 +262,42 @@ def main() -> None:
         sys.exit(0)
 
     elif args.subcommand == "pre-hook":
-        tool_name = args.tool
-        file_path = getattr(args, "file_path", "") or ""
-        cmd_str = getattr(args, "command", "") or ""
+        _handle_pre_hook_cli(args)
 
-        # 1. Shell Permission Guard (Fail-Closed) for shell/bash commands (Step 5)
-        if tool_name.lower() in ("bash", "shell", "run_command", "terminal", "exec") or cmd_str:
-            target_cmd = cmd_str or file_path
-            validate_fn: Any
-            try:
-                from tools.lint.pre_bash_guard import validate_shell_command as _val_sh
-                validate_fn = _val_sh
-            except ImportError:
-                validate_fn = None
-            if validate_fn is not None and target_cmd:
-                approved, reason = validate_fn(target_cmd, cwd=REPO_ROOT)
-                if not approved:
-                    print(f"🛑 [PERMISSION DENIED] Destructive command blocked by Fail-Closed Pre-Bash Guard: {reason}")
-                    sys.exit(3)
 
-        # 2. LangChain Middleware Loop Detector (Step 3)
-        loop_ok, loop_msg = check_loop_pre_hook(tool_name, file_path or cmd_str, REPO_ROOT)
-        if not loop_ok:
-            print(f"🛑 [CIRCUIT-BREAKER TRIP] {loop_msg}")
-            print("   Please revise strategy or ask user for clarification rather than repeating failing calls.")
-            sys.exit(2)
+def _handle_pre_hook_cli(args: Any) -> None:
+    """Executes the fail-closed pre-hook command guard and loop detector."""
+    tool_name = args.tool
+    file_path = getattr(args, "file_path", "") or ""
+    cmd_str = getattr(args, "command", "") or ""
 
-        # 3. GateGuard Fact-Forcing check
-        target_type = classify_target(file_path) if file_path else "shell-command"
-        print(f"[FACT-FORCING PRE-HOOK] Tool: {tool_name} | Target: {file_path or cmd_str} | Class: {target_type}")
-        sys.exit(0)
+    if tool_name.lower() in ("bash", "shell", "run_command", "terminal", "exec") or cmd_str:
+        target_cmd = cmd_str or file_path
+        _enforce_shell_pre_bash_guard(target_cmd)
+
+    loop_ok, loop_msg = check_loop_pre_hook(tool_name, file_path or cmd_str, REPO_ROOT)
+    if not loop_ok:
+        print(f"🛑 [CIRCUIT-BREAKER TRIP] {loop_msg}")
+        print("   Please revise strategy or ask user for clarification rather than repeating failing calls.")
+        sys.exit(2)
+
+    target_type = classify_target(file_path) if file_path else "shell-command"
+    print(f"[FACT-FORCING PRE-HOOK] Tool: {tool_name} | Target: {file_path or cmd_str} | Class: {target_type}")
+    sys.exit(0)
+
+
+def _enforce_shell_pre_bash_guard(target_cmd: str) -> None:
+    """Validates shell commands against pre_bash_guard when available."""
+    if not target_cmd:
+        return
+    try:
+        from tools.lint.pre_bash_guard import validate_shell_command as validate_fn
+    except ImportError:
+        return
+    approved, reason = validate_fn(target_cmd, cwd=REPO_ROOT)
+    if not approved:
+        print(f"🛑 [PERMISSION DENIED] Destructive command blocked by Fail-Closed Pre-Bash Guard: {reason}")
+        sys.exit(3)
 
 
 if __name__ == "__main__":

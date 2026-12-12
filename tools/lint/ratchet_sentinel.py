@@ -96,6 +96,88 @@ def parse_score_report(data: Any) -> float:
     raise ValueError(f"Unable to extract numerical score from report data: {data}")
 
 
+def _handle_missing_score_baseline(
+    metric: str,
+    current_score: float,
+    baseline_path: str,
+    update: bool,
+) -> Tuple[Dict[str, Any], int]:
+    """Handles initialization or fail-closed reporting when a score ratchet baseline is absent."""
+    if not update:
+        return {
+            "status": "FAIL_STALE_BASELINE",
+            "metric": metric,
+            "baseline_total": 0.0,
+            "current_total": current_score,
+            "delta": current_score,
+            "ratcheted": False,
+            "regressions": {},
+            "improvements": {},
+            "message": f"Baseline file does not exist at '{baseline_path}'. Run with --update to initialize the ratchet baseline.",
+        }, 1
+    os.makedirs(os.path.dirname(os.path.abspath(baseline_path)), exist_ok=True)
+    new_baseline = {
+        "metric": metric,
+        "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "score": current_score,
+    }
+    with open(baseline_path, "w", encoding="utf-8") as f:
+        json.dump(new_baseline, f, indent=2)
+    return {
+        "status": "PASS",
+        "metric": metric,
+        "baseline_total": current_score,
+        "current_total": current_score,
+        "delta": 0.0,
+        "ratcheted": True,
+        "regressions": {},
+        "improvements": {},
+        "message": f"Baseline initialized with {metric} score of {current_score}%.",
+    }, 0
+
+
+def _handle_score_improvement(
+    metric: str,
+    baseline_score: float,
+    current_score: float,
+    score_delta: float,
+    baseline_path: str,
+    update: bool,
+) -> Tuple[Dict[str, Any], int]:
+    """Handles ratcheting up or flagging stale baseline when a score improves."""
+    if not update:
+        return {
+            "status": "FAIL_STALE_BASELINE",
+            "metric": metric,
+            "baseline_total": baseline_score,
+            "current_total": current_score,
+            "delta": score_delta,
+            "ratcheted": False,
+            "regressions": {},
+            "improvements": {"score_gain": score_delta},
+            "message": f"Baseline is stale! Score improved from {baseline_score}% to {current_score}%. Run with --update to lock in the higher baseline.",
+        }, 1
+    os.makedirs(os.path.dirname(os.path.abspath(baseline_path)), exist_ok=True)
+    new_baseline = {
+        "metric": metric,
+        "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "score": current_score,
+    }
+    with open(baseline_path, "w", encoding="utf-8") as f:
+        json.dump(new_baseline, f, indent=2)
+    return {
+        "status": "PASS",
+        "metric": metric,
+        "baseline_total": baseline_score,
+        "current_total": current_score,
+        "delta": score_delta,
+        "ratcheted": True,
+        "regressions": {},
+        "improvements": {"score_gain": score_delta},
+        "message": f"Baseline ratcheted up to {current_score}%. Locked in improvement.",
+    }, 0
+
+
 def evaluate_ratchet(
     findings_path: str,
     baseline_path: str = "reports/ratchet_baseline.json",
@@ -308,38 +390,7 @@ def evaluate_ratchet(
             }, 1
 
         if baseline_data is None:
-            if update:
-                os.makedirs(os.path.dirname(os.path.abspath(baseline_path)), exist_ok=True)
-                new_baseline = {
-                    "metric": metric,
-                    "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                    "score": current_score,
-                }
-                with open(baseline_path, "w", encoding="utf-8") as f:
-                    json.dump(new_baseline, f, indent=2)
-                return {
-                    "status": "PASS",
-                    "metric": metric,
-                    "baseline_total": current_score,
-                    "current_total": current_score,
-                    "delta": 0.0,
-                    "ratcheted": True,
-                    "regressions": {},
-                    "improvements": {},
-                    "message": f"Baseline initialized with {metric} score of {current_score}%.",
-                }, 0
-            else:
-                return {
-                    "status": "FAIL_STALE_BASELINE",
-                    "metric": metric,
-                    "baseline_total": 0.0,
-                    "current_total": current_score,
-                    "delta": current_score,
-                    "ratcheted": False,
-                    "regressions": {},
-                    "improvements": {},
-                    "message": f"Baseline file does not exist at '{baseline_path}'. Run with --update to initialize the ratchet baseline.",
-                }, 1
+            return _handle_missing_score_baseline(metric, current_score, baseline_path, update)
 
         baseline_score = float(baseline_data.get("score", 0.0))
         score_delta = round(current_score - baseline_score, 2)
@@ -358,38 +409,7 @@ def evaluate_ratchet(
             }, 1
 
         if current_score > baseline_score:
-            if update:
-                os.makedirs(os.path.dirname(os.path.abspath(baseline_path)), exist_ok=True)
-                new_baseline = {
-                    "metric": metric,
-                    "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                    "score": current_score,
-                }
-                with open(baseline_path, "w", encoding="utf-8") as f:
-                    json.dump(new_baseline, f, indent=2)
-                return {
-                    "status": "PASS",
-                    "metric": metric,
-                    "baseline_total": baseline_score,
-                    "current_total": current_score,
-                    "delta": score_delta,
-                    "ratcheted": True,
-                    "regressions": {},
-                    "improvements": {"score_gain": score_delta},
-                    "message": f"Baseline ratcheted up to {current_score}%. Locked in improvement.",
-                }, 0
-            else:
-                return {
-                    "status": "FAIL_STALE_BASELINE",
-                    "metric": metric,
-                    "baseline_total": baseline_score,
-                    "current_total": current_score,
-                    "delta": score_delta,
-                    "ratcheted": False,
-                    "regressions": {},
-                    "improvements": {"score_gain": score_delta},
-                    "message": f"Baseline is stale! Score improved from {baseline_score}% to {current_score}%. Run with --update to lock in the higher baseline.",
-                }, 1
+            return _handle_score_improvement(metric, baseline_score, current_score, score_delta, baseline_path, update)
 
         return {
             "status": "PASS",

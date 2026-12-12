@@ -293,13 +293,15 @@ class TotExploratoryTester:
 
         # Deep Graph-of-Thoughts (GoT) expansion when max_depth >= 2
         if max_depth >= 2:
+            deep_thoughts = {
+                "BRANCH_HAPPY_PATH": "Assert idempotent data teardown and verify zero dangling entities in database.",
+                "BRANCH_BOUNDARY_RACE": "Verify token renewal under concurrent in-flight requests without 401 unhandled rejection.",
+                "BRANCH_NEGATIVE_CHAOS": "Verify client-side exponential backoff retry and circuit breaker recovery under transient 503.",
+            }
             for b in branches:
-                if b["branch_id"] == "BRANCH_HAPPY_PATH":
-                    b["thoughts"].append({"step": 4, "thought": "Assert idempotent data teardown and verify zero dangling entities in database."})
-                elif b["branch_id"] == "BRANCH_BOUNDARY_RACE":
-                    b["thoughts"].append({"step": 4, "thought": "Verify token renewal under concurrent in-flight requests without 401 unhandled rejection."})
-                elif b["branch_id"] == "BRANCH_NEGATIVE_CHAOS":
-                    b["thoughts"].append({"step": 4, "thought": "Verify client-side exponential backoff retry and circuit breaker recovery under transient 503."})
+                extra_thought = deep_thoughts.get(str(b["branch_id"]))
+                if extra_thought:
+                    b["thoughts"].append({"step": 4, "thought": extra_thought})
 
         graph_edges = [
             {"from": "BRANCH_HAPPY_PATH:step_1", "to": "BRANCH_BOUNDARY_RACE:step_1", "relation": "session_fork"},

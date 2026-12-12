@@ -577,6 +577,27 @@ export async function safeInteract(
     # -------------------------------------------------------------------------
     # 4. Katalon Groovy Emitter (Clean POM Flat Architecture)
     # -------------------------------------------------------------------------
+    @staticmethod
+    def _format_katalon_method_step(s: Any) -> str:
+        """Formats one Universal IR step into a Katalon Groovy page-method line."""
+        target_upper = (s.target or "").upper()
+        if s.action == ActionType.CLICK:
+            return f"        clickJS({target_upper})"
+        if s.action == ActionType.FILL:
+            return f'        setTextSafe({target_upper}, "{escape_java(s.value or "")}")'
+        if s.action == ActionType.GOTO:
+            return f'        WebUI.navigateToUrl("{escape_java(s.value or "")}")'
+        return f"        // {s.description}"
+
+    @staticmethod
+    def _format_katalon_tc_step(s: Any, default_page: str) -> str:
+        """Formats one Universal IR step into a Katalon Groovy test-script line."""
+        if s.action == ActionType.GOTO:
+            return f'WebUI.navigateToUrl("{escape_java(s.value or "")}")'
+        if s.action == ActionType.ASSERT:
+            return f"assert {default_page}.isPageLoaded()"
+        return f"// {s.description}"
+
     @classmethod
     def _emit_katalon_groovy(cls, project: ProjectIR) -> Dict[str, str]:
         files: Dict[str, str] = {}
@@ -599,45 +620,26 @@ export async function safeInteract(
 
             for m in page.methods:
                 params_decl = ", ".join([f"String {p}" for p in m.parameters])
-                code.extend([
-                    f"    public static void {m.name}({params_decl}) {{",
-                ])
-                for s in m.steps:
-                    target_upper = (s.target or "").upper()
-                    if s.action == ActionType.CLICK:
-                        code.append(f"        clickJS({target_upper})")
-                    elif s.action == ActionType.FILL:
-                        code.append(f'        setTextSafe({target_upper}, "{escape_java(s.value or "")}")')
-                    elif s.action == ActionType.GOTO:
-                        code.append(f'        WebUI.navigateToUrl("{escape_java(s.value or "")}")')
-                    else:
-                        code.append(f"        // {s.description}")
+                code.append(f"    public static void {m.name}({params_decl}) {{")
+                code.extend(cls._format_katalon_method_step(s) for s in m.steps)
                 code.append("    }\n")
 
             code.append("}\n")
             files[f"Keywords/pages/{page.name}.groovy"] = "\n".join(code)
 
-        if project.test_cases:
-            for tc in project.test_cases:
-                s_code = [
-                    "import static com.kms.katalon.core.testcase.TestCaseFactory.findTestCase",
-                    "import com.kms.katalon.core.webui.keyword.WebUiBuiltInKeywords as WebUI",
-                    "import pages.*",
-                    "",
-                    "String uniqueCode = BasePage.uniqueCode('AUTO_')",
-                    "",
-                ]
-                for s in tc.steps:
-                    if s.action == ActionType.GOTO:
-                        s_code.append(f'WebUI.navigateToUrl("{escape_java(s.value or "")}")')
-                    elif s.action == ActionType.ASSERT:
-                        page_ref = project.pages[0].name if project.pages else "BasePage"
-                        s_code.append(f"assert {page_ref}.isPageLoaded()")
-                    else:
-                        s_code.append(f'// {s.description}')
-
-                s_code.append("")
-                files[f"Scripts/{tc.id}_{tc.title}/Script.groovy"] = "\n".join(s_code)
+        default_page = project.pages[0].name if project.pages else "BasePage"
+        for tc in project.test_cases:
+            s_code = [
+                "import static com.kms.katalon.core.testcase.TestCaseFactory.findTestCase",
+                "import com.kms.katalon.core.webui.keyword.WebUiBuiltInKeywords as WebUI",
+                "import pages.*",
+                "",
+                "String uniqueCode = BasePage.uniqueCode('AUTO_')",
+                "",
+            ]
+            s_code.extend(cls._format_katalon_tc_step(s, default_page) for s in tc.steps)
+            s_code.append("")
+            files[f"Scripts/{tc.id}_{tc.title}/Script.groovy"] = "\n".join(s_code)
 
         return files
 

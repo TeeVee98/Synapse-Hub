@@ -56,6 +56,46 @@ class SpecReconciler:
         self.story_model = self.parse_user_story(user_story_text)
         self.discrepancies: List[Dict[str, Any]] = []
 
+    @staticmethod
+    def _parse_markdown_table_field_row(line: str) -> Optional[Tuple[str, Dict[str, Any]]]:
+        """Parses a single Markdown table row into a normalized field specification."""
+        trimmed = line.strip()
+        if not (trimmed.startswith("|") and trimmed.endswith("|") and "---" not in trimmed):
+            return None
+        parts = [p.strip() for p in trimmed.split("|")[1:-1]]
+        if len(parts) < 2:
+            return None
+        col0 = parts[0].strip("`* ")
+        ignored_headers = (
+            "field", "tên trường", "trường", "name", "parameter", "tham số", "header", "stt", "id"
+        )
+        if not re.match(r"^[a-zA-Z0-9_-]+$", col0) or col0.lower() in ignored_headers:
+            return None
+
+        row_text = " ".join(parts).lower()
+        is_req = any(w in row_text for w in ["có", "yes", "bắt buộc", "required", "true", "x"])
+        m_max = re.search(r"(?:tối đa|max(?:imum)?|at most|up to|tối đa là)\s*(\d+)", row_text)
+        m_min = re.search(r"(?:tối thiểu|min(?:imum)?|at least|ít nhất)\s*(\d+)", row_text)
+        max_len = int(m_max.group(1)) if m_max else None
+        min_len = int(m_min.group(1)) if m_min else None
+
+        f_type: Optional[str] = None
+        if any(w in row_text for w in ["int", "số", "number", "integer"]):
+            f_type = "integer"
+        elif any(w in row_text for w in ["bool", "boolean", "logic"]):
+            f_type = "boolean"
+        elif any(w in row_text for w in ["string", "chuỗi", "text", "varchar"]):
+            f_type = "string"
+
+        return col0, {
+            "name": col0,
+            "required": is_req,
+            "maxLength": max_len,
+            "minLength": min_len,
+            "type": f_type,
+            "raw_snippet": " | ".join(parts),
+        }
+
     def parse_user_story(self, text: str) -> Dict[str, Any]:
         """Extracts title, acceptance criteria, and mentioned field rules from User Story."""
         model: Dict[str, Any] = {
@@ -83,43 +123,11 @@ class SpecReconciler:
                     model["acceptance_criteria"].append(b.strip())
 
         # 1. Parse Fields from Markdown tables if present
-        lines = text.splitlines()
-        for line in lines:
-            trimmed = line.strip()
-            if trimmed.startswith("|") and trimmed.endswith("|") and "---" not in trimmed:
-                parts = [p.strip() for p in trimmed.split("|")[1:-1]]
-                if len(parts) >= 2:
-                    col0 = parts[0].strip("`* ")
-                    if re.match(r"^[a-zA-Z0-9_-]+$", col0) and col0.lower() not in (
-                        "field", "tên trường", "trường", "name", "parameter", "tham số", "header", "stt", "id"
-                    ):
-                        row_text = " ".join(parts).lower()
-                        is_req = any(w in row_text for w in ["có", "yes", "bắt buộc", "required", "true", "x"])
-                        max_len = None
-                        min_len = None
-                        m_max = re.search(r"(?:tối đa|max(?:imum)?|at most|up to|tối đa là)\s*(\d+)", row_text)
-                        if m_max:
-                            max_len = int(m_max.group(1))
-                        m_min = re.search(r"(?:tối thiểu|min(?:imum)?|at least|ít nhất)\s*(\d+)", row_text)
-                        if m_min:
-                            min_len = int(m_min.group(1))
-
-                        f_type = None
-                        if any(w in row_text for w in ["int", "số", "number", "integer"]):
-                            f_type = "integer"
-                        elif any(w in row_text for w in ["bool", "boolean", "logic"]):
-                            f_type = "boolean"
-                        elif any(w in row_text for w in ["string", "chuỗi", "text", "varchar"]):
-                            f_type = "string"
-
-                        model["fields"][col0] = {
-                            "name": col0,
-                            "required": is_req,
-                            "maxLength": max_len,
-                            "minLength": min_len,
-                            "type": f_type,
-                            "raw_snippet": " | ".join(parts)
-                        }
+        for line in text.splitlines():
+            parsed_field = self._parse_markdown_table_field_row(line)
+            if parsed_field is not None:
+                col0, field_meta = parsed_field
+                model["fields"][col0] = field_meta
 
         # 2. Dynamic discovery from text & common keywords
         candidate_field_names: Set[str] = {
@@ -138,40 +146,37 @@ class SpecReconciler:
         for cf in candidate_field_names:
             if cf in model["fields"]:
                 continue
-            pat = rf"\b{re.escape(cf)}\b[^\.\n]*"
-            m = re.search(pat, text, re.IGNORECASE)
-            if m:
-                snippet = m.group(0).lower()
-                is_req = any(w in snippet for w in ["bắt buộc", "required", "mandatory", "không được trống", "must enter", "must have", "dấu sao"])
-                max_len = None
-                min_len = None
-
-                m_max = re.search(r"(?:tối đa|max(?:imum)?|at most|up to|tối đa là)\s*(\d+)", snippet)
-                if m_max:
-                    max_len = int(m_max.group(1))
-
-                m_min = re.search(r"(?:tối thiểu|min(?:imum)?|at least|ít nhất)\s*(\d+)", snippet)
-                if m_min:
-                    min_len = int(m_min.group(1))
-
-                f_type = None
-                if any(w in snippet for w in ["số nguyên", "number", "integer", "kiểu số"]):
-                    f_type = "integer"
-                elif any(w in snippet for w in ["boolean", "logic", "true/false"]):
-                    f_type = "boolean"
-                elif any(w in snippet for w in ["chuỗi", "string", "văn bản"]):
-                    f_type = "string"
-
-                model["fields"][cf] = {
-                    "name": cf,
-                    "required": is_req,
-                    "maxLength": max_len,
-                    "minLength": min_len,
-                    "type": f_type,
-                    "raw_snippet": m.group(0)
-                }
+            discovered = self._extract_field_from_text_snippet(cf, text)
+            if discovered is not None:
+                model["fields"][cf] = discovered
 
         return model
+
+    @staticmethod
+    def _extract_field_from_text_snippet(field_name: str, text: str) -> Optional[Dict[str, Any]]:
+        """Extracts field constraints from a free-text User Story mention."""
+        m = re.search(rf"\b{re.escape(field_name)}\b[^\.\n]*", text, re.IGNORECASE)
+        if not m:
+            return None
+        snippet = m.group(0).lower()
+        is_req = any(w in snippet for w in ["bắt buộc", "required", "mandatory", "không được trống", "must enter", "must have", "dấu sao"])
+        m_max = re.search(r"(?:tối đa|max(?:imum)?|at most|up to|tối đa là)\s*(\d+)", snippet)
+        m_min = re.search(r"(?:tối thiểu|min(?:imum)?|at least|ít nhất)\s*(\d+)", snippet)
+        f_type: Optional[str] = None
+        if any(w in snippet for w in ["số nguyên", "number", "integer", "kiểu số"]):
+            f_type = "integer"
+        elif any(w in snippet for w in ["boolean", "logic", "true/false"]):
+            f_type = "boolean"
+        elif any(w in snippet for w in ["chuỗi", "string", "văn bản"]):
+            f_type = "string"
+        return {
+            "name": field_name,
+            "required": is_req,
+            "maxLength": int(m_max.group(1)) if m_max else None,
+            "minLength": int(m_min.group(1)) if m_min else None,
+            "type": f_type,
+            "raw_snippet": m.group(0),
+        }
 
     def _flatten_schema_dict(self, schema: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
         """Recursively flattens allOf, anyOf, oneOf, $ref into properties and required list."""

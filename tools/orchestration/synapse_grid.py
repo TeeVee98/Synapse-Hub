@@ -616,6 +616,18 @@ class SynapseGrid:
                 self.workers[worker_id].last_heartbeat = time.time()
                 self.workers[worker_id].is_alive = True
 
+    def _requeue_or_timeout_task(self, task: GridTask, worker_id: str) -> int:
+        """Requeues a RUNNING task if retries remain, otherwise marks it TIMED_OUT."""
+        task.retry_count += 1
+        if task.retry_count <= task.max_retries:
+            task.status = "PENDING"
+            task.assigned_worker = None
+            self.task_queue.put(task)
+            return 1
+        task.status = "TIMED_OUT"
+        task.error_message = f"Worker '{worker_id}' heartbeat timed out."
+        return 0
+
     def check_health_and_requeue(self) -> int:
         """
         Inspects worker heartbeats. Reschedules uncompleted tasks from dead workers.
@@ -626,33 +638,26 @@ class SynapseGrid:
         with self.lock:
             # 1. Check workers with timed-out heartbeats
             for worker_id, status in self.workers.items():
-                if status.current_task_id and (now - status.last_heartbeat > self.heartbeat_timeout_sec):
-                    status.is_alive = False
-                    failed_task_id = status.current_task_id
-                    task = self.tasks.get(failed_task_id)
-                    if task and task.status == "RUNNING":
-                        task.retry_count += 1
-                        if task.retry_count <= task.max_retries:
-                            task.status = "PENDING"
-                            task.assigned_worker = None
-                            self.task_queue.put(task)
-                            requeued += 1
-                        else:
-                            task.status = "TIMED_OUT"
-                            task.error_message = f"Worker '{worker_id}' heartbeat timed out."
-                    status.current_task_id = None
+                if not (status.current_task_id and (now - status.last_heartbeat > self.heartbeat_timeout_sec)):
+                    continue
+                status.is_alive = False
+                task = self.tasks.get(status.current_task_id)
+                if task and task.status == "RUNNING":
+                    requeued += self._requeue_or_timeout_task(task, worker_id)
+                status.current_task_id = None
 
             # 2. Safety guard: Reschedule any orphaned RUNNING tasks whose assigned worker is dead or inactive
             for task in self.tasks.values():
-                if task.status == "RUNNING":
-                    assigned_wid = task.assigned_worker
-                    is_worker_active = (
-                        assigned_wid is not None
-                        and assigned_wid in self.workers
-                        and self.workers[assigned_wid].is_alive
-                        and self.workers[assigned_wid].current_task_id == task.task_id
-                    )
-                    if not is_worker_active:
+                if task.status != "RUNNING":
+                    continue
+                assigned_wid = task.assigned_worker
+                is_worker_active = (
+                    assigned_wid is not None
+                    and assigned_wid in self.workers
+                    and self.workers[assigned_wid].is_alive
+                    and self.workers[assigned_wid].current_task_id == task.task_id
+                )
+                if not is_worker_active:
                         task.retry_count += 1
                         if task.retry_count <= task.max_retries:
                             task.status = "PENDING"

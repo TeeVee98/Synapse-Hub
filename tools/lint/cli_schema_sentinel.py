@@ -232,6 +232,63 @@ def _parse_add_argument_call(
     return canonical, meta
 
 
+def _extract_module_ast_literals(
+    tree: ast.Module,
+) -> Tuple[Dict[str, Any], Dict[str, List[Any]], Dict[str, List[Any]]]:
+    """Extracts top-level literal constants, sequences, and dict key lists from a module AST."""
+    module_constants: Dict[str, Any] = {}
+    module_dict_keys: Dict[str, List[Any]] = {}
+    module_sequences: Dict[str, List[Any]] = {}
+    for stmt in tree.body:
+        binding = _extract_simple_assignment(stmt)
+        if binding is None:
+            continue
+        target_name, val_node = binding
+        if isinstance(val_node, ast.Constant):
+            module_constants[target_name] = val_node.value
+            continue
+        if isinstance(val_node, (ast.List, ast.Tuple)) and all(isinstance(i, ast.Constant) for i in val_node.elts):
+            module_sequences[target_name] = [i.value for i in val_node.elts if isinstance(i, ast.Constant)]
+            continue
+        if isinstance(val_node, ast.Dict):
+            keys = [k.value for k in val_node.keys if isinstance(k, ast.Constant)]
+            if len(keys) == len(val_node.keys):
+                module_dict_keys[target_name] = keys
+    return module_constants, module_dict_keys, module_sequences
+
+
+def _extract_simple_assignment(stmt: ast.stmt) -> Optional[Tuple[str, ast.expr]]:
+    """Returns (name, value_expr) for single-target module assignments."""
+    if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+        return stmt.targets[0].id, stmt.value
+    if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value is not None:
+        return stmt.target.id, stmt.value
+    return None
+
+
+def _extract_subparser_bindings(
+    tree: ast.Module,
+    subcommands: Dict[str, Dict[str, Dict[str, Any]]],
+) -> Tuple[set[str], Dict[str, str]]:
+    """Extracts add_subparsers() and add_parser() variable bindings from a module AST."""
+    subparsers_vars: set[str] = set()
+    subparser_var_to_cmd: Dict[str, str] = {}
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)):
+            continue
+        val = node.value
+        if not (isinstance(val, ast.Call) and isinstance(val.func, ast.Attribute)):
+            continue
+        var_name = node.targets[0].id
+        if val.func.attr == "add_subparsers":
+            subparsers_vars.add(var_name)
+        elif val.func.attr == "add_parser" and val.args and isinstance(val.args[0], ast.Constant) and isinstance(val.args[0].value, str):
+            cmd_name = val.args[0].value
+            subparser_var_to_cmd[var_name] = cmd_name
+            subcommands.setdefault(cmd_name, {})
+    return subparsers_vars, subparser_var_to_cmd
+
+
 def extract_ast_subparsers(
     py_path: str,
 ) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Dict[str, Dict[str, Any]]]]:
@@ -250,51 +307,11 @@ def extract_ast_subparsers(
     except Exception:
         return {}, {}
 
-    module_constants: Dict[str, Any] = {}
-    module_dict_keys: Dict[str, List[Any]] = {}
-    module_sequences: Dict[str, List[Any]] = {}
-    for stmt in tree.body:
-        target_name = None
-        val_node = None
-        if isinstance(stmt, ast.Assign) and len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
-            target_name = stmt.targets[0].id
-            val_node = stmt.value
-        elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name) and stmt.value is not None:
-            target_name = stmt.target.id
-            val_node = stmt.value
-        if target_name and val_node is not None:
-            if isinstance(val_node, ast.Constant):
-                module_constants[target_name] = val_node.value
-            elif isinstance(val_node, (ast.List, ast.Tuple)) and all(
-                isinstance(item, ast.Constant) for item in val_node.elts
-            ):
-                module_sequences[target_name] = [item.value for item in val_node.elts if isinstance(item, ast.Constant)]
-            elif isinstance(val_node, ast.Dict):
-                keys = [k.value for k in val_node.keys if isinstance(k, ast.Constant)]
-                if len(keys) == len(val_node.keys):
-                    module_dict_keys[target_name] = keys
+    module_constants, module_dict_keys, module_sequences = _extract_module_ast_literals(tree)
 
     root_args: Dict[str, Dict[str, Any]] = {}
     subcommands: Dict[str, Dict[str, Dict[str, Any]]] = {}
-    subparsers_vars: set[str] = set()
-    subparser_var_to_cmd: Dict[str, str] = {}
-
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            var_name = node.targets[0].id
-            val = node.value
-            if isinstance(val, ast.Call) and isinstance(val.func, ast.Attribute):
-                if val.func.attr == "add_subparsers":
-                    subparsers_vars.add(var_name)
-                elif (
-                    val.func.attr == "add_parser"
-                    and val.args
-                    and isinstance(val.args[0], ast.Constant)
-                    and isinstance(val.args[0].value, str)
-                ):
-                    cmd_name = val.args[0].value
-                    subparser_var_to_cmd[var_name] = cmd_name
-                    subcommands.setdefault(cmd_name, {})
+    subparsers_vars, subparser_var_to_cmd = _extract_subparser_bindings(tree, subcommands)
 
     for node in ast.walk(tree):
         if (

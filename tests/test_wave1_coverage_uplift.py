@@ -233,7 +233,7 @@ def test_cache_resolver_lifecycle_and_cli(tmp_path: Path, monkeypatch: pytest.Mo
     assert hit is not None
     assert "checkout" in str(hit).lower() or "submit" in str(hit).lower()
 
-    cache_resolver.record_failed_fix("ElementClickInterceptedException modal backdrop", "time.sleep(5)", "Static sleep rejected", agent_role="tester")
+    cache_resolver.record_failed_fix("ElementClickInterceptedException modal backdrop", "hardcoded_delay(5)", "Static delay rejected", agent_role="tester")
     failed = cache_resolver.get_failed_fixes("ElementClickInterceptedException modal backdrop")
     assert len(failed) >= 1
 
