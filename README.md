@@ -1,8 +1,10 @@
-# Synapse Hub
+<div align="center">
 
-Linter và chốt chặn chất lượng cho mã kiểm thử viết bằng AI.
+<img src="docs/diagrams/hero-banner.svg" alt="Synapse Hub — Static test linter & quality gates for AI-generated code" width="100%" />
 
-[Tiếng Việt](README.md) | [English](README.en.md)
+<br />
+
+**[Tiếng Việt](README.md)** · [English](README.en.md)
 
 [![npm version](docs/badges/npm-version.svg)](https://www.npmjs.com/package/@teevee98/synapse-hub)
 [![PyPI version](https://img.shields.io/pypi/v/synapse-hub?style=flat-square&color=blue)](https://pypi.org/project/synapse-hub/)
@@ -14,13 +16,22 @@ Linter và chốt chặn chất lượng cho mã kiểm thử viết bằng AI.
 [![license](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](LICENSE)
 [![Ecosystem](https://img.shields.io/badge/AI%20Ecosystem-Antigravity%20%7C%20Cursor%20%7C%20Claude%20%7C%20Copilot%20%7C%20Windsurf-orange.svg?style=flat-square)](docs/CLIENT_SUPPORT_MATRIX.md)
 
-Synapse Hub là bộ linter và kiểm định test chạy độc lập (lõi kiểm định không cần dependency ngoài), giúp chặn các lỗi phổ biến khi dùng AI viết test tự động: test chạy xanh nhưng không có assert, sleep cứng gây flaky, log CI quá dài làm tràn context, rò rỉ token/mật khẩu và cấu trúc Page Object lộn xộn.
+[Vấn đề giải quyết](#vấn-đề-giải-quyết) · [Bắt đầu nhanh](#bắt-đầu-nhanh-trong-3-phút) · [Lệnh CLI](#các-lệnh-cli-hay-dùng) · [11 cổng kiểm định](#11-cổng-kiểm-định-chất-lượng-dod-gates) · [CI/CD & Hook](#tích-hợp-cicd-và-pre-commit) · [Xử lý sự cố](#xử-lý-sự-cố-thường-gặp) · [Tài liệu](#tài-liệu-tham-khảo)
 
+</div>
+
+---
+
+Synapse Hub là bộ linter và chốt chặn chất lượng test chạy độc lập (lõi kiểm định không cần dependency ngoài), giúp bắt sớm các lỗi hay gặp khi dùng AI viết test tự động: test chạy xanh nhưng không có assert, sleep cứng gây flaky, log CI quá dài làm tràn context, rò rỉ token/mật khẩu và cấu trúc Page Object lộn xộn.
+
+| 11 cổng DoD | 51 kỹ năng QA | 359/359 strict mypy | 80.26% coverage |
+| :---: | :---: | :---: | :---: |
+| Lõi chạy không cần dep ngoài | 15 vai trò & 7 quy trình agent | 0 waiver trên toàn bộ `tools/` | Khóa sàn `fail_under = 80` |
+
+> [!NOTE]
 > **Tác giả:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **Giấy phép:** [MIT License](LICENSE)  
-> **Phiên bản:** `v5.5.1` | **Quy mô:** 51 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 168 Lệnh CLI (245 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.
-
-**Mục lục:** [Vấn đề giải quyết](#vấn-đề-giải-quyết) · [Bắt đầu nhanh](#bắt-đầu-nhanh-trong-3-phút) · [Lệnh CLI](#các-lệnh-cli-hay-dùng) · [11 cổng kiểm định](#11-cổng-kiểm-định-chất-lượng-dod-gates) · [CI/CD & Hook](#tích-hợp-cicd-và-pre-commit) · [Xử lý sự cố](#xử-lý-sự-cố-thường-gặp) · [Tài liệu](#tài-liệu-tham-khảo)  
-**Yêu cầu:** `Python >= 3.10` (bắt buộc cho lõi thực thi), `Node.js >= 18.0.0` (khi chạy qua `npx` / `npm`), và `Git`. Kiểm tra nhanh bằng `npx @teevee98/synapse-hub doctor`.
+> **Phiên bản:** `v5.5.1` | **Quy mô:** 51 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 168 Lệnh CLI (245 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.  
+> **Yêu cầu:** `Python >= 3.10` (bắt buộc cho lõi thực thi), `Node.js >= 18.0.0` (khi chạy qua `npx` / `npm`), và `Git`. Kiểm tra nhanh: `npx @teevee98/synapse-hub doctor`.
 
 ---
 
@@ -30,10 +41,10 @@ Khi dùng Cursor, Copilot, Claude Code hay Antigravity để sinh test tự đ�
 
 | Khi chưa có chốt chặn | Khi chạy qua Synapse Hub |
 | :--- | :--- |
-| **Test pass ảo:** Chạy xanh nhưng có 0 lệnh assert, hoặc điều kiện luôn đúng. | **Phân tích AST tĩnh:** Báo lỗi test rỗng, yêu cầu assertion cụ thể. |
-| **Sleep cứng:** Chèn `sleep(5000)` / `waitForTimeout` làm test chậm và flaky trên CI. | **Cảnh báo hard delay:** Bắt sleep cứng và gợi ý đổi sang chờ động (smart wait). |
-| **Log CI tràn context:** Log lỗi dài hàng chục nghìn dòng khiến AI đọc tốn token. | **Rút gọn log (`distill`):** Lọc giữ lại nguyên nhân lỗi và mã thoát của runner. |
-| **Lộ mật khẩu / token:** AI vô tình đưa chuỗi secret dạng plaintext vào file test. | **Chốt chặn Gate 6:** Quét và chặn chuỗi nhạy cảm trước khi commit. |
+| ✗ **Test pass ảo:** Chạy xanh nhưng có 0 lệnh assert, hoặc điều kiện luôn đúng. | ✓ **Phân tích AST tĩnh:** Báo lỗi test rỗng, yêu cầu assertion cụ thể. |
+| ✗ **Sleep cứng:** Chèn `sleep(5000)` / `waitForTimeout` làm test chậm và flaky trên CI. | ✓ **Cảnh báo hard delay:** Bắt sleep cứng và gợi ý đổi sang chờ động (smart wait). |
+| ✗ **Log CI tràn context:** Log lỗi dài hàng chục nghìn dòng khiến AI đọc tốn token. | ✓ **Rút gọn log (`distill`):** Lọc giữ lại nguyên nhân lỗi và mã thoát của runner. |
+| ✗ **Lộ mật khẩu / token:** AI vô tình đưa chuỗi secret dạng plaintext vào file test. | ✓ **Chốt chặn Gate 6:** Quét và chặn chuỗi nhạy cảm trước khi commit. |
 
 ```mermaid
 flowchart LR
@@ -54,32 +65,35 @@ flowchart LR
     class Distill distillClass;
 ```
 
-Ví dụ kết quả chạy thật khi quét một file `tests/login.spec.ts` chứa `waitForTimeout(5000)` và không có `expect()`:
+Kết quả chạy thật khi quét `tests/login.spec.ts` chứa `waitForTimeout(5000)` và không có `expect()`:
 
-```text
+```diff
 $ npx @teevee98/synapse-hub lint ./tests
-  Target Scope          : 1 Test Scripts in tests/ (Polyglot)
-  Critical Defects      : 1 | Warnings / Suggestions : 1 | Health Score : 0.0%
+  Target Scope : 1 Test Scripts in tests/ (Polyglot)
+  Critical : 1 | Warnings : 1 | Health Score : 0.0%
 
-  [CRITICAL] EXCESSIVE_HARD_DELAY — tests/login.spec.ts:3
-    - await page.waitForTimeout(5000);
-    + await page.waitForLoadState('domcontentloaded'); // or expect(locator).toBeVisible()
+! [CRITICAL] EXCESSIVE_HARD_DELAY — tests/login.spec.ts:3
+- await page.waitForTimeout(5000);
++ await page.waitForLoadState('domcontentloaded'); // or expect(locator).toBeVisible()
 
-  [WARNING]  FAKE_PASS_NO_ASSERTION — tests/login.spec.ts:1
-    + await expect(page.locator('#dashboard')).toBeVisible();
+! [WARNING] FAKE_PASS_NO_ASSERTION — tests/login.spec.ts:1
++ await expect(page.locator('#dashboard')).toBeVisible();
 ```
 
 ---
 
 ## Bắt đầu nhanh trong 3 phút
 
-Bạn không cần đọc hết 51 kỹ năng để dùng được ngay. Chỉ cần chạy 3 lệnh sau trên repo hiện có (hoặc xem bản tóm tắt 1 trang tại [Hướng dẫn nhanh cho đội QC](docs/QC_QUICKSTART.md)):
+Bạn không cần đọc hết 51 kỹ năng để dùng được ngay. Chỉ cần chạy 3 lệnh sau trên repo hiện có:
 
 ```bash
 npx @teevee98/synapse-hub doctor        # 1. Kiểm tra Python, Node.js và Git
 npx @teevee98/synapse-hub lint ./tests  # 2. Quét test pass ảo và sleep cứng
 npx @teevee98/synapse-hub verify .      # 3. Chạy kiểm định 11 cổng DoD
 ```
+
+> [!TIP]
+> Cần bản tóm tắt 1 trang để chia sẻ cho đội QC? Xem ngay **[Hướng dẫn nhanh 1 trang cho đội QC](docs/QC_QUICKSTART.md)** hoặc mở lộ trình theo vai trò bên dưới.
 
 <details>
 <summary><b>Dành cho Manual QA / QC (không cần viết code — VS Code Extension & Excel 12 cột)</b></summary>

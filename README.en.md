@@ -1,8 +1,10 @@
-# Synapse Hub
+<div align="center">
 
-Static test linter and quality gates for AI-generated test suites.
+<img src="docs/diagrams/hero-banner.svg" alt="Synapse Hub — Static test linter & quality gates for AI-generated code" width="100%" />
 
-[Tiếng Việt](README.md) | [English](README.en.md)
+<br />
+
+[Tiếng Việt](README.md) · **[English](README.en.md)**
 
 [![npm version](docs/badges/npm-version.svg)](https://www.npmjs.com/package/@teevee98/synapse-hub)
 [![PyPI version](https://img.shields.io/pypi/v/synapse-hub?style=flat-square&color=blue)](https://pypi.org/project/synapse-hub/)
@@ -14,13 +16,22 @@ Static test linter and quality gates for AI-generated test suites.
 [![license](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](LICENSE)
 [![Ecosystem](https://img.shields.io/badge/AI%20Ecosystem-Antigravity%20%7C%20Cursor%20%7C%20Claude%20%7C%20Copilot%20%7C%20Windsurf-orange.svg?style=flat-square)](docs/CLIENT_SUPPORT_MATRIX.md)
 
+[What it catches](#what-it-catches) · [Quickstart](#3-minute-quickstart) · [CLI commands](#common-cli-commands) · [11 DoD gates](#11-definition-of-done-dod-quality-gates) · [CI/CD & hooks](#cicd-and-pre-commit) · [Troubleshooting](#troubleshooting) · [Documentation](#documentation)
+
+</div>
+
+---
+
 Synapse Hub is a standalone linter and guardrail CLI (zero external dependencies for the core engine and DoD gates) built to catch common defects in AI-authored tests: empty "fake-pass" tests with zero assertions, hardcoded sleeps, oversized CI failure logs, accidentally committed secrets, and broken Page Object separation.
 
-> **Author:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **License:** [MIT License](LICENSE)  
-> **Version:** `v5.5.1` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 168 CLI Commands (245 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
+| 11 DoD Gates | 51 QA Skills | 359/359 Strict Mypy | 80.26% Coverage |
+| :---: | :---: | :---: | :---: |
+| Zero external core deps | 15 roles & 7 workflows | Zero waivers across `tools/` | Enforced `fail_under = 80` |
 
-**Contents:** [What it catches](#what-it-catches) · [Quickstart](#3-minute-quickstart) · [CLI commands](#common-cli-commands) · [11 DoD gates](#11-definition-of-done-dod-quality-gates) · [CI/CD & hooks](#cicd-and-pre-commit) · [Troubleshooting](#troubleshooting) · [Documentation](#documentation)  
-**Requirements:** `Python >= 3.10` (core runtime), `Node.js >= 18.0.0` (for `npx` / `npm`), and `Git`. Check your setup with `npx @teevee98/synapse-hub doctor`.
+> [!NOTE]
+> **Author:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **License:** [MIT License](LICENSE)  
+> **Version:** `v5.5.1` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 168 CLI Commands (245 names including aliases), 166 Catalog Tools, 7 Agent Workflows.  
+> **Requirements:** `Python >= 3.10` (core runtime), `Node.js >= 18.0.0` (for `npx` / `npm`), and `Git`. Check your setup with `npx @teevee98/synapse-hub doctor`.
 
 ---
 
@@ -30,10 +41,10 @@ When engineers and QA teams generate tests with Cursor, Copilot, Claude Code, or
 
 | Without guardrails | With Synapse Hub |
 | :--- | :--- |
-| **Fake-pass tests:** Green run with 0 assertions or tautological checks. | **Static AST checks:** Flags assertion-free tests and requires real verification. |
-| **Hardcoded sleeps:** `sleep(5000)` / `waitForTimeout` calls make CI slow and flaky. | **Delay detection:** Flags fixed sleeps and suggests web-first / event-driven waits. |
-| **Oversized CI logs:** 20,000-line logs burn LLM context windows. | **Log distillation (`distill`):** Preserves failure signals and runner exit status. |
-| **Leaked credentials:** Plaintext tokens or passwords committed inside test files. | **Gate 6 secret scan:** Blocks hardcoded credentials before commit. |
+| ✗ **Fake-pass tests:** Green run with 0 assertions or tautological checks. | ✓ **Static AST checks:** Flags assertion-free tests and requires real verification. |
+| ✗ **Hardcoded sleeps:** `sleep(5000)` / `waitForTimeout` calls make CI slow and flaky. | ✓ **Delay detection:** Flags fixed sleeps and suggests web-first / event-driven waits. |
+| ✗ **Oversized CI logs:** 20,000-line logs burn LLM context windows. | ✓ **Log distillation (`distill`):** Preserves failure signals and runner exit status. |
+| ✗ **Leaked credentials:** Plaintext tokens or passwords committed inside test files. | ✓ **Gate 6 secret scan:** Blocks hardcoded credentials before commit. |
 
 ```mermaid
 flowchart LR
@@ -56,30 +67,33 @@ flowchart LR
 
 Example output on a `tests/login.spec.ts` containing `waitForTimeout(5000)` and no `expect()`:
 
-```text
+```diff
 $ npx @teevee98/synapse-hub lint ./tests
-  Target Scope          : 1 Test Scripts in tests/ (Polyglot)
-  Critical Defects      : 1 | Warnings / Suggestions : 1 | Health Score : 0.0%
+  Target Scope : 1 Test Scripts in tests/ (Polyglot)
+  Critical : 1 | Warnings : 1 | Health Score : 0.0%
 
-  [CRITICAL] EXCESSIVE_HARD_DELAY — tests/login.spec.ts:3
-    - await page.waitForTimeout(5000);
-    + await page.waitForLoadState('domcontentloaded'); // or expect(locator).toBeVisible()
+! [CRITICAL] EXCESSIVE_HARD_DELAY — tests/login.spec.ts:3
+- await page.waitForTimeout(5000);
++ await page.waitForLoadState('domcontentloaded'); // or expect(locator).toBeVisible()
 
-  [WARNING]  FAKE_PASS_NO_ASSERTION — tests/login.spec.ts:1
-    + await expect(page.locator('#dashboard')).toBeVisible();
+! [WARNING] FAKE_PASS_NO_ASSERTION — tests/login.spec.ts:1
++ await expect(page.locator('#dashboard')).toBeVisible();
 ```
 
 ---
 
 ## 3-minute quickstart
 
-You do not need to learn all 51 skills up front. Run three commands against any test repository (or read the [1-page QC team quickstart](docs/QC_QUICKSTART.en.md)):
+You do not need to learn all 51 skills up front. Run three commands against any test repository:
 
 ```bash
 npx @teevee98/synapse-hub doctor        # 1. Check Python, Node.js, and Git
 npx @teevee98/synapse-hub lint ./tests  # 2. Scan for fake passes and hard sleeps
 npx @teevee98/synapse-hub verify .      # 3. Run all 11 DoD quality gates
 ```
+
+> [!TIP]
+> Need a 1-page cheat sheet for your QA team? Read the **[1-page QC team quickstart](docs/QC_QUICKSTART.en.md)** or expand your role below.
 
 <details>
 <summary><b>For Manual QA / QC (zero-code — VS Code Extension & 12-column Excel)</b></summary>
