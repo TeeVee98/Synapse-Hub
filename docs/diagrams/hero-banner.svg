@@ -1,25 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 272" width="1120" height="272" role="img" aria-label="Synapse Hub — Static Test Linter and Quality Gates for AI-Written Code">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 272" width="1120" height="272" role="img" aria-label="Synapse Hub — Agentic QA Engineering Hub, 51 Testing Skills and 11 DoD Quality Gates">
   <defs>
     <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="0%" stop-color="#090d1a"/>
       <stop offset="55%" stop-color="#0f172a"/>
       <stop offset="100%" stop-color="#111827"/>
     </linearGradient>
     <linearGradient id="synapseGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#06b6d4"/>
-      <stop offset="100%" stop-color="#6366f1"/>
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="52%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#a855f7"/>
     </linearGradient>
     <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.5"/>
-      <stop offset="50%" stop-color="#6366f1" stop-opacity="0.35"/>
-      <stop offset="100%" stop-color="#334155" stop-opacity="0.4"/>
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.55"/>
+      <stop offset="50%" stop-color="#6366f1" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#a855f7" stop-opacity="0.35"/>
     </linearGradient>
-    <radialGradient id="glowCyan" cx="15%" cy="46%" r="36%">
-      <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.22"/>
+    <radialGradient id="glowCyan" cx="14%" cy="42%" r="36%">
+      <stop offset="0%" stop-color="#06b6d4" stop-opacity="0.24"/>
       <stop offset="100%" stop-color="#06b6d4" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="glowIndigo" cx="82%" cy="52%" r="40%">
-      <stop offset="0%" stop-color="#6366f1" stop-opacity="0.18"/>
+    <radialGradient id="glowViolet" cx="82%" cy="54%" r="42%">
+      <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="coreSpark" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="45%" stop-color="#38bdf8" stop-opacity="0.9"/>
       <stop offset="100%" stop-color="#6366f1" stop-opacity="0"/>
     </radialGradient>
     <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
@@ -35,73 +41,88 @@
     <rect x="0" y="0" width="1120" height="272" fill="url(#bgGrad)"/>
     <rect x="0" y="0" width="1120" height="272" fill="url(#dotGrid)"/>
     <rect x="0" y="0" width="1120" height="272" fill="url(#glowCyan)"/>
-    <rect x="0" y="0" width="1120" height="272" fill="url(#glowIndigo)"/>
+    <rect x="0" y="0" width="1120" height="272" fill="url(#glowViolet)"/>
 
-    <!-- Top accent line -->
+    <!-- Top accent bar -->
     <rect x="0" y="0" width="1120" height="3" fill="url(#synapseGrad)"/>
 
-    <!-- Left Brand Emblem -->
-    <g transform="translate(48, 48)">
-      <rect x="0" y="0" width="72" height="72" rx="16" fill="#0f172a" stroke="url(#synapseGrad)" stroke-width="1.5"/>
-      <g transform="translate(16, 14) scale(1.68)">
-        <path fill="url(#synapseGrad)" d="M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1 6h2v2h-2V7zm0 4h2v6h-2v-6z"/>
-        <path fill="#ffffff" d="M11 7h2v2h-2zm0 4h2v6h-2z" opacity="0.95"/>
-      </g>
+    <!-- Custom Synapse Neural Hub Logo -->
+    <g transform="translate(46, 46)">
+      <rect x="0" y="0" width="76" height="76" rx="18" fill="#0b1224" stroke="url(#synapseGrad)" stroke-width="1.6"/>
+      <!-- Subtle outer neural ring -->
+      <circle cx="38" cy="38" r="26" fill="none" stroke="#334155" stroke-width="1" stroke-dasharray="3 4"/>
+      <!-- Synaptic pathways (forming an S-shaped neural hub bridge) -->
+      <path d="M 20 23 C 29 17, 45 18, 55 24" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+      <path d="M 21 52 C 31 58, 47 59, 56 53" fill="none" stroke="#a855f7" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+      <!-- Diagonal synaptic cleft bridge -->
+      <path d="M 20 23 C 22 36, 31 37, 38 38 C 45 39, 54 40, 56 53" fill="none" stroke="url(#synapseGrad)" stroke-width="2.6" stroke-linecap="round"/>
+      <!-- Cross dendrite links -->
+      <line x1="55" y1="24" x2="43" y2="33" stroke="#6366f1" stroke-width="1.6" stroke-linecap="round" opacity="0.8"/>
+      <line x1="21" y1="52" x2="33" y2="43" stroke="#38bdf8" stroke-width="1.6" stroke-linecap="round" opacity="0.8"/>
+      <!-- Outer neuron terminal nodes -->
+      <circle cx="20" cy="23" r="4.8" fill="#0b1224" stroke="#22d3ee" stroke-width="2.2"/>
+      <circle cx="55" cy="24" r="4.2" fill="#0b1224" stroke="#818cf8" stroke-width="2"/>
+      <circle cx="21" cy="52" r="4.2" fill="#0b1224" stroke="#38bdf8" stroke-width="2"/>
+      <circle cx="56" cy="53" r="4.8" fill="#0b1224" stroke="#a855f7" stroke-width="2.2"/>
+      <!-- Central glowing synapse spark -->
+      <circle cx="38" cy="38" r="11" fill="url(#coreSpark)"/>
+      <circle cx="38" cy="38" r="4.8" fill="#f8fafc" stroke="#22d3ee" stroke-width="1.8"/>
     </g>
 
-    <!-- Title & Tagline -->
-    <text x="140" y="83" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="38" font-weight="700" fill="#f8fafc" letter-spacing="-0.8">Synapse Hub</text>
-    <text x="141" y="113" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.5" font-weight="400" fill="#94a3b8">Static test linter &amp; quality gates for AI-generated code</text>
+    <!-- Title & English Tagline -->
+    <text x="142" y="81" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="38" font-weight="700" fill="#f8fafc" letter-spacing="-0.8">Synapse Hub</text>
+    <text x="143" y="112" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15.2" font-weight="400" fill="#94a3b8">Agentic QA Hub, 51 testing skills &amp; 11 DoD quality gates</text>
 
-    <!-- Feature Pills -->
-    <g transform="translate(48, 152)" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="600">
-      <rect x="0" y="0" width="136" height="32" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1.2"/>
-      <circle cx="15" cy="16" r="4" fill="#06b6d4"/>
-      <text x="27" y="20.5" fill="#e2e8f0">11 DoD Gates</text>
+    <!-- English Feature Pills -->
+    <g transform="translate(46, 152)" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12.5" font-weight="600">
+      <rect x="0" y="0" width="134" height="32" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1.2"/>
+      <circle cx="15" cy="16" r="4" fill="#22d3ee"/>
+      <text x="27" y="20.5" fill="#e2e8f0">51 QA Skills</text>
 
-      <rect x="148" y="0" width="134" height="32" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1.2"/>
-      <circle cx="163" cy="16" r="4" fill="#818cf8"/>
-      <text x="175" y="20.5" fill="#e2e8f0">51 QA Skills</text>
+      <rect x="146" y="0" width="168" height="32" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1.2"/>
+      <circle cx="161" cy="16" r="4" fill="#818cf8"/>
+      <text x="173" y="20.5" fill="#e2e8f0">7 Agent Workflows</text>
 
-      <rect x="294" y="0" width="148" height="32" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1.2"/>
-      <circle cx="309" cy="16" r="4" fill="#34d399"/>
-      <text x="321" y="20.5" fill="#e2e8f0">Zero Core Deps</text>
+      <rect x="326" y="0" width="136" height="32" rx="8" fill="#0f172a" stroke="#1e293b" stroke-width="1.2"/>
+      <circle cx="341" cy="16" r="4" fill="#34d399"/>
+      <text x="353" y="20.5" fill="#e2e8f0">11 DoD Gates</text>
     </g>
 
     <!-- Ecosystem strip -->
-    <text x="50" y="220" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.5" fill="#64748b">Playwright  ·  Pytest  ·  Cypress  ·  Katalon  ·  Appium  ·  MCP Server</text>
+    <text x="48" y="220" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13.2" fill="#64748b">Manual QA · Playwright · Pytest · Cypress · Katalon · Appium · MCP Server</text>
 
-    <!-- Right Terminal Card -->
-    <g transform="translate(572, 28)">
-      <rect x="0" y="0" width="500" height="216" rx="12" fill="#020617" stroke="#1e293b" stroke-width="1.2"/>
+    <!-- Right Terminal Card (English) -->
+    <g transform="translate(576, 28)">
+      <rect x="0" y="0" width="496" height="216" rx="12" fill="#020617" stroke="#1e293b" stroke-width="1.2"/>
       <!-- Window Chrome -->
-      <rect x="0" y="0" width="500" height="30" rx="12" fill="#0f172a"/>
-      <rect x="0" y="18" width="500" height="12" fill="#0f172a"/>
-      <line x1="0" y1="30" x2="500" y2="30" stroke="#1e293b" stroke-width="1"/>
+      <rect x="0" y="0" width="496" height="30" rx="12" fill="#0f172a"/>
+      <rect x="0" y="18" width="496" height="12" fill="#0f172a"/>
+      <line x1="0" y1="30" x2="496" y2="30" stroke="#1e293b" stroke-width="1"/>
       <circle cx="18" cy="15" r="4.5" fill="#ef4444" opacity="0.85"/>
       <circle cx="33" cy="15" r="4.5" fill="#f59e0b" opacity="0.85"/>
       <circle cx="48" cy="15" r="4.5" fill="#22c55e" opacity="0.85"/>
-      <text x="250" y="19" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#64748b">synapse-hub — cli</text>
+      <text x="248" y="19" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.5" fill="#64748b">synapse-hub — workspace</text>
 
       <!-- Terminal Content -->
-      <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="12">
+      <g font-family="ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" font-size="11.8">
         <text x="18" y="54" fill="#38bdf8">$</text>
-        <text x="32" y="54" fill="#e2e8f0">npx @teevee98/synapse-hub lint ./tests</text>
+        <text x="32" y="54" fill="#e2e8f0">npx @teevee98/synapse-hub verify .</text>
 
-        <text x="18" y="84" fill="#f87171" font-weight="700">[CRITICAL]</text>
-        <text x="100" y="84" fill="#fca5a5">EXCESSIVE_HARD_DELAY</text>
-        <text x="268" y="84" fill="#64748b">login.spec.ts:3</text>
+        <text x="18" y="84" fill="#34d399" font-weight="700">✓ Gate 1-7</text>
+        <text x="112" y="84" fill="#cbd5e1">UTF-8 · Clean POM · Zero fake-pass</text>
 
-        <text x="28" y="104" fill="#f87171">- await page.waitForTimeout(5000);</text>
-        <text x="28" y="122" fill="#34d399">+ await expect(locator).toBeVisible();</text>
+        <text x="18" y="110" fill="#34d399" font-weight="700">✓ Gate 8-11</text>
+        <text x="112" y="110" fill="#cbd5e1">Mutation &gt;= 80% · Perf · Token cap</text>
 
-        <text x="18" y="150" fill="#fbbf24" font-weight="700">[WARNING]</text>
-        <text x="100" y="150" fill="#fde68a">FAKE_PASS_NO_ASSERTION</text>
-        <text x="282" y="150" fill="#64748b">login.spec.ts:1</text>
+        <text x="18" y="136" fill="#38bdf8" font-weight="700">✓ Workflows</text>
+        <text x="112" y="136" fill="#cbd5e1">/super-plan · /solo · /review · /manual</text>
 
-        <line x1="18" y1="168" x2="482" y2="168" stroke="#1e293b" stroke-width="1"/>
-        <text x="18" y="194" fill="#34d399" font-weight="700">PASS</text>
-        <text x="58" y="194" fill="#94a3b8">11/11 DoD Gates · 359/359 mypy · 80.26% cov</text>
+        <text x="18" y="160" fill="#a78bfa" font-weight="700">✓ IDE &amp; MCP</text>
+        <text x="112" y="160" fill="#cbd5e1">Antigravity · Cursor · Claude · Copilot</text>
+
+        <line x1="18" y1="175" x2="478" y2="175" stroke="#1e293b" stroke-width="1"/>
+        <text x="18" y="198" fill="#34d399" font-weight="700">PASS</text>
+        <text x="58" y="198" fill="#94a3b8">11/11 DoD Gates · 359/359 mypy · 80.26% cov</text>
       </g>
     </g>
 

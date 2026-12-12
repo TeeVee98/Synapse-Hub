@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/diagrams/hero-banner.svg" alt="Synapse Hub — Static test linter & quality gates for AI-generated code" width="100%" />
+<img src="docs/diagrams/hero-banner.vi.svg" alt="Synapse Hub — Nền tảng QA Agentic, 51 kỹ năng kiểm thử và 11 cổng DoD" width="100%" />
 
 <br />
 
@@ -22,7 +22,7 @@
 
 ---
 
-Synapse Hub là bộ linter và chốt chặn chất lượng test chạy độc lập (lõi kiểm định không cần dependency ngoài), giúp bắt sớm các lỗi hay gặp khi dùng AI viết test tự động: test chạy xanh nhưng không có assert, sleep cứng gây flaky, log CI quá dài làm tràn context, rò rỉ token/mật khẩu và cấu trúc Page Object lộn xộn.
+Synapse Hub là **nền tảng kiểm thử QA và điều phối AI Agent** (lõi thực thi chạy độc lập không cần dependency ngoài), kết hợp **51 kỹ năng QA chuyên môn** (Manual RBT, Playwright E2E, API, Mobile Appium, Security DAST/ASVS, Load, WCAG), **7 quy trình agent** (`/super-plan`, `/solo`, `/review`, `/debug`, `/manual`, `/teamwork`, `/ship`), **MCP Server / VS Code Extension**, và **11 cổng kiểm định DoD** (trong đó bộ linter bắt test pass ảo & sleep cứng là chốt chặn ở Gate 7).
 
 | 11 cổng DoD | 51 kỹ năng QA | 359/359 strict mypy | 80.26% coverage |
 | :---: | :---: | :---: | :---: |

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/diagrams/hero-banner.svg" alt="Synapse Hub — Static test linter & quality gates for AI-generated code" width="100%" />
+<img src="docs/diagrams/hero-banner.svg" alt="Synapse Hub — Agentic QA Hub, 51 testing skills & 11 DoD quality gates" width="100%" />
 
 <br />
 
@@ -22,7 +22,7 @@
 
 ---
 
-Synapse Hub is a standalone linter and guardrail CLI (zero external dependencies for the core engine and DoD gates) built to catch common defects in AI-authored tests: empty "fake-pass" tests with zero assertions, hardcoded sleeps, oversized CI failure logs, accidentally committed secrets, and broken Page Object separation.
+Synapse Hub is an **Agentic QA Engineering Hub** (zero external dependencies for the core engine and DoD gates) combining **51 specialized QA skills** (Manual RBT, Playwright E2E, API, Mobile Appium, Security DAST/ASVS, Load, WCAG), **7 agent workflows** (`/super-plan`, `/solo`, `/review`, `/debug`, `/manual`, `/teamwork`, `/ship`), an **MCP Server & VS Code Extension**, and **11 DoD Quality Gates** (with static fake-pass & hard-sleep linting enforced at Gate 7).
 
 | 11 DoD Gates | 51 QA Skills | 359/359 Strict Mypy | 80.26% Coverage |
 | :---: | :---: | :---: | :---: |
