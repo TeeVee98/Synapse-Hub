@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.5.1] - 2026-12-12
+
+### Security
+- **Hermetic Lockfile CVE Remediation:** Upgraded `cryptography==51.0.1`, `cffi==2.1.1`, `filelock==4.5.1`, `setuptools==84.2.1`, and `wheel==0.48.0` in `requirements.lock` with full multi-platform SHA-256 hashes (eliminating all 42 `pip-audit` vulnerabilities).
+
+### Fixed
+- **Python 3.10 Hermetic Lockfile & Governance Compatibility:** Pinned Python 3.10-compatible `more-itertools==11.1.0`, `regex==2026.9.29`, and `pbr==7.1.3; python_version < '3.11'` in `requirements.lock`, and added a `tomli` fallback for `tomllib` in `tests/test_maintainability_governance.py`.
+- **Cross-Platform Windows & Linux CI Hardening:** Restored `import msvcrt` on Win32 in `tools/core/file_lock.py`, fixed `mypy --platform win32` guards across `tools/core/setup_project.py`, `tools/core/agent_runner.py`, and `tools/orchestration/worktree_manager.py`, guarded cross-drive `os.path.relpath` in `tools/core/codemod_tool_imports.py` and `tools/context/lookup_tc.py`, and fixed case-sensitive Linux screenshot path resolution in `tests/test_wave2_coverage_uplift.py`.
+- **PyInstaller & Standalone Agensi Packaging Parity:** Added dual-mode `pentest_scope_guard` import fallback in `tools/api/api_fuzzer.py` and expanded `tools/*` package search paths in `scripts/build_standalone_binary.py`.
+
 ## [5.5.0] - 2026-12-12
 
 ### Added

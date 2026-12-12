@@ -406,7 +406,7 @@ def main() -> int:
         violations = audit_html_source(html)
     elif args.url:
         import urllib.request
-        req = urllib.request.Request(args.url, headers={"User-Agent": "Synapse-Hub-VPAT/5.5.0"})
+        req = urllib.request.Request(args.url, headers={"User-Agent": "Synapse-Hub-VPAT/5.5.1"})
         with urllib.request.urlopen(req, timeout=10) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
             html = resp.read().decode("utf-8", errors="ignore")
         violations = audit_html_source(html)
