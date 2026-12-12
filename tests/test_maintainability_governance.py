@@ -272,7 +272,11 @@ def test_maintainability_governance_resilience() -> None:
     # ADR-0055 Monotonic Ratchets: zero tools.* mypy waivers, true nesting ceiling <= 6, fail_under >= 80, ADR-0055 indexed
     import ast
     import re
-    import tomllib
+
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # Python 3.10 fallback (tomli pinned in requirements.lock)
+        import tomli as tomllib  # type: ignore[import-not-found,no-redef]
 
     py_cfg = tomllib.loads(pyproject_text)
     mypy_overrides = py_cfg.get("tool", {}).get("mypy", {}).get("overrides", [])

@@ -151,7 +151,10 @@ def main() -> None:
     print(f"Scanning {len(target_files)} target files...")
 
     for f_path, is_test in target_files:
-        rel = os.path.relpath(f_path, REPO_ROOT)
+        try:
+            rel = os.path.relpath(f_path, REPO_ROOT)
+        except ValueError:
+            rel = f_path
         imp_ch = refactor_file(f_path, dry_run=args.dry_run)
         path_ch = 0
         if is_test:

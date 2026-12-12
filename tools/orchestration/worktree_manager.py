@@ -104,7 +104,7 @@ def create_directory_link(src: str, dst: str) -> Tuple[bool, str]:
     # 2. On Windows: NTFS Directory Junction via built-in _winapi (0 admin, 0 developer mode required)
     if sys.platform == "win32":
         try:
-            import _winapi  # type: ignore[import-not-found]
+            import _winapi
             _winapi.CreateJunction(os.path.abspath(src), os.path.abspath(dst))
             return True, "junction"
         except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION

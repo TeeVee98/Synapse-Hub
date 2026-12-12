@@ -167,7 +167,10 @@ def main() -> None:
         print(f"No Test Cases found matching: '{args.query}' in file '{os.path.basename(json_path)}'")
         sys.exit(0)
 
-    rel_source = os.path.relpath(json_path, os.getcwd()) if os.path.exists(json_path) else json_path
+    try:
+        rel_source = os.path.relpath(json_path, os.getcwd()) if os.path.exists(json_path) else json_path
+    except ValueError:
+        rel_source = json_path
     print(f"=== Found {len(matches)} Test Case(s) (Source: {rel_source}) ===")
     for tc in matches[:5]:
         tc_id = tc.get("ID") or tc.get("id") or "N/A"

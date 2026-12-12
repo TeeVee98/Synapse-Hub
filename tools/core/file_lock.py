@@ -41,7 +41,7 @@ from typing import Any, Optional
 if sys.platform != "win32":
     import fcntl
 else:
-    pass  # type: ignore
+    import msvcrt  # noqa: F401 - populates sys.modules["msvcrt"] for _win32_lock/_win32_unlock
 
 # Win32 Native Locking Constants (Boost B1)
 LOCKFILE_FAIL_IMMEDIATELY = 0x00000001

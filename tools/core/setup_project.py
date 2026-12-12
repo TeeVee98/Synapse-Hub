@@ -593,7 +593,7 @@ def _replace_bytes(path: Any, data: Any) -> None:
         try:
             stream.write(data)
             stream.flush()
-            if os.name != "nt" and path.exists():
+            if sys.platform != "win32" and path.exists():
                 os.fchmod(stream.fileno(), path.stat().st_mode & 0o777)
         except BaseException:
             staged.unlink(missing_ok=True)

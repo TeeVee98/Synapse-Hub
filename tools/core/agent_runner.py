@@ -123,9 +123,12 @@ def _try_docker_sandbox(command: List[str], timeout_sec: float) -> Tuple[bool, s
 
 def _terminate_timed_out_process(proc: subprocess.Popen[Any], is_posix: bool) -> str:
     """Terminates a timed-out subprocess tree and drains any buffered output."""
-    if is_posix:
+    killpg = getattr(os, "killpg", None)
+    getpgid = getattr(os, "getpgid", None)
+    sigkill = getattr(signal, "SIGKILL", None)
+    if is_posix and killpg is not None and getpgid is not None and sigkill is not None:
         try:
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            killpg(getpgid(proc.pid), sigkill)
         except Exception:
             proc.kill()
     else:

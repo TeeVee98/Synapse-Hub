@@ -60,18 +60,32 @@ import uuid
 import secrets
 from typing import Dict, Any, List, Optional
 
-from tools.security.pentest_scope_guard import (
-    PentestScopeGuard,
-    PentestRateLimiter,
-    PentestScopeError,
-    PathContainmentError,
-    ConsentGrant,
-    create_consent_grant,
-    is_consent_grant,
-    resolve_contained_path,
-    mask_secrets,
-    _GLOBAL_CONSUMED_NONCES,
-)
+try:
+    from tools.security.pentest_scope_guard import (
+        PentestScopeGuard,
+        PentestRateLimiter,
+        PentestScopeError,
+        PathContainmentError,
+        ConsentGrant,
+        create_consent_grant,
+        is_consent_grant,
+        resolve_contained_path,
+        mask_secrets,
+        _GLOBAL_CONSUMED_NONCES,
+    )
+except ModuleNotFoundError:  # Standalone Agensi pack layout (flat scripts/ dir)
+    from pentest_scope_guard import (  # type: ignore[no-redef]
+        PentestScopeGuard,
+        PentestRateLimiter,
+        PentestScopeError,
+        PathContainmentError,
+        ConsentGrant,
+        create_consent_grant,
+        is_consent_grant,
+        resolve_contained_path,
+        mask_secrets,
+        _GLOBAL_CONSUMED_NONCES,
+    )
 
 # Enforce UTF-8 stdout encoding for Windows/macOS/Linux compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
