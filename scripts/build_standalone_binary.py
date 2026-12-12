@@ -77,6 +77,21 @@ def build_binary() -> int:
         "tools/core/cli_specs.json",
     ]
 
+    tool_subdirs = [
+        REPO_ROOT,
+        REPO_ROOT / "tools",
+        REPO_ROOT / "tools" / "core",
+        REPO_ROOT / "tools" / "api",
+        REPO_ROOT / "tools" / "security",
+        REPO_ROOT / "tools" / "lint",
+        REPO_ROOT / "tools" / "report",
+        REPO_ROOT / "tools" / "heal",
+        REPO_ROOT / "tools" / "transpiler",
+        REPO_ROOT / "tools" / "mcp",
+        REPO_ROOT / "tools" / "context",
+        REPO_ROOT / "tools" / "contrib",
+        REPO_ROOT / "tools" / "orchestration",
+    ]
     cmd = [
         pyi_path,
         "--onefile",
@@ -84,13 +99,17 @@ def build_binary() -> int:
         "--distpath", str(dist_bin),
         "--workpath", str(work_dir),
         "--specpath", str(spec_dir),
-        "--paths", str(REPO_ROOT),
-        "--paths", str(REPO_ROOT / "tools"),
-        "--paths", str(REPO_ROOT / "tools" / "core"),
+    ]
+    for p in tool_subdirs:
+        if p.is_dir():
+            cmd.extend(["--paths", str(p)])
+    cmd.extend([
         "--hidden-import", "author_integrity",
         "--hidden-import", "tools.core.author_integrity",
         "--hidden-import", "update_sentinel",
-    ]
+        "--hidden-import", "tools.lint.update_sentinel",
+        "--hidden-import", "tools.security.pentest_scope_guard",
+    ])
 
     for df in data_files:
         src = REPO_ROOT / df

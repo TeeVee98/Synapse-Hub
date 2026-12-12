@@ -120,14 +120,15 @@ def test_telegram_bot_adapter_commands_and_cli(tmp_path: Path, capsys: pytest.Ca
     telegram_bot.load_local_env(str(tmp_path))
     assert telegram_bot.format_timestamp() != ""
 
-    # Create mock report & screenshot in tmp_path
+    # Create mock report & screenshot in tmp_path (Linux case-sensitive path: reports/screenshots/)
     rep_dir = tmp_path / "reports"
-    rep_dir.mkdir()
+    shot_dir = rep_dir / "screenshots"
+    shot_dir.mkdir(parents=True)
     (rep_dir / "junit.xml").write_text(
         '<testsuite name="S" tests="2" failures="1"><testcase name="t1"><failure message="Timeout"/></testcase></testsuite>',
         encoding="utf-8",
     )
-    shot = rep_dir / "FAILED_login.png"
+    shot = shot_dir / "FAILED_login.png"
     shot.write_bytes(b"\x89PNG\r\n\x1a\nfake")
 
     adapter = telegram_bot.TelegramAdapter(token="123456:TESTTOKEN", allowed_chat_id="99999", repo_root=str(tmp_path))

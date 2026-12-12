@@ -60,7 +60,7 @@ import uuid
 import secrets
 from typing import Dict, Any, List, Optional
 
-from pentest_scope_guard import (
+from tools.security.pentest_scope_guard import (
     PentestScopeGuard,
     PentestRateLimiter,
     PentestScopeError,
