@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""
+tests/test_maintainability_governance.py — 4-Scenario Maintainability & Single-Source Governance Suite
+------------------------------------------------------------------------------------------------------
+Verifies ADR-0053 invariants across:
+  - TC-01 Positive: Live Hub passes 11-gate parity, lockfile sync, npm zero-dep policy,
+    PEP 562 lazy synapse facade, and monolith facade export parity.
+  - TC-02 Negative: Injected gate count drift, lockfile version inversion, unlocked root npm
+    dependency, manifest version drift, and missing facade re-export fail closed deterministically.
+  - TC-03 Boundary: Invalid repo root, gate count < 1, unknown synapse attribute, and empty optional
+    sections handled safely with explicit exceptions.
+  - TC-04 Resilience / CLI Contract: Repeated invocations of governance sensors return deterministic
+    zero-violation output; Docker, compose, Bandit CI, GitLab CI, and SECURITY.md invariants hold.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_maintainability_governance_positive() -> None:
+    """TC-01 Positive: Live Hub satisfies single-source governance, lazy synapse import, and facade parity."""
+    from tools.design.super_plan_routing import verify_facade_export_parity
+    from tools.lint.lint_ai_docs import audit_quality_gate_and_manifest_drift
+
+    report = audit_quality_gate_and_manifest_drift(REPO_ROOT, canonical_gate_count=11)
+    assert report.status == "PASS", f"Unexpected live governance drift findings: {report.findings}"
+    assert report.canonical_gate_count == 11
+    assert report.lockfile_synced is True
+    assert report.npm_zero_dep_verified is True
+    assert report.findings == ()
+
+    # Lazy synapse import does not pull tools.* subpackages eagerly
+    probe = (
+        "import json, sys, synapse; "
+        "loaded=[m for m in ('tools.api','tools.design','tools.orchestration','tools.security') if m in sys.modules]; "
+        "print(json.dumps(loaded))"
+    )
+    proc = subprocess.run([sys.executable, "-c", probe], cwd=str(REPO_ROOT), capture_output=True, text=True, check=True)
+    assert json.loads(proc.stdout.strip()) == []
+
+    # Facade export parity across all 5 decomposed monoliths (Phase 1 + Phase 2)
+    checks = [
+        ("tools.design.super_plan_engine", "tools.design.super_plan_routing", ("calculate_risk_routing", "check_ambiguities", "run_pre_plan_research")),
+        ("tools.design.super_plan_engine", "tools.design.super_plan_scaffold", ("evaluate_orthogonal_tournament", "scaffold_super_plan", "_scaffold_pass_gate")),
+        ("tools.orchestration.solo_runner", "tools.orchestration.solo_phase_certifier", ("certify_red_phase", "certify_green_phase", "compute_red_receipt_hmac")),
+        ("tools.orchestration.solo_runner", "tools.orchestration.solo_debate_oracle", ("resolve_auto_targets", "verify_neuro_symbolic_constraints", "run_debate")),
+        ("tools.orchestration.solo_runner", "tools.orchestration.solo_purple_engine", ("certify_mutation_phase", "certify_purple_phase", "run_tournament")),
+        ("tools.orchestration.solo_contracts", "tools.orchestration.solo_tautology_and_context", ("AstTautologyAnalyzer", "MicroContextExtractor", "ReadOnlyTestGuard", "split_cmd_portable")),
+        ("tools.orchestration.plan_review_auditor", "tools.orchestration.plan_reconciliation_core", ("_reconcile_plan", "_extract_python_contracts", "PlanReconciliationDTO")),
+        ("tools.orchestration.plan_review_auditor", "tools.orchestration.plan_review_provenance", ("_audit_solo_provenance", "_audit_callers_and_cycles", "SoloProvenanceAuditDTO")),
+        ("tools.contrib.dashboard_generator", "tools.contrib.dashboard_html_renderer", ("generate_target_project_html", "generate_hub_html", "SKILL_DESCRIPTIONS_VI")),
+        ("tools.core.cli", "tools.core.cli_help_parser", ("SynapseArgumentParser", "_render_tiered_cli_help", "_register_commands_from_specs")),
+    ]
+    for fac, ext, syms in checks:
+        res = verify_facade_export_parity(fac, ext, syms)
+        assert res.is_parity_valid is True, f"Facade parity broken for {fac} -> {ext}: {res.missing_symbols}"
+
+
+def test_maintainability_governance_negative() -> None:
+    """TC-02 Negative: Drift in gate counts, lockfile versions, npm deps, manifests, or facade exports fails closed."""
+    from dataclasses import FrozenInstanceError
+    from tools.design.super_plan_routing import verify_facade_export_parity
+    from tools.lint.lint_ai_docs import (
+        GovernanceDriftFindingDTO,
+        MaintainabilityDriftReportDTO,
+        audit_quality_gate_and_manifest_drift,
+        check_doc_metrics_consistency,
+    )
+
+    with tempfile.TemporaryDirectory() as td:
+        root = Path(td)
+        (root / "tools").mkdir()
+        (root / "action.yml").write_text(
+            'description: "verifies 10 DoD Quality Gates"\n',
+            encoding="utf-8",
+        )
+        (root / "requirements-dev.txt").write_text(
+            "# comment # extra\n-r requirements-extras.txt\nPyYAML>=6.0.4; python_version >= '3.10'; sys_platform != 'none' # inline # note\npip-audit>=2.10.1\n",
+            encoding="utf-8",
+        )
+        (root / "requirements.lock").write_text(
+            "# lock # header\n-e .\nno-pin-line\nPyYAML==6.0.3; python_version >= '3.10'; sys_platform != 'none' # inline # note\n",
+            encoding="utf-8",
+        )
+        (root / "package.json").write_text(
+            json.dumps({"name": "demo", "version": "5.4.2", "dependencies": {"lodash": "^4.17.21"}}),
+            encoding="utf-8",
+        )
+        (root / "models_manifest.json").write_text(
+            json.dumps({"name": "models", "version": "5.0.0", "hub_version": "5.0.0"}),
+            encoding="utf-8",
+        )
+
+        report = audit_quality_gate_and_manifest_drift(root, canonical_gate_count=11)
+        codes = {f.code for f in report.findings}
+        assert report.status == "FAIL"
+        assert report.lockfile_synced is False
+        assert report.npm_zero_dep_verified is False
+        assert "GATE_COUNT_DRIFT" in codes
+        assert "LOCKFILE_VERSION_MISMATCH" in codes
+        assert "LOCKFILE_PACKAGE_MISSING" in codes
+        assert "NPM_LOCKFILE_MISSING" in codes
+        assert "MANIFEST_VERSION_DRIFT" in codes
+
+        # Verify frozen DTO immutability
+        with pytest.raises(FrozenInstanceError):
+            report.status = "PASS"  # type: ignore[misc]
+        first_finding = report.findings[0]
+        assert isinstance(first_finding, GovernanceDriftFindingDTO)
+        assert isinstance(report, MaintainabilityDriftReportDTO)
+        with pytest.raises(FrozenInstanceError):
+            first_finding.code = "OTHER"  # type: ignore[misc]
+
+        # Verify check_doc_metrics_consistency propagates non-GATE_COUNT_DRIFT findings (and deduplicates GATE_COUNT_DRIFT)
+        metric_errors = check_doc_metrics_consistency(str(root))
+        assert any("LOCKFILE_VERSION_MISMATCH" in e for e in metric_errors)
+        assert any("NPM_LOCKFILE_MISSING" in e for e in metric_errors)
+        assert not any("GATE_COUNT_DRIFT:" in e for e in metric_errors)
+
+    bad_parity = verify_facade_export_parity(
+        "tools.design.super_plan_engine",
+        "tools.design.super_plan_routing",
+        ("calculate_risk_routing", "definitely_missing_symbol"),
+    )
+    assert bad_parity.is_parity_valid is False
+    assert "definitely_missing_symbol" in bad_parity.missing_symbols
+
+
+def test_maintainability_governance_boundary() -> None:
+    """TC-03 Boundary: Invalid root, non-positive gate count, unknown synapse attr, and empty/partial repos handled safely."""
+    import synapse
+    from tools.lint.lint_ai_docs import (
+        _audit_lockfile_sync,
+        _parse_version_tuple,
+        audit_quality_gate_and_manifest_drift,
+    )
+
+    assert _parse_version_tuple("non-numeric") == (0,)
+    assert _parse_version_tuple("6.0.4") == (6, 0, 4)
+
+    with pytest.raises(ValueError):
+        audit_quality_gate_and_manifest_drift(Path("/nonexistent/synapse_root_xyz"), canonical_gate_count=11)
+
+    with pytest.raises(ValueError):
+        audit_quality_gate_and_manifest_drift(REPO_ROOT, canonical_gate_count=0)
+
+    with pytest.raises(AttributeError):
+        _ = getattr(synapse, "nonexistent_symbol_xyz")
+
+    with tempfile.TemporaryDirectory() as empty_td:
+        empty_root = Path(empty_td)
+        empty_report = audit_quality_gate_and_manifest_drift(empty_root, canonical_gate_count=11)
+        assert empty_report.status == "PASS"
+        assert empty_report.findings == ()
+
+        # Only requirements-dev.txt without requirements.lock must not crash or fail lockfile sync
+        (empty_root / "requirements-dev.txt").write_text("pytest>=8.0.0\n", encoding="utf-8")
+        synced, lock_findings = _audit_lockfile_sync(empty_root)
+        assert synced is True and lock_findings == []
+
+        # Only requirements.lock without requirements-dev.txt also returns synced=True cleanly
+        (empty_root / "requirements-dev.txt").unlink()
+        (empty_root / "requirements.lock").write_text("pytest==9.2.0\n", encoding="utf-8")
+        synced_lock_only, lock_only_findings = _audit_lockfile_sync(empty_root)
+        assert synced_lock_only is True and lock_only_findings == []
+
+        # Marker-aware valid lockfile with inline comments passes cleanly
+        (empty_root / "requirements-dev.txt").write_text(
+            "# header # two\n-r extras.txt\npytest>=8.0.0; python_version >= '3.10'; sys_platform != 'none' # comment # two\n",
+            encoding="utf-8",
+        )
+        (empty_root / "requirements.lock").write_text(
+            "# header # two\n-e .\npytest==9.2.0; python_version >= '3.10'; sys_platform != 'none' # comment # two\n",
+            encoding="utf-8",
+        )
+        synced2, lock_findings2 = _audit_lockfile_sync(empty_root)
+        assert synced2 is True and lock_findings2 == []
+
+
+def test_maintainability_governance_resilience() -> None:
+    """TC-04 Resilience/CLI: Deterministic JSON sensor outputs plus Docker, CI, Bandit, and SECURITY.md invariants."""
+    arch_cmd = [sys.executable, "tools/lint/arch_boundary_guard.py", "--json"]
+    r1 = subprocess.run(arch_cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, check=True)
+    r2 = subprocess.run(arch_cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, check=True)
+    assert r1.stdout == r2.stdout
+    assert json.loads(r1.stdout)["violations_count"] == 0
+
+    inv_cmd = [sys.executable, "tools/lint/invariant_checker.py", "--json"]
+    inv = subprocess.run(inv_cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, check=True)
+    assert json.loads(inv.stdout)["violations_count"] == 0
+
+    dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    compose = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+    validate_wf = (REPO_ROOT / ".github" / "workflows" / "validate_skills.yml").read_text(encoding="utf-8")
+    gitlab_ci = (REPO_ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8")
+    security_md = (REPO_ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    adr_path = REPO_ROOT / "docs" / "adr" / "ADR-0053-hub-maintainability-hardening.md"
+
+    assert "chmod 777" not in dockerfile
+    assert "chmod 755 /workspace" in dockerfile
+    assert ":latest" not in compose
+    assert "B307" not in validate_wf and "B102" not in validate_wf and "-s " not in validate_wf
+    assert "pip-audit -r requirements.lock" in validate_wf
+    assert "requirements.lock" in gitlab_ci
+    assert "jira_sync.py" in security_md and "multi_model_gateway.py" in security_md
+    assert adr_path.is_file()
+    pyproject_text = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    lock_text = (REPO_ROOT / "requirements.lock").read_text(encoding="utf-8")
+    assert "skips = []" in pyproject_text
+    assert "twine==" in lock_text and "defusedxml==" in lock_text and "tiktoken==" in lock_text
+    # Every active requirement in requirements.lock must use exact == pin
+    for raw_line in lock_text.splitlines():
+        cleaned = raw_line.split("#", 1)[0].strip()
+        if cleaned and not cleaned.startswith("-"):
+            assert "==" in cleaned, f"Unpinned requirement in requirements.lock: {raw_line}"
+
+    # Monotonic B314 Ratchet: no scattered # nosec B314 outside safe_xml.py and openxml_guard.py
+    allowed_b314 = {"tools/core/safe_xml.py", "tools/contrib/openxml_guard.py"}
+    stray_b314 = []
+    for py_file in (REPO_ROOT / "tools").rglob("*.py"):
+        rel = py_file.relative_to(REPO_ROOT).as_posix()
+        if rel not in allowed_b314 and "nosec B314" in py_file.read_text(encoding="utf-8", errors="ignore"):
+            stray_b314.append(rel)
+    assert stray_b314 == [], f"Scattered # nosec B314 must migrate to tools.core.safe_xml: {stray_b314}"

@@ -40,7 +40,7 @@ import shlex
 import shutil
 import argparse
 import subprocess
-import xml.etree.ElementTree as ET
+from tools.core.safe_xml import safe_parse
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
@@ -360,7 +360,7 @@ def parse_junit_reports(glob_pattern: str) -> Dict[str, List[bool]]:
 
     for f in files:
         try:
-            tree = ET.parse(f)
+            tree = safe_parse(f)
             root = tree.getroot()
             for tc in root.iter("testcase"):
                 name = tc.attrib.get("name", "unknown")

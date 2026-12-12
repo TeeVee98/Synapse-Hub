@@ -27,8 +27,8 @@ import os
 import sys
 import glob
 import argparse
-import xml.etree.ElementTree as ET
 
+from tools.core.safe_xml import safe_parse
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 
@@ -54,7 +54,7 @@ def find_latest_junit_report(search_dirs):
 def parse_junit_xml(xml_path):
     """Parses a JUnit XML file and returns (passed, failures, errors, skipped)."""
     try:
-        tree = ET.parse(xml_path)
+        tree = safe_parse(xml_path)
         root = tree.getroot()
     except Exception as e:
         print(f"[WARN] Failed to parse XML file {xml_path}: {e}")

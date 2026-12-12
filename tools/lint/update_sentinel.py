@@ -501,7 +501,7 @@ def fetch_remote_version():
     if channel in ("pip", "pipx", "uv"):
         try:
             req = urllib.request.Request("https://pypi.org/pypi/synapse-hub/json", headers=headers)
-            with urllib.request.urlopen(req, timeout=1.8) as response:
+            with urllib.request.urlopen(req, timeout=1.8) as response:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
                 version = json.load(response)["info"]["version"]
                 return (version, "pypi") if _valid_version(version) else (None, None)
         except (OSError, ValueError, KeyError, TypeError):

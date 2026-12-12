@@ -1192,7 +1192,7 @@ def _evaluate_single_mutant_subprocess(
     try:
         proc = subprocess.run(
             mut_cmd_args,
-            shell=use_shell,
+            shell=False,
             capture_output=True,
             timeout=int(timeout),
             text=True,
@@ -1262,7 +1262,7 @@ def evaluate_mutants_dynamically(
     try:
         baseline_proc = subprocess.run(
             cmd_args,
-            shell=use_shell,
+            shell=False,
             capture_output=True,
             timeout=max(2.0, float(timeout)),
             text=True,

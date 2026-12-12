@@ -165,7 +165,7 @@ class ASVSProbeRunner:
         ctx = ssl.create_default_context()
 
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout, context=ctx) as resp:
+            with urllib.request.urlopen(req, timeout=self.timeout, context=ctx) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
                 self.status_code = resp.getcode()
                 for k, v in resp.headers.items():
                     self.headers_observed[k.lower()] = v
@@ -191,7 +191,7 @@ class ASVSProbeRunner:
                     "Origin": "https://untrusted-attacker-domain.example",
                 },
             )
-            with urllib.request.urlopen(cors_req, timeout=self.timeout, context=ctx) as c_resp:
+            with urllib.request.urlopen(cors_req, timeout=self.timeout, context=ctx) as c_resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
                 acao = c_resp.headers.get("Access-Control-Allow-Origin", "")
                 acac = c_resp.headers.get("Access-Control-Allow-Credentials", "").lower()
                 if "untrusted-attacker-domain" in acao and acac == "true":

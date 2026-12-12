@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: © 2026 Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
 # SPDX-License-Identifier: MIT
 
-# Enterprise GitLab CI/CD Pipeline Blueprint (Synapse Hub)
+# Enterprise GitLab CI/CD Pipeline Blueprint (Synapse Hub — Synchronized Mirror)
+# Canonical merge/release pipeline: GitHub Actions (.github/workflows/validate_skills.yml, publish_*.yml)
 # Conforms to ISO/IEC/IEEE 29119-3/4, ISO/IEC 25010:2023, and OWASP Standards
 
 default:
@@ -25,15 +26,17 @@ cache:
     - .npm/
 
 # ==============================================================================
-# STAGE 1: Static Defect & Security Sentinel
+# STAGE 1: Static Defect, 11 Quality Gates & Core Suite (Hermetic Lockfile)
 # ==============================================================================
 static-defect-sentinel:
   stage: static-analysis
   image: python:3.12-slim
   before_script:
-    - pip install ruff pytest
+    - python -m pip install --upgrade pip
+    - pip install -r requirements.lock
   script:
-    - python tools/core/verify_all.py --mode hub
+    - python tools/core/verify_all.py --mode hub --parallel
+    - python -m pytest tests --ignore=tests/aut_api -n auto --dist loadfile -q
     - python tools/perf/mobile_resilience_sentinel.py --sample
   rules:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'

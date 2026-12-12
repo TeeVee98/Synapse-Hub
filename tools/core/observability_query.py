@@ -221,7 +221,7 @@ def _fetch_json(
     if auth_headers:
         headers.update(auth_headers)
     req = urllib.request.Request(url, headers=headers, method="GET")
-    with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+    with urllib.request.urlopen(req, timeout=timeout_sec) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
         data = json.loads(resp.read().decode("utf-8"))
     return data if isinstance(data, dict) else {}
 

@@ -302,8 +302,8 @@ def safe_parse_xml(source: Any) -> ET.Element:
     """
     try:
         if isinstance(source, (bytes, str)):
-            return ET.fromstring(source)
-        tree = ET.parse(source)
+            return ET.fromstring(source)  # local stdlib XML/JUnit parsing (owner:@TeeVee98 review:2027-06-30)  # nosec B314
+        tree = ET.parse(source)  # local stdlib XML/JUnit parsing (owner:@TeeVee98 review:2027-06-30)  # nosec B314
         return tree.getroot()
     except ET.ParseError as err:
         raise ValueError(f"Malformed XML document: {err}")

@@ -518,7 +518,7 @@ def main():
         )
         with open(pre_commit_path, "w", encoding="utf-8") as fp:
             fp.write(pre_commit_content)
-        os.chmod(pre_commit_path, 0o755)
+        os.chmod(pre_commit_path, 0o755)  # POSIX git hook executable bit (owner:@TeeVee98 review:2027-06-30)  # nosec B103
 
         # 2. Post-merge hook (Auto-sync memory cache on git pull)
         post_merge_path = os.path.join(git_dir, "hooks", "post-merge")
@@ -535,7 +535,7 @@ def main():
         )
         with open(post_merge_path, "w", encoding="utf-8") as fp:
             fp.write(post_merge_content)
-        os.chmod(post_merge_path, 0o755)
+        os.chmod(post_merge_path, 0o755)  # POSIX git hook executable bit (owner:@TeeVee98 review:2027-06-30)  # nosec B103
 
         # 3. Pre-push hook (Auto-sync memory cache on git push)
         pre_push_path = os.path.join(git_dir, "hooks", "pre-push")
@@ -552,7 +552,7 @@ def main():
         )
         with open(pre_push_path, "w", encoding="utf-8") as fp:
             fp.write(pre_push_content)
-        os.chmod(pre_push_path, 0o755)
+        os.chmod(pre_push_path, 0o755)  # POSIX git hook executable bit (owner:@TeeVee98 review:2027-06-30)  # nosec B103
 
         print("✅ Git hooks installed successfully:")
         print(f"   - Pre-commit: {pre_commit_path}")

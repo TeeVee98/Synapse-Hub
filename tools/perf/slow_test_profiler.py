@@ -36,7 +36,7 @@ import json
 import logging
 import os
 import sys
-import xml.etree.ElementTree as ET
+from tools.core.safe_xml import safe_parse
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
@@ -61,7 +61,7 @@ def parse_junit_report(report_path: str) -> List[Dict[str, Any]]:
     if not os.path.isfile(report_path):
         raise FileNotFoundError(f"JUnit XML report not found: {report_path}")
 
-    tree = ET.parse(report_path)
+    tree = safe_parse(report_path)
     root = tree.getroot()
 
     records: List[Dict[str, Any]] = []

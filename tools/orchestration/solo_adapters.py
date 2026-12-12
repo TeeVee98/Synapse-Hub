@@ -17,7 +17,6 @@ import shlex
 import shutil
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,6 +25,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from tools.core.safe_xml import safe_parse  # noqa: E402
 from tools.orchestration.matrix_sharder import shard_tests_lpt
 from tools.orchestration.solo_contracts import (
     detect_tautological_red,
@@ -135,7 +135,7 @@ class JUnitXMLAdapter(BaseTestAdapter):
         if not os.path.isfile(xml_path):
             return 0, 0, []
         try:
-            tree = ET.parse(xml_path)
+            tree = safe_parse(xml_path)
             root = tree.getroot()
             failures: List[str] = []
             failures_count = int(root.attrib.get("failures", 0))

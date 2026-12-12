@@ -2949,5 +2949,81 @@ def test_cli_contract_solo_adapters_resolve_runner_overrides():
     assert isinstance(resolve_test_adapter("pytest", runner_override="junit"), JUnitXMLAdapter)
 
 
+def test_solo_phase_certifier_facade_positive_parity():
+    """M7 Positive: solo_phase_certifier exposes HMAC, locking, and Red/Green certification with facade parity."""
+    from tools.design.super_plan_routing import verify_facade_export_parity
+    from tools.orchestration import solo_phase_certifier, solo_runner
+
+    required = (
+        "_get_receipt_hmac_key",
+        "compute_red_receipt_hmac",
+        "_verify_red_receipt_hmac",
+        "compute_test_files_snapshot",
+        "lock_test_files",
+        "unlock_test_files",
+        "certify_red_phase",
+        "certify_green_phase",
+        "record_solo_swarm_event",
+    )
+    parity = verify_facade_export_parity(
+        facade_module="tools.orchestration.solo_runner",
+        extracted_module="tools.orchestration.solo_phase_certifier",
+        required_symbols=required,
+    )
+    assert parity.is_parity_valid is True
+    assert parity.missing_symbols == ()
+
+    sample = {"status": "CERTIFIED_RED", "milestone_id": "M7"}
+    sig_fac = solo_runner.compute_red_receipt_hmac(sample, key=b"k-m7-test")
+    sig_ext = solo_phase_certifier.compute_red_receipt_hmac(sample, key=b"k-m7-test")
+    assert sig_fac == sig_ext
+    assert solo_phase_certifier._verify_red_receipt_hmac({**sample, "receipt_hmac": sig_ext}, key=b"k-m7-test") is True
+
+
+def test_solo_phase_certifier_facade_negative_tampered_hmac():
+    """M7 Negative: Tampered HMAC receipts fail verification cleanly without crashing."""
+    from tools.orchestration import solo_phase_certifier
+
+    bad = {"status": "CERTIFIED_RED", "receipt_hmac": "0" * 64}
+    assert solo_phase_certifier._verify_red_receipt_hmac(bad, key=b"k-m7-test") is False
+
+
+def test_solo_phase_certifier_facade_boundary_empty_lock_and_snapshot():
+    """M7 Boundary: Empty test file list returns empty snapshot and safe unlock."""
+    from tools.orchestration import solo_phase_certifier
+
+    with tempfile.TemporaryDirectory() as td:
+        snap = solo_phase_certifier.compute_test_files_snapshot(test_cmd="", working_dir=td, files_override=[])
+        assert snap["files"] == {}
+        locked = solo_phase_certifier.lock_test_files([], repo_root=td)
+        assert locked == []
+        solo_phase_certifier.unlock_test_files(locked, repo_root=td)
+
+
+def test_solo_phase_certifier_resilience_acyclic_and_size_reduction():
+    """M7 Resilience: solo_phase_certifier must not import solo_runner and must shrink solo_runner.py."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    cert_path = root / "tools" / "orchestration" / "solo_phase_certifier.py"
+    runner_path = root / "tools" / "orchestration" / "solo_runner.py"
+    assert cert_path.is_file()
+
+    tree = ast.parse(cert_path.read_text(encoding="utf-8"))
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name)
+    assert not any("solo_runner" in m for m in imported), f"Circular import detected: {imported}"
+
+    runner_loc = len(runner_path.read_text(encoding="utf-8").splitlines())
+    assert runner_loc < 2350, f"Expected solo_runner.py to drop below 2350 LOC after M7, got {runner_loc}"
+
+
+
 
 

@@ -33,11 +33,17 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.10'
+          cache: "pip"
+          cache-dependency-path: "requirements.lock"
 
-      - name: Install dependencies
+      - name: Install dependencies (Hermetic Lockfile)
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          pip install -r requirements.lock
+
+      - name: Verify Root NPM Zero-Dependency Policy
+        run: |
+          python3 -c "import json, pathlib; pkg=json.loads(pathlib.Path('package.json').read_text(encoding='utf-8')); assert not pkg.get('dependencies') and not pkg.get('devDependencies'), 'Root package.json must remain zero-dependency or add package-lock.json'"
 
       - name: Verify Tag matches Universal Version Synchronization
         if: startsWith(github.ref, 'refs/tags/v')

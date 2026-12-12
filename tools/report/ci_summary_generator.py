@@ -17,7 +17,6 @@ import hashlib
 import json
 import math
 import argparse
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
@@ -153,7 +152,8 @@ def _parse_junit_detailed(xml_path: str) -> Tuple[int, int, int, bool, Set[str],
         with open(xml_path, "rb") as fp:
             raw_bytes = fp.read()
         digest = hashlib.sha256(raw_bytes).hexdigest()
-        root = ET.fromstring(raw_bytes.decode("utf-8", errors="replace"))
+        from tools.core.safe_xml import safe_fromstring
+        root = safe_fromstring(raw_bytes.decode("utf-8", errors="replace"))
 
         suite_names: Set[str] = set()
         if root.attrib.get("name"):

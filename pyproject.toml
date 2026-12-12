@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=75.8.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -94,7 +94,7 @@ tools = [
 templates = ["*.md", "*.tmpl", "**/*.md", "**/*.yml", "**/*.mdc", "**/windsurfrules", "**/CLAUDE.md"]
 
 [tool.coverage.run]
-# Requirement R4: Global fail_under applies to statement/line coverage floor (60.00% calibrated baseline).
+# Requirement R4: Global fail_under applies to statement/line coverage floor (70.00% calibrated baseline, matching [tool.coverage.report].fail_under = 70).
 # Branch coverage is distinguished and scoped via Gate 8 dynamic mutation testing (tools/lint/micro_mutator.py)
 # and scoped security test suites rather than a monolithic global branch metric.
 branch = false
@@ -205,6 +205,7 @@ disable_error_code = [
 [[tool.mypy.overrides]]
 module = [
     "tools.core.skill_router",
+    "tools.core.safe_xml",
     "tools.lint.invariant_checker",
     "tools.reasoning.formal_contract_verifier",
     "tools.context.pom_assertion_indexer",
@@ -214,7 +215,14 @@ module = [
     "tools.dashboard.serve_dashboard",
     "tools.report.ci_summary_generator",
     "tools.orchestration.solo_adapters",
+    "tools.orchestration.solo_phase_certifier",
+    "tools.orchestration.solo_purple_engine",
+    "tools.orchestration.solo_tautology_and_context",
     "tools.orchestration.review_ast_analyzer",
+    "tools.orchestration.plan_reconciliation_core",
+    "tools.design.super_plan_routing",
+    "tools.design.super_plan_scaffold",
+    "tools.contrib.dashboard_html_renderer",
     "tools.mcp.mcp_tool_handlers",
 ]
 disable_error_code = []
@@ -222,13 +230,9 @@ disallow_untyped_defs = false
 
 [tool.bandit]
 # Static Application Security Testing (SAST) Configuration
-# Suppressions with explicit enterprise rationale:
-# - B103: chmod 0o755 for POSIX CLI wrapper scripts (omni-qc)
-# - B314: Standard library xml.etree for zero-dependency local JUnit XML and offline xlsx parsing
-# - B608: Local SQLite cache queries with parameterized '?' bindings (zero public SQL exposure)
-# - B310: Standard library urllib urlopen for release publishing and Jira sync
-# - B602: Subprocess execution with explicit shell parameter in mutation testing
-skips = ["B103", "B314", "B608", "B310", "B602"]
+# Policy: ZERO global rule skips; every audited exception uses an explicit per-line
+# `# <rationale> (owner:@TeeVee98 review:2027-06-30)  # nosec Bxxx` annotation.
+skips = []
 exclude_dirs = [
     "tests",
     "templates",

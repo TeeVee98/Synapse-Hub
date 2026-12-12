@@ -1,8 +1,11 @@
-# Project Health & AST Analysis Report (Enterprise Ready 10/10)
+# Project Health & AST Analysis Report (Historical v4.x Audit Snapshot)
+
+> [!NOTE]
+> **Historical Snapshot Provenance (Non-Live CI Telemetry):** This document is an archived historical audit snapshot captured on `2026-11-13 23:00:00` during the v4.x upgrade cycle (under the legacy 10-gate baseline). It does **not** represent live CI status for the current commit. For authoritative, live repository status across all **11 Quality Gates**, inspect GitHub Actions (`.github/workflows/validate_skills.yml`) or execute `python3 tools/core/verify_all.py --mode hub --parallel` locally.
 
 - **Target Repository:** `<repo-root>`
 - **Operational Mode:** `HUB`
-- **Audit Verdict:** `10.0/10.0 — UNCONDITIONAL ENTERPRISE PASS`
+- **Historical Snapshot Verdict (2026-11-13):** `10.0/10.0 — Historical v4.x Audit Baseline`
 - **Execution Timestamp:** `2026-11-13 23:00:00`
 
 ---
@@ -21,7 +24,7 @@
 
 ---
 
-## 2. 10 Quality Gates DoD Summary
+## 2. Legacy Quality Gates Snapshot (Historical 10-Gate Baseline; Superseded by 11 DoD Quality Gates)
 
 | Gate | Name | Result | Evidence / Mode |
 | :---: | :--- | :---: | :--- |

@@ -163,7 +163,7 @@ class TelegramAdapter:
         )
 
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
                 raw_body = resp.read().decode("utf-8")
                 return json.loads(raw_body)
         except urllib.error.HTTPError as e:
@@ -235,7 +235,7 @@ class TelegramAdapter:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=30.0) as resp:
+            with urllib.request.urlopen(req, timeout=30.0) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
                 return json.loads(resp.read().decode("utf-8"))
         except Exception as e:
             logger.error("Failed to send photo: %s", e)
@@ -248,8 +248,8 @@ class TelegramAdapter:
             from tools.report.pinpoint_failure import find_latest_report
             latest_xml = find_latest_report(self.repo_root)
             if latest_xml and os.path.exists(latest_xml):
-                import xml.etree.ElementTree as ET
-                tree = ET.parse(latest_xml)
+                from tools.core.safe_xml import safe_parse
+                tree = safe_parse(latest_xml)
                 root = tree.getroot()
                 failed_cases = []
                 for tc in root.findall(".//testcase"):

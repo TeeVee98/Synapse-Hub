@@ -69,15 +69,11 @@ jobs:
       - name: Run Static Application Security Testing (SAST)
         shell: bash
         run: |
-          # Suppressions rationale: B103 (POSIX CLI chmod), B314 (stdlib JUnit XML parsing), B608 (local SQLite '?'-bound cache), B310 (stdlib urllib urlopen for release/Jira), B602 (mutation testing subprocess execution), B307/B102 (sandboxed formal contract AST verification)
-          bandit -r tools/ -ll -s B103,B314,B608,B310,B602,B307,B102 -q
-          # Documented PyPI Suppressions (review-by: 2026-12-31):
-          # PYSEC-2026-2447 / CVE-2025-69872: Transitive dependency of dspy-ai (diskcache <= 5.6.3 default pickle serialization).
-          # PYSEC-2026-4403..4406: Transitive dependency of optional dspy-ai/litellm extras (orjson 3.13.0, no upstream fix version yet).
-          # Synapse Hub's stdlib core does not invoke diskcache or orjson directly nor expose untrusted network inputs to them.
-          pip-audit -r requirements-dev.txt --ignore-vuln PYSEC-2026-2447 --ignore-vuln CVE-2025-69872 --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
+          # Zero global skips: every audited exception is scoped per-line via `# nosec Bxxx` with owner & review date.
+          bandit -r tools/ -ll -q
+          pip-audit -r requirements.lock
 
-      - name: Verify 10 DoD Quality Gates
+      - name: Verify 11 DoD Quality Gates
         shell: bash
         run: |
           python tools/core/verify_all.py --mode hub --fast

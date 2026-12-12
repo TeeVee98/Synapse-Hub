@@ -250,7 +250,7 @@ exit 0
 
         # On POSIX / Git Bash, make it executable
         try:
-            os.chmod(hook_path, 0o755)
+            os.chmod(hook_path, 0o755)  # POSIX git hook executable bit (owner:@TeeVee98 review:2027-06-30)  # nosec B103
         except Exception:
             pass
 

@@ -92,4 +92,4 @@ Phase 0->1 (`skills_index.json` + `SKILL.md`)->2: `/solo` sequential `Red->Blue-
 
 ## 5. SPEC-DRIVEN PLANNING (/plan & /super-plan)
 
-`.agent/skills/super-plan/SKILL.md`: **Tier 0** (<=2), **Tier 1** (3-5), **Tier 2** (>=6 + `docs/adr/`). Blast Radius (`::Symbol`), Interfaces, Atomic DAG (`<=3`/milestone, Rollback), Matrix; `/solo` default; `.synapse/plans/<slug>.md`, `agent-qa worktree create`, clean post-DoD.
+`.agent/skills/super-plan/SKILL.md` (`super_plan_engine.py`): **Tier 0** (<=2), **Tier 1** (3-5), **Tier 2** (>=6 + `docs/adr/`). Blast Radius (`::Symbol`), Interfaces, Atomic DAG (`<=3`/milestone, Rollback), Matrix; `/solo` default; `.synapse/plans/<slug>.md`, `agent-qa worktree create`, clean post-DoD.

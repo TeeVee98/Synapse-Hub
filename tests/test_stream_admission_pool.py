@@ -106,7 +106,7 @@ def test_gateway_cloud_private_dns_fails_before_socket(monkeypatch):
     registry = gateway.ModelRegistry()
     spec = registry.get_model("gpt-6.2-sol")
     req = gateway.StdlibGatewayRequestDTO(spec.model_id, "system", "prompt", network_opt_in=True)
-    ok, _, _, code = gateway._invoke_single_candidate(spec, req, registry, 3)
+    ok, _, _, code, *_ = gateway._invoke_single_candidate(spec, req, registry, 3)
     assert (ok, code) == (False, "NETWORK_TRANSPORT_ERROR")
     assert urllib.request._opener is None
     chunks = gateway.stream_stdlib_gateway_call(spec.model_id, "system", "prompt", network_opt_in=True, timeout_sec=1)

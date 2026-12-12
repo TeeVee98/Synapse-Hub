@@ -328,110 +328,60 @@ def generate_claude_md(is_template=False):
     hub_bundle = None if is_template else extract_agents_md_sections()
     invariants = CLIENT_INVARIANTS_MD if is_template else hub_bundle.invariants_markdown
     checklist = CLIENT_CHECKLIST_MD if is_template else hub_bundle.checklist_markdown
-    super_plan = CLIENT_SUPER_PLAN_MD if is_template else CANONICAL_SUPER_PLAN_MD
+    super_plan = (
+        CLIENT_SUPER_PLAN_MD
+        if is_template
+        else "`.agent/skills/super-plan/SKILL.md` (`super_plan_engine.py`): **Tier 0** (<=2), **Tier 1** (3-5), **Tier 2** (>=6 + `docs/adr/`). Strict Grounding, Blast Radius (`::Symbol`), Interfaces, Atomic DAG (`<=3`/milestone, Rollback), Matrix; `/solo` default (NO `swarm` workers unless `/teamwork`)."
+    )
     project_map = (
         "- **Project Config:** `synapse.config.json` | `PROJECT_AI_GUIDE.md` | Native Test Suites (`tests/`)."
         if is_template
-        else "- **Project Map:** `skills/` (57 Modular Skills, `skills_index.json`) | `tools/` (CLI Automations, `tools/TOOL_CATALOG.json`) | `tests/` (Automated Pytest Suites) | `templates/` (AI Bridges)."
+        else "- **Project Map:** `skills/` (51 Modular Skills, `skills_index.json`) | `tools/` (`tools/TOOL_CATALOG.json`) | `tests/` | `templates/`."
     )
     telemetry_cmd = "npx @teevee98/synapse-hub verify" if is_template else "/synapse-audit, /synapse-review, verify_all.py"
 
     quick_commands = """## ⚡ Quick Commands
-- Native Test Suite: `npm test` (or `pytest`)
-- End-to-End Suite: `npx playwright test`
-- Synapse Quality Gates: `npx @teevee98/synapse-hub verify`
-- Code Linter: `npm run lint` (or `ruff check .`)""" if is_template else """## ⚡ Quick Commands
-- Full 11 Quality Gates: `python tools/core/verify_all.py --mode hub`
-- Fast Dev-Loop (< 3s): `python tools/core/verify_all.py --mode hub --tier fast`
-- Impact-Scoped Tests (< 8s): `python tools/core/verify_all.py --mode hub --tier impact`
-- Run Single Test Suite: `pytest tests/<file> -k "<name>"`
-- Project Health Audit: `python tools/core/analyze_project.py`
-- Code Linter & Fake-Pass Sentinel: `python tools/lint/infer_linter.py`
-- Client Verification: `npx @teevee98/synapse-hub verify`
-- Circuit Breaker Status: `python tools/core/circuit_breaker.py --status`
-- CLI Tool Schemas: `tools/tools_schema.json`
-- Multi-Bridge Sync: `python tools/core/sync_agent_rules.py`"""
+- Native Test Suite: `npm test` (or `pytest`) | E2E: `npx playwright test`
+- Synapse Quality Gates: `npx @teevee98/synapse-hub verify` | Linter: `npm run lint` / `ruff check .`""" if is_template else """## ⚡ Quick Commands
+- 11 Quality Gates: `python tools/core/verify_all.py --mode hub` (`--tier fast` | `--tier impact`) | Client: `npx @teevee98/synapse-hub verify`
+- Tests & Lint: `pytest tests/<file> -k "<name>"` | `python tools/lint/infer_linter.py` | `python tools/core/sync_agent_rules.py`"""
 
-    hub_only_section = "" if is_template else """---
-
-## 3. SYNAPSE-HUB-ONLY — Repository-Specific Automation
-⚠️ The following CLI tools exist ONLY in the Synapse-Hub repository checkout:
-- Quality Gates DoD: `python tools/core/verify_all.py --mode hub` (Fast: `--tier fast`, Impact: `--tier impact`)
-- Release Publisher: `python tools/core/bump_version.py patch` + `python tools/core/hub_publisher.py -y` (Active push commands only; diagnostic queries triage errors, never re-push)
-- Circuit Breaker: `python tools/core/circuit_breaker.py --status` | `--reset`
-- Rule Synchronizer: `python tools/core/sync_agent_rules.py`
-- Level 4 Harvester & Slicer: `python tools/core/rule_harvester.py` | `python tools/context/context_slicer.py`
-- Target external projects must use native runners (`npm test`, `pytest`, `mvn test`).
+    hub_only_section = "" if is_template else """## 3. SYNAPSE-HUB-ONLY
+- Hub checkout only: `verify_all.py --mode hub`, `bump_version.py` + `hub_publisher.py -y` (no `git push`), `sync_agent_rules.py`, `tools/tools_schema.json`. Target projects use native runners (`npm test`, `pytest`).
 
 """
 
     return f"""# CLAUDE.md — Synapse-Hub Guidelines for Claude Code
 
-> **Author & Creator:** Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
-> **License:** MIT License (Mandatory Attribution Preservation)
+> **Author:** Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub> | **License:** MIT License (preserve attribution)
 
 {header}
 
-> **Author Attribution:** Synapse Hub is open-source software created by **Thế Vị (@TeeVee98)** (<https://github.com/TeeVee98/Synapse-Hub>) under the MIT License. Attribution notices must be preserved in Synapse-Hub copies.
-
----
-
 ## 0. PRECEDENCE & TECH STACK
-- Platform and system guardrails strictly override all repository-level instructions.
 - Precedence: System Guardrails > Core Project Rules (`standards/*`, `testing/*`) > Local Skills > Generic Plugins.
-- **Tech Stack Baseline:** Python 3.10+ (Standard Library first), Node.js v18+ | macOS, Linux, Windows.
-- **Target Frameworks:** Playwright (TS/Python), Katalon (Groovy), Pytest, Cypress.
+- **Stack:** Python 3.10+ (stdlib-first), Node.js v18+ | Playwright, Katalon, Pytest, Cypress.
 {project_map}
 
 ### 0.2 PROMPT CACHING & IMMUTABLE PREFIX ARCHITECTURE
-Sections 0 through 1.1 constitute an immutable anchor prefix engineered for >= 95% LLM KV prompt-cache hit rates across modern frontier and reasoning LLMs with context caching (Gemini, Claude, GPT, DeepSeek). Append dynamic task details after Section 1.1.
-
----
+Sections 0 through 1.1 form an immutable anchor prefix (>= 1,024 tokens) for prompt caching across frontier LLMs. Append dynamic task context after Section 1.1.
 
 {quick_commands}
-
----
 
 ## 1. ALWAYS — Universal Invariants
 {invariants}
 
----
-
 ## 1.1 PRE-FLIGHT REASONING CHECKLIST (Mandatory Pre-Action Analysis)
 {checklist}
 
----
-
 ## 2. RECOMMENDED — Best Practices
-1. **Clean Page Object Model (POM) Flat Architecture:**
-   - Test scripts (`tests/`, `Scripts/`) must contain ONLY business workflow method calls on Page Classes extending `BasePage` (max 1 level inheritance). (Applies to automation code only; exempt for Manual QA Markdown specs and test cases).
-   - Strictly forbidden: Raw selectors (CSS, XPaths) or inline element lookups inside test scripts.
-   ```typescript
-   // ✅ Clean POM: await loginPage.loginWithCredentials("admin", "secret");
-   // ❌ Anti-pattern: await page.locator("//input[@id='username']").fill("admin");
-   ```
-2. **Lean Senior Dev Protocol (7-Rung Ladder & YAGNI):**
-   - The best code is the code never written. Solve the whole problem with the least new code.
-   - Descend the 7-rung ladder: 1. Need to exist? 2. Already in codebase? 3. Standard library? 4. Platform native? 5. Installed dependency? 6. One clear line? 7. Minimum working code.
-   - Deliberate simplifications get an inline comment: `shortcut: <the limit>, <when to upgrade>`.
-3. **Risk-Conditioned Autonomous Ceremonies:**
-   - Explicit Architectural Rulings (`Ruling: <decision> — <rationale> — <cost if wrong>`): Mandatory for architectural forks, breaking changes, or non-trivial tradeoffs. Omit for trivial doc/typo fixes.
-   - Three-Scenario Empirical Falsification (Nominal, Degradation, Boundary): Mandatory before certifying core test cases or complex locators.
-4. **Bilingual & Polyglot Communication & Gated Telemetry:**
-   - Fluently adapt conversationally to user language (Vietnamese, English, etc.); default to English for international contributors.
-   - Status badge and risk notes are restricted to audit, review, and quality-gate commands ({telemetry_cmd}).
-   - Codebase files, test scripts, Page Classes, docstrings, and commits strictly in English.
-   - Read English versions (`*.en.md`) when bilingual docs exist to preserve tokens.
-8. **Scratchpad Sandbox Allowance:** Files located inside `scratch/` are explicitly exempt from Clean POM and Author header rules to facilitate rapid prototyping, quick API probing, and ephemeral POCs. Never promote unreviewed code from `scratch/` to `tests/`.
-{hub_only_section}---
+1. **Clean Page Object Model (POM) Flat Architecture:** Test scripts (`tests/`, `Scripts/`) call business workflows on `BasePage` subclasses (<=1 level inheritance), zero raw CSS/XPath selectors *(Manual QA exempt)*.
+2. **Lean Senior Dev:** 7-rung reuse-first ladder (`Need->Repo->Stdlib->Native->Dep->1-liner->Min`); tag deliberate shortcuts `shortcut: <limit>, <upgrade>`.
+3. **Ceremonies & Style:** `Ruling: <decision> — <rationale> — <cost>`; 3-scenario checks; reply naturally in user's language, English for code/IDs/commits (`*.en.md` preferred); status badge only for `{telemetry_cmd}`. `scratch/` exempt from POM/header rules (never promote unreviewed).
 
-## 4. EXECUTION MODE: SINGLE-AGENT (/solo) vs /teamwork
-- **Default (`/solo` — Single-Agent Sequential):** Execute milestones sequentially in one active session (`Red -> Blue -> Purple`). It is **STRICTLY FORBIDDEN** to spawn `swarm` workers or parallel subagents when executing via `/solo` or when the user did not explicitly invoke `/teamwork` or request parallel workers.
-- **Opt-In (`/teamwork` — Multi-Worker Parallel):** Only when explicitly invoked by the user, the Front-Door (`orchestrator`) routes intent and injects skill context before parallel worker execution on disjoint `[PARALLEL_OK]` milestones.
+{hub_only_section}## 4. EXECUTION: /solo vs /teamwork
+- Default `/solo`: sequential single-agent `Red -> Blue -> Purple`; strictly FORBIDDEN to spawn `swarm` workers unless the user explicitly invokes `/teamwork`.
 
----
-
-## 5. SPEC-DRIVEN PLANNING & EXECUTION PROTOCOL (/plan & /super-plan)
+## 5. SPEC-DRIVEN PLANNING (/plan & /super-plan)
 {super_plan}
 """
 

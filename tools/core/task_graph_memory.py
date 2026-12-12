@@ -202,7 +202,7 @@ class TaskGraphMemory:
                 continue
             visited.add(current)
             rows = self._conn.execute(
-                f"SELECT target_id FROM edges WHERE source_id = ? AND edge_type IN ({placeholders})",
+                f"SELECT target_id FROM edges WHERE source_id = ? AND edge_type IN ({placeholders})",  # local SQLite parameterized query (owner:@TeeVee98 review:2027-06-30)  # nosec B608
                 (current, *BLOCKING_EDGE_TYPES),
             ).fetchall()
             for row in rows:
@@ -243,7 +243,7 @@ class TaskGraphMemory:
                 JOIN tasks t ON t.task_id = e.source_id
                 WHERE e.target_id = ? AND e.edge_type IN ({placeholders})
                 ORDER BY e.source_id ASC
-                """,
+                """,  # local SQLite parameterized query (owner:@TeeVee98 review:2027-06-30)  # nosec B608
                 (current, *BLOCKING_EDGE_TYPES),
             ).fetchall()
             for row in rows:

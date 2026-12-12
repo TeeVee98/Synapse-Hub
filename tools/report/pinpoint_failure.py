@@ -133,7 +133,8 @@ def parse_failures(xml_path):
         return []
 
     try:
-        tree = ET.parse(xml_path)  # nosec B314
+        from tools.core.safe_xml import safe_parse
+        tree = safe_parse(xml_path)
         root = tree.getroot()
     except (ET.ParseError, OSError) as e:
         print(f"Error parsing JUnit XML '{xml_path}': {e}")

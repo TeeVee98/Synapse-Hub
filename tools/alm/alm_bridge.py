@@ -27,7 +27,6 @@ import os
 import sys
 import urllib.error
 import urllib.request
-import xml.etree.ElementTree as ET
 from typing import Any, Dict, List, Optional
 
 _CURRENT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -37,6 +36,8 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+
+from tools.core.safe_xml import safe_parse  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     try:
@@ -98,7 +99,7 @@ class ALMBridge:
         }
         req = urllib.request.Request(url, data=body, headers=req_headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
                 raw_text = resp.read().decode("utf-8", errors="replace")
                 status_code = getattr(resp, "status", 200)
                 parsed: Dict[str, Any] = {}
@@ -268,7 +269,7 @@ class ALMBridge:
             }
 
         try:
-            tree = ET.parse(report_path)
+            tree = safe_parse(report_path)
             root = tree.getroot()
             cases = []
             failures = 0

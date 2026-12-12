@@ -36,7 +36,7 @@ import json
 import base64
 import argparse
 import mimetypes
-import xml.etree.ElementTree as ET
+from tools.core.safe_xml import safe_parse
 from typing import Dict, Any, List, Optional
 import urllib.request
 import urllib.error
@@ -166,7 +166,7 @@ class JiraClient:
         req = urllib.request.Request(url, data=body_bytes, headers=headers, method=method)
 
         try:
-            with urllib.request.urlopen(req, timeout=30.0) as resp:
+            with urllib.request.urlopen(req, timeout=30.0) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
                 resp_bytes = resp.read()
                 if not resp_bytes:
                     return {"status": resp.status}
@@ -246,7 +246,7 @@ class JiraClient:
 
         req = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
-            with urllib.request.urlopen(req, timeout=30.0) as resp:
+            with urllib.request.urlopen(req, timeout=30.0) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
                 return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as err:
             err_body = err.read().decode("utf-8", errors="replace")
@@ -298,7 +298,7 @@ def parse_junit_xml(xml_path: str) -> Dict[str, Any]:
     if not os.path.isfile(xml_path):
         raise FileNotFoundError(f"JUnit XML report not found: {xml_path}")
 
-    tree = ET.parse(xml_path)
+    tree = safe_parse(xml_path)
     root = tree.getroot()
 
     total_tests = 0

@@ -61,7 +61,10 @@ def _walk_source_paths(repo_root: str) -> Iterable[str]:
 
 
 def _scan_portability_path(repo_root: str, rel_path: str) -> List[Tuple[str, int, str]]:
-    parts = rel_path.replace(os.sep, "/").split("/")
+    norm_rel = rel_path.replace(os.sep, "/")
+    if norm_rel == ".claude/settings.local.json":
+        return []
+    parts = norm_rel.split("/")
     if any(_skip_directory(part) for part in parts[:-1]):
         return []
     name = parts[-1]

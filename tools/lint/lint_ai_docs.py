@@ -32,12 +32,14 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
     pass
 
 
+import json
 import os
 import sys
 import glob
 import re
 from dataclasses import dataclass, field
-from typing import List, Optional
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
 ENTRY_DOC_PATHS = [
     "README.md",
@@ -670,17 +672,24 @@ def check_doc_metrics_consistency(repo_root: str) -> List[str]:
         (re.compile(r'\b(42|50)\s+(kỹ năng|skills?)\b', re.IGNORECASE), f"Obsolete skill count detected (real count: {skills_count})"),
         (re.compile(r'\b(60|68)\s+(công cụ|tools?)\b', re.IGNORECASE), f"Obsolete tool count detected (real count: {tools_count})"),
         (re.compile(r'\b(9|10)\s+Cổng\s+Chất\s+Lượng\b', re.IGNORECASE), "Obsolete gate count detected: must refer to 11 Cổng Chất Lượng DoD (Gate 1–11)"),
-        (re.compile(r'\b(9|10)\s+Quality\s+Gates\b', re.IGNORECASE), "Obsolete gate count detected: must refer to 11 Quality Gates DoD (Gate 1–11)"),
+        (re.compile(r'\b(9|10)\s+(?:DoD\s+|Definition-of-Done\s*\(DoD\)\s*)?Quality\s+Gates\b', re.IGNORECASE), "Obsolete gate count detected: must refer to 11 Quality Gates DoD (Gate 1–11)"),
     ]
 
     docs_to_check = [
         os.path.join(repo_root, "README.md"),
         os.path.join(repo_root, "README.en.md"),
+        os.path.join(repo_root, "action.yml"),
         os.path.join(repo_root, ".github", "CONTRIBUTING.md"),
+        os.path.join(repo_root, ".github", "workflows", "validate_skills.yml"),
+        os.path.join(repo_root, ".github", "workflows", "docker.yml"),
         os.path.join(repo_root, "docs", "ARCHITECTURE.md"),
         os.path.join(repo_root, "docs", "ARCHITECTURE.en.md"),
         os.path.join(repo_root, "docs", "CONTRIBUTING.md"),
         os.path.join(repo_root, "docs", "CONTRIBUTING.en.md"),
+        os.path.join(repo_root, "docs", "MCP_SETUP.md"),
+        os.path.join(repo_root, "docs", "MCP_SETUP.en.md"),
+        os.path.join(repo_root, "docs", "QUALITY_GATES.md"),
+        os.path.join(repo_root, "docs", "QUALITY_GATES.en.md"),
     ]
 
     for doc_path in docs_to_check:
@@ -693,7 +702,261 @@ def check_doc_metrics_consistency(repo_root: str) -> List[str]:
                     if pattern.search(line):
                         errors.append(f"[{rel_doc}:{line_no}] {msg}: '{line.strip()}'")
 
+    drift_report = audit_quality_gate_and_manifest_drift(Path(repo_root))
+    for finding in drift_report.findings:
+        if finding.code != "GATE_COUNT_DRIFT":
+            errors.append(
+                f"[{finding.file_path}] {finding.code}: expected {finding.expected_value}, got {finding.actual_value}"
+            )
+
     return errors
+
+
+@dataclass(frozen=True)
+class GovernanceDriftFindingDTO:
+    code: str
+    file_path: str
+    expected_value: str
+    actual_value: str
+    severity: str
+
+
+@dataclass(frozen=True)
+class MaintainabilityDriftReportDTO:
+    status: str
+    canonical_gate_count: int
+    lockfile_synced: bool
+    npm_zero_dep_verified: bool
+    findings: Tuple[GovernanceDriftFindingDTO, ...]
+
+
+def _normalize_pep503_name(raw_name: str) -> str:
+    return re.sub(r"[-_.]+", "-", raw_name.strip().lower())
+
+
+def _parse_version_tuple(raw_ver: str) -> Tuple[int, ...]:
+    nums = [int(tok) for tok in re.findall(r"\d+", raw_ver)]
+    return tuple(nums) if nums else (0,)
+
+
+def _audit_lockfile_sync(repo_root: Path) -> Tuple[bool, List[GovernanceDriftFindingDTO]]:
+    dev_path = repo_root / "requirements-dev.txt"
+    lock_path = repo_root / "requirements.lock"
+    if not (dev_path.is_file() and lock_path.is_file()):
+        return True, []
+
+    locked: Dict[str, List[Tuple[int, ...]]] = {}
+    for raw_line in lock_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line or line.startswith("-"):
+            continue
+        req_part = line.split(";", 1)[0].strip()
+        if "==" not in req_part:
+            continue
+        pkg, ver = req_part.split("==", 1)
+        locked.setdefault(_normalize_pep503_name(pkg), []).append(_parse_version_tuple(ver))
+
+    findings: List[GovernanceDriftFindingDTO] = []
+    for raw_line in dev_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line or line.startswith("-"):
+            continue
+        req_part = line.split(";", 1)[0].strip()
+        m = re.match(r"^([A-Za-z0-9._-]+)\s*(>=|==)\s*([A-Za-z0-9._+-]+)$", req_part)
+        if not m:
+            continue
+        pkg_raw, op, req_ver = m.group(1), m.group(2), m.group(3)
+        norm_pkg = _normalize_pep503_name(pkg_raw)
+        pinned_versions = locked.get(norm_pkg, [])
+        if not pinned_versions:
+            findings.append(
+                GovernanceDriftFindingDTO(
+                    code="LOCKFILE_PACKAGE_MISSING",
+                    file_path="requirements.lock",
+                    expected_value=f"{pkg_raw}{op}{req_ver}",
+                    actual_value="missing",
+                    severity="ERROR",
+                )
+            )
+            continue
+        req_tuple = _parse_version_tuple(req_ver)
+        if not all(pv >= req_tuple for pv in pinned_versions):
+            findings.append(
+                GovernanceDriftFindingDTO(
+                    code="LOCKFILE_VERSION_MISMATCH",
+                    file_path="requirements.lock",
+                    expected_value=f"{pkg_raw}>={req_ver}",
+                    actual_value=f"{pkg_raw}=={min(pinned_versions)}",
+                    severity="ERROR",
+                )
+            )
+    return (len(findings) == 0), findings
+
+
+def audit_quality_gate_and_manifest_drift(
+    repo_root: Path,
+    canonical_gate_count: int = 11,
+) -> MaintainabilityDriftReportDTO:
+    """Validates single-source parity across quality gate docs, action.yml, manifests, lockfile, and root package.json."""
+    root = Path(repo_root)
+    if canonical_gate_count < 1:
+        raise ValueError(f"canonical_gate_count must be >= 1, got {canonical_gate_count}")
+    if not root.exists() or not root.is_dir():
+        raise ValueError(f"repo_root does not exist or is not a directory: {repo_root}")
+
+    findings: List[GovernanceDriftFindingDTO] = []
+    obsolete_gate_re = re.compile(
+        r"\b(9|10)\s+(?:DoD\s+|Definition-of-Done\s*\(DoD\)\s*)?Quality\s+Gates\b|\b(9|10)\s+Cổng\s+Chất\s+Lượng\b",
+        re.IGNORECASE,
+    )
+    gate_targets = [
+        "README.md",
+        "README.en.md",
+        "action.yml",
+        "docs/MCP_SETUP.md",
+        "docs/MCP_SETUP.en.md",
+        "docs/QUALITY_GATES.md",
+        "docs/QUALITY_GATES.en.md",
+        ".github/workflows/validate_skills.yml",
+        ".github/workflows/docker.yml",
+    ]
+    for rel in gate_targets:
+        candidate = root / rel
+        if not candidate.is_file():
+            continue
+        for line_no, line in enumerate(candidate.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            if obsolete_gate_re.search(line):
+                findings.append(
+                    GovernanceDriftFindingDTO(
+                        code="GATE_COUNT_DRIFT",
+                        file_path=f"{rel}:{line_no}",
+                        expected_value=f"{canonical_gate_count} Quality Gates",
+                        actual_value=line.strip(),
+                        severity="ERROR",
+                    )
+                )
+
+    lockfile_synced, lock_findings = _audit_lockfile_sync(root)
+    findings.extend(lock_findings)
+
+    npm_zero_dep_verified = True
+    pkg_json_path = root / "package.json"
+    pkg_version: Optional[str] = None
+    pkg_is_hub = False
+    if pkg_json_path.is_file():
+        try:
+            pkg_data = json.loads(pkg_json_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            npm_zero_dep_verified = False
+            findings.append(
+                GovernanceDriftFindingDTO(
+                    code="PACKAGE_JSON_INVALID",
+                    file_path="package.json",
+                    expected_value="valid JSON object",
+                    actual_value=str(exc),
+                    severity="ERROR",
+                )
+            )
+            pkg_data = {}
+        if isinstance(pkg_data, dict):
+            pkg_version = pkg_data.get("version")
+            pkg_name = str(pkg_data.get("name", "")).lower()
+            pkg_is_hub = (
+                "synapse-hub" in pkg_name
+                or (root / "skills_manifest.json").is_file()
+                or (root / "models_manifest.json").is_file()
+            )
+            has_npm_deps = bool(pkg_data.get("dependencies")) or bool(pkg_data.get("devDependencies"))
+            if pkg_is_hub and has_npm_deps and not (root / "package-lock.json").is_file():
+                npm_zero_dep_verified = False
+                findings.append(
+                    GovernanceDriftFindingDTO(
+                        code="NPM_LOCKFILE_MISSING",
+                        file_path="package.json",
+                        expected_value="zero root npm dependencies or committed package-lock.json",
+                        actual_value="non-empty dependencies without package-lock.json",
+                        severity="ERROR",
+                    )
+                )
+
+    if pkg_version and pkg_is_hub:
+        versioned_manifests = [
+            ("skills_manifest.json", "version"),
+            ("agents_manifest.json", "version"),
+            ("models_manifest.json", "hub_version"),
+            ("agentskills.json", "version"),
+            ("plugin.json", "version"),
+            (".claude-plugin/plugin.json", "version"),
+            (".cursor-plugin/plugin.json", "version"),
+            (".codex-plugin/plugin.json", "version"),
+            (".release-please-manifest.json", "."),
+            ("synapse.config.json", "version"),
+        ]
+        for rel_manifest, ver_key in versioned_manifests:
+            m_path = root / rel_manifest
+            if not m_path.is_file():
+                continue
+            try:
+                m_data = json.loads(m_path.read_text(encoding="utf-8"))
+                found_ver = m_data.get(ver_key) if isinstance(m_data, dict) else None
+                if found_ver is not None and str(found_ver) != str(pkg_version):
+                    findings.append(
+                        GovernanceDriftFindingDTO(
+                            code="MANIFEST_VERSION_DRIFT",
+                            file_path=rel_manifest,
+                            expected_value=str(pkg_version),
+                            actual_value=str(found_ver),
+                            severity="ERROR",
+                        )
+                    )
+            except (OSError, json.JSONDecodeError) as exc:
+                findings.append(
+                    GovernanceDriftFindingDTO(
+                        code="MANIFEST_JSON_INVALID",
+                        file_path=rel_manifest,
+                        expected_value="valid JSON object",
+                        actual_value=str(exc),
+                        severity="ERROR",
+                    )
+                )
+
+    skills_idx_path = root / "skills_index.json"
+    skills_man_path = root / "skills_manifest.json"
+    if skills_idx_path.is_file() and skills_man_path.is_file():
+        try:
+            idx_data = json.loads(skills_idx_path.read_text(encoding="utf-8"))
+            man_data = json.loads(skills_man_path.read_text(encoding="utf-8"))
+            idx_count = len(idx_data.get("skills", [])) if isinstance(idx_data, dict) else -1
+            man_count = len(man_data.get("skills", [])) if isinstance(man_data, dict) else -1
+            if idx_count >= 0 and man_count >= 0 and idx_count != man_count:
+                findings.append(
+                    GovernanceDriftFindingDTO(
+                        code="SKILL_CATALOG_COUNT_DRIFT",
+                        file_path="skills_index.json",
+                        expected_value=f"{man_count} skills (matching skills_manifest.json)",
+                        actual_value=f"{idx_count} skills",
+                        severity="ERROR",
+                    )
+                )
+        except (OSError, json.JSONDecodeError) as exc:
+            findings.append(
+                GovernanceDriftFindingDTO(
+                    code="SKILL_CATALOG_JSON_INVALID",
+                    file_path="skills_index.json",
+                    expected_value="valid JSON objects in skills_index.json and skills_manifest.json",
+                    actual_value=str(exc),
+                    severity="ERROR",
+                )
+            )
+
+    status = "PASS" if not findings else "FAIL"
+    return MaintainabilityDriftReportDTO(
+        status=status,
+        canonical_gate_count=canonical_gate_count,
+        lockfile_synced=lockfile_synced,
+        npm_zero_dep_verified=npm_zero_dep_verified,
+        findings=tuple(findings),
+    )
 
 def main():
     import argparse

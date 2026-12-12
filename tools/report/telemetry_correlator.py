@@ -133,7 +133,8 @@ def parse_jtl_time_series(jtl_path: str, bucket_sec: int = 5) -> Dict[int, List[
 
     if head.startswith("<?xml") or head.startswith("<testResults"):
         try:
-            root = ET.parse(jtl_path).getroot()
+            from tools.core.safe_xml import safe_parse
+            root = safe_parse(jtl_path).getroot()
             for elem in list(root):
                 if elem.tag not in ("httpSample", "sample"):
                     continue
@@ -233,7 +234,7 @@ def fetch_prometheus_metrics(
         })
         url = f"{base}/api/v1/query_range?{params}"
         req = urllib.request.Request(url, headers={"Accept": "application/json"})
-        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
             payload = json.loads(resp.read().decode("utf-8"))
         for result_item in payload.get("data", {}).get("result", []):
             for ts_raw, val_raw in result_item.get("values", []):
@@ -301,7 +302,7 @@ def push_otlp_metrics(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
             status = getattr(resp, "status", 200)
             return (200 <= int(status) < 300), f"HTTP {status}"
     except Exception as exc:

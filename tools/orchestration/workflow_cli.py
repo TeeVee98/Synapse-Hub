@@ -134,6 +134,7 @@ def run_debug_workflow(
 ) -> Dict[str, Any]:
     """Runs root-cause triage across pinpoint_failure, cache_resolver, flaky_detector, and auto_heal."""
     import xml.etree.ElementTree as ET
+    from tools.core.safe_xml import safe_parse
     from tools.core.cache_resolver import (
         compute_error_fingerprint,
         get_failed_fixes,
@@ -162,7 +163,7 @@ def run_debug_workflow(
         }
     if xml_path and os.path.isfile(xml_path):
         try:
-            ET.parse(xml_path)
+            safe_parse(xml_path)
         except (ET.ParseError, OSError) as exc:
             junit_parse_error = f"Malformed JUnit XML ({xml_path}): {exc}"
         if junit_parse_error is None:

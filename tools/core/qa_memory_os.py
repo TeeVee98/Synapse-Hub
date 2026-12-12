@@ -523,7 +523,7 @@ class QAMemoryOS:
                         {(" AND a.is_blacklisted = 0" if exclude_blacklisted else "")}
                         ORDER BY a.confidence DESC, a.usage_count DESC
                         LIMIT ?;
-                    """
+                    """  # local SQLite parameterized query (owner:@TeeVee98 review:2027-06-30)  # nosec B608
                     fts_params: List[Any] = [fts_expr]
                     if domain:
                         fts_params.append(domain)

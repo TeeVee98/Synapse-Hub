@@ -29,6 +29,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PUPPETEER_EXECUTABLE_PATH=/usr/bin/chromium
 
 # Install System Dependencies, Node.js 20, OpenJDK Headless, Git, and Headless Browser Libraries
+# OS Reproducibility Policy: Base Debian Bookworm image is digest-pinned (@sha256); release builds
+# emit SPDX SBOM artifacts (tools/report/generate_sbom.py) to record exact resolved OS/Python versions.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     bash \
     ca-certificates \
@@ -75,10 +77,10 @@ RUN pip install --no-cache-dir -r requirements.lock \
     && npm install -g . \
     && chmod +x bin/agent-qa.js
 
-# Setup workspace directory and set ownership on /workspace and /opt/synapse-hub
+# Setup workspace directory with least-privilege non-root ownership (no world-writable 777)
 RUN mkdir -p /workspace \
     && chown -R synapse:synapse /opt/synapse-hub /workspace \
-    && chmod 777 /workspace
+    && chmod 755 /workspace
 
 # Switch to non-root user
 USER synapse

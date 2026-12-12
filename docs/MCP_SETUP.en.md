@@ -13,7 +13,7 @@ Synapse Hub provides a standard **Model Context Protocol (MCP)** server (JSON-RP
 | Tool Name | Capability Description | Input Parameters |
 |---|---|---|
 | `synapse_lint` | Runs static defect sentinel and AST analyzer catching fake passes, static sleeps, empty catches. | `target_path`: file or directory path. |
-| `synapse_verify` | Validates the 10 Definition-of-Done (DoD) Quality Gates with pre-flight integrity check. | `repo_path`: repository root path (default: CWD). |
+| `synapse_verify` | Validates the 11 Definition-of-Done (DoD) Quality Gates with pre-flight integrity check. | `repo_path`: repository root path (default: CWD). |
 | `synapse_mutate` | Executes AST micro-mutation testing measuring test assertion sensitivity against bugs. | `test_file`: test file path, `sample_rate`: sample rate (0.0-1.0). |
 | `synapse_distill_logs` | Distills noisy test logs (>500 lines) into a token-efficient root cause summary. | `log_path`: path to log file. |
 | `synapse_security_scan` | Audits Python/NPM dependencies and credentials in fail-closed strict mode. | `repo_path`: repository directory, `strict`: boolean (default: true). |

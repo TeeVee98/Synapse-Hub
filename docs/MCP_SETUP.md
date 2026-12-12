@@ -13,7 +13,7 @@ Synapse Hub cung cấp giao thức **Model Context Protocol (MCP)** tiêu chuẩ
 | Tên Công Cụ | Mô Tả Chức Năng | Đầu Vào (Parameters) |
 |---|---|---|
 | `synapse_lint` | Chạy bộ linter tĩnh & AST analyzer phát hiện fake pass, static sleep, catch rỗng. | `target_path`: đường dẫn tệp hoặc thư mục. |
-| `synapse_verify` | Chạy 10 Cổng Chất Lượng Definition-of-Done (DoD) với kiểm tra trước pre-flight. | `repo_path`: đường dẫn repo (mặc định CWD). |
+| `synapse_verify` | Chạy 11 Cổng Chất Lượng Definition-of-Done (DoD) với kiểm tra trước pre-flight. | `repo_path`: đường dẫn repo (mặc định CWD). |
 | `synapse_mutate` | Kiểm thử đột biến AST (micro-mutation) đo độ nhạy của các câu lệnh assert. | `test_file`: tệp test, `sample_rate`: tỷ lệ lấy mẫu (0.0-1.0). |
 | `synapse_distill_logs` | Tinh gọn log kiểm thử cồng kềnh (>500 dòng) thành bản tóm tắt nguyên nhân lỗi. | `log_path`: đường dẫn tệp log. |
 | `synapse_security_scan` | Quét lỗ hổng bảo mật phụ thuộc (Python/NPM) và rò rỉ secret ở chế độ fail-closed. | `repo_path`: thư mục repo, `strict`: boolean (default: true). |

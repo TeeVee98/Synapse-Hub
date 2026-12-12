@@ -176,7 +176,7 @@ class QATaskScheduler:
                 headers={"Content-Type": "application/json; charset=utf-8"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=10.0) as resp:
+            with urllib.request.urlopen(req, timeout=10.0) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
                 code = getattr(resp, "status", getattr(resp, "code", 200))
                 try:
                     code_int = int(code)

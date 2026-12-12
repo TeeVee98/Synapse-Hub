@@ -1,7 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "Synapse-Hub-Models",
-  "version": "5.0.0",
+  "version": "5.4.2",
+  "hub_version": "5.4.2",
+  "schema_version": "5.0.0",
   "author": "Thế Vị (@TeeVee98)",
   "license": "MIT",
   "description": "Canonical Multi-Provider Model Registry for Synapse Hub Orchestration (Gemini, Anthropic Claude, OpenAI/Codex, DeepSeek, Local Ollama/vLLM).",

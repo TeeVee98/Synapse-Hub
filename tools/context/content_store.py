@@ -687,7 +687,7 @@ class ContentStore:
                 WHERE chunks MATCH ? {scope_sql}
                 ORDER BY bm ASC, c.source_id DESC, c.ord_index ASC
                 LIMIT 100
-            """
+            """  # local SQLite parameterized query (owner:@TeeVee98 review:2027-06-30)  # nosec B608
             rows = conn.execute(sql_porter, [any_match, *params_common]).fetchall()
             full_rids: Set[int] = set()
             if len(terms) > 1 and all_match:
@@ -696,7 +696,7 @@ class ContentStore:
                     FROM chunks c
                     JOIN sources s ON s.id = c.source_id
                     WHERE chunks MATCH ? {scope_sql}
-                """
+                """  # local SQLite parameterized query (owner:@TeeVee98 review:2027-06-30)  # nosec B608
                 full_rids = {int(r["rid"]) for r in conn.execute(sql_full, [all_match, *params_common]).fetchall()}
             else:
                 full_rids = {int(r["rid"]) for r in rows}
@@ -746,7 +746,7 @@ class ContentStore:
                 WHERE chunks_tri MATCH ? {scope_sql}
                 ORDER BY bm25(chunks_tri, 1.0, 1.0) ASC, c.source_id DESC, c.ord_index ASC
                 LIMIT 100
-            """
+            """  # local SQLite parameterized query (owner:@TeeVee98 review:2027-06-30)  # nosec B608
             return [int(r["rid"]) for r in conn.execute(sql_tri, [tri_expr, *params_common]).fetchall()]
         except sqlite3.OperationalError:
             return []
@@ -765,7 +765,7 @@ class ContentStore:
             WHERE 1=1 {scope_sql}
             ORDER BY c.source_id DESC, c.ord_index ASC
             LIMIT 500
-        """
+        """  # local SQLite parameterized query (owner:@TeeVee98 review:2027-06-30)  # nosec B608
         q_grams = char_ngrams(" ".join(tri_terms))
         scored_fb: List[Tuple[int, float]] = []
         for r in conn.execute(sql_scan, params_common).fetchall():
@@ -838,7 +838,7 @@ class ContentStore:
                 FROM chunks c
                 JOIN sources s ON s.id = c.source_id
                 WHERE c.rowid IN ({placeholders})
-                """,
+                """,  # local SQLite parameterized query (owner:@TeeVee98 review:2027-06-30)  # nosec B608
                 rid_list,
             ).fetchall()
         }
@@ -1020,12 +1020,12 @@ class ContentStore:
                         f"""
                         INSERT INTO chunks_tri(chunks_tri, rowid, body, heading_path)
                         SELECT 'delete', rowid, body, heading_path FROM chunks WHERE source_id IN ({placeholders})
-                        """,
+                        """,  # local SQLite parameterized query (owner:@TeeVee98 review:2027-06-30)  # nosec B608
                         src_ids,
                     )
-                conn.execute(f"DELETE FROM line_units WHERE source_id IN ({placeholders})", src_ids)
-                conn.execute(f"DELETE FROM chunks WHERE source_id IN ({placeholders})", src_ids)
-                deleted = int(conn.execute(f"DELETE FROM sources WHERE id IN ({placeholders})", src_ids).rowcount)
+                conn.execute(f"DELETE FROM line_units WHERE source_id IN ({placeholders})", src_ids)  # local SQLite parameterized query (owner:@TeeVee98 review:2027-06-30)  # nosec B608
+                conn.execute(f"DELETE FROM chunks WHERE source_id IN ({placeholders})", src_ids)  # local SQLite parameterized query (owner:@TeeVee98 review:2027-06-30)  # nosec B608
+                deleted = int(conn.execute(f"DELETE FROM sources WHERE id IN ({placeholders})", src_ids).rowcount)  # local SQLite parameterized query (owner:@TeeVee98 review:2027-06-30)  # nosec B608
                 return deleted
 
 

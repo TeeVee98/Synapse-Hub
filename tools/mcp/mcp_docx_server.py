@@ -33,6 +33,7 @@ import zipfile
 import re
 import argparse
 import xml.etree.ElementTree as ET
+from tools.core.safe_xml import safe_parse
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Union
 
@@ -121,7 +122,7 @@ def get_docx_relationships(z: zipfile.ZipFile) -> Dict[str, str]:
 
     try:
         with z.open(rels_entry) as f:
-            tree = ET.parse(f)
+            tree = safe_parse(f)
             root = tree.getroot()
             for elem in root:
                 rid = elem.attrib.get("Id")
@@ -148,7 +149,7 @@ def get_docx_metadata(z: zipfile.ZipFile) -> Dict[str, str]:
 
     try:
         with z.open(core_entry) as f:
-            tree = ET.parse(f)
+            tree = safe_parse(f)
             root = tree.getroot()
             for child in root:
                 tag = child.tag

@@ -64,12 +64,15 @@ Chúng tôi trân trọng các đóng góp từ cộng đồng nghiên cứu b�
 
 ### 4. Minh Bạch Kết Nối Ngoại Vi & Cách Ly Môi Trường (Air-Gapped Policy)
 
-Synapse Hub được thiết kế theo nguyên lý **100% Offline-First / Zero Data Exfiltration**. Hệ thống không thu thập dữ liệu người dùng, không gửi mã nguồn lên server ngoài và không phụ thuộc API LLM bên ngoài:
+Lõi phân tích tĩnh, AST linter và 11 Quality Gates của Synapse Hub vận hành theo nguyên lý **Offline-First Core / Zero Unsolicited Telemetry**: không thu thập dữ liệu ngầm, không gửi mã nguồn lên máy chủ bên thứ ba khi không có lệnh tường minh của người dùng. Toàn bộ các điểm có khả năng gọi mạng trong `tools/` được phân loại minh bạch như sau:
 
-| Điểm Gọi Mạng | Mục Đích | Cơ Chế Cách Ly & Kiểm Soát |
-| :--- | :--- | :--- |
-| **NPM Registry / GitHub Raw** (`update_sentinel.py`) | Kiểm tra định kỳ xem có bản phát hành mới của Synapse Hub hay không. | Cache cục bộ 24h; **tự động tắt hoàn toàn** khi chạy trên CI (`CI=true` / `GITHUB_ACTIONS=true`); tắt thủ công tức thì qua cờ `--offline` hoặc biến `AGENT_QA_OFFLINE=1` / `SYNAPSE_OFFLINE=1`. |
-| **Kiểm tra kết nối BASE_URL** (`check_env.py` - `doctor`) | Kiểm tra khả năng kết nối tới ứng dụng web mục tiêu của người dùng. | Chỉ kích hoạt khi người dùng gõ lệnh `doctor` và có cấu hình `BASE_URL` trong file `.env` nội bộ. |
+| Nhóm Điểm Gọi Mạng | Module Liên Quan | Mục Đích | Cơ Chế Cách Ly & Kiểm Soát |
+| :--- | :--- | :--- | :--- |
+| **Kiểm tra phiên bản định kỳ (Opt-Out)** | `tools/lint/update_sentinel.py` | Kiểm tra phiên bản mới từ NPM Registry / GitHub Raw. | Cache cục bộ 24h; **tự động tắt hoàn toàn** trên CI (`CI=true` / `GITHUB_ACTIONS=true`); tắt tức thì qua `--offline` hoặc `AGENT_QA_OFFLINE=1` / `SYNAPSE_OFFLINE=1`. |
+| **Tích hợp ALM, Jira, TMS & Cảnh báo (Opt-In)** | `tools/contrib/jira_sync.py`, `tools/contrib/tms_sync_bridge.py`, `tools/alm/alm_bridge.py`, `tools/core/telegram_bot.py`, `tools/core/observability_query.py` | Đồng bộ defect/test case lên Jira, TestRail/Xray/ALM, truy vấn telemetry hoặc gửi thông báo Telegram. | Chỉ chạy khi người dùng chủ động gọi lệnh tương ứng và cung cấp endpoint + token qua biến môi trường. |
+| **Phát hành & Đồng bộ Danh mục Model (Opt-In)** | `tools/core/hub_publisher.py`, `tools/core/model_registry.py`, `tools/orchestration/multi_model_gateway.py`, `tools/orchestration/qa_task_scheduler.py` | Phát hành gói, đồng bộ danh mục model hoặc gọi API LLM/local Ollama theo cấu hình người dùng. | Không tự kích hoạt trong luồng lint/verify chuẩn; yêu cầu cờ thực thi tường minh hoặc khóa API do người dùng cấp. |
+| **Kiểm thử AUT, Bảo mật & Khả năng truy cập (Opt-In)** | `tools/core/check_env.py`, `tools/core/db_sandbox.py`, `tools/core/skillspector.py`, `tools/security/asvs_auditor.py`, `tools/security/pentest_scope_guard.py`, `tools/security/ssrf_connection_guard.py`, `tools/contrib/wcag_audit.py`, `tools/contrib/vpat_exporter.py` | Kiểm tra `BASE_URL`, kiểm toán ASVS/WCAG/VPAT hoặc kiểm tra scope SSRF/pentest trên URL staging do người dùng chỉ định. | Bị chặn mặc định với domain production (`Environment Allowlist Guard` & `SSRFConnectionGuard`); hỗ trợ `SYNAPSE_API_OFFLINE=1`. |
+| **Giao thức Cục bộ (Local Loopback / Stdio)** | `tools/mcp/mcp_server.py`, `tools/mcp/qa_lsp_server.py` | Máy chủ MCP/LSP cục bộ giao tiếp với IDE trên cùng máy. | Chỉ giao tiếp qua `stdio` / loopback nội bộ, không phát sinh egress ra Internet. |
 
 ---
 
@@ -140,9 +143,12 @@ Please include:
 
 ### 4. Outbound Network Transparency & Air-Gapped Policy
 
-Synapse Hub adheres to an uncompromising **100% Offline-First / Zero Data Exfiltration** security architecture. Source code, credentials, and telemetry are strictly retained on the local developer machine:
+Synapse Hub's core static analysis, AST linters, and 11 Quality Gates follow an **Offline-First Core / Zero Unsolicited Telemetry** architecture: no background usage telemetry is collected, and source code never leaves the local machine without an explicit user-invoked command. All outbound-capable modules in `tools/` are inventoried below (last audited: `2026-12-12`):
 
-| Outbound Network Touchpoint | Purpose | Air-Gapped Isolation & Bypass Controls |
-| :--- | :--- | :--- |
-| **NPM Registry / GitHub Raw** (`update_sentinel.py`) | Periodic non-intrusive version check to notify developers of new releases. | 24-hour local file cache; **automatically bypassed** under CI runners (`CI=true` / `GITHUB_ACTIONS=true`); manually disabled via `--offline` flag or `AGENT_QA_OFFLINE=1` / `SYNAPSE_OFFLINE=1`. |
-| **Target BASE_URL Probe** (`check_env.py` - `doctor`) | Pre-flight connectivity check to verify that target AUT application is reachable. | Only invoked when developer explicitly runs `agent-qa doctor` and configures `BASE_URL` in local `.env`. |
+| Outbound Category | Modules | Purpose | Air-Gapped Isolation & Bypass Controls |
+| :--- | :--- | :--- | :--- |
+| **Periodic Version Check (Opt-Out)** | `tools/lint/update_sentinel.py` | Non-intrusive release version check against NPM Registry / GitHub Raw. | 24-hour local cache; **automatically bypassed** in CI (`CI=true` / `GITHUB_ACTIONS=true`); manually disabled via `--offline`, `AGENT_QA_OFFLINE=1`, or `SYNAPSE_OFFLINE=1`. |
+| **ALM, Issue Tracker & Alert Bridges (Opt-In)** | `tools/contrib/jira_sync.py`, `tools/contrib/tms_sync_bridge.py`, `tools/alm/alm_bridge.py`, `tools/core/telegram_bot.py`, `tools/core/observability_query.py` | Sync defects/test suites to Jira/TMS/ALM, query observability backends, or dispatch Telegram alerts. | Invoked only on explicit user subcommands with operator-supplied endpoints and environment credentials. |
+| **Release Publishing & LLM Gateway (Opt-In)** | `tools/core/hub_publisher.py`, `tools/core/model_registry.py`, `tools/orchestration/multi_model_gateway.py`, `tools/orchestration/qa_task_scheduler.py` | Package release publishing, live model-catalog sync, or operator-configured LLM / local Ollama requests. | Never invoked by default lint/verify runs; requires explicit CLI invocation and operator API credentials or `SYNAPSE_LOCAL_LLM_URL`. |
+| **AUT Probing, Security & Accessibility Audits (Opt-In)** | `tools/core/check_env.py`, `tools/core/db_sandbox.py`, `tools/core/skillspector.py`, `tools/security/asvs_auditor.py`, `tools/security/pentest_scope_guard.py`, `tools/security/ssrf_connection_guard.py`, `tools/contrib/wcag_audit.py`, `tools/contrib/vpat_exporter.py` | Probe user-configured `BASE_URL`, run ASVS/WCAG/VPAT checks, or validate pentest/SSRF scope against staging URLs. | Enforced fail-closed by `PentestScopeGuard` & `SSRFConnectionGuard`; respects `SYNAPSE_API_OFFLINE=1`. |
+| **Local IDE Protocol Servers (Loopback / Stdio Only)** | `tools/mcp/mcp_server.py`, `tools/mcp/qa_lsp_server.py` | Local MCP JSON-RPC 2.0 and LSP bridges for host IDEs. | Local `stdio`/loopback IPC only; zero external internet egress. |

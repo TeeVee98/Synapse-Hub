@@ -49,7 +49,7 @@ import csv
 import json
 import math
 import argparse
-import xml.etree.ElementTree as ET
+from tools.core.safe_xml import safe_parse
 from typing import Dict, List, Any, Optional, Tuple
 
 # Enforce UTF-8 stdout encoding for Windows/macOS/Linux console compatibility
@@ -248,7 +248,7 @@ def _read_xml_jtl_rows(filepath: str) -> List[Tuple[str, float, bool, int, int, 
     """Reads top-level sample tuples from XML JTL without double-counting nested subresults."""
     rows: List[Tuple[str, float, bool, int, int, str]] = []
     try:
-        tree = ET.parse(filepath)
+        tree = safe_parse(filepath)
         root = tree.getroot()
         top_elements = [el for el in list(root) if el.tag in ("httpSample", "sample")]
         for elem in top_elements:

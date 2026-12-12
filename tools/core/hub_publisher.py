@@ -283,7 +283,7 @@ def rollback_release(version: str, owner: str, repo: str, token: Optional[str], 
                 check_url,
                 headers={"Authorization": f"token {token}", "User-Agent": "Synapse-Hub-Publisher", "Accept": "application/vnd.github.v3+json"}
             )
-            with urllib.request.urlopen(req_check, timeout=10.0) as resp:
+            with urllib.request.urlopen(req_check, timeout=10.0) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
                 rel_data = json.loads(resp.read().decode("utf-8"))
                 rel_id = rel_data.get("id")
                 if rel_id:
@@ -293,7 +293,7 @@ def rollback_release(version: str, owner: str, repo: str, token: Optional[str], 
                         headers={"Authorization": f"token {token}", "User-Agent": "Synapse-Hub-Publisher", "Accept": "application/vnd.github.v3+json"},
                         method="DELETE"
                     )
-                    with urllib.request.urlopen(req_del, timeout=10.0):
+                    with urllib.request.urlopen(req_del, timeout=10.0):  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
                         log_success(f"Deleted remote GitHub Release ID: {rel_id}")
         except Exception as e:
             log_warn(f"GitHub API release deletion notice: {e}")
@@ -349,7 +349,7 @@ def step_3_create_github_release(owner: str, repo: str, version: str, token: Opt
         headers={"Authorization": f"token {token}", "User-Agent": "Synapse-Hub-Publisher", "Accept": "application/vnd.github.v3+json"}
     )
     try:
-        with urllib.request.urlopen(req_check, timeout=15.0) as resp:
+        with urllib.request.urlopen(req_check, timeout=15.0) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
             data = json.loads(resp.read().decode("utf-8"))
             html_url = data.get("html_url")
             log_success(f"GitHub Release already exists: {html_url}")
@@ -386,7 +386,7 @@ def step_3_create_github_release(owner: str, repo: str, version: str, token: Opt
     )
 
     try:
-        with urllib.request.urlopen(req_create, timeout=15.0) as resp:
+        with urllib.request.urlopen(req_create, timeout=15.0) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
             data = json.loads(resp.read().decode("utf-8"))
             html_url = data.get("html_url")
             log_success(f"GitHub Release created successfully: {html_url}")
@@ -408,7 +408,7 @@ def check_npm_registry_live_version(package_name: Optional[str] = None) -> Optio
     url = f"https://registry.npmjs.org/{escaped_pkg}/latest"
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Synapse-Hub-Publisher"})
-        with urllib.request.urlopen(req, timeout=8.0) as resp:
+        with urllib.request.urlopen(req, timeout=8.0) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
             data = json.loads(resp.read().decode("utf-8"))
             return data.get("version")
     except Exception as exc:
@@ -454,7 +454,7 @@ def step_4_and_5_monitor_packages_and_npm(owner: str, repo: str, version: str, t
             try:
                 runs_url = f"https://api.github.com/repos/{owner}/{repo}/actions/workflows/publish_npm.yml/runs?per_page=3"
                 req_runs = urllib.request.Request(runs_url, headers={"Authorization": f"token {token}", "User-Agent": "Synapse-Hub-Publisher"})
-                with urllib.request.urlopen(req_runs, timeout=10.0) as resp:
+                with urllib.request.urlopen(req_runs, timeout=10.0) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
                     runs_data = json.loads(resp.read().decode("utf-8"))
                     for r in runs_data.get("workflow_runs", []):
                         if r.get("head_branch") == tag_name:
