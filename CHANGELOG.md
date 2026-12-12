@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.5.0] - 2026-12-12
+
+### Added
+- **Zero-Cycle Dependency Architecture & Boundary Guard (ADR-0054):** Eliminated all circular imports across all 359 Python modules (`0` Tarjan SCC cycles) and enforced `tools/lint/arch_boundary_guard.py` in governance tests.
+- **Hermetic Cross-Platform Supply Chain (ADR-0054):** Pinned 85/85 packages in `requirements.lock` with multi-platform `--hash=sha256:` digests, pinned 24/24 `apt-get` packages in `Dockerfile`, enabled `--require-hashes` across Docker/GitHub/GitLab CI, and added `tools/lint/lockfile_hash_auditor.py`.
+- **Modular Zero-Python Native Node.js Linter (ADR-0054):** Decomposed `bin/native-linter.js` into a 340-LOC facade backed by 4 modules under `bin/lib/` with `node --test` coverage.
+- **80% Global Coverage Ratchet & Nesting Ceiling (ADR-0055):** Added 9 deterministic unit/CLI coverage suites lifting `tools/` statement coverage from `75.60%` to `80.25%` (`4,367` tests passing across main, `aut_api`, and Node suites, `0` failed), ratcheted `[tool.coverage.report] fail_under = 80`, and locked an AST compound nesting ceiling in `tests/test_maintainability_governance.py`.
+
+### Changed
+- **Zero-Waiver Global Strict Mypy (ADR-0055):** Resolved 660 strict type errors across all 156 legacy waiver modules and removed all `tools.*` mypy waivers from `pyproject.toml` (`mypy tools`: 359/359 source files clean under pure `strict = true`).
+- **Facade-Preserving Monolith Decomposition & Complexity Cleanup (ADR-0053 & Simplify):** Decomposed 5 legacy monoliths with 100% export parity and flattened all 27 senior code review `Should fix` findings (`senior_code_review.py --strict`: `APPROVED`, `0` findings).
+
+### Fixed
+- **Latent Production Bugs Caught by Strict Verification:** Fixed mismatched `record_failed_fix` kwargs in `tools/heal/auto_heal_reflexion.py`, fixed `NoneType.__format__` crash on missing mutation score in `tools/core/telegram_bot.py:_cmd_verify`, and restored standalone CLI `sys.path` bootstrap across 6 scripts.
+
 ## [5.4.2] - 2026-12-11
 
 ### Fixed

@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "name": "Synapse-Hub-Models",
-  "version": "5.4.2",
-  "hub_version": "5.4.2",
+  "version": "5.5.0",
+  "hub_version": "5.5.0",
   "schema_version": "5.0.0",
   "author": "Thế Vị (@TeeVee98)",
   "license": "MIT",

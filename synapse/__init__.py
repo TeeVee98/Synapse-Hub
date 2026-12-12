@@ -18,7 +18,7 @@ from __future__ import annotations
 import importlib
 from typing import Dict, List, Tuple
 
-__version__ = "5.4.2"
+__version__ = "5.5.0"
 __author__ = "Thế Vị (@TeeVee98)"
 
 _LAZY_SUBPACKAGES: Dict[str, str] = {

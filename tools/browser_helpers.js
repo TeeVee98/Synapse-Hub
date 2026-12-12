@@ -13,7 +13,7 @@
 (function () {
   'use strict';
 
-  if (window.__qa && window.__qa.__version === '5.4.2') {
+  if (window.__qa && window.__qa.__version === '5.5.0') {
     return window.__qa;
   }
 
@@ -47,7 +47,7 @@
   }
 
   const qa = {
-    __version: '5.4.2',
+    __version: '5.5.0',
 
     /**
      * 1. Smart Action Batching
