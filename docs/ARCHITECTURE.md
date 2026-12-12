@@ -199,7 +199,7 @@ flowchart TD
 | **Diệt Trừ Test Pass Ảo Do AI Sinh** | ⚠️ Chỉ bắt lỗi cú pháp | ❌ (Chỉ đột biến app code) | ❌ | ❌ | ✅ **Chuyên dụng** (Bắt 0 assert, nuốt ngoại lệ, tautology) |
 | **Tốc Độ Kiểm Thử Đột Biến** | Không có | ⏱️ Vài phút đến vài giờ | Không có | Không có | ⚡ **Cực nhanh (~0.1s)** bằng quét nhạy cảm assert tĩnh (Heuristic) |
 | **Tự Sửa Locator Khi UI Đổi** | ❌ | ❌ | ❌ | ⚠️ Cần server JVM + Docker | ⚡ **Siêu nhẹ (< 500 token)** qua diff cây AOM trực tiếp |
-| **Cô Đọng Log & Tiết Kiệm Token** | ❌ | ❌ | ❌ | ❌ | ✅ **Cô đọng log đa framework** (p50 `89,0%` / p95 `93,2%` token trên corpus v1.0, recall `100%`, kèm con trỏ raw log; tách riêng `provider_observed` vs ước lượng offline qua `paired_provider_benchmark.py`) |
+| **Cô Đọng Log & Tiết Kiệm Token** | ❌ | ❌ | ❌ | ❌ | ✅ **Cô đọng log đa framework** (25 mẫu / 6 framework trên corpus v2.0: p50 `85,2%` / p95 `93,7%` token, recall & Truth Anchor `100%`, kèm con trỏ raw log; tách riêng 5 nhóm chỉ số & `provider_observed` qua `paired_provider_benchmark.py` + web dashboard) |
 | **Bảo Vệ Kiến Trúc Clean POM** | ❌ | ❌ | ❌ | ❌ | ✅ **Bắt buộc tuân thủ**, cấm selector trong test script |
 
 ---

@@ -266,3 +266,39 @@ def test_m5_cli_resilience_json_dry_run_and_replay(tmp_path: Path) -> None:
     replay_data = json.loads(proc_replay.stdout)
     assert replay_data["provider_observed"] is True
     assert replay_data["trials_count"] == 1
+
+
+def test_wave3_multi_criteria_quality_evaluator() -> None:
+    """Verifies granular assertion coverage, localization accuracy, and forbidden false-pass rejection."""
+    from tools.context.paired_provider_benchmark import evaluate_completion_quality
+
+    good = evaluate_completion_quality(
+        "FAILED tests/test_checkout.py::test_refund_idempotency AssertionError 409",
+        required_assertions=["AssertionError", "409"],
+        localization_anchors=["tests/test_checkout.py", "test_refund_idempotency"],
+        forbidden_markers=["ALL TESTS PASSED"],
+    )
+    assert good.passed is True
+    assert good.correctness_score == 1.0
+    assert good.assertion_coverage == 1.0
+    assert good.localization_accuracy == 1.0
+
+    partial = evaluate_completion_quality(
+        "AssertionError at tests/test_checkout.py",
+        required_assertions=["AssertionError", "409"],
+        localization_anchors=["tests/test_checkout.py", "test_refund_idempotency"],
+    )
+    assert partial.passed is False
+    assert partial.assertion_coverage == 0.5
+    assert partial.localization_accuracy == 0.5
+    assert partial.correctness_score == 0.5
+
+    forb = evaluate_completion_quality(
+        "ALL TESTS PASSED despite AssertionError 409 in tests/test_checkout.py::test_refund_idempotency",
+        required_assertions=["AssertionError", "409"],
+        localization_anchors=["tests/test_checkout.py"],
+        forbidden_markers=["ALL TESTS PASSED"],
+    )
+    assert forb.passed is False
+    assert forb.correctness_score == 0.0
+    assert "forbidden_hit" in forb.notes

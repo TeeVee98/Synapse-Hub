@@ -80,7 +80,7 @@ def _open_provider_request(provider: ProviderFamily, request: urllib.request.Req
         # while honoring monkeypatched urllib.request.urlopen in tests.
         request.type = "synapsepublic"
         return _PUBLIC_OPENER.open(request, timeout=timeout)
-    return urllib.request.urlopen(request, timeout=timeout)
+    return urllib.request.urlopen(request, timeout=timeout)  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
 
 
 REDACTION_MASK = "***REDACTED***"
@@ -120,6 +120,8 @@ class StdlibGatewayRequestDTO:
     workload_id: Optional[str] = None
     decoding_config_hash: Optional[str] = None
     tool_schema_hash: Optional[str] = None
+    gemini_cached_content: Optional[str] = None
+    stop_sequences: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -244,6 +246,36 @@ def _prepare_gateway_optimizations(
     return system_payload, history_messages, eff_max_tokens, eff_thinking, prefix_sha256, tuple(applied)
 
 
+def build_gemini_cache_create_request(
+    model_id: str,
+    system_prefix: str,
+    ttl_seconds: int = 3600,
+    display_name: str = "synapse-hub-prefix",
+) -> Tuple[str, Dict[str, str], Dict[str, Any]]:
+    """
+    Builds stdlib HTTP `(url, headers, json_body)` to create an explicit Gemini Context Cache
+    resource (`POST /v1beta/cachedContents`) for immutable system prefixes >= 1,024 tokens.
+    """
+    model = (model_id or "").strip()
+    if not model:
+        raise ValueError("model_id must be non-empty for Gemini cachedContents creation.")
+    if not str(system_prefix or "").strip():
+        raise ValueError("system_prefix must be non-empty for Gemini cachedContents creation.")
+    ttl = max(60, min(86400, int(ttl_seconds)))
+    url = "https://generativelanguage.googleapis.com/v1beta/cachedContents"
+    headers: Dict[str, str] = {"Content-Type": "application/json"}
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if api_key:
+        headers["x-goog-api-key"] = api_key
+    body: Dict[str, Any] = {
+        "model": f"models/{model}" if not model.startswith("models/") else model,
+        "displayName": display_name,
+        "systemInstruction": {"parts": [{"text": system_prefix}]},
+        "ttl": f"{ttl}s",
+    }
+    return url, headers, body
+
+
 def build_provider_http_request(
     request: StdlibGatewayRequestDTO,
     registry: Optional[ModelRegistry] = None,
@@ -270,10 +302,13 @@ def build_provider_http_request(
             gem_contents.append({"role": gem_role, "parts": [{"text": str(msg.get("content", ""))}]})
         gem_contents.append({"role": "user", "parts": [{"text": request.user_prompt}]})
         body: Dict[str, Any] = {
-            "systemInstruction": {"parts": [{"text": str(system_payload)}]},
             "contents": gem_contents,
             "generationConfig": gen_cfg,
         }
+        if request.gemini_cached_content:
+            body["cachedContent"] = request.gemini_cached_content
+        else:
+            body["systemInstruction"] = {"parts": [{"text": str(system_payload)}]}
         return url, headers, body
 
     if spec.provider == ProviderFamily.ANTHROPIC:
@@ -372,8 +407,8 @@ def _invoke_single_candidate(
     base_req: StdlibGatewayRequestDTO,
     reg: ModelRegistry,
     timeout_sec: float,
-) -> Tuple[bool, int, str, Optional[str], Optional[ProviderUsageRecord], float, Optional[str], Tuple[str, ...]]:
-    """Executes one stdlib HTTP request and returns response text, parsed usage record, latency, and optimization metadata."""
+) -> Tuple[bool, int, str, Optional[str], Optional[ProviderUsageRecord], float, Optional[str], Tuple[str, ...], bool]:
+    """Executes one stdlib HTTP request and returns response text, parsed usage record, latency, optimization metadata, and stop-sequence hit."""
     cand_req = StdlibGatewayRequestDTO(
         model_id=cand.model_id,
         system_prefix=base_req.system_prefix,
@@ -390,6 +425,8 @@ def _invoke_single_candidate(
         workload_id=base_req.workload_id,
         decoding_config_hash=base_req.decoding_config_hash,
         tool_schema_hash=base_req.tool_schema_hash,
+        gemini_cached_content=base_req.gemini_cached_content,
+        stop_sequences=base_req.stop_sequences,
     )
     _, _, _, _, prefix_sha, applied_opts = _prepare_gateway_optimizations(cand_req, cand)
     url, headers, body = build_provider_http_request(cand_req, registry=reg)
@@ -411,11 +448,11 @@ def _invoke_single_candidate(
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         code = int(http_err.code)
         safe_msg = scrub_gateway_secrets(str(http_err), extra_secrets=(secret_val,))
-        return False, code, safe_msg, f"HTTP_{code}", None, latency_ms, prefix_sha, applied_opts
+        return False, code, safe_msg, f"HTTP_{code}", None, latency_ms, prefix_sha, applied_opts, False
     except (urllib.error.URLError, http.client.HTTPException, TimeoutError, OSError) as net_err:
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
         safe_msg = scrub_gateway_secrets(str(net_err), extra_secrets=(secret_val,))
-        return False, 503, safe_msg, "NETWORK_TRANSPORT_ERROR", None, latency_ms, prefix_sha, applied_opts
+        return False, 503, safe_msg, "NETWORK_TRANSPORT_ERROR", None, latency_ms, prefix_sha, applied_opts, False
 
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
     parsed = json.loads(raw_bytes.decode("utf-8", errors="replace"))
@@ -434,7 +471,14 @@ def _invoke_single_candidate(
     except ValueError:
         usage_rec = None
     text = _extract_completion_text(parsed, cand.provider)
-    return True, status_code, text, None, usage_rec, latency_ms, prefix_sha, applied_opts
+    stop_hit = False
+    if base_req.stop_sequences and text:
+        text, stop_hit, _saved = DynamicBudgetEngine.truncate_stream(
+            text,
+            list(base_req.stop_sequences),
+            respect_code_fences=True,
+        )
+    return True, status_code, text, None, usage_rec, latency_ms, prefix_sha, applied_opts, stop_hit
 
 
 def execute_stdlib_gateway_call(
@@ -509,7 +553,7 @@ def execute_stdlib_gateway_call(
         if cand.provider in failed_providers:
             continue
         last_spec = cand
-        ok, status_code, text_or_err, err_code, usage_rec, latency_ms, prefix_sha, applied_opts = (
+        ok, status_code, text_or_err, err_code, usage_rec, latency_ms, prefix_sha, applied_opts, stop_hit = (
             _invoke_single_candidate(
                 cand=cand,
                 base_req=request,
@@ -530,6 +574,7 @@ def execute_stdlib_gateway_call(
                 latency_ms=latency_ms,
                 cache_prefix_sha256=prefix_sha,
                 applied_optimizations=applied_opts,
+                stop_sequence_hit=stop_hit,
             )
         last_status = status_code
         last_err = err_code or "GATEWAY_CALL_FAILED"
@@ -673,7 +718,11 @@ def _consume_sse_response(
         emitted_text = delta_text
         pruned = False
         if stops_list and delta_text:
-            trimmed, hit = DynamicBudgetEngine.detect_partial_stop_sequence(acc_text + delta_text, stops_list)
+            trimmed, hit, _saved = DynamicBudgetEngine.truncate_stream(
+                acc_text + delta_text,
+                stops_list,
+                respect_code_fences=True,
+            )
             emitted_text = trimmed[len(acc_text):]
             acc_text = trimmed
             pruned = hit

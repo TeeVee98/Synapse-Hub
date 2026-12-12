@@ -303,10 +303,47 @@ class TestTokenEstimator(unittest.TestCase):
             self.assertFalse(prov.is_exact)
             self.assertEqual(prov.engine, "heuristic_polyglot")
             self.assertEqual(prov.encoding, "heuristic_polyglot")
-            self.assertEqual(prov.reference_encoding, "cl100k_base")
+            self.assertEqual(prov.reference_encoding, "o200k_base")
             self.assertEqual(prov.exactness_label, "heuristic_fallback")
             self.assertEqual(prov.error_bound_pct, 15.0)
             self.assertEqual(prov.fallback_reason, "tiktoken_unavailable")
+
+    def test_wave1_o200k_cross_model_proxy_and_native_count_tokens_builders(self):
+        """Verifies o200k_base selection, honest cross_model_bpe_proxy for Gemini/Claude, and native countTokens REST builders."""
+        from tools.core.token_estimator import (
+            build_provider_count_tokens_request,
+            estimate_with_provenance,
+            get_estimator_info as te_info,
+        )
+
+        info = te_info()
+        if info["is_exact"] and "o200k_base" in info.get("available_encodings", []):
+            o200k_prov = estimate_with_provenance("def check_order() -> bool:\n    return True\n", model_hint="gpt-4o")
+            self.assertTrue(o200k_prov.is_exact)
+            self.assertEqual(o200k_prov.encoding, "o200k_base")
+            self.assertEqual(o200k_prov.exactness_label, "exact_bpe")
+            self.assertEqual(o200k_prov.error_bound_pct, 0.0)
+
+            gem_prov = estimate_with_provenance("Verify checkout flow", model_hint="gemini-4-neon")
+            self.assertFalse(gem_prov.is_exact)
+            self.assertEqual(gem_prov.exactness_label, "cross_model_bpe_proxy")
+            self.assertEqual(gem_prov.error_bound_pct, 8.0)
+            self.assertEqual(gem_prov.fallback_reason, "non_openai_model_bpe_proxy")
+
+        gem_url, gem_hdr, gem_body = build_provider_count_tokens_request("gemini", "gemini-4-neon", "Hello", system_prompt="Rules")
+        self.assertIn("gemini-4-neon:countTokens", gem_url)
+        self.assertIn("systemInstruction", gem_body)
+        self.assertEqual(gem_hdr["Content-Type"], "application/json")
+
+        ant_url, ant_hdr, ant_body = build_provider_count_tokens_request("anthropic", "claude-sonnet-5.5", "Hello", system_prompt="Rules")
+        self.assertIn("messages/count_tokens", ant_url)
+        self.assertEqual(ant_hdr["anthropic-version"], "2023-06-01")
+        self.assertEqual(ant_body["system"], "Rules")
+
+        with self.assertRaises(ValueError):
+            build_provider_count_tokens_request("unsupported_provider", "m1", "Hello")
+        with self.assertRaises(ValueError):
+            build_provider_count_tokens_request("gemini", "", "Hello")
 
     def test_m1_boundary_empty_text_and_tight_slicer_budget(self):
         """Boundary: Empty input returns 0 tokens with provenance; tiny slicer budget enforces max_tokens cap."""

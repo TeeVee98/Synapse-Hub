@@ -41,10 +41,11 @@ import hashlib
 import json
 import os
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 # Attempt native BPE import if available
 _TIKTOKEN_ENCODER = None
+_TIKTOKEN_O200K_ENCODER = None
 try:
     import tiktoken  # type: ignore
 
@@ -52,8 +53,13 @@ try:
         _TIKTOKEN_ENCODER = tiktoken.get_encoding("cl100k_base")
     except Exception:
         _TIKTOKEN_ENCODER = None
+    try:
+        _TIKTOKEN_O200K_ENCODER = tiktoken.get_encoding("o200k_base")
+    except Exception:
+        _TIKTOKEN_O200K_ENCODER = None
 except ImportError:
     _TIKTOKEN_ENCODER = None
+    _TIKTOKEN_O200K_ENCODER = None
 
 try:
     from tools.core.provider_usage_adapter import get_repo_version_and_commit
@@ -75,6 +81,29 @@ def clear_skills_manifest_cache() -> None:
 
 
 HEURISTIC_ERROR_BOUND_PCT = 15.0
+CROSS_MODEL_BPE_ERROR_BOUND_PCT = 8.0
+
+_O200K_MODEL_PREFIXES = ("o200k", "gpt-4o", "gpt-5", "gpt-6", "o1", "o3", "o4")
+_NON_OPENAI_MODEL_PREFIXES = ("gemini", "claude", "deepseek", "qwen", "llama", "ollama", "vllm")
+
+
+def _select_encoding_for_model(model_hint: str) -> Tuple[str, bool]:
+    """Returns `(reference_encoding, is_cross_model_proxy)` for a given model hint."""
+    hint = (model_hint or "cl100k").strip().lower()
+    if any(hint.startswith(p) for p in _NON_OPENAI_MODEL_PREFIXES):
+        return "cl100k_base", True
+    if any(hint.startswith(p) for p in _O200K_MODEL_PREFIXES):
+        return "o200k_base", False
+    return "cl100k_base", False
+
+
+def _get_encoder_for_encoding(ref_encoding: str) -> Any:
+    """Resolves cached tiktoken encoder respecting `_TIKTOKEN_ENCODER` monkeypatches."""
+    if _TIKTOKEN_ENCODER is None:
+        return None
+    if ref_encoding == "o200k_base" and _TIKTOKEN_O200K_ENCODER is not None:
+        return _TIKTOKEN_O200K_ENCODER
+    return _TIKTOKEN_ENCODER
 
 
 @dataclass(frozen=True)
@@ -105,12 +134,19 @@ def get_estimator_info() -> Dict[str, Any]:
         except Exception:
             pkg_version = None
 
+    available_encodings: List[str] = []
+    if _TIKTOKEN_ENCODER is not None:
+        available_encodings.append("cl100k_base")
+    if _TIKTOKEN_ENCODER is not None and _TIKTOKEN_O200K_ENCODER is not None:
+        available_encodings.append("o200k_base")
+
     return {
         "engine": "cl100k_base" if is_exact else "heuristic_polyglot",
         "is_exact": is_exact,
         "encoding": "cl100k_base",
         "active_encoding": "cl100k_base" if is_exact else "heuristic_polyglot",
         "reference_encoding": "cl100k_base",
+        "available_encodings": available_encodings,
         "exactness_label": "exact_bpe" if is_exact else "heuristic_fallback",
         "error_bound_pct": 0.0 if is_exact else HEURISTIC_ERROR_BOUND_PCT,
         "fallback_reason": None if is_exact else "tiktoken_unavailable",
@@ -123,36 +159,113 @@ def get_estimator_info() -> Dict[str, Any]:
 
 
 def estimate_with_provenance(text: str, model_hint: str = "cl100k") -> TokenEstimateProvenanceDTO:
-    """Counts or estimates tokens and returns full provenance without conflating fallback with exact BPE."""
-    info = get_estimator_info()
+    """
+    Counts or estimates tokens and returns full provenance without conflating fallback
+    or cross-provider BPE proxy counts with native exact model tokenization.
+    """
+    ref_encoding, is_cross_model = _select_encoding_for_model(model_hint)
+    encoder = _get_encoder_for_encoding(ref_encoding)
     tokens = count_tokens(text, model_hint=model_hint)
+
+    if encoder is None:
+        return TokenEstimateProvenanceDTO(
+            token_count=tokens,
+            engine="heuristic_polyglot",
+            encoding="heuristic_polyglot",
+            reference_encoding=ref_encoding,
+            is_exact=False,
+            exactness_label="heuristic_fallback",
+            error_bound_pct=HEURISTIC_ERROR_BOUND_PCT,
+            model_hint=model_hint,
+            fallback_reason="tiktoken_unavailable",
+        )
+
+    actual_enc = ref_encoding if (ref_encoding == "o200k_base" and _TIKTOKEN_O200K_ENCODER is not None) else "cl100k_base"
+    if is_cross_model:
+        return TokenEstimateProvenanceDTO(
+            token_count=tokens,
+            engine=actual_enc,
+            encoding=actual_enc,
+            reference_encoding=actual_enc,
+            is_exact=False,
+            exactness_label="cross_model_bpe_proxy",
+            error_bound_pct=CROSS_MODEL_BPE_ERROR_BOUND_PCT,
+            model_hint=model_hint,
+            fallback_reason="non_openai_model_bpe_proxy",
+        )
+
     return TokenEstimateProvenanceDTO(
         token_count=tokens,
-        engine=str(info["engine"]),
-        encoding=str(info["active_encoding"]),
-        reference_encoding=str(info["reference_encoding"]),
-        is_exact=bool(info["is_exact"]),
-        exactness_label=str(info["exactness_label"]),
-        error_bound_pct=float(info["error_bound_pct"]),
+        engine=actual_enc,
+        encoding=actual_enc,
+        reference_encoding=actual_enc,
+        is_exact=True,
+        exactness_label="exact_bpe",
+        error_bound_pct=0.0,
         model_hint=model_hint,
-        fallback_reason=info["fallback_reason"],
+        fallback_reason=None,
     )
+
+
+def build_provider_count_tokens_request(
+    provider: str,
+    model_id: str,
+    text: str,
+    system_prompt: str = "",
+) -> Tuple[str, Dict[str, str], Dict[str, Any]]:
+    """
+    Builds stdlib HTTP `(url, headers, json_body)` for native provider token counting endpoints
+    (Gemini `:countTokens` and Anthropic `/v1/messages/count_tokens`) without opening sockets.
+    """
+    prov = (provider or "").strip().lower()
+    model = (model_id or "").strip()
+    if not model:
+        raise ValueError("model_id must be non-empty for provider count_tokens request.")
+    headers: Dict[str, str] = {"Content-Type": "application/json"}
+
+    if prov in ("gemini", "google"):
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:countTokens"
+        api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+        if api_key:
+            headers["x-goog-api-key"] = api_key
+        body: Dict[str, Any] = {
+            "contents": [{"role": "user", "parts": [{"text": text}]}],
+        }
+        if system_prompt:
+            body["systemInstruction"] = {"parts": [{"text": system_prompt}]}
+        return url, headers, body
+
+    if prov == "anthropic":
+        url = "https://api.anthropic.com/v1/messages/count_tokens"
+        api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+        if api_key:
+            headers["x-api-key"] = api_key
+        headers["anthropic-version"] = "2023-06-01"
+        body = {
+            "model": model,
+            "messages": [{"role": "user", "content": text}],
+        }
+        if system_prompt:
+            body["system"] = system_prompt
+        return url, headers, body
+
+    raise ValueError(f"Unsupported native count_tokens provider: {provider!r} (supported: gemini, anthropic)")
 
 
 def count_tokens(text: str, model_hint: str = "cl100k") -> int:
     """
     Counts or estimates tokens for arbitrary polyglot text or code.
-    If tiktoken is installed, calculates exact cl100k_base tokens.
-    Otherwise, applies calibrated polyglot heuristic:
-      - ASCII / Latin / Code: ~3.85 chars/token.
-      - Non-ASCII / Diacritics: ~1.8 chars/token.
+    Selects `o200k_base` for GPT-4o/o1/o3/GPT-5/GPT-6 model hints when tiktoken supports it,
+    or `cl100k_base` otherwise; falls back to calibrated polyglot heuristic when tiktoken is absent.
     """
     if not text:
         return 0
 
-    if _TIKTOKEN_ENCODER is not None:
+    ref_encoding, _ = _select_encoding_for_model(model_hint)
+    encoder = _get_encoder_for_encoding(ref_encoding)
+    if encoder is not None:
         try:
-            return len(_TIKTOKEN_ENCODER.encode(text, disallowed_special=()))
+            return len(encoder.encode(text, disallowed_special=()))
         except Exception as err:
             import sys
             sys.stderr.write(f"Warning: tiktoken encoding error, fallback to heuristic: {err}\n")

@@ -32,8 +32,8 @@ def test_m7_positive_multi_framework_corpus_recall_precision_and_percentiles() -
     metrics = evaluate_distill_corpus(token_budget=800)
     assert isinstance(metrics, DistillCorpusMetricsDTO)
     assert metrics.corpus_version == CORPUS_VERSION
-    assert metrics.sample_count >= 5
-    for fw in ("pytest", "playwright", "jest", "gradle_katalon", "generic_runner"):
+    assert metrics.sample_count >= 25
+    for fw in ("pytest", "playwright", "jest", "gradle_katalon", "cypress", "generic_runner"):
         assert fw in metrics.frameworks_covered
     assert metrics.byte_reduction_p50_pct > 40.0
     assert metrics.byte_reduction_p95_pct >= metrics.byte_reduction_p50_pct
@@ -41,6 +41,7 @@ def test_m7_positive_multi_framework_corpus_recall_precision_and_percentiles() -
     assert metrics.failure_signal_recall >= 0.85
     assert metrics.failure_signal_precision >= 0.80
     assert metrics.artifact_recoverability_rate == 1.0
+    assert metrics.truth_anchor_pass_rate == 1.0
     assert metrics.estimator_exactness_label in ("exact_bpe", "heuristic_fallback")
 
 
@@ -87,7 +88,8 @@ def test_m7_cli_resilience_json_output_and_custom_corpus(tmp_path: Path) -> None
     )
     assert proc.returncode == 0, proc.stderr
     data = json.loads(proc.stdout)
-    assert data["corpus_version"] == "1.0.0"
+    assert data["corpus_version"] == "2.0.0"
     assert data["provider_observed"] is False
-    assert data["metrics"]["sample_count"] >= 5
+    assert data["metrics"]["sample_count"] >= 25
+    assert "by_framework" in data
     assert "per_sample" in data

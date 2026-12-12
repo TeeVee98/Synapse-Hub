@@ -94,7 +94,7 @@ class PairedBenchmarkTrialDTO:
         return asdict(self)
 
 
-CATEGORY_WORKLOADS: Dict[str, Dict[str, str]] = {
+CATEGORY_WORKLOADS: Dict[str, Dict[str, Any]] = {
     "code_navigation": {
         "optimization_toggle": "context_slice",
         "baseline_prompt": (
@@ -107,6 +107,9 @@ CATEGORY_WORKLOADS: Dict[str, Dict[str, str]] = {
             "AST Skeleton:\n- def verify_auth_retry_guard(attempts: int) -> bool [L91-L92]\n"
         ),
         "expected_marker": "verify_auth_retry_guard",
+        "required_assertions": ["verify_auth_retry_guard", "attempts"],
+        "localization_anchors": ["verify_auth_retry_guard"],
+        "forbidden_markers": ["symbol not found"],
     },
     "ci_log_triage": {
         "optimization_toggle": "log_distill",
@@ -121,6 +124,9 @@ CATEGORY_WORKLOADS: Dict[str, Dict[str, str]] = {
             "FAILED tests/test_checkout.py::test_refund_idempotency - AssertionError: expected 200 got 409\n"
         ),
         "expected_marker": "test_refund_idempotency",
+        "required_assertions": ["AssertionError", "409"],
+        "localization_anchors": ["tests/test_checkout.py", "test_refund_idempotency"],
+        "forbidden_markers": ["ALL TESTS PASSED"],
     },
     "tool_heavy_flow": {
         "optimization_toggle": "cache_prefix",
@@ -133,6 +139,9 @@ CATEGORY_WORKLOADS: Dict[str, Dict[str, str]] = {
             + "\n<!-- DYNAMIC_PROMPT_BOUNDARY -->\nTask: Validate schema contract for invoice endpoint."
         ),
         "expected_marker": "invoice",
+        "required_assertions": ["schema contract", "invoice"],
+        "localization_anchors": ["invoice"],
+        "forbidden_markers": [],
     },
     "long_conversation": {
         "optimization_toggle": "trajectory_masking",
@@ -146,6 +155,9 @@ CATEGORY_WORKLOADS: Dict[str, Dict[str, str]] = {
             "Turn 4 question: Which single row failed?\nrow_56: ERROR timeout on payment gateway"
         ),
         "expected_marker": "row_56",
+        "required_assertions": ["ERROR", "timeout"],
+        "localization_anchors": ["row_56"],
+        "forbidden_markers": ["no row failed"],
     },
     "retrieval": {
         "optimization_toggle": "dynamic_budget",
@@ -159,6 +171,9 @@ CATEGORY_WORKLOADS: Dict[str, Dict[str, str]] = {
             "Invariant 1: 100% UTF-8 No BOM across all repo/test files."
         ),
         "expected_marker": "Invariant 1",
+        "required_assertions": ["UTF-8 No BOM", "Invariant 1"],
+        "localization_anchors": ["AGENTS.md"],
+        "forbidden_markers": ["unknown invariant"],
     },
 }
 
@@ -250,15 +265,54 @@ def _quality_from_dict(data: Optional[Dict[str, Any]]) -> QualityEvaluationDTO:
     )
 
 
-def _score_completion_quality(output_text: str, expected_marker: str) -> QualityEvaluationDTO:
-    found = expected_marker.lower() in (output_text or "").lower()
-    score = 1.0 if found else 0.0
+def evaluate_completion_quality(
+    output_text: str,
+    required_assertions: Sequence[str],
+    localization_anchors: Sequence[str],
+    forbidden_markers: Sequence[str] = (),
+) -> QualityEvaluationDTO:
+    """
+    Multi-criteria quality scorer computing assertion coverage, localization accuracy,
+    forbidden hallucination/false-pass guard, and composite correctness score.
+    """
+    haystack = (output_text or "").lower()
+    req_list = [str(m) for m in required_assertions if str(m).strip()]
+    loc_list = [str(m) for m in localization_anchors if str(m).strip()]
+    forb_list = [str(m) for m in forbidden_markers if str(m).strip()]
+
+    req_hits = [m for m in req_list if m.lower() in haystack]
+    loc_hits = [m for m in loc_list if m.lower() in haystack]
+    forb_hits = [m for m in forb_list if m.lower() in haystack]
+
+    assertion_cov = round(len(req_hits) / max(1, len(req_list)), 4) if req_list else 1.0
+    loc_acc = round(len(loc_hits) / max(1, len(loc_list)), 4) if loc_list else 1.0
+    composite = 0.0 if forb_hits else round((0.5 * assertion_cov) + (0.5 * loc_acc), 4)
+    passed = (not forb_hits) and (composite >= 0.80)
+
+    notes_parts: List[str] = []
+    if forb_hits:
+        notes_parts.append(f"forbidden_hit:{','.join(forb_hits)}")
+    missing_req = [m for m in req_list if m not in req_hits]
+    if missing_req:
+        notes_parts.append(f"missing_assertions:{','.join(missing_req)}")
+    missing_loc = [m for m in loc_list if m not in loc_hits]
+    if missing_loc:
+        notes_parts.append(f"missing_anchors:{','.join(missing_loc)}")
     return QualityEvaluationDTO(
-        passed=found,
-        correctness_score=score,
-        assertion_coverage=score,
-        localization_accuracy=score,
-        notes="marker_matched" if found else f"missing_marker:{expected_marker}",
+        passed=passed,
+        correctness_score=composite,
+        assertion_coverage=assertion_cov,
+        localization_accuracy=loc_acc,
+        notes="; ".join(notes_parts) if notes_parts else "rubric_passed",
+    )
+
+
+def _score_completion_quality(output_text: str, workload: Dict[str, Any]) -> QualityEvaluationDTO:
+    return evaluate_completion_quality(
+        output_text=output_text,
+        required_assertions=workload.get("required_assertions") or [str(workload.get("expected_marker", ""))],
+        localization_anchors=workload.get("localization_anchors") or [str(workload.get("expected_marker", ""))],
+        forbidden_markers=workload.get("forbidden_markers") or (),
     )
 
 
@@ -520,8 +574,8 @@ def _evaluate_paired_benchmark_impl(
                 if not opt_resp.success or opt_resp.usage_record is None:
                     raise RuntimeError(f"Live optimized call failed for {trial_id}: {opt_resp.error_code}")
 
-                base_q = _score_completion_quality(base_resp.content, wl["expected_marker"])
-                opt_q = _score_completion_quality(opt_resp.content, wl["expected_marker"])
+                base_q = _score_completion_quality(base_resp.content, wl)
+                opt_q = _score_completion_quality(opt_resp.content, wl)
                 base_rec = dc_replace(base_resp.usage_record, quality_score=base_q.correctness_score, quality_passed=base_q.passed)
                 opt_rec = dc_replace(opt_resp.usage_record, quality_score=opt_q.correctness_score, quality_passed=opt_q.passed)
                 comp = compare_paired_provider_runs(base_rec, opt_rec, enforce_parity=True, max_quality_drop=max_quality_drop)
@@ -591,8 +645,8 @@ def _evaluate_paired_benchmark_impl(
         opt_prov = estimate_with_provenance(wl["optimized_prompt"])
         saved = max(0, base_prov.token_count - opt_prov.token_count)
         in_pct = round((saved / max(1, base_prov.token_count)) * 100.0, 2)
-        base_q = _score_completion_quality(wl["baseline_prompt"], wl["expected_marker"])
-        opt_q = _score_completion_quality(wl["optimized_prompt"], wl["expected_marker"])
+        base_q = _score_completion_quality(wl["baseline_prompt"], wl)
+        opt_q = _score_completion_quality(wl["optimized_prompt"], wl)
         quality_ok = opt_q.passed and (base_q.correctness_score - opt_q.correctness_score) <= max_quality_drop
         dec_hash = hashlib.sha256(f"{model_id}:offline_dry_run".encode("utf-8")).hexdigest()[:12]
         sch_hash = hashlib.sha256(f"tools:{cat}".encode("utf-8")).hexdigest()[:12]

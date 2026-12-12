@@ -250,6 +250,81 @@ def _collect_tools_catalog(tools_root: str) -> Dict[str, Any]:
     return {"total": len(all_tools), "categories": cats, "list": all_tools}
 
 
+def _load_paired_token_taxonomy(root: str) -> Dict[str, Any]:
+    """Read-only loader for 5-bucket paired token telemetry from .synapse/telemetry.db."""
+    default_payload: Dict[str, Any] = {
+        "status": "UNVERIFIED",
+        "provider_observed_runs": 0,
+        "paired_runs_count": 0,
+        "buckets": {
+            "input_tokens_avoided": 0,
+            "provider_cached_tokens": 0,
+            "cache_creation_tokens": 0,
+            "cache_hit_ratio_p50_pct": 0.0,
+            "output_tokens_avoided": 0,
+            "avoided_disk_io_bytes": 0,
+            "offline_estimated_tokens_saved": 0,
+        },
+        "input_reduction_p50_pct": 0.0,
+        "quality_parity_pass_rate": 0.0,
+    }
+    db_path = os.path.join(root, ".synapse", "telemetry.db")
+    if not os.path.isfile(db_path):
+        return default_payload
+    import sqlite3
+
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='paired_provider_receipts'")
+        if cur.fetchone() is None:
+            return default_payload
+        cur.execute(
+            """
+            SELECT provider_observed, input_tokens_avoided, provider_cached_tokens,
+                   cache_creation_tokens, output_tokens_avoided, avoided_disk_io_bytes,
+                   offline_estimated_tokens_saved, input_reduction_pct, cache_hit_ratio_pct,
+                   quality_parity_passed
+            FROM paired_provider_receipts
+            """
+        )
+        rows = cur.fetchall()
+    except sqlite3.Error:
+        return default_payload
+    finally:
+        conn.close()
+
+    total = len(rows)
+    if total == 0:
+        return default_payload
+
+    def _med(vals: List[float]) -> float:
+        s = sorted(vals)
+        mid = len(s) // 2
+        return round(s[mid] if len(s) % 2 == 1 else (s[mid - 1] + s[mid]) / 2.0, 2)
+
+    obs_rows = [r for r in rows if int(r[0]) == 1]
+    in_pcts = [float(r[7]) for r in obs_rows] or [float(r[7]) for r in rows]
+    cache_pcts = [float(r[8]) for r in obs_rows] or [float(r[8]) for r in rows]
+    q_pass = sum(1 for r in rows if int(r[9]) == 1)
+    return {
+        "status": "PROVIDER_OBSERVED" if obs_rows else "OFFLINE_ESTIMATE",
+        "provider_observed_runs": len(obs_rows),
+        "paired_runs_count": total,
+        "buckets": {
+            "input_tokens_avoided": sum(int(r[1]) for r in obs_rows),
+            "provider_cached_tokens": sum(int(r[2]) for r in obs_rows),
+            "cache_creation_tokens": sum(int(r[3]) for r in obs_rows),
+            "cache_hit_ratio_p50_pct": _med(cache_pcts),
+            "output_tokens_avoided": sum(int(r[4]) for r in obs_rows),
+            "avoided_disk_io_bytes": sum(int(r[5]) for r in rows),
+            "offline_estimated_tokens_saved": sum(int(r[6]) for r in rows),
+        },
+        "input_reduction_p50_pct": _med(in_pcts),
+        "quality_parity_pass_rate": round(q_pass / total, 4),
+    }
+
+
 def collect_hub_telemetry(repo_root: Optional[str] = None) -> Dict[str, Any]:
     """Collect operational metrics, catalogs, and 11 quality gates with explicit artifact provenance."""
     root = os.path.abspath(repo_root) if repo_root else _REPO_ROOT
@@ -290,6 +365,7 @@ def collect_hub_telemetry(repo_root: Optional[str] = None) -> Dict[str, Any]:
             "testrail": {"configured": False, "base_url": "https://testrail.example.com"},
             "dry_run": True,
         },
+        "token_taxonomy": _load_paired_token_taxonomy(root),
     }
 
     # 1. Project State
@@ -408,6 +484,19 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
         if isinstance(mutation_val, (int, float))
         else "Run micro_mutator.py to generate live baseline"
     )
+
+    tok_tax = telemetry.get("token_taxonomy") or {}
+    tok_buckets = tok_tax.get("buckets") or {}
+    tok_status = html_lib.escape(str(tok_tax.get("status", "UNVERIFIED")))
+    tok_paired_runs = int(tok_tax.get("paired_runs_count", 0))
+    tok_obs_runs = int(tok_tax.get("provider_observed_runs", 0))
+    tok_in_avoided = int(tok_buckets.get("input_tokens_avoided", 0))
+    tok_cached = int(tok_buckets.get("provider_cached_tokens", 0))
+    tok_cache_hit = float(tok_buckets.get("cache_hit_ratio_p50_pct", 0.0))
+    tok_out_avoided = int(tok_buckets.get("output_tokens_avoided", 0))
+    tok_disk_bytes = int(tok_buckets.get("avoided_disk_io_bytes", 0))
+    tok_offline_est = int(tok_buckets.get("offline_estimated_tokens_saved", 0))
+    tok_q_pass = round(float(tok_tax.get("quality_parity_pass_rate", 0.0)) * 100.0, 1)
 
     if gates_passed == gates_total and gates_total > 0:
         header_badge_cls = "badge-live"
@@ -629,6 +718,37 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
                 <div style="font-size: 13px; color: var(--text-secondary); line-height: 1.8;">
                     <p><strong>Mode:</strong> {html_lib.escape(provenance_mode)}</p>
                     <p><strong>Quality Gates Verified:</strong> {gates_passed} / {gates_total}</p>
+                </div>
+            </div>
+
+            <div class="panel" id="token-taxonomy-panel" aria-label="5-Bucket Token Efficiency Taxonomy">
+                <h3 style="font-size: 16px; color: #fff; margin-bottom: 8px;">5-Bucket Token Efficiency Taxonomy (Non-Summable)</h3>
+                <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">
+                    <strong>Status:</strong> <code>{tok_status}</code> |
+                    <strong>Paired Runs:</strong> {tok_paired_runs} (Provider-Observed: {tok_obs_runs}) |
+                    <strong>Quality Parity Pass Rate:</strong> {tok_q_pass}%
+                </p>
+                <div class="grid-stats">
+                    <div class="stat-card">
+                        <div class="stat-title">1. Input Tokens Avoided</div>
+                        <div class="stat-value" id="tok-input-avoided">{tok_in_avoided:,}</div>
+                        <div class="stat-desc">Live provider input delta (not sent)</div>
+                    </div>
+                    <div class="stat-card cyan">
+                        <div class="stat-title">2. Provider Cache Economics</div>
+                        <div class="stat-value" id="tok-cache-read">{tok_cached:,}</div>
+                        <div class="stat-desc">Cached read tokens (P50 Hit: {tok_cache_hit:.1f}% — never summed with input reduction)</div>
+                    </div>
+                    <div class="stat-card purple">
+                        <div class="stat-title">3. Output / Thinking Avoided</div>
+                        <div class="stat-value" id="tok-output-avoided">{tok_out_avoided:,}</div>
+                        <div class="stat-desc">Live output/thinking tokens saved</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-title">4. Avoided Disk I/O &amp; 5. Offline Est.</div>
+                        <div class="stat-value" id="tok-disk-offline">{tok_disk_bytes:,} B</div>
+                        <div class="stat-desc">Offline estimated tokens: {tok_offline_est:,} (provider_observed=false)</div>
+                    </div>
                 </div>
             </div>
         </section>

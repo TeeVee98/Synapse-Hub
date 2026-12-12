@@ -189,6 +189,83 @@ def _prepend_prev_context_line(
         failing_tcs.add(m_prev_tc.group(1))
 
 
+def _extract_failure_blocks(
+    lines: List[str],
+) -> tuple[List[List[str]], Set[str], List[str], List[str]]:
+    """Extracts bounded failure blocks, failing TCs, script locations, and perf summary lines."""
+    captured_failures: List[List[str]] = []
+    failing_tcs: Set[str] = set()
+    failing_locs: List[str] = []
+    perf_summary_lines: List[str] = []
+
+    in_failure_block = False
+    current_block: List[str] = []
+    last_seen_tc: Optional[str] = None
+
+    for i, line in enumerate(lines):
+        m_jm = JMETER_SUMMARY_RE.search(line)
+        if m_jm:
+            perf_summary_lines.append(line.strip())
+            if int(m_jm.group(1)) == 0:
+                continue
+
+        if K6_PERF_RE.search(line):
+            perf_summary_lines.append(line.strip())
+
+        if PASSING_PHRASES.search(line):
+            continue
+
+        m_tc = TC_PATTERN.search(line)
+        if m_tc:
+            last_seen_tc = m_tc.group(1)
+
+        is_info = bool(INFO_LOG_LINE.search(line))
+        is_perf_fail = bool(m_jm and int(m_jm.group(1)) > 0) or bool(K6_FAIL_RE.search(line))
+        is_fail_line = is_perf_fail or ((not is_info or in_failure_block) and any(p.search(line) for p in FAILURE_INDICATORS))
+        is_noise = any(p.search(line) for p in NOISE_PATTERNS) and not is_fail_line
+
+        if is_fail_line and (not is_info or is_perf_fail):
+            if not in_failure_block:
+                in_failure_block = True
+                current_block = []
+                _prepend_prev_context_line(lines, i, current_block, failing_tcs)
+            current_block.append(line.rstrip())
+            if m_tc:
+                failing_tcs.add(m_tc.group(1))
+            elif last_seen_tc:
+                failing_tcs.add(last_seen_tc)
+            m_loc = LINE_NUM_PATTERN.search(line)
+            if m_loc:
+                failing_locs.append(m_loc.group(1) or f"{m_loc.group(3)}:{m_loc.group(4)}")
+            continue
+
+        if not in_failure_block:
+            continue
+
+        if is_noise or (line.startswith("---") and not line.startswith("--- Distilled")) or line.startswith("==="):
+            in_failure_block = False
+            if current_block:
+                captured_failures.append(current_block[:15])
+                current_block = []
+            continue
+
+        current_block.append(line.rstrip())
+        if m_tc:
+            failing_tcs.add(m_tc.group(1))
+        m_loc = LINE_NUM_PATTERN.search(line)
+        if m_loc:
+            failing_locs.append(m_loc.group(1) or f"{m_loc.group(3)}:{m_loc.group(4)}")
+        if len(current_block) >= 15:
+            in_failure_block = False
+            captured_failures.append(current_block)
+            current_block = []
+
+    if current_block:
+        captured_failures.append(current_block[:15])
+
+    return captured_failures, failing_tcs, failing_locs, perf_summary_lines
+
+
 def distill(
     log_text: str,
     max_lines: int = 40,
@@ -208,88 +285,7 @@ def distill(
     lines = log_text.splitlines()
     total_raw_lines = len(lines)
 
-    captured_failures: List[List[str]] = []
-    failing_tcs: Set[str] = set()
-    failing_locs: List[str] = []
-    perf_summary_lines: List[str] = []
-
-    in_failure_block = False
-    current_block: List[str] = []
-    last_seen_tc: Optional[str] = None
-
-    for i, line in enumerate(lines):
-        # Handle JMeter summariser lines explicitly (Err: 0 is healthy telemetry, Err: >0 is failure)
-        m_jm = JMETER_SUMMARY_RE.search(line)
-        if m_jm:
-            perf_summary_lines.append(line.strip())
-            if int(m_jm.group(1)) == 0:
-                continue
-
-        if K6_PERF_RE.search(line):
-            perf_summary_lines.append(line.strip())
-
-        # Check if line contains a passing phrase like "0 failures" or "without failure"
-        if PASSING_PHRASES.search(line):
-            continue
-
-        # Detect candidate TC identifier
-        m_tc = TC_PATTERN.search(line)
-        if m_tc:
-            last_seen_tc = m_tc.group(1)
-
-        # Informational log lines cannot initiate failure blocks
-        is_info = bool(INFO_LOG_LINE.search(line))
-
-        # Case-insensitive failure check
-        is_perf_fail = bool(m_jm and int(m_jm.group(1)) > 0) or bool(K6_FAIL_RE.search(line))
-        is_fail_line = is_perf_fail or ((not is_info or in_failure_block) and any(p.search(line) for p in FAILURE_INDICATORS))
-        is_noise = any(p.search(line) for p in NOISE_PATTERNS) and not is_fail_line
-
-        if is_fail_line and (not is_info or is_perf_fail):
-            if not in_failure_block:
-                in_failure_block = True
-                current_block = []
-                _prepend_prev_context_line(lines, i, current_block, failing_tcs)
-
-            current_block.append(line.rstrip())
-
-            # Associate failing TC
-            if m_tc:
-                failing_tcs.add(m_tc.group(1))
-            elif last_seen_tc:
-                failing_tcs.add(last_seen_tc)
-
-            # Detect script line numbers strictly within failure blocks
-            m_loc = LINE_NUM_PATTERN.search(line)
-            if m_loc:
-                failing_locs.append(m_loc.group(1) or f"{m_loc.group(3)}:{m_loc.group(4)}")
-
-        elif in_failure_block:
-            # Check for block exit boundary
-            if is_noise or (line.startswith("---") and not line.startswith("--- Distilled")) or line.startswith("==="):
-                in_failure_block = False
-                if current_block:
-                    captured_failures.append(current_block[:15])
-                    current_block = []
-                continue
-
-            current_block.append(line.rstrip())
-            if m_tc:
-                failing_tcs.add(m_tc.group(1))
-
-            # Line numbers inside trace
-            m_loc = LINE_NUM_PATTERN.search(line)
-            if m_loc:
-                failing_locs.append(m_loc.group(1) or f"{m_loc.group(3)}:{m_loc.group(4)}")
-
-            # Limit individual block length
-            if len(current_block) >= 15:
-                in_failure_block = False
-                captured_failures.append(current_block)
-                current_block = []
-
-    if current_block:
-        captured_failures.append(current_block[:15])
+    captured_failures, failing_tcs, failing_locs, perf_summary_lines = _extract_failure_blocks(lines)
 
     # Telemetry Header
     output: List[str] = []

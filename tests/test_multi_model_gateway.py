@@ -704,3 +704,86 @@ def test_m4_resilience_gateway_missing_usage_payload_still_succeeds_cleanly(monk
     assert resp.content == "ok-no-usage"
     assert resp.usage_record is None
     assert resp.latency_ms >= 0.0
+
+
+def test_wave2_gemini_cached_content_and_fence_safe_stop_in_gateway(monkeypatch):
+    """Verifies Gemini cachedContents REST builder, cachedContent wire payload, and fence-safe stop truncation in both non-stream & SSE stream."""
+    from tools.orchestration.multi_model_gateway import (
+        build_gemini_cache_create_request,
+        stream_stdlib_gateway_call,
+    )
+
+    monkeypatch.setenv("GEMINI_API_KEY", "gem-cache-key")
+    c_url, c_hdr, c_body = build_gemini_cache_create_request("gemini-4-neon", "Immutable rules", ttl_seconds=1800)
+    assert c_url.endswith("/v1beta/cachedContents")
+    assert c_hdr["x-goog-api-key"] == "gem-cache-key"
+    assert c_body["model"] == "models/gemini-4-neon"
+    assert c_body["ttl"] == "1800s"
+
+    _, _, g_body = build_provider_http_request(
+        StdlibGatewayRequestDTO(
+            model_id="gemini-4-neon",
+            system_prefix="Ignored when cachedContent set",
+            user_prompt="Analyze trace",
+            gemini_cached_content="cachedContents/synapse_123",
+        )
+    )
+    assert g_body["cachedContent"] == "cachedContents/synapse_123"
+    assert "systemInstruction" not in g_body
+
+    # Non-stream stop sequence respects code fences and sets stop_sequence_hit=True outside fence
+    monkeypatch.setattr(
+        "urllib.request.urlopen",
+        lambda http_req, timeout=30.0: _MockHttpResponse(
+            {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": "Example:\n```xml\n</tool_call>\n```\nReal output.\n</tool_call>\nExtra chatter"
+                                }
+                            ]
+                        }
+                    }
+                ],
+                "usageMetadata": {"promptTokenCount": 500, "candidatesTokenCount": 40, "cachedContentTokenCount": 400},
+            }
+        ),
+    )
+    ns_resp = execute_stdlib_gateway_call(
+        StdlibGatewayRequestDTO(
+            model_id="gemini-4-neon",
+            system_prefix="Rules",
+            user_prompt="Run",
+            network_opt_in=True,
+            stop_sequences=("</tool_call>",),
+        ),
+        available_providers=(ProviderFamily.GEMINI,),
+    )
+    assert ns_resp.success is True
+    assert ns_resp.stop_sequence_hit is True
+    assert "Real output." in ns_resp.content
+    assert "Extra chatter" not in ns_resp.content
+    assert ns_resp.usage_record is not None
+    assert ns_resp.usage_record.provider_cached_tokens == 400
+
+    # SSE stream stop sequence also ignores fenced stop markers
+    monkeypatch.setenv("OPENAI_API_KEY", "oai-stream-fence")
+    sse_lines = [
+        b'data: {"choices":[{"delta":{"content":"Code:\\n```xml\\n</tool_call>\\n```\\n"}}]}\n',
+        b'data: {"choices":[{"delta":{"content":"After fence </tool_call> trailing noise"}}]}\n',
+        b"data: [DONE]\n",
+    ]
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=30.0: _MockSseHttpResponse(sse_lines))
+    chunks = stream_stdlib_gateway_call(
+        model_id="gpt-6.2-sol",
+        system_prefix="Sys",
+        user_prompt="Emit",
+        stop_sequences=("</tool_call>",),
+        network_opt_in=True,
+    )
+    combined = "".join(c.delta_text for c in chunks)
+    assert "After fence" in combined
+    assert "trailing noise" not in combined
+    assert any(c.pruned_by_stop_seq for c in chunks)

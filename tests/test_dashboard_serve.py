@@ -344,5 +344,61 @@ def test_mutation_hardening_version_fallback_gate_normalization_and_live_pass_ht
     assert "11/11 PASS" in live_html
     assert "badge-live" in live_html
     assert "420" in live_html
+    assert "5-Bucket Token Efficiency Taxonomy" in live_html
+
+
+def test_dashboard_renders_five_bucket_paired_token_taxonomy_from_sqlite(tmp_path):
+    """Verifies dashboard reads .synapse/telemetry.db paired_provider_receipts read-only and renders all 5 separated buckets."""
+    from tools.context.token_telemetry import TokenTelemetryStore
+
+    db_path = tmp_path / ".synapse" / "telemetry.db"
+    store = TokenTelemetryStore(db_path=str(db_path))
+    store.record_paired_receipt(
+        {
+            "trial_id": "dash_obs_1",
+            "category": "ci_log_triage",
+            "optimization_toggle": "log_distill",
+            "provider": "anthropic",
+            "model": "claude-sonnet-5.5",
+            "commit_sha": "ed658b26",
+            "input_reduction_pct": 42.0,
+            "output_reduction_pct": 15.0,
+            "cache_hit_ratio_pct": 72.5,
+            "latency_delta_ms": -180.0,
+            "cost_delta_usd": -0.004,
+            "quality_parity_passed": True,
+            "accepted": True,
+            "taxonomy": {
+                "measurement_kind": "paired_provider_observed",
+                "provider_observed": True,
+                "input_tokens_avoided": 2150,
+                "cache_economics": {
+                    "prefix_tokens": 3000,
+                    "provider_cached_tokens": 2700,
+                    "cache_creation_tokens": 0,
+                    "cache_hit_ratio_pct": 72.5,
+                },
+                "output_thinking_tokens_avoided": 310,
+                "avoided_disk_io_bytes": 8192,
+                "offline_estimated_tokens_saved": 0,
+            },
+        }
+    )
+
+    telemetry = collect_hub_telemetry(repo_root=str(tmp_path))
+    tax = telemetry["token_taxonomy"]
+    assert tax["status"] == "PROVIDER_OBSERVED"
+    assert tax["provider_observed_runs"] == 1
+    assert tax["buckets"]["input_tokens_avoided"] == 2150
+    assert tax["buckets"]["provider_cached_tokens"] == 2700
+    assert tax["buckets"]["output_tokens_avoided"] == 310
+    assert tax["buckets"]["avoided_disk_io_bytes"] == 8192
+
+    rendered = generate_dashboard_html(telemetry)
+    assert "PROVIDER_OBSERVED" in rendered
+    assert "2,150" in rendered
+    assert "2,700" in rendered
+    assert "72.5%" in rendered
+
 
 
