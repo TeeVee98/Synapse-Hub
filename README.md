@@ -16,7 +16,7 @@
 [![license](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](LICENSE)
 [![Ecosystem](https://img.shields.io/badge/AI%20Ecosystem-Antigravity%20%7C%20Cursor%20%7C%20Claude%20%7C%20Copilot%20%7C%20Windsurf-orange.svg?style=flat-square)](docs/CLIENT_SUPPORT_MATRIX.md)
 
-[Vấn đề giải quyết](#vấn-đề-giải-quyết) · [Bắt đầu nhanh](#bắt-đầu-nhanh-trong-3-phút) · [Lệnh CLI](#các-lệnh-cli-hay-dùng) · [11 cổng kiểm định](#11-cổng-kiểm-định-chất-lượng-dod-gates) · [CI/CD & Hook](#tích-hợp-cicd-và-pre-commit) · [Xử lý sự cố](#xử-lý-sự-cố-thường-gặp) · [Tài liệu](#tài-liệu-tham-khảo)
+[Vấn đề giải quyết](#vấn-đề-giải-quyết) · [Bắt đầu nhanh](#bắt-đầu-nhanh-trong-3-phút) · [Lệnh CLI](#các-lệnh-cli-hay-dùng) · [Quy trình Agent](#quy-trình-agentic-qa-7-workflows) · [11 cổng kiểm định](#11-cổng-kiểm-định-chất-lượng-dod-gates) · [CI/CD & Hook](#tích-hợp-cicd-và-pre-commit) · [Tài liệu](#tài-liệu-tham-khảo)
 
 </div>
 
@@ -152,7 +152,36 @@ npx @teevee98/synapse-hub verify .
 
 Nếu đã có bảng test case dạng Markdown, chạy `synapse-hub export-excel testcases.md -o cases.xlsx` để xuất trực tiếp ra Excel (file mẫu trống có sẵn cột xác suất và mức tác động rủi ro). Xem phạm vi hỗ trợ từng hệ điều hành và IDE tại [Ma trận hỗ trợ](docs/CLIENT_SUPPORT_MATRIX.md).
 
-Với luồng xác minh tự động bằng agent (`/solo` và `/super-plan`), có thể chạy trực tiếp vòng lặp Red QA -> Blue Dev -> Purple Auditor kèm mutation live (`>= 80%`) qua `python3 tools/orchestration/solo_runner.py` và lập kế hoạch DAG qua `python3 tools/design/super_plan_engine.py`.
+---
+
+## Quy trình Agentic QA (7 workflows)
+
+Ngoài bộ lệnh CLI chạy trực tiếp, Synapse Hub tích hợp 7 quy trình làm việc chuẩn cho AI Agent (`/super-plan`, `/solo`, `/teamwork`, `/review`, `/debug`, `/manual`, `/ship`):
+
+| Chế độ | Khi nào dùng | Cơ chế thực thi & kiểm soát |
+| :--- | :--- | :--- |
+| **`/super-plan` -> `/solo`** *(mặc định)* | Tác vụ từ nhỏ đến vừa, chỉnh sửa tuần tự trong 1 phiên | Lập kế hoạch DAG theo spec (`super_plan_engine.py`), chạy vòng lặp `Red QA -> Blue Dev -> Purple Auditor` kèm mutation live (`>= 80%`) và biên lai HMAC (`solo_runner.py`). |
+| **`/teamwork`** *(đa tác nhân, opt-in)* | Dự án lớn, nhiều module hoặc bộ test độc lập (`[PARALLEL_OK]`) | Tự kiểm tra không trùng vùng ghi (`Write Set`), chia tải LPT (`matrix_sharder.py`), cấp **git worktree cô lập** cho từng worker (`worktree_manager.py`), điều phối sự kiện qua **Actor QA message broker** (`autogen_qa_broker.py`) rồi hợp nhất qua `/review`. |
+| **`/manual` · `/debug` · `/review` · `/ship`** | Thiết kế test thủ công, truy gốc lỗi, review đối kháng & đóng gói | Audit BRD & xuất bảng RBT chuẩn ISO 29119-3 (`/manual`), debug 4 pha (`/debug`), đối chiếu diff + call-graph (`senior_code_review.py`) và thu hoạch ADR + dọn worktree (`/ship`). |
+
+<details>
+<summary><b>Chạy nhanh <code>/teamwork</code> (đa tác nhân song song trên worktree cô lập)</b></summary>
+
+```bash
+# 1. Lập kế hoạch DAG và kiểm tra các milestone [PARALLEL_OK] tách biệt vùng ghi:
+python3 tools/design/super_plan_engine.py scaffold --execution-mode teamwork --task "<mo-ta-tac-vu>" --files <files...> --output auto --json
+
+# 2. Kiểm tra sức khỏe Actor message broker (0 deadlock) trước khi chạy song song:
+python3 tools/orchestration/autogen_qa_broker.py check-health
+
+# 3. Khởi chạy điều phối /teamwork hoặc đối soát diff sau khi merge các worktree:
+python3 tools/orchestration/workflow_cli.py teamwork
+python3 tools/orchestration/senior_code_review.py --strict --json
+```
+
+*Nguyên tắc an toàn: `/teamwork` chỉ kích hoạt khi người dùng yêu cầu tường minh; mọi worker bị khóa trong git worktree riêng với vùng ghi không giao nhau và bắt buộc qua `/review` trước khi `/ship` dọn worktree.*
+
+</details>
 
 ---
 

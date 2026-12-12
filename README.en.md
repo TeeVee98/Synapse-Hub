@@ -16,7 +16,7 @@
 [![license](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](LICENSE)
 [![Ecosystem](https://img.shields.io/badge/AI%20Ecosystem-Antigravity%20%7C%20Cursor%20%7C%20Claude%20%7C%20Copilot%20%7C%20Windsurf-orange.svg?style=flat-square)](docs/CLIENT_SUPPORT_MATRIX.md)
 
-[What it catches](#what-it-catches) · [Quickstart](#3-minute-quickstart) · [CLI commands](#common-cli-commands) · [11 DoD gates](#11-definition-of-done-dod-quality-gates) · [CI/CD & hooks](#cicd-and-pre-commit) · [Troubleshooting](#troubleshooting) · [Documentation](#documentation)
+[What it catches](#what-it-catches) · [Quickstart](#3-minute-quickstart) · [CLI commands](#common-cli-commands) · [Agent workflows](#agentic-qa-workflows-7-workflows) · [11 DoD gates](#11-definition-of-done-dod-quality-gates) · [CI/CD & hooks](#cicd-and-pre-commit) · [Documentation](#documentation)
 
 </div>
 
@@ -152,7 +152,36 @@ npx @teevee98/synapse-hub verify .
 
 For a Markdown table, run `synapse-hub export-excel testcases.md -o cases.xlsx` to export its columns directly (the blank template includes risk probability and impact columns). See supported platforms and IDEs in the [Client Support Matrix](docs/CLIENT_SUPPORT_MATRIX.md).
 
-For agentic verification workflows (`/solo` and `/super-plan`), run the Red QA -> Blue Dev -> Purple Auditor loop with live mutation testing (`>= 80%`) via `python3 tools/orchestration/solo_runner.py`, and spec-driven DAG planning via `python3 tools/design/super_plan_engine.py`.
+---
+
+## Agentic QA workflows (7 workflows)
+
+Alongside direct CLI execution, Synapse Hub ships 7 structured workflows for AI agents (`/super-plan`, `/solo`, `/teamwork`, `/review`, `/debug`, `/manual`, `/ship`):
+
+| Mode | When to use | Execution & verification model |
+| :--- | :--- | :--- |
+| **`/super-plan` -> `/solo`** *(default)* | Small-to-medium tasks executed sequentially in one session | Spec-driven DAG planning (`super_plan_engine.py`) and single-agent `Red QA -> Blue Dev -> Purple Auditor` loop with live mutation (`>= 80%`) and signed HMAC receipts (`solo_runner.py`). |
+| **`/teamwork`** *(multi-agent, opt-in)* | Large projects with independent modules or test suites (`[PARALLEL_OK]`) | Enforces zero write-set overlap, balances shards via LPT (`matrix_sharder.py`), provisions **isolated git worktrees** per worker (`worktree_manager.py`), coordinates events through an **Actor QA message broker** (`autogen_qa_broker.py`), and reconciles the combined diff via `/review`. |
+| **`/manual` · `/debug` · `/review` · `/ship`** | Manual QA design, root-cause debugging, adversarial review & closure | ISO 29119-3 BRD/RBT auditing (`/manual`), 4-phase debugging (`/debug`), call-graph & contract diff audit (`senior_code_review.py`), and ADR archiving + worktree cleanup (`/ship`). |
+
+<details>
+<summary><b>Running <code>/teamwork</code> (opt-in parallel multi-agent execution on isolated worktrees)</b></summary>
+
+```bash
+# 1. Scaffold a teamwork DAG and verify strictly disjoint [PARALLEL_OK] write sets:
+python3 tools/design/super_plan_engine.py scaffold --execution-mode teamwork --task "<parallel-task>" --files <files...> --output auto --json
+
+# 2. Verify Actor message broker health (zero deadlocks) before parallel dispatch:
+python3 tools/orchestration/autogen_qa_broker.py check-health
+
+# 3. Run /teamwork orchestration and reconcile the merged diff before /ship:
+python3 tools/orchestration/workflow_cli.py teamwork
+python3 tools/orchestration/senior_code_review.py --strict --json
+```
+
+*Safety boundary: `/teamwork` is strictly opt-in; every worker operates in its own isolated git worktree with disjoint file ownership and must pass `/review` before `/ship` cleans up temporary worktrees.*
+
+</details>
 
 ---
 
