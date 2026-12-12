@@ -1,56 +1,61 @@
-# Contributing to Synapse-Hub
+# Contributing to Synapse Hub
 
-[🇻🇳 Tiếng Việt](CONTRIBUTING.md) | [🇬🇧 English Edition](CONTRIBUTING.en.md)
+[Tiếng Việt](CONTRIBUTING.md) · [English](CONTRIBUTING.en.md)
 
-We welcome contributions to expand and refine skills, tools, and rules in the **Synapse-Hub** ecosystem. All contributions must adhere to our **Truth Anchor** (no fake passes) and **Token-Efficiency** standards.
-
----
-
-## 1. Skill Authoring Standards
-
-Every skill resides in `skills/<domain>/<skill-id>/SKILL.md` (across 11 domain directories `01-web-automation` through `11-ai-and-prompting`, indexed in `skills_manifest.json` and `skills_index.json`) and must satisfy:
-
-1. **`SKILL.md` Structure:**
-   - Must contain valid YAML frontmatter with `name` and `description`.
-   - `name` must exactly match the directory name in kebab-case.
-   - `description` must clearly articulate the triggering scope and disambiguate itself from adjacent skills.
-2. **Conciseness & Token Budget:**
-   - Write instructions in concise technical English to minimize LLM token consumption.
-   - Use progressive disclosure: keep `SKILL.md` between 40 and 150 lines, and offload deep code patterns to `references/` or `examples/`.
-3. **Zero Project Coupling:**
-   - Never hardcode specific project names, proprietary URLs, test credentials, or internal namespaces.
-   - Always use generic placeholders: `<project_namespace>`, `https://app.example.com`, `APP_PASSWORD`.
+We welcome contributions to **Synapse Hub** (QA skills, CLI tools, rules, and bug fixes). Every PR must follow **Truth Anchor** (no fake passes, never weaken assertions to force a green run) and **token-efficient design**.
 
 ---
 
-## 2. Integrity Verification Workflow
+## 1. Skill authoring standards (`skills/`)
 
-Before submitting a pull request or committing changes:
+Each skill lives at `skills/<domain>/<skill-id>/SKILL.md` (across 11 domains `01-web-automation` through `11-ai-and-prompting`, indexed in `skills_manifest.json` and `skills_index.json`):
+
+1. **`SKILL.md` structure:**
+   - Include valid YAML frontmatter with `name` and `description`.
+   - `name` must match the directory name in `kebab-case`.
+   - `description` must clearly define triggering scope without overlapping adjacent skills (Gate 9 enforces trigger similarity `< 0.75`).
+2. **Conciseness & token budget:**
+   - Write instructions in concise technical English.
+   - Use progressive disclosure: keep `SKILL.md` around 40–150 lines and move long examples into `examples/` or `references/`.
+3. **Zero project coupling:**
+   - Never hardcode private project names, real domains, credentials, or internal endpoints.
+   - Use placeholders such as `https://app.example.com` and `APP_PASSWORD`.
+
+---
+
+## 2. Required checks before opening a Pull Request
 
 ```bash
-# 1. Run regression test suite (2,512 tests across 245 test files)
+# 1. Run the automated test suite
 pytest tests -q
 
-# 2. Verify all 11 DoD Quality Gates (Gate 1–11)
+# 2. Verify strict typing (zero waivers across tools/) and code linting
+mypy tools
+ruff check tools tests
+
+# 3. Run all 11 DoD quality gates (Gate 1-11)
 python3 tools/core/verify_all.py --mode hub
 
-# 3. Test documentation and entity references integrity
+# 4. Verify docs, links, and version sync
 python3 tools/lint/lint_ai_docs.py
+python3 tools/core/check_version_sync.py
 ```
 
----
-
-## 3. Tool Development Guidelines
-
-All helper scripts in `tools/` must:
-1. **Rely on Standard Libraries:** Minimize third-party package dependencies so tools execute seamlessly across clean host machines and CI pipelines.
-2. **Be Fast & Non-Blocking:** AST scans and regex lookups must complete in under 500ms.
-3. **Zero Test File Pollution:** Tests must use `tempfile.TemporaryDirectory()` and never write temporary test artifacts to the repository tree.
-4. **Handle Errors Gracefully:** Provide clear remedies and pointers rather than dumping raw stack traces.
+*If Python dependencies change, update `requirements.lock` with full multi-platform `--hash=sha256:` digests and verify with `python3 tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile`.*
 
 ---
 
-## 4. Governance & Security
+## 3. Tool development guidelines (`tools/`)
 
-- **Code of Conduct:** All contributors must abide by our [Code of Conduct](../.github/CODE_OF_CONDUCT.md).
-- **Security Policy:** Do not disclose security vulnerabilities in public issues; follow our responsible disclosure process in [SECURITY.md](../SECURITY.md).
+1. **Prefer Python stdlib:** Keep external dependencies minimal so the core engine runs cleanly on fresh hosts and CI.
+2. **Fast & non-blocking:** AST scans and regex checks should stay under 500ms on typical files.
+3. **Zero workspace pollution:** Tests must use `tmp_path` or `tempfile.TemporaryDirectory()`.
+4. **Actionable errors:** Return clear remediation hints rather than dumping raw tracebacks.
+5. **Cross-platform strict typing:** Keep `mypy` clean on `linux`, `darwin`, and `win32`; guard Windows cross-drive `os.path.relpath` calls against `ValueError`.
+
+---
+
+## 4. Governance & security
+
+- **Code of Conduct:** Follow the [Code of Conduct](../.github/CODE_OF_CONDUCT.md) in all discussions and PRs.
+- **Security Policy:** Do not disclose security vulnerabilities in public issues; follow responsible disclosure in [SECURITY.md](../SECURITY.md).

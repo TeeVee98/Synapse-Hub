@@ -1,56 +1,61 @@
-# Hướng Dẫn Đóng Góp Vào Synapse-Hub
+# Hướng dẫn đóng góp vào Synapse Hub
 
-[🇻🇳 Tiếng Việt](CONTRIBUTING.md) | [🇬🇧 English Edition](CONTRIBUTING.en.md)
+[Tiếng Việt](CONTRIBUTING.md) · [English](CONTRIBUTING.en.md)
 
-Chào mừng bạn tham gia đóng góp mở rộng kỹ năng (Skills), công cụ (Tools) và các quy tắc kiểm thử trong hệ sinh thái **Synapse Hub**. Mọi đóng góp đều cần tuân thủ 2 nguyên tắc then chốt: **Truth Anchor** (chống test pass ảo, trung thực kỹ thuật) và **Tiết Kiệm Token Tối Đa**.
-
----
-
-## 1. Quy Chuẩn Khi Viết Kỹ Năng Mới (Skill Standards)
-
-Mỗi kỹ năng nằm trong thư mục chuẩn `skills/<domain>/<skill-id>/SKILL.md` (thuộc 11 nhóm chuyên mục từ `01-web-automation` đến `11-ai-and-prompting`, được đăng ký trong `skills_manifest.json` và `skills_index.json`) và cần đáp ứng các tiêu chí sau:
-
-1. **Cấu trúc file `SKILL.md`:**
-   - Bắt buộc có phần mở đầu YAML frontmatter chuẩn xác chứa `name` và `description`.
-   - `name` phải trùng khớp 100% với tên thư mục (định dạng `kebab-case`).
-   - `description` phải nêu rõ phạm vi và ngữ cảnh kích hoạt, phân biệt rõ ràng với các kỹ năng khác để AI không bao giờ gọi nhầm.
-2. **Ngắn Gọn & Tiết Kiệm Token:**
-   - Nội dung chỉ dẫn kỹ thuật viết bằng tiếng Anh ngắn gọn, súc tích để tránh làm đầy ngữ cảnh của AI.
-   - Áp dụng nguyên lý tải thông tin lũy tiến (Progressive Disclosure): giữ file `SKILL.md` trong khoảng 40 đến 150 dòng; các đoạn code mẫu dài nên đưa vào thư mục `examples/` hoặc `references/`.
-3. **Tuyệt Đối Không Phụ Thuộc Vào Dự Án Cụ Thể (Decoupled):**
-   - Không được hardcode tên dự án nội bộ, domain riêng tư, mật khẩu hay endpoint bí mật.
-   - Luôn dùng định danh mẫu: `https://staging.example.com`, `auto_user_123`.
+Chúng tôi hoan nghênh mọi đóng góp cho **Synapse Hub** (kỹ năng QA, công cụ CLI, quy tắc kiểm thử và sửa lỗi). Mọi PR cần tuân thủ 2 nguyên tắc cốt lõi: **Truth Anchor** (không viết test pass ảo, không nới lỏng assertion để tạo pass) và **giữ gọn ngữ cảnh token**.
 
 ---
 
-## 2. Quy Trình Kiểm Thử Trước Khi Mở Pull Request
+## 1. Quy chuẩn viết kỹ năng mới (`skills/`)
 
-Trước khi mở PR hoặc đẩy code lên nhánh `develop`:
+Mỗi kỹ năng nằm tại `skills/<domain>/<skill-id>/SKILL.md` (trong 11 nhóm từ `01-web-automation` đến `11-ai-and-prompting`, đăng ký đồng bộ trong `skills_manifest.json` và `skills_index.json`):
+
+1. **Cấu trúc `SKILL.md`:**
+   - Bắt buộc có YAML frontmatter gồm `name` và `description`.
+   - `name` trùng khớp với tên thư mục (dạng `kebab-case`).
+   - `description` nêu rõ điều kiện kích hoạt, tránh trùng lặp trigger với kỹ năng lân cận (Gate 9 yêu cầu độ tương đồng `< 0.75`).
+2. **Ngắn gọn & tối ưu token:**
+   - Viết hướng dẫn kỹ thuật bằng tiếng Anh ngắn gọn để tiết kiệm context LLM.
+   - Áp dụng Progressive Disclosure: giữ `SKILL.md` khoảng 40–150 dòng; ví dụ dài chuyển vào `examples/` hoặc `references/`.
+3. **Không gắn cứng vào dự án riêng:**
+   - Không hardcode tên dự án nội bộ, domain thật, mật khẩu hay token.
+   - Dùng định danh mẫu như `https://staging.example.com`, `auto_user_123`.
+
+---
+
+## 2. Kiểm tra bắt buộc trước khi mở Pull Request
 
 ```bash
-# 1. Chạy toàn bộ bộ unit test (2,512 tests trên 245 file test)
+# 1. Chạy bộ kiểm thử tự động
 pytest tests -q
 
-# 2. Kiểm định toàn vẹn 11 Cổng Chất Lượng DoD (Gate 1–11)
+# 2. Kiểm tra kiểu tĩnh strict (0 waiver trên toàn bộ tools/) và lint code
+mypy tools
+ruff check tools tests
+
+# 3. Chạy 11 cổng kiểm định DoD (Gate 1-11)
 python3 tools/core/verify_all.py --mode hub
 
-# 3. Kiểm tra tính toàn vẹn của tài liệu và công cụ
+# 4. Kiểm tra đồng bộ tài liệu, liên kết và phiên bản
 python3 tools/lint/lint_ai_docs.py
+python3 tools/core/check_version_sync.py
 ```
 
----
-
-## 3. Nguyên Tắc Phát Triển Công Cụ Mới (Tools)
-
-Mọi công cụ tiện ích trong thư mục `tools/` cần tuân thủ:
-1. **Ưu Tiên Thư Viện Chuẩn Python (Standard Library):** Hạn chế tối đa thư viện bên ngoài để công cụ chạy được ngay trên máy sạch và CI mà không cần `pip install` phức tạp.
-2. **Tốc Độ Xử Lý Phải Nhanh:** Các phép quét AST và regex phải hoàn tất dưới 500ms.
-3. **Không Làm Bẩn Repo:** Khi viết test cho công cụ, bắt buộc dùng thư mục tạm `tempfile.TemporaryDirectory()`, không được để lại bất kỳ file rác nào trong repo.
-4. **Báo Lỗi Thân Thiện Kèm Cách Sửa:** Luôn cung cấp gợi ý khắc phục (`Fix Hint`) rõ ràng thay vì chỉ in ra stacktrace thô.
+*Nếu có thay đổi gói phụ thuộc Python, cập nhật `requirements.lock` kèm đầy đủ `--hash=sha256:` đa nền tảng và kiểm tra bằng `python3 tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile`.*
 
 ---
 
-## 4. Quy Tắc Ứng Xử & Bảo Mật (Governance)
+## 3. Quy ước phát triển công cụ trong `tools/`
 
-- **Quy tắc ứng xử:** Mọi đóng góp và trao đổi phải tuân thủ [Quy tắc ứng xử cộng đồng](../.github/CODE_OF_CONDUCT.md).
-- **Chính sách bảo mật:** Báo cáo lỗ hổng theo quy trình tiết lộ có trách nhiệm tại [Chính sách bảo mật](../SECURITY.md).
+1. **Ưu tiên thư viện chuẩn Python (stdlib):** Hạn chế thêm dependency ngoài để lõi chạy nhẹ trên máy sạch và CI.
+2. **Giữ tốc độ quét nhanh:** Các bộ quét AST/regex nên hoàn tất dưới 500ms trên tệp thông thường.
+3. **Không tạo file rác trong repo:** Unit test bắt buộc dùng `tmp_path` hoặc `tempfile.TemporaryDirectory()`.
+4. **Thông báo lỗi rõ ràng:** Trả về nguyên nhân và gợi ý khắc phục cụ thể thay vì ném stacktrace thô.
+5. **Tuân thủ strict typing & đa nền tảng:** Đảm bảo pass `mypy --platform win32 tools`, `linux` và `darwin`; tránh gọi `os.path.relpath` khác ổ đĩa trên Windows mà không bắt `ValueError`.
+
+---
+
+## 4. Quy tắc ứng xử & bảo mật
+
+- **Quy tắc ứng xử:** Tuân thủ [Quy tắc ứng xử cộng đồng](../.github/CODE_OF_CONDUCT.md).
+- **Chính sách bảo mật:** Báo cáo lỗ hổng riêng tư theo quy trình tại [Chính sách bảo mật](../SECURITY.md).
