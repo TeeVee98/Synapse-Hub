@@ -16,7 +16,7 @@
 [![license](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](LICENSE)
 [![Ecosystem](https://img.shields.io/badge/AI%20Ecosystem-Antigravity%20%7C%20Cursor%20%7C%20Claude%20%7C%20Copilot%20%7C%20Windsurf-orange.svg?style=flat-square)](docs/CLIENT_SUPPORT_MATRIX.md)
 
-[Vấn đề giải quyết](#vấn-đề-giải-quyết) · [Bắt đầu nhanh](#bắt-đầu-nhanh-trong-3-phút) · [Lệnh CLI](#các-lệnh-cli-hay-dùng) · [Quy trình Agent](#quy-trình-agentic-qa-7-workflows) · [11 cổng kiểm định](#11-cổng-kiểm-định-chất-lượng-dod-gates) · [CI/CD & Hook](#tích-hợp-cicd-và-pre-commit) · [Tài liệu](#tài-liệu-tham-khảo)
+[Vấn đề giải quyết](#vấn-đề-giải-quyết) · [Bắt đầu nhanh](#bắt-đầu-nhanh-trong-3-phút) · [Lệnh CLI](#các-lệnh-cli-hay-dùng) · [Đội ngũ Agent](#đội-ngũ-ai-agent--quy-trình-15-vai-trò--7-workflows) · [11 cổng kiểm định](#11-cổng-kiểm-định-chất-lượng-dod-gates) · [CI/CD & Hook](#tích-hợp-cicd-và-pre-commit) · [Tài liệu](#tài-liệu-tham-khảo)
 
 </div>
 
@@ -154,9 +154,34 @@ Nếu đã có bảng test case dạng Markdown, chạy `synapse-hub export-exce
 
 ---
 
-## Quy trình Agentic QA (7 workflows)
+## Đội ngũ AI Agent & quy trình (15 vai trò · 7 workflows)
 
-Ngoài bộ lệnh CLI chạy trực tiếp, Synapse Hub tích hợp 7 quy trình làm việc chuẩn cho AI Agent (`/super-plan`, `/solo`, `/teamwork`, `/review`, `/debug`, `/manual`, `/ship`):
+Synapse Hub tổ chức **15 vai trò AI Agent** (khai báo tại [agents_manifest.json](agents_manifest.json)) đi qua một cổng điều phối duy nhất (`orchestrator`) theo **máy trạng thái 5 pha (FSM)**, kết hợp **6 chuyên gia** gọi theo tình huống và phân tầng năng lực model (`fast_explorer`, `code_workhorse`, `deep_architect`, `adversarial_auditor`):
+
+| Pha FSM | Vai trò phụ trách | Nhiệm vụ chính |
+| :--- | :--- | :--- |
+| **Front-Door** | `orchestrator` | Cổng vào duy nhất: phân tích ý định, định tuyến kỹ năng và điều phối luồng |
+| **1. Discovery** | `live-explorer` · `test-designer` | Khảo sát DOM/AOM thực tế, ánh xạ selector, thiết kế ma trận test theo rủi ro |
+| **2. Synthesis** | `pom-crafter` · `api-engineer` | Sinh mã Clean POM (PageClass phẳng) và bộ test API / contract |
+| **3. Execution** | `test-runner` · `perf-engineer` · `api-engineer` | Chạy headless CLI, thu JUnit XML, đo hiệu năng k6 / Locust / Web Vitals |
+| **4. Autopsy & Heal** | `failure-analyst` | Phân tích nguyên nhân gốc từ log/screenshot và tự sửa selector lỗi |
+| **5. Acceptance DoD** | `quality-gatekeeper` | Chốt 11 cổng kiểm định DoD và kiểm toán chéo trước khi bàn giao |
+
+<details>
+<summary><b>Xem đủ 6 chuyên gia hỗ trợ (Specialists) trong <code>ai-agents/specialists/</code></b></summary>
+
+| Chuyên gia | Trọng tâm xử lý |
+| :--- | :--- |
+| `silent-failure-hunter` | Săn lỗi nuốt ngoại lệ (`try-catch`), test rỗng và test pass ảo |
+| `pr-test-analyzer` | Đánh giá coverage delta và vùng ảnh hưởng (blast radius) của PR |
+| `spec-miner` | Trích xuất tiêu chí kiểm thử từ tài liệu BRD / OpenAPI spec |
+| `code-simplifier` | Tinh gọn code theo thang Lean Code, dọn mã thừa |
+| `database-reviewer` | Kiểm tra migration, query index và fixture dữ liệu test |
+| `build-error-resolver` | Gỡ lỗi biên dịch, xung đột dependency và đồng bộ phiên bản |
+
+</details>
+
+Toàn bộ 15 vai trò này vận hành qua **7 quy trình chuẩn** (`/super-plan`, `/solo`, `/teamwork`, `/review`, `/debug`, `/manual`, `/ship`):
 
 | Chế độ | Khi nào dùng | Cơ chế thực thi & kiểm soát |
 | :--- | :--- | :--- |

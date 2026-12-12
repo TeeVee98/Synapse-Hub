@@ -16,7 +16,7 @@
 [![license](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](LICENSE)
 [![Ecosystem](https://img.shields.io/badge/AI%20Ecosystem-Antigravity%20%7C%20Cursor%20%7C%20Claude%20%7C%20Copilot%20%7C%20Windsurf-orange.svg?style=flat-square)](docs/CLIENT_SUPPORT_MATRIX.md)
 
-[What it catches](#what-it-catches) · [Quickstart](#3-minute-quickstart) · [CLI commands](#common-cli-commands) · [Agent workflows](#agentic-qa-workflows-7-workflows) · [11 DoD gates](#11-definition-of-done-dod-quality-gates) · [CI/CD & hooks](#cicd-and-pre-commit) · [Documentation](#documentation)
+[What it catches](#what-it-catches) · [Quickstart](#3-minute-quickstart) · [CLI commands](#common-cli-commands) · [Agent team](#ai-agent-team--workflows-15-roles--7-workflows) · [11 DoD gates](#11-definition-of-done-dod-quality-gates) · [CI/CD & hooks](#cicd-and-pre-commit) · [Documentation](#documentation)
 
 </div>
 
@@ -154,9 +154,34 @@ For a Markdown table, run `synapse-hub export-excel testcases.md -o cases.xlsx` 
 
 ---
 
-## Agentic QA workflows (7 workflows)
+## AI agent team & workflows (15 roles · 7 workflows)
 
-Alongside direct CLI execution, Synapse Hub ships 7 structured workflows for AI agents (`/super-plan`, `/solo`, `/teamwork`, `/review`, `/debug`, `/manual`, `/ship`):
+Synapse Hub organizes **15 declarative AI agent roles** (defined in [agents_manifest.json](agents_manifest.json)) behind a single front-door `orchestrator` across a **5-stage FSM**, paired with **6 on-demand specialists** and model capability tiers (`fast_explorer`, `code_workhorse`, `deep_architect`, `adversarial_auditor`):
+
+| FSM stage | Assigned personas | Responsibility |
+| :--- | :--- | :--- |
+| **Front-Door** | `orchestrator` | Single entry point: intent resolution, skill routing, and workflow dispatch |
+| **1. Discovery** | `live-explorer` · `test-designer` | Live DOM/AOM inspection, selector mapping, and risk-based test matrix design |
+| **2. Synthesis** | `pom-crafter` · `api-engineer` | Clean POM PageClasses (flat architecture) and API/contract test suites |
+| **3. Execution** | `test-runner` · `perf-engineer` · `api-engineer` | Headless CLI execution, JUnit XML capture, k6 / Locust / Web Vitals profiling |
+| **4. Autopsy & Heal** | `failure-analyst` | JUnit failure triage, root-cause analysis, and closed-loop selector healing |
+| **5. Acceptance DoD** | `quality-gatekeeper` | 11 DoD Quality Gates enforcement and orthogonal adversarial sign-off |
+
+<details>
+<summary><b>View all 6 on-demand specialists in <code>ai-agents/specialists/</code></b></summary>
+
+| Specialist | Focus area |
+| :--- | :--- |
+| `silent-failure-hunter` | Swallowed exceptions, assertion-free tests, and fake-pass detection |
+| `pr-test-analyzer` | Test coverage delta and PR impact blast-radius analysis |
+| `spec-miner` | Extracting concrete test criteria from BRDs and OpenAPI specs |
+| `code-simplifier` | Lean code ladder, dead-code removal, and YAGNI refactoring |
+| `database-reviewer` | Schema migrations, query indexing, and isolated test fixtures |
+| `build-error-resolver` | Compiler errors, dependency conflicts, and version drift |
+
+</details>
+
+These 15 roles operate through **7 structured workflows** (`/super-plan`, `/solo`, `/teamwork`, `/review`, `/debug`, `/manual`, `/ship`):
 
 | Mode | When to use | Execution & verification model |
 | :--- | :--- | :--- |
