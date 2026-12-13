@@ -12,6 +12,7 @@ License: MIT
 """
 
 import csv
+from dataclasses import FrozenInstanceError
 import os
 from pathlib import Path
 import subprocess
@@ -29,7 +30,10 @@ def default_runner():
 
 def test_sandbox_config_defaults(default_runner):
     cfg = default_runner.config
-    assert cfg.image == Path("Dockerfile").read_text().split("FROM ")[1].splitlines()[0]
+    dockerfile = Path(__file__).resolve().parents[1] / "Dockerfile"
+    assert cfg.image == dockerfile.read_text(encoding="utf-8").split("FROM ")[1].splitlines()[0]
+    with pytest.raises(FrozenInstanceError):
+        cfg.network_enabled = True
     assert cfg.memory_limit == "2g"
     assert cfg.cpu_limit == 2.0
     assert cfg.timeout_sec == 120.0
@@ -152,10 +156,10 @@ def test_explicit_network_and_writable_mount_are_independent(tmp_path, network):
     assert "--read-only" in argv and "--cap-drop=ALL" in argv
     assert "--security-opt=no-new-privileges" in argv
     assert argv[argv.index("--tmpfs") + 1].startswith("/tmp:")
-    mounts = [next(csv.reader([argv[i+1]])) for i, arg in enumerate(argv) if arg == "--mount"]
+    mounts = [next(csv.reader([argv[i + 1]])) for i, arg in enumerate(argv) if arg == "--mount"]
     assert mounts == [
-        ["type=bind", f"source={workspace.resolve()}", "target=/workspace", "bind-recursive=disabled", "readonly"],
-        ["type=bind", f"source={output.resolve()}", "target=/workspace/reports", "bind-recursive=disabled"],
+        ["type=bind", f"source={workspace.resolve().as_posix()}", "target=/workspace", "bind-recursive=disabled", "readonly"],
+        ["type=bind", f"source={output.resolve().as_posix()}", "target=/workspace/reports", "bind-recursive=disabled"],
     ]
     default = DockerSandboxRunner().build_docker_command(["echo"], str(workspace))
     assert default.count("--mount") == 1
@@ -173,6 +177,25 @@ def test_invalid_writable_subdir_rejected(tmp_path, grant):
         DockerSandboxRunner(SandboxConfig(writable_subdir=grant)).build_docker_command(["echo"], str(ws))
 
 
+def test_absolute_writable_subdir_inside_workspace_is_rejected(tmp_path):
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    runner = DockerSandboxRunner(SandboxConfig(writable_subdir=str(reports)))
+    with pytest.raises(ValueError, match="writable_subdir"):
+        runner.build_docker_command(["echo"], str(tmp_path))
+
+
+def test_daemon_availability_requires_successful_info(default_runner):
+    with patch("shutil.which", return_value="/bin/docker"), patch("subprocess.run") as run:
+        run.return_value.returncode = 0
+        assert default_runner.is_docker_available()
+        assert run.call_args.kwargs["check"] is False
+        run.return_value.returncode = 1
+        assert not default_runner.is_docker_available()
+        run.side_effect = OSError("unavailable")
+        assert not default_runner.is_docker_available()
+
+
 def test_live_docker_network_and_filesystem(tmp_path):
     runner = DockerSandboxRunner(SandboxConfig(writable_subdir="reports"))
     if not runner.is_docker_available():
@@ -181,13 +204,15 @@ def test_live_docker_network_and_filesystem(tmp_path):
     # Only the designated mount and temporary storage should accept writes.
     script = """
 from pathlib import Path
-from errno import EROFS
+import os
+from errno import EACCES, EROFS
 assert {p.name for p in Path('/sys/class/net').iterdir()} == {'lo'}
 for candidate in ('/workspace/forbidden', '/forbidden'):
+    assert os.statvfs(Path(candidate).parent).f_flag & os.ST_RDONLY
     try:
         Path(candidate).touch()
     except OSError as err:
-        assert err.errno == EROFS, err
+        assert err.errno in (EROFS, EACCES), err
     else:
         raise AssertionError(candidate)
 Path('/tmp/probe').touch()

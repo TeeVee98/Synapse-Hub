@@ -262,6 +262,12 @@ class TestAgentRunnerCLIFlags:
         assert result["exit_code"] == 125
         assert "boom" in result["failure_excerpt"][0]
 
+    def test_docker_grants_without_docker_reject_local_execution(self, tmp_path):
+        with patch("tools.core.agent_runner._run_local_subprocess") as local:
+            result = execute_agent_run(["echo"], log_dir=str(tmp_path), docker_write_dir="reports")
+        local.assert_not_called()
+        assert result["exit_code"] == 2
+
     def test_cli_passes_only_requested_docker_grants(self, tmp_path, capsys):
         with patch("tools.runtime.docker_sandbox_runner.DockerSandboxRunner") as runner:
             runner.return_value.run_sandboxed.return_value = {
