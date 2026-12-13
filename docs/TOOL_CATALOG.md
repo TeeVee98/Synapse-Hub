@@ -108,7 +108,7 @@ Use `synapse-hub help --search <term>` to find specialist commands. Deprecated e
 | `python tools/core/memory_bus.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/core/memory_bus.py — Unified QA Memory Bus Architecture |
 | `python tools/lint/micro_mutator.py` | **Quality Gates** | `quality-gatekeeper` | 🟢 Stable | `read_only` | Syntactic micro-mutation sentinel eliminating tautological tests and measuring assertion sensitivity. |
 | `python tools/lint/mipro_assertion_tuner.py` | **Quality Gates & Linters** | `orchestrator` | 🟢 Stable | `read_only` | MIPROv2 Prompt Assertion Tuner (Bayesian Instruction & TPE Pattern) |
-| `python tools/perf/mobile_resilience_sentinel.py` | **Performance Testing** | `orchestrator` | 🟢 Stable | `read_only` | tools/perf/mobile_resilience_sentinel.py — Mobile Hardware Interrupts, MASVS & HIG Sentinel |
+| `python tools/perf/mobile_resilience_sentinel.py` | **Performance Testing** | `orchestrator` | 🟢 Stable | `read_only` | tools/perf/mobile_resilience_sentinel.py — Mobile Resilience, OWASP MASVS v2.1 & Vitals/MetricKit Sentinel |
 | `python tools/api/network_mock_shield.py` | **API & Contract Testing** | `api-engineer` | 🟢 Stable | `modifying` | Network interception shield stubbing external routes and injecting chaos network faults. |
 | `python tools/perf/newman_analyzer.py` | **API & Contract Testing** | `api-engineer` | 🟢 Stable | `read_only` | Sub-0.1s Postman/Newman JSON test report analyzer enforcing CI/CD quality gates. |
 | `python tools/perf/observability_tester.py` | **Performance Testing** | `orchestrator` | 🟢 Stable | `read_only` | tools/perf/observability_tester.py — OpenTelemetry Trace & Log Hygiene Verification Sentinel |
@@ -194,4 +194,4 @@ Use `synapse-hub help --search <term>` to find specialist commands. Deprecated e
 - `network`: Queries external APIs, monitors npm registry, or checks live URLs.
 - `destructive`: High-impact actions guarded by `safety_firewall.py` (e.g. drop database, hard resets).
 
-*Catalog generated: `2026-12-13T14:46:20.067620+00:00` by `tools/report/generate_tool_catalog.py`*
+*Catalog generated: `2026-12-13T16:07:54.803826+00:00` by `tools/report/generate_tool_catalog.py`*
