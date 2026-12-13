@@ -3,88 +3,88 @@ layout: home
 
 hero:
   name: "Synapse Hub"
-  text: "Trung Tâm Trí Tuệ QA AI Doanh Nghiệp"
-  tagline: "51 Kỹ Năng Mô-đun · 11 Cổng Chất Lượng DoD · 14 Lệnh CLI Cốt Lõi · Chú Thích PR & Quét Mã SARIF"
+  text: "Nền tảng kiểm thử QA & điều phối AI Agent"
+  tagline: "51 kỹ năng QA chuyên môn · 11 cổng kiểm định DoD · 14 lệnh CLI cốt lõi · Cảnh báo lỗi trên PR & SARIF"
   image:
     src: /hero-emblem.svg
-    alt: Synapse Hub — 51 Kỹ Năng QA, 11 Cổng DoD, 14 Lệnh CLI & SARIF v2.1.0
+    alt: Synapse Hub — 51 kỹ năng QA, 11 cổng DoD, 14 lệnh CLI & SARIF v2.1.0
   actions:
     - theme: brand
-      text: Dùng Thử Playground
+      text: Dùng thử Playground
       link: /vi/#interactive-playground
     - theme: alt
-      text: Hướng Dẫn Nhanh (3 Phút)
+      text: Bắt đầu nhanh (3 phút)
       link: /vi/guide/quickstart
     - theme: alt
-      text: 51 Kỹ Năng QA
+      text: 51 kỹ năng QA
       link: /vi/skills/
     - theme: alt
-      text: 14 Lệnh CLI
+      text: 14 lệnh CLI
       link: /vi/cli/
 
 features:
   - icon: 🛡️
-    title: Chú Thích PR Nội Tuyến & SARIF v2.1.0
-    details: Tích hợp GitHub Action TeeVee98/Synapse-Hub để gắn cảnh báo ngay trên dòng code PR và đồng bộ GitHub Security Code Scanning.
+    title: Cảnh báo lỗi trên PR & SARIF v2.1.0
+    details: Gắn GitHub Action TeeVee98/Synapse-Hub để hiện cảnh báo ngay từng dòng code trên PR và đẩy kết quả lên tab GitHub Security Code Scanning.
     link: /vi/guide/ci-cd-integration
     linkText: Xem hướng dẫn CI/CD & SARIF
   - icon: 🧠
-    title: 51 Kỹ Năng QA Doanh Nghiệp
-    details: Bao phủ Playwright Clean POM, Hợp đồng API, Bảo mật DAST, WCAG 2.2, Kiểm thử tải k6/JMeter, Manual ISO 29119-3 và MCP QA.
+    title: 51 kỹ năng QA chuyên môn
+    details: Bao phủ Playwright Clean POM, API & Contract Testing, Security DAST, WCAG 2.2, Load Test k6/JMeter, Manual ISO 29119-3 và MCP QA.
     link: /vi/skills/
-    linkText: Khám phá 51 kỹ năng
+    linkText: Xem danh mục 51 kỹ năng
   - icon: ⚡
-    title: 14 Lệnh CLI Cốt Lõi & Homebrew Tap
-    details: Cài đặt binary độc lập có chứng thực SLSA qua Homebrew, PyPI, Docker GHCR hoặc chạy tức thì bằng npx không cần cài đặt.
+    title: 14 lệnh CLI cốt lõi & Homebrew Tap
+    details: Cài binary độc lập qua Homebrew, PyPI, Docker GHCR hoặc chạy thẳng bằng npx mà không cần cài vào máy.
     link: /vi/cli/
     linkText: Tra cứu 14 lệnh CLI
   - icon: 🎯
-    title: 11 Cổng Chất Lượng DoD
-    details: Chặn tuyệt đối test pass ảo (0-assert), nuốt ngoại lệ, sleep cứng, kiểm thử đột biến trực tiếp (>= 80%) và chống lộ secret.
+    title: 11 cổng kiểm định chất lượng (DoD)
+    details: Chặn test pass ảo (0 assert), try-catch nuốt lỗi, sleep cứng, kiểm tra mutation testing (>= 80%) và quét mật khẩu rò rỉ trước khi merge.
     link: /vi/guide/quality-gates
     linkText: Xem chi tiết 11 cổng DoD
 ---
 
-## Thư Viện Tài Liệu Tiếng Việt
+## Tài liệu hướng dẫn Tiếng Việt
 
-Toàn bộ tài liệu kiến trúc, cẩm nang CLI, cổng chất lượng và hướng dẫn triển khai cho đội ngũ QA Việt Nam:
+Toàn bộ tài liệu kiến trúc, hướng dẫn dùng CLI, 11 cổng kiểm định và cách tích hợp thực tế cho đội QA:
 
 <div class="synapse-guide-grid">
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/quickstart">
-    <div class="synapse-guide-card-title">⚡ Hướng Dẫn Nhanh QC (3 Phút)</div>
-    <p class="synapse-guide-card-desc">Lộ trình thực chiến 3 lệnh cho Manual QC và 4 lệnh hàng ngày cho Automation QC.</p>
+    <div class="synapse-guide-card-title">⚡ Bắt đầu nhanh cho đội QC (3 phút)</div>
+    <p class="synapse-guide-card-desc">3 lệnh hàng ngày cho Manual QC và 4 lệnh chốt chặn cho Automation QC, dùng được ngay.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/architecture">
-    <div class="synapse-guide-card-title">🏗️ Tổng Quan Kiến Trúc</div>
-    <p class="synapse-guide-card-desc">Kiến trúc 6 lớp, bộ điều phối /solo, cơ chế khóa biên và triết lý Harness Engineering.</p>
+    <div class="synapse-guide-card-title">🏗️ Tổng quan kiến trúc</div>
+    <p class="synapse-guide-card-desc">Kiến trúc lõi của Synapse Hub, luồng điều phối /solo và cách thiết kế các chốt chặn kiểm định.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/quality-gates">
-    <div class="synapse-guide-card-title">🛡️ 11 Cổng Chất Lượng DoD</div>
-    <p class="synapse-guide-card-desc">Bộ tiêu chuẩn bắt buộc chặn test pass ảo, sleep tĩnh, vi phạm Clean POM và lộ mật khẩu.</p>
+    <div class="synapse-guide-card-title">🛡️ 11 cổng kiểm định DoD</div>
+    <p class="synapse-guide-card-desc">Tiêu chuẩn chặn test pass ảo, sleep cứng, vi phạm Clean POM, lỗi UTF-8 BOM và lộ secret.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/cli-reference">
-    <div class="synapse-guide-card-title">💻 Cẩm Nang Lệnh CLI</div>
-    <p class="synapse-guide-card-desc">Hướng dẫn chi tiết 14 lệnh cốt lõi, 4 namespace gateway và ví dụ cookbook thực tế.</p>
+    <div class="synapse-guide-card-title">💻 Cẩm nang lệnh CLI</div>
+    <p class="synapse-guide-card-desc">Chi tiết 14 lệnh cốt lõi, 4 nhóm lệnh mở rộng (namespace) và các ví dụ chạy thực tế.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/ci-cd-integration">
-    <div class="synapse-guide-card-title">🚀 Tích Hợp CI/CD, SARIF &amp; Homebrew</div>
-    <p class="synapse-guide-card-desc">Mẫu workflow GitHub Actions, GitLab CI, Jenkins, chú thích PR nội tuyến và tải SARIF.</p>
+    <div class="synapse-guide-card-title">🚀 Tích hợp CI/CD, SARIF &amp; Homebrew</div>
+    <p class="synapse-guide-card-desc">Cấu hình mẫu cho GitHub Actions, GitLab CI, Jenkins, gắn cảnh báo PR và xuất file SARIF.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/mcp-setup">
-    <div class="synapse-guide-card-title">🔌 Cài Đặt MCP Server</div>
-    <p class="synapse-guide-card-desc">Kết nối Synapse Hub với Cursor, Claude Code, Antigravity, Windsurf qua giao thức MCP.</p>
+    <div class="synapse-guide-card-title">🔌 Kết nối MCP Server</div>
+    <p class="synapse-guide-card-desc">Hướng dẫn kết nối Synapse Hub vào Cursor, Claude Code, Antigravity và Windsurf qua MCP.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/contributing">
-    <div class="synapse-guide-card-title">🤝 Hướng Dẫn Đóng Góp</div>
-    <p class="synapse-guide-card-desc">Quy trình tạo kỹ năng mới, tiêu chuẩn kiểm thử 4 kịch bản và gửi Pull Request.</p>
+    <div class="synapse-guide-card-title">🤝 Hướng dẫn đóng góp</div>
+    <p class="synapse-guide-card-desc">Cách thêm kỹ năng mới, viết test đủ 4 nhóm kịch bản và gửi Pull Request vào dự án.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/skills/">
-    <div class="synapse-guide-card-title">📚 Danh Mục 51 Kỹ Năng &amp; 59 ADRs</div>
-    <p class="synapse-guide-card-desc">Tra cứu toàn bộ 51 kỹ năng theo 11 lĩnh vực QA và hồ sơ quyết định kiến trúc.</p>
+    <div class="synapse-guide-card-title">📚 51 kỹ năng QA &amp; 60 ADRs</div>
+    <p class="synapse-guide-card-desc">Tra cứu toàn bộ 51 kỹ năng chia theo 11 nhóm QA cùng 60 bản ghi quyết định kiến trúc.</p>
   </a>
 </div>
 
-## Cài Đặt Nhanh
+## Cài đặt nhanh
 
 ::: code-group
 
@@ -93,11 +93,11 @@ brew install teevee98/tap/synapse-hub
 synapse verify --sarif-out reports/synapse_quality.sarif
 ```
 
-```bash [Chạy Ngay Không Cần Cài (NPX)]
+```bash [Chạy ngay bằng NPX (không cần cài)]
 npx @teevee98/synapse-hub verify --fast
 ```
 
-```yaml [GitHub Action (Chú Thích PR + SARIF)]
+```yaml [GitHub Action (Cảnh báo PR + SARIF)]
 - name: Synapse Hub Quality Sentinel
   uses: TeeVee98/Synapse-Hub@v5
   with:
@@ -108,8 +108,8 @@ npx @teevee98/synapse-hub verify --fast
 
 :::
 
-## Playground Tương Tác {#interactive-playground}
+## Playground dùng thử {#interactive-playground}
 
-Khám phá **51 Kỹ Năng QA**, lắp ghép nhanh **14 Lệnh CLI Cốt Lõi**, hoặc chạy thử **Bộ Quét QA Linter & SARIF v2.1.0** ngay trên trình duyệt (100% phía client, không cần backend).
+Tra cứu nhanh **51 kỹ năng QA**, tạo câu lệnh cho **14 lệnh CLI cốt lõi**, hoặc dán đoạn code test để chạy thử **QA Linter & SARIF v2.1.0** ngay trên trình duyệt (chạy hoàn toàn phía client, không gửi code ra ngoài).
 
 <InteractivePlayground />
