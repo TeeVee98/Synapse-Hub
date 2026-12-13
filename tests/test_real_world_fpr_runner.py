@@ -154,6 +154,41 @@ def test_positive_cli_replay_and_negative_timeout(tmp_path: Path, monkeypatch):
         corpus.replay(REPO_ROOT, tmp_path, "tests/test_order.py")
 
 
+def test_cli_replay_isolates_windows_home(tmp_path, monkeypatch):
+    import ntpath
+    import os
+    from unittest.mock import patch
+    from benchmarks import lint_corpus as corpus
+
+    source = tmp_path / "test_order.py"
+    source.write_text("def test_order():\n    assert total == 42\n")
+    monkeypatch.setenv("USERPROFILE", str(tmp_path.parent))
+    run = subprocess.run
+
+    def check_home(command, **kwargs):
+        with patch.dict(os.environ, kwargs["env"], clear=True):
+            assert ntpath.expanduser("~") == str(tmp_path.resolve())
+        return run(command, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", check_home)
+    assert corpus.replay(REPO_ROOT, tmp_path, source.name) == []
+
+
+@pytest.mark.parametrize("exit_code", [0, 1])
+def test_boundary_cli_replay_rejects_empty_output(tmp_path, monkeypatch, exit_code):
+    from benchmarks import lint_corpus as corpus
+
+    source = tmp_path / "test_order.py"
+    source.touch()
+
+    def empty_output(command, **kwargs):
+        return subprocess.CompletedProcess(command, exit_code)
+
+    monkeypatch.setattr(subprocess, "run", empty_output)
+    with pytest.raises(ValueError, match=f"empty report.*exit {exit_code}"):
+        corpus.replay(REPO_ROOT, tmp_path, source.name)
+
+
 def test_fpr_cli_labeled_switch_without_other_options(tmp_path):
     script = REPO_ROOT / "benchmarks/real_world_fpr_runner.py"
     proc = subprocess.run([sys.executable, str(script), "--manifest=" + str(tmp_path / "manifest.json")],
