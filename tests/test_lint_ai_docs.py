@@ -393,5 +393,148 @@ class TestRuleCapAndSessionStartHook(unittest.TestCase):
             self.assertEqual(lint_ai_docs.check_rule_file_byte_caps(REPO_ROOT), [])
 
 
+class TestAgentManifestIntegrity(unittest.TestCase):
+    """4-scenario TDD suite for M1: Closed-world 15-agent & 51-skill referential integrity sentinel."""
+
+    def _build_valid_fixture(self, root: Path) -> None:
+        import json
+
+        (root / "ai-agents" / "personas").mkdir(parents=True)
+        (root / "ai-agents" / "specialists").mkdir(parents=True)
+        (root / "skills_index.json").write_text(
+            json.dumps(
+                {
+                    "skills": [
+                        {"id": "clean-pom-crafter", "domain": "01-web-automation", "path": "skills/01-web-automation/clean-pom-crafter/SKILL.md"},
+                        {"id": "security-dast-sentinel", "domain": "05-security-and-compliance", "path": "skills/05-security-and-compliance/security-dast-sentinel/SKILL.md"},
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        (root / "agents_manifest.json").write_text(
+            json.dumps(
+                {
+                    "version": "5.6.0",
+                    "fsm_stages": {
+                        "DISCOVERY": {
+                            "actors": ["orchestrator"],
+                            "specialist_hooks": ["silent-failure-hunter"],
+                        }
+                    },
+                    "personas": [
+                        {
+                            "id": "orchestrator",
+                            "file": "ai-agents/personas/orchestrator.md",
+                            "capability_tier": "deep_architect",
+                            "requires_orthogonal_auditor": False,
+                        }
+                    ],
+                    "specialists": [
+                        {
+                            "id": "silent-failure-hunter",
+                            "file": "ai-agents/specialists/silent-failure-hunter.md",
+                            "capability_tier": "adversarial_auditor",
+                            "requires_orthogonal_auditor": True,
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        (root / "ai-agents" / "personas" / "orchestrator.md").write_text(
+            "---\nname: orchestrator\nskills:\n  - clean-pom-crafter\n---\n"
+            "# Orchestrator\n\n## Prompt Defense Baseline\n- Guard.\n"
+            "Delegate to silent-failure-hunter.\n"
+            "## Mode Differentiation (Hub-Internal vs Client-Project)\n- Client-Project Mode.\n",
+            encoding="utf-8",
+        )
+        (root / "ai-agents" / "specialists" / "silent-failure-hunter.md").write_text(
+            "---\nname: silent-failure-hunter\nskills:\n  - security-dast-sentinel\n---\n"
+            "# Silent Failure Hunter\n\n## Prompt Defense Baseline\n- Guard.\n"
+            "## Mode Differentiation (Hub-Internal vs Client-Project)\n- Client-Project Mode.\n",
+            encoding="utf-8",
+        )
+
+    def test_agent_manifest_integrity_positive(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._build_valid_fixture(root)
+
+            report = lint_ai_docs.validate_agent_manifest_integrity(root)
+            self.assertTrue(report.passed, f"Expected valid fixture to pass, got: {report.findings}")
+            self.assertEqual(report.total_agents, 2)
+            self.assertEqual(report.total_skills, 2)
+            self.assertEqual(report.broken_skill_refs, ())
+            self.assertEqual(report.orphaned_skills, ())
+            self.assertEqual(report.unwired_specialists, ())
+            self.assertEqual(report.findings, ())
+
+            lint_errors, _ = lint_ai_docs.lint_docs(tmpdir)
+            self.assertEqual(lint_errors, [])
+
+    def test_agent_manifest_integrity_negative_catches_broken_refs_orphans_and_ghosts(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._build_valid_fixture(root)
+
+            # Inject broken skill ref, remove specialist from FSM hooks, drop prompt defense & mode diff
+            manifest = json.loads((root / "agents_manifest.json").read_text(encoding="utf-8"))
+            manifest["fsm_stages"]["DISCOVERY"]["specialist_hooks"] = []
+            (root / "agents_manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+
+            (root / "ai-agents" / "personas" / "orchestrator.md").write_text(
+                "---\nname: orchestrator\nskills:\n  - deleted-ghost-skill\n---\n# Orchestrator\n",
+                encoding="utf-8",
+            )
+            (root / "ai-agents" / "specialists" / "silent-failure-hunter.md").write_text(
+                "---\nname: silent-failure-hunter\n---\n# Specialist without skills or mode\n",
+                encoding="utf-8",
+            )
+
+            report = lint_ai_docs.validate_agent_manifest_integrity(root)
+            self.assertFalse(report.passed)
+            self.assertIn("orchestrator:deleted-ghost-skill", report.broken_skill_refs)
+            self.assertIn("clean-pom-crafter", report.orphaned_skills)
+            self.assertIn("security-dast-sentinel", report.orphaned_skills)
+            self.assertIn("silent-failure-hunter", report.unwired_specialists)
+            codes = {f.code for f in report.findings}
+            self.assertTrue(
+                {
+                    "BROKEN_SKILL_REF",
+                    "ORPHANED_SKILL",
+                    "MISSING_PROMPT_DEFENSE",
+                    "MISSING_MODE_DIFF",
+                    "UNWIRED_SPECIALIST",
+                    "ZERO_SKILLS_DECLARED",
+                }.issubset(codes),
+                f"Expected all 6 defect codes, got: {codes}",
+            )
+
+            lint_errors, _ = lint_ai_docs.lint_docs(tmpdir)
+            self.assertTrue(any("BROKEN_SKILL_REF" in e for e in lint_errors))
+
+    def test_agent_manifest_integrity_boundary_empty_client_repo(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            report = lint_ai_docs.validate_agent_manifest_integrity(root)
+            self.assertTrue(report.passed)
+            self.assertEqual(report.total_agents, 0)
+            self.assertEqual(report.total_skills, 0)
+            self.assertEqual(report.findings, ())
+
+    def test_agent_manifest_integrity_resilience_idempotent_and_frozen(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._build_valid_fixture(root)
+            r1 = lint_ai_docs.validate_agent_manifest_integrity(root)
+            r2 = lint_ai_docs.validate_agent_manifest_integrity(root)
+            self.assertEqual(r1, r2)
+            with self.assertRaises(FrozenInstanceError):
+                r1.passed = False  # type: ignore[misc]
+
+
 if __name__ == "__main__":
     unittest.main()

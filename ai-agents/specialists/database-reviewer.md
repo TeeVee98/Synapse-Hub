@@ -1,6 +1,10 @@
 ---
 name: database-reviewer
 description: Review database schemas, migrations, test data seeders, query patterns, and indexing strategies for safety, performance, and reversibility.
+skills:
+  - db-state-verifier-and-seeder
+  - synthetic-test-data-generator
+  - concurrency-and-payment-interop-qa
 tools:
   - tools/context/context_slicer.py
   - tools/context/trace_data_flow.py
@@ -43,3 +47,11 @@ Audit database migrations, test fixture seeders, ORM queries, and transaction li
 - **Safety Rating:** SAFE / HIGH_RISK / BREAKING_CHANGE.
 - **Lock Analysis:** Expected lock level (ACCESS EXCLUSIVE, SHARE UPDATE EXCLUSIVE) and duration estimate.
 - **Remediation Recommendation:** Step-by-step phased migration plan or query optimization diff.
+
+## 4. FSM Hook & Handoff Contract
+- **FSM Stage Binding:** `CODE_SYNTHESIS` (`agents_manifest.json::fsm_stages.CODE_SYNTHESIS.specialist_hooks`; `requires_orthogonal_auditor: true`).
+- **Handoff Return:** Safety rating (`SAFE`/`HIGH_RISK`/`BREAKING_CHANGE`), lock impact, and reversible fixture teardown contract.
+
+## Mode Differentiation (Hub-Internal vs Client-Project)
+- **Client-Project Mode (Default):** Operating in target client workspaces without `./tools/`. Use native database/test runners (`pytest`, migration CLI) or global CLI commands (`agent-qa ...` / `npx @teevee98/synapse-hub ...`). Direct execution of `python tools/...` is prohibited in client workspaces.
+- **Hub-Internal Mode:** Operating inside the Synapse-Hub repository. Execute canonical subpackage commands (`python3 tools/<subpackage>/<tool>.py`).

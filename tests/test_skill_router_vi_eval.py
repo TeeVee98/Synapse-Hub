@@ -824,3 +824,59 @@ def test_vi_adjacent_tasks_keep_their_specific_routes():
     for spec in SKILL_ROUTE_SPECS:
         assert evaluate_skill_first_trigger("/" + spec.skill_id)["recommended_skill"] == spec.skill_id
     assert evaluate_skill_first_trigger(prompt)["recommended_skill"] == expected
+
+
+def test_m8_natural_routing_positive_distill_skillspector_actor_and_vi():
+    """Positive (M8): Previously missed natural EN+VI prompts route to exact canonical skills."""
+    cases = (
+        ("Distill verbose test logs shrink prompt context and prevent context rot", "token-and-context-optimizer"),
+        ("Audit AI agent skill markdown and MCP server config for prompt injection vulnerabilities", "skillspector-security-guard"),
+        ("ktra bao mat skill AI agent va cau hinh MCP SkillSpector", "skillspector-security-guard"),
+        ("Xuất báo cáo Excel và CSV cùng lúc", "file-and-report-validator"),
+        ("Coordinate parallel multi agent test workers with async message broker and matrix sharding", "actor-qa-swarm"),
+        ("Audit this user story and acceptance criteria for missing edge cases and ambiguities before coding", "review-spec"),
+        ("Kiểm thử đa ngôn ngữ định dạng ngày tiền tệ và lỗi tràn chữ khi đổi sang tiếng Đức hoặc Ả Rập", "localization-and-i18n-qa"),
+        ("Điều tra tìm nguyên nhân gốc rễ lỗi theo từng bước bài bản trước khi đề xuất bản vá", "systematic-debugging"),
+        ("Bắt buộc chạy lệnh xác minh thực tế có kết quả mới nhất trước khi báo cáo đã xong", "verification-before-completion"),
+    )
+    for prompt_text, expected in cases:
+        res = evaluate_skill_first_trigger(prompt=prompt_text, target_files=[], repo_root=REPO_ROOT)
+        assert res["is_triggered"] is True, (prompt_text, res)
+        assert res["recommended_skill"] == expected, (prompt_text, expected, res["recommended_skill"], res["calibrated_confidence"])
+
+
+def test_m8_natural_routing_negative_conceptual_inquiry_still_abstains():
+    """Negative (M8): Adding distill/optimize action verbs does not break pure conceptual inquiry abstention."""
+    inquiries = (
+        "What does distilling verbose logs mean in context optimization?",
+        "How does SkillSpector work conceptually?",
+        "Giải thích khái niệm đa ngôn ngữ i18n là gì?",
+    )
+    for q in inquiries:
+        res = evaluate_skill_first_trigger(prompt=q, target_files=[], repo_root=REPO_ROOT)
+        assert res["intent"] == "INQUIRY", (q, res)
+        assert res["is_triggered"] is False, (q, res)
+
+
+def test_m8_natural_routing_boundary_homonym_and_empty():
+    """Boundary (M8): Empty input abstains; CSS design token homonym does not falsely trigger auth/security."""
+    empty_res = evaluate_skill_first_trigger(prompt="", target_files=[], repo_root=REPO_ROOT)
+    assert empty_res["is_triggered"] is False
+    assert empty_res["recommended_skill"] is None
+
+    css_res = evaluate_skill_first_trigger(
+        prompt="Chỉnh màu design token CSS trên thanh tiêu đề",
+        target_files=[],
+        repo_root=REPO_ROOT,
+    )
+    assert css_res["recommended_skill"] not in ("auth-session-and-cookie-manager", "security-dast-sentinel", "skillspector-security-guard")
+
+
+def test_m8_natural_routing_resilience_idempotent_calls():
+    """Resilience (M8): Repeated routing invocations return identical deterministic verdicts."""
+    q = "ktra bao mat skill AI agent va cau hinh MCP SkillSpector"
+    r1 = evaluate_skill_first_trigger(prompt=q, target_files=[], repo_root=REPO_ROOT)
+    r2 = evaluate_skill_first_trigger(prompt=q, target_files=[], repo_root=REPO_ROOT)
+    assert r1["recommended_skill"] == r2["recommended_skill"] == "skillspector-security-guard"
+    assert r1["calibrated_confidence"] == r2["calibrated_confidence"]
+

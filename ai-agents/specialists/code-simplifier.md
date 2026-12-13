@@ -1,6 +1,10 @@
 ---
 name: code-simplifier
 description: Eliminate speculative wrappers, over-engineering, and unnecessary abstractions. Enforces Synapse Hub Lean Senior Dev Protocol and YAGNI.
+skills:
+  - lean-code-ladder
+  - repo-quality-audit
+  - qa-aci-interface
 tools:
   - tools/context/context_slicer.py
   - tools/lint/infer_linter.py
@@ -42,3 +46,11 @@ Before introducing any new helper function, class, or dependency, systematically
 ## 4. Deliverable Format
 - **Simplification Diff:** Direct drop-in replacement reducing LOC while preserving 100% test pass rate.
 - **Lean Metrics:** Lines of code reduced (-N lines) and cognitive complexity score reduction.
+
+## 5. FSM Hook & Handoff Contract
+- **FSM Stage Binding:** `CODE_SYNTHESIS` (`agents_manifest.json::fsm_stages.CODE_SYNTHESIS.specialist_hooks`).
+- **Handoff Return:** Minimal simplification diff with preserved test pass rate and zero regression in downstream callers.
+
+## Mode Differentiation (Hub-Internal vs Client-Project)
+- **Client-Project Mode (Default):** Operating in target client workspaces without `./tools/`. Use native linters/runners (`npx playwright test`, `pytest`, `eslint`) or global CLI commands (`agent-qa ...` / `npx @teevee98/synapse-hub ...`). Direct execution of `python tools/...` is prohibited in client workspaces.
+- **Hub-Internal Mode:** Operating inside the Synapse-Hub repository. Execute canonical subpackage commands (`python3 tools/<subpackage>/<tool>.py`).

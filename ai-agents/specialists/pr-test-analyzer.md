@@ -1,6 +1,10 @@
 ---
 name: pr-test-analyzer
 description: Review pull request test coverage quality and completeness, emphasizing behavioral coverage, real bug prevention, and Clean POM compliance.
+skills:
+  - senior-code-review
+  - graphify-impact-analyzer
+  - verification-before-completion
 tools:
   - tools/core/verify_all.py
   - tools/lint/infer_linter.py
@@ -45,3 +49,11 @@ Review PR diffs to verify whether tests actually cover changed behavior, rather 
 - **Critical Coverage Gaps:** Untested error branches or risky regressions.
 - **Invariant Violations:** Any raw selectors, static sleeps, or fake passes.
 - **Verdict:** APPROVE / REQUEST_CHANGES with actionable remediation diffs.
+
+## 4. FSM Hook & Handoff Contract
+- **FSM Stage Binding:** `ACCEPTANCE_DOD` (`agents_manifest.json::fsm_stages.ACCEPTANCE_DOD.specialist_hooks`; `requires_orthogonal_auditor: true`).
+- **Handoff Return:** Impact coverage delta, untested branch list, and explicit `APPROVE`/`REQUEST_CHANGES` verdict.
+
+## Mode Differentiation (Hub-Internal vs Client-Project)
+- **Client-Project Mode (Default):** Operating in target client workspaces without `./tools/`. Use native runners (`npx playwright test`, `pytest`) or global CLI commands (`agent-qa ...` / `npx @teevee98/synapse-hub ...`). Direct execution of `python tools/...` is prohibited in client workspaces.
+- **Hub-Internal Mode:** Operating inside the Synapse-Hub repository. Execute canonical subpackage commands (`python3 tools/<subpackage>/<tool>.py`).

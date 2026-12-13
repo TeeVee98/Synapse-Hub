@@ -780,6 +780,74 @@ def run_validation(
     return int(report["total_skills"]), dict(report["failures"])
 
 
+@dataclass(frozen=True)
+class SkillClientPortabilityFindingDTO:
+    skill_id: str
+    est_tokens: int
+    token_budget_exceeded: bool
+    missing_client_mode_fallback: bool
+    raw_tool_refs: Tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class SkillClientPortabilityReportDTO:
+    passed: bool
+    max_tokens_per_skill: int
+    checked_skills: int
+    findings: Tuple[SkillClientPortabilityFindingDTO, ...]
+
+
+_RAW_PY_TOOLS_CMD_RE = re.compile(r"\bpython3?\s+(tools/[a-zA-Z0-9_./-]+\.py)\b")
+_CLIENT_MODE_FALLBACK_RE = re.compile(
+    r"(?:client[- ]project\s+mode|client[- ]mode|SYNAPSE_MODE|npx\s+@teevee98|\bagent-qa\s+[a-z0-9-]+)",
+    re.IGNORECASE,
+)
+
+
+def validate_client_mode_portability(
+    repo_root: Path | str,
+    max_tokens_per_skill: int = 3200,
+) -> SkillClientPortabilityReportDTO:
+    """Verifies Client-Mode dual-CLI parity and progressive-disclosure token ceilings across skills."""
+    root = Path(repo_root)
+    skills_dir = root / "skills"
+    if not skills_dir.is_dir():
+        return SkillClientPortabilityReportDTO(
+            passed=True,
+            max_tokens_per_skill=max_tokens_per_skill,
+            checked_skills=0,
+            findings=(),
+        )
+
+    skill_files = sorted(skills_dir.glob("*/*/SKILL.md"))
+    findings: List[SkillClientPortabilityFindingDTO] = []
+    for sf in skill_files:
+        skill_id = sf.parent.name
+        content = sf.read_text(encoding="utf-8", errors="ignore")
+        est_tokens = round(len(content) / 4)
+        raw_refs = tuple(sorted(set(_RAW_PY_TOOLS_CMD_RE.findall(content))))
+        has_client_fallback = bool(_CLIENT_MODE_FALLBACK_RE.search(content))
+        missing_client = bool(raw_refs) and not has_client_fallback
+        token_exceeded = est_tokens > max_tokens_per_skill
+        if missing_client or token_exceeded:
+            findings.append(
+                SkillClientPortabilityFindingDTO(
+                    skill_id=skill_id,
+                    est_tokens=est_tokens,
+                    token_budget_exceeded=token_exceeded,
+                    missing_client_mode_fallback=missing_client,
+                    raw_tool_refs=raw_refs,
+                )
+            )
+
+    return SkillClientPortabilityReportDTO(
+        passed=len(findings) == 0,
+        max_tokens_per_skill=max_tokens_per_skill,
+        checked_skills=len(skill_files),
+        findings=tuple(findings),
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Validate Agent Skills frontmatter schema and Synapse policies across layers."
@@ -831,6 +899,11 @@ def main() -> int:
         default="skills_manifest.json",
         help="Path to skills_manifest.json (used with --sync-manifest)",
     )
+    parser.add_argument(
+        "--check-portability",
+        action="store_true",
+        help="Also enforce Client-Mode portability and <=3200-token progressive-disclosure ceiling",
+    )
 
     args = parser.parse_args()
     skills_path = Path(args.skills_dir).resolve()
@@ -881,6 +954,29 @@ def main() -> int:
         layer=args.layer,
         allow_manifest_fallback=args.use_manifest,
     )
+    if args.check_portability:
+        port_report = validate_client_mode_portability(skills_path.parent if skills_path.name == "skills" else skills_path)
+        detailed["portability"] = {
+            "passed": port_report.passed,
+            "max_tokens_per_skill": port_report.max_tokens_per_skill,
+            "checked_skills": port_report.checked_skills,
+            "findings": [
+                {
+                    "skill_id": f.skill_id,
+                    "est_tokens": f.est_tokens,
+                    "token_budget_exceeded": f.token_budget_exceeded,
+                    "missing_client_mode_fallback": f.missing_client_mode_fallback,
+                    "raw_tool_refs": list(f.raw_tool_refs),
+                }
+                for f in port_report.findings
+            ],
+        }
+        if not port_report.passed:
+            detailed["passed"] = False
+            detailed["failures"]["_portability"] = [
+                f"{f.skill_id}: tokens={f.est_tokens} (exceeded={f.token_budget_exceeded}), missing_client_mode={f.missing_client_mode_fallback}"
+                for f in port_report.findings
+            ]
     total_scanned = detailed["total_skills"]
     failures = detailed["failures"]
 

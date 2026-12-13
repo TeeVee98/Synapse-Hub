@@ -59,6 +59,10 @@ See the [worked case](examples/worked_case.md) for GraphQL partial-data payloads
 
 ---
 
+
+### Client-Mode Execution Parity (`graphql-and-grpc-testing`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `03-api-and-contracts` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/api/graphql_grpc_probe.py`.
+
 ## 4. Verification Points & DoD
 
 1. Verify application payloads alongside transport status (`data` + `errors[].path` for GraphQL; canonical status codes for gRPC).

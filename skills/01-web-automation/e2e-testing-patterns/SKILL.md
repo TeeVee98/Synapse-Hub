@@ -204,6 +204,10 @@ python3 tools/design/mechanical_ui_gate.py --help
 
 After collecting coverage from the application under test, run `tools/report/coverage_reporter.py` on the JSON or XML report and aggregate summary reports with `tools/report/generate_test_reports.py`. Use the line and branch floors with `--check` and retain the coverage summary with the shard results.
 
+
+### Client-Mode Execution Parity (`e2e-testing-patterns`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `01-web-automation` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/core/agent_runner.py`.
+
 ## 4. Verification Points & DoD
 
 1. Test scenarios map to critical business user journeys with explicit assertions.

@@ -164,6 +164,10 @@ katalonc -noSplash -runMode=console \
 
 After a KRE run produces Allure results, build the HTML report with `tools/report/generate_allure_report.py --results-dir allure-results --report-dir allure-report`. Archive the report alongside the original JUnit XML and retain the KRE exit status.
 
+
+### Client-Mode Execution Parity (`katalon-cli-runner`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `01-web-automation` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/report/pinpoint_failure.py`.
+
 ## 4. Verification Points & DoD
 
 1. Katalon execution command builds with valid CLI parameters and dynamic retry count.

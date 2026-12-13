@@ -161,16 +161,57 @@ def generate_skills_index(manifest_data: Dict[str, Any], output_path: Path) -> N
     output_path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
 
+def sync_client_mode_portability(skills_dir: Path, write: bool = False) -> Tuple[int, List[str]]:
+    """Appends tailored Client-Mode dual-CLI parity notes to skills referencing raw python tools/ without fallback."""
+    import re
+
+    raw_py_re = re.compile(r"\bpython3?\s+(tools/[a-zA-Z0-9_./-]+\.py)\b")
+    client_re = re.compile(
+        r"(?:client[- ]project\s+mode|client[- ]mode|SYNAPSE_MODE|npx\s+@teevee98|\bagent-qa\s+[a-z0-9-]+)",
+        re.IGNORECASE,
+    )
+    remediated: List[str] = []
+    for sf in sorted(skills_dir.glob("*/*/SKILL.md")):
+        content = sf.read_text(encoding="utf-8", errors="ignore")
+        raw_refs = sorted(set(raw_py_re.findall(content)))
+        if not raw_refs or client_re.search(content):
+            continue
+        skill_id = sf.parent.name
+        domain_name = sf.parent.parent.name
+        sample_tool = raw_refs[0]
+        block = (
+            f"\n### Client-Mode Execution Parity (`{skill_id}`)\n"
+            f"- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `{domain_name}` do not bundle `./tools/`; "
+            f"run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `{sample_tool}`.\n"
+        )
+        if write:
+            marker = "## 4. Verification Points & DoD"
+            if marker in content:
+                updated = content.replace(marker, f"{block}\n{marker}", 1)
+            else:
+                updated = content.rstrip() + "\n" + block
+            sf.write_text(updated, encoding="utf-8")
+        remediated.append(skill_id)
+    return len(remediated), remediated
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Synchronize skills frontmatter policies into skills_manifest.json")
     parser.add_argument("--skills-dir", default="skills", help="Path to unified skills directory (default: skills)")
     parser.add_argument("--manifest", default="skills_manifest.json", help="Path to skills_manifest.json")
     parser.add_argument("--check", action="store_true", help="Dry-run check; exits 1 if out of sync")
     parser.add_argument("--write", action="store_true", default=True, help="Write updates to manifest (default)")
+    parser.add_argument("--fix-client-mode", action="store_true", help="Inject tailored Client-Mode dual-CLI parity notes into Hub-only skills")
 
     args = parser.parse_args()
     skills_dir = Path(args.skills_dir).resolve()
     manifest_path = Path(args.manifest).resolve()
+
+    if args.fix_client_mode:
+        count, fixed_ids = sync_client_mode_portability(skills_dir, write=not args.check)
+        print(f"Client-Mode portability sync: {count} skill(s) {'detected' if args.check else 'remediated'}: {fixed_ids}")
+        if args.check and count > 0:
+            return 1
 
     write_mode = not args.check and args.write
     in_sync, diffs = sync_manifest(skills_dir, manifest_path, write=write_mode)

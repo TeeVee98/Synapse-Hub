@@ -139,6 +139,10 @@ Adapted from **superpowers** skill `systematic-debugging` (https://github.com/ob
 
 ---
 
+
+### Client-Mode Execution Parity (`systematic-debugging`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `06-healing-and-resilience` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/core/cache_resolver.py`.
+
 ## 4. Verification Points & DoD
 
 1. Phase 1 root-cause investigation identifies exact failure trigger and line span.

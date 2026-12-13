@@ -103,6 +103,10 @@ python tools/orchestration/swe_qa_aci.py run-distilled \
 
 ---
 
+
+### Client-Mode Execution Parity (`qa-aci-interface`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `11-ai-and-prompting` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/orchestration/swe_qa_aci.py`.
+
 ## 4. Verification Points & DoD
 
 1. Tool interfaces provide concise, deterministic schemas and clear parameter descriptions.

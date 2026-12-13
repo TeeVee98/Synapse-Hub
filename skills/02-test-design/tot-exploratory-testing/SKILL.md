@@ -100,6 +100,10 @@ python tools/orchestration/tot_exploratory_tester.py rca-hypotheses \
 
 Select an input-boundary category with `tools/design/break_ui_generator.py` and use the resulting examples in one exploratory branch. Record the smallest input that reproduces a visible failure alongside the expected behavior.
 
+
+### Client-Mode Execution Parity (`tot-exploratory-testing`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `02-test-design` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/orchestration/tot_exploratory_tester.py`.
+
 ## 4. Verification Points & DoD
 
 1. Exploration branches follow structured Tree-of-Thought heuristics (Happy Path, Boundary Chaos, Edge Flow).

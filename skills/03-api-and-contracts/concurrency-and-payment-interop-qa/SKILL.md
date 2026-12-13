@@ -67,6 +67,10 @@ See the [worked case](examples/worked_case.md) for a complete ISO 8583 reversal 
 
 ---
 
+
+### Client-Mode Execution Parity (`concurrency-and-payment-interop-qa`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `03-api-and-contracts` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/contrib/payment_interop_simulator.py`.
+
 ## 4. Verification Points & DoD
 
 1. Concurrent double-submit tests never produce negative balances or duplicate ledger rows.

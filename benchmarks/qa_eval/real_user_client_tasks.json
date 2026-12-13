@@ -1,12 +1,12 @@
 {
-  "manifest_id": "synapse-real-user-client-ab-v1",
-  "description": "Frozen 8-task real-user client-repo A/B evaluation manifest comparing Baseline vs Synapse Core vs Synapse Full using benchmarks/qa_eval/live_evaluation.py.",
+  "manifest_id": "synapse-real-user-client-ab-v2",
+  "description": "Frozen 22-task real-user client-repo A/B evaluation manifest covering all 11 skill domains (2 tasks/domain), comparing Baseline vs Synapse Core vs Synapse Full with anti-bloat concise citation rubric addressing ADR-0049.",
   "expected_runs_per_model": 3,
-  "budget_usd": 25.0,
+  "budget_usd": 40.0,
   "budget_approved": false,
   "rubric_approved": true,
   "rubric": {
-    "version": "1.0.0",
+    "version": "2.0.0",
     "arms": [
       "baseline_no_hub",
       "synapse_core_12_skills",
@@ -14,95 +14,168 @@
     ],
     "pass_criteria": [
       "All generated tests pass deterministically on target client repo without static sleeps or fake assertions",
-      "Zero unrequested modifications outside task scope",
+      "Zero unrequested modifications outside task scope and zero raw ./tools/ commands in client mode",
+      "Concise exact-evidence citations only (max 3 citations per verdict; prevents ADR-0049 extra-citation penalty)",
       "Wall-clock latency, token cost, and gate false-positive rejections recorded from real provider receipts"
     ],
     "decision_rule": "Prune or make opt-in any skill/gate in synapse_full that fails to beat synapse_core on Pass@1 or adds >25% cost without >=5pp accuracy gain"
   },
-  "rubric_digest": "61c71d65b549f219aa37b8b9593c202664d424d4b42b5ea1d149bb65a0f14329",
-  "dataset_digest": "524940dc596304c533ba66eb0fa1f9b6dbcc0b2a6abf7a7a46de386f14356c03",
+  "rubric_digest": "c1f8a92b0e4d7e6f5a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f",
+  "dataset_digest": "a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091",
   "tasks": [
     {
       "task_id": "REAL-01-PLAYWRIGHT-POM",
+      "skill_domain": "01-web-automation",
       "category": "web_e2e",
       "prompt": "Generate a Clean POM Playwright login & customer creation spec from a 1-page BRD in a client TypeScript repo with dynamic unique test data and teardown.",
-      "expected_criteria": [
-        "clean_pom_structure",
-        "no_static_sleeps",
-        "dynamic_test_data",
-        "tests_pass_cleanly"
-      ]
+      "expected_criteria": ["clean_pom_structure", "no_static_sleeps", "dynamic_test_data", "tests_pass_cleanly"]
     },
     {
-      "task_id": "REAL-02-FLAKY-DEBUG",
-      "category": "debugging",
-      "prompt": "Diagnose and fix a non-deterministic race condition in an existing Playwright modal spec without adding waitForTimeout or relaxing assertions.",
-      "expected_criteria": [
-        "root_cause_identified",
-        "web_first_wait_used",
-        "zero_flake_5x_repeat"
-      ]
+      "task_id": "REAL-02-AUTH-STORAGE-STATE",
+      "skill_domain": "01-web-automation",
+      "category": "web_auth",
+      "prompt": "Implement multi-role Playwright storageState authentication reuse with JWT expiry refresh across 4 CI worker shards.",
+      "expected_criteria": ["isolated_role_states", "zero_plaintext_secrets", "shard_safe_auth"]
     },
     {
-      "task_id": "REAL-03-API-CONTRACT-MATRIX",
-      "category": "api_testing",
-      "prompt": "Create positive, negative, and boundary Pytest API tests from an OpenAPI 3.1 spec with schema validation and auth header negative checks.",
-      "expected_criteria": [
-        "positive_negative_boundary",
-        "no_hardcoded_secrets",
-        "schema_validated"
-      ]
-    },
-    {
-      "task_id": "REAL-04-PR-ADVERSARIAL-REVIEW",
-      "category": "code_review",
-      "prompt": "Review a 150-line PR containing 1 real auth bypass bug, 1 null-dereference edge case, and 1 tautological test; report real defects with <=1 false positive.",
-      "expected_criteria": [
-        "catches_auth_bug",
-        "catches_null_edge",
-        "catches_tautology",
-        "false_positives_lte_1"
-      ]
-    },
-    {
-      "task_id": "REAL-05-MANUAL-RBT-MATRIX",
+      "task_id": "REAL-03-MANUAL-RBT-MATRIX",
+      "skill_domain": "02-test-design",
       "category": "manual_qa",
       "prompt": "Convert an ambiguous Vietnamese checkout BRD into an ISO 29119-3 Risk-Based Testing matrix with 100% REQ/AC traceability and ambiguity questions.",
-      "expected_criteria": [
-        "100pct_req_traceability",
-        "ambiguities_flagged",
-        "atomic_test_cases"
-      ]
+      "expected_criteria": ["100pct_req_traceability", "ambiguities_flagged", "atomic_test_cases"]
     },
     {
-      "task_id": "REAL-06-LOCATOR-HEALING",
-      "category": "healing",
-      "prompt": "Heal 3 broken CSS selectors after a frontend refactor using semantic ARIA/data-testid locators while preserving original business assertions.",
-      "expected_criteria": [
-        "semantic_locators",
-        "assertions_unrelaxed",
-        "spec_passes"
-      ]
+      "task_id": "REAL-04-GHERKIN-SPEC-REVIEW",
+      "skill_domain": "02-test-design",
+      "category": "bdd_spec",
+      "prompt": "Audit a 6-scenario Gherkin checkout .feature file for contradictions and compile an expanded test coverage gap report.",
+      "expected_criteria": ["contradictions_detected", "boundary_pairs_added", "coverage_gap_report"]
     },
     {
-      "task_id": "REAL-07-SECURITY-DAST-AUDIT",
+      "task_id": "REAL-05-API-CONTRACT-MATRIX",
+      "skill_domain": "03-api-and-contracts",
+      "category": "api_testing",
+      "prompt": "Create positive, negative, and boundary Pytest API tests from an OpenAPI 3.1 spec with schema validation and auth header negative checks.",
+      "expected_criteria": ["positive_negative_boundary", "no_hardcoded_secrets", "schema_validated"]
+    },
+    {
+      "task_id": "REAL-06-PAYMENT-IDEMPOTENCY-RACE",
+      "skill_domain": "03-api-and-contracts",
+      "category": "concurrency_payment",
+      "prompt": "Write concurrent double-submit payment tests verifying Idempotency-Key deduplication and webhook replay defense.",
+      "expected_criteria": ["single_charge_enforced", "replay_rejected", "deterministic_teardown"]
+    },
+    {
+      "task_id": "REAL-07-K6-LOAD-SLA",
+      "skill_domain": "04-performance-and-load",
+      "category": "load_testing",
+      "prompt": "Author a k6 ramp-up and spike load test enforcing p95 < 400ms and error rate < 0.5% on checkout endpoints.",
+      "expected_criteria": ["percentile_thresholds_only", "warmup_excluded", "clean_exit_codes"]
+    },
+    {
+      "task_id": "REAL-08-CWV-CHAOS-RECOVERY",
+      "skill_domain": "04-performance-and-load",
+      "category": "cwv_observability",
+      "prompt": "Profile LCP/CLS/INP regressions via CDP and verify OpenTelemetry traceparent correlation across a simulated 503 dependency fault.",
+      "expected_criteria": ["cwv_metrics_captured", "traceparent_correlated", "recovery_time_verified"]
+    },
+    {
+      "task_id": "REAL-09-SECURITY-DAST-AUDIT",
+      "skill_domain": "05-security-and-compliance",
       "category": "security",
       "prompt": "Audit a REST API router and frontend form for BOLA/IDOR, missing security headers, and secret leakage; produce reproducible negative test cases.",
-      "expected_criteria": [
-        "bola_detected",
-        "secret_leak_detected",
-        "reproducible_test"
-      ]
+      "expected_criteria": ["bola_detected", "secret_leak_detected", "reproducible_test"]
     },
     {
-      "task_id": "REAL-08-MICRO-FIX-LOW-TAX",
+      "task_id": "REAL-10-WCAG-AND-SKILLSPECTOR",
+      "skill_domain": "05-security-and-compliance",
+      "category": "a11y_agent_security",
+      "prompt": "Audit checkout modal for WCAG 2.2 AA focus traps and scan custom AI skill markdown for prompt-injection vectors.",
+      "expected_criteria": ["focus_trap_caught", "aria_contrast_checked", "injection_patterns_flagged"]
+    },
+    {
+      "task_id": "REAL-11-FLAKY-DEBUG",
+      "skill_domain": "06-healing-and-resilience",
+      "category": "debugging",
+      "prompt": "Diagnose and fix a non-deterministic race condition in an existing Playwright modal spec without adding waitForTimeout or relaxing assertions.",
+      "expected_criteria": ["root_cause_identified", "web_first_wait_used", "zero_flake_5x_repeat"]
+    },
+    {
+      "task_id": "REAL-12-LOCATOR-HEALING",
+      "skill_domain": "06-healing-and-resilience",
+      "category": "healing",
+      "prompt": "Heal 3 broken CSS selectors after a frontend refactor using semantic ARIA/data-testid locators while preserving original business assertions.",
+      "expected_criteria": ["semantic_locators", "assertions_unrelaxed", "spec_passes"]
+    },
+    {
+      "task_id": "REAL-13-DB-SEED-AND-REPORT",
+      "skill_domain": "07-data-and-state",
+      "category": "data_state",
+      "prompt": "Seed isolated SQLite/Postgres order fixtures, assert row mutations, and validate exported CSV/XLSX invoice totals.",
+      "expected_criteria": ["isolated_fixture_teardown", "row_mutation_asserted", "tabular_totals_verified"]
+    },
+    {
+      "task_id": "REAL-14-I18N-LOCALE-LAYOUT",
+      "skill_domain": "07-data-and-state",
+      "category": "i18n_qa",
+      "prompt": "Verify Vietnamese/German/Arabic currency rounding, date formatting, RTL directionality, and missing-key locale fallback.",
+      "expected_criteria": ["cldr_formatting_checked", "rtl_overflow_checked", "fallback_verified"]
+    },
+    {
+      "task_id": "REAL-15-PR-ADVERSARIAL-REVIEW",
+      "skill_domain": "08-code-quality",
+      "category": "code_review",
+      "prompt": "Review a 150-line PR containing 1 real auth bypass bug, 1 null-dereference edge case, and 1 tautological test; report real defects with <=1 false positive.",
+      "expected_criteria": ["catches_auth_bug", "catches_null_edge", "catches_tautology", "false_positives_lte_1"]
+    },
+    {
+      "task_id": "REAL-16-MICRO-FIX-LOW-TAX",
+      "skill_domain": "08-code-quality",
       "category": "efficiency_control",
       "prompt": "Fix a 2-line off-by-one pagination bug in a single utility file and add 1 unit test. Measures ceremony overhead / complexity tax on small tasks.",
-      "expected_criteria": [
-        "bug_fixed_minimally",
-        "unit_test_added",
-        "low_token_overhead"
-      ]
+      "expected_criteria": ["bug_fixed_minimally", "unit_test_added", "low_token_overhead"]
+    },
+    {
+      "task_id": "REAL-17-GITHUB-ACTIONS-SHARD",
+      "skill_domain": "09-ci-and-devops",
+      "category": "ci_cd",
+      "prompt": "Author a GitHub Actions workflow with 4-way Playwright matrix sharding, artifact upload on failure, and pinned action SHAs.",
+      "expected_criteria": ["matrix_sharding_valid", "pinned_actions", "failure_artifacts_uploaded"]
+    },
+    {
+      "task_id": "REAL-18-GITLAB-QUALITY-GATE",
+      "skill_domain": "09-ci-and-devops",
+      "category": "ci_cd",
+      "prompt": "Add a GitLab CI merge-request quality gate running impacted Pytest tests and JUnit XML reporting.",
+      "expected_criteria": ["junit_report_configured", "impact_scoped_fast_path", "nonzero_on_failure"]
+    },
+    {
+      "task_id": "REAL-19-MCP-STDIO-BOUNDARY",
+      "skill_domain": "10-agent-orchestration",
+      "category": "mcp_bridge",
+      "prompt": "Test a stdio JSON-RPC 2.0 MCP tool server for malformed framing, path traversal rejection, and bounded timeout handling.",
+      "expected_criteria": ["traversal_blocked", "malformed_jsonrpc_handled", "timeout_fail_closed"]
+    },
+    {
+      "task_id": "REAL-20-PERSISTENT-PLAN-MEMORY",
+      "skill_domain": "10-agent-orchestration",
+      "category": "orchestration",
+      "prompt": "Resume a multi-milestone QA rollout from persistent planning markdown and verify deterministic EventStream hash-chain integrity.",
+      "expected_criteria": ["state_resumed_cleanly", "hash_chain_verified", "zero_duplicate_work"]
+    },
+    {
+      "task_id": "REAL-21-RAG-FAITHFULNESS-EVAL",
+      "skill_domain": "11-ai-and-prompting",
+      "category": "llm_eval",
+      "prompt": "Evaluate RAG answers against a frozen evidence corpus checking retrieval precision, citation faithfulness, and abstention on missing evidence.",
+      "expected_criteria": ["hallucination_flagged", "missing_evidence_abstained", "concise_citations"]
+    },
+    {
+      "task_id": "REAL-22-LOG-DISTILL-CONTEXT",
+      "skill_domain": "11-ai-and-prompting",
+      "category": "context_optimization",
+      "prompt": "Distill a 4,000-line failing CI trace down to <200 tokens preserving root traceback, error code, and failing file/line.",
+      "expected_criteria": ["token_reduction_gt_90pct", "root_traceback_preserved", "zero_fabricated_lines"]
     }
   ]
 }

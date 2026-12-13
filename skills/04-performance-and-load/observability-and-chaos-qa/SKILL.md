@@ -46,6 +46,10 @@ python3 tools/perf/chaos_resilience_probe.py \
 
 See the [worked case](examples/worked_case.md).
 
+
+### Client-Mode Execution Parity (`observability-and-chaos-qa`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `04-performance-and-load` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/perf/chaos_resilience_probe.py`.
+
 ## 4. Verification Points & DoD
 
 1. Compare observed recovery duration to the declared RTO/RPO deadline (a missing recovery timestamp fails verification).

@@ -147,6 +147,10 @@ Adapted from **superpowers** skill `test-driven-development` (https://github.com
 
 Use `tools/heal/assertion_optimizer.py eval` to inspect a test assertion and `tools/heal/ast_assertion_optimizer.py` to identify surviving mutations. Add an observable assertion for the missed behavior and rerun the same test and mutation target.
 
+
+### Client-Mode Execution Parity (`test-driven-development`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `06-healing-and-resilience` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/lint/infer_linter.py`.
+
 ## 4. Verification Points & DoD
 
 1. Failing test authored first, proving absence or defect in capability (RED).

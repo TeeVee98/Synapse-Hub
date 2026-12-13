@@ -61,6 +61,10 @@ See the [worked case](examples/worked_case.md) for JSON-RPC request/response fra
 
 ---
 
+
+### Client-Mode Execution Parity (`mcp-server-and-bridge-qa`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `10-agent-orchestration` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/contrib/openxml_guard.py`.
+
 ## 4. Verification Points & DoD
 
 1. All MCP tools deserialize valid JSON-RPC 2.0 requests and return matching `id` payloads cleanly on stdout without stray debug logs corrupting stdio framing.

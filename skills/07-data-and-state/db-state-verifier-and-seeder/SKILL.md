@@ -181,6 +181,10 @@ python tools/core/db_sandbox.py audit --apply
 
 ---
 
+
+### Client-Mode Execution Parity (`db-state-verifier-and-seeder`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `07-data-and-state` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/context/trace_data_flow.py`.
+
 ## 4. Verification Points & DoD
 
 1. Database seed data uses dynamic unique identifiers to eliminate collisions.

@@ -111,6 +111,10 @@ python tools/orchestration/qa_event_stream.py rollback \
 
 ---
 
+
+### Client-Mode Execution Parity (`event-stream-qa-orchestrator`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `10-agent-orchestration` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/orchestration/qa_event_stream.py`.
+
 ## 4. Verification Points & DoD
 
 1. Event stream pipeline handles test execution events asynchronously.

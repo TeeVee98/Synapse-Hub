@@ -118,6 +118,10 @@ Preserve non-zero exit codes and publish generated reports as workflow artifacts
 
 ---
 
+
+### Client-Mode Execution Parity (`ci-cd-pipeline-templates`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `09-ci-and-devops` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/core/skillspector.py`.
+
 ## 4. Verification Points & DoD
 
 1. **Syntax & Schema:** Pipeline definitions pass platform YAML/Jenkinsfile lint validation.

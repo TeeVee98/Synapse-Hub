@@ -112,6 +112,10 @@ python tools/orchestration/autogen_qa_broker.py check-health
 
 Keep an active attempt per `shard_id` and make finalization atomic. Reassigning shard `checkout-2` from worker A to B advances `attempt_id` from 1 to 2. Accept B's result for attempt 2 once. If A's late result arrives for attempt 1, retain it as a stale diagnostic event and leave the accepted result, coverage, and counts unchanged. Treat repeated delivery for attempt 2 as a replay of the already finalized result. This is the consumer's aggregation contract.
 
+
+### Client-Mode Execution Parity (`actor-qa-swarm`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `10-agent-orchestration` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/orchestration/autogen_qa_broker.py`.
+
 ## 4. Verification Points & DoD
 
 1. Subagents maintain isolated state directories and strictly bounded role assignments.
