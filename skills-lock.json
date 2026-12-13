@@ -8,7 +8,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/10-agent-orchestration/actor-qa-swarm/SKILL.md",
       "skillPath": "skills/10-agent-orchestration/actor-qa-swarm/SKILL.md",
-      "skillFolderHash": "5cc5e586fb647649f731ac98ee54c2bee6f0ed1fc7e4a1f87a813a26af888fc1",
+      "skillFolderHash": "ffc34352f58bae80fc0174a8b98eaf0f855328d71b45b7046810c2b8c5a13bca",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -28,7 +28,7 @@
       "skillPath": "skills/11-ai-and-prompting/ai-rag-and-llm-eval/SKILL.md",
       "installedAt": "2026-11-29T12:48:51Z",
       "updatedAt": "2026-11-29T12:48:51Z",
-      "skillFolderHash": "ffebe137225d45a97d9d72c3b1255e4f9b30b6c86b0ba95f33b59524c251a0fe"
+      "skillFolderHash": "5647bfe006679d5fa8905e6d03b2476f108cdd07099441c586d888fd318223bd"
     },
     "api-network-mocking-interception": {
       "source": "TeeVee98/Synapse-Hub",
@@ -53,7 +53,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/02-test-design/architecture-decision-records/SKILL.md",
       "skillPath": "skills/02-test-design/architecture-decision-records/SKILL.md",
-      "skillFolderHash": "f8a10d45a133f70e3f112fc99191427f2b5f35ede07a9a9206b6e65366fc97dd",
+      "skillFolderHash": "03170a56f0aacd6ad2fc6d6e73a704deeb27e91f98e3696799eff5cb08599c2a",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -97,7 +97,7 @@
       "source": "synapse-hub/local",
       "sourceType": "local",
       "skillPath": "skills/03-api-and-contracts/concurrency-and-payment-interop-qa/SKILL.md",
-      "skillFolderHash": "f9f349de4abcbc47d6af6e4c0229c449194e0d7b40887d4f75eaa228faab47eb"
+      "skillFolderHash": "84ac289644c0a779510ebbd126672e208e02f5722e9900dd965caace16ecca76"
     },
     "consumer-driven-contract-testing": {
       "source": "TeeVee98/Synapse-Hub",
@@ -131,7 +131,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/10-agent-orchestration/event-stream-qa-orchestrator/SKILL.md",
       "skillPath": "skills/10-agent-orchestration/event-stream-qa-orchestrator/SKILL.md",
-      "skillFolderHash": "328fff3e3b23acdd960023e7d4a38ac8532b4116867d7985cc6f815f2a9e0d1f",
+      "skillFolderHash": "edd81af27db6b0d05d605e933c49b2ac2e562221e02d5648fef17dab2cedbede",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -187,7 +187,7 @@
       "skillPath": "skills/03-api-and-contracts/graphql-and-grpc-testing/SKILL.md",
       "installedAt": "2026-11-29T12:48:51Z",
       "updatedAt": "2026-11-29T12:48:51Z",
-      "skillFolderHash": "89c1305f5b336beacd8b6264777db8287ccd43935eba8be6a832b71571b917ef"
+      "skillFolderHash": "5694dec402c8e08a04012a3bc28cf613408317fac9788706e4ffb30b13238bf3"
     },
     "katalon-cli-runner": {
       "source": "TeeVee98/Synapse-Hub",
@@ -214,7 +214,7 @@
       "skillPath": "skills/07-data-and-state/localization-and-i18n-qa/SKILL.md",
       "installedAt": "2026-11-29T12:48:51Z",
       "updatedAt": "2026-11-29T12:48:51Z",
-      "skillFolderHash": "8be296e043a748e3147e4735e26a1d15e452514192bcc3f2097d61bf006a7723"
+      "skillFolderHash": "c7608e0d32583416cc81512b4ef106cf3170fe7d2b51fb91f8d37f34a7ce6db4"
     },
     "manual-qa-and-rtm-bridge": {
       "source": "TeeVee98/Synapse-Hub",
@@ -229,7 +229,7 @@
       "source": "synapse-hub/local",
       "sourceType": "local",
       "skillPath": "skills/10-agent-orchestration/mcp-server-and-bridge-qa/SKILL.md",
-      "skillFolderHash": "bfe17bad3159f49209ef69a90d0b2ca0bfcf9dadc2b2a49d1eb93a274fd224ae"
+      "skillFolderHash": "fa0a658fce6d2178b21f686c15fff35bd0ebdf47646d4cd50edfa62bebd1ba7b"
     },
     "meta-prompt-crafter": {
       "source": "TeeVee98/Synapse-Hub",
@@ -263,7 +263,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/01-web-automation/mobile-maestro-detox-patterns/SKILL.md",
       "skillPath": "skills/01-web-automation/mobile-maestro-detox-patterns/SKILL.md",
-      "skillFolderHash": "1e99e7c4915aa64f3655ab35c132c6a962efaf451cd2dd7365844a8a8d561407",
+      "skillFolderHash": "2e7d49e52e7b8dafd13ef6a2b4e94b3cdbf584ca658f9bab9a60f0b3f34d8fc8",
       "installedAt": "2026-11-16T14:30:00Z",
       "updatedAt": "2026-11-16T14:30:00Z"
     },
@@ -274,7 +274,7 @@
       "skillPath": "skills/04-performance-and-load/observability-and-chaos-qa/SKILL.md",
       "installedAt": "2026-11-29T12:48:51Z",
       "updatedAt": "2026-11-29T12:48:51Z",
-      "skillFolderHash": "4628fee28c328ea499354df802d860ed1c98f3af150e39f37530aeae0a4850e4"
+      "skillFolderHash": "c0ac0d47f441b2630d413e68abaa019839f91b9ab07db4aa17125261c6f1f800"
     },
     "persistent-planning-files": {
       "source": "TeeVee98/Synapse-Hub",
@@ -299,7 +299,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/11-ai-and-prompting/qa-aci-interface/SKILL.md",
       "skillPath": "skills/11-ai-and-prompting/qa-aci-interface/SKILL.md",
-      "skillFolderHash": "9897af926faa6ecda922bb16b34738394c2b6cebde115b731f54339d8e39c6d7",
+      "skillFolderHash": "d265965c2588d0ed33f770ebadec39dd4c15c6f2dd76a5bf8bfd163e80f1a82f",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -362,7 +362,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/05-security-and-compliance/skillspector-security-guard/SKILL.md",
       "skillPath": "skills/05-security-and-compliance/skillspector-security-guard/SKILL.md",
-      "skillFolderHash": "60e4717c938754e301034a2faeda2d8db0ccb4d76eaf3130442cf727851d407a",
+      "skillFolderHash": "8de9fd862edabf12792c901e3c357249f84107d7c581326abd87950c986ff35c",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },

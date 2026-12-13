@@ -8,115 +8,111 @@ policies:
   shell: read-only
   filesystem: read-only
 ---
-# QA Agent-Computer Interface (ACI) Skill — Context-Safe Code Editing
+# QA Agent-Computer Interface (ACI) — Bounded Code Windows & Pre-Linted Surgical Edits
 
-> **Author Attribution & MIT License Guard:** Synapse Hub is open-source software created by **Thế Vị (@TeeVee98)** (<https://github.com/TeeVee98/Synapse-Hub>) under the MIT License.
+> **Author Attribution & MIT License Guard:** Synapse Hub is open-source software created by **Thế Vị (@TeeVee98)** (<https://github.com/TeeVee98/Synapse-Hub>) under the MIT License.  
+> **Paradigm Attribution:** Inspired by **Princeton NLP / Stanford SWE-agent ACI**.
 
 ---
 
 ## 1. Trigger & Activation
 
-- **Trigger Clause:** Safe Agent-Computer Interface for inspecting code windows (40-50 lines), surgical editing with pre-commit AST checks, and distilled test execution. Use when inspecting, editing, or refactoring code without context blowout.
-- **Activation Scope:** Domain workflows for `11-ai-and-prompting` involving `qa-aci-interface`.
+- **Trigger Clause:** Activate whenever inspecting large source/test files (`> 200` lines), applying surgical code patches with pre-commit syntax/AST verification, or executing noisy test commands that require head+tail log distillation to prevent context blowout.
+- **Activation Scope:** Domain workflows for `11-ai-and-prompting` enforcing deterministic, context-bounded code inspection, atomic editing, and clean terminal observation.
 
 ---
 
 ## 2. Non-Goals & Boundary Constraints
 
 - **What NOT to do:**
-- Do NOT expose raw unconstrained shell access when restricted ACI tools suffice.
-- Do NOT execute tool actions without validating input arguments and paths.
-- Do NOT emit non-deterministic tool outputs that confuse LLM reasoning loops.
-- **Sibling Skill Boundaries:**
-  - actor-qa-swarm manages agent actors; qa-aci-interface provides deterministic Agent-Computer Interface primitives (read, edit, execute).
+  - Do NOT dump monolithic multi-thousand-line files into prompt context when a `40–50` line bounded window around the target symbol suffices.
+  - Do NOT claim `"SYNTAX_VALID"` for TypeScript, Groovy, or Java files based solely on delimiter/bracket balancing; invoke the native language compiler (`tsc --noEmit`, `groovyc`, `javac`) for full type/syntax certification.
+  - Do NOT emit raw XPath/CSS selectors into test scripts (`tests/`, `Scripts/`) during surgical edits (Clean POM invariant).
+- **Sibling Skill Boundaries:** `token-and-context-optimizer` compresses verbose session logs and prompt prefixes; `lean-code-ladder` governs minimal code reuse; `qa-aci-interface` provides the bounded read/edit/execute Agent-Computer Interface primitives.
 
 ---
 
 ## 3. Ordered Execution Workflow
 
-> **Paradigm Attribution:** Inspired by **Princeton NLP / Stanford SWE-agent ACI**.  
-> **Core Principle:** Prevent context window blowout and hallucinated edits by enforcing bounded file viewing (40–50 lines), surgical contiguous chunk replacements with AST syntax validation, and log distillation.
+### Tiered Pre-Commit Syntax & Validation Matrix (`swe_qa_aci.py`)
 
----
+| File Extension | Verification Mechanism | `syntax_check_level` | `ast_validation` Verdict | Follow-Up Requirement |
+|---|---|---|---|---|
+| `.py` | Python `ast.parse()` | `ast_parser` | `SYNTAX_VALID` / `SYNTAX_INVALID` | Run targeted `pytest` |
+| `.json` | `json.loads()` | `json_parser` | `SYNTAX_VALID` / `SYNTAX_INVALID` | Schema check if manifest |
+| `.js`, `.mjs`, `.cjs` | `node --check` (temp file, `5s` timeout) | `node_check` | `SYNTAX_VALID` / `SYNTAX_INVALID` | Run `npm test` / ESLint |
+| `.ts`, `.tsx`, `.groovy`, `.java` | Delimiter/bracket balance check | `bracket_balance_only` | `BRACKET_BALANCE_ONLY` (never claims `SYNTAX_VALID`) | Mandatory `tsc --noEmit` / native compiler check |
 
-### The Three ACI Primitives
+### The Three Bounded ACI Primitives
 
 ```mermaid
 flowchart LR
-    View["1. view-window<br/>Read 40-50 lines with line numbers"] --> Edit["2. surgical-edit<br/>Replace exact chunk with AST syntax check"]
-    Edit --> Distill["3. run-distilled<br/>Run test and distill head+tail output"]
+    View["1. view-window<br/>40-50 lines + line numbers"] --> Edit["2. surgical-edit<br/>Unique chunk + AST/POM/BOM gate"]
+    Edit --> Distill["3. run-distilled<br/>Head 25 + Tail 25 + active traceback"]
 ```
 
-1. **Bounded File Viewing (`view-window`):**
-   - Strictly limits context consumption by reading bounded windows (default 40 lines) with line numbers.
-   - Eliminates monolithic file ingestion (reading 4,000-line PageClasses directly is strictly forbidden).
-
+1. **Bounded File Viewing (`view-window`):** Inspect exact `40–50` line slices around the target symbol instead of ingesting entire files (`> 16 KB`).
 2. **Pre-Commit Surgical Editing (`surgical-edit`):**
-   - Validates that target chunks exist uniquely in the file.
-   - Runs **tiered pre-commit syntax verification** reporting explicit `syntax_check_level` and `ast_validation` codes:
-     - `.py`: Python `ast.parse` (`syntax_check_level: "ast_parser"`, `ast_validation: "SYNTAX_VALID"` / `"SYNTAX_INVALID"`).
-     - `.json`: JSON parser `json.loads` (`syntax_check_level: "json_parser"`, `ast_validation: "SYNTAX_VALID"` / `"SYNTAX_INVALID"`).
-     - `.js` / `.mjs` / `.cjs`: `node --check` on a unique temp file with a 5s timeout when Node is available (`syntax_check_level: "node_check"`, rejects invalid syntax such as `const = 1;`).
-     - `.ts` / `.tsx` / `.groovy` / `.java` (or `.js` when Node is absent): bracket balance only (`syntax_check_level: "bracket_balance_only"`, `ast_validation: "BRACKET_BALANCE_ONLY"` — never emits `"SYNTAX_VALID"` from delimiter balancing alone; run `tsc --noEmit` / project compiler for full TypeScript type/syntax guarantees).
-   - Enforces **Clean POM**: strictly rejects raw XPath / CSS selectors if editing test scripts (`tests/`, `Scripts/`).
-   - Guarantees 100% UTF-8 No BOM across all file writes.
-   - See [`examples/surgical_code_window_walkthrough.md`](examples/surgical_code_window_walkthrough.md) for a step-by-step windowing and surgical-edit walkthrough.
+   - Verifies the target chunk matches uniquely before modifying disk.
+   - Executes tiered syntax validation, Clean POM selector guard, and 100% UTF-8 No BOM enforcement; aborts atomically without writing if any check fails.
+   - Keeps single edits compact (`<= 30` diff lines per surgical patch).
+3. **Distilled Test Execution (`run-distilled`):** Captures exit code plus head/tail lines and active failure traceback (`<= 50` lines), preventing multi-thousand-line runner logs from poisoning context.
 
-3. **Distilled Execution (`run-distilled`):**
-   - Intercepts test runner stdout/stderr and extracts the head 25 lines and tail 25 lines.
-   - Prevents terminal noise and test trace dumps from saturating the conversation context.
-
----
-
-### CLI Tool Usage
-
-Autonomous commands via `tools/orchestration/swe_qa_aci.py`:
+### Practical CLI & Edit Recovery Recipes
 
 <!-- classification: illustrative -->
 ```bash
-# 1. View 40 lines starting at line 20
-python tools/orchestration/swe_qa_aci.py view-window \
-  --file src/pages/LoginPage.ts \
-  --start-line 20 \
-  --window-size 40
+# Client-Project Mode (SYNAPSE_MODE=client) — Native Bounded Inspection & Compilers:
+nl -ba src/pages/LoginPage.ts | sed -n '20,60p'
+npx tsc --noEmit && npx playwright test tests/login.spec.ts --reporter=line
+agent-qa verify --json
 
-# 2. Surgically edit code with AST check & Clean POM guard
-python tools/orchestration/swe_qa_aci.py surgical-edit \
+# Hub-Internal Mode (SYNAPSE_MODE=hub) — Bounded ACI Primitives:
+python3 tools/orchestration/swe_qa_aci.py view-window \
+  --file src/pages/LoginPage.ts --start-line 20 --window-size 40
+python3 tools/orchestration/swe_qa_aci.py surgical-edit \
   --file src/pages/LoginPage.ts \
   --target-chunk "await this.page.click('#old-btn');" \
   --replacement-chunk "await this.clickSafe(this.loginButton);" \
   --validate-syntax
-
-# 3. Run test command with distilled output
-python tools/orchestration/swe_qa_aci.py run-distilled \
-  --command "npx playwright test tests/login.spec.ts" \
-  --max-lines 50
+python3 tools/orchestration/swe_qa_aci.py run-distilled \
+  --command "npx playwright test tests/login.spec.ts" --max-lines 50
 ```
 
+<!-- classification: illustrative -->
+```json
+{
+  "aci_submit_receipt": {
+    "file": "src/pages/LoginPage.ts",
+    "diff_lines": 2,
+    "syntax_check_level": "bracket_balance_only",
+    "ast_validation": "BRACKET_BALANCE_ONLY",
+    "bom_clean": true,
+    "clean_pom_ok": true,
+    "compiler_followup": "npx tsc --noEmit -> exit 0"
+  }
+}
+```
+
+### Anti-Patterns to Reject Immediately
+- **Blind Whole-File Rewrite:** Overwriting a 500-line file to change 3 lines introduces accidental regressions and wastes output tokens.
+- **Ambiguous Target Chunk (`count > 1`):** Replacing a non-unique line without surrounding context silently mutates unintended call sites.
+- **Ignoring `BRACKET_BALANCE_ONLY`:** Always pair `.ts`/`.groovy` edits with the native compiler or test runner before reporting success.
+
+See [examples/surgical_code_window_walkthrough.md](examples/surgical_code_window_walkthrough.md), [examples/surgical_edit_sample.json](examples/surgical_edit_sample.json), and [references/aci-editing-protocols.md](references/aci-editing-protocols.md).
+
 ---
-
-### Strict Operating Invariants
-
-- **Diff Minimization:** Diff length should not exceed 30 lines per edit.
-- **Syntax Integrity:** Zero syntax errors permitted; the tool rolls back on any syntax invalidity before touching disk.
-- **No BOM Invariant:** Ensures zero `0xEF, 0xBB, 0xBF` bytes in modified files.
-
----
-
-
-### Client-Mode Execution Parity (`qa-aci-interface`)
-- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `11-ai-and-prompting` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/orchestration/swe_qa_aci.py`.
 
 ## 4. Verification Points & DoD
 
-1. Tool interfaces provide concise, deterministic schemas and clear parameter descriptions.
-2. Tool outputs return structured results with stdout, stderr, and exit codes.
-3. Path arguments validated against containment boundaries before execution.
+1. Code inspection uses bounded windows (`40–50` lines) with exact line anchors and validated workspace containment paths.
+2. Surgical edits pass pre-commit syntax/AST verification, Clean POM compliance, and UTF-8 No BOM checks before touching disk.
+3. Distilled test execution preserves exact exit codes and active tracebacks without context saturation.
 
 ---
 
 ## 5. Handoff Protocol
 
-- **Deliverables:** ACI tool schemas, tool execution wrappers, and error handling protocols.
-- **Next Subagent:** orchestrator
-- **Output Format:** Bounded 50-line AST code windows, pre-linted search/replace patches, and syntax verification logs.
+- **Deliverables:** Bounded code windows, pre-linted surgical diffs, explicit `syntax_check_level` receipts, and distilled test execution logs.
+- **Next Subagent:** `orchestrator`
+- **Output Format:** Structured JSON ACI receipts and minimal unified diffs (`<= 30` lines/edit).

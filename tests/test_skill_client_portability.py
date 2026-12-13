@@ -124,5 +124,112 @@ class TestSkillClientPortability(unittest.TestCase):
         self.assertEqual(payload["homonym_fpr_pct"], 0.0)
 
 
+class TestSkillDepthParity(unittest.TestCase):
+    """4-scenario TDD suite for M13: Mechanical skill depth parity gate (1,500..3,200 tokens + structured depth)."""
+
+    def _write_skill(self, root: Path, domain: str, skill_id: str, body: str, with_ref: bool = False) -> None:
+        sdir = root / "skills" / domain / skill_id
+        sdir.mkdir(parents=True, exist_ok=True)
+        (sdir / "SKILL.md").write_text(
+            f"---\nname: {skill_id}\ndescription: Use when testing {skill_id}\n---\n\n{body}\n",
+            encoding="utf-8",
+        )
+        if with_ref:
+            rdir = sdir / "references"
+            rdir.mkdir(exist_ok=True)
+            (rdir / "playbook.md").write_text("# Playbook\nDetailed test matrix.\n", encoding="utf-8")
+
+    def test_depth_parity_positive_all_51_hub_skills_and_valid_fixture(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            body = (
+                "| Col A | Col B |\n|---|---|\n| 1 | 2 |\n\n"
+                "```bash\nagent-qa verify\n```\n\n"
+                + ("Enterprise verification workflow step with clear oracle assertions. " * 95)
+            )
+            self._write_skill(root, "01-web-automation", "deep-skill", body, with_ref=True)
+            report = validate_skills_schema.validate_skill_depth_parity(root)
+            self.assertTrue(report.passed, f"Expected valid fixture to pass, got: {report.findings}")
+            self.assertEqual(report.checked_skills, 1)
+            self.assertEqual(report.findings, ())
+
+        hub_report = validate_skills_schema.validate_skill_depth_parity(REPO_ROOT)
+        self.assertTrue(hub_report.passed, f"Expected all 51 hub skills to pass depth gate, got: {hub_report.findings}")
+        self.assertEqual(hub_report.checked_skills, 51)
+        self.assertEqual(hub_report.findings, ())
+
+    def test_depth_parity_negative_rejects_thin_stub_and_missing_artifacts(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            self._write_skill(root, "07-data-and-state", "thin-stub", "Short prose without examples or tables.")
+            report = validate_skills_schema.validate_skill_depth_parity(root)
+            self.assertFalse(report.passed)
+            self.assertEqual(len(report.findings), 1)
+            f = report.findings[0]
+            self.assertEqual(f.skill_id, "thin-stub")
+            self.assertTrue(f.under_min_tokens)
+            self.assertFalse(f.over_max_tokens)
+            self.assertTrue(f.missing_structured_artifacts)
+            self.assertEqual(f.code_block_count, 0)
+            self.assertEqual(f.table_count, 0)
+            self.assertEqual(f.reference_count, 0)
+
+    def test_depth_parity_boundary_exact_min_max_tokens_and_empty_dir(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            empty_report = validate_skills_schema.validate_skill_depth_parity(root)
+            self.assertTrue(empty_report.passed)
+            self.assertEqual(empty_report.checked_skills, 0)
+
+            header = "---\nname: edge-skill\ndescription: Use when testing edge-skill\n---\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```bash\necho ok\n```\n"
+            sdir = root / "skills" / "01-web-automation" / "edge-skill"
+            sdir.mkdir(parents=True)
+            skill_md = sdir / "SKILL.md"
+
+            # Exact 1,499 tokens (5,996 chars) -> under min
+            skill_md.write_text(header + ("a" * (5996 - len(header))), encoding="utf-8")
+            r_under = validate_skills_schema.validate_skill_depth_parity(root, min_tokens_per_skill=1500, max_tokens_per_skill=3200)
+            self.assertFalse(r_under.passed)
+            self.assertTrue(r_under.findings[0].under_min_tokens)
+
+            # Exact 1,500 tokens (6,000 chars) -> pass
+            skill_md.write_text(header + ("a" * (6000 - len(header))), encoding="utf-8")
+            r_min_ok = validate_skills_schema.validate_skill_depth_parity(root, min_tokens_per_skill=1500, max_tokens_per_skill=3200)
+            self.assertTrue(r_min_ok.passed, f"Expected exact 1500 tokens to pass: {r_min_ok.findings}")
+
+            # Exact 3,200 tokens (12,800 chars) -> pass
+            skill_md.write_text(header + ("a" * (12800 - len(header))), encoding="utf-8")
+            r_max_ok = validate_skills_schema.validate_skill_depth_parity(root, min_tokens_per_skill=1500, max_tokens_per_skill=3200)
+            self.assertTrue(r_max_ok.passed, f"Expected exact 3200 tokens to pass: {r_max_ok.findings}")
+
+            # 3,201 tokens (12,804 chars) -> over max
+            skill_md.write_text(header + ("a" * (12804 - len(header))), encoding="utf-8")
+            r_over = validate_skills_schema.validate_skill_depth_parity(root, min_tokens_per_skill=1500, max_tokens_per_skill=3200)
+            self.assertFalse(r_over.passed)
+            self.assertTrue(r_over.findings[0].over_max_tokens)
+
+    def test_depth_parity_cli_contract_and_resilience_frozen(self):
+        r1 = validate_skills_schema.validate_skill_depth_parity(REPO_ROOT)
+        r2 = validate_skills_schema.validate_skill_depth_parity(REPO_ROOT)
+        self.assertEqual(r1, r2)
+        with self.assertRaises(FrozenInstanceError):
+            r1.passed = False  # type: ignore[misc]
+
+        schema_script = REPO_ROOT / "tools" / "lint" / "validate_skills_schema.py"
+        proc = subprocess.run(
+            [sys.executable, str(schema_script), "--check-portability", "--check-depth", "--json"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertTrue(payload["passed"])
+        self.assertTrue(payload["depth_parity"]["passed"])
+        self.assertEqual(payload["depth_parity"]["checked_skills"], 51)
+        self.assertEqual(payload["depth_parity"]["findings"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,7 @@ policies:
   shell: workspace-sandbox
   filesystem: workspace-sandbox
 ---
-# Mobile Maestro & Detox Testing Patterns
+# Mobile Maestro & Detox Testing Patterns (Declarative YAML & React Native Gray-Box E2E)
 
 > **Author Attribution & MIT License Guard:** Synapse Hub is open-source software created by **Thế Vị (@TeeVee98)** (<https://github.com/TeeVee98/Synapse-Hub>) under the MIT License.
 
@@ -16,115 +16,121 @@ policies:
 
 ## 1. Trigger & Activation
 
-- **Trigger Clause:** Use when authoring or executing declarative mobile UI test flows with Maestro (`.yaml`), configuring Detox gray-box automation for React Native applications (`.detoxrc.js`), establishing mobile test synchronization without flakiness, or running fast simulator/emulator smoke tests.
-- **Activation Scope:**
-  - Native iOS & Android mobile apps.
-  - React Native and Flutter mobile applications.
-  - Declarative Maestro automation flows (`.maestro/*.yaml`).
-  - Detox gray-box E2E suites (`e2e/*.test.ts`).
+- **Trigger Clause:** Activate when authoring or refactoring declarative mobile UI flows in Maestro (`.maestro/*.yaml`), building React Native gray-box suites in Detox (`e2e/*.e2e.ts`), eliminating mobile synchronization flakiness, or testing deep links, OS permissions, and app lifecycle interruptions on iOS Simulators and Android Emulators.
+- **Activation Scope:** Domain workflows for `01-web-automation` covering native iOS/Android, React Native, and Flutter mobile E2E testing.
 
 ---
 
 ## 2. Non-Goals & Boundary Constraints
 
 - **What NOT to do:**
-  - Do NOT use hardcoded coordinate taps (`tap: { x: 100, y: 200 }`); always target semantic labels, testIDs, or accessibility identifiers.
-  - Do NOT use static sleeps in Maestro flows; rely on Maestro automatic element waiting and `extendedWaitUntil`.
-  - Do NOT commit mobile app binaries (`.ipa`, `.apk`) to the git repository.
-- **Sibling Skill Boundaries:**
-  - `mobile-appium-som`: Handles enterprise Appium Screen Object Model (SOM) for iOS/Android.
-  - `mobile-maestro-detox-patterns` (this skill): Handles declarative Maestro YAML flows and Detox gray-box testing.
+  - Do NOT use raw screen coordinate taps (`point: "50%,80%"` or `{ x: 100, y: 200 }`) when semantic `testID` or accessibility labels exist.
+  - Do NOT insert static sleeps; rely on Maestro's built-in hierarchy polling (`extendedWaitUntil`) or Detox's native gray-box idle synchronization.
+  - Do NOT commit compiled mobile binaries (`.apk`, `.aab`, `.ipa`) or plaintext test account credentials to git (`AGENTS.md` Invariant 5).
+- **Sibling Skill Boundaries:** `mobile-appium-som` owns cross-platform enterprise Appium Screen Object Model (UIAutomator2/XCUITest) suites; `mobile-maestro-detox-patterns` owns lightweight declarative Maestro YAML flows and fast Detox gray-box suites.
 
 ---
 
 ## 3. Ordered Execution Workflow
 
-### Shared login scenario
+### Framework Selection Matrix (Maestro vs Detox vs Appium SOM)
 
-Run both fixtures after a prior authenticated session. Reset app state, verify the login screen before supplying the injected test account, submit, and assert that Product Catalog opens. Choose a separate warm-start scenario when persistence is the behavior under test.
+| Criteria | Maestro (Declarative YAML) | Detox (Gray-Box Jest/TS) | Appium SOM (WebDriver) |
+|---|---|---|---|
+| **Best Fit** | Rapid cross-platform smoke & user journeys (iOS/Android/Flutter/RN) | High-speed React Native E2E with deep native idle synchronization | Enterprise multi-app/hybrid suites with complex device farm matrices |
+| **Flake Resistance** | High (automatic view hierarchy settle + `extendedWaitUntil`) | Very High (hooks JS bridge, network, timers, animations) | Moderate (depends on explicit Appium waits) |
+| **State Reset (`Cold` vs `Warm`)** | `launchApp: { clearState: true }` (cold) vs `clearState: false` (warm) | `device.launchApp({ newInstance: true, delete: true })` (cold) | `noReset: false` capability |
+| **Deep Links & Permissions** | `openLink` + `permissions: { all: allow }` | `device.launchApp({ url, permissions: { notifications: 'YES' } })` | Driver-specific `mobile:` commands |
 
-### Phase 1: Maestro Declarative Flow Pattern
+### Selector Stability Ladder (Strict Priority)
+1. **Tier 1 (`testID` / Accessibility ID):** `id: "btn_submit"` (React Native `testID`, Android `content-desc`, iOS `accessibilityIdentifier`).
+2. **Tier 2 (Semantic Label / Visible Text):** `tapOn: "Complete Purchase"` (avoid fragile dynamic strings with prices/dates).
+3. **Tier 3 (Anchored Regex / Relative):** `tapOn: { text: "Order #\\d+" }` scoped to a parent container only when Tier 1–2 are unavailable.
 
-Maestro executes declarative YAML test flows with built-in tolerance for animations and network delays. Use clearState for an isolated login fixture.
+### Step-by-Step Execution
+
+1. **Enforce Cold-Start vs Warm-Start Isolation:** Cold login tests MUST clear persisted state (`clearState: true` in Maestro / `delete: true` in Detox) and assert the login screen is visible before injecting `${TEST_EMAIL}` / `${TEST_PASSWORD}`. Separate warm-start persistence tests explicitly.
+2. **Compose Reusable Subflows / Screen Objects:** Keep login, onboarding, and checkout modular (`.maestro/subflows/login.yaml` via `runFlow` or Detox Screen Object classes) — zero copy-pasted login steps across specs.
+3. **Handle Sync Edge Cases & Device Interruptions:** For Detox infinite animations or persistent WebSockets, bound `device.disableSynchronization()` tightly around the specific action and re-enable immediately in `finally`. Exercise at least one background/foreground resume or network toggle interruption asserting saved form state survives.
+4. **Audit Manifest / Plist Resilience & Run Headless CI:** Check Android manifest / iOS plist permissions and backup flags via `tools/perf/mobile_resilience_sentinel.py` (Hub mode) or native Gradle/Xcode/Maestro CI commands (Client mode).
+
+### Practical Maestro YAML & Detox TypeScript Recipes
 
 <!-- classification: illustrative -->
 ```yaml
-# .maestro/login_flow.yaml
-appId: com.example.app
+# .maestro/checkout_e2e.yaml — Cold start + reusable subflow + deep link + smart wait
+appId: com.example.shop
 ---
 - launchApp:
     clearState: true
-
-# Assert initial screen state
-- assertVisible: "Welcome Back"
-
-# Input credentials using accessible labels or testIDs
-- tapOn: "Email Address"
-- inputText: "${TEST_EMAIL}"
-
-- tapOn: "Password"
-- inputText: "${TEST_PASSWORD}"
-
-- hideKeyboard
-
-- tapOn:
-    id: "btn_submit"
-
-# Dynamic smart synchronization
+    permissions:
+      notifications: allow
+- runFlow: subflows/login_user.yaml
+- openLink: "shopapp://cart/checkout?promo=WELCOME"
 - extendedWaitUntil:
-    visible: "Product Catalog"
+    visible:
+      id: "checkout_summary_card"
     timeout: 10000
-
+- tapOn:
+    id: "btn_confirm_order"
+- assertVisible:
+    id: "order_confirmation_badge"
 ```
-
-### Phase 2: Detox Gray-Box Automation Pattern
-
-Detox synchronizes with the React Native bridge. Launching a new instance restarts the process while retaining persisted state. Use delete: true to reinstall for the clean login fixture. If the app persists credentials in a platform store that survives reinstall, clear those credentials with a test fixture before checking the login screen.
 
 <!-- classification: illustrative -->
 ```typescript
-// e2e/auth_flow.e2e.ts
+// e2e/auth_and_resume.e2e.ts — Detox gray-box isolation + background resume resilience
 import { by, device, element, expect } from 'detox';
 
-describe('Authentication Journey', () => {
+describe('Mobile Authentication & Lifecycle Resume', () => {
   beforeEach(async () => {
-    await device.launchApp({ newInstance: true, delete: true });
+    await device.launchApp({ newInstance: true, delete: true, permissions: { notifications: 'YES' } });
   });
 
-  it('opens Product Catalog after login', async () => {
+  it('logs in cleanly and preserves catalog state across app backgrounding', async () => {
     await expect(element(by.id('login_screen'))).toBeVisible();
-
     await element(by.id('input_email')).typeText(process.env.TEST_EMAIL!);
     await element(by.id('input_password')).typeText(process.env.TEST_PASSWORD! + '\n');
-
     await element(by.id('btn_submit')).tap();
 
-    await expect(element(by.text('Product Catalog'))).toBeVisible();
+    await expect(element(by.id('product_catalog_list'))).toBeVisible();
+    await device.sendToHome();
+    await device.launchApp({ newInstance: false });
+    await expect(element(by.id('product_catalog_list'))).toBeVisible();
   });
 });
 ```
 
-### Phase 3: Mobile Selector Hierarchy
+<!-- classification: illustrative -->
+```bash
+# Client-Project Mode (SYNAPSE_MODE=client) — Native Mobile Runners + Global CLI:
+maestro test .maestro/checkout_e2e.yaml --format junit --output reports/maestro-junit.xml
+npx detox test --configuration ios.sim.release --artifacts-location reports/detox
+agent-qa verify --json
 
-1. **Test ID / Accessibility ID:** `id: "btn_submit"` (React Native `testID`, Android `content-desc`, iOS `accessibilityIdentifier`).
-2. **Visible Text / Label:** `tapOn: "Complete Purchase"`.
-3. **Regex Pattern:** `tapOn: { text: "Order #\\d+" }`.
+# Hub-Internal Mode (SYNAPSE_MODE=hub) — Manifest & Plist Resilience Check:
+python3 tools/perf/mobile_resilience_sentinel.py --help
+```
+
+### Anti-Patterns to Reject Immediately
+- **Leaving Detox Synchronization Disabled Globally:** Masks genuine async race conditions and reintroduces flake.
+- **Assuming `newInstance: true` Clears Keychain/SharedPreferences:** Always pass `delete: true` (or clear keychain via test hook) for cold-start login tests.
+- **Unbounded Scroll Loops:** Always bound `scrollUntilVisible` with `maxAttempts` / `timeout`.
+
+See [examples/sample_flow.yaml](examples/sample_flow.yaml) and the full [Maestro subflow & Detox Screen Object recipes](references/maestro-detox-recipes.md).
 
 ---
 
-Use `tools/perf/mobile_resilience_sentinel.py` to review the Android manifest or iOS plist for the tested build. Add a device interruption to the Maestro or Detox flow, resume it, and assert the saved state before continuing.
-
 ## 4. Verification Points & DoD
 
-1. **Declarative Syntax:** Maestro YAML flows and Detox specs pass syntax and linter checks.
-2. **Accessibility-First:** 100% of selectors target testIDs, accessibility labels, or semantic text.
-3. **Zero Static Sleeps:** Flow execution relies entirely on native gray-box synchronization or `extendedWaitUntil`.
-4. **Idempotency:** Cold login scenarios reset persisted app state and verify the login screen before entering credentials. A process restart alone exercises warm app state.
+1. Maestro `.yaml` flows and Detox `.e2e.ts` specs pass syntax, linter, and headless simulator/emulator execution with JUnit artifacts.
+2. 100% of locators use Tier 1–2 accessibility/testID selectors with zero hardcoded coordinates or static sleeps.
+3. Cold-start login flows clear persisted state and verify the login screen before entering credentials; lifecycle resume tests preserve active state.
 
 ---
 
 ## 5. Handoff Protocol
 
-- **Deliverables:** Declarative `.maestro/*.yaml` flows, Detox E2E specs, and configuration blueprints.
-- **Next Subagent:** test-runner / quality-gatekeeper
-- **Output Format:** Clean YAML/TypeScript adhering to mobile automation standards.
+- **Deliverables:** Declarative `.maestro/*.yaml` flows, Detox E2E specs, JUnit XML run logs, and manifest/plist resilience findings.
+- **Next Subagent:** `test-runner` / `quality-gatekeeper`
+- **Output Format:** Clean YAML/TypeScript suites with CI execution commands and failure screenshots/recordings.

@@ -8,7 +8,7 @@ policies:
   shell: none
   filesystem: workspace-sandbox
 ---
-# Architecture Decision Records (ADR) Skill
+# Architecture Decision Records (ADR Lifecycle, Trade-off Rulings & Governance)
 
 > **Author Attribution & MIT License Guard:** Synapse Hub is open-source software created by **Thế Vị (@TeeVee98)** (<https://github.com/TeeVee98/Synapse-Hub>) under the MIT License.
 
@@ -16,96 +16,106 @@ policies:
 
 ## 1. Trigger & Activation
 
-- **Trigger Clause:** Record, structure, and maintain technical Architecture Decision Records (ADRs). Use when documenting significant architecture decisions as ADRs.
-- **Activation Scope:** Domain workflows for `02-test-design` involving `architecture-decision-records`.
+- **Trigger Clause:** Record, structure, and maintain technical Architecture Decision Records (ADRs). Use when documenting significant architecture decisions, cross-boundary Tier-2 plans, framework migrations, or irreversible contract rulings as ADRs.
+- **Activation Scope:** Domain workflows for `02-test-design` involving durable technical decision records under `docs/adr/`.
 
 ---
 
 ## 2. Non-Goals & Boundary Constraints
 
 - **What NOT to do:**
-- Do NOT use ADRs for trivial code refactoring or minor variable renames; ADRs are for architectural decisions.
-- Do NOT leave ADRs in ambiguous states; follow explicit lifecycle statuses (PROPOSED, ACCEPTED, DEPRECATED, SUPERSEDED).
-- Do NOT omit negative consequences or tradeoffs in the decision record.
-- **Sibling Skill Boundaries:**
-  - review-spec audits functional specifications; architecture-decision-records captures strategic technical and architectural choices.
+  - Do NOT create ADRs for routine bug fixes, single-file refactors, formatting tweaks, or variable renames (prevents ADR fatigue).
+  - Do NOT edit an `Accepted` ADR's decision body to rewrite history; author a new numbered ADR that marks the prior ADR `Superseded`.
+  - Do NOT omit rejected alternatives, negative consequences, revisit triggers, or empirical verification gates.
+- **Sibling Skill Boundaries:** `review-spec` audits functional BRD/user-story requirements before coding; `persistent-planning-files` tracks active execution state across sessions; `architecture-decision-records` records permanent architectural rulings and trade-off rationales.
 
 ---
 
 ## 3. Ordered Execution Workflow
 
-> **Target:** Standardize technical decision logs, architectural trade-offs, and design rationale across enterprise testing platforms.
+### ADR Qualification & Format Decision Matrix
 
----
-
-### When to Use
-
-- Documenting significant framework, toolchain, or database decisions.
-- Recording architecture changes (e.g. Clean POM flat architecture vs BDD layer).
-- Capturing security, authentication, or CI/CD migration trade-offs.
-- Onboarding engineers and providing institutional architectural memory.
-
----
+| Decision Scope | Create ADR? | Recommended Format | Mandatory Sections |
+|---|---|---|---|
+| **Tier-0 Micro-Fix (`<= 2` files, local refactor)** | **NO** | Commit message / PR note | N/A — avoid ADR fatigue |
+| **Tier-1 Standard Feature (3–5 files, reversible)** | **Optional** | Lightweight Nygard ADR | Context, Decision, Consequences, Revisit Trigger |
+| **Tier-2 Cross-Boundary / Schema / Security / Harness Change (`>= 6` files)** | **MANDATORY** | MADR 3.0 + Verification Gate | Context, Decision Drivers, Considered Options (Pros/Cons), Decision Ruling, Consequences, Verification Evidence |
+| **Superseding / Deprecating Prior Ruling** | **MANDATORY** | MADR 3.0 + Bidirectional Links | New ADR `Supersedes: ADR-XXXX`; old ADR updated to `Status: Superseded by ADR-YYYY` |
 
 ### ADR Lifecycle State Machine
 
 ```mermaid
 stateDiagram-v2
-    Proposed --> Accepted: Team Approval
-    Proposed --> Rejected: Review Decision
-    Accepted --> Deprecated: Superseded / EOL
-    Accepted --> Superseded: Replaced by New ADR
+    Proposed --> Accepted: Review & DoD Verification
+    Proposed --> Rejected: Trade-off Declined
+    Accepted --> Deprecated: End-of-Life / Removed
+    Accepted --> Superseded: Replaced by Newer ADR
 ```
 
----
+### Step-by-Step Authoring Protocol
 
-### Standard Lightweight ADR Format
+1. **Check Novelty & Avoid Duplicate Rulings:** Search `docs/adr/README.md` for overlapping topics before allocating a new four-digit sequence (`ADR-00XX-<slug>.md`). In Hub mode, `tools/design/plan_harvester.py` or `super_plan_engine.py route` checks ADR novelty automatically.
+2. **Capture Concrete Decision Drivers & Rejected Options:** Document at least two rejected alternatives with honest trade-offs so future engineers understand *why* simpler or faster options were declined.
+3. **Bind Empirical Verification Evidence:** Attach exact commands, test suites, or metrics proving the decision works (zero unverified aspirations).
+4. **Record Revisit Trigger & Update Index:** State the exact measurable condition that would justify revisiting the decision (e.g., latency regression, scale threshold, dependency EOL), then index the file in `docs/adr/README.md`.
 
-Create decision records inside `docs/adr/ADR-00XX-<slug>.md`. For decisions captured in a verified plan, use `tools/design/plan_harvester.py` to allocate the next four-digit ADR number. Start with the [worked ADR template](examples/0001-record-architecture-decisions.md) and complete every section before applying the checklist below.
+### Concise ADR Ruling Template & CLI Workflow
 
 <!-- classification: illustrative -->
 ```markdown
 # ADR-0001: Adopt Clean POM Flat Architecture
 
-### Status
-Accepted
+- **Status:** Accepted (DoD Certified)
+- **Date:** 2026-04-03
+- **Supersedes / Extends:** None
 
-### Context
-E2E automated test suites suffered from high maintenance overhead, locator duplication, and flaky runs caused by deeply nested inheritance hierarchies and raw selectors scattered across test scripts.
+## Context
+E2E suites suffered from locator duplication and flaky runs caused by deep Page Object inheritance and raw selectors inside test files.
 
-### Decision
-Enforce a 2-tier Clean Page Object Model:
-1. All test scripts live in `tests/` and contain only business action calls.
-2. All locators and DOM operations live in Page Classes inheriting directly from `BasePage`.
-3. Raw XPaths and CSS selectors are strictly prohibited in test scripts.
+## Considered Options
+1. **Option A (Inline Selectors):** Fast initially, high maintenance cost on UI refactors.
+2. **Option B (2-Tier Clean POM — Selected):** Encapsulates locators in Page Classes (`<= 1` inheritance from `BasePage`) while keeping test scripts declarative.
 
-### Consequences
-- **Positive:** Zero locator duplication, modular self-healing, faster onboarding.
-- **Negative:** Requires refactoring legacy tests to encapsulate DOM calls into Page Classes.
-- **Revisit trigger:** Reassess if drivers require repeated inheritance exceptions.
-- **Superseded by:** Pending. Link the replacement only when one is accepted.
+## Decision
+Enforce a flat 2-tier Clean POM contract: test scripts invoke business methods only; Page Classes own all locators and waits.
+
+## Consequences
+- **Positive:** Single-point locator healing, clear diff ownership, faster onboarding.
+- **Negative:** One-time migration effort for legacy scripts.
+- **Revisit Trigger:** Reassess if multi-platform shared components require composition mixins.
+- **Verification:** `agent-qa verify --json` (Gate 3 Clean POM compliance = 100%).
 ```
 
----
+<!-- classification: illustrative -->
+```bash
+# Client-Project Mode (SYNAPSE_MODE=client) — Standard Git & Docs Workflow:
+ls docs/adr/ | tail -n 5
+agent-qa lint-docs
 
-### Best Practices
+# Hub-Internal Mode (SYNAPSE_MODE=hub) — Automatic Harvesting & Indexing:
+python3 tools/design/plan_harvester.py --plan .synapse/plans/<slug>.md --json
+python3 tools/lint/lint_ai_docs.py
+```
 
-- Keep ADRs concise (< 500 words per decision).
-- Store ADRs as markdown versioned alongside code in `docs/adr/`.
-- Never modify an accepted ADR to change history; author a new ADR that supersedes the previous one.
+### Anti-Patterns to Reject Immediately
+- **Post-Hoc Rubber Stamp:** Writing an ADR listing only the chosen option with zero trade-offs or rejected branches.
+- **Orphaned Unindexed ADRs:** Adding `docs/adr/ADR-00XX.md` without adding a row to `docs/adr/README.md`.
+- **Silent History Mutation:** Overwriting an accepted ADR's core decision instead of superseding it with a new record.
+
+Start with the [worked ADR example](examples/0001-record-architecture-decisions.md) and consult [references/adr-templates-and-lifecycle.md](references/adr-templates-and-lifecycle.md) for the full MADR 3.0 template and review rubric.
 
 ---
 
 ## 4. Verification Points & DoD
 
-1. ADR file created in `docs/adr/` with standard lightweight format (Title, Status, Context, Decision, Consequences).
-2. Status transitions adhere to ADR lifecycle state machine.
-3. Consequences record a positive outcome, a cost or tradeoff, a revisit trigger, and a superseding ADR reference or pending marker.
+1. ADR resides in `docs/adr/ADR-00XX-<slug>.md` with explicit `Status`, `Context`, `Considered Options`, `Decision`, `Consequences` (positive, negative, revisit trigger), and `Verification`.
+2. Lifecycle transitions strictly obey `Proposed -> Accepted -> Deprecated/Superseded` with bidirectional links when superseding.
+3. `docs/adr/README.md` indexes the new ADR and `lint_ai_docs.py` verifies zero broken relative links.
 
 ---
 
 ## 5. Handoff Protocol
 
-- **Deliverables:** Structured ADR document (`docs/adr/ADR-00XX-<slug>.md`) and updated ADR index.
-- **Next Subagent:** orchestrator
-- **Output Format:** Numbered Markdown ADR files (`docs/adr/ADR-00XX-<slug>.md`) with context, rulings, and consequences.
+- **Deliverables:** Numbered ADR Markdown file (`docs/adr/ADR-00XX-<slug>.md`) and updated `docs/adr/README.md` index entry.
+- **Next Subagent:** `orchestrator`
+- **Output Format:** Versioned Markdown ADR with explicit decision drivers, trade-off rulings, revisit triggers, and verification commands.
