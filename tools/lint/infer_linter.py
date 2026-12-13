@@ -836,6 +836,7 @@ def analyze_script(
         rel_path = os.path.relpath(file_path, repo_root or REPO_ROOT)
     except ValueError:
         rel_path = os.path.abspath(file_path)
+    rel_path = rel_path.replace("\\", "/")
 
     if source_content is not None:
         content = source_content
@@ -1056,7 +1057,6 @@ def analyze_script(
 
     active_defects = []
     disabled = {r.upper() for r in (disabled_rules or [])} | policy.ignored
-    norm_rel = rel_path.replace("\\", "/")
 
     for d in defects:
         d_type = d.get("type", "").upper()
@@ -1072,7 +1072,7 @@ def analyze_script(
         # Check baseline suppression
         if baseline_set:
             norm_abs = os.path.abspath(file_path).replace("\\", "/")
-            if (norm_rel, d_type, line_idx) in baseline_set or (norm_abs, d_type, line_idx) in baseline_set:
+            if (rel_path, d_type, line_idx) in baseline_set or (norm_abs, d_type, line_idx) in baseline_set:
                 continue
 
         active_defects.append(d)
@@ -1378,6 +1378,9 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
         print(f"Invalid lint target: {exc}", file=sys.stderr)
         return 2
 
+    # Sort by the portable report path while keeping native paths for file access.
+    ordered_files = sorted(set(script_files), key=lambda path: os.fspath(path).replace("\\", "/"))
+
     # Auto-Fix execution if requested
     if (fix or dry_run) and apply_file_fix is not None:
         print(f"\n{BOLD}{CYAN}⚡ Synapse Autonomous Test Code Auto-Fixer {'(DRY RUN)' if dry_run else ''}{RESET}")
@@ -1385,7 +1388,7 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
         fixed_files_count = 0
         total_fixes_count = 0
 
-        for s in sorted(set(script_files)):
+        for s in ordered_files:
             preview = analyze_script(s, baseline_set=baseline_set, repo_root=base_root, policy=policies[s])
             eligible: dict[int, set[str]] = {}
             for finding in preview["defects"]:
@@ -1417,7 +1420,7 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
     total_cross_file_resolved = 0
     all_defects = []
 
-    for s in sorted(set(script_files)):
+    for s in ordered_files:
         res = analyze_script(s, baseline_set=baseline_set, disabled_rules=disabled_rules, assertion_map=assertion_map, repo_root=base_root, policy=policies[s])
         if base_dir:
             previous = Path(base_dir) / os.path.relpath(s, target_dir)

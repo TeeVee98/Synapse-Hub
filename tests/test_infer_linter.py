@@ -832,6 +832,16 @@ def test_scan_project_root_stops_before_home_and_temp_markers(tmp_path, monkeypa
     assert infer_linter._scan_project_root(str(workspace), None) == str(workspace.resolve())
     assert infer_linter._scan_project_root(str(scratch), None) == str(scratch.resolve())
 
+def test_cli_windows_paths_use_portable_report_order(tmp_path, capsys):
+    for folder in ("billing2", "billing"):
+        script = tmp_path / (folder + r"\order.spec.ts")
+        script.parent.mkdir(exist_ok=True)
+        script.write_text("test('one', () => { page.click(); });\n", encoding="utf-8")
+    assert infer_linter.run_infer_linter(str(tmp_path), repo_root=str(tmp_path), output_format="json") == 0
+    report = json.loads(capsys.readouterr().out)
+    assert [row["file"] for row in report["all_defects"]] == ["billing/order.spec.ts", "billing2/order.spec.ts"]
+
+
 def test_positive_scoped_wrapper_negative_sibling_and_cli(tmp_path, capsys):
     for folder in ("billing", "billing2"):
         suite = tmp_path / folder
