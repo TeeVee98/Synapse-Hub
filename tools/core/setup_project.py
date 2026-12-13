@@ -20,6 +20,7 @@ Automated actions:
      - Audits database teardown hygiene (trace_data_flow).
      - Generates in-project health report (PROJECT_HEALTH_REPORT.md).
 """
+import ast
 import os
 import io
 import sys
@@ -109,6 +110,48 @@ def resolve_target_repo(cli_target: Any=None, cli_repo: Any=None) -> Any:
     sys.exit(1)
 
 
+def _uses_selenium(root: Path) -> bool:
+    """Inspect project declarations and Python imports without loading client modules."""
+    requirements = root / "requirements.txt"
+    if requirements.is_file() and not requirements.is_symlink():
+        spec = requirements.read_text(encoding="utf-8-sig", errors="replace")
+        if re.search(r"^[ \t]*selenium(?=$|[ \t\[<>=!~;@#(])", spec, re.IGNORECASE | re.MULTILINE):
+            return True
+
+    excluded = {"node_modules", "venv", "site-packages", "__pycache__", "build", "dist", "vendor"}
+    for directory, dirs, files in os.walk(root):
+        dirs[:] = [name for name in dirs if not name.startswith(".") and name.lower() not in excluded]
+        for name in files:
+            if not name.endswith(".py"):
+                continue
+            source = Path(directory) / name
+            if source.is_symlink() or not source.is_file():
+                continue
+            if _imports_selenium(source):
+                return True
+    return False
+
+
+def _imports_selenium(source: Path) -> bool:
+    try:
+        data = source.read_bytes()
+        if b"selenium" not in data:
+            return False
+        tree = ast.parse(data, filename=str(source))
+    except (OSError, SyntaxError, ValueError, RecursionError):
+        return False  # Incomplete or unreadable source cannot establish a framework.
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            modules = [node.module]
+        else:
+            continue
+        if any(module.partition(".")[0] == "selenium" for module in modules):
+            return True
+    return False
+
+
 def detect_tech_stack(target_dir: Any) -> Any:
     """Detects target project automation framework and script language."""
     target_path = Path(target_dir)
@@ -163,10 +206,7 @@ def detect_tech_stack(target_dir: Any) -> Any:
         }
 
     # 4. Selenium WebDriver check
-    req_txt = target_path / "requirements.txt"
-    has_selenium_req = req_txt.exists() and "selenium" in req_txt.read_text(encoding="utf-8", errors="ignore").lower()
-    has_selenium_code = any("selenium" in f.read_text(encoding="utf-8", errors="ignore") for f in list(target_path.glob("**/*.py"))[:10]) if list(target_path.glob("**/*.py")) else False
-    if has_selenium_req or has_selenium_code:
+    if _uses_selenium(target_path):
         return {
             "name": target_path.name,
             "framework": "Selenium WebDriver",

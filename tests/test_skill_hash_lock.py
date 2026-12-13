@@ -23,6 +23,7 @@ import os
 import sys
 import json
 import shutil
+import logging
 import tempfile
 import unittest
 
@@ -46,8 +47,8 @@ def _link_or_copy_dir(src, dst):
             import _winapi
             _winapi.CreateJunction(src, dst)
             return
-        except Exception:
-            pass
+        except (ImportError, AttributeError, OSError) as error:
+            logging.getLogger(__name__).debug("Junction unavailable, trying a directory symlink: %s", error)
     try:
         os.symlink(src, dst)
     except OSError:

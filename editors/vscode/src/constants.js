@@ -15,43 +15,36 @@ const DIAGNOSTIC_CODES = {
   DANGLING_EXPECT: 'synapse-dangling-expect'
 };
 
+// Match the call head only. Argument boundaries come from the masked delimiter index.
+const PLAYWRIGHT_DELAY_START = /\b\w+\s*\??\.\s*waitForTimeout\s*(?:\?\.\s*)?\(/g;
+
 const SLEEP_PATTERNS = [
   {
-    regex: /page\.waitForTimeout\s*\(\s*\d+\s*\)/g,
-    lang: ['javascript', 'typescript', 'javascriptreact', 'typescriptreact'],
-    replacement: "await page.waitForLoadState('networkidle');",
-    desc: "Replace page.waitForTimeout with smart wait (networkidle)"
-  },
-  {
     regex: /(?:await\s+)?sleep\s*\(\s*\d+\s*\)/g,
-    lang: ['javascript', 'typescript'],
-    replacement: "await page.waitForLoadState('networkidle');",
-    desc: "Replace sleep() with smart wait"
+    lang: ['javascript', 'typescript', 'javascriptreact', 'typescriptreact'],
+    desc: "Replace the delay with a check for the expected outcome"
   },
   {
     regex: /cy\.wait\s*\(\s*\d+\s*\)/g,
-    lang: ['javascript', 'typescript'],
-    replacement: "cy.wait('@alias'); // Use cy.intercept alias or should('be.visible')",
-    desc: "Replace static cy.wait(ms) with cy.intercept alias or dynamic assertion"
+    lang: ['javascript', 'typescript', 'javascriptreact', 'typescriptreact'],
+    desc: "Replace the delay with a check for the expected outcome"
   },
   {
     regex: /time\.sleep\s*\(\s*[\d.]+\s*\)/g,
     lang: ['python'],
-    replacement: "page.wait_for_load_state('networkidle')",
-    desc: "Replace time.sleep() with smart wait"
+    desc: "Replace the delay with a check for the expected outcome"
   },
   {
     regex: /Thread\.sleep\s*\(\s*\d+\s*\)/g,
     lang: ['groovy', 'java'],
-    replacement: "// Smart wait: element visibility / Angular isStable()",
-    desc: "Replace Thread.sleep() with dynamic smart wait"
+    desc: "Replace the delay with a check for the expected outcome"
   }
 ];
 
 const TAUTOLOGY_PATTERNS = [
   {
-    regex: /expect\s*\(\s*(?:true|false|1|0)\s*\)\.to(?:Be|Equal)\s*\(\s*(?:true|false|1|0)\s*\)/g,
-    lang: ['javascript', 'typescript'],
+    regex: /expect\s*\(\s*(true|false|1|0)\s*\)\.to(?:Be|Equal)\s*\(\s*\1\s*\)/g,
+    lang: ['javascript', 'typescript', 'javascriptreact', 'typescriptreact'],
     replacement: "// TODO: Replace with semantic assertion: await expect(locator).toBeVisible();",
     desc: "Replace tautological assertion with semantic locator check"
   },
@@ -86,8 +79,8 @@ const SWALLOWED_EXCEPTION_PATTERNS = [
 
 const RAW_XPATH_PATTERNS = [
   {
-    regex: /page\.locator\s*\(\s*(?:'(?:\/\/|\/\*|xpath=).*?'|"(?:\/\/|\/\*|xpath=).*?")\s*\)/g,
-    lang: ['javascript', 'typescript'],
+    regex: /\bpage\.(?:locator|click|fill|check|selectOption)\s*\(\s*(['"\x60])(?:\\.|(?!\1)[^\\\n])+\1\s*[,)]/g,
+    lang: ['javascript', 'typescript', 'javascriptreact', 'typescriptreact'],
     desc: "Extract raw XPath selector into a Page Class extending BasePage"
   },
   {
@@ -121,6 +114,7 @@ const DANGLING_EXPECT_PATTERNS = [
 
 module.exports = {
   DIAGNOSTIC_CODES,
+  PLAYWRIGHT_DELAY_START,
   SLEEP_PATTERNS,
   TAUTOLOGY_PATTERNS,
   SWALLOWED_EXCEPTION_PATTERNS,

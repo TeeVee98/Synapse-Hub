@@ -132,7 +132,8 @@ class TestVSCodeExtension(unittest.TestCase):
         self.assertIn("Authoring", root_labels)
 
         gate_labels = " ".join(data.get("gateLabels", []))
-        self.assertIn("10 Gates", gate_labels)
+        self.assertIn("11 Quality Gates", gate_labels)
+        self.assertNotIn("10 Gates", gate_labels)
         self.assertIn("Linter", gate_labels)
         self.assertIn("Auto-Fix", gate_labels)
         self.assertIn("Mutation", gate_labels)
@@ -646,3 +647,79 @@ def test_m8_resilience_untrusted_and_offline_return_state_envelope(tmp_path):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_positive_live_activation_negative_untrusted_and_boundary_no_workspace():
+    from pathlib import Path
+    script = """
+    const api=makeMockVscode({isTrusted:false});
+    const commands=[];
+    const ids=[];
+    api.window.registerWebviewViewProvider=(id,view)=>{ids.push(id);return {dispose(){}}};
+    api.commands.registerCommand=(name,callback)=>{commands.push(name);return {dispose(){}}};
+    const ext = require('./editors/vscode/src/extension');
+    const ctx=makeContext();
+    ext.activate(ctx);
+    for (const d of ctx.subscriptions) d.dispose();
+    await ext.deactivate();
+    console.log(JSON.stringify({ids,commands}));
+    """
+    receipt = _run_vscode_node_probe(script)
+    pkg = json.loads(Path(EXT_DIR, "package.json").read_text())
+    assert receipt["ids"] == ["synapse-qa-overview"]
+    assert sorted(receipt["commands"]) == sorted(item["command"] for item in pkg["contributes"]["commands"])
+    assert len(set(receipt["commands"])) == len(receipt["commands"])
+    assert pkg["capabilities"]["untrustedWorkspaces"]["supported"] == "limited"
+    assert pkg["contributes"]["views"]["synapse-qa"][0]["type"] == "webview"
+    assert "stageRuntime" in pkg["scripts"]["vscode:prepublish"]
+    assert pkg["contributes"]["configuration"]["properties"]["synapse.enableLspMode"]["default"] is True
+
+def test_activation_status_refresh_and_root_switch():
+    script = """
+    const roots=['/one','/two'].map(fsPath=>({uri:{scheme:'file',fsPath}}));
+    const api=makeMockVscode({isTrusted:false,workspaceFolders:roots,configValues:{enableRealtimeLinter:true}});
+    const doc={languageId:'typescript',version:1,fileName:'a.spec.ts',getText:()=>'page.waitForTimeout(1);',
+      uri:{scheme:'file',toString:()=> 'file:///one/a.spec.ts'}};
+    api.Position=class{constructor(line,character){this.line=line;this.character=character;}};
+    api.Uri.parse=()=>doc.uri;
+    api.workspace.getWorkspaceFolder=()=>roots[0];
+    api.window.activeTextEditor={document:doc};
+    api.workspace.textDocuments=[doc];
+    let panel,change,save,close,lens,clears=0,saved=false;
+    const status={show(){},dispose(){}};
+    const coll=new Map();
+    api.window.createStatusBarItem=()=>status;
+    api.languages.createDiagnosticCollection=()=>({set:(k,v)=>coll.set(k,v),get:k=>coll.get(k),
+      delete:k=>coll.delete(k),clear:()=>{clears++;coll.clear();},dispose(){}});
+    api.window.registerWebviewViewProvider=(id,p)=>{panel=p;};
+    api.languages.registerCodeLensProvider=(s,p)=>{lens=p;};
+    api.workspace.onDidChangeWorkspaceFolders=cb=>{change=cb;};
+    api.workspace.onDidSaveTextDocument=cb=>{save=cb;return {dispose(){}};};
+    api.workspace.onDidCloseTextDocument=cb=>{close=cb;return {dispose(){}};};
+    const {LiveDiagnostics}=require('./editors/vscode/src/liveDiagnostics');
+    const sync=LiveDiagnostics.prototype.sync;
+    LiveDiagnostics.prototype.sync=function(d,s){saved=!!s;return sync.call(this,d,s);};
+    const ext=require('./editors/vscode/src/extension');
+    const ctx=makeContext();
+    ext.activate(ctx);
+    const first=panel.root,initial=status.text;
+    panel.select('/two');
+    change();
+    const second=panel.root;
+    await save(doc);
+    const params={textDocument:{uri:String(doc.uri)}};
+    const denied=lens._lspBridge.sendRequest('textDocument/codeLens',params,null,false);
+    api.workspace.getWorkspaceFolder=()=>undefined;
+    const outside=lens._lspBridge.sendRequest('textDocument/codeLens',params,null,true);
+    close(doc);
+    const after=status.text;
+    for(const d of ctx.subscriptions)d.dispose();
+    await ext.deactivate();
+    console.log(JSON.stringify({first,second,initial,after,clears,saved,denied,outside}));
+    """
+    result = _run_vscode_node_probe(script)
+    assert [result["first"], result["second"]] == ["/one", "/two"]
+    assert result["initial"].endswith("Local checks · 1")
+    assert result["after"].endswith("Ready")
+    assert result["saved"] is True and result["clears"] == 2
+    assert result["denied"] is None and result["outside"] is None

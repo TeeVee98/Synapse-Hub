@@ -4,74 +4,37 @@ SPDX-License-Identifier: MIT
 Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 -->
 
-# Synapse Hub — Enterprise AI QA Sentinel (VS Code & Cursor Extension)
+# Synapse Hub for VS Code
 
-> **Official VS Code & Cursor Extension for Synapse Hub**  
-> Created by **Thế Vị (@TeeVee98)** (<https://github.com/TeeVee98/Synapse-Hub>) under the MIT License.
+Find missing checks, fixed delays and selectors while editing tests. View saved suite health and Executive ROI in the Synapse Hub activity bar.
 
-Bring the real-time auditing and self-healing power of **Synapse Hub** directly inside your editor. Detect fake-pass tests, prohibited static sleeps, and Clean POM violations while typing, and fix them in a single click (`Ctrl + .`).
+## Get started
 
----
+Install the VSIX using **Extensions → Install from VSIX**. Open a project folder. Python 3.10+ enables the bundled language server, project scan, ROI and CI preview. Install Git to measure local history. Set `synapse.pythonPath` if the editor cannot find Python. The extension does not install packages on startup.
 
-## ⚡ Key Capabilities
+1. Open a Playwright spec. Pause after typing a complete test and check the Problems panel.
+2. Press **Cmd+.** on macOS or **Ctrl+.** elsewhere. A redundant wait immediately before a supported retrying assertion can be removed in one edit. Use Undo to restore it. Guidance leaves the text unchanged when the intended outcome is unknown.
+3. For a Page shortcut, import a local Page class and construct it from the current page. Only a narrow set of simple methods can be suggested. Review the proposed action or verifier before applying it.
+4. Open **Synapse Hub → Suite health & ROI**. The folder button selects the project. Use Refresh after saving or switching branches. The view header also opens the existing HTML report.
 
-### 1. Real-Time In-Editor Linter (Meta Infer-Style AST Diagnostics)
-* **Static Sleep Detector:** Flags `page.waitForTimeout()`, `cy.wait()`, `time.sleep()`, and `Thread.sleep()` as flaky anti-patterns.
-* **Fake-Pass & Tautology Sentinel:** Catches `expect(true).toBe(true)`, `expect(false).toBe(false)`, `expect(1).toBe(1)`, `assert True`, `assert 1 == 1`, and zero-assertion test cases.
-* **Swallowed Exception Guard:** Detects empty `except: pass`, dummy suppression `_ = err`, or `catch (...) {}` blocks that mask AUT failures.
-* **Clean POM Enforcer:** Flags raw XPath/CSS selectors embedded inside test script files.
+## Reading the results
 
-### 2. 1-Click Quick Fixes (`Ctrl + .` / `Cmd + .`)
-* Instantly converts static sleeps into dynamic Smart Waits:
-  * TypeScript/JavaScript (Playwright): `await page.waitForLoadState('networkidle');`
-  * Cypress: Dynamic `cy.intercept` alias or DOM visibility assertions.
-  * Python: `page.wait_for_load_state('networkidle')`
-  * Java/Groovy: Dynamic element visibility checks.
-* Refactors swallowed exceptions into logged re-raises.
+**LSP** checks unsaved text with the bundled Python process. **Local checks** run when Python is unavailable, the workspace is untrusted, or `synapse.enableLspMode` is off. A Page action such as `cartPage.save()` still needs a check. In trusted folders the fallback can verify simple, directly imported Page methods with an awaited or returned Playwright assertion. It checks up to 16 Page classes per file and reads saved sources up to 128 KiB inside the workspace. Missing, ambiguous and unsaved Page sources keep the warning visible. In restricted workspaces only checks in the current document count. Use **Restart Language Server** after correcting the interpreter. Files above 2 MiB are excluded. Set `synapse.enableRealtimeLinter` to turn off editor checks or `synapse.strictCleanPom` to control raw selector warnings. Optional `synapse.enableLspBridge` enables server-assisted CodeLens and requirement navigation. Use Go to Definition on a requirement ID.
 
-### 3. Sidebar Activity Bar ("QA Sentinel Toolkit")
-A dedicated QA Activity Bar panel featuring 1-click execution:
-* **🛡️ DoD 10 Quality Gates:** Run 10 Gates verification (`verify`), scan Meta Infer linter (`lint`), run micro-mutations (`mutate`), or trigger self-healing locators (`heal`).
-* **🩺 Health & Diagnostics:** Run environment doctor (`doctor`), 5-in-1 repository health audit (`analyze`), audit Katalon/Groovy scripts (`katalon-lint`), or view the HTML project dashboard/scorecard.
-* **🛠️ Authoring & Config:** Synchronize AI agent rules across Cursor/Claude/Copilot (`sync-rules`), query 120+ QA checklists (`checklist`), initialize `.synapse.json`, or export 12-column Excel test cases.
+A delay such as `page.waitForTimeout(getDelay())` is flagged in both modes. Quick Fix offers guidance for computed delays because removing the argument could also remove a side effect.
 
-### 4. Default 1-Stroke Keybindings
-* `Ctrl + Alt + F` (Mac: `Cmd + Alt + F`): **Fix All Smells in Active File** (instant smart waits & clean POM fixes)
-* `Ctrl + Alt + V` (Mac: `Cmd + Alt + V`): **Run 10 Quality Gates DoD Verification**
-* `Ctrl + Alt + L` (Mac: `Cmd + Alt + L`): **Run Meta Infer AST Linter on Active File**
+The sidebar uses an existing recent lint report or scans saved tests. Scores come from the lint engine. An empty suite has no score. The local history view covers up to 100 commits over 90 days. Hours saved are estimates based on removed issues. Missing Git history and a zero score have different meanings. Last known data may be stale. The overview caches aggregates only. Use Tab, Enter and the view title actions for keyboard navigation.
 
-### 5. Status Bar Guard
-Displays `$(shield-check) Synapse: 100% Clean` in the status bar with 1-click access to the 10 Quality Gates runner.
+## Project tools
 
----
+**Set Up Project and CI** suggests a profile, offers GitHub, GitLab or no CI and previews target paths. Cancel makes no changes. Existing files are protected. **Authoring & Config** includes Markdown case conversion and Excel export. **Quality Gates** runs verification and previews CLI fixes. The current-file shortcut applies only supported safe edits.
 
-## 📦 Installation
+The 14 Core actions include bundled Init, ROI and LSP health, an MCP client configuration shortcut and tools requiring a full compatible Hub CLI. Install the full CLI separately and set `synapse.cliCommand` to an installed executable. The extension never fetches a CLI through npx automatically. Check the Synapse Hub QA output channel if a tool fails.
 
-### From Local `.vsix` Package (Offline / Air-Gapped Ready)
-1. In VS Code or Cursor, press `Ctrl + Shift + P` (or `Cmd + Shift + P` on macOS).
-2. Type and select **Extensions: Install from VSIX...**.
-3. Select `synapse-hub-vscode-4.8.1.vsix`.
-4. Alternatively, install via terminal:
-   ```bash
-   code --install-extension editors/vscode/dist/synapse-hub-vscode-4.8.1.vsix
-   # Or for Cursor:
-   cursor --install-extension editors/vscode/dist/synapse-hub-vscode-4.8.1.vsix
-   ```
+## Local verification
 
----
+Run `npm test --prefix editors/vscode` and `python3 -m pytest tests/test_vscode_extension.py tests/test_vscode_runtime.py tests/test_vscode_rules.py tests/test_vscode_vsix.py` from the checkout. For installed testing set SYNAPSE_EDITOR to the editor executable and SYNAPSE_VSCE to the local vsce executable. Run `python3 tests/test_vscode_vsix.py` to package and exercise a temporary, isolated profile. This gate requires a graphical environment. Set SYNAPSE_VSIX to an absolute output path to keep the tested archive.
 
-## ⚙️ Extension Settings
+The driver uses three disposable profiles. The restricted profile retains workspace trust checks. The missing-python profile deliberately selects a nonexistent interpreter. The last profile measures 100 edits after warm-up. Only the two trusted fixture profiles use `--disable-workspace-trust` with synthetic data. Keep this flag out of your personal editor settings.
 
-* `synapse.enableRealtimeLinter`: Enable or disable background AST scanning (default: `true`).
-* `synapse.strictCleanPom`: Flag raw XPath and CSS selectors inside test scripts (default: `true`).
-* `synapse.cliCommand`: Base command used by terminal runners (default: `npx @teevee98/synapse-hub`).
-
----
-
-## 📄 License & Attribution
-
-Distributed under the **MIT License**. Original copyright notice and permission notices must be preserved in all copies or substantial portions of the Software:
-```
-Copyright (c) 2026 Thế Vị (@TeeVee98)
-https://github.com/TeeVee98/Synapse-Hub
-```
+[Synapse Hub](https://github.com/TeeVee98/Synapse-Hub) by Thế Vị (@TeeVee98), MIT License.

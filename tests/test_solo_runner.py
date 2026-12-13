@@ -2213,14 +2213,17 @@ class TestM3PluggableSandbox:
             real_dir = os.path.join(td, "real_repo")
             os.makedirs(real_dir, exist_ok=True)
             link_dir = os.path.join(td, "link_repo")
-            try:
-                os.symlink(real_dir, link_dir)
-                real_target = os.path.join(os.path.realpath(real_dir), "test_x.py")
-                sbx_dir = os.path.join(td, "isolated_sbx")
-                rewritten = ts.rewrite_command_paths(f"pytest {real_target}", link_dir, sbx_dir)
-                assert os.path.join(os.path.abspath(sbx_dir), "test_x.py") in rewritten
-            except OSError:
-                pass  # Windows without Developer Mode/Admin cannot create symlinks
+            if sys.platform == "win32":
+                # Directory junctions do not require Developer Mode or elevation.
+                import _winapi
+                _winapi.CreateJunction(real_dir, link_dir)
+            else:
+                os.symlink(real_dir, link_dir, target_is_directory=True)
+            assert os.path.samefile(real_dir, link_dir)
+            real_target = os.path.join(os.path.realpath(real_dir), "test_x.py")
+            sbx_dir = os.path.join(td, "isolated_sbx")
+            rewritten = ts.rewrite_command_paths(f"pytest {real_target}", link_dir, sbx_dir)
+            assert os.path.join(os.path.abspath(sbx_dir), "test_x.py") in rewritten
 
             # 4. scrub_sandbox_env: case-insensitive safe key, sibling home/tmp for /workspace, extra_env merge, missing user_site skipped
             ws_dir = os.path.join(td, "sbx_parent", "workspace")

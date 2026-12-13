@@ -204,139 +204,152 @@ function encodeLspFrame(payload) {
 }
 
 class LspJsonRpcFrameParser {
-  constructor() {
-    this._buffer = Buffer.alloc(0);
-  }
-
+  constructor() { this._buffer = Buffer.alloc(0); }
   feed(chunk) {
-    this._buffer = Buffer.concat([this._buffer, Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)]);
-    const messages = [];
-    while (true) {
-      const sepIdx = this._buffer.indexOf('\r\n\r\n');
-      if (sepIdx === -1) break;
-      const headerStr = this._buffer.slice(0, sepIdx).toString('ascii');
-      const lenMatch = headerStr.match(/Content-Length:\s*(\d+)/i);
-      if (!lenMatch) {
-        this._buffer = this._buffer.slice(sepIdx + 4);
-        continue;
-      }
-      const contentLen = parseInt(lenMatch[1], 10);
-      const totalLen = sepIdx + 4 + contentLen;
-      if (this._buffer.length < totalLen) break;
-      const bodyStr = this._buffer.slice(sepIdx + 4, totalLen).toString('utf-8');
-      this._buffer = this._buffer.slice(totalLen);
-      try {
-        messages.push(JSON.parse(bodyStr));
-      } catch (err) {
-        // Ignore malformed frame body without crashing editor bridge
-        continue;
-      }
+    this._buffer = Buffer.concat([this._buffer, Buffer.from(chunk)]);
+    const frames = [];
+    while (this._buffer.length) {
+      const split = this._buffer.indexOf('\r\n\r\n');
+      if ((split < 0 ? this._buffer.length : split) > 8192) throw Error('Oversized header');
+      if (split < 0) break;
+      const header = this._buffer.toString('ascii', 0, split);
+      const sizes = [...header.matchAll(/^Content-Length:[ \t]*(\d+)$/gim)];
+      if (sizes.length !== 1 || Number(sizes[0][1]) > 5 * 1024 * 1024) throw Error('Invalid Content-Length');
+      const end = split + 4 + Number(sizes[0][1]);
+      if (end > this._buffer.length) break;
+      const message = JSON.parse(this._buffer.toString('utf8', split + 4, end));
+      if (!message || typeof message !== 'object' || Array.isArray(message)) throw Error('Invalid JSON-RPC object');
+      frames.push(message);
+      this._buffer = this._buffer.subarray(end);
     }
-    return messages;
+    return frames;
   }
 }
 
 class LspStdioBridgeClient {
   constructor(options = {}) {
-    this._spawn = options.spawn || childProcess.spawn;
-    this._pythonBin = options.pythonBin || (process.platform === 'win32' ? 'python' : 'python3');
-    this._serverScript = options.serverScript || null;
-    this._workspaceRoot = options.workspaceRoot || '.';
-    this._outputChannel = options.outputChannel || null;
-    this._proc = null;
-    this._nextId = 1;
+    this.options = options;
     this._pending = new Map();
     this._inFlightKeys = new Map();
-    this._parser = new LspJsonRpcFrameParser();
+    this._nextId = 1;
+    this.failures = 0;
   }
 
-  _log(message) {
-    if (this._outputChannel && typeof this._outputChannel.appendLine === 'function') {
-      this._outputChannel.appendLine(`[Synapse LSP Bridge] ${message}`);
+  _end(proc) {
+    if (!proc || proc !== this._proc) return;
+    this._proc = null;
+    this.ready = null;
+    for (const settle of this._pending.values()) settle(null);
+    this._inFlightKeys.clear();
+    if (Number.isSafeInteger(proc.pid) && proc.pid > 0) {
+      if (proc.exitCode == null && proc.signalCode == null && !proc.killed) proc.kill();
+    }
+    if (!this.closed) {
+      this.failures++;
+      this.options.outputChannel?.appendLine('QA server unavailable. Using local checks.');
+      this.options.onDisconnect?.();
     }
   }
 
-  ensureStarted(isWorkspaceTrusted) {
-    if (isWorkspaceTrusted === false) {
-      this._log('Untrusted workspace: LSP subprocess launch blocked.');
+  _write(msg) {
+    const proc = this._proc;
+    if (!proc || proc.stdin.destroyed) return false;
+    const frame = encodeLspFrame({jsonrpc: '2.0', ...msg});
+    if (proc.stdin.writableLength + frame.length > 10 * 1024 * 1024) {
+      this._end(proc);
       return false;
     }
-    if (this._proc && !this._proc.killed) {
-      return true;
-    }
-    if (!this._serverScript || !fs.existsSync(this._serverScript)) {
-      return false;
-    }
-    const proc = this._spawn(this._pythonBin, [this._serverScript, '--root', this._workspaceRoot], {
-      stdio: ['pipe', 'pipe', 'pipe']
-    });
-    this._proc = proc;
-    proc.stdout.on('data', (chunk) => {
-      const msgs = this._parser.feed(chunk);
-      for (const msg of msgs) {
-        if (msg && msg.id !== undefined && this._pending.has(msg.id)) {
-          const resolver = this._pending.get(msg.id);
-          this._pending.delete(msg.id);
-          resolver.resolve(msg.result);
-        }
-      }
-    });
-    proc.on('exit', () => {
-      for (const resolver of this._pending.values()) {
-        resolver.resolve(null);
-      }
-      this._pending.clear();
-      this._inFlightKeys.clear();
-      this._proc = null;
-    });
-    this._sendNotification('initialize', { rootUri: pathToFileURL(path.resolve(this._workspaceRoot)).href }, 0);
+    proc.stdin.write(frame);
     return true;
   }
 
-  _sendNotification(method, params, explicitId) {
-    if (!this._proc || !this._proc.stdin || this._proc.killed) return;
-    const msg = explicitId !== undefined
-      ? { jsonrpc: '2.0', id: explicitId, method, params }
-      : { jsonrpc: '2.0', method, params };
-    this._proc.stdin.write(encodeLspFrame(msg));
-  }
-
-  sendRequest(method, params, dedupeKey, isWorkspaceTrusted, timeoutMs = 1500) {
-    if (!this.ensureStarted(isWorkspaceTrusted)) {
-      return Promise.resolve(null);
-    }
-    if (dedupeKey && this._inFlightKeys.has(dedupeKey)) {
-      return this._inFlightKeys.get(dedupeKey);
-    }
-    const reqId = this._nextId++;
-    const promise = new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this._pending.delete(reqId);
-        if (dedupeKey) this._inFlightKeys.delete(dedupeKey);
-        resolve(null);
-      }, timeoutMs);
-      this._pending.set(reqId, {
-        resolve: (value) => {
-          clearTimeout(timer);
-          if (dedupeKey) this._inFlightKeys.delete(dedupeKey);
-          resolve(value);
-        }
-      });
-      this._proc.stdin.write(encodeLspFrame({ jsonrpc: '2.0', id: reqId, method, params }));
+  _request(method, params, timeout) {
+    const id = this._nextId++;
+    return new Promise(resolve => {
+      const finish = value => {
+        clearTimeout(timer);
+        this._pending.delete(id);
+        resolve(value);
+      };
+      const timer = setTimeout(() => finish(null), timeout);
+      this._pending.set(id, finish);
+      if (!this._write({id, method, params})) finish(null);
     });
-    if (dedupeKey) {
-      this._inFlightKeys.set(dedupeKey, promise);
-    }
-    return promise;
   }
 
-  dispose() {
-    if (this._proc && !this._proc.killed) {
-      this._proc.kill();
+  async ensureStarted(trusted) {
+    if (!trusted || this.closed || this.failures >= 2) return false;
+    if (this.ready) return this.ready;
+    const {serverScript, workspaceRoot = '.', spawn = childProcess.spawn,
+      pythonBin = process.platform === 'win32' ? 'python' : 'python3'} = this.options;
+    if (!serverScript || !fs.existsSync(serverScript)) return false;
+    let proc;
+    try {
+      proc = spawn(pythonBin, ['-I', '-B', serverScript, '--root', workspaceRoot],
+        {stdio: ['pipe', 'pipe', 'pipe'], shell: false, windowsHide: true});
+    } catch (error) {
+      this.options.outputChannel?.appendLine('Could not launch QA server: ' + error.code);
+      this.failures++;
+      return false;
     }
-    this._proc = null;
-    this._pending.clear();
-    this._inFlightKeys.clear();
+    this._proc = proc;
+    const parser = new LspJsonRpcFrameParser();
+    for (const stream of [proc, proc.stdin, proc.stdout, proc.stderr]) stream.on('error', () => this._end(proc));
+    proc.once('exit', () => this._end(proc));
+    // Failed spawns have pipes but no PID. Their error arrives on the next tick.
+    if (!proc.pid) {
+      this._end(proc);
+      return false;
+    }
+    proc.stderr.resume();
+    proc.stdout.on('data', chunk => {
+      if (proc !== this._proc) return;
+      try {
+        for (const msg of parser.feed(chunk)) {
+          if (msg.method === 'textDocument/publishDiagnostics') this.options.onDiagnostics?.(msg.params);
+          else this._pending.get(msg.id)?.(msg.error ? null : msg.result);
+        }
+      } catch (error) {
+        this.options.outputChannel?.appendLine('Invalid QA server response: ' + error.name);
+        this._end(proc);
+      }
+    });
+    this.ready = this._request('initialize', {rootUri: pathToFileURL(path.resolve(workspaceRoot)).href,
+      capabilities: {textDocument: {publishDiagnostics: {versionSupport: true}}}}, 5000).then(result => {
+      if (proc !== this._proc || !result?.capabilities?.codeActionProvider || result.capabilities.textDocumentSync !== 1) {
+        this._end(proc);
+        return false;
+      }
+      return this._write({method: 'initialized', params: {}});
+    });
+    return this.ready;
+  }
+
+  async notify(method, params, trusted) {
+    return await this.ensureStarted(trusted) && this._write({method, params});
+  }
+
+  async sendRequest(method, params, key, trusted, timeout = 1500) {
+    if (!await this.ensureStarted(trusted)) return null;
+    if (key && this._inFlightKeys.has(key)) return this._inFlightKeys.get(key);
+    const request = this._request(method, params, timeout);
+    if (key) this._inFlightKeys.set(key, request);
+    try { return await request; }
+    finally { if (this._inFlightKeys.get(key) === request) this._inFlightKeys.delete(key); }
+  }
+
+  async dispose() {
+    const proc = this._proc;
+    if (this.closed || !proc) { this.closed = true; return; }
+    this.closed = true;
+    await this._request('shutdown', null, 400);
+    if (proc !== this._proc) return;
+    this._write({method: 'exit'});
+    proc.stdin.end();
+    await new Promise(resolve => {
+      const timer = setTimeout(() => { this._end(proc); resolve(); }, 400);
+      proc.once('exit', () => { clearTimeout(timer); resolve(); });
+    });
   }
 }
 

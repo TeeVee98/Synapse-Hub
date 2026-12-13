@@ -110,6 +110,21 @@ def is_test_script(file_path: str) -> bool:
     return False
 
 
+def _is_vscode_unit_test(path: str) -> bool:
+    """Recognize the extension's own Node tests, excluding nested projects and browser specs."""
+    if not re.fullmatch(r"editors/vscode/tests/[\w-]+\.test\.js", path):
+        return False
+    if os.path.islink(path) or not os.path.isfile(path):
+        return False
+    try:
+        with open(path, encoding="utf-8") as handle:
+            source = handle.read()
+    except (OSError, UnicodeError):
+        return False
+    node_test = re.search(r"""^\s*const\s+test\s*=\s*require\(\s*['"]node:test['"]\s*\)""", source, re.M)
+    return bool(node_test and "../src/" in source)
+
+
 def find_hub_polluting_files(staged_files: List[str]) -> List[str]:
     """Identify target-project business test files mistakenly staged inside Synapse-Hub."""
     polluting_files: List[str] = []
@@ -141,7 +156,7 @@ def find_hub_polluting_files(staged_files: List[str]) -> List[str]:
             p.lower() != "scripts/" and norm_lower.startswith(p.lower())
             for p in FORBIDDEN_HUB_PREFIXES
         )
-        is_hub_internal_path = norm_lower.startswith(("tests/", "tools/"))
+        is_hub_internal_path = norm_lower.startswith(("tests/", "tools/")) or _is_vscode_unit_test(norm)
         if is_forbidden_prefix or (is_test_script(f) and not is_hub_internal_path):
             polluting_files.append(f)
     return polluting_files
@@ -246,15 +261,38 @@ def check_forbidden_paths(files: Any=None, diff_text: Any=None) -> Any:
 
     return violations
 
-def check_scripts_clean_pom(files: Any) -> Any:
+def _check_pom_lines(f: str, fp: Any, vscode_unit: bool) -> list[tuple[str, int, str]]:
     violations = []
-    is_hub = os.path.exists("skills_manifest.json") and os.path.isdir(".agents")
+    if vscode_unit:
+        from tools.context.polyglot_ast_parser import strip_comments_and_strings
     xpath_pattern = re.compile(
         r'(?<!:)//(?:\*|table|input|button|div|span|form|select|textarea|a(?=[\[/@\s\'"]|$))'
     )
     semantic_locator_pattern = re.compile(
         r'(?:page|frame)\.(?:getByRole|getByLabel|getByPlaceholder|getByText|getByTestId|getByAltText|getByTitle)\s*\('
     )
+    for line_no, line in enumerate(fp, 1):
+        stripped = line.strip()
+        if stripped.startswith("//") or stripped.startswith("#"):
+            continue
+        if "findTestObject" in line:
+            violations.append((f, line_no, "Raw findTestObject is forbidden in test scripts"))
+        if "xpath=" in line:
+            violations.append((f, line_no, "Explicit xpath= locator is forbidden in test scripts"))
+        # Fixtures contain sample Page source. Check executable calls on the same line.
+        code = strip_comments_and_strings(line, "javascript") if vscode_unit else line
+        if semantic_locator_pattern.search(code):
+            violations.append((f, line_no, "Raw Playwright semantic locator is forbidden in test scripts (encapsulate in Page Class)"))
+        # Strip standard HTTP/HTTPS URLs before checking XPath syntax
+        line_no_urls = re.sub(r'https?://[^\s\'"]+', '', line)
+        if "//" in line_no_urls and xpath_pattern.search(line_no_urls):
+            violations.append((f, line_no, "Raw XPath is forbidden in test scripts"))
+    return violations
+
+
+def check_scripts_clean_pom(files: Any) -> Any:
+    violations = []
+    is_hub = os.path.exists("skills_manifest.json") and os.path.isdir(".agents")
     for f in files:
         if not os.path.exists(f):
             continue
@@ -262,25 +300,13 @@ def check_scripts_clean_pom(files: Any) -> Any:
         # In Hub repository, ignore Hub's internal unit tests (tests/) and CLI tools (tools/)
         if is_hub and norm.startswith(("tests/", "tools/")):
             continue
-        if is_test_script(f):
-            try:
-                with open(f, "r", encoding="utf-8", errors="ignore") as fp:
-                    for line_no, line in enumerate(fp, 1):
-                        stripped = line.strip()
-                        if stripped.startswith("//") or stripped.startswith("#"):
-                            continue
-                        if "findTestObject" in line:
-                            violations.append((f, line_no, "Raw findTestObject is forbidden in test scripts"))
-                        if "xpath=" in line:
-                            violations.append((f, line_no, "Explicit xpath= locator is forbidden in test scripts"))
-                        if semantic_locator_pattern.search(line):
-                            violations.append((f, line_no, "Raw Playwright semantic locator is forbidden in test scripts (encapsulate in Page Class)"))
-                        # Strip standard HTTP/HTTPS URLs before checking XPath syntax
-                        line_no_urls = re.sub(r'https?://[^\s\'"]+', '', line)
-                        if "//" in line_no_urls and xpath_pattern.search(line_no_urls):
-                            violations.append((f, line_no, "Raw XPath is forbidden in test scripts"))
-            except OSError as err:
-                sys.stderr.write(f"Notice: Could not parse {f}: {err}\n")
+        if not is_test_script(f):
+            continue
+        try:
+            with open(f, "r", encoding="utf-8", errors="ignore") as fp:
+                violations.extend(_check_pom_lines(f, fp, is_hub and _is_vscode_unit_test(norm)))
+        except OSError as err:
+            sys.stderr.write(f"Notice: Could not parse {f}: {err}\n")
     return violations
 
 

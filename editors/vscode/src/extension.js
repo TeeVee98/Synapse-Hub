@@ -7,20 +7,20 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const vscode = require('vscode');
-const { lintDocumentText } = require('./linter');
+const { LiveDiagnostics,languages } = require('./liveDiagnostics');
+const { Runner,interpreter } = require('./cliRunner');
+const { Dashboard } = require('./dashboard');
+const { handlers } = require('./coreCommands');
 const { SynapseQuickFixProvider } = require('./quickFix');
 const { SynapseTreeDataProvider } = require('./treeView');
-const { registerCommands, runCliSubcommand } = require('./commands');
+const { registerCommands } = require('./commands');
 const {
   SynapseCodeLensProvider,
   SynapseRtmDefinitionProvider,
   LspStdioBridgeClient
 } = require('./codeLens');
 
-let diagnosticCollection = null;
-let lintTimeout = null;
-let releaseTimer = null;
-let lspBridgeClient = null;
+let live, releaseTimer;
 const sessionNotifiedKeys = new Set();
 
 function isOfflineEnv(env = process.env) {
@@ -365,204 +365,81 @@ async function checkReleaseNotification(context, vscodeApi = vscode, outputChann
 }
 
 function updateDiagnostics(document) {
-  if (!diagnosticCollection || !document) return;
-
-  const supportedLanguages = [
-    'javascript',
-    'typescript',
-    'javascriptreact',
-    'typescriptreact',
-    'python',
-    'groovy',
-    'java'
-  ];
-
-  if (!supportedLanguages.includes(document.languageId)) {
-    return;
-  }
-
-  const config = vscode.workspace.getConfiguration('synapse');
-  const enabled = config.get('enableRealtimeLinter', true);
-  if (!enabled) {
-    diagnosticCollection.delete(document.uri);
-    return;
-  }
-
-  const text = document.getText();
-  const diagnostics = lintDocumentText(text, document.languageId, document.fileName, vscode);
-  diagnosticCollection.set(document.uri, diagnostics);
-}
-
-function triggerDebouncedLint(document) {
-  if (lintTimeout) {
-    clearTimeout(lintTimeout);
-  }
-  lintTimeout = setTimeout(() => {
-    updateDiagnostics(document);
-  }, 250);
+  if (document) return live?.sync(document);
 }
 
 function activate(context) {
   const outputChannel = vscode.window.createOutputChannel('Synapse Hub QA');
-  outputChannel.appendLine('[Synapse Hub] Enterprise AI QA Sentinel extension activated.');
-
-  // 1. Diagnostic Collection
-  diagnosticCollection = vscode.languages.createDiagnosticCollection('synapse-hub');
-  context.subscriptions.push(diagnosticCollection);
-
-  // 2. Document Event Listeners
-  if (vscode.window.activeTextEditor) {
-    updateDiagnostics(vscode.window.activeTextEditor.document);
+  const staged = path.join(context.extensionPath,'dist','runtime');
+  const runtime = fs.existsSync(path.join(staged,'runtime.json')) ? staged : path.resolve(__dirname,'../../..');
+  const runner = new Runner(vscode,runtime,outputChannel);
+  const panel = new Dashboard(vscode,runner,context.workspaceState);
+  const collection = vscode.languages.createDiagnosticCollection('synapse-hub');
+  const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right,100);
+  const {workspace,window,languages:providers} = vscode;
+  const selector = languages.map(language=>({language}));
+  function refreshStatus() {
+    const doc=window.activeTextEditor?.document;
+    const item=doc && live?.documents.get(String(doc.uri));
+    const count=doc && collection.get(doc.uri)?.length || 0;
+    const labels={local:'Local checks',lsp:'LSP',checking:'Checking…',oversized:'File over 2 MiB'};
+    status.text='$(shield) Synapse: '+(labels[item?.owner] || 'Ready')+(count?' · '+count:'');
+    status.tooltip='Active file only. Open suite health and Executive ROI.';
+    status.command='synapse-qa-overview.focus';
   }
-
-  context.subscriptions.push(
-    vscode.window.onDidChangeActiveTextEditor(editor => {
-      if (editor) updateDiagnostics(editor.document);
-    }),
-    vscode.workspace.onDidChangeTextDocument(event => {
-      triggerDebouncedLint(event.document);
-    }),
-    vscode.workspace.onDidSaveTextDocument(document => {
-      updateDiagnostics(document);
-    }),
-    vscode.workspace.onDidCloseTextDocument(document => {
-      if (diagnosticCollection) {
-        diagnosticCollection.delete(document.uri);
-      }
-    })
-  );
-
-  // 3. Quick Fix Code Action Provider
-  const supportedSelector = [
-    { language: 'javascript' },
-    { language: 'typescript' },
-    { language: 'python' },
-    { language: 'groovy' },
-    { language: 'java' }
+  function reset() {
+    live?.dispose();
+    collection.clear();
+    live=new LiveDiagnostics(vscode,collection,options=>new LspStdioBridgeClient({
+      ...options,pythonBin:interpreter(vscode),outputChannel,
+      serverScript:path.join(runtime,'tools','mcp','qa_lsp_server.py')
+    }),refreshStatus);
+    for (const doc of workspace.textDocuments || []) live.sync(doc);
+    refreshStatus();
+  }
+  function chooseWorkspace() {
+    const roots=workspace.workspaceFolders?.filter(folder=>folder.uri.scheme==='file') || [];
+    const selected=roots.find(folder=>folder.uri.fsPath===panel.root) || roots[0];
+    panel.select(selected?.uri.fsPath);
+    reset();
+  }
+  const bridge={
+    actions:(doc,range)=>live.actions(doc,range),
+    sendRequest(method,params,key,trusted) {
+      const uri=vscode.Uri.parse(params.textDocument.uri);
+      const folder=workspace.getWorkspaceFolder(uri);
+      if (!trusted || !folder || uri.scheme!=='file') return null;
+      return live.session(folder.uri.fsPath).sendRequest(method,params,key,trusted);
+    }
+  };
+  chooseWorkspace();
+  status.show();
+  context.subscriptions.push(outputChannel,runner,panel,collection,status,
+    {dispose:()=>live?.dispose()},
+    window.registerTreeDataProvider('synapse-qa-commands',new SynapseTreeDataProvider(vscode)),
+    providers.registerCodeActionsProvider(selector,new SynapseQuickFixProvider(vscode,bridge),
+      {providedCodeActionKinds:[vscode.CodeActionKind.QuickFix]}),
+    window.onDidChangeActiveTextEditor(refreshStatus),
+    workspace.onDidChangeTextDocument(e=>{ if(e.contentChanges.length) live.schedule(e.document); }),
+    workspace.onDidSaveTextDocument(doc=>live.sync(doc,true)),
+    workspace.onDidCloseTextDocument(doc=>{live.close(doc);refreshStatus();}));
+  const optional=[
+    window.registerWebviewViewProvider?.('synapse-qa-overview',panel),
+    workspace.onDidOpenTextDocument?.(updateDiagnostics),
+    workspace.onDidChangeWorkspaceFolders?.(chooseWorkspace),
+    workspace.onDidGrantWorkspaceTrust?.(chooseWorkspace),
+    workspace.onDidChangeConfiguration?.(event=>{ if(event.affectsConfiguration('synapse')) reset(); }),
+    providers.registerCodeLensProvider?.(selector,new SynapseCodeLensProvider(vscode,bridge)),
+    providers.registerDefinitionProvider?.([...selector,{language:'markdown'},{language:'feature'}],
+      new SynapseRtmDefinitionProvider(vscode,bridge))
   ];
-
-  context.subscriptions.push(
-    vscode.languages.registerCodeActionsProvider(
-      supportedSelector,
-      new SynapseQuickFixProvider(vscode),
-      {
-        providedCodeActionKinds: [vscode.CodeActionKind.QuickFix]
-      }
-    )
-  );
-
-  // 4. Sidebar Activity Bar TreeView
-  const treeDataProvider = new SynapseTreeDataProvider(vscode);
-  context.subscriptions.push(
-    vscode.window.registerTreeDataProvider('synapse-qa-commands', treeDataProvider)
-  );
-
-  // 5. Dynamic Status Bar Item
-  const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-
-  function updateStatusBar(editor) {
-    if (!editor || !diagnosticCollection) {
-      statusBarItem.text = '$(shield) Synapse: Ready';
-      statusBarItem.tooltip = 'Synapse Hub: Click to Run 11 Quality Gates DoD';
-      statusBarItem.command = 'synapse.runVerify';
-      return;
-    }
-    const diags = diagnosticCollection.get(editor.document.uri) || [];
-    const errors = diags.filter(d => d.severity === vscode.DiagnosticSeverity.Error).length;
-    const warnings = diags.filter(d => d.severity === vscode.DiagnosticSeverity.Warning).length;
-
-    if (errors > 0) {
-      statusBarItem.text = `$(error) Synapse: ${errors} error${errors > 1 ? 's' : ''}`;
-      statusBarItem.tooltip = `Synapse Hub: ${errors} error(s), ${warnings} warning(s) in active file. Click to Auto-Fix.`;
-      statusBarItem.command = 'synapse.fixCurrentFile';
-    } else if (warnings > 0) {
-      statusBarItem.text = `$(warning) Synapse: ${warnings} warning${warnings > 1 ? 's' : ''}`;
-      statusBarItem.tooltip = `Synapse Hub: ${warnings} warning(s) in active file. Click to Auto-Fix.`;
-      statusBarItem.command = 'synapse.fixCurrentFile';
-    } else {
-      statusBarItem.text = '$(shield-check) Synapse: 100% Clean';
-      statusBarItem.tooltip = 'Synapse Hub: Active file conforms to 11/11 DoD. Click to Run 11 Quality Gates.';
-      statusBarItem.command = 'synapse.runVerify';
-    }
+  context.subscriptions.push(...optional.filter(Boolean));
+  const watcher=workspace.createFileSystemWatcher?.('**/{pages/**,*Page}.{ts,js,tsx,jsx,py,java,groovy}');
+  if (watcher) {
+    const invalidate=()=>live.invalidate();
+    context.subscriptions.push(watcher,watcher.onDidCreate(invalidate),watcher.onDidChange(invalidate),watcher.onDidDelete(invalidate));
   }
-
-  statusBarItem.text = '$(shield) Synapse: Ready';
-  statusBarItem.tooltip = 'Synapse Hub: Click to Run 11 Quality Gates DoD';
-  statusBarItem.command = 'synapse.runVerify';
-  statusBarItem.show();
-  context.subscriptions.push(statusBarItem);
-
-  context.subscriptions.push(
-    vscode.languages.onDidChangeDiagnostics(() => {
-      updateStatusBar(vscode.window.activeTextEditor);
-    })
-  );
-
-  // 6. Register Commands & CodeLens / RTM Providers
-  registerCommands(context, vscode);
-
-  const hubRoot = resolveHubInstallRoot(vscode);
-  const wsFolders = vscode.workspace && Array.isArray(vscode.workspace.workspaceFolders)
-    ? vscode.workspace.workspaceFolders
-    : [];
-  const primaryWsRoot = wsFolders[0] && wsFolders[0].uri && wsFolders[0].uri.fsPath ? wsFolders[0].uri.fsPath : '.';
-  const lspServerScript = hubRoot ? path.join(hubRoot, 'tools', 'mcp', 'qa_lsp_server.py') : null;
-  lspBridgeClient = new LspStdioBridgeClient({
-    serverScript: lspServerScript,
-    workspaceRoot: primaryWsRoot,
-    outputChannel
-  });
-  context.subscriptions.push({
-    dispose: () => {
-      if (lspBridgeClient) {
-        lspBridgeClient.dispose();
-        lspBridgeClient = null;
-      }
-    }
-  });
-
-  const rtmSelector = [
-    ...supportedSelector,
-    { language: 'markdown' },
-    { language: 'feature' }
-  ];
-  if (typeof vscode.languages.registerCodeLensProvider === 'function') {
-    context.subscriptions.push(
-      vscode.languages.registerCodeLensProvider(
-        supportedSelector,
-        new SynapseCodeLensProvider(vscode, lspBridgeClient)
-      )
-    );
-  }
-  if (typeof vscode.languages.registerDefinitionProvider === 'function') {
-    context.subscriptions.push(
-      vscode.languages.registerDefinitionProvider(
-        rtmSelector,
-        new SynapseRtmDefinitionProvider(vscode, lspBridgeClient)
-      )
-    );
-  }
-
-  function runTrustedSymbolAction(subcommandPrefix, targetUri, symbolName) {
-    if (vscode.workspace && vscode.workspace.isTrusted === false) {
-      vscode.window.showWarningMessage('[Synapse Hub] Untrusted workspace: CLI execution is disabled.');
-      return;
-    }
-    const safeTarget = String(targetUri || '').replace(/["`$&;|]/g, '');
-    const safeSymbol = String(symbolName || '').replace(/["`$&;|]/g, '');
-    const suffix = safeTarget ? ` "${safeTarget}"` : '';
-    const extra = safeSymbol ? ` --symbol "${safeSymbol}"` : '';
-    runCliSubcommand(vscode, `${subcommandPrefix}${suffix}${extra}`);
-  }
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('synapse.runFileImpact', (targetUri, symbolName) => {
-      runTrustedSymbolAction('impact --target', targetUri, symbolName);
-    }),
-    vscode.commands.registerCommand('synapse.mutateSymbol', (targetUri, symbolName) => {
-      runTrustedSymbolAction('mutate --min-score 80 --target', targetUri, symbolName);
-    })
-  );
+  registerCommands(context,vscode,handlers(vscode,runner,panel,reset));
 
   // 7. Non-blocking Release Notification Check
   if (releaseTimer) {
@@ -587,22 +464,9 @@ function activate(context) {
 }
 
 function deactivate() {
-  if (diagnosticCollection) {
-    diagnosticCollection.clear();
-    diagnosticCollection.dispose();
-  }
-  if (lintTimeout) {
-    clearTimeout(lintTimeout);
-  }
-  if (releaseTimer) {
-    clearTimeout(releaseTimer);
-    releaseTimer = null;
-  }
-  if (lspBridgeClient) {
-    lspBridgeClient.dispose();
-    lspBridgeClient = null;
-  }
+  clearTimeout(releaseTimer);
   sessionNotifiedKeys.clear();
+  return live?.dispose();
 }
 
 module.exports = {

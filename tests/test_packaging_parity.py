@@ -78,10 +78,7 @@ def test_wheel_smoke_in_isolated_environment():
             shutil.rmtree(build_dir, ignore_errors=True)
         # Clean ephemeral lock files that could conflict with wheel build on Windows
         for lock_file in glob.glob(os.path.join(REPO_ROOT, "tools", "*.lock")):
-            try:
-                os.remove(lock_file)
-            except OSError:
-                pass
+            Path(lock_file).unlink(missing_ok=True)
         with tempfile.TemporaryDirectory() as wheel_dir, tempfile.TemporaryDirectory() as isolated_env:
             # 1. Build the wheel
             cmd = [sys.executable, "-m", "pip", "wheel", "--no-deps", "-w", wheel_dir, REPO_ROOT]
@@ -351,6 +348,24 @@ def _install_npm_tarball_locked(tarball: str, client_dir: str) -> None:
     assert inst.returncode == 0, f"npm install tarball failed:\n{inst.stderr}\n{inst.stdout}"
 
 
+def test_npm_tarball_installs_catalog_default_empty_client():
+    """The CLI's own dependencies must not select a framework for the client."""
+    with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
+        _install_npm_tarball_locked(_pack_npm_tarball(pack_dir), client_dir)
+        cli_bin = _resolve_local_cli_bin(client_dir)
+        result = subprocess.run(
+            [cli_bin, "setup", client_dir, "--ide", "codex", "--no-git-hook"],
+            cwd=client_dir, capture_output=True, text=True, timeout=60,
+        )
+        assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+        manifest = json.loads((Path(REPO_ROOT) / "skills_manifest.json").read_text(encoding="utf-8"))
+        core = set(manifest["profiles"]["core"]["skills"])
+        assert len(core) == 12
+        workflows = {"solo", "review", "super-plan", "debug", "manual", "ship", "teamwork"}
+        installed = Path(client_dir) / ".agents" / "skills"
+        assert {f.parent.name for f in installed.glob("*/SKILL.md")} == core | workflows
+
+
 def test_npm_tarball_installs_catalog_and_workflow_skills_clean_client():
     """Positive: Packed npm .tgz ships .agent/skills & .claude/commands and installs all domain and workflow skills."""
     with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
@@ -366,7 +381,7 @@ def test_npm_tarball_installs_catalog_and_workflow_skills_clean_client():
 
         cli_bin = _resolve_local_cli_bin(client_dir)
         setup_res = subprocess.run(
-            [cli_bin, "setup", client_dir, "--ide", "codex", "--no-git-hook"],
+            [cli_bin, "setup", client_dir, "--profile", "full", "--ide", "codex", "--no-git-hook"],
             cwd=client_dir,
             capture_output=True,
             text=True,

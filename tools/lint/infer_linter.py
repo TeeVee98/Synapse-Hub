@@ -42,7 +42,7 @@ from collections import Counter
 from difflib import SequenceMatcher
 import logging
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict, List, TypedDict
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -1088,6 +1088,129 @@ def analyze_script(
         "cross_file_assertions_resolved": cross_file_resolved,
     }
 
+
+
+_EDITOR_DELAY_START = re.compile(r"\b\w+\s*\??\.\s*waitForTimeout\s*(?:\?\.\s*)?\(")
+
+
+def _editor_delimiters(code: str) -> dict[int, int]:
+    """Pair delimiters once on masked text. Unfinished expressions have no closing offset."""
+    pairs: dict[int, int] = {}
+    stack: list[int] = []
+    closing = {")": "(", "}": "{", "]": "["}
+    for pos, token in enumerate(code):
+        if token in "({[":
+            stack.append(pos)
+        elif token in closing and stack:
+            start = stack.pop()
+            if code[start] == closing[token]:
+                pairs[start] = pos
+            else:
+                stack.clear()
+    return pairs
+
+
+def _editor_blocks(code: str, pairs: dict[int, int]) -> list[tuple[int, int, int]]:
+    """Return complete test callbacks only. A sibling assertion cannot cover another test."""
+    blocks = []
+    for match in re.finditer(r"(?<![\w.])(?:test|it)(?:\.(?:only|skip|fixme))?\s*\(", code):
+        end = pairs.get(match.end() - 1)
+        if end is None:
+            continue
+        callback = re.search(r"(?:=>|function\s*\([^)]*\))\s*\{", code[match.end():end])
+        if callback:
+            brace = match.end() + callback.end() - 1
+            if brace in pairs:
+                blocks.append((match.start(), brace + 1, pairs[brace]))
+    return blocks
+
+
+class EditorFinding(TypedDict):
+    line: int
+    start_utf16: int
+    end_utf16: int
+    code: str
+    severity: int
+    message: str
+
+
+def analyze_editor_document(
+    path: str, text: str, assertions: "CrossFileAssertionMapDTO | None", *,
+    policy: FilePolicy = FilePolicy(), repo_root: str | None = None,
+) -> list[EditorFinding]:
+    """Map user-visible defects to zero-based UTF-16 offsets without changing CLI scoring."""
+    from bisect import bisect_right
+
+    ext = Path(path).suffix.lower()
+    report = analyze_script(path, assertion_map=assertions, source_content=text, policy=policy, repo_root=repo_root)
+    if not text.strip() or report["role"] == "CONFIG":
+        return []
+    code = strip_comments_and_strings(text, file_ext=ext)
+    offsets = [0] + [m.end() for m in re.finditer("\n", text)]
+    lines = text.split("\n")
+    results: list[EditorFinding] = []
+    js = ext in _JS_TS_EXTS
+    pairs = _editor_delimiters(code) if js else {}
+    spec = report["role"] == "TEST_SCRIPT" and re.search(
+        r"(?:^|[/\\])(?:tests?|specs|e2e|__tests__|Scripts|cypress)[/\\]|\.(?:spec|test|cy)\.[jt]sx?$",
+        path, re.I)
+
+    def emit(start: int, end: int, rule: str, message: str, severity: int = 2) -> None:
+        line = bisect_right(offsets, start) - 1
+        if rule in policy.ignored or any(_is_suppressed(s, rule) for s in lines[max(0, line - 1):line + 1]):
+            return
+        base = offsets[line]
+        stop = min(end, base + len(lines[line].rstrip("\r")))
+        if stop <= start:
+            return
+        results.append(dict(line=line, start_utf16=len(text[base:start].encode("utf-16-le")) // 2,
+                            end_utf16=len(text[base:stop].encode("utf-16-le")) // 2,
+                            code=rule, severity=severity, message=message))
+
+    if js and spec:
+        for declaration, start, end in _editor_blocks(code, pairs):
+            body = code[start:end]
+            checked = re.search(r"\bexpect(?:\.soft|\.poll)?\s*\([^;]*?\)\s*\.(?:not\.)?to\w+\s*\(|"
+                                r"\bassert(?:\.\w+)?\s*\(|\.should\s*\(", TAUTOLOGY_PATTERN.sub(" ", body), re.S)
+            if checked or (policy.patterns and managed_tests.custom_call(body, policy.patterns)):
+                continue
+            if _match_cross_file_assertions(body, assertions, file_clean_code=code):
+                continue
+            rule = "EMPTY_TEST_SCRIPT" if not body.strip() else "NO_ASSERTION_IN_TEST"
+            if re.search(r"\.(?:click|fill|goto|select|post|get|save|open)\s*\(", body):
+                rule = "FAKE_PASS_NO_ASSERTION"
+            emit(declaration, code.index("(", declaration), rule,
+                 "This test never verifies the result. Choose a Page check or assert the expected outcome.")
+        for match in re.finditer(r"\bpage\.(?:locator|click|fill|check|selectOption)\s*\(", code):
+            literal = re.match(r"""\s*(['"\x60])([^\r\n]+?)\1\s*[,)]""", text[match.end():])
+            if literal and "\x24{" not in literal[2]:
+                emit(match.start(), match.end() + literal.end(), "CLEAN_POM_VIOLATION",
+                     "Move this selector into a named Page action so other tests can reuse it.")
+    if js:
+        for match in _EDITOR_DELAY_START.finditer(code):
+            close = pairs.get(match.end() - 1)
+            if close is None:
+                continue
+            argument = code[match.end():close].strip()
+            if not argument:
+                continue
+            digits = argument.lstrip("0")
+            high = digits.isascii() and digits.isdecimal() and (len(digits) > 4 or int(digits) >= 3000)
+            emit(match.start(), close + 1, "EXCESSIVE_HARD_DELAY" if high else "HARD_DELAY_ANTI_PATTERN",
+                 "A fixed delay can expire too early. Wait for the expected result.", 1 if high else 2)
+    for defect in report["defects"]:
+        rule = defect["type"]
+        line = int(defect["line"]) - 1
+        if not 0 <= line < len(lines):
+            continue
+        if js and rule in {"FAKE_PASS_NO_ASSERTION", "NO_ASSERTION_IN_TEST", "EMPTY_TEST_SCRIPT"}:
+            continue
+        if js and "HARD_DELAY" in rule and re.search(r"\.\s*waitForTimeout\b", lines[line]):
+            continue
+        start = offsets[line] + len(lines[line]) - len(lines[line].lstrip())
+        emit(start, offsets[line] + len(lines[line]), rule, defect["message"].split(" ('")[0],
+             1 if defect["severity"] in {"CRITICAL", "ERROR"} else 2)
+    return sorted(results, key=lambda item: (item["line"], item["start_utf16"]))
 
 def _filter_script_paths(raw_files: Any, scan_dir: Any, extra_ignored: Any) -> Any:
     """Filters out tool/build/artifact directories and non-test setup files."""

@@ -38,7 +38,8 @@
   "main": "./src/extension.js",
   "scripts": {
     "package": "mkdir -p dist && npx @vscode/vsce package -o dist/ --allow-missing-repository --no-dependencies",
-    "test": "node tests/linter.test.js"
+    "test": "node -e \"const fs=require('node:fs'),cp=require('node:child_process'); const files=fs.readdirSync('tests').filter(f=>f.endsWith('.test.js')).map(f=>'tests/'+f); if(!files.length)throw Error('No tests'); cp.execFileSync(process.execPath,['--test',...files],{stdio:'inherit'})\"",
+    "vscode:prepublish": "node scripts/stageRuntime.js"
   },
   "activationEvents": [
     "onStartupFinished"
@@ -55,6 +56,11 @@
     },
     "views": {
       "synapse-qa": [
+        {
+          "id": "synapse-qa-overview",
+          "name": "Suite health & ROI",
+          "type": "webview"
+        },
         {
           "id": "synapse-qa-commands",
           "name": "QA Sentinel Toolkit",
@@ -77,7 +83,7 @@
       },
       {
         "command": "synapse.runFix",
-        "title": "Synapse Hub: Run Autonomous Auto-Fix across Test Suites",
+        "title": "Preview CLI Fixes",
         "category": "Synapse Hub",
         "icon": "$(wand)"
       },
@@ -119,19 +125,19 @@
       },
       {
         "command": "synapse.initConfig",
-        "title": "Synapse Hub: Initialize .synapse.json Configuration",
+        "title": "Set Up Project and CI",
         "category": "Synapse Hub",
         "icon": "$(gear)"
       },
       {
         "command": "synapse.exportExcel",
-        "title": "Synapse Hub: Export Excel Test Cases Template",
+        "title": "Export Test Cases to Excel",
         "category": "Synapse Hub",
         "icon": "$(file-spreadsheet)"
       },
       {
         "command": "synapse.fixCurrentFile",
-        "title": "Synapse Hub: Fix All Static Sleeps & Smells in Current File",
+        "title": "Apply Safe Edits in Current File",
         "category": "Synapse Hub",
         "icon": "$(wand)"
       },
@@ -170,6 +176,66 @@
         "title": "Synapse Hub: Run Live Mutation Sentinel for Symbol / File",
         "category": "Synapse Hub",
         "icon": "$(flame)"
+      },
+      {
+        "command": "synapse.roi",
+        "title": "Show Executive ROI",
+        "category": "Synapse Hub",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "synapse.refreshOverview",
+        "title": "Refresh Suite Health and ROI",
+        "category": "Synapse Hub",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "synapse.chooseFolder",
+        "title": "Choose Project Folder",
+        "category": "Synapse Hub",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "synapse.lspHealth",
+        "title": "Check Language Server",
+        "category": "Synapse Hub",
+        "icon": "$(pulse)"
+      },
+      {
+        "command": "synapse.retryLsp",
+        "title": "Restart Language Server",
+        "category": "Synapse Hub",
+        "icon": "$(debug-restart)"
+      },
+      {
+        "command": "synapse.mcpSetup",
+        "title": "Configure MCP Server",
+        "category": "Synapse Hub",
+        "icon": "$(plug)"
+      },
+      {
+        "command": "synapse.scaffoldCases",
+        "title": "Generate Tests from Markdown",
+        "category": "Synapse Hub",
+        "icon": "$(file-code)"
+      },
+      {
+        "command": "synapse.newProject",
+        "title": "New QA Project",
+        "category": "Synapse Hub",
+        "icon": "$(new-folder)"
+      },
+      {
+        "command": "synapse.distill",
+        "title": "Summarize a Log",
+        "category": "Synapse Hub",
+        "icon": "$(output)"
+      },
+      {
+        "command": "synapse.explainFinding",
+        "title": "Explain Finding",
+        "category": "Synapse Hub",
+        "icon": "$(lightbulb)"
       }
     ],
     "keybindings": [
@@ -197,6 +263,29 @@
           "when": "editorTextFocus && resourceLangId =~ /javascript|typescript|python|groovy|java/",
           "group": "synapse@1"
         }
+      ],
+      "view/title": [
+        {
+          "command": "synapse.chooseFolder",
+          "when": "view == synapse-qa-overview",
+          "group": "navigation@0"
+        },
+        {
+          "command": "synapse.refreshOverview",
+          "when": "view == synapse-qa-overview",
+          "group": "navigation@1"
+        },
+        {
+          "command": "synapse.openDashboard",
+          "when": "view == synapse-qa-overview",
+          "group": "navigation@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "synapse.explainFinding",
+          "when": "false"
+        }
       ]
     },
     "configuration": {
@@ -209,8 +298,8 @@
         },
         "synapse.enableLspMode": {
           "type": "boolean",
-          "default": false,
-          "description": "Use the Universal QA Language Server (synapse lsp, LSP 3.17 stdio) for cross-file POM diagnostics and Quick-Fix WorkspaceEdits."
+          "default": true,
+          "description": "Use the bundled Python QA server in trusted folders. Fall back to local checks when unavailable."
         },
         "synapse.enableCodeLens": {
           "type": "boolean",
@@ -229,10 +318,30 @@
         },
         "synapse.cliCommand": {
           "type": "string",
-          "default": "npx @teevee98/synapse-hub",
-          "description": "Command or path to execute Synapse Hub CLI (e.g. 'npx @teevee98/synapse-hub', 'python tools/cli.py', or 'synapse-hub')."
+          "default": "agent-qa",
+          "description": "Installed Hub executable or absolute path. The extension never downloads tools automatically.",
+          "scope": "machine"
+        },
+        "synapse.pythonPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Python 3.10+ executable. Leave blank to use python3 (python on Windows)."
         }
       }
+    }
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Only in-memory checks are available. Trust is required for CLI, LSP and project reports.",
+      "restrictedConfigurations": [
+        "synapse.cliCommand",
+        "synapse.pythonPath"
+      ]
+    },
+    "virtualWorkspaces": {
+      "supported": false
     }
   }
 }

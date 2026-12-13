@@ -77,8 +77,9 @@ agent-qa tmmi --gate-level 3
 # Hub-Internal Mode (Synapse-Hub source repo only):
 python3 tools/api/spec_reconciler.py path/to/story.md path/to/swagger.json -o test_cases.md
 python3 tools/lint/manual_tc_linter.py path/to/test_cases.md
-python3 tools/design/auto_sanity_engine.py path/to/test_cases.md --html app.html --export-spec sanity.spec.ts
 ```
+
+To generate a Playwright sanity spec from local HTML, use the Auto-Sanity engine in a full Synapse Hub source checkout. The npm distribution excludes this optional generator, even when all skills are installed.
 
 - **Triple-Filter Linter Gate:** Completeness Guard (no speculative oracles), Semantic Deduplication (> 85% similarity), and Golden Ratio (40% Happy / 40% Negative / 20% Security & Resilience).
 - **Styled Excel Output:** Navy Blue header (`#1F4E78`), frozen header pane (`A2`), enabled `AutoFilter`, color-coded Risk/Priority badges, and wrapped columns.
