@@ -41,7 +41,7 @@ jobs:
       - name: Set up Node.js for GitHub Packages
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22.x'
+          node-version: '24.24.0'
           registry-url: 'https://npm.pkg.github.com'
           scope: '@${{ github.repository_owner }}'
 
@@ -81,10 +81,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Node.js 24 for NPM Registry
+      - name: Set up Node.js for NPM Registry
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24'
+          node-version: '24.24.0'
           registry-url: 'https://registry.npmjs.org'
 
       - name: Pack, Smoke-Test, and Record Tested Tarball Digest
@@ -116,14 +116,14 @@ jobs:
           fi
 
           rm -f ~/.npmrc
-          if npx --yes npm@latest publish "$TARBALL_PATH" --provenance --access public $OTP_ARG; then
+          if npm publish "$TARBALL_PATH" --provenance --access public $OTP_ARG; then
             echo "Published to NPM via OIDC Trusted Publishing."
             exit 0
           fi
 
           if [ -n "$NODE_AUTH_TOKEN" ]; then
             echo "//registry.npmjs.org/:_authToken=$NODE_AUTH_TOKEN" > ~/.npmrc
-            OUTPUT=$(npx --yes npm@latest publish "$TARBALL_PATH" --access public $OTP_ARG 2>&1) || {
+            OUTPUT=$(npm publish "$TARBALL_PATH" --access public $OTP_ARG 2>&1) || {
               EXIT_CODE=$?
               if echo "$OUTPUT" | grep -qiE "EPUBLISHCONFLICT|previously published|already exists|409 Conflict"; then
                 echo "::notice::Version already published on NPM Registry, skipping duplicate release."
@@ -168,12 +168,11 @@ jobs:
 
       - name: Install Build Dependencies (Hermetic Lockfile)
         run: |
-          python -m pip install --upgrade pip
           pip install --require-hashes -r requirements.lock
 
       - name: Build & Validate PEP 621 sdist and wheel
         run: |
-          python -m build --sdist --wheel --outdir dist/
+          python -m build --no-isolation --sdist --wheel --outdir dist/
           python -m twine check --strict dist/*
 
       - name: Publish distribution to PyPI via Trusted Publisher
@@ -199,12 +198,12 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
+          node-version: '24.24.0'
 
       - name: Publish to Visual Studio Marketplace (OIDC)
         working-directory: editors/vscode
         run: |
-          npx --yes @vscode/vsce@latest publish --oidc --allow-missing-repository --no-dependencies
+          npx --yes @vscode/vsce@4.1.1 publish --oidc --allow-missing-repository --no-dependencies
 
   publish-docker:
     name: Build & Push Docker Image (GHCR)

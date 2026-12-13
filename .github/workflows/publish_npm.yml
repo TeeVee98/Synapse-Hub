@@ -42,7 +42,6 @@ jobs:
 
       - name: Install dependencies (Hermetic Lockfile with SHA-256 Verification)
         run: |
-          python -m pip install --upgrade pip
           pip install --require-hashes -r requirements.lock
 
       - name: Verify Root NPM Zero-Dependency Policy & Native Node Unit Tests
@@ -85,7 +84,7 @@ jobs:
       - name: Set up Node.js for GitHub Packages
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22.x'
+          node-version: '24.24.0'
           registry-url: 'https://npm.pkg.github.com'
           scope: '@${{ github.repository_owner }}'
 
@@ -125,10 +124,10 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Node.js 24 for NPM Registry
+      - name: Set up Node.js for NPM Registry
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24'
+          node-version: '24.24.0'
           registry-url: 'https://registry.npmjs.org'
 
       - name: Pack, Smoke-Test, and Record Tested Tarball Digest
@@ -169,13 +168,13 @@ jobs:
 
           echo "🚀 Initializing NPM Publish environment..."
           echo "  Node version   : $(node -v)"
-          echo "  NPM version    : $(npx --yes npm@latest -v)"
+          echo "  NPM version    : $(npm -v)"
           echo "  Tarball path   : $TARBALL_PATH"
           echo "  Tarball SHA256 : ${{ steps.pack-tarball.outputs.tarball_sha256 }}"
 
           echo "🚀 Attempting publish via npm Trusted Publishing (OIDC / Provenance)..."
           rm -f ~/.npmrc
-          if npx --yes npm@latest publish "$TARBALL_PATH" --provenance --access public $OTP_ARG; then
+          if npm publish "$TARBALL_PATH" --provenance --access public $OTP_ARG; then
             echo "✅ Successfully published to NPM via OIDC Trusted Publishing!"
             exit 0
           fi
@@ -183,7 +182,7 @@ jobs:
           if [ -n "$NODE_AUTH_TOKEN" ]; then
             echo "⚠️ OIDC Trusted Publishing unconfigured or rejected. Falling back to NPM_TOKEN authentication..."
             echo "//registry.npmjs.org/:_authToken=$NODE_AUTH_TOKEN" > ~/.npmrc
-            OUTPUT=$(npx --yes npm@latest publish "$TARBALL_PATH" --access public $OTP_ARG 2>&1) || {
+            OUTPUT=$(npm publish "$TARBALL_PATH" --access public $OTP_ARG 2>&1) || {
               EXIT_CODE=$?
               if echo "$OUTPUT" | grep -qiE "EPUBLISHCONFLICT|previously published|already exists|409 Conflict"; then
                 echo "::notice::Version already published on NPM Registry, skipping duplicate release."
