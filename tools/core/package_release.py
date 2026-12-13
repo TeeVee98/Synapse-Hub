@@ -90,6 +90,10 @@ EXCLUDE_DIRS = {
     ".mypy_cache",
     ".ruff_cache",
     "node_modules",
+    "playwright-report",
+    "test-results",
+    "allure-results",
+    "allure-report",
     "agent_qa.egg-info",
     "synapse_hub.egg-info",
     "dist",
@@ -115,6 +119,14 @@ EXCLUDE_EXTENSIONS = {
     ".db",
     ".sqlite",
     ".sqlite3",
+}
+
+FORBIDDEN_ARCHIVE_DIR_SEGMENTS = {
+    "node_modules",
+    "playwright-report",
+    "test-results",
+    "allure-results",
+    "allure-report",
 }
 
 # Critical files that MUST exist inside the created archive for integrity validation
@@ -256,16 +268,18 @@ def verify_archive_integrity(archive_path: str) -> Tuple[bool, List[str]]:
     # Normalize archive paths safely
     normalized_names = {normalize_arcname(n) for n in namelist}
 
-    # Leak detection: verify forbidden secret/database/runtime files are NOT present
+    # Leak detection: verify forbidden secret/database/runtime/vendored files are NOT present
     leak_violations: List[str] = []
     for n in normalized_names:
         base = os.path.basename(n).lower()
         ext = os.path.splitext(n)[1].lower()
+        segments = {seg.lower() for seg in n.split("/") if seg}
         if (
             base in EXCLUDE_EXACT_FILES
             or base.startswith(".env")
             or base.startswith(".coverage")
             or ext in EXCLUDE_EXTENSIONS
+            or bool(segments & FORBIDDEN_ARCHIVE_DIR_SEGMENTS)
         ):
             leak_violations.append(n)
 

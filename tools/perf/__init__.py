@@ -3,10 +3,17 @@
 
 """
 Synapse Hub — PERF Package (tools.perf)
+
+Uses PEP 562 lazy submodule loading (__getattr__) so lean npm core installs
+and fast CLI cold-starts never eagerly import optional or unused modules.
 """
 
+from __future__ import annotations
+
+import importlib
 import os
 import sys
+from typing import Any, List
 
 _DOMAIN_DIR = os.path.dirname(os.path.abspath(__file__))
 _TOOLS_DIR = os.path.dirname(_DOMAIN_DIR)
@@ -15,25 +22,27 @@ for _p in (_REPO_ROOT, _TOOLS_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from tools.perf import chaos_resilience_probe
-from tools.perf import heap_leak_analyzer
-from tools.perf import jtl_analyzer
-from tools.perf import k6_analyzer
-from tools.perf import mobile_resilience_sentinel
-from tools.perf import newman_analyzer
-from tools.perf import observability_tester
-from tools.perf import slow_test_profiler
-from tools.contrib import generate_jmx_plan  # noqa: F401
-from tools.lint import flaky_detector  # noqa: F401
-from tools.orchestration import matrix_sharder  # noqa: F401
-
 __all__ = [
-    "chaos_resilience_probe",
-    "heap_leak_analyzer",
-    "jtl_analyzer",
-    "k6_analyzer",
-    "mobile_resilience_sentinel",
-    "newman_analyzer",
-    "observability_tester",
-    "slow_test_profiler"
+    'chaos_resilience_probe',
+    'heap_leak_analyzer',
+    'jtl_analyzer',
+    'k6_analyzer',
+    'mobile_resilience_sentinel',
+    'newman_analyzer',
+    'observability_tester',
+    'slow_test_profiler',
 ]
+
+_LAZY_SUBMODULES = frozenset(__all__)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_SUBMODULES:
+        module = importlib.import_module(f"tools.perf.{name}")
+        globals()[name] = module
+        return module
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> List[str]:
+    return sorted(set(globals().keys()) | set(__all__))

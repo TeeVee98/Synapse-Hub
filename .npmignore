@@ -12,16 +12,31 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# Generated maps
+# Generated maps & non-runtime docs/scripts
 tools/repo_map.txt
 tools/repo_map.json
+tools/core/repo_map.txt
+tools/core/repo_map.json
+tools/TOOLS_RUNBOOK.md
+tools/.synapse/
 repo_map.txt
 repo_map.json
 
-# Test artifacts and benchmarks
+# Test artifacts, vendored deps, docs, and benchmarks
+node_modules/
+**/node_modules/
+playwright-report/
+**/playwright-report/
+test-results/
+**/test-results/
 tests/
 benchmarks/
-examples/
+docs/
+scripts/
+examples/practices/
+examples/perf-backend-suite/
+examples/playwright-python-suite/
+examples/plugins/
 reports/
 Reports/
 allure-results/
@@ -38,6 +53,7 @@ Thumbs.db
 .agents/teamwork/
 .agents/teamwork/**
 .agent_memory/
+.synapse/
 *.zip
 *.tgz
 *.log

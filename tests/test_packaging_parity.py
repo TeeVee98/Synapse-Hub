@@ -1195,3 +1195,60 @@ def test_consumer_hook_manifest_uses_installed_cli():
     assert "pass_filenames: false" in verify and "pass_filenames: false" in lint
     types = re.search(r"types_or: \[([^\]]+)\]", lint)
     assert types and {"python", "javascript", "ts", "groovy", "java"} <= set(types[1].split(", "))
+
+
+def test_npm_tarball_footprint_budget_zero_vendored_leaks_and_clean_scaffold():
+    """Positive & Resilience: Packed npm tarball enforces P2 10/10 size/hygiene budget, clean `new`, and graceful extras fallback."""
+    with open(os.path.join(WORKFLOW_DIR, "publish_npm.yml"), "r", encoding="utf-8") as wf_fp:
+        wf_text = wf_fp.read()
+    assert "npm_package_budget_sentinel.py --check --profile p2" in wf_text
+    assert "agent-qa new SmokeApp --template playwright" in wf_text
+
+    bench_wf = os.path.join(WORKFLOW_DIR, "npm_footprint_benchmark.yml")
+    assert os.path.isfile(bench_wf), "Missing CI latency benchmark workflow npm_footprint_benchmark.yml"
+    bench_text = Path(bench_wf).read_text(encoding="utf-8")
+    assert "npm_package_budget_sentinel.py --check --profile p2" in bench_text
+    assert "scripts/benchmark_npx_latency.py" in bench_text
+
+    with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir, tempfile.TemporaryDirectory() as scaffold_dir:
+        tarball = _pack_npm_tarball(pack_dir)
+        tarball_size = os.path.getsize(tarball)
+        assert tarball_size <= 2_000_000, f"Packed npm tarball exceeded 2.0 MB P2 ceiling: {tarball_size}"
+
+        with tarfile.open(tarball, "r:gz") as tf:
+            members = [m for m in tf.getmembers() if m.isfile()]
+            names = [m.name for m in members]
+            unpacked_size = sum(m.size for m in members)
+        assert unpacked_size <= 8_000_000, f"Unpacked npm tarball exceeded 8.0 MB P2 ceiling: {unpacked_size}"
+        assert len(names) <= 500, f"Packed npm tarball exceeded 500-file P2 ceiling: {len(names)}"
+        for forbidden in ("node_modules/", "playwright-report/", "test-results/", "/docs/", "/examples/practices/", "TOOLS_RUNBOOK.md", ".DS_Store", "tools/catalogs/", "tools/transpiler/"):
+            leaks = [n for n in names if forbidden in n]
+            assert not leaks, f"Forbidden artifact '{forbidden}' leaked into npm tarball: {leaks[:5]}"
+
+        _install_npm_tarball_locked(tarball, client_dir)
+        agent_qa_bin = _resolve_local_cli_bin(client_dir)
+        res = subprocess.run(
+            [agent_qa_bin, "new", "SmokeApp", "--template", "playwright", "--dir", scaffold_dir],
+            cwd=scaffold_dir,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert res.returncode == 0, f"Offline installed agent-qa new failed:\n{res.stdout}\n{res.stderr}"
+        smoke_proj = Path(scaffold_dir) / "SmokeApp"
+        assert (smoke_proj / "synapse.config.json").is_file()
+        assert (smoke_proj / "playwright.config.ts").is_file()
+        assert not (smoke_proj / "node_modules").exists()
+        assert not (smoke_proj / "playwright-report").exists()
+
+        # Optional extras subcommand exits gracefully with code 2 and actionable hint (no traceback)
+        extras_res = subprocess.run(
+            [agent_qa_bin, "export-postman"],
+            cwd=scaffold_dir,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert extras_res.returncode == 2
+        assert "OPTIONAL EXTRAS" in extras_res.stderr
+        assert "Traceback" not in extras_res.stderr

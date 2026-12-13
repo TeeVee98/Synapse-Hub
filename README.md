@@ -31,7 +31,8 @@ Synapse Hub là **nền tảng kiểm thử QA và điều phối AI Agent** (l�
 > [!NOTE]
 > **Tác giả:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **Giấy phép:** [MIT License](LICENSE)  
 > **Phiên bản:** `v5.5.1` | **Quy mô:** 51 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 168 Lệnh CLI (245 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.  
-> **Yêu cầu:** `Python >= 3.10` (bắt buộc cho lõi thực thi), `Node.js >= 18.0.0` (khi chạy qua `npx` / `npm`), và `Git`. Kiểm tra nhanh: `npx @teevee98/synapse-hub doctor`.
+> **Yêu cầu:** `Python >= 3.10` (bắt buộc cho lõi thực thi), `Node.js >= 18.0.0` (khi chạy qua `npx` / `npm`), và `Git`. Kiểm tra nhanh: `npx @teevee98/synapse-hub doctor`.  
+> **Gói npm chuẩn:** Luôn dùng tên có scope **`@teevee98/synapse-hub`** (gói không scope `synapse-hub@3.0.1` là gói legacy khác trên npm).
 
 ---
 

@@ -1,8 +1,8 @@
 {
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
-  "project": "Synapse Hub",
-  "last_sync": "2026-12-12 09:42:05 UTC",
+  "project": "optimize-npm-package-footprint-untrack-vendored-1797132217",
+  "last_sync": "2026-12-13 11:05:43",
   "overall_status": "READY",
   "active_goal": "Unified Typed StateMachine Kernel & 3-Wave Implicit FSM Convergence (ADR-0051)",
   "tasks": [
@@ -26,7 +26,7 @@
     },
     {
       "id": "task-4",
-      "title": "Codebase regression test suite verified (507 passed tests)",
+      "title": "Codebase regression test suite verified (198 passed tests)",
       "completed": true,
       "status": "COMPLETED"
     },
@@ -49,14 +49,7 @@
   ],
   "quality_verification": {
     "ten_quality_gates": "9 PASS / 1 HEURISTIC / 1 SKIPPED",
-    "clean_pom_integrity": "VERIFIED",
-    "universal_invariants_count": 17,
-    "rule_prefix_tokens": 2785,
-    "rule_total_tokens": 3287,
-    "rule_prefix_hash": "72345b09701519a6c51ef0d11ee1bd10d34d05c39c1e269f41b1d1a156a21b17",
-    "kv_cache_min_pct": 85.0,
-    "kv_cache_baseline_pct": 84.73,
-    "kv_cache_baseline_passed": false
+    "clean_pom_integrity": "VERIFIED"
   },
   "shift_change_metadata": {
     "state_anchor_version": "1.1.0",

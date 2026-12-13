@@ -303,6 +303,37 @@ def _validate_skills_manifest_sync(
     return errors
 
 
+def _read_json_dict(path: str) -> dict[str, Any]:
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, "r", encoding="utf-8") as fp:
+            data = json.load(fp)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _load_registered_catalog_tools(hub_root: str) -> frozenset[str]:
+    """Loads officially registered tools/*.py paths from bundled Hub manifests for lean-npm client mode."""
+    registered: set[str] = set()
+    cat_data = _read_json_dict(os.path.join(hub_root, "tools", "TOOL_CATALOG.json"))
+    for row in cat_data.get("tools", []):
+        if isinstance(row, dict) and isinstance(row.get("file"), str):
+            registered.add(row["file"].replace("\\", "/"))
+
+    sch_data = _read_json_dict(os.path.join(hub_root, "tools", "tools_schema.json"))
+    for info in (sch_data.get("tools") or {}).values():
+        if isinstance(info, dict) and isinstance(info.get("path"), str):
+            registered.add(info["path"].replace("\\", "/"))
+
+    cli_data = _read_json_dict(os.path.join(hub_root, "tools", "core", "cli_specs.json"))
+    for spec in (cli_data.get("registry") or {}).values():
+        if isinstance(spec, list) and spec and isinstance(spec[0], str):
+            registered.add(spec[0].replace(".", "/") + ".py")
+    return frozenset(registered)
+
+
 def _lint_doc_line(
     repo_root: str,
     doc: str,
@@ -316,6 +347,7 @@ def _lint_doc_line(
     class_methods: dict[str, Any],
     patterns: dict[str, Any],
     ignored_tool_refs: set[Any],
+    catalog_tool_paths: frozenset[str] = frozenset(),
 ) -> List[str]:
     errors: List[str] = []
     if actual_pages and not (is_historical or is_managed_skill_doc):
@@ -336,6 +368,8 @@ def _lint_doc_line(
             if os.path.basename(tool_path) in ignored_tool_refs or tool_path in ignored_tool_refs:
                 continue
             if not os.path.isfile(os.path.join(repo_root, tool_path)) and not os.path.isfile(os.path.join(_REPO_ROOT, tool_path)):
+                if is_managed_skill_doc and tool_path in catalog_tool_paths:
+                    continue
                 errors.append(f"[{doc}:{line_no}] Non-existent tool script referenced: '{tool_path}'")
     if actual_cases and not (is_historical or is_managed_skill_doc):
         for m in patterns["tc_id"].finditer(line):
@@ -449,6 +483,9 @@ def lint_docs(repo_root: Any) -> Any:
 
     errors.extend(_validate_skills_manifest_sync(repo_root, manifest_path, skills_dir, rules_dir, workflows_dir))
 
+    is_hub_repo = os.path.isfile(manifest_path)
+    catalog_tool_paths = frozenset() if is_hub_repo else _load_registered_catalog_tools(_REPO_ROOT)
+
     for doc in doc_files:
         full_path = os.path.join(repo_root, doc)
         try:
@@ -472,6 +509,7 @@ def lint_docs(repo_root: Any) -> Any:
                 _lint_doc_line(
                     repo_root, doc, line_no, line, is_historical, is_managed_skill_doc,
                     actual_pages, actual_suites, actual_cases, class_methods, patterns, ignored_tool_refs,
+                    catalog_tool_paths=catalog_tool_paths,
                 )
             )
 

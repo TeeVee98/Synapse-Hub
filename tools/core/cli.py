@@ -279,7 +279,11 @@ def dispatch_subcommand(subcmd: str, argv: Sequence[str]) -> CliDispatchResultDT
             subcommand=subcmd,
             exit_code=1,
             degraded_code="SYNAPSE_CLI_IMPORT_ERROR",
-            diagnostic_message=f"Failed to load '{module_path}.{entrypoint}': {err}",
+            diagnostic_message=(
+                f"Failed to load '{module_path}.{entrypoint}': {err}. "
+                "If running from the lean npm core package (@teevee98/synapse-hub), "
+                "install the full Python extras via `pip install synapse-hub`."
+            ),
         )
     try:
         sys.argv = [saved_argv[0] if saved_argv else "agent-qa"] + _strip_interface_lang_flags(list(argv))
@@ -299,8 +303,20 @@ def _make_lazy_handler(module_path: str, entrypoint: str = 'main') -> Any:
         import importlib
         saved_argv = list(sys.argv)
         try:
-            mod = importlib.import_module(module_path)
-            fn = getattr(mod, entrypoint)
+            try:
+                mod = importlib.import_module(module_path)
+                fn = getattr(mod, entrypoint)
+            except (ModuleNotFoundError, ImportError, AttributeError) as err:
+                subcmd = getattr(args, "subcommand", module_path.split(".")[-1])
+                print(
+                    f"[OPTIONAL EXTRAS] Subcommand '{subcmd}' ({module_path}) is not bundled in the lean npm core package: {err}",
+                    file=sys.stderr,
+                )
+                print(
+                    "  Install the full Python suite (`pip install synapse-hub`) or clone https://github.com/TeeVee98/Synapse-Hub to run optional extras.",
+                    file=sys.stderr,
+                )
+                sys.exit(2)
             sys.argv = _forward_subcommand_args(args)
             res = fn()
             code = res if isinstance(res, int) else 0

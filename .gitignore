@@ -56,9 +56,13 @@ omni-qc.spec
 .synapse/
 .synapse.json
 tools/memory_cache.db
+tools/.synapse/
 tools/repo_map.txt
 tools/repo_map.json
 tools/repo_map.*.lock
+tools/core/repo_map.txt
+tools/core/repo_map.json
+tools/core/repo_map.*.lock
 repo_map.txt
 repo_map.json
 repo_map.*.lock
@@ -74,7 +78,12 @@ scripts/reports/
 !benchmarks/qa_eval/reports/
 !benchmarks/qa_eval/reports/**
 TestReports/
+node_modules/
+**/node_modules/
+playwright-report/
+**/playwright-report/
 test-results/
+**/test-results/
 allure-results/
 allure-report/
 tmp/

@@ -31,7 +31,8 @@ Synapse Hub is an **Agentic QA Engineering Hub** (zero external dependencies for
 > [!NOTE]
 > **Author:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **License:** [MIT License](LICENSE)  
 > **Version:** `v5.5.1` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 168 CLI Commands (245 names including aliases), 166 Catalog Tools, 7 Agent Workflows.  
-> **Requirements:** `Python >= 3.10` (core runtime), `Node.js >= 18.0.0` (for `npx` / `npm`), and `Git`. Check your setup with `npx @teevee98/synapse-hub doctor`.
+> **Requirements:** `Python >= 3.10` (core runtime), `Node.js >= 18.0.0` (for `npx` / `npm`), and `Git`. Check your setup with `npx @teevee98/synapse-hub doctor`.  
+> **Canonical npm package:** Always use the scoped package **`@teevee98/synapse-hub`** (unscoped `synapse-hub@3.0.1` is a separate legacy package on npm).
 
 ---
 

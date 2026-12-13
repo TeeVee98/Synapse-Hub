@@ -130,7 +130,9 @@ jobs:
       - name: Pack, Smoke-Test, and Record Tested Tarball Digest
         id: pack-tarball
         run: |
-          mkdir -p /tmp/npm_dist /tmp/npm_smoke_client
+          python3 tools/lint/npm_package_budget_sentinel.py --check --profile p2 --json
+
+          mkdir -p /tmp/npm_dist /tmp/npm_smoke_client /tmp/npm_smoke_scaffold
           TARBALL_NAME=$(npm pack --pack-destination /tmp/npm_dist | tail -n 1)
           TARBALL_PATH="/tmp/npm_dist/${TARBALL_NAME}"
           TARBALL_SHA256=$(sha256sum "$TARBALL_PATH" | awk '{print $1}')
@@ -139,10 +141,15 @@ jobs:
           echo "Packed tarball: $TARBALL_PATH (sha256: $TARBALL_SHA256)"
 
           npm install --prefix /tmp/npm_smoke_client --offline --no-audit --no-fund "$TARBALL_PATH"
+          /tmp/npm_smoke_client/node_modules/.bin/agent-qa doctor --engine native-js
           /tmp/npm_smoke_client/node_modules/.bin/agent-qa setup /tmp/npm_smoke_client --ide codex --no-git-hook
           for wf in solo review super-plan; do
             test -f "/tmp/npm_smoke_client/.agents/skills/${wf}/SKILL.md"
           done
+          /tmp/npm_smoke_client/node_modules/.bin/agent-qa new SmokeApp --template playwright --dir /tmp/npm_smoke_scaffold
+          test -f "/tmp/npm_smoke_scaffold/SmokeApp/synapse.config.json"
+          test ! -d "/tmp/npm_smoke_scaffold/SmokeApp/node_modules"
+          test ! -d "/tmp/npm_smoke_scaffold/SmokeApp/playwright-report"
 
       - name: Publish to NPM via Trusted Publishing (OIDC Provenance) or NPM_TOKEN Fallback
         run: |

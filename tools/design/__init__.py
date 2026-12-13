@@ -3,10 +3,17 @@
 
 """
 Synapse Hub — DESIGN Package (tools.design)
+
+Uses PEP 562 lazy submodule loading (__getattr__) so lean npm core installs
+and fast CLI cold-starts never eagerly import optional or unused modules.
 """
 
+from __future__ import annotations
+
+import importlib
 import os
 import sys
+from typing import Any, List
 
 _DOMAIN_DIR = os.path.dirname(os.path.abspath(__file__))
 _TOOLS_DIR = os.path.dirname(_DOMAIN_DIR)
@@ -15,16 +22,24 @@ for _p in (_REPO_ROOT, _TOOLS_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from tools.design import break_ui_generator
-from tools.design import mechanical_ui_gate
-from tools.design import smart_visual_masker
-from tools.design import visual_diff_canvas
-from tools.design import auto_sanity_engine
-
 __all__ = [
-    "break_ui_generator",
-    "mechanical_ui_gate",
-    "smart_visual_masker",
-    "visual_diff_canvas",
-    "auto_sanity_engine"
+    'break_ui_generator',
+    'mechanical_ui_gate',
+    'smart_visual_masker',
+    'visual_diff_canvas',
+    'auto_sanity_engine',
 ]
+
+_LAZY_SUBMODULES = frozenset(__all__)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_SUBMODULES:
+        module = importlib.import_module(f"tools.design.{name}")
+        globals()[name] = module
+        return module
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> List[str]:
+    return sorted(set(globals().keys()) | set(__all__))

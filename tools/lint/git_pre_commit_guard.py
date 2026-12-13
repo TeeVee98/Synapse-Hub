@@ -51,6 +51,13 @@ FORBIDDEN_HUB_PREFIXES = (
     "Scripts/", "Keywords/", "Object Repository/", "Test Suites/", "Data Files/", "Include/",
     "e2e/", "pages/", "cypress/"
 )
+FORBIDDEN_VENDORED_DIR_SEGMENTS = (
+    "node_modules",
+    "playwright-report",
+    "test-results",
+    "allure-results",
+    "allure-report",
+)
 
 def check_no_verify_attempt(args: list[Any]) -> bool:
     """Block any bypass attempt using --no-verify flag (Inspired by wshobson block-no-verify)."""
@@ -112,6 +119,14 @@ def find_hub_polluting_files(staged_files: List[str]) -> List[str]:
 
         # Scratchpad sandbox exemption for rapid prototyping / POCs
         if norm_lower.startswith("scratch/") or "/scratch/" in norm_lower:
+            continue
+
+        # Block vendored dependencies and generated test reports anywhere in the repo (including examples/)
+        path_segments = [seg for seg in norm_lower.split("/") if seg]
+        if any(seg in FORBIDDEN_VENDORED_DIR_SEGMENTS for seg in path_segments[:-1]) or (
+            path_segments and path_segments[-1] in FORBIDDEN_VENDORED_DIR_SEGMENTS
+        ):
+            polluting_files.append(f)
             continue
 
         # Reference example suites (e.g. examples/playwright-crm-suite) are official Hub assets
@@ -502,7 +517,36 @@ def check_project_state_invariants(repo_root: str) -> List[str]:
     return violations
 
 
+def _find_crumb_violations(staged_files: List[str]) -> List[tuple[str, int]]:
+    """Scans staged files for ephemeral @crumbs debug breadcrumbs."""
+    crumbs_violations: List[tuple[str, int]] = []
+    crumbs_pat = re.compile(r"(?:#|//|<!--|\*)\s*@crumbs\b")
+    ignored_tokens = (
+        "node_modules/", ".git/", "scratch/", "debug_crumbs.py",
+        "git_pre_commit_guard.py", "TOOLS_RUNBOOK.md", "tests/",
+    )
+    for f in staged_files:
+        norm = f.replace("\\", "/")
+        if not os.path.isfile(f) or any(tok in norm for tok in ignored_tokens):
+            continue
+        try:
+            with open(f, "r", encoding="utf-8", errors="ignore") as fp:
+                lines = fp.readlines()
+        except OSError as read_err:
+            sys.stderr.write(f"Warning reading staged file {f}: {read_err}\n")
+            continue
+        for line_idx, line in enumerate(lines, 1):
+            if crumbs_pat.search(line):
+                crumbs_violations.append((f, line_idx))
+    return crumbs_violations
+
+
 def main() -> None:
+    if any(arg in ("-h", "--help") for arg in sys.argv[1:]):
+        print("Usage: python3 tools/lint/git_pre_commit_guard.py [--install]")
+        print("Enforces UTF-8 No BOM, Clean POM, credential security, author attribution, and anti-pollution guards on staged files.")
+        sys.exit(0)
+
     # If called with --install
     if len(sys.argv) > 1 and sys.argv[1] == "--install":
         git_dir = run_cmd("git rev-parse --git-dir").stdout.strip()
@@ -569,8 +613,8 @@ def main() -> None:
     if not check_no_verify_attempt(sys.argv[1:]):
         sys.exit(1)
 
-    # Get staged files
-    res = run_cmd("git diff --cached --name-only")
+    # Get staged added/copied/modified/renamed files (never block deleting forbidden artifacts)
+    res = run_cmd("git diff --cached --name-only --diff-filter=ACMR")
     staged_files = [f.strip() for f in res.stdout.splitlines() if f.strip()]
 
     if not staged_files:
@@ -679,18 +723,7 @@ def main() -> None:
         errors_found = True
 
     # 10. Ephemeral Debug Breadcrumb Guard (@crumbs)
-    crumbs_violations = []
-    crumbs_pat = re.compile(r"(?:#|//|<!--|\*)\s*@crumbs\b")
-    for f in staged_files:
-        if not os.path.isfile(f) or any(ignored in f.replace("\\", "/") for ignored in ("node_modules/", ".git/", "scratch/", "debug_crumbs.py", "git_pre_commit_guard.py", "TOOLS_RUNBOOK.md", "tests/")):
-            continue
-        try:
-            with open(f, "r", encoding="utf-8", errors="ignore") as fp:
-                for line_idx, line in enumerate(fp, 1):
-                    if crumbs_pat.search(line):
-                        crumbs_violations.append((f, line_idx))
-        except OSError as read_err:
-            sys.stderr.write(f"Warning reading staged file {f}: {read_err}\n")
+    crumbs_violations = _find_crumb_violations(staged_files)
     if crumbs_violations:
         print("❌ [PRE-COMMIT BLOCKED] Ephemeral debug breadcrumb (@crumbs) detected in staged files:")
         for f, line_idx in crumbs_violations:

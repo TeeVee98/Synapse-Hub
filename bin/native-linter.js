@@ -263,7 +263,8 @@ function runHelp() {
   const { version } = getHubVersion();
   console.log(`Synapse Hub CLI v${version} (Zero-Python Native Node.js Engine)`);
   console.log('');
-  console.log('Usage: synapse <command> [options] [--engine auto|python|native-js]');
+  console.log('Usage: npx @teevee98/synapse-hub <command> [options] [--engine auto|python|native-js]');
+  console.log('Package: @teevee98/synapse-hub (always use scoped @teevee98/synapse-hub; unscoped synapse-hub@3.0.1 is a legacy package)');
   console.log('');
   console.log('Zero-Python Native Node.js Commands (always available without Python):');
   console.log('  lint [target] [--json|--sarif] [--fix] [--dry-run]   Static QA defect & Clean POM linter');

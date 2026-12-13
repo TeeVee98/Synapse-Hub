@@ -14,7 +14,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from tools.core.scaffold import TEMPLATE_MAP, scaffold_project
+from tools.core.scaffold import TEMPLATE_MAP, resolve_template_source, scaffold_project
 
 
 class TestScaffoldAndTemplate:
@@ -80,3 +80,50 @@ class TestScaffoldAndTemplate:
         assert "10 Quality Gates" not in content
         assert content.count("## 8.") == 1
         assert "## 9." in content
+
+    def test_resolve_template_source_prefers_templates_scaffolds_with_examples_fallback(self, tmp_path):
+        import pytest
+
+        # 1. Fallback to examples/<dir> when templates/scaffolds/<dir> absent
+        ex_dir = tmp_path / "examples" / "playwright-crm-suite"
+        ex_dir.mkdir(parents=True)
+        (ex_dir / "package.json").write_text("{}", encoding="utf-8")
+        assert resolve_template_source(tmp_path, "playwright") == ex_dir
+
+        # 2. Prefer templates/scaffolds/<dir> when both exist
+        tpl_dir = tmp_path / "templates" / "scaffolds" / "playwright-crm-suite"
+        tpl_dir.mkdir(parents=True)
+        (tpl_dir / "package.json").write_text('{"name":"light"}', encoding="utf-8")
+        assert resolve_template_source(tmp_path, "playwright") == tpl_dir
+
+        # 3. Negative: unknown template raises KeyError
+        with pytest.raises(KeyError):
+            resolve_template_source(tmp_path, "unknown_stack")
+
+        # 4. Negative: missing directories on disk raises FileNotFoundError
+        with pytest.raises(FileNotFoundError):
+            resolve_template_source(tmp_path, "pytest")
+
+    def test_resolve_template_source_boundary_whitespace_and_empty(self, tmp_path):
+        import pytest
+
+        ex_dir = tmp_path / "examples" / "playwright-crm-suite"
+        ex_dir.mkdir(parents=True)
+        assert resolve_template_source(tmp_path, "  PLAYWRIGHT  ") == ex_dir
+        with pytest.raises(KeyError):
+            resolve_template_source(tmp_path, "   ")
+
+    def test_scaffold_all_six_templates_clean_without_vendored_artifacts(self, tmp_path):
+        for stack in ("playwright", "pytest", "cypress", "katalon", "selenium", "mobile"):
+            rc = scaffold_project(
+                project_name=f"Demo_{stack}",
+                template=stack,
+                profile="starter",
+                target_dir=str(tmp_path),
+            )
+            assert rc == 0, f"Failed scaffolding stack '{stack}'"
+            proj_dir = tmp_path / f"Demo_{stack}"
+            assert (proj_dir / "synapse.config.json").is_file()
+            assert not (proj_dir / "node_modules").exists()
+            assert not (proj_dir / "playwright-report").exists()
+            assert not (proj_dir / "test-results").exists()

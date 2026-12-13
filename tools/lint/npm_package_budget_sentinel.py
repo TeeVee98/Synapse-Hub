@@ -1,0 +1,498 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""
+tools/lint/npm_package_budget_sentinel.py — NPM Package Footprint & Hygiene Budget Sentinel
+--------------------------------------------------------------------------------------------
+Deterministic CI and local sensor that inspects `npm pack --dry-run --json`, enforces
+tarball/unpacked/file-count budgets, blocks forbidden vendored or generated artifacts,
+and computes the static AST runtime import boundary for Phase-2 core/extras ratcheting.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+from collections import deque
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Set, Tuple
+
+def _ensure_utf8_streams() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper) and (stream.encoding or "").lower() != "utf-8":
+            stream.reconfigure(encoding="utf-8")
+
+
+_ensure_utf8_streams()
+
+_TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
+
+
+@dataclass(frozen=True)
+class PackageBudgetConfig:
+    profile: str
+    max_tarball_bytes: int
+    max_unpacked_bytes: int
+    max_file_count: int
+    forbidden_substrings: Tuple[str, ...]
+    required_prefixes: Tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class TarballFileEntry:
+    path: str
+    size_bytes: int
+
+
+@dataclass(frozen=True)
+class TarballInspectionReport:
+    package_name: str
+    version: str
+    tarball_bytes: int
+    unpacked_bytes: int
+    file_count: int
+    top_dir_bytes: Dict[str, int]
+    forbidden_matches: Tuple[str, ...]
+    missing_required_prefixes: Tuple[str, ...]
+    passed: bool
+    violations: Tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class RuntimeBoundaryAuditReport:
+    traced_commands: Tuple[str, ...]
+    core_tool_modules: Tuple[str, ...]
+    non_core_tool_modules: Tuple[str, ...]
+    non_core_bytes: int
+    estimated_p2_unpacked_bytes: int
+
+
+DEFAULT_FORBIDDEN_SUBSTRINGS: Tuple[str, ...] = (
+    "node_modules/",
+    "playwright-report/",
+    "test-results/",
+    "allure-results/",
+    "allure-report/",
+    "__pycache__/",
+    ".DS_Store",
+    ".synapse/",
+    "docs/",
+    "examples/practices/",
+    "tools/TOOLS_RUNBOOK.md",
+    "repo_map.json",
+    "repo_map.txt",
+)
+
+DEFAULT_REQUIRED_PREFIXES: Tuple[str, ...] = (
+    "bin/",
+    "tools/",
+    "skills/",
+    "templates/",
+    ".agent/skills/",
+    "examples/playwright-crm-suite/",
+)
+
+BUDGET_PROFILES: Dict[str, PackageBudgetConfig] = {
+    "p0": PackageBudgetConfig(
+        profile="p0",
+        max_tarball_bytes=3_984_588,
+        max_unpacked_bytes=13_631_488,
+        max_file_count=920,
+        forbidden_substrings=("node_modules/", "playwright-report/", "test-results/", "__pycache__/", ".DS_Store"),
+        required_prefixes=("bin/", "tools/", "skills/"),
+    ),
+    "p1": PackageBudgetConfig(
+        profile="p1",
+        max_tarball_bytes=3_145_728,
+        max_unpacked_bytes=11_534_336,
+        max_file_count=760,
+        forbidden_substrings=DEFAULT_FORBIDDEN_SUBSTRINGS,
+        required_prefixes=DEFAULT_REQUIRED_PREFIXES,
+    ),
+    "p2": PackageBudgetConfig(
+        profile="p2",
+        max_tarball_bytes=2_000_000,
+        max_unpacked_bytes=8_000_000,
+        max_file_count=500,
+        forbidden_substrings=DEFAULT_FORBIDDEN_SUBSTRINGS + (
+            "tools/catalogs/",
+            "tools/transpiler/",
+            "tools/alm/",
+        ),
+        required_prefixes=DEFAULT_REQUIRED_PREFIXES,
+    ),
+}
+
+DEFAULT_CORE_COMMANDS: Tuple[str, ...] = (
+    "setup",
+    "lint",
+    "fix",
+    "doctor",
+    "verify",
+    "new",
+    "skills",
+    "solo",
+    "review",
+    "super-plan",
+)
+
+CORE_ENTRYPOINT_FILES: Tuple[str, ...] = (
+    "tools/core/cli.py",
+    "tools/core/setup_project.py",
+    "tools/core/scaffold.py",
+    "tools/core/verify_all.py",
+    "tools/lint/infer_linter.py",
+    "tools/core/skill_profiles.py",
+    "tools/core/skill_router.py",
+    "tools/orchestration/solo_runner.py",
+    "tools/orchestration/plan_review_auditor.py",
+    "tools/design/super_plan_engine.py",
+)
+
+
+def inspect_npm_pack_payload(
+    repo_root: Path,
+    timeout_seconds: float = 30.0,
+) -> Tuple[str, str, int, int, List[TarballFileEntry]]:
+    """Executes `npm pack --dry-run --json` in repo_root without mutating workspace files."""
+    if not repo_root.is_dir():
+        raise RuntimeError(f"Repository root directory does not exist: {repo_root}")
+    if timeout_seconds <= 0:
+        raise ValueError("timeout_seconds must be positive")
+
+    npm_bin = shutil.which("npm") or shutil.which("npm.cmd")
+    if not npm_bin:
+        raise RuntimeError("npm executable not found on PATH")
+
+    try:
+        proc = subprocess.run(
+            [npm_bin, "pack", "--dry-run", "--json"],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise RuntimeError(f"Failed executing npm pack --dry-run --json: {exc}") from exc
+
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout).strip()
+        raise RuntimeError(f"npm pack --dry-run --json failed (exit {proc.returncode}): {detail}")
+
+    try:
+        parsed = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise RuntimeError(f"Malformed JSON from npm pack --dry-run --json: {exc}") from exc
+
+    if not isinstance(parsed, list) or not parsed or not isinstance(parsed[0], dict):
+        raise RuntimeError("Unexpected JSON payload structure from npm pack --dry-run --json")
+
+    record = parsed[0]
+    package_name = str(record.get("name") or "")
+    version = str(record.get("version") or "")
+    tarball_bytes = int(record.get("size") or 0)
+    unpacked_bytes = int(record.get("unpackedSize") or 0)
+    raw_files = record.get("files")
+    if not isinstance(raw_files, list):
+        raise RuntimeError("Missing 'files' array in npm pack JSON payload")
+
+    entries: List[TarballFileEntry] = []
+    for item in raw_files:
+        if isinstance(item, dict) and isinstance(item.get("path"), str):
+            norm_path = item["path"].replace("\\", "/")
+            entries.append(TarballFileEntry(path=norm_path, size_bytes=int(item.get("size") or 0)))
+
+    return package_name, version, tarball_bytes, unpacked_bytes, entries
+
+
+def evaluate_package_budget(
+    package_name: str,
+    version: str,
+    tarball_bytes: int,
+    unpacked_bytes: int,
+    entries: Sequence[TarballFileEntry],
+    budget: PackageBudgetConfig,
+) -> TarballInspectionReport:
+    """Evaluates packed tarball metrics and file list against size ceilings, forbidden paths, and required prefixes."""
+    if not package_name or not package_name.strip():
+        raise ValueError("package_name must be a non-empty string")
+    if budget.max_tarball_bytes <= 0 or budget.max_unpacked_bytes <= 0 or budget.max_file_count <= 0:
+        raise ValueError("Budget thresholds (max_tarball_bytes, max_unpacked_bytes, max_file_count) must be positive")
+
+    violations: List[str] = []
+    top_dir_bytes: Dict[str, int] = {}
+    forbidden_matches: List[str] = []
+    normalized_paths: List[str] = []
+
+    for entry in entries:
+        norm = entry.path.replace("\\", "/")
+        normalized_paths.append(norm)
+        top = norm.split("/", 1)[0] if "/" in norm else "<root>"
+        top_dir_bytes[top] = top_dir_bytes.get(top, 0) + entry.size_bytes
+        if any(token in norm for token in budget.forbidden_substrings):
+            forbidden_matches.append(norm)
+
+    file_count = len(entries)
+    if file_count == 0:
+        violations.append("Packed archive file list is empty (fail-closed)")
+    if tarball_bytes <= 0:
+        violations.append(f"tarball_bytes must be positive, got {tarball_bytes}")
+    if unpacked_bytes <= 0:
+        violations.append(f"unpacked_bytes must be positive, got {unpacked_bytes}")
+    if tarball_bytes > budget.max_tarball_bytes:
+        violations.append(
+            f"tarball_bytes {tarball_bytes} exceeds {budget.profile} budget {budget.max_tarball_bytes}"
+        )
+    if unpacked_bytes > budget.max_unpacked_bytes:
+        violations.append(
+            f"unpacked_bytes {unpacked_bytes} exceeds {budget.profile} budget {budget.max_unpacked_bytes}"
+        )
+    if file_count > budget.max_file_count:
+        violations.append(
+            f"file_count {file_count} exceeds {budget.profile} budget {budget.max_file_count}"
+        )
+    if forbidden_matches:
+        violations.append(
+            f"Detected {len(forbidden_matches)} forbidden artifact path(s): {', '.join(forbidden_matches[:5])}"
+        )
+
+    missing_required = [
+        prefix
+        for prefix in budget.required_prefixes
+        if not any(path.startswith(prefix) for path in normalized_paths)
+    ]
+    if missing_required:
+        violations.append(f"Missing required runtime prefixes: {', '.join(missing_required)}")
+
+    sorted_top_dirs = dict(sorted(top_dir_bytes.items(), key=lambda kv: (-kv[1], kv[0])))
+    return TarballInspectionReport(
+        package_name=package_name,
+        version=version,
+        tarball_bytes=tarball_bytes,
+        unpacked_bytes=unpacked_bytes,
+        file_count=file_count,
+        top_dir_bytes=sorted_top_dirs,
+        forbidden_matches=tuple(sorted(forbidden_matches)),
+        missing_required_prefixes=tuple(missing_required),
+        passed=(len(violations) == 0),
+        violations=tuple(violations),
+    )
+
+
+def _resolve_tools_module_path(repo_root: Path, module_name: str) -> Optional[str]:
+    """Resolves a dotted Python module name under tools/ to a repo-relative .py file path."""
+    parts = [p for p in module_name.split(".") if p]
+    if not parts:
+        return None
+    candidates: List[Path] = []
+    if parts[0] == "tools":
+        rel = Path(*parts)
+        candidates.append(repo_root / f"{rel}.py")
+        candidates.append(repo_root / rel / "__init__.py")
+    else:
+        rel = Path("tools", *parts)
+        candidates.append(repo_root / f"{rel}.py")
+        candidates.append(repo_root / rel / "__init__.py")
+    for cand in candidates:
+        if cand.is_file():
+            return cand.relative_to(repo_root).as_posix()
+    return None
+
+
+def _collect_import_from_deps(repo_root: Path, pkg_parts: Tuple[str, ...], node: ast.ImportFrom) -> Set[str]:
+    """Resolves local tools/*.py targets from a single ast.ImportFrom node."""
+    base_module = node.module or ""
+    if node.level > 0:
+        trim = max(0, len(pkg_parts) - (node.level - 1))
+        prefix = ".".join(pkg_parts[:trim])
+        full_mod = f"{prefix}.{base_module}".strip(".")
+    else:
+        full_mod = base_module
+    if not full_mod:
+        return set()
+
+    found: Set[str] = set()
+    direct = _resolve_tools_module_path(repo_root, full_mod)
+    if direct:
+        found.add(direct)
+    for alias in node.names:
+        sub = _resolve_tools_module_path(repo_root, f"{full_mod}.{alias.name}")
+        if sub:
+            found.add(sub)
+    return found
+
+
+def _extract_local_imports(repo_root: Path, rel_py_path: str) -> Set[str]:
+    """Extracts repo-relative tools/*.py dependencies imported by rel_py_path via AST."""
+    full_path = repo_root / rel_py_path
+    if not full_path.is_file():
+        return set()
+    try:
+        source = full_path.read_text(encoding="utf-8", errors="ignore")
+        tree = ast.parse(source, filename=rel_py_path)
+    except (OSError, SyntaxError):
+        return set()
+
+    pkg_parts = Path(rel_py_path).with_suffix("").parts[:-1]
+    deps: Set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                resolved = _resolve_tools_module_path(repo_root, alias.name)
+                if resolved:
+                    deps.add(resolved)
+        elif isinstance(node, ast.ImportFrom):
+            deps.update(_collect_import_from_deps(repo_root, pkg_parts, node))
+    return deps
+
+
+def audit_runtime_boundary(
+    repo_root: Path,
+    core_commands: Optional[Sequence[str]] = None,
+) -> RuntimeBoundaryAuditReport:
+    """Computes static AST import closure of core CLI commands to produce the P2 core-vs-extras tools boundary manifest."""
+    traced = tuple(core_commands) if core_commands else DEFAULT_CORE_COMMANDS
+    tools_dir = repo_root / "tools"
+    all_tool_files: Dict[str, int] = {}
+    if tools_dir.is_dir():
+        for py_file in sorted(tools_dir.rglob("*.py")):
+            if "__pycache__" in py_file.parts:
+                continue
+            rel = py_file.relative_to(repo_root).as_posix()
+            all_tool_files[rel] = py_file.stat().st_size
+
+    queue: deque[str] = deque()
+    visited: Set[str] = set()
+    for seed in CORE_ENTRYPOINT_FILES:
+        if seed in all_tool_files:
+            visited.add(seed)
+            queue.append(seed)
+
+    while queue:
+        current = queue.popleft()
+        for dep in _extract_local_imports(repo_root, current):
+            if dep in all_tool_files and dep not in visited:
+                visited.add(dep)
+                queue.append(dep)
+
+    core_modules = tuple(sorted(visited))
+    non_core_modules = tuple(sorted(m for m in all_tool_files if m not in visited))
+    core_bytes = sum(all_tool_files[m] for m in core_modules)
+    non_core_bytes = sum(all_tool_files[m] for m in non_core_modules)
+    non_tools_runtime_overhead_bytes = 1_750_000
+    estimated_p2_unpacked_bytes = core_bytes + non_tools_runtime_overhead_bytes
+
+    return RuntimeBoundaryAuditReport(
+        traced_commands=traced,
+        core_tool_modules=core_modules,
+        non_core_tool_modules=non_core_modules,
+        non_core_bytes=non_core_bytes,
+        estimated_p2_unpacked_bytes=estimated_p2_unpacked_bytes,
+    )
+
+
+def format_report_dict(
+    report: TarballInspectionReport,
+    boundary: Optional[RuntimeBoundaryAuditReport] = None,
+) -> Dict[str, object]:
+    """Serializes inspection and optional P2 boundary audit reports to a JSON-ready dictionary."""
+    payload: Dict[str, object] = {
+        "package_name": report.package_name,
+        "version": report.version,
+        "tarball_bytes": report.tarball_bytes,
+        "unpacked_bytes": report.unpacked_bytes,
+        "file_count": report.file_count,
+        "top_dir_bytes": report.top_dir_bytes,
+        "forbidden_matches": list(report.forbidden_matches),
+        "missing_required_prefixes": list(report.missing_required_prefixes),
+        "passed": report.passed,
+        "violations": list(report.violations),
+    }
+    if boundary is not None:
+        payload["runtime_boundary_audit"] = {
+            "traced_commands": list(boundary.traced_commands),
+            "core_tool_modules_count": len(boundary.core_tool_modules),
+            "non_core_tool_modules_count": len(boundary.non_core_tool_modules),
+            "core_tool_modules": list(boundary.core_tool_modules),
+            "non_core_bytes": boundary.non_core_bytes,
+            "estimated_p2_unpacked_bytes": boundary.estimated_p2_unpacked_bytes,
+        }
+    return payload
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """CLI entrypoint for npm package budget verification and P2 runtime boundary auditing."""
+    parser = argparse.ArgumentParser(
+        prog="npm-package-budget-sentinel",
+        description="Inspects npm pack dry-run payload against size ceilings and artifact hygiene budgets.",
+    )
+    parser.add_argument("--check", action="store_true", help="Enforce budget gate (exit 1 on failure)")
+    parser.add_argument(
+        "--profile",
+        choices=sorted(BUDGET_PROFILES.keys()),
+        default="p2",
+        help="Ratchet budget profile to enforce (default: p2)",
+    )
+    parser.add_argument(
+        "--repo-root",
+        default=_REPO_ROOT,
+        help="Repository root containing package.json (default: current hub root)",
+    )
+    parser.add_argument(
+        "--audit-runtime-boundary",
+        action="store_true",
+        help="Include static AST core-vs-non-core tools import boundary audit for P2 planning",
+    )
+    parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured JSON output")
+    args = parser.parse_args(list(argv) if argv is not None else None)
+
+    repo_root = Path(args.repo_root).resolve()
+    budget = BUDGET_PROFILES[args.profile]
+    try:
+        pkg_name, version, tar_bytes, unpacked_bytes, entries = inspect_npm_pack_payload(repo_root)
+        report = evaluate_package_budget(pkg_name, version, tar_bytes, unpacked_bytes, entries, budget)
+        boundary = audit_runtime_boundary(repo_root) if args.audit_runtime_boundary else None
+    except (RuntimeError, ValueError) as exc:
+        err_out: Dict[str, object] = {"passed": False, "error": str(exc), "profile": args.profile}
+        if args.as_json:
+            print(json.dumps(err_out, indent=2))
+        else:
+            print(f"[FAIL] npm package budget sentinel error: {exc}", file=sys.stderr)
+        return 1
+
+    output = format_report_dict(report, boundary=boundary)
+    if args.as_json:
+        print(json.dumps(output, indent=2))
+    else:
+        status_label = "PASS" if report.passed else "FAIL"
+        print(
+            f"[{status_label}] {report.package_name}@{report.version} ({budget.profile}): "
+            f"tarball={report.tarball_bytes:,} B | unpacked={report.unpacked_bytes:,} B | files={report.file_count}"
+        )
+        for violation in report.violations:
+            print(f"  - VIOLATION: {violation}")
+        if boundary is not None:
+            print(
+                f"  [P2 BOUNDARY] core={len(boundary.core_tool_modules)} modules | "
+                f"non_core={len(boundary.non_core_tool_modules)} modules ({boundary.non_core_bytes:,} B) | "
+                f"est_p2_unpacked={boundary.estimated_p2_unpacked_bytes:,} B"
+            )
+
+    if args.check and not report.passed:
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

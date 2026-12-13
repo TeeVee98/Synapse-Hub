@@ -3,10 +3,17 @@
 
 """
 Synapse Hub — API Package (tools.api)
+
+Uses PEP 562 lazy submodule loading (__getattr__) so lean npm core installs
+and fast CLI cold-starts never eagerly import optional or unused modules.
 """
 
+from __future__ import annotations
+
+import importlib
 import os
 import sys
+from typing import Any, List
 
 _DOMAIN_DIR = os.path.dirname(os.path.abspath(__file__))
 _TOOLS_DIR = os.path.dirname(_DOMAIN_DIR)
@@ -15,28 +22,30 @@ for _p in (_REPO_ROOT, _TOOLS_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from tools.api import _openapi_parser
-from tools.api import api_drift_sentinel
-from tools.api import api_fuzzer
-from tools.api import contract_validator
-from tools.api import e2e_flow_prober
-from tools.api import fuzz_payloads
-from tools.api import generate_api_matrix
-from tools.api import network_mock_shield
-from tools.api import pairwise_generator
-from tools.api import spec_drift_sentinel
-from tools.api import vcr_cassette_guard
-
 __all__ = [
-    "_openapi_parser",
-    "api_drift_sentinel",
-    "api_fuzzer",
-    "contract_validator",
-    "e2e_flow_prober",
-    "fuzz_payloads",
-    "generate_api_matrix",
-    "network_mock_shield",
-    "pairwise_generator",
-    "spec_drift_sentinel",
-    "vcr_cassette_guard"
+    '_openapi_parser',
+    'api_drift_sentinel',
+    'api_fuzzer',
+    'contract_validator',
+    'e2e_flow_prober',
+    'fuzz_payloads',
+    'generate_api_matrix',
+    'network_mock_shield',
+    'pairwise_generator',
+    'spec_drift_sentinel',
+    'vcr_cassette_guard',
 ]
+
+_LAZY_SUBMODULES = frozenset(__all__)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_SUBMODULES:
+        module = importlib.import_module(f"tools.api.{name}")
+        globals()[name] = module
+        return module
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> List[str]:
+    return sorted(set(globals().keys()) | set(__all__))

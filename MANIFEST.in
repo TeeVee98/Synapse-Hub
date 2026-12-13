@@ -27,6 +27,9 @@ recursive-include integrations *
 recursive-include .agents *
 recursive-include tools *
 prune .agents/teamwork
+prune examples/playwright-crm-suite/node_modules
+prune examples/playwright-crm-suite/playwright-report
 global-exclude __pycache__ */__pycache__/* *.py[cod] *.py[cod].*
+global-exclude node_modules/* */node_modules/* playwright-report/* */playwright-report/* test-results/* */test-results/*
 global-exclude *.lock *.tmp
 global-exclude .DS_Store

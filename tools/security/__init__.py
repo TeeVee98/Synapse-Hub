@@ -3,10 +3,17 @@
 
 """
 Synapse Hub — SECURITY Package (tools.security)
+
+Uses PEP 562 lazy submodule loading (__getattr__) so lean npm core installs
+and fast CLI cold-starts never eagerly import optional or unused modules.
 """
 
+from __future__ import annotations
+
+import importlib
 import os
 import sys
+from typing import Any, List
 
 _DOMAIN_DIR = os.path.dirname(os.path.abspath(__file__))
 _TOOLS_DIR = os.path.dirname(_DOMAIN_DIR)
@@ -15,22 +22,27 @@ for _p in (_REPO_ROOT, _TOOLS_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from tools.security import asvs_auditor
-from tools.security import cvss_calculator
-from tools.security import pentest_scope_guard
-from tools.security import regulatory_compliance
-from tools.security import safety_firewall
-from tools.security import security_coverage_ledger
-from tools.security import security_scanner
-from tools.contrib import wcag_audit
-
 __all__ = [
-    "asvs_auditor",
-    "cvss_calculator",
-    "pentest_scope_guard",
-    "regulatory_compliance",
-    "safety_firewall",
-    "security_coverage_ledger",
-    "security_scanner",
-    "wcag_audit",
+    'asvs_auditor',
+    'cvss_calculator',
+    'pentest_scope_guard',
+    'regulatory_compliance',
+    'safety_firewall',
+    'security_coverage_ledger',
+    'security_scanner',
+    'wcag_audit',
 ]
+
+_LAZY_SUBMODULES = frozenset(__all__)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_SUBMODULES:
+        module = importlib.import_module(f"tools.security.{name}")
+        globals()[name] = module
+        return module
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> List[str]:
+    return sorted(set(globals().keys()) | set(__all__))

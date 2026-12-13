@@ -3,10 +3,17 @@
 
 """
 Synapse Hub — MCP Package (tools.mcp)
+
+Uses PEP 562 lazy submodule loading (__getattr__) so lean npm core installs
+and fast CLI cold-starts never eagerly import optional or unused modules.
 """
 
+from __future__ import annotations
+
+import importlib
 import os
 import sys
+from typing import Any, List
 
 _DOMAIN_DIR = os.path.dirname(os.path.abspath(__file__))
 _TOOLS_DIR = os.path.dirname(_DOMAIN_DIR)
@@ -15,12 +22,22 @@ for _p in (_REPO_ROOT, _TOOLS_DIR):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from tools.mcp import mcp_docx_server
-from tools.mcp import mcp_excel_server
-from tools.mcp import mcp_server
-
 __all__ = [
-    "mcp_docx_server",
-    "mcp_excel_server",
-    "mcp_server"
+    'mcp_docx_server',
+    'mcp_excel_server',
+    'mcp_server',
 ]
+
+_LAZY_SUBMODULES = frozenset(__all__)
+
+
+def __getattr__(name: str) -> Any:
+    if name in _LAZY_SUBMODULES:
+        module = importlib.import_module(f"tools.mcp.{name}")
+        globals()[name] = module
+        return module
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__() -> List[str]:
+    return sorted(set(globals().keys()) | set(__all__))

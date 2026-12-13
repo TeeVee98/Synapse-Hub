@@ -48,6 +48,25 @@ TEMPLATE_MAP = {
 }
 
 
+def resolve_template_source(hub_root: Path, template_key: str) -> Path:
+    """Resolves scaffold template directory, preferring templates/scaffolds/<dir> with examples/<dir> fallback."""
+    normalized_key = template_key.strip().lower()
+    if normalized_key not in TEMPLATE_MAP:
+        raise KeyError(f"Invalid template '{template_key}'. Available: {', '.join(TEMPLATE_MAP.keys())}")
+    folder_name = TEMPLATE_MAP[normalized_key]
+    candidates = (
+        hub_root / "templates" / "scaffolds" / folder_name,
+        hub_root / "examples" / folder_name,
+    )
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    searched = ", ".join(str(c) for c in candidates)
+    raise FileNotFoundError(
+        f"Source template directory not found for '{normalized_key}'. Searched: {searched}"
+    )
+
+
 def scaffold_project(
     project_name: str,
     template: str = "playwright",
@@ -55,7 +74,7 @@ def scaffold_project(
     target_dir: Optional[str] = None,
     force: bool = False
 ) -> int:
-    """Scaffolds a new project from an existing example template."""
+    """Scaffolds a new project from an existing lightweight template."""
     template_key = template.strip().lower()
     if template_key not in TEMPLATE_MAP:
         print(f"\n{RED}[ERROR] Invalid template '{template}'.{RESET}")
@@ -63,10 +82,10 @@ def scaffold_project(
         return 1
 
     hub_root = Path(__file__).resolve().parent.parent.parent
-    source_dir = hub_root / "examples" / TEMPLATE_MAP[template_key]
-
-    if not source_dir.is_dir():
-        print(f"\n{RED}[ERROR] Source template directory not found: {source_dir}{RESET}\n")
+    try:
+        source_dir = resolve_template_source(hub_root, template_key)
+    except FileNotFoundError as err:
+        print(f"\n{RED}[ERROR] {err}{RESET}\n")
         return 1
 
     dest_base = Path(target_dir) if target_dir else Path.cwd()

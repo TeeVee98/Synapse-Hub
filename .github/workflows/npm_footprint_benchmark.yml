@@ -1,0 +1,52 @@
+name: NPM Footprint Budget & Latency Benchmark
+
+on:
+  pull_request:
+    paths:
+      - "package.json"
+      - ".npmignore"
+      - "bin/**"
+      - "tools/**"
+      - "skills/**"
+      - "templates/**"
+      - "examples/**"
+      - "scripts/benchmark_npx_latency.py"
+      - ".github/workflows/npm_footprint_benchmark.yml"
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "Number of cold/warm install benchmark iterations"
+        required: false
+        default: "10"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  npm-footprint-and-latency:
+    name: Enforce P2 Size Budget (<=2MB/<=8MB/<=500 files) & Cold/Warm Latency SLO
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.10"
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.x"
+
+      - name: Enforce P2 Package Size & Cleanliness Budget Gate
+        run: |
+          python3 tools/lint/npm_package_budget_sentinel.py --check --profile p2 --json | tee /tmp/npm_budget_report.json
+
+      - name: Run 10-Iteration Cold/Warm Install & Launcher Latency Benchmark
+        run: |
+          RUNS="${{ inputs.runs || '10' }}"
+          python3 scripts/benchmark_npx_latency.py --runs "$RUNS" --cold-p50-slo 3.0 --warm-p50-slo 1.5 --check-slo --markdown | tee -a "$GITHUB_STEP_SUMMARY"

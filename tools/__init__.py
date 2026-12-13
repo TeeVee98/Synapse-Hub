@@ -147,21 +147,8 @@ def __dir__() -> Any:
     return sorted(list(globals().keys()) + list(_TOOL_DOMAIN_MAP.keys()) + _DOMAINS)
 
 
-# Expose core domain packages eagerly for backward compatibility
-from tools import (  # noqa: F401
-    api,
-    context,
-    contrib,
-    core,
-    design,
-    heal,
-    lint,
-    mcp,
-    orchestration,
-    perf,
-    report,
-    security,
-    transpiler,
-)
+# Domain packages and bare tool aliases are exposed lazily via PEP 562 __getattr__
+# and _ToolsDomainRedirectFinder so lean npm core installs never fail on omitted extras
+# and cold CLI startup avoids importing unused subpackages.
 
 __all__ = _DOMAINS + list(_TOOL_DOMAIN_MAP.keys()) + ["resolve_tool_path"]
