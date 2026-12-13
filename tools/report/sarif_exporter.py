@@ -27,7 +27,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 SARIF_SCHEMA_V2_1_0 = "https://docs.oasis-open.org/sarif/sarif/v2.1.0/cos01/schemas/sarif-schema-2.1.0.json"
 TOOL_NAME = "Synapse-Hub-Quality-Sentinel"
-TOOL_VERSION = "5.7.3"
+TOOL_VERSION = "5.7.4"
 TOOL_INFORMATION_URI = "https://github.com/TeeVee98/Synapse-Hub"
 
 

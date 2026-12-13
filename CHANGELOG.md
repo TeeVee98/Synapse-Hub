@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.7.4] - 2026-12-13
+
+### Added
+- **Docs Website Vietnamese 51-Skill Localization:** Added localized Vietnamese summaries and `/vi/skills/<id>` pages for all 51 QA skills in `website/i18n/vi.json`, `tools/report/generate_docs_site.py`, and `InteractivePlayground.vue`, plus direct Docs Website & Homebrew Tap links in `README.md` and `README.en.md`.
+
+### Fixed
+- **Strict Mypy Ratchet & Win32 Typing Parity (380/380 Clean):** Narrowed `IssueDraft` literal provider in `tools/report/flaky_outbox.py`, typed generic dict/cursor annotations in `tools/contrib/flaky_trackers.py`, and guarded `os.getuid`/`os.getgid` for Win32 strict mypy in `tools/runtime/docker_sandbox_runner.py`.
+- **Bandit SAST Gate Cleanliness:** Annotated verified safe calls (`B310` pinned `https://api.github.com` in `tools/report/github_pr_annotator.py` and `B108` ephemeral container `--tmpfs` mount in `tools/runtime/docker_sandbox_runner.py`).
+
 ## [5.7.3] - 2026-12-13
 
 ### Changed
