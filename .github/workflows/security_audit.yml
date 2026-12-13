@@ -59,9 +59,30 @@ jobs:
         run: |
           python tools/security/security_scanner.py
 
-      - name: Run 10 Quality Gates DoD Verification
+      - name: Run 11 Quality Gates DoD Verification & Export SARIF
+        id: verify_gates
         run: |
-          python tools/core/verify_all.py --mode hub --fast
+          set +e
+          python tools/core/verify_all.py --mode hub --fast --sarif-out reports/synapse_hub_security.sarif
+          EXIT_CODE=$?
+          set -e
+          echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always() && hashFiles('reports/synapse_hub_security.sarif') != ''
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: reports/synapse_hub_security.sarif
+          category: synapse-hub-security-audit
+
+      - name: Enforce Quality Gate Exit Status
+        if: always()
+        env:
+          GATE_EXIT_CODE: ${{ steps.verify_gates.outputs.exit_code }}
+        run: |
+          if [ "${GATE_EXIT_CODE:-1}" -ne 0 ]; then
+            exit "$GATE_EXIT_CODE"
+          fi
 
       - name: Send Security Alert to Telegram
         if: failure()

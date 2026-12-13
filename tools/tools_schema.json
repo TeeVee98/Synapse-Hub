@@ -35,11 +35,17 @@
           "choices": [
             "text",
             "json",
-            "junit"
+            "junit",
+            "sarif"
           ],
           "default": "text",
           "required": false,
           "help": "Output report format"
+        },
+        "--sarif-out": {
+          "type": "string",
+          "required": false,
+          "help": "Optional path to also write OASIS SARIF v2.1.0 report"
         },
         "--config": {
           "type": "string",
@@ -78,7 +84,7 @@
             "full"
           ],
           "required": false,
-          "help": "Tiered Quality Gate execution profile: fast (<3s), impact (affected tests), full (10 Gates DoD)"
+          "help": "Tiered Quality Gate execution profile: fast (<3s), impact (affected tests), full (11 Gates DoD)"
         },
         "--fast": {
           "type": "boolean",

@@ -101,6 +101,7 @@
     "!tools/core/macro_cache.py",
     "!tools/core/memory_bus.py",
     "!tools/core/models/**",
+    "!tools/core/generate_homebrew_formula.py",
     "!tools/core/package_release.py",
     "!tools/core/process_supervisor.py",
     "!tools/core/pytest_tier_classifier.py",

@@ -14,7 +14,9 @@ from typing import Any, List, Sequence, Tuple
 
 from tools.core.gates.base import (
     BaseGate,
+    GateFindingDTO,
     get_scoped_git_files,
+    record_gate_finding,
 )
 
 CREDENTIAL_TOKEN_PATTERNS: List[Tuple[re.Pattern[str], str]] = [
@@ -195,7 +197,20 @@ def gate_6_credential_security(repo_root: str, mode: str = "AUTO", fast: bool = 
     if violations:
         print(f"[FAIL] {len(violations)} hardcoded secrets/credentials detected on disk:")
         for rel_path, line_no, desc in violations:
+            norm_path = os.path.relpath(rel_path, repo_root) if os.path.isabs(rel_path) else rel_path
+            norm_path = norm_path.replace("\\", "/")
             print(f"   - {rel_path}:{line_no} contains '{desc}'")
+            record_gate_finding(
+                GateFindingDTO(
+                    gate_key="gate_6_credential_security",
+                    rule_id="SYNAPSE005",
+                    message=f"Hardcoded credential detected: {desc}",
+                    file_path=norm_path,
+                    line=max(1, line_no),
+                    level="error",
+                    remediation="Remove hardcoded secret and inject credentials via environment variables or CI secret fixtures.",
+                )
+            )
         return False
 
     if fast and files_to_check is not None:

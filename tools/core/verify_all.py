@@ -25,7 +25,12 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from tools.core.gates.base import ThreadLocalStdoutProxy, set_thread_stdout
+from tools.core.gates.base import (
+    ThreadLocalStdoutProxy,
+    clear_gate_findings,
+    get_gate_findings_snapshot,
+    set_thread_stdout,
+)
 
 from tools.core.gates import (
     ALL_GATES, BOM_EXTENSIONS, FORBIDDEN_PATH_PATTERNS, LAST_GATE_METRICS,
@@ -274,8 +279,9 @@ def _emit_nonfast_dod_artifacts(
         logger.debug("DoD receipt creation bypassed: %s", receipt_err)
 
 
-def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "", scoped_test_cmd: str = "", changed_only: bool = False, output_format: str = "text", config_path: Optional[str] = None, fast: bool = False, parallel: bool = False, live_sample: bool = False, tier: Optional[str] = None, report_path: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
+def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "", scoped_test_cmd: str = "", changed_only: bool = False, output_format: str = "text", config_path: Optional[str] = None, fast: bool = False, parallel: bool = False, live_sample: bool = False, tier: Optional[str] = None, report_path: Optional[str] = None, sarif_out: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
     """Programmatic entrypoint returning (exit_code, result_dict) in memory for all 11 DoD Quality Gates."""
+    clear_gate_findings()
     effective_mode = detect_repo_mode(repo_root) if mode.upper() == "AUTO" else mode.upper()
     if tier:
         tier_lower = tier.lower()
@@ -378,7 +384,7 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
         finally:
             sys.stdout = original_stdout
 
-    old_stdout = sys.stdout if output_format in ("json", "junit") else None
+    old_stdout = sys.stdout if output_format in ("json", "junit", "sarif") else None
     if old_stdout:
         sys.stdout = io.StringIO()
     try:
@@ -421,6 +427,7 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
         "skipped": skipped_cnt,
         "failed": failed_cnt,
     }
+    findings_snapshot = [f.to_dict() for f in get_gate_findings_snapshot()]
     res_doc: Dict[str, Any] = {
         "timestamp": datetime.now().isoformat(), "target": repo_root, "mode": effective_mode,
         "git_commit": get_git_commit_sha(repo_root), "all_passed": overall_ok,
@@ -428,6 +435,7 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
         "return_code": exit_code,
         "summary": summary_dict,
         "gates": gates_json,
+        "findings": findings_snapshot,
     }
     for k, outk in (("gate_7", "pytest_metrics"), ("gate_8", "assertion_and_mutation_metrics"), ("gate_10", "performance_metrics"), ("gate_11", "token_reduction_metrics")):
         if k in LAST_GATE_METRICS:
@@ -439,6 +447,17 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
             json.dump(res_doc, vf, indent=2)
     except (OSError, TypeError) as err:
         logger.debug("Could not persist %s: %s", target_report_path, err)
+
+    if sarif_out or output_format == "sarif":
+        from tools.report.sarif_exporter import export_verify_report_to_sarif
+
+        effective_sarif_path = sarif_out or os.path.join(repo_root, "reports", "synapse_quality.sarif")
+        sarif_meta = export_verify_report_to_sarif(res_doc, effective_sarif_path, repo_root=repo_root)
+        res_doc["sarif_path"] = sarif_meta.output_path
+        if output_format == "sarif":
+            with open(sarif_meta.output_path, "r", encoding="utf-8") as sf:
+                print(sf.read())
+            return exit_code, res_doc
 
     if output_format == "json":
         print(json.dumps(res_doc, indent=2))
@@ -481,7 +500,7 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
     return 1, res_doc
 
 
-def run_all_gates(repo_root: str, mode: str = "AUTO", test_cmd: str = "", scoped_test_cmd: str = "", changed_only: bool = False, output_format: str = "text", config_path: Optional[str] = None, fast: bool = False, parallel: bool = False, live_sample: bool = False, tier: Optional[str] = None) -> int:
+def run_all_gates(repo_root: str, mode: str = "AUTO", test_cmd: str = "", scoped_test_cmd: str = "", changed_only: bool = False, output_format: str = "text", config_path: Optional[str] = None, fast: bool = False, parallel: bool = False, live_sample: bool = False, tier: Optional[str] = None, sarif_out: Optional[str] = None) -> int:
     """Programmatic entrypoint to execute all 11 DoD Quality Gates with config and format support."""
     rc, _ = run_all_gates_detailed(
         repo_root,
@@ -495,6 +514,7 @@ def run_all_gates(repo_root: str, mode: str = "AUTO", test_cmd: str = "", scoped
         parallel=parallel,
         live_sample=live_sample,
         tier=tier,
+        sarif_out=sarif_out,
     )
     return rc
 
@@ -504,7 +524,8 @@ def main() -> int:
     parser.add_argument("target", nargs="?", default=None, help="Target repository path to verify")
     parser.add_argument("--repo", "--path", dest="repo_path", default=None, help="Target repository path")
     parser.add_argument("--mode", choices=["auto", "hub", "target"], default="auto", help="Execution mode")
-    parser.add_argument("--format", choices=["text", "json", "junit"], default="text", help="Output report format")
+    parser.add_argument("--format", choices=["text", "json", "junit", "sarif"], default="text", help="Output report format")
+    parser.add_argument("--sarif-out", default=None, help="Optional path to also write OASIS SARIF v2.1.0 report")
     parser.add_argument("--config", help="Path to synapse.config.json")
     parser.add_argument("--test-cmd", default="", help="Optional test command for Gate 8 dynamic mutation")
     parser.add_argument("--scoped-test-cmd", default="", help="Scoped dynamic test command for Gate 8")
@@ -520,7 +541,7 @@ def main() -> int:
     except FileNotFoundError as e:
         print(f"[ERROR] {e}")
         return 1
-    return run_all_gates(repo_root, mode=args.mode, test_cmd=args.test_cmd, scoped_test_cmd=args.scoped_test_cmd, changed_only=args.changed_only, output_format=args.format, config_path=args.config, fast=args.fast, parallel=args.parallel, live_sample=args.live_sample, tier=args.tier)
+    return run_all_gates(repo_root, mode=args.mode, test_cmd=args.test_cmd, scoped_test_cmd=args.scoped_test_cmd, changed_only=args.changed_only, output_format=args.format, config_path=args.config, fast=args.fast, parallel=args.parallel, live_sample=args.live_sample, tier=args.tier, sarif_out=args.sarif_out)
 
 
 if __name__ == "__main__":

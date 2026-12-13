@@ -25,8 +25,10 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 
 from tools.core.gates.base import (
     BaseGate,
+    GateFindingDTO,
     detect_repo_mode,
     is_page_class_path,
+    record_gate_finding,
 )
 
 
@@ -112,6 +114,17 @@ def gate_3_clean_pom(repo_root: str, mode: str = "AUTO") -> bool:
         print(f"[FAIL] {len(violations)} Clean POM violations in test scripts:")
         for rel_path, line_no, reason in violations:
             print(f"   - {rel_path}:{line_no} ({reason})")
+            record_gate_finding(
+                GateFindingDTO(
+                    gate_key="gate_3_clean_pom",
+                    rule_id="SYNAPSE004",
+                    message=f"Clean POM violation: {reason}",
+                    file_path=rel_path.replace("\\", "/"),
+                    line=max(1, line_no),
+                    level="error",
+                    remediation="Move raw CSS/XPath or semantic locators into a Page Class extending BasePage and call a business workflow method instead.",
+                )
+            )
         return False
     print("[PASS] 100% Clean POM compliance (all locators encapsulated in Page Classes).")
     return True

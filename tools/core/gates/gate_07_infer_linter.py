@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from tools.core.gates.base import (
     BaseGate,
+    GateFindingDTO,
     LAST_GATE_METRICS,
     check_python_ast_integrity,
     detect_repo_mode,
@@ -25,6 +26,7 @@ from tools.core.gates.base import (
     get_scoped_git_files,
     has_python_sources,
     parse_pytest_metrics,
+    record_gate_finding,
     resolve_tool_path,
     safe_print,
 )
@@ -689,6 +691,17 @@ def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False) 
         print(f"[FAIL] Static Python AST Sentinel detected {len(ast_violations)} syntax errors or undefined names:")
         for rel_file, line_no, desc in ast_violations:
             print(f"   - {rel_file}:{line_no} -> {desc}")
+            record_gate_finding(
+                GateFindingDTO(
+                    gate_key="gate_7_infer_linter",
+                    rule_id="SYNAPSE011",
+                    message=f"Python AST integrity error: {desc}",
+                    file_path=rel_file.replace("\\", "/"),
+                    line=max(1, line_no),
+                    level="error",
+                    remediation="Fix Python syntax error or undefined symbol before committing.",
+                )
+            )
         return False
     print("[PASS] 100% Python AST integrity verified (zero syntax errors, zero undefined variables).")
 
@@ -754,12 +767,13 @@ def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False) 
     if os.path.exists(infer_script):
         try:
             target_baseline = os.path.join(repo_root, ".infer_baseline.json")
-            cmd = [sys.executable, infer_script, "--strict", "--dir", target_scan_dir]
+            cmd = [sys.executable, infer_script, "--strict", "--format", "json", "--dir", target_scan_dir]
             if os.path.exists(target_baseline):
                 cmd.extend(["--baseline", target_baseline])
             res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=60.0)
             if res.returncode != 0:
                 print("[FAIL] Static Defect Sentinel detected critical issues in test scripts:")
+                _record_infer_json_findings(res.stdout, repo_root)
                 safe_print(res.stdout)
                 return False
         except subprocess.TimeoutExpired:
@@ -767,6 +781,58 @@ def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False) 
             return False
     print("[PASS] Zero critical defects / zero swallowed exceptions across active test suites.")
     return True
+
+
+def _map_infer_defect_to_rule(defect_type: str) -> str:
+    """Maps infer_linter defect type strings to canonical SYNAPSE SARIF rule IDs."""
+    upper = defect_type.upper()
+    if any(tok in upper for tok in ("FAKE_PASS", "ZERO_ASSERT", "TAUTOLOG", "EMPTY_TEST")):
+        return "SYNAPSE001"
+    if any(tok in upper for tok in ("SWALLOWED", "SILENT_CATCH", "EXCEPT_PASS")):
+        return "SYNAPSE002"
+    if any(tok in upper for tok in ("SLEEP", "WAIT_FOR_TIMEOUT", "HARD_WAIT")):
+        return "SYNAPSE003"
+    if "UNAWAITED" in upper:
+        return "SYNAPSE009"
+    return "SYNAPSE011"
+
+
+def _record_infer_json_findings(raw_stdout: str, repo_root: str) -> int:
+    """Parses JSON output from infer_linter.py and records findings into LAST_GATE_FINDINGS."""
+    import json as _json
+
+    try:
+        payload = _json.loads(raw_stdout)
+    except (ValueError, TypeError):
+        return 0
+    defects = payload.get("all_defects", payload.get("defects", []))
+    if not isinstance(defects, list):
+        return 0
+    recorded = 0
+    for defect in defects:
+        if not isinstance(defect, dict):
+            continue
+        file_raw = str(defect.get("file", defect.get("file_path", "unknown")))
+        if os.path.isabs(file_raw):
+            try:
+                file_raw = os.path.relpath(file_raw, repo_root)
+            except ValueError:
+                file_raw = os.path.basename(file_raw)
+        sev = str(defect.get("severity", "CRITICAL")).upper()
+        level = "error" if sev in ("CRITICAL", "HIGH", "ERROR") else "warning"
+        record_gate_finding(
+            GateFindingDTO(
+                gate_key="gate_7_infer_linter",
+                rule_id=_map_infer_defect_to_rule(str(defect.get("type", "STATIC_DEFECT"))),
+                message=str(defect.get("message", defect.get("type", "Static defect detected"))),
+                file_path=file_raw.replace("\\", "/"),
+                line=max(1, int(defect.get("line", 1) or 1)),
+                level=level,
+                remediation=str(defect.get("suggestion", "Resolve static test defect to comply with Truth Anchor.")),
+            )
+        )
+        recorded += 1
+    return recorded
 
 
 class Gate07InferLinter(BaseGate):

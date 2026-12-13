@@ -107,6 +107,8 @@ EXCLUDE_DIRS = {
     "graphify-out",
     "htmlcov",
     ".coverage",
+    ".vitepress",
+    "generated",
 }
 
 EXCLUDE_EXTENSIONS = {

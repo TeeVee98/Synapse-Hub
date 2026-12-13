@@ -68,6 +68,7 @@
 | [ADR-0064-slsa-binary-attestation-and-lockfile-cve-automation.md](./ADR-0064-slsa-binary-attestation-and-lockfile-cve-automation.md) | SLSA Binary/Archive Provenance Attestation and Automated Weekly Cross-Platform Lockfile CVE Refresh | Accepted (DoD Certified) | 2026-12-13 |
 | [ADR-0066-vscode-realtime-qa.md](./ADR-0066-vscode-realtime-qa.md) | Live QA inside the editor | Accepted | 2026-12-13 |
 | [ADR-0067-vs-code-real-time-qa-for-manual-testers-junior-engineers-and-qa-leads.md](./ADR-0067-vs-code-real-time-qa-for-manual-testers-junior-engineers-and-qa-leads.md) | VS Code real-time QA for manual testers, junior engineers and QA leads | Accepted (DoD Certified) | 2026-12-13 |
+| [ADR-0068-pr-annotations-sarif-docs-site-and-homebrew-tap.md](./ADR-0068-pr-annotations-sarif-docs-site-and-homebrew-tap.md) | GitHub PR Inline Annotations, SARIF Code Scanning, VitePress Interactive Docs Portal & Multi-Arch Homebrew Tap | Accepted (DoD Certified) | 2026-12-13 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*

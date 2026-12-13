@@ -1,5 +1,5 @@
 name: "Synapse Hub Quality Sentinel"
-description: "Zero-dependency enterprise AI QA gatekeeper: verifies 11 DoD Quality Gates, detects fake-passes, and blocks flakiness in CI."
+description: "Zero-dependency enterprise AI QA gatekeeper: verifies 11 DoD Quality Gates, posts PR inline annotations, and uploads SARIF to GitHub Code Scanning."
 author: "Thế Vị (@TeeVee98)"
 
 inputs:
@@ -8,9 +8,17 @@ inputs:
     required: false
     default: "target"
   format:
-    description: "Report output format: 'text', 'json', or 'junit'"
+    description: "Report output format: 'text', 'json', 'junit', or 'sarif'"
     required: false
     default: "text"
+  tier:
+    description: "Optional verification tier: 'fast', 'impact', or 'full'"
+    required: false
+    default: ""
+  changed-only:
+    description: "Scope Gate 8 mutation checks to git diff ('true' or 'false')"
+    required: false
+    default: "false"
   test-cmd:
     description: "Optional test execution command for Gate 8 dynamic mutation testing (e.g. 'pytest' or 'npx playwright test')"
     required: false
@@ -19,6 +27,48 @@ inputs:
     description: "Path to optional synapse.config.json"
     required: false
     default: ""
+  sarif-file:
+    description: "Output path for OASIS SARIF v2.1.0 report"
+    required: false
+    default: "reports/synapse_quality.sarif"
+  upload-sarif:
+    description: "Upload SARIF report to GitHub Security -> Code Scanning ('true' or 'false')"
+    required: false
+    default: "true"
+  sarif-category:
+    description: "SARIF category identifier for GitHub Code Scanning"
+    required: false
+    default: "synapse-hub-quality-sentinel"
+  pr-annotations:
+    description: "PR inline annotation mode: 'workflow-commands', 'pr-review', 'both', or 'off'"
+    required: false
+    default: "workflow-commands"
+  pr-comment:
+    description: "Post or update sticky PR summary comment when token allows ('true' or 'false')"
+    required: false
+    default: "true"
+  fail-on-error:
+    description: "Fail the workflow step when any Quality Gate fails ('true' or 'false')"
+    required: false
+    default: "true"
+  github-token:
+    description: "GitHub token for PR review annotations and sticky summary comments"
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  sarif-file:
+    description: "Path to the generated OASIS SARIF v2.1.0 report"
+    value: ${{ steps.verify.outputs.sarif_file }}
+  report-file:
+    description: "Path to the structured verify_all_report.json file"
+    value: ${{ steps.verify.outputs.report_file }}
+  all-passed:
+    description: "Whether all 11 DoD Quality Gates passed ('true' or 'false')"
+    value: ${{ steps.verify.outputs.all_passed }}
+  findings-count:
+    description: "Total structured findings detected across quality gates"
+    value: ${{ steps.verify.outputs.findings_count }}
 
 branding:
   icon: "shield"
@@ -28,20 +78,31 @@ runs:
   using: "composite"
   steps:
     - name: Set up Python
-      uses: actions/setup-python@v7.1.0
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        python-version: "3.10"
+        python-version: "3.12"
 
-    - name: Run Synapse Hub Quality Gates
+    - name: Run Synapse Hub 11 Quality Gates & Export SARIF
+      id: verify
       shell: bash
       env:
         INPUT_MODE: ${{ inputs.mode }}
         INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_TIER: ${{ inputs.tier }}
+        INPUT_CHANGED_ONLY: ${{ inputs.changed-only }}
         INPUT_TEST_CMD: ${{ inputs.test-cmd }}
         INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
         ACTION_PATH: ${{ github.action_path }}
       run: |
-        ARGS=("--mode" "$INPUT_MODE" "--format" "$INPUT_FORMAT")
+        set -uo pipefail
+        ARGS=("--mode" "$INPUT_MODE" "--format" "$INPUT_FORMAT" "--sarif-out" "$INPUT_SARIF_FILE")
+        if [ -n "$INPUT_TIER" ]; then
+          ARGS+=("--tier" "$INPUT_TIER")
+        fi
+        if [ "$INPUT_CHANGED_ONLY" = "true" ]; then
+          ARGS+=("--changed-only")
+        fi
         if [ -n "$INPUT_TEST_CMD" ]; then
           ARGS+=("--test-cmd" "$INPUT_TEST_CMD")
         fi
@@ -52,4 +113,65 @@ runs:
         if [ ! -f "$VERIFY_SCRIPT" ]; then
           VERIFY_SCRIPT="$ACTION_PATH/tools/verify_all.py"
         fi
+        set +e
         python3 "$VERIFY_SCRIPT" "${ARGS[@]}"
+        GATE_EXIT=$?
+        set -e
+
+        REPORT_FILE="reports/verify_all_report.json"
+        FINDINGS_COUNT=$(python3 -c 'import json, os, sys; p=sys.argv[1]; d=json.load(open(p, encoding="utf-8")) if os.path.isfile(p) else {}; print(len(d.get("findings", [])))' "$REPORT_FILE")
+        ALL_PASSED="false"
+        if [ "$GATE_EXIT" -eq 0 ]; then
+          ALL_PASSED="true"
+        fi
+
+        {
+          echo "gate_exit=$GATE_EXIT"
+          echo "sarif_file=$INPUT_SARIF_FILE"
+          echo "report_file=$REPORT_FILE"
+          echo "all_passed=$ALL_PASSED"
+          echo "findings_count=$FINDINGS_COUNT"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Publish PR Inline Annotations & Step Summary
+      if: always() && inputs.pr-annotations != 'off'
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_PR_ANNOTATIONS: ${{ inputs.pr-annotations }}
+        INPUT_PR_COMMENT: ${{ inputs.pr-comment }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        REPORT_FILE: ${{ steps.verify.outputs.report_file }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        set -euo pipefail
+        ANNOTATOR_SCRIPT="$ACTION_PATH/tools/report/github_pr_annotator.py"
+        if [ -f "$ANNOTATOR_SCRIPT" ] && [ -f "$REPORT_FILE" ]; then
+          ANNOTATOR_ARGS=(
+            "--input" "$REPORT_FILE"
+            "--mode" "$INPUT_PR_ANNOTATIONS"
+            "--sarif-file" "$INPUT_SARIF_FILE"
+          )
+          if [ "$INPUT_PR_COMMENT" != "true" ]; then
+            ANNOTATOR_ARGS+=("--no-pr-comment")
+          fi
+          python3 "$ANNOTATOR_SCRIPT" "${ANNOTATOR_ARGS[@]}"
+        fi
+
+    - name: Upload SARIF to GitHub Code Scanning
+      if: always() && inputs.upload-sarif == 'true' && hashFiles(inputs.sarif-file) != ''
+      uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+        category: ${{ inputs.sarif-category }}
+
+    - name: Enforce Quality Gate Verdict
+      if: always() && inputs.fail-on-error == 'true'
+      shell: bash
+      env:
+        GATE_EXIT: ${{ steps.verify.outputs.gate_exit }}
+      run: |
+        if [ "${GATE_EXIT:-1}" -ne 0 ]; then
+          echo "::error title=Synapse Hub Quality Sentinel::One or more of the 11 Quality Gates failed (exit code $GATE_EXIT)."
+          exit "$GATE_EXIT"
+        fi

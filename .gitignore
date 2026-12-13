@@ -117,4 +117,11 @@ reference_repos/
 scratch/
 decisions.tsv
 
+# VitePress Docs Website build & generated caches
+website/node_modules/
+website/.vitepress/dist/
+website/.vitepress/cache/
+website/generated/
+
+
 

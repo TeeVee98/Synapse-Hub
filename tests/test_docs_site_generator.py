@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""
+tests/test_docs_site_generator.py — 4-Scenario Verification Suite for VitePress Docs Compiler
+"""
+
+from __future__ import annotations
+
+from dataclasses import FrozenInstanceError
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tools.report.generate_docs_site import (
+    _extract_cli_catalog,
+    _extract_skills_catalog,
+    _sanitize_markdown_for_vitepress,
+    _strip_frontmatter,
+    compile_docs_site,
+)
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+# ---------------------------------------------------------------------------
+# 1. POSITIVE: Full Compilation of 51 Skills, 14 Core CLI, Bilingual Guides & ADRs
+# ---------------------------------------------------------------------------
+
+
+def test_positive_compiles_51_skills_14_core_cli_and_zero_broken_links(tmp_path: Path) -> None:
+    manifest = compile_docs_site(str(REPO_ROOT), str(tmp_path))
+    with pytest.raises(FrozenInstanceError):
+        manifest.skills_count = 0  # type: ignore[misc]
+    assert manifest.skills_count == 51
+    assert manifest.core_cli_count == 14
+    assert manifest.namespaces_count == 4
+    assert manifest.docs_pages_count >= 14
+    expected_adrs = len(list((REPO_ROOT / "docs" / "adr").glob("ADR-*.md")))
+    assert manifest.adr_count == expected_adrs and manifest.adr_count >= 50
+    assert manifest.broken_links == ()
+
+    gen = tmp_path / "generated"
+    assert (gen / "skills-catalog.json").is_file()
+    assert (gen / "cli-catalog.json").is_file()
+    assert (gen / "sidebar.json").is_file()
+    assert (gen / "skills" / "index.md").is_file()
+    assert (gen / "cli" / "index.md").is_file()
+    assert (gen / "adr" / "index.md").is_file()
+
+    skills_data = json.loads((gen / "skills-catalog.json").read_text(encoding="utf-8"))
+    assert len(skills_data) == 51
+    cli_data = json.loads((gen / "cli-catalog.json").read_text(encoding="utf-8"))
+    assert len(cli_data["core_commands"]) == 14
+    assert len(cli_data["namespaces"]) == 4
+
+
+# ---------------------------------------------------------------------------
+# 2. NEGATIVE: Missing Repo Root or Missing skills_index.json Fails Closed
+# ---------------------------------------------------------------------------
+
+
+def test_negative_missing_inputs_fail_closed(tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        compile_docs_site(str(tmp_path / "does_not_exist"), str(tmp_path))
+
+    empty_repo = tmp_path / "empty_repo"
+    empty_repo.mkdir()
+    with pytest.raises(ValueError):
+        compile_docs_site(str(empty_repo), str(tmp_path / "out"))
+
+    # Empty skills list & malformed entries in skills_index.json / cli_specs.json
+    (empty_repo / "skills_index.json").write_text(json.dumps({"skills": []}), encoding="utf-8")
+    with pytest.raises(ValueError, match="zero skills"):
+        _extract_skills_catalog(empty_repo)
+
+    (empty_repo / "skills_index.json").write_text(
+        json.dumps({
+            "skills": [
+                "not-a-dict",
+                {"summary": "missing id"},
+                {"id": "with-summary", "path": "skills/a/SKILL.md", "summary": "Explicit summary"},
+                {"id": "from-frontmatter", "path": "skills/b/SKILL.md", "summary": ""},
+                {"id": "no-file", "path": "skills/missing/SKILL.md", "summary": "Fallback"},
+            ]
+        }),
+        encoding="utf-8",
+    )
+    (empty_repo / "skills" / "a").mkdir(parents=True)
+    (empty_repo / "skills" / "a" / "SKILL.md").write_text(
+        "---\nname: with-summary\nversion: 2.1.0\ndescription: Frontmatter desc\n  nested: ignored\n- listitem\n---\n# Heading A\n",
+        encoding="utf-8",
+    )
+    (empty_repo / "skills" / "b").mkdir(parents=True)
+    (empty_repo / "skills" / "b" / "SKILL.md").write_text(
+        "---\nname: from-frontmatter\ndescription: Derived from SKILL.md\n---\n# Heading B\n",
+        encoding="utf-8",
+    )
+    extracted = _extract_skills_catalog(empty_repo)
+    assert [s["id"] for s in extracted] == ["with-summary", "from-frontmatter", "no-file"]
+    assert extracted[0]["summary"] == "Explicit summary"
+    assert extracted[0]["version"] == "2.1.0"
+    assert extracted[0]["body"].startswith("# Heading A")
+    assert "---" not in extracted[0]["body"]
+    assert extracted[1]["summary"] == "Derived from SKILL.md"
+
+    (empty_repo / "tools" / "core").mkdir(parents=True)
+    (empty_repo / "tools" / "core" / "cli_specs.json").write_text(
+        json.dumps({"commands": ["bad-entry", {"help": "no-name"}, {"name": "lint", "help": {"$en": "Custom lint desc"}}]}),
+        encoding="utf-8",
+    )
+    cli_items = _extract_cli_catalog(empty_repo)
+    assert len(cli_items) == 14
+    assert cli_items[0]["description"] == "Custom lint desc"
+
+
+# ---------------------------------------------------------------------------
+# 3. BOUNDARY: Vue Template Sanitizer Escapes Mustaches & Placeholders Only Outside Code Fences
+# ---------------------------------------------------------------------------
+
+
+def test_boundary_vitepress_sanitizer_preserves_code_fences_and_escapes_prose() -> None:
+    sample = (
+        "Use `{{ raw }}` and <slug> with {{ expr }} and <strong>bold</strong>.\n"
+        "```yaml\n"
+        "value: ${{ inputs.mode }}\n"
+        "tag: <unclosed>\n"
+        "```\n"
+    )
+    cleaned = _sanitize_markdown_for_vitepress(sample)
+    lines = cleaned.splitlines()
+    assert "<code v-pre>{{ raw }}</code>" in lines[0]
+    assert "&lt;slug&gt;" in lines[0]
+    assert "&#123;&#123; expr &#125;&#125;" in lines[0]
+    assert "<strong>bold</strong>" in lines[0]
+    # Plain prose without code fences must still be sanitized
+    assert _sanitize_markdown_for_vitepress("Hello <slug> and `{{ open_only`") == "Hello &lt;slug&gt; and <code v-pre>{{ open_only</code>\n"
+
+    # Frontmatter edge cases: empty, no header, unclosed header, valid header
+    assert _strip_frontmatter("") == ({}, "")
+    assert _strip_frontmatter("# Plain doc") == ({}, "# Plain doc")
+    assert _strip_frontmatter("---\nname: unclosed\nbody") == ({}, "---\nname: unclosed\nbody")
+    meta, body = _strip_frontmatter("---\nname: demo\n  indented: skip\n- dash: skip\n---\n# Body")
+    assert meta == {"name": "demo"}
+    assert body == "# Body"
+
+
+# ---------------------------------------------------------------------------
+# 4. RESILIENCE & CLI CONTRACT: --check --json Mode Exits 0 Without Polluting Output Dir
+# ---------------------------------------------------------------------------
+
+
+def test_resilience_cli_check_json_does_not_mutate_output_dir(tmp_path: Path) -> None:
+    target_dir = tmp_path / "untouched_site"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "tools/report/generate_docs_site.py",
+            "--output",
+            str(target_dir),
+            "--check",
+            "--json",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0
+    payload = json.loads(proc.stdout)
+    assert payload["skills_count"] == 51
+    assert payload["core_cli_count"] == 14
+    assert payload["broken_links"] == []
+    assert not target_dir.exists()

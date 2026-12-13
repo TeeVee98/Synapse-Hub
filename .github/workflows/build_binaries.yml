@@ -26,8 +26,14 @@ jobs:
           - os: ubuntu-latest
             artifact_name: synapse-linux-x64
             binary_path: dist/bin/synapse
+          - os: ubuntu-24.04-arm
+            artifact_name: synapse-linux-arm64
+            binary_path: dist/bin/synapse
           - os: macos-latest
             artifact_name: synapse-macos-arm64
+            binary_path: dist/bin/synapse
+          - os: macos-15-intel
+            artifact_name: synapse-macos-x64
             binary_path: dist/bin/synapse
           - os: windows-latest
             artifact_name: synapse-windows-x64.exe

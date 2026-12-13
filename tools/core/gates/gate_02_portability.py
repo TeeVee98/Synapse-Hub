@@ -15,7 +15,9 @@ from typing import Any, Iterable, List, Tuple
 from tools.core.gates.base import (
     BaseGate,
     FORBIDDEN_PATH_PATTERNS,
+    GateFindingDTO,
     get_scoped_git_files,
+    record_gate_finding,
 )
 
 
@@ -116,6 +118,17 @@ def gate_2_path_portability(repo_root: str, mode: str = "AUTO", fast: bool = Fal
         print(f"[FAIL] {len(violations)} forbidden machine paths found:")
         for rel_path, line_no, term in violations:
             print(f"   - {rel_path}:{line_no} contains '{term}'")
+            record_gate_finding(
+                GateFindingDTO(
+                    gate_key="gate_2_path_portability",
+                    rule_id="SYNAPSE007",
+                    message=f"Machine-specific absolute path detected: {term}",
+                    file_path=rel_path.replace("\\", "/"),
+                    line=max(1, line_no),
+                    level="error",
+                    remediation="Replace hardcoded machine paths with repo-relative paths or environment variables.",
+                )
+            )
         return False
     if fast and files_to_check is not None:
         print(f"[PASS] [FAST MODE] Zero machine-specific absolute paths detected across {len(files_to_check)} scoped file(s).")

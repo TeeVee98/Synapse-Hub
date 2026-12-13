@@ -6,7 +6,45 @@ This guide explains how to integrate Synapse-Hub quality gates (`verify_all.py`,
 
 ---
 
-## 1. Zero-Install NPX Integration (Recommended)
+## 1. GitHub Action (PR Inline Annotations + SARIF Code Scanning)
+
+Drop the composite action into `.github/workflows/synapse_qa.yml` to verify all 11 DoD Quality Gates, annotate exact violating lines directly on Pull Requests, write an executive `$GITHUB_STEP_SUMMARY`, and upload OASIS SARIF v2.1.0 alerts to **GitHub Security -> Code Scanning**:
+
+```yaml
+name: Synapse Hub Quality Sentinel
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  security-events: write
+  pull-requests: write
+
+jobs:
+  quality-gate:
+    name: 11 DoD Quality Gates & SARIF Code Scanning
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Project Source
+        uses: actions/checkout@v4
+
+      - name: Run Synapse Hub Quality Sentinel
+        uses: TeeVee98/Synapse-Hub@v5
+        with:
+          mode: target
+          pr-annotations: both
+          pr-comment: "true"
+          upload-sarif: "true"
+          sarif-file: reports/synapse_quality.sarif
+```
+
+> **Fork PR Safety:** On pull requests from forks with read-only `GITHUB_TOKEN`, the annotator automatically degrades from PR review API comments to zero-permission GitHub workflow commands (`::error file=...`) and `$GITHUB_STEP_SUMMARY` without failing spuriously.
+
+### Zero-Install NPX Integration (Alternative)
 
 Since `synapse-hub` is distributed via NPM Registry and GitHub Packages, target CI pipelines do not need to clone the hub repository manually. `npx` dynamically fetches and executes the CLI engine.
 
@@ -101,9 +139,23 @@ docker compose run --rm lint
 docker compose run --rm shell
 ```
 
-### 2.1 Verify Standalone Binaries & GitHub Release Archives (SLSA Provenance)
+## 2.1 Verify Standalone Binaries, Homebrew Tap & GitHub Release Archives (SLSA Provenance)
 
-All tagged releases (`v*`) sign standalone cross-platform binaries (`synapse-linux-x64`, `synapse-macos-arm64`, `synapse-windows-x64.exe`), release archives (`.tar.gz`, `.zip`), and the SPDX SBOM (`synapse_hub_sbom.spdx.json`) using GitHub OIDC SLSA v1 attestations (`actions/attest`). Verify downloaded release files before execution:
+All tagged releases (`v*`) compile and SLSA-attest five standalone binaries (`synapse-linux-x64`, `synapse-linux-arm64`, `synapse-macos-arm64`, `synapse-macos-x64`, `synapse-windows-x64.exe`), plus `SHA256SUMS.txt`, release archives (`.tar.gz`, `.zip`), and the SPDX SBOM (`synapse_hub_sbom.spdx.json`).
+
+### Install via Homebrew (macOS & Linux)
+
+```sh
+brew install teevee98/tap/synapse-hub
+synapse version
+synapse verify --sarif-out reports/synapse_quality.sarif
+```
+
+### Interactive Documentation Portal
+
+Browse all **51 Skills**, **14 Core CLI commands**, bilingual guides, and the **Zero-Backend Interactive Playground** on GitHub Pages (`https://teevee98.github.io/Synapse-Hub/`), automatically compiled and deployed by `.github/workflows/deploy_docs.yml`.
+
+### Verify SLSA v1 Provenance Locally
 
 ```sh
 # Verify a standalone binary signed by build_binaries.yml

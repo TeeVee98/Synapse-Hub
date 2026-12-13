@@ -22,11 +22,68 @@ import sys
 import tempfile
 import threading
 import time
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
 logger = logging.getLogger("synapse.gates")
 _THREAD_LOCAL_STDOUT = threading.local()
 _METRICS_LOCK = threading.Lock()
+
+SeverityLevel = Literal["error", "warning", "note"]
+
+
+@dataclass(frozen=True)
+class GateFindingDTO:
+    """Structured diagnostic finding emitted by a DoD Quality Gate for SARIF and PR annotations."""
+
+    gate_key: str
+    rule_id: str
+    message: str
+    file_path: str
+    line: int = 1
+    column: int = 1
+    level: SeverityLevel = "error"
+    remediation: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "gate_key": self.gate_key,
+            "rule_id": self.rule_id,
+            "message": self.message,
+            "file_path": self.file_path.replace("\\", "/"),
+            "line": max(1, int(self.line)),
+            "column": max(1, int(self.column)),
+            "level": self.level,
+            "remediation": self.remediation,
+        }
+
+
+LAST_GATE_FINDINGS: List[GateFindingDTO] = []
+
+
+def record_gate_finding(finding: GateFindingDTO) -> None:
+    """Thread-safely appends a normalized diagnostic finding to LAST_GATE_FINDINGS."""
+    with _METRICS_LOCK:
+        LAST_GATE_FINDINGS.append(finding)
+
+
+def record_gate_findings(findings: Sequence[GateFindingDTO]) -> None:
+    """Thread-safely appends multiple diagnostic findings to LAST_GATE_FINDINGS."""
+    if not findings:
+        return
+    with _METRICS_LOCK:
+        LAST_GATE_FINDINGS.extend(findings)
+
+
+def clear_gate_findings() -> None:
+    """Thread-safely clears LAST_GATE_FINDINGS before a fresh verification run."""
+    with _METRICS_LOCK:
+        LAST_GATE_FINDINGS.clear()
+
+
+def get_gate_findings_snapshot() -> List[GateFindingDTO]:
+    """Returns a thread-safe shallow copy of LAST_GATE_FINDINGS."""
+    with _METRICS_LOCK:
+        return list(LAST_GATE_FINDINGS)
 
 
 class ThreadLocalStdoutProxy:

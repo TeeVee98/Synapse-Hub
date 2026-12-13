@@ -14,8 +14,10 @@ from typing import Any, List
 from tools.core.gates.base import (
     BaseGate,
     BOM_EXTENSIONS,
+    GateFindingDTO,
     MOJIBAKE_INDICATORS,
     get_scoped_git_files,
+    record_gate_finding,
 )
 
 
@@ -101,11 +103,34 @@ def gate_1_bom_check(repo_root: str, mode: str = "AUTO", fast: bool = False) -> 
         print(f"[FAIL] {len(bom_violations)} files contain UTF-8 BOM bytes:")
         for v in bom_violations:
             print(f"   - {v}")
+            record_gate_finding(
+                GateFindingDTO(
+                    gate_key="gate_1_bom_check",
+                    rule_id="SYNAPSE006",
+                    message="File contains prohibited UTF-8 BOM bytes (0xEF 0xBB 0xBF).",
+                    file_path=v.replace("\\", "/"),
+                    line=1,
+                    level="error",
+                    remediation="Re-save the file as UTF-8 without BOM.",
+                )
+            )
         failed = True
     if mojibake_violations:
         print(f"[FAIL] {len(mojibake_violations)} files contain Mojibake / Corrupted Encoding:")
         for v in mojibake_violations:
             print(f"   - {v}")
+            file_part = v.split(" (", 1)[0].replace("\\", "/")
+            record_gate_finding(
+                GateFindingDTO(
+                    gate_key="gate_1_bom_check",
+                    rule_id="SYNAPSE006",
+                    message=f"Corrupted UTF-8 or mojibake encoding detected: {v}",
+                    file_path=file_part,
+                    line=1,
+                    level="error",
+                    remediation="Fix corrupted characters and enforce clean UTF-8 No BOM encoding.",
+                )
+            )
         failed = True
 
     if failed:

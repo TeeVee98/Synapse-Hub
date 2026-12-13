@@ -229,12 +229,33 @@ jobs:
         run: |
           python tools/core/package_release.py --output-dir dist --format both --with-checksum
 
-      - name: Attest Release Archives and SBOM Provenance (SLSA)
+      - name: Generate Binary SHA256SUMS and Homebrew Formula
+        env:
+          RELEASE_VERSION: ${{ github.ref_name }}
+          RELEASE_REPO: ${{ github.repository }}
+        run: |
+          python3 tools/core/generate_homebrew_formula.py \
+            --version "$RELEASE_VERSION" \
+            --repo "$RELEASE_REPO" \
+            --bin-dir dist/bin \
+            --write-checksums dist/bin/SHA256SUMS.txt \
+            --output dist/Formula/synapse-hub.rb \
+            --verify --json
+
+      - name: Upload Generated Homebrew Formula Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: homebrew-formula
+          path: dist/Formula/synapse-hub.rb
+          retention-days: 14
+
+      - name: Attest Release Archives, Binary Checksums and SBOM Provenance (SLSA)
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
             dist/*.zip
             dist/*.tar.gz
+            dist/bin/SHA256SUMS.txt
             reports/synapse_hub_sbom.spdx.json
 
       - name: Verify SLSA Attestations Before Publishing Release
@@ -252,7 +273,7 @@ jobs:
               --predicate-type https://slsa.dev/provenance/v1 \
               --deny-self-hosted-runners
           done
-          for artifact in dist/*.zip dist/*.tar.gz reports/synapse_hub_sbom.spdx.json; do
+          for artifact in dist/*.zip dist/*.tar.gz dist/bin/SHA256SUMS.txt reports/synapse_hub_sbom.spdx.json; do
             test -f "$artifact"
             gh attestation verify "$artifact" \
               --repo "$GITHUB_REPOSITORY" \
@@ -273,3 +294,59 @@ jobs:
             dist/*.tar.gz
             dist/*.sha256
             dist/bin/*
+
+  publish-homebrew:
+    name: Publish Homebrew Tap Formula (teevee98/homebrew-tap)
+    needs: [verify-release, create-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check HOMEBREW_TAP_TOKEN Provisioning
+        id: tap_guard
+        env:
+          HAS_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TAP_TOKEN" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::HOMEBREW_TAP_TOKEN secret is not configured; skipping automated TeeVee98/homebrew-tap push (Formula artifact remains attached to workflow run)."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Download Verified Homebrew Formula Artifact
+        if: steps.tap_guard.outputs.enabled == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: homebrew-formula
+          path: /tmp/homebrew-formula
+
+      - name: Checkout TeeVee98/homebrew-tap
+        if: steps.tap_guard.outputs.enabled == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: TeeVee98/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-tap
+
+      - name: Update Formula/synapse-hub.rb and Push Tap
+        if: steps.tap_guard.outputs.enabled == 'true'
+        working-directory: homebrew-tap
+        env:
+          RELEASE_VERSION: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p Formula
+          cp /tmp/homebrew-formula/synapse-hub.rb Formula/synapse-hub.rb
+          ruby -c Formula/synapse-hub.rb
+          git config user.name "synapse-hub-release-bot"
+          git config user.email "release-bot@users.noreply.github.com"
+          git add Formula/synapse-hub.rb
+          if git diff --cached --quiet; then
+            echo "::notice::Formula/synapse-hub.rb already up to date for $RELEASE_VERSION."
+          else
+            git commit -m "chore(homebrew): update synapse-hub to $RELEASE_VERSION"
+            git push origin HEAD
+          fi
