@@ -6,10 +6,15 @@
 # Enables running quality gates, linting, and health audits against local target test suites
 # with zero host tool installation.
 
+x-runtime-policy: &runtime-policy
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
 services:
   # 1. Primary Quality Gate: 11 Quality Gates DoD Verification
   # Usage: docker compose run --rm verify
   verify:
+    <<: *runtime-policy
     build:
       context: .
       dockerfile: Dockerfile
@@ -27,6 +32,7 @@ services:
   # 2. Meta Infer-style AST Defect & Fake-Pass Linter
   # Usage: docker compose run --rm lint
   lint:
+    <<: *runtime-policy
     image: ghcr.io/teevee98/synapse-hub:${SYNAPSE_IMAGE_TAG:-5.4.2}
     container_name: synapse-qa-lint
     volumes:
@@ -37,6 +43,7 @@ services:
   # 3. Comprehensive 5-in-1 Repository Health Audit
   # Usage: docker compose run --rm analyze
   analyze:
+    <<: *runtime-policy
     image: ghcr.io/teevee98/synapse-hub:${SYNAPSE_IMAGE_TAG:-5.4.2}
     container_name: synapse-qa-analyze
     volumes:
@@ -48,6 +55,7 @@ services:
   # 4. Syntactic Micro-Mutation Verification (Kill Score >= 80%)
   # Usage: docker compose run --rm mutate
   mutate:
+    <<: *runtime-policy
     image: ghcr.io/teevee98/synapse-hub:${SYNAPSE_IMAGE_TAG:-5.4.2}
     container_name: synapse-qa-mutate
     volumes:
@@ -59,6 +67,7 @@ services:
   # 5. Interactive Developer Shell
   # Usage: docker compose run --rm shell
   shell:
+    <<: *runtime-policy
     build:
       context: .
       dockerfile: Dockerfile

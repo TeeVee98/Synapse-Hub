@@ -117,6 +117,13 @@ class TestDockerIntegration(unittest.TestCase):
         for expected_srv in ["verify", "lint", "analyze", "mutate", "shell"]:
             self.assertIn(expected_srv, services, f"docker-compose.yml must declare '{expected_srv}' service")
 
+        for name, service in services.items():
+            with self.subTest(service=name):
+                self.assertIn("ALL", service.get("cap_drop", []))
+                self.assertIn("no-new-privileges:true", service.get("security_opt", []))
+                self.assertFalse(service.get("privileged"))
+                self.assertFalse(service.get("cap_add"))
+
         # Ensure target volume mount is configured
         verify_srv = services["verify"]
         volumes = verify_srv.get("volumes", [])
