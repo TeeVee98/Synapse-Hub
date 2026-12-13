@@ -43,45 +43,95 @@ from tools.mcp.mcp_schema_utils import (  # noqa: E402, F401
 )
 
 
+SUPPORTED_PROTOCOL_VERSIONS: Tuple[str, ...] = ("2025-06-18", "2025-03-26", "2024-11-05")
+DEFAULT_PROTOCOL_VERSION: str = "2025-06-18"
+DEFAULT_HTTP_HOST: str = "127.0.0.1"
+DEFAULT_HTTP_PORT: int = 8765
+
+
+def negotiate_protocol_version(client_version: Optional[str]) -> str:
+    """Negotiates MCP protocol version, preserving backward compatibility with 2024-11-05 clients."""
+    if isinstance(client_version, str):
+        cleaned = client_version.strip()
+        if cleaned in SUPPORTED_PROTOCOL_VERSIONS:
+            return cleaned
+    return DEFAULT_PROTOCOL_VERSION
+
+
 @dataclass(frozen=True)
 class McpServerRuntimeConfigDTO:
     allowed_tools: Optional[Tuple[str, ...]] = None
     schema_compat: Literal["standard", "minimal"] = "standard"
     inline_max_bytes: int = DEFAULT_INLINE_MAX_BYTES
     allow_non_workspace_cwd: bool = False
+    transport: Literal["stdio", "http"] = "stdio"
+    host: str = DEFAULT_HTTP_HOST
+    port: int = DEFAULT_HTTP_PORT
+    auth_token: Optional[str] = None
+    allowed_origins: Tuple[str, ...] = ()
+
+
+def _extract_cli_flag_map(argv: Sequence[str]) -> Dict[str, Optional[str]]:
+    flag_names = (
+        "--tools",
+        "--schema-compat",
+        "--transport",
+        "--host",
+        "--port",
+        "--auth-token",
+        "--allowed-origins",
+    )
+    values: Dict[str, Optional[str]] = {name: None for name in flag_names}
+    it = iter(argv)
+    for arg in it:
+        for flag in flag_names:
+            prefix = f"{flag}="
+            if arg.startswith(prefix):
+                values[flag] = arg[len(prefix) :]
+                break
+            if arg == flag:
+                values[flag] = next(it, values[flag])
+                break
+    return values
 
 
 def _extract_cli_flag_values(argv: Sequence[str]) -> Tuple[Optional[str], Optional[str]]:
-    raw_tools: Optional[str] = None
-    raw_compat: Optional[str] = None
-    it = iter(argv)
-    for arg in it:
-        if arg.startswith("--tools="):
-            raw_tools = arg.split("=", 1)[1]
-            continue
-        if arg == "--tools":
-            raw_tools = next(it, raw_tools)
-            continue
-        if arg.startswith("--schema-compat="):
-            raw_compat = arg.split("=", 1)[1]
-            continue
-        if arg == "--schema-compat":
-            raw_compat = next(it, raw_compat)
-    return raw_tools, raw_compat
+    flag_map = _extract_cli_flag_map(argv)
+    return flag_map["--tools"], flag_map["--schema-compat"]
 
 
 def parse_mcp_server_cli_args(
     argv: Sequence[str],
     env: Optional[Dict[str, str]] = None,
 ) -> McpServerRuntimeConfigDTO:
-    """Parses --tools and --schema-compat CLI args with env fallbacks."""
+    """Parses MCP server CLI flags (--tools, --schema-compat, --transport, --host, --port, --auth-token, --allowed-origins)."""
     env_map = dict(os.environ) if env is None else dict(env)
     valid_names = {tool["name"] for tool in MCP_TOOLS}
-    raw_tools, raw_compat = _extract_cli_flag_values(argv)
-    if raw_tools is None:
-        raw_tools = env_map.get("SYNAPSE_MCP_TOOLS", "").strip() or None
-    if raw_compat is None:
-        raw_compat = env_map.get("SYNAPSE_MCP_SCHEMA_COMPAT", "").strip().lower() or None
+    flags = _extract_cli_flag_map(argv)
+
+    raw_tools = flags["--tools"] if flags["--tools"] is not None else (env_map.get("SYNAPSE_MCP_TOOLS", "").strip() or None)
+    raw_compat = (
+        flags["--schema-compat"]
+        if flags["--schema-compat"] is not None
+        else (env_map.get("SYNAPSE_MCP_SCHEMA_COMPAT", "").strip().lower() or None)
+    )
+    raw_transport = (
+        flags["--transport"]
+        if flags["--transport"] is not None
+        else (env_map.get("SYNAPSE_MCP_TRANSPORT", "").strip().lower() or None)
+    )
+    raw_host = flags["--host"] if flags["--host"] is not None else (env_map.get("SYNAPSE_MCP_HOST", "").strip() or None)
+    raw_port = flags["--port"] if flags["--port"] is not None else (env_map.get("SYNAPSE_MCP_PORT", "").strip() or None)
+    raw_auth = (
+        flags["--auth-token"]
+        if flags["--auth-token"] is not None
+        else (env_map.get("SYNAPSE_MCP_AUTH_TOKEN", "").strip() or None)
+    )
+    raw_origins = (
+        flags["--allowed-origins"]
+        if flags["--allowed-origins"] is not None
+        else (env_map.get("SYNAPSE_MCP_ALLOWED_ORIGINS", "").strip() or None)
+    )
 
     allowed_tools: Optional[Tuple[str, ...]] = None
     if raw_tools is not None:
@@ -100,10 +150,37 @@ def parse_mcp_server_cli_args(
             raise ValueError(f"Invalid --schema-compat value: {raw_compat!r} (expected standard | minimal)")
         schema_compat = "minimal" if norm == "minimal" else "standard"
 
+    transport: Literal["stdio", "http"] = "stdio"
+    if raw_transport is not None:
+        norm_t = raw_transport.strip().lower()
+        if norm_t not in ("stdio", "http"):
+            raise ValueError(f"Invalid --transport value: {raw_transport!r} (expected stdio | http)")
+        transport = "http" if norm_t == "http" else "stdio"
+
+    host = raw_host.strip() if raw_host and raw_host.strip() else DEFAULT_HTTP_HOST
+    port = DEFAULT_HTTP_PORT
+    if raw_port is not None:
+        try:
+            port = int(raw_port.strip())
+        except ValueError as exc:
+            raise ValueError(f"Invalid --port value: {raw_port!r} (expected integer 0..65535)") from exc
+        if not (0 <= port <= 65535):
+            raise ValueError(f"Invalid --port value: {port} (expected integer 0..65535)")
+
+    auth_token = raw_auth.strip() if raw_auth and raw_auth.strip() else None
+    allowed_origins: Tuple[str, ...] = ()
+    if raw_origins is not None:
+        allowed_origins = tuple(dict.fromkeys(o.strip() for o in raw_origins.split(",") if o.strip()))
+
     return McpServerRuntimeConfigDTO(
         allowed_tools=allowed_tools,
         schema_compat=schema_compat,
         inline_max_bytes=DEFAULT_INLINE_MAX_BYTES,
+        transport=transport,
+        host=host,
+        port=port,
+        auth_token=auth_token,
+        allowed_origins=allowed_origins,
     )
 
 
@@ -854,6 +931,56 @@ def _format_update_instruction() -> Optional[str]:
     return f"Synapse-Hub {target} is available (installed {status.local_version}). Run agent-qa update or call synapse_update_status."
 
 
+_READ_ONLY_LOCAL_ANNOTATIONS: Dict[str, bool] = {
+    "readOnlyHint": True,
+    "destructiveHint": False,
+    "idempotentHint": True,
+    "openWorldHint": False,
+}
+_READ_ONLY_OPEN_WORLD_ANNOTATIONS: Dict[str, bool] = {
+    "readOnlyHint": True,
+    "destructiveHint": False,
+    "idempotentHint": True,
+    "openWorldHint": True,
+}
+_WRITE_IDEMPOTENT_ANNOTATIONS: Dict[str, bool] = {
+    "readOnlyHint": False,
+    "destructiveHint": False,
+    "idempotentHint": True,
+    "openWorldHint": False,
+}
+_DESTRUCTIVE_LOCAL_ANNOTATIONS: Dict[str, bool] = {
+    "readOnlyHint": False,
+    "destructiveHint": True,
+    "idempotentHint": False,
+    "openWorldHint": False,
+}
+_DESTRUCTIVE_OPEN_WORLD_ANNOTATIONS: Dict[str, bool] = {
+    "readOnlyHint": False,
+    "destructiveHint": True,
+    "idempotentHint": False,
+    "openWorldHint": True,
+}
+
+MCP_TOOL_ANNOTATIONS: Dict[str, Dict[str, bool]] = {
+    "pull_alm_story": _READ_ONLY_OPEN_WORLD_ANNOTATIONS,
+    "analyze_project": _WRITE_IDEMPOTENT_ANNOTATIONS,
+    "convert_traffic_session": _WRITE_IDEMPOTENT_ANNOTATIONS,
+    "temporal_graph_add_episode": _WRITE_IDEMPOTENT_ANNOTATIONS,
+    "sequential_think": _WRITE_IDEMPOTENT_ANNOTATIONS,
+    "setup_project": _DESTRUCTIVE_LOCAL_ANNOTATIONS,
+    "manage_db_sandbox": _DESTRUCTIVE_LOCAL_ANNOTATIONS,
+    "replace_symbol_body": _DESTRUCTIVE_LOCAL_ANNOTATIONS,
+    "report_alm_defect": _DESTRUCTIVE_OPEN_WORLD_ANNOTATIONS,
+    "fuzz_api": _DESTRUCTIVE_OPEN_WORLD_ANNOTATIONS,
+}
+
+
+def get_tool_annotations(tool_name: str) -> Dict[str, bool]:
+    """Returns MCP 2025/2026 tool safety annotations for client auto-approval & risk UX."""
+    return dict(MCP_TOOL_ANNOTATIONS.get(tool_name, _READ_ONLY_LOCAL_ANNOTATIONS))
+
+
 def _select_mcp_tools(runtime_config: Optional[McpServerRuntimeConfigDTO]) -> List[Dict[str, Any]]:
     tools_out: List[Dict[str, Any]] = []
     allowed = set(runtime_config.allowed_tools) if (runtime_config and runtime_config.allowed_tools) else None
@@ -862,10 +989,11 @@ def _select_mcp_tools(runtime_config: Optional[McpServerRuntimeConfigDTO]) -> Li
         if allowed is not None and tool["name"] not in allowed:
             continue
         raw_schema = tool.get("inputSchema")
+        annotations = get_tool_annotations(str(tool["name"]))
         if minimal and isinstance(raw_schema, dict):
-            tools_out.append({**tool, "inputSchema": sanitize_schema_to_minimal_subset(raw_schema)})
+            tools_out.append({**tool, "inputSchema": sanitize_schema_to_minimal_subset(raw_schema), "annotations": annotations})
         else:
-            tools_out.append(tool)
+            tools_out.append({**tool, "annotations": annotations})
     return tools_out
 
 
@@ -912,6 +1040,113 @@ def _handle_rpc_tools_call(
         }
 
 
+def _resolve_active_workspace_root() -> Optional[str]:
+    env_ws = os.environ.get("SYNAPSE_PROJECT_ROOT", "").strip()
+    if env_ws:
+        return env_ws
+    with _STARTUP_LOCK:
+        if _PENDING_WORKSPACES:
+            return _PENDING_WORKSPACES[0]
+    return None
+
+
+def _handle_rpc_resources_list(msg_id: Any, params: Dict[str, Any]) -> Dict[str, Any]:
+    from tools.mcp.mcp_resources import McpResourceError, list_resources
+
+    cursor = params.get("cursor") if isinstance(params, dict) else None
+    raw_page_size = params.get("pageSize", 100) if isinstance(params, dict) else 100
+    try:
+        listing = list_resources(
+            hub_root=HUB_ROOT,
+            workspace_root=_resolve_active_workspace_root(),
+            cursor=cursor,
+            page_size=raw_page_size,
+        )
+        return {"jsonrpc": "2.0", "id": msg_id, "result": listing.to_mcp_dict()}
+    except McpResourceError as exc:
+        return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": exc.code, "message": str(exc)}}
+
+
+def _handle_rpc_resources_templates_list(msg_id: Any) -> Dict[str, Any]:
+    from tools.mcp.mcp_resources import list_resource_templates
+
+    templates = [tmpl.to_mcp_dict() for tmpl in list_resource_templates()]
+    return {"jsonrpc": "2.0", "id": msg_id, "result": {"resourceTemplates": templates}}
+
+
+def _handle_rpc_resources_read(msg_id: Any, params: Dict[str, Any]) -> Dict[str, Any]:
+    from tools.mcp.mcp_resources import McpResourceError, read_resource
+
+    uri = params.get("uri") if isinstance(params, dict) else None
+    try:
+        content = read_resource(
+            uri=uri,  # type: ignore[arg-type]
+            hub_root=HUB_ROOT,
+            workspace_root=_resolve_active_workspace_root(),
+        )
+        return {"jsonrpc": "2.0", "id": msg_id, "result": {"contents": [content.to_mcp_dict()]}}
+    except McpResourceError as exc:
+        return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": exc.code, "message": str(exc)}}
+
+
+def _handle_rpc_prompts_list(msg_id: Any) -> Dict[str, Any]:
+    from tools.mcp.mcp_prompts import list_prompts
+
+    prompts = [p.to_mcp_dict() for p in list_prompts(HUB_ROOT)]
+    return {"jsonrpc": "2.0", "id": msg_id, "result": {"prompts": prompts}}
+
+
+def _handle_rpc_prompts_get(msg_id: Any, params: Dict[str, Any]) -> Dict[str, Any]:
+    from tools.mcp.mcp_prompts import McpPromptError, get_prompt
+
+    prompt_name = params.get("name") if isinstance(params, dict) else None
+    arguments = params.get("arguments") if isinstance(params, dict) else None
+    try:
+        prompt_res = get_prompt(
+            name=prompt_name,  # type: ignore[arg-type]
+            arguments=arguments,
+            hub_root=HUB_ROOT,
+        )
+        return {"jsonrpc": "2.0", "id": msg_id, "result": prompt_res.to_mcp_dict()}
+    except McpPromptError as exc:
+        return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": exc.code, "message": str(exc)}}
+
+
+def _handle_rpc_completion_complete(msg_id: Any, params: Dict[str, Any]) -> Dict[str, Any]:
+    if not isinstance(params, dict):
+        return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32602, "message": "Invalid completion params."}}
+    ref = params.get("ref")
+    argument = params.get("argument")
+    if not isinstance(ref, dict) or not isinstance(argument, dict):
+        return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32602, "message": "Expected 'ref' and 'argument' objects."}}
+
+    ref_type = ref.get("type")
+    arg_name = str(argument.get("name") or "")
+    arg_value = str(argument.get("value") or "")
+
+    if ref_type == "ref/resource":
+        from tools.mcp.mcp_resources import McpResourceError, complete_resource_argument
+
+        uri_template = str(ref.get("uri") or "")
+        try:
+            res = complete_resource_argument(uri_template, arg_name, arg_value, HUB_ROOT)
+            return {"jsonrpc": "2.0", "id": msg_id, "result": res}
+        except McpResourceError as exc:
+            return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": exc.code, "message": str(exc)}}
+
+    if ref_type == "ref/prompt":
+        from tools.mcp.mcp_prompts import McpPromptError, complete_prompt_argument
+
+        prompt_name = str(ref.get("name") or "")
+        try:
+            res = complete_prompt_argument(prompt_name, arg_name, arg_value)
+            return {"jsonrpc": "2.0", "id": msg_id, "result": res}
+        except McpPromptError as exc:
+            return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": exc.code, "message": str(exc)}}
+
+    return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32602, "message": f"Unsupported completion ref type: {ref_type!r}"}}
+
+
 def process_message(
     msg: Dict[str, Any],
     runtime_config: Optional[McpServerRuntimeConfigDTO] = None,
@@ -923,13 +1158,21 @@ def process_message(
     msg_id = msg.get("id")
 
     if method == "initialize":
+        params = msg.get("params")
+        client_ver = params.get("protocolVersion") if isinstance(params, dict) else None
+        negotiated_version = negotiate_protocol_version(client_ver)
         with _STARTUP_LOCK:
-            _PENDING_WORKSPACES[:] = _extract_workspace_paths(msg.get("params"))
+            _PENDING_WORKSPACES[:] = _extract_workspace_paths(params)
             if _STARTUP_FSM.can_transition(McpStartupState.INITIALIZED):
                 _STARTUP_FSM.transition(McpStartupState.INITIALIZED)
         result: Dict[str, Any] = {
-            "protocolVersion": "2024-11-05",
-            "capabilities": {"tools": {}},
+            "protocolVersion": negotiated_version,
+            "capabilities": {
+                "tools": {"listChanged": False},
+                "resources": {"subscribe": False, "listChanged": False},
+                "prompts": {"listChanged": False},
+                "completions": {},
+            },
             "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
         }
         instructions = _format_update_instruction()
@@ -955,6 +1198,24 @@ def process_message(
 
     if method == "tools/call":
         return _handle_rpc_tools_call(msg_id, msg.get("params", {}), runtime_config, spill_dir)
+
+    if method == "resources/list":
+        return _handle_rpc_resources_list(msg_id, msg.get("params", {}))
+
+    if method == "resources/templates/list":
+        return _handle_rpc_resources_templates_list(msg_id)
+
+    if method == "resources/read":
+        return _handle_rpc_resources_read(msg_id, msg.get("params", {}))
+
+    if method == "prompts/list":
+        return _handle_rpc_prompts_list(msg_id)
+
+    if method == "prompts/get":
+        return _handle_rpc_prompts_get(msg_id, msg.get("params", {}))
+
+    if method == "completion/complete":
+        return _handle_rpc_completion_complete(msg_id, msg.get("params", {}))
 
     if method == "ping":
         return {"jsonrpc": "2.0", "id": msg_id, "result": {}}
@@ -1020,14 +1281,46 @@ def run_stdio_server(runtime_config: Optional[McpServerRuntimeConfigDTO] = None)
             rpc_out.flush()
 
 
-if __name__ == "__main__":
-    if "--a2a-handshake" in sys.argv[1:]:
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Unified CLI entrypoint supporting stdio (default) and MCP 2025 Streamable HTTP (--transport http)."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if "--a2a-handshake" in args:
         from tools.api.a2a_qa_server import A2AQAServer
 
         print(json.dumps(A2AQAServer().handle_handshake({}), indent=2))
-        sys.exit(0)
-    if any(arg in sys.argv[1:] for arg in ("--help", "-h", "-v", "--version")):
-        print("Synapse Hub Enterprise Model Context Protocol (FastMCP) JSON-RPC Stdio Server.")
-        print("Usage: python tools/mcp/mcp_server.py [--tools t1,t2] [--schema-compat standard|minimal] [--a2a-handshake]")
-        sys.exit(0)
-    run_stdio_server(parse_mcp_server_cli_args(sys.argv[1:]))
+        return 0
+    if any(arg in args for arg in ("--help", "-h", "-v", "--version")):
+        print("Synapse Hub Enterprise Model Context Protocol (MCP 2025/2026) Server.")
+        print(
+            "Usage: python tools/mcp/mcp_server.py "
+            "[--transport stdio|http] [--host 127.0.0.1] [--port 8765] "
+            "[--auth-token TOKEN] [--allowed-origins CSV] "
+            "[--tools t1,t2] [--schema-compat standard|minimal] [--a2a-handshake]"
+        )
+        return 0
+
+    runtime_config = parse_mcp_server_cli_args(args)
+    if runtime_config.transport == "http":
+        from tools.mcp.mcp_http_transport import McpHttpTransportConfigDTO, run_http_server
+
+        http_cfg = McpHttpTransportConfigDTO(
+            host=runtime_config.host,
+            port=runtime_config.port,
+            auth_token=runtime_config.auth_token,
+            allowed_origins=runtime_config.allowed_origins,
+            protocol_version=DEFAULT_PROTOCOL_VERSION,
+        )
+
+        def _http_dispatch(msg: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+            with _redirect_stdout_to_stderr():
+                return process_message(msg, runtime_config=runtime_config)
+
+        run_http_server(http_cfg, _http_dispatch)
+        return 0
+
+    run_stdio_server(runtime_config)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

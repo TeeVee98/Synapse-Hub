@@ -6,7 +6,7 @@
 
 ## 1. Giới Thiệu
 
-Synapse Hub cung cấp giao thức **Model Context Protocol (MCP)** tiêu chuẩn (JSON-RPC 2.0 stdio), cho phép các trợ lý lập trình AI (Cursor, Claude Code, Windsurf, Google Antigravity, GitHub Copilot) tương tác trực tiếp với các công cụ kiểm thử tự động, linter AST và các cổng chất lượng của kho mã nguồn.
+Synapse Hub cung cấp máy chủ **Model Context Protocol (MCP 2025/2026)** tiêu chuẩn hỗ trợ đầy đủ **MCP Tools**, **MCP Resources** (`synapse://...`), **MCP Prompts** (`/solo`, `/super-plan`, `/manual`, `/review`, `/debug`, `/ship`, `/teamwork`), cùng hai phương thức truyền tải **stdio** và **Streamable HTTP (`--transport http`)**. Máy chủ tự động thương lượng phiên bản giao thức (`2025-06-18`, `2025-03-26`, tương thích ngược `2024-11-05`) với Cursor, Claude Desktop, Claude Code, Windsurf, Google Antigravity, OpenAI Codex, Docker và GitHub Codespaces.
 
 ### 5 Công Cụ MCP Cốt Lõi (Tier-S Standard):
 
@@ -152,7 +152,58 @@ SYNAPSE_MODE = "hub"
 
 ---
 
-## 3. Kiểm Tra Kết Nối
+## 3. Tính Năng Chuẩn MCP 2025/2026: Resources, Prompts & Streamable HTTP
+
+### 3.1 MCP Resources (`resources/list`, `resources/templates/list`, `resources/read`)
+
+IDE và AI Agent có thể đọc trực tiếp tri thức Synapse Hub và báo cáo dự án qua chuẩn URI `synapse://` có kiểm soát đường dẫn:
+
+| URI / Template | MIME Type | Nội dung cung cấp |
+|---|---|---|
+| `synapse://skills/index` | `application/json` | Danh mục 51 kỹ năng QA và bộ định tuyến (`skills_index.json`). |
+| `synapse://skills/{skill_id}` | `text/markdown` | Nội dung đầy đủ `SKILL.md` của từng kỹ năng (VD: `synapse://skills/mcp-server-and-bridge-qa`). |
+| `synapse://personas/index` | `application/json` | Danh mục 15 persona/specialist và các chặng FSM (`agents_manifest.json`). |
+| `synapse://personas/{persona_id}` | `text/markdown` | Hướng dẫn giao thức của từng persona/specialist (VD: `synapse://personas/orchestrator`). |
+| `synapse://reports/health` | `text/markdown` | Báo cáo sức khỏe dự án `PROJECT_HEALTH_REPORT.md` tại workspace hiện tại. |
+| `synapse://telemetry/roi` | `application/json` | Chỉ số Executive ROI cục bộ (git history) và thống kê skill telemetry (0 gọi mạng). |
+
+### 3.2 MCP Prompts (`prompts/list`, `prompts/get`)
+
+Gọi thẳng 7 workflow gốc của Synapse Hub từ Claude Desktop, Cursor, Windsurf hoặc Antigravity qua giao thức chuẩn không cần copy-paste tệp cầu nối:
+
+- `solo` (`task` bắt buộc, `plan_path`, `files`)
+- `super-plan` (`task` bắt buộc, `files`, `profile`: `code|manual`)
+- `manual` (`spec_path` bắt buộc, `scope`)
+- `review` (`target`, `plan_path`)
+- `debug` (`symptom` bắt buộc, `trace_path`)
+- `ship` (`plan_path`, `scope`)
+- `teamwork` (`plan_path` bắt buộc, `max_workers`: `1..8`)
+
+### 3.3 Streamable HTTP Transport (`--transport http` — Docker, Codespaces & Remote Agent)
+
+Khởi chạy máy chủ Streamable HTTP thuần Python stdlib (`POST /mcp`, `DELETE /mcp`, `GET /healthz`, không thêm dependency ngoài):
+
+```bash
+# Chạy cục bộ trên loopback (127.0.0.1:8765)
+python tools/mcp/mcp_server.py --transport http --port 8765
+
+# Hoặc qua CLI thống nhất
+agent-qa mcp --transport http --port 8765
+
+# Chạy trong Docker / GitHub Codespaces / Remote Agent (fail-closed: bắt buộc Bearer token >= 16 ký tự khi bind non-loopback)
+export SYNAPSE_MCP_AUTH_TOKEN="$(openssl rand -hex 24)"
+python tools/mcp/mcp_server.py --transport http --host 0.0.0.0 --port 8765 \
+  --allowed-origins "https://your-codespace.app.github.dev"
+```
+
+Các chốt bảo mật & tính năng mở rộng của `tools/mcp/mcp_http_transport.py`:
+- **Fail-closed khi bind ngoài loopback:** Từ chối khởi động ngoài `127.0.0.1`/`localhost`/`::1` nếu thiếu `--auth-token` / `SYNAPSE_MCP_AUTH_TOKEN` (`>= 16` ký tự).
+- **Chống DNS Rebinding & hỗ trợ CORS:** Kiểm duyệt cả header `Origin` và `Host` loopback (`403 Forbidden`), hỗ trợ `OPTIONS /mcp` CORS preflight (`204`), và kiểm duyệt `MCP-Protocol-Version` đầu vào (`400` nếu phiên bản không hỗ trợ).
+- **Phiên, Tool Annotations & Autocomplete:** Cấp phát `Mcp-Session-Id` có TTL, giới hạn body `1 MiB` (`413`), đóng khung SSE (`Accept: text/event-stream`), gắn `annotations` (`readOnlyHint`/`destructiveHint`) cho mọi tool, hỗ trợ `completion/complete` gợi ý skill/persona/prompt, mở sẵn `EXPOSE 8765` trong `Dockerfile` và đồng bộ cả `mcp_server.py` lẫn `synapse_meta_mcp.py`.
+
+---
+
+## 4. Kiểm Tra Kết Nối
 
 Chạy lệnh CLI sau để xác nhận server MCP phản hồi tốt:
 
@@ -160,6 +211,6 @@ Chạy lệnh CLI sau để xác nhận server MCP phản hồi tốt:
 # Kiểm tra khởi động thông qua Node CLI Launcher
 node bin/agent-qa.js mcp --help
 
-# Kiểm tra trực tiếp qua Python Engine
+# Kiểm tra trực tiếp qua Python Engine (cờ stdio & Streamable HTTP)
 python tools/mcp/mcp_server.py --help
 ```

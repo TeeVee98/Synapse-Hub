@@ -397,7 +397,7 @@
     ],
     "cmd_mcp_serve": [
       "tools.mcp.mcp_server",
-      "run_stdio_server",
+      "main",
       "contrib"
     ],
     "cmd_memory_os": [

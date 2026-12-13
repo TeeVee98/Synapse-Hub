@@ -20,7 +20,7 @@ import logging
 import os
 import io
 import sys
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -54,18 +54,22 @@ logger = logging.getLogger("synapse.meta_mcp")
 
 
 class SynapseMetaMCPServer:
-    """Ultra-lean JSON-RPC 2.0 MCP Server exposing only 2 meta-tools."""
+    """Ultra-lean JSON-RPC 2.0 MCP 2025/2026 Server exposing 2 meta-tools + Resources/Prompts."""
+
+    SUPPORTED_PROTOCOL_VERSIONS: Tuple[str, ...] = ("2025-06-18", "2025-03-26", "2024-11-05")
+    DEFAULT_PROTOCOL_VERSION: str = "2025-06-18"
 
     SERVER_INFO = {
         "name": "synapse-meta-hub",
-        "version": "2.0.0",
-        "description": "Tier 2 Meta-Tool Lazy Loading MCP Server"
+        "version": "2.1.0",
+        "description": "Tier 2 Meta-Tool Lazy Loading MCP 2025/2026 Server"
     }
 
     TOOLS = [
         {
             "name": "search_tools",
             "description": "Search on-demand CLI automations and QA skills by keyword or domain",
+            "annotations": {"readOnlyHint": True, "idempotentHint": True},
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -89,6 +93,7 @@ class SynapseMetaMCPServer:
         {
             "name": "execute_tool",
             "description": "Execute a tool or action batch with observation masking and optional in-memory filtering",
+            "annotations": {"readOnlyHint": False},
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -224,6 +229,95 @@ class SynapseMetaMCPServer:
             },
         }
 
+    def _negotiate_protocol_version(self, params: Any) -> str:
+        client_ver = params.get("protocolVersion") if isinstance(params, dict) else None
+        if isinstance(client_ver, str) and client_ver.strip() in self.SUPPORTED_PROTOCOL_VERSIONS:
+            return client_ver.strip()
+        return self.DEFAULT_PROTOCOL_VERSION
+
+    def _handle_resources_and_prompts(
+        self,
+        method: str,
+        req_id: Any,
+        params: Dict[str, Any],
+    ) -> Optional[Dict[str, Any]]:
+        if method == "resources/list":
+            from tools.mcp.mcp_resources import McpResourceError, list_resources
+
+            try:
+                listing = list_resources(
+                    hub_root=_REPO_ROOT,
+                    workspace_root=self.repo_root,
+                    cursor=params.get("cursor") if isinstance(params, dict) else None,
+                    page_size=params.get("pageSize", 100) if isinstance(params, dict) else 100,
+                )
+                return {"jsonrpc": "2.0", "id": req_id, "result": listing.to_mcp_dict()}
+            except McpResourceError as exc:
+                return {"jsonrpc": "2.0", "id": req_id, "error": {"code": exc.code, "message": str(exc)}}
+
+        if method == "resources/templates/list":
+            from tools.mcp.mcp_resources import list_resource_templates
+
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {"resourceTemplates": [t.to_mcp_dict() for t in list_resource_templates()]},
+            }
+
+        if method == "resources/read":
+            from tools.mcp.mcp_resources import McpResourceError, read_resource
+
+            uri = params.get("uri") if isinstance(params, dict) else None
+            try:
+                content = read_resource(uri=uri, hub_root=_REPO_ROOT, workspace_root=self.repo_root)  # type: ignore[arg-type]
+                return {"jsonrpc": "2.0", "id": req_id, "result": {"contents": [content.to_mcp_dict()]}}
+            except McpResourceError as exc:
+                return {"jsonrpc": "2.0", "id": req_id, "error": {"code": exc.code, "message": str(exc)}}
+
+        if method == "prompts/list":
+            from tools.mcp.mcp_prompts import list_prompts
+
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"prompts": [p.to_mcp_dict() for p in list_prompts(_REPO_ROOT)]}}
+
+        if method == "prompts/get":
+            from tools.mcp.mcp_prompts import McpPromptError, get_prompt
+
+            try:
+                res = get_prompt(
+                    name=params.get("name") if isinstance(params, dict) else None,  # type: ignore[arg-type]
+                    arguments=params.get("arguments") if isinstance(params, dict) else None,
+                    hub_root=_REPO_ROOT,
+                )
+                return {"jsonrpc": "2.0", "id": req_id, "result": res.to_mcp_dict()}
+            except McpPromptError as exc:
+                return {"jsonrpc": "2.0", "id": req_id, "error": {"code": exc.code, "message": str(exc)}}
+
+        if method == "completion/complete":
+            ref = params.get("ref") if isinstance(params, dict) else None
+            argument = params.get("argument") if isinstance(params, dict) else None
+            if not isinstance(ref, dict) or not isinstance(argument, dict):
+                return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": "Expected 'ref' and 'argument' objects."}}
+            ref_type = ref.get("type")
+            arg_name = str(argument.get("name") or "")
+            arg_val = str(argument.get("value") or "")
+            if ref_type == "ref/resource":
+                from tools.mcp.mcp_resources import McpResourceError, complete_resource_argument
+
+                try:
+                    return {"jsonrpc": "2.0", "id": req_id, "result": complete_resource_argument(str(ref.get("uri") or ""), arg_name, arg_val, _REPO_ROOT)}
+                except McpResourceError as exc:
+                    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": exc.code, "message": str(exc)}}
+            if ref_type == "ref/prompt":
+                from tools.mcp.mcp_prompts import McpPromptError, complete_prompt_argument
+
+                try:
+                    return {"jsonrpc": "2.0", "id": req_id, "result": complete_prompt_argument(str(ref.get("name") or ""), arg_name, arg_val)}
+                except McpPromptError as exc:
+                    return {"jsonrpc": "2.0", "id": req_id, "error": {"code": exc.code, "message": str(exc)}}
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32602, "message": f"Unsupported completion ref type: {ref_type!r}"}}
+
+        return None
+
     def handle_request(self, request: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Processes a single JSON-RPC request and returns the response."""
         req_id = request.get("id")
@@ -234,9 +328,18 @@ class SynapseMetaMCPServer:
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}, "serverInfo": self.SERVER_INFO},
+                "result": {
+                    "protocolVersion": self._negotiate_protocol_version(params),
+                    "capabilities": {
+                        "tools": {"listChanged": False},
+                        "resources": {"subscribe": False, "listChanged": False},
+                        "prompts": {"listChanged": False},
+                        "completions": {},
+                    },
+                    "serverInfo": self.SERVER_INFO,
+                },
             }
-        if method == "notifications/initialized":
+        if method in ("notifications/initialized", "initialized"):
             return None
         if method == "ping":
             return {"jsonrpc": "2.0", "id": req_id, "result": {}}
@@ -257,6 +360,10 @@ class SynapseMetaMCPServer:
             return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": tools_payload}}
         if method == "tools/call":
             return self._handle_tools_call(req_id, params)
+        if isinstance(method, str):
+            delegated = self._handle_resources_and_prompts(method, req_id, params if isinstance(params, dict) else {})
+            if delegated is not None:
+                return delegated
         return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unsupported method: {method}"}}
 
     def run_stdio(self) -> None:
@@ -281,8 +388,24 @@ class SynapseMetaMCPServer:
                 sys.stdout.flush()
 
 
-def main() -> int:
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if any(arg in args for arg in ("--help", "-h")):
+        print("Synapse Hub Tier-2 Ultra-Lean Meta-Tool MCP 2025/2026 Server.")
+        print(
+            "Usage: python tools/mcp/synapse_meta_mcp.py "
+            "[--transport stdio|http] [--host 127.0.0.1] [--port 8765] "
+            "[--auth-token TOKEN] [--allowed-origins CSV]"
+        )
+        return 0
     server = SynapseMetaMCPServer()
+    if "--transport" in args or any(a.startswith("--transport=") for a in args) or os.environ.get("SYNAPSE_MCP_TRANSPORT", "").strip().lower() == "http":
+        from tools.mcp.mcp_http_transport import parse_http_transport_cli_args, run_http_server
+
+        transport, http_cfg = parse_http_transport_cli_args(args)
+        if transport == "http":
+            run_http_server(http_cfg, server.handle_request)
+            return 0
     server.run_stdio()
     return 0
 

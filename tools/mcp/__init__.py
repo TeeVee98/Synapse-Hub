@@ -25,6 +25,9 @@ for _p in (_REPO_ROOT, _TOOLS_DIR):
 __all__ = [
     'mcp_docx_server',
     'mcp_excel_server',
+    'mcp_http_transport',
+    'mcp_prompts',
+    'mcp_resources',
     'mcp_server',
 ]
 

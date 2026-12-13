@@ -87,6 +87,9 @@ RUN mkdir -p /workspace/target /workspace/reports /input \
 USER synapse
 WORKDIR /workspace
 
+# Expose default MCP 2025/2026 Streamable HTTP port (use --transport http --host 0.0.0.0 --port 8765 with SYNAPSE_MCP_AUTH_TOKEN)
+EXPOSE 8765
+
 # Default Entrypoint & Command
 ENTRYPOINT ["synapse-hub"]
 CMD ["--help"]

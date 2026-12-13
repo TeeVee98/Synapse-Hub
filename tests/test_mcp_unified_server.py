@@ -622,5 +622,219 @@ def test_cli_contract_mcp_tool_handlers_dispatch_table_complete():
         assert callable(TOOL_DISPATCH_TABLE[expected])
 
 
+# ---------------------------------------------------------------------------
+# M4 (MCP 2025/2026): Protocol Negotiation, Resources, Prompts & HTTP CLI
+# ---------------------------------------------------------------------------
+
+
+def test_positive_mcp_2025_protocol_resources_and_prompts_dispatch(tmp_path, monkeypatch):
+    """Positive: initialize advertises tools/resources/prompts; resources/* and prompts/* dispatch end-to-end."""
+    monkeypatch.setenv("SYNAPSE_PROJECT_ROOT", str(tmp_path))
+    (tmp_path / "PROJECT_HEALTH_REPORT.md").write_text("# Health\nOK\n", encoding="utf-8")
+
+    init_resp = process_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 201,
+            "method": "initialize",
+            "params": {"protocolVersion": "2025-06-18"},
+        }
+    )
+    assert init_resp is not None
+    assert init_resp["result"]["protocolVersion"] == "2025-06-18"
+    caps = init_resp["result"]["capabilities"]
+    assert "tools" in caps and "resources" in caps and "prompts" in caps and "completions" in caps
+
+    # Tool Annotations verify readOnly vs destructive hints
+    tools_resp = process_message({"jsonrpc": "2.0", "id": 2015, "method": "tools/list", "params": {}})
+    assert tools_resp is not None
+    by_tool = {t["name"]: t for t in tools_resp["result"]["tools"]}
+    assert by_tool["synapse_lint"]["annotations"]["readOnlyHint"] is True
+    assert by_tool["synapse_lint"]["annotations"]["destructiveHint"] is False
+    assert by_tool["manage_db_sandbox"]["annotations"]["destructiveHint"] is True
+    assert by_tool["fuzz_api"]["annotations"]["openWorldHint"] is True
+
+    # completion/complete for resources and prompts
+    comp_skill = process_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 2016,
+            "method": "completion/complete",
+            "params": {
+                "ref": {"type": "ref/resource", "uri": "synapse://skills/{skill_id}"},
+                "argument": {"name": "skill_id", "value": "mcp-"},
+            },
+        }
+    )
+    assert comp_skill is not None
+    assert "mcp-server-and-bridge-qa" in comp_skill["result"]["completion"]["values"]
+
+    comp_prompt = process_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 2017,
+            "method": "completion/complete",
+            "params": {
+                "ref": {"type": "ref/prompt", "name": "super-plan"},
+                "argument": {"name": "profile", "value": "ma"},
+            },
+        }
+    )
+    assert comp_prompt is not None
+    assert comp_prompt["result"]["completion"]["values"] == ["manual"]
+
+    # SynapseMetaMCPServer MCP 2025/2026 parity
+    from tools.mcp.synapse_meta_mcp import SynapseMetaMCPServer
+
+    meta_srv = SynapseMetaMCPServer(str(tmp_path))
+    meta_init = meta_srv.handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+    assert meta_init is not None
+    assert meta_init["result"]["protocolVersion"] == "2025-06-18"
+    assert "resources" in meta_init["result"]["capabilities"]
+    assert "prompts" in meta_init["result"]["capabilities"]
+    assert "completions" in meta_init["result"]["capabilities"]
+    meta_res = meta_srv.handle_request({"jsonrpc": "2.0", "id": 2, "method": "resources/list", "params": {}})
+    assert meta_res is not None and len(meta_res["result"]["resources"]) >= 70
+    meta_prompts = meta_srv.handle_request({"jsonrpc": "2.0", "id": 3, "method": "prompts/list", "params": {}})
+    assert meta_prompts is not None and len(meta_prompts["result"]["prompts"]) == 7
+
+    res_list = process_message({"jsonrpc": "2.0", "id": 202, "method": "resources/list", "params": {"pageSize": 200}})
+    assert res_list is not None
+    uris = [r["uri"] for r in res_list["result"]["resources"]]
+    assert "synapse://skills/index" in uris
+    assert "synapse://personas/index" in uris
+    assert "synapse://reports/health" in uris
+    assert "synapse://telemetry/roi" in uris
+
+    tmpl_resp = process_message({"jsonrpc": "2.0", "id": 203, "method": "resources/templates/list", "params": {}})
+    assert tmpl_resp is not None
+    tmpls = {t["uriTemplate"] for t in tmpl_resp["result"]["resourceTemplates"]}
+    assert "synapse://skills/{skill_id}" in tmpls
+    assert "synapse://personas/{persona_id}" in tmpls
+
+    read_resp = process_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 204,
+            "method": "resources/read",
+            "params": {"uri": "synapse://reports/health"},
+        }
+    )
+    assert read_resp is not None
+    contents = read_resp["result"]["contents"]
+    assert len(contents) == 1
+    assert contents[0]["uri"] == "synapse://reports/health"
+    assert "OK" in contents[0]["text"]
+
+    prompts_list = process_message({"jsonrpc": "2.0", "id": 205, "method": "prompts/list", "params": {}})
+    assert prompts_list is not None
+    prompt_names = [p["name"] for p in prompts_list["result"]["prompts"]]
+    for expected in ("solo", "super-plan", "manual", "review", "debug", "ship", "teamwork"):
+        assert expected in prompt_names
+
+    prompt_get = process_message(
+        {
+            "jsonrpc": "2.0",
+            "id": 206,
+            "method": "prompts/get",
+            "params": {"name": "solo", "arguments": {"task": "Verify MCP 2025"}},
+        }
+    )
+    assert prompt_get is not None
+    assert "Verify MCP 2025" in prompt_get["result"]["messages"][0]["content"]["text"]
+
+
+def test_negative_mcp_2025_invalid_resource_prompt_and_cli_transport():
+    """Negative: traversal URI, unknown resource/prompt, and invalid --transport/--port fail closed."""
+    import pytest
+    from tools.mcp.mcp_server import parse_mcp_server_cli_args
+
+    bad_uri = process_message(
+        {"jsonrpc": "2.0", "id": 211, "method": "resources/read", "params": {"uri": "file:///etc/passwd"}}
+    )
+    assert bad_uri is not None and bad_uri["error"]["code"] == -32602
+
+    missing_uri = process_message(
+        {"jsonrpc": "2.0", "id": 212, "method": "resources/read", "params": {"uri": "synapse://skills/no-such-skill"}}
+    )
+    assert missing_uri is not None and missing_uri["error"]["code"] == -32002
+
+    bad_prompt = process_message(
+        {"jsonrpc": "2.0", "id": 213, "method": "prompts/get", "params": {"name": "solo", "arguments": {}}}
+    )
+    assert bad_prompt is not None and bad_prompt["error"]["code"] == -32602
+
+    with pytest.raises(ValueError, match="transport"):
+        parse_mcp_server_cli_args(["--transport", "websocket"])
+    with pytest.raises(ValueError, match="port"):
+        parse_mcp_server_cli_args(["--port", "not-a-port"])
+    with pytest.raises(ValueError, match="port"):
+        parse_mcp_server_cli_args(["--port", "70000"])
+
+
+def test_boundary_mcp_2025_version_negotiation_and_legacy_compat():
+    """Boundary: echoes 2024-11-05 and 2025-03-26 when requested, defaults to 2025-06-18 on empty or unknown."""
+    from tools.mcp.mcp_server import DEFAULT_PROTOCOL_VERSION, negotiate_protocol_version
+
+    assert negotiate_protocol_version("2024-11-05") == "2024-11-05"
+    assert negotiate_protocol_version("2025-03-26") == "2025-03-26"
+    assert negotiate_protocol_version("2025-06-18") == "2025-06-18"
+    assert negotiate_protocol_version(None) == DEFAULT_PROTOCOL_VERSION
+    assert negotiate_protocol_version("2099-01-01") == DEFAULT_PROTOCOL_VERSION
+
+    legacy_init = process_message(
+        {"jsonrpc": "2.0", "id": 221, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}}
+    )
+    assert legacy_init is not None
+    assert legacy_init["result"]["protocolVersion"] == "2024-11-05"
+
+
+def test_cli_contract_mcp_2025_http_flags_env_and_main_help(capsys):
+    """CLI Contract: parses --transport/--host/--port/--auth-token/--allowed-origins and main(['--help']) exits 0."""
+    from tools.mcp.mcp_server import main, parse_mcp_server_cli_args
+
+    cfg = parse_mcp_server_cli_args(
+        [
+            "--transport",
+            "http",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "9123",
+            "--auth-token",
+            "synapse-secret-token-1234",
+            "--allowed-origins",
+            "https://a.example, https://b.example",
+        ],
+        env={},
+    )
+    assert cfg.transport == "http"
+    assert cfg.host == "127.0.0.1"
+    assert cfg.port == 9123
+    assert cfg.auth_token == "synapse-secret-token-1234"
+    assert cfg.allowed_origins == ("https://a.example", "https://b.example")
+
+    env_cfg = parse_mcp_server_cli_args(
+        [],
+        env={
+            "SYNAPSE_MCP_TRANSPORT": "http",
+            "SYNAPSE_MCP_HOST": "localhost",
+            "SYNAPSE_MCP_PORT": "9456",
+            "SYNAPSE_MCP_AUTH_TOKEN": "env-secret-token-12345678",
+            "SYNAPSE_MCP_ALLOWED_ORIGINS": "https://env.example",
+        },
+    )
+    assert env_cfg.transport == "http"
+    assert env_cfg.host == "localhost"
+    assert env_cfg.port == 9456
+    assert env_cfg.auth_token == "env-secret-token-12345678"
+    assert env_cfg.allowed_origins == ("https://env.example",)
+
+    rc = main(["--help"])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "--transport" in out
+
+
 if __name__ == "__main__":
     unittest.main()
