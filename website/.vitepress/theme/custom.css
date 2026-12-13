@@ -313,11 +313,11 @@
 
 @media (min-width: 960px) {
   .VPHero.has-image .container {
-    gap: 32px;
+    gap: 28px;
   }
 
   .VPHero.has-image .main {
-    max-width: 520px;
+    max-width: 580px;
     flex-shrink: 1;
   }
 
@@ -325,6 +325,31 @@
     width: 100%;
     max-width: 390px;
     height: 300px;
+  }
+
+  .VPHero .actions {
+    gap: 8px;
+    padding-top: 28px;
+  }
+
+  .VPHero .actions .action {
+    padding: 0;
+  }
+
+  .VPHero .actions .VPButton {
+    padding: 0 15px;
+    font-size: 13.5px;
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 1120px) {
+  .VPHero.has-image .main {
+    max-width: 600px;
+  }
+
+  .VPHero .actions {
+    flex-wrap: nowrap;
   }
 }
 

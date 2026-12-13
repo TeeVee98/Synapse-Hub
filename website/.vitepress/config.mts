@@ -40,8 +40,8 @@ export default defineConfig({
       themeConfig: {
         nav: [
           { text: 'Playground', link: '/#interactive-playground' },
-          { text: '51 Skills', link: '/skills/' },
-          { text: '14 Core CLI', link: '/cli/' },
+          { text: 'Skills', link: '/skills/' },
+          { text: 'CLI', link: '/cli/' },
           { text: 'Guides', link: '/guide/quickstart' },
           { text: 'ADRs', link: '/adr/' },
         ],
@@ -69,9 +69,9 @@ export default defineConfig({
       description: viI18n.site?.description || 'Enterprise AI QA Intelligence Hub',
       themeConfig: {
         nav: [
-          { text: viI18n.nav?.playground || 'Playground', link: '/vi/#interactive-playground' },
-          { text: viI18n.nav?.skills || '51 Skills', link: '/vi/skills/' },
-          { text: viI18n.nav?.cli || '14 Core CLI', link: '/vi/cli/' },
+          { text: viI18n.nav?.playground || 'Live Demo', link: '/vi/#interactive-playground' },
+          { text: viI18n.nav?.skills || 'Skills', link: '/vi/skills/' },
+          { text: viI18n.nav?.cli || 'CLI', link: '/vi/cli/' },
           { text: viI18n.nav?.guides || 'Guides', link: '/vi/guide/quickstart' },
           { text: viI18n.nav?.architecture || 'Architecture', link: '/vi/guide/architecture' },
           { text: viI18n.nav?.adrs || 'ADRs', link: '/vi/adr/' },
@@ -115,6 +115,11 @@ export default defineConfig({
       provider: 'local',
       options: {
         detailedView: true,
+        locales: {
+          vi: {
+            translations: viI18n.search || {},
+          },
+        },
       },
     },
     socialLinks: [

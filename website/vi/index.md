@@ -10,10 +10,10 @@ hero:
     alt: Synapse Hub — 51 kỹ năng QA, 11 cổng DoD, 14 lệnh CLI & SARIF v2.1.0
   actions:
     - theme: brand
-      text: Dùng thử Playground
+      text: Tra cứu
       link: /vi/#interactive-playground
     - theme: alt
-      text: Bắt đầu nhanh (3 phút)
+      text: Bắt đầu nhanh
       link: /vi/guide/quickstart
     - theme: alt
       text: 51 kỹ năng QA
@@ -51,7 +51,7 @@ Toàn bộ tài liệu kiến trúc, hướng dẫn dùng CLI, 11 cổng kiểm 
 
 <div class="synapse-guide-grid">
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/quickstart">
-    <div class="synapse-guide-card-title">⚡ Bắt đầu nhanh cho đội QC (3 phút)</div>
+    <div class="synapse-guide-card-title">⚡ Bắt đầu nhanh cho đội QC</div>
     <p class="synapse-guide-card-desc">3 lệnh hàng ngày cho Manual QC và 4 lệnh chốt chặn cho Automation QC, dùng được ngay.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/architecture">
@@ -108,8 +108,8 @@ npx @teevee98/synapse-hub verify --fast
 
 :::
 
-## Playground dùng thử {#interactive-playground}
+## Tra cứu nhanh {#interactive-playground}
 
-Tra cứu nhanh **51 kỹ năng QA**, tạo câu lệnh cho **14 lệnh CLI cốt lõi**, hoặc dán đoạn code test để chạy thử **QA Linter & SARIF v2.1.0** ngay trên trình duyệt (chạy hoàn toàn phía client, không gửi code ra ngoài).
+Tìm nhanh **51 kỹ năng QA**, ghép câu lệnh cho **14 lệnh CLI cốt lõi**, hoặc dán đoạn code test để quét thử **QA Linter & SARIF v2.1.0** ngay trên trình duyệt (xử lý phía client, không gửi code ra ngoài).
 
 <InteractivePlayground />

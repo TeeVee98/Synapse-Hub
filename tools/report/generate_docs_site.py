@@ -69,9 +69,9 @@ CURATED_DOCS: Tuple[Tuple[str, str, str, str], ...] = (
     ("cli-reference", "CLI Reference", "docs/CLI_REFERENCE.en.md", "docs/CLI_REFERENCE.md"),
     ("mcp-setup", "MCP Server Setup", "docs/MCP_SETUP.en.md", "docs/MCP_SETUP.md"),
     ("contributing", "Contributing", "docs/CONTRIBUTING.en.md", "docs/CONTRIBUTING.md"),
-    ("invariants", "Universal Invariants", "docs/INVARIANTS.md", "docs/INVARIANTS.md"),
-    ("client-matrix", "Client Support Matrix", "docs/CLIENT_SUPPORT_MATRIX.md", "docs/CLIENT_SUPPORT_MATRIX.md"),
-    ("agent-roles", "Agent Roles", "docs/AGENT_ROLES.md", "docs/AGENT_ROLES.md"),
+    ("invariants", "Universal Invariants", "docs/INVARIANTS.md", "website/i18n/guides-vi/invariants.md"),
+    ("client-matrix", "Client Support Matrix", "docs/CLIENT_SUPPORT_MATRIX.md", "website/i18n/guides-vi/client-matrix.md"),
+    ("agent-roles", "Agent Roles", "docs/AGENT_ROLES.md", "website/i18n/guides-vi/agent-roles.md"),
 )
 
 SAFE_HTML_TAGS = frozenset({
@@ -481,14 +481,43 @@ def _build_vi_cli_index(cli_catalog: List[Dict[str, Any]], vi_i18n: Dict[str, An
     return "\n".join(lines) + "\n"
 
 
+def _extract_markdown_h1(raw_md: str, fallback: str) -> str:
+    """Extracts the first real Markdown H1 heading outside HTML comment blocks."""
+    in_comment = False
+    for line in raw_md.splitlines():
+        stripped = line.strip()
+        if "<!--" in stripped:
+            if "-->" not in stripped:
+                in_comment = True
+            continue
+        if in_comment:
+            if "-->" in stripped:
+                in_comment = False
+            continue
+        if stripped.startswith("# "):
+            return stripped[2:].strip()
+    return fallback
+
+
+def _load_vi_adr_body(repo_root: Path, stem: str) -> Optional[str]:
+    """Loads a localized Vietnamese ADR detail Markdown file when present."""
+    candidate = repo_root / "website" / "i18n" / "adrs-vi" / f"{stem}.md"
+    if not candidate.is_file():
+        return None
+    text = candidate.read_text(encoding="utf-8", errors="replace").strip()
+    return text if text else None
+
+
 def _build_vi_adr_index(adr_rows: List[Tuple[str, str]], vi_i18n: Dict[str, Any]) -> str:
     """Renders the localized Vietnamese ADR catalog index page."""
     catalogs = _i18n_section(vi_i18n, "catalogs")
+    adr_titles = _i18n_section(vi_i18n, "adr_titles")
     title = str(catalogs.get("adr_title") or "Architecture Decision Records (ADRs)")
     intro_tpl = str(
         catalogs.get("adr_intro")
         or "Browse all **{adr_count} recorded ADRs** governing Synapse Hub architecture and quality gates."
     )
+    note_text = str(catalogs.get("adr_note") or "").strip()
     col_id = str(catalogs.get("adr_col_id") or "ADR")
     col_title = str(catalogs.get("adr_col_title") or "Title")
 
@@ -497,11 +526,21 @@ def _build_vi_adr_index(adr_rows: List[Tuple[str, str]], vi_i18n: Dict[str, Any]
         "",
         intro_tpl.format(adr_count=len(adr_rows)),
         "",
+    ]
+    if note_text:
+        lines.extend([
+            "::: info",
+            note_text,
+            ":::",
+            "",
+        ])
+    lines.extend([
         f"| {col_id} | {col_title} |",
         "| :--- | :--- |",
-    ]
+    ])
     for stem, heading in adr_rows:
-        lines.append(f"| [`{stem[:8]}`](/adr/{stem}) | {heading} |")
+        localized_heading = str(adr_titles.get(stem) or heading)
+        lines.append(f"| [`{stem[:8]}`](/vi/adr/{stem}) | {localized_heading} |")
     return "\n".join(lines) + "\n"
 
 
@@ -636,6 +675,8 @@ def compile_docs_site(
                 en_guide_sidebar.append({"text": title, "link": f"/guide/{slug}"})
                 docs_pages_count += 1
             vi_src = root / vi_rel
+            if not vi_src.is_file():
+                vi_src = en_src
             if vi_src.is_file():
                 body_vi = _rewrite_internal_doc_links(vi_src.read_text(encoding="utf-8", errors="replace"), is_vi=True)
                 _write_text(gen_root / "vi" / "guide" / f"{slug}.md", _sanitize_markdown_for_vitepress(body_vi))
@@ -659,15 +700,15 @@ def compile_docs_site(
         for adr_path in reversed(adr_files):
             stem = adr_path.stem
             raw_adr = adr_path.read_text(encoding="utf-8", errors="replace")
-            heading = stem
-            for ln in raw_adr.splitlines():
-                if ln.startswith("# "):
-                    heading = ln[2:].strip()
-                    break
+            heading = _extract_markdown_h1(raw_adr, stem)
             valid_routes.add(f"/adr/{stem}")
+            valid_routes.add(f"/vi/adr/{stem}")
             adr_rows.append((stem, heading))
             adr_lines.append(f"| [`{stem[:8]}`](/adr/{stem}) | {heading} |")
             _write_text(gen_root / "adr" / f"{stem}.md", _sanitize_markdown_for_vitepress(raw_adr))
+            vi_adr_body = _load_vi_adr_body(root, stem)
+            vi_adr_raw = vi_adr_body if vi_adr_body is not None else raw_adr
+            _write_text(gen_root / "vi" / "adr" / f"{stem}.md", _sanitize_markdown_for_vitepress(vi_adr_raw))
         _write_text(gen_root / "adr" / "index.md", "\n".join(adr_lines) + "\n")
         _write_text(gen_root / "vi" / "adr" / "index.md", _build_vi_adr_index(adr_rows, vi_i18n))
 

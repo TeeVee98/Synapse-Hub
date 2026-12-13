@@ -3,9 +3,9 @@
     "description": "Nền tảng kiểm thử QA & điều phối AI Agent — 51 kỹ năng QA, 11 cổng kiểm định DoD, 14 lệnh CLI cốt lõi & quét mã SARIF"
   },
   "nav": {
-    "playground": "Playground",
-    "skills": "51 kỹ năng",
-    "cli": "14 lệnh CLI",
+    "playground": "Công cụ",
+    "skills": "Kỹ năng",
+    "cli": "CLI",
     "guides": "Hướng dẫn",
     "architecture": "Kiến trúc",
     "adrs": "ADRs"
@@ -23,6 +23,27 @@
     "last_updated": "Cập nhật lần cuối",
     "edit_link": "Sửa trang này trên GitHub",
     "footer_message": "Phát hành theo giấy phép MIT."
+  },
+  "search": {
+    "button": {
+      "buttonText": "Tìm kiếm",
+      "buttonAriaLabel": "Tìm kiếm tài liệu"
+    },
+    "modal": {
+      "displayDetails": "Hiện chi tiết kết quả",
+      "resetButtonTitle": "Xóa từ khóa tìm kiếm",
+      "backButtonTitle": "Đóng tìm kiếm",
+      "noResultsText": "Không tìm thấy kết quả phù hợp cho",
+      "footer": {
+        "selectText": "để chọn",
+        "selectKeyAriaLabel": "phím Enter",
+        "navigateText": "để di chuyển",
+        "navigateUpKeyAriaLabel": "mũi tên lên",
+        "navigateDownKeyAriaLabel": "mũi tên xuống",
+        "closeText": "để đóng",
+        "closeKeyAriaLabel": "phím Escape"
+      }
+    }
   },
   "home_stats": {
     "aria_label": "Chỉ số tổng quan Synapse Hub",
@@ -45,16 +66,16 @@
     "all_adrs": "Tất cả {count} ADRs"
   },
   "guides": {
-    "quickstart": "Bắt đầu nhanh QC (3 phút)",
+    "quickstart": "Bắt đầu nhanh QC",
     "architecture": "Tổng quan kiến trúc",
     "quality-gates": "11 cổng kiểm định DoD",
     "ci-cd-integration": "Tích hợp CI/CD, SARIF & Homebrew",
     "cli-reference": "Cẩm nang lệnh CLI",
     "mcp-setup": "Kết nối MCP Server",
     "contributing": "Hướng dẫn đóng góp",
-    "invariants": "Các nguyên tắc bất biến (EN)",
-    "client-matrix": "Ma trận hỗ trợ IDE & Client (EN)",
-    "agent-roles": "Vai trò các AI Agent (EN)"
+    "invariants": "17 nguyên tắc bất biến",
+    "client-matrix": "Ma trận hỗ trợ IDE & Client",
+    "agent-roles": "Vai trò các AI Agent"
   },
   "domains": {
     "01-web-automation": "01 · Automation Web & Mobile",
@@ -182,9 +203,71 @@
       "lab": "Tập hợp lệnh chuyên sâu theo từng mảng: Automation, API, Bảo mật và Hiệu năng"
     },
     "adr_title": "Hồ sơ quyết định kiến trúc (ADRs)",
-    "adr_intro": "Danh sách **{adr_count} bản ghi ADR** ghi lại các quyết định thiết kế kiến trúc, bảo mật và tiêu chuẩn kiểm định của Synapse Hub (giữ nguyên bản Tiếng Anh gốc).",
+    "adr_intro": "Danh sách toàn bộ **{adr_count} bản ghi ADR** ghi lại các quyết định thiết kế kiến trúc, bảo mật và tiêu chuẩn kiểm định của Synapse Hub.",
     "adr_col_id": "Mã ADR",
     "adr_col_title": "Tiêu đề"
+  },
+  "adr_titles": {
+    "ADR-0001-deep-super-plan-engine-upgrade-6-advanced-techniques": "ADR-0001: Nâng cấp bộ máy lập kế hoạch /super-plan với 6 kỹ thuật kiểm chứng sâu",
+    "ADR-0002-architectural-decision": "ADR-0002: Output Offloader, AST Command Guard & chuẩn quy trình SOP",
+    "ADR-0003-architectural-decision": "ADR-0003: Docker Sandbox Runner, định tuyến Model & trình lập lịch tác vụ QA",
+    "ADR-0004-3-mechanical-rigor-sentinels": "ADR-0004: 3 bộ cảm biến siết kỷ luật kỹ thuật (Mechanical Rigor Sentinels)",
+    "ADR-0005-synapse-hub-v50-full-overhaul-phase-1-hardening-phase-2-monorepo-consolidation": "ADR-0005: Đại tu Synapse Hub v5.0 (Pha 1: Gia cố bảo mật · Pha 2: Hợp nhất Monorepo)",
+    "ADR-0006-audit-monotonic-ratchet-hardening": "ADR-0006: Khắc phục kiểm toán & gia cố nguyên lý bánh cóc chất lượng (Monotonic Ratchet)",
+    "ADR-0020-poteto-ecosystem-extraction": "ADR-0020: Trích xuất & tích hợp các mẫu kiến trúc từ hệ sinh thái @poteto",
+    "ADR-0021-hub-rules-skills-harmonization": "ADR-0021: Đồng bộ hóa toàn diện bộ luật lõi, cầu nối IDE và kỹ năng chuyên môn",
+    "ADR-0022-ai-agent-sensor-integrity": "ADR-0022: Gia cố độ tin cậy cho các cảm biến đánh giá AI & Agent",
+    "ADR-0022-ai-reasoning-6layer-pipeline-upgrade": "ADR-0022: Nâng cấp đường ống suy luận & xác minh AI 6 tầng",
+    "ADR-0022-tri-state-gates-and-hub-10-overhaul": "ADR-0022: Cổng chất lượng 3 trạng thái, lớp bảo vệ Shell đa tầng & quản trị nguồn đơn",
+    "ADR-0023-synapse-hub-v5-polyglot-ast-lsp-overhaul": "ADR-0023: Đại tu Synapse Hub v5.0 — AST đa ngôn ngữ, Universal QA LSP, phân tầng CLI & tích hợp TMS",
+    "ADR-0024-synapse-hub-apex-native-js-semantic-pom-strict-typing": "ADR-0024: Kiến trúc Apex v5.1 — Linter Node.js thuần, đồ thị POM ngữ nghĩa, strict typing 145+ module",
+    "ADR-0025-ai-cognitive-skill-tool-routing-precision": "ADR-0025: Nâng độ chính xác định tuyến kỹ năng & gọi công cụ của AI Agent",
+    "ADR-0025-closed-loop-super-plan-solo-control-plane": "ADR-0025: Mặt phẳng điều khiển khép kín thống nhất cho /super-plan và /solo (v2.0)",
+    "ADR-0026-closed-loop-post-code-review-trinity": "ADR-0026: Bộ ba kiểm chứng khép kín /super-plan → /solo → /review đối kháng sau khi code",
+    "ADR-0027-review-v21-closed-loop-hardening": "ADR-0027: Gia cố /review v2.1 (kiểm diff file mới, chặn assert hiển nhiên & AST đa dòng)",
+    "ADR-0028-stdlib-vietnamese-nlp-and-calibrated-utterance-routing": "ADR-0028: Lõi NLP tiếng Việt thuần stdlib & định tuyến câu lệnh hiệu chuẩn (v2.2)",
+    "ADR-0029-manual-qa-pipeline-profile": "ADR-0029: Hồ sơ quy trình Manual QA (--profile manual) cho /super-plan, /solo và /review",
+    "ADR-0030-multi-model-orchestration-architecture": "ADR-0030: Điều phối đa mô hình lai & ghép cặp phản biện chéo giữa các họ LLM",
+    "ADR-0031-release-readiness-evidence": "ADR-0031: Bằng chứng sẵn sàng phát hành xuyên suốt các lĩnh vực QA",
+    "ADR-0032-v411-release-acceptance-hardening": "ADR-0032: Siết chặt nghiệm thu phát hành fail-closed cho phiên bản v4.11.0",
+    "ADR-0033-reasoning-architecture-upgrade-from-12-reference-repositories": "ADR-0033: Nâng cấp kiến trúc suy luận tham chiếu từ 12 dự án AI mã nguồn mở",
+    "ADR-0034-deep-research-rlvr-evaluation-aci-history-compression-calibrated-peer-review-upgrade-from-10-ai-research-repositories": "ADR-0034: Nghiên cứu sâu, đánh giá RLVR, nén lịch sử ACI & phản biện đồng cấp hiệu chuẩn",
+    "ADR-0035-workflow-evidence-and-workspace-ownership": "ADR-0035: Gia cố cổng 7 quy trình, quyền sở hữu workspace & bằng chứng gắn snapshot",
+    "ADR-0036-skill-truthfulness-and-usage-telemetry": "ADR-0036: Hợp đồng tính trung thực đầu ra kỹ năng & đo lường mức độ sử dụng",
+    "ADR-0037-wave3a-skill-cluster-consolidation-and-integrity": "ADR-0037: Hợp nhất cụm kỹ năng đợt 3A, giữ bí danh tương thích & toàn vẹn hợp đồng",
+    "ADR-0038-wave2-vietnamese-intent-and-bilingual-router-precision": "ADR-0038: Nhận diện ý định tiếng Việt đợt 2, phân giải router song ngữ & kiểm thử held-out",
+    "ADR-0039-wave-3b-skill-contracts-and-contextual-documentation-links": "ADR-0039: Hợp đồng kỹ năng đợt 3B & liên kết tài liệu theo ngữ cảnh",
+    "ADR-0040-wave4-observed-skill-usage": "ADR-0040: Đo lường tần suất dùng kỹ năng thực tế theo từng chu kỳ phát hành",
+    "ADR-0041-seven-workflow-handoffs": "ADR-0041: Bằng chứng bàn giao giữa 7 quy trình làm việc của Agent",
+    "ADR-0042-seven-workflow-release-evidence": "ADR-0042: Bằng chứng phát hành tổng hợp cho 7 quy trình làm việc",
+    "ADR-0043-skill-ecosystem-audit-remediation": "ADR-0043: Rà soát và khắc phục toàn bộ hệ sinh thái kỹ năng QA",
+    "ADR-0044-harden-seven-synapse-workflow-contracts-and-verify-closure-evidence": "ADR-0044: Gia cố hợp đồng 7 quy trình Synapse & kiểm chứng biên lai đóng task",
+    "ADR-0045-learnharness-runtime-patterns-clean-room-extraction": "ADR-0045: Tích hợp sạch các mẫu vận hành runtime từ LearnHarness",
+    "ADR-0046-verification-scope": "ADR-0046: Xác minh có chứng thực, độ tươi thuộc tính & đánh giá mù theo cặp",
+    "ADR-0047-end-user-release-notifications": "ADR-0047: Thông báo bản phát hành an toàn, ranh giới sở hữu & giao thức lease tách rời",
+    "ADR-0048-upgrade-synapse-hub-to-1010-harness-engineering": "ADR-0048: Nâng cấp Synapse Hub lên chuẩn Harness Engineering 10/10",
+    "ADR-0049-qa-reasoning-evidence": "ADR-0049: Bằng chứng thực nghiệm cho kết quả suy luận QA",
+    "ADR-0050-agy-fast-latency-inline-budget-and-supply-chain-upgrade": "ADR-0050: Tối ưu độ trễ, ngân sách UTF-8 nội tuyến, gia cố MCP & an toàn chuỗi cung ứng",
+    "ADR-0050-demolab-deep-research-governance-ui-critique-and-multi-ide-manifests": "ADR-0050: Quản trị nghiên cứu sâu, tổng hợp STORM, phản biện UI cơ học & manifest đa IDE",
+    "ADR-0051-unified-typed-state-machines-and-state-envelopes": "ADR-0051: Nhân StateMachine định kiểu thống nhất, phong bì trạng thái & hội tụ FSM",
+    "ADR-0052-token-efficiency-provenance-paired-benchmark-and-gateway-wiring": "ADR-0052: Minh bạch hiệu suất token, phân loại 5 nhóm & benchmark so sánh cặp provider",
+    "ADR-0053-hub-maintainability-hardening": "ADR-0053: Nâng khả năng bảo trì Hub, quản trị nguồn đơn & tách nhỏ module giữ facade",
+    "ADR-0054-zero-cycle-strict-typing-hermetic-supply-chain": "ADR-0054: Kiến trúc 0 vòng lặp phụ thuộc, strict mypy toàn cục & chuỗi cung ứng khép kín",
+    "ADR-0055-zero-waiver-strict-mypy-80pct-coverage-nesting-ceiling": "ADR-0055: Strict mypy không ngoại lệ, chốt độ phủ test >= 80% & trần độ lồng khối lệnh",
+    "ADR-0056-unified-cicd-release-fanout-and-test-tiering": "ADR-0056: Hợp nhất CI/CD phát hành đa kênh, phân tầng test nhanh/chậm & sharding E2E",
+    "ADR-0057-npm-package-footprint-and-git-hygiene-budget": "ADR-0057: Giảm dung lượng gói NPM, nạp lười PEP 562, vệ sinh Git & ngân sách độ trễ CI",
+    "ADR-0058-cli-cold-start-latency-fast-path-and-lazy-dispatch": "ADR-0058: Tăng tốc khởi động CLI — nhánh chạy nhanh không cần Python & ngưỡng SLO khởi động",
+    "ADR-0059-cli-dx-stratification-init-wizard-and-roi-dashboard": "ADR-0059: Phân tầng CLI (14 lệnh cốt lõi + 4 nhóm mở rộng), wizard init & bảng đo ROI",
+    "ADR-0060-real-world-skill-agent-effectiveness-and-eval-gate": "ADR-0060: Kiểm chứng hiệu quả thực tế của 51 kỹ năng & 15 Agent kèm cổng đánh giá liên tục",
+    "ADR-0061-skill-depth-parity-and-progressive-disclosure-standard": "ADR-0061: Đồng đều độ sâu kỹ năng (1.500–3.200 token) & chuẩn mở thông tin từng lớp",
+    "ADR-0062-mcp-2025-2026-resources-prompts-streamable-http": "ADR-0062: Nâng cấp MCP Server chuẩn 2025/2026 (Resources, Prompts gốc & Streamable HTTP)",
+    "ADR-0063-verified-releases-and-docker-runtime-isolation": "ADR-0063: Phát hành đã xác minh chữ ký & cô lập môi trường chạy bằng Docker",
+    "ADR-0064-slsa-binary-attestation-and-lockfile-cve-automation": "ADR-0064: Chứng thực nguồn gốc binary theo chuẩn SLSA & tự động quét CVE lockfile hàng tuần",
+    "ADR-0065-infer-linter-corpus-and-scoped-policy": "ADR-0065: Tách biệt bộ dữ liệu đo tỷ lệ báo lỗi giả của Linter với bộ kiểm tra nhanh",
+    "ADR-0066-vscode-realtime-qa": "ADR-0066: Kiểm định chất lượng QA theo thời gian thực ngay trong trình soạn thảo",
+    "ADR-0067-vs-code-real-time-qa-for-manual-testers-junior-engineers-and-qa-leads": "ADR-0067: Trải nghiệm QA real-time trên VS Code cho Manual QC, kỹ sư trẻ và QA Lead",
+    "ADR-0068-pr-annotations-sarif-docs-site-and-homebrew-tap": "ADR-0068: Cảnh báo trên GitHub PR, quét SARIF, cổng tài liệu VitePress & Homebrew Tap",
+    "ADR-0069-enterprise-governance": "ADR-0069: Kế thừa chính sách cố định phiên bản & cô lập bằng chứng CI cho doanh nghiệp"
   },
   "playground": {
     "tab_skills": "Khám phá 51 kỹ năng",

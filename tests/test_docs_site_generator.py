@@ -84,6 +84,22 @@ def test_positive_compiles_51_skills_14_core_cli_and_zero_broken_links(tmp_path:
     assert "](/vi/guide/quickstart)" in en_quickstart
     assert "](/guide/quickstart)" in en_quickstart
 
+    # ADR indexes must extract real H1 titles (never SPDX HTML comment lines) and localize all 60 VI ADR pages
+    en_adr_index = (gen / "adr" / "index.md").read_text(encoding="utf-8")
+    vi_adr_index = (gen / "vi" / "adr" / "index.md").read_text(encoding="utf-8")
+    assert "SPDX-FileCopyrightText" not in en_adr_index
+    assert "SPDX-FileCopyrightText" not in vi_adr_index
+    adr_titles = vi_i18n.get("adr_titles", {})
+    adr_stems = [p.stem for p in sorted((REPO_ROOT / "docs" / "adr").glob("ADR-*.md"))]
+    missing_adr_titles = [s for s in adr_stems if not adr_titles.get(s)]
+    assert missing_adr_titles == [], f"Missing Vietnamese ADR titles: {missing_adr_titles}"
+    missing_vi_adr_files = [
+        s for s in adr_stems if not (REPO_ROOT / "website" / "i18n" / "adrs-vi" / f"{s}.md").is_file()
+    ]
+    assert missing_vi_adr_files == [], f"Missing Vietnamese ADR translation files: {missing_vi_adr_files}"
+    assert f"](/vi/adr/{adr_stems[-1]})" in vi_adr_index
+    assert (gen / "vi" / "adr" / f"{adr_stems[-1]}.md").is_file()
+
 
 def test_positive_website_visual_theme_and_vi_homepage_assets_present() -> None:
     website_dir = REPO_ROOT / "website"
@@ -363,6 +379,10 @@ def test_docs_theme_motion_assets_and_reduced_motion_accessibility() -> None:
     assert set(pkg.get("devDependencies", {}).keys()) == {"vitepress", "vue"}
     assert not pkg.get("dependencies"), "website/package.json must stay zero runtime dependencies"
 
-    # Vietnamese home_stats labels exist
+    # Vietnamese home_stats labels exist and all 10 /vi/guide/ pages are localized (zero "(EN)" tags)
     vi_i18n = json.loads((REPO_ROOT / "website" / "i18n" / "vi.json").read_text(encoding="utf-8"))
     assert {"skills_label", "cli_label", "gates_label", "adrs_label"} <= set(vi_i18n.get("home_stats", {}).keys())
+    for slug in ("invariants", "client-matrix", "agent-roles"):
+        guide_file = REPO_ROOT / "website" / "i18n" / "guides-vi" / f"{slug}.md"
+        assert guide_file.is_file(), f"Missing Vietnamese guide translation: {guide_file}"
+        assert "(EN)" not in vi_i18n["guides"][slug]
