@@ -38,6 +38,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
         sys.path.insert(0, _p)
 
 import tools
+from tools.core.safe_xml import safe_fromstring
 
 tools._configure_utf8()
 
@@ -126,7 +127,7 @@ def _parse_android_xml(xml_content: str) -> ET.Element:
             text,
             count=1,
         )
-    return ET.fromstring(text)
+    return safe_fromstring(text)
 
 
 def _android_attr(elem: ET.Element, name: str) -> Optional[str]:
@@ -212,8 +213,8 @@ def audit_android_network_security_config(xml_content: str) -> Dict[str, Any]:
     if unsafe_reason:
         return _fail_closed_result("Android", "MASVS-NETWORK-0", "MASVS-NETWORK", unsafe_reason)
     try:
-        root = ET.fromstring(xml_content.strip())
-    except ET.ParseError as exc:
+        root = safe_fromstring(xml_content.strip())
+    except (ET.ParseError, ValueError, LookupError) as exc:
         return _fail_closed_result("Android", "MASVS-NETWORK-0", "MASVS-NETWORK", f"Malformed XML: {exc}")
 
     cleartext_bad = False
@@ -266,7 +267,7 @@ class OWASPMASVSAuditor:
             return _fail_closed_result("Android", "MASVS-XML-0", "MASVS-RESILIENCE", unsafe_reason)
         try:
             root = _parse_android_xml(manifest_content)
-        except ET.ParseError as exc:
+        except (ET.ParseError, ValueError, LookupError) as exc:
             return _fail_closed_result("Android", "MASVS-XML-0", "MASVS-RESILIENCE", f"Malformed AndroidManifest XML: {exc}")
 
         app = root.find("application")

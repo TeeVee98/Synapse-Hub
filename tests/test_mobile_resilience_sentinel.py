@@ -259,6 +259,24 @@ class TestMobileResilienceSentinel(unittest.TestCase):
     # 3. BOUNDARY SCENARIOS
     # -----------------------------------------------------------------------
 
+    def test_android_xml_rejects_doctype_and_unknown_encoding(self) -> None:
+        """Both Android audits must return structured errors for unsupported XML."""
+        for audit, root, document, rule in (
+            (OWASPMASVSAuditor.audit_android_manifest, "manifest",
+             '<manifest><application android:allowBackup="false"/></manifest>', "MASVS-XML-0"),
+            (sentinel_mod.audit_android_network_security_config, "network-security-config",
+             "<network-security-config/>", "MASVS-NETWORK-0"),
+        ):
+            with self.subTest(root=root):
+                self.assertEqual(audit(document)["status"], "PASSED")
+            for declaration in (f"<!DOCTYPE {root}>", '<?xml version="1.0" encoding="unknown-charset"?>'):
+                with self.subTest(root=root, declaration=declaration):
+                    result = audit(declaration + document)
+                    self.assertEqual(result["status"], "FAILED")
+                    self.assertEqual(result["failed_count"], 1)
+                    self.assertEqual(result["findings"][0]["rule"], rule)
+                    self.assertEqual(result["findings"][0]["severity"], "CRITICAL")
+
     def test_boundary_comment_immunity_xxe_malformed_xml_and_exact_thresholds(self) -> None:
         """Boundary: XML comments must not false-positive; XXE/malformed XML fail closed; exact thresholds pass."""
         commented_manifest = """\
