@@ -150,6 +150,28 @@ def test_positive_all_51_skills_have_vietnamese_summaries_and_vi_routes(tmp_path
     assert "domain_short" in pg_vue
     assert "/vi${sk.route}" in pg_vue
 
+    # Navbar must not duplicate VitePress built-in locale switcher with extra text links
+    config_text = (REPO_ROOT / "website" / ".vitepress" / "config.mts").read_text(encoding="utf-8")
+    assert "{ text: 'Tiếng Việt', link: '/vi/' }" not in config_text
+    assert "switch_en" not in config_text
+
+    # All 51 skills must have full Vietnamese markdown translations under website/i18n/skills-vi/
+    vi_skills_src_dir = REPO_ROOT / "website" / "i18n" / "skills-vi"
+    missing_vi_docs = []
+    for s in skills_data:
+        tr_file = vi_skills_src_dir / f"{s['id']}.md"
+        if not tr_file.is_file() or len(tr_file.read_text(encoding="utf-8").strip()) < 100:
+            missing_vi_docs.append(s["id"])
+        else:
+            assert not tr_file.read_bytes().startswith(b"\xef\xbb\xbf"), f"BOM found in {tr_file}"
+    assert missing_vi_docs == [], f"Missing Vietnamese skill docs: {missing_vi_docs}"
+
+    # Compiled Vietnamese skill page must render translated body without English-only fallback notice
+    tr_first_body = (vi_skills_src_dir / f"{first_skill['id']}.md").read_text(encoding="utf-8")
+    first_heading = next((ln.strip() for ln in tr_first_body.splitlines() if ln.strip().startswith("#")), "")
+    assert first_heading and first_heading in sample_vi_page
+    assert "::: info" not in sample_vi_page
+
 
 # ---------------------------------------------------------------------------
 # 2. NEGATIVE: Missing Repo Root or Missing skills_index.json Fails Closed

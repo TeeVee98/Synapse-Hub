@@ -8,8 +8,7 @@
     "cli": "14 lệnh CLI",
     "guides": "Hướng dẫn",
     "architecture": "Kiến trúc",
-    "adrs": "ADRs",
-    "switch_en": "English"
+    "adrs": "ADRs"
   },
   "ui": {
     "outline_label": "Trong trang này",

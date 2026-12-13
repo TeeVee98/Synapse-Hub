@@ -25,6 +25,7 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: true,
   ignoreDeadLinks: true,
+  srcExclude: ['i18n/**'],
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/Synapse-Hub/logo.svg' }],
     ['meta', { name: 'theme-color', content: '#2563eb' }],
@@ -43,7 +44,6 @@ export default defineConfig({
           { text: '14 Core CLI', link: '/cli/' },
           { text: 'Guides', link: '/guide/quickstart' },
           { text: 'ADRs', link: '/adr/' },
-          { text: 'Tiếng Việt', link: '/vi/' },
         ],
         sidebar: {
           '/guide/': loadedSidebar['/guide/'] || [],
@@ -75,7 +75,6 @@ export default defineConfig({
           { text: viI18n.nav?.guides || 'Guides', link: '/vi/guide/quickstart' },
           { text: viI18n.nav?.architecture || 'Architecture', link: '/vi/guide/architecture' },
           { text: viI18n.nav?.adrs || 'ADRs', link: '/vi/adr/' },
-          { text: viI18n.nav?.switch_en || 'English', link: '/' },
         ],
         sidebar: {
           '/vi/guide/': loadedSidebar['/vi/guide/'] || [],

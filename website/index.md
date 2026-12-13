@@ -19,8 +19,8 @@ hero:
       text: 14 Core CLI
       link: /cli/
     - theme: alt
-      text: Tiếng Việt
-      link: /vi/
+      text: CI/CD & SARIF Guide
+      link: /guide/ci-cd-integration
 
 features:
   - icon: 🛡️

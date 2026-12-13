@@ -384,8 +384,20 @@ def _build_vi_skills_index(
     return "\n".join(lines)
 
 
-def _build_vi_skill_detail(sk: Dict[str, Any], vi_i18n: Dict[str, Any]) -> str:
-    """Renders a localized Vietnamese skill detail wrapper page keeping /vi/ navigation intact."""
+def _load_vi_skill_body(repo_root: Path, skill_id: str) -> Optional[str]:
+    """Loads an optional full Vietnamese skill body from website/i18n/skills-vi/<skill_id>.md."""
+    vi_skill_path = repo_root / "website" / "i18n" / "skills-vi" / f"{skill_id}.md"
+    if not vi_skill_path.is_file():
+        return None
+    try:
+        text = vi_skill_path.read_text(encoding="utf-8", errors="replace").strip()
+        return text if text else None
+    except OSError:
+        return None
+
+
+def _build_vi_skill_detail(sk: Dict[str, Any], vi_i18n: Dict[str, Any], repo_root: Path) -> str:
+    """Renders a localized Vietnamese skill detail page using full translation when available."""
     detail = _i18n_section(vi_i18n, "skill_detail")
     domain_labels = _i18n_section(vi_i18n, "domains")
     skill_summaries = _i18n_section(vi_i18n, "skill_summaries")
@@ -404,6 +416,10 @@ def _build_vi_skill_detail(sk: Dict[str, Any], vi_i18n: Dict[str, Any]) -> str:
     vi_summary = str(skill_summaries.get(sk["id"]) or sk["summary"])
     triggers_md = ", ".join(f"`{t}`" for t in sk["stack_triggers"])
 
+    translated_body = _load_vi_skill_body(repo_root, str(sk["id"]))
+    body_source = translated_body if translated_body is not None else str(sk["body"])
+    fallback_notice = "" if translated_body is not None else f"::: info\n{spec_note}\n:::\n\n"
+
     return (
         f"# {sk['id']}\n\n"
         f"[{back_label}](/vi/skills/) · [{view_en_label}](/skills/{sk['id']})\n\n"
@@ -412,9 +428,9 @@ def _build_vi_skill_detail(sk: Dict[str, Any], vi_i18n: Dict[str, Any]) -> str:
         f"- **{trig_label}:** {triggers_md}\n"
         f"- **{src_label}:** `{sk['path']}`\n\n"
         f"> {vi_summary}\n\n"
-        f"::: info\n{spec_note}\n:::\n\n"
+        f"{fallback_notice}"
         "---\n\n"
-        + _sanitize_markdown_for_vitepress(sk["body"])
+        + _sanitize_markdown_for_vitepress(body_source)
     )
 
 
@@ -565,7 +581,7 @@ def compile_docs_site(
                     + _sanitize_markdown_for_vitepress(sk["body"])
                 )
                 _write_text(gen_root / "skills" / f"{sk['id']}.md", skill_md)
-                _write_text(gen_root / "vi" / "skills" / f"{sk['id']}.md", _build_vi_skill_detail(sk, vi_i18n))
+                _write_text(gen_root / "vi" / "skills" / f"{sk['id']}.md", _build_vi_skill_detail(sk, vi_i18n, root))
             skills_index_lines.append("")
         _write_text(gen_root / "skills" / "index.md", "\n".join(skills_index_lines))
         _write_text(gen_root / "vi" / "skills" / "index.md", _build_vi_skills_index(skills, domains, vi_i18n))
