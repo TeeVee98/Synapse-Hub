@@ -92,7 +92,7 @@ def docker_run_prefix(
         "--pids-limit", "256",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
-        "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m,mode=1777",
+        "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m,mode=1777",  # nosec B108 - ephemeral container tmpfs mount spec, not host /tmp
         "--user", user_spec,
         "--mount", _bind_mount(normalize_docker_mount_path(workspace_dir), "/workspace", readonly=readonly),
         "-w",

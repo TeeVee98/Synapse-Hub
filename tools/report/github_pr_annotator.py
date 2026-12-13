@@ -219,7 +219,7 @@ def _default_github_request(
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # nosec B310 - URL strictly pinned to https://api.github.com above
             body_bytes = resp.read()
             parsed = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
             return int(resp.status), parsed
