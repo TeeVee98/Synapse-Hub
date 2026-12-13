@@ -172,7 +172,9 @@ def test_negative_incomplete_visual_match_preserves_original_error(tmp_path):
     with patch("tools.heal.live_visual_healer.REPORTS_DIR", str(tmp_path)), \
          patch.object(healer.som_helper, "detect_canvas_interactive_regions", return_value=[]), \
          patch("tools.heuristic_locator_matcher.HeuristicLocatorMatcher.match") as match:
-        for result in (None, {}, {"matched": True, "coordinates": {"x": 1}}):
+        invalid = (None, True, "2", float("nan"), float("inf"))
+        for result in (None, {}, {"matched": True, "coordinates": {"x": 1}},
+                       *({"matched": True, "coordinates": {"x": x, "y": 1}} for x in invalid)):
             match.return_value = result
             with pytest.raises(TimeoutError) as error:
                 healer.heal_and_click_sync(page, "Save")
@@ -189,7 +191,7 @@ def test_debug_shot_retained_with_missing_pixel_ratio(tmp_path):
     page = MagicMock()
     page.locator.return_value.click.side_effect = TimeoutError("missing")
     page.evaluate.side_effect = RuntimeError("unavailable")
-    match = {"matched": True, "strategy": "CANVAS", "confidence": 0.97, "coordinates": {"x": 20, "y": 0}}
+    match = {"matched": True, "strategy": "CANVAS", "confidence": 0.97, "coordinates": {"x": 20.0, "y": 0}}
     with patch("tools.heal.live_visual_healer.REPORTS_DIR", str(tmp_path)), \
          patch.object(tempfile, "tempdir", str(tmp_path)), \
          patch.object(healer.som_helper, "detect_canvas_interactive_regions", return_value=[]), \

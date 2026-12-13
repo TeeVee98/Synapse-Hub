@@ -343,7 +343,7 @@ def _migrate_tools(file_path: str, dry_run: bool, *, paths: bool) -> int:
     domains = tools._TOOL_DOMAIN_MAP
     packages = tools._DOMAINS
 
-    def insert(node: ast.AST, name: str, separator: str, offset: int) -> None:
+    def insert(node: ast.Constant | ast.ImportFrom | ast.alias, name: str, separator: str, offset: int) -> None:
         if name in domains and name not in packages:
             edits.append((node.lineno - 1, node.col_offset + offset, (domains[name] + separator).encode()))
 

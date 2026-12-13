@@ -24,7 +24,7 @@ import json
 import math
 import os
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -97,8 +97,8 @@ def evaluate_ratchet(
     """Compare findings with the baseline and persist only verified improvements."""
     def report(
         status: str, message: str, previous: float = 0, current: float = 0, *,
-        ratcheted: bool = False, regressions: Optional[dict] = None,
-        improvements: Optional[dict] = None, delta: Optional[float] = None,
+        ratcheted: bool = False, regressions: Optional[Mapping[str, float]] = None,
+        improvements: Optional[Mapping[str, float]] = None, delta: Optional[float] = None,
     ) -> Tuple[Dict[str, Any], int]:
         return {
             "status": status,
@@ -132,7 +132,7 @@ def evaluate_ratchet(
 
     if metric == "defects":
         files = parse_defects_report(findings)
-        current = sum(files.values())
+        current: float = sum(files.values())
     elif metric in ("mutation-score", "coverage"):
         try:
             current = parse_score_report(findings)

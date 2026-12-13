@@ -492,7 +492,9 @@ class LiveVisualHealer:
             return None
         for axis in ("x", "y"):
             value = coords.get(axis)
-            if type(value) not in (int, float) or not math.isfinite(value):
+            if type(value) is not int and type(value) is not float:
+                return None
+            if not math.isfinite(value):
                 return None
         return match
 

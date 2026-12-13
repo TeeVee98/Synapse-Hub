@@ -514,9 +514,10 @@ class _LegacyCliLoader(SourceFileLoader):
 
     def exec_module(self, module: ModuleType) -> None:
         provider = module.__name__.split(".")[-1].removesuffix("_exporter")
-        module.main = _PROVIDERS[provider]
-        module.__getattr__ = lambda name: getattr(self.core, name)
-        module.__all__ = [
+        namespace = vars(module)
+        namespace["main"] = _PROVIDERS[provider]
+        namespace["__getattr__"] = lambda name: getattr(self.core, name)
+        namespace["__all__"] = [
             "TestCase", "align_steps", "is_automated_type", "main", "map_table_headers",
             "normalize_priority", "parse_markdown_test_cases", "parse_tags", "split_steps_text",
             f"{provider.upper()}_CSV_HEADERS",

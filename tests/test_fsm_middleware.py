@@ -562,6 +562,7 @@ def test_positive_consolidated_python_and_cli_entry_points():
             module = importlib.import_module(path)
             assert getattr(module, symbol) is getattr(host, symbol)
             assert module.main is not host.main
+            assert module.__spec__.origin == host.__file__
         result = subprocess.run([sys.executable, "-m", "tools." + alias, "--help"],
                                 capture_output=True, text=True, check=True)
         assert banner in result.stdout
