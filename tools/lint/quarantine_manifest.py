@@ -8,26 +8,31 @@ from datetime import datetime
 import hashlib
 import hmac
 import json
-from typing import Any
+from typing import Any, TypeGuard
 
 Entries = dict[str, dict[str, Any]]
 Runner = Callable[[str, dict[str, str]], dict[str, str | None]]
 
 
-def signature(payload: dict, key: bytes) -> str:
+def signature(payload: dict[str, Any], key: bytes) -> str:
     if len(key) < 32:
         raise ValueError("Missing or weak signing key")
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
     return hmac.new(key, raw, hashlib.sha256).hexdigest()
 
 
-def sign(payload: dict, key: bytes) -> dict:
+def sign(payload: dict[str, Any], key: bytes) -> dict[str, Any]:
     if "hmac" in payload:
         raise ValueError("Already signed")
     return {**payload, "hmac": signature(payload, key)}
 
 
-def verify(signed: dict, key: bytes, repo_id: str, env_key: str, policy: str, now: datetime) -> Entries:
+def _is_timestamp(value: object) -> TypeGuard[int | float]:
+    # JSON booleans must not be accepted as epoch seconds.
+    return type(value) in (int, float)
+
+
+def verify(signed: dict[str, Any], key: bytes, repo_id: str, env_key: str, policy: str, now: datetime) -> Entries:
     if not isinstance(signed, dict):
         raise ValueError("Missing manifest")
     payload = dict(signed)
@@ -38,11 +43,7 @@ def verify(signed: dict, key: bytes, repo_id: str, env_key: str, policy: str, no
         raise ValueError("Manifest scope mismatch")
     issued, expires = payload.get("issued"), payload.get("expires")
     clock = now.timestamp()
-    if (
-        type(issued) not in (int, float)
-        or type(expires) not in (int, float)
-        or not issued <= clock < expires <= issued + 3600
-    ):
+    if not _is_timestamp(issued) or not _is_timestamp(expires) or not issued <= clock < expires <= issued + 3600:
         raise ValueError("Stale manifest")
     entries = payload.get("entries")
     if not isinstance(entries, dict):
@@ -51,7 +52,7 @@ def verify(signed: dict, key: bytes, repo_id: str, env_key: str, policy: str, no
         if (
             not isinstance(item, dict)
             or not all(item.get(k) for k in ("episode", "reference", "owner", "signature"))
-            or type(item.get("expires")) not in (int, float)
+            or not _is_timestamp(item.get("expires"))
             or not clock < item["expires"] <= issued + 604800
         ):
             raise ValueError("Unconfirmed or expired episode")

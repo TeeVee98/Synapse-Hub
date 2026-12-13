@@ -108,3 +108,20 @@ def test_manifest_contract():
     with pytest.raises(ValueError):
         m.PytestSelection({"a": "x", "b": "x"})
     assert m.run_lanes({"a": "x"}, {}, lambda lane, ids: {"a": None})
+
+
+@pytest.mark.parametrize("field", ["issued", "expires", "episode_expiry"])
+def test_signed_boolean_times_are_not_epoch_seconds(field):
+    from tools.lint import quarantine_manifest as m
+
+    key = secrets.token_bytes(32)
+    entry = dict(signature="failure", owner="qa", episode="id", reference="T-3", expires=60)
+    payload = dict(repo_id="repo", env_key="env", policy="pin", entries={"a": entry}, issued=0, expires=60)
+    now = datetime.fromtimestamp(0.5, timezone.utc)
+    assert m.verify(m.sign(payload, key), key, "repo", "env", "pin", now) == {"a": entry}
+    if field == "episode_expiry":
+        entry["expires"] = True
+    else:
+        payload[field] = field == "expires"
+    with pytest.raises(ValueError, match="Stale manifest|Unconfirmed or expired episode"):
+        m.verify(m.sign(payload, key), key, "repo", "env", "pin", now)

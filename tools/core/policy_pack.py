@@ -60,7 +60,7 @@ def _read(path: Path, root: Path) -> tuple[dict[str, Any], str]:
 
 def _chain(root: Path, child: Path) -> list[tuple[str, dict[str, Any], str]]:
     layers = []
-    seen = set()
+    seen: set[Path] = set()
     path = child
     while True:
         try:

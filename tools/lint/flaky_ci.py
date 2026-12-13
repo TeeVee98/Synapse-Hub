@@ -13,7 +13,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
-from typing import Any
+from typing import Any, NoReturn
 
 from tools.core.flaky_history import append, history, store
 from tools.core.policy_pack import PIN, PolicyReceipt, resolve_policy_pack
@@ -72,7 +72,7 @@ def collect(args: argparse.Namespace, ctx: Context, key: bytes) -> tuple[RunEven
     expected = metadata.pop("reports")
     if not isinstance(expected, dict) or not 1 <= len(expected) <= 256 or len(expected) != metadata["shards"]:
         raise ValueError("Invalid inventory")
-    events = []
+    events: list[RunEvent] = []
     size = 0
     for name in glob.iglob(args.reports, recursive=True):
         path = Path(name)
@@ -90,7 +90,7 @@ def collect(args: argparse.Namespace, ctx: Context, key: bytes) -> tuple[RunEven
     return tuple(events)
 
 
-def save(db: sqlite3.Connection, key: str, row: dict) -> None:
+def save(db: sqlite3.Connection, key: str, row: dict[str, Any]) -> None:
     db.execute("INSERT OR REPLACE INTO episodes VALUES(?,?)", (key, json.dumps(row, sort_keys=True)))
 
 
@@ -227,7 +227,7 @@ def evaluate(db: sqlite3.Connection, event: RunEvent, ctx: Context, policy: Poli
     save(db, key, row)
 
 
-def snapshot(db: sqlite3.Connection, ctx: Context) -> list[dict]:
+def snapshot(db: sqlite3.Connection, ctx: Context) -> list[dict[str, Any]]:
     return [
         row
         for (payload,) in db.execute("SELECT payload FROM episodes ORDER BY test_key")
@@ -235,7 +235,7 @@ def snapshot(db: sqlite3.Connection, ctx: Context) -> list[dict]:
     ]
 
 
-def blocked(events: tuple[RunEvent, ...], rows: list[dict]) -> bool:
+def blocked(events: tuple[RunEvent, ...], rows: list[dict[str, Any]]) -> bool:
     current = {row["test_key"]: row for row in rows}
     for event in events:
         if event.outcome == "PASS":
@@ -252,7 +252,7 @@ def blocked(events: tuple[RunEvent, ...], rows: list[dict]) -> bool:
     return False
 
 
-def execute(args: argparse.Namespace, now: datetime) -> tuple[int, dict]:
+def execute(args: argparse.Namespace, now: datetime) -> tuple[int, dict[str, Any]]:
     ctx, key, policy = settings()
     database = Path(args.db)
     op = args.ci
@@ -321,7 +321,7 @@ def execute(args: argparse.Namespace, now: datetime) -> tuple[int, dict]:
 
 
 class Parser(argparse.ArgumentParser):
-    def error(self, message: str) -> None:
+    def error(self, message: str) -> NoReturn:
         raise ValueError("Invalid CI flags")
 
 

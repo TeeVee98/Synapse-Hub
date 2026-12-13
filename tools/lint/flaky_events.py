@@ -10,7 +10,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
-from typing import Literal
+from typing import Any, Literal
 from xml.etree.ElementTree import Element
 
 from tools.core.safe_xml import ParseError, safe_fromstring
@@ -53,13 +53,13 @@ def test_identity(repo: str, framework: str, suite: str, name: str, environment:
     return fingerprint(repo, framework, suite, name, environment)
 
 
-def timestamp(value: str) -> datetime:
+def timestamp(value: object) -> datetime:
     if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", value):
         raise ValueError("Invalid UTC timestamp")
     return datetime.fromisoformat(value[:-1]).replace(tzinfo=timezone.utc)
 
 
-def validate_metadata(meta: dict) -> None:
+def validate_metadata(meta: dict[str, Any]) -> None:
     if not isinstance(meta, dict) or meta.get("completed") is not True:
         raise ValueError("Incomplete run")
     for key in ("repo_id", "workflow", "run_id", "env_key", "framework", "shard"):
@@ -90,11 +90,11 @@ def read_report(path: Path) -> bytes:
     return data
 
 
-def ingest_junit(report: Path, metadata: dict) -> tuple[RunEvent, ...]:
+def ingest_junit(report: Path, metadata: dict[str, Any]) -> tuple[RunEvent, ...]:
     return parse_report(read_report(report), metadata)
 
 
-def parse_report(data: bytes, meta: dict) -> tuple[RunEvent, ...]:
+def parse_report(data: bytes, meta: dict[str, Any]) -> tuple[RunEvent, ...]:
     validate_metadata(meta)
     if len(data) > LIMIT or b"\0" in data:
         raise ValueError("Invalid XML encoding or size")
@@ -122,9 +122,9 @@ def parse_report(data: bytes, meta: dict) -> tuple[RunEvent, ...]:
     return tuple(result)
 
 
-def _case_event(case: Element, suite: Element, meta: dict) -> RunEvent:
+def _case_event(case: Element, suite: Element, meta: dict[str, Any]) -> RunEvent:
     name = case.get("name", "")
-    group = case.get("classname") or case.get("file") or suite.get("name", "")
+    group = case.get("classname") or case.get("file") or suite.get("name") or ""
     if not name.strip() or not group.strip() or len(name) + len(group) > 4096:
         raise ValueError("Ambiguous test identity")
     identity = test_identity(meta["repo_id"], meta["framework"], group, name, meta["env_key"])
