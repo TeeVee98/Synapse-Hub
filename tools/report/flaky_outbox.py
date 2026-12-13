@@ -50,7 +50,13 @@ def render(
     base_url: str,
     reference: str | None = None,
 ) -> IssueDraft:
-    if provider not in ("github", "jira") or len(window) != 5:
+    if provider == "github":
+        typed_provider: Literal["github", "jira"] = "github"
+    elif provider == "jira":
+        typed_provider = "jira"
+    else:
+        raise ValueError("Invalid ticket input")
+    if len(window) != 5:
         raise ValueError("Invalid ticket input")
     if len({(r.repo_id, r.test_key, r.env_key) for r in window}) != 1:
         raise ValueError("Mixed ticket evidence")
@@ -75,7 +81,7 @@ def render(
     links = "\n".join(f"PR {r.pr} {base_url.rstrip('/')}/{r.run_id} {r.sha[:12]}" for r in window)
     title = f"{'Recovered' if reference else 'Flaky test'} {e.test_key[:16]} on {e.env_key}"
     body = f"synapse-{key}\nEpisode {episode} | Owner {owner} | Policy {version}\n{outcomes} ({flips} transitions)\n{links}\n{excerpt}"
-    return IssueDraft(provider, destination, key, title, body, owner, episode, reference)
+    return IssueDraft(typed_provider, destination, key, title, body, owner, episode, reference)
 
 
 def enqueue(db: sqlite3.Connection, draft: IssueDraft) -> bool:

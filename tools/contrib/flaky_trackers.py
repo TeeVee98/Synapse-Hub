@@ -12,7 +12,7 @@ from typing import Any, Callable
 from urllib.parse import urlencode
 from tools.report.flaky_outbox import IssueDraft, DeliveryError, deliver
 
-Transport = Callable[[str, str, dict | None], Any]
+Transport = Callable[[str, str, dict[str, Any] | None], Any]
 
 
 def protected_transport(provider: str) -> Transport:
@@ -28,7 +28,7 @@ def protected_transport(provider: str) -> Transport:
     else:
         raise ValueError("Unknown tracker")
 
-    def request(method: str, path: str, payload: dict | None) -> Any:
+    def request(method: str, path: str, payload: dict[str, Any] | None) -> Any:
         conn = HTTPSConnection(host, timeout=5)
         try:
             headers = {
@@ -114,7 +114,8 @@ class IssueTracker:
                     ):
                         raise DeliveryError()
                     matches.add(issue["key"])
-                cursor = data.get("nextPageToken")
+                next_token = data.get("nextPageToken")
+                cursor = next_token if isinstance(next_token, str) else ""
                 if not cursor:
                     if data.get("isLast") is False or data.get("total", 0) > len(matches):
                         raise DeliveryError()

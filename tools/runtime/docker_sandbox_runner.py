@@ -75,6 +75,9 @@ def docker_run_prefix(
     *, binary: str = "docker", readonly: bool = True,
 ) -> List[str]:
     """Share resource and privilege limits across both Docker entry points."""
+    getuid = getattr(os, "getuid", None)
+    getgid = getattr(os, "getgid", None)
+    user_spec = f"{getuid()}:{getgid()}" if getuid is not None and getgid is not None else "65534:65534"
     return [
         binary,
         "run",
@@ -90,7 +93,7 @@ def docker_run_prefix(
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m,mode=1777",
-        "--user", f"{os.getuid()}:{os.getgid()}" if hasattr(os, "getuid") else "65534:65534",
+        "--user", user_spec,
         "--mount", _bind_mount(normalize_docker_mount_path(workspace_dir), "/workspace", readonly=readonly),
         "-w",
         "/workspace",
