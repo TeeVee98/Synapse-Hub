@@ -1,8 +1,13 @@
 <!-- SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98)
 SPDX-License-Identifier: MIT -->
-# ADR-0068 — Pinned policy inheritance and isolated CI evidence
+<!-- closure-id: 6f18491b3a9f8138372ee3276c31258c3af8606b4d4b15a51d96990a5620c7a5 -->
+# ADR-0069: Pinned policy inheritance and isolated CI evidence
 
-Proposed for pilot. Extends ADR-0037, ADR-0051 and ADR-0065.
+- **Status:** Accepted for pilot
+- **Date:** 2026-12-13
+
+Extends ADR-0037, ADR-0051 and ADR-0065. See the [operator guide](../enterprise-governance.md)
+for staged rollout, evidence requirements and rollback.
 
 The QA lead publishes immutable JSON. A protected job supplies the chain digest independently.
 Python and native Node resolve the same bounded inputs offline and reject weaker child rules.
