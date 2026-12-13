@@ -482,5 +482,78 @@ def test_boundary_m6_empty_and_all_cancelled_runs_zero_division_safe() -> None:
     assert hp.resolve_release_workflow_run({}, "v9.9.9", target) is None
 
 
+# ---------------------------------------------------------------------------
+# Optimization Round 2: Weighted LPT Sharding, 6-Way Slow Shards & Docker Fast-Path
+# ---------------------------------------------------------------------------
+
+
+def test_positive_weighted_lpt_sharding_separates_heavy_files_and_6way_slow_shards(tmp_path: Path) -> None:
+    from tools.core import pytest_tier_classifier as ptc
+
+    # Two heavy files (1 test each, weight 100) + two light files (10 tests each, weight 10)
+    # Without weights, the two heavy 1-test files could collide; with weights they MUST land on separate shards.
+    items = [
+        "tests/heavy_a.py::test_1",
+        "tests/heavy_b.py::test_1",
+        *[f"tests/light_a.py::test_{i}" for i in range(10)],
+        *[f"tests/light_b.py::test_{i}" for i in range(10)],
+    ]
+    weights = {
+        "tests/heavy_a.py": 100,
+        "tests/heavy_b.py": 100,
+        "tests/light_a.py": 10,
+        "tests/light_b.py": 10,
+    }
+    s1, _ = ptc.partition_shard_indices(items, 1, 2, file_weights=weights)
+    s2, _ = ptc.partition_shard_indices(items, 2, 2, file_weights=weights)
+    s1_files = {items[i].split("::", 1)[0] for i in s1}
+    s2_files = {items[i].split("::", 1)[0] for i in s2}
+    assert sorted(s1 + s2) == list(range(len(items)))
+    assert not ({"tests/heavy_a.py", "tests/heavy_b.py"} <= s1_files)
+    assert not ({"tests/heavy_a.py", "tests/heavy_b.py"} <= s2_files)
+
+    # compute_file_shard_weight penalizes subprocess & packaging signals deterministically
+    heavy_mod = tmp_path / "test_heavy.py"
+    heavy_mod.write_text(
+        "import subprocess\ndef test_x():\n    subprocess.run(['python', '-m', 'build'])\n",
+        encoding="utf-8",
+    )
+    light_mod = tmp_path / "test_light.py"
+    light_mod.write_text("def test_y():\n    assert 1 == 1\n", encoding="utf-8")
+    w_heavy = ptc.compute_file_shard_weight(heavy_mod, item_count=1)
+    w_light = ptc.compute_file_shard_weight(light_mod, item_count=1)
+    assert w_heavy == 22  # 1 + (1 subprocess * 6) + (1 packaging_signal * 15)
+    assert w_light == 1
+    assert ptc.compute_file_shard_weight(light_mod, item_count=0) == 1
+
+    # Partial file_weights falls back to item count for unmapped files and clamps non-positive weights to 1
+    partial_s1, _ = ptc.partition_shard_indices(
+        items, 1, 2, file_weights={"tests/heavy_a.py": 0, "tests/heavy_b.py": 50}
+    )
+    partial_s2, _ = ptc.partition_shard_indices(
+        items, 2, 2, file_weights={"tests/heavy_a.py": 0, "tests/heavy_b.py": 50}
+    )
+    assert sorted(partial_s1 + partial_s2) == list(range(len(items)))
+    # heavy_b (weight 50) must be balanced against light_a+light_b+heavy_a (10+10+1=21) -> heavy_b alone on its shard
+    b_shard_files = (
+        {items[i].split("::", 1)[0] for i in partial_s1}
+        if any(items[i].startswith("tests/heavy_b.py") for i in partial_s1)
+        else {items[i].split("::", 1)[0] for i in partial_s2}
+    )
+    assert b_shard_files == {"tests/heavy_b.py"}
+
+    # _reusable_verify_suite.yml scales slow-packaging-suite to 6 parallel shards
+    reusable_text = (REPO_ROOT / ".github" / "workflows" / "_reusable_verify_suite.yml").read_text(encoding="utf-8")
+    assert "shard_index: [1, 2, 3, 4, 5, 6]" in reusable_text
+    assert "--shard-total 6" in reusable_text
+    assert ".coverage.slow.6" in reusable_text
+
+    # docker.yml skips redundant verify job when verified_by_release == true and fails closed otherwise
+    docker_text = (REPO_ROOT / ".github" / "workflows" / "docker.yml").read_text(encoding="utf-8")
+    assert "needs.verify.result == 'skipped' && inputs.verified_by_release == true" in docker_text
+    assert "docker/setup-qemu-action" not in docker_text
+
+
+
 
 

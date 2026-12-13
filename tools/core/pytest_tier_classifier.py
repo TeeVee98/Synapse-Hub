@@ -20,7 +20,7 @@ import sys
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Dict, List, Literal, Sequence, Tuple
+from typing import Dict, List, Literal, Mapping, Optional, Sequence, Tuple
 
 TestTier = Literal["fast", "slow"]
 
@@ -223,10 +223,18 @@ def parse_shard_spec(spec: str) -> Tuple[int, int]:
     return shard_index, shard_total
 
 
+def compute_file_shard_weight(test_path: Path, item_count: int) -> int:
+    """Computes a deterministic static execution weight for LPT shard balancing."""
+    base = max(1, item_count)
+    info = classify_test_file(test_path)
+    return base + (info.subprocess_calls * 6) + (len(info.packaging_signals) * 15)
+
+
 def partition_shard_indices(
     item_keys: Sequence[str],
     shard_index: int,
     shard_total: int,
+    file_weights: Optional[Mapping[str, int]] = None,
 ) -> Tuple[List[int], ShardSelectionDTO]:
     """Deterministically partitions collected test keys across 1-based shards grouped by file."""
     if shard_total < 1:
@@ -250,18 +258,23 @@ def partition_shard_indices(
         file_key = key.split("::", 1)[0]
         file_groups.setdefault(file_key, []).append(idx)
 
-    # Deterministic LPT-style greedy bin packing by group size + stable SHA-256 tie-breaker.
+    def _group_weight(file_key: str, indices: List[int]) -> int:
+        if file_weights is not None and file_key in file_weights:
+            return max(1, int(file_weights[file_key]))
+        return len(indices)
+
+    # Deterministic LPT greedy bin packing by execution weight + stable SHA-256 tie-breaker.
     ordered_groups = sorted(
         file_groups.items(),
-        key=lambda kv: (-len(kv[1]), hashlib.sha256(kv[0].encode("utf-8")).hexdigest()),
+        key=lambda kv: (-_group_weight(kv[0], kv[1]), hashlib.sha256(kv[0].encode("utf-8")).hexdigest()),
     )
     shard_loads = [0] * shard_total
     shard_buckets: List[List[int]] = [[] for _ in range(shard_total)]
 
-    for _, indices in ordered_groups:
+    for file_key, indices in ordered_groups:
         target_bucket = min(range(shard_total), key=lambda b: (shard_loads[b], b))
         shard_buckets[target_bucket].extend(indices)
-        shard_loads[target_bucket] += len(indices)
+        shard_loads[target_bucket] += _group_weight(file_key, indices)
 
     selected = sorted(shard_buckets[shard_index - 1])
     return selected, ShardSelectionDTO(

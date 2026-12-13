@@ -24,6 +24,7 @@ permissions:
 jobs:
   verify:
     name: Verify Quality Gates & Unit Tests
+    if: inputs.verified_by_release != true
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -56,13 +57,11 @@ jobs:
   build-and-push:
     name: Build & Push Docker Image to GHCR
     needs: verify
+    if: always() && (needs.verify.result == 'success' || (needs.verify.result == 'skipped' && inputs.verified_by_release == true))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

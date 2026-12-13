@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.5.3] - 2026-12-13
+
+### Performance
+- **Weighted LPT 6-Way Slow Sharding:** Added deterministic static execution weights (`compute_file_shard_weight`) in `tools/core/pytest_tier_classifier.py` and `tests/conftest.py` and scaled `_reusable_verify_suite.yml` slow packaging/subprocess verification from 4 shards to 6 balanced parallel shards (preserving merged `>= 80%` coverage enforcement).
+- **Zero-Overhead Docker Release Fast-Path:** Skipped redundant runner provisioning and pip install in `docker.yml::verify` when `inputs.verified_by_release == true` (fail-closed on PR/manual runs) and removed unused QEMU emulation for native `linux/amd64` GHCR builds.
+
 ## [5.5.2] - 2026-12-13
 
 ### Performance

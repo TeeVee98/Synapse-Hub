@@ -98,13 +98,13 @@ jobs:
           retention-days: 7
 
   slow-packaging-suite:
-    name: Slow Packaging & Subprocess Suite (Shard ${{ matrix.shard_index }}/4)
+    name: Slow Packaging & Subprocess Suite (Shard ${{ matrix.shard_index }}/6)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard_index: [1, 2, 3, 4]
+        shard_index: [1, 2, 3, 4, 5, 6]
     env:
       PYTHONUNBUFFERED: "1"
       SYNAPSE_API_OFFLINE: "1"
@@ -135,7 +135,7 @@ jobs:
       - name: Run Sharded Slow Packaging & Subprocess Suite with Coverage
         run: |
           printf "[run]\nbranch = false\nsource = tools\nomit =\n    tools/templates/*\n    tests/*\n" > /tmp/cov_shard.ini
-          python -m pytest tests --ignore=tests/aut_api -m "slow" --shard-index "$SHARD_INDEX" --shard-total 4 -n auto --dist loadfile -q --cov=tools --cov-config=/tmp/cov_shard.ini --cov-report=
+          python -m pytest tests --ignore=tests/aut_api -m "slow" --shard-index "$SHARD_INDEX" --shard-total 6 -n auto --dist loadfile -q --cov=tools --cov-config=/tmp/cov_shard.ini --cov-report=
           mv .coverage ".coverage.slow.${SHARD_INDEX}"
 
       - name: Upload Slow Shard Coverage Artifact
@@ -180,7 +180,7 @@ jobs:
       - name: Combine Shards & Enforce >=80% Coverage Floor
         run: |
           ls -la .coverage.*
-          python -m coverage combine .coverage.fast .coverage.slow.1 .coverage.slow.2 .coverage.slow.3 .coverage.slow.4
+          python -m coverage combine .coverage.fast .coverage.slow.1 .coverage.slow.2 .coverage.slow.3 .coverage.slow.4 .coverage.slow.5 .coverage.slow.6
           python -m coverage report --fail-under=80
 
       - name: Emit Signed Release Verification Receipt

@@ -40,10 +40,12 @@ if _REPO_ROOT not in sys.path:
 try:
     from tools.core.pytest_tier_classifier import (
         classify_test_file,
+        compute_file_shard_weight,
         partition_shard_indices,
     )
 except ImportError:
     classify_test_file = None  # type: ignore[assignment]
+    compute_file_shard_weight = None  # type: ignore[assignment]
     partition_shard_indices = None  # type: ignore[assignment]
 
 
@@ -79,11 +81,26 @@ class _SynapseShardPlugin:
             raise pytest.UsageError("Both --shard-index and --shard-total must be specified together.")
         if partition_shard_indices is None:
             raise pytest.UsageError("Sharding requires tools.core.pytest_tier_classifier on sys.path.")
+        file_weights = None
+        if compute_file_shard_weight is not None:
+            file_counts: dict[str, int] = {}
+            file_paths: dict[str, Path] = {}
+            for item in items:
+                file_key = item.nodeid.split("::", 1)[0]
+                file_counts[file_key] = file_counts.get(file_key, 0) + 1
+                if file_key not in file_paths:
+                    file_paths[file_key] = Path(str(getattr(item, "path", getattr(item, "fspath", ""))))
+            file_weights = {}
+            for file_key, count in file_counts.items():
+                p = file_paths[file_key]
+                file_weights[file_key] = compute_file_shard_weight(p, count) if p.is_file() else count
+
         try:
             selected_indices, _ = partition_shard_indices(
                 [item.nodeid for item in items],
                 shard_index=shard_index,
                 shard_total=shard_total,
+                file_weights=file_weights,
             )
         except ValueError as exc:
             raise pytest.UsageError(str(exc)) from exc
