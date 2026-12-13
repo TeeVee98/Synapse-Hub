@@ -232,6 +232,14 @@ docker() {
 """
         sbom = '{"SPDX":{"SPDXID":"SPDXRef-DOCUMENT","packages":[{"name":"sample"}]}}'
         provenance = '{"SLSA":{"buildType":"https://mobyproject.org/buildkit@v1"}}'
+        bash = "bash"
+        if os.name == "nt":
+            # The Windows system bash launcher can point to an unconfigured WSL instance.
+            git = shutil.which("git")
+            if git:
+                git_bash = Path(git).parent.parent / "bin" / "bash.exe"
+                if git_bash.is_file():
+                    bash = str(git_bash)
         for bom, prov, status, expected in (
             (sbom, provenance, 0, True), ("null", provenance, 0, False),
             (sbom, "{}", 0, False), ("", provenance, 0, False),
@@ -240,9 +248,9 @@ docker() {
             with self.subTest(sbom=bom, provenance=prov, status=status):
                 env = dict(os.environ, IMAGE_NAME="example.invalid/hub", DIGEST="sha256:" + "1" * 64,
                            SBOM=bom, PROVENANCE=prov, INSPECT_STATUS=str(status))
-                result = subprocess.run(["bash", "-c", stub + check["run"]], env=env,
+                result = subprocess.run([bash, "-c", stub + check["run"]], env=env,
                                         capture_output=True, text=True, timeout=10)
-                self.assertEqual(result.returncode == 0, expected, result.stderr)
+                self.assertEqual(result.returncode == 0, expected, result.stderr or result.stdout)
 
     @unittest.skipUnless(yaml, "Requires PyYAML")
     def test_sign_release_digest_only_after_successful_build(self):
