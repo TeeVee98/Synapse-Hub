@@ -60,7 +60,7 @@ export class LoginPage extends BasePage {
    * Navigate to the CRM Authentication screen.
    */
   async navigate(path: string = '/admin/authentication'): Promise<void> {
-    await this.page.goto(path);
+    await this.page.goto(path, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await this.waitForDomLoaded();
   }
 

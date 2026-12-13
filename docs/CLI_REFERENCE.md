@@ -1,173 +1,311 @@
-# Cẩm Nang Tra Cứu Lệnh CLI & Công Cụ Synapse-Hub
+<!-- AUTO-GENERATED FROM tools/core/cli_specs.json via cli_schema_sentinel.py --sync-cli-docs -->
+# Cẩm Nang Tra Cứu Lệnh CLI & Cookbook Synapse-Hub
 
 [🇻🇳 Tiếng Việt](CLI_REFERENCE.md) | [🇬🇧 English Edition](CLI_REFERENCE.en.md)
 
-Hệ sinh thái Synapse Hub cung cấp công cụ dòng lệnh `synapse-hub` (hoặc `agent-qa`, cùng các script Python trực tiếp trong `tools/`) để kiểm định chất lượng, lint code test, phân tích tác động và cô đọng log CI.
+Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `tools/core/cli_specs.json`. Cài đặt qua `npm install -g @teevee98/synapse-hub` hoặc `pip install synapse-hub`.
 
 ---
 
-## 1. Điểm Vào Dòng Lệnh Thống Nhất (`synapse-hub` / `agent-qa`)
+## 1. Tổng Quan Bề Mặt CLI
 
-Sau khi cài đặt qua `npm install -g @teevee98/synapse-hub` hoặc qua Python `pip install synapse-hub` (hoặc `pip install -e .`), bạn có thể gõ trực tiếp:
+### Danh Mục Lệnh Cốt Lõi (172 Lệnh Chính, 249 Tên Tính Cả Bí Danh via `synapse-hub --help --all`)
 
-```bash
-synapse-hub <lệnh> [tùy_chọn]
-# hoặc
-agent-qa <lệnh> [tùy_chọn]
-```
-
-### Danh Mục Lệnh Cốt Lõi (168 Lệnh Chính, 245 Tên Tính Cả Bí Danh via `synapse-hub --help --all`)
-
-#### A. Cốt Lõi Kiểm Định & 11 Cổng DoD
-| Lệnh | Nhóm Chức Năng | Mô Tả Thực Tế | Ví Dụ |
-| :--- | :--- | :--- | :--- |
-| `verify` | Gác Cổng DoD | Chạy toàn diện 11 Cổng Chất Lượng trước khi commit/push | `synapse-hub verify` |
-| `lint` | Bắt Lỗi Tĩnh | Quét lỗi tĩnh, bắt test 0-assert, try-catch nuốt lỗi (TS, Python, Groovy) | `synapse-hub lint ./tests` |
-| `mutate` | Kiểm Thử Đột Biến | Bắn vi đột biến kiểm tra độ nhạy của các câu lệnh assert | `synapse-hub mutate ./tests --min-score 80` |
-| `watch` | HUD Thời Gian Thực | Tự động quét và báo lỗi ngay khi có file code thay đổi | `synapse-hub watch` |
-| `wcag-audit` | Khả Năng Tiếp Cận | Kiểm toán chuẩn accessibility WCAG 2.2 và độ tương phản màu | `synapse-hub wcag-audit ./reports/WELCOME.html` |
-| `trace-data-flow` | Dòng Dữ Liệu | Lần vết vòng đời dữ liệu test để phát hiện rò rỉ cơ sở dữ liệu | `synapse-hub trace-data-flow ./tests` |
-| `verify-author` | Bản Quyền Tác Giả | Kiểm tra tính toàn vẹn của watermark tác giả và giấy phép MIT | `synapse-hub verify-author` |
-| `debt` | Nợ Kỹ Thuật | Gom toàn bộ chú thích `shortcut:` trong code thành sổ cái nợ | `synapse-hub debt` |
-| `review` | Senior Review | Review thay đổi code theo 6 trụ cột (Lỗi, Bảo mật, Quy mô, Test, Tốc độ, Rác) | `synapse-hub review` |
-
-#### B. Chẩn Đoán Môi Trường, Khởi Tạo & Tiện Ích
-| Lệnh | Nhóm Chức Năng | Mô Tả Thực Tế | Ví Dụ |
-| :--- | :--- | :--- | :--- |
-| `doctor` | Kiểm Tra Môi Trường | Chẩn đoán 1-click cho Node.js, Python, Chrome, Git | `synapse-hub doctor` |
-| `welcome` | Trang Hướng Dẫn | Mở trang landing giới thiệu trực quan trên trình duyệt | `synapse-hub welcome` |
-| `setup` | Khởi Tạo Dự Án | Bootstrap dự án test, tự tạo AI Guide và kết nối các AI Bridge | `synapse-hub setup --local-only` |
-| `uninstall` | Gỡ Bỏ Cấu Hình | Gỡ sạch các AI Bridge, git hook và file cấu hình tạm | `synapse-hub uninstall` |
-| `sync-rules` | Đồng Bộ Quy Tắc AI | Đồng bộ nội dung AGENTS.md tới Cursor, Claude, Copilot, Windsurf | `synapse-hub sync-rules` |
-| `version` | Xem Phiên Bản | Hiển thị phiên bản Hub và danh mục kỹ năng hiện có | `synapse-hub version` |
-| `update` | Cập Nhật 1-Click | Tự động kéo bản cập nhật mới nhất từ kho lưu trữ trung tâm | `synapse-hub update` |
-| `clean` | Dọn Dẹp File Rác | Xóa sạch các file tạm thời, cache và log thừa trong repo | `synapse-hub clean` |
-
-#### C. Tự Sửa Lỗi, Khám Nghiệm Thất Bại & Nén Log
-| Lệnh | Nhóm Chức Năng | Mô Tả Thực Tế | Ví Dụ |
-| :--- | :--- | :--- | :--- |
-| `heal` | Bộ Nhớ Tra Cứu | Tra cứu cách sửa lỗi đã được kiểm chứng (0 tốn token AI) | `synapse-hub heal query "StaleElement"` |
-| `auto-heal` | Tự Động Sửa Test | Tự động đọc file JUnit XML lỗi và cập nhật lại locator bị hỏng | `synapse-hub auto-heal` |
-| `heal-pr` | Mở PR Sửa Lỗi | Tự tạo nhánh Git và mở Pull Request kèm bản vá sửa test | `synapse-hub heal-pr --branch heal/fix-login` |
-| `distill` | Nén Log CI | Rút gọn log và giữ dấu hiệu lỗi được phát hiện | `synapse-hub distill --file build.log` |
-| `pinpoint-failure` | Khám Nghiệm Lỗi | Phân tích file JUnit XML, chỉ ra dòng lỗi khi báo cáo có thông tin vị trí | `synapse-hub pinpoint-failure report.xml` |
-| `flaky` | Cách Ly Test Chập Chờn | Nhận diện test chạy chập chờn (flaky) và đưa vào vùng cách ly | `synapse-hub flaky --detect` |
-| `lookup-tc` | Tra Cứu Test Case | Tìm nhanh test case theo ID, tag, độ ưu tiên hoặc tên luồng | `synapse-hub lookup-tc TC-101` |
-| `lookup-xpath` | Bộ Nhớ Locator | Tìm locator hoặc XPath ổn định đã được cache trong bộ nhớ | `synapse-hub lookup-xpath "Submit"` |
-| `impact` | Đo Bán Kính Ảnh Hưởng | Phân tích AST xem thay đổi git diff ảnh hưởng tới những test nào | `synapse-hub impact --git-diff` |
-| `canary` | Thao Trường Phục Hồi | Thử nghiệm tiêm lỗi để đo tốc độ tự phục hồi MTTR của agent | `synapse-hub canary --run` |
-| `report-bug` | Tạo Báo Cáo Bug | Xuất báo cáo lỗi chuẩn Markdown/Jira từ phân tích nguyên nhân gốc | `synapse-hub report-bug --junit report.xml` |
-| `ci-hook` | Hook Tự Động Trên CI | Chạy tự động phân tích nguyên nhân ngay khi build CI bị fail | `synapse-hub ci-hook --log ci.log` |
-| `tokens` | Đo Đếm Token | Đếm chính xác số lượng token của prompt hoặc tài liệu | `synapse-hub tokens path/to/prompt.md` |
-
-#### D. Kiểm Thử API, Hiệu Năng & Bảo Mật
-| Lệnh | Nhóm Chức Năng | Mô Tả Thực Tế | Ví Dụ |
-| :--- | :--- | :--- | :--- |
-| `fuzz-api` | Fuzzing API | Quét fuzzing bảo mật, boundary & chaos test cho API (chỉ non-prod) | `synapse-hub fuzz-api --spec openapi.json` |
-| `contract-drift` | Bắt Lệch Hợp Đồng API | Phát hiện breaking changes và schema drift so với bản baseline | `synapse-hub contract-drift --baseline v1.json --current v2.json` |
-| `generate-jmx` | Sinh Kịch Bản Tải | Biên dịch User Story / API spec thành kịch bản Apache JMeter JMX | `synapse-hub generate-jmx --threads 50` |
-| `analyze-jtl` | Phân Tích Kết Quả Tải | Đọc log JMeter JTL và kiểm định các ngưỡng SLA thời gian phản hồi | `synapse-hub analyze-jtl results.jtl` |
-| `analyze-newman` | Đánh Giá Chạy Postman | Đọc file JSON kết quả chạy Newman để đánh giá chất lượng API | `synapse-hub analyze-newman newman_run.json` |
-| `export-postman` | Xuất Bộ Sưu Tập Postman | Xuất file đặc tả OpenAPI thành Postman Collection v2.1 | `synapse-hub export-postman --spec swagger.json` |
-| `mock-shield` | Giả Lập Route Mạng | Tự động sinh route mock mạng cho Playwright từ OpenAPI spec | `synapse-hub mock-shield --spec openapi.json` |
-| `skillspector` | Rà Soát Bảo Mật AI | Quét các kỹ năng AI Agent và cấu hình MCP chống prompt injection | `synapse-hub skillspector --dir .agents/skills` |
-| `safety-check` | Tường Lửa Thao Tác | Kiểm tra snippet code để chặn các hành động UI có tính phá hủy | `synapse-hub safety-check --snippet "btn.click()"` |
-
-#### E. Sinh Mã, Chuyển Đổi Framework & Báo Cáo
-| Lệnh | Nhóm Chức Năng | Mô Tả Thực Tế | Ví Dụ |
-| :--- | :--- | :--- | :--- |
-| `generate-tc` | Biên Dịch User Story | Chuyển đổi User Story ngôn ngữ tự nhiên thành test case Clean POM | `synapse-hub generate-tc story.md` |
-| `export-excel` | Xuất Excel | Tạo mẫu trống 12 cột hoặc xuất bảng Markdown. Cần `openpyxl`. | `synapse-hub export-excel` |
-| `gherkin` | Biên Dịch BDD | Biên dịch file Gherkin .feature thành kịch bản test thực thi | `synapse-hub gherkin specs/checkout.feature` |
-| `transpile` | Chuyển Đổi Framework | Chuyển đổi mã test qua lại giữa Playwright, Pytest, Katalon | `synapse-hub transpile tests/spec.ts --to pytest` |
-| `omni-scan` | Nhận Diện Framework | Tự động quét repo để nhận diện framework test đang sử dụng | `synapse-hub omni-scan` |
-| `shard` | Phân Mảnh Chạy Song Song | Chia đều test suite thành nhiều phần để chạy song song trên CI | `synapse-hub shard ./tests --runners 4` |
-| `visual-mask` | Tạo Mask Chống Flaky | Tính toán tọa độ che các vùng động khi so sánh screenshot UI | `synapse-hub visual-mask screenshot.png` |
-| `som` | Đánh Dấu UI Cho Vision AI | Tiện ích Set-of-Marks đánh dấu số thứ tự lên phần tử giao diện | `synapse-hub som screen.png` |
-| `decouple-config`| Tách Biệt Cấu Hình | Tách rời biến môi trường và mật khẩu ra khỏi mã nguồn test | `synapse-hub decouple-config config.groovy` |
-| `correlate-telemetry` | Đối Chiếu Log Đa Kênh | Khớp nối dấu vết browser trace, HTTP log và server log khi debug | `synapse-hub correlate-telemetry --trace trace.zip` |
-| `dashboard` | Bảng Điều Khiển HUD | Tạo bảng điều khiển HTML5 tổng quan sức khỏe dự án test | `synapse-hub dashboard` |
-| `analyze` | Kiểm Toán Toàn Diện | Báo cáo sức khỏe dự án 5-trong-1 và kiểm định 11 Cổng DoD | `synapse-hub analyze` |
-| `mcp-serve` | Khởi Chạy Máy Chủ MCP | Chạy máy chủ Model Context Protocol (MCP) qua giao thức stdio | `synapse-hub mcp-serve` |
+- **Core CLI**: `14` commands (`lint, fix, verify, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
+- **Namespaces**: `hub` (`20`), `admin` (`22`), `eval` (`14`), `lab` (`95`)
 
 ---
 
-## 2. Hướng Dẫn Chạy Trực Tiếp Qua Script Python
+## 2. Core CLI (Lệnh Dùng Hằng Ngày)
 
-Nếu bạn không muốn cài đặt package toàn cục, toàn bộ công cụ đều có thể chạy trực tiếp bằng Python:
-
-### 2.1. Chạy 11 Cổng Kiểm Định DoD (Gate 1 - Gate 11)
-```bash
-# Tự động nhận diện chế độ (mặc định: tự phát hiện Hub hoặc Dự án test con)
-python tools/core/verify_all.py
-
-# Chọn chế độ rõ ràng
-python tools/core/verify_all.py --mode hub      # Kiểm tra tính toàn vẹn của QA Hub
-python tools/core/verify_all.py --mode target   # Kiểm định dự án kiểm thử thực tế
-```
-- **Ý Nghĩa Các Chế Độ:**
-  - `--mode hub`: Kiểm tra tài nguyên của Hub, tính toàn vẹn của các kỹ năng, công cụ, không byte BOM rác, đường dẫn linh hoạt và bảo mật secret trên toàn bộ repo mà không bắt buộc có file test nghiệp vụ.
-  - `--mode target`: Bắt buộc tuân thủ chuẩn kiểm thử cho dự án thực tế: 100% selector nằm trong Page Class (Clean POM) và không lộ mật khẩu.
-- **Gate 1:** Quét 100% file không chứa ký tự UTF-8 BOM rác.
-- **Gate 2:** Đường Dẫn Linh Hoạt (không hardcode path máy cá nhân).
-- **Gate 3:** Kiến Trúc Clean POM (Flat Architecture) (không chứa XPath/CSS selector trong file test).
-- **Gate 4:** Chống Bịa Đặt Tài Liệu AI (không nhắc tới class hay hàm ảo giác; không có link tương đối gãy).
-- **Gate 5:** Dọn dẹp sạch file tạm thời, file rác build và sandbox.
-- **Gate 6:** Quét Bảo Mật Thông Tin Nhạy Cảm (chặn mật khẩu và token bị hardcode).
-- **Gate 7:** Bắt Lỗi Tĩnh & Test Pass Ảo (Meta Infer-style).
-- **Gate 8:** Đo Độ Nhạy Assert Bằng Micro-Mutation (yêu cầu điểm diệt mutant >= 80%).
-- **Gate 9:** Điều Phối Kỹ Năng Tránh Trùng Lặp (độ tương đồng cosine < 0.75).
-- **Gate 10:** Chốt Chặn Hiệu Năng & SLA (kiểm định P95 <= 500ms, P99 <= 1000ms, Error Rate <= 1.0% từ k6, JMeter, Playwright CWV).
-- **Gate 11:** Kiểm Soát Kiến Trúc Giảm Token 15 Tầng (KV-Cache Prefix, MCP Meta-Tool, AST Slicer/TOON, CodeAct, Macro Cache, Neuro-Symbolic).
-
-### 2.2. Quét Lỗi Tĩnh & Bắt Test Pass Ảo AST
-```bash
-python tools/lint/infer_linter.py
-```
-
-### 2.3. Bộ Nhớ Ngữ Nghĩa & Danh Sách Đen Chống Lặp Lại Sai Lầm
-```bash
-# Khởi tạo database với giải pháp mẫu và các bản vá cấm kỵ
-python tools/core/cache_resolver.py init
-
-# Tra cứu bản vá đã kiểm chứng VÀ lấy danh sách bản vá cấm kỵ (0 tốn token)
-python tools/core/cache_resolver.py query --error "ElementClickInterceptedException"
-
-# Lưu giải pháp chuẩn khi sửa lỗi thành công (Positive Memory)
-python tools/core/cache_resolver.py learn --error "Timeout" --cause "Slow API" --patch "waitForNetworkIdle()" --symptom "Spinner"
-
-# Lưu lần thử sửa lỗi thất bại vào danh sách đen (Negative Memory để AI không lặp lại)
-python tools/core/cache_resolver.py record-failed --error "StaleElement" --patch "sleep(5000)" --reason "Van fail khi mang lag"
-```
-
-### 2.4. Cô Đọng Log Lọc Rác CI
-```bash
-python tools/core/distill_log.py --file execution.log
-```
-
-### 2.5. Thu Hoạch Nợ Kỹ Thuật (Technical Debt)
-```bash
-python tools/core/debt_harvester.py --scan
-python tools/core/debt_harvester.py --scan ./src --output DEBT_LEDGER.md
-```
-
-### 2.6. Senior Review Đánh Giá Code (6 Trụ Cột)
-```bash
-python tools/orchestration/senior_code_review.py
-python tools/orchestration/senior_code_review.py --staged
-```
+| Lệnh | Engine | Mô Tả | Ví Dụ |
+| :--- | :--- | :--- | :--- |
+| `lint` | `native-js` | Quét AST phát hiện test pass ảo (0 assert, try-catch rỗng, sleep cứng) | `synapse-hub lint ./tests` |
+| `fix` | `native-js` | Tự động sửa lỗi kiểm thử phổ biến (sleep cứng, thiếu await, try-catch rỗng) | `synapse-hub fix ./tests --dry-run` |
+| `verify` | `python` | Kiểm tra toàn diện 11 Cổng Chất Lượng DoD (Definition of Done) | `synapse-hub verify` |
+| `mutate` | `python` | Kiểm thử đột biến (AST Mutation) — đo độ nhạy câu lệnh assert (Min Score >= 80%) | `synapse-hub mutate ./tests --min-score 80` |
+| `distill` | `python` | Cô đọng và tinh lọc log dài dòng giảm nhiễu | `synapse-hub distill --file build.log` |
+| `analyze` | `python` | Phân tích tổng thể sức khỏe dự án và xây dựng bản đồ tri thức AST | `synapse-hub analyze .` |
+| `export-excel` | `python` | Xuất test cases Markdown sang file Excel (.xlsx) chuẩn doanh nghiệp | `synapse-hub export-excel` |
+| `scaffold-tc` | `python` | Chuyển đổi test case thủ công (Markdown) thành mã Clean POM Playwright tự động | `synapse-hub scaffold-tc docs/TEST_CASES.md --out tests/e2e/` |
+| `mcp-serve` | `python` | Khởi chạy máy chủ giao thức Model Context Protocol (MCP) chuẩn JSON-RPC 2.0 | `synapse-hub mcp-serve` |
+| `lsp` | `python` | Khởi động Universal QA Language Server (LSP 3.17 stdio cho JetBrains, Neovim, VS Code) | `synapse-hub lsp --check-health --json` |
+| `doctor` | `native-js` | Kiểm tra chẩn đoán môi trường (Node.js, Python, Git, trình duyệt) | `synapse-hub doctor --json` |
+| `new` | `python` | Khởi tạo nhanh dự án kiểm thử chuẩn hóa trong 5 giây | `synapse-hub new my-qa-suite --template playwright --profile starter` |
+| `init` | `python` | Wizard khởi tạo tương tác: tự nhận diện Playwright/Pytest/Cypress/Katalon, gợi ý profile & tạo sẵn workflow CI | `synapse-hub init` |
+| `roi` | `python` | Executive ROI Dashboard 100% local: thống kê từ lịch sử commit số test pass ảo bị chặn, sleep cứng đã gỡ & secret leak đã ngăn | `synapse-hub roi . --json` |
+| `help` | `native-js` | Hiển thị hướng dẫn tra cứu lệnh CLI của Synapse Hub | `synapse-hub help --help` |
+| `set-lang` | `python` | Thiết lập và ghi nhớ ngôn ngữ giao diện CLI (en: Tiếng Anh, vi: Tiếng Việt) | `synapse-hub set-lang --help` |
+| `version` | `native-js` | Hiển thị phiên bản Hub và danh mục kỹ năng (metadata) | `synapse-hub version --help` |
 
 ---
 
-## 3. Quy Ước Mã Thoát Tiêu Chuẩn (Exit Codes) & Môi Trường Terminal
+## 3. Nhóm Namespace (`hub`, `admin`, `eval`, `lab`)
 
-Mã thoát phụ thuộc vào lệnh được gọi; không có một bộ hằng số chung áp dụng cho mọi công cụ. Nói chung:
-- **`0`**: Hoàn thành thành công; tất cả Cổng Chất Lượng đều đạt; 0 lỗi nghiêm trọng.
-- **`1`**: Lệnh thất bại, test fail, hoặc Cổng Chất Lượng từ chối.
-- **`2`**: Tham số CLI không hợp lệ hoặc lỗi cú pháp (chuẩn của `argparse`).
-- Các công cụ chuyên biệt có thể định nghĩa thêm mã thoát riêng (ví dụ mã chặn bảo mật). Xem `--help` của từng lệnh cụ thể để biết chi tiết.
+### 3.1 `synapse-hub hub <cmd>` — Quản Trị Nội Bộ Hub & Catalog
 
-### Tiêu Chuẩn Hiển Thị Trên Terminal:
-- **Hỗ Trợ `NO_COLOR`:** Tuân thủ chuẩn [no-color.org](https://no-color.org), khi đặt biến môi trường `NO_COLOR`, hệ thống tự tắt mọi mã màu ANSI.
-- **Cờ `--quiet` / `-q`:** Thêm cờ `-q` trên các lệnh hỗ trợ để ẩn bớt banner và chỉ in phán quyết ngắn gọn.
-- **Định Dạng Dành Cho CI:** Cờ `--format` được hỗ trợ trên các công cụ chuyên biệt (ví dụ `skillspector`: `terminal|json|markdown|sarif`; `skills`: `text|json`; `verify_all.py`: `text|json|junit`). Kiểm tra `--help` của từng lệnh cụ thể để biết các định dạng được chấp nhận.
+| Lệnh | Lĩnh Vực | Engine | Mô Tả | Ví Dụ |
+| :--- | :--- | :--- | :--- | :--- |
+| `hub` | `hub` | `python` | Nhóm lệnh nội bộ Hub: đồng bộ quy tắc/catalog, kiểm định skill & phát hành | `synapse-hub hub --list` |
+| `brain-index` | `hub` | `python` | Đánh chỉ mục kho tri thức Markdown brain và kiểm tra liên kết [[wikilinks]] | `synapse-hub hub brain-index --help` |
+| `catalog` | `hub` | `python` | Tạo danh mục công cụ máy đọc được tools/TOOL_CATALOG.json và index | `synapse-hub hub catalog --help` |
+| `check-version` | `hub` | `python` | Kiểm tra tính đồng nhất của phiên bản trên toàn bộ tệp dự án | `synapse-hub hub check-version --help` |
+| `decision-log` | `hub` | `python` | Ghi hoặc kiểm tra nhật ký quyết định append-only decisions.tsv theo phiên | `synapse-hub hub decision-log --help` |
+| `distill-skill` | `hub` | `python` | Chưng cất kỹ năng nén ngắn hướng dẫn dài tiết kiệm token | `synapse-hub hub distill-skill --help` |
+| `drift-check` | `hub` | `python` | Giám sát độ lệch giữa đặc tả và mã kiểm thử thực tế (Deficit & Scope Drift) | `synapse-hub hub drift-check --help` |
+| `harvest` | `hub` | `python` | Thu hoạch telemetry và đề xuất quy tắc thích ứng Level 4 | `synapse-hub hub harvest --help` |
+| `harvest-plan` | `hub` | `python` | Hiệu chuẩn kế hoạch triển khai và trích xuất quyết định kiến trúc | `synapse-hub hub harvest-plan --help` |
+| `host-interop` | `hub` | `python` | Xác thực tính tương thích chéo giữa các môi trường IDE AI | `synapse-hub hub host-interop --help` |
+| `lint-docs` | `hub` | `python` | Kiểm tra quy ước cấu trúc, vệ sinh prompt và no-BOM trong tài liệu | `synapse-hub hub lint-docs --help` |
+| `project-state` | `hub` | `python` | Đánh giá mức độ hoàn thiện và sức khỏe chất lượng dự án qua 5 giai đoạn | `synapse-hub hub project-state --help` |
+| `publish` | `hub` | `python` | Quy trình phát hành trọn gói 1-click: đẩy nhánh main, tạo tag git, phát hành GitHub Release & NPM | `synapse-hub hub publish --help` |
+| `release` | `hub` | `python` | Phát hành 1-click: nâng số phiên bản, kiểm tra 10 Cổng DoD, gắn tag git và xuất bản NPM | `synapse-hub hub release --help` |
+| `repo-map` | `hub` | `python` | Sinh bản đồ tri thức AST cô đọng về phụ thuộc trong repository | `synapse-hub hub repo-map --help` |
+| `rules-router` | `hub` | `python` | Định tuyến quy tắc thông minh & tối ưu token | `synapse-hub hub rules-router --help` |
+| `skills` | `hub` | `python` | Liệt kê, lọc và kiểm tra các kỹ năng AI Agent và 4 gói năng lực cốt lõi | `synapse-hub hub skills --help` |
+| `sync-rules` | `hub` | `python` | Đồng bộ tệp quy tắc AGENTS.md sang tất cả cấu hình cầu nối AI IDE | `synapse-hub hub sync-rules --help` |
+| `sync-schemas` | `hub` | `python` | Đồng bộ hóa JSON schema sang models Python và TypeScript (chống schema drift) | `synapse-hub hub sync-schemas --help` |
+| `validate-skills` | `hub` | `python` | Xác thực cú pháp frontmatter, ràng buộc schema và trigger của SKILL.md | `synapse-hub hub validate-skills --help` |
+| `verify-author` | `hub` | `python` | Xác minh tác quyền tác giả, nguồn gốc và tính toàn vẹn chống chỉnh sửa | `synapse-hub hub verify-author --help` |
+
+### 3.2 `synapse-hub admin <cmd>` — Vòng Đời Workspace, Hooks & Bộ Nhớ
+
+| Lệnh | Lĩnh Vực | Engine | Mô Tả | Ví Dụ |
+| :--- | :--- | :--- | :--- | :--- |
+| `admin` | `admin` | `python` | Nhóm lệnh quản trị: cài đặt dự án, git hooks, worktree, bộ nhớ & bảo mật | `synapse-hub admin --list` |
+| `ast-cache` | `admin` | `python` | Quản lý và kiểm tra cache luồng dữ liệu AST cho phân tích tĩnh | `synapse-hub admin ast-cache --help` |
+| `cache-proxy` | `admin` | `python` | Đóng gói prompt tối ưu KV-cache cho các nhà cung cấp AI | `synapse-hub admin cache-proxy --help` |
+| `clean` | `admin` | `python` | Dọn dẹp tệp build thừa, __pycache__ và bytecode rác | `synapse-hub admin clean --help` |
+| `db-sandbox` | `admin` | `python` | Quản lý sandbox cơ sở dữ liệu tạm thời cho kiểm thử | `synapse-hub admin db-sandbox --help` |
+| `decouple-config` | `admin` | `python` | Tách biệt URL, tài khoản và bí mật cứng vào các cấu hình môi trường chuẩn | `synapse-hub admin decouple-config --help` |
+| `grid` | `admin` | `python` | Kiểm tra và cấu hình trình chạy phân tán Synapse Grid | `synapse-hub admin grid --help` |
+| `knowledge-lake` | `admin` | `python` | Truy vấn và kiểm tra kho tri thức liên kết đa dự án | `synapse-hub admin knowledge-lake --help` |
+| `memory-os` | `admin` | `python` | Hệ điều hành bộ nhớ lưu trữ phân tầng cho kiểm thử QA | `synapse-hub admin memory-os --help` |
+| `onboard` | `admin` | `python` | Trình hướng dẫn thiết lập & chọn vai trò onboarding tương tác | `synapse-hub admin onboard --help` |
+| `pre-commit` | `admin` | `python` | Kiểm soát tiền commit bảo vệ chuẩn mã nguồn, chống lộ secret và BOM | `synapse-hub admin pre-commit --help` |
+| `pre-push` | `admin` | `python` | Thẩm định đa phiên chat và kiểm soát cổng chất lượng tiền push | `synapse-hub admin pre-push --help` |
+| `sandbox` | `admin` | `python` | Sandbox thực thi có thể đảo ngược với checkpoint và rollback tự động | `synapse-hub admin sandbox --help` |
+| `schedule` | `admin` | `python` | Kiểm tra danh sách tác vụ QA định kỳ không chạy vòng lặp nền | `synapse-hub admin schedule --help` |
+| `security-ledger` | `admin` | `python` | Sổ cái kiểm toán an ninh và theo dõi độ phủ DAST/SAST | `synapse-hub admin security-ledger --help` |
+| `setup` | `admin` | `python` | Thiết lập bảo vệ 1-click cho dự án mục tiêu (AI rules, Git hook, AST map) | `synapse-hub admin setup --help` |
+| `skill-vault` | `admin` | `python` | Quản lý kho lưu trữ kỹ năng và năng lực agent cục bộ | `synapse-hub admin skill-vault --help` |
+| `task-memory` | `admin` | `python` | Quản lý lưu trữ và khôi phục ngữ cảnh tác vụ đa phiên | `synapse-hub admin task-memory --help` |
+| `ui` | `admin` | `python` | Khởi chạy Web UI Mission Control tương tác thời gian thực (Live Dashboard) | `synapse-hub admin ui --help` |
+| `uninstall` | `admin` | `python` | Gỡ bỏ các file cấu hình và hook do lệnh setup cài đặt | `synapse-hub admin uninstall --help` |
+| `update` | `admin` | `native-js` | Cập nhật 1-click Synapse-Hub lên phiên bản mới nhất từ GitHub/NPM | `synapse-hub admin update --help` |
+| `welcome` | `admin` | `python` | Khởi chạy Landing Page trực quan giới thiệu các trụ cột của Synapse Hub | `synapse-hub admin welcome --help` |
+| `worktree` | `admin` | `python` | Quản lý worktree Git cô lập cho các tiến trình chạy song song | `synapse-hub admin worktree --help` |
+
+### 3.3 `synapse-hub eval <cmd>` — Benchmark, FPR & Đánh Giá LLM/RAG
+
+| Lệnh | Lĩnh Vực | Engine | Mô Tả | Ví Dụ |
+| :--- | :--- | :--- | :--- | :--- |
+| `eval` | `eval` | `python` | Nhóm lệnh đánh giá: benchmark, FPR, đánh giá LLM/RAG, AUT harness & chấm điểm | `synapse-hub eval --list` |
+| `ai-eval` | `eval` | `python` | [Offline Heuristic] Đánh giá ảo giác, độ phù hợp và an toàn của LLM/RAG theo NIST AI RMF | `synapse-hub eval ai-eval --help` |
+| `assertion-optimizer` | `eval` | `python` | [Offline Heuristic] Tối ưu hóa và tinh chỉnh assertion kiểm thử (AST Mutation / Typed Signatures) | `synapse-hub eval assertion-optimizer --help` |
+| `aut-harness` | `eval` | `python` | Bộ kiểm thử hồi quy xác định cho AI Agent-Under-Test (quỹ đạo gọi công cụ, chống injection, ngân sách) | `synapse-hub eval aut-harness --help` |
+| `benchmark-runner` | `eval` | `python` | Bộ chạy benchmark hiệu năng headless | `synapse-hub eval benchmark-runner --help` |
+| `benchmark-swarm` | `eval` | `python` | Đo lường mức tiêu thụ token, suy giảm context và độ trễ trên swarm đa agent | `synapse-hub eval benchmark-swarm --help` |
+| `canary` | `eval` | `python` | Chạy đánh giá chuẩn độ bền vững canary tự động | `synapse-hub eval canary --help` |
+| `cove` | `eval` | `python` | [Offline Heuristic] Chạy kiểm chứng thực tế Chain-of-Verification (CoVe) trên bản nháp | `synapse-hub eval cove --help` |
+| `coverage` | `eval` | `python` | Tổng hợp độ phủ kiểm thử và trực quan hóa báo cáo | `synapse-hub eval coverage --help` |
+| `fpr-bench` | `eval` | `python` | Run empirical real-world False-Positive Rate (FPR <= 5.0%) & latency benchmark | `synapse-hub eval fpr-bench --help` |
+| `gym-eval` | `eval` | `python` | Đánh giá tỷ lệ thành công tương tác DOM của web agent | `synapse-hub eval gym-eval --help` |
+| `qa-bench` | `eval` | `python` | Đánh giá độ chính xác gọi tool và tuân thủ tham số của agent | `synapse-hub eval qa-bench --help` |
+| `tmmi` | `eval` | `python` | Đánh giá mức độ trưởng thành quy trình kiểm thử theo khung TMMi từ Level 1 đến 5 | `synapse-hub eval tmmi --help` |
+| `tokens` | `eval` | `python` | Kiểm toán lượng token tiêu thụ và chi phí ước tính trên Antigravity, Cursor, Claude Code | `synapse-hub eval tokens --help` |
+| `trend` | `eval` | `python` | Phân tích xu hướng chất lượng và độ ổn định kiểm thử theo thời gian | `synapse-hub eval trend --help` |
+
+### 3.4 `synapse-hub lab <cmd>` — Công Cụ QA Chuyên Sâu Theo Lĩnh Vực
+
+| Lệnh | Lĩnh Vực | Engine | Mô Tả | Ví Dụ |
+| :--- | :--- | :--- | :--- | :--- |
+| `lab` | `lab` | `python` | Nhóm lệnh QA chuyên sâu theo lĩnh vực (`lab --list --group <qa\|test\|api\|perf\|security\|agent\|report\|integrations>`) | `synapse-hub lab --list --group security` |
+| `aci` | `agent` | `python` | Giao diện Agent-Computer với cửa sổ mã nguồn hẹp và linter AST | `synapse-hub lab aci --help` |
+| `agentless-patch` | `agent` | `python` | Tạo bản vá lỗi kiểm thử tự động 3 giai đoạn xác định | `synapse-hub lab agentless-patch --help` |
+| `break-ui` | `agent` | `python` | Tạo bài kiểm thử giao diện đối kháng kiểm tra biên và xung đột | `synapse-hub lab break-ui --help` |
+| `dag-heal` | `agent` | `python` | Phân tích và thực thi đồ thị DAG kế hoạch tự phục hồi | `synapse-hub lab dag-heal --help` |
+| `debug` | `agent` | `python` | Chay quy trinh truy vet nguyen nhan goc /debug (pinpoint, cache, flaky, auto_heal) | `synapse-hub lab debug --help` |
+| `event-stream` | `agent` | `python` | Ghi và phát lại dòng sự kiện hành động/quan sát với chuỗi băm SHA-256 | `synapse-hub lab event-stream --help` |
+| `flow` | `agent` | `python` | Biên dịch và chạy thử đồ thị trạng thái Synapse Flow | `synapse-hub lab flow --help` |
+| `fsm` | `agent` | `python` | Giám sát và kiểm soát máy trạng thái FSM cho đàn agent | `synapse-hub lab fsm --help` |
+| `humanize` | `agent` | `python` | Kiểm tra phong cách hội thoại tự nhiên và giảm thuật ngữ | `synapse-hub lab humanize --help` |
+| `lint-plan` | `agent` | `python` | Kiem tra ke hoach trien khai Markdown theo chuan Spec-Driven Planning & AST anchors | `synapse-hub lab lint-plan --help` |
+| `mcp` | `agent` | `python` | Khởi chạy máy chủ giao thức Model Context Protocol (MCP) chuẩn JSON-RPC 2.0 | `synapse-hub lab mcp --help` |
+| `mcp-docx` | `agent` | `python` | Khởi chạy máy chủ MCP Word (.docx) chuyên dụng qua luồng stdio | `synapse-hub lab mcp-docx --help` |
+| `mcp-excel` | `agent` | `python` | Khởi chạy máy chủ MCP Excel chuyên dụng qua luồng stdio | `synapse-hub lab mcp-excel --help` |
+| `observer` | `agent` | `python` | Quan sát viên ghi nhận phân tích đánh đổi và bài học kinh nghiệm | `synapse-hub lab observer --help` |
+| `plan-mutate` | `agent` | `python` | Chay kiem thu dot bien ke hoach 12-mutant (Cam bien Red-Teaming Giai doan 4) | `synapse-hub lab plan-mutate --help` |
+| `probe-flow` | `agent` | `python` | Dò quét luồng trải nghiệm người dùng và phát hiện nhánh DOM không tới được | `synapse-hub lab probe-flow --help` |
+| `reflexion` | `agent` | `python` | Công cụ phản tư tự sửa lỗi nhiều vòng cho các ca kiểm thử phức tạp | `synapse-hub lab reflexion --help` |
+| `review` | `agent` | `python` | Đánh giá chất lượng code chuẩn Senior Dev (lỗi, bảo mật, tải, test, code thừa) | `synapse-hub lab review --help` |
+| `ship` | `agent` | `python` | Chay quy trinh dong goi /ship (kiem tra APPROVED receipt, verify_all, harvest & don dep) | `synapse-hub lab ship --help` |
+| `solo` | `agent` | `python` | Chay xac minh don tac tu /solo 4 tru cot (--red, --green, --mutation, --purple, --from-plan) | `synapse-hub lab solo --help` |
+| `som` | `agent` | `python` | Gắn nhãn thị giác (Set-of-Marks) — đánh số trực quan trên Canvas/GIS để click chính xác | `synapse-hub lab som --help` |
+| `super-plan` | `agent` | `python` | Chay pipeline Spec-Driven Super-Plan (route, ambiguity-check, scaffold, validate, mutate, calibrate, run-pipeline) | `synapse-hub lab super-plan --help` |
+| `swarm-broker` | `agent` | `python` | Điều phối thông điệp mô hình Actor và phân tải cho đàn agent | `synapse-hub lab swarm-broker --help` |
+| `teamwork` | `agent` | `python` | Chay quy trinh da tac tu /teamwork (kiem tra DAG doc lap, worktree & ActorQaBroker) | `synapse-hub lab teamwork --help` |
+| `analyze-newman` | `api` | `python` | Phân tích kết quả Newman/Postman, sàng lọc assert lỗi và chốt cổng kiểm soát CI/CD | `synapse-hub lab analyze-newman --help` |
+| `api-matrix` | `api` | `python` | Tạo ma trận kiểm thử Positive, Boundary và Negative từ tài liệu OpenAPI/Swagger | `synapse-hub lab api-matrix --help` |
+| `contract-check` | `api` | `python` | Kiểm tra hợp đồng dữ liệu và schema truyền nhận giữa các agent | `synapse-hub lab contract-check --help` |
+| `contract-drift` | `api` | `python` | Phát hiện sai lệch và vi phạm tương thích ngược trong OpenAPI/Swagger | `synapse-hub lab contract-drift --help` |
+| `export-postman` | `api` | `python` | Xuất OpenAPI / Swagger / HAR sang Postman Collection v2.1.0 kèm assert tự động | `synapse-hub lab export-postman --help` |
+| `fuzz-api` | `api` | `python` | API Chaos Fuzzing — bắn payload đột biến bắt lỗi 500 và rò rỉ dữ liệu | `synapse-hub lab fuzz-api --help` |
+| `fuzz-payloads` | `api` | `python` | Sinh dữ liệu fuzzing biên cho kiểm thử API và UI | `synapse-hub lab fuzz-payloads --help` |
+| `mock-shield` | `api` | `python` | Tự động sinh mã giả lập route mạng (mock/stub) cho Playwright từ đặc tả OpenAPI | `synapse-hub lab mock-shield --help` |
+| `payment-sim` | `api` | `python` | Giả lập cổng thanh toán Stripe/PayPal/VNPay với thử thách xác thực 3DS | `synapse-hub lab payment-sim --help` |
+| `traffic-convert` | `api` | `python` | Chuyển đổi bản ghi mạng HAR thành kịch bản tải k6 tái lập được | `synapse-hub lab traffic-convert --help` |
+| `vcr` | `api` | `python` | Ghi và phát lại lưu lượng HTTP cho kiểm thử không cần mạng | `synapse-hub lab vcr --help` |
+| `ci-hook` | `integrations` | `python` | Hook tự động phục hồi trong CI/CD & tự động tạo PR sửa lỗi | `synapse-hub lab ci-hook --help` |
+| `cldr` | `integrations` | `python` | Xác thực định dạng Unicode CLDR và tạo chuỗi giả lập ngôn ngữ pseudo-localization | `synapse-hub lab cldr --help` |
+| `etl` | `integrations` | `python` | Kiểm toán chất lượng dữ liệu ISO 25012 và đối soát di chuyển dữ liệu ETL theo DAMA-DMBOK | `synapse-hub lab etl --help` |
+| `sync-jira` | `integrations` | `python` | Đồng bộ 2 chiều với Jira / Xray / Zephyr (pull story, push tests, tạo bug tự động) | `synapse-hub lab sync-jira --help` |
+| `tms-sync` | `integrations` | `python` | Cầu nối đồng bộ 2 chiều với hệ thống quản lý kiểm thử TMS | `synapse-hub lab tms-sync --help` |
+| `analyze-jtl` | `perf` | `python` | Phân tích kết quả JMeter .jtl, đánh giá SLA P90/P95/P99 và chốt cổng CI/CD | `synapse-hub lab analyze-jtl --help` |
+| `chaos-probe` | `perf` | `python` | Bơm lỗi hỗn loạn kiểm tra độ bền UI/API trước nghẽn mạng và trễ DOM | `synapse-hub lab chaos-probe --help` |
+| `correlate-telemetry` | `perf` | `python` | Đối chiếu độ trễ client JMeter với chỉ số CPU/RAM/DB máy chủ (APM Telemetry) | `synapse-hub lab correlate-telemetry --help` |
+| `generate-jmx` | `perf` | `python` | Tạo kịch bản Apache JMeter 5.x (.jmx) chuyên sâu với đầy đủ tính năng tải doanh nghiệp | `synapse-hub lab generate-jmx --help` |
+| `heap-leak` | `perf` | `python` | Phát hiện rò rỉ bộ nhớ JS Heap và node DOM bị tách rời | `synapse-hub lab heap-leak --help` |
+| `observability` | `perf` | `python` | Kiểm thử khẳng định trace phân tán và đo lường OpenTelemetry cho API | `synapse-hub lab observability --help` |
+| `slow-tests` | `perf` | `python` | Phân tích thời gian chạy test và phát hiện nghẽn hiệu năng từ JUnit XML | `synapse-hub lab slow-tests --help` |
+| `checklist` | `qa` | `python` | Truy vấn checklist 25 loại trường và các bất biến phi chức năng | `synapse-hub lab checklist --help` |
+| `generate-tc` | `qa` | `python` | Biên dịch tài liệu yêu cầu / user story tự nhiên thành kịch bản Clean POM chuẩn hóa | `synapse-hub lab generate-tc --help` |
+| `gherkin` | `qa` | `python` | Biên dịch file Gherkin .feature thành ma trận kiểm thử, Universal IR và báo cáo thiếu phủ (0-token) | `synapse-hub lab gherkin --help` |
+| `interview-story` | `qa` | `python` | Phỏng vấn xoáy sâu phát hiện mơ hồ trong user story và tiêu chí chấp nhận | `synapse-hub lab interview-story --help` |
+| `lookup-tc` | `qa` | `python` | Tra cứu ca kiểm thử theo mã ID, nhãn tag, độ ưu tiên hoặc luồng nghiệp vụ | `synapse-hub lab lookup-tc --help` |
+| `lookup-xpath` | `qa` | `python` | Tra cứu bộ định vị phần tử XPath và AOM bền vững đã ghi nhớ | `synapse-hub lab lookup-xpath --help` |
+| `manual` | `qa` | `python` | Chay quy trinh Manual QA /manual (BRD audit, 25-field checklist, RTM, spec mutation) | `synapse-hub lab manual --help` |
+| `pairwise` | `qa` | `python` | Bộ sinh ma trận ca kiểm thử tổ hợp pairwise (All-Pairs) | `synapse-hub lab pairwise --help` |
+| `review-spec` | `qa` | `python` | Đánh giá chất lượng tài liệu đặc tả & user story theo mô hình Elephant-Goldfish | `synapse-hub lab review-spec --help` |
+| `tot-test` | `qa` | `python` | [Offline Heuristic] Sinh giả thuyết và kế hoạch kiểm thử khám phá Tree-of-Thoughts | `synapse-hub lab tot-test --help` |
+| `verify-manual` | `qa` | `python` | Chạy bộ linter Triple-Filter kiểm tra test case thủ công (ISO 29119-3 & Tỷ lệ vàng) | `synapse-hub lab verify-manual --help` |
+| `allure` | `report` | `python` | Tạo báo cáo thực thi kiểm thử Allure HTML tổng hợp | `synapse-hub lab allure --help` |
+| `dashboard` | `report` | `python` | Tạo dashboard HTML báo cáo sức khỏe và tiến độ kiểm thử dự án | `synapse-hub lab dashboard --help` |
+| `debt` | `report` | `python` | Thu hoạch các chú thích shortcut: vào sổ cái nợ kỹ thuật cần xử lý | `synapse-hub lab debt --help` |
+| `diagram` | `report` | `python` | Tạo sơ đồ kiến trúc kiểm thử và quy trình Mermaid/SVG | `synapse-hub lab diagram --help` |
+| `harvest-journey` | `report` | `python` | Gom cụm telemetry thành bộ kịch bản Clean POM | `synapse-hub lab harvest-journey --help` |
+| `report-bug` | `report` | `python` | Tự động tạo phiếu báo lỗi Jira/Markdown chuyên nghiệp kèm phân tích nguyên nhân gốc | `synapse-hub lab report-bug --help` |
+| `report-summary` | `report` | `python` | Tổng hợp kết quả chạy kiểm thử đa bộ thành báo cáo tóm tắt điều hành | `synapse-hub lab report-summary --help` |
+| `slides` | `report` | `python` | Xuất slide báo cáo điều hành và trình chiếu HTML | `synapse-hub lab slides --help` |
+| `asvs` | `security` | `python` | Bộ công cụ thẩm tra bảo mật và checklist OWASP ASVS 4.0.3 | `synapse-hub lab asvs --help` |
+| `compliance` | `security` | `python` | Kiểm toán tuân thủ GDPR, rò rỉ thẻ PCI-DSS và thời hạn hồ sơ ISO 15489 | `synapse-hub lab compliance --help` |
+| `cvss` | `security` | `python` | Tính điểm và xếp hạng mức độ nghiêm trọng lỗ hổng bảo mật theo CVSS v3.1/v4.0 | `synapse-hub lab cvss --help` |
+| `pentest-guard` | `security` | `python` | Kiểm soát phạm vi an ninh và tường lửa thực thi kiểm thử | `synapse-hub lab pentest-guard --help` |
+| `safety-check` | `security` | `python` | Tường lửa an toàn thao tác & khoanh vùng bán kính ảnh hưởng | `synapse-hub lab safety-check --help` |
+| `sbom` | `security` | `python` | Tạo tài liệu danh mục linh kiện phần mềm SBOM | `synapse-hub lab sbom --help` |
+| `security-scan` | `security` | `python` | Quét lỗ hổng bảo mật phụ thuộc và rò rỉ mã bí mật | `synapse-hub lab security-scan --help` |
+| `skill-guard` | `security` | `python` | Phát hiện xung đột ngữ nghĩa và định tuyến kỹ năng tầng 2 | `synapse-hub lab skill-guard --help` |
+| `skillspector` | `security` | `python` | Rà soát bảo mật AI Agent Skill & MCP chống prompt injection (71 vector chuẩn NVIDIA SkillSpector) | `synapse-hub lab skillspector --help` |
+| `vpat` | `security` | `python` | Tạo báo cáo tuân thủ khả năng tiếp cận chuẩn VPAT Section 508 & EN 301 549 | `synapse-hub lab vpat --help` |
+| `wcag-audit` | `security` | `python` | Kiểm toán độ tương phản và tuân thủ tiêu chuẩn tiếp cận WCAG 2.2 | `synapse-hub lab wcag-audit --help` |
+| `auto-heal` | `test` | `python` | Tự sửa test hỏng (Reflexion K=3) — AI tự soi chiếu vết lỗi và đề xuất bản vá | `synapse-hub lab auto-heal --help` |
+| `canvas-diff` | `test` | `python` | So sánh khác biệt giao diện đồ họa Canvas HTML5 & kiểm tra lỗi canvas trống | `synapse-hub lab canvas-diff --help` |
+| `flaky` | `test` | `python` | Phát hiện kiểm thử chập chờn (flaky) và quản lý vòng đời cách ly | `synapse-hub lab flaky --help` |
+| `heal` | `test` | `python` | Tra cứu, học hoặc ghi nhận lỗi kiểm thử vào bộ nhớ ngữ nghĩa | `synapse-hub lab heal --help` |
+| `heal-pr` | `test` | `python` | Tính điểm tin cậy tự phục hồi và tạo bản nháp Git PR tự động | `synapse-hub lab heal-pr --help` |
+| `impact` | `test` | `python` | Phân tích phạm vi ảnh hưởng thay đổi mã nguồn qua đồ thị tri thức AST | `synapse-hub lab impact --help` |
+| `migrate` | `test` | `python` | Tự động chuyển đổi toàn diện bộ test cũ (Katalon/Cypress) sang Playwright hiện đại | `synapse-hub lab migrate --help` |
+| `mobile-guard` | `test` | `python` | Giám sát phiên kiểm thử di động Appium phát hiện crash driver và treo máy ảo | `synapse-hub lab mobile-guard --help` |
+| `omni-scan` | `test` | `python` | Quét toàn bộ dự án và thống kê danh mục kiểm thử đa ngôn ngữ (0-token) | `synapse-hub lab omni-scan --help` |
+| `pinpoint-failure` | `test` | `python` | Phân tích JUnit XML và định vị chính xác dòng lỗi trong 0.1s | `synapse-hub lab pinpoint-failure --help` |
+| `shard` | `test` | `python` | Phân bổ tải kiểm thử CI/CD song song cân bằng theo thời lượng | `synapse-hub lab shard --help` |
+| `slice` | `test` | `python` | Cắt gọt micro-context theo AST (<100 tokens) cho tệp hoặc git diff | `synapse-hub lab slice --help` |
+| `trace-data-flow` | `test` | `python` | Theo dõi vòng đời dữ liệu test để phát hiện rò rỉ DB và thiếu sót teardown | `synapse-hub lab trace-data-flow --help` |
+| `trace2pom` | `test` | `python` | Chuyển đổi Playwright trace (.zip) hoặc DevTools Recorder JSON thành bộ Clean POM đã làm sạch PII | `synapse-hub lab trace2pom --help` |
+| `transpile` | `test` | `python` | Chuyển đổi ngôn ngữ test giữa Playwright, Cypress, Selenium, Katalon | `synapse-hub lab transpile --help` |
+| `validate-groovy` | `test` | `python` | Kiểm tra trước cú pháp đóng mở ngoặc và tính hợp lệ kịch bản Groovy | `synapse-hub lab validate-groovy --help` |
+| `visual-mask` | `test` | `python` | Mặt nạ thị giác thông minh & chặn hoạt ảnh chống chập chờn giao diện | `synapse-hub lab visual-mask --help` |
+| `watch` | `test` | `python` | Chế độ giám sát thay đổi thời gian thực & giao diện HUD (< 100ms) | `synapse-hub lab watch --help` |
+
+---
+
+## 4. Công Thức Thực Chiến Nhanh (Cookbook)
+
+- **Quét lỗi tĩnh và tự động sửa sleep cứng / fake pass**: `synapse-hub lint ./tests && synapse-hub fix ./tests --dry-run`
+- **Khởi tạo dự án tự nhận diện framework và tạo sẵn CI workflow**: `synapse-hub init --ci github`
+- **Xem báo cáo Executive ROI từ lịch sử git commit (100% local)**: `synapse-hub roi . --out reports/ROI_DASHBOARD.html`
+- **Tìm lệnh chuyên sâu theo từ khóa hoặc lĩnh vực**: `synapse-hub help --search flaky && synapse-hub lab --list --group security`
+
+---
+
+## 5. Chỉ Mục Bí Danh Tương Thích (Ánh Xạ 1:1)
+
+| Bí Danh (Alias) | Lệnh Chuẩn | Namespace | Chính Sách Alias |
+| :--- | :--- | :--- | :--- |
+| `swe-aci` | `aci` | `lab` | `legacy_compat` |
+| `agentless` | `agentless-patch` | `lab` | `legacy_compat` |
+| `generate-allure` | `allure` | `lab` | `legacy_compat` |
+| `assert-opt` | `assertion-optimizer` | `eval` | `legacy_compat` |
+| `cache-ast` | `ast-cache` | `admin` | `legacy_compat` |
+| `agent-aut` | `aut-harness` | `eval` | `legacy_compat` |
+| `perf-runner` | `benchmark-runner` | `eval` | `legacy_compat` |
+| `swarm-bench` | `benchmark-swarm` | `eval` | `legacy_compat` |
+| `ui-chaos` | `break-ui` | `lab` | `legacy_compat` |
+| `gen-catalog` | `catalog` | `hub` | `legacy_compat` |
+| `tool-catalog` | `catalog` | `hub` | `legacy_compat` |
+| `chaos` | `chaos-probe` | `lab` | `legacy_compat` |
+| `swarm-contract` | `contract-check` | `lab` | `legacy_compat` |
+| `cov-report` | `coverage` | `eval` | `legacy_compat` |
+| `sandbox-db` | `db-sandbox` | `admin` | `legacy_compat` |
+| `harvest-debt` | `debt` | `lab` | `legacy_compat` |
+| `architecture-diagram` | `diagram` | `lab` | `legacy_compat` |
+| `skill-distill` | `distill-skill` | `hub` | `legacy_compat` |
+| `qa-events` | `event-stream` | `lab` | `legacy_compat` |
+| `fsm-guard` | `fsm` | `lab` | `legacy_compat` |
+| `payloads` | `fuzz-payloads` | `lab` | `legacy_compat` |
+| `browsergym` | `gym-eval` | `eval` | `legacy_compat` |
+| `adaptive-rules` | `harvest` | `hub` | `legacy_compat` |
+| `rule-harvester` | `harvest` | `hub` | `legacy_compat` |
+| `leak-check` | `heap-leak` | `lab` | `legacy_compat` |
+| `memory-leak` | `heap-leak` | `lab` | `legacy_compat` |
+| `check-host` | `host-interop` | `hub` | `legacy_compat` |
+| `humanize-lint` | `humanize` | `lab` | `legacy_compat` |
+| `init-config` | `init` | `core` | `convenience` |
+| `interview` | `interview-story` | `lab` | `legacy_compat` |
+| `doc-lint` | `lint-docs` | `hub` | `legacy_compat` |
+| `qa-memory` | `memory-os` | `admin` | `legacy_compat` |
+| `mobile-sentinel` | `mobile-guard` | `lab` | `legacy_compat` |
+| `otel-tester` | `observability` | `lab` | `legacy_compat` |
+| `synapse-observer` | `observer` | `lab` | `legacy_compat` |
+| `all-pairs` | `pairwise` | `lab` | `legacy_compat` |
+| `payment-simulator` | `payment-sim` | `lab` | `legacy_compat` |
+| `pentest` | `pentest-guard` | `lab` | `legacy_compat` |
+| `scope-guard` | `pentest-guard` | `lab` | `legacy_compat` |
+| `commit-guard` | `pre-commit` | `admin` | `legacy_compat` |
+| `guard-push` | `pre-push` | `admin` | `legacy_compat` |
+| `flow-probe` | `probe-flow` | `lab` | `legacy_compat` |
+| `pstate` | `project-state` | `hub` | `legacy_compat` |
+| `hub-push` | `publish` | `hub` | `legacy_compat` |
+| `push-hub` | `publish` | `hub` | `legacy_compat` |
+| `bench-tool` | `qa-bench` | `eval` | `legacy_compat` |
+| `auto-reflexion` | `reflexion` | `lab` | `legacy_compat` |
+| `ast-map` | `repo-map` | `hub` | `legacy_compat` |
+| `test-summary` | `report-summary` | `lab` | `legacy_compat` |
+| `code-review` | `review` | `lab` | `legacy_compat` |
+| `route-rules` | `rules-router` | `hub` | `legacy_compat` |
+| `rev-sandbox` | `sandbox` | `admin` | `legacy_compat` |
+| `cyclonedx` | `sbom` | `lab` | `legacy_compat` |
+| `cso-ledger` | `security-ledger` | `admin` | `legacy_compat` |
+| `sec-scan` | `security-scan` | `lab` | `legacy_compat` |
+| `lang` | `set-lang` | `core` | `convenience` |
+| `collision-guard` | `skill-guard` | `lab` | `legacy_compat` |
+| `vault` | `skill-vault` | `admin` | `legacy_compat` |
+| `list-skills` | `skills` | `hub` | `legacy_compat` |
+| `profiles` | `skills` | `hub` | `legacy_compat` |
+| `context-slice` | `slice` | `lab` | `legacy_compat` |
+| `export-slides` | `slides` | `lab` | `legacy_compat` |
+| `slow-profiler` | `slow-tests` | `lab` | `legacy_compat` |
+| `slowest-tests` | `slow-tests` | `lab` | `legacy_compat` |
+| `qa-broker` | `swarm-broker` | `lab` | `legacy_compat` |
+| `jira` | `sync-jira` | `lab` | `legacy_compat` |
+| `jira-sync` | `sync-jira` | `lab` | `legacy_compat` |
+| `task-mem` | `task-memory` | `admin` | `legacy_compat` |
+| `tms-bridge` | `tms-sync` | `lab` | `legacy_compat` |
+| `tot-exploratory` | `tot-test` | `lab` | `legacy_compat` |
+| `trace-to-pom` | `trace2pom` | `lab` | `legacy_compat` |
+| `har-to-k6` | `traffic-convert` | `lab` | `legacy_compat` |
+| `history` | `trend` | `eval` | `legacy_compat` |
+| `trends` | `trend` | `eval` | `legacy_compat` |
+| `check-skills` | `validate-skills` | `hub` | `legacy_compat` |
+| `traffic-converter` | `vcr` | `lab` | `legacy_compat` |
+| `git-worktree` | `worktree` | `admin` | `legacy_compat` |

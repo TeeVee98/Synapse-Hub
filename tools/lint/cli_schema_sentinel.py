@@ -37,6 +37,268 @@ class ToolOverlapFindingDTO:
     recommendation: str
 
 
+@dataclass(frozen=True)
+class CommandMetadataDTO:
+    name: str
+    namespace: str
+    domain_group: str
+    tier: str
+    audience: str
+    aliases: Tuple[str, ...]
+    alias_policy: str
+    summary_en: str
+    summary_vi: str
+    examples: Tuple[str, ...]
+    engine: str
+
+
+@dataclass(frozen=True)
+class CliMetadataDriftReportDTO:
+    canonical_count: int
+    accepted_names_count: int
+    alias_count: int
+    namespace_counts: Dict[str, int]
+    missing_metadata_commands: Tuple[str, ...]
+    conflicting_aliases: Tuple[str, ...]
+    docs_in_sync: bool
+    passed: bool
+
+
+_REQUIRED_CMD_META_KEYS = (
+    "namespace",
+    "domain_group",
+    "tier",
+    "audience",
+    "alias_policy",
+    "summary_en",
+    "summary_vi",
+    "examples",
+    "engine",
+)
+_VALID_NAMESPACES = frozenset({"core", "hub", "admin", "eval", "lab"})
+_VALID_ALIAS_POLICIES = frozenset({"canonical", "convenience", "legacy_compat"})
+
+
+def _parse_command_metadata(raw_cmd: Dict[str, Any]) -> CommandMetadataDTO:
+    aliases_raw = raw_cmd.get("aliases") or []
+    examples_raw = raw_cmd.get("examples") or []
+    return CommandMetadataDTO(
+        name=str(raw_cmd.get("name", "")),
+        namespace=str(raw_cmd.get("namespace", "")),
+        domain_group=str(raw_cmd.get("domain_group", "")),
+        tier=str(raw_cmd.get("tier", "")),
+        audience=str(raw_cmd.get("audience", "")),
+        aliases=tuple(str(a) for a in aliases_raw if isinstance(a, str) and a),
+        alias_policy=str(raw_cmd.get("alias_policy", "")),
+        summary_en=str(raw_cmd.get("summary_en", "")),
+        summary_vi=str(raw_cmd.get("summary_vi", "")),
+        examples=tuple(str(e) for e in examples_raw if isinstance(e, str) and e),
+        engine=str(raw_cmd.get("engine", "python")),
+    )
+
+
+def render_cli_reference_markdown(specs: Dict[str, Any], lang: str = "en") -> str:
+    """Renders deterministic complete bilingual CLI reference markdown from cli_specs.json."""
+    active_lang = "vi" if lang == "vi" else "en"
+    docs_i18n = specs.get("docs_i18n") or {}
+    loc: Dict[str, Any] = docs_i18n.get(active_lang) or docs_i18n.get("en") or {}
+    commands = [_parse_command_metadata(c) for c in specs.get("commands", []) if isinstance(c, dict)]
+    allowed = specs.get("allowed_subcommands") or []
+    core_names = [str(item[0]) for item in specs.get("core_commands", []) if isinstance(item, (list, tuple)) and item]
+    core_set = set(core_names)
+
+    ns_counts: Dict[str, int] = {}
+    for cmd in commands:
+        if cmd.tier != "namespace":
+            ns_counts[cmd.namespace] = ns_counts.get(cmd.namespace, 0) + 1
+
+    alias_rows: List[Tuple[str, str, str, str]] = []
+    for cmd in sorted(commands, key=lambda c: c.name):
+        for al in sorted(cmd.aliases):
+            alias_rows.append((al, cmd.name, cmd.namespace, cmd.alias_policy))
+
+    def _desc(cmd: CommandMetadataDTO) -> str:
+        text = cmd.summary_vi if active_lang == "vi" else cmd.summary_en
+        return text.replace("|", "\\|").replace("\n", " ").strip()
+
+    def _ex(cmd: CommandMetadataDTO) -> str:
+        sample = cmd.examples[0] if cmd.examples else f"synapse-hub {cmd.name} --help"
+        return f"`{sample}`"
+
+    title = str(loc.get("title", "# Synapse-Hub CLI Reference"))
+    lang_switch = str(loc.get("lang_switch", ""))
+    intro = str(loc.get("intro", ""))
+    col_cmd = str(loc.get("col_cmd", "Command"))
+    col_domain = str(loc.get("col_domain", "Domain"))
+    col_engine = str(loc.get("col_engine", "Engine"))
+    col_desc = str(loc.get("col_desc", "Summary"))
+    col_example = str(loc.get("col_example", "Example"))
+
+    lines: List[str] = [
+        "<!-- AUTO-GENERATED FROM tools/core/cli_specs.json via cli_schema_sentinel.py --sync-cli-docs -->",
+        title,
+        "",
+        lang_switch,
+        "",
+        intro,
+        "",
+        "---",
+        "",
+        str(loc.get("summary_heading", "## 1. Surface Overview")),
+        "",
+        f"### Command Inventory ({len(commands)} Canonical Commands, {len(allowed)} Names Including Aliases via `synapse-hub --help --all`)"
+        if active_lang == "en"
+        else f"### {loc.get('inventory_title', 'Command Inventory')} ({len(commands)} {loc.get('canonical_label', 'Canonical Commands')}, {len(allowed)} {loc.get('accepted_label', 'Names Including Aliases')} via `synapse-hub --help --all`)",
+        "",
+        f"- **Core CLI**: `{len(core_names)}` commands (`{', '.join(core_names)}`)",
+        f"- **Namespaces**: `hub` (`{ns_counts.get('hub', 0)}`), `admin` (`{ns_counts.get('admin', 0)}`), `eval` (`{ns_counts.get('eval', 0)}`), `lab` (`{ns_counts.get('lab', 0)}`)",
+        "",
+        "---",
+        "",
+        str(loc.get("core_heading", "## 2. Core CLI")),
+        "",
+        f"| {col_cmd} | {col_engine} | {col_desc} | {col_example} |",
+        "| :--- | :--- | :--- | :--- |",
+    ]
+
+    cmd_by_name = {c.name: c for c in commands}
+    for cname in core_names:
+        c = cmd_by_name.get(cname)
+        if c is not None:
+            lines.append(f"| `{c.name}` | `{c.engine}` | {_desc(c)} | {_ex(c)} |")
+
+    meta_cmds = sorted((c for c in commands if c.namespace == "core" and c.name not in core_set), key=lambda c: c.name)
+    for c in meta_cmds:
+        lines.append(f"| `{c.name}` | `{c.engine}` | {_desc(c)} | {_ex(c)} |")
+
+    lines.extend(["", "---", "", str(loc.get("ns_heading", "## 3. Namespaces")), ""])
+    ns_titles: Dict[str, str] = loc.get("ns_titles") or {}
+    for ns_key in ("hub", "admin", "eval", "lab"):
+        lines.append(str(ns_titles.get(ns_key, f"### `{ns_key}`")))
+        lines.append("")
+        lines.append(f"| {col_cmd} | {col_domain} | {col_engine} | {col_desc} | {col_example} |")
+        lines.append("| :--- | :--- | :--- | :--- | :--- |")
+        ns_members = sorted(
+            (c for c in commands if c.namespace == ns_key),
+            key=lambda c: (0 if c.tier == "namespace" else 1, c.domain_group, c.name),
+        )
+        for c in ns_members:
+            lines.append(f"| `{c.name}` | `{c.domain_group}` | `{c.engine}` | {_desc(c)} | {_ex(c)} |")
+        lines.append("")
+
+    lines.extend(["---", "", str(loc.get("cookbook_heading", "## 4. Quick Cookbook Recipes")), ""])
+    for recipe_title, recipe_cmd in loc.get("recipes") or []:
+        lines.append(f"- **{recipe_title}**: `{recipe_cmd}`")
+
+    col_alias = str(loc.get("col_alias", "Alias"))
+    col_canonical = str(loc.get("col_canonical", "Canonical Command"))
+    col_ns = str(loc.get("col_ns", "Namespace"))
+    col_policy = str(loc.get("col_policy", "Alias Policy"))
+    lines.extend([
+        "",
+        "---",
+        "",
+        str(loc.get("alias_heading", "## 5. Alias Index")),
+        "",
+        f"| {col_alias} | {col_canonical} | {col_ns} | {col_policy} |",
+        "| :--- | :--- | :--- | :--- |",
+    ])
+    for al, canonical, ns_val, policy in alias_rows:
+        lines.append(f"| `{al}` | `{canonical}` | `{ns_val}` | `{policy}` |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def validate_cli_metadata_and_docs(
+    specs_path: str,
+    docs_vi_path: Optional[str] = None,
+    docs_en_path: Optional[str] = None,
+    sync_docs: bool = False,
+) -> CliMetadataDriftReportDTO:
+    """Validates cli_specs.json metadata completeness, alias uniqueness, and bilingual docs parity."""
+    if not os.path.isfile(specs_path):
+        raise FileNotFoundError(f"CLI specs file not found: {specs_path}")
+    with open(specs_path, "r", encoding="utf-8") as fh:
+        specs = json.load(fh)
+    raw_cmds = specs.get("commands") or []
+    allowed = specs.get("allowed_subcommands") or []
+
+    missing_meta: List[str] = []
+    conflicting: List[str] = []
+    seen_names: Dict[str, str] = {}
+    ns_counts: Dict[str, int] = {}
+    derived_allowed: Set[str] = set()
+
+    for raw in raw_cmds:
+        if not isinstance(raw, dict) or not raw.get("name"):
+            missing_meta.append("<unnamed>")
+            continue
+        name = str(raw["name"])
+        derived_allowed.add(name)
+        if name in seen_names:
+            conflicting.append(f"duplicate:{name}")
+        seen_names[name] = name
+
+        bad_keys = [k for k in _REQUIRED_CMD_META_KEYS if k not in raw or raw[k] in (None, "")]
+        if raw.get("namespace") not in _VALID_NAMESPACES:
+            bad_keys.append("invalid_namespace")
+        if raw.get("alias_policy") not in _VALID_ALIAS_POLICIES:
+            bad_keys.append("invalid_alias_policy")
+        if bad_keys:
+            missing_meta.append(f"{name}({','.join(bad_keys)})")
+
+        ns_val = str(raw.get("namespace", "unknown"))
+        ns_counts[ns_val] = ns_counts.get(ns_val, 0) + 1
+
+        for al in raw.get("aliases") or []:
+            al_str = str(al)
+            derived_allowed.add(al_str)
+            if al_str in seen_names:
+                conflicting.append(f"{al_str}->{name}(conflicts:{seen_names[al_str]})")
+            else:
+                seen_names[al_str] = name
+
+    if sorted(derived_allowed) != allowed:
+        conflicting.append("allowed_subcommands_drift")
+
+    docs_in_sync = True
+    targets: List[Tuple[str, str]] = []
+    if docs_vi_path:
+        targets.append((docs_vi_path, "vi"))
+    if docs_en_path:
+        targets.append((docs_en_path, "en"))
+
+    for doc_path, lang_code in targets:
+        expected_md = render_cli_reference_markdown(specs, lang=lang_code)
+        if sync_docs:
+            os.makedirs(os.path.dirname(os.path.abspath(doc_path)), exist_ok=True)
+            with open(doc_path, "w", encoding="utf-8", newline="\n") as out_fh:
+                out_fh.write(expected_md)
+        else:
+            if not os.path.isfile(doc_path):
+                docs_in_sync = False
+            else:
+                with open(doc_path, "r", encoding="utf-8") as in_fh:
+                    actual_md = in_fh.read()
+                if actual_md != expected_md:
+                    docs_in_sync = False
+
+    canonical_count = len(raw_cmds)
+    accepted_count = len(allowed)
+    alias_count = max(0, accepted_count - canonical_count)
+    passed = (not missing_meta) and (not conflicting) and docs_in_sync
+    return CliMetadataDriftReportDTO(
+        canonical_count=canonical_count,
+        accepted_names_count=accepted_count,
+        alias_count=alias_count,
+        namespace_counts=ns_counts,
+        missing_metadata_commands=tuple(sorted(missing_meta)),
+        conflicting_aliases=tuple(sorted(conflicting)),
+        docs_in_sync=docs_in_sync,
+        passed=passed,
+    )
+
+
 def _extract_overlap_tokens(tool_entry: Dict[str, Any]) -> Set[str]:
     desc = str(tool_entry.get("description", ""))
     file_path = str(tool_entry.get("file", ""))
@@ -766,6 +1028,39 @@ def build_parser() -> argparse.ArgumentParser:
         default=os.path.join(_REPO_ROOT, "tools", "TOOL_CATALOG.json"),
         help="Path to TOOL_CATALOG.json for --check-overlap",
     )
+    parser.add_argument(
+        "--check-cli-metadata",
+        action="store_true",
+        help="Validate single-source cli_specs.json metadata completeness and alias uniqueness",
+    )
+    parser.add_argument(
+        "--sync-cli-docs",
+        action="store_true",
+        help="Auto-generate bilingual docs/CLI_REFERENCE.md and docs/CLI_REFERENCE.en.md from cli_specs.json",
+    )
+    parser.add_argument(
+        "--check-cli-docs",
+        action="store_true",
+        help="Verify docs/CLI_REFERENCE.md and docs/CLI_REFERENCE.en.md match cli_specs.json (exits 1 on drift)",
+    )
+    parser.add_argument(
+        "--cli-specs",
+        type=str,
+        default=os.path.join(_REPO_ROOT, "tools", "core", "cli_specs.json"),
+        help="Path to tools/core/cli_specs.json",
+    )
+    parser.add_argument(
+        "--docs-vi",
+        type=str,
+        default=os.path.join(_REPO_ROOT, "docs", "CLI_REFERENCE.md"),
+        help="Path to Vietnamese CLI reference output",
+    )
+    parser.add_argument(
+        "--docs-en",
+        type=str,
+        default=os.path.join(_REPO_ROOT, "docs", "CLI_REFERENCE.en.md"),
+        help="Path to English CLI reference output",
+    )
     parser.add_argument("--json", action="store_true", help="Emit machine-readable drift report")
     return parser
 
@@ -820,6 +1115,29 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.check_overlap:
         return _handle_overlap_cli(args.catalog, args.json)
+
+    if args.check_cli_metadata or args.sync_cli_docs or args.check_cli_docs:
+        check_docs = bool(args.sync_cli_docs or args.check_cli_docs)
+        meta_report = validate_cli_metadata_and_docs(
+            specs_path=args.cli_specs,
+            docs_vi_path=args.docs_vi if check_docs else None,
+            docs_en_path=args.docs_en if check_docs else None,
+            sync_docs=bool(args.sync_cli_docs),
+        )
+        if args.json:
+            print(json.dumps(asdict(meta_report), indent=2))
+        else:
+            status = "PASS" if meta_report.passed else "DRIFT_DETECTED"
+            print(
+                f"[{status}] CLI metadata: {meta_report.canonical_count} canonical, "
+                f"{meta_report.alias_count} aliases ({meta_report.accepted_names_count} accepted), "
+                f"docs_in_sync={meta_report.docs_in_sync}"
+            )
+            if meta_report.missing_metadata_commands:
+                print(f"  Missing metadata: {list(meta_report.missing_metadata_commands)[:10]}")
+            if meta_report.conflicting_aliases:
+                print(f"  Conflicting aliases: {list(meta_report.conflicting_aliases)[:10]}")
+        return 0 if meta_report.passed else 1
 
     report, exit_code = validate_schema_drift(
         schema_path=args.schema,

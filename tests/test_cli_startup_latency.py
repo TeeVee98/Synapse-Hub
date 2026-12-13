@@ -527,13 +527,14 @@ def test_m4_startup_slo_resilience_workflow_wiring_and_live_json_schema() -> Non
     assert "--local-p50-ms" in wf_text or "--runs" in wf_text
     assert "default: \"15\"" in wf_text or "RUNS=\"${{ inputs.runs || '15' }}\"" in wf_text
 
+    bench_timeout = 180 if os.name == "nt" else 90
     res = subprocess.run(
         [sys.executable, str(REPO_ROOT / "scripts" / "benchmark_npx_latency.py"), "--runs", "1", "--json"],
         cwd=str(REPO_ROOT),
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=60,
+        timeout=bench_timeout,
     )
     assert res.returncode == 0, res.stderr
     payload = json.loads(res.stdout)

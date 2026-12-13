@@ -1502,6 +1502,39 @@
           "required": false,
           "help": "Path to TOOL_CATALOG.json for --check-overlap"
         },
+        "--check-cli-metadata": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Validate single-source cli_specs.json metadata completeness and alias uniqueness"
+        },
+        "--sync-cli-docs": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Auto-generate bilingual docs/CLI_REFERENCE.md and docs/CLI_REFERENCE.en.md from cli_specs.json"
+        },
+        "--check-cli-docs": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Verify docs/CLI_REFERENCE.md and docs/CLI_REFERENCE.en.md match cli_specs.json (exits 1 on drift)"
+        },
+        "--cli-specs": {
+          "type": "string",
+          "required": false,
+          "help": "Path to tools/core/cli_specs.json"
+        },
+        "--docs-vi": {
+          "type": "string",
+          "required": false,
+          "help": "Path to Vietnamese CLI reference output"
+        },
+        "--docs-en": {
+          "type": "string",
+          "required": false,
+          "help": "Path to English CLI reference output"
+        },
         "--json": {
           "type": "boolean",
           "default": false,
@@ -5901,6 +5934,56 @@
           "default": false,
           "required": false,
           "help": "Emit structured JSON output"
+        }
+      }
+    },
+    "roi_history_analyzer": {
+      "path": "tools/contrib/roi_history_analyzer.py",
+      "description": "100% Local Executive ROI Dashboard from Git Commit History (Zero Network).",
+      "args": {
+        "target": {
+          "type": "string",
+          "default": ".",
+          "required": false,
+          "help": "Local git repository path (default: .)"
+        },
+        "--max-commits": {
+          "type": "integer",
+          "default": 100,
+          "required": false,
+          "help": "Maximum recent commits to inspect (default: 100)"
+        },
+        "--since": {
+          "type": "integer",
+          "default": 90,
+          "required": false,
+          "help": "Lookback window in days (default: 90)"
+        },
+        "--branch": {
+          "type": "string",
+          "required": false,
+          "help": "Optional git branch name"
+        },
+        "--out": {
+          "type": "string",
+          "required": false,
+          "help": "Output path for standalone HTML Executive ROI Dashboard"
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit machine-readable ROI JSON"
+        },
+        "--lang": {
+          "type": "string",
+          "choices": [
+            "en",
+            "vi"
+          ],
+          "default": "en",
+          "required": false,
+          "help": "Display language for HTML report"
         }
       }
     }

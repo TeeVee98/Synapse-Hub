@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.6.0] - 2026-12-13
+
+### Added
+- **CLI DX Stratification & 4 Explicit Namespaces (ADR-0059):** Upgraded `tools/core/cli_specs.json` into a single-source metadata catalog (`172` canonical commands, `77` aliases, `249` accepted names), elevated **14 Core CLI** daily commands (`lint`, `fix`, `verify`, `mutate`, `distill`, `analyze`, `export-excel`, `scaffold-tc`, `mcp-serve`, `lsp`, `doctor`, `new`, `init`, `roi`), added dedicated namespace routers (`hub`, `admin`, `eval`, and domain-grouped `lab`), task-oriented bilingual `--help`, `help --search` / `--group` / `--legacy`, and canonical-only `--help --all` while keeping 100% backward-compatible top-level aliases and ADR-0057/ADR-0058 budgets (`500/500` npm files, `p50 <= 100ms` Node `--help`).
+- **Interactive `synapse-hub init` Stack & CI Workflow Wizard:** Upgraded `tools/core/init_config.py` to auto-detect Playwright, Pytest, Cypress, and Katalon projects, recommend `starter`/`standard`/`enterprise` profiles, generate `.synapse.json`, and emit ready-to-run pinned GitHub Actions (`.github/workflows/synapse-qa-gates.yml`) or GitLab CI workflows.
+- **100% Local Executive ROI Dashboard (`synapse-hub roi` / `dashboard --mode roi`):** Added zero-network `tools/contrib/roi_history_analyzer.py` and zero-CDN inline-SVG HTML renderer quantifying fake passes blocked, hard sleeps eliminated, and secret leaks prevented (strictly redacted) across local Git commit history while excluding vendor/generated files (`node_modules/`, `*.d.ts`, `*.svg`, lockfiles).
+- **Auto-Generated Bilingual CLI Reference & Drift Sentinel:** Added `--check-cli-metadata`, `--sync-cli-docs`, and `--check-cli-docs` in `tools/lint/cli_schema_sentinel.py`, generating 100% of canonical commands, Cookbook recipes, and the 1:1 Alias Index into `docs/CLI_REFERENCE.md` and `docs/CLI_REFERENCE.en.md`.
+
+### Fixed
+- **Windows CI Startup Benchmark & Gate 11 Cold-Start Resilience:** Scaled NTFS/Defender subprocess timeouts on Windows (`180s`/`120s`) in `tests/test_cli_startup_latency.py` and `scripts/benchmark_npx_latency.py`, and calibrated Windows cold-import budget (`2.5s` on `nt`, strict `1.0s` on POSIX) in `tests/test_gate_11_all_15_tiers.py`.
+- **Playwright WebKit Navigation Hang in CRM E2E Shard 4/4:** Added bounded `waitForDomLoaded(25000)`, `waitUntil: 'domcontentloaded'` in `LoginPage.navigate()`, and explicit `actionTimeout`/`navigationTimeout` in `examples/playwright-crm-suite/playwright.config.ts`.
+
 ## [5.5.4] - 2026-12-13
 
 ### Changed

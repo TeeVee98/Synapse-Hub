@@ -100,8 +100,126 @@ def _extract_cli_lang(argv: Optional[list[Any]] = None) -> Optional[str]:
                 return val
     return None
 
+def _spec_lookup_map() -> dict[str, dict[str, Any]]:
+    """Returns canonical command spec dict indexed by command name."""
+    out: dict[str, dict[str, Any]] = {}
+    for spec in (_CLI_BUNDLE or {}).get("commands", []):
+        if isinstance(spec, dict) and spec.get("name"):
+            out[str(spec["name"])] = spec
+    return out
+
+
+def _namespace_member_counts() -> dict[str, int]:
+    """Computes live member counts per namespace directly from cli_specs.json metadata."""
+    counts: dict[str, int] = {"core": 0, "hub": 0, "admin": 0, "eval": 0, "lab": 0}
+    for spec in (_CLI_BUNDLE or {}).get("commands", []):
+        if not isinstance(spec, dict) or not spec.get("name"):
+            continue
+        if spec.get("tier") == "namespace":
+            continue
+        ns = str(spec.get("namespace", "lab"))
+        counts[ns] = counts.get(ns, 0) + 1
+    return counts
+
+
+def _docs_ui_text(lang: str, key: str, default: str) -> str:
+    docs_i18n = (_CLI_BUNDLE or {}).get("docs_i18n", {})
+    loc = docs_i18n.get("vi" if lang == "vi" else "en") or docs_i18n.get("en") or {}
+    val = loc.get(key)
+    return str(val) if isinstance(val, str) and val else default
+
+
+def _render_canonical_all_help(lang: str, parser: Optional[argparse.ArgumentParser] = None) -> str:
+    """Renders --help --all as clean canonical commands grouped by namespace & domain (without alias wall)."""
+    spec_list = [s for s in (_CLI_BUNDLE or {}).get("commands", []) if isinstance(s, dict) and s.get("name")]
+    alias_total = sum(len(s.get("aliases") or []) for s in spec_list)
+    by_ns: dict[str, list[dict[str, Any]]] = {"core": [], "hub": [], "admin": [], "eval": [], "lab": []}
+    for spec in spec_list:
+        ns = str(spec.get("namespace", "lab"))
+        by_ns.setdefault(ns, []).append(spec)
+
+    pos_title = getattr(getattr(parser, "_positionals", None), "title", None) or "positional arguments"
+    opt_title = getattr(getattr(parser, "_optionals", None), "title", None) or "general options"
+    help_desc = "show this help message and exit"
+    if parser is not None:
+        for act in getattr(parser, "_actions", []):
+            if getattr(act, "dest", None) == "help" and getattr(act, "help", None):
+                help_desc = str(act.help)
+                break
+
+    lines = [
+        f"\n{BOLD}{CYAN}Synapse Hub CLI — Canonical Command Catalog ({len(spec_list)} canonical commands){RESET}",
+        "Usage: agent-qa <command> [options]  |  synapse-hub <hub|admin|eval|lab> <command> [options]\n",
+        f"{pos_title}:",
+        f"  {t('subcommands_help', lang=lang)}\n",
+    ]
+    ns_order = ("core", "hub", "admin", "eval", "lab")
+    for ns in ns_order:
+        items = sorted(
+            by_ns.get(ns, []),
+            key=lambda s: (0 if s.get("tier") in ("core", "namespace") else 1, str(s.get("domain_group", "")), str(s.get("name", ""))),
+        )
+        if not items:
+            continue
+        lines.append(f"{BOLD}{YELLOW}[{ns.upper()}]{RESET} ({len(items)})")
+        for spec in items:
+            name = str(spec["name"])
+            dom = str(spec.get("domain_group", ns))
+            resolved_help = _resolve_spec_text(spec.get("help"), lang) if spec.get("help") else ""
+            if isinstance(resolved_help, str) and resolved_help.strip():
+                desc = resolved_help.replace("%%", "%").strip()
+            else:
+                desc = str(spec.get("summary_vi") if lang == "vi" else spec.get("summary_en") or "").strip()
+            dom_tag = f"[{dom}]" if ns == "lab" and spec.get("tier") != "namespace" else ""
+            lines.append(f"  {GREEN}{name:<22}{RESET} {CYAN}{dom_tag:<14}{RESET} {desc}")
+        lines.append("")
+
+    opt_legacy = _docs_ui_text(lang, "opt_legacy", "Show legacy/compatibility aliases mapped 1:1 to canonical commands")
+    iso_note = _docs_ui_text(
+        lang,
+        "alias_isolated_note",
+        "Compatibility aliases ({count}) are isolated from canonical --all output.",
+    ).format(count=alias_total)
+    iso_tip = _docs_ui_text(
+        lang,
+        "alias_isolated_tip",
+        "Run `agent-qa help --legacy` for the 1:1 alias index, or `agent-qa help --search <term>` to find a tool.",
+    )
+    lines.extend([
+        f"{opt_title}:",
+        f"  -h, --help      {help_desc}",
+        f"  -a, --all       {t('opt_all', lang=lang)}",
+        f"  --legacy        {opt_legacy}",
+        f"  --version       {t('opt_version', lang=lang)}",
+        f"  --offline       {t('opt_offline', lang=lang)}",
+        f"  -q, --quiet     {t('opt_quiet', lang=lang)}",
+        f"  -l, --lang      {t('opt_lang', lang=lang)}",
+        "",
+        f"{YELLOW}{iso_note}{RESET}",
+        f"  {iso_tip}",
+        f"  {t('tip_lang_switch', lang=lang)}\n",
+    ])
+    return "\n".join(lines)
+
+
+def _render_legacy_aliases_help() -> str:
+    """Renders the 1:1 legacy & convenience alias index."""
+    spec_list = [s for s in (_CLI_BUNDLE or {}).get("commands", []) if isinstance(s, dict) and s.get("name")]
+    rows: list[tuple[str, str, str, str]] = []
+    for spec in sorted(spec_list, key=lambda s: str(s["name"])):
+        for al in sorted(spec.get("aliases") or []):
+            rows.append((str(al), str(spec["name"]), str(spec.get("namespace", "lab")), str(spec.get("alias_policy", "legacy_compat"))))
+    lines = [f"\n{BOLD}{CYAN}Synapse Hub Legacy & Convenience Aliases ({len(rows)} active, 1:1 mapped){RESET}\n"]
+    for al, canonical, ns, policy in rows:
+        lines.append(f"  {YELLOW}{al:<24}{RESET} -> {GREEN}{canonical:<22}{RESET} [{ns} / {policy}]")
+    lines.append("")
+    return "\n".join(lines)
+
+
 def _render_tiered_cli_help(lang: str) -> str:
-    """Renders the localized, tiered CLI help banner for Core & Daily Workflows."""
+    """Renders the localized, concise task-oriented CLI help banner for Core CLI + 4 Namespaces."""
+    spec_map = _spec_lookup_map()
+    ns_counts = _namespace_member_counts()
     lines = [
         f"\n{BOLD}{CYAN}======================================================================{RESET}",
         f"{BOLD}{CYAN}  🧠 {t('banner_title', lang=lang)}    {RESET}",
@@ -113,21 +231,44 @@ def _render_tiered_cli_help(lang: str) -> str:
     ]
 
     for cmd, msg_key in CORE_COMMAND_SPECS:
-        desc = t(msg_key, lang=lang)
-        if desc == msg_key and msg_key in _CLI_FALLBACK_HELP:
-            desc = _CLI_FALLBACK_HELP[msg_key].get(lang, _CLI_FALLBACK_HELP[msg_key]["en"])
+        spec = spec_map.get(cmd, {})
+        desc = str(spec.get("summary_vi") if lang == "vi" else spec.get("summary_en") or "").strip()
+        if not desc:
+            desc = t(msg_key, lang=lang)
+            if desc == msg_key and msg_key in _CLI_FALLBACK_HELP:
+                desc = _CLI_FALLBACK_HELP[msg_key].get(lang, _CLI_FALLBACK_HELP[msg_key]["en"])
         desc = desc.replace("10 Quality Gates", "11 Quality Gates").replace("10 Cổng Chất Lượng", "11 Cổng Chất Lượng")
         lines.append(f"  {BOLD}{GREEN}{cmd:<14}{RESET} {desc}")
 
+    cmds_unit = _docs_ui_text(lang, "cmds_unit", "cmds")
     lines.append(f"\n{BOLD}{t('advanced_highlights_title', lang=lang)}{RESET}")
     for cmd, msg_key in ADVANCED_HIGHLIGHT_SPECS:
-        desc = t(msg_key, lang=lang)
-        if desc == msg_key and msg_key in _CLI_FALLBACK_HELP:
-            desc = _CLI_FALLBACK_HELP[msg_key].get(lang, _CLI_FALLBACK_HELP[msg_key]["en"])
-        lines.append(f"  {CYAN}{cmd:<14}{RESET} {desc}")
+        spec = spec_map.get(cmd, {})
+        desc = str(spec.get("summary_vi") if lang == "vi" else spec.get("summary_en") or "").strip()
+        if not desc:
+            desc = t(msg_key, lang=lang)
+            if desc == msg_key and msg_key in _CLI_FALLBACK_HELP:
+                desc = _CLI_FALLBACK_HELP[msg_key].get(lang, _CLI_FALLBACK_HELP[msg_key]["en"])
+        count_badge = f"({ns_counts.get(cmd, 0)} {cmds_unit})" if cmd in ns_counts else ""
+        lines.append(f"  {CYAN}{cmd:<14}{RESET} {desc} {YELLOW}{count_badge}{RESET}".rstrip())
 
+    docs_i18n = (_CLI_BUNDLE or {}).get("docs_i18n", {})
+    recipes = (docs_i18n.get(lang) or docs_i18n.get("en") or {}).get("recipes") or []
+    if recipes:
+        header = _docs_ui_text(lang, "workflows_title", "I want to... (Quick Workflows):")
+        lines.append(f"\n{BOLD}{header}{RESET}")
+        for r_title, r_cmd in recipes[:4]:
+            lines.append(f"  • {r_title}: {GREEN}{r_cmd}{RESET}")
+
+    opt_legacy = _docs_ui_text(lang, "opt_legacy", "Show legacy/compatibility aliases mapped 1:1 to canonical commands")
+    tip_discover = _docs_ui_text(
+        lang,
+        "tip_discover",
+        "👉 Discover commands by task/domain: agent-qa help --search <term> | agent-qa help --group <group>",
+    )
     lines.append(f"\n{BOLD}{t('general_options_title', lang=lang)}{RESET}")
     lines.append(f"  {BOLD}-a, --all{RESET}      {t('opt_all', lang=lang)}")
+    lines.append(f"  {BOLD}--legacy{RESET}       {opt_legacy}")
     lines.append(f"  {BOLD}--version{RESET}      {t('opt_version', lang=lang)}")
     lines.append(f"  {BOLD}--offline{RESET}      {t('opt_offline', lang=lang)}")
     lines.append(f"  {BOLD}-q, --quiet{RESET}    {t('opt_quiet', lang=lang)}")
@@ -135,6 +276,7 @@ def _render_tiered_cli_help(lang: str) -> str:
 
     lines.append(f"\n{YELLOW}{t('tips_header', lang=lang)}{RESET}")
     lines.append(f"  {t('tip_all', lang=lang)}")
+    lines.append(f"  {tip_discover}")
     lines.append(f"  {t('tip_cmd', lang=lang)}")
     lines.append(f"  {t('tip_welcome', lang=lang)}")
     lines.append(f"  {t('tip_lang_switch', lang=lang)}\n")
@@ -223,14 +365,23 @@ class SynapseArgumentParser(argparse.ArgumentParser):
         if self.prog != "agent-qa":
             self._delegate_subcommand_help()
             base_help = super().format_help()
+            subcmd = self.prog.split()[-1] if " " in self.prog else self.prog
+            spec_map = _spec_lookup_map()
+            spec = spec_map.get(subcmd)
+            alias_note = ""
+            if spec and spec.get("aliases"):
+                alias_csv = ", ".join(str(a) for a in spec["aliases"])
+                also_lbl = _docs_ui_text(self.lang, "also_accepted", "Also accepted")
+                alias_note = f"\n{also_lbl}: {alias_csv}\n"
             switch_tip = f"\n{YELLOW}{t('tip_lang_switch', lang=self.lang)}{RESET}\n"
-            return base_help + switch_tip
+            return base_help + alias_note + switch_tip
 
-        # Check if full list is requested via --all or -a
+        if "--legacy" in sys.argv:
+            return _render_legacy_aliases_help()
+
+        # Check if full canonical catalog is requested via --all or -a
         if "--all" in sys.argv or "-a" in sys.argv:
-            base_help = super().format_help()
-            switch_tip = f"\n{YELLOW}{t('tip_lang_switch', lang=self.lang)}{RESET}\n"
-            return base_help + switch_tip
+            return _render_canonical_all_help(self.lang, parser=self)
 
         return _render_tiered_cli_help(self.lang)
 

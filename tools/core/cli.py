@@ -451,20 +451,249 @@ CORE_12_COMMANDS: tuple[str, ...] = (
     "new",
 )
 
+CORE_CLI_COMMANDS: tuple[str, ...] = CORE_12_COMMANDS + (
+    "init",
+    "roi",
+)
+
+NAMESPACE_GATEWAYS: tuple[str, ...] = ("hub", "admin", "eval", "lab")
+
 _CLI_FALLBACK_HELP = {
     "cmd_lsp": {
         "en": "Start the JSON-RPC 2.0 stdio Universal QA Language Server (JetBrains/Neovim/VS Code)",
         "vi": "Khoi dong Universal QA Language Server (LSP 3.17 stdio cho JetBrains/Neovim/VS Code)",
     },
+    "cmd_hub": {
+        "en": "Hub-internal governance, rules/catalog sync, skill validation & release (`synapse-hub hub --list`)",
+        "vi": "Nhom lenh noi bo Hub: dong bo rules/catalog, kiem dinh skill & phat hanh (`synapse-hub hub --list`)",
+    },
+    "cmd_admin": {
+        "en": "Workspace setup, git hooks, worktrees, caches, memory & security ops (`synapse-hub admin --list`)",
+        "vi": "Nhom lenh quan tri workspace: setup, git hooks, worktree, bo nho & bao mat (`synapse-hub admin --list`)",
+    },
+    "cmd_eval": {
+        "en": "Empirical benchmarks, FPR, LLM/RAG evaluation & AUT harness (`synapse-hub eval --list`)",
+        "vi": "Nhom lenh danh gia: benchmark, FPR, danh gia LLM/RAG & AUT harness (`synapse-hub eval --list`)",
+    },
     "cmd_lab": {
-        "en": "Access ~180 specialized contrib/research commands (`synapse lab --list` or `synapse lab <cmd>`)",
-        "vi": "Truy cap ~180 lenh chuyen sau/nghien cuu (`synapse lab --list` hoac `synapse lab <cmd>`)",
+        "en": "Domain-grouped QA specialist commands (`synapse-hub lab --list --group <domain>`)",
+        "vi": "Nhom lenh QA chuyen sau theo linh vuc (`synapse-hub lab --list --group <domain>`)",
+    },
+    "cmd_roi": {
+        "en": "100% local Executive ROI Dashboard from git commit history (fake passes, sleeps, secrets)",
+        "vi": "Executive ROI Dashboard 100% local tu lich su commit git (fake pass, sleep cung, secret leak)",
     },
     "cmd_fpr_bench": {
         "en": "Run empirical real-world False-Positive Rate (FPR <= 5.0%) & latency benchmark",
         "vi": "Chay benchmark ty le canh bao gia (FPR <= 5.0%) va do tre thuc te",
     },
 }
+
+
+def resolve_namespace_commands(
+    namespace: Optional[str] = None,
+    domain_group: Optional[str] = None,
+    search_term: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """Filters canonical CLI commands from cli_specs.json by namespace, domain_group, and tokenized keyword search."""
+    cli_bundle = _get_cli_bundle()
+    ns_norm = namespace.strip().lower() if isinstance(namespace, str) and namespace.strip() else None
+    dom_norm = domain_group.strip().lower() if isinstance(domain_group, str) and domain_group.strip() else None
+    term_norm = search_term.strip().lower() if isinstance(search_term, str) and search_term.strip() else None
+    tokens = [tok for tok in term_norm.split() if tok] if term_norm else []
+
+    scored: list[tuple[int, dict[str, Any]]] = []
+    for spec in cli_bundle.get("commands", []):
+        if not isinstance(spec, dict) or not spec.get("name"):
+            continue
+        spec_name = str(spec["name"]).lower()
+        spec_ns = str(spec.get("namespace", "lab")).lower()
+        spec_dom = str(spec.get("domain_group", spec_ns)).lower()
+        spec_tier = str(spec.get("tier", "specialist")).lower()
+        if ns_norm is not None:
+            if spec_ns != ns_norm or spec_tier == "namespace":
+                continue
+        if dom_norm is not None and spec_dom != dom_norm and spec_ns != dom_norm:
+            continue
+        rank = 0
+        if term_norm is not None:
+            aliases_lower = [str(a).lower() for a in spec.get("aliases") or []]
+            haystack = " ".join([
+                spec_name,
+                " ".join(aliases_lower),
+                str(spec.get("summary_en", "")),
+                str(spec.get("summary_vi", "")),
+                spec_ns,
+                spec_dom,
+            ]).lower()
+            if term_norm == spec_name:
+                rank = 0
+            elif term_norm in aliases_lower:
+                rank = 1
+            elif term_norm in haystack:
+                rank = 2
+            elif len(tokens) > 1 and all(tok in haystack for tok in tokens):
+                rank = 3
+            else:
+                continue
+        scored.append((rank, spec))
+    scored.sort(key=lambda pair: (pair[0], str(pair[1].get("namespace", "")), str(pair[1].get("domain_group", "")), str(pair[1].get("name", ""))))
+    return [spec for _, spec in scored]
+
+
+def _emit_legacy_alias_hint_if_needed(
+    subcmd: Optional[str],
+    forwarded_args: Sequence[str],
+    quiet: bool = False,
+) -> None:
+    """Emits a non-breaking stderr migration hint when a legacy_compat alias is invoked in text mode."""
+    if not subcmd or quiet or os.environ.get("SYNAPSE_QUIET") or os.environ.get("SYNAPSE_NO_ALIAS_HINT"):
+        return
+    if any(
+        tok in ("--json", "--sarif", "--format", "--md", "--markdown", "-q", "--quiet", "-h", "--help")
+        or tok.startswith("--format=")
+        for tok in forwarded_args
+    ):
+        return
+    spec = _get_command_spec_index().get(subcmd)
+    if not spec:
+        return
+    canonical = str(spec.get("name", ""))
+    if not canonical or canonical == subcmd:
+        return
+    if spec.get("alias_policy") != "legacy_compat":
+        return
+    if canonical in ("mcp", "mcp-serve", "mcp-excel", "mcp-docx", "lsp"):
+        return
+    ns = str(spec.get("namespace", "lab"))
+    preferred = f"synapse-hub {ns} {canonical}" if ns in ("hub", "admin", "eval", "lab") else f"synapse-hub {canonical}"
+    sys.stderr.write(
+        f"[HINT] '{subcmd}' is a compatibility alias for '{canonical}' (still active). "
+        f"Prefer `{preferred}` (set SYNAPSE_NO_ALIAS_HINT=1 to silence).\n"
+    )
+
+
+def _dispatch_namespace_command(
+    args: Any,
+    *,
+    namespace: str,
+    cmd_attr: str,
+    args_attr: str,
+    list_attr: str = "list_ns",
+) -> int:
+    """Shared router for hub, admin, eval, and lab namespaces with domain grouping and search."""
+    cli_bundle = _get_cli_bundle()
+    target_cmd = getattr(args, cmd_attr, None)
+    list_flag = bool(getattr(args, list_attr, False))
+    json_flag = bool(getattr(args, "json_output", False))
+    group_filter = getattr(args, "group_filter", None)
+    search_term = getattr(args, "search_term", None)
+
+    if list_flag or not target_cmd or group_filter or search_term:
+        if target_cmd and not list_flag and not group_filter and not search_term:
+            pass
+        else:
+            ns_specs = resolve_namespace_commands(
+                namespace=namespace,
+                domain_group=group_filter,
+                search_term=search_term,
+            )
+            ns_names = sorted(str(s["name"]) for s in ns_specs)
+            by_domain: dict[str, list[str]] = {}
+            for s in ns_specs:
+                dom = str(s.get("domain_group", namespace))
+                by_domain.setdefault(dom, []).append(str(s["name"]))
+            for dom in by_domain:
+                by_domain[dom].sort()
+
+            if namespace == "lab":
+                core_set = set(CORE_CLI_COMMANDS) | set(NAMESPACE_GATEWAYS) | {"help", "version", "set-lang"}
+                all_lab_specs = [
+                    spec for spec in cli_bundle.get("commands", [])
+                    if spec.get("name") not in core_set
+                ]
+                payload: dict[str, Any] = {
+                    "namespace": "lab",
+                    "core_commands_count": len(CORE_CLI_COMMANDS),
+                    "lab_commands_count": len(ns_names) if (group_filter or search_term) else len(all_lab_specs),
+                    "filtered_count": len(ns_names),
+                    "legacy_aliases_preserved": True,
+                    "lsp_registered": any(s.get("name") == "lsp" for s in cli_bundle.get("commands", [])),
+                    "core_commands": list(CORE_CLI_COMMANDS),
+                    "lab_commands": ns_names,
+                    "domain_groups": by_domain,
+                }
+            else:
+                payload = {
+                    "namespace": namespace,
+                    "commands_count": len(ns_names),
+                    "legacy_aliases_preserved": True,
+                    "commands": ns_names,
+                    "domain_groups": by_domain,
+                }
+
+            if json_flag:
+                print(json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False))
+                return 0
+
+            header_title = f"Synapse Hub `{namespace}` Namespace ({len(ns_names)} command(s))"
+            print(f"\n{BOLD}{CYAN}{header_title}{RESET}")
+            print(f"Usage: synapse-hub {namespace} <command> [args...]  (legacy top-level names remain 100% active)\n")
+            if not ns_specs:
+                print("  No commands matched your filter.\n")
+                return 0
+            for dom in sorted(by_domain):
+                print(f"  {BOLD}{YELLOW}[{dom}]{RESET} ({len(by_domain[dom])})")
+                names_in_dom = by_domain[dom]
+                for idx in range(0, len(names_in_dom), 4):
+                    row = "  ".join(f"{name:<22}" for name in names_in_dom[idx:idx + 4])
+                    print(f"    {row}")
+            print()
+            return 0
+
+    matched_spec = None
+    for spec in cli_bundle.get("commands", []):
+        if spec.get("name") == target_cmd or target_cmd in (spec.get("aliases") or []):
+            matched_spec = spec
+            break
+    if matched_spec is None:
+        sys.stderr.write(
+            f"[ERROR] Unknown {namespace} command: '{target_cmd}'. "
+            f"Run 'synapse-hub {namespace} --list' to view available tools.\n"
+        )
+        sys.exit(2)
+
+    handler_name = matched_spec["handler"]
+    handler_fn = globals().get(handler_name) or _dispatch(handler_name)
+    extra_args = list(getattr(args, args_attr, None) or [])
+    sys.argv = [sys.argv[0], target_cmd] + _strip_interface_lang_flags(extra_args)
+    args.subcommand = target_cmd
+    res = handler_fn(args)
+    sys.exit(res if isinstance(res, int) else 0)
+
+
+def cmd_hub(args: Any) -> Any:
+    """Namespace router for Hub-internal governance, rules/catalog sync & release tools."""
+    return _dispatch_namespace_command(args, namespace="hub", cmd_attr="hub_cmd", args_attr="hub_args")
+
+
+def cmd_admin(args: Any) -> Any:
+    """Namespace router for workspace setup, hooks, worktrees, caches & security ops."""
+    return _dispatch_namespace_command(args, namespace="admin", cmd_attr="admin_cmd", args_attr="admin_args")
+
+
+def cmd_eval(args: Any) -> Any:
+    """Namespace router for empirical benchmarks, FPR, LLM/RAG evaluation & AUT harness."""
+    return _dispatch_namespace_command(args, namespace="eval", cmd_attr="eval_cmd", args_attr="eval_args")
+
+
+def cmd_roi(args: Any) -> None:
+    """Runs the 100% local git-history Executive ROI Dashboard."""
+    import importlib
+    mod = importlib.import_module("tools.contrib.roi_history_analyzer")
+    sys.argv = _forward_subcommand_args("roi")
+    res = mod.main()
+    sys.exit(res if isinstance(res, int) else 0)
 
 
 def cmd_lsp(args: Any) -> None:
@@ -486,56 +715,14 @@ def cmd_fpr_bench(args: Any) -> None:
 
 
 def cmd_lab(args: Any) -> Any:
-    """Two-tier router exposing specialized contrib/research tools via `synapse lab <cmd>`."""
-    cli_bundle = _get_cli_bundle()
-    core_set = set(CORE_12_COMMANDS) | {"lab", "help", "version"}
-    lab_specs = [
-        spec for spec in cli_bundle.get("commands", [])
-        if spec.get("name") not in core_set
-    ]
-    lab_names = sorted(spec["name"] for spec in lab_specs)
-
-    target_cmd = getattr(args, "lab_cmd", None)
-    list_flag = bool(getattr(args, "list_lab", False))
-    json_flag = bool(getattr(args, "json_output", False))
-
-    if list_flag or not target_cmd:
-        payload = {
-            "core_commands_count": len(CORE_12_COMMANDS),
-            "lab_commands_count": len(lab_names),
-            "legacy_aliases_preserved": True,
-            "lsp_registered": any(s.get("name") == "lsp" for s in cli_bundle.get("commands", [])),
-            "core_commands": list(CORE_12_COMMANDS),
-            "lab_commands": lab_names,
-        }
-        if json_flag:
-            print(json.dumps(payload, indent=2, sort_keys=True))
-            return 0
-        print(f"\n{BOLD}{CYAN}Synapse Hub Lab — Specialized & Research Commands ({len(lab_names)} available){RESET}")
-        print("Usage: synapse lab <command> [args...]  (all legacy top-level aliases remain 100% active)\n")
-        for idx in range(0, len(lab_names), 4):
-            row = "  ".join(f"{name:<22}" for name in lab_names[idx:idx + 4])
-            print(f"  {row}")
-        print()
-        return 0
-
-    # Resolve target command or alias against declarative command table
-    matched_spec = None
-    for spec in cli_bundle.get("commands", []):
-        if spec.get("name") == target_cmd or target_cmd in spec.get("aliases", []):
-            matched_spec = spec
-            break
-    if matched_spec is None:
-        sys.stderr.write(f"[ERROR] Unknown lab command: '{target_cmd}'. Run 'synapse lab --list' to view available tools.\n")
-        sys.exit(2)
-
-    handler_name = matched_spec["handler"]
-    handler_fn = globals().get(handler_name) or _dispatch(handler_name)
-    extra_args = list(getattr(args, "lab_args", None) or [])
-    sys.argv = [sys.argv[0], target_cmd] + _strip_interface_lang_flags(extra_args)
-    args.subcommand = target_cmd
-    res = handler_fn(args)
-    sys.exit(res if isinstance(res, int) else 0)
+    """Domain-grouped router exposing specialized QA tools via `synapse-hub lab <cmd>`."""
+    return _dispatch_namespace_command(
+        args,
+        namespace="lab",
+        cmd_attr="lab_cmd",
+        args_attr="lab_args",
+        list_attr="list_lab",
+    )
 
 def cmd_clean(args: Any) -> None:
     """Cleans temporary build files, __pycache__, and compiled bytecode across the repository."""
@@ -651,6 +838,11 @@ def get_registered_commands(parser: Optional[argparse.ArgumentParser] = None, la
         return []
 
     help_map = {a.dest: a.help for a in getattr(subparsers_action, "_choices_actions", [])}
+    spec_by_name = {
+        str(s.get("name", "")): s
+        for s in _get_cli_bundle().get("commands", [])
+        if isinstance(s, dict) and s.get("name")
+    }
 
     commands = []
     seen_parsers = set()
@@ -659,18 +851,27 @@ def get_registered_commands(parser: Optional[argparse.ArgumentParser] = None, la
             continue
         seen_parsers.add(id(subp))
         aliases = [n for n, s in subparsers_action.choices.items() if s is subp and n != name]
-        help_text = help_map.get(name) or getattr(subp, "description", None) or getattr(subp, "help", "") or ""
+        meta = spec_by_name.get(name, {})
+        summary = meta.get("summary_vi") if lang == "vi" else meta.get("summary_en")
+        help_text = help_map.get(name) or summary or getattr(subp, "description", None) or getattr(subp, "help", "") or ""
         commands.append({
             "name": name,
             "aliases": aliases,
             "help": help_text,
             "prog": getattr(subp, "prog", f"agent-qa {name}"),
+            "namespace": meta.get("namespace", "lab"),
+            "domain_group": meta.get("domain_group", meta.get("namespace", "lab")),
+            "tier": meta.get("tier", "specialist"),
+            "audience": meta.get("audience", "sdet"),
+            "alias_policy": meta.get("alias_policy", "canonical" if not aliases else "legacy_compat"),
+            "engine": meta.get("engine", "python"),
+            "examples": meta.get("examples", []),
         })
     commands.sort(key=lambda c: c["name"])
     return commands
 
 def cmd_help(args: Any) -> None:
-    """Displays command-line help and usage documentation."""
+    """Displays command-line help, keyword search, group filter, and legacy alias index."""
     parser = getattr(args, "_parser", None)
     if not parser:
         hp = _ensure_help_parser_synced()
@@ -678,8 +879,63 @@ def cmd_help(args: Any) -> None:
         parser = build_parser(lang)
 
     lang = getattr(parser, "lang", "en")
+    search_term = getattr(args, "search_term", None)
+    group_filter = getattr(args, "group_filter", None)
+    show_legacy = bool(getattr(args, "show_legacy", False))
+    as_json = bool(getattr(args, "json_output", False))
 
-    if getattr(args, "json_output", False):
+    if show_legacy:
+        commands = get_registered_commands(parser, lang)
+        alias_entries = []
+        for cmd in commands:
+            for al in sorted(cmd.get("aliases", [])):
+                alias_entries.append({
+                    "alias": al,
+                    "canonical": cmd["name"],
+                    "namespace": cmd["namespace"],
+                    "alias_policy": cmd["alias_policy"],
+                })
+        if as_json:
+            print(json.dumps(alias_entries, indent=2, ensure_ascii=False))
+            sys.exit(0)
+        print(f"\n{BOLD}{CYAN}Synapse Hub Legacy & Convenience Aliases ({len(alias_entries)} active, 1:1 mapped){RESET}\n")
+        for item in alias_entries:
+            print(f"  {YELLOW}{item['alias']:<24}{RESET} -> {GREEN}{item['canonical']:<22}{RESET} [{item['namespace']} / {item['alias_policy']}]")
+        print()
+        sys.exit(0)
+
+    if search_term or group_filter:
+        matched_specs = resolve_namespace_commands(
+            namespace=None,
+            domain_group=group_filter,
+            search_term=search_term,
+        )
+        results = [
+            {
+                "name": s["name"],
+                "namespace": s.get("namespace", "lab"),
+                "domain_group": s.get("domain_group", "test"),
+                "aliases": s.get("aliases", []),
+                "help": s.get("summary_vi") if lang == "vi" else s.get("summary_en", ""),
+                "examples": s.get("examples", []),
+            }
+            for s in matched_specs
+        ]
+        if as_json:
+            print(json.dumps(results, indent=2, ensure_ascii=False))
+            sys.exit(0)
+        label = f"search='{search_term or '*'}', group='{group_filter or '*'}'"
+        print(f"\n{BOLD}{CYAN}Synapse Hub Command Discovery ({len(results)} matched; {label}){RESET}\n")
+        if not results:
+            print("  No matching commands found. Try `synapse-hub --help` or `synapse-hub lab --list`.\n")
+            sys.exit(0)
+        for item in results:
+            ns_tag = f"[{item['namespace']}/{item['domain_group']}]"
+            print(f"  {BOLD}{GREEN}{item['name']:<22}{RESET} {CYAN}{ns_tag:<20}{RESET} {item['help']}")
+        print()
+        sys.exit(0)
+
+    if as_json:
         commands = get_registered_commands(parser, lang)
         print(json.dumps(commands, indent=2, ensure_ascii=False))
         sys.exit(0)
@@ -687,13 +943,13 @@ def cmd_help(args: Any) -> None:
     if getattr(args, "md_output", False):
         commands = get_registered_commands(parser, lang)
         lines = [
-            "| Command | Aliases | Description |",
-            "| :--- | :--- | :--- |",
+            "| Command | Aliases | Description | Namespace |",
+            "| :--- | :--- | :--- | :--- |",
         ]
         for cmd in commands:
             aliases_str = ", ".join(f"`{a}`" for a in cmd["aliases"]) if cmd["aliases"] else "—"
             desc = cmd["help"].replace("\n", " ").strip()
-            lines.append(f"| `{cmd['name']}` | {aliases_str} | {desc} |")
+            lines.append(f"| `{cmd['name']}` | {aliases_str} | {desc} | `{cmd['namespace']}` |")
         print("\n".join(lines))
         sys.exit(0)
 
@@ -837,13 +1093,13 @@ def cmd_flow(args: Any) -> None:
 
 def _hub_version() -> str:
     manifest_path = _resolve_manifest_path()
-    version = "5.5.4"
+    version = "5.6.0"
     if manifest_path and os.path.exists(manifest_path):
         try:
             with open(manifest_path, "r", encoding="utf-8") as f:
                 version = json.load(f).get("version", version)
         except (OSError, json.JSONDecodeError):
-            version = "5.5.4"
+            version = "5.6.0"
     return version
 
 
@@ -916,7 +1172,8 @@ def __getattr__(name: str) -> Any:
 _FULL_PARSER_ONLY_SUBCOMMANDS = frozenset({
     "help", "update", "set-lang", "clean", "uninstall", "transpile",
     "omni-scan", "migrate", "ui", "knowledge-lake", "harvest-journey",
-    "grid", "schedule", "flow", "lab", "fix", "debug", "manual",
+    "grid", "schedule", "flow", "lab", "hub", "admin", "eval", "roi",
+    "fix", "debug", "manual",
     "ship", "teamwork", "lsp", "fpr-bench", "new", "release", "verify-author",
 })
 
@@ -1050,13 +1307,15 @@ def _execute_direct_dispatch_plan(plan: PythonFastDispatchPlan) -> int:
 
     if plan.quiet:
         os.environ["SYNAPSE_QUIET"] = "1"
-    elif plan.subcommand not in protocol_commands | {"update", "version", "help"} and not machine_output:
-        try:
-            import update_sentinel
-            update_sentinel.check_for_updates(force=False, notify=True)
-        except (ImportError, OSError, TimeoutError) as err:
-            import logging
-            logging.getLogger("cli").debug("Update check skipped: %s", err)
+    else:
+        _emit_legacy_alias_hint_if_needed(plan.subcommand, plan.forwarded_args, quiet=plan.quiet)
+        if plan.subcommand not in protocol_commands | {"update", "version", "help"} and not machine_output:
+            try:
+                import update_sentinel
+                update_sentinel.check_for_updates(force=False, notify=True)
+            except (ImportError, OSError, TimeoutError) as err:
+                import logging
+                logging.getLogger("cli").debug("Update check skipped: %s", err)
 
     assert plan.module_path is not None and plan.entrypoint is not None
     saved_argv = list(sys.argv)
@@ -1101,6 +1360,12 @@ def build_parser(active_lang: str) -> Any:
         action="store_true",
         dest="show_all",
         help=t("opt_all", lang=parser.lang)
+    )
+    parser.add_argument(
+        "--legacy",
+        action="store_true",
+        dest="show_legacy",
+        help="Show legacy/compatibility aliases mapped 1:1 to canonical commands"
     )
     parser.add_argument(
         "--offline", "--offline-deterministic",

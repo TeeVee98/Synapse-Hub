@@ -16,7 +16,7 @@ Chúng tôi theo dõi và phát hành bản vá bảo mật cho các nhánh phi�
 
 | Phiên bản | Hỗ trợ | Tình trạng bảo trì |
 | :--- | :---: | :--- |
-| `5.5.x` | ✅ | Bản ổn định hiện tại (bảo trì chủ động & vá lỗ hổng Zero-day) |
+| `5.6.x` | ✅ | Bản ổn định hiện tại (bảo trì chủ động & vá lỗ hổng Zero-day) |
 | `< 5.5.0` | ❌ | Ngừng hỗ trợ (vui lòng nâng cấp lên `5.5.x`) |
 
 ### 2. Mô hình đe dọa & kiến trúc phòng vệ
@@ -88,7 +88,7 @@ We actively maintain and release security fixes for the following release line:
 
 | Version | Supported | Security maintenance status |
 | :--- | :---: | :--- |
-| `5.5.x` | ✅ | Current stable release (active maintenance & zero-day patching) |
+| `5.6.x` | ✅ | Current stable release (active maintenance & zero-day patching) |
 | `< 5.5.0` | ❌ | End of life (please upgrade to `5.5.x`) |
 
 ### 2. Threat model & defense-in-depth architecture

@@ -715,20 +715,89 @@ def generate_dashboard(
     return out_file
 
 
+def generate_roi_dashboard(
+    target_dir: Optional[str] = None,
+    output_path: Optional[str] = None,
+    max_commits: int = 100,
+    since_days: int = 90,
+    branch: Optional[str] = None,
+    open_browser: bool = False,
+    default_lang: str = "en",
+    precomputed_report: Optional[Any] = None,
+) -> str:
+    """Generates a 100% local, zero-CDN Executive ROI HTML Dashboard from git commit history."""
+    from tools.contrib.roi_history_analyzer import analyze_git_roi_history, report_to_dict
+    from tools.contrib.dashboard_html_renderer import render_executive_roi_html
+
+    target = resolve_target_dir(target_dir)
+    report = precomputed_report or analyze_git_roi_history(
+        repo_root=target,
+        max_commits=max_commits,
+        since_days=since_days,
+        branch=branch,
+    )
+    reports_dir = os.path.join(target, "reports")
+    out_file = os.path.abspath(output_path or os.path.join(reports_dir, "EXECUTIVE_ROI_DASHBOARD.html"))
+    os.makedirs(os.path.dirname(out_file), exist_ok=True)
+
+    html_content = render_executive_roi_html(report_to_dict(report), default_lang=default_lang)
+    with open(out_file, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(html_content)
+
+    if open_browser:
+        try:
+            webbrowser.open(f"file://{out_file}")
+        except Exception as e:
+            print(f"[WARN] Could not automatically open browser: {e}")
+
+    return out_file
+
+
 def main() -> int:
     """CLI entrypoint for standalone HTML dashboard generation."""
     parser = argparse.ArgumentParser(description="Standalone One-Page Enterprise QA HTML Dashboard Generator")
     parser.add_argument("target", nargs="?", default=None, help="Target repository directory (defaults to current working directory or Hub)")
-    parser.add_argument("--output", "-o", dest="output", default=None, help="Output HTML file path (default: <target>/reports/PROJECT_DASHBOARD.html)")
+    parser.add_argument("--output", "--out", "-o", dest="output", default=None, help="Output HTML file path (default: <target>/reports/PROJECT_DASHBOARD.html)")
+    parser.add_argument("--mode", choices=["standard", "roi"], default="standard", help="Dashboard mode: standard project health or 100%% local git-history Executive ROI")
+    parser.add_argument("--max-commits", type=int, default=100, help="Max commits to inspect in ROI mode (default: 100)")
+    parser.add_argument("--since", type=int, default=90, help="Lookback window in days in ROI mode (default: 90)")
+    parser.add_argument("--branch", default=None, help="Optional git branch in ROI mode")
     parser.add_argument("--open", action="store_true", help="Automatically open generated dashboard in default browser")
     parser.add_argument("--json", action="store_true", help="Print summary JSON to stdout")
     parser.add_argument(
         "--lang",
         choices=["vi", "en"],
         default="vi",
-        help="Default display language for dashboard (vi: Tiếng Việt, en: English, default: vi)",
+        help="Default display language for dashboard (vi: Vietnamese, en: English, default: vi)",
     )
     args = parser.parse_args()
+
+    if args.mode == "roi":
+        from tools.contrib.roi_history_analyzer import analyze_git_roi_history, report_to_dict
+        target = resolve_target_dir(args.target)
+        roi_report = analyze_git_roi_history(
+            repo_root=target,
+            max_commits=args.max_commits,
+            since_days=args.since,
+            branch=args.branch,
+        )
+        out_file = generate_roi_dashboard(
+            target_dir=target,
+            output_path=args.output,
+            max_commits=args.max_commits,
+            since_days=args.since,
+            branch=args.branch,
+            open_browser=args.open,
+            default_lang=args.lang,
+            precomputed_report=roi_report,
+        )
+        if args.json:
+            payload = report_to_dict(roi_report)
+            payload["dashboard_path"] = out_file
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        else:
+            print(f"[ROI DASHBOARD] Generated Executive ROI HTML Dashboard: {out_file}")
+        return 0 if roi_report.is_git_repo else 1
 
     out_file = generate_dashboard(
         target_dir=args.target,

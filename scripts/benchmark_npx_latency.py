@@ -337,13 +337,14 @@ def run_benchmark(
         pack_dir = tdp / "pack"
         pack_dir.mkdir(parents=True)
 
+        pack_timeout = 120.0 if os.name == "nt" else 60.0
         pack_proc = subprocess.run(
             [npm_bin, "pack", "--pack-destination", str(pack_dir), "--json"],
             cwd=str(repo_root),
             env=base_env,
             capture_output=True,
             text=True,
-            timeout=60.0,
+            timeout=pack_timeout,
             check=False,
         )
         if pack_proc.returncode != 0:
@@ -381,6 +382,7 @@ def run_benchmark(
             [npm_bin, "install", "--prefix", str(warm_seed_prefix), "--cache", str(warm_cache), "--offline", "--no-audit", "--no-fund", str(tarball_path)],
             cwd=tdp,
             env=base_env,
+            timeout=pack_timeout,
         )
 
         bin_name = "agent-qa.cmd" if sys.platform == "win32" else "agent-qa"
@@ -407,6 +409,7 @@ def run_benchmark(
                     [npm_bin, "install", "--prefix", str(cold_prefix), "--cache", str(cold_cache), "--offline", "--no-audit", "--no-fund", str(tarball_path)],
                     cwd=tdp,
                     env=base_env,
+                    timeout=pack_timeout,
                 )
             )
 
@@ -417,6 +420,7 @@ def run_benchmark(
                     [npm_bin, "install", "--prefix", str(warm_prefix), "--cache", str(warm_cache), "--offline", "--no-audit", "--no-fund", str(tarball_path)],
                     cwd=tdp,
                     env=base_env,
+                    timeout=pack_timeout,
                 )
             )
 

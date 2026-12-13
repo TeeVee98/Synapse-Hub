@@ -10,29 +10,54 @@ Scans for plaintext passwords, API tokens, and private keys across codebase.
 
 import os
 import re
-from typing import Any, List, Tuple
+from typing import Any, List, Sequence, Tuple
 
 from tools.core.gates.base import (
     BaseGate,
     get_scoped_git_files,
 )
 
+CREDENTIAL_TOKEN_PATTERNS: List[Tuple[re.Pattern[str], str]] = [
+    (re.compile(r'\bghp_[0-9a-zA-Z]{36}\b'), "GitHub Personal Access Token"),
+    (re.compile(r'\bgithub_pat_[0-9a-zA-Z_]{82}\b'), "GitHub Fine-Grained Personal Access Token"),
+    (re.compile(r'\bAKIA[0-9A-Z]{16}\b'), "AWS Access Key ID"),
+    (re.compile(r'\bsk_(?:live|test)_[0-9a-zA-Z]{24,}\b'), "Stripe Secret Key"),
+    (re.compile(r'\bxox[baprs]-[0-9a-zA-Z-]{10,}\b'), "Slack API Token"),
+    (re.compile(r'\bAIza[0-9A-Za-z-_]{35}\b'), "Google API Key"),
+    (re.compile(r'-----BEGIN (?:RSA )?PRIVATE KEY-----'), "Private Key Header"),
+    (re.compile(r'\beyJ[a-zA-Z0-9_-]{10,}\.eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\b'), "JSON Web Token (JWT)"),
+    (re.compile(r'\b\d{8,12}:AA[A-Za-z0-9_-]{33}\b'), "Telegram Bot Token"),
+]
 
-def _scan_file_for_credentials(
-    full_path: str,
+CREDENTIAL_PASSWORD_PATTERNS: List[Tuple[re.Pattern[str], str]] = [
+    (re.compile(r'(?i)\b(?:Password@?\d+|Admin@?\d+|Root@?\d+|Default@?\d+)\b'), "Known Default Password"),
+    (re.compile(r'(?i)\b(?:password|passwd|pwd)\s*[:=]\s*[\x22\x27][^\x22\x27]{4,}[\x22\x27]'), "Hardcoded Plaintext Password Assignment"),
+]
+
+CREDENTIAL_ALLOWLIST_INDICATORS: List[str] = [
+    "System.getenv", "os.getenv", "os.environ", "process.env",
+    "dummy", "placeholder", "***", "<password>",
+    "secret_patterns", "<name>PASSWORD</name>", 'password = ""', "password = ''",
+    "type=str", "help=",
+]
+
+CREDENTIAL_FALLBACK_PATTERNS: List[Tuple[re.Pattern[str], str]] = [
+    (re.compile(r'process\.env\.[A-Za-z0-9_]*(?:PASS|SECRET|PWD|AUTH_TOKEN|API_KEY|PRIVATE_KEY)[A-Za-z0-9_]*\s*(?:\|\||\?\?)\s*[\'"][^\'"]{4,}[\'"]', re.IGNORECASE), "JS/TS Fallback Credential behind Env Query"),
+    (re.compile(r'(?:os\.getenv|os\.environ\.get)\s*\(\s*[\'"][A-Za-z0-9_]*(?:PASS|SECRET|PWD|AUTH_TOKEN|API_KEY|PRIVATE_KEY)[A-Za-z0-9_]*[\'"]\s*,\s*[\'"][^\'"]{4,}[\'"]\s*\)', re.IGNORECASE), "Python Fallback Credential behind Env Query"),
+    (re.compile(r'(?:vars\.get|System\.getenv)\s*\(\s*[\'"][A-Za-z0-9_]*(?:PASS|SECRET|PWD|AUTH_TOKEN|API_KEY|PRIVATE_KEY)[A-Za-z0-9_]*[\'"]\s*\)\s*\?:\s*[\'"][^\'"]{4,}[\'"]', re.IGNORECASE), "JVM/Groovy Fallback Credential behind Env Query"),
+]
+
+
+def scan_lines_for_credentials(
+    lines: Sequence[str],
     rel_path: str,
-    token_patterns: List[Tuple[re.Pattern[str], str]],
-    polyglot_fallback_patterns: List[Tuple[re.Pattern[str], str]],
-    password_patterns: List[Tuple[re.Pattern[str], str]],
-    password_allowlist_indicators: List[str],
+    token_patterns: Sequence[Tuple[re.Pattern[str], str]] = CREDENTIAL_TOKEN_PATTERNS,
+    polyglot_fallback_patterns: Sequence[Tuple[re.Pattern[str], str]] = CREDENTIAL_FALLBACK_PATTERNS,
+    password_patterns: Sequence[Tuple[re.Pattern[str], str]] = CREDENTIAL_PASSWORD_PATTERNS,
+    password_allowlist_indicators: Sequence[str] = CREDENTIAL_ALLOWLIST_INDICATORS,
 ) -> List[Tuple[str, int, str]]:
-    """Scans a single file line-by-line for hardcoded secrets, tokens, or plaintext passwords."""
+    """Scans in-memory text lines using Gate 6 canonical patterns without returning raw secret substrings."""
     found: List[Tuple[str, int, str]] = []
-    try:
-        with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
-            lines = fp.readlines()
-    except (OSError, PermissionError):
-        return found
     for line_no, line in enumerate(lines, 1):
         if "# gate6-allowlist" in line or "# pragma: allowlist secret" in line:
             continue
@@ -48,6 +73,30 @@ def _scan_file_for_credentials(
             if pat.search(line):
                 found.append((rel_path, line_no, desc))
     return found
+
+
+def _scan_file_for_credentials(
+    full_path: str,
+    rel_path: str,
+    token_patterns: List[Tuple[re.Pattern[str], str]],
+    polyglot_fallback_patterns: List[Tuple[re.Pattern[str], str]],
+    password_patterns: List[Tuple[re.Pattern[str], str]],
+    password_allowlist_indicators: List[str],
+) -> List[Tuple[str, int, str]]:
+    """Scans a single file line-by-line for hardcoded secrets, tokens, or plaintext passwords."""
+    try:
+        with open(full_path, "r", encoding="utf-8", errors="ignore") as fp:
+            lines = fp.readlines()
+    except (OSError, PermissionError):
+        return []
+    return scan_lines_for_credentials(
+        lines,
+        rel_path,
+        token_patterns=token_patterns,
+        polyglot_fallback_patterns=polyglot_fallback_patterns,
+        password_patterns=password_patterns,
+        password_allowlist_indicators=password_allowlist_indicators,
+    )
 
 
 def gate_6_credential_security(repo_root: str, mode: str = "AUTO", fast: bool = False) -> bool:
@@ -79,35 +128,10 @@ def gate_6_credential_security(repo_root: str, mode: str = "AUTO", fast: bool = 
             print(f"[WARN] Error reading default.glbl: {e}")
 
     # 2. Universal Repository Scan for Hardcoded Plaintext Secrets
-    token_patterns = [
-        (re.compile(r'\bghp_[0-9a-zA-Z]{36}\b'), "GitHub Personal Access Token"),
-        (re.compile(r'\bgithub_pat_[0-9a-zA-Z_]{82}\b'), "GitHub Fine-Grained Personal Access Token"),
-        (re.compile(r'\bAKIA[0-9A-Z]{16}\b'), "AWS Access Key ID"),
-        (re.compile(r'\bsk_(?:live|test)_[0-9a-zA-Z]{24,}\b'), "Stripe Secret Key"),
-        (re.compile(r'\bxox[baprs]-[0-9a-zA-Z-]{10,}\b'), "Slack API Token"),
-        (re.compile(r'\bAIza[0-9A-Za-z-_]{35}\b'), "Google API Key"),
-        (re.compile(r'-----BEGIN (?:RSA )?PRIVATE KEY-----'), "Private Key Header"),
-        (re.compile(r'\beyJ[a-zA-Z0-9_-]{10,}\.eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\b'), "JSON Web Token (JWT)"),
-        (re.compile(r'\b\d{8,12}:AA[A-Za-z0-9_-]{33}\b'), "Telegram Bot Token"),
-    ]
-
-    password_patterns = [
-        (re.compile(r'(?i)\b(?:Password@?\d+|Admin@?\d+|Root@?\d+|Default@?\d+)\b'), "Known Default Password"),
-        (re.compile(r'(?i)\b(?:password|passwd|pwd)\s*[:=]\s*[\x22\x27][^\x22\x27]{4,}[\x22\x27]'), "Hardcoded Plaintext Password Assignment"),
-    ]
-
-    password_allowlist_indicators = [
-        "System.getenv", "os.getenv", "os.environ", "process.env",
-        "dummy", "placeholder", "***", "<password>",
-        "secret_patterns", "<name>PASSWORD</name>", 'password = ""', "password = ''",
-        "type=str", "help="
-    ]
-
-    polyglot_fallback_patterns = [
-        (re.compile(r'process\.env\.[A-Za-z0-9_]*(?:PASS|SECRET|PWD|AUTH_TOKEN|API_KEY|PRIVATE_KEY)[A-Za-z0-9_]*\s*(?:\|\||\?\?)\s*[\'"][^\'"]{4,}[\'"]', re.IGNORECASE), "JS/TS Fallback Credential behind Env Query"),
-        (re.compile(r'(?:os\.getenv|os\.environ\.get)\s*\(\s*[\'"][A-Za-z0-9_]*(?:PASS|SECRET|PWD|AUTH_TOKEN|API_KEY|PRIVATE_KEY)[A-Za-z0-9_]*[\'"]\s*,\s*[\'"][^\'"]{4,}[\'"]\s*\)', re.IGNORECASE), "Python Fallback Credential behind Env Query"),
-        (re.compile(r'(?:vars\.get|System\.getenv)\s*\(\s*[\'"][A-Za-z0-9_]*(?:PASS|SECRET|PWD|AUTH_TOKEN|API_KEY|PRIVATE_KEY)[A-Za-z0-9_]*[\'"]\s*\)\s*\?:\s*[\'"][^\'"]{4,}[\'"]', re.IGNORECASE), "JVM/Groovy Fallback Credential behind Env Query"),
-    ]
+    token_patterns = CREDENTIAL_TOKEN_PATTERNS
+    password_patterns = CREDENTIAL_PASSWORD_PATTERNS
+    password_allowlist_indicators = CREDENTIAL_ALLOWLIST_INDICATORS
+    polyglot_fallback_patterns = CREDENTIAL_FALLBACK_PATTERNS
 
     ignored_dirs = {
         ".git", ".gradle", "node_modules", "allure-results", "Screenshots",

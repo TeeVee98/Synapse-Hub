@@ -19,6 +19,151 @@ import os
 from typing import Any, Dict, List, Optional, Tuple
 
 
+def render_executive_roi_html(
+    report: Dict[str, Any],
+    default_lang: str = "en",
+) -> str:
+    """Renders a 100% self-contained, zero-CDN, XSS-safe Executive ROI HTML Dashboard with inline SVG."""
+    repo_name = html_lib.escape(str(report.get("repo_name", "Repository")))
+    commits = int(report.get("analyzed_commits", 0))
+    window_days = int(report.get("window_days", 90))
+    fake_passes = int(report.get("fake_passes_blocked", 0))
+    hard_sleeps = int(report.get("hard_sleeps_eliminated", 0))
+    secret_leaks = int(report.get("secret_leaks_prevented", 0))
+    total_defects = int(report.get("total_defects_prevented", 0))
+    hours_saved = float(report.get("estimated_hours_saved", 0.0))
+    generated_at = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    # Inline SVG bar chart for weekly remediation trend (zero external libraries)
+    trend = report.get("weekly_trend") or []
+    svg_bars: List[str] = []
+    if trend:
+        max_val = max(max(int(item.get("defects_prevented", 0)) for item in trend), 1)
+        bar_w = max(24, min(64, int(520 / max(len(trend), 1)) - 10))
+        for idx, item in enumerate(trend[:12]):
+            wk = html_lib.escape(str(item.get("week", "")))
+            val = int(item.get("defects_prevented", 0))
+            bar_h = max(8, int((val / max_val) * 110))
+            x = 24 + idx * (bar_w + 12)
+            y = 130 - bar_h
+            svg_bars.append(
+                f'<rect x="{x}" y="{y}" width="{bar_w}" height="{bar_h}" rx="5" fill="#2563eb" />'
+                f'<text x="{x + bar_w // 2}" y="{y - 6}" text-anchor="middle" font-size="11" fill="#172033">{val}</text>'
+                f'<text x="{x + bar_w // 2}" y="148" text-anchor="middle" font-size="10" fill="#5e6c82">{wk}</text>'
+            )
+    else:
+        svg_bars.append(
+            '<text x="280" y="80" text-anchor="middle" font-size="13" fill="#5e6c82">'
+            'No remediated defect deltas recorded in selected commit window.</text>'
+        )
+    trend_svg = (
+        '<svg viewBox="0 0 600 165" width="100%" height="165" role="img" aria-label="Weekly Remediation Trend">'
+        + "".join(svg_bars)
+        + "</svg>"
+    )
+
+    top_files_rows: List[str] = []
+    for item in (report.get("top_improved_files") or [])[:10]:
+        fname = html_lib.escape(str(item.get("file", "")))
+        cnt = int(item.get("defects_prevented", 0))
+        top_files_rows.append(f"<tr><td><code>{fname}</code></td><td><strong>{cnt}</strong></td></tr>")
+    if not top_files_rows:
+        top_files_rows.append('<tr><td colspan="2" class="muted">No files matched in selected commit window.</td></tr>')
+
+    ledger_rows: List[str] = []
+    for f in (report.get("findings") or [])[:40]:
+        c_hash = html_lib.escape(str(f.get("commit_hash", "")))
+        c_date = html_lib.escape(str(f.get("commit_date", "")))
+        c_auth = html_lib.escape(str(f.get("author", "")))
+        c_file = html_lib.escape(str(f.get("file_path", "")))
+        c_cat = html_lib.escape(str(f.get("category", "")))
+        c_rule = html_lib.escape(str(f.get("rule_id", "")))
+        c_qty = int(f.get("delta_remediated", 0))
+        ledger_rows.append(
+            f"<tr><td><code>{c_hash}</code></td><td>{c_date}</td><td>{c_auth}</td>"
+            f"<td><code>{c_file}</code></td><td><span class=\"pill\">{c_cat}</span></td>"
+            f"<td><code>{c_rule}</code></td><td><strong>+{c_qty}</strong></td></tr>"
+        )
+    if not ledger_rows:
+        ledger_rows.append('<tr><td colspan="7" class="muted">Zero remediated defects in selected git history window.</td></tr>')
+
+    lang_attr = "vi" if default_lang == "vi" else "en"
+    return f"""<!DOCTYPE html>
+<html lang="{lang_attr}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synapse-Hub Executive ROI Dashboard — {repo_name}</title>
+<style>
+:root{{--ink:#172033;--muted:#5e6c82;--line:#e2e8f0;--bg:#f4f7fb;--card:#fff;--blue:#2563eb;--green:#0e966f;--amber:#b45309;--red:#be123c}}
+*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,-apple-system,Segoe UI,sans-serif}}
+.wrap{{max-width:1100px;margin:auto;padding:24px}}.hero{{background:linear-gradient(120deg,#0f172a,#1e3a8a 65%,#0f766e);color:#fff;padding:32px 24px;border-radius:16px;margin-bottom:20px}}
+.hero h1{{margin:0 0 8px;font-size:1.9rem}}.hero p{{margin:0;color:#dbeafe}}.grid{{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px}}
+.kpi,.card{{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}}.kpi strong{{display:block;font-size:2rem;line-height:1.1;margin-bottom:4px}}
+.kpi span{{color:var(--muted);font-size:.85rem}}.card{{margin-bottom:18px}}.card h2{{margin:0 0 12px;font-size:1.15rem}}
+table{{width:100%;border-collapse:collapse;font-size:.9rem}}th,td{{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left}}
+th{{font-size:.75rem;text-transform:uppercase;color:var(--muted);background:#f8fafc}}code{{background:#eff3f8;padding:2px 5px;border-radius:4px;font-size:.88em}}
+.pill{{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.75rem;font-weight:700;background:#e0e7ff;color:#1d4ed8}}.muted{{color:var(--muted)}}
+.toolbar{{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px}}
+.btn{{border:1px solid #ffffff55;background:#ffffff1a;color:#fff;padding:6px 12px;border-radius:8px;cursor:pointer;font-weight:600}}
+@media(max-width:780px){{.grid{{grid-template-columns:repeat(2,1fr)}}}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <h1 id="roiTitle">Synapse-Hub Executive ROI Dashboard — {repo_name}</h1>
+    <p id="roiSub">100% Local Git-History Audit (Zero Network, Strict Secret Redaction) &middot; {commits} commits scanned ({window_days}d window) &middot; Generated {generated_at}</p>
+    <div class="toolbar">
+      <span>Total Defects Prevented: <strong>{total_defects}</strong> &middot; Est. QA Time Saved: <strong>{hours_saved:.1f} hrs</strong></span>
+      <button class="btn" type="button" onclick="toggleLang()">EN / VI</button>
+    </div>
+  </header>
+
+  <section class="grid">
+    <div class="kpi"><strong style="color:var(--blue)">{fake_passes}</strong><span data-i18n="kpi_fake">Fake Passes Blocked</span></div>
+    <div class="kpi"><strong style="color:var(--amber)">{hard_sleeps}</strong><span data-i18n="kpi_sleep">Hard Sleeps Eliminated</span></div>
+    <div class="kpi"><strong style="color:var(--red)">{secret_leaks}</strong><span data-i18n="kpi_secret">Secret Leaks Prevented</span></div>
+    <div class="kpi"><strong style="color:var(--green)">{hours_saved:.1f}h</strong><span data-i18n="kpi_hours">Estimated QA Hours Saved</span></div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="sec_trend">Weekly Remediation Velocity (Inline SVG)</h2>
+    {trend_svg}
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="sec_files">Top Improved Files</h2>
+    <table><thead><tr><th>File</th><th>Defects Prevented</th></tr></thead><tbody>{"".join(top_files_rows)}</tbody></table>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="sec_ledger">Redacted Commit Evidence Ledger</h2>
+    <table><thead><tr><th>Commit</th><th>Date</th><th>Author</th><th>File</th><th>Category</th><th>Rule</th><th>Delta</th></tr></thead><tbody>{"".join(ledger_rows)}</tbody></table>
+  </section>
+</div>
+<script>
+const L = {{
+  en: {{kpi_fake: "Fake Passes Blocked", kpi_sleep: "Hard Sleeps Eliminated", kpi_secret: "Secret Leaks Prevented", kpi_hours: "Estimated QA Hours Saved", sec_trend: "Weekly Remediation Velocity (Inline SVG)", sec_files: "Top Improved Files", sec_ledger: "Redacted Commit Evidence Ledger"}},
+  vi: {{kpi_fake: "Test Pass Ao Da Chan", kpi_sleep: "Sleep Cung Da Go", kpi_secret: "Secret Leak Da Ngan", kpi_hours: "Gio QA Uoc Tinh Tiet Kiem", sec_trend: "Toc Do Khac Phuc Theo Tuan (Inline SVG)", sec_files: "File Cai Thien Nhieu Nhat", sec_ledger: "So Cai Bang Chung Commit (Da An Bi Mat)"}}
+}};
+let curLang = "{lang_attr}";
+function applyLang(code) {{
+  curLang = code;
+  const dict = L[code] || L.en;
+  document.querySelectorAll("[data-i18n]").forEach(el => {{
+    const k = el.getAttribute("data-i18n");
+    if (dict[k]) el.textContent = dict[k];
+  }});
+}}
+function toggleLang() {{ applyLang(curLang === "en" ? "vi" : "en"); }}
+applyLang(curLang);
+</script>
+</body>
+</html>
+"""
+
+
 def build_swarm_timeline_html(default_lang: str = "vi") -> str:
     """Builds the 5-Stage Gatekeeper FSM stepper and interactive Step Inspector table."""
     stages = [

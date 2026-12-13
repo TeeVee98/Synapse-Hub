@@ -52,10 +52,10 @@ export class BasePage {
   }
 
   /**
-   * Helper to wait for DOM content loaded.
+   * Helper to wait for DOM content loaded with bounded timeout (prevents WebKit navigation hangs).
    */
-  async waitForDomLoaded(): Promise<void> {
-    await this.page.waitForLoadState('domcontentloaded');
+  async waitForDomLoaded(timeout: number = 25000): Promise<void> {
+    await this.page.waitForLoadState('domcontentloaded', { timeout });
   }
 
   /**

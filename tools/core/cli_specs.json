@@ -774,28 +774,32 @@
     [
       "new",
       "cmd_new"
+    ],
+    [
+      "init",
+      "cmd_init_config"
+    ],
+    [
+      "roi",
+      "cmd_roi"
     ]
   ],
   "advanced_highlights": [
     [
+      "hub",
+      "cmd_hub"
+    ],
+    [
+      "admin",
+      "cmd_admin"
+    ],
+    [
+      "eval",
+      "cmd_eval"
+    ],
+    [
       "lab",
       "cmd_lab"
-    ],
-    [
-      "fpr-bench",
-      "cmd_fpr_bench"
-    ],
-    [
-      "auto-heal",
-      "cmd_auto_heal"
-    ],
-    [
-      "fuzz-api",
-      "cmd_fuzz_api"
-    ],
-    [
-      "transpile",
-      "cmd_transpile"
     ]
   ],
   "commands": [
@@ -836,12 +840,58 @@
             "$en": "Output complete registered command list as Markdown table",
             "$vi": "Xuất toàn bộ danh sách lệnh đã đăng ký dưới dạng bảng Markdown"
           }
+        },
+        {
+          "flags": [
+            "--search",
+            "-s"
+          ],
+          "default": null,
+          "dest": "search_term",
+          "help": {
+            "$en": "Search commands by keyword or task",
+            "$vi": "Tìm kiếm lệnh theo từ khóa hoặc tác vụ"
+          }
+        },
+        {
+          "flags": [
+            "--group",
+            "-g"
+          ],
+          "default": null,
+          "dest": "group_filter",
+          "help": {
+            "$en": "Filter commands by namespace or domain group",
+            "$vi": "Lọc lệnh theo namespace hoặc nhóm chức năng"
+          }
+        },
+        {
+          "flags": [
+            "--legacy"
+          ],
+          "action": "store_true",
+          "dest": "show_legacy",
+          "help": {
+            "$en": "Display legacy/compatibility aliases mapped 1:1 to canonical commands",
+            "$vi": "Hiển thị danh sách bí danh cũ ánh xạ 1:1 với lệnh chuẩn"
+          }
         }
       ],
       "help": {
         "$t": "cmd_help"
       },
-      "handler": "cmd_help"
+      "handler": "cmd_help",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "meta",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Display CLI help and command search reference",
+      "summary_vi": "Hiển thị hướng dẫn tra cứu lệnh CLI của Synapse Hub",
+      "examples": [
+        "synapse-hub help --help"
+      ],
+      "engine": "native-js"
     },
     {
       "name": "set-lang",
@@ -878,10 +928,21 @@
       "help": {
         "$t": "cmd_set_lang"
       },
-      "handler": "cmd_set_lang"
+      "handler": "cmd_set_lang",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "meta",
+      "audience": "daily",
+      "alias_policy": "convenience",
+      "summary_en": "Set and persist CLI interface language (en: English, vi: Vietnamese)",
+      "summary_vi": "Thiết lập và ghi nhớ ngôn ngữ giao diện CLI (en: Tiếng Anh, vi: Tiếng Việt)",
+      "examples": [
+        "synapse-hub set-lang --help"
+      ],
+      "engine": "python"
     },
     {
-      "name": "init-config",
+      "name": "init",
       "group": "core_and_setup",
       "args": [
         {
@@ -1029,15 +1090,67 @@
             "$en": "Quality gate enforcement profile (starter, standard, enterprise)",
             "$vi": "Cấp độ kiểm soát chất lượng (starter, standard, enterprise)"
           }
+        },
+        {
+          "flags": [
+            "--ci"
+          ],
+          "choices": [
+            "github",
+            "gitlab",
+            "none"
+          ],
+          "default": "github",
+          "help": {
+            "$en": "Generate ready-to-run CI workflow (github, gitlab, none)",
+            "$vi": "Tạo sẵn workflow CI (github, gitlab, none)"
+          }
+        },
+        {
+          "flags": [
+            "--non-interactive",
+            "--yes",
+            "-y"
+          ],
+          "action": "store_true",
+          "dest": "non_interactive",
+          "help": {
+            "$en": "Run non-interactively using auto-detected defaults",
+            "$vi": "Chạy không tương tác với cấu hình tự nhận diện"
+          }
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "action": "store_true",
+          "dest": "json_output",
+          "help": {
+            "$en": "Emit machine-readable JSON summary",
+            "$vi": "Xuất tóm tắt JSON cho máy đọc"
+          }
         }
       ],
       "aliases": [
-        "init"
+        "init-config"
       ],
       "help": {
-        "$t": "cmd_init_config"
+        "$en": "Interactive setup wizard: auto-detects Playwright/Pytest/Cypress/Katalon, suggests profile & generates CI workflow",
+        "$vi": "Wizard khởi tạo tương tác: tự nhận diện Playwright/Pytest/Cypress/Katalon, gợi ý profile & tạo sẵn workflow CI"
       },
-      "handler": "cmd_init_config"
+      "handler": "cmd_init_config",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "convenience",
+      "summary_en": "Interactive setup wizard: auto-detects Playwright/Pytest/Cypress/Katalon, suggests profile & generates CI workflow",
+      "summary_vi": "Wizard khởi tạo tương tác: tự nhận diện Playwright/Pytest/Cypress/Katalon, gợi ý profile & tạo sẵn workflow CI",
+      "examples": [
+        "synapse-hub init",
+        "synapse-hub init --non-interactive --ci github"
+      ],
+      "engine": "python"
     },
     {
       "name": "new",
@@ -1102,7 +1215,18 @@
         "$en": "Scaffold a new QA test project in 5 seconds",
         "$vi": "Khởi tạo nhanh dự án kiểm thử chuẩn hóa trong 5 giây"
       },
-      "handler": "cmd_new"
+      "handler": "cmd_new",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Scaffold a new QA test project in 5 seconds",
+      "summary_vi": "Khởi tạo nhanh dự án kiểm thử chuẩn hóa trong 5 giây",
+      "examples": [
+        "synapse-hub new my-qa-suite --template playwright --profile starter"
+      ],
+      "engine": "python"
     },
     {
       "name": "version",
@@ -1111,7 +1235,18 @@
       "help": {
         "$t": "cmd_version"
       },
-      "handler": "cmd_version"
+      "handler": "cmd_version",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "meta",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Show Hub version and catalog metadata",
+      "summary_vi": "Hiển thị phiên bản Hub và danh mục kỹ năng (metadata)",
+      "examples": [
+        "synapse-hub version --help"
+      ],
+      "engine": "native-js"
     },
     {
       "name": "setup",
@@ -1120,7 +1255,18 @@
       "help": {
         "$t": "cmd_setup"
       },
-      "handler": "cmd_setup"
+      "handler": "cmd_setup",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Autonomous 1-click bootstrap of target project (AI guide, Git hook, AST map)",
+      "summary_vi": "Thiết lập bảo vệ 1-click cho dự án mục tiêu (AI rules, Git hook, AST map)",
+      "examples": [
+        "synapse-hub admin setup --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "doctor",
@@ -1167,7 +1313,18 @@
       "help": {
         "$t": "cmd_doctor"
       },
-      "handler": "cmd_doctor"
+      "handler": "cmd_doctor",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Run 1-click diagnostic check of environment (Node.js, Python, Git, Browsers)",
+      "summary_vi": "Kiểm tra chẩn đoán môi trường (Node.js, Python, Git, trình duyệt)",
+      "examples": [
+        "synapse-hub doctor --json"
+      ],
+      "engine": "native-js"
     },
     {
       "name": "uninstall",
@@ -1198,7 +1355,18 @@
       "help": {
         "$t": "cmd_uninstall"
       },
-      "handler": "cmd_uninstall"
+      "handler": "cmd_uninstall",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Revert and remove files installed by setup in target project",
+      "summary_vi": "Gỡ bỏ các file cấu hình và hook do lệnh setup cài đặt",
+      "examples": [
+        "synapse-hub admin uninstall --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "welcome",
@@ -1278,7 +1446,18 @@
       "help": {
         "$t": "cmd_welcome"
       },
-      "handler": "cmd_welcome"
+      "handler": "cmd_welcome",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Launch interactive visual landing page introducing Synapse Hub",
+      "summary_vi": "Khởi chạy Landing Page trực quan giới thiệu các trụ cột của Synapse Hub",
+      "examples": [
+        "synapse-hub admin welcome --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "onboard",
@@ -1342,7 +1521,18 @@
       "help": {
         "$t": "cmd_onboard"
       },
-      "handler": "cmd_onboard"
+      "handler": "cmd_onboard",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Run guided interactive onboarding wizard tailored to your testing role",
+      "summary_vi": "Trình hướng dẫn thiết lập & chọn vai trò onboarding tương tác",
+      "examples": [
+        "synapse-hub admin onboard --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "ui",
@@ -1407,7 +1597,18 @@
       "help": {
         "$t": "cmd_ui"
       },
-      "handler": "cmd_ui"
+      "handler": "cmd_ui",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Launch real-time Interactive Mission Control Web UI dashboard",
+      "summary_vi": "Khởi chạy Web UI Mission Control tương tác thời gian thực (Live Dashboard)",
+      "examples": [
+        "synapse-hub admin ui --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "dashboard",
@@ -1467,12 +1668,38 @@
             "$en": "Default display language (vi: Vietnamese, en: English, default: vi)",
             "$vi": "Ngôn ngữ hiển thị mặc định (vi: Tiếng Việt, en: Tiếng Anh, mặc định: vi)"
           }
+        },
+        {
+          "flags": [
+            "--mode"
+          ],
+          "choices": [
+            "standard",
+            "roi"
+          ],
+          "default": "standard",
+          "help": {
+            "$en": "Dashboard mode: standard or roi (100% local git-history Executive ROI)",
+            "$vi": "Chế độ dashboard: standard hoặc roi (Executive ROI phân tích lịch sử git 100% local)",
+            "$pct": true
+          }
         }
       ],
       "help": {
         "$t": "cmd_dashboard"
       },
-      "handler": "cmd_dashboard"
+      "handler": "cmd_dashboard",
+      "namespace": "lab",
+      "domain_group": "report",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Generate standalone executive HTML project health dashboard",
+      "summary_vi": "Tạo dashboard HTML báo cáo sức khỏe và tiến độ kiểm thử dự án",
+      "examples": [
+        "synapse-hub lab dashboard --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "clean",
@@ -1481,7 +1708,18 @@
       "help": {
         "$t": "cmd_clean"
       },
-      "handler": "cmd_clean"
+      "handler": "cmd_clean",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Clean build artifacts, __pycache__, and bytecode",
+      "summary_vi": "Dọn dẹp tệp build thừa, __pycache__ và bytecode rác",
+      "examples": [
+        "synapse-hub admin clean --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "update",
@@ -1511,7 +1749,18 @@
       "help": {
         "$t": "cmd_update"
       },
-      "handler": "cmd_update"
+      "handler": "cmd_update",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "1-Click update Synapse-Hub to latest version from GitHub/NPM",
+      "summary_vi": "Cập nhật 1-click Synapse-Hub lên phiên bản mới nhất từ GitHub/NPM",
+      "examples": [
+        "synapse-hub admin update --help"
+      ],
+      "engine": "native-js"
     },
     {
       "name": "check-version",
@@ -1532,7 +1781,18 @@
       "help": {
         "$t": "cmd_check_version"
       },
-      "handler": "cmd_check_version"
+      "handler": "cmd_check_version",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "canonical",
+      "summary_en": "Verify universal version synchronization across all files",
+      "summary_vi": "Kiểm tra tính đồng nhất của phiên bản trên toàn bộ tệp dự án",
+      "examples": [
+        "synapse-hub hub check-version --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "sync-rules",
@@ -1552,7 +1812,18 @@
       "help": {
         "$t": "cmd_sync_rules"
       },
-      "handler": "cmd_sync_rules"
+      "handler": "cmd_sync_rules",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "canonical",
+      "summary_en": "Synchronize AGENTS.md single source of truth across all AI IDE bridges",
+      "summary_vi": "Đồng bộ tệp quy tắc AGENTS.md sang tất cả cấu hình cầu nối AI IDE",
+      "examples": [
+        "synapse-hub hub sync-rules --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "sync-schemas",
@@ -1572,7 +1843,18 @@
       "help": {
         "$t": "cmd_sync_schemas"
       },
-      "handler": "cmd_sync_schemas"
+      "handler": "cmd_sync_schemas",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "canonical",
+      "summary_en": "Synchronize JSON schemas into Python dataclasses and TypeScript definitions",
+      "summary_vi": "Đồng bộ hóa JSON schema sang models Python và TypeScript (chống schema drift)",
+      "examples": [
+        "synapse-hub hub sync-schemas --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "verify",
@@ -1581,7 +1863,19 @@
       "help": {
         "$t": "cmd_verify"
       },
-      "handler": "cmd_verify"
+      "handler": "cmd_verify",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Execute 11 Quality Gates Definition of Done (DoD) verification",
+      "summary_vi": "Kiểm tra toàn diện 11 Cổng Chất Lượng DoD (Definition of Done)",
+      "examples": [
+        "synapse-hub verify",
+        "synapse-hub verify --tier fast"
+      ],
+      "engine": "python"
     },
     {
       "name": "verify-manual",
@@ -1631,7 +1925,18 @@
       "help": {
         "$t": "cmd_verify_manual"
       },
-      "handler": "cmd_verify_manual"
+      "handler": "cmd_verify_manual",
+      "namespace": "lab",
+      "domain_group": "qa",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Execute Triple-Filter linter on manual test cases (ISO 29119-3 & Golden Ratio)",
+      "summary_vi": "Chạy bộ linter Triple-Filter kiểm tra test case thủ công (ISO 29119-3 & Tỷ lệ vàng)",
+      "examples": [
+        "synapse-hub lab verify-manual --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "checklist",
@@ -1693,7 +1998,18 @@
         "$en": "Query 25-field validation checklist & resilience invariants on demand",
         "$vi": "Truy vấn checklist 25 loại trường và các bất biến phi chức năng"
       },
-      "handler": "cmd_checklist"
+      "handler": "cmd_checklist",
+      "namespace": "lab",
+      "domain_group": "qa",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Query 25-field validation checklist & resilience invariants on demand",
+      "summary_vi": "Truy vấn checklist 25 loại trường và các bất biến phi chức năng",
+      "examples": [
+        "synapse-hub lab checklist --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "lint",
@@ -1702,7 +2018,19 @@
       "help": {
         "$t": "cmd_lint"
       },
-      "handler": "cmd_lint"
+      "handler": "cmd_lint",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "AST scan catching fake-passes (0 assert, try-catch swallow, hard sleeps)",
+      "summary_vi": "Quét AST phát hiện test pass ảo (0 assert, try-catch rỗng, sleep cứng)",
+      "examples": [
+        "synapse-hub lint ./tests",
+        "synapse-hub lint ./tests --json"
+      ],
+      "engine": "native-js"
     },
     {
       "name": "fix",
@@ -1711,7 +2039,19 @@
       "help": {
         "$t": "cmd_fix"
       },
-      "handler": "cmd_fix"
+      "handler": "cmd_fix",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Auto-fix common test defects (hard sleep, unawaited expect, swallowed catch)",
+      "summary_vi": "Tự động sửa lỗi kiểm thử phổ biến (sleep cứng, thiếu await, try-catch rỗng)",
+      "examples": [
+        "synapse-hub fix ./tests --dry-run",
+        "synapse-hub fix ./tests"
+      ],
+      "engine": "native-js"
     },
     {
       "name": "scaffold-tc",
@@ -1742,7 +2082,18 @@
       "help": {
         "$t": "cmd_scaffold_tc"
       },
-      "handler": "cmd_scaffold_tc"
+      "handler": "cmd_scaffold_tc",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Transpile manual Markdown test cases into Clean POM Page Classes and specs",
+      "summary_vi": "Chuyển đổi test case thủ công (Markdown) thành mã Clean POM Playwright tự động",
+      "examples": [
+        "synapse-hub scaffold-tc docs/TEST_CASES.md --out tests/e2e/"
+      ],
+      "engine": "python"
     },
     {
       "name": "auto-heal",
@@ -1751,7 +2102,18 @@
       "help": {
         "$t": "cmd_auto_heal"
       },
-      "handler": "cmd_auto_heal"
+      "handler": "cmd_auto_heal",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Autonomous test self-healing (Reflexion K=3) using AOM contextual diff",
+      "summary_vi": "Tự sửa test hỏng (Reflexion K=3) — AI tự soi chiếu vết lỗi và đề xuất bản vá",
+      "examples": [
+        "synapse-hub lab auto-heal --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "heal-pr",
@@ -1760,7 +2122,18 @@
       "help": {
         "$t": "cmd_heal_pr"
       },
-      "handler": "cmd_heal_pr"
+      "handler": "cmd_heal_pr",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Calculate self-healing confidence and generate Git PR draft",
+      "summary_vi": "Tính điểm tin cậy tự phục hồi và tạo bản nháp Git PR tự động",
+      "examples": [
+        "synapse-hub lab heal-pr --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "heal",
@@ -1769,7 +2142,18 @@
       "help": {
         "$t": "cmd_heal"
       },
-      "handler": "cmd_heal"
+      "handler": "cmd_heal",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Query, learn, or record-failed into semantic memory cache",
+      "summary_vi": "Tra cứu, học hoặc ghi nhận lỗi kiểm thử vào bộ nhớ ngữ nghĩa",
+      "examples": [
+        "synapse-hub lab heal --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "mutate",
@@ -1779,7 +2163,18 @@
         "$t": "cmd_mutate",
         "$pct": true
       },
-      "handler": "cmd_mutate"
+      "handler": "cmd_mutate",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Syntactic micro-mutation testing measuring assertion sensitivity (Kill Score >= 80%)",
+      "summary_vi": "Kiểm thử đột biến (AST Mutation) — đo độ nhạy câu lệnh assert (Min Score >= 80%)",
+      "examples": [
+        "synapse-hub mutate ./tests --min-score 80"
+      ],
+      "engine": "python"
     },
     {
       "name": "shard",
@@ -1788,7 +2183,18 @@
       "help": {
         "$t": "cmd_shard"
       },
-      "handler": "cmd_shard"
+      "handler": "cmd_shard",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Balance parallel CI/CD test execution using duration-balanced bin-packing",
+      "summary_vi": "Phân bổ tải kiểm thử CI/CD song song cân bằng theo thời lượng",
+      "examples": [
+        "synapse-hub lab shard --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "sync-jira",
@@ -1801,7 +2207,18 @@
       "help": {
         "$t": "cmd_sync_jira"
       },
-      "handler": "cmd_jira_sync"
+      "handler": "cmd_jira_sync",
+      "namespace": "lab",
+      "domain_group": "integrations",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Bidirectional sync with Jira / Xray / Zephyr (pull stories, push tests, create bugs)",
+      "summary_vi": "Đồng bộ 2 chiều với Jira / Xray / Zephyr (pull story, push tests, tạo bug tự động)",
+      "examples": [
+        "synapse-hub lab sync-jira --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "trend",
@@ -1814,7 +2231,18 @@
       "help": {
         "$t": "cmd_trend"
       },
-      "handler": "cmd_trend"
+      "handler": "cmd_trend",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Historical Quality Trend & Flakiness Analytics Engine",
+      "summary_vi": "Phân tích xu hướng chất lượng và độ ổn định kiểm thử theo thời gian",
+      "examples": [
+        "synapse-hub eval trend --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "flaky",
@@ -1823,7 +2251,18 @@
       "help": {
         "$t": "cmd_flaky"
       },
-      "handler": "cmd_flaky"
+      "handler": "cmd_flaky",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Detect flaky tests and manage quarantine lifecycle",
+      "summary_vi": "Phát hiện kiểm thử chập chờn (flaky) và quản lý vòng đời cách ly",
+      "examples": [
+        "synapse-hub lab flaky --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "canary",
@@ -1832,7 +2271,18 @@
       "help": {
         "$t": "cmd_canary"
       },
-      "handler": "cmd_canary"
+      "handler": "cmd_canary",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Run autonomous canary resilience benchmark",
+      "summary_vi": "Chạy đánh giá chuẩn độ bền vững canary tự động",
+      "examples": [
+        "synapse-hub eval canary --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "watch",
@@ -1885,7 +2335,18 @@
       "help": {
         "$t": "cmd_watch"
       },
-      "handler": "cmd_watch"
+      "handler": "cmd_watch",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Real-Time incremental watch mode & test engineering HUD (< 100ms feedback)",
+      "summary_vi": "Chế độ giám sát thay đổi thời gian thực & giao diện HUD (< 100ms)",
+      "examples": [
+        "synapse-hub lab watch --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "pinpoint-failure",
@@ -1906,7 +2367,18 @@
       "help": {
         "$t": "cmd_pinpoint_failure"
       },
-      "handler": "cmd_pinpoint_failure"
+      "handler": "cmd_pinpoint_failure",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Parse JUnit XML and locate exact failing line in 0.1s",
+      "summary_vi": "Phân tích JUnit XML và định vị chính xác dòng lỗi trong 0.1s",
+      "examples": [
+        "synapse-hub lab pinpoint-failure --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "ci-hook",
@@ -1915,7 +2387,18 @@
       "help": {
         "$t": "cmd_ci_hook"
       },
-      "handler": "cmd_ci_hook"
+      "handler": "cmd_ci_hook",
+      "namespace": "lab",
+      "domain_group": "integrations",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "CI/CD Silent Self-Healing Pipeline Hook & Automated PR Generator",
+      "summary_vi": "Hook tự động phục hồi trong CI/CD & tự động tạo PR sửa lỗi",
+      "examples": [
+        "synapse-hub lab ci-hook --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "slow-tests",
@@ -1982,7 +2465,18 @@
         "$en": "Analyze test execution times and profile bottlenecks from JUnit XML",
         "$vi": "Phân tích thời gian chạy test và phát hiện nghẽn hiệu năng từ JUnit XML"
       },
-      "handler": "cmd_slow_tests"
+      "handler": "cmd_slow_tests",
+      "namespace": "lab",
+      "domain_group": "perf",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Analyze test execution times and profile bottlenecks from JUnit XML",
+      "summary_vi": "Phân tích thời gian chạy test và phát hiện nghẽn hiệu năng từ JUnit XML",
+      "examples": [
+        "synapse-hub lab slow-tests --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "heap-leak",
@@ -2014,7 +2508,8 @@
           "default": 15.0,
           "help": {
             "$en": "Allowed JS heap growth percentage (default: 15.0%%)",
-            "$vi": "Ngưỡng tăng trưởng bộ nhớ cho phép (mặc định: 15.0%%)"
+            "$vi": "Ngưỡng tăng trưởng bộ nhớ cho phép (mặc định: 15.0%%)",
+            "$pct": true
           }
         },
         {
@@ -2056,7 +2551,18 @@
         "$en": "Detect client-side JS heap growth leaks and detached DOM nodes",
         "$vi": "Phát hiện rò rỉ bộ nhớ JS Heap và node DOM bị tách rời"
       },
-      "handler": "cmd_heap_leak"
+      "handler": "cmd_heap_leak",
+      "namespace": "lab",
+      "domain_group": "perf",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Detect client-side JS heap growth leaks and detached DOM nodes",
+      "summary_vi": "Phát hiện rò rỉ bộ nhớ JS Heap và node DOM bị tách rời",
+      "examples": [
+        "synapse-hub lab heap-leak --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "analyze",
@@ -2065,7 +2571,18 @@
       "help": {
         "$t": "cmd_analyze"
       },
-      "handler": "cmd_analyze"
+      "handler": "cmd_analyze",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Execute comprehensive project health & AST knowledge graph analysis",
+      "summary_vi": "Phân tích tổng thể sức khỏe dự án và xây dựng bản đồ tri thức AST",
+      "examples": [
+        "synapse-hub analyze ."
+      ],
+      "engine": "python"
     },
     {
       "name": "debt",
@@ -2121,7 +2638,18 @@
       "help": {
         "$t": "cmd_debt"
       },
-      "handler": "cmd_debt"
+      "handler": "cmd_debt",
+      "namespace": "lab",
+      "domain_group": "report",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Harvest shortcut: comments into a tracked technical debt ledger",
+      "summary_vi": "Thu hoạch các chú thích shortcut: vào sổ cái nợ kỹ thuật cần xử lý",
+      "examples": [
+        "synapse-hub lab debt --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "harvest",
@@ -2166,7 +2694,18 @@
         "$en": "Harvest telemetry and synthesize Level 4 adaptive rule suggestions",
         "$vi": "Thu hoạch telemetry và đề xuất quy tắc thích ứng Level 4"
       },
-      "handler": "cmd_harvest"
+      "handler": "cmd_harvest",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Harvest telemetry and synthesize Level 4 adaptive rule suggestions",
+      "summary_vi": "Thu hoạch telemetry và đề xuất quy tắc thích ứng Level 4",
+      "examples": [
+        "synapse-hub hub harvest --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "slice",
@@ -2201,7 +2740,18 @@
         "$en": "Slice AST-aware micro-context (<100 tokens) for a file or git diff",
         "$vi": "Cắt gọt micro-context theo AST (<100 tokens) cho tệp hoặc git diff"
       },
-      "handler": "cmd_slice"
+      "handler": "cmd_slice",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Slice AST-aware micro-context (<100 tokens) for a file or git diff",
+      "summary_vi": "Cắt gọt micro-context theo AST (<100 tokens) cho tệp hoặc git diff",
+      "examples": [
+        "synapse-hub lab slice --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "review",
@@ -2336,7 +2886,18 @@
       "help": {
         "$t": "cmd_review"
       },
-      "handler": "cmd_review"
+      "handler": "cmd_review",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Senior developer quality & lean diff review (bugs, security, scale, tests, bloat)",
+      "summary_vi": "Đánh giá chất lượng code chuẩn Senior Dev (lỗi, bảo mật, tải, test, code thừa)",
+      "examples": [
+        "synapse-hub lab review --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "safety-check",
@@ -2345,7 +2906,18 @@
       "help": {
         "$t": "cmd_safety_check"
       },
-      "handler": "cmd_safety_check"
+      "handler": "cmd_safety_check",
+      "namespace": "lab",
+      "domain_group": "security",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Action Safety Firewall & Blast Radius Containment",
+      "summary_vi": "Tường lửa an toàn thao tác & khoanh vùng bán kính ảnh hưởng",
+      "examples": [
+        "synapse-hub lab safety-check --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "contract-drift",
@@ -2354,7 +2926,18 @@
       "help": {
         "$t": "cmd_contract_drift"
       },
-      "handler": "cmd_contract_drift"
+      "handler": "cmd_contract_drift",
+      "namespace": "lab",
+      "domain_group": "api",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Detect breaking API changes across OpenAPI / Swagger specs",
+      "summary_vi": "Phát hiện sai lệch và vi phạm tương thích ngược trong OpenAPI/Swagger",
+      "examples": [
+        "synapse-hub lab contract-drift --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "skillspector",
@@ -2418,7 +3001,18 @@
       "help": {
         "$t": "cmd_skillspector"
       },
-      "handler": "cmd_skillspector"
+      "handler": "cmd_skillspector",
+      "namespace": "lab",
+      "domain_group": "security",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "AI Agent Skill & MCP Security Sentinel (71 prompt injection vectors, NVIDIA SkillSpector spec)",
+      "summary_vi": "Rà soát bảo mật AI Agent Skill & MCP chống prompt injection (71 vector chuẩn NVIDIA SkillSpector)",
+      "examples": [
+        "synapse-hub lab skillspector --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "skills",
@@ -2487,7 +3081,18 @@
       "help": {
         "$t": "cmd_skills"
       },
-      "handler": "cmd_skills"
+      "handler": "cmd_skills",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "legacy_compat",
+      "summary_en": "List, filter, and inspect AI agent skills and 4 core capability profiles",
+      "summary_vi": "Liệt kê, lọc và kiểm tra các kỹ năng AI Agent và 4 gói năng lực cốt lõi",
+      "examples": [
+        "synapse-hub hub skills --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "verify-author",
@@ -2496,7 +3101,18 @@
       "help": {
         "$t": "cmd_verify_author"
       },
-      "handler": "cmd_verify_author"
+      "handler": "cmd_verify_author",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "canonical",
+      "summary_en": "Verify author attribution, provenance, and anti-tamper integrity",
+      "summary_vi": "Xác minh tác quyền tác giả, nguồn gốc và tính toàn vẹn chống chỉnh sửa",
+      "examples": [
+        "synapse-hub hub verify-author --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "wcag-audit",
@@ -2517,7 +3133,18 @@
       "help": {
         "$t": "cmd_wcag_audit"
       },
-      "handler": "cmd_wcag_audit"
+      "handler": "cmd_wcag_audit",
+      "namespace": "lab",
+      "domain_group": "security",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Audit WCAG 2.2 accessibility conformance and contrast ratios",
+      "summary_vi": "Kiểm toán độ tương phản và tuân thủ tiêu chuẩn tiếp cận WCAG 2.2",
+      "examples": [
+        "synapse-hub lab wcag-audit --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "rules-router",
@@ -2562,7 +3189,18 @@
         "$en": "Progressive Rules Router & Token Optimizer",
         "$vi": "Định tuyến quy tắc thông minh & tối ưu token"
       },
-      "handler": "cmd_rules_router"
+      "handler": "cmd_rules_router",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Progressive Rules Router & Token Optimizer",
+      "summary_vi": "Định tuyến quy tắc thông minh & tối ưu token",
+      "examples": [
+        "synapse-hub hub rules-router --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "impact",
@@ -2571,7 +3209,18 @@
       "help": {
         "$t": "cmd_impact"
       },
-      "handler": "cmd_impact"
+      "handler": "cmd_impact",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Analyze code change impact using AST Knowledge Graph",
+      "summary_vi": "Phân tích phạm vi ảnh hưởng thay đổi mã nguồn qua đồ thị tri thức AST",
+      "examples": [
+        "synapse-hub lab impact --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "review-spec",
@@ -2637,7 +3286,18 @@
       "help": {
         "$t": "cmd_review_spec"
       },
-      "handler": "cmd_review_spec"
+      "handler": "cmd_review_spec",
+      "namespace": "lab",
+      "domain_group": "qa",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Zero-context stress-test for specifications and user stories (Elephant-Goldfish Model)",
+      "summary_vi": "Đánh giá chất lượng tài liệu đặc tả & user story theo mô hình Elephant-Goldfish",
+      "examples": [
+        "synapse-hub lab review-spec --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "drift-check",
@@ -2687,7 +3347,18 @@
       "help": {
         "$t": "cmd_drift_check"
       },
-      "handler": "cmd_drift_check"
+      "handler": "cmd_drift_check",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "canonical",
+      "summary_en": "Spec-to-Code Drift Sentinel checking Deficit & Scope Drift",
+      "summary_vi": "Giám sát độ lệch giữa đặc tả và mã kiểm thử thực tế (Deficit & Scope Drift)",
+      "examples": [
+        "synapse-hub hub drift-check --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "trace-data-flow",
@@ -2708,7 +3379,18 @@
       "help": {
         "$t": "cmd_trace_data_flow"
       },
-      "handler": "cmd_trace_data_flow"
+      "handler": "cmd_trace_data_flow",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Trace test data lifecycles to detect DB leaks and missing teardowns",
+      "summary_vi": "Theo dõi vòng đời dữ liệu test để phát hiện rò rỉ DB và thiếu sót teardown",
+      "examples": [
+        "synapse-hub lab trace-data-flow --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "distill",
@@ -2718,7 +3400,18 @@
         "$t": "cmd_distill",
         "$pct": true
       },
-      "handler": "cmd_distill"
+      "handler": "cmd_distill",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Distill and filter verbose CLI logs by 95 percent",
+      "summary_vi": "Cô đọng và tinh lọc log dài dòng giảm nhiễu",
+      "examples": [
+        "synapse-hub distill --file build.log"
+      ],
+      "engine": "python"
     },
     {
       "name": "gherkin",
@@ -2727,7 +3420,18 @@
       "help": {
         "$t": "cmd_gherkin"
       },
-      "handler": "cmd_gherkin"
+      "handler": "cmd_gherkin",
+      "namespace": "lab",
+      "domain_group": "qa",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Compile Gherkin .feature files into test matrix, Universal IR and coverage-gap report (0-token)",
+      "summary_vi": "Biên dịch file Gherkin .feature thành ma trận kiểm thử, Universal IR và báo cáo thiếu phủ (0-token)",
+      "examples": [
+        "synapse-hub lab gherkin --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "transpile",
@@ -2773,7 +3477,18 @@
       "help": {
         "$t": "cmd_transpile"
       },
-      "handler": "cmd_transpile"
+      "handler": "cmd_transpile",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Zero-token polyglot test transpilation across Playwright, Cypress, Selenium",
+      "summary_vi": "Chuyển đổi ngôn ngữ test giữa Playwright, Cypress, Selenium, Katalon",
+      "examples": [
+        "synapse-hub lab transpile --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "omni-scan",
@@ -2804,7 +3519,18 @@
       "help": {
         "$t": "cmd_omni_scan"
       },
-      "handler": "cmd_omni_scan"
+      "handler": "cmd_omni_scan",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Scan repository and build polyglot test inventory (0-token)",
+      "summary_vi": "Quét toàn bộ dự án và thống kê danh mục kiểm thử đa ngôn ngữ (0-token)",
+      "examples": [
+        "synapse-hub lab omni-scan --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "report-bug",
@@ -2813,7 +3539,18 @@
       "help": {
         "$t": "cmd_report_bug"
       },
-      "handler": "cmd_report_bug"
+      "handler": "cmd_report_bug",
+      "namespace": "lab",
+      "domain_group": "report",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Auto-generate enterprise Jira/Markdown Bug Ticket with RCA",
+      "summary_vi": "Tự động tạo phiếu báo lỗi Jira/Markdown chuyên nghiệp kèm phân tích nguyên nhân gốc",
+      "examples": [
+        "synapse-hub lab report-bug --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "mock-shield",
@@ -2822,7 +3559,18 @@
       "help": {
         "$t": "cmd_mock_shield"
       },
-      "handler": "cmd_mock_shield"
+      "handler": "cmd_mock_shield",
+      "namespace": "lab",
+      "domain_group": "api",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Auto-generate Playwright network route mocks and stubs from OpenAPI specs",
+      "summary_vi": "Tự động sinh mã giả lập route mạng (mock/stub) cho Playwright từ đặc tả OpenAPI",
+      "examples": [
+        "synapse-hub lab mock-shield --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "visual-mask",
@@ -2831,7 +3579,18 @@
       "help": {
         "$t": "cmd_visual_mask"
       },
-      "handler": "cmd_visual_mask"
+      "handler": "cmd_visual_mask",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Smart Visual Masking & Anti-Flake Animation Blocker",
+      "summary_vi": "Mặt nạ thị giác thông minh & chặn hoạt ảnh chống chập chờn giao diện",
+      "examples": [
+        "synapse-hub lab visual-mask --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "migrate",
@@ -2877,7 +3636,18 @@
       "help": {
         "$t": "cmd_migrate"
       },
-      "handler": "cmd_migrate"
+      "handler": "cmd_migrate",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Autonomous suite migration from legacy (Katalon/Cypress) to modern Playwright",
+      "summary_vi": "Tự động chuyển đổi toàn diện bộ test cũ (Katalon/Cypress) sang Playwright hiện đại",
+      "examples": [
+        "synapse-hub lab migrate --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "decouple-config",
@@ -2918,7 +3688,18 @@
       "help": {
         "$t": "cmd_decouple_config"
       },
-      "handler": "cmd_decouple_config"
+      "handler": "cmd_decouple_config",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Decouple hardcoded URLs, credentials, and secrets into env profiles",
+      "summary_vi": "Tách biệt URL, tài khoản và bí mật cứng vào các cấu hình môi trường chuẩn",
+      "examples": [
+        "synapse-hub admin decouple-config --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "fuzz-api",
@@ -2927,7 +3708,18 @@
       "help": {
         "$t": "cmd_fuzz_api"
       },
-      "handler": "cmd_fuzz_api"
+      "handler": "cmd_fuzz_api",
+      "namespace": "lab",
+      "domain_group": "api",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Autonomous API fuzzing & chaos fault injection breaker",
+      "summary_vi": "API Chaos Fuzzing — bắn payload đột biến bắt lỗi 500 và rò rỉ dữ liệu",
+      "examples": [
+        "synapse-hub lab fuzz-api --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "som",
@@ -2936,7 +3728,18 @@
       "help": {
         "$t": "cmd_som"
       },
-      "handler": "cmd_som"
+      "handler": "cmd_som",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Visual Set-of-Marks grounding on Canvas/GIS elements without DOM",
+      "summary_vi": "Gắn nhãn thị giác (Set-of-Marks) — đánh số trực quan trên Canvas/GIS để click chính xác",
+      "examples": [
+        "synapse-hub lab som --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "export-postman",
@@ -2945,7 +3748,18 @@
       "help": {
         "$t": "cmd_export_postman"
       },
-      "handler": "cmd_export_postman"
+      "handler": "cmd_export_postman",
+      "namespace": "lab",
+      "domain_group": "api",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Export OpenAPI / Swagger / HAR to Postman Collection v2.1.0 with auto-asserts",
+      "summary_vi": "Xuất OpenAPI / Swagger / HAR sang Postman Collection v2.1.0 kèm assert tự động",
+      "examples": [
+        "synapse-hub lab export-postman --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "generate-jmx",
@@ -2954,7 +3768,18 @@
       "help": {
         "$t": "cmd_generate_jmx"
       },
-      "handler": "cmd_generate_jmx"
+      "handler": "cmd_generate_jmx",
+      "namespace": "lab",
+      "domain_group": "perf",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Generate Apache JMeter 5.x Test Plan XML (.jmx) with JMeter 360 Enterprise Capabilities",
+      "summary_vi": "Tạo kịch bản Apache JMeter 5.x (.jmx) chuyên sâu với đầy đủ tính năng tải doanh nghiệp",
+      "examples": [
+        "synapse-hub lab generate-jmx --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "analyze-jtl",
@@ -2963,7 +3788,18 @@
       "help": {
         "$t": "cmd_analyze_jtl"
       },
-      "handler": "cmd_analyze_jtl"
+      "handler": "cmd_analyze_jtl",
+      "namespace": "lab",
+      "domain_group": "perf",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Analyze JMeter .jtl results, evaluate P90/P95/P99 SLA, and enforce CI/CD Quality Gate",
+      "summary_vi": "Phân tích kết quả JMeter .jtl, đánh giá SLA P90/P95/P99 và chốt cổng CI/CD",
+      "examples": [
+        "synapse-hub lab analyze-jtl --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "export-excel",
@@ -3073,7 +3909,18 @@
       "help": {
         "$t": "cmd_export_excel"
       },
-      "handler": "cmd_export_excel"
+      "handler": "cmd_export_excel",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Export Markdown test cases to enterprise 12-column Excel (.xlsx)",
+      "summary_vi": "Xuất test cases Markdown sang file Excel (.xlsx) chuẩn doanh nghiệp",
+      "examples": [
+        "synapse-hub export-excel"
+      ],
+      "engine": "python"
     },
     {
       "name": "correlate-telemetry",
@@ -3082,7 +3929,18 @@
       "help": {
         "$t": "cmd_correlate_telemetry"
       },
-      "handler": "cmd_correlate_telemetry"
+      "handler": "cmd_correlate_telemetry",
+      "namespace": "lab",
+      "domain_group": "perf",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Correlate Client-Side JMeter latency with Server-Side APM CPU/RAM/DB telemetry",
+      "summary_vi": "Đối chiếu độ trễ client JMeter với chỉ số CPU/RAM/DB máy chủ (APM Telemetry)",
+      "examples": [
+        "synapse-hub lab correlate-telemetry --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "analyze-newman",
@@ -3091,7 +3949,18 @@
       "help": {
         "$t": "cmd_analyze_newman"
       },
-      "handler": "cmd_analyze_newman"
+      "handler": "cmd_analyze_newman",
+      "namespace": "lab",
+      "domain_group": "api",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Analyze Postman / Newman test results, triage failed assertions, and enforce CI/CD Quality Gate",
+      "summary_vi": "Phân tích kết quả Newman/Postman, sàng lọc assert lỗi và chốt cổng kiểm soát CI/CD",
+      "examples": [
+        "synapse-hub lab analyze-newman --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "tokens",
@@ -3267,7 +4136,18 @@
       "help": {
         "$t": "cmd_tokens"
       },
-      "handler": "cmd_tokens"
+      "handler": "cmd_tokens",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Audit token usage and estimated API cost across Antigravity, Cursor, and Claude Code",
+      "summary_vi": "Kiểm toán lượng token tiêu thụ và chi phí ước tính trên Antigravity, Cursor, Claude Code",
+      "examples": [
+        "synapse-hub eval tokens --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "lookup-tc",
@@ -3288,7 +4168,18 @@
       "help": {
         "$t": "cmd_lookup_tc"
       },
-      "handler": "cmd_lookup_tc"
+      "handler": "cmd_lookup_tc",
+      "namespace": "lab",
+      "domain_group": "qa",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Search test cases by ID, tag, priority, or flow",
+      "summary_vi": "Tra cứu ca kiểm thử theo mã ID, nhãn tag, độ ưu tiên hoặc luồng nghiệp vụ",
+      "examples": [
+        "synapse-hub lab lookup-tc --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "lookup-xpath",
@@ -3309,7 +4200,18 @@
       "help": {
         "$t": "cmd_lookup_xpath"
       },
-      "handler": "cmd_lookup_xpath"
+      "handler": "cmd_lookup_xpath",
+      "namespace": "lab",
+      "domain_group": "qa",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Query cached resilient XPath & AOM locators",
+      "summary_vi": "Tra cứu bộ định vị phần tử XPath và AOM bền vững đã ghi nhớ",
+      "examples": [
+        "synapse-hub lab lookup-xpath --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "generate-tc",
@@ -3330,7 +4232,18 @@
       "help": {
         "$t": "cmd_generate_tc"
       },
-      "handler": "cmd_generate_tc"
+      "handler": "cmd_generate_tc",
+      "namespace": "lab",
+      "domain_group": "qa",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Compile natural language user stories into Clean POM test cases",
+      "summary_vi": "Biên dịch tài liệu yêu cầu / user story tự nhiên thành kịch bản Clean POM chuẩn hóa",
+      "examples": [
+        "synapse-hub lab generate-tc --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "api-matrix",
@@ -3385,7 +4298,18 @@
       "help": {
         "$t": "cmd_api_matrix"
       },
-      "handler": "cmd_api_matrix"
+      "handler": "cmd_api_matrix",
+      "namespace": "lab",
+      "domain_group": "api",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Generate Positive, Boundary, and Negative test matrix from OpenAPI/Swagger",
+      "summary_vi": "Tạo ma trận kiểm thử Positive, Boundary và Negative từ tài liệu OpenAPI/Swagger",
+      "examples": [
+        "synapse-hub lab api-matrix --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "canvas-diff",
@@ -3405,7 +4329,18 @@
       "help": {
         "$t": "cmd_canvas_diff"
       },
-      "handler": "cmd_canvas_diff"
+      "handler": "cmd_canvas_diff",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "HTML5 Canvas visual regression diffing & blank check",
+      "summary_vi": "So sánh khác biệt giao diện đồ họa Canvas HTML5 & kiểm tra lỗi canvas trống",
+      "examples": [
+        "synapse-hub lab canvas-diff --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "validate-groovy",
@@ -3436,7 +4371,18 @@
       "help": {
         "$t": "cmd_validate_groovy"
       },
-      "handler": "cmd_validate_groovy"
+      "handler": "cmd_validate_groovy",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Pre-check Groovy scripts & keywords syntax balance",
+      "summary_vi": "Kiểm tra trước cú pháp đóng mở ngoặc và tính hợp lệ kịch bản Groovy",
+      "examples": [
+        "synapse-hub lab validate-groovy --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "mcp-serve",
@@ -3445,7 +4391,18 @@
       "help": {
         "$t": "cmd_mcp_serve"
       },
-      "handler": "cmd_mcp_serve"
+      "handler": "cmd_mcp_serve",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Start the JSON-RPC 2.0 stdio Model Context Protocol (MCP) server",
+      "summary_vi": "Khởi chạy máy chủ giao thức Model Context Protocol (MCP) chuẩn JSON-RPC 2.0",
+      "examples": [
+        "synapse-hub mcp-serve"
+      ],
+      "engine": "python"
     },
     {
       "name": "mcp",
@@ -3454,7 +4411,18 @@
       "help": {
         "$t": "cmd_mcp_serve"
       },
-      "handler": "cmd_mcp_serve"
+      "handler": "cmd_mcp_serve",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Start the JSON-RPC 2.0 stdio Model Context Protocol (MCP) server",
+      "summary_vi": "Khởi chạy máy chủ giao thức Model Context Protocol (MCP) chuẩn JSON-RPC 2.0",
+      "examples": [
+        "synapse-hub lab mcp --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "mcp-excel",
@@ -3463,7 +4431,18 @@
       "help": {
         "$t": "cmd_mcp_excel"
       },
-      "handler": "cmd_mcp_excel"
+      "handler": "cmd_mcp_excel",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Start the JSON-RPC 2.0 stdio MCP Excel server",
+      "summary_vi": "Khởi chạy máy chủ MCP Excel chuyên dụng qua luồng stdio",
+      "examples": [
+        "synapse-hub lab mcp-excel --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "mcp-docx",
@@ -3472,7 +4451,18 @@
       "help": {
         "$t": "cmd_mcp_docx"
       },
-      "handler": "cmd_mcp_docx"
+      "handler": "cmd_mcp_docx",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Start the JSON-RPC 2.0 stdio MCP Word (.docx) server",
+      "summary_vi": "Khởi chạy máy chủ MCP Word (.docx) chuyên dụng qua luồng stdio",
+      "examples": [
+        "synapse-hub lab mcp-docx --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "release",
@@ -3525,7 +4515,18 @@
       "help": {
         "$t": "cmd_release"
       },
-      "handler": "cmd_release"
+      "handler": "cmd_release",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "canonical",
+      "summary_en": "1-Click atomic release: bump version across all targets, verify DoD gates, git tag & push for NPM",
+      "summary_vi": "Phát hành 1-click: nâng số phiên bản, kiểm tra 10 Cổng DoD, gắn tag git và xuất bản NPM",
+      "examples": [
+        "synapse-hub hub release --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "publish",
@@ -3590,7 +4591,18 @@
       "help": {
         "$t": "cmd_publish"
       },
-      "handler": "cmd_hub_publish"
+      "handler": "cmd_hub_publish",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "legacy_compat",
+      "summary_en": "1-Click end-to-end publish pipeline: push main, git tag, create release, GitHub package & NPM publish",
+      "summary_vi": "Quy trình phát hành trọn gói 1-click: đẩy nhánh main, tạo tag git, phát hành GitHub Release & NPM",
+      "examples": [
+        "synapse-hub hub publish --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "cvss",
@@ -3659,7 +4671,18 @@
         "$en": "Calculate CVSS v3.1/v4.0 vulnerability scores and severity ratings",
         "$vi": "Tính điểm và xếp hạng mức độ nghiêm trọng lỗ hổng bảo mật theo CVSS v3.1/v4.0"
       },
-      "handler": "cmd_cvss"
+      "handler": "cmd_cvss",
+      "namespace": "lab",
+      "domain_group": "security",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Calculate CVSS v3.1/v4.0 vulnerability scores and severity ratings",
+      "summary_vi": "Tính điểm và xếp hạng mức độ nghiêm trọng lỗ hổng bảo mật theo CVSS v3.1/v4.0",
+      "examples": [
+        "synapse-hub lab cvss --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "asvs",
@@ -3732,7 +4755,18 @@
         "$en": "OWASP ASVS 4.0.3 security verification engine & checklist suite",
         "$vi": "Bộ công cụ thẩm tra bảo mật và checklist OWASP ASVS 4.0.3"
       },
-      "handler": "cmd_asvs"
+      "handler": "cmd_asvs",
+      "namespace": "lab",
+      "domain_group": "security",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "OWASP ASVS 4.0.3 security verification engine & checklist suite",
+      "summary_vi": "Bộ công cụ thẩm tra bảo mật và checklist OWASP ASVS 4.0.3",
+      "examples": [
+        "synapse-hub lab asvs --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "vpat",
@@ -3833,7 +4867,18 @@
         "$en": "Generate Section 508 & EN 301 549 VPAT accessibility conformance reports",
         "$vi": "Tạo báo cáo tuân thủ khả năng tiếp cận chuẩn VPAT Section 508 & EN 301 549"
       },
-      "handler": "cmd_vpat"
+      "handler": "cmd_vpat",
+      "namespace": "lab",
+      "domain_group": "security",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Generate Section 508 & EN 301 549 VPAT accessibility conformance reports",
+      "summary_vi": "Tạo báo cáo tuân thủ khả năng tiếp cận chuẩn VPAT Section 508 & EN 301 549",
+      "examples": [
+        "synapse-hub lab vpat --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "compliance",
@@ -3901,7 +4946,18 @@
         "$en": "Audit GDPR, PCI-DSS v4.0 PAN/CVV leaks, and ISO 15489 records retention",
         "$vi": "Kiểm toán tuân thủ GDPR, rò rỉ thẻ PCI-DSS và thời hạn hồ sơ ISO 15489"
       },
-      "handler": "cmd_compliance"
+      "handler": "cmd_compliance",
+      "namespace": "lab",
+      "domain_group": "security",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Audit GDPR, PCI-DSS v4.0 PAN/CVV leaks, and ISO 15489 records retention",
+      "summary_vi": "Kiểm toán tuân thủ GDPR, rò rỉ thẻ PCI-DSS và thời hạn hồ sơ ISO 15489",
+      "examples": [
+        "synapse-hub lab compliance --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "cldr",
@@ -3979,7 +5035,18 @@
         "$en": "Verify Unicode CLDR formatting and generate pseudo-localization strings",
         "$vi": "Xác thực định dạng Unicode CLDR và tạo chuỗi giả lập ngôn ngữ pseudo-localization"
       },
-      "handler": "cmd_cldr"
+      "handler": "cmd_cldr",
+      "namespace": "lab",
+      "domain_group": "integrations",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Verify Unicode CLDR formatting and generate pseudo-localization strings",
+      "summary_vi": "Xác thực định dạng Unicode CLDR và tạo chuỗi giả lập ngôn ngữ pseudo-localization",
+      "examples": [
+        "synapse-hub lab cldr --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "ai-eval",
@@ -4069,7 +5136,18 @@
         "$en": "[Offline Heuristic] Evaluate RAG & LLMs for hallucinations, relevance, and safety (NIST AI RMF)",
         "$vi": "[Offline Heuristic] Đánh giá ảo giác, độ phù hợp và an toàn của LLM/RAG theo NIST AI RMF"
       },
-      "handler": "cmd_ai_eval"
+      "handler": "cmd_ai_eval",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "[Offline Heuristic] Evaluate RAG & LLMs for hallucinations, relevance, and safety (NIST AI RMF)",
+      "summary_vi": "[Offline Heuristic] Đánh giá ảo giác, độ phù hợp và an toàn của LLM/RAG theo NIST AI RMF",
+      "examples": [
+        "synapse-hub eval ai-eval --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "aut-harness",
@@ -4082,7 +5160,18 @@
         "$en": "Deterministic AI Agent-Under-Test (AUT) regression harness (trajectory, injection guardrails, budgets)",
         "$vi": "Bộ kiểm thử hồi quy xác định cho AI Agent-Under-Test (quỹ đạo gọi công cụ, chống injection, ngân sách)"
       },
-      "handler": "cmd_aut_harness"
+      "handler": "cmd_aut_harness",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Deterministic AI Agent-Under-Test (AUT) regression harness (trajectory, injection guardrails, budgets)",
+      "summary_vi": "Bộ kiểm thử hồi quy xác định cho AI Agent-Under-Test (quỹ đạo gọi công cụ, chống injection, ngân sách)",
+      "examples": [
+        "synapse-hub eval aut-harness --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "etl",
@@ -4169,7 +5258,18 @@
         "$en": "Audit data quality (ISO 25012) and reconcile ETL migrations (DAMA-DMBOK)",
         "$vi": "Kiểm toán chất lượng dữ liệu ISO 25012 và đối soát di chuyển dữ liệu ETL theo DAMA-DMBOK"
       },
-      "handler": "cmd_etl"
+      "handler": "cmd_etl",
+      "namespace": "lab",
+      "domain_group": "integrations",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "canonical",
+      "summary_en": "Audit data quality (ISO 25012) and reconcile ETL migrations (DAMA-DMBOK)",
+      "summary_vi": "Kiểm toán chất lượng dữ liệu ISO 25012 và đối soát di chuyển dữ liệu ETL theo DAMA-DMBOK",
+      "examples": [
+        "synapse-hub lab etl --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "tmmi",
@@ -4216,7 +5316,18 @@
         "$en": "Audit test process maturity against TMMi Level 1 to 5 framework",
         "$vi": "Đánh giá mức độ trưởng thành quy trình kiểm thử theo khung TMMi từ Level 1 đến 5"
       },
-      "handler": "cmd_tmmi"
+      "handler": "cmd_tmmi",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Audit test process maturity against TMMi Level 1 to 5 framework",
+      "summary_vi": "Đánh giá mức độ trưởng thành quy trình kiểm thử theo khung TMMi từ Level 1 đến 5",
+      "examples": [
+        "synapse-hub eval tmmi --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "pre-push",
@@ -4272,7 +5383,18 @@
         "$en": "Multi-session audit & pre-push Quality Gate verifier",
         "$vi": "Thẩm định đa phiên chat và kiểm soát cổng chất lượng tiền push"
       },
-      "handler": "cmd_pre_push"
+      "handler": "cmd_pre_push",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Multi-session audit & pre-push Quality Gate verifier",
+      "summary_vi": "Thẩm định đa phiên chat và kiểm soát cổng chất lượng tiền push",
+      "examples": [
+        "synapse-hub admin pre-push --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "pentest-guard",
@@ -4286,7 +5408,18 @@
         "$en": "Pentest scope validation & dynamic firewall guard",
         "$vi": "Kiểm soát phạm vi an ninh và tường lửa thực thi kiểm thử"
       },
-      "handler": "cmd_pentest_guard"
+      "handler": "cmd_pentest_guard",
+      "namespace": "lab",
+      "domain_group": "security",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Pentest scope validation & dynamic firewall guard",
+      "summary_vi": "Kiểm soát phạm vi an ninh và tường lửa thực thi kiểm thử",
+      "examples": [
+        "synapse-hub lab pentest-guard --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "db-sandbox",
@@ -4299,7 +5432,18 @@
         "$en": "Ephemeral DB test container & transaction sandbox manager",
         "$vi": "Quản lý sandbox cơ sở dữ liệu tạm thời cho kiểm thử"
       },
-      "handler": "cmd_db_sandbox"
+      "handler": "cmd_db_sandbox",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Ephemeral DB test container & transaction sandbox manager",
+      "summary_vi": "Quản lý sandbox cơ sở dữ liệu tạm thời cho kiểm thử",
+      "examples": [
+        "synapse-hub admin db-sandbox --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "tms-sync",
@@ -4312,7 +5456,18 @@
         "$en": "Bi-directional Test Management System (TMS) sync bridge",
         "$vi": "Cầu nối đồng bộ 2 chiều với hệ thống quản lý kiểm thử TMS"
       },
-      "handler": "cmd_tms_sync"
+      "handler": "cmd_tms_sync",
+      "namespace": "lab",
+      "domain_group": "integrations",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Bi-directional Test Management System (TMS) sync bridge",
+      "summary_vi": "Cầu nối đồng bộ 2 chiều với hệ thống quản lý kiểm thử TMS",
+      "examples": [
+        "synapse-hub lab tms-sync --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "security-ledger",
@@ -4325,7 +5480,18 @@
         "$en": "CSO Security Coverage Ledger & DAST/SAST audit tracker",
         "$vi": "Sổ cái kiểm toán an ninh và theo dõi độ phủ DAST/SAST"
       },
-      "handler": "cmd_security_ledger"
+      "handler": "cmd_security_ledger",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "CSO Security Coverage Ledger & DAST/SAST audit tracker",
+      "summary_vi": "Sổ cái kiểm toán an ninh và theo dõi độ phủ DAST/SAST",
+      "examples": [
+        "synapse-hub admin security-ledger --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "skill-vault",
@@ -4338,7 +5504,18 @@
         "$en": "Skill Vault & local agent capabilities manager",
         "$vi": "Quản lý kho lưu trữ kỹ năng và năng lực agent cục bộ"
       },
-      "handler": "cmd_skill_vault"
+      "handler": "cmd_skill_vault",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Skill Vault & local agent capabilities manager",
+      "summary_vi": "Quản lý kho lưu trữ kỹ năng và năng lực agent cục bộ",
+      "examples": [
+        "synapse-hub admin skill-vault --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "slides",
@@ -4351,7 +5528,18 @@
         "$en": "Slide Deck executive briefing & HTML presentation exporter",
         "$vi": "Xuất slide báo cáo điều hành và trình chiếu HTML"
       },
-      "handler": "cmd_slides"
+      "handler": "cmd_slides",
+      "namespace": "lab",
+      "domain_group": "report",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Slide Deck executive briefing & HTML presentation exporter",
+      "summary_vi": "Xuất slide báo cáo điều hành và trình chiếu HTML",
+      "examples": [
+        "synapse-hub lab slides --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "coverage",
@@ -4364,7 +5552,18 @@
         "$en": "Consolidated test coverage aggregator and visual reporter",
         "$vi": "Tổng hợp độ phủ kiểm thử và trực quan hóa báo cáo"
       },
-      "handler": "cmd_coverage"
+      "handler": "cmd_coverage",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Consolidated test coverage aggregator and visual reporter",
+      "summary_vi": "Tổng hợp độ phủ kiểm thử và trực quan hóa báo cáo",
+      "examples": [
+        "synapse-hub eval coverage --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "pairwise",
@@ -4377,7 +5576,18 @@
         "$en": "Combinatorial pairwise test matrix generator",
         "$vi": "Bộ sinh ma trận ca kiểm thử tổ hợp pairwise (All-Pairs)"
       },
-      "handler": "cmd_pairwise"
+      "handler": "cmd_pairwise",
+      "namespace": "lab",
+      "domain_group": "qa",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Combinatorial pairwise test matrix generator",
+      "summary_vi": "Bộ sinh ma trận ca kiểm thử tổ hợp pairwise (All-Pairs)",
+      "examples": [
+        "synapse-hub lab pairwise --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "humanize",
@@ -4390,7 +5600,18 @@
         "$en": "Linter for conversational natural tone and jargon reduction",
         "$vi": "Kiểm tra phong cách hội thoại tự nhiên và giảm thuật ngữ"
       },
-      "handler": "cmd_humanize"
+      "handler": "cmd_humanize",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Linter for conversational natural tone and jargon reduction",
+      "summary_vi": "Kiểm tra phong cách hội thoại tự nhiên và giảm thuật ngữ",
+      "examples": [
+        "synapse-hub lab humanize --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "fsm",
@@ -4403,7 +5624,18 @@
         "$en": "Finite State Machine execution governor for agent swarms",
         "$vi": "Giám sát và kiểm soát máy trạng thái FSM cho đàn agent"
       },
-      "handler": "cmd_fsm"
+      "handler": "cmd_fsm",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Finite State Machine execution governor for agent swarms",
+      "summary_vi": "Giám sát và kiểm soát máy trạng thái FSM cho đàn agent",
+      "examples": [
+        "synapse-hub lab fsm --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "vcr",
@@ -4416,7 +5648,18 @@
         "$en": "HTTP traffic recording & session playback converter (VCR)",
         "$vi": "Ghi và phát lại lưu lượng HTTP cho kiểm thử không cần mạng"
       },
-      "handler": "cmd_vcr"
+      "handler": "cmd_vcr",
+      "namespace": "lab",
+      "domain_group": "api",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "HTTP traffic recording & session playback converter (VCR)",
+      "summary_vi": "Ghi và phát lại lưu lượng HTTP cho kiểm thử không cần mạng",
+      "examples": [
+        "synapse-hub lab vcr --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "assertion-optimizer",
@@ -4429,7 +5672,18 @@
         "$en": "[Offline Heuristic] Unified assertion tuning & optimization engine (AST Mutation / Typed Signatures)",
         "$vi": "[Offline Heuristic] Tối ưu hóa và tinh chỉnh assertion kiểm thử (AST Mutation / Typed Signatures)"
       },
-      "handler": "cmd_assertion_optimizer"
+      "handler": "cmd_assertion_optimizer",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "[Offline Heuristic] Unified assertion tuning & optimization engine (AST Mutation / Typed Signatures)",
+      "summary_vi": "[Offline Heuristic] Tối ưu hóa và tinh chỉnh assertion kiểm thử (AST Mutation / Typed Signatures)",
+      "examples": [
+        "synapse-hub eval assertion-optimizer --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "security-scan",
@@ -4442,7 +5696,18 @@
         "$en": "Multi-layer dependency and secret security scanner",
         "$vi": "Quét lỗ hổng bảo mật phụ thuộc và rò rỉ mã bí mật"
       },
-      "handler": "cmd_security_scan"
+      "handler": "cmd_security_scan",
+      "namespace": "lab",
+      "domain_group": "security",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Multi-layer dependency and secret security scanner",
+      "summary_vi": "Quét lỗ hổng bảo mật phụ thuộc và rò rỉ mã bí mật",
+      "examples": [
+        "synapse-hub lab security-scan --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "sbom",
@@ -4455,7 +5720,18 @@
         "$en": "CycloneDX / SPDX Software Bill of Materials (SBOM) generator",
         "$vi": "Tạo tài liệu danh mục linh kiện phần mềm SBOM"
       },
-      "handler": "cmd_sbom"
+      "handler": "cmd_sbom",
+      "namespace": "lab",
+      "domain_group": "security",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "CycloneDX / SPDX Software Bill of Materials (SBOM) generator",
+      "summary_vi": "Tạo tài liệu danh mục linh kiện phần mềm SBOM",
+      "examples": [
+        "synapse-hub lab sbom --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "task-memory",
@@ -4468,7 +5744,18 @@
         "$en": "Cross-session task memory persistence and resumption manager",
         "$vi": "Quản lý lưu trữ và khôi phục ngữ cảnh tác vụ đa phiên"
       },
-      "handler": "cmd_task_memory"
+      "handler": "cmd_task_memory",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Cross-session task memory persistence and resumption manager",
+      "summary_vi": "Quản lý lưu trữ và khôi phục ngữ cảnh tác vụ đa phiên",
+      "examples": [
+        "synapse-hub admin task-memory --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "memory-os",
@@ -4481,7 +5768,18 @@
         "$en": "Hierarchical persistent memory OS (Core, Recall, Archival SQLite)",
         "$vi": "Hệ điều hành bộ nhớ lưu trữ phân tầng cho kiểm thử QA"
       },
-      "handler": "cmd_memory_os"
+      "handler": "cmd_memory_os",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Hierarchical persistent memory OS (Core, Recall, Archival SQLite)",
+      "summary_vi": "Hệ điều hành bộ nhớ lưu trữ phân tầng cho kiểm thử QA",
+      "examples": [
+        "synapse-hub admin memory-os --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "break-ui",
@@ -4494,7 +5792,18 @@
         "$en": "Adversarial UI chaos generator creating boundary and race condition tests",
         "$vi": "Tạo bài kiểm thử giao diện đối kháng kiểm tra biên và xung đột"
       },
-      "handler": "cmd_break_ui"
+      "handler": "cmd_break_ui",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Adversarial UI chaos generator creating boundary and race condition tests",
+      "summary_vi": "Tạo bài kiểm thử giao diện đối kháng kiểm tra biên và xung đột",
+      "examples": [
+        "synapse-hub lab break-ui --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "tot-test",
@@ -4507,7 +5816,18 @@
         "$en": "[Offline Heuristic] Tree-of-Thoughts exploratory test charter and hypothesis generator",
         "$vi": "[Offline Heuristic] Sinh giả thuyết và kế hoạch kiểm thử khám phá Tree-of-Thoughts"
       },
-      "handler": "cmd_tot_test"
+      "handler": "cmd_tot_test",
+      "namespace": "lab",
+      "domain_group": "qa",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "legacy_compat",
+      "summary_en": "[Offline Heuristic] Tree-of-Thoughts exploratory test charter and hypothesis generator",
+      "summary_vi": "[Offline Heuristic] Sinh giả thuyết và kế hoạch kiểm thử khám phá Tree-of-Thoughts",
+      "examples": [
+        "synapse-hub lab tot-test --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "diagram",
@@ -4520,7 +5840,18 @@
         "$en": "Generate Mermaid/SVG test architecture and workflow diagrams",
         "$vi": "Tạo sơ đồ kiến trúc kiểm thử và quy trình Mermaid/SVG"
       },
-      "handler": "cmd_diagram"
+      "handler": "cmd_diagram",
+      "namespace": "lab",
+      "domain_group": "report",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Generate Mermaid/SVG test architecture and workflow diagrams",
+      "summary_vi": "Tạo sơ đồ kiến trúc kiểm thử và quy trình Mermaid/SVG",
+      "examples": [
+        "synapse-hub lab diagram --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "allure",
@@ -4533,7 +5864,18 @@
         "$en": "Consolidated Allure HTML test execution report generator",
         "$vi": "Tạo báo cáo thực thi kiểm thử Allure HTML tổng hợp"
       },
-      "handler": "cmd_allure"
+      "handler": "cmd_allure",
+      "namespace": "lab",
+      "domain_group": "report",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Consolidated Allure HTML test execution report generator",
+      "summary_vi": "Tạo báo cáo thực thi kiểm thử Allure HTML tổng hợp",
+      "examples": [
+        "synapse-hub lab allure --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "report-summary",
@@ -4546,7 +5888,18 @@
         "$en": "Aggregate multi-suite test execution results into executive summaries",
         "$vi": "Tổng hợp kết quả chạy kiểm thử đa bộ thành báo cáo tóm tắt điều hành"
       },
-      "handler": "cmd_report_summary"
+      "handler": "cmd_report_summary",
+      "namespace": "lab",
+      "domain_group": "report",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Aggregate multi-suite test execution results into executive summaries",
+      "summary_vi": "Tổng hợp kết quả chạy kiểm thử đa bộ thành báo cáo tóm tắt điều hành",
+      "examples": [
+        "synapse-hub lab report-summary --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "host-interop",
@@ -4559,7 +5912,18 @@
         "$en": "Cross-host IDE interoperability verifier (Antigravity, Cursor, Claude Code)",
         "$vi": "Xác thực tính tương thích chéo giữa các môi trường IDE AI"
       },
-      "handler": "cmd_host_interop"
+      "handler": "cmd_host_interop",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Cross-host IDE interoperability verifier (Antigravity, Cursor, Claude Code)",
+      "summary_vi": "Xác thực tính tương thích chéo giữa các môi trường IDE AI",
+      "examples": [
+        "synapse-hub hub host-interop --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "swarm-broker",
@@ -4572,7 +5936,18 @@
         "$en": "Asynchronous Actor Model message broker and work sharding coordinator",
         "$vi": "Điều phối thông điệp mô hình Actor và phân tải cho đàn agent"
       },
-      "handler": "cmd_swarm_broker"
+      "handler": "cmd_swarm_broker",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Asynchronous Actor Model message broker and work sharding coordinator",
+      "summary_vi": "Điều phối thông điệp mô hình Actor và phân tải cho đàn agent",
+      "examples": [
+        "synapse-hub lab swarm-broker --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "event-stream",
@@ -4585,7 +5960,18 @@
         "$en": "Replay engine recording action/observation timelines with SHA-256 hash chains",
         "$vi": "Ghi và phát lại dòng sự kiện hành động/quan sát với chuỗi băm SHA-256"
       },
-      "handler": "cmd_event_stream"
+      "handler": "cmd_event_stream",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Replay engine recording action/observation timelines with SHA-256 hash chains",
+      "summary_vi": "Ghi và phát lại dòng sự kiện hành động/quan sát với chuỗi băm SHA-256",
+      "examples": [
+        "synapse-hub lab event-stream --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "observer",
@@ -4598,7 +5984,18 @@
         "$en": "Cognitive observer logging tradeoff insights and learning records",
         "$vi": "Quan sát viên ghi nhận phân tích đánh đổi và bài học kinh nghiệm"
       },
-      "handler": "cmd_observer"
+      "handler": "cmd_observer",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Cognitive observer logging tradeoff insights and learning records",
+      "summary_vi": "Quan sát viên ghi nhận phân tích đánh đổi và bài học kinh nghiệm",
+      "examples": [
+        "synapse-hub lab observer --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "qa-bench",
@@ -4611,7 +6008,18 @@
         "$en": "Evaluate autonomous tool calling accuracy and parameter conformance",
         "$vi": "Đánh giá độ chính xác gọi tool và tuân thủ tham số của agent"
       },
-      "handler": "cmd_qa_bench"
+      "handler": "cmd_qa_bench",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Evaluate autonomous tool calling accuracy and parameter conformance",
+      "summary_vi": "Đánh giá độ chính xác gọi tool và tuân thủ tham số của agent",
+      "examples": [
+        "synapse-hub eval qa-bench --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "agentless-patch",
@@ -4624,7 +6032,18 @@
         "$en": "Deterministic 3-stage patch generator for localized test defects",
         "$vi": "Tạo bản vá lỗi kiểm thử tự động 3 giai đoạn xác định"
       },
-      "handler": "cmd_agentless_patch"
+      "handler": "cmd_agentless_patch",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Deterministic 3-stage patch generator for localized test defects",
+      "summary_vi": "Tạo bản vá lỗi kiểm thử tự động 3 giai đoạn xác định",
+      "examples": [
+        "synapse-hub lab agentless-patch --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "reflexion",
@@ -4637,7 +6056,18 @@
         "$en": "Multi-trial episodic reflexion engine for complex test failures",
         "$vi": "Công cụ phản tư tự sửa lỗi nhiều vòng cho các ca kiểm thử phức tạp"
       },
-      "handler": "cmd_reflexion"
+      "handler": "cmd_reflexion",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Multi-trial episodic reflexion engine for complex test failures",
+      "summary_vi": "Công cụ phản tư tự sửa lỗi nhiều vòng cho các ca kiểm thử phức tạp",
+      "examples": [
+        "synapse-hub lab reflexion --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "gym-eval",
@@ -4650,7 +6080,18 @@
         "$en": "Web-agent benchmark evaluator measuring DOM interaction success rates",
         "$vi": "Đánh giá tỷ lệ thành công tương tác DOM của web agent"
       },
-      "handler": "cmd_gym_eval"
+      "handler": "cmd_gym_eval",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Web-agent benchmark evaluator measuring DOM interaction success rates",
+      "summary_vi": "Đánh giá tỷ lệ thành công tương tác DOM của web agent",
+      "examples": [
+        "synapse-hub eval gym-eval --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "chaos-probe",
@@ -4663,7 +6104,18 @@
         "$en": "Fault injection probe testing UI/API resilience against network and DOM delays",
         "$vi": "Bơm lỗi hỗn loạn kiểm tra độ bền UI/API trước nghẽn mạng và trễ DOM"
       },
-      "handler": "cmd_chaos_probe"
+      "handler": "cmd_chaos_probe",
+      "namespace": "lab",
+      "domain_group": "perf",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Fault injection probe testing UI/API resilience against network and DOM delays",
+      "summary_vi": "Bơm lỗi hỗn loạn kiểm tra độ bền UI/API trước nghẽn mạng và trễ DOM",
+      "examples": [
+        "synapse-hub lab chaos-probe --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "contract-check",
@@ -4676,7 +6128,18 @@
         "$en": "Swarm data contract and schema validation engine",
         "$vi": "Kiểm tra hợp đồng dữ liệu và schema truyền nhận giữa các agent"
       },
-      "handler": "cmd_contract_check"
+      "handler": "cmd_contract_check",
+      "namespace": "lab",
+      "domain_group": "api",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Swarm data contract and schema validation engine",
+      "summary_vi": "Kiểm tra hợp đồng dữ liệu và schema truyền nhận giữa các agent",
+      "examples": [
+        "synapse-hub lab contract-check --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "distill-skill",
@@ -4689,7 +6152,18 @@
         "$en": "Dual-model skill distillation compressing verbose instructions",
         "$vi": "Chưng cất kỹ năng nén ngắn hướng dẫn dài tiết kiệm token"
       },
-      "handler": "cmd_distill_skill"
+      "handler": "cmd_distill_skill",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Dual-model skill distillation compressing verbose instructions",
+      "summary_vi": "Chưng cất kỹ năng nén ngắn hướng dẫn dài tiết kiệm token",
+      "examples": [
+        "synapse-hub hub distill-skill --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "probe-flow",
@@ -4702,7 +6176,18 @@
         "$en": "Probe end-to-end user journeys and identify unreachable DOM branches",
         "$vi": "Dò quét luồng trải nghiệm người dùng và phát hiện nhánh DOM không tới được"
       },
-      "handler": "cmd_probe_flow"
+      "handler": "cmd_probe_flow",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Probe end-to-end user journeys and identify unreachable DOM branches",
+      "summary_vi": "Dò quét luồng trải nghiệm người dùng và phát hiện nhánh DOM không tới được",
+      "examples": [
+        "synapse-hub lab probe-flow --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "pre-commit",
@@ -4715,7 +6200,18 @@
         "$en": "Pre-commit architectural guard enforcing BOM, secrets, and test naming",
         "$vi": "Kiểm soát tiền commit bảo vệ chuẩn mã nguồn, chống lộ secret và BOM"
       },
-      "handler": "cmd_pre_commit"
+      "handler": "cmd_pre_commit",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Pre-commit architectural guard enforcing BOM, secrets, and test naming",
+      "summary_vi": "Kiểm soát tiền commit bảo vệ chuẩn mã nguồn, chống lộ secret và BOM",
+      "examples": [
+        "synapse-hub admin pre-commit --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "worktree",
@@ -4728,7 +6224,18 @@
         "$en": "Isolated Git worktree manager for concurrent subagent test runs",
         "$vi": "Quản lý worktree Git cô lập cho các tiến trình chạy song song"
       },
-      "handler": "cmd_worktree"
+      "handler": "cmd_worktree",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Isolated Git worktree manager for concurrent subagent test runs",
+      "summary_vi": "Quản lý worktree Git cô lập cho các tiến trình chạy song song",
+      "examples": [
+        "synapse-hub admin worktree --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "interview-story",
@@ -4741,7 +6248,18 @@
         "$en": "Pocock Grilling ambiguity detector for user stories and acceptance criteria",
         "$vi": "Phỏng vấn xoáy sâu phát hiện mơ hồ trong user story và tiêu chí chấp nhận"
       },
-      "handler": "cmd_interview_story"
+      "handler": "cmd_interview_story",
+      "namespace": "lab",
+      "domain_group": "qa",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Pocock Grilling ambiguity detector for user stories and acceptance criteria",
+      "summary_vi": "Phỏng vấn xoáy sâu phát hiện mơ hồ trong user story và tiêu chí chấp nhận",
+      "examples": [
+        "synapse-hub lab interview-story --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "mobile-guard",
@@ -4754,7 +6272,18 @@
         "$en": "Mobile Appium session watchdog detecting driver crashes and hung emulators",
         "$vi": "Giám sát phiên kiểm thử di động Appium phát hiện crash driver và treo máy ảo"
       },
-      "handler": "cmd_mobile_guard"
+      "handler": "cmd_mobile_guard",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Mobile Appium session watchdog detecting driver crashes and hung emulators",
+      "summary_vi": "Giám sát phiên kiểm thử di động Appium phát hiện crash driver và treo máy ảo",
+      "examples": [
+        "synapse-hub lab mobile-guard --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "observability",
@@ -4767,7 +6296,18 @@
         "$en": "OpenTelemetry and distributed trace assertion harness for API transactions",
         "$vi": "Kiểm thử khẳng định trace phân tán và đo lường OpenTelemetry cho API"
       },
-      "handler": "cmd_observability"
+      "handler": "cmd_observability",
+      "namespace": "lab",
+      "domain_group": "perf",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "OpenTelemetry and distributed trace assertion harness for API transactions",
+      "summary_vi": "Kiểm thử khẳng định trace phân tán và đo lường OpenTelemetry cho API",
+      "examples": [
+        "synapse-hub lab observability --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "payment-sim",
@@ -4780,7 +6320,18 @@
         "$en": "Mock payment gateway simulator (Stripe, PayPal, VNPay) with 3DS challenge",
         "$vi": "Giả lập cổng thanh toán Stripe/PayPal/VNPay với thử thách xác thực 3DS"
       },
-      "handler": "cmd_payment_sim"
+      "handler": "cmd_payment_sim",
+      "namespace": "lab",
+      "domain_group": "api",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Mock payment gateway simulator (Stripe, PayPal, VNPay) with 3DS challenge",
+      "summary_vi": "Giả lập cổng thanh toán Stripe/PayPal/VNPay với thử thách xác thực 3DS",
+      "examples": [
+        "synapse-hub lab payment-sim --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "repo-map",
@@ -4793,7 +6344,18 @@
         "$en": "Generates compact AST knowledge graphs of repository dependencies",
         "$vi": "Sinh bản đồ tri thức AST cô đọng về phụ thuộc trong repository"
       },
-      "handler": "cmd_repo_map"
+      "handler": "cmd_repo_map",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Generates compact AST knowledge graphs of repository dependencies",
+      "summary_vi": "Sinh bản đồ tri thức AST cô đọng về phụ thuộc trong repository",
+      "examples": [
+        "synapse-hub hub repo-map --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "skill-guard",
@@ -4806,7 +6368,18 @@
         "$en": "Tier-2 skill routing and semantic collision detection engine",
         "$vi": "Phát hiện xung đột ngữ nghĩa và định tuyến kỹ năng tầng 2"
       },
-      "handler": "cmd_skill_guard"
+      "handler": "cmd_skill_guard",
+      "namespace": "lab",
+      "domain_group": "security",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Tier-2 skill routing and semantic collision detection engine",
+      "summary_vi": "Phát hiện xung đột ngữ nghĩa và định tuyến kỹ năng tầng 2",
+      "examples": [
+        "synapse-hub lab skill-guard --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "aci",
@@ -4819,7 +6392,18 @@
         "$en": "Agent-Computer Interface providing 40-50 line code windows and AST linting",
         "$vi": "Giao diện Agent-Computer với cửa sổ mã nguồn hẹp và linter AST"
       },
-      "handler": "cmd_aci"
+      "handler": "cmd_aci",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Agent-Computer Interface providing 40-50 line code windows and AST linting",
+      "summary_vi": "Giao diện Agent-Computer với cửa sổ mã nguồn hẹp và linter AST",
+      "examples": [
+        "synapse-hub lab aci --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "validate-skills",
@@ -4832,7 +6416,18 @@
         "$en": "Validates SKILL.md frontmatter, schema constraints, and triggers",
         "$vi": "Xác thực cú pháp frontmatter, ràng buộc schema và trigger của SKILL.md"
       },
-      "handler": "cmd_validate_skills"
+      "handler": "cmd_validate_skills",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Validates SKILL.md frontmatter, schema constraints, and triggers",
+      "summary_vi": "Xác thực cú pháp frontmatter, ràng buộc schema và trigger của SKILL.md",
+      "examples": [
+        "synapse-hub hub validate-skills --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "lint-docs",
@@ -4845,7 +6440,18 @@
         "$en": "Enforces structural conventions, prompt hygiene, and no-BOM across documentation",
         "$vi": "Kiểm tra quy ước cấu trúc, vệ sinh prompt và no-BOM trong tài liệu"
       },
-      "handler": "cmd_lint_docs"
+      "handler": "cmd_lint_docs",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Enforces structural conventions, prompt hygiene, and no-BOM across documentation",
+      "summary_vi": "Kiểm tra quy ước cấu trúc, vệ sinh prompt và no-BOM trong tài liệu",
+      "examples": [
+        "synapse-hub hub lint-docs --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "benchmark-swarm",
@@ -4858,7 +6464,18 @@
         "$en": "Profiles token consumption, context rot, and latency across multi-agent swarms",
         "$vi": "Đo lường mức tiêu thụ token, suy giảm context và độ trễ trên swarm đa agent"
       },
-      "handler": "cmd_benchmark_swarm"
+      "handler": "cmd_benchmark_swarm",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Profiles token consumption, context rot, and latency across multi-agent swarms",
+      "summary_vi": "Đo lường mức tiêu thụ token, suy giảm context và độ trễ trên swarm đa agent",
+      "examples": [
+        "synapse-hub eval benchmark-swarm --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "benchmark-runner",
@@ -4871,7 +6488,18 @@
         "$en": "Headless execution runner for performance benchmark suites",
         "$vi": "Bộ chạy benchmark hiệu năng headless"
       },
-      "handler": "cmd_benchmark_runner"
+      "handler": "cmd_benchmark_runner",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Headless execution runner for performance benchmark suites",
+      "summary_vi": "Bộ chạy benchmark hiệu năng headless",
+      "examples": [
+        "synapse-hub eval benchmark-runner --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "trace2pom",
@@ -4884,7 +6512,18 @@
         "$en": "Converts Playwright trace (.zip) or DevTools Recorder JSON into sanitized Clean POM suites",
         "$vi": "Chuyển đổi Playwright trace (.zip) hoặc DevTools Recorder JSON thành bộ Clean POM đã làm sạch PII"
       },
-      "handler": "cmd_trace2pom"
+      "handler": "cmd_trace2pom",
+      "namespace": "lab",
+      "domain_group": "test",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Converts Playwright trace (.zip) or DevTools Recorder JSON into sanitized Clean POM suites",
+      "summary_vi": "Chuyển đổi Playwright trace (.zip) hoặc DevTools Recorder JSON thành bộ Clean POM đã làm sạch PII",
+      "examples": [
+        "synapse-hub lab trace2pom --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "traffic-convert",
@@ -4897,7 +6536,18 @@
         "$en": "Converts HAR network recordings into reproducible k6 load scenarios",
         "$vi": "Chuyển đổi bản ghi mạng HAR thành kịch bản tải k6 tái lập được"
       },
-      "handler": "cmd_traffic_convert"
+      "handler": "cmd_traffic_convert",
+      "namespace": "lab",
+      "domain_group": "api",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Converts HAR network recordings into reproducible k6 load scenarios",
+      "summary_vi": "Chuyển đổi bản ghi mạng HAR thành kịch bản tải k6 tái lập được",
+      "examples": [
+        "synapse-hub lab traffic-convert --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "catalog",
@@ -4911,7 +6561,18 @@
         "$en": "Generates machine-readable tools/TOOL_CATALOG.json and tool indexes",
         "$vi": "Tạo danh mục công cụ máy đọc được tools/TOOL_CATALOG.json và index"
       },
-      "handler": "cmd_catalog"
+      "handler": "cmd_catalog",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Generates machine-readable tools/TOOL_CATALOG.json and tool indexes",
+      "summary_vi": "Tạo danh mục công cụ máy đọc được tools/TOOL_CATALOG.json và index",
+      "examples": [
+        "synapse-hub hub catalog --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "project-state",
@@ -4924,7 +6585,18 @@
         "$en": "Evaluates repository maturity and quality health across 5 lifecycle stages",
         "$vi": "Đánh giá mức độ hoàn thiện và sức khỏe chất lượng dự án qua 5 giai đoạn"
       },
-      "handler": "cmd_project_state"
+      "handler": "cmd_project_state",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Evaluates repository maturity and quality health across 5 lifecycle stages",
+      "summary_vi": "Đánh giá mức độ hoàn thiện và sức khỏe chất lượng dự án qua 5 giai đoạn",
+      "examples": [
+        "synapse-hub hub project-state --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "sandbox",
@@ -4937,7 +6609,18 @@
         "$en": "Reversible execution sandbox with automatic filesystem checkpointing and rollbacks",
         "$vi": "Sandbox thực thi có thể đảo ngược với checkpoint và rollback tự động"
       },
-      "handler": "cmd_sandbox"
+      "handler": "cmd_sandbox",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Reversible execution sandbox with automatic filesystem checkpointing and rollbacks",
+      "summary_vi": "Sandbox thực thi có thể đảo ngược với checkpoint và rollback tự động",
+      "examples": [
+        "synapse-hub admin sandbox --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "fuzz-payloads",
@@ -4950,7 +6633,18 @@
         "$en": "Generates edge-case fuzzing payloads for API and UI boundary testing",
         "$vi": "Sinh dữ liệu fuzzing biên cho kiểm thử API và UI"
       },
-      "handler": "cmd_fuzz_payloads"
+      "handler": "cmd_fuzz_payloads",
+      "namespace": "lab",
+      "domain_group": "api",
+      "tier": "specialist",
+      "audience": "sdet",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Generates edge-case fuzzing payloads for API and UI boundary testing",
+      "summary_vi": "Sinh dữ liệu fuzzing biên cho kiểm thử API và UI",
+      "examples": [
+        "synapse-hub lab fuzz-payloads --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "ast-cache",
@@ -4963,7 +6657,18 @@
         "$en": "Manages and inspects AST dataflow cache for static analysis",
         "$vi": "Quản lý và kiểm tra cache luồng dữ liệu AST cho phân tích tĩnh"
       },
-      "handler": "cmd_ast_cache"
+      "handler": "cmd_ast_cache",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "legacy_compat",
+      "summary_en": "Manages and inspects AST dataflow cache for static analysis",
+      "summary_vi": "Quản lý và kiểm tra cache luồng dữ liệu AST cho phân tích tĩnh",
+      "examples": [
+        "synapse-hub admin ast-cache --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "cove",
@@ -4973,7 +6678,18 @@
         "$en": "[Offline Heuristic] Runs Chain-of-Verification (CoVe) factual audit on a markdown draft",
         "$vi": "[Offline Heuristic] Chạy kiểm chứng thực tế Chain-of-Verification (CoVe) trên bản nháp"
       },
-      "handler": "cmd_cove"
+      "handler": "cmd_cove",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "[Offline Heuristic] Runs Chain-of-Verification (CoVe) factual audit on a markdown draft",
+      "summary_vi": "[Offline Heuristic] Chạy kiểm chứng thực tế Chain-of-Verification (CoVe) trên bản nháp",
+      "examples": [
+        "synapse-hub eval cove --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "harvest-plan",
@@ -4983,7 +6699,18 @@
         "$en": "Calibrates implementation plans and harvests architectural decisions",
         "$vi": "Hiệu chuẩn kế hoạch triển khai và trích xuất quyết định kiến trúc"
       },
-      "handler": "cmd_harvest_plan"
+      "handler": "cmd_harvest_plan",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "canonical",
+      "summary_en": "Calibrates implementation plans and harvests architectural decisions",
+      "summary_vi": "Hiệu chuẩn kế hoạch triển khai và trích xuất quyết định kiến trúc",
+      "examples": [
+        "synapse-hub hub harvest-plan --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "dag-heal",
@@ -4993,7 +6720,18 @@
         "$en": "Parses and executes self-healing milestone DAG plans",
         "$vi": "Phân tích và thực thi đồ thị DAG kế hoạch tự phục hồi"
       },
-      "handler": "cmd_dag_heal"
+      "handler": "cmd_dag_heal",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Parses and executes self-healing milestone DAG plans",
+      "summary_vi": "Phân tích và thực thi đồ thị DAG kế hoạch tự phục hồi",
+      "examples": [
+        "synapse-hub lab dag-heal --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "cache-proxy",
@@ -5003,7 +6741,18 @@
         "$en": "Assembles KV-cache optimized prompt payloads across AI providers",
         "$vi": "Đóng gói prompt tối ưu KV-cache cho các nhà cung cấp AI"
       },
-      "handler": "cmd_cache_proxy"
+      "handler": "cmd_cache_proxy",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Assembles KV-cache optimized prompt payloads across AI providers",
+      "summary_vi": "Đóng gói prompt tối ưu KV-cache cho các nhà cung cấp AI",
+      "examples": [
+        "synapse-hub admin cache-proxy --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "knowledge-lake",
@@ -5036,7 +6785,18 @@
         "$en": "Queries and inspects Federated Knowledge Lake cross-project patterns",
         "$vi": "Truy vấn và kiểm tra kho tri thức liên kết đa dự án"
       },
-      "handler": "cmd_knowledge_lake"
+      "handler": "cmd_knowledge_lake",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Queries and inspects Federated Knowledge Lake cross-project patterns",
+      "summary_vi": "Truy vấn và kiểm tra kho tri thức liên kết đa dự án",
+      "examples": [
+        "synapse-hub admin knowledge-lake --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "harvest-journey",
@@ -5068,7 +6828,18 @@
         "$en": "Clusters production telemetry events into Clean POM journey suites",
         "$vi": "Gom cụm telemetry thành bộ kịch bản Clean POM"
       },
-      "handler": "cmd_harvest_journey"
+      "handler": "cmd_harvest_journey",
+      "namespace": "lab",
+      "domain_group": "report",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Clusters production telemetry events into Clean POM journey suites",
+      "summary_vi": "Gom cụm telemetry thành bộ kịch bản Clean POM",
+      "examples": [
+        "synapse-hub lab harvest-journey --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "grid",
@@ -5094,7 +6865,18 @@
         "$en": "Inspects and configures Synapse Grid distributed test runner",
         "$vi": "Kiểm tra và cấu hình trình chạy phân tán Synapse Grid"
       },
-      "handler": "cmd_grid"
+      "handler": "cmd_grid",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Inspects and configures Synapse Grid distributed test runner",
+      "summary_vi": "Kiểm tra và cấu hình trình chạy phân tán Synapse Grid",
+      "examples": [
+        "synapse-hub admin grid --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "schedule",
@@ -5112,7 +6894,18 @@
         "$en": "Inspects scheduled QA tasks without launching background daemon loops",
         "$vi": "Kiểm tra danh sách tác vụ QA định kỳ không chạy vòng lặp nền"
       },
-      "handler": "cmd_schedule"
+      "handler": "cmd_schedule",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "internal",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Inspects scheduled QA tasks without launching background daemon loops",
+      "summary_vi": "Kiểm tra danh sách tác vụ QA định kỳ không chạy vòng lặp nền",
+      "examples": [
+        "synapse-hub admin schedule --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "flow",
@@ -5130,7 +6923,18 @@
         "$en": "Compiles and dry-runs deterministic Synapse Flow state graphs",
         "$vi": "Biên dịch và chạy thử đồ thị trạng thái Synapse Flow"
       },
-      "handler": "cmd_flow"
+      "handler": "cmd_flow",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Compiles and dry-runs deterministic Synapse Flow state graphs",
+      "summary_vi": "Biên dịch và chạy thử đồ thị trạng thái Synapse Flow",
+      "examples": [
+        "synapse-hub lab flow --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "brain-index",
@@ -5140,7 +6944,18 @@
         "$en": "Indexes a Markdown brain vault and validates [[wikilinks]] integrity",
         "$vi": "Đánh chỉ mục kho tri thức Markdown brain và kiểm tra liên kết [[wikilinks]]"
       },
-      "handler": "cmd_brain_index"
+      "handler": "cmd_brain_index",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "canonical",
+      "summary_en": "Indexes a Markdown brain vault and validates [[wikilinks]] integrity",
+      "summary_vi": "Đánh chỉ mục kho tri thức Markdown brain và kiểm tra liên kết [[wikilinks]]",
+      "examples": [
+        "synapse-hub hub brain-index --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "decision-log",
@@ -5150,7 +6965,18 @@
         "$en": "Appends to or audits per-run append-only decisions.tsv evidence trails",
         "$vi": "Ghi hoặc kiểm tra nhật ký quyết định append-only decisions.tsv theo phiên"
       },
-      "handler": "cmd_decision_log"
+      "handler": "cmd_decision_log",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "internal",
+      "audience": "hub_maintainer",
+      "alias_policy": "canonical",
+      "summary_en": "Appends to or audits per-run append-only decisions.tsv evidence trails",
+      "summary_vi": "Ghi hoặc kiểm tra nhật ký quyết định append-only decisions.tsv theo phiên",
+      "examples": [
+        "synapse-hub hub decision-log --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "lsp",
@@ -5180,9 +7006,20 @@
       ],
       "help": {
         "$en": "Start the JSON-RPC 2.0 stdio Universal QA Language Server (JetBrains, Neovim, VS Code)",
-        "$vi": "Start the JSON-RPC 2.0 stdio Universal QA Language Server (JetBrains, Neovim, VS Code)"
+        "$vi": "Khởi động Universal QA Language Server (LSP 3.17 stdio cho JetBrains, Neovim, VS Code)"
       },
-      "handler": "cmd_lsp"
+      "handler": "cmd_lsp",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Start the JSON-RPC 2.0 stdio Universal QA Language Server (JetBrains, Neovim, VS Code)",
+      "summary_vi": "Khởi động Universal QA Language Server (LSP 3.17 stdio cho JetBrains, Neovim, VS Code)",
+      "examples": [
+        "synapse-hub lsp --check-health --json"
+      ],
+      "engine": "python"
     },
     {
       "name": "lab",
@@ -5218,13 +7055,49 @@
           "action": "store_true",
           "dest": "json_output",
           "help": "Output stratified CLI command registry as JSON"
+        },
+        {
+          "flags": [
+            "--group",
+            "-g"
+          ],
+          "default": null,
+          "dest": "group_filter",
+          "help": {
+            "$en": "Filter lab commands by domain group (qa, test, api, perf, security, agent, report, integrations)",
+            "$vi": "Lọc lệnh lab theo lĩnh vực (qa, test, api, perf, security, agent, report, integrations)"
+          }
+        },
+        {
+          "flags": [
+            "--search",
+            "-s"
+          ],
+          "default": null,
+          "dest": "search_term",
+          "help": {
+            "$en": "Search lab commands by keyword",
+            "$vi": "Tìm kiếm lệnh lab theo từ khóa"
+          }
         }
       ],
       "help": {
-        "$en": "Execute or list specialized contrib/research commands (legacy top-level aliases remain active)",
-        "$vi": "Execute or list specialized contrib/research commands (legacy top-level aliases remain active)"
+        "$en": "Domain-grouped QA specialist commands (`lab --list --group <qa|test|api|perf|security|agent|report|integrations>`)",
+        "$vi": "Nhóm lệnh QA chuyên sâu theo lĩnh vực (`lab --list --group <qa|test|api|perf|security|agent|report|integrations>`)"
       },
-      "handler": "cmd_lab"
+      "handler": "cmd_lab",
+      "namespace": "lab",
+      "domain_group": "lab",
+      "tier": "namespace",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Domain-grouped QA specialist commands (`lab --list --group <qa|test|api|perf|security|agent|report|integrations>`)",
+      "summary_vi": "Nhóm lệnh QA chuyên sâu theo lĩnh vực (`lab --list --group <qa|test|api|perf|security|agent|report|integrations>`)",
+      "examples": [
+        "synapse-hub lab --list --group security",
+        "synapse-hub lab --search flaky"
+      ],
+      "engine": "python"
     },
     {
       "name": "fpr-bench",
@@ -5266,7 +7139,18 @@
         "$vi": "Run empirical real-world False-Positive Rate (FPR <= 5.0%) & latency benchmark",
         "$pct": true
       },
-      "handler": "cmd_fpr_bench"
+      "handler": "cmd_fpr_bench",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Run empirical real-world False-Positive Rate (FPR <= 5.0%) & latency benchmark",
+      "summary_vi": "Run empirical real-world False-Positive Rate (FPR <= 5.0%) & latency benchmark",
+      "examples": [
+        "synapse-hub eval fpr-bench --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "super-plan",
@@ -5276,7 +7160,18 @@
         "$en": "Run the Spec-Driven Super-Plan pipeline (route, ambiguity-check, scaffold, validate, mutate, calibrate, run-pipeline)",
         "$vi": "Chay pipeline Spec-Driven Super-Plan (route, ambiguity-check, scaffold, validate, mutate, calibrate, run-pipeline)"
       },
-      "handler": "cmd_super_plan"
+      "handler": "cmd_super_plan",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Run the Spec-Driven Super-Plan pipeline (route, ambiguity-check, scaffold, validate, mutate, calibrate, run-pipeline)",
+      "summary_vi": "Chay pipeline Spec-Driven Super-Plan (route, ambiguity-check, scaffold, validate, mutate, calibrate, run-pipeline)",
+      "examples": [
+        "synapse-hub lab super-plan --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "solo",
@@ -5286,7 +7181,18 @@
         "$en": "Run Single-Agent /solo 4-pillar verification (--red, --green, --mutation, --purple, --from-plan)",
         "$vi": "Chay xac minh don tac tu /solo 4 tru cot (--red, --green, --mutation, --purple, --from-plan)"
       },
-      "handler": "cmd_solo"
+      "handler": "cmd_solo",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Run Single-Agent /solo 4-pillar verification (--red, --green, --mutation, --purple, --from-plan)",
+      "summary_vi": "Chay xac minh don tac tu /solo 4 tru cot (--red, --green, --mutation, --purple, --from-plan)",
+      "examples": [
+        "synapse-hub lab solo --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "lint-plan",
@@ -5296,7 +7202,18 @@
         "$en": "Validate Markdown implementation plans against Spec-Driven Planning pillars & AST anchors",
         "$vi": "Kiem tra ke hoach trien khai Markdown theo chuan Spec-Driven Planning & AST anchors"
       },
-      "handler": "cmd_lint_plan"
+      "handler": "cmd_lint_plan",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Validate Markdown implementation plans against Spec-Driven Planning pillars & AST anchors",
+      "summary_vi": "Kiem tra ke hoach trien khai Markdown theo chuan Spec-Driven Planning & AST anchors",
+      "examples": [
+        "synapse-hub lab lint-plan --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "plan-mutate",
@@ -5306,7 +7223,18 @@
         "$en": "Execute the 12-mutant mechanical plan mutation audit (Stage 4 Red-Teaming Sensor)",
         "$vi": "Chay kiem thu dot bien ke hoach 12-mutant (Cam bien Red-Teaming Giai doan 4)"
       },
-      "handler": "cmd_plan_mutate"
+      "handler": "cmd_plan_mutate",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Execute the 12-mutant mechanical plan mutation audit (Stage 4 Red-Teaming Sensor)",
+      "summary_vi": "Chay kiem thu dot bien ke hoach 12-mutant (Cam bien Red-Teaming Giai doan 4)",
+      "examples": [
+        "synapse-hub lab plan-mutate --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "debug",
@@ -5316,7 +7244,18 @@
         "$en": "Run /debug root-cause triage across pinpoint_failure, cache_resolver, flaky_detector & auto_heal",
         "$vi": "Chay quy trinh truy vet nguyen nhan goc /debug (pinpoint, cache, flaky, auto_heal)"
       },
-      "handler": "cmd_debug"
+      "handler": "cmd_debug",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Run /debug root-cause triage across pinpoint_failure, cache_resolver, flaky_detector & auto_heal",
+      "summary_vi": "Chay quy trinh truy vet nguyen nhan goc /debug (pinpoint, cache, flaky, auto_heal)",
+      "examples": [
+        "synapse-hub lab debug --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "manual",
@@ -5326,7 +7265,18 @@
         "$en": "Run /manual BRD audit, 25-field checklist query, RTM check & bilingual spec mutation",
         "$vi": "Chay quy trinh Manual QA /manual (BRD audit, 25-field checklist, RTM, spec mutation)"
       },
-      "handler": "cmd_manual"
+      "handler": "cmd_manual",
+      "namespace": "lab",
+      "domain_group": "qa",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Run /manual BRD audit, 25-field checklist query, RTM check & bilingual spec mutation",
+      "summary_vi": "Chay quy trinh Manual QA /manual (BRD audit, 25-field checklist, RTM, spec mutation)",
+      "examples": [
+        "synapse-hub lab manual --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "ship",
@@ -5336,7 +7286,18 @@
         "$en": "Run /ship post-review DoD verification, debt/plan harvesting & safe ephemeral cleanup",
         "$vi": "Chay quy trinh dong goi /ship (kiem tra APPROVED receipt, verify_all, harvest & don dep)"
       },
-      "handler": "cmd_ship"
+      "handler": "cmd_ship",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Run /ship post-review DoD verification, debt/plan harvesting & safe ephemeral cleanup",
+      "summary_vi": "Chay quy trinh dong goi /ship (kiem tra APPROVED receipt, verify_all, harvest & don dep)",
+      "examples": [
+        "synapse-hub lab ship --help"
+      ],
+      "engine": "python"
     },
     {
       "name": "teamwork",
@@ -5346,12 +7307,386 @@
         "$en": "Run /teamwork disjoint DAG validation, worktree setup & ActorQaBroker health check",
         "$vi": "Chay quy trinh da tac tu /teamwork (kiem tra DAG doc lap, worktree & ActorQaBroker)"
       },
-      "handler": "cmd_teamwork"
+      "handler": "cmd_teamwork",
+      "namespace": "lab",
+      "domain_group": "agent",
+      "tier": "specialist",
+      "audience": "architect",
+      "alias_policy": "canonical",
+      "summary_en": "Run /teamwork disjoint DAG validation, worktree setup & ActorQaBroker health check",
+      "summary_vi": "Chay quy trinh da tac tu /teamwork (kiem tra DAG doc lap, worktree & ActorQaBroker)",
+      "examples": [
+        "synapse-hub lab teamwork --help"
+      ],
+      "engine": "python"
+    },
+    {
+      "name": "hub",
+      "group": "platform_and_tools",
+      "args": [
+        {
+          "flags": [
+            "hub_cmd"
+          ],
+          "nargs": "?",
+          "default": null,
+          "help": {
+            "$en": "Hub governance subcommand to run",
+            "$vi": "Lệnh quản trị nội bộ Hub cần chạy"
+          }
+        },
+        {
+          "flags": [
+            "hub_args"
+          ],
+          "nargs": "...",
+          "help": {
+            "$en": "Arguments forwarded to the namespace subcommand",
+            "$vi": "Tham số chuyển tiếp cho lệnh con"
+          }
+        },
+        {
+          "flags": [
+            "--list",
+            "-l"
+          ],
+          "action": "store_true",
+          "dest": "list_ns",
+          "help": {
+            "$en": "List all commands in the `hub` namespace",
+            "$vi": "Liệt kê tất cả lệnh trong nhóm `hub`"
+          }
+        },
+        {
+          "flags": [
+            "--group",
+            "-g"
+          ],
+          "default": null,
+          "dest": "group_filter",
+          "help": {
+            "$en": "Filter commands by domain group",
+            "$vi": "Lọc lệnh theo nhóm chức năng"
+          }
+        },
+        {
+          "flags": [
+            "--search",
+            "-s"
+          ],
+          "default": null,
+          "dest": "search_term",
+          "help": {
+            "$en": "Search commands by keyword",
+            "$vi": "Tìm kiếm lệnh theo từ khóa"
+          }
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "action": "store_true",
+          "dest": "json_output",
+          "help": {
+            "$en": "Output namespace catalog as JSON",
+            "$vi": "Xuất danh mục nhóm lệnh dưới dạng JSON"
+          }
+        }
+      ],
+      "help": {
+        "$en": "Hub-internal governance, rules/catalog sync, skill validation & release commands",
+        "$vi": "Nhóm lệnh nội bộ Hub: đồng bộ quy tắc/catalog, kiểm định skill & phát hành"
+      },
+      "handler": "cmd_hub",
+      "namespace": "hub",
+      "domain_group": "hub",
+      "tier": "namespace",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Hub-internal governance, rules/catalog sync, skill validation & release commands",
+      "summary_vi": "Nhóm lệnh nội bộ Hub: đồng bộ quy tắc/catalog, kiểm định skill & phát hành",
+      "examples": [
+        "synapse-hub hub --list",
+        "synapse-hub hub sync-rules"
+      ],
+      "engine": "python"
+    },
+    {
+      "name": "admin",
+      "group": "platform_and_tools",
+      "args": [
+        {
+          "flags": [
+            "admin_cmd"
+          ],
+          "nargs": "?",
+          "default": null,
+          "help": {
+            "$en": "Admin/workspace lifecycle subcommand to run",
+            "$vi": "Lệnh quản trị workspace cần chạy"
+          }
+        },
+        {
+          "flags": [
+            "admin_args"
+          ],
+          "nargs": "...",
+          "help": {
+            "$en": "Arguments forwarded to the namespace subcommand",
+            "$vi": "Tham số chuyển tiếp cho lệnh con"
+          }
+        },
+        {
+          "flags": [
+            "--list",
+            "-l"
+          ],
+          "action": "store_true",
+          "dest": "list_ns",
+          "help": {
+            "$en": "List all commands in the `admin` namespace",
+            "$vi": "Liệt kê tất cả lệnh trong nhóm `admin`"
+          }
+        },
+        {
+          "flags": [
+            "--group",
+            "-g"
+          ],
+          "default": null,
+          "dest": "group_filter",
+          "help": {
+            "$en": "Filter commands by domain group",
+            "$vi": "Lọc lệnh theo nhóm chức năng"
+          }
+        },
+        {
+          "flags": [
+            "--search",
+            "-s"
+          ],
+          "default": null,
+          "dest": "search_term",
+          "help": {
+            "$en": "Search commands by keyword",
+            "$vi": "Tìm kiếm lệnh theo từ khóa"
+          }
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "action": "store_true",
+          "dest": "json_output",
+          "help": {
+            "$en": "Output namespace catalog as JSON",
+            "$vi": "Xuất danh mục nhóm lệnh dưới dạng JSON"
+          }
+        }
+      ],
+      "help": {
+        "$en": "Workspace setup, git hooks, worktrees, caches, memory & security ledger ops",
+        "$vi": "Nhóm lệnh quản trị: cài đặt dự án, git hooks, worktree, bộ nhớ & bảo mật"
+      },
+      "handler": "cmd_admin",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "namespace",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Workspace setup, git hooks, worktrees, caches, memory & security ledger ops",
+      "summary_vi": "Nhóm lệnh quản trị: cài đặt dự án, git hooks, worktree, bộ nhớ & bảo mật",
+      "examples": [
+        "synapse-hub admin --list",
+        "synapse-hub admin setup --local-only"
+      ],
+      "engine": "python"
+    },
+    {
+      "name": "eval",
+      "group": "platform_and_tools",
+      "args": [
+        {
+          "flags": [
+            "eval_cmd"
+          ],
+          "nargs": "?",
+          "default": null,
+          "help": {
+            "$en": "Evaluation/benchmark subcommand to run",
+            "$vi": "Lệnh đánh giá/benchmark cần chạy"
+          }
+        },
+        {
+          "flags": [
+            "eval_args"
+          ],
+          "nargs": "...",
+          "help": {
+            "$en": "Arguments forwarded to the namespace subcommand",
+            "$vi": "Tham số chuyển tiếp cho lệnh con"
+          }
+        },
+        {
+          "flags": [
+            "--list",
+            "-l"
+          ],
+          "action": "store_true",
+          "dest": "list_ns",
+          "help": {
+            "$en": "List all commands in the `eval` namespace",
+            "$vi": "Liệt kê tất cả lệnh trong nhóm `eval`"
+          }
+        },
+        {
+          "flags": [
+            "--group",
+            "-g"
+          ],
+          "default": null,
+          "dest": "group_filter",
+          "help": {
+            "$en": "Filter commands by domain group",
+            "$vi": "Lọc lệnh theo nhóm chức năng"
+          }
+        },
+        {
+          "flags": [
+            "--search",
+            "-s"
+          ],
+          "default": null,
+          "dest": "search_term",
+          "help": {
+            "$en": "Search commands by keyword",
+            "$vi": "Tìm kiếm lệnh theo từ khóa"
+          }
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "action": "store_true",
+          "dest": "json_output",
+          "help": {
+            "$en": "Output namespace catalog as JSON",
+            "$vi": "Xuất danh mục nhóm lệnh dưới dạng JSON"
+          }
+        }
+      ],
+      "help": {
+        "$en": "Empirical benchmarks, FPR, LLM/RAG evaluation, AUT harness & scoring",
+        "$vi": "Nhóm lệnh đánh giá: benchmark, FPR, đánh giá LLM/RAG, AUT harness & chấm điểm"
+      },
+      "handler": "cmd_eval",
+      "namespace": "eval",
+      "domain_group": "eval",
+      "tier": "namespace",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Empirical benchmarks, FPR, LLM/RAG evaluation, AUT harness & scoring",
+      "summary_vi": "Nhóm lệnh đánh giá: benchmark, FPR, đánh giá LLM/RAG, AUT harness & chấm điểm",
+      "examples": [
+        "synapse-hub eval --list",
+        "synapse-hub eval fpr-bench --json"
+      ],
+      "engine": "python"
+    },
+    {
+      "name": "roi",
+      "group": "core_and_setup",
+      "args": [
+        {
+          "flags": [
+            "target"
+          ],
+          "nargs": "?",
+          "default": ".",
+          "help": {
+            "$en": "Target local git repository path (default: current directory)",
+            "$vi": "Đường dẫn kho git local cần phân tích (mặc định: thư mục hiện tại)"
+          }
+        },
+        {
+          "flags": [
+            "--max-commits"
+          ],
+          "type": "$int",
+          "default": 100,
+          "help": {
+            "$en": "Maximum recent commits to inspect (default: 100)",
+            "$vi": "Số commit gần nhất tối đa cần quét (mặc định: 100)"
+          }
+        },
+        {
+          "flags": [
+            "--since"
+          ],
+          "type": "$int",
+          "default": 90,
+          "help": {
+            "$en": "Lookback window in days (default: 90)",
+            "$vi": "Cửa sổ lịch sử tính theo ngày (mặc định: 90)"
+          }
+        },
+        {
+          "flags": [
+            "--branch"
+          ],
+          "default": null,
+          "help": {
+            "$en": "Optional git branch name to inspect",
+            "$vi": "Tên nhánh git tùy chọn cần phân tích"
+          }
+        },
+        {
+          "flags": [
+            "--out",
+            "-o"
+          ],
+          "default": null,
+          "help": {
+            "$en": "Output path for standalone HTML Executive ROI Dashboard",
+            "$vi": "Đường dẫn xuất file HTML Executive ROI Dashboard"
+          }
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "action": "store_true",
+          "dest": "json_output",
+          "help": {
+            "$en": "Emit machine-readable ROI metrics JSON",
+            "$vi": "Xuất chỉ số ROI dưới dạng JSON"
+          }
+        }
+      ],
+      "help": {
+        "$en": "100% local Executive ROI Dashboard: fake passes blocked, hard sleeps removed & secret leaks prevented from git history",
+        "$vi": "Executive ROI Dashboard 100% local: thống kê từ lịch sử commit số test pass ảo bị chặn, sleep cứng đã gỡ & secret leak đã ngăn",
+        "$pct": true
+      },
+      "handler": "cmd_roi",
+      "namespace": "core",
+      "domain_group": "core",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "100% local Executive ROI Dashboard: fake passes blocked, hard sleeps removed & secret leaks prevented from git history",
+      "summary_vi": "Executive ROI Dashboard 100% local: thống kê từ lịch sử commit số test pass ảo bị chặn, sleep cứng đã gỡ & secret leak đã ngăn",
+      "examples": [
+        "synapse-hub roi . --json",
+        "synapse-hub roi . --out reports/ROI_DASHBOARD.html"
+      ],
+      "engine": "python"
     }
   ],
   "allowed_subcommands": [
     "aci",
     "adaptive-rules",
+    "admin",
     "agent-aut",
     "agentless",
     "agentless-patch",
@@ -5419,6 +7754,7 @@
     "doctor",
     "drift-check",
     "etl",
+    "eval",
     "event-stream",
     "export-excel",
     "export-postman",
@@ -5452,6 +7788,7 @@
     "help",
     "history",
     "host-interop",
+    "hub",
     "hub-push",
     "humanize",
     "humanize-lint",
@@ -5520,6 +7857,7 @@
     "rev-sandbox",
     "review",
     "review-spec",
+    "roi",
     "route-rules",
     "rule-harvester",
     "rules-router",
@@ -5595,5 +7933,113 @@
     "wcag-audit",
     "welcome",
     "worktree"
-  ]
+  ],
+  "docs_i18n": {
+    "en": {
+      "title": "# Synapse-Hub CLI Reference & Cookbook",
+      "lang_switch": "[🇻🇳 Tiếng Việt](CLI_REFERENCE.md) | [🇬🇧 English Edition](CLI_REFERENCE.en.md)",
+      "intro": "Auto-generated directly from `tools/core/cli_specs.json` (Single Source of Truth). Install via `npm install -g @teevee98/synapse-hub` or `pip install synapse-hub`.",
+      "summary_heading": "## 1. Surface Overview",
+      "core_heading": "## 2. Core CLI (Daily Workflows)",
+      "ns_heading": "## 3. Namespaces (`hub`, `admin`, `eval`, `lab`)",
+      "cookbook_heading": "## 4. Quick Cookbook Recipes",
+      "alias_heading": "## 5. Legacy & Convenience Alias Index (1:1 Mapping)",
+      "col_cmd": "Command",
+      "col_domain": "Domain",
+      "col_engine": "Engine",
+      "col_desc": "Summary",
+      "col_example": "Example",
+      "col_alias": "Alias",
+      "col_canonical": "Canonical Command",
+      "col_ns": "Namespace",
+      "col_policy": "Alias Policy",
+      "ns_titles": {
+        "hub": "### 3.1 `synapse-hub hub <cmd>` — Hub Governance & Catalog",
+        "admin": "### 3.2 `synapse-hub admin <cmd>` — Workspace Lifecycle, Hooks & Memory",
+        "eval": "### 3.3 `synapse-hub eval <cmd>` — Benchmarks, FPR & LLM/RAG Evals",
+        "lab": "### 3.4 `synapse-hub lab <cmd>` — Domain-Grouped QA Specialist Tools"
+      },
+      "recipes": [
+        [
+          "Lint and auto-fix test defects",
+          "synapse-hub lint ./tests && synapse-hub fix ./tests --dry-run"
+        ],
+        [
+          "Initialize a project with stack detection & CI workflow",
+          "synapse-hub init --ci github"
+        ],
+        [
+          "Inspect Executive ROI from local git commit history",
+          "synapse-hub roi . --out reports/ROI_DASHBOARD.html"
+        ],
+        [
+          "Discover specialist commands by domain or keyword",
+          "synapse-hub help --search flaky && synapse-hub lab --list --group security"
+        ]
+      ],
+      "canonical_label": "Canonical Commands",
+      "accepted_label": "Names Including Aliases",
+      "inventory_title": "Command Inventory",
+      "workflows_title": "I want to... (Quick Workflows):",
+      "opt_legacy": "Show legacy/compatibility aliases mapped 1:1 to canonical commands",
+      "tip_discover": "👉 Discover commands by task/domain: agent-qa help --search <term> | agent-qa help --group <group>",
+      "also_accepted": "Also accepted",
+      "cmds_unit": "cmds",
+      "alias_isolated_note": "Compatibility aliases ({count}) are isolated from canonical --all output.",
+      "alias_isolated_tip": "Run `agent-qa help --legacy` for the 1:1 alias index, or `agent-qa help --search <term>` to find a tool."
+    },
+    "vi": {
+      "title": "# Cẩm Nang Tra Cứu Lệnh CLI & Cookbook Synapse-Hub",
+      "lang_switch": "[🇻🇳 Tiếng Việt](CLI_REFERENCE.md) | [🇬🇧 English Edition](CLI_REFERENCE.en.md)",
+      "intro": "Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `tools/core/cli_specs.json`. Cài đặt qua `npm install -g @teevee98/synapse-hub` hoặc `pip install synapse-hub`.",
+      "summary_heading": "## 1. Tổng Quan Bề Mặt CLI",
+      "core_heading": "## 2. Core CLI (Lệnh Dùng Hằng Ngày)",
+      "ns_heading": "## 3. Nhóm Namespace (`hub`, `admin`, `eval`, `lab`)",
+      "cookbook_heading": "## 4. Công Thức Thực Chiến Nhanh (Cookbook)",
+      "alias_heading": "## 5. Chỉ Mục Bí Danh Tương Thích (Ánh Xạ 1:1)",
+      "col_cmd": "Lệnh",
+      "col_domain": "Lĩnh Vực",
+      "col_engine": "Engine",
+      "col_desc": "Mô Tả",
+      "col_example": "Ví Dụ",
+      "col_alias": "Bí Danh (Alias)",
+      "col_canonical": "Lệnh Chuẩn",
+      "col_ns": "Namespace",
+      "col_policy": "Chính Sách Alias",
+      "ns_titles": {
+        "hub": "### 3.1 `synapse-hub hub <cmd>` — Quản Trị Nội Bộ Hub & Catalog",
+        "admin": "### 3.2 `synapse-hub admin <cmd>` — Vòng Đời Workspace, Hooks & Bộ Nhớ",
+        "eval": "### 3.3 `synapse-hub eval <cmd>` — Benchmark, FPR & Đánh Giá LLM/RAG",
+        "lab": "### 3.4 `synapse-hub lab <cmd>` — Công Cụ QA Chuyên Sâu Theo Lĩnh Vực"
+      },
+      "recipes": [
+        [
+          "Quét lỗi tĩnh và tự động sửa sleep cứng / fake pass",
+          "synapse-hub lint ./tests && synapse-hub fix ./tests --dry-run"
+        ],
+        [
+          "Khởi tạo dự án tự nhận diện framework và tạo sẵn CI workflow",
+          "synapse-hub init --ci github"
+        ],
+        [
+          "Xem báo cáo Executive ROI từ lịch sử git commit (100% local)",
+          "synapse-hub roi . --out reports/ROI_DASHBOARD.html"
+        ],
+        [
+          "Tìm lệnh chuyên sâu theo từ khóa hoặc lĩnh vực",
+          "synapse-hub help --search flaky && synapse-hub lab --list --group security"
+        ]
+      ],
+      "canonical_label": "Lệnh Chính",
+      "accepted_label": "Tên Tính Cả Bí Danh",
+      "inventory_title": "Danh Mục Lệnh Cốt Lõi",
+      "workflows_title": "Tôi muốn... (Luồng Thao Tác Nhanh):",
+      "opt_legacy": "Hiển thị danh sách bí danh tương thích ánh xạ 1:1 tới lệnh chuẩn",
+      "tip_discover": "👉 Tìm lệnh theo tác vụ/lĩnh vực: agent-qa help --search <từ_khóa> | agent-qa help --group <nhóm>",
+      "also_accepted": "Bí danh cũng được chấp nhận",
+      "cmds_unit": "lệnh",
+      "alias_isolated_note": "Đã tách {count} bí danh tương thích khỏi danh sách lệnh chuẩn --all để giảm nhiễu.",
+      "alias_isolated_tip": "Chạy `agent-qa help --legacy` để xem bảng ánh xạ 1:1, hoặc `agent-qa help --search <từ_khóa>` để tìm công cụ."
+    }
+  }
 }

@@ -30,7 +30,7 @@ Synapse Hub là **nền tảng kiểm thử QA và điều phối AI Agent** (l�
 
 > [!NOTE]
 > **Tác giả:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **Giấy phép:** [MIT License](LICENSE)  
-> **Phiên bản:** `v5.5.4` | **Quy mô:** 51 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 168 Lệnh CLI (245 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.  
+> **Phiên bản:** `v5.6.0` | **Quy mô:** 51 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 172 Lệnh CLI (249 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.  
 > **Yêu cầu:** `Python >= 3.10` (bắt buộc cho lõi thực thi), `Node.js >= 18.0.0` (khi chạy qua `npx` / `npm`), và `Git`. Kiểm tra nhanh: `npx @teevee98/synapse-hub doctor`.  
 > **Gói npm chuẩn:** Luôn dùng tên có scope **`@teevee98/synapse-hub`** (gói không scope `synapse-hub@3.0.1` là gói legacy khác trên npm).
 
@@ -133,7 +133,7 @@ npx @teevee98/synapse-hub verify .
 </details>
 
 **Kênh cài đặt:**
-- **Node.js / NPX (khuyên dùng):** `npx @teevee98/synapse-hub` hoặc `npm install -g @teevee98/synapse-hub` — đi kèm đủ 51 kỹ năng, thư mục `examples/` và cầu nối AI IDE (gọi lõi Python 3.10+ qua `bin/agent-qa.js` với 245 tên lệnh tính cả bí danh).
+- **Node.js / NPX (khuyên dùng):** `npx @teevee98/synapse-hub` hoặc `npm install -g @teevee98/synapse-hub` — đi kèm đủ 51 kỹ năng, thư mục `examples/` và cầu nối AI IDE (gọi lõi Python 3.10+ qua `bin/agent-qa.js` với 249 tên lệnh tính cả bí danh).
 - **Python CLI & SDK:** `pip install git+https://github.com/TeeVee98/Synapse-Hub.git` (hỗ trợ nhóm tùy chọn `[excel,vision,treesitter,ai-optimizer,all]`, không cần Node.js). Các bản đóng gói khác có sẵn trên [PyPI](https://pypi.org/project/synapse-hub/), [GitHub Releases](https://github.com/TeeVee98/Synapse-Hub/releases/latest) (binary độc lập cho Windows/macOS/Linux và `.vsix`), và Docker GHCR.
 - **Dự án mẫu Clean POM (`examples/`):** [Playwright TS](examples/playwright-crm-suite) · [Cypress](examples/cypress-ecommerce-suite) · [Pytest API](examples/pytest-api-suite) · [Katalon](examples/katalon-suite) · [Selenium Java](examples/selenium-suite) · [Mobile Appium](examples/mobile-crm-suite) · [Perf k6/Locust](examples/perf-backend-suite).
 
@@ -258,7 +258,7 @@ Mọi thay đổi trong bộ test đều được kiểm qua 11 cổng trước 
 ```yaml
 # GitHub Actions (.github/workflows/verify.yml):
 - name: Run Synapse Hub Quality Gates
-  uses: TeeVee98/Synapse-Hub@v5.5.4
+  uses: TeeVee98/Synapse-Hub@v5.6.0
   with:
     mode: 'target'
 
@@ -307,7 +307,7 @@ Chế độ này chỉ báo các cảnh báo mới phát sinh trong PR, bỏ qua
 | Nhóm | Tài liệu | Nội dung |
 | :--- | :--- | :--- |
 | **Hướng dẫn tích hợp** | [Tích hợp CI/CD](docs/CI_CD_INTEGRATION.md) · [Cài đặt MCP Server](docs/MCP_SETUP.md) | Cấu hình GitHub Actions/GitLab CI và kết nối MCP với Cursor, Claude, Antigravity |
-| **Tra cứu kỹ thuật** | [Cẩm nang CLI](docs/CLI_REFERENCE.md) · [11 cổng DoD](docs/QUALITY_GATES.md) · [Ma trận hỗ trợ Client](docs/CLIENT_SUPPORT_MATRIX.md) | Tra cứu 168 lệnh CLI, mã lỗi Gate 1–11 và mức độ hỗ trợ từng IDE |
+| **Tra cứu kỹ thuật** | [Cẩm nang CLI](docs/CLI_REFERENCE.md) · [11 cổng DoD](docs/QUALITY_GATES.md) · [Ma trận hỗ trợ Client](docs/CLIENT_SUPPORT_MATRIX.md) | Tra cứu 172 lệnh CLI, mã lỗi Gate 1–11 và mức độ hỗ trợ từng IDE |
 | **Kiến trúc & thay đổi** | [Kiến trúc hệ thống](docs/ARCHITECTURE.md) · [Lịch sử phiên bản](CHANGELOG.md) | Thiết kế Clean POM, cấu trúc bên trong và ghi chú phát hành |
 | **Quản trị dự án** | [Hướng dẫn đóng góp](docs/CONTRIBUTING.md) · [Chính sách bảo mật](SECURITY.md) · [Quy tắc ứng xử](.github/CODE_OF_CONDUCT.md) | Quy trình gửi PR, báo cáo lỗ hổng bảo mật và quy chuẩn cộng đồng |
 

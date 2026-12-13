@@ -15,7 +15,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: 1, // Single worker to preserve clean state transition and avoid CRM rate limits
-  timeout: process.env.CI ? 60000 : 30000,
+  timeout: process.env.CI ? 90000 : 30000,
   expect: {
     timeout: 10000
   },
@@ -27,6 +27,8 @@ export default defineConfig({
   use: {
     baseURL: process.env.BASE_URL || 'https://crm.anhtester.com',
     storageState: process.env.SYNAPSE_AUTH_STATE || undefined,
+    actionTimeout: 20000,
+    navigationTimeout: 30000,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: process.env.CI ? 'off' : 'retain-on-failure',
