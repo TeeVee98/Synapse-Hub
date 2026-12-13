@@ -1,0 +1,12 @@
+{
+  "version": "5.6.0",
+  "extends": "./company.json",
+  "quality_gates": {
+    "mutation_min_score": 90
+  },
+  "flaky_ci": {
+    "mode": "observe",
+    "owner": "payments-qa",
+    "tracker": "github"
+  }
+}

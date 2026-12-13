@@ -7,6 +7,7 @@
 Base abstractions, result models, and shared utilities for DoD Quality Gates.
 """
 
+from contextvars import ContextVar
 from abc import ABC, abstractmethod
 import ast
 import builtins
@@ -856,8 +857,21 @@ def has_python_sources(repo_root: str) -> bool:
     return False
 
 
+ACTIVE_CONFIG: ContextVar[Optional[Tuple[str, Dict[str, Any]]]] = ContextVar("active_config", default=None)
+
+
 def load_synapse_config(repo_root: Optional[str] = None, config_path: Optional[str] = None) -> Dict[str, Any]:
     """Loads configuration from synapse.config.json if present."""
+    from tools.core.policy_pack import selected_policy
+
+    directory = Path(repo_root or REPO_ROOT)
+    active = ACTIVE_CONFIG.get()
+    if active and not config_path and str(directory.resolve()) == active[0]:
+        return active[1]
+    selected = Path(config_path) if config_path else directory / "synapse.config.json"
+    governed = selected_policy(directory, selected)
+    if governed is not None:
+        return governed[0]
     if config_path and os.path.exists(config_path):
         try:
             with open(config_path, "r", encoding="utf-8") as f:

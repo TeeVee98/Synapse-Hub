@@ -2,7 +2,7 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-12-13 19:33:22",
+  "last_sync": "2026-12-13 19:58:09",
   "overall_status": "READY",
   "active_goal": "Unified Typed StateMachine Kernel & 3-Wave Implicit FSM Convergence (ADR-0051)",
   "tasks": [
@@ -26,7 +26,7 @@
     },
     {
       "id": "task-4",
-      "title": "Codebase regression test suite verified (91 passed tests)",
+      "title": "Codebase regression test suite verified (343 passed tests)",
       "completed": true,
       "status": "COMPLETED"
     },
@@ -48,7 +48,7 @@
     "ADR-0051: Unified Typed StateMachine Kernel, Additive StateEnvelopeDTO, and 3-Wave Implicit FSM Convergence"
   ],
   "quality_verification": {
-    "ten_quality_gates": "9 PASS / 1 HEURISTIC / 1 SKIPPED",
+    "ten_quality_gates": "10 PASS / 1 HEURISTIC / 0 SKIPPED",
     "clean_pom_integrity": "VERIFIED"
   },
   "shift_change_metadata": {
@@ -94,228 +94,295 @@
       "semantic_accuracy_score": 0.167,
       "semantic_drift_ratio": 0.833,
       "calibrated_at": "2026-12-13T19:11:19.184018"
+    },
+    {
+      "closure_id": "6f18491b3a9f8138372ee3276c31258c3af8606b4d4b15a51d96990a5620c7a5",
+      "accuracy_score": 0.977,
+      "drift_ratio": 0.023,
+      "semantic_accuracy_score": 0.636,
+      "semantic_drift_ratio": 0.364,
+      "calibrated_at": "2026-12-13T19:58:10.408680"
     }
   ],
   "plan_calibration": {
-    "last_accuracy_score": 0.956,
-    "last_drift_ratio": 0.044,
-    "semantic_accuracy_score": 0.167,
-    "semantic_drift_ratio": 0.833,
-    "composite_accuracy_score": 0.561,
-    "composite_drift_ratio": 0.439,
+    "last_accuracy_score": 0.977,
+    "last_drift_ratio": 0.023,
+    "semantic_accuracy_score": 0.636,
+    "semantic_drift_ratio": 0.364,
+    "composite_accuracy_score": 0.807,
+    "composite_drift_ratio": 0.193,
     "unplanned_files": [
-      "editors/vscode/.vscodeignore",
       "project_state.json"
     ],
     "drifted_symbols": [
-      "acceptPublication",
-      "resolveRemedy",
-      "refreshDashboard",
-      "planInit",
-      "analyze_editor_document (arity drift: planned 5, got 3)"
+      "resolve_policy_pack (signature hash drift: planned 3f8701d4, got 3d200304)",
+      "ingest_junit (arity drift: planned 3, got 2)",
+      "dispatch_issue (signature hash drift: planned 2082b4a1, got 11b3f78a)",
+      "and"
     ],
     "milestone_drift": {
       "M1": {
         "declared_files": [
-          "docs/adr/ADR-0066-vscode-realtime-qa.md",
-          "editors/vscode/scripts/stageRuntime.js",
-          "tests/test_vscode_runtime.py"
+          "docs/adr/ADR-0068-enterprise-governance.md",
+          "docs/schemas/synapse.config.schema.json",
+          "tests/test_policy_schema.py"
         ],
         "touched_files": [
-          "editors/vscode/scripts/stageRuntime.js",
-          "tests/test_vscode_runtime.py"
+          "docs/schemas/synapse.config.schema.json",
+          "tests/test_policy_schema.py"
         ],
         "touched_ratio": 0.667
       },
       "M2": {
         "declared_files": [
-          "tools/lint/infer_linter.py",
-          "tests/test_vscode_rules.py"
+          "tools/core/sync_schemas.py",
+          "tools/core/models/config_model.py",
+          "bin/config_types.d.ts"
         ],
         "touched_files": [
-          "tools/lint/infer_linter.py",
-          "tests/test_vscode_rules.py"
+          "tools/core/sync_schemas.py",
+          "tools/core/models/config_model.py",
+          "bin/config_types.d.ts"
         ],
         "touched_ratio": 1.0
       },
       "M3": {
         "declared_files": [
-          "tools/mcp/qa_lsp_server.py",
-          "tests/test_qa_lsp_server.py"
+          "tools/core/policy_pack.py",
+          "tools/lint/lint_rules.py",
+          "tests/test_policy_pack.py"
         ],
         "touched_files": [
-          "tools/mcp/qa_lsp_server.py",
-          "tests/test_qa_lsp_server.py"
+          "tools/core/policy_pack.py",
+          "tools/lint/lint_rules.py",
+          "tests/test_policy_pack.py"
         ],
         "touched_ratio": 1.0
       },
       "M4": {
         "declared_files": [
-          "editors/vscode/src/codeLens.js",
-          "editors/vscode/tests/codelens.test.js"
+          "tools/core/gates/base.py",
+          "tools/lint/lint_policy.py",
+          "tests/test_policy_loaders.py"
         ],
         "touched_files": [
-          "editors/vscode/src/codeLens.js",
-          "editors/vscode/tests/codelens.test.js"
+          "tools/core/gates/base.py",
+          "tools/lint/lint_policy.py",
+          "tests/test_policy_loaders.py"
         ],
         "touched_ratio": 1.0
       },
       "M5": {
         "declared_files": [
-          "editors/vscode/src/constants.js",
-          "editors/vscode/src/linter.js",
-          "editors/vscode/tests/linter.test.js"
+          "tools/core/gates/gate_08_mutation.py",
+          "tests/test_policy_mutation.py"
         ],
         "touched_files": [
-          "editors/vscode/src/constants.js",
-          "editors/vscode/src/linter.js",
-          "editors/vscode/tests/linter.test.js"
+          "tools/core/gates/gate_08_mutation.py",
+          "tests/test_policy_mutation.py"
         ],
         "touched_ratio": 1.0
       },
       "M6": {
         "declared_files": [
-          "editors/vscode/src/liveDiagnostics.js",
-          "editors/vscode/tests/liveDiagnostics.test.js"
+          "tools/core/verify_all.py",
+          "tools/core/gates/gate_07_infer_linter.py",
+          "tests/test_policy_verify.py"
         ],
         "touched_files": [
-          "editors/vscode/src/liveDiagnostics.js",
-          "editors/vscode/tests/liveDiagnostics.test.js"
+          "tools/core/verify_all.py",
+          "tools/core/gates/gate_07_infer_linter.py",
+          "tests/test_policy_verify.py"
         ],
         "touched_ratio": 1.0
       },
       "M7": {
         "declared_files": [
-          "editors/vscode/src/quickFix.js",
-          "editors/vscode/src/commands.js",
-          "editors/vscode/tests/quickFix.test.js"
+          "bin/lib/lexer-and-roles.js",
+          "bin/lib/policy-pack.js",
+          "tests/test_policy_parity.py"
         ],
         "touched_files": [
-          "editors/vscode/src/quickFix.js",
-          "editors/vscode/src/commands.js",
-          "editors/vscode/tests/quickFix.test.js"
+          "bin/lib/lexer-and-roles.js",
+          "bin/lib/policy-pack.js",
+          "tests/test_policy_parity.py"
         ],
         "touched_ratio": 1.0
       },
       "M8": {
         "declared_files": [
-          "editors/vscode/src/cliRunner.js",
-          "editors/vscode/src/initWizard.js",
-          "editors/vscode/tests/cliRunner.test.js"
+          "tools/lint/flaky_events.py",
+          "tests/test_flaky_events.py"
         ],
         "touched_files": [
-          "editors/vscode/src/cliRunner.js",
-          "editors/vscode/src/initWizard.js",
-          "editors/vscode/tests/cliRunner.test.js"
+          "tools/lint/flaky_events.py",
+          "tests/test_flaky_events.py"
         ],
         "touched_ratio": 1.0
       },
       "M9": {
         "declared_files": [
-          "editors/vscode/src/dashboard.js",
-          "editors/vscode/tests/dashboard.test.js"
+          "tools/core/flaky_history.py",
+          "tests/test_flaky_history.py"
         ],
         "touched_files": [
-          "editors/vscode/src/dashboard.js",
-          "editors/vscode/tests/dashboard.test.js"
+          "tools/core/flaky_history.py",
+          "tests/test_flaky_history.py"
         ],
         "touched_ratio": 1.0
       },
       "M10": {
         "declared_files": [
-          "editors/vscode/src/treeView.js",
-          "editors/vscode/src/coreCommands.js",
-          "editors/vscode/tests/coreCommands.test.js"
+          "tools/lint/flaky_governance.py",
+          "tests/test_flaky_governance.py"
         ],
         "touched_files": [
-          "editors/vscode/src/treeView.js",
-          "editors/vscode/src/coreCommands.js",
-          "editors/vscode/tests/coreCommands.test.js"
+          "tools/lint/flaky_governance.py",
+          "tests/test_flaky_governance.py"
         ],
         "touched_ratio": 1.0
       },
       "M11": {
         "declared_files": [
-          "editors/vscode/src/extension.js",
-          "editors/vscode/package.json",
-          "tests/test_vscode_extension.py"
+          "tools/lint/quarantine_manifest.py",
+          "tests/test_quarantine_manifest.py"
         ],
         "touched_files": [
-          "editors/vscode/src/extension.js",
-          "editors/vscode/package.json",
-          "tests/test_vscode_extension.py"
+          "tools/lint/quarantine_manifest.py",
+          "tests/test_quarantine_manifest.py"
         ],
         "touched_ratio": 1.0
       },
       "M12": {
         "declared_files": [
-          "editors/vscode/.vscodeignore",
-          "editors/vscode/tests/extensionHost.js",
-          "tests/test_vscode_vsix.py"
+          "tools/report/flaky_outbox.py",
+          "tests/test_flaky_outbox.py"
         ],
         "touched_files": [
-          "editors/vscode/.vscodeignore",
-          "editors/vscode/tests/extensionHost.js",
-          "tests/test_vscode_vsix.py"
+          "tools/report/flaky_outbox.py",
+          "tests/test_flaky_outbox.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M13": {
+        "declared_files": [
+          "tools/contrib/flaky_trackers.py",
+          "tests/test_flaky_trackers.py"
+        ],
+        "touched_files": [
+          "tools/contrib/flaky_trackers.py",
+          "tests/test_flaky_trackers.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M14": {
+        "declared_files": [
+          "tools/lint/flaky_detector.py",
+          "tools/lint/flaky_ci.py",
+          "tests/test_flaky_ci.py"
+        ],
+        "touched_files": [
+          "tools/lint/flaky_detector.py",
+          "tools/lint/flaky_ci.py",
+          "tests/test_flaky_ci.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M15": {
+        "declared_files": [
+          "tools/tools_schema.json",
+          "package.json",
+          "tests/test_governance_inventory.py"
+        ],
+        "touched_files": [
+          "tools/tools_schema.json",
+          "package.json",
+          "tests/test_governance_inventory.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M16": {
+        "declared_files": [
+          "examples/governance/company.json",
+          "examples/governance/synapse.config.json",
+          "tests/test_governance_fleet.py"
+        ],
+        "touched_files": [
+          "examples/governance/company.json",
+          "examples/governance/synapse.config.json",
+          "tests/test_governance_fleet.py"
+        ],
+        "touched_ratio": 1.0
+      },
+      "M17": {
+        "declared_files": [
+          "examples/governance/ci.yml",
+          "docs/enterprise-governance.md",
+          "tests/test_governance_pipeline.py"
+        ],
+        "touched_files": [
+          "examples/governance/ci.yml",
+          "docs/enterprise-governance.md",
+          "tests/test_governance_pipeline.py"
         ],
         "touched_ratio": 1.0
       }
     },
-    "last_calibrated_at": "2026-12-13T19:11:19.184054"
+    "last_calibrated_at": "2026-12-13T19:58:10.408689"
   },
   "coupling_memory": {
-    "tests/test_docker_integration.py": 0.81,
-    "tests/test_release_engineering_and_packaging.py": 0.81,
-    "examples/playwright-crm-suite/pages/DashboardPortalPage.ts": 0.81,
-    "AGENTS.md": 0.9,
-    "CLAUDE.md": 0.9,
-    "Dockerfile": 0.9,
-    "docs/MCP_SETUP.md": 0.9,
+    "tests/test_docker_integration.py": 0.729,
+    "tests/test_release_engineering_and_packaging.py": 0.729,
+    "examples/playwright-crm-suite/pages/DashboardPortalPage.ts": 0.729,
+    "AGENTS.md": 0.81,
+    "CLAUDE.md": 0.81,
+    "Dockerfile": 0.81,
+    "docs/MCP_SETUP.md": 0.81,
     "project_state.json": 1.0,
-    "templates/ai_bridges/CLAUDE.md": 0.9,
-    "tests/test_stream_admission_pool.py": 0.9,
-    "tools/alm/alm_bridge.py": 0.9,
-    "tools/context/content_store.py": 0.9,
-    "tools/contrib/dashboard_generator.py": 0.9,
-    "tools/contrib/jira_sync.py": 0.9,
-    "tools/contrib/openxml_guard.py": 0.9,
-    "tools/contrib/vpat_exporter.py": 0.9,
-    "tools/core/db_sandbox.py": 0.9,
-    "tools/core/gates/gate_02_portability.py": 0.9,
-    "tools/core/hub_publisher.py": 0.9,
-    "tools/core/memory_bus.py": 0.9,
-    "tools/core/observability_query.py": 0.9,
-    "tools/core/qa_memory_os.py": 0.9,
-    "tools/core/sync_agent_rules.py": 0.9,
-    "tools/core/task_graph_memory.py": 0.9,
-    "tools/core/telegram_bot.py": 0.9,
-    "tools/lint/flaky_detector.py": 0.9,
-    "tools/lint/git_pre_commit_guard.py": 0.9,
-    "tools/lint/micro_mutator.py": 0.9,
-    "tools/lint/pre_push_guard.py": 0.9,
-    "tools/lint/update_sentinel.py": 0.9,
-    "tools/mcp/mcp_docx_server.py": 0.9,
-    "tools/orchestration/qa_task_scheduler.py": 0.9,
-    "tools/orchestration/solo_adapters.py": 0.9,
-    "tools/orchestration/solo_contracts.py": 0.9,
-    "tools/orchestration/workflow_cli.py": 0.9,
-    "tools/perf/jtl_analyzer.py": 0.9,
-    "tools/perf/slow_test_profiler.py": 0.9,
-    "tools/report/ci_summary_generator.py": 0.9,
-    "tools/report/generate_test_reports.py": 0.9,
-    "tools/report/pinpoint_failure.py": 0.9,
-    "tools/report/telemetry_correlator.py": 0.9,
-    "tools/security/asvs_auditor.py": 0.9,
-    "tools/tools_schema.json": 0.9,
-    "tests/test_safe_xml.py": 0.9,
-    "tools/contrib/dashboard_html_renderer.py": 0.9,
-    "tools/core/cli_help_parser.py": 0.9,
-    "tools/core/safe_xml.py": 0.9,
-    "tools/design/super_plan_scaffold.py": 0.9,
-    "tools/orchestration/plan_review_provenance.py": 0.9,
-    "tools/orchestration/solo_debate_oracle.py": 0.9,
-    "tools/orchestration/solo_purple_engine.py": 0.9,
-    "tools/orchestration/solo_tautology_and_context.py": 0.9,
-    "editors/vscode/.vscodeignore": 1.0
+    "templates/ai_bridges/CLAUDE.md": 0.81,
+    "tests/test_stream_admission_pool.py": 0.81,
+    "tools/alm/alm_bridge.py": 0.81,
+    "tools/context/content_store.py": 0.81,
+    "tools/contrib/dashboard_generator.py": 0.81,
+    "tools/contrib/jira_sync.py": 0.81,
+    "tools/contrib/openxml_guard.py": 0.81,
+    "tools/contrib/vpat_exporter.py": 0.81,
+    "tools/core/db_sandbox.py": 0.81,
+    "tools/core/gates/gate_02_portability.py": 0.81,
+    "tools/core/hub_publisher.py": 0.81,
+    "tools/core/memory_bus.py": 0.81,
+    "tools/core/observability_query.py": 0.81,
+    "tools/core/qa_memory_os.py": 0.81,
+    "tools/core/sync_agent_rules.py": 0.81,
+    "tools/core/task_graph_memory.py": 0.81,
+    "tools/core/telegram_bot.py": 0.81,
+    "tools/lint/flaky_detector.py": 0.81,
+    "tools/lint/git_pre_commit_guard.py": 0.81,
+    "tools/lint/micro_mutator.py": 0.81,
+    "tools/lint/pre_push_guard.py": 0.81,
+    "tools/lint/update_sentinel.py": 0.81,
+    "tools/mcp/mcp_docx_server.py": 0.81,
+    "tools/orchestration/qa_task_scheduler.py": 0.81,
+    "tools/orchestration/solo_adapters.py": 0.81,
+    "tools/orchestration/solo_contracts.py": 0.81,
+    "tools/orchestration/workflow_cli.py": 0.81,
+    "tools/perf/jtl_analyzer.py": 0.81,
+    "tools/perf/slow_test_profiler.py": 0.81,
+    "tools/report/ci_summary_generator.py": 0.81,
+    "tools/report/generate_test_reports.py": 0.81,
+    "tools/report/pinpoint_failure.py": 0.81,
+    "tools/report/telemetry_correlator.py": 0.81,
+    "tools/security/asvs_auditor.py": 0.81,
+    "tools/tools_schema.json": 0.81,
+    "tests/test_safe_xml.py": 0.81,
+    "tools/contrib/dashboard_html_renderer.py": 0.81,
+    "tools/core/cli_help_parser.py": 0.81,
+    "tools/core/safe_xml.py": 0.81,
+    "tools/design/super_plan_scaffold.py": 0.81,
+    "tools/orchestration/plan_review_provenance.py": 0.81,
+    "tools/orchestration/solo_debate_oracle.py": 0.81,
+    "tools/orchestration/solo_purple_engine.py": 0.81,
+    "tools/orchestration/solo_tautology_and_context.py": 0.81,
+    "editors/vscode/.vscodeignore": 0.9
   }
 }

@@ -220,18 +220,11 @@ def evaluate_quarantine_transition(
 
     next_state = current_state
     unquarantine = False
-    if current_state == QuarantineLifecycleState.QUARANTINED.value:
-        if consecutive >= recovery_threshold:
-            next_state = QuarantineLifecycleState.RECOVERED.value
-            unquarantine = True
-        elif consecutive >= probation_threshold:
-            next_state = QuarantineLifecycleState.PROBATION.value
-    elif current_state == QuarantineLifecycleState.PROBATION.value:
-        if not all(runs_list):
-            next_state = QuarantineLifecycleState.QUARANTINED.value
-        elif consecutive >= recovery_threshold:
-            next_state = QuarantineLifecycleState.RECOVERED.value
-            unquarantine = True
+    if current_state in ("QUARANTINED", "PROBATION"):
+        from tools.lint.flaky_governance import recovery_state
+        clean = 0 if current_state == "PROBATION" and not all(runs_list) else consecutive
+        next_state = recovery_state(current_state, clean, probation_threshold, recovery_threshold)
+        unquarantine = next_state == "RECOVERED"
     else:
         stats = calculate_flakiness(runs_list)
         next_state = QuarantineLifecycleState.QUARANTINED.value if stats["quarantine"] else stats["status"]
@@ -622,8 +615,80 @@ def generate_quarantine_replay_artifacts(quarantined_tests: List[Dict[str, Any]]
     return board_file
 
 
+def _history(args: argparse.Namespace) -> None:
+    if not get_flaky_telemetry:
+        print("❌ SQLite cache resolver not available.")
+        sys.exit(1)
+
+    candidates = get_flaky_telemetry(days=args.days, threshold=args.threshold)
+    if args.json:
+        print(json.dumps(candidates, indent=2))
+    else:
+        print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
+        print(f"{BOLD}{CYAN}      HISTORICAL FLAKINESS TELEMETRY ({args.days}-DAY WINDOW)            {RESET}")
+        print(f"{BOLD}{CYAN}======================================================================{RESET}")
+        print(f"  Quarantine Threshold : {args.threshold * 100:.1f}% flaky ratio")
+        print(f"  Total Candidates     : {len(candidates)}\n")
+
+        quarantined_count = 0
+        for c in candidates:
+            is_q = c["quarantine_recommended"]
+            tag = f"{RED}[QUARANTINE]{RESET}" if is_q else f"{GREEN}[STABLE]{RESET}"
+            print(f"  • {tag} {BOLD}{c['test_id']}{RESET}")
+            print(f"    Runs: {c['total_runs']} | Passes: {c['pass_count']} | Fails: {c['fail_count']} | Retry Passes: {c['retry_pass_count']}")
+            print(f"    Flaky Ratio: {c['flaky_ratio'] * 100:.1f}% | Avg Latency: {c['avg_duration_ms']} ms\n")
+
+            if is_q:
+                quarantined_count += 1
+                if args.isolate:
+                    auto_quarantine_test_file(c["test_id"], target_dir=args.target_dir)
+
+        if quarantined_count > 0:
+            q_list = [{"test_id": c["test_id"], "flips": c.get("fail_count", 0), "pass_rate": round((1 - c.get("flaky_ratio", 0)) * 100, 1)} for c in candidates if c.get("quarantine_recommended")]
+            generate_quarantine_replay_artifacts(q_list)
+
+
+def _reports(args: argparse.Namespace) -> None:
+    results = parse_junit_reports(args.reports)
+    quarantine_candidates = []
+    for test_id, runs in results.items():
+        st = calculate_flakiness(runs)
+        st["test_id"] = test_id
+
+        # Ingest into SQLite telemetry
+        if record_test_telemetry:
+            for idx, is_p in enumerate(runs):
+                try:
+                    record_test_telemetry(
+                        test_id=test_id,
+                        status="PASS" if is_p else "FAIL",
+                        is_retry=1 if idx > 0 else 0,
+                        duration_ms=0.0,
+                        context=args.reports
+                    )
+                except sqlite3.Error as db_err:
+                    sys.stderr.write(f"Notice: Run recording skipped: {db_err}\n")
+
+        if st["quarantine"]:
+            quarantine_candidates.append(st)
+
+    print(f"\nAnalyzed {len(results)} distinct test scenarios from reports.")
+    print(f"Quarantine Candidates Detected: {len(quarantine_candidates)}")
+    for qc in quarantine_candidates:
+        print(f"  - {RED}{qc['test_id']}{RESET}: Pass rate {qc['pass_rate']}%, Flips: {qc['flips']}")
+        if args.isolate:
+            auto_quarantine_test_file(qc["test_id"], target_dir=args.target_dir)
+
+    if quarantine_candidates:
+        generate_quarantine_replay_artifacts(quarantine_candidates)
+    sys.exit(1 if quarantine_candidates else 0)
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Enterprise Flaky Test Detector & Quarantine Sentinel")
+    if any(arg == "--ci" or arg.startswith("--ci=") for arg in sys.argv[1:]):
+        from tools.lint.flaky_ci import main as ci_main
+        sys.exit(ci_main())
+    parser = argparse.ArgumentParser(description="Enterprise Flaky Test Detector & Quarantine Sentinel. Use --ci ingest --help for protected history.")
     parser.add_argument("--cmd", "-c", default=None, help="Test command to execute repeatedly")
     parser.add_argument("--repeat", "-r", type=int, default=5, help="Number of repetitions (default: 5)")
     parser.add_argument("--test-id", default=None, help="Custom identifier for the test scenario")
@@ -638,36 +703,7 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.history:
-        if not get_flaky_telemetry:
-            print("❌ SQLite cache resolver not available.")
-            sys.exit(1)
-
-        candidates = get_flaky_telemetry(days=args.days, threshold=args.threshold)
-        if args.json:
-            print(json.dumps(candidates, indent=2))
-        else:
-            print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
-            print(f"{BOLD}{CYAN}      HISTORICAL FLAKINESS TELEMETRY ({args.days}-DAY WINDOW)            {RESET}")
-            print(f"{BOLD}{CYAN}======================================================================{RESET}")
-            print(f"  Quarantine Threshold : {args.threshold * 100:.1f}% flaky ratio")
-            print(f"  Total Candidates     : {len(candidates)}\n")
-
-            quarantined_count = 0
-            for c in candidates:
-                is_q = c["quarantine_recommended"]
-                tag = f"{RED}[QUARANTINE]{RESET}" if is_q else f"{GREEN}[STABLE]{RESET}"
-                print(f"  • {tag} {BOLD}{c['test_id']}{RESET}")
-                print(f"    Runs: {c['total_runs']} | Passes: {c['pass_count']} | Fails: {c['fail_count']} | Retry Passes: {c['retry_pass_count']}")
-                print(f"    Flaky Ratio: {c['flaky_ratio'] * 100:.1f}% | Avg Latency: {c['avg_duration_ms']} ms\n")
-
-                if is_q:
-                    quarantined_count += 1
-                    if args.isolate:
-                        auto_quarantine_test_file(c["test_id"], target_dir=args.target_dir)
-
-            if quarantined_count > 0:
-                q_list = [{"test_id": c["test_id"], "flips": c.get("fail_count", 0), "pass_rate": round((1 - c.get("flaky_ratio", 0)) * 100, 1)} for c in candidates if c.get("quarantine_recommended")]
-                generate_quarantine_replay_artifacts(q_list)
+        _history(args)
         sys.exit(0)
 
     elif args.cmd:
@@ -677,40 +713,7 @@ def main() -> None:
         sys.exit(1 if stats["quarantine"] else 0)
 
     elif args.reports:
-        results = parse_junit_reports(args.reports)
-        quarantine_candidates = []
-        for test_id, runs in results.items():
-            st = calculate_flakiness(runs)
-            st["test_id"] = test_id
-
-            # Ingest into SQLite telemetry
-            if record_test_telemetry:
-                for idx, is_p in enumerate(runs):
-                    try:
-                        record_test_telemetry(
-                            test_id=test_id,
-                            status="PASS" if is_p else "FAIL",
-                            is_retry=1 if idx > 0 else 0,
-                            duration_ms=0.0,
-                            context=args.reports
-                        )
-                    except sqlite3.Error as db_err:
-                        sys.stderr.write(f"Notice: Run recording skipped: {db_err}\n")
-
-            if st["quarantine"]:
-                quarantine_candidates.append(st)
-
-        print(f"\nAnalyzed {len(results)} distinct test scenarios from reports.")
-        print(f"Quarantine Candidates Detected: {len(quarantine_candidates)}")
-        for qc in quarantine_candidates:
-            print(f"  - {RED}{qc['test_id']}{RESET}: Pass rate {qc['pass_rate']}%, Flips: {qc['flips']}")
-            if args.isolate:
-                auto_quarantine_test_file(qc["test_id"], target_dir=args.target_dir)
-
-        if quarantine_candidates:
-            generate_quarantine_replay_artifacts(quarantine_candidates)
-        sys.exit(1 if quarantine_candidates else 0)
-
+        _reports(args)
     else:
         parser.print_help()
         sys.exit(0)

@@ -6045,6 +6045,41 @@
     }
   },
   "excluded_internal_tools": {
+    "tools/lint/lint_rules.py": {
+      "category": "lint",
+      "classification": "internal_helper"
+    },
+    "tools/core/policy_pack.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/lint/flaky_events.py": {
+      "category": "lint",
+      "classification": "internal_helper"
+    },
+    "tools/core/flaky_history.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/lint/flaky_governance.py": {
+      "category": "lint",
+      "classification": "internal_helper"
+    },
+    "tools/lint/quarantine_manifest.py": {
+      "category": "lint",
+      "classification": "internal_helper"
+    },
+    "tools/report/flaky_outbox.py": {
+      "category": "report",
+      "classification": "internal_helper"
+    },
+    "tools/contrib/flaky_trackers.py": {
+      "category": "contrib",
+      "classification": "internal_helper"
+    },
+    "tools/lint/flaky_ci.py": {
+      "category": "lint",
+      "classification": "internal_helper"},
     "tools/ai/cove_verifier.py": {
       "category": "ai",
       "classification": "internal_helper"

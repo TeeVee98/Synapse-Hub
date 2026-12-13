@@ -68,18 +68,24 @@ def validate_config_conformance(config: Dict[str, Any], schema: Dict[str, Any]) 
             errors.append(f"Missing required top-level property: '{req}'")
 
     qg = config.get("quality_gates", {})
+    if not isinstance(qg, dict):
+        return errors + ["quality_gates must be an object"]
     if "mutation_min_score" not in qg:
         errors.append("quality_gates is missing required 'mutation_min_score'")
-    elif not isinstance(qg["mutation_min_score"], (int, float)):
+    elif type(qg["mutation_min_score"]) not in (int, float) or not 0 <= qg["mutation_min_score"] <= 100:
         errors.append("quality_gates.mutation_min_score must be numeric")
 
     gates = qg.get("gates", {})
+    if not isinstance(gates, dict):
+        return errors + ["gates must be an object"]
     expected_gates = [
         "gate_1_bom_check", "gate_2_path_portability", "gate_3_clean_pom",
         "gate_4_ai_docs_lint", "gate_5_cleanup_blacklist", "gate_6_credential_security",
         "gate_7_infer_linter", "gate_8_micro_mutator", "gate_9_skill_collision",
         "gate_10_performance_sla"
     ]
+    if "gate_11_token_reduction" in gates:
+        expected_gates.append("gate_11_token_reduction")
     for eg in expected_gates:
         if eg not in gates:
             errors.append(f"quality_gates.gates missing gate definition: '{eg}'")
@@ -98,7 +104,7 @@ def generate_python_models(schema: Dict[str, Any]) -> str:
 """
 Typed definitions for Synapse Hub configuration schema (synapse.config.json).
 """
-from typing import TypedDict, List
+from typing import TypedDict, List, Literal
 
 
 class QualityGatesDict(TypedDict):
@@ -114,9 +120,34 @@ class QualityGatesDict(TypedDict):
     gate_10_performance_sla: bool
 
 
+class EffectiveGates(QualityGatesDict, total=False):
+    gate_11_token_reduction: bool
+
+
+class FlakyCI(TypedDict, total=False):
+    mode: Literal["off", "observe", "enforce"]
+    owner: str
+    tracker: Literal["jira", "github"]
+
+
+class _ChildIdentity(TypedDict):
+    extends: str
+    version: str
+
+
+class PolicyOverrides(TypedDict, total=False):
+    mutation_min_score: float
+    gates: dict[str, bool]
+
+
+class PolicyChild(_ChildIdentity, total=False):
+    quality_gates: PolicyOverrides
+    flaky_ci: FlakyCI
+
+
 class QualityGateConfig(TypedDict):
     mutation_min_score: float
-    gates: QualityGatesDict
+    gates: EffectiveGates
 
 
 class PerformanceSLA(TypedDict, total=False):
@@ -158,6 +189,7 @@ class InferLinterConfig(TypedDict, total=False):
 class SynapseConfig(TypedDict, total=False):
     version: str
     quality_gates: QualityGateConfig
+    flaky_ci: FlakyCI
     performance: PerformanceConfig
     security: SecurityConfig
     infer_linter: InferLinterConfig
@@ -183,6 +215,18 @@ export interface QualityGatesMap {
   gate_8_micro_mutator: boolean;
   gate_9_skill_collision: boolean;
   gate_10_performance_sla: boolean;
+  gate_11_token_reduction?: boolean;
+}
+
+export interface FlakyCI {
+  mode?: "off" | "observe" | "enforce";
+  owner?: string;
+  tracker?: "jira" | "github";
+}
+
+export interface PolicyChild extends Omit<SynapseConfig, "quality_gates"> {
+  extends: string;
+  quality_gates?: { mutation_min_score?: number; gates?: Partial<QualityGatesMap> };
 }
 
 export interface QualityGateConfig {
@@ -227,6 +271,7 @@ export interface SynapseConfig {
   $schema?: string;
   version: string;
   quality_gates: QualityGateConfig;
+  flaky_ci?: FlakyCI;
   performance?: PerformanceConfig;
   security?: SecurityConfig;
   infer_linter?: InferLinterConfig;

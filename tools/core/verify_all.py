@@ -7,7 +7,8 @@
 
 import argparse
 import concurrent.futures
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from pathlib import Path
 from datetime import datetime
 import html as html_lib
 import io
@@ -25,7 +26,9 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from tools.core.policy_pack import selected_policy
 from tools.core.gates.base import (
+    ACTIVE_CONFIG,
     ThreadLocalStdoutProxy,
     clear_gate_findings,
     get_gate_findings_snapshot,
@@ -279,10 +282,66 @@ def _emit_nonfast_dod_artifacts(
         logger.debug("DoD receipt creation bypassed: %s", receipt_err)
 
 
+def _emit_sarif(res_doc: Dict[str, Any], repo_root: str, sarif_out: Optional[str], output_format: str) -> bool:
+    """Export successful scans and preflight failures through the same SARIF writer."""
+    if sarif_out or output_format == "sarif":
+        from tools.report.sarif_exporter import export_verify_report_to_sarif
+
+        effective_sarif_path = sarif_out or os.path.join(repo_root, "reports", "synapse_quality.sarif")
+        sarif_meta = export_verify_report_to_sarif(res_doc, effective_sarif_path, repo_root=repo_root)
+        res_doc["sarif_path"] = sarif_meta.output_path
+        if output_format == "sarif":
+            with open(sarif_meta.output_path, "r", encoding="utf-8") as sf:
+                print(sf.read())
+            return True
+    return False
+
+
 def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "", scoped_test_cmd: str = "", changed_only: bool = False, output_format: str = "text", config_path: Optional[str] = None, fast: bool = False, parallel: bool = False, live_sample: bool = False, tier: Optional[str] = None, report_path: Optional[str] = None, sarif_out: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
     """Programmatic entrypoint returning (exit_code, result_dict) in memory for all 11 DoD Quality Gates."""
     clear_gate_findings()
-    effective_mode = detect_repo_mode(repo_root) if mode.upper() == "AUTO" else mode.upper()
+    root = Path(repo_root).resolve()
+    selected = Path(config_path).absolute() if config_path else root / "synapse.config.json"
+    try:
+        governed = selected_policy(root, selected)
+        cfg = governed[0] if governed else load_synapse_config(repo_root, config_path=config_path)
+        token = ACTIVE_CONFIG.set((str(root), cfg))
+        try:
+            effective_mode = detect_repo_mode(repo_root) if mode.upper() == "AUTO" else mode.upper()
+        finally:
+            ACTIVE_CONFIG.reset(token)
+    except ValueError as exc:
+        error: Dict[str, Any] = {
+            "error": str(exc), "gates": [], "all_passed": False, "return_code": 2,
+            "summary": {"total": 11, "failed": 1, "passed": 0, "skipped": 0},
+            "findings": [{
+                "gate_key": "configuration", "rule_id": "SYNAPSE012", "level": "error",
+                "file_path": selected.relative_to(root).as_posix() if selected.is_relative_to(root) else "synapse.config.json",
+                "message": "Configuration rejected. Verify the policy pack and its protected digest.",
+            }],
+        }
+        if _emit_sarif(error, repo_root, sarif_out, output_format):
+            return 2, error
+        if output_format == "json":
+            print(json.dumps(error))
+        elif output_format == "junit":
+            print(format_gates_junit([("Configuration", False, "FAIL")], repo_root))
+        else:
+            print(f"Invalid policy: {exc}")
+        return 2, error
+
+    def performance_gate(directory: str, mode: str) -> bool:
+        scope = ACTIVE_CONFIG.set((str(root), cfg))
+        try:
+            return gate_10_performance_sla(directory, mode=mode)
+        finally:
+            ACTIVE_CONFIG.reset(scope)
+
+    lint_options: Dict[str, Any] = {}
+    if governed or config_path:
+        lint_options["config_path"] = str(selected)
+    if governed:
+        lint_options["policy_digest"] = governed[1].digest
     if tier:
         tier_lower = tier.lower()
         if tier_lower == "fast":
@@ -294,7 +353,6 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
             os.environ["SYNAPSE_VERIFY_TIER"] = "full"
 
     effective_changed = changed_only or fast
-    cfg = load_synapse_config(repo_root, config_path=config_path)
     gate_toggles = cfg.get("quality_gates", {}).get("gates", {})
 
     if output_format == "text":
@@ -359,10 +417,10 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
         ("gate_4_ai_docs_lint", "Gate 4: AI Documentation Linter", gate_4_ai_docs_lint),
         ("gate_5_cleanup_blacklist", "Gate 5: Temporary Files Blacklist", gate_5_cleanup_blacklist),
         ("gate_6_credential_security", "Gate 6: Credential Security", lambda r, mode: gate_6_credential_security(r, mode=mode, fast=fast)),
-        ("gate_7_infer_linter", "Gate 7: Static Defect Sentinel", lambda r, mode: gate_7_infer_linter(r, mode=mode, fast=fast)),
-        ("gate_8_micro_mutator", "Gate 8: Assertion Sensitivity & Syntactic Mutation Sentinel", lambda r, mode: gate_8_micro_mutator(r, mode=mode, test_cmd=test_cmd, scoped_test_cmd=scoped_test_cmd, changed_only=effective_changed, fast=fast, live_sample=live_sample)),
+        ("gate_7_infer_linter", "Gate 7: Static Defect Sentinel", lambda r, mode: gate_7_infer_linter(r, mode=mode, fast=fast, **lint_options)),
+        ("gate_8_micro_mutator", "Gate 8: Assertion Sensitivity & Syntactic Mutation Sentinel", lambda r, mode: gate_8_micro_mutator(r, mode=mode, test_cmd=test_cmd, scoped_test_cmd=scoped_test_cmd, changed_only=effective_changed, fast=fast, live_sample=live_sample, **({"config": cfg} if governed or config_path else {}))),
         ("gate_9_skill_collision", "Gate 9: Tier-2 Skill Routing & Collision Guard", gate_9_skill_collision),
-        ("gate_10_performance_sla", "Gate 10: Performance & SLA Sentinel", gate_10_performance_sla),
+        ("gate_10_performance_sla", "Gate 10: Performance & SLA Sentinel", performance_gate),
         ("gate_11_token_reduction", "Gate 11: Token Reduction Architecture Sentinel", lambda r, mode: gate_11_token_reduction(r, mode=mode, fast=fast)),
     ]
 
@@ -437,6 +495,8 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
         "gates": gates_json,
         "findings": findings_snapshot,
     }
+    if governed:
+        res_doc["policy"] = {**asdict(governed[1]), "gates": gate_toggles}
     for k, outk in (("gate_7", "pytest_metrics"), ("gate_8", "assertion_and_mutation_metrics"), ("gate_10", "performance_metrics"), ("gate_11", "token_reduction_metrics")):
         if k in LAST_GATE_METRICS:
             res_doc[outk] = LAST_GATE_METRICS[k]
@@ -448,16 +508,8 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
     except (OSError, TypeError) as err:
         logger.debug("Could not persist %s: %s", target_report_path, err)
 
-    if sarif_out or output_format == "sarif":
-        from tools.report.sarif_exporter import export_verify_report_to_sarif
-
-        effective_sarif_path = sarif_out or os.path.join(repo_root, "reports", "synapse_quality.sarif")
-        sarif_meta = export_verify_report_to_sarif(res_doc, effective_sarif_path, repo_root=repo_root)
-        res_doc["sarif_path"] = sarif_meta.output_path
-        if output_format == "sarif":
-            with open(sarif_meta.output_path, "r", encoding="utf-8") as sf:
-                print(sf.read())
-            return exit_code, res_doc
+    if _emit_sarif(res_doc, repo_root, sarif_out, output_format):
+        return exit_code, res_doc
 
     if output_format == "json":
         print(json.dumps(res_doc, indent=2))

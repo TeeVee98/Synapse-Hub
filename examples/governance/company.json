@@ -1,0 +1,23 @@
+{
+  "pack_version": "v1",
+  "quality_gates": {
+    "mutation_min_score": 85,
+    "gates": {
+      "gate_1_bom_check": true,
+      "gate_2_path_portability": true,
+      "gate_3_clean_pom": true,
+      "gate_4_ai_docs_lint": true,
+      "gate_5_cleanup_blacklist": true,
+      "gate_6_credential_security": true,
+      "gate_7_infer_linter": true,
+      "gate_8_micro_mutator": true,
+      "gate_9_skill_collision": true,
+      "gate_10_performance_sla": true,
+      "gate_11_token_reduction": true
+    }
+  },
+  "infer_linter": {
+    "enabled": true,
+    "strict": true
+  }
+}

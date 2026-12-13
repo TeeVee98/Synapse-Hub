@@ -72,6 +72,7 @@ def gate_8_micro_mutator(
     changed_only: bool = False,
     fast: bool = False,
     live_sample: bool = False,
+    config: Dict[str, Any] | None = None,
 ) -> bool:
     """Gate 8: Runs syntactic mutation testing and verifies assertion sensitivity score >= 80%."""
     effective_mode = detect_repo_mode(repo_root) if mode == "AUTO" else mode
@@ -83,7 +84,7 @@ def gate_8_micro_mutator(
         print("[FAIL] micro_mutator.py not found in tools/! Gate 8 requires micro_mutator.py (fail-closed).")
         return False
 
-    cfg = load_synapse_config(repo_root)
+    cfg = load_synapse_config(repo_root) if config is None else config
     qg_cfg = cfg.get("quality_gates", {})
     min_score_val = float(qg_cfg.get("mutation_min_score", 80.0))
     min_score_str = str(min_score_val)
@@ -155,7 +156,7 @@ def gate_8_micro_mutator(
                 sys.executable, mutator_script, target_abs,
                 "--scoped-test-cmd", effective_scoped_cmd,
                 "--min-score", min_score_str,
-                "--allow-empty",
+                *(["--allow-empty"] if config is None else []),
                 "--json"
             ]
             try:

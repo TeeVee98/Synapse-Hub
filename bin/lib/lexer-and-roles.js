@@ -225,11 +225,22 @@ function loadPolicy(scanDir, explicit) {
     if (dir === path.dirname(dir) || path.dirname(dir) === require('os').homedir() ||
         path.dirname(dir) === require('os').tmpdir()) break;
   }
-  const config = explicit || file ? JSON.parse(fs.readFileSync(explicit || file, 'utf8')) : {};
+  const pin = process.env.SYNAPSE_REQUIRED_POLICY_SHA256;
+  const selected = explicit || file;
+  let config = {};
+  let receipt;
+  if (selected && pin === undefined) {
+    check(fs.statSync(selected).size <= 262144, 'configuration size');
+    config = JSON.parse(fs.readFileSync(selected, 'utf8'));
+  }
+  if (pin !== undefined || (object(config) && Object.hasOwn(config, 'extends'))) {
+    ({config, receipt} = require('./policy-pack').load(root, selected, pin));
+  }
   check(object(config), 'config');
   const cfg = Object.hasOwn(config, 'infer_linter') ? config.infer_linter : {};
+  if (receipt) check(strings(cfg.disabled_rules).every(name => rules.has(name.toUpperCase())), 'disabled_rules');
   const resolve = compilePolicy(cfg);
-  return {root, resolve, exclude: strings(cfg.exclude_paths)};
+  return {root, resolve, receipt, exclude: strings(cfg.exclude_paths)};
 }
 
 module.exports = {

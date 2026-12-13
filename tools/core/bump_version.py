@@ -489,8 +489,9 @@ def main() -> None:
     # 4. tools/core/cli.py
     update_file("tools/core/cli.py", r'(version\s*=\s*")[^"]+(")', rf"\g<1>{new_ver}\g<2>", args.dry_run)
 
-    # 5. tools/mcp/mcp_server.py
+    # 5. tools/mcp/mcp_server.py & tools/mcp/qa_lsp_server.py
     update_file("tools/mcp/mcp_server.py", r'(SERVER_VERSION\s*=\s*")[^"]+(")', rf"\g<1>{new_ver}\g<2>", args.dry_run)
+    update_file("tools/mcp/qa_lsp_server.py", r'(SERVER_VERSION(?:\s*:\s*str)?\s*=\s*")[^"]+(")', rf"\g<1>{new_ver}\g<2>", args.dry_run)
 
     # 6. tools/browser_helpers.js
     update_file("tools/browser_helpers.js", r"(__version === ')[^']+(')", rf"\g<1>{new_ver}\g<2>", args.dry_run)

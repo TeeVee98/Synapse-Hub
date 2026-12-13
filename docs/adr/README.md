@@ -69,6 +69,7 @@
 | [ADR-0066-vscode-realtime-qa.md](./ADR-0066-vscode-realtime-qa.md) | Live QA inside the editor | Accepted | 2026-12-13 |
 | [ADR-0067-vs-code-real-time-qa-for-manual-testers-junior-engineers-and-qa-leads.md](./ADR-0067-vs-code-real-time-qa-for-manual-testers-junior-engineers-and-qa-leads.md) | VS Code real-time QA for manual testers, junior engineers and QA leads | Accepted (DoD Certified) | 2026-12-13 |
 | [ADR-0068-pr-annotations-sarif-docs-site-and-homebrew-tap.md](./ADR-0068-pr-annotations-sarif-docs-site-and-homebrew-tap.md) | GitHub PR Inline Annotations, SARIF Code Scanning, VitePress Interactive Docs Portal & Multi-Arch Homebrew Tap | Accepted (DoD Certified) | 2026-12-13 |
+| [ADR-0069-enterprise-governance.md](./ADR-0069-enterprise-governance.md) | Pinned policy inheritance and isolated CI evidence | Accepted for pilot | 2026-12-13 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*
