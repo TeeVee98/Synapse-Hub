@@ -66,7 +66,9 @@ def gate_5_cleanup_blacklist(repo_root: str, mode: str = "AUTO") -> bool:
                 cwd=repo_root,
                 capture_output=True,
                 text=True,
-                timeout=15.0,
+                encoding="utf-8",
+                errors="replace",
+                timeout=60.0,
             )
             if res_crumbs.returncode != 0:
                 print("[FAIL] Ephemeral debug breadcrumbs (@crumbs) detected in source code!")

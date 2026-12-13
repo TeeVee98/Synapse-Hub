@@ -20,9 +20,13 @@ __author__ = "Thế Vị (@TeeVee98)"
 import os
 import sys
 import importlib
-import importlib.util
-from importlib.abc import MetaPathFinder, Loader
-from typing import Any, Dict, List
+from typing import TYPE_CHECKING, Any, Dict, List
+
+if TYPE_CHECKING:
+    from importlib.abc import Loader, MetaPathFinder
+else:
+    Loader = object
+    MetaPathFinder = object
 
 _TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -142,7 +146,8 @@ class _ToolsDomainRedirectFinder(MetaPathFinder):
         tools_mod = sys.modules.get("tools")
         if tools_mod is not None:
             setattr(tools_mod, tool_name, target_module)
-        return importlib.util.spec_from_loader(fullname, _AliasLoader(target_module))
+        from importlib import util as _importlib_util
+        return _importlib_util.spec_from_loader(fullname, _AliasLoader(target_module))
 
 
 if not any(isinstance(finder, _ToolsDomainRedirectFinder) for finder in sys.meta_path):

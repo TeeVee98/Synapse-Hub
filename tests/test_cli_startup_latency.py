@@ -61,7 +61,7 @@ with contextlib.redirect_stdout(buf):
         rc = exc.code if isinstance(exc.code, int) else 0
     else:
         rc = 0
-forbidden = ["argparse", "difflib", "shutil", "dataclasses", "tools.core.cli_help_parser"]
+forbidden = ["argparse", "difflib", "shutil", "tempfile", "importlib.abc", "dataclasses", "tools.core.cli_help_parser"]
 loaded_forbidden = [m for m in forbidden if m in sys.modules and m not in before_modules]
 print(json.dumps({{"rc": rc, "stdout": buf.getvalue(), "loaded_forbidden": loaded_forbidden}}))
 """

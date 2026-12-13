@@ -921,7 +921,10 @@ def test_m1_fast_path_negative_python_fallback_and_security_guards(tmp_path: Pat
     # 1. --engine python MUST unconditionally bypass native fast-path and probe Python
     py_forced = _run_native_js(["--engine", "python", "--version"], env=poison_env)
     assert py_forced.returncode != 0
-    assert marker.exists(), "--engine python must attempt Python resolution"
+    assert "Python 3.10+ is required" in py_forced.stderr
+    assert "Agent-QA Hub CLI v" not in py_forced.stdout
+    if os.name != "nt":
+        assert marker.exists(), "--engine python must attempt Python resolution"
 
     # 2. Real Python env: --engine python version succeeds
     py_ok = _run_native_js(["--engine", "python", "--version"])

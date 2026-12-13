@@ -589,6 +589,8 @@ class CanaryArena:
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     timeout=120.0
                 )
                 if proc.returncode == 0:
@@ -598,6 +600,13 @@ class CanaryArena:
                     print(f"  All Quality Gates         : {RED}GATE FAILURE DETECTED (Exit code {proc.returncode}){RESET}")
                     if proc.stderr:
                         print(f"    {proc.stderr.strip()[:200]}")
+                    if proc.stdout:
+                        fail_lines = [
+                            ln.strip() for ln in proc.stdout.splitlines()
+                            if "[FAIL]" in ln or "[DoD BLOCKED]" in ln
+                        ]
+                        for fl in fail_lines[:5]:
+                            print(f"    {fl[:200]}")
             except subprocess.TimeoutExpired:
                 print(f"  All Quality Gates         : {RED}TIMEOUT EXPIRED (verify_all timed out after 120s){RESET}")
 

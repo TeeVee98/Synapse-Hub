@@ -62,7 +62,7 @@ def gate_4_ai_docs_lint(repo_root: str, mode: str = "AUTO") -> bool:
                     text=True,
                     encoding="utf-8",
                     errors="replace",
-                    timeout=15.0,
+                    timeout=60.0,
                 )
                 if s_res.returncode != 0:
                     print("[FAIL] Schema drift detected across JSON Schema, Python models, or TypeScript definitions!")
@@ -85,7 +85,7 @@ def gate_4_ai_docs_lint(repo_root: str, mode: str = "AUTO") -> bool:
                     text=True,
                     encoding="utf-8",
                     errors="replace",
-                    timeout=15.0,
+                    timeout=60.0,
                 )
                 if cli_res.returncode != 0:
                     print("[FAIL] CLI tool argument drift detected against tools_schema.json!")

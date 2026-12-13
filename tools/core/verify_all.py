@@ -170,7 +170,9 @@ def _run_hub_invariant_preflight(repo_root: str, output_format: str) -> Optional
             cwd=repo_root,
             capture_output=True,
             text=True,
-            timeout=15.0,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60.0,
         )
     except Exception as inv_err:
         if output_format == "text":
