@@ -20,6 +20,7 @@ from tools.core.gates.base import (
     BaseGate,
     GateFindingDTO,
     LAST_GATE_METRICS,
+    SeverityLevel,
     check_python_ast_integrity,
     detect_repo_mode,
     get_git_commit_sha,
@@ -819,7 +820,7 @@ def _record_infer_json_findings(raw_stdout: str, repo_root: str) -> int:
             except ValueError:
                 file_raw = os.path.basename(file_raw)
         sev = str(defect.get("severity", "CRITICAL")).upper()
-        level = "error" if sev in ("CRITICAL", "HIGH", "ERROR") else "warning"
+        level: SeverityLevel = "error" if sev in ("CRITICAL", "HIGH", "ERROR") else "warning"
         record_gate_finding(
             GateFindingDTO(
                 gate_key="gate_7_infer_linter",

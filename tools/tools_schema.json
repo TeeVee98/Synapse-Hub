@@ -6255,6 +6255,7 @@
       "category": "core",
       "classification": "internal_helper"
     },
+    "tools/core/generate_homebrew_formula.py": "Hub-internal release pipeline Homebrew Formula generator invoked by release.yml.",
     "tools/core/harness_sentinel.py": {
       "category": "core",
       "classification": "internal_helper"
@@ -6575,6 +6576,7 @@
       "category": "report",
       "classification": "internal_helper"
     },
+    "tools/report/generate_docs_site.py": "Hub-internal VitePress documentation compiler invoked by deploy_docs.yml.",
     "tools/report/generate_sbom.py": {
       "category": "report",
       "classification": "internal_helper"
@@ -6583,6 +6585,7 @@
       "category": "report",
       "classification": "internal_helper"
     },
+    "tools/report/github_pr_annotator.py": "CI/CD GitHub PR inline annotator invoked by action.yml.",
     "tools/report/health_scorecard.py": {
       "category": "report",
       "classification": "internal_helper"
