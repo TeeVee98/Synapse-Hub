@@ -320,3 +320,49 @@ def test_resilience_cli_check_json_does_not_mutate_output_dir(tmp_path: Path) ->
     assert payload["core_cli_count"] == 14
     assert payload["broken_links"] == []
     assert not target_dir.exists()
+
+
+def test_docs_theme_motion_assets_and_reduced_motion_accessibility() -> None:
+    """Ratchet: Hero animations, neural canvas backdrop, and stats strip preserve zero-dep & WCAG reduced-motion."""
+    import xml.etree.ElementTree as ET
+
+    theme_dir = REPO_ROOT / "website" / ".vitepress" / "theme"
+    required_files = [
+        theme_dir / "Layout.vue",
+        theme_dir / "custom.css",
+        theme_dir / "index.ts",
+        theme_dir / "components" / "SynapseHeroBackdrop.vue",
+        theme_dir / "components" / "SynapseStatsStrip.vue",
+        theme_dir / "components" / "ReadingProgressBar.vue",
+    ]
+    for path in required_files:
+        assert path.is_file(), f"Missing docs theme asset: {path}"
+        content = path.read_text(encoding="utf-8")
+        assert "Thế Vị (@TeeVee98)" in content, f"Missing MIT attribution in {path.name}"
+
+    for reduced_motion_file in (
+        theme_dir / "custom.css",
+        theme_dir / "Layout.vue",
+        theme_dir / "components" / "SynapseHeroBackdrop.vue",
+        theme_dir / "components" / "SynapseStatsStrip.vue",
+    ):
+        assert "prefers-reduced-motion" in reduced_motion_file.read_text(encoding="utf-8"), (
+            f"{reduced_motion_file.name} must respect prefers-reduced-motion"
+        )
+
+    # Animated hero emblems must be well-formed XML with CSS keyframes + reduced-motion guard
+    for svg_name in ("hero-emblem.svg", "hero-emblem.vi.svg"):
+        svg_path = REPO_ROOT / "website" / "public" / svg_name
+        svg_text = svg_path.read_text(encoding="utf-8")
+        ET.fromstring(svg_text)
+        assert "@keyframes synapseFlow" in svg_text
+        assert "prefers-reduced-motion: reduce" in svg_text
+
+    # Zero new npm dependencies added to website/package.json
+    pkg = json.loads((REPO_ROOT / "website" / "package.json").read_text(encoding="utf-8"))
+    assert set(pkg.get("devDependencies", {}).keys()) == {"vitepress", "vue"}
+    assert not pkg.get("dependencies"), "website/package.json must stay zero runtime dependencies"
+
+    # Vietnamese home_stats labels exist
+    vi_i18n = json.loads((REPO_ROOT / "website" / "i18n" / "vi.json").read_text(encoding="utf-8"))
+    assert {"skills_label", "cli_label", "gates_label", "adrs_label"} <= set(vi_i18n.get("home_stats", {}).keys())

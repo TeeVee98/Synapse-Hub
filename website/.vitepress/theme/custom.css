@@ -55,6 +55,10 @@
   --vp-button-alt-hover-border: #2563eb;
   --vp-button-alt-hover-text: #1d4ed8;
   --vp-button-alt-hover-bg: #eff6ff;
+
+  --synapse-spotlight-color: rgba(37, 99, 235, 0.11);
+  --synapse-dot-color: rgba(15, 23, 42, 0.11);
+  --synapse-stat-bg: rgba(255, 255, 255, 0.84);
 }
 
 .dark {
@@ -97,6 +101,39 @@
   --vp-button-alt-hover-border: #38bdf8;
   --vp-button-alt-hover-text: #7dd3fc;
   --vp-button-alt-hover-bg: #1c2a46;
+
+  --synapse-spotlight-color: rgba(56, 189, 248, 0.14);
+  --synapse-dot-color: rgba(148, 163, 184, 0.14);
+  --synapse-stat-bg: rgba(19, 29, 51, 0.78);
+}
+
+/* ==========================================================================
+   Reading Progress Bar (Doc Pages)
+   ========================================================================== */
+
+.synapse-reading-bar-track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  z-index: 60;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+.synapse-reading-bar-track.active {
+  opacity: 1;
+}
+
+.synapse-reading-bar-fill {
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #06b6d4 0%, #6366f1 52%, #a855f7 100%);
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.55);
+  will-change: transform;
 }
 
 /* ==========================================================================
@@ -104,14 +141,14 @@
    ========================================================================== */
 
 .VPNavBar.home {
-  background-color: rgba(248, 250, 252, 0.88) !important;
+  background-color: rgba(248, 250, 252, 0.86) !important;
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--vp-c-divider);
 }
 
 .dark .VPNavBar.home {
-  background-color: rgba(11, 17, 32, 0.88) !important;
+  background-color: rgba(11, 17, 32, 0.84) !important;
 }
 
 .VPNavBarTitle .logo {
@@ -120,12 +157,158 @@
 }
 
 /* ==========================================================================
-   Hero Section & Feature Cards — Crisp Elevation & Brand Accents
+   Dynamic Neural Mesh + Ambient Aurora Hero Backdrop (Home Only)
    ========================================================================== */
+
+.VPHome {
+  position: relative;
+  overflow-x: clip;
+}
+
+.VPHome .VPHero,
+.VPHome .synapse-stats-wrap,
+.VPHome .VPFeatures,
+.VPHome .VPHomeContent {
+  position: relative;
+  z-index: 1;
+}
+
+.synapse-hero-backdrop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 680px;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 68%, transparent 100%);
+}
+
+.synapse-dot-grid {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(var(--synapse-dot-color) 1.15px, transparent 1.15px);
+  background-size: 26px 26px;
+  opacity: 0.9;
+}
+
+.synapse-aurora {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(78px);
+  will-change: transform;
+}
+
+.synapse-aurora-cyan {
+  width: 460px;
+  height: 360px;
+  top: -80px;
+  left: -6%;
+  background: radial-gradient(circle, rgba(6, 182, 212, 0.22) 0%, transparent 70%);
+  animation: synapseDriftA 19s ease-in-out infinite alternate;
+}
+
+.synapse-aurora-indigo {
+  width: 500px;
+  height: 380px;
+  top: 40px;
+  left: 36%;
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.2) 0%, transparent 72%);
+  animation: synapseDriftB 24s ease-in-out infinite alternate;
+}
+
+.synapse-aurora-violet {
+  width: 460px;
+  height: 380px;
+  top: -40px;
+  right: -6%;
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.2) 0%, transparent 72%);
+  animation: synapseDriftC 21s ease-in-out infinite alternate;
+}
+
+.dark .synapse-aurora-cyan {
+  background: radial-gradient(circle, rgba(34, 211, 238, 0.24) 0%, transparent 70%);
+}
+
+.dark .synapse-aurora-indigo {
+  background: radial-gradient(circle, rgba(99, 102, 241, 0.24) 0%, transparent 72%);
+}
+
+.dark .synapse-aurora-violet {
+  background: radial-gradient(circle, rgba(168, 85, 247, 0.24) 0%, transparent 72%);
+}
+
+.synapse-neural-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@keyframes synapseDriftA {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(58px, 34px, 0) scale(1.1); }
+}
+
+@keyframes synapseDriftB {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(-44px, 42px, 0) scale(1.08); }
+}
+
+@keyframes synapseDriftC {
+  0% { transform: translate3d(0, 0, 0) scale(1); }
+  100% { transform: translate3d(-52px, -22px, 0) scale(1.12); }
+}
+
+/* ==========================================================================
+   Hero Section — Entrance Stagger, Shimmer Title & 3D Perspective Tilt
+   ========================================================================== */
+
+@keyframes synapseHeroRise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes synapseTitleShimmer {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+
+.VPHero .name {
+  animation: synapseHeroRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.04s both;
+}
+
+.VPHero .name .clip {
+  background-size: 200% auto;
+  animation: synapseTitleShimmer 8s ease-in-out infinite;
+}
+
+.VPHero .text {
+  animation: synapseHeroRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
 
 .VPHero .tagline {
   color: var(--vp-c-text-2);
   font-weight: 500;
+  animation: synapseHeroRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both;
+}
+
+.VPHero .actions {
+  animation: synapseHeroRise 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.28s both;
+}
+
+.VPHero .image {
+  animation: synapseHeroRise 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.18s both;
 }
 
 @media (min-width: 960px) {
@@ -145,15 +328,35 @@
   }
 }
 
+.VPHero .image-container {
+  perspective: 1100px;
+  --tilt-x: 0deg;
+  --tilt-y: 0deg;
+  --glare-x: 50%;
+  --glare-y: 50%;
+}
+
 .VPHero .image-src {
   max-width: 100%;
   max-height: 300px;
   border-radius: 18px;
   box-shadow: 0 20px 50px rgba(15, 23, 42, 0.24);
+  transform: translate(-50%, -50%) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s ease;
+  will-change: transform;
+}
+
+.VPHero .image-container.is-tilting .image-src {
+  transition: transform 0.08s linear, box-shadow 0.2s ease;
+  box-shadow: 0 28px 64px rgba(37, 99, 235, 0.28);
 }
 
 .dark .VPHero .image-src {
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.dark .VPHero .image-container.is-tilting .image-src {
+  box-shadow: 0 28px 72px rgba(6, 182, 212, 0.26);
 }
 
 .VPButton.brand {
@@ -167,8 +370,182 @@
 .VPButton.brand:hover {
   background: linear-gradient(135deg, #0369a1 0%, #4338ca 100%) !important;
   color: #ffffff !important;
-  transform: translateY(-1px);
-  box-shadow: 0 10px 26px rgba(37, 99, 235, 0.38);
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(37, 99, 235, 0.42);
+}
+
+/* ==========================================================================
+   Animated Telemetry Stats Strip (Count-Up Metrics)
+   ========================================================================== */
+
+.synapse-stats-wrap {
+  max-width: 1152px;
+  margin: 0 auto 24px;
+  padding: 0 24px;
+}
+
+@media (min-width: 640px) {
+  .synapse-stats-wrap {
+    padding: 0 48px;
+  }
+}
+
+@media (min-width: 960px) {
+  .synapse-stats-wrap {
+    padding: 0 64px;
+  }
+}
+
+.synapse-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+@media (min-width: 768px) {
+  .synapse-stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+.synapse-stat-card {
+  position: relative;
+  display: block;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--vp-c-border);
+  background: var(--synapse-stat-bg);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  text-decoration: none !important;
+  overflow: hidden;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.synapse-stat-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  opacity: 0.9;
+}
+
+.synapse-stat-card[data-accent="cyan"]::before {
+  background: linear-gradient(90deg, #06b6d4, #38bdf8);
+}
+
+.synapse-stat-card[data-accent="indigo"]::before {
+  background: linear-gradient(90deg, #4f46e5, #818cf8);
+}
+
+.synapse-stat-card[data-accent="emerald"]::before {
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+
+.synapse-stat-card[data-accent="violet"]::before {
+  background: linear-gradient(90deg, #9333ea, #c084fc);
+}
+
+.synapse-stat-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--vp-c-brand-1);
+  box-shadow: 0 14px 30px rgba(37, 99, 235, 0.14);
+}
+
+.dark .synapse-stat-card:hover {
+  box-shadow: 0 16px 34px rgba(0, 0, 0, 0.45);
+}
+
+.synapse-stat-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.synapse-stat-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.synapse-stat-card[data-accent="cyan"] .synapse-stat-dot {
+  background: #22d3ee;
+  box-shadow: 0 0 10px rgba(34, 211, 238, 0.7);
+}
+
+.synapse-stat-card[data-accent="indigo"] .synapse-stat-dot {
+  background: #818cf8;
+  box-shadow: 0 0 10px rgba(129, 140, 248, 0.7);
+}
+
+.synapse-stat-card[data-accent="emerald"] .synapse-stat-dot {
+  background: #34d399;
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.7);
+}
+
+.synapse-stat-card[data-accent="violet"] .synapse-stat-dot {
+  background: #c084fc;
+  box-shadow: 0 0 10px rgba(192, 132, 252, 0.7);
+}
+
+.synapse-stat-value {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--vp-c-text-1);
+}
+
+.synapse-stat-label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--vp-c-text-1);
+  margin-bottom: 2px;
+}
+
+.synapse-stat-sub {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--vp-c-text-3);
+}
+
+/* ==========================================================================
+   Feature Cards, Guide Cards & Cursor Spotlight Glow
+   ========================================================================== */
+
+.VPFeature,
+.synapse-guide-card,
+.synapse-stat-card {
+  --mx: 50%;
+  --my: 50%;
+}
+
+.VPFeature::after,
+.synapse-guide-card::after,
+.synapse-stat-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    260px circle at var(--mx) var(--my),
+    var(--synapse-spotlight-color),
+    transparent 70%
+  );
+  transition: opacity 0.25s ease;
+}
+
+.VPFeature:hover::after,
+.synapse-guide-card:hover::after,
+.synapse-stat-card:hover::after {
+  opacity: 1;
 }
 
 .VPFeature {
@@ -176,7 +553,7 @@
   background: var(--vp-c-bg-elv) !important;
   position: relative;
   overflow: hidden;
-  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease !important;
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease !important;
 }
 
 .VPFeature::before {
@@ -216,6 +593,38 @@
 }
 
 /* ==========================================================================
+   Scroll Reveal & Doc Page Fade-in
+   ========================================================================== */
+
+.synapse-reveal-pending {
+  opacity: 0;
+  transform: translateY(18px);
+}
+
+.synapse-reveal-visible {
+  opacity: 1;
+  transform: translateY(0);
+  transition:
+    opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms),
+    transform 0.5s cubic-bezier(0.22, 1, 0.36, 1) var(--reveal-delay, 0ms);
+}
+
+@keyframes synapseDocFade {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.VPDoc .content-container {
+  animation: synapseDocFade 0.24s ease-out both;
+}
+
+/* ==========================================================================
    Home Content Tables, Code Groups & Vietnamese Guide Grid
    ========================================================================== */
 
@@ -242,13 +651,15 @@
 }
 
 .synapse-guide-card {
+  position: relative;
+  overflow: hidden;
   display: block;
   padding: 16px;
   border-radius: 12px;
   border: 1px solid var(--vp-c-border);
   background: var(--vp-c-bg-elv);
   text-decoration: none !important;
-  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  transition: transform 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .synapse-guide-card:hover {
@@ -269,4 +680,36 @@
   line-height: 1.5;
   color: var(--vp-c-text-2);
   margin: 0;
+}
+
+/* ==========================================================================
+   Accessibility — Respect prefers-reduced-motion (WCAG 2.2)
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .synapse-aurora,
+  .VPHero .name,
+  .VPHero .name .clip,
+  .VPHero .text,
+  .VPHero .tagline,
+  .VPHero .actions,
+  .VPHero .image,
+  .VPDoc .content-container {
+    animation: none !important;
+  }
+
+  .VPFeature,
+  .synapse-guide-card,
+  .synapse-stat-card,
+  .synapse-reveal-pending,
+  .synapse-reveal-visible {
+    transition: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+
+  .VPHero .image-src {
+    transition: none !important;
+    transform: translate(-50%, -50%) !important;
+  }
 }

@@ -24,6 +24,17 @@
     "edit_link": "Sửa trang này trên GitHub",
     "footer_message": "Phát hành theo giấy phép MIT."
   },
+  "home_stats": {
+    "aria_label": "Chỉ số tổng quan Synapse Hub",
+    "skills_label": "Kỹ năng QA chuyên môn",
+    "skills_sub": "11 nhóm lĩnh vực kiểm thử",
+    "cli_label": "Lệnh CLI cốt lõi",
+    "cli_sub": "Homebrew · PyPI · Docker · NPX",
+    "gates_label": "Cổng kiểm định DoD",
+    "gates_sub": "Chặn pass ảo & Mutation >= 80%",
+    "adrs_label": "Bản ghi kiến trúc ADR",
+    "adrs_sub": "Quyết định kỹ thuật minh bạch"
+  },
   "sidebar": {
     "guides": "Hướng dẫn (Tiếng Việt)",
     "skills_overview": "Danh mục kỹ năng",
