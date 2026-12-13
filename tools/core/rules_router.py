@@ -203,7 +203,7 @@ TASK_TYPE_CONFIGS: Dict[str, Dict[str, Any]] = {
         "rules": ["mandatory-playwright-live.md", "systematic-debugging.md"],
         "primary_skills": ["clean-pom-crafter"],
         "secondary_skills": ["failure-autopsy-and-healing"],
-        "default_token_cap": 8000,
+        "default_token_cap": 8500,
     },
     "triage": {
         "rules": ["systematic-debugging.md"],
@@ -227,7 +227,7 @@ TASK_TYPE_CONFIGS: Dict[str, Dict[str, Any]] = {
         "rules": ["security_testing_rules.md"],
         "primary_skills": ["security-dast-sentinel", "skillspector-security-guard"],
         "secondary_skills": [],
-        "default_token_cap": 7000,
+        "default_token_cap": 8000,
     },
     "manual": {
         "rules": ["manual_testing_rules.md"],
