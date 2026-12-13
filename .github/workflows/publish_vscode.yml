@@ -37,9 +37,9 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
+          node-version: '24.24.0'
 
       - name: Publish to Visual Studio Marketplace (OIDC)
         working-directory: editors/vscode
         run: |
-          npx --yes @vscode/vsce@latest publish --oidc --allow-missing-repository --no-dependencies
+          npx --yes @vscode/vsce@4.1.1 publish --oidc --allow-missing-repository --no-dependencies
