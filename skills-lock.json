@@ -17,7 +17,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/10-agent-orchestration/agent-orchestration-multi-agent-optimize/SKILL.md",
       "skillPath": "skills/10-agent-orchestration/agent-orchestration-multi-agent-optimize/SKILL.md",
-      "skillFolderHash": "dac9f8ff438a509d7c9380001e669e079dce3558f5da9e24b8bcfbf521f309f1",
+      "skillFolderHash": "d685cf3ed967637a0e62f0d73e53e0b39214452015b951ab54a20bc76870094a",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -335,7 +335,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/02-test-design/review-spec/SKILL.md",
       "skillPath": "skills/02-test-design/review-spec/SKILL.md",
-      "skillFolderHash": "29c729cade9cdc3e96ab44425cbc64eaf5873c1e2cf85379b2578c5a0a0bcf68",
+      "skillFolderHash": "07997c3db2ac7c06fda19633868d3a6d05721931fcbdd1168b5ae60cda229e15",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -380,7 +380,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/06-healing-and-resilience/systematic-debugging/SKILL.md",
       "skillPath": "skills/06-healing-and-resilience/systematic-debugging/SKILL.md",
-      "skillFolderHash": "319bcf677e54c7fa8cedd06df75dc804bddb8af8b2a39b53947fcaadae3ccf3b",
+      "skillFolderHash": "d2cdf7a9ff97f852ee529b7995c500e508e1a03f6a148f431271fa3524c31cb8",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },

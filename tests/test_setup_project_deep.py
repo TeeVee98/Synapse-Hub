@@ -324,7 +324,7 @@ class TestSetupProjectDeep(unittest.TestCase):
         manifest_path = Path(self.temp_dir) / ".agents" / "skills" / ".synapse-managed.json"
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         self.assertTrue(manifest.get("skills_digest"))
-        self.assertEqual(manifest["skills_digest"], sp.compute_codex_skills_digest())
+        self.assertEqual(manifest["skills_digest"], sp.compute_codex_skills_digest(profile=manifest["profile"]))
 
         noop_res = sp.auto_sync_codex_skills_if_stale(self.temp_dir)
         self.assertFalse(noop_res["synced"])
@@ -364,7 +364,10 @@ class TestSetupProjectDeep(unittest.TestCase):
         self.assertTrue(refreshed_txt.lstrip().startswith("---"))
         self.assertTrue(custom_skill.is_file(), "Custom user skill must remain untouched")
         updated_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(updated_manifest["skills_digest"], sp.compute_codex_skills_digest())
+        self.assertEqual(
+            updated_manifest["skills_digest"],
+            sp.compute_codex_skills_digest(profile=updated_manifest["profile"]),
+        )
 
         # Negative: corrupt manifest JSON is recovered/handled cleanly without crash
         manifest_path.write_text("{corrupt json", encoding="utf-8")

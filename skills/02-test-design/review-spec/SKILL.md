@@ -29,7 +29,11 @@ policies:
 - Do NOT invent speculative business logic outside stated requirements.
 - Do NOT skip boundary condition and error flow analysis.
 - **Sibling Skill Boundaries:**
-  - architecture-decision-records records architectural choices; review-spec inspects requirement specs against the 5 Goldfish verification vectors.
+  - | Choose Skill | Primary Trigger | Core Output |
+    |---|---|---|
+    | `review-spec` *(this skill)* | Pre-design audit of BRD, User Stories, or `.feature` specs for ambiguities and contradictions | Goldfish defect findings + Dev/BA Q&A blockers |
+    | `rbt-manual-testing` | Designing risk-weighted ISO 29119-3 manual test suites with 25-field checks and Excel export | 12/13-column RBT matrix + `.xlsx` workbook |
+    | `manual-qa-and-rtm-bridge` | Manual execution reporting, ISO bug filing, RTM traceability, automation candidate scoring, and release go/no-go | RTM bridge + Exit Report + automation tags |
 
 ---
 

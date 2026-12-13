@@ -28,7 +28,11 @@ policies:
 - Do NOT make multiple speculative changes simultaneously; test one hypothesis at a time.
 - Do NOT modify out-of-scope files or write dummy bypasses to force test passes.
 - **Sibling Skill Boundaries:**
-  - `failure-autopsy-and-healing` handles automated log triage and 3-phase patch synthesis; `systematic-debugging` governs human-agent scientific diagnostic protocol.
+  - | Choose Skill | Primary Trigger | Core Output |
+    |---|---|---|
+    | `systematic-debugging` *(this skill)* | Unknown bug, unexpected crash, or failed patch attempt requiring 4-phase hypothesis RCA before editing | Root-cause proof + minimal reproducing test |
+    | `failure-autopsy-and-healing` | Failed CI JUnit XML / screenshots / broken Page Class locators requiring automated triage & selector repair | Healed locator patch + JUnit autopsy report |
+    | `flaky-test-sentinel-and-quarantine` | Intermittent pass/fail test instability across repeated CI runs | Flakiness score + quarantine policy |
 
 ---
 

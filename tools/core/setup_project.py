@@ -198,7 +198,7 @@ def detect_tech_stack(target_dir: Any) -> Any:
     }
 
 
-def ensure_project_ai_guide(target_dir: Any, stack_info: Any, profile: str="full") -> Any:
+def ensure_project_ai_guide(target_dir: Any, stack_info: Any, profile: str="core") -> Any:
     """Generates PROJECT_AI_GUIDE.md tailored to the target project if missing."""
     guide_path = os.path.join(target_dir, "PROJECT_AI_GUIDE.md")
     if os.path.exists(guide_path):
@@ -247,7 +247,8 @@ def ensure_synapse_config(target_dir: Any, profile: str="auto") -> Any:
         import init_config
         prj_name = os.path.basename(os.path.abspath(target_dir))
         cfg_data = init_config.build_default_config(project_name=prj_name)
-        if str(profile or "").lower() not in ("perf", "perf-and-load"):
+        profile_tokens = set(_parse_profile_spec(str(profile or "")))
+        if not (profile_tokens & {"perf", "perf-and-load", "api-perf"}):
             cfg_data.setdefault("quality_gates", {}).setdefault("gates", {})["gate_10_performance_sla"] = False
         with open(canonical_cfg, "w", encoding="utf-8") as f:
             f.write(init_config.format_config_json(cfg_data))
@@ -654,8 +655,77 @@ class _OwnedAssets:
 
 
 
-def _iter_codex_skill_sources() -> list[Any]:
-    """Returns sorted (skill_id, src_dir) tuples for all Hub domain and workflow skills."""
+def _load_valid_manifest_profiles() -> dict[str, Any]:
+    """Loads the profiles dictionary from Hub skills_manifest.json."""
+    manifest_path = os.path.join(HUB_ROOT, "skills_manifest.json")
+    if not os.path.isfile(manifest_path):
+        return {}
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as mf:
+            data = json.load(mf)
+        profiles = data.get("profiles", {})
+        return profiles if isinstance(profiles, dict) else {}
+    except (OSError, json.JSONDecodeError) as exc:
+        sys.stderr.write(f"Notice: could not load skills_manifest.json profiles: {exc}\n")
+        return {}
+
+
+def _parse_profile_spec(profile: str) -> list[str]:
+    """Parses a single or comma-separated skills profile spec into deduplicated tokens."""
+    raw_tokens = [tok.strip().lower() for tok in str(profile or "").split(",") if tok.strip()]
+    if not raw_tokens:
+        return ["core"]
+    deduped = list(dict.fromkeys(raw_tokens))
+    return ["full"] if "full" in deduped else deduped
+
+
+def _validate_profile_cli_arg(value: str) -> str:
+    """Validates a single or comma-separated --profile CLI argument against skills_manifest.json."""
+    raw_tokens = [tok.strip().lower() for tok in str(value or "").split(",") if tok.strip()]
+    if not raw_tokens:
+        raise argparse.ArgumentTypeError("Skills profile cannot be empty. Example: --profile core or --profile core,manual-qa")
+    valid_names = set(_load_valid_manifest_profiles().keys()) | {"auto", "core", "full"}
+    unknown = [tok for tok in raw_tokens if tok not in valid_names]
+    if unknown:
+        allowed_str = ", ".join(sorted(valid_names))
+        raise argparse.ArgumentTypeError(
+            f"Unknown skills profile '{', '.join(unknown)}'. Allowed profiles: {allowed_str}"
+        )
+    deduped = list(dict.fromkeys(raw_tokens))
+    return "full" if "full" in deduped else ",".join(deduped)
+
+
+def _resolve_profile_skill_ids(profile: str) -> Optional[set[str]]:
+    """Returns allowed domain skill IDs for a single or comma-separated profile, or None for 'full'."""
+    tokens = _parse_profile_spec(profile)
+    if "full" in tokens:
+        return None
+    profiles = _load_valid_manifest_profiles()
+    if not profiles:
+        return None
+    allowed_ids: set[str] = set()
+    matched_any = False
+    for tok in tokens:
+        pdata = profiles.get(tok)
+        if not isinstance(pdata, dict):
+            continue
+        matched_any = True
+        skills_val = pdata.get("skills", [])
+        if skills_val == "all":
+            return None
+        if isinstance(skills_val, list):
+            allowed_ids.update(str(s) for s in skills_val if isinstance(s, str))
+    if matched_any:
+        return allowed_ids
+    core_data = profiles.get("core")
+    if isinstance(core_data, dict) and isinstance(core_data.get("skills"), list):
+        return {str(s) for s in core_data["skills"] if isinstance(s, str)}
+    return None
+
+
+def _iter_codex_skill_sources(profile: str = "full") -> list[Any]:
+    """Returns sorted (skill_id, src_dir) tuples for selected profile domain skills and all workflow skills."""
+    allowed_domain_ids = _resolve_profile_skill_ids(profile)
     candidate_dirs = []
     domain_skills_root = os.path.join(HUB_ROOT, "skills")
     if os.path.isdir(domain_skills_root):
@@ -664,6 +734,8 @@ def _iter_codex_skill_sources() -> list[Any]:
             if not os.path.isdir(domain_path):
                 continue
             for skill_id in sorted(os.listdir(domain_path)):
+                if allowed_domain_ids is not None and skill_id not in allowed_domain_ids:
+                    continue
                 skill_path = os.path.join(domain_path, skill_id)
                 if os.path.isfile(os.path.join(skill_path, "SKILL.md")):
                     candidate_dirs.append((skill_id, skill_path))
@@ -692,10 +764,10 @@ def _iter_skill_package_files(src_path: str) -> list[Any]:
     return files
 
 
-def compute_codex_skills_digest(skill_sources: Optional[list[Any]] = None) -> str:
-    """Computes a deterministic SHA-256 digest over all Hub skill packages (SKILL.md + supporting files)."""
+def compute_codex_skills_digest(skill_sources: Optional[list[Any]] = None, profile: str = "full") -> str:
+    """Computes a deterministic SHA-256 digest over selected Hub skill packages (SKILL.md + supporting files)."""
     hasher = hashlib.sha256()
-    sources = skill_sources if skill_sources is not None else _iter_codex_skill_sources()
+    sources = skill_sources if skill_sources is not None else _iter_codex_skill_sources(profile=profile)
     for skill_id, src_path in sources:
         hasher.update(f"{skill_id}\0".encode("utf-8"))
         for cand in _iter_skill_package_files(src_path):
@@ -716,7 +788,8 @@ def install_codex_skills(target_dir: str, profile: str = "auto") -> CodexSkillDe
     if dest.resolve() != dest:
         raise ValueError(f"Refusing linked skills directory: {dest}")
     owned = _OwnedAssets(dest, ".synapse-managed.json")
-    sources = _iter_codex_skill_sources()
+    effective_profile = _resolve_active_profile(profile or "auto", detect_tech_stack(str(root)))
+    sources = _iter_codex_skill_sources(profile=effective_profile)
     prior = set(owned.data.get("skills", []))
     installed, skipped, pruned, desired = [], [], [], set()
     for skill_id, source in sources:
@@ -748,7 +821,7 @@ def install_codex_skills(target_dir: str, profile: str = "auto") -> CodexSkillDe
             pruned.append(orphan)
     if dest.is_dir():
         skipped.extend(p.name for p in dest.iterdir() if p.is_dir() and p.name not in installed)
-    owned.save(managed_by="synapse-hub", profile=profile, skills_digest=compute_codex_skills_digest(sources),
+    owned.save(managed_by="synapse-hub", profile=effective_profile, skills_digest=compute_codex_skills_digest(sources),
                skills=sorted((prior | set(installed)) - set(pruned)), hub_version=_resolve_hub_pkg_version())
     return CodexSkillDeployResultDTO(installed, sorted(set(skipped)), str(dest), pruned,
                                     owned.changed, owned.conflicts)
@@ -768,18 +841,20 @@ def auto_sync_codex_skills_if_stale(target_dir: Optional[str] = None) -> dict[st
     if not os.path.isfile(manifest_file):
         return {"synced": False, "reason": "not_managed"}
 
-    current_digest = compute_codex_skills_digest()
     manifest_data = {}
-    manifest_profile = "auto"
+    manifest_profile = "core"
     manifest_digest = None
     try:
         with open(manifest_file, "r", encoding="utf-8") as mf:
             manifest_data = json.load(mf)
         if isinstance(manifest_data, dict):
-            manifest_profile = str(manifest_data.get("profile") or "auto")
+            manifest_profile = str(manifest_data.get("profile") or "core")
             manifest_digest = manifest_data.get("skills_digest")
     except (OSError, json.JSONDecodeError, TypeError):
         return {"synced": False, "reason": "invalid_manifest"}
+
+    effective_profile = _resolve_active_profile(manifest_profile, detect_tech_stack(resolved_target))
+    current_digest = compute_codex_skills_digest(_iter_codex_skill_sources(profile=effective_profile))
 
     if isinstance(manifest_data, dict):
         if _is_newer_version(manifest_data.get("hub_version") or "0.0.0", _resolve_hub_pkg_version()):
@@ -1578,17 +1653,21 @@ def uninstall_setup(target_repo: str, dry_run: bool = False) -> int:
 
 
 def _resolve_active_profile(profile: str, stack_info: dict[str, Any]) -> str:
-    """Resolves 'auto' setup profile into a concrete stack profile."""
-    if profile != "auto":
-        return profile
-    fw = stack_info.get("framework", "").lower()
-    lang = stack_info.get("language", "").lower()
-    for token in ("playwright", "selenium", "cypress", "katalon", "pytest"):
-        if token in fw:
-            return token
-    if "python" in lang:
-        return "pytest"
-    return "full"
+    """Resolves 'auto' (standalone or composed via commas) into concrete profile name(s)."""
+    tokens = _parse_profile_spec(profile)
+    detected_auto: Optional[str] = None
+    if "auto" in tokens:
+        fw = stack_info.get("framework", "").lower()
+        lang = stack_info.get("language", "").lower()
+        for token in ("playwright", "selenium", "cypress", "katalon", "pytest"):
+            if token in fw:
+                detected_auto = token
+                break
+        if detected_auto is None:
+            detected_auto = "pytest" if "python" in lang else "core"
+    resolved = [detected_auto if tok == "auto" and detected_auto else tok for tok in tokens]
+    deduped = list(dict.fromkeys(resolved))
+    return "full" if "full" in deduped else ",".join(deduped)
 
 
 def run_setup(
@@ -1725,8 +1804,13 @@ def main() -> Any:
     parser.add_argument(
         "--profile",
         default="auto",
-        choices=["auto", "core", "web-e2e", "api-perf", "full", "playwright", "pytest", "cypress", "katalon"],
-        help="Skills profile to install (auto, core, web-e2e, api-perf, full, playwright, pytest, cypress, katalon)"
+        type=_validate_profile_cli_arg,
+        help=(
+            "Skills profile(s) to install: single profile (auto, core, web-e2e, api-perf, "
+            "api-security, manual-qa, core-web-qa, perf-and-load, enterprise-rbt, full, "
+            "playwright, pytest, cypress, katalon, selenium) or comma-separated combo "
+            "(e.g. core,manual-qa,api-security)"
+        ),
     )
     parser.add_argument(
         "--ide",

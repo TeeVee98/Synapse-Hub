@@ -864,12 +864,29 @@ def test_m8_natural_routing_boundary_homonym_and_empty():
     assert empty_res["is_triggered"] is False
     assert empty_res["recommended_skill"] is None
 
+    from tools.core.bilingual_intent_normalizer import normalize_bilingual_intent
+    from tools.core.skill_router import _build_prompt_word_sets
+
     css_res = evaluate_skill_first_trigger(
         prompt="Chỉnh màu design token CSS trên thanh tiêu đề",
         target_files=[],
         repo_root=REPO_ROOT,
     )
-    assert css_res["recommended_skill"] not in ("auth-session-and-cookie-manager", "security-dast-sentinel", "skillspector-security-guard")
+    assert css_res["is_triggered"] is False, css_res
+    assert css_res["recommended_skill"] is None, css_res
+    css_words, _ = _build_prompt_word_sets(normalize_bilingual_intent("Chỉnh màu design token CSS trên thanh tiêu đề"))
+    assert "design" not in css_words
+
+    qa_prompt = "Review the API spec for design token endpoints"
+    qa_words, _ = _build_prompt_word_sets(normalize_bilingual_intent(qa_prompt))
+    assert "design" in qa_words
+    qa_design_token_res = evaluate_skill_first_trigger(
+        prompt=qa_prompt,
+        target_files=[],
+        repo_root=REPO_ROOT,
+    )
+    assert qa_design_token_res["is_triggered"] is True, qa_design_token_res
+    assert qa_design_token_res["recommended_skill"] is not None, qa_design_token_res
 
 
 def test_m8_natural_routing_resilience_idempotent_calls():

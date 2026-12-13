@@ -215,14 +215,20 @@
     },
     "core": {
       "name": "Core Essential QA",
-      "description": "Lightweight core profile containing essential skills for prompt optimization, clean POM, live probing, self-healing, and quality gate enforcement.",
+      "description": "Default lean 12-skill profile for client repositories covering Clean POM, live probing, debugging, TDD, verification, healing, flaky quarantine, API contracts, DAST security, code review, synthetic data, and context optimization.",
       "skills": [
-        "token-and-context-optimizer",
         "clean-pom-crafter",
         "playwright-live-interaction",
         "failure-autopsy-and-healing",
+        "systematic-debugging",
+        "test-driven-development",
+        "verification-before-completion",
         "synthetic-test-data-generator",
-        "flaky-test-sentinel-and-quarantine"
+        "flaky-test-sentinel-and-quarantine",
+        "api-spec-to-e2e-matrix",
+        "security-dast-sentinel",
+        "senior-code-review",
+        "token-and-context-optimizer"
       ]
     },
     "web-e2e": {
@@ -310,6 +316,20 @@
         "clean-pom-crafter",
         "katalon-cli-runner",
         "failure-autopsy-and-healing",
+        "synthetic-test-data-generator",
+        "flaky-test-sentinel-and-quarantine"
+      ]
+    },
+    "selenium": {
+      "name": "Selenium WebDriver Profile",
+      "description": "Optimized for Selenium WebDriver (Java/Python/C#) suites with Clean POM, E2E patterns, debugging, self-healing, and flaky quarantine.",
+      "skills": [
+        "token-and-context-optimizer",
+        "clean-pom-crafter",
+        "e2e-testing-patterns",
+        "failure-autopsy-and-healing",
+        "systematic-debugging",
+        "verification-before-completion",
         "synthetic-test-data-generator",
         "flaky-test-sentinel-and-quarantine"
       ]

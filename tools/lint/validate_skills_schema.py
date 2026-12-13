@@ -420,6 +420,12 @@ def _resolve_managed_parent_link(
         hub_cand = (hub_pkg_root / hub_rel).resolve()
         if hub_cand.exists():
             return hub_cand
+        # Subset profile in managed client .agents/skills/ may reference an optional sibling Hub skill
+        skills_root = hub_pkg_root / "skills"
+        if skills_root.is_dir():
+            for match_cand in skills_root.glob(f"*/{hub_rel}"):
+                if match_cand.exists():
+                    return match_cand.resolve()
     return resolved
 
 

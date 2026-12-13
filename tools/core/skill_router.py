@@ -988,6 +988,12 @@ def _find_explicit_skill(
         and any(tok in folded_lower for tok in ("shard", "chia manh", "worker", "swarm", "parallel", "song song"))
     ):
         return next((s for s in all_skills if s.get("id") == "actor-qa-swarm"), None)
+    if (
+        any(tok in folded_lower for tok in ("root cause", "nguyen nhan goc"))
+        and any(tok in folded_lower for tok in ("step by step", "before patching", "four phase", "truoc khi", "bai ban"))
+        and not any(tok in folded_lower for tok in ("junit", "locator", "selector", "screenshot", "auto heal"))
+    ):
+        return next((s for s in all_skills if s.get("id") == "systematic-debugging"), None)
     return None
 
 
@@ -999,6 +1005,14 @@ def _build_prompt_word_sets(norm_dto: Any) -> Tuple[Set[str], Set[str]]:
     if "end to end" in normalized_prompt or "end-to-end" in normalized_prompt:
         normalized_prompt += " e2e"
     prompt_words = set(re.findall(r"[a-z0-9]{2,}", normalized_prompt)) | set(norm_dto.canonical_tokens)
+    if "design token" in normalized_prompt and not (
+        prompt_words
+        & {
+            "spec", "brd", "bdd", "gherkin", "rbt", "adr", "architecture",
+            "manual", "test", "exploratory", "api", "contract", "audit", "wcag",
+        }
+    ):
+        prompt_words.discard("design")
     if "database" in prompt_words:
         prompt_words.add("db")
     expanded = set(prompt_words)

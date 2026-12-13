@@ -28,7 +28,11 @@ policies:
 - Do NOT spawn parallel subagents for sequential dependent tasks.
 - Do NOT omit timeout and failure recovery handlers for worker agents.
 - **Sibling Skill Boundaries:**
-  - actor-qa-swarm provides actor primitives; agent-orchestration-multi-agent-optimize plans and coordinates multi-agent workload sharding.
+  - | Choose Skill | Primary Trigger | Core Output |
+    |---|---|---|
+    | `agent-orchestration-multi-agent-optimize` *(this skill)* | Benchmarking multi-agent token throughput, model-tier routing, and role-partition efficiency | Throughput profile + token/cost budget allocation |
+    | `actor-qa-swarm` | Opt-in `/teamwork` parallel execution via Actor mailboxes, LPT matrix sharding, and git worktrees | Disjoint shard dispatch + deduplicated worker aggregation |
+    | `event-stream-qa-orchestrator` | Recording tamper-evident SHA-256 `.jsonl` action/observation timelines and checkpoint rollbacks | Verified hash-chained audit timeline + replay receipt |
 
 ---
 
