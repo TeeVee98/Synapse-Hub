@@ -474,3 +474,26 @@ def test_cli_flags_json_and_no_tree_sitter(tmp_path: Path) -> None:
     assert data["used_tree_sitter"] is False
     assert "verifyReceipt" in data["assertion_methods"]
     assert data["qualified_class_methods"]["OrderPage"] == ["verifyReceipt"]
+
+def test_positive_managed_inheritance_and_negative_calls(tmp_path):
+    from tools.context.pom_assertion_indexer import build_pom_assertion_index
+    (tmp_path / "HomePage.cs").write_text("""
+public class HomePage {
+    public async Task Ready() { await Expect(Page).ToBeVisibleAsync(); }
+    public void Broken() { Expect(Page).ToBeVisibleAsync(); }
+    public void Same() { Assert.That(actual, Is.True); }
+    public void Same(int n) { Page.Click(); }
+}
+public class ChildPage : HomePage { }
+""")
+    (tmp_path / "Other.java").write_text("""
+class Other {
+    public void Pending() { soft.assertTrue(ok); }
+    public void Confirmed() { soft.assertTrue(ok); soft.assertAll(); }
+}
+""")
+    for prefer in (False, True):
+        result = build_pom_assertion_index(str(tmp_path), prefer_tree_sitter=prefer)
+        assert result.qualified_class_methods["HomePage"] == {"Ready"}
+        assert "Ready" in result.qualified_class_methods["ChildPage"]
+        assert result.qualified_class_methods["Other"] == {"Confirmed"}

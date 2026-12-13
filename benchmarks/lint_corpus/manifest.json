@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "projects": [],
+  "candidates": [
+    "microsoft/playwright",
+    "grafana/grafana",
+    "calcom/cal.com",
+    "immich-app/immich",
+    "getsentry/sentry",
+    "pytest-dev/pytest",
+    "pallets/flask",
+    "encode/httpx",
+    "psf/requests",
+    "fastapi/fastapi",
+    "cypress-io/cypress-realworld-app",
+    "cypress-io/cypress",
+    "metabase/metabase",
+    "mattermost/mattermost",
+    "directus/directus"
+  ]
+}

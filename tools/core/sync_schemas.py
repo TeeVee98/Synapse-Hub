@@ -135,7 +135,19 @@ class SecurityConfig(TypedDict, total=False):
     require_consent: bool
 
 
+class _Directory(TypedDict):
+    directory: str
+
+
+class LintOverride(_Directory, total=False):
+    custom_assertion_patterns: List[str]
+    ignore_rules: List[str]
+
+
 class InferLinterConfig(TypedDict, total=False):
+    custom_assertion_patterns: List[str]
+    ignore_rules: dict[str, List[str]]
+    overrides: List[LintOverride]
     enabled: bool
     strict: bool
     format: str
@@ -194,7 +206,16 @@ export interface SecurityConfig {
   require_consent?: boolean;
 }
 
+export interface LintOverride {
+  directory: string;
+  custom_assertion_patterns?: string[];
+  ignore_rules?: string[];
+}
+
 export interface InferLinterConfig {
+  custom_assertion_patterns?: string[];
+  ignore_rules?: Record<string, string[]>;
+  overrides?: LintOverride[];
   enabled?: boolean;
   strict?: boolean;
   format?: string;

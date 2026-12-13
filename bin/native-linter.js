@@ -82,7 +82,11 @@ function parseLintFlags(argv, defaultFix = false) {
   };
   for (let i = 0; i < argv.length; i++) {
     const tok = argv[i];
-    if (tok === '--json') {
+    if (tok === '--config') {
+      opts.config = argv[++i] || null;
+    } else if (tok.startsWith('--config=')) {
+      opts.config = tok.slice(9) || null;
+    } else if (tok === '--json') {
       opts.format = 'json';
     } else if (tok === '--sarif') {
       opts.format = 'sarif';
@@ -139,7 +143,30 @@ function resolveScanTargets(targetArg) {
 
 function runLint(argv, defaultFix = false) {
   const opts = parseLintFlags(argv, defaultFix);
-  const { scanDir, files } = resolveScanTargets(opts.target);
+  const { scanDir, files: discovered } = resolveScanTargets(opts.target);
+  const policies = new Map();
+  let root;
+  let files;
+  try {
+    if (opts.config === null) throw new Error('Missing --config value');
+    const project = getLexerMod().loadPolicy(scanDir, opts.config);
+    root = project.root;
+    files = discovered.filter(f => {
+      const relative = path.relative(root, fs.realpathSync(f));
+      const policy = project.resolve(relative);
+      if (relative.split(path.sep).some(p => project.exclude.includes(p))) return false;
+      policies.set(f, policy);
+      return true;
+    });
+  } catch (error) {
+    console.error('Invalid lint configuration or target: ' + error.message);
+    return 2;
+  }
+
+  if (files.some(file => /\.(?:cs|java)$/i.test(file))) {
+    console.error('Java and C# lint require the Python engine.');
+    return 2;
+  }
 
   // Auto-Fix phase if requested
   if (opts.fix || opts.dryRun) {
@@ -147,7 +174,7 @@ function runLint(argv, defaultFix = false) {
     let fixedFiles = 0;
     let totalFixes = 0;
     for (const f of files) {
-      const res = applyFileFix(f, opts.dryRun);
+      const res = applyFileFix(f, opts.dryRun, policies.get(f));
       if (res.fixed) {
         fixedFiles++;
         totalFixes += res.fixes.length;
@@ -182,7 +209,7 @@ function runLint(argv, defaultFix = false) {
   let totalCrossFileResolved = 0;
 
   for (const f of files) {
-    const res = analyzeScript(f, { baseRoot: REPO_ROOT, assertionMap });
+    const res = analyzeScript(f, { baseRoot: root, assertionMap, policy: policies.get(f) });
     results.push(res);
     totalCrossFileResolved += res.cross_file_assertions_resolved;
     let fileCrit = 0;

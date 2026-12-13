@@ -9,6 +9,7 @@
 
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
@@ -17,7 +18,7 @@ const RETRY_INTERVAL_SECONDS = 1800;
 const LEASE_REFRESH_TTL_SECONDS = 180;
 const LEASE_APPLY_TTL_SECONDS = 600;
 
-const SUPPORTED_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.py', '.java', '.groovy']);
+const SUPPORTED_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.py', '.java', '.cs', '.groovy']);
 const JS_TS_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 const HASH_COMMENT_EXTS = new Set(['.py', '.sh', '.bash', '.zsh', '.yaml', '.yml', '.rb', '.r', '.toml']);
 
@@ -93,6 +94,11 @@ function classifyFileRole(filePath, content = '') {
   if (cfgMarkers.some((cfg) => base.includes(cfg))) return 'CONFIG';
   if (parts.some((p) => p === 'config' || p === '.config')) return 'CONFIG';
 
+  if (/^test_.*\.py$|_test\.py$/.test(base)) return 'TEST_SCRIPT';
+  if (/\.[jt]sx?$/.test(base) && /(?<![\w.])(?:it|test)(?:\.(?:only|skip|fixme))?\s*\(.+?\)/s.test(
+    stripCommentsAndStrings(content, path.extname(base)))) return 'TEST_SCRIPT';
+  if (base.startsWith('mock-server.') || parts.includes('mocks')) return 'HELPER';
+
   if (
     parts.some((p) => p === 'pages' || p === 'page_objects' || p === 'page-objects' || p === 'po') ||
     (parts.includes('keywords') && norm.includes('pages'))
@@ -134,7 +140,101 @@ function classifyFileRole(filePath, content = '') {
 }
 
 
+// Directory-scoped project policy for the native linter.
+const rules = new Set(('EXCESSIVE_HARD_DELAY HARD_DELAY_ANTI_PATTERN FAKE_PASS_NO_ASSERTION NO_ASSERTION_IN_TEST ' +
+  'SWALLOWED_EXCEPTION ORPHAN_DATA_RISK TAUTOLOGICAL_ASSERTION EMPTY_TEST_SCRIPT CLEAN_POM_VIOLATION ' +
+  'UNAWAITED_ASYNC_ASSERTION DANGLING_ASSERTION_NO_MATCHER').split(' '));
+
+function check(ok, field) {
+  if (!ok) throw new Error('Invalid infer_linter.' + field);
+}
+
+function object(value) {
+  return value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function directory(value) {
+  check(typeof value === 'string' && !/^[\\/]|[:\0]/.test(value), 'directory');
+  const parts = value.split(/[\\/]+/).filter(Boolean);
+  check(parts.length && !parts.some(p => p === '.' || p === '..'), 'directory');
+  return parts.join('/');
+}
+
+function strings(value = []) {
+  check(Array.isArray(value) && value.every(v => typeof v === 'string'), 'list');
+  return value;
+}
+
+function patterns(value) {
+  const list = strings(value);
+  check(list.length <= 128 && list.every(v => v.length <= 128 &&
+    /^(?:[a-zA-Z_]\w*\.)*[a-zA-Z_]\w*\*?$/.test(v)), 'custom_assertion_patterns');
+  return list;
+}
+
+function compilePolicy(cfg) {
+  check(object(cfg), 'config');
+  const { ignore_rules: mapping = {}, overrides = [] } = cfg;
+  check(object(mapping) && Array.isArray(overrides), 'overrides');
+  const scopes = new Map();
+  const seen = new Set();
+  const add = (dir, ignored, names) => {
+    check(strings(ignored).every(r => rules.has(r)), 'ignore_rules');
+    const prior = scopes.get(dir);
+    scopes.set(dir, {ignored: [...(prior?.ignored || []), ...strings(ignored)], patterns: patterns(names)});
+  };
+  for (const [key, value] of Object.entries(mapping)) {
+    const dir = directory(key);
+    check(!scopes.has(dir), 'ignore_rules');
+    add(dir, value);
+  }
+  for (const entry of overrides) {
+    check(object(entry) && Object.keys(entry).every(k =>
+      ['directory', 'ignore_rules', 'custom_assertion_patterns'].includes(k)), 'overrides');
+    const dir = directory(entry.directory);
+    check(!seen.has(dir), 'directory');
+    seen.add(dir);
+    add(dir, entry.ignore_rules, entry.custom_assertion_patterns);
+  }
+  const globalNames = patterns(cfg.custom_assertion_patterns);
+  const disabled = strings(cfg.disabled_rules).map(v => v.toUpperCase());
+  return relative => {
+    const parts = directory(relative).split('/');
+    const ignored = new Set(disabled);
+    const names = new Set(globalNames);
+    for (let i = 1; i < parts.length; i++) {
+      const scope = scopes.get(parts.slice(0, i).join('/'));
+      if (scope) {
+        scope.ignored.forEach(r => ignored.add(r));
+        scope.patterns.forEach(p => names.add(p));
+      }
+    }
+    return {ignored, patterns: [...names]};
+  };
+}
+
+function loadPolicy(scanDir, explicit) {
+  let root = fs.existsSync(scanDir) ? fs.realpathSync(scanDir) : path.resolve(scanDir);
+  let file;
+  for (let dir = root; ; dir = path.dirname(dir)) {
+    file = ['synapse.config.json', '.synapse.json'].map(name => path.join(dir, name)).find(p => fs.existsSync(p));
+    if (file || fs.existsSync(path.join(dir, '.git')) || dir === process.cwd()) {
+      root = dir;
+      break;
+    }
+    if (dir === path.dirname(dir) || path.dirname(dir) === require('os').homedir() ||
+        path.dirname(dir) === require('os').tmpdir()) break;
+  }
+  const config = explicit || file ? JSON.parse(fs.readFileSync(explicit || file, 'utf8')) : {};
+  check(object(config), 'config');
+  const cfg = Object.hasOwn(config, 'infer_linter') ? config.infer_linter : {};
+  const resolve = compilePolicy(cfg);
+  return {root, resolve, exclude: strings(cfg.exclude_paths)};
+}
+
 module.exports = {
+  compilePolicy,
+  loadPolicy,
   REPO_ROOT,
   CHECK_INTERVAL_SECONDS,
   RETRY_INTERVAL_SECONDS,

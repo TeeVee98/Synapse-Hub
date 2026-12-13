@@ -339,3 +339,40 @@ def test_cli_check_health_json_and_stdio_serve(tmp_path: Path) -> None:
     msg2, err2 = read_lsp_frame(out_stream)
     assert err1 is None and msg1 is not None and msg1["id"] == 1
     assert err2 is None and msg2 is not None and msg2["id"] == 2
+
+def test_lsp_policy_refresh_with_unsaved_source(tmp_path):
+    from tools.mcp.qa_lsp_server import QALanguageServer
+    server = QALanguageServer(str(tmp_path))
+    uri = (tmp_path / "tests/checkout.spec.ts").as_uri()
+    code = "test('order', () => { page.click(); receiptOk() });"
+    assert server._lint_document(uri, code)[0][0]["code"] == "FAKE_PASS_NO_ASSERTION"
+    cfg = tmp_path / "synapse.config.json"
+    cfg.write_text('{"infer_linter":{"overrides":[{"directory":"tests","custom_assertion_patterns":["receiptOk"]}]}}')
+    assert server._lint_document(uri, code)[0] == []
+    cfg.write_text("null")
+    assert server._lint_document(uri, code)[0][0]["code"] == "INVALID_LINT_CONFIG"
+    assert not (tmp_path / "tests").exists()
+
+
+def test_csharp_cache_fingerprint_and_invalid_config_location(tmp_path):
+    from tools.mcp.qa_lsp_server import QALanguageServer
+    server = QALanguageServer(str(tmp_path))
+    previous = server._compute_workspace_fingerprint()
+    page = tmp_path / "HomePage.cs"
+    page.write_text("class HomePage {}")
+    assert server._compute_workspace_fingerprint() != previous
+    (tmp_path / "synapse.config.json").write_text("null")
+    diag = server._lint_document(page.as_uri(), page.read_text())[0][0]
+    assert diag["range"]["start"]["line"] == 0
+
+
+def test_analyzer_failure_is_not_a_config_error(tmp_path, monkeypatch):
+    from tools.mcp import qa_lsp_server
+
+    def broken(*args, **kwargs):
+        raise ValueError("analyzer failure")
+
+    server = qa_lsp_server.QALanguageServer(str(tmp_path))
+    monkeypatch.setattr(qa_lsp_server.infer_linter, "analyze_script", broken)
+    with pytest.raises(ValueError, match="analyzer failure"):
+        server._lint_document((tmp_path / "test_example.py").as_uri(), "")

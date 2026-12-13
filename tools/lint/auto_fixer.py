@@ -232,7 +232,7 @@ def fix_dangling_expects(content: str, ext: str) -> Tuple[str, List[str]]:
     return "".join(updated_parts), fixes
 
 
-def generate_fixes_for_code(content: str, file_path: str) -> Tuple[str, List[str], str]:
+def generate_fixes_for_code(content: str, file_path: str, *, eligible: dict[int, set[str]] | None = None) -> Tuple[str, List[str], str]:
     """
     Applies all available auto-fixers in sequence to code content.
     Returns: (new_content, applied_fixes, unified_diff_str)
@@ -243,21 +243,24 @@ def generate_fixes_for_code(content: str, file_path: str) -> Tuple[str, List[str
     if current_content != content:
         total_fixes.append("Removed UTF-8 byte order mark")
 
-    # 1. Unawaited async assertions
-    current_content, fixes1 = fix_unawaited_expect(current_content, ext)
-    total_fixes.extend(fixes1)
-
-    # 2. Hard delays / static sleeps
-    current_content, fixes2 = fix_hard_delays(current_content, ext)
-    total_fixes.extend(fixes2)
-
-    # 3. Swallowed exceptions
-    current_content, fixes3 = fix_swallowed_exceptions(current_content, ext)
-    total_fixes.extend(fixes3)
-
-    # 4. Dangling expect without matcher
-    current_content, fixes4 = fix_dangling_expects(current_content, ext)
-    total_fixes.extend(fixes4)
+    transformations = (
+        ({"UNAWAITED_ASYNC_ASSERTION"}, fix_unawaited_expect),
+        ({"HARD_DELAY_ANTI_PATTERN", "EXCESSIVE_HARD_DELAY"}, fix_hard_delays),
+        ({"SWALLOWED_EXCEPTION"}, fix_swallowed_exceptions),
+        ({"DANGLING_ASSERTION_NO_MATCHER"}, fix_dangling_expects),
+    )
+    if eligible is None:
+        for _, transform in transformations:
+            current_content, fixes = transform(current_content, ext)
+            total_fixes.extend(fixes)
+    else:
+        lines = current_content.splitlines(keepends=True)
+        for number, rules in eligible.items():
+            for names, transform in transformations:
+                if names & rules and 1 <= number <= len(lines):
+                    lines[number-1], fixes = transform(lines[number-1], ext)
+                    total_fixes.extend(fixes)
+        current_content = "".join(lines)
 
     # Generate unified diff
     if current_content != content:
@@ -277,7 +280,7 @@ def generate_fixes_for_code(content: str, file_path: str) -> Tuple[str, List[str
     return current_content, total_fixes, diff_str
 
 
-def apply_file_fix(file_path: str, dry_run: bool = False, create_backup: bool = True) -> Dict[str, Any]:
+def apply_file_fix(file_path: str, dry_run: bool = False, create_backup: bool = True, *, eligible: dict[int, set[str]] | None = None) -> Dict[str, Any]:
     """
     Processes a single file, generating fixes and optionally applying them.
     Returns a result summary dictionary.
@@ -291,7 +294,7 @@ def apply_file_fix(file_path: str, dry_run: bool = False, create_backup: bool = 
     except Exception as e:
         return {"file": file_path, "fixed": False, "fixes": [], "diff": "", "error": str(e)}
 
-    new_content, fixes, diff_str = generate_fixes_for_code(original_content, file_path)
+    new_content, fixes, diff_str = generate_fixes_for_code(original_content, file_path, eligible=eligible)
 
     if not fixes or new_content == original_content:
         return {"file": file_path, "fixed": False, "fixes": [], "diff": "", "error": None}

@@ -1029,3 +1029,67 @@ def test_m1_fast_path_resilience_vi_lang_and_repeated_idempotency(tmp_path: Path
         outputs.append(r.stdout)
     assert outputs[0] == outputs[1] == outputs[2]
     assert not marker.exists()
+
+def pytest_addoption(parser):
+    """Enable testing individual CLI modules supplied by a mutation runner via -p."""
+    parser.addoption("--native-module", action="append", default=[])
+
+
+def test_positive_negative_boundary_cli_policy_units(request, tmp_path):
+    root = REPO_ROOT
+    modules = request.config.getoption("--native-module", default=[])
+    if modules:
+        # Load the supplied modules with the same relative requires as a packaged CLI.
+        root = tmp_path
+        shutil.copytree(REPO_ROOT / "bin", root / "bin")
+        shutil.copy2(REPO_ROOT / "package.json", root)
+        (root / "tests").mkdir()
+        shutil.copy2(REPO_ROOT / "tests/test_native_linter_units.mjs", root / "tests")
+        for module in modules:
+            source = Path(module)
+            dest = root / "bin" / ("lib" if source.parent.name == "lib" else "") / source.name
+            assert dest.is_file() and source.suffix == ".js"
+            shutil.copy2(source, dest)
+    proc = subprocess.run([_require_node(), "--test", "tests/test_native_linter_units.mjs"],
+                          cwd=root, capture_output=True, text=True, timeout=30)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "positive native policy" in proc.stdout and "negative policy" in proc.stdout
+
+
+@pytest.mark.parametrize("engine", ["native-js", "auto", "python"])
+def test_cli_directory_policy_parity(tmp_path, engine):
+    suite = tmp_path / "billing"
+    suite.mkdir()
+    config = tmp_path / "synapse.config.json"
+    config.write_text(json.dumps({"infer_linter": {
+        "overrides": [{"directory": "billing", "custom_assertion_patterns": ["invoice.receipt*"]}],
+        "ignore_rules": {"billing": ["EXCESSIVE_HARD_DELAY"]}}}))
+    target = suite / "checks.spec.ts"
+    target.write_text("test('one', () => { page.click(); invoice.receiptOk() });\n"
+                      "test('two', () => { page.click(); const verifyInvoice = 123 });\n"
+                      "await page.waitForTimeout(5000);")
+    cmd = [_require_node(), str(AGENT_QA_JS), "lint", str(suite), "--engine", engine]
+    p = subprocess.run(cmd + ["--format", "json"], capture_output=True, text=True, timeout=10)
+    assert p.returncode == 0, p.stderr
+    assert [(d["type"], d["line"]) for d in json.loads(p.stdout)["all_defects"]] == [("FAKE_PASS_NO_ASSERTION", 2)]
+    original = target.read_bytes()
+    subprocess.run(cmd + ["--fix"], capture_output=True, timeout=10)
+    assert original == target.read_bytes()
+    config.write_text('{"infer_linter":{"custom_assertion_patterns":["*"]}}')
+    assert subprocess.run(cmd, capture_output=True, timeout=10).returncode == 2
+
+
+def test_native_positive_cli_root_with_multiple_scopes(tmp_path):
+    (tmp_path / "synapse.config.json").write_text('{"infer_linter":{"custom_assertion_patterns":["localOk"]}}')
+    suite = tmp_path / "helpers"
+    suite.mkdir()
+    (suite / "mock.ts").write_text("// test('not a test', () => {});\nclient.post('/x');")
+    result = _run_native_js(["lint", str(suite), "--engine", "native-js", "--format", "json"])
+    assert result.returncode == 0 and json.loads(result.stdout)["all_defects"] == []
+
+
+@pytest.mark.parametrize("name", ["InvoiceTest.java", "OrderTests.cs"])
+def test_native_engine_rejects_incomplete_managed_scan(tmp_path, name):
+    (tmp_path / name).write_text("class Order {}")
+    result = _run_native_js(["lint", str(tmp_path), "--engine", "native-js", "--format", "json"])
+    assert result.returncode == 2 and "Python" in result.stderr

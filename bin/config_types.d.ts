@@ -38,7 +38,16 @@ export interface SecurityConfig {
   require_consent?: boolean;
 }
 
+export interface LintOverride {
+  directory: string;
+  custom_assertion_patterns?: string[];
+  ignore_rules?: string[];
+}
+
 export interface InferLinterConfig {
+  custom_assertion_patterns?: string[];
+  ignore_rules?: Record<string, string[]>;
+  overrides?: LintOverride[];
   enabled?: boolean;
   strict?: boolean;
   format?: string;

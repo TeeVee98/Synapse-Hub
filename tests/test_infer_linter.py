@@ -13,6 +13,8 @@ import sys
 import tempfile
 import unittest
 
+import pytest
+
 # Ensure tools directory is in sys.path
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, ".."))
@@ -829,3 +831,71 @@ def test_scan_project_root_stops_before_home_and_temp_markers(tmp_path, monkeypa
 
     assert infer_linter._scan_project_root(str(workspace), None) == str(workspace.resolve())
     assert infer_linter._scan_project_root(str(scratch), None) == str(scratch.resolve())
+
+def test_positive_scoped_wrapper_negative_sibling_and_cli(tmp_path, capsys):
+    for folder in ("billing", "billing2"):
+        suite = tmp_path / folder
+        suite.mkdir()
+        (suite / "order.spec.ts").write_text("test('one', () => { page.click(); invoice.receiptOk() });\n"
+                                             "test('two', () => { page.click(); const verifyInvoice = 123 });")
+    (tmp_path / "synapse.config.json").write_text(json.dumps({"infer_linter": {"overrides": [
+        {"directory": "billing", "custom_assertion_patterns": ["invoice.receipt*"]}]}}))
+    assert infer_linter.run_infer_linter(str(tmp_path), output_format="json") == 0
+    data = json.loads(capsys.readouterr().out)
+    assert [(d["file"], d["line"]) for d in data["all_defects"]] == [
+        ("billing/order.spec.ts", 2), ("billing2/order.spec.ts", 1), ("billing2/order.spec.ts", 2)]
+
+
+@pytest.mark.parametrize("delay", ["time.sleep", "asyncio.sleep"])
+def test_boundary_helper_lag_and_test_delays(tmp_path, capsys, delay):
+    helpers = tmp_path / "helpers"
+    helpers.mkdir()
+    (helpers / "server.py").write_text(f"def latency():\n    {delay}(3)\ntry:\n    work()\nexcept Exception:\n    pass")
+    (tmp_path / "test_flow.py").write_text(f"def test_flow():\n    {delay}(3)\n    assert result")
+    (tmp_path / "synapse.config.json").write_text(json.dumps({"infer_linter": {
+        "ignore_rules": {"helpers": ["EXCESSIVE_HARD_DELAY"]}}}))
+    assert infer_linter.run_infer_linter(str(tmp_path), output_format="json") == 1
+    rows = json.loads(capsys.readouterr().out)["all_defects"]
+    assert [(d["type"], d["severity"]) for d in rows] == [
+        ("SWALLOWED_EXCEPTION", "CRITICAL"), ("EXCESSIVE_HARD_DELAY", "CRITICAL")]
+
+
+def test_mock_server_only_and_action_wrapper():
+    scan = infer_linter.analyze_script
+    handler = "server.use(http.get('/x', async () => { await page.waitForTimeout(5000); }));"
+    assert scan("helpers/mock-server.ts", source_content=handler)["is_clean"]
+    assert not scan("helpers/mock-server.ts", source_content="page.waitForTimeout(5000)")["is_clean"]
+    source = "function verifyInvoice() { page.click() }\ntest('x', () => { page.click(); verifyInvoice() })"
+    assert "FAKE_PASS_NO_ASSERTION" in {d["type"] for d in scan("helpers/retry.spec.ts", source_content=source)["defects"]}
+
+
+def test_utility_test_prefix_requires_pytest_collection_context():
+    code = "def test_memory_main():\n    run_cli()\n"
+    assert infer_linter.classify_file_role("tools/core/qa_memory_os.py", code) == "HELPER"
+    assert infer_linter.classify_file_role("tools/lint/parser.py", "def test_spans(text): return parse(text)") == "HELPER"
+    assert infer_linter.classify_file_role("helpers/test_memory.py", code) == "TEST_SCRIPT"
+    assert infer_linter.classify_file_role("support/re.py", "regex.test(input)") == "HELPER"
+
+
+def test_python_local_action_never_counts_as_verification():
+    source = "def verifyTotal():\n    client.post('order')\n\ndef test_save():\n    verifyTotal()\n"
+    rows = infer_linter.analyze_script("test_order.py", source_content=source)["defects"]
+    assert any(d["line"] == 4 and d["type"] == "NO_ASSERTION_IN_TEST" for d in rows)
+
+
+def test_classify_test_and_helper_boundaries():
+    role = infer_linter.classify_file_role
+    assert role("helpers/test_invoice.py") == "TEST_SCRIPT"
+    assert role("helpers/test_invoice.ts") == "HELPER"
+    assert role("helpers/invoice_test.py") == "TEST_SCRIPT"
+    assert role("mocks/router.ts") == "HELPER"
+    assert role("tests/mock-server.ts") == "HELPER"
+    assert role("mocks/router.ts", "it('demo', run)") == "TEST_SCRIPT"
+    assert role("helpers/router.py", "it('demo', run)") == "HELPER"
+    assert role("helpers/parser.cs") == "HELPER"
+    scan = infer_linter.analyze_script
+    assert scan("tests/Server.cs", source_content="class Server {}")["role"] == "HELPER"
+    assert scan("tests/OrderTests.cs", source_content="class OrderTests {}")["role"] == "TEST_SCRIPT"
+    unawaited = "[Test] public async Task A() {\n  Expect(Page).ToBeVisibleAsync();\n}"
+    rows = scan("tests/OrderTests.cs", source_content=unawaited)["defects"]
+    assert [row["line"] for row in rows if row["type"] == "UNAWAITED_ASYNC_ASSERTION"] == [2]

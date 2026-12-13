@@ -69,3 +69,42 @@ class TestSyncSchemas(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+def test_positive_policy_schema():
+    fields = sync_schemas.load_json(sync_schemas.SCHEMA_PATH)["properties"]["infer_linter"]["properties"]
+    assert fields["custom_assertion_patterns"]["items"]["maxLength"] == 128
+    assert fields["ignore_rules"]["additionalProperties"]["type"] == "array"
+
+
+def test_negative_policy_override_requires_directory():
+    fields = sync_schemas.load_json(sync_schemas.SCHEMA_PATH)["properties"]["infer_linter"]["properties"]
+    assert fields["overrides"]["items"]["required"] == ["directory"]
+    assert fields["overrides"]["items"]["additionalProperties"] is False
+
+
+def test_boundary_config_has_no_active_overrides():
+    config = sync_schemas.load_json(sync_schemas.CONFIG_PATH)["infer_linter"]
+    assert config["overrides"] == [] and config["ignore_rules"] == {}
+    assert config["custom_assertion_patterns"] == []
+
+
+def test_cli_config_legacy_compatible():
+    schema = sync_schemas.load_json(sync_schemas.SCHEMA_PATH)["properties"]["infer_linter"]
+    assert schema["required"] == ["enabled"]
+    assert schema["properties"]["overrides"]["type"] == "array"
+
+
+def test_generated_policy_types_cover_each_scope():
+    python_types = sync_schemas.generate_python_models({})
+    ts_types = sync_schemas.generate_typescript_declarations({})
+    assert "ignore_rules: dict[str, List[str]]" in python_types
+    assert "overrides: List[LintOverride]" in python_types
+    assert "custom_assertion_patterns?: string[]" in ts_types
+    assert "ignore_rules?: Record<string, string[]>" in ts_types
+    assert "overrides?: LintOverride[]" in ts_types
+
+
+def test_directory_is_the_only_required_override_key():
+    from tools.core.models.config_model import LintOverride
+    assert LintOverride.__required_keys__ == {"directory"}
+    assert LintOverride.__optional_keys__ == {"custom_assertion_patterns", "ignore_rules"}

@@ -1,0 +1,82 @@
+# SPDX-FileCopyrightText: © 2026 Thế Vị (@TeeVee98)
+# SPDX-License-Identifier: MIT
+name: Reviewed lint corpus
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 4 * * 1"
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    if: github.event_name == 'workflow_dispatch' || vars.LINT_CORPUS_READY == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify frozen sources and materialize regular files only
+        id: inputs
+        run: |
+          mkdir -p reports
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, re, subprocess, tarfile
+          from benchmarks.lint_corpus import reviewed_projects
+          base = pathlib.Path("benchmarks/lint_corpus")
+          manifest = json.loads((base / "manifest.json").read_bytes())
+          projects = manifest["projects"]
+          if len(projects) != 15:
+              pathlib.Path("reports/status.json").write_text('{"verdict":"invalid","error":"Missing reviewed corpus"}')
+              raise SystemExit("Missing reviewed corpus")
+          prior = manifest["baseline_revision"]
+          if not re.fullmatch("[0-9a-f]{40}", prior):
+              raise ValueError("Bad baseline revision")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("prior=" + prior, file=out)
+          root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "corpus"
+          for project in projects:
+              name, rev = project["id"], project["revision"]
+              if not re.fullmatch(r"[\w-]+/[\w-][\w.-]*", name) or not re.fullmatch("[0-9a-f]{40}", rev):
+                  raise ValueError("Invalid project")
+              blob = root / (name.replace("/", "_") + ".tar.gz")
+              blob.parent.mkdir(parents=True, exist_ok=True)
+              subprocess.run(["curl", "--fail", "--max-time", "120", "--retry", "3",
+                              "--max-filesize", "536870912", "--output", str(blob),
+                              f"https://codeload.github.com/{name}/tar.gz/{rev}"], check=True)
+              if hashlib.sha256(blob.read_bytes()).hexdigest() != project["archive_sha256"]:
+                  raise ValueError("Archive sha256 mismatch")
+              total = 0
+              with tarfile.open(blob, "r|gz") as archive:
+                  for member in archive:
+                      key = member.name.partition("/")[2]
+                      if key not in project["inventory"]:
+                          continue
+                      target = root / name / key
+                      total += member.size
+                      if not member.isfile() or not target.resolve().is_relative_to((root/name).resolve()) or total > 1024**3:
+                          raise ValueError("Invalid archive entry")
+                      target.parent.mkdir(parents=True, exist_ok=True)
+                      with target.open("xb") as output:
+                          output.write(archive.extractfile(member).read())
+          labels = [json.loads(line) for line in (base / "labels.jsonl").read_bytes().splitlines()]
+          for project, files in reviewed_projects(manifest, labels, root):
+              print(project["id"], len(files))
+          PY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ steps.inputs.outputs.prior }}
+          path: prior
+          persist-credentials: false
+      - name: Compare independently reviewed samples
+        run: |
+          args=(--manifest benchmarks/lint_corpus/manifest.json --labels benchmarks/lint_corpus/labels.jsonl --corpus-root "$RUNNER_TEMP/corpus" --json)
+          python3 benchmarks/real_world_fpr_runner.py "${args[@]}" --cli-root prior --out reports/prior.json > /dev/null || test "$?" = 1
+          python3 benchmarks/real_world_fpr_runner.py "${args[@]}" --baseline-report reports/prior.json --out reports/candidate.json > /dev/null
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: lint-corpus-${{ github.run_id }}-${{ github.run_attempt }}
+          path: reports/*.json
+          if-no-files-found: error

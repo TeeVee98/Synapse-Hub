@@ -420,15 +420,15 @@ def _discover_lazy_assertion_map(file_path: Any) -> Any:
             candidate_root = grandparent
     return build_pom_assertion_index(candidate_root, max_depth=3, max_files=200)
 
-# Generic Detection regexes (including Cypress .should and .and assertions)
-# Note: Standalone expect(...) without chained matcher is caught as DANGLING_ASSERTION_NO_MATCHER.
-ASSERTION_PATTERN = re.compile(
-    r'\b(verify[A-Za-z0-9_]*|assert[A-Za-z0-9_]*|waitForToast|checkStatus|assertEquals|assertTrue|assertFalse|assertThat|expect|ensure[A-Z][A-Za-z0-9_]*Exists|check)\b'
-    r'|\.should\s*\('
-    r'|\.and\s*\('
-    r'|\.(?:failure|success)\s*\(',
-    re.MULTILINE
+from tools.lint.assertion_evidence import (
+    TAUTOLOGY_PATTERN, has_assertion,
+    mock_latency_lines, test_spans, without_action_calls, python_action_names,
 )
+from tools.lint import assertion_evidence, managed_tests
+from tools.lint.lint_policy import FilePolicy, compile_policy, read_config
+
+# Public pattern used by legacy CLI clients.
+ASSERTION_PATTERN = assertion_evidence.ASSERTION_PATTERN
 
 # Rule L1 & L5: Empty catch / swallowed exceptions across JS/TS/Groovy/Java and Python
 # Also catches try/catch that only console.log/logger.error, promise .catch(() => {}),
@@ -446,19 +446,6 @@ EMPTY_CATCH_PATTERN = re.compile(
 BENIGN_TRY_CALL_PATTERN = re.compile(
     r'^[\w\.]*\.(?:reconfigure|chmod|flush|set_blocking)\s*\('
 )
-
-# Rule L3: Tautological assertions (e.g. expect(true).toBe(true), assert r == r, assert f() == f(), assert len(x) >= 0)
-TAUTOLOGY_PATTERN = re.compile(
-    r'(?:expect(?:\.soft|\.poll)?\s*\(\s*(?:true|1|null|undefined)\s*\)\s*\.\s*(?:toBe|toEqual|toBeTruthy|toBeNull|toBeUndefined)\s*\(\s*(?:true|1|null|undefined)?\s*\)'
-    r'|expect(?:\.soft|\.poll)?\s*\(\s*([a-zA-Z0-9_]+)\s*\)\s*\.\s*(?:toBe|toEqual)\s*\(\s*\1\s*\)'
-    r'|\bassert\s+(?:True|true|1\s*==\s*1)\b'
-    r'|\bassert\s+([a-zA-Z0-9_\.]+(?:\([^)]*\))?)\s*==\s*\1\b'
-    r'|\bassert\s+(?:len\s*\([^)]*\)|[a-zA-Z0-9_\.]+\.(?:length|size\(\)))\s*(?:>=\s*0|>\s*-(?:1|0))\b'
-    r'|assertEquals\s*\(\s*(?:true|1|null)\s*,\s*(?:true|1|null)\s*\)'
-    r'|assertTrue\s*\(\s*(?:true|1)\s*\))',
-    re.IGNORECASE
-)
-
 
 def find_dangling_expects(clean_code: Any, raw_lines: Any) -> Any:
     """
@@ -505,7 +492,7 @@ UNAWAITED_EXPECT_PATTERN = re.compile(
 # Rule 3: Flaky Static Delays across Groovy, Java, Playwright (JS/TS/Python), Pytest/Python, Cypress
 # Millisecond-based delays: Thread.sleep(ms), waitForTimeout(ms), wait_for_timeout(ms), cy.wait(ms)
 MS_DELAY_PATTERN = re.compile(
-    r'\b(?:Thread\.sleep|(?:page\.)?waitForTimeout|(?:page\.)?wait_for_timeout|cy\.wait)\s*\(\s*([^)]+)\s*\)'
+    r'\b(?:Thread\.[sS]leep|Task\.Delay|WaitForTimeoutAsync|(?:page\.)?waitForTimeout|(?:page\.)?wait_for_timeout|cy\.wait)\s*\(\s*([^)]+)\s*\)'
 )
 
 # Second-based delays: WebUI.delay(sec), time.sleep(sec), asyncio.sleep(sec)
@@ -539,6 +526,7 @@ _LEXER_JS_PATTERN = re.compile(
 )
 
 _LEXER_CSTYLE_PATTERN = re.compile(
+    r'(?P<VERBATIM>@"(?:[^"]|"")*")|'
     r'(?P<TRIPLE_DOUBLE>"""[\s\S]*?""")|'
     r'(?P<TRIPLE_SINGLE>\'\'\'[\s\S]*?\'\'\')|'
     r'(?P<DOUBLE_STRING>"(?:\\.|[^"\\])*")|'
@@ -593,29 +581,7 @@ def _is_benign_empty_catch(clean_code: Any, match_start: Any) -> Any:
 
 
 def load_config(repo_root: Any=None, config_path: Any=None) -> Any:
-    """Loads configuration from synapse.config.json if present."""
-    if config_path and os.path.exists(config_path):
-        try:
-            with open(config_path, "r", encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, json.JSONDecodeError) as err:
-            logging.getLogger("infer_linter").debug("Failed to read config from %s: %s", config_path, err)
-
-    root = repo_root or REPO_ROOT
-    candidates = [
-        os.path.join(root, "synapse.config.json"),
-        os.path.join(root, ".synapse.json"),
-        os.path.join(os.getcwd(), "synapse.config.json"),
-        os.path.join(os.getcwd(), ".synapse.json")
-    ]
-    for c in candidates:
-        if os.path.exists(c):
-            try:
-                with open(c, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except (OSError, json.JSONDecodeError):
-                continue
-    return {}
+    return read_config(Path(repo_root or REPO_ROOT), Path(config_path) if config_path else None)
 
 
 def load_baseline(baseline_path: Any) -> Any:
@@ -736,6 +702,14 @@ def classify_file_role(file_path: str, content: str = "") -> str:
     if any(p in ("config", ".config") for p in parts):
         return "CONFIG"
 
+    if (base.startswith("test_") and base.endswith(".py")) or base.endswith("_test.py"):
+        return "TEST_SCRIPT"
+    if base.endswith((".ts", ".tsx", ".js", ".jsx")) and re.search(
+            r"(?<![\w.])(?:it|test)(?:\.(?:only|skip|fixme))?\s*\(.+?\)", content, re.DOTALL):
+        return "TEST_SCRIPT"
+    if base.startswith("mock-server.") or "mocks" in parts:
+        return "HELPER"
+
     # 2. Page Objects (Clean POM)
     if any(p in ("pages", "page_objects", "page-objects", "po") for p in parts) or \
        ("keywords" in parts and "pages" in norm):
@@ -855,6 +829,7 @@ def analyze_script(
     assertion_map: Any = None,
     source_content: Any = None,
     repo_root: Any = None,
+    *, policy: FilePolicy = FilePolicy(),
 ) -> Dict[str, Any]:
     """Performs static rule scanning on a single test script or automation asset (on-disk or in-memory)."""
     try:
@@ -868,7 +843,15 @@ def analyze_script(
         with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
             content = f.read()
 
-    role = classify_file_role(file_path, content=content)
+    file_ext = os.path.splitext(file_path)[1].lower() or ".py"
+    clean_code = strip_comments_and_strings(content, preserve_newlines=True, file_ext=file_ext)
+    role = classify_file_role(file_path, content=clean_code)
+    managed = file_ext in (".java", ".cs")
+    methods = managed_tests.spans(clean_code, file_ext) if managed else []
+    if methods:
+        role = "TEST_SCRIPT"
+    elif file_ext == ".cs" and role == "TEST_SCRIPT" and not re.search(r"Tests?\.cs$", file_path):
+        role = "HELPER"
 
     # Config files have zero test assertions by definition
     if role == "CONFIG":
@@ -883,9 +866,6 @@ def analyze_script(
 
     defects = []
 
-    # Lexically strip comments and string literals scoped by file extension
-    file_ext = os.path.splitext(file_path)[1].lower() or ".py"
-    clean_code = strip_comments_and_strings(content, preserve_newlines=True, file_ext=file_ext)
     clean_lines = [line.strip() for line in clean_code.splitlines()]
 
     raw_lines = content.splitlines()
@@ -913,10 +893,13 @@ def analyze_script(
             "message": "Empty catch block or dummy suppression (_ = err) detected. Swallowed exceptions cause false-pass test runs."
         })
 
+    simulated = mock_latency_lines(clean_code) if role == "HELPER" else set()
     # Rule 3: Flaky Static Delays (Playwright, Cypress, Pytest, Katalon, Java/Groovy)
     for idx, line in enumerate(clean_code.splitlines(), 1):
         raw_line = raw_lines[idx - 1].strip() if idx <= len(raw_lines) else line.strip()
 
+        if idx in simulated:
+            continue
         # Millisecond delays
         m_ms = MS_DELAY_PATTERN.search(line)
         if m_ms:
@@ -1027,91 +1010,39 @@ def analyze_script(
                 })
 
         # Rule 6 (L2 & L6): Missing Assertions / Fake-Pass (with Cross-File POM Assertion Indexer)
-        assert_matches = list(ASSERTION_PATTERN.finditer(clean_code))
-        tautology_matches = list(TAUTOLOGY_PATTERN.finditer(clean_code))
-        has_real_assert = any(
-            not any(tm.start() <= am.start() < tm.end() for tm in tautology_matches)
-            for am in assert_matches
-        )
-
+        if file_ext == ".cs":
+            for offset in managed_tests.unawaited(clean_code):
+                defects.append({"type": "UNAWAITED_ASYNC_ASSERTION", "severity": "CRITICAL",
+                                "line": clean_code.count("\n", 0, offset)+1,
+                                "message": "Await or return the Playwright assertion."})
+        spans = methods or test_spans(clean_code, file_ext, content)
+        if not spans and ts_tree is not None:
+            spans = [(line, strip_comments_and_strings(raw, file_ext=file_ext))
+                     for line, raw in extract_tree_sitter_test_spans(ts_tree, content.encode("utf-8"))]
         resolved_map = assertion_map
-        if not has_real_assert and resolved_map is None:
-            resolved_map = _discover_lazy_assertion_map(file_path)
-        if resolved_map is not None:
-            file_pom_hits = _match_cross_file_assertions(clean_code, resolved_map, file_clean_code=clean_code)
-            if file_pom_hits > 0:
-                cross_file_resolved += file_pom_hits
-                has_real_assert = True
-
-        # F06: Check test cases per function block if multiple tests exist (Tree-Sitter CST spans preferred)
-        ts_block_spans = (
-            extract_tree_sitter_test_spans(ts_tree, content.encode("utf-8"))
-            if ts_tree is not None
-            else []
-        )
-        TEST_BLOCK_PATTERN = re.compile(
-            r'(?m)^[ \t]*(?:(?:test|it)(?:\.(?:only|skip))?\s*\(|def\s+test_[a-zA-Z0-9_]+\s*\(|(?:@Test\s+)?(?:public\s+)?(?:void|def)\s+test[a-zA-Z0-9_]*\s*\()'
-        )
-        if len(ts_block_spans) >= 2:
-            block_entries = [
-                (b_line, strip_comments_and_strings(b_raw, preserve_newlines=True, file_ext=file_ext))
-                for b_line, b_raw in ts_block_spans
-            ]
-        else:
-            test_matches = list(TEST_BLOCK_PATTERN.finditer(clean_code))
-            block_entries = [
-                (
-                    clean_code[: tm.start()].count("\n") + 1,
-                    clean_code[tm.start() : (test_matches[i + 1].start() if i + 1 < len(test_matches) else len(clean_code))],
-                )
-                for i, tm in enumerate(test_matches)
-            ] if len(test_matches) >= 2 else []
-
-        if len(block_entries) >= 2:
-            for b_line, block_code in block_entries:
-                b_asserts = list(ASSERTION_PATTERN.finditer(block_code))
-                b_tauts = list(TAUTOLOGY_PATTERN.finditer(block_code))
-                block_has_real_assert = any(
-                    not any(tt.start() <= ta.start() < tt.end() for tt in b_tauts)
-                    for ta in b_asserts
-                )
-                if not block_has_real_assert and resolved_map is None:
-                    resolved_map = _discover_lazy_assertion_map(file_path)
-                if not block_has_real_assert and resolved_map is not None:
-                    b_pom_hits = _match_cross_file_assertions(
-                        block_code, resolved_map, file_clean_code=clean_code
-                    )
-                    cross_file_resolved += b_pom_hits
-                    block_has_real_assert = b_pom_hits > 0
-                b_has_interactions = any(
-                    kw in block_code for kw in ["click", "select", "save", "delete", "create", "search", "navigate", "open", "fill", "goto", "post", "get"]
-                )
-                if b_has_interactions and not block_has_real_assert:
-                    defects.append({
-                        "type": "FAKE_PASS_NO_ASSERTION",
-                        "severity": "WARNING",
-                        "line": b_line,
-                        "message": f"Test block starting at line {b_line} performs interactions but contains zero verification/assertion statements."
-                    })
-        else:
-            has_interactions = any(
-                kw in clean_code for kw in ["click", "select", "save", "delete", "create", "search", "navigate", "open", "fill", "goto", "post", "get"]
-            )
-            is_explicit_test = any(t in os.path.basename(file_path).lower() for t in ["test", "spec", "tc-", "tc_"])
-
-            if has_interactions and not has_real_assert:
+        explicit = any(t in os.path.basename(file_path).lower() for t in ("test", "spec", "tc-", "tc_"))
+        actions_only = python_action_names(content) if file_ext == ".py" else set()
+        for line, block in spans or [(1, clean_code)]:
+            for name in actions_only:
+                block = re.sub(r"(?<![\w.])" + re.escape(name) + r"(?=\s*\()", "action", block)
+            block = without_action_calls(block, clean_code)
+            if managed:
+                real = managed_tests.verified(block, file_ext) or managed_tests.custom_call(block, policy.patterns)
+            else:
+                real = has_assertion(block, policy)
+            if not real and resolved_map is None:
+                resolved_map = _discover_lazy_assertion_map(file_path)
+            hits = _match_cross_file_assertions(block, resolved_map, file_clean_code=clean_code)
+            cross_file_resolved += hits
+            if real or hits:
+                continue
+            actions = ("click", "select", "save", "delete", "create", "search", "navigate", "open", "fill", "goto", "post", "get")
+            interaction = any(kw in block.lower() for kw in actions)
+            if interaction or (executable_lines and (explicit or spans)):
                 defects.append({
-                    "type": "FAKE_PASS_NO_ASSERTION",
-                    "severity": "WARNING",
-                    "line": 1,
-                    "message": "Test script performs AUT mutations/interactions but contains zero verification/assertion statements."
-                })
-            elif is_explicit_test and not has_real_assert and not has_interactions and len(executable_lines) > 0:
-                defects.append({
-                    "type": "NO_ASSERTION_IN_TEST",
-                    "severity": "WARNING",
-                    "line": 1,
-                    "message": "Test case file contains executable logic but has no verification or assertion statements."
+                    "type": "FAKE_PASS_NO_ASSERTION" if interaction else "NO_ASSERTION_IN_TEST",
+                    "severity": "WARNING", "line": line,
+                    "message": "Test contains no verification or assertion statements."
                 })
 
     seen_keys = set()
@@ -1124,7 +1055,7 @@ def analyze_script(
     defects = deduped
 
     active_defects = []
-    disabled = {r.upper() for r in (disabled_rules or [])}
+    disabled = {r.upper() for r in (disabled_rules or [])} | policy.ignored
     norm_rel = rel_path.replace("\\", "/")
 
     for d in defects:
@@ -1210,13 +1141,13 @@ def _scan_assertion_map(scan_dir: Any) -> Any:
     return assertion_map
 
 
-def _filter_base_findings(result: Any, current: Any, previous: Any, base_map: Any, disabled_rules: Any) -> None:
+def _filter_base_findings(result: Any, current: Any, previous: Any, base_map: Any, disabled_rules: Any, policy: FilePolicy = FilePolicy()) -> None:
     """Pair findings on unchanged source lines, preserving duplicate occurrences."""
     if not previous.exists():
         return
     old_source = previous.read_text(encoding="utf-8", errors="ignore")
     old = analyze_script(str(previous), source_content=old_source, assertion_map=base_map,
-                         disabled_rules=disabled_rules)
+                         disabled_rules=disabled_rules, policy=policy)
     current_lines = current.read_text(encoding="utf-8", errors="ignore").splitlines()
     previous_lines = old_source.splitlines()
     matches = SequenceMatcher(None, previous_lines, current_lines, autojunk=False)
@@ -1248,7 +1179,7 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
                      fix: bool = False, dry_run: bool = False, changed_only: bool = False,
                      html_report: Any=None, repo_root: Any=None, base_dir: Any=None) -> Any:
     """Scans test scripts across Groovy, TypeScript, JavaScript, Python, and Java with baseline, auto-fix, and SARIF support."""
-    EXTENSIONS = ("*.groovy", "*.ts", "*.tsx", "*.js", "*.jsx", "*.py", "*.java")
+    EXTENSIONS = ("*.groovy", "*.ts", "*.tsx", "*.js", "*.jsx", "*.py", "*.java", "*.cs")
     base_root = _scan_project_root(target_dir, repo_root)
 
     if base_dir:
@@ -1262,8 +1193,13 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
             print("Baseline comparison requires a full read-only scan.", file=sys.stderr)
             return 2
 
-    cfg = load_config(repo_root=base_root, config_path=config_path)
-    linter_cfg = cfg.get("infer_linter", {})
+    try:
+        cfg = load_config(repo_root=base_root, config_path=config_path)
+        linter_cfg = cfg.get("infer_linter", {})
+        project = compile_policy(Path(base_root), linter_cfg)
+    except ValueError as exc:
+        print(f"Invalid lint configuration: {exc}", file=sys.stderr)
+        return 2
     extra_ignored = set(linter_cfg.get("exclude_paths", []))
     disabled_rules = set(linter_cfg.get("disabled_rules", []))
     baseline_set = load_baseline(baseline_path)
@@ -1313,6 +1249,12 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
         if changed_files is not None:
             script_files = [f for f in script_files if os.path.abspath(f) in changed_files]
 
+    try:
+        policies = {f: project.for_file(Path(f)) for f in script_files}
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"Invalid lint target: {exc}", file=sys.stderr)
+        return 2
+
     # Auto-Fix execution if requested
     if (fix or dry_run) and apply_file_fix is not None:
         print(f"\n{BOLD}{CYAN}⚡ Synapse Autonomous Test Code Auto-Fixer {'(DRY RUN)' if dry_run else ''}{RESET}")
@@ -1321,7 +1263,11 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
         total_fixes_count = 0
 
         for s in sorted(set(script_files)):
-            fix_res = apply_file_fix(s, dry_run=dry_run)
+            preview = analyze_script(s, baseline_set=baseline_set, repo_root=base_root, policy=policies[s])
+            eligible: dict[int, set[str]] = {}
+            for finding in preview["defects"]:
+                eligible.setdefault(finding["line"], set()).add(finding["type"])
+            fix_res = apply_file_fix(s, dry_run=dry_run, eligible=eligible)
             if fix_res.get("fixed"):
                 fixed_files_count += 1
                 total_fixes_count += len(fix_res["fixes"])
@@ -1349,11 +1295,11 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
     all_defects = []
 
     for s in sorted(set(script_files)):
-        res = analyze_script(s, baseline_set=baseline_set, disabled_rules=disabled_rules, assertion_map=assertion_map, repo_root=base_root)
+        res = analyze_script(s, baseline_set=baseline_set, disabled_rules=disabled_rules, assertion_map=assertion_map, repo_root=base_root, policy=policies[s])
         if base_dir:
             previous = Path(base_dir) / os.path.relpath(s, target_dir)
             try:
-                _filter_base_findings(res, Path(s), previous, base_map, disabled_rules)
+                _filter_base_findings(res, Path(s), previous, base_map, disabled_rules, policies[s])
             except OSError as exc:
                 print(f"Baseline comparison unavailable: {exc}", file=sys.stderr)
                 return 2

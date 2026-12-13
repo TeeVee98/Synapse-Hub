@@ -42,7 +42,19 @@ class SecurityConfig(TypedDict, total=False):
     require_consent: bool
 
 
+class _Directory(TypedDict):
+    directory: str
+
+
+class LintOverride(_Directory, total=False):
+    custom_assertion_patterns: List[str]
+    ignore_rules: List[str]
+
+
 class InferLinterConfig(TypedDict, total=False):
+    custom_assertion_patterns: List[str]
+    ignore_rules: dict[str, List[str]]
+    overrides: List[LintOverride]
     enabled: bool
     strict: bool
     format: str

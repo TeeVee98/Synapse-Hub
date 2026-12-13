@@ -130,3 +130,96 @@ test('update-manager semver comparison and atomic lease claim/release lifecycle'
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('positive native policy and boundary directory masks', () => {
+  const { compilePolicy } = lexerAndRoles;
+  const policy = compilePolicy({
+    ignore_rules: {'tests\\mocks': ['EXCESSIVE_HARD_DELAY']},
+    overrides: [{directory:'tests', custom_assertion_patterns:['invoice.check*']}]
+  });
+  assert.deepEqual(policy('tests/mocks/api.ts').patterns, ['invoice.check*']);
+  assert.ok(policy('tests/mocks/api.ts').ignored.has('EXCESSIVE_HARD_DELAY'));
+  assert.equal(policy('tests/mocks2/api.ts').ignored.size, 0);
+  assert.equal(lexerAndRoles.classifyFileRole('helpers/a.spec.ts', 'test( , () => {})'), 'TEST_SCRIPT');
+});
+
+test('negative policy rejects malformed CLI scope', () => {
+  const { compilePolicy } = lexerAndRoles;
+  for (const cfg of [{ignore_rules:{'../x':[]}}, {ignore_rules:{x:['TYPO']}},
+      {custom_assertion_patterns:['*']}, {overrides:[null]}, null, {custom_assertion_patterns:['a'.repeat(129)]}]) {
+    assert.throws(() => compilePolicy(cfg), /Invalid/);
+  }
+});
+
+test('only executable JS call sites establish the role', () => {
+  const file = 'helpers/masks.ts';
+  assert.equal(lexerAndRoles.classifyFileRole(file, 'test()'), 'HELPER');
+  assert.equal(lexerAndRoles.classifyFileRole(file, 'test('), 'HELPER');
+  assert.equal(lexerAndRoles.classifyFileRole(file, 'test.fixme("pending", run)'), 'TEST_SCRIPT');
+  assert.equal(lexerAndRoles.classifyFileRole(file, '// test("title", run)'), 'HELPER');
+  assert.equal(lexerAndRoles.classifyFileRole(file, 'const label = "test(";'), 'HELPER');
+});
+
+test('mixed discovery retains C# for engine selection', () => {
+  assert.equal(lexerAndRoles.SUPPORTED_EXTS.has('.cs'), true);
+});
+
+test('policy rejects non-string keys and values, and stops discovery at repository markers', t => {
+  const {compilePolicy, loadPolicy} = lexerAndRoles;
+  assert.equal(lexerAndRoles.classifyFileRole('tests/mock-server.ts'), 'HELPER');
+  for (const cfg of [{ignore_rules: {'/absolute': []}}, {disabled_rules: [1]}, {ignore_rules: []}]) {
+    assert.throws(() => compilePolicy(cfg), /Invalid/);
+  }
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'config-'));
+  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  const suite = path.join(root, 'suite');
+  fs.mkdirSync(suite);
+  fs.writeFileSync(path.join(root, 'synapse.config.json'), '{"infer_linter":{"custom_assertion_patterns":["receipt"]}}');
+  assert.deepEqual(loadPolicy(suite).resolve('suite/cart.js').patterns, ['receipt']);
+  fs.mkdirSync(path.join(suite, '.git'));
+  assert.deepEqual(loadPolicy(suite).resolve('cart.js').patterns, []);
+});
+
+test('native CLI honors explicit config paths and filters individual files', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'native-'));
+  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  fs.mkdirSync(path.join(root, '.git'));
+  const file = path.join(root, 'explicit.json');
+  fs.writeFileSync(file, '{"infer_linter":{"exclude_paths":["fixtures"]}}');
+  fs.mkdirSync(path.join(root, 'fixtures'));
+  fs.writeFileSync(path.join(root, 'fixtures', 'server.ts'), 'page.waitForTimeout(5000);');
+  fs.writeFileSync(path.join(root, 'cart.spec.ts'), "test('cart', () => { checkStatus(status); });");
+  const report = path.join(root, 'out.json');
+  for (const args of [['--config', file], ['--config=' + file]]) {
+    assert.equal(nativeLinter.runLint([root, '--json', '--out', report, ...args]), 0);
+    const data = JSON.parse(fs.readFileSync(report));
+    assert.equal(data.total_scripts, 1);
+    assert.equal(data.clean_scripts, 1);
+  }
+});
+
+test('rule matching separates test bodies and mock callbacks', () => {
+  const scan = (sourceContent, file = 'tests/cart.spec.js') => scannerFixer.analyzeScript(file, {
+    sourceContent, policy: {patterns:['receipt', 'invoice.check*'], ignored:new Set()}
+  }).defects.map(d => [d.type, d.line]);
+  for (const call of ['checkStatus(status)', 'receipt()', 'invoice.checkTotal()', 'cy.get(item).and(condition)']) {
+    const code = "test('a', () => { page.click(); " + call + " });\ntest('b', () => { page.click(); });";
+    assert.deepEqual(scan(code), [['FAKE_PASS_NO_ASSERTION', 2]]);
+  }
+  assert.deepEqual(scan("it('empty', () => { run(); });", 'tests/cart.js'), [['NO_ASSERTION_IN_TEST', 1]]);
+  assert.deepEqual(scan("page.click()", 'tests/flow.js'), [['FAKE_PASS_NO_ASSERTION', 1]]);
+  const fixture = 'helpers/mock-server.ts';
+  assert.deepEqual(scan("const server = http.get(route, async () => {\n await page.waitForTimeout(5000);\n});", fixture), []);
+  assert.deepEqual(scan("http.get(route, page.waitForTimeout(5000));", fixture), [['EXCESSIVE_HARD_DELAY', 1]]);
+});
+
+test('automatic routing checks managed extensions in a mixed directory', t => {
+  const {isPureJsTsLintTarget} = require('../bin/agent-qa.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'routing-'));
+  t.after(() => fs.rmSync(root, {recursive:true, force:true}));
+  fs.writeFileSync(path.join(root, 'cart.spec.ts'), "test('cart', run);");
+  fs.writeFileSync(path.join(root, 'README.md'), 'Order checks');
+  assert.equal(isPureJsTsLintTarget(root), true);
+  fs.writeFileSync(path.join(root, 'CartTests.CS'), 'class CartTests {}');
+  assert.equal(isPureJsTsLintTarget(root), false);
+});

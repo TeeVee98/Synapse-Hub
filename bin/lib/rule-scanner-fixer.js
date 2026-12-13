@@ -97,20 +97,26 @@ function findDanglingExpects(cleanCode, rawLines) {
   return dangling;
 }
 
-function hasRealAssertInText(text) {
-  const asserts = [];
-  ASSERTION_RE.lastIndex = 0;
-  let am;
-  while ((am = ASSERTION_RE.exec(text)) !== null) {
-    asserts.push({ start: am.index, end: am.index + am[0].length });
+function hasRealAssertInText(text, patterns = []) {
+  const code = text.replace(TAUTOLOGY_RE, ' ');
+  if (/\bassert\b(?!\s*[.=;])\s+\S|\.(should|and|success|failure)\s*\(/.test(code)) return true;
+  for (const m of code.matchAll(/(?<![\w.])([A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*)\s*\(/g)) {
+    if (/\b(function|def|void|class|Task|public|private|static|new)\s+$/.test(code.slice(Math.max(0, m.index-50), m.index))) continue;
+    const name = m[1].replace(/\s/g, '');
+    ASSERTION_RE.lastIndex = 0;
+    if (ASSERTION_RE.test(name + '(') || patterns.some(p => p.endsWith('*') ?
+        name.startsWith(p.slice(0,-1)) : name === p)) return true;
   }
-  const tauts = [];
-  TAUTOLOGY_RE.lastIndex = 0;
-  let tm;
-  while ((tm = TAUTOLOGY_RE.exec(text)) !== null) {
-    tauts.push({ start: tm.index, end: tm.index + tm[0].length });
+  return false;
+}
+
+function callEnd(code, start) {
+  let depth = 1;
+  for (let i = start; i < code.length; i++) {
+    if (code[i] === '(') depth++;
+    if (code[i] === ')' && --depth === 0) return i;
   }
-  return asserts.some((a) => !tauts.some((t) => t.start <= a.start && a.start < t.end));
+  return -1;
 }
 
 function analyzeScript(filePath, opts = {}) {
@@ -152,12 +158,22 @@ function analyzeScript(filePath, opts = {}) {
     });
   }
 
+  const simulated = new Set();
+  if (role === 'HELPER') {
+    for (const m of cleanCode.matchAll(/\b(?:http|rest)\.(?:get|post|put|delete|patch)\s*\(/g)) {
+      const end = callEnd(cleanCode, m.index + m[0].length);
+      const body = cleanCode.slice(m.index, end);
+      if (end < 0 || !body.includes('=>')) continue;
+      for (const d of body.matchAll(/\bwaitForTimeout\s*\(/g)) simulated.add(lineNumberAt(cleanCode, m.index + d.index));
+    }
+  }
   // Rule: Hard Delays
   for (let i = 0; i < cleanLines.length; i++) {
     const idx = i + 1;
     const line = cleanLines[i];
     const rawLine = (rawLines[i] || line).trim();
 
+    if (simulated.has(idx)) continue;
     const mMs = MS_DELAY_RE.exec(line);
     if (mMs) {
       const arg = mMs[1].trim();
@@ -288,64 +304,26 @@ function analyzeScript(filePath, opts = {}) {
     }
 
     // Missing Assertions / Fake-Pass (with Cross-File POM Indexer)
-    let hasRealAssert = hasRealAssertInText(cleanCode);
-    const assertionMap = opts.assertionMap || null;
-    if (assertionMap) {
-      const hits = matchCrossFileAssertions(cleanCode, assertionMap, cleanCode);
-      if (hits > 0) {
-        crossFileResolved += hits;
-        hasRealAssert = true;
-      }
+    const spans = [];
+    for (const m of cleanCode.matchAll(/(?<![\w.])(?:test|it)(?:\.(?:only|skip|fixme))?\s*\(/g)) {
+      const start = m.index + m[0].length;
+      const end = callEnd(cleanCode, start);
+      if (end > 0) spans.push([lineNumberAt(cleanCode, m.index), cleanCode.slice(start, end)]);
     }
-
-    const testBlockRe = /^[ \t]*(?:(?:test|it)(?:\.(?:only|skip))?\s*\(|def\s+test_[a-zA-Z0-9_]+\s*\(|(?:@Test\s+)?(?:public\s+)?(?:void|def)\s+test[a-zA-Z0-9_]*\s*\()/gm;
-    const testMatches = [];
-    let tm;
-    while ((tm = testBlockRe.exec(cleanCode)) !== null) {
-      testMatches.push({ index: tm.index, line: lineNumberAt(cleanCode, tm.index) });
+    const explicit = /test|spec|tc[-_]/i.test(path.basename(filePath));
+    const actions = new Set();
+    for (const m of cleanCode.matchAll(/\bfunction\s+(\w+)\s*\([^)]*\)\s*\{([^{}]*)\}/g)) {
+      if (!hasRealAssertInText(m[2])) actions.add(m[1]);
     }
-
-    if (testMatches.length >= 2) {
-      for (let i = 0; i < testMatches.length; i++) {
-        const start = testMatches[i].index;
-        const end = i + 1 < testMatches.length ? testMatches[i + 1].index : cleanCode.length;
-        const blockCode = cleanCode.slice(start, end);
-        let blockHasAssert = hasRealAssertInText(blockCode);
-        if (!blockHasAssert && assertionMap) {
-          const bHits = matchCrossFileAssertions(blockCode, assertionMap, cleanCode);
-          if (bHits > 0) {
-            crossFileResolved += bHits;
-            blockHasAssert = true;
-          }
-        }
-        const bHasInteractions = INTERACTION_KEYWORDS.some((kw) => blockCode.includes(kw));
-        if (bHasInteractions && !blockHasAssert) {
-          defects.push({
-            type: 'FAKE_PASS_NO_ASSERTION',
-            severity: 'WARNING',
-            line: testMatches[i].line,
-            message: `Test block starting at line ${testMatches[i].line} performs interactions but contains zero verification/assertion statements.`
-          });
-        }
-      }
-    } else {
-      const hasInteractions = INTERACTION_KEYWORDS.some((kw) => cleanCode.includes(kw));
-      const baseLower = path.basename(filePath).toLowerCase();
-      const isExplicitTest = ['test', 'spec', 'tc-', 'tc_'].some((t) => baseLower.includes(t));
-      if (hasInteractions && !hasRealAssert) {
-        defects.push({
-          type: 'FAKE_PASS_NO_ASSERTION',
-          severity: 'WARNING',
-          line: 1,
-          message: 'Test script performs AUT mutations/interactions but contains zero verification/assertion statements.'
-        });
-      } else if (isExplicitTest && !hasRealAssert && !hasInteractions && executableLines.length > 0) {
-        defects.push({
-          type: 'NO_ASSERTION_IN_TEST',
-          severity: 'WARNING',
-          line: 1,
-          message: 'Test case file contains executable logic but has no verification or assertion statements.'
-        });
+    for (const [line, body] of spans.length ? spans : [[1, cleanCode]]) {
+      const block = body.replace(/(?<![\w.])\w+(?=\s*\()/g, name => actions.has(name) ? 'action' : name);
+      const hits = opts.assertionMap ? matchCrossFileAssertions(block, opts.assertionMap, cleanCode) : 0;
+      crossFileResolved += hits;
+      if (hits || hasRealAssertInText(block, opts.policy?.patterns)) continue;
+      const interaction = INTERACTION_KEYWORDS.some(kw => block.includes(kw));
+      if (interaction || (executableLines.length && (explicit || spans.length))) {
+        defects.push({type: interaction ? 'FAKE_PASS_NO_ASSERTION' : 'NO_ASSERTION_IN_TEST',
+          severity: 'WARNING', line, message: 'Test contains no verification or assertion statements.'});
       }
     }
   }
@@ -355,7 +333,7 @@ function analyzeScript(filePath, opts = {}) {
   const activeDefects = [];
   for (const d of defects) {
     const key = `${d.type}:${d.line}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key) || opts.policy?.ignored.has(d.type)) continue;
     seen.add(key);
 
     const lineIdx = d.line || 1;
@@ -392,12 +370,13 @@ function analyzeScript(filePath, opts = {}) {
 // 5. Idempotent Auto-Fixer Engine (1:1 parity with tools/lint/auto_fixer.py)
 // ---------------------------------------------------------------------------
 
-function fixCodeContent(content, filePath) {
+function fixCodeContent(content, filePath, rules) {
   const ext = path.extname(filePath).toLowerCase();
   const fixes = [];
   let updated = content;
 
   // 1. Dangling expect(...) without matcher (JS/TS) — run before unawaited check so single pass is idempotent
+  if (!rules || rules.has('DANGLING_ASSERTION_NO_MATCHER')) {
   if (JS_TS_EXTS.has(ext)) {
     const expRe = /(?:await\s+)?\bexpect(?:\.soft|\.poll)?\s*\(/g;
     let pos = 0;
@@ -444,8 +423,10 @@ function fixCodeContent(content, filePath) {
     }
     updated = parts.join('');
   }
+  }
 
   // 2. Unawaited async Playwright assertions (JS/TS)
+  if (!rules || rules.has('UNAWAITED_ASYNC_ASSERTION') || rules.has('DANGLING_ASSERTION_NO_MATCHER')) {
   if (JS_TS_EXTS.has(ext)) {
     const asyncMatcherRe = new RegExp(`\\.${PLAYWRIGHT_ASYNC_MATCHERS}\\s*\\(`);
     const lines = updated.split(/(\r?\n)/);
@@ -462,8 +443,10 @@ function fixCodeContent(content, filePath) {
     }
     updated = lines.join('');
   }
+  }
 
   // 3. Hard delays
+  if (!rules || rules.has('HARD_DELAY_ANTI_PATTERN') || rules.has('EXCESSIVE_HARD_DELAY')) {
   if (JS_TS_EXTS.has(ext)) {
     updated = updated.replace(
       /^([ \t]*)(await\s+)?(?:page\.)?waitForTimeout\s*\(\s*\d+\s*\)\s*;?/gm,
@@ -513,8 +496,10 @@ function fixCodeContent(content, filePath) {
       }
     );
   }
+  }
 
   // 4. Swallowed exceptions
+  if (!rules || rules.has('SWALLOWED_EXCEPTION')) {
   if (JS_TS_EXTS.has(ext) || ext === '.groovy' || ext === '.java') {
     updated = updated.replace(
       /catch\s*\(\s*([a-zA-Z0-9_]+)\s*\)\s*\{\s*(?:(?:console|logger|log)\.[a-zA-Z]+\([^)]*\);?\s*|(?:const|let|var)?\s*_\s*=[^;]+;?\s*)?\}/g,
@@ -542,15 +527,35 @@ function fixCodeContent(content, filePath) {
     );
   }
 
+  }
   return { content: updated, fixes };
 }
 
-function applyFileFix(filePath, dryRun = false) {
+function applyFileFix(filePath, dryRun = false, policy) {
   if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
     return { file: filePath, fixed: false, fixes: [], error: 'File not found' };
   }
   const original = fs.readFileSync(filePath, 'utf-8');
-  const { content: updated, fixes } = fixCodeContent(original, filePath);
+  let updated = original;
+  const fixes = [];
+  if (policy) {
+    const eligible = new Map();
+    for (const d of analyzeScript(filePath, {policy, sourceContent: original}).defects) {
+      if (!eligible.has(d.line)) eligible.set(d.line, new Set());
+      eligible.get(d.line).add(d.type);
+    }
+    updated = original.split(/(?<=\n)/).map((line, i) => {
+      const rules = eligible.get(i+1);
+      if (!rules) return line;
+      const fixed = fixCodeContent(line, filePath, rules);
+      fixes.push(...fixed.fixes);
+      return fixed.content;
+    }).join('');
+  } else {
+    const fixed = fixCodeContent(original, filePath);
+    updated = fixed.content;
+    fixes.push(...fixed.fixes);
+  }
   if (fixes.length === 0 || updated === original) {
     return { file: filePath, fixed: false, fixes: [], error: null };
   }

@@ -36,7 +36,7 @@ for _p in (_REPO_ROOT, os.path.join(_REPO_ROOT, "tools")):
 from tools.context.pom_assertion_indexer import build_pom_assertion_index  # noqa: E402
 from tools.lint import infer_linter  # noqa: E402
 
-SUPPORTED_EXTS: Tuple[str, ...] = (".ts", ".tsx", ".js", ".jsx", ".py", ".java", ".groovy")
+SUPPORTED_EXTS: Tuple[str, ...] = (".ts", ".tsx", ".js", ".jsx", ".py", ".java", ".groovy", ".cs")
 IGNORED_PARTS = {
     "node_modules",
     ".git",
@@ -368,7 +368,7 @@ def run_fpr_benchmark(
 def _format_markdown_receipt(receipt: RealWorldBenchmarkReceiptDTO) -> str:
     status = "PASSED" if receipt.passed else "FAILED"
     return (
-        "# Synapse Hub Real-World False-Positive Benchmark Receipt\n\n"
+        "# Synapse Hub Smoke Benchmark Receipt (external files assumed clean)\n\n"
         f"- **Verdict:** `{status}`\n"
         f"- **Total Evaluated Files:** `{receipt.total_cases}`\n"
         f"- **External OSS Repos Evaluated:** `{receipt.external_repos_evaluated}`\n"
@@ -382,6 +382,10 @@ def _format_markdown_receipt(receipt: RealWorldBenchmarkReceiptDTO) -> str:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    from benchmarks.lint_corpus import run_labeled
+    arguments = sys.argv[1:] if argv is None else argv
+    if any(a.split("=")[0] in {"--manifest", "--corpus-root", "--labels", "--cli-root", "--baseline-report"} for a in arguments):
+        return run_labeled(arguments)
     parser = argparse.ArgumentParser(
         description="Real-World False-Positive Rate (FPR <= 5.0%), Recall & Latency Benchmark Runner"
     )

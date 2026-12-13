@@ -74,6 +74,57 @@
           "type": "array",
           "items": { "type": "string" }
         },
+        "custom_assertion_patterns": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^([A-Za-z_][A-Za-z_0-9]*\\.)*[A-Za-z_][A-Za-z_0-9]*\\*?$"
+          }
+        },
+        "ignore_rules": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        "overrides": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "directory"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "directory": {
+                "type": "string",
+                "minLength": 1
+              },
+              "custom_assertion_patterns": {
+                "type": "array",
+                "maxItems": 128,
+                "items": {
+                  "type": "string",
+                  "maxLength": 128,
+                  "pattern": "^([A-Za-z_][A-Za-z_0-9]*\\.)*[A-Za-z_][A-Za-z_0-9]*\\*?$"
+                }
+              },
+              "ignore_rules": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
         "disabled_rules": {
           "type": "array",
           "items": { "type": "string" }

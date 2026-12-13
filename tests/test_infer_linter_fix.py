@@ -229,3 +229,41 @@ def test_fix_refuses_invalid_python_before_writing(tmp_path):
     assert result["error"]
     assert path.read_bytes() == original
     assert not (tmp_path / "test_invalid.py.bak").exists()
+
+def test_positive_cli_respects_scoped_fix_boundary(tmp_path):
+    from tools.lint.infer_linter import run_infer_linter
+    suite = tmp_path / "billing"
+    suite.mkdir()
+    target = suite / "flow.spec.ts"
+    source = "await page.waitForTimeout(3000);\nexpect(total).toBeVisible();\n"
+    target.write_text(source)
+    cfg = tmp_path / "synapse.config.json"
+    cfg.write_text('{"infer_linter":{"ignore_rules":{"billing":["EXCESSIVE_HARD_DELAY"]}}}')
+    run_infer_linter(str(tmp_path), dry_run=True)
+    assert target.read_text() == source
+    run_infer_linter(str(tmp_path), fix=True)
+    assert target.read_text() == source.replace("expect(total)", "await expect(total)")
+    run_infer_linter(str(tmp_path), fix=True)
+    assert target.read_text() == source.replace("expect(total)", "await expect(total)")
+
+
+def test_negative_cli_bad_config_prevents_writes(tmp_path):
+    from tools.lint.infer_linter import run_infer_linter
+    target = tmp_path / "flow.spec.ts"
+    target.write_text("await page.waitForTimeout(3000);")
+    (tmp_path / "synapse.config.json").write_text("null")
+    assert run_infer_linter(str(tmp_path), fix=True) == 2
+    assert target.read_text() == "await page.waitForTimeout(3000);"
+
+
+def test_eligible_lines_have_inclusive_bounds_and_match_rule():
+    from tools.lint.auto_fixer import generate_fixes_for_code
+    line = "expect(total).toBeVisible();\n"
+    source = line * 3
+    eligible = {1: {"UNAWAITED_ASYNC_ASSERTION"}, 2: {"SWALLOWED_EXCEPTION"},
+                3: {"UNAWAITED_ASYNC_ASSERTION"}}
+    fixed, edits, diff = generate_fixes_for_code(source, "sample.spec.ts", eligible=eligible)
+    assert fixed == "await " + line + line + "await " + line
+    assert len(edits) == 2 and diff.count("+await ") == 2
+    invalid = {0: eligible[1], 4: eligible[1]}
+    assert generate_fixes_for_code(source, "sample.spec.ts", eligible=invalid) == (source, [], "")

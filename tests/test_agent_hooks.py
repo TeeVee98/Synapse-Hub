@@ -13,6 +13,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+import pytest
 from unittest.mock import patch
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -237,3 +239,30 @@ class TestAgentHooks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.mark.parametrize("delay", ["time.sleep", "asyncio.sleep"])
+def test_post_edit_policy_scope_and_config_errors(tmp_path, delay):
+    helpers = tmp_path / "helpers"
+    helpers.mkdir()
+    file = helpers / "latency.py"
+    file.write_text(f"{delay}(4)")
+    cfg = tmp_path / "synapse.config.json"
+    assert run_post_edit_hook(str(file), str(tmp_path)).warnings_count == 1
+    cfg.write_text('{"infer_linter":{"ignore_rules":{"helpers":["EXCESSIVE_HARD_DELAY"]}}}')
+    assert run_post_edit_hook(str(file), str(tmp_path)).warnings_count == 0
+    cfg.write_text("null")
+    result = run_post_edit_hook(str(file), str(tmp_path))
+    assert not result.passed and "INVALID_LINT_CONFIG" in result.remediation_hints[0]
+
+
+def test_post_edit_implicit_root(tmp_path):
+    suite = tmp_path / "helpers"
+    suite.mkdir()
+    target = suite / "service.ts"
+    target.write_text("await page.waitForTimeout(3000);")
+    config = tmp_path / "synapse.config.json"
+    config.write_text('{"infer_linter":{"ignore_rules":{"helpers":["EXCESSIVE_HARD_DELAY"]}}}')
+    assert run_post_edit_hook(str(target)).warnings_count == 0
+    config.write_text("null")
+    assert "INVALID_LINT_CONFIG L1" in run_post_edit_hook(str(target)).remediation_hints[0]

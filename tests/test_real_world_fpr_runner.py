@@ -121,3 +121,51 @@ def test_cli_flags_json_max_fpr_and_markdown_export(tmp_path: Path) -> None:
     assert data["recall_pct"] >= 95.0
     assert md_out.is_file()
     assert "False-Positive Rate" in md_out.read_text(encoding="utf-8")
+
+def test_cli_invalid_labeled_corpus(tmp_path: Path, capsys):
+    from benchmarks.real_world_fpr_runner import main
+
+    manifest = tmp_path / "manifest.json"
+    labels = tmp_path / "labels.jsonl"
+    manifest.write_text('{"projects":[]}')
+    labels.write_text("")
+    args = ["--manifest", str(manifest), "--labels", str(labels), "--corpus-root", str(tmp_path), "--json"]
+    assert main(args) == 2
+    assert json.loads(capsys.readouterr().out)["verdict"] == "invalid"
+    assert main(args + ["--max-fpr", "5"]) == 2
+    assert "threshold" in json.loads(capsys.readouterr().out)["error"]
+
+
+def test_positive_cli_replay_and_negative_timeout(tmp_path: Path, monkeypatch):
+    from benchmarks import lint_corpus as corpus
+    suite = tmp_path / "tests"
+    suite.mkdir()
+    test = suite / "test_order.py"
+    test.write_text("def test_order():\n    client.post('/order')\n")
+    found = corpus.replay(REPO_ROOT, tmp_path, "tests/test_order.py")
+    assert ("FAKE_PASS_NO_ASSERTION", 1) in found
+    test.write_text("def test_order():\n    assert total == 42\n")
+    assert corpus.replay(REPO_ROOT, tmp_path, "tests/test_order.py") == []
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired("lint", 120)
+    monkeypatch.setattr(subprocess, "run", timeout)
+    with pytest.raises(ValueError, match="timeout"):
+        corpus.replay(REPO_ROOT, tmp_path, "tests/test_order.py")
+
+
+def test_fpr_cli_labeled_switch_without_other_options(tmp_path):
+    script = REPO_ROOT / "benchmarks/real_world_fpr_runner.py"
+    proc = subprocess.run([sys.executable, str(script), "--manifest=" + str(tmp_path / "manifest.json")],
+                          text=True, capture_output=True, timeout=15)
+    assert proc.returncode == 2
+    assert json.loads(proc.stdout) == {"passed": False, "verdict": "invalid",
+                                       "error": "Require manifest, labels and corpus root"}
+
+
+def test_fpr_process_argv_selects_labeled_mode(monkeypatch, capsys):
+    from benchmarks.real_world_fpr_runner import main
+
+    monkeypatch.setattr(sys, "argv", ["runner", "--labels=labels.jsonl"])
+    assert main() == 2
+    assert json.loads(capsys.readouterr().out)["error"] == "Require manifest, labels and corpus root"

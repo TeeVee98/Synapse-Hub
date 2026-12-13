@@ -37,6 +37,7 @@ from tools.context.pom_assertion_indexer import (
     build_pom_assertion_index,
 )
 from tools.lint import infer_linter
+from tools.lint.lint_policy import FilePolicy, read_config, resolve_policy
 from tools.manual.requirement_trace import _REQ_ID_RE
 
 LSP_PROTOCOL_VERSION: str = "3.17"
@@ -103,7 +104,7 @@ class WorkspaceRtmIndexDTO:
 
 
 _RTM_SKIP_DIRS = frozenset({".git", "node_modules", "__pycache__", ".venv", "dist", "build", "reports"})
-_RTM_SCAN_EXTS = frozenset({".md", ".feature", ".ts", ".tsx", ".js", ".jsx", ".py", ".java", ".groovy"})
+_RTM_SCAN_EXTS = frozenset({".md", ".feature", ".ts", ".tsx", ".js", ".jsx", ".py", ".java", ".cs", ".groovy"})
 _RTM_SPEC_EXTS = frozenset({".md", ".feature", ".txt"})
 _JS_TEST_DECL_RE = re.compile(r"^\s*(?:test|it|describe)\s*(?:\.[a-zA-Z]+)?\s*\(\s*['\"`]([^'\"`]+)['\"`]")
 _PY_TEST_DECL_RE = re.compile(r"^\s*(?:async\s+)?def\s+(test_[A-Za-z0-9_]+)\s*\(")
@@ -522,7 +523,7 @@ class QALanguageServer:
                 and not d.startswith(".")
             )
             for fname in sorted(files):
-                if os.path.splitext(fname)[1].lower() in (".ts", ".tsx", ".js", ".jsx", ".py", ".java", ".groovy"):
+                if os.path.splitext(fname)[1].lower() in (".ts", ".tsx", ".js", ".jsx", ".py", ".java", ".cs", ".groovy"):
                     fpath = os.path.join(root, fname)
                     try:
                         st = os.stat(fpath)
@@ -592,11 +593,21 @@ class QALanguageServer:
         t0 = time.perf_counter()
         filepath = _uri_to_filepath(uri)
         assertion_map = self._get_assertion_map(force_refresh=force_refresh)
-        report = infer_linter.analyze_script(
-            filepath,
-            assertion_map=assertion_map,
-            source_content=text,
-        )
+        root = Path(self.workspace_root).resolve()
+        path = Path(filepath)
+        target = path if path.is_absolute() else root / path
+        try:
+            policy = FilePolicy()
+            if target.resolve().is_relative_to(root):
+                policy = resolve_policy(root, target, read_config(root))
+        except ValueError as exc:
+            report = {"defects": [{"type": "INVALID_LINT_CONFIG",
+                                    "severity": "CRITICAL", "message": str(exc)}]}
+        else:
+            report = infer_linter.analyze_script(
+                filepath, assertion_map=assertion_map, source_content=text,
+                repo_root=self.workspace_root, policy=policy,
+            )
 
         lines = text.splitlines()
         lsp_diags: List[Dict[str, Any]] = []

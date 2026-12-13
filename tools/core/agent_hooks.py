@@ -286,9 +286,18 @@ def run_post_edit_hook(file_path: str, repo_root: str = "") -> AgentHookVerdictD
             hints.append(f"Fix Python syntax error at line {exc.lineno}: {exc.msg}")
 
     if ext in _LINTABLE_EXTS:
-        from tools.lint.infer_linter import analyze_script
+        from pathlib import Path
+        from tools.lint.infer_linter import _scan_project_root, analyze_script
+        from tools.lint.lint_policy import compile_policy, read_config
 
-        report = analyze_script(resolved, source_content=text)
+        root = Path(_scan_project_root(resolved, repo_root)).resolve()
+        try:
+            policy = compile_policy(root, read_config(root).get("infer_linter", {}))
+            report = analyze_script(resolved, source_content=text, repo_root=str(root),
+                                    policy=policy.for_file(Path(resolved)))
+        except ValueError as exc:
+            report = {"defects": [{"type": "INVALID_LINT_CONFIG", "severity": "CRITICAL",
+                                    "line": 1, "message": str(exc)}]}
         for defect in report.get("defects", []):
             severity = str(defect.get("severity", "WARNING")).upper()
             line_no = defect.get("line", "?")

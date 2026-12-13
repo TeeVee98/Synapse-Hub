@@ -33,9 +33,17 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
         sys.path.insert(0, _p)
 
 from tools.context.polyglot_ast_parser import (
-    detect_language,
-    strip_comments_and_strings,
+    detect_language as _detect_language,
+    strip_comments_and_strings as _strip,
 )
+
+
+def detect_language(path: str) -> str:
+    return "c_sharp" if str(path).lower().endswith(".cs") else _detect_language(path)
+
+
+def strip_comments_and_strings(source: str, lang: str) -> str:
+    return _strip(source, "java" if lang == "c_sharp" else lang)
 
 
 SUPPORTED_EXTENSIONS: Tuple[str, ...] = (
@@ -45,6 +53,7 @@ SUPPORTED_EXTENSIONS: Tuple[str, ...] = (
     ".jsx",
     ".py",
     ".java",
+    ".cs",
     ".groovy",
 )
 
@@ -169,7 +178,7 @@ _CLASS_DECL_RE = re.compile(
 )
 _CLASS_EXTENDS_RE = re.compile(
     r"\b(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(?:public\s+|private\s+|protected\s+)?"
-    r"class\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*<[^>{]*>)?\s+extends\s+([A-Za-z_][A-Za-z0-9_]*)"
+    r"class\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*<[^>{]*>)?\s*(?:\bextends\b|:)\s*([A-Za-z_][A-Za-z0-9_]*)"
 )
 _BARREL_EXPORT_BLOCK_RE = re.compile(r"\bexport\s*\{([^}]+)\}")
 _IMPORT_ALIAS_BLOCK_RE = re.compile(r"\bimport\s+(?:type\s+)?\{([^}]+)\}")
@@ -415,6 +424,9 @@ def _body_has_real_assertion(clean_body: str, lang: str) -> bool:
     """Determines whether a comment/string-stripped method body executes a real assertion."""
     if not clean_body.strip():
         return False
+    if lang in ("java", "c_sharp"):
+        from tools.lint.managed_tests import verified
+        return verified(clean_body, ".cs" if lang == "c_sharp" else ".java")
     without_tautologies = _TAUTOLOGY_RE.sub(" ", clean_body)
     if _has_chained_expect_matcher(without_tautologies):
         return True
@@ -726,6 +738,8 @@ def _extract_brace_lang_nodes(
                     best = (cls_name, span_len)
         return best[0] if best else None
 
+    managed_keys: Set[str] = set()
+    ambiguous: Set[str] = set()
     for regex in (_BRACE_METHOD_RE, _ARROW_FUNC_RE):
         for match in regex.finditer(clean):
             name = match.group(1)
@@ -744,6 +758,10 @@ def _extract_brace_lang_nodes(
             body = clean[open_brace + 1 : end_brace]
             cls_name = _enclosing_class(match.start())
             key = f"{cls_name}.{name}" if cls_name else name
+            if lang in ("java", "c_sharp"):
+                if key in managed_keys:
+                    ambiguous.add(key)
+                managed_keys.add(key)
             if key in existing_node_keys:
                 continue
             existing_node_keys.add(key)
@@ -758,7 +776,7 @@ def _extract_brace_lang_nodes(
                 )
             )
 
-    return nodes, used_ts
+    return [node for node in nodes if node.key not in ambiguous], used_ts
 
 
 def resolve_transitive_assertions(
@@ -804,7 +822,8 @@ def resolve_transitive_assertions(
                 same_cls_key = f"{caller_node.class_name}.{callee_name}"
                 if same_cls_key in by_key:
                     candidates.append(same_cls_key)
-            for candidate_key in keys_by_name.get(callee_name, ()):
+            managed = caller_node.file_path.endswith((".java", ".cs"))
+            for candidate_key in (() if managed else keys_by_name.get(callee_name, ())):
                 if candidate_key not in candidates:
                     candidates.append(candidate_key)
             for callee_key in candidates:
@@ -1009,6 +1028,12 @@ def extract_playwright_fixture_bindings(
     return bindings
 
 
+def _merge_parents(target: Dict[str, List[str]], edges: Dict[str, Tuple[str, ...]]) -> None:
+    for child, parents in edges.items():
+        bucket = target.setdefault(child, [])
+        bucket.extend(parent for parent in parents if parent not in bucket)
+
+
 def build_pom_assertion_index(
     repo_root: str,
     max_depth: int = 3,
@@ -1066,12 +1091,8 @@ def build_pom_assertion_index(
         lang = detect_language(fpath)
         if lang == "python":
             all_nodes.extend(_extract_python_nodes(fpath, content))
-            for child, parents in _extract_python_class_parents(content).items():
-                bucket = raw_class_parents.setdefault(child, [])
-                for p in parents:
-                    if p not in bucket:
-                        bucket.append(p)
-        elif lang in ("typescript", "javascript", "java", "groovy"):
+            _merge_parents(raw_class_parents, _extract_python_class_parents(content))
+        elif lang in ("typescript", "javascript", "java", "groovy", "c_sharp"):
             clean = strip_comments_and_strings(content, lang)
             file_nodes, used_ts = _extract_brace_lang_nodes(
                 fpath, content, lang, prefer_tree_sitter=prefer_tree_sitter
@@ -1079,15 +1100,10 @@ def build_pom_assertion_index(
             all_nodes.extend(file_nodes)
             if used_ts:
                 any_tree_sitter = True
-            for child, parents in _extract_brace_class_parents(clean).items():
-                bucket = raw_class_parents.setdefault(child, [])
-                for p in parents:
-                    if p not in bucket:
-                        bucket.append(p)
+            _merge_parents(raw_class_parents, _extract_brace_class_parents(clean))
             if lang in ("typescript", "javascript"):
                 barrel_aliases.update(_extract_barrel_export_aliases(clean))
-                for fname, cls_name in extract_playwright_fixture_bindings(clean, content).items():
-                    raw_fixture_bindings[fname] = cls_name
+                raw_fixture_bindings.update(extract_playwright_fixture_bindings(clean, content))
 
     resolved_class_parents: Dict[str, Tuple[str, ...]] = {
         child: tuple(_resolve_alias_chain(p, barrel_aliases) for p in parents)

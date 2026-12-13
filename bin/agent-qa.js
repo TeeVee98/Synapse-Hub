@@ -86,7 +86,7 @@ function getAllowlistSubcommands() {
 
 const FAST_JS_TS_EXTS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']);
 const ALL_LINT_SUPPORTED_EXTS = new Set([
-  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.java', '.groovy', '.tc'
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.py', '.java', '.cs', '.groovy', '.tc'
 ]);
 const FAST_IGNORED_DIRS = new Set([
   'tools', 'bin', 'node_modules', '.git', '.hg', '.svn', '__pycache__',
