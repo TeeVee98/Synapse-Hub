@@ -229,7 +229,7 @@ from tools.transpiler import gherkin_suite  # noqa: F401
 from tools.api import api_fuzzer  # noqa: F401
 
 SERVER_NAME = "enterprise-agent-qa"
-SERVER_VERSION = "5.7.0"
+SERVER_VERSION = "5.7.1"
 
 MCP_TOOLS = [
     {
