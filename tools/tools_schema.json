@@ -1384,6 +1384,17 @@
           "required": false,
           "help": "Sandbox execution mode (local, docker; default: local)"
         },
+        "--docker-network": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Enable bridge networking for --sandbox docker"
+        },
+        "--docker-write-dir": {
+          "type": "string",
+          "required": false,
+          "help": "Allow Docker writes to one existing workspace subdirectory"
+        },
         "command": {
           "type": "string",
           "required": true,
