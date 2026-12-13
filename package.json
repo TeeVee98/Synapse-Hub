@@ -1,6 +1,6 @@
 {
   "name": "@teevee98/synapse-hub",
-  "version": "5.7.2",
+  "version": "5.7.3",
   "description": "Enterprise AI Agent Intelligence Hub & Autonomous Skill Network",
   "publishConfig": {
     "access": "public"

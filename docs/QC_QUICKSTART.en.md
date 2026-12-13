@@ -3,7 +3,7 @@
 [🇻🇳 Tiếng Việt](QC_QUICKSTART.md) | [🇬🇧 English Edition](QC_QUICKSTART.en.md) • [⬅️ Back to README](../README.en.md)
 
 > **Author:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **License:** MIT  
-> **Goal:** Get your QC team productive in **3 minutes** — without memorizing 57 skills or 153 CLI commands.
+> **Goal:** Get your QC team productive in **3 minutes** — without memorizing 51 skills or 14 core CLI commands.
 
 ---
 

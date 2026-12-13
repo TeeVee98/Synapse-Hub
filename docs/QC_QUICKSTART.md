@@ -3,7 +3,7 @@
 [🇻🇳 Tiếng Việt](QC_QUICKSTART.md) | [🇬🇧 English Edition](QC_QUICKSTART.en.md) • [⬅️ Quay lại README](../README.md)
 
 > **Tác giả:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **Giấy phép:** MIT  
-> **Mục tiêu:** Bắt đầu dùng Synapse Hub trong **3 phút** — không cần học hết 57 kỹ năng hay 153 lệnh CLI.
+> **Mục tiêu:** Bắt đầu dùng Synapse Hub trong **3 phút** — không cần học hết 51 kỹ năng hay 14 lệnh CLI cốt lõi.
 
 ---
 

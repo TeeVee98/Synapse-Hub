@@ -17,11 +17,14 @@ from pathlib import Path
 
 import pytest
 
+import tools.report.generate_docs_site as gen_mod
 from tools.report.generate_docs_site import (
     _extract_cli_catalog,
     _extract_skills_catalog,
+    _rewrite_internal_doc_links,
     _sanitize_markdown_for_vitepress,
     _strip_frontmatter,
+    _validate_generated_links,
     compile_docs_site,
 )
 
@@ -58,6 +61,52 @@ def test_positive_compiles_51_skills_14_core_cli_and_zero_broken_links(tmp_path:
     cli_data = json.loads((gen / "cli-catalog.json").read_text(encoding="utf-8"))
     assert len(cli_data["core_commands"]) == 14
     assert len(cli_data["namespaces"]) == 4
+
+    # Localized Vietnamese portal catalogs and sidebar parity
+    assert (gen / "vi" / "skills" / "index.md").is_file()
+    assert (gen / "vi" / "cli" / "index.md").is_file()
+    assert (gen / "vi" / "adr" / "index.md").is_file()
+
+    sidebar_data = json.loads((gen / "sidebar.json").read_text(encoding="utf-8"))
+    for key in ("/vi/guide/", "/vi/skills/", "/vi/cli/", "/vi/adr/"):
+        assert key in sidebar_data
+
+    vi_i18n = json.loads((REPO_ROOT / "website" / "i18n" / "vi.json").read_text(encoding="utf-8"))
+    vi_guide_titles = [item["text"] for item in sidebar_data["/vi/guide/"][0]["items"]]
+    assert vi_guide_titles[0] == vi_i18n["guides"]["quickstart"]
+    assert "Architecture Overview" not in vi_guide_titles
+
+    # Bilingual cross-links must route .en.md -> /guide/* and bilingual .md -> /vi/guide/*
+    vi_quickstart = (gen / "vi" / "guide" / "quickstart.md").read_text(encoding="utf-8")
+    en_quickstart = (gen / "guide" / "quickstart.md").read_text(encoding="utf-8")
+    assert "](/guide/quickstart)" in vi_quickstart
+    assert "](/vi/guide/quickstart)" in vi_quickstart
+    assert "](/vi/guide/quickstart)" in en_quickstart
+    assert "](/guide/quickstart)" in en_quickstart
+
+
+def test_positive_website_visual_theme_and_vi_homepage_assets_present() -> None:
+    website_dir = REPO_ROOT / "website"
+    for rel in (
+        "vi/index.md",
+        "i18n/vi.json",
+        "public/logo.svg",
+        "public/hero-emblem.svg",
+        ".vitepress/theme/custom.css",
+    ):
+        asset = website_dir / rel
+        assert asset.is_file(), f"Missing docs portal asset: {rel}"
+        assert not asset.read_bytes().startswith(b"\xef\xbb\xbf"), f"BOM found in {rel}"
+
+    # Ratchet against washed-out dark-mode active tab/button contrast bug
+    pg_vue = (website_dir / ".vitepress" / "theme" / "components" / "InteractivePlayground.vue").read_text(encoding="utf-8")
+    assert "background: var(--vp-c-brand-1);" not in pg_vue
+    assert "useData" in pg_vue
+
+    # Config must expose /vi/ root homepage (not only /vi/guide/quickstart)
+    config_text = (website_dir / ".vitepress" / "config.mts").read_text(encoding="utf-8")
+    assert "link: '/vi/'" in config_text
+    assert "logo: '/logo.svg'" in config_text
 
 
 # ---------------------------------------------------------------------------
@@ -148,6 +197,37 @@ def test_boundary_vitepress_sanitizer_preserves_code_fences_and_escapes_prose() 
     meta, body = _strip_frontmatter("---\nname: demo\n  indented: skip\n- dash: skip\n---\n# Body")
     assert meta == {"name": "demo"}
     assert body == "# Body"
+
+    # Missing or invalid vi.json falls back cleanly to empty mapping
+    load_vi_i18n = getattr(gen_mod, "_load_vi_i18n", None)
+    assert callable(load_vi_i18n), "_load_vi_i18n helper must be implemented"
+    empty_i18n_root = Path(REPO_ROOT / ".pytest_cache" / "_nonexistent_i18n_probe")
+    assert load_vi_i18n(empty_i18n_root) == {}
+
+    # Cross-doc link rewriting routes .en.md -> /guide/* and bilingual .md -> /vi/guide/*
+    sample_links = "[VI](QC_QUICKSTART.md) | [EN](QC_QUICKSTART.en.md) | [INV](INVARIANTS.md)"
+    rewritten_vi = _rewrite_internal_doc_links(sample_links, is_vi=True)
+    assert rewritten_vi == "[VI](/vi/guide/quickstart) | [EN](/guide/quickstart) | [INV](/vi/guide/invariants)"
+    rewritten_en = _rewrite_internal_doc_links(sample_links, is_vi=False)
+    assert rewritten_en == "[VI](/vi/guide/quickstart) | [EN](/guide/quickstart) | [INV](/guide/invariants)"
+
+
+def test_boundary_validate_generated_links_checks_vi_catalogs_and_bad_i18n_json(tmp_path: Path) -> None:
+    load_vi_i18n = getattr(gen_mod, "_load_vi_i18n", None)
+    assert callable(load_vi_i18n), "_load_vi_i18n helper must be implemented"
+    bad_repo = tmp_path / "bad_i18n"
+    (bad_repo / "website" / "i18n").mkdir(parents=True)
+    (bad_repo / "website" / "i18n" / "vi.json").write_text("{not-valid-json", encoding="utf-8")
+    assert load_vi_i18n(bad_repo) == {}
+
+    gen_root = tmp_path / "gen"
+    (gen_root / "vi" / "skills").mkdir(parents=True)
+    (gen_root / "vi" / "skills" / "index.md").write_text(
+        "[ok](/skills/a) [broken](/vi/does-not-exist)\n",
+        encoding="utf-8",
+    )
+    broken = _validate_generated_links(gen_root, {"/skills/a"})
+    assert broken == ("vi/skills/index.md -> /vi/does-not-exist",)
 
 
 # ---------------------------------------------------------------------------

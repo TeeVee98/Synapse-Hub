@@ -6,8 +6,10 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useData } from 'vitepress'
 import skillsCatalog from '../../../generated/skills-catalog.json'
 import cliCatalog from '../../../generated/cli-catalog.json'
+import viI18n from '../../../i18n/vi.json'
 
 interface SkillEntry {
   id: string
@@ -34,6 +36,47 @@ interface LintFinding {
   line: number
   message: string
   remediation: string
+}
+
+const { lang } = useData()
+const isVi = computed(() => lang.value.toLowerCase().startsWith('vi'))
+
+const ui = computed(() => {
+  if (isVi.value) {
+    return viI18n.playground
+  }
+  return {
+    tab_skills: '51 Skills Explorer',
+    tab_cli: '14 Core CLI Builder',
+    tab_linter: 'Live QA Linter & SARIF Preview',
+    search_placeholder: 'Search 51 skills by name, stack (playwright, k6, mcp, manual, security)...',
+    all_domains: 'ALL',
+    showing_prefix: 'Showing',
+    showing_of: 'of',
+    showing_unit: 'skills',
+    copy: 'Copy',
+    copied: 'Copied!',
+    copy_manual: 'Copy manually',
+    runner_binary: 'synapse (Homebrew / PyPI / Binary)',
+    runner_npx: 'npx @teevee98/synapse-hub (Zero-Install)',
+    preset_playwright: 'Playwright (Buggy)',
+    preset_pytest: 'Pytest (Buggy)',
+    preset_clean: 'Clean POM (Pass)',
+    detected_findings: 'Detected Findings',
+    pass_banner: 'All checked Synapse Hub Quality Rules passed with zero defects.',
+    fix_prefix: 'Fix:',
+    pr_preview_heading: 'GitHub PR Inline Annotations Preview',
+    sarif_preview_heading: 'OASIS SARIF v2.1.0 Preview',
+    zero_violations_comment: '# Zero violations — all checked Synapse Hub Quality Gates passed.',
+  }
+})
+
+const viCliDescriptions = viI18n.catalogs.cli_descriptions as Record<string, string>
+const viDomains = viI18n.domains as Record<string, string>
+
+function formatDomain(dom: string): string {
+  if (dom === 'ALL') return ui.value.all_domains
+  return isVi.value ? viDomains[dom] || dom : dom
 }
 
 const activeTab = ref<'skills' | 'cli' | 'linter'>('skills')
@@ -77,6 +120,15 @@ const activeCliEntry = computed(
   () => coreCommands.find((c) => c.name === selectedCmd.value) || coreCommands[0]
 )
 
+const activeCliDescription = computed(() => {
+  const entry = activeCliEntry.value
+  if (!entry) return ''
+  if (isVi.value && viCliDescriptions[entry.name]) {
+    return viCliDescriptions[entry.name]
+  }
+  return entry.description
+})
+
 const builtCommand = computed(() => {
   const parts = [runnerPrefix.value, selectedCmd.value]
   if (selectedCmd.value === 'verify') {
@@ -91,19 +143,19 @@ const builtCommand = computed(() => {
 async function copyText(text: string) {
   try {
     await navigator.clipboard.writeText(text)
-    copiedBanner.value = 'Copied!'
+    copiedBanner.value = ui.value.copied
     setTimeout(() => {
       copiedBanner.value = ''
     }, 1500)
   } catch {
-    copiedBanner.value = 'Copy manually'
+    copiedBanner.value = ui.value.copy_manual
   }
 }
 
 // --- Tab 3: Zero-Backend Live QA Linter & SARIF/PR Preview ---
-const presets: Record<string, { label: string; file: string; code: string }> = {
+const presets = computed<Record<string, { label: string; file: string; code: string }>>(() => ({
   playwright: {
-    label: 'Playwright (Buggy)',
+    label: ui.value.preset_playwright,
     file: 'tests/checkout.spec.ts',
     code: [
       "import { test, expect } from '@playwright/test';",
@@ -116,7 +168,7 @@ const presets: Record<string, { label: string; file: string; code: string }> = {
     ].join('\n'),
   },
   pytest: {
-    label: 'Pytest (Buggy)',
+    label: ui.value.preset_pytest,
     file: 'tests/test_billing.py',
     code: [
       'import time',
@@ -131,7 +183,7 @@ const presets: Record<string, { label: string; file: string; code: string }> = {
     ].join('\n'),
   },
   clean: {
-    label: 'Clean POM (Pass)',
+    label: ui.value.preset_clean,
     file: 'tests/checkout_clean.spec.ts',
     code: [
       "import { test, expect } from '@playwright/test';",
@@ -144,14 +196,16 @@ const presets: Record<string, { label: string; file: string; code: string }> = {
       '});',
     ].join('\n'),
   },
-}
+}))
 
-const sampleFile = ref(presets.playwright.file)
-const sampleCode = ref(presets.playwright.code)
+const activePresetKey = ref<string>('playwright')
+const sampleFile = ref(presets.value.playwright.file)
+const sampleCode = ref(presets.value.playwright.code)
 
 function loadPreset(key: string) {
-  const p = presets[key]
+  const p = presets.value[key]
   if (p) {
+    activePresetKey.value = key
     sampleFile.value = p.file
     sampleCode.value = p.code
   }
@@ -207,7 +261,7 @@ const lintFindings = computed<LintFinding[]>(() => {
         remediation: 'Prefix assertion with `await expect(...)`.',
       })
     }
-    if (/\b(?:sk_(?:live|test)_[0-9a-zA-Z]{24,}|AKIA[0-9A-Z]{16}|ghp_[0-9a-zA-Z]{36})\b/.test(trimmed)) {
+    if (/\b(?:sk_(?:live|test)_[0-9a-zA-Z]{24,}|AKIA[0-9A-Z]{16}|ghp_[0-9A-Z]{36})\b/i.test(trimmed)) {
       findings.push({
         ruleId: 'SYNAPSE005',
         level: 'error',
@@ -232,7 +286,7 @@ const lintFindings = computed<LintFinding[]>(() => {
 
 const prCommandsPreview = computed(() => {
   if (!lintFindings.value.length) {
-    return '# ✅ Zero violations — all checked Synapse Hub Quality Gates passed.'
+    return ui.value.zero_violations_comment
   }
   return lintFindings.value
     .map(
@@ -279,21 +333,21 @@ const sarifPreview = computed(() =>
         :class="['pg-tab', { active: activeTab === 'skills' }]"
         @click="activeTab = 'skills'"
       >
-        51 Skills Explorer ({{ skills.length }})
+        {{ ui.tab_skills }} ({{ skills.length }})
       </button>
       <button
         type="button"
         :class="['pg-tab', { active: activeTab === 'cli' }]"
         @click="activeTab = 'cli'"
       >
-        14 Core CLI Builder ({{ coreCommands.length }})
+        {{ ui.tab_cli }} ({{ coreCommands.length }})
       </button>
       <button
         type="button"
         :class="['pg-tab', { active: activeTab === 'linter' }]"
         @click="activeTab = 'linter'"
       >
-        Live QA Linter &amp; SARIF Preview
+        {{ ui.tab_linter }}
       </button>
     </div>
 
@@ -304,13 +358,16 @@ const sarifPreview = computed(() =>
           v-model="skillQuery"
           type="search"
           class="pg-input"
-          placeholder="Search 51 skills by name, stack (playwright, k6, mcp, manual, security)..."
+          :placeholder="ui.search_placeholder"
         />
         <select v-model="selectedDomain" class="pg-select" aria-label="Filter by domain">
-          <option v-for="d in domains" :key="d" :value="d">{{ d }}</option>
+          <option v-for="d in domains" :key="d" :value="d">{{ formatDomain(d) }}</option>
         </select>
       </div>
-      <p class="pg-meta">Showing <strong>{{ filteredSkills.length }}</strong> of {{ skills.length }} skills</p>
+      <p class="pg-meta">
+        {{ ui.showing_prefix }} <strong>{{ filteredSkills.length }}</strong> {{ ui.showing_of }}
+        {{ skills.length }} {{ ui.showing_unit }}
+      </p>
       <div class="pg-grid">
         <div v-for="sk in filteredSkills" :key="sk.id" class="pg-card">
           <div class="pg-card-head">
@@ -334,12 +391,12 @@ const sarifPreview = computed(() =>
           </option>
         </select>
         <select v-model="runnerPrefix" class="pg-select" aria-label="CLI Runner">
-          <option value="synapse">synapse (Homebrew / PyPI / Binary)</option>
-          <option value="npx @teevee98/synapse-hub">npx @teevee98/synapse-hub (Zero-Install)</option>
+          <option value="synapse">{{ ui.runner_binary }}</option>
+          <option value="npx @teevee98/synapse-hub">{{ ui.runner_npx }}</option>
         </select>
       </div>
 
-      <p class="pg-desc">{{ activeCliEntry?.description }}</p>
+      <p class="pg-desc">{{ activeCliDescription }}</p>
 
       <div class="pg-toggles">
         <label v-if="selectedCmd === 'verify'"><input v-model="flagFast" type="checkbox" /> <code>--fast</code> (&lt;3s)</label>
@@ -351,7 +408,7 @@ const sarifPreview = computed(() =>
       <div class="pg-code-row">
         <pre class="pg-pre"><code>{{ builtCommand }}</code></pre>
         <button type="button" class="pg-btn" @click="copyText(builtCommand)">
-          {{ copiedBanner || 'Copy' }}
+          {{ copiedBanner || ui.copy }}
         </button>
       </div>
     </div>
@@ -363,8 +420,8 @@ const sarifPreview = computed(() =>
           v-for="(preset, key) in presets"
           :key="key"
           type="button"
-          class="pg-btn-secondary"
-          @click="loadPreset(key)"
+          :class="['pg-btn-secondary', { active: activePresetKey === key }]"
+          @click="loadPreset(String(key))"
         >
           {{ preset.label }}
         </button>
@@ -379,21 +436,21 @@ const sarifPreview = computed(() =>
       />
 
       <div class="pg-results">
-        <h4>Detected Findings ({{ lintFindings.length }})</h4>
+        <h4>{{ ui.detected_findings }} ({{ lintFindings.length }})</h4>
         <div v-if="!lintFindings.length" class="pg-pass">
-          All checked Synapse Hub Quality Rules passed with zero defects.
+          {{ ui.pass_banner }}
         </div>
         <ul v-else class="pg-finding-list">
           <li v-for="(f, idx) in lintFindings" :key="idx" :class="['pg-finding', f.level]">
             <strong>[{{ f.ruleId }}] Line {{ f.line }}:</strong> {{ f.message }}
-            <div class="pg-fix">Fix: {{ f.remediation }}</div>
+            <div class="pg-fix">{{ ui.fix_prefix }} {{ f.remediation }}</div>
           </li>
         </ul>
 
-        <h4>GitHub PR Inline Annotations Preview</h4>
+        <h4>{{ ui.pr_preview_heading }}</h4>
         <pre class="pg-pre"><code>{{ prCommandsPreview }}</code></pre>
 
-        <h4>OASIS SARIF v2.1.0 Preview</h4>
+        <h4>{{ ui.sarif_preview_heading }}</h4>
         <pre class="pg-pre"><code>{{ sarifPreview }}</code></pre>
       </div>
     </div>
@@ -402,30 +459,41 @@ const sarifPreview = computed(() =>
 
 <style scoped>
 .synapse-pg {
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 12px;
-  padding: 16px;
-  margin-top: 16px;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 16px;
+  padding: 20px;
+  margin-top: 18px;
   background: var(--vp-c-bg-soft);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
 }
 .pg-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--vp-c-divider);
 }
 .pg-tab {
-  padding: 8px 14px;
-  border-radius: 8px;
-  border: 1px solid var(--vp-c-divider);
-  background: var(--vp-c-bg);
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--vp-c-border);
+  background: var(--vp-c-bg-elv);
+  color: var(--vp-c-text-1);
   cursor: pointer;
   font-weight: 600;
+  font-size: 14px;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s ease;
+}
+.pg-tab:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
 }
 .pg-tab.active {
-  background: var(--vp-c-brand-1);
-  color: #fff;
-  border-color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-3);
+  color: #ffffff;
+  border-color: var(--vp-c-brand-3);
+  box-shadow: 0 4px 14px rgba(37, 99, 235, 0.32);
 }
 .pg-controls {
   display: flex;
@@ -436,63 +504,95 @@ const sarifPreview = computed(() =>
 .pg-input,
 .pg-select,
 .pg-textarea {
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 8px;
-  padding: 8px 12px;
-  background: var(--vp-c-bg);
+  border: 1px solid var(--vp-c-border);
+  border-radius: 10px;
+  padding: 9px 13px;
+  background: var(--vp-c-bg-elv);
   color: var(--vp-c-text-1);
+  font-size: 14px;
+}
+.pg-input:focus,
+.pg-select:focus,
+.pg-textarea:focus {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 1px;
+  border-color: var(--vp-c-brand-1);
 }
 .pg-input {
   flex: 1 1 260px;
+}
+.pg-meta {
+  font-size: 13px;
+  color: var(--vp-c-text-2);
+  margin: 0 0 12px;
 }
 .pg-textarea {
   width: 100%;
   font-family: var(--vp-font-family-mono);
   font-size: 13px;
-  margin: 10px 0;
+  line-height: 1.5;
+  margin: 12px 0;
 }
 .pg-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 12px;
-  max-height: 460px;
+  max-height: 480px;
   overflow-y: auto;
+  padding-right: 4px;
 }
 .pg-card {
-  border: 1px solid var(--vp-c-divider);
-  border-radius: 10px;
-  padding: 12px;
-  background: var(--vp-c-bg);
+  border: 1px solid var(--vp-c-border);
+  border-radius: 12px;
+  padding: 14px;
+  background: var(--vp-c-bg-elv);
+  transition: border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+.pg-card:hover {
+  border-color: var(--vp-c-brand-1);
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.12);
 }
 .pg-card-head {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
 }
 .pg-skill-link {
   font-weight: 700;
   font-size: 14px;
+  color: var(--vp-c-brand-1);
+  text-decoration: none;
+}
+.pg-skill-link:hover {
+  text-decoration: underline;
 }
 .pg-badge {
   font-size: 11px;
-  padding: 2px 6px;
+  font-weight: 600;
+  padding: 2px 7px;
   border-radius: 6px;
-  background: var(--vp-c-default-soft);
+  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
+  color: var(--vp-c-text-2);
+  white-space: nowrap;
 }
 .pg-desc {
   font-size: 13px;
-  margin: 8px 0;
+  line-height: 1.5;
+  margin: 8px 0 10px;
   color: var(--vp-c-text-2);
 }
 .pg-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 5px;
 }
 .pg-chip {
   font-size: 11px;
-  padding: 2px 6px;
+  font-weight: 600;
+  padding: 2px 8px;
   border-radius: 999px;
   background: var(--vp-c-brand-soft);
   color: var(--vp-c-brand-1);
@@ -501,7 +601,8 @@ const sarifPreview = computed(() =>
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
-  margin: 10px 0;
+  margin: 12px 0;
+  font-size: 14px;
 }
 .pg-code-row {
   display: flex;
@@ -511,52 +612,79 @@ const sarifPreview = computed(() =>
 .pg-pre {
   flex: 1;
   overflow-x: auto;
-  padding: 12px;
-  border-radius: 8px;
-  background: var(--vp-c-bg);
-  border: 1px solid var(--vp-c-divider);
-  font-size: 12px;
+  padding: 13px 14px;
+  border-radius: 10px;
+  background: var(--vp-c-bg-elv);
+  border: 1px solid var(--vp-c-border);
+  font-size: 12.5px;
+  color: var(--vp-c-text-1);
+}
+.pg-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .pg-btn,
 .pg-btn-secondary {
-  padding: 8px 14px;
-  border-radius: 8px;
+  padding: 9px 15px;
+  border-radius: 9px;
   cursor: pointer;
   font-weight: 600;
+  font-size: 13.5px;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 .pg-btn {
-  background: var(--vp-c-brand-1);
-  color: #fff;
-  border: none;
+  background: var(--vp-c-brand-3);
+  color: #ffffff;
+  border: 1px solid var(--vp-c-brand-3);
+}
+.pg-btn:hover {
+  background: var(--vp-c-brand-2);
+  border-color: var(--vp-c-brand-2);
 }
 .pg-btn-secondary {
-  background: var(--vp-c-bg);
-  border: 1px solid var(--vp-c-divider);
-  margin-right: 8px;
+  background: var(--vp-c-bg-elv);
+  color: var(--vp-c-text-1);
+  border: 1px solid var(--vp-c-border);
+}
+.pg-btn-secondary:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+.pg-btn-secondary.active {
+  background: var(--vp-c-brand-3);
+  color: #ffffff;
+  border-color: var(--vp-c-brand-3);
 }
 .pg-finding-list {
   list-style: none;
   padding: 0;
+  margin: 10px 0 16px;
 }
 .pg-finding {
-  padding: 8px 10px;
-  border-radius: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
   margin-bottom: 8px;
+  border: 1px solid var(--vp-c-divider);
   border-left: 4px solid var(--vp-c-danger-1);
-  background: var(--vp-c-bg);
+  background: var(--vp-c-bg-elv);
+  color: var(--vp-c-text-1);
 }
 .pg-finding.warning {
   border-left-color: var(--vp-c-warning-1);
 }
 .pg-fix {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--vp-c-text-2);
   margin-top: 4px;
 }
 .pg-pass {
-  padding: 10px 12px;
-  border-radius: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--vp-c-tip-2);
   background: var(--vp-c-tip-soft);
+  color: var(--vp-c-text-1);
   font-weight: 600;
+  margin-bottom: 14px;
 }
 </style>
