@@ -114,6 +114,10 @@ flowchart LR
 
 ---
 
+
+### Client-Mode Execution Parity (`failure-autopsy-and-healing`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `06-healing-and-resilience` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/core/repo_map.py`.
+
 ## 4. Verification Points & DoD
 
 1. Failure autopsy categorizes failure root cause (AUT defect vs Locator drift vs Environment).

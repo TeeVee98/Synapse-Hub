@@ -448,3 +448,137 @@ def test_fsm_status_cli_json_resilience(temp_fsm_state):
     assert payload["state_envelope"]["machine"] == "fsm_session"
     assert payload["state_envelope"]["current_state"] == "INITIALIZED"
 
+
+def test_orthogonal_auditor_positive_cross_family_and_specialist_hooks(temp_fsm_state):
+    """Positive: Cross-family auditor passes and all 6 specialists are bound to FSM specialist_hooks."""
+    from fsm_enforcer import enforce_orthogonal_auditor, load_specialist_hooks
+
+    hooks = load_specialist_hooks()
+    bound_specialists = {sid for items in hooks.values() for sid in items}
+    expected_specialists = {
+        "build-error-resolver",
+        "code-simplifier",
+        "database-reviewer",
+        "pr-test-analyzer",
+        "silent-failure-hunter",
+        "spec-miner",
+    }
+    assert expected_specialists.issubset(bound_specialists), f"Missing specialist hooks: {expected_specialists - bound_specialists}"
+
+    verdict = enforce_orthogonal_auditor(
+        actor_id="quality-gatekeeper",
+        stage="ACCEPTANCE_DOD",
+        builder_model="gemini-4-neon",
+        auditor_model="claude-opus-5.5",
+    )
+    assert verdict.allowed is True
+    assert verdict.builder_family == "gemini"
+    assert verdict.auditor_family == "anthropic"
+    assert verdict.error_code is None
+
+    enforcer = FsmEnforcer(state_file=temp_fsm_state)
+    enforcer.start_session("ORTHO_POS_01")
+    assert enforcer.advance_stage("DISCOVERY", "live-explorer", {"selectors": ["#go"]})["status"] == "PASS"
+    assert enforcer.advance_stage("CODE_SYNTHESIS", "pom-crafter", {"pages": ["Home.ts"]})["status"] == "PASS"
+    assert enforcer.advance_stage("HEADLESS_EXEC", "test-runner", {"exit_code": 0})["status"] == "PASS"
+    assert enforcer.advance_stage(
+        "AUTOPSY_HEAL",
+        "failure-analyst",
+        {"status": "PASSED"},
+        builder_model="gemini-4-neon",
+        auditor_model="claude-opus-5.5",
+    )["status"] == "PASS"
+    res = enforcer.advance_stage(
+        "ACCEPTANCE_DOD",
+        "quality-gatekeeper",
+        {"gates": 11},
+        builder_model="gemini-4-neon",
+        auditor_model="claude-opus-5.5",
+    )
+    assert res["status"] == "PASS"
+    assert "pr-test-analyzer" in res.get("specialist_hooks", [])
+
+
+def test_orthogonal_auditor_negative_blocks_same_family_self_certification(temp_fsm_state):
+    """Negative: Same-family builder/auditor on requires_orthogonal_auditor stage is fail-closed rejected."""
+    from fsm_enforcer import enforce_orthogonal_auditor
+
+    verdict = enforce_orthogonal_auditor(
+        actor_id="quality-gatekeeper",
+        stage="ACCEPTANCE_DOD",
+        builder_model="gemini-4-neon",
+        auditor_model="gemini-4-carbon",
+    )
+    assert verdict.allowed is False
+    assert verdict.error_code == "ORTHOGONAL_AUDITOR_VIOLATION"
+    assert verdict.builder_family == "gemini"
+    assert verdict.auditor_family == "gemini"
+
+    enforcer = FsmEnforcer(state_file=temp_fsm_state)
+    enforcer.start_session("ORTHO_NEG_01")
+    enforcer.advance_stage("DISCOVERY", "live-explorer", {"selectors": ["#go"]})
+    enforcer.advance_stage("CODE_SYNTHESIS", "pom-crafter", {"pages": ["Home.ts"]})
+    enforcer.advance_stage("HEADLESS_EXEC", "test-runner", {"exit_code": 0})
+    blocked = enforcer.advance_stage(
+        "AUTOPSY_HEAL",
+        "failure-analyst",
+        {"status": "PASSED"},
+        builder_model="gemini-4-neon",
+        auditor_model="gemini-4-carbon",
+    )
+    assert blocked["status"] == "REJECTED"
+    assert blocked.get("error_code") == "ORTHOGONAL_AUDITOR_VIOLATION"
+
+
+def test_orthogonal_auditor_boundary_empty_models_and_non_auditor_actor(temp_fsm_state):
+    """Boundary: Empty model strings fail closed for orthogonal actors; non-orthogonal actors pass; waiver overrides."""
+    from fsm_enforcer import enforce_orthogonal_auditor
+
+    non_ortho = enforce_orthogonal_auditor(
+        actor_id="pom-crafter",
+        stage="CODE_SYNTHESIS",
+        builder_model="gemini-4-neon",
+        auditor_model="gemini-4-neon",
+    )
+    assert non_ortho.allowed is True
+
+    blank_models = enforce_orthogonal_auditor(
+        actor_id="quality-gatekeeper",
+        stage="ACCEPTANCE_DOD",
+        builder_model="",
+        auditor_model="",
+    )
+    assert blank_models.allowed is False
+    assert blank_models.error_code == "ORTHOGONAL_MODEL_UNSPECIFIED"
+
+    waived = enforce_orthogonal_auditor(
+        actor_id="quality-gatekeeper",
+        stage="ACCEPTANCE_DOD",
+        builder_model="gemini-4-neon",
+        auditor_model="gemini-4-carbon",
+        waiver_reason="Single-provider host (only GEMINI_API_KEY configured)",
+    )
+    assert waived.allowed is True
+    assert waived.waived is True
+
+
+def test_orthogonal_auditor_resilience_waiver_advance_and_legacy_compat(temp_fsm_state):
+    """Resilience: Legacy 3-argument advance_stage calls remain backward-compatible and waiver receipt is recorded."""
+    enforcer = FsmEnforcer(state_file=temp_fsm_state)
+    enforcer.start_session("ORTHO_RES_01")
+    assert enforcer.advance_stage("DISCOVERY", "spec-miner", {"spec": "checkout-v1"})["status"] == "PASS"
+    assert enforcer.advance_stage("CODE_SYNTHESIS", "pom-crafter", {"pages": ["Home.ts"]})["status"] == "PASS"
+    assert enforcer.advance_stage("HEADLESS_EXEC", "build-error-resolver", {"exit_code": 0})["status"] == "PASS"
+    assert enforcer.advance_stage("AUTOPSY_HEAL", "failure-analyst", {"status": "PASSED"})["status"] == "PASS"
+    res = enforcer.advance_stage(
+        "ACCEPTANCE_DOD",
+        "quality-gatekeeper",
+        {"gates": 11},
+        builder_model="gemini-4-neon",
+        auditor_model="gemini-4-carbon",
+        waiver_reason="Single-provider host waiver",
+    )
+    assert res["status"] == "PASS"
+    assert res["orthogonal_audit"]["waived"] is True
+
+

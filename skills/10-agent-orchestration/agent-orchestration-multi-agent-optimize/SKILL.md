@@ -124,6 +124,10 @@ The hub's default is a flat swarm with the `orchestrator` as single front-door
 
 ---
 
+
+### Client-Mode Execution Parity (`agent-orchestration-multi-agent-optimize`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `10-agent-orchestration` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/core/repo_map.py`.
+
 ## 4. Verification Points & DoD
 
 1. Task decomposed into independent, parallelizable sub-milestones.

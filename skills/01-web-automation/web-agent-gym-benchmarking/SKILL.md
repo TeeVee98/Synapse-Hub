@@ -103,6 +103,10 @@ python3 tools/orchestration/browsergym_eval.py evaluate-pageclass \
 
 ---
 
+
+### Client-Mode Execution Parity (`web-agent-gym-benchmarking`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `01-web-automation` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/orchestration/browsergym_eval.py`.
+
 ## 4. Verification Points & DoD
 
 1. Simulated runs emit `execution_mode: "simulated"` and `certification: "SIMULATED_ONLY"`; only live DOM + DB runs can emit `APPROVED`.

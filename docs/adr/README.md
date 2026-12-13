@@ -61,6 +61,8 @@
 | [ADR-0056-unified-cicd-release-fanout-and-test-tiering.md](./ADR-0056-unified-cicd-release-fanout-and-test-tiering.md) | Unified CI/CD Release Fan-Out, Fast/Slow Test Tiering & E2E Sharding | Accepted (DoD Certified) | 2026-12-13 |
 | [ADR-0057-npm-package-footprint-and-git-hygiene-budget.md](./ADR-0057-npm-package-footprint-and-git-hygiene-budget.md) | NPM Package Footprint Optimization, PEP 562 Lazy Core Boundary, Git Hygiene & CI Latency Budget | Accepted (DoD Certified) | 2026-12-13 |
 | [ADR-0058-cli-cold-start-latency-fast-path-and-lazy-dispatch.md](./ADR-0058-cli-cold-start-latency-fast-path-and-lazy-dispatch.md) | CLI Cold-Start Latency Upgrade — Zero-Python Fast-Path, Lazy Python Dispatch & CI Startup SLO Gates | Accepted (DoD Certified) | 2026-12-13 |
+| [ADR-0060-real-world-skill-agent-effectiveness-and-eval-gate.md](./ADR-0060-real-world-skill-agent-effectiveness-and-eval-gate.md) | Real-World 51-Skill & 15-Agent Effectiveness Hardening and Continuous Eval Gate | Accepted (DoD Certified) | 2026-12-13 |
+| [ADR-0061-skill-depth-parity-and-progressive-disclosure-standard.md](./ADR-0061-skill-depth-parity-and-progressive-disclosure-standard.md) | Uniform Skill Depth Parity (1,500–3,200 Tokens) & Progressive Disclosure Standard | Accepted (DoD Certified) | 2026-12-13 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*

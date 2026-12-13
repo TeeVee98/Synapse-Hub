@@ -1,6 +1,10 @@
 ---
 name: spec-miner
 description: Mine implicit specifications, contracts, state invariants, and boundary schemas from existing source code, test suites, and API schemas.
+skills:
+  - review-spec
+  - api-spec-to-e2e-matrix
+  - rbt-manual-testing
 tools:
   - tools/api/contract_validator.py
   - tools/context/trace_data_flow.py
@@ -43,3 +47,11 @@ Uncover implicit system specifications, hidden invariants, boundary rules, and A
 - **Formal Contract Specification:** JSON Schema or OpenAPI YAML fragment.
 - **State Transition Matrix:** Valid and invalid state transitions for test design.
 - **Negative Test Scenarios:** Boundary violations that require automated test cases.
+
+## 4. FSM Hook & Handoff Contract
+- **FSM Stage Binding:** `DISCOVERY` (`agents_manifest.json::fsm_stages.DISCOVERY.specialist_hooks`).
+- **Handoff Return:** Extracted JSON Schema/OpenAPI contract fragment, state transition matrix, and boundary negative cases for `test-designer`.
+
+## Mode Differentiation (Hub-Internal vs Client-Project)
+- **Client-Project Mode (Default):** Operating in target client workspaces without `./tools/`. Use native schema tools or global CLI commands (`agent-qa ...` / `npx @teevee98/synapse-hub ...`). Direct execution of `python tools/...` is prohibited in client workspaces.
+- **Hub-Internal Mode:** Operating inside the Synapse-Hub repository. Execute canonical subpackage commands (`python3 tools/<subpackage>/<tool>.py`).

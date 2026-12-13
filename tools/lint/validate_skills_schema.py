@@ -780,6 +780,158 @@ def run_validation(
     return int(report["total_skills"]), dict(report["failures"])
 
 
+@dataclass(frozen=True)
+class SkillClientPortabilityFindingDTO:
+    skill_id: str
+    est_tokens: int
+    token_budget_exceeded: bool
+    missing_client_mode_fallback: bool
+    raw_tool_refs: Tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class SkillClientPortabilityReportDTO:
+    passed: bool
+    max_tokens_per_skill: int
+    checked_skills: int
+    findings: Tuple[SkillClientPortabilityFindingDTO, ...]
+
+
+_RAW_PY_TOOLS_CMD_RE = re.compile(r"\bpython3?\s+(tools/[a-zA-Z0-9_./-]+\.py)\b")
+_CLIENT_MODE_FALLBACK_RE = re.compile(
+    r"(?:client[- ]project\s+mode|client[- ]mode|SYNAPSE_MODE|npx\s+@teevee98|\bagent-qa\s+[a-z0-9-]+)",
+    re.IGNORECASE,
+)
+
+
+def validate_client_mode_portability(
+    repo_root: Path | str,
+    max_tokens_per_skill: int = 3200,
+) -> SkillClientPortabilityReportDTO:
+    """Verifies Client-Mode dual-CLI parity and progressive-disclosure token ceilings across skills."""
+    root = Path(repo_root)
+    skills_dir = root / "skills"
+    if not skills_dir.is_dir():
+        return SkillClientPortabilityReportDTO(
+            passed=True,
+            max_tokens_per_skill=max_tokens_per_skill,
+            checked_skills=0,
+            findings=(),
+        )
+
+    skill_files = sorted(skills_dir.glob("*/*/SKILL.md"))
+    findings: List[SkillClientPortabilityFindingDTO] = []
+    for sf in skill_files:
+        skill_id = sf.parent.name
+        content = sf.read_text(encoding="utf-8", errors="ignore")
+        est_tokens = round(len(content) / 4)
+        raw_refs = tuple(sorted(set(_RAW_PY_TOOLS_CMD_RE.findall(content))))
+        has_client_fallback = bool(_CLIENT_MODE_FALLBACK_RE.search(content))
+        missing_client = bool(raw_refs) and not has_client_fallback
+        token_exceeded = est_tokens > max_tokens_per_skill
+        if missing_client or token_exceeded:
+            findings.append(
+                SkillClientPortabilityFindingDTO(
+                    skill_id=skill_id,
+                    est_tokens=est_tokens,
+                    token_budget_exceeded=token_exceeded,
+                    missing_client_mode_fallback=missing_client,
+                    raw_tool_refs=raw_refs,
+                )
+            )
+
+    return SkillClientPortabilityReportDTO(
+        passed=len(findings) == 0,
+        max_tokens_per_skill=max_tokens_per_skill,
+        checked_skills=len(skill_files),
+        findings=tuple(findings),
+    )
+
+
+@dataclass(frozen=True)
+class SkillDepthParityFindingDTO:
+    skill_id: str
+    est_tokens: int
+    code_block_count: int
+    table_count: int
+    reference_count: int
+    under_min_tokens: bool
+    over_max_tokens: bool
+    missing_structured_artifacts: bool
+
+
+@dataclass(frozen=True)
+class SkillDepthParityReportDTO:
+    passed: bool
+    min_tokens_per_skill: int
+    max_tokens_per_skill: int
+    min_structured_artifacts: int
+    checked_skills: int
+    findings: Tuple[SkillDepthParityFindingDTO, ...]
+
+
+_FENCE_LINE_RE = re.compile(r"^```", re.MULTILINE)
+_TABLE_SEP_RE = re.compile(r"^\|[\s:-]+\|", re.MULTILINE)
+
+
+def validate_skill_depth_parity(
+    repo_root: Path | str,
+    min_tokens_per_skill: int = 1500,
+    max_tokens_per_skill: int = 3200,
+    min_structured_artifacts: int = 2,
+) -> SkillDepthParityReportDTO:
+    """Enforces uniform enterprise depth across all skills (1,500..3,200 est. tokens + structured artifacts)."""
+    root = Path(repo_root)
+    skills_dir = root / "skills"
+    if not skills_dir.is_dir():
+        return SkillDepthParityReportDTO(
+            passed=True,
+            min_tokens_per_skill=min_tokens_per_skill,
+            max_tokens_per_skill=max_tokens_per_skill,
+            min_structured_artifacts=min_structured_artifacts,
+            checked_skills=0,
+            findings=(),
+        )
+
+    skill_files = sorted(skills_dir.glob("*/*/SKILL.md"))
+    findings: List[SkillDepthParityFindingDTO] = []
+    for sf in skill_files:
+        content = sf.read_text(encoding="utf-8", errors="ignore")
+        est_tokens = round(len(content) / 4)
+        code_blocks = len(_FENCE_LINE_RE.findall(content)) // 2
+        tables = len(_TABLE_SEP_RE.findall(content))
+        refs_dir = sf.parent / "references"
+        ref_count = len(list(refs_dir.glob("*.md"))) if refs_dir.is_dir() else 0
+
+        under_min = est_tokens < min_tokens_per_skill
+        over_max = est_tokens > max_tokens_per_skill
+        structured_total = code_blocks + tables + ref_count
+        missing_artifacts = (structured_total < min_structured_artifacts) or (code_blocks == 0 and ref_count == 0)
+
+        if under_min or over_max or missing_artifacts:
+            findings.append(
+                SkillDepthParityFindingDTO(
+                    skill_id=sf.parent.name,
+                    est_tokens=est_tokens,
+                    code_block_count=code_blocks,
+                    table_count=tables,
+                    reference_count=ref_count,
+                    under_min_tokens=under_min,
+                    over_max_tokens=over_max,
+                    missing_structured_artifacts=missing_artifacts,
+                )
+            )
+
+    return SkillDepthParityReportDTO(
+        passed=len(findings) == 0,
+        min_tokens_per_skill=min_tokens_per_skill,
+        max_tokens_per_skill=max_tokens_per_skill,
+        min_structured_artifacts=min_structured_artifacts,
+        checked_skills=len(skill_files),
+        findings=tuple(findings),
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Validate Agent Skills frontmatter schema and Synapse policies across layers."
@@ -831,6 +983,16 @@ def main() -> int:
         default="skills_manifest.json",
         help="Path to skills_manifest.json (used with --sync-manifest)",
     )
+    parser.add_argument(
+        "--check-portability",
+        action="store_true",
+        help="Also enforce Client-Mode portability and <=3200-token progressive-disclosure ceiling",
+    )
+    parser.add_argument(
+        "--check-depth",
+        action="store_true",
+        help="Also enforce uniform skill depth parity (1500..3200 est. tokens + structured artifacts)",
+    )
 
     args = parser.parse_args()
     skills_path = Path(args.skills_dir).resolve()
@@ -881,6 +1043,57 @@ def main() -> int:
         layer=args.layer,
         allow_manifest_fallback=args.use_manifest,
     )
+    if args.check_portability:
+        port_report = validate_client_mode_portability(skills_path.parent if skills_path.name == "skills" else skills_path)
+        detailed["portability"] = {
+            "passed": port_report.passed,
+            "max_tokens_per_skill": port_report.max_tokens_per_skill,
+            "checked_skills": port_report.checked_skills,
+            "findings": [
+                {
+                    "skill_id": f.skill_id,
+                    "est_tokens": f.est_tokens,
+                    "token_budget_exceeded": f.token_budget_exceeded,
+                    "missing_client_mode_fallback": f.missing_client_mode_fallback,
+                    "raw_tool_refs": list(f.raw_tool_refs),
+                }
+                for f in port_report.findings
+            ],
+        }
+        if not port_report.passed:
+            detailed["passed"] = False
+            detailed["failures"]["_portability"] = [
+                f"{f.skill_id}: tokens={f.est_tokens} (exceeded={f.token_budget_exceeded}), missing_client_mode={f.missing_client_mode_fallback}"
+                for f in port_report.findings
+            ]
+    if args.check_depth:
+        depth_report = validate_skill_depth_parity(skills_path.parent if skills_path.name == "skills" else skills_path)
+        detailed["depth_parity"] = {
+            "passed": depth_report.passed,
+            "min_tokens_per_skill": depth_report.min_tokens_per_skill,
+            "max_tokens_per_skill": depth_report.max_tokens_per_skill,
+            "min_structured_artifacts": depth_report.min_structured_artifacts,
+            "checked_skills": depth_report.checked_skills,
+            "findings": [
+                {
+                    "skill_id": f.skill_id,
+                    "est_tokens": f.est_tokens,
+                    "code_block_count": f.code_block_count,
+                    "table_count": f.table_count,
+                    "reference_count": f.reference_count,
+                    "under_min_tokens": f.under_min_tokens,
+                    "over_max_tokens": f.over_max_tokens,
+                    "missing_structured_artifacts": f.missing_structured_artifacts,
+                }
+                for f in depth_report.findings
+            ],
+        }
+        if not depth_report.passed:
+            detailed["passed"] = False
+            detailed["failures"]["_depth_parity"] = [
+                f"{f.skill_id}: tokens={f.est_tokens}, code={f.code_block_count}, tables={f.table_count}, refs={f.reference_count}"
+                for f in depth_report.findings
+            ]
     total_scanned = detailed["total_skills"]
     failures = detailed["failures"]
 

@@ -8,7 +8,7 @@ policies:
   shell: workspace-sandbox
   filesystem: workspace-sandbox
 ---
-# MCP Server & Document Bridge QA
+# MCP Server & Document Bridge QA (JSON-RPC 2.0 Framing, Sandboxing & OpenXML Guards)
 
 > **Author Attribution & MIT License Guard:** Synapse Hub is open-source software created by **Thế Vị (@TeeVee98)** (<https://github.com/TeeVee98/Synapse-Hub>) under the MIT License.
 
@@ -16,61 +16,106 @@ policies:
 
 ## 1. Trigger & Activation
 
-- **Trigger Clause:** Verify Model Context Protocol (MCP) stdio JSON-RPC 2.0 servers, DOCX/XLSX inspection bridges, tool parameter schemas, and fail-closed security boundaries (path traversal, oversized files, malformed frames).
-- **Activation Scope:** Domain workflows for `10-agent-orchestration` involving MCP server contracts and document bridges.
+- **Trigger Clause:** Activate whenever testing Model Context Protocol (MCP) stdio JSON-RPC 2.0 servers, verifying DOCX/XLSX inspection bridges, auditing tool parameter schemas, or validating fail-closed security boundaries (path traversal, zip bombs, malformed frames, subprocess timeouts).
+- **Activation Scope:** Domain workflows for `10-agent-orchestration` covering MCP server protocol compliance, stdio transport hygiene, and OpenXML document bridge resilience.
 
 ---
 
 ## 2. Non-Goals & Boundary Constraints
 
 - **What NOT to do:**
-  - Do NOT evaluate web-page HTTP endpoints here (delegate HTTP/REST mocking to `api-network-mocking-interception` and DAST to `security-dast-sentinel`).
-  - Do NOT treat stubbed or mocked JSON-RPC responses as proof that the live stdio MCP server deserializes frames and enforces path limits cleanly.
-  - Do NOT bypass `workspace-sandbox` filesystem constraints or expose host directories outside the target root.
-- **Sibling Skill Boundaries:**
-  - `skillspector-security-guard` audits static prompt injection & 71 skill vulnerability vectors across `.md` configs.
-  - `file-and-report-validator` validates downloaded business CSV/XLSX/PDF content; `mcp-server-and-bridge-qa` verifies the MCP server & bridge tools serving document inspection over JSON-RPC / CLI.
+  - Do NOT test HTTP/REST web endpoints here (`api-network-mocking-interception` owns HTTP stubbing; `security-dast-sentinel` owns OWASP web DAST).
+  - Do NOT rely solely on unit mocks of Python handler functions without exercising real stdio JSON-RPC 2.0 serialization and EOF lifecycle over a subprocess pipe.
+  - Do NOT write diagnostic `print()` messages to `stdout` inside an MCP stdio server (corrupts JSON-RPC framing; route all logs strictly to `stderr`).
+- **Sibling Skill Boundaries:** `skillspector-security-guard` scans static `.md`/JSON configs for 71 threat patterns; `file-and-report-validator` asserts exported business spreadsheet totals; `mcp-server-and-bridge-qa` verifies the MCP server protocol and document bridge binaries themselves.
 
 ---
 
 ## 3. Ordered Execution Workflow
 
-1. **Tool Schema & Capabilities Audit (`tools/mcp/mcp_server.py`):**
-   - Inspect registered MCP tool definitions (`tools/list`), required parameter types, and deterministic stdio JSON-RPC 2.0 framing (`jsonrpc: "2.0"`, matching `id`, clean `result` or structured JSON-RPC `-32602` / `-32603` error).
-   - Verify unknown tool names, invalid JSON frames, and missing required arguments fail closed with structured errors rather than uncaught tracebacks.
-2. **DOCX & Excel Bridge Boundary Verification (`tools/mcp/mcp_docx_server.py`, `tools/mcp/mcp_excel_server.py`):**
-   - Exercise positive inspection (`inspect`, `read`, `tables`, `search`, `read_sheet`, `get_metadata`, `run_audit`) against fixtures.
-   - Inject path-traversal (`../../etc/passwd`), missing file paths, and corrupted ZIP/OpenXML archives (`tools/contrib/openxml_guard.py`) verifying exit non-zero and structured error output without crashes.
-3. **Timeout & Shutdown Hygiene:**
-   - Send bounded request batches over stdio with EOF close, ensuring worker subprocesses terminate cleanly without orphan Python processes or partial temp artifacts.
+### 6 Mandatory Fail-Closed Security & Protocol Boundaries
+
+| Boundary Layer | Positive Contract | Adversarial / Negative Probe | Required Fail-Closed Outcome |
+|---|---|---|---|
+| **1. JSON-RPC 2.0 Stdio Framing** | `initialize -> tools/list -> tools/call` returns matching `id` and `jsonrpc: "2.0"` | Truncated JSON, missing `id`, unknown method `foo/bar`, stray stdout noise | Structured JSON-RPC error (`-32700`, `-32601`, `-32602`); zero stdout corruption |
+| **2. Workspace Path Containment** | Relative paths within workspace root resolve via `Path.resolve()` | Parent-traversal (`../`), symlink escape, absolute system paths, Windows UNC paths | Explicit rejection error before opening file descriptor; exit non-zero |
+| **3. OpenXML Archive Guards** | Valid `.docx`/`.xlsx` files inspect cleanly (`inspect`, `tables`, `read_sheet`) | Corrupted ZIP, high compression-ratio zip bomb, oversized entry, XML entity expansion (XXE) | Blocked by `openxml_guard.py` size/ratio/entity limits; zero memory spike |
+| **4. Parameter Schema Validation** | Strict JSON Schema type enforcement (`string`, `integer`, required fields) | Null arguments, unexpected extra types, shell metacharacters in path args | Rejected with JSON-RPC `-32602` (`Invalid params`); zero `shell=True` execution |
+| **5. Bounded Execution & Timeouts** | Fast tools return within SLA; slow operations honor explicit timeout | Hung child tool or infinite read loop | Process terminated cleanly with structured timeout error and zero zombie children |
+| **6. Clean EOF & Descriptor Hygiene** | Closing client stdin terminates server cleanly (`exit_code == 0`) | Rapid batch calls followed by abrupt EOF | All file handles and temp files closed/cleaned cleanly; zero resource warnings |
+
+### Step-by-Step Execution
+
+1. **Audit Stdio Lifecycle & Schema Registry:** Spawn the MCP server subprocess with piped `stdin`/`stdout`/`stderr`, send `initialize`, `tools/list`, and valid `tools/call`, and assert every `stdout` line parses as valid JSON-RPC 2.0 with matching `id`.
+2. **Execute Adversarial Negative Matrix:** Send all 6 negative categories (malformed JSON, unknown method, missing required params, parent-traversal path, symlink escape, corrupted OpenXML archive) from [references/mcp-jsonrpc-security-matrix.md](references/mcp-jsonrpc-security-matrix.md) and assert fail-closed error responses with zero unhandled Python tracebacks.
+3. **Verify DOCX & Excel Bridge Operations:** Exercise `inspect`, `read`, `tables`, `search`, `read_sheet`, `get_metadata`, and `run_audit` against valid and malformed fixtures via `openxml_guard.py`.
+4. **Verify Subprocess Shutdown & Leak Hygiene:** Close `stdin`, wait with bounded timeout (`<= 5s`), verify exit code `0`, and confirm zero orphan processes or leftover temp files.
+
+### Practical CLI & Pytest Stdio Harness Recipes
 
 <!-- classification: illustrative -->
 ```bash
-# 1. Inspect MCP DOCX server operations & CLI help
-python3 tools/mcp/mcp_docx_server.py --help
-python3 tools/mcp/mcp_docx_server.py inspect fixtures/sample.docx
+# Client-Project Mode (SYNAPSE_MODE=client) — Native Pytest / Global CLI:
+pytest tests/ -k "mcp or openxml" -q
+agent-qa verify --json
 
-# 2. Verify JSON-RPC 2.0 stdio handshake & invalid-method fail-closed handling
+# Hub-Internal Mode (SYNAPSE_MODE=hub) — Canonical MCP & OpenXML Scripts:
 python3 tools/mcp/mcp_server.py --help
-
-# 3. Run OpenXML ZIP-bomb / archive boundary verification
+python3 tools/mcp/mcp_docx_server.py inspect fixtures/sample.docx
 python3 tools/contrib/openxml_guard.py --help
 ```
 
-See the [worked case](examples/worked_case.md) for JSON-RPC request/response frames and fail-closed traversal checks.
+<!-- classification: illustrative -->
+```python
+import json
+import subprocess
+import sys
+
+
+def call_mcp_stdio(server_cmd: list[str], requests: list[dict]) -> list[dict]:
+    payload = "\n".join(json.dumps(r) for r in requests) + "\n"
+    proc = subprocess.run(
+        server_cmd,
+        input=payload,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert proc.returncode == 0, f"Server crashed: {proc.stderr}"
+    responses = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    assert len(responses) == len(requests), "Framing mismatch: stdout line count != request count"
+    return responses
+
+
+def test_mcp_unknown_method_fails_closed():
+    res = call_mcp_stdio(
+        [sys.executable, "tools/mcp/mcp_server.py"],
+        [{"jsonrpc": "2.0", "id": 99, "method": "nonexistent/method", "params": {}}],
+    )
+    assert res[0]["id"] == 99
+    assert res[0]["error"]["code"] == -32601
+```
+
+### Anti-Patterns to Reject Immediately
+- **Printing Debug Text to Stdout:** Breaks every MCP host client immediately; write logs only to `stderr`.
+- **String Prefix Path Check (`path.startswith(root)`):** Vulnerable to sibling-directory prefix confusion (`/workspace-evil`); always compare `Path.resolve().is_relative_to(root.resolve())`.
+- **Using `xml.etree.ElementTree` Directly on Untrusted DOCX/XLSX:** Always validate ZIP ratios and XML entities via `safe_xml.py` / `openxml_guard.py`.
+
+See the [worked case](examples/worked_case.md) and the full [MCP JSON-RPC & OpenXML adversarial matrix](references/mcp-jsonrpc-security-matrix.md).
 
 ---
 
 ## 4. Verification Points & DoD
 
-1. All MCP tools deserialize valid JSON-RPC 2.0 requests and return matching `id` payloads cleanly on stdout without stray debug logs corrupting stdio framing.
-2. Path-traversal, malformed JSON frames, missing files, and unsupported methods fail closed with explicit error codes.
-3. DOCX and Excel bridges close file descriptors cleanly across `inspect`, `tables`, `read_sheet`, and `run_audit`.
+1. Every `stdout` frame from the MCP server is valid JSON-RPC 2.0 with matching request `id` and zero diagnostic pollution.
+2. Path traversal, symlink escape, malformed JSON, unknown methods, and corrupted OpenXML archives fail closed with structured error codes and non-zero CLI exits.
+3. Subprocess shuts down cleanly on `stdin` EOF within `<= 5s` with zero orphan workers or leaked descriptors.
 
 ---
 
 ## 5. Handoff Protocol
 
-- **Deliverables:** MCP JSON-RPC contract log, DOCX/XLSX bridge boundary test results, and timeout/shutdown hygiene summary.
-- **Next Subagent:** quality-gatekeeper
-- **Output Format:** Structured JSON-RPC compliance ledger and CLI test evidence.
+- **Deliverables:** MCP JSON-RPC 2.0 compliance ledger, DOCX/XLSX adversarial boundary report, and timeout/shutdown hygiene proof.
+- **Next Subagent:** `quality-gatekeeper`
+- **Output Format:** Structured JSON-RPC compliance telemetry and Pytest CLI evidence.

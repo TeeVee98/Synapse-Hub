@@ -10,6 +10,9 @@
         "live-explorer",
         "test-designer"
       ],
+      "specialist_hooks": [
+        "spec-miner"
+      ],
       "capability_tier": "fast_explorer",
       "contract": "DOM/AOM inspection, selector mapping, test matrix design"
     },
@@ -18,6 +21,10 @@
       "actors": [
         "pom-crafter",
         "api-engineer"
+      ],
+      "specialist_hooks": [
+        "code-simplifier",
+        "database-reviewer"
       ],
       "capability_tier": "code_workhorse",
       "contract": "Clean POM PageClasses, flat architecture <= 1 inheritance, API suites"
@@ -29,6 +36,9 @@
         "perf-engineer",
         "api-engineer"
       ],
+      "specialist_hooks": [
+        "build-error-resolver"
+      ],
       "capability_tier": "fast_explorer",
       "contract": "Headless CLI execution, JUnit XML output, exit code capture"
     },
@@ -37,6 +47,9 @@
       "actors": [
         "failure-analyst"
       ],
+      "specialist_hooks": [
+        "silent-failure-hunter"
+      ],
       "capability_tier": "deep_architect",
       "contract": "Failure triage, root cause analysis, closed-loop locator repair"
     },
@@ -44,6 +57,10 @@
       "stage": "Stage 5: Final Acceptance DoD",
       "actors": [
         "quality-gatekeeper"
+      ],
+      "specialist_hooks": [
+        "pr-test-analyzer",
+        "silent-failure-hunter"
       ],
       "capability_tier": "adversarial_auditor",
       "contract": "11 Quality Gates DoD certification, zero fake passes"

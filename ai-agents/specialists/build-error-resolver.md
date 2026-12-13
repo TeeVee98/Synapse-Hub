@@ -1,6 +1,10 @@
 ---
 name: build-error-resolver
 description: Diagnose and resolve compilation, dependency resolution, packaging, and headless CI build errors across multi-language projects.
+skills:
+  - systematic-debugging
+  - ci-cd-pipeline-templates
+  - verification-before-completion
 tools:
   - tools/report/pinpoint_failure.py
   - tools/core/distill_log.py
@@ -36,3 +40,11 @@ Rapidly diagnose, isolate, and repair build breakages, compilation errors, packa
 - **Never downgrade core packages blindly:** Always analyze breaking changes before adjusting version pins.
 - **No speculative wrappers:** Fix the root configuration or import error directly at the point of failure.
 - **Preserve Clean Tree:** Clean up any temporary build caches (`.egg-info`, `dist/`, `build/`) before completing the task.
+
+## 4. FSM Hook & Handoff Contract
+- **FSM Stage Binding:** `HEADLESS_EXEC` (`agents_manifest.json::fsm_stages.HEADLESS_EXEC.specialist_hooks`).
+- **Handoff Return:** Structured root-cause diagnosis, minimal build fix diff, and fresh passing runner exit code (`exit_code == 0`).
+
+## Mode Differentiation (Hub-Internal vs Client-Project)
+- **Client-Project Mode (Default):** Operating in target client workspaces without `./tools/`. Use native build/test runners (`npm test`, `pytest`, `mvn test`) or global CLI commands (`agent-qa ...` / `npx @teevee98/synapse-hub ...`). Direct execution of `python tools/...` is prohibited in client workspaces.
+- **Hub-Internal Mode:** Operating inside the Synapse-Hub repository. Execute canonical subpackage commands (`python3 tools/<subpackage>/<tool>.py`).

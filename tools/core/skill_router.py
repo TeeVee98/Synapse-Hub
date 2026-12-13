@@ -326,8 +326,12 @@ ROUTER_AUDIT_SPEC = RouterAuditFixSpecDTO(
     added_en_action_verbs=(
         "transform", "benchmark", "compile", "stress-test", "intercept", "stub", "inject",
         "orchestrate", "enforce", "require", "apply", "display", "harvest", "record", "persist",
+        "distill", "shrink", "prune", "minify",
     ),
-    disambiguated_skill_ids=("senior-code-review", "review", "security-dast-sentinel"),
+    disambiguated_skill_ids=(
+        "senior-code-review", "review", "security-dast-sentinel",
+        "skillspector-security-guard", "file-and-report-validator", "review-spec", "actor-qa-swarm",
+    ),
 )
 _QA_ACTION_VERBS = "|".join(ROUTER_AUDIT_SPEC.added_en_action_verbs)
 
@@ -356,7 +360,7 @@ ACTION_PATTERNS = [
 ]
 
 IMPERATIVE_ACTION_LEAD = re.compile(
-    r"^\s*(?:please\s+|hãy\s+|hay\s+)?(?:implement|create|refactor|fix|add|write|author|build|update|delete|modify|bump|publish|release|generate|design|mock|heal|transpile|export|convert|redo|rework|improve|"
+    r"^\s*(?:please\s+|hãy\s+|hay\s+)?(?:implement|create|refactor|fix|add|write|author|build|update|delete|modify|bump|publish|release|generate|design|mock|heal|transpile|export|convert|redo|rework|improve|optimize|distill|shrink|prune|minify|"
     r"transform|benchmark|compile|stress-test|intercept|stub|inject|orchestrate|enforce|require|apply|display|harvest|record|persist|"
     r"reuse|test|automate|craft|architect|structure|document|parse|explore|simulate|derive|perform|eliminate|repair|upgrade|isolate|practice|prevent|produce|simplify|minimize|collect|set\s+up|coordinate|distribute|tune|reduce|replay|maintain|resume|store|compact|search|rewrite|use|navigate|compress|certify|archive|shard|"
     r"make\s+(?:the|this|that|it)|thu\s+(?:thập|thap)|"
@@ -960,6 +964,30 @@ def _find_explicit_skill(
         and not _REVIEW_CONTRACT_RE.search(raw_prompt)
     ):
         return next((s for s in all_skills if s.get("id") == "senior-code-review"), None)
+
+    folded_lower = strip_vietnamese_diacritics(raw_prompt).lower()
+    if "skillspector" in folded_lower or (
+        any(tok in folded_lower for tok in ("prompt injection", "chen lenh", "skill markdown", "skill ai agent", "ky nang ai agent"))
+        and any(tok in folded_lower for tok in ("mcp", "skill", "security", "bao mat", "audit", "guard"))
+    ):
+        return next((s for s in all_skills if s.get("id") == "skillspector-security-guard"), None)
+    if (
+        any(tok in folded_lower for tok in ("excel", "csv", "xlsx"))
+        and any(tok in folded_lower for tok in ("bao cao", "report", "validate", "xuat", "kiem tra"))
+        and not any(tok in folded_lower for tok in ("rbt", "brd", "test case", "iso 29119"))
+    ):
+        return next((s for s in all_skills if s.get("id") == "file-and-report-validator"), None)
+    if (
+        any(tok in folded_lower for tok in ("user story", "acceptance criteria"))
+        and any(tok in folded_lower for tok in ("edge case", "ambiguit", "audit", "review", "spec"))
+        and not any(tok in folded_lower for tok in ("codebase", "repository", "pull request"))
+    ):
+        return next((s for s in all_skills if s.get("id") == "review-spec"), None)
+    if (
+        any(tok in folded_lower for tok in ("message broker", "hang doi thong diep", "actor model", "actor swarm"))
+        and any(tok in folded_lower for tok in ("shard", "chia manh", "worker", "swarm", "parallel", "song song"))
+    ):
+        return next((s for s in all_skills if s.get("id") == "actor-qa-swarm"), None)
     return None
 
 

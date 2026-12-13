@@ -42,7 +42,9 @@ import uuid
 import hmac
 import hashlib
 import argparse
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Dict, Any, Optional, Tuple, List
 
 from state_machine import FsmSessionStatus, build_state_envelope
@@ -86,6 +88,135 @@ def load_stage_actors() -> Dict[str, List[str]]:
     return DEFAULT_STAGE_ACTORS
 
 STAGE_ACTORS = load_stage_actors()
+
+DEFAULT_SPECIALIST_HOOKS: Dict[str, List[str]] = {
+    "DISCOVERY": ["spec-miner"],
+    "CODE_SYNTHESIS": ["code-simplifier", "database-reviewer"],
+    "HEADLESS_EXEC": ["build-error-resolver"],
+    "AUTOPSY_HEAL": ["silent-failure-hunter"],
+    "ACCEPTANCE_DOD": ["pr-test-analyzer", "silent-failure-hunter"],
+}
+
+
+def load_specialist_hooks(repo_root: Optional[str] = None) -> Dict[str, List[str]]:
+    """Loads per-stage specialist hook bindings from agents_manifest.json."""
+    base_root = _REPO_ROOT if repo_root is None else repo_root
+    manifest_path = os.path.join(base_root, "agents_manifest.json")
+    if os.path.isfile(manifest_path):
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            stages = data.get("fsm_stages", {})
+            if isinstance(stages, dict) and stages:
+                return {
+                    stage_name: list(stage_cfg.get("specialist_hooks", []))
+                    for stage_name, stage_cfg in stages.items()
+                    if isinstance(stage_cfg, dict)
+                }
+        except (OSError, json.JSONDecodeError) as exc:
+            sys.stderr.write(f"Notice: load_specialist_hooks fallback for {manifest_path}: {exc}\n")
+    return {k: list(v) for k, v in DEFAULT_SPECIALIST_HOOKS.items()}
+
+
+STAGE_SPECIALIST_HOOKS = load_specialist_hooks()
+
+
+@dataclass(frozen=True)
+class OrthogonalAuditVerdictDTO:
+    allowed: bool
+    actor_id: str
+    stage: str
+    builder_family: str
+    auditor_family: str
+    waived: bool
+    error_code: Optional[str] = None
+
+
+def infer_model_family(model_id: str) -> str:
+    """Infers canonical provider model family from a model identifier."""
+    normalized = str(model_id or "").strip().lower()
+    if not normalized:
+        return ""
+    if "gemini" in normalized or "google" in normalized:
+        return "gemini"
+    if "claude" in normalized or "anthropic" in normalized:
+        return "anthropic"
+    if normalized.startswith(("gpt-", "o1", "o3", "o4")) or "openai" in normalized or "codex" in normalized:
+        return "openai"
+    if "deepseek" in normalized:
+        return "deepseek"
+    if normalized.startswith(("ollama-", "vllm-", "qwen", "llama", "local")):
+        return "local_openai"
+    return normalized.split("-", 1)[0]
+
+
+def enforce_orthogonal_auditor(
+    actor_id: str,
+    stage: str,
+    builder_model: str,
+    auditor_model: str,
+    waiver_reason: Optional[str] = None,
+    repo_root: Optional[Path | str] = None,
+) -> OrthogonalAuditVerdictDTO:
+    """Blocks same-model-family self-certification when requires_orthogonal_auditor is true unless waived."""
+    root_str = str(repo_root) if repo_root is not None else None
+    binding = resolve_actor_model_binding(actor_id, repo_root=root_str)
+    requires_ortho = bool(binding.get("requires_orthogonal_auditor", False))
+    builder_family = infer_model_family(builder_model)
+    auditor_family = infer_model_family(auditor_model)
+
+    if not requires_ortho:
+        return OrthogonalAuditVerdictDTO(
+            allowed=True,
+            actor_id=actor_id,
+            stage=stage,
+            builder_family=builder_family,
+            auditor_family=auditor_family,
+            waived=False,
+            error_code=None,
+        )
+
+    if not builder_family or not auditor_family:
+        return OrthogonalAuditVerdictDTO(
+            allowed=False,
+            actor_id=actor_id,
+            stage=stage,
+            builder_family=builder_family,
+            auditor_family=auditor_family,
+            waived=False,
+            error_code="ORTHOGONAL_MODEL_UNSPECIFIED",
+        )
+
+    if builder_family == auditor_family:
+        if waiver_reason and str(waiver_reason).strip():
+            return OrthogonalAuditVerdictDTO(
+                allowed=True,
+                actor_id=actor_id,
+                stage=stage,
+                builder_family=builder_family,
+                auditor_family=auditor_family,
+                waived=True,
+                error_code=None,
+            )
+        return OrthogonalAuditVerdictDTO(
+            allowed=False,
+            actor_id=actor_id,
+            stage=stage,
+            builder_family=builder_family,
+            auditor_family=auditor_family,
+            waived=False,
+            error_code="ORTHOGONAL_AUDITOR_VIOLATION",
+        )
+
+    return OrthogonalAuditVerdictDTO(
+        allowed=True,
+        actor_id=actor_id,
+        stage=stage,
+        builder_family=builder_family,
+        auditor_family=auditor_family,
+        waived=False,
+        error_code=None,
+    )
 
 
 def resolve_actor_model_binding(actor_id: str, repo_root: Optional[str] = None) -> Dict[str, Any]:
@@ -360,8 +491,16 @@ class FsmEnforcer:
             "next_required_stage": next_stage,
         }
 
-    def advance_stage(self, stage: str, actor: str, evidence: Dict[str, Any]) -> Dict[str, Any]:
-        """Advances workflow to the specified stage with evidence validation."""
+    def advance_stage(
+        self,
+        stage: str,
+        actor: str,
+        evidence: Dict[str, Any],
+        builder_model: Optional[str] = None,
+        auditor_model: Optional[str] = None,
+        waiver_reason: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Advances workflow to the specified stage with evidence and orthogonal-auditor validation."""
         self._load_state()
         stage_upper = stage.upper().strip()
 
@@ -452,13 +591,41 @@ class FsmEnforcer:
                     "error": f"Cannot transition to stage '{stage_upper}'. Preceding stage '{prev_stage}' has not been completed."
                 }
 
-        # 2. Validate actor authorization
-        allowed_actors = STAGE_ACTORS.get(stage_upper, [])
-        if actor not in allowed_actors:
+        # 2. Validate actor authorization (primary actors + bound specialist hooks)
+        allowed_actors = list(STAGE_ACTORS.get(stage_upper, []))
+        stage_hooks = list(load_specialist_hooks().get(stage_upper, []))
+        authorized_actors = allowed_actors + [h for h in stage_hooks if h not in allowed_actors]
+        if actor not in authorized_actors:
             return {
                 "status": "REJECTED",
-                "error": f"Actor '{actor}' is not authorized to sign off on stage '{stage_upper}'. Required: {allowed_actors}"
+                "error": f"Actor '{actor}' is not authorized to sign off on stage '{stage_upper}'. Required: {authorized_actors}"
             }
+
+        # 2b. Fail-closed orthogonal auditor check when model context or strict env is active
+        eff_builder = builder_model if builder_model is not None else evidence.get("builder_model")
+        eff_auditor = auditor_model if auditor_model is not None else evidence.get("auditor_model")
+        eff_waiver = waiver_reason if waiver_reason is not None else evidence.get("waiver_reason")
+        strict_ortho = os.environ.get("SYNAPSE_ENFORCE_ORTHOGONAL", "").strip().lower() in ("1", "true", "yes")
+        ortho_verdict: Optional[OrthogonalAuditVerdictDTO] = None
+        if strict_ortho or eff_builder is not None or eff_auditor is not None:
+            ortho_verdict = enforce_orthogonal_auditor(
+                actor_id=actor,
+                stage=stage_upper,
+                builder_model=str(eff_builder or ""),
+                auditor_model=str(eff_auditor or ""),
+                waiver_reason=str(eff_waiver) if eff_waiver is not None else None,
+            )
+            if not ortho_verdict.allowed:
+                return {
+                    "status": "REJECTED",
+                    "error_code": ortho_verdict.error_code,
+                    "error": (
+                        f"Orthogonal auditor policy blocked '{actor}' on '{stage_upper}': "
+                        f"builder_family='{ortho_verdict.builder_family}', "
+                        f"auditor_family='{ortho_verdict.auditor_family}' ({ortho_verdict.error_code})."
+                    ),
+                    "orthogonal_audit": asdict(ortho_verdict),
+                }
 
         # 3. Evidence contract schema validation
         valid, schema_err = validate_stage_evidence(stage_upper, evidence)
@@ -525,6 +692,8 @@ class FsmEnforcer:
             "proof_token": proof_token,
             "next_required_stage": next_stage,
             "model_binding": resolve_actor_model_binding(actor),
+            "specialist_hooks": stage_hooks,
+            "orthogonal_audit": asdict(ortho_verdict) if ortho_verdict is not None else None,
             "workflow_completed": (self.state["status"] == "COMPLETED")
         }
 

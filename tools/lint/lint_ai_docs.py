@@ -40,7 +40,7 @@ import glob
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Set
+from typing import Any, Dict, List, Literal, Optional, Tuple, Set
 
 ENTRY_DOC_PATHS = [
     "README.md",
@@ -518,7 +518,223 @@ def lint_docs(repo_root: Any) -> Any:
     errors.extend(check_skill_code_fences(repo_root).violations)
     errors.extend(_validate_hub_mode_parity(repo_root, patterns["tool"], ignored_tool_refs))
     errors.extend(check_rule_file_byte_caps(repo_root))
+    agent_integrity = validate_agent_manifest_integrity(Path(repo_root))
+    if not agent_integrity.passed:
+        for finding in agent_integrity.findings:
+            errors.append(f"[{finding.code}] {finding.agent_id}: {finding.detail}")
     return errors, warnings
+
+
+@dataclass(frozen=True)
+class AgentManifestIntegrityFindingDTO:
+    agent_id: str
+    code: Literal[
+        "BROKEN_SKILL_REF",
+        "ORPHANED_SKILL",
+        "MISSING_PROMPT_DEFENSE",
+        "MISSING_MODE_DIFF",
+        "UNWIRED_SPECIALIST",
+        "ZERO_SKILLS_DECLARED",
+    ]
+    severity: Literal["CRITICAL", "HIGH", "MEDIUM"]
+    detail: str
+
+
+@dataclass(frozen=True)
+class AgentManifestIntegrityReportDTO:
+    passed: bool
+    total_agents: int
+    total_skills: int
+    broken_skill_refs: Tuple[str, ...]
+    orphaned_skills: Tuple[str, ...]
+    unwired_specialists: Tuple[str, ...]
+    findings: Tuple[AgentManifestIntegrityFindingDTO, ...]
+
+
+def _parse_agent_frontmatter_skills(text: str) -> List[str]:
+    """Extracts YAML frontmatter skills list from an agent markdown file (nesting <= 2)."""
+    fm_match = re.match(r"^---\s*\n(.*?)\n---\s*\n", text, re.S)
+    if not fm_match:
+        return []
+    skills: List[str] = []
+    in_skills = False
+    for line in fm_match.group(1).splitlines():
+        if re.match(r"^skills\s*:", line):
+            inline = line.split(":", 1)[1].strip()
+            if inline.startswith("[") and inline.endswith("]"):
+                skills.extend(
+                    cleaned
+                    for cleaned in (item.strip().strip('"').strip("'") for item in inline[1:-1].split(","))
+                    if cleaned
+                )
+                in_skills = False
+            else:
+                in_skills = True
+            continue
+        if not in_skills:
+            continue
+        if re.match(r"^\s*-\s+", line):
+            val = re.sub(r"^\s*-\s+", "", line).strip().strip('"').strip("'")
+            if val:
+                skills.append(val)
+        elif line.strip() and not line.startswith(" "):
+            in_skills = False
+    return skills
+
+
+def validate_agent_manifest_integrity(repo_root: Path | str) -> AgentManifestIntegrityReportDTO:
+    """Validates closed-world parity across skills_index.json, agents_manifest.json, and ai-agents/**/*.md."""
+    root = Path(repo_root)
+    agents_manifest_path = root / "agents_manifest.json"
+    skills_index_path = root / "skills_index.json"
+    if not (agents_manifest_path.is_file() and skills_index_path.is_file()):
+        return AgentManifestIntegrityReportDTO(
+            passed=True,
+            total_agents=0,
+            total_skills=0,
+            broken_skill_refs=(),
+            orphaned_skills=(),
+            unwired_specialists=(),
+            findings=(),
+        )
+
+    skills_data = _read_json_dict(skills_index_path)
+    manifest_data = _read_json_dict(agents_manifest_path)
+    skill_ids: Set[str] = {
+        str(item.get("id", "")).strip()
+        for item in skills_data.get("skills", [])
+        if isinstance(item, dict) and str(item.get("id", "")).strip()
+    }
+    personas = [p for p in manifest_data.get("personas", []) if isinstance(p, dict)]
+    specialists = [s for s in manifest_data.get("specialists", []) if isinstance(s, dict)]
+    all_agents = personas + specialists
+
+    fsm_stages = manifest_data.get("fsm_stages", {})
+    fsm_specialist_hooks: Set[str] = set()
+    if isinstance(fsm_stages, dict):
+        for stage_cfg in fsm_stages.values():
+            if not isinstance(stage_cfg, dict):
+                continue
+            for hook_id in stage_cfg.get("specialist_hooks", []):
+                if isinstance(hook_id, str) and hook_id.strip():
+                    fsm_specialist_hooks.add(hook_id.strip())
+            for actor_id in stage_cfg.get("actors", []):
+                if isinstance(actor_id, str) and actor_id.strip():
+                    fsm_specialist_hooks.add(actor_id.strip())
+
+    orchestrator_text = ""
+    for persona in personas:
+        if persona.get("id") == "orchestrator":
+            orch_path = root / str(persona.get("file", ""))
+            if orch_path.is_file():
+                orchestrator_text = orch_path.read_text(encoding="utf-8", errors="ignore")
+            break
+
+    findings: List[AgentManifestIntegrityFindingDTO] = []
+    broken_skill_refs: List[str] = []
+    unwired_specialists: List[str] = []
+    owned_skills: Set[str] = set()
+
+    specialist_ids = {str(s.get("id", "")).strip() for s in specialists}
+
+    for agent in all_agents:
+        agent_id = str(agent.get("id", "")).strip()
+        rel_file = str(agent.get("file", "")).strip()
+        agent_path = root / rel_file
+        if not agent_id or not agent_path.is_file():
+            findings.append(
+                AgentManifestIntegrityFindingDTO(
+                    agent_id=agent_id or rel_file or "unknown",
+                    code="UNWIRED_SPECIALIST",
+                    severity="CRITICAL",
+                    detail=f"Agent definition file missing on disk: {rel_file}",
+                )
+            )
+            continue
+
+        content = agent_path.read_text(encoding="utf-8", errors="ignore")
+        declared_skills = _parse_agent_frontmatter_skills(content)
+        if not declared_skills:
+            findings.append(
+                AgentManifestIntegrityFindingDTO(
+                    agent_id=agent_id,
+                    code="ZERO_SKILLS_DECLARED",
+                    severity="HIGH",
+                    detail=f"Agent '{agent_id}' ({rel_file}) declares zero frontmatter skills.",
+                )
+            )
+        for sid in declared_skills:
+            if sid not in skill_ids:
+                ref = f"{agent_id}:{sid}"
+                broken_skill_refs.append(ref)
+                findings.append(
+                    AgentManifestIntegrityFindingDTO(
+                        agent_id=agent_id,
+                        code="BROKEN_SKILL_REF",
+                        severity="CRITICAL",
+                        detail=f"Skill '{sid}' in {rel_file} does not exist in skills_index.json.",
+                    )
+                )
+            else:
+                owned_skills.add(sid)
+
+        if "Prompt Defense" not in content:
+            findings.append(
+                AgentManifestIntegrityFindingDTO(
+                    agent_id=agent_id,
+                    code="MISSING_PROMPT_DEFENSE",
+                    severity="HIGH",
+                    detail=f"Agent '{agent_id}' ({rel_file}) is missing a Prompt Defense Baseline section.",
+                )
+            )
+
+        if not any(tok in content for tok in ("Client-Project Mode", "Hub-Internal Mode", "SYNAPSE_MODE")):
+            findings.append(
+                AgentManifestIntegrityFindingDTO(
+                    agent_id=agent_id,
+                    code="MISSING_MODE_DIFF",
+                    severity="MEDIUM",
+                    detail=f"Agent '{agent_id}' ({rel_file}) is missing Client-Project vs Hub-Internal Mode Differentiation.",
+                )
+            )
+
+        if agent_id in specialist_ids:
+            in_fsm = agent_id in fsm_specialist_hooks
+            in_orch = (not orchestrator_text) or (agent_id in orchestrator_text)
+            if not (in_fsm and in_orch):
+                unwired_specialists.append(agent_id)
+                findings.append(
+                    AgentManifestIntegrityFindingDTO(
+                        agent_id=agent_id,
+                        code="UNWIRED_SPECIALIST",
+                        severity="CRITICAL",
+                        detail=(
+                            f"Specialist '{agent_id}' is not fully wired "
+                            f"(fsm_hook={in_fsm}, orchestrator_dispatch={in_orch})."
+                        ),
+                    )
+                )
+
+    orphaned_skills = sorted(skill_ids - owned_skills)
+    for orphan in orphaned_skills:
+        findings.append(
+            AgentManifestIntegrityFindingDTO(
+                agent_id="manifest",
+                code="ORPHANED_SKILL",
+                severity="HIGH",
+                detail=f"Active skill '{orphan}' in skills_index.json has zero owning agents.",
+            )
+        )
+
+    return AgentManifestIntegrityReportDTO(
+        passed=len(findings) == 0,
+        total_agents=len(all_agents),
+        total_skills=len(skill_ids),
+        broken_skill_refs=tuple(sorted(broken_skill_refs)),
+        orphaned_skills=tuple(orphaned_skills),
+        unwired_specialists=tuple(sorted(unwired_specialists)),
+        findings=tuple(findings),
+    )
 
 
 def check_rule_file_byte_caps(repo_root: str, limit_bytes: int = 24_000) -> List[str]:

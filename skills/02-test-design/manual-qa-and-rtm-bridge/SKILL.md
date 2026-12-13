@@ -179,16 +179,14 @@ Standardized framework for managing and recording Exploratory Testing sessions (
 | `BUG-XXX` | Major | Concise defect summary discovered during session | Screen / Module | Open |
 
 #### E. Task Breakdown Split (SBTM Effort Metrics)
-- **Session Setup %:** 10% - 15% (test accounts, data seeding, network proxy/throttling setup).
-- **Test Execution %:** 65% - 75% (active exploration, state manipulation, oracle verification).
-- **Bug Investigation %:** 15% - 20% (repro isolation, HAR/console log capture, ticket filing).
+- **Setup:** 10–15% (accounts, seeding, throttling) | **Execution:** 65–75% (exploration, oracles) | **Bug Investigation:** 15–20% (repro, HAR/logs, filing).
 
 #### F. Debrief & Follow-ups
-- **Debrief Notes:** Summary of post-session review between Tester and QA Lead.
-- **Next Actions:** Propose follow-up charters or promote high-value scenarios into regression suites via `rbt-manual-testing` / `pom-crafter`.
-- **Enterprise ALM/TMS 2-Way Sync:** Synchronize stories, defects, and JUnit execution results with Jira/Xray/Zephyr/TestRail via `tools/contrib/jira_sync.py` and `tools/contrib/tms_sync_bridge.py` (`--dry-run` before mutating remote trackers).
+- **Debrief & Next Actions:** Review findings with QA Lead; promote high-value charters via `rbt-manual-testing` / `pom-crafter`.
+- **ALM/TMS Sync:** Sync stories, defects, and JUnit results via `tools/contrib/jira_sync.py` and `tools/contrib/tms_sync_bridge.py` (`--dry-run` first).
 
----
+### Client-Mode Parity (`manual-qa-and-rtm-bridge`)
+- **`SYNAPSE_MODE=client`:** Client repos lack `./tools/`; use native runners or `agent-qa verify` / `npx @teevee98/synapse-hub` instead of `tools/alm/alm_bridge.py`.
 
 ## 4. Verification Points & DoD
 

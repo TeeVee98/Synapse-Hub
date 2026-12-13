@@ -150,6 +150,10 @@ Populate the host header exclusively from the observed receipt fields:
 
 Use the [sprint walkthrough](examples/sprint_dod_enforcement.md) and [gate policy](examples/dod_gate_policy.json) to interpret the live receipt.
 
+
+### Client-Mode Execution Parity (`verification-before-completion`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `06-healing-and-resilience` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/core/verify_all.py`.
+
 ## 4. Verification Points & DoD
 
 1. Fresh execution evidence collected for every code modification.

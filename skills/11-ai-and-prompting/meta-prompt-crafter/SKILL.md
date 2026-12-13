@@ -158,6 +158,10 @@ python3 tools/ai/cove_verifier.py --draft-file prompts/draft_prompt.md --json
 
 ---
 
+
+### Client-Mode Execution Parity (`meta-prompt-crafter`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `11-ai-and-prompting` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/ai/cove_verifier.py`.
+
 ## 4. Verification Points & DoD
 
 1. Prompt defines clear persona, scope, invariants, output schema, and few-shot examples.

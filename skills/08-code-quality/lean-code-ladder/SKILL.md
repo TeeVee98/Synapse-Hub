@@ -174,6 +174,10 @@ python3 tools/core/test_impact.py --git-diff
 
 ---
 
+
+### Client-Mode Execution Parity (`lean-code-ladder`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `08-code-quality` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/core/test_impact.py`.
+
 ## 4. Verification Points & DoD
 
 1. Solution stops at the lowest rung of the 7-rung ladder that satisfies the requirement.

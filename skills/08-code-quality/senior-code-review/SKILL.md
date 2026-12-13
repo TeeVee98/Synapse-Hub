@@ -150,6 +150,10 @@ Adapted from **ponytail-review** (https://github.com/DietrichGebert/ponytail) â€
 
 ---
 
+
+### Client-Mode Execution Parity (`senior-code-review`)
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `08-code-quality` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/orchestration/senior_code_review.py`.
+
 ## 4. Verification Points & DoD
 
 1. Code diff evaluated across 6 pillars (Architecture, Clean POM, Tests, Security, Performance, Lean Dev).
