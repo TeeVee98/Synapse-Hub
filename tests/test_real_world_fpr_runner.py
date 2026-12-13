@@ -185,8 +185,9 @@ def test_boundary_cli_replay_rejects_empty_output(tmp_path, monkeypatch, exit_co
         return subprocess.CompletedProcess(command, exit_code)
 
     monkeypatch.setattr(subprocess, "run", empty_output)
-    with pytest.raises(ValueError, match=f"empty report.*exit {exit_code}"):
+    with pytest.raises(ValueError, match=f"empty report.*exit {exit_code}") as error:
         corpus.replay(REPO_ROOT, tmp_path, source.name)
+    assert not isinstance(error.value, json.JSONDecodeError)
 
 
 def test_fpr_cli_labeled_switch_without_other_options(tmp_path):
