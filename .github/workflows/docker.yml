@@ -13,6 +13,8 @@ on:
   pull_request:
     paths:
       - 'Dockerfile'
+      - 'scripts/compose-task.sh'
+      - 'scripts/run-verified-release.sh'
       - '.dockerignore'
       - 'docker-compose.yml'
       - '.github/workflows/docker.yml'
@@ -42,7 +44,6 @@ jobs:
 
       - name: Install dependencies (Hermetic Lockfile with SHA-256 & Apt-Pin Verification)
         run: |
-          python -m pip install --upgrade pip
           python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
           pip install --require-hashes -r requirements.lock
 
@@ -60,6 +61,9 @@ jobs:
   build-and-push:
     name: Build & Push Docker Image to GHCR
     needs: verify
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      image: ${{ steps.registry.outputs.image }}
     permissions:
       contents: read
       packages: write
@@ -83,8 +87,11 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Resolve Lowercase Repository Name
+        id: registry
         run: |
-          echo "IMAGE_NAME=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE_NAME=$image" >> "$GITHUB_ENV"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
 
       - name: Extract Docker metadata (tags, labels)
         id: meta
@@ -118,11 +125,18 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           PR_TAG: ${{ steps.meta.outputs.version }}
-          SYNAPSE_IMAGE_TAG: ci-runtime
+          SYNAPSE_IMAGE: synapse-hub-local:ci-runtime
         run: |
           set -euo pipefail
+          export SYNAPSE_TARGET_DIR="$RUNNER_TEMP/hub-target" SYNAPSE_REPORTS_DIR="$RUNNER_TEMP/hub-reports"
+          mkdir -p "$SYNAPSE_TARGET_DIR" "$SYNAPSE_REPORTS_DIR"
+          sudo chown 10001:10001 "$SYNAPSE_REPORTS_DIR"
+          printf 'original\n' > "$SYNAPSE_TARGET_DIR/probe"
           docker tag "$IMAGE_NAME:$PR_TAG" "$(docker compose config --images verify)"
           docker compose run --rm --no-deps --pull never -T verify --help
+          docker compose run --rm --no-deps --pull never -T shell -ec 'echo changed > probe; echo saved > reports/probe'
+          grep -qx original "$SYNAPSE_TARGET_DIR/probe"
+          grep -qx saved "$SYNAPSE_REPORTS_DIR/probe"
           docker compose run --rm --no-deps --pull never -T --entrypoint python verify - <<'PYTHON'
           import os
           from pathlib import Path
@@ -130,6 +144,15 @@ jobs:
           status = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
           if os.geteuid() != 10001 or status["NoNewPrivs"].strip() != "1" or int(status["CapBnd"], 16) != 0:
               raise SystemExit("Unexpected Compose UID, privilege escalation flag, or capability bounding set")
+          for path in ("/", "/input", "/opt/synapse-hub"):
+              if not os.statvfs(path).f_flag & os.ST_RDONLY:
+                  raise SystemExit(f"Writable protected filesystem: {path}")
+          if {p.name for p in Path("/sys/class/net").iterdir()} != {"lo"}:
+              raise SystemExit("External network interface present")
+          cgroup = Path("/sys/fs/cgroup")
+          quota, period = map(int, (cgroup / "cpu.max").read_text().split())
+          if quota != 2 * period or int((cgroup / "memory.max").read_text()) != 2**31 or int((cgroup / "pids.max").read_text()) != 256:
+              raise SystemExit("Unexpected cgroup limits")
           PYTHON
 
       - name: Inspect published image SBOM and provenance by digest
@@ -143,3 +166,48 @@ jobs:
             jq -se 'any(.[] | .. | objects; .SPDXID == "SPDXRef-DOCUMENT" and (.packages | type == "array" and length > 0))' >/dev/null
           docker buildx imagetools inspect "$IMAGE_NAME@$DIGEST" --format '{{json .Provenance}}' |
             jq -se 'any(.[] | .. | objects; (.buildType // "" | startswith("https://mobyproject.org/buildkit@")))' >/dev/null
+
+  attest-release:
+    needs: build-and-push
+    if: "!cancelled() && needs.build-and-push.result == 'success' && startsWith(github.ref, 'refs/tags/v')"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Sign the published release digest with the workflow identity
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ needs.build-and-push.outputs.image }}
+          subject-digest: ${{ needs.build-and-push.outputs.digest }}
+
+  verify-release-image:
+    needs: [build-and-push, attest-release]
+    if: "!cancelled() && needs.attest-release.result == 'success' && github.repository == 'TeeVee98/Synapse-Hub'"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Verify signer identity and execute the release CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_DIGEST: ${{ needs.build-and-push.outputs.digest }}
+        run: |
+          export SYNAPSE_TARGET_DIR="$RUNNER_TEMP/hub-input" SYNAPSE_REPORTS_DIR="$RUNNER_TEMP/hub-reports"
+          mkdir -p "$SYNAPSE_TARGET_DIR" "$SYNAPSE_REPORTS_DIR"
+          sudo chown 10001:10001 "$SYNAPSE_REPORTS_DIR"
+          mkdir -p "$SYNAPSE_TARGET_DIR/tests"
+          printf 'def test_workspace():\n    from pathlib import Path\n    assert Path("tests").is_dir()\n' > "$SYNAPSE_TARGET_DIR/tests/test_workspace.py"
+          scripts/run-verified-release.sh "$GITHUB_REF_NAME" "$RELEASE_DIGEST" lint ./tests
+          jq -e '.total_scripts == 1 and .clean_scripts == 1' "$SYNAPSE_REPORTS_DIR/infer_linter_report.json"

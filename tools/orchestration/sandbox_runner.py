@@ -395,6 +395,9 @@ class WorktreeSandbox:
             shutil.rmtree(parent_dir, ignore_errors=True)
 
 
+DEFAULT_DOCKER_IMAGE = "python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34"
+
+
 class DockerSandbox:
     """Opt-in container sandbox (--sandbox docker) mounting an ephemeral copy with --network none."""
 
@@ -402,7 +405,7 @@ class DockerSandbox:
 
     def __init__(
         self,
-        image: str = "python:3.11-slim",
+        image: str = DEFAULT_DOCKER_IMAGE,
         docker_binary: str = "docker",
         network_none: bool = True,
     ) -> None:
@@ -411,7 +414,11 @@ class DockerSandbox:
         self.network_none = network_none
         self._staging = WorktreeSandbox()
 
-    def build_docker_command(self, cmd: str, sandbox_dir: str) -> List[str]:
+    def build_docker_command(
+        self, cmd: str, sandbox_dir: str, container_name: Optional[str] = None,
+    ) -> List[str]:
+        from tools.runtime.docker_sandbox_runner import SandboxConfig, docker_run_prefix
+
         abs_sbx = os.path.abspath(sandbox_dir)
         rewritten = rewrite_command_paths(cmd, abs_sbx, "/workspace")
         meta = self._staging._sandbox_meta.get(abs_sbx, {})
@@ -420,16 +427,13 @@ class DockerSandbox:
             rewritten = rewrite_command_paths(rewritten, orig_root, "/workspace")
         inner_argv = _tokenize_command(rewritten)
 
-        docker_argv: List[str] = [
-            self.docker_binary,
-            "run",
-            "--rm",
-        ]
-        if self.network_none:
-            docker_argv.extend(["--network", "none"])
+        # Only the disposable copy created by prepare() can receive mutations.
+        config = SandboxConfig(image=self.image, network_enabled=not self.network_none)
+        docker_argv = docker_run_prefix(
+            config, abs_sbx, container_name or f"synapse_solo_{secrets.token_hex(16)}",
+            binary=self.docker_binary, readonly=not meta,
+        )
         docker_argv.extend([
-            "--workdir", "/workspace",
-            "-v", f"{abs_sbx}:/workspace",
             "-e", "SYNAPSE_SANDBOX=1",
             "-e", "HOME=/tmp",
             "-e", "TMPDIR=/tmp",
@@ -445,7 +449,8 @@ class DockerSandbox:
     def execute(self, cmd: str, sandbox_dir: str, timeout: float = 60.0) -> Tuple[int, str]:
         if not shutil.which(self.docker_binary):
             return 127, f"DOCKER_UNAVAILABLE: Container runtime '{self.docker_binary}' not found on PATH."
-        docker_argv = self.build_docker_command(cmd, sandbox_dir)
+        container_name = f"synapse_solo_{secrets.token_hex(16)}"
+        docker_argv = self.build_docker_command(cmd, sandbox_dir, container_name)
         try:
             proc = subprocess.run(
                 docker_argv,
@@ -460,7 +465,10 @@ class DockerSandbox:
             )
             return proc.returncode, proc.stdout or ""
         except subprocess.TimeoutExpired:
-            return 124, f"TIMEOUT_ERROR: Docker sandbox timed out after {timeout}s."
+            from tools.runtime.docker_sandbox_runner import remove_timed_out_container
+
+            detail = remove_timed_out_container(self.docker_binary, container_name)
+            return 124, f"TIMEOUT_ERROR: Docker sandbox timed out after {timeout}s.{detail}"
         except OSError as exc:
             return 1, f"DOCKER_EXECUTION_ERROR: {exc}"
 
@@ -517,7 +525,7 @@ def create_sandbox_backend(mode: str = "worktree", **kwargs: Any) -> SandboxBack
         return WorktreeSandbox(extra_env=kwargs.get("extra_env"))
     if norm == "docker":
         return DockerSandbox(
-            image=kwargs.get("image", "python:3.11-slim"),
+            image=kwargs.get("image", DEFAULT_DOCKER_IMAGE),
             docker_binary=kwargs.get("docker_binary", "docker"),
             network_none=kwargs.get("network_none", True),
         )

@@ -55,6 +55,7 @@ def test_build_docker_command_structure(default_runner, monkeypatch):
     assert "test_cnt" in docker_cmd
     assert "-m" in docker_cmd and "2g" in docker_cmd
     assert "--cpus=2.0" in docker_cmd
+    assert docker_cmd[docker_cmd.index("--pids-limit") + 1] == "256"
     assert "-w" in docker_cmd and "/workspace" in docker_cmd
     assert "SYNAPSE_MODE=hub" in docker_cmd
     assert default_runner.config.image in docker_cmd
@@ -221,3 +222,102 @@ Path('/workspace/reports/probe').write_text('ok')
     result = runner.run_sandboxed(["python", "-c", script], str(tmp_path))
     assert result["exit_code"] == 0, result["stderr"]
     assert (tmp_path / "reports/probe").read_text() == "ok"
+
+
+def test_timeout_removes_only_the_timed_out_container(default_runner, tmp_path):
+    timeout = subprocess.TimeoutExpired("docker run", 1)
+    cleanup = subprocess.CompletedProcess(["docker", "rm"], 0, "", "")
+    with patch.object(default_runner, "is_docker_available", return_value=True), \
+         patch("subprocess.run", side_effect=[timeout, cleanup]) as run:
+        result = default_runner.run_sandboxed(["python", "--version"], str(tmp_path))
+    assert result["exit_code"] == 124
+    launch, removal = run.call_args_list
+    argv = launch.args[0]
+    assert removal.args[0] == ["docker", "rm", "--force", argv[argv.index("--name") + 1]]
+    assert removal.kwargs["timeout"] > 0
+
+
+@pytest.mark.parametrize("message,reported", [
+    ("daemon unavailable", True), ("No such container", False),
+])
+def test_timeout_reports_failed_cleanup(default_runner, message, reported):
+    failure = subprocess.CompletedProcess([], 1, "", message)
+    with patch.object(default_runner, "is_docker_available", return_value=True), \
+         patch("subprocess.run", side_effect=[subprocess.TimeoutExpired("docker", 1), failure]):
+        result = default_runner.run_sandboxed(["python", "--version"])
+    assert result["exit_code"] == 124
+    assert ("Cleanup failed" in result["stderr"]) == reported
+
+
+def test_live_timeout_removes_container(tmp_path):
+    runner = DockerSandboxRunner(SandboxConfig(timeout_sec=2))
+    if not runner.is_docker_available():
+        pytest.skip("A Docker daemon is required for the lifecycle check")
+    subprocess.run(["docker", "run", "--rm", "--network", "none", runner.config.image, "python", "--version"],
+                   check=True, capture_output=True, timeout=120)
+    result = runner.run_sandboxed(["python", "-c", "import signal; signal.pause()"], str(tmp_path))
+    assert result["exit_code"] == 124, result
+    name = result["command"].split("--name ", 1)[1].split(" ", 1)[0]
+    containers = subprocess.run(["docker", "ps", "-aq", "--filter", f"name=^{name}$"],
+                                capture_output=True, text=True, check=True, timeout=10)
+    assert containers.stdout.strip() == ""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="Uses a POSIX CLI fixture")
+def test_timeout_preserves_docker_cleanup_diagnostic(tmp_path, monkeypatch, default_runner):
+    docker = tmp_path / "docker"
+    docker.write_text('#!/bin/sh\necho "daemon cleanup diagnostic" >&2\nexit 1\n')
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    real_run = subprocess.run
+
+    def simulate_expired_task(argv, **kwargs):
+        if argv[:2] == ["docker", "run"]:
+            raise subprocess.TimeoutExpired(argv, 1)
+        return real_run(argv, **kwargs)
+
+    with patch.object(default_runner, "is_docker_available", return_value=True), \
+         patch("subprocess.run", side_effect=simulate_expired_task):
+        result = default_runner.run_sandboxed(["python", "--version"])
+    assert result["exit_code"] == 124
+    assert result["stderr"].endswith(": daemon cleanup diagnostic")
+
+
+def test_solo_docker_only_grants_writes_to_prepared_copy(tmp_path):
+    from tools.orchestration.sandbox_runner import create_sandbox_backend
+
+    backend = create_sandbox_backend("docker")
+    assert backend.image.startswith("python:3.11-slim@sha256:")
+    assert len(backend.image.split("sha256:")[1]) == 64
+    source = backend.build_docker_command("python --version", str(tmp_path))
+    assert source[source.index("--mount") + 1].endswith(",readonly")
+    staged = backend.prepare(str(tmp_path), [])
+    try:
+        cmd = backend.build_docker_command("python --version", staged)
+        assert cmd[cmd.index("--network") + 1] == "none"
+        assert cmd[cmd.index("--pids-limit") + 1] == "256"
+        assert "--read-only" in cmd and "--cap-drop=ALL" in cmd
+        assert "--security-opt=no-new-privileges" in cmd
+        assert cmd[cmd.index("--mount") + 1].endswith("target=/workspace,bind-recursive=disabled")
+        assert cmd[cmd.index("--mount") + 1].startswith(f"type=bind,source={Path(staged).as_posix()},")
+        assert cmd[-3:] == [backend.image, "python", "--version"]
+    finally:
+        backend.cleanup(staged)
+    enabled = create_sandbox_backend("docker", network_none=False, image="custom")
+    cmd = enabled.build_docker_command("python --version", str(tmp_path))
+    assert cmd[cmd.index("--network") + 1] == "bridge"
+    assert cmd[-3] == "custom"
+
+
+def test_solo_docker_timeout_uses_configured_binary(tmp_path):
+    from tools.orchestration.sandbox_runner import DockerSandbox
+
+    backend = DockerSandbox(docker_binary="custom-docker")
+    failed = subprocess.CompletedProcess([], 1, "", "daemon unavailable")
+    with patch("shutil.which", return_value="/bin/custom-docker"), \
+         patch("subprocess.run", side_effect=[subprocess.TimeoutExpired("run", 1), failed]) as run:
+        code, message = backend.execute("python --version", str(tmp_path), timeout=1)
+    assert code == 124 and "daemon unavailable" in message
+    launch, cleanup = run.call_args_list
+    argv = launch.args[0]
+    assert cleanup.args[0] == ["custom-docker", "rm", "--force", argv[argv.index("--name") + 1]]

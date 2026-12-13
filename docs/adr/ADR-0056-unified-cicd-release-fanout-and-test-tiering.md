@@ -64,7 +64,7 @@ Empirical inspection of GitHub Actions runs on `v5.5.1` (`accb3a0`) and `main` (
 Before pushing the next `v*` tag, add `release.yml` as an additional Trusted Publisher (both PyPI and NPM allow multiple concurrent Trusted Publishers so existing `workflow_dispatch` entries remain active):
 
 1. **PyPI (`pypi.org/manage/project/synapse-hub/settings/publishing/`):** Add GitHub Publisher `TeeVee98/Synapse-Hub`, workflow `release.yml`, environment `pypi`.
-2. **NPM (`npmjs.com/package/@teevee98/synapse-hub/access`):** Add Trusted Publisher `TeeVee98/Synapse-Hub`, workflow `release.yml` (`NPM_TOKEN` fallback remains active in `release.yml`).
+2. **NPM (`npmjs.com/package/@teevee98/synapse-hub/access`):** Add Trusted Publisher `TeeVee98/Synapse-Hub`, authorize direct OIDC publishing for `release.yml` and the manual recovery workflow `publish_npm.yml`.
 3. **VS Code Marketplace:** Authorize `release.yml` for OIDC publishing.
 
 ---

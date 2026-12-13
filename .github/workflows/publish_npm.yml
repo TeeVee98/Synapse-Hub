@@ -5,10 +5,6 @@ on:
   # Retain workflow_dispatch for manual recovery / standalone NPM publishing.
   workflow_dispatch:
     inputs:
-      otp:
-        description: 'NPM 2FA OTP Code (optional)'
-        required: false
-        type: string
       publish:
         description: 'Explicitly publish to NPM & GitHub Packages when manually dispatched'
         required: false
@@ -128,7 +124,6 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.24.0'
-          registry-url: 'https://registry.npmjs.org'
 
       - name: Pack, Smoke-Test, and Record Tested Tarball Digest
         id: pack-tarball
@@ -154,54 +149,14 @@ jobs:
           test ! -d "/tmp/npm_smoke_scaffold/SmokeApp/node_modules"
           test ! -d "/tmp/npm_smoke_scaffold/SmokeApp/playwright-report"
 
-      - name: Publish to NPM via Trusted Publishing (OIDC Provenance) or NPM_TOKEN Fallback
-        run: |
-          TARBALL_PATH="${{ steps.pack-tarball.outputs.tarball_path }}"
-          OTP_ARG=""
-          if [ -n "$OTP_INPUT" ]; then
-            if ! [[ "$OTP_INPUT" =~ ^[0-9]{6}$ ]]; then
-              echo "Error: Invalid OTP format. Expected 6 digits."
-              exit 1
-            fi
-            OTP_ARG="--otp=$OTP_INPUT"
-          fi
-
-          echo "🚀 Initializing NPM Publish environment..."
-          echo "  Node version   : $(node -v)"
-          echo "  NPM version    : $(npm -v)"
-          echo "  Tarball path   : $TARBALL_PATH"
-          echo "  Tarball SHA256 : ${{ steps.pack-tarball.outputs.tarball_sha256 }}"
-
-          echo "🚀 Attempting publish via npm Trusted Publishing (OIDC / Provenance)..."
-          rm -f ~/.npmrc
-          if npm publish "$TARBALL_PATH" --provenance --access public $OTP_ARG; then
-            echo "✅ Successfully published to NPM via OIDC Trusted Publishing!"
-            exit 0
-          fi
-
-          if [ -n "$NODE_AUTH_TOKEN" ]; then
-            echo "⚠️ OIDC Trusted Publishing unconfigured or rejected. Falling back to NPM_TOKEN authentication..."
-            echo "//registry.npmjs.org/:_authToken=$NODE_AUTH_TOKEN" > ~/.npmrc
-            OUTPUT=$(npm publish "$TARBALL_PATH" --access public $OTP_ARG 2>&1) || {
-              EXIT_CODE=$?
-              if echo "$OUTPUT" | grep -qiE "EPUBLISHCONFLICT|previously published|already exists|409 Conflict"; then
-                echo "::notice::Version already published on NPM Registry, skipping duplicate release."
-                exit 0
-              else
-                echo "::error::Publishing to NPM failed with error:"
-                echo "$OUTPUT"
-                exit $EXIT_CODE
-              fi
-            }
-            echo "✅ Successfully published to NPM Registry via NPM_TOKEN!"
-            exit 0
-          else
-            echo "❌ NPM Publish failed and no NPM_TOKEN was available."
-            exit 1
-          fi
+      - name: Publish the tested tarball via npm trusted publishing
         env:
-          OTP_INPUT: ${{ inputs.otp }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TARBALL_PATH: ${{ steps.pack-tarball.outputs.tarball_path }}
+          EXPECTED_SHA256: ${{ steps.pack-tarball.outputs.tarball_sha256 }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$TARBALL_PATH" | sha256sum --check --status
+          npm publish "$TARBALL_PATH" --provenance --access public --registry=https://registry.npmjs.org
 
   create-release:
     name: Create GitHub Release

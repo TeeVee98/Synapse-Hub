@@ -8,11 +8,6 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
-    inputs:
-      otp:
-        description: 'NPM 2FA OTP Code (optional)'
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -85,7 +80,6 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24.24.0'
-          registry-url: 'https://registry.npmjs.org'
 
       - name: Pack, Smoke-Test, and Record Tested Tarball Digest
         id: pack-tarball
@@ -103,45 +97,14 @@ jobs:
             test -f "/tmp/npm_smoke_client/.agents/skills/${wf}/SKILL.md"
           done
 
-      - name: Publish to NPM via Trusted Publishing (OIDC Provenance) or NPM_TOKEN Fallback
-        run: |
-          TARBALL_PATH="${{ steps.pack-tarball.outputs.tarball_path }}"
-          OTP_ARG=""
-          if [ -n "$OTP_INPUT" ]; then
-            if ! [[ "$OTP_INPUT" =~ ^[0-9]{6}$ ]]; then
-              echo "Error: Invalid OTP format. Expected 6 digits."
-              exit 1
-            fi
-            OTP_ARG="--otp=$OTP_INPUT"
-          fi
-
-          rm -f ~/.npmrc
-          if npm publish "$TARBALL_PATH" --provenance --access public $OTP_ARG; then
-            echo "Published to NPM via OIDC Trusted Publishing."
-            exit 0
-          fi
-
-          if [ -n "$NODE_AUTH_TOKEN" ]; then
-            echo "//registry.npmjs.org/:_authToken=$NODE_AUTH_TOKEN" > ~/.npmrc
-            OUTPUT=$(npm publish "$TARBALL_PATH" --access public $OTP_ARG 2>&1) || {
-              EXIT_CODE=$?
-              if echo "$OUTPUT" | grep -qiE "EPUBLISHCONFLICT|previously published|already exists|409 Conflict"; then
-                echo "::notice::Version already published on NPM Registry, skipping duplicate release."
-                exit 0
-              else
-                echo "::error::Publishing to NPM failed with error:"
-                echo "$OUTPUT"
-                exit $EXIT_CODE
-              fi
-            }
-            exit 0
-          else
-            echo "::error::NPM Publish failed and no NPM_TOKEN fallback was available."
-            exit 1
-          fi
+      - name: Publish the tested tarball via npm trusted publishing
         env:
-          OTP_INPUT: ${{ inputs.otp }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TARBALL_PATH: ${{ steps.pack-tarball.outputs.tarball_path }}
+          EXPECTED_SHA256: ${{ steps.pack-tarball.outputs.tarball_sha256 }}
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$TARBALL_PATH" | sha256sum --check --status
+          npm publish "$TARBALL_PATH" --provenance --access public --registry=https://registry.npmjs.org
 
   publish-pypi:
     name: Publish synapse-hub to PyPI via PEP 740 OIDC
@@ -200,10 +163,13 @@ jobs:
         with:
           node-version: '24.24.0'
 
+      - name: Install the locked Marketplace publisher
+        run: npm ci --prefix .github/release-tools/vsce --ignore-scripts --no-audit --no-fund
+
       - name: Publish to Visual Studio Marketplace (OIDC)
         working-directory: editors/vscode
         run: |
-          npx --yes @vscode/vsce@4.1.1 publish --oidc --allow-missing-repository --no-dependencies
+          "$GITHUB_WORKSPACE"/.github/release-tools/vsce/node_modules/.bin/vsce publish --oidc --allow-missing-repository --no-dependencies
 
   publish-docker:
     name: Build & Push Docker Image (GHCR)
@@ -212,6 +178,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     with:
       verified_by_release: true
 
@@ -224,7 +192,7 @@ jobs:
 
   create-release:
     name: Create GitHub Release (SBOM + Archives + Binaries)
-    needs: [verify-release, build-binaries]
+    needs: [verify-release, build-binaries, publish-docker]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 10

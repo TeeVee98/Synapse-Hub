@@ -13,6 +13,11 @@ updates:
         patterns:
           - "*"
 
+  - package-ecosystem: "npm"
+    directory: "/.github/release-tools/vsce"
+    schedule:
+      interval: "monthly"
+
   - package-ecosystem: "pip"
     directory: "/"
     schedule:

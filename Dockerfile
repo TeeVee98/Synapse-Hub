@@ -74,13 +74,13 @@ RUN groupadd -g 10001 synapse \
 
 # Install hermetic Python requirements (--require-hashes) and global npm package CLI
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock \
-    && pip install --no-cache-dir --no-deps -e . \
+    && pip install --no-cache-dir --no-build-isolation --no-deps -e . \
     && npm install -g . \
     && chmod +x bin/agent-qa.js
 
 # Setup workspace directory with least-privilege non-root ownership (no world-writable 777)
-RUN mkdir -p /workspace \
-    && chown -R synapse:synapse /opt/synapse-hub /workspace \
+RUN mkdir -p /workspace/target /workspace/reports /input \
+    && chmod -R go-w /opt/synapse-hub \
     && chmod 755 /workspace
 
 # Switch to non-root user

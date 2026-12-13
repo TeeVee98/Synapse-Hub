@@ -39,7 +39,10 @@ jobs:
         with:
           node-version: '24.24.0'
 
+      - name: Install the locked Marketplace publisher
+        run: npm ci --prefix .github/release-tools/vsce --ignore-scripts --no-audit --no-fund
+
       - name: Publish to Visual Studio Marketplace (OIDC)
         working-directory: editors/vscode
         run: |
-          npx --yes @vscode/vsce@4.1.1 publish --oidc --allow-missing-repository --no-dependencies
+          "$GITHUB_WORKSPACE"/.github/release-tools/vsce/node_modules/.bin/vsce publish --oidc --allow-missing-repository --no-dependencies

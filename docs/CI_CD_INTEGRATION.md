@@ -58,79 +58,48 @@ synapse-qa-gate:
 
 ---
 
-## 2. Tích Hợp Bằng Docker All-in-One Container (Dành Cho Doanh Nghiệp)
+## 2. Chạy bản phát hành Docker đã xác minh
 
-Với các môi trường runner cô lập, Kubernetes, OpenShift, GitLab Runner hoặc Jenkins không muốn cài đặt công cụ lên máy chủ host, hãy sử dụng **Synapse-Hub All-in-One Container Image** chính thức:
+Dùng Docker Compose v2, GitHub CLI đã đăng nhập và một bản mã nguồn Hub đáng tin cậy. Đặt `HUB_TAG` và `HUB_DIGEST` thành tag phát hành và digest đầy đủ có tiền tố `sha256:`. Trước khi chạy image, script kiểm tra kho GitHub, workflow ký, tag và chứng thực nguồn gốc bản dựng. Với image riêng tư, đăng nhập Docker vào GHCR bằng tài khoản có quyền đọc.
 
-- **Địa chỉ Registry**: `ghcr.io/teevee98/synapse-hub:latest`
-- **Môi trường tích hợp sẵn**: Python 3.12, Node.js 20, OpenJDK Headless, Chromium Headless và toàn bộ thư viện Playwright, Git, Bash.
+Tạo thư mục báo cáo riêng bên ngoài cây mã nguồn. Cấp cho UID 10001 quyền ghi vào thư mục đó và quyền đọc đầu vào. Trên Linux hỗ trợ ACL, sau khi tạo thư mục báo cáo, có thể cấp quyền bằng `setfacl -m u:10001:rwx "$SYNAPSE_REPORTS_DIR"`.
 
-### A. Chạy Trực Tiếp 1 Dòng Lệnh Với Docker
-
-Gắn thư mục dự án test của bạn vào `/workspace` và gọi trực tiếp các cổng kiểm định chất lượng:
-
-```bash
-# Kiểm định 10 Cổng Chất Lượng DoD
-docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub verify
-
-# Quét lỗi tĩnh Meta Infer-style và test pass ảo
-docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub lint
-
-# Báo cáo kiểm toán sức khỏe dự án 5-trong-1
-docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub analyze
+```sh
+export SYNAPSE_TARGET_DIR=/absolute/path/to/project
+export SYNAPSE_REPORTS_DIR=/absolute/path/to/hub-reports
+mkdir -p "$SYNAPSE_REPORTS_DIR"
+scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" verify
 ```
 
-### B. Đường Ống GitLab CI (`.gitlab-ci.yml`) Dùng Docker
+Cả năm dịch vụ sao chép đầu vào chỉ đọc vào vùng làm việc tạm 768 MiB. Chỉ các tệp trong `reports/` được giữ lại trên máy chủ. Mỗi dịch vụ chạy ngoại tuyến với hai CPU, 2 GiB RAM, tối đa 256 tiến trình và thời hạn 30 phút.
+
+Với GitLab CI và Jenkins, cài Docker và GitHub CLI trên runner. Đặt `HUB_CHECKOUT` thành đường dẫn đến bản mã Hub đáng tin cậy và cấp một thư mục `SYNAPSE_REPORTS_DIR` riêng cho từng job.
 
 ```yaml
-synapse-docker-gate:
-  stage: test
-  image:
-    name: ghcr.io/teevee98/synapse-hub:latest
-    entrypoint: [""]
+# GitLab CI
+hub-verify:
   script:
-    - synapse-hub verify
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - export SYNAPSE_TARGET_DIR="$CI_PROJECT_DIR"
+    - '"$HUB_CHECKOUT/scripts/run-verified-release.sh" "$HUB_TAG" "$HUB_DIGEST" verify'
 ```
 
-### C. Jenkins Declarative Pipeline (`Jenkinsfile`)
-
 ```groovy
-pipeline {
-    agent {
-        docker {
-            image 'ghcr.io/teevee98/synapse-hub:latest'
-            args '-v ${WORKSPACE}:/workspace'
-        }
-    }
-    stages {
-        stage('Quality Gate DoD') {
-            steps {
-                sh 'synapse-hub verify'
-            }
-        }
+// Jenkins
+stage('Verify') {
+    steps {
+        sh 'export SYNAPSE_TARGET_DIR="$WORKSPACE"; "$HUB_CHECKOUT/scripts/run-verified-release.sh" "$HUB_TAG" "$HUB_DIGEST" verify'
     }
 }
 ```
 
-### D. Khởi Chạy Nhanh Cho Developer Với Docker Compose
+Khi phát triển cục bộ, chạy các lệnh sau từ thư mục Hub với cùng cấu hình đầu vào và thư mục báo cáo.
 
-Gắn thư mục dự án test vào `./target` và chạy kiểm tra tức thì:
-
-```bash
-# Chạy kiểm định 10 Cổng Chất Lượng DoD
+```sh
+docker compose build verify
 docker compose run --rm verify
-
-# Chạy linter kiểm tra lỗi tĩnh
 docker compose run --rm lint
-
-# Mở shell tương tác trong container để debug
 docker compose run --rm shell
 ```
-
----
 
 ## 3. Tích Hợp Dạng Git Submodule (Dành Cho Mạng Nội Bộ / Không Có Internet)
 
@@ -164,7 +133,7 @@ agent-qa verify
 
 | Lệnh NPX | Lệnh Docker Container | Mục Đích | Điều Kiện Vượt Qua / Mã Thoát |
 | :--- | :--- | :--- | :--- |
-| `npx @teevee98/synapse-hub verify` | `docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub verify` | Chạy toàn diện 10 Cổng Chất Lượng DoD | Trả về `0` nếu toàn bộ PASS; báo lỗi khác 0 nếu có bất kỳ cổng nào FAIL. |
-| `npx @teevee98/synapse-hub lint` | `docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub lint` | Bắt lỗi tĩnh Meta Infer-style và test pass ảo | Fail ngay nếu có test 0 câu assert hoặc try-catch nuốt lỗi. |
-| `npx @teevee98/synapse-hub mutate --min-score 80` | `docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub mutate --min-score 80` | Kiểm tra độ nhạy của các câu assert bằng Micro-Mutation | Fail nếu điểm diệt đột biến của test < 80%. |
-| `npx @teevee98/synapse-hub analyze` | `docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub analyze` | Báo cáo kiểm toán sức khỏe dự án 5-trong-1 | Xuất điểm đánh giá và file báo cáo JSON/Markdown cho team. |
+| `npx @teevee98/synapse-hub verify` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" verify` | Chạy toàn diện 10 Cổng Chất Lượng DoD | Trả về `0` nếu toàn bộ PASS; báo lỗi khác 0 nếu có bất kỳ cổng nào FAIL. |
+| `npx @teevee98/synapse-hub lint` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" lint` | Bắt lỗi tĩnh Meta Infer-style và test pass ảo | Fail ngay nếu có test 0 câu assert hoặc try-catch nuốt lỗi. |
+| `npx @teevee98/synapse-hub mutate --min-score 80` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" mutate --min-score 80` | Kiểm tra độ nhạy của các câu assert bằng Micro-Mutation | Fail nếu điểm diệt đột biến của test < 80%. |
+| `npx @teevee98/synapse-hub analyze` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" analyze` | Báo cáo kiểm toán sức khỏe dự án 5-trong-1 | Xuất điểm đánh giá và file báo cáo JSON/Markdown cho team. |

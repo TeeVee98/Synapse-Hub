@@ -58,79 +58,48 @@ synapse-qa-gate:
 
 ---
 
-## 2. Enterprise Docker Container Integration (All-in-One Image)
+## 2. Run a verified Docker release
 
-For zero-dependency CI/CD execution across air-gapped environments, Kubernetes, OpenShift, GitLab Runners, and Jenkins, use the official **Synapse-Hub All-in-One Container Image**:
+Use Docker Compose v2, an authenticated GitHub CLI, and a trusted checkout of the Hub. Set `HUB_TAG` and `HUB_DIGEST` to the release tag and its full `sha256:` digest. The launcher checks the GitHub repository, signing workflow, release ref and build provenance before running that digest. For private images, authenticate Docker to GHCR with read access.
 
-- **Registry Image**: `ghcr.io/teevee98/synapse-hub:latest`
-- **Bundled Runtimes**: Python 3.12, Node.js 20, OpenJDK Headless, Playwright/Chromium dependencies, Git, Bash.
+Keep reports in a dedicated directory outside the source tree. Grant UID 10001 write access to that directory and read access to the input. On Linux with ACL support, grant report access with `setfacl -m u:10001:rwx "$SYNAPSE_REPORTS_DIR"` after creating it.
 
-### A. Standalone 1-Line Docker Execution
-
-Mount your target test repository into `/workspace` and execute any Synapse Hub quality gate:
-
-```bash
-# Run 10 Quality Gates DoD Verification
-docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub verify
-
-# Run Meta Infer-style AST Defect & Fake-Pass Linter
-docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub lint
-
-# Run Comprehensive 5-in-1 Repository Health Audit
-docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub analyze
+```sh
+export SYNAPSE_TARGET_DIR=/absolute/path/to/project
+export SYNAPSE_REPORTS_DIR=/absolute/path/to/hub-reports
+mkdir -p "$SYNAPSE_REPORTS_DIR"
+scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" verify
 ```
 
-### B. GitLab CI (`.gitlab-ci.yml`) via Docker
+All five services copy the read-only input into a disposable 768 MiB workspace. Only files under `reports/` persist on the host. Each service runs offline with two CPUs, 2 GiB of RAM, 256 processes and a 30-minute deadline.
+
+For GitLab CI and Jenkins, provision Docker and the GitHub CLI on the runner. Set `HUB_CHECKOUT` to the trusted Hub checkout and provide a separate writable `SYNAPSE_REPORTS_DIR` for each job.
 
 ```yaml
-synapse-docker-gate:
-  stage: test
-  image:
-    name: ghcr.io/teevee98/synapse-hub:latest
-    entrypoint: [""]
+# GitLab CI
+hub-verify:
   script:
-    - synapse-hub verify
-  rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - export SYNAPSE_TARGET_DIR="$CI_PROJECT_DIR"
+    - '"$HUB_CHECKOUT/scripts/run-verified-release.sh" "$HUB_TAG" "$HUB_DIGEST" verify'
 ```
 
-### C. Jenkins Declarative Pipeline (`Jenkinsfile`)
-
 ```groovy
-pipeline {
-    agent {
-        docker {
-            image 'ghcr.io/teevee98/synapse-hub:latest'
-            args '-v ${WORKSPACE}:/workspace'
-        }
-    }
-    stages {
-        stage('Quality Gate DoD') {
-            steps {
-                sh 'synapse-hub verify'
-            }
-        }
+// Jenkins
+stage('Verify') {
+    steps {
+        sh 'export SYNAPSE_TARGET_DIR="$WORKSPACE"; "$HUB_CHECKOUT/scripts/run-verified-release.sh" "$HUB_TAG" "$HUB_DIGEST" verify'
     }
 }
 ```
 
-### D. Docker Compose Developer Quickstart
+For local development, run these commands from the Hub checkout using the same input and report directories.
 
-Mount your local test project into `./target` and verify with zero host toolchain requirements:
-
-```bash
-# Run 10 Quality Gates DoD Verification
+```sh
+docker compose build verify
 docker compose run --rm verify
-
-# Run AST defect scanner
 docker compose run --rm lint
-
-# Launch interactive debugging shell
 docker compose run --rm shell
 ```
-
----
 
 ## 3. Git Submodule Integration (For Air-Gapped / Private SCM)
 
@@ -164,7 +133,7 @@ agent-qa verify
 
 | NPX Command | Docker Command | Purpose | SLA / Exit Code |
 | :--- | :--- | :--- | :--- |
-| `npx @teevee98/synapse-hub verify` | `docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub verify` | Executes all 10 Quality Gates DoD | Exits `0` if all PASS; non-zero if any FAIL. |
-| `npx @teevee98/synapse-hub lint` | `docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub lint` | Meta Infer-style static defect & fake-pass scan | Fails if 0-assert tests or empty catches exist. |
-| `npx @teevee98/synapse-hub mutate --min-score 80` | `docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub mutate --min-score 80` | Syntactic Micro-Mutation verification | Fails if test assertion score < 80%. |
-| `npx @teevee98/synapse-hub analyze` | `docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub analyze` | Comprehensive 5-in-1 health audit | Outputs health score and JSON/Markdown artifacts. |
+| `npx @teevee98/synapse-hub verify` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" verify` | Executes all 10 Quality Gates DoD | Exits `0` if all PASS; non-zero if any FAIL. |
+| `npx @teevee98/synapse-hub lint` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" lint` | Meta Infer-style static defect & fake-pass scan | Fails if 0-assert tests or empty catches exist. |
+| `npx @teevee98/synapse-hub mutate --min-score 80` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" mutate --min-score 80` | Syntactic Micro-Mutation verification | Fails if test assertion score < 80%. |
+| `npx @teevee98/synapse-hub analyze` | `scripts/run-verified-release.sh "$HUB_TAG" "$HUB_DIGEST" analyze` | Comprehensive 5-in-1 health audit | Outputs health score and JSON/Markdown artifacts. |

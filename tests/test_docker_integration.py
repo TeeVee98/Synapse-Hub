@@ -16,6 +16,8 @@ Validates the structural and semantic integrity of:
 """
 
 import os
+from pathlib import Path
+import tempfile
 import shutil
 import subprocess
 import unittest
@@ -66,8 +68,10 @@ class TestDockerIntegration(unittest.TestCase):
         # Check Hermetic container baseline & non-root security (Giai đoạn 3 / P1)
         self.assertIn("@sha256:", content, "Dockerfile base image must be pinned with deterministic sha256 digest")
         self.assertIn("useradd -u 10001 -g synapse", content, "Dockerfile must create dedicated non-root user synapse (UID 10001)")
-        self.assertIn("chown -R synapse:synapse", content, "Dockerfile must set non-root ownership on workspace & install dir")
+        self.assertNotIn("chown -R synapse:synapse /opt/synapse-hub", content)
+        self.assertIn("chmod -R go-w /opt/synapse-hub", content)
         self.assertIn("USER synapse", content, "Dockerfile must switch to non-root USER synapse")
+        self.assertIn("--no-build-isolation --no-deps -e .", content)
         self.assertIn("requirements.lock", content, "Dockerfile must install from hermetic requirements.lock")
 
         # Check author attribution & MIT License header
@@ -125,19 +129,29 @@ class TestDockerIntegration(unittest.TestCase):
                 self.assertIn("no-new-privileges:true", service.get("security_opt", []))
                 self.assertFalse(service.get("privileged"))
                 self.assertFalse(service.get("cap_add"))
+                self.assertIs(service["read_only"], True)
+                self.assertEqual(service["network_mode"], "none")
+                self.assertEqual(service["pull_policy"], "never")
+                self.assertEqual(service["mem_limit"], "2g")
+                self.assertEqual(float(service["cpus"]), 2)
+                self.assertEqual(service["pids_limit"], 256)
+                self.assertIn("timeout", service["entrypoint"])
+                self.assertIn("--kill-after=10s", service["entrypoint"])
+                self.assertIn("30m", service["entrypoint"])
+                source, reports = service["volumes"]
+                self.assertEqual(source, {"type": "bind", "source": "${SYNAPSE_TARGET_DIR:-./target}",
+                                          "target": "/input", "read_only": True, "bind": {"create_host_path": False}})
+                self.assertEqual(reports, {"type": "bind", "source": "${SYNAPSE_REPORTS_DIR:-./reports}",
+                                           "target": "/workspace/reports", "bind": {"create_host_path": False}})
+                self.assertTrue(any(v.startswith("/workspace/target:") and "size=" in v for v in service["tmpfs"]))
 
         # Ensure target volume mount is configured
         verify_srv = services["verify"]
-        volumes = verify_srv.get("volumes", [])
-        self.assertTrue(
-            any("./target:/workspace/target" in str(v) for v in volumes),
-            "verify service must mount ./target to /workspace/target"
-        )
         self.assertEqual(verify_srv.get("working_dir"), "/workspace/target")
 
         # Ensure shell service is configured for interactive developer access
         shell_srv = services["shell"]
-        self.assertEqual(shell_srv.get("entrypoint"), ["/bin/bash"])
+        self.assertIn("--shell", shell_srv["entrypoint"])
         self.assertEqual(shell_srv.get("command"), [])
         self.assertTrue(shell_srv.get("stdin_open"))
         self.assertTrue(shell_srv.get("tty"))
@@ -179,6 +193,7 @@ class TestDockerIntegration(unittest.TestCase):
         self.assertEqual(build["with"]["load"], "${{ github.event_name == 'pull_request' }}")
         self.assertEqual(build["with"]["push"], "${{ github.event_name != 'pull_request' }}")
         verify = workflow["jobs"]["verify"]
+        self.assertNotIn("install --upgrade pip", str(verify["steps"]))
         self.assertEqual(verify.get("permissions", workflow["permissions"]), {"contents": "read"})
         self.assertEqual(job["permissions"]["packages"], "write")
         login = next(step for step in job["steps"] if step.get("uses", "").startswith("docker/login-action@"))
@@ -229,6 +244,65 @@ docker() {
                                         capture_output=True, text=True, timeout=10)
                 self.assertEqual(result.returncode == 0, expected, result.stderr)
 
+    @unittest.skipUnless(yaml, "Requires PyYAML")
+    def test_sign_release_digest_only_after_successful_build(self):
+        workflow, build_job, build = self._docker_publication()
+        sign = workflow["jobs"]["attest-release"]
+        self.assertEqual(sign["needs"], "build-and-push")
+        self.assertIn("refs/tags/v", sign["if"])
+        self.assertIn("needs.build-and-push.result == 'success'", sign["if"])
+        self.assertNotIn("id-token", build_job["permissions"])
+        step, = [s for s in sign["steps"] if s.get("uses", "").startswith("actions/attest@")]
+        self.assertRegex(step["uses"], r"@[a-f0-9]{40}$")
+        self.assertEqual(build_job["outputs"]["digest"], "${{ steps." + build["id"] + ".outputs.digest }}")
+        self.assertEqual(step["with"]["subject-digest"], "${{ needs.build-and-push.outputs.digest }}")
+        self.assertEqual(step["with"]["subject-name"], "${{ needs.build-and-push.outputs.image }}")
+        caller = yaml.safe_load((Path(REPO_ROOT) / ".github/workflows/release.yml").read_text())
+        smoke = workflow["jobs"]["verify-release-image"]
+        self.assertEqual(set(smoke["needs"]), {"build-and-push", "attest-release"})
+        self.assertTrue(all(level == "read" for level in smoke["permissions"].values()))
+        self.assertIn("publish-docker", caller["jobs"]["create-release"]["needs"])
+        self.assertIn('scripts/run-verified-release.sh "$GITHUB_REF_NAME" "$RELEASE_DIGEST" lint', smoke["steps"][-1]["run"])
+        for permission in ("id-token", "attestations"):
+            self.assertEqual(sign["permissions"][permission], "write")
+            self.assertEqual(caller["jobs"]["publish-docker"]["permissions"][permission], "write")
+
+    @unittest.skipUnless(os.name == "posix", "Uses executable shell fixtures")
+    def test_verified_release_refuses_untrusted_or_missing_evidence(self):
+        script = Path(REPO_ROOT) / "scripts/run-verified-release.sh"
+        digest = "sha256:" + "a" * 64
+        image = "ghcr.io/teevee98/synapse-hub@" + digest
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            trace = path / "calls"
+            for tool in ("gh", "docker"):
+                stub = path / tool
+                stub.write_text(f'#!/bin/sh\necho "{tool} $*|image=$SYNAPSE_IMAGE" >> "$TRACE"\n'
+                                + ('exit "$VERIFY_RC"\n' if tool == "gh" else 'exit 0\n'))
+                stub.chmod(0o755)
+            for tag, ref, service, verify_rc, count in (
+                ("v1.2.3", digest, "verify", 0, 3),
+                ("v1.2.3", digest, "verify", 1, 1),
+                ("main", digest, "verify", 0, 0), ("v1.2.3", "", "verify", 0, 0),
+                ("v1.2.3", digest, "--privileged", 0, 0),
+            ):
+                with self.subTest(tag=tag, ref=ref, service=service, verify_rc=verify_rc):
+                    trace.write_text("")
+                    env = dict(os.environ, PATH=tmp + ":" + os.environ["PATH"], TRACE=str(trace), VERIFY_RC=str(verify_rc))
+                    result = subprocess.run(["bash", str(script), tag, ref, service, "--help"], cwd=REPO_ROOT, env=env, capture_output=True)
+                    calls = trace.read_text().splitlines()
+                    self.assertEqual(len(calls), count, result.stderr)
+                    self.assertEqual(result.returncode == 0, count == 3)
+                    if calls:
+                        self.assertIn("gh attestation verify oci://" + image, calls[0])
+                        self.assertIn("--repo TeeVee98/Synapse-Hub", calls[0])
+                        self.assertIn("--signer-workflow TeeVee98/Synapse-Hub/.github/workflows/docker.yml", calls[0])
+                        self.assertIn("--source-ref refs/tags/v1.2.3", calls[0])
+                    if count == 3:
+                        self.assertIn("docker pull " + image, calls[1])
+                        self.assertIn("--pull never verify verify --help", calls[2])
+                        self.assertTrue(calls[2].endswith("|image=" + image))
+
     def test_documentation_docker_examples(self):
         for doc_name in ["docs/CI_CD_INTEGRATION.md", "docs/CI_CD_INTEGRATION.en.md"]:
             doc_path = os.path.join(REPO_ROOT, doc_name)
@@ -237,8 +311,8 @@ docker() {
             with open(doc_path, "r", encoding="utf-8") as f:
                 content = f.read()
 
-            self.assertIn("ghcr.io/teevee98/synapse-hub:latest", content)
-            self.assertIn("docker run --rm -v $(pwd):/workspace ghcr.io/teevee98/synapse-hub verify", content)
+            self.assertIn("scripts/run-verified-release.sh", content)
+            self.assertNotIn("ghcr.io/teevee98/synapse-hub:latest", content)
             self.assertIn("docker compose run --rm verify", content)
             self.assertIn("GitLab CI", content)
             self.assertIn("Jenkins", content)
