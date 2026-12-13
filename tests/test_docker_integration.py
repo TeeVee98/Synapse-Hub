@@ -16,6 +16,8 @@ Validates the structural and semantic integrity of:
 """
 
 import os
+import shutil
+import subprocess
 import unittest
 try:
     import yaml
@@ -162,6 +164,70 @@ class TestDockerIntegration(unittest.TestCase):
         self.assertIn("ghcr.io", raw)
         self.assertIn("docker/build-push-action", raw)
         self.assertIn("Resolve Lowercase Repository Name", raw)
+
+    def _docker_publication(self):
+        with open(os.path.join(REPO_ROOT, ".github/workflows/docker.yml"), encoding="utf-8") as f:
+            workflow = yaml.safe_load(f)
+        job = workflow["jobs"]["build-and-push"]
+        build = next(step for step in job["steps"]
+                     if step.get("uses", "").startswith("docker/build-push-action@"))
+        return workflow, job, build
+
+    @unittest.skipUnless(yaml, "Requires PyYAML")
+    def test_pull_request_loads_locally_and_verification_has_read_only_access(self):
+        workflow, job, build = self._docker_publication()
+        self.assertEqual(build["with"]["load"], "${{ github.event_name == 'pull_request' }}")
+        self.assertEqual(build["with"]["push"], "${{ github.event_name != 'pull_request' }}")
+        verify = workflow["jobs"]["verify"]
+        self.assertEqual(verify.get("permissions", workflow["permissions"]), {"contents": "read"})
+        self.assertEqual(job["permissions"]["packages"], "write")
+        login = next(step for step in job["steps"] if step.get("uses", "").startswith("docker/login-action@"))
+        self.assertEqual(login["if"], "github.event_name != 'pull_request'")
+
+    @unittest.skipUnless(yaml, "Requires PyYAML")
+    def test_runtime_probe_uses_local_compose_image(self):
+        _, job, build = self._docker_publication()
+        probe = next(step for step in job["steps"] if step.get("id") == "runtime-probe")
+        self.assertGreater(job["steps"].index(probe), job["steps"].index(build))
+        self.assertEqual(probe["if"], "github.event_name == 'pull_request'")
+        for expected in ("--pull never", "verify --help", "NoNewPrivs", "CapBnd", "geteuid()"):
+            self.assertIn(expected, probe["run"])
+
+    @unittest.skipUnless(yaml and shutil.which("bash") and shutil.which("jq"), "Requires PyYAML, bash and jq")
+    def test_published_image_evidence_accepts_documents_and_rejects_missing_data(self):
+        _, job, build = self._docker_publication()
+        self.assertEqual(build["with"]["sbom"], "${{ github.event_name != 'pull_request' }}")
+        self.assertEqual(build["with"]["provenance"], "${{ github.event_name != 'pull_request' && 'mode=min' || 'false' }}")
+        check = next(step for step in job["steps"] if step.get("id") == "inspect-evidence")
+        self.assertGreater(job["steps"].index(check), job["steps"].index(build))
+        self.assertEqual(check["if"], "github.event_name != 'pull_request'")
+        self.assertEqual(check["env"]["DIGEST"], "${{ steps." + build["id"] + ".outputs.digest }}")
+        # Supply registry responses to the actual workflow script. Both inspections
+        # must target the digest and propagate command or document failures.
+        stub = """
+docker() {
+    [[ "$1 $2 $3 $4 $5" == "buildx imagetools inspect $IMAGE_NAME@$DIGEST --format" ]] || return 2
+    case "$6" in
+      '{{json .SBOM}}') printf '%s' "$SBOM" ;;
+      '{{json .Provenance}}') printf '%s' "$PROVENANCE" ;;
+      *) return 2 ;;
+    esac
+    return "$INSPECT_STATUS"
+}
+"""
+        sbom = '{"SPDX":{"SPDXID":"SPDXRef-DOCUMENT","packages":[{"name":"sample"}]}}'
+        provenance = '{"SLSA":{"buildType":"https://mobyproject.org/buildkit@v1"}}'
+        for bom, prov, status, expected in (
+            (sbom, provenance, 0, True), ("null", provenance, 0, False),
+            (sbom, "{}", 0, False), ("", provenance, 0, False),
+            (sbom, provenance, 1, False),
+        ):
+            with self.subTest(sbom=bom, provenance=prov, status=status):
+                env = dict(os.environ, IMAGE_NAME="example.invalid/hub", DIGEST="sha256:" + "1" * 64,
+                           SBOM=bom, PROVENANCE=prov, INSPECT_STATUS=str(status))
+                result = subprocess.run(["bash", "-c", stub + check["run"]], env=env,
+                                        capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
 
     def test_documentation_docker_examples(self):
         for doc_name in ["docs/CI_CD_INTEGRATION.md", "docs/CI_CD_INTEGRATION.en.md"]:

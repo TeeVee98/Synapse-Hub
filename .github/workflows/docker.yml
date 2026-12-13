@@ -16,10 +16,11 @@ on:
       - '.dockerignore'
       - 'docker-compose.yml'
       - '.github/workflows/docker.yml'
+      - 'requirements.lock'
+      - 'tests/test_docker_integration.py'
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   verify:
@@ -29,6 +30,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -57,11 +60,16 @@ jobs:
   build-and-push:
     name: Build & Push Docker Image to GHCR
     needs: verify
+    permissions:
+      contents: read
+      packages: write
     if: always() && (needs.verify.result == 'success' || (needs.verify.result == 'skipped' && inputs.verified_by_release == true))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -88,14 +96,50 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') || github.event_name == 'release' }}
             type=ref,event=pr
+            type=sha,enable=${{ github.event_name == 'workflow_dispatch' }}
 
       - name: Build and push Docker image
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ./Dockerfile
           push: ${{ github.event_name != 'pull_request' }}
+          load: ${{ github.event_name == 'pull_request' }}
+          sbom: ${{ github.event_name != 'pull_request' }}
+          provenance: ${{ github.event_name != 'pull_request' && 'mode=min' || 'false' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Smoke-test the CLI and effective Compose privileges
+        id: runtime-probe
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TAG: ${{ steps.meta.outputs.version }}
+          SYNAPSE_IMAGE_TAG: ci-runtime
+        run: |
+          set -euo pipefail
+          docker tag "$IMAGE_NAME:$PR_TAG" "$(docker compose config --images verify)"
+          docker compose run --rm --no-deps --pull never -T verify --help
+          docker compose run --rm --no-deps --pull never -T --entrypoint python verify - <<'PYTHON'
+          import os
+          from pathlib import Path
+
+          status = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
+          if os.geteuid() != 10001 or status["NoNewPrivs"].strip() != "1" or int(status["CapBnd"], 16) != 0:
+              raise SystemExit("Unexpected Compose UID, privilege escalation flag, or capability bounding set")
+          PYTHON
+
+      - name: Inspect published image SBOM and provenance by digest
+        id: inspect-evidence
+        if: github.event_name != 'pull_request'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker buildx imagetools inspect "$IMAGE_NAME@$DIGEST" --format '{{json .SBOM}}' |
+            jq -se 'any(.[] | .. | objects; .SPDXID == "SPDXRef-DOCUMENT" and (.packages | type == "array" and length > 0))' >/dev/null
+          docker buildx imagetools inspect "$IMAGE_NAME@$DIGEST" --format '{{json .Provenance}}' |
+            jq -se 'any(.[] | .. | objects; (.buildType // "" | startswith("https://mobyproject.org/buildkit@")))' >/dev/null
