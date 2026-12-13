@@ -591,9 +591,10 @@ const sarifPreview = computed(() =>
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   gap: 12px;
-  max-height: 480px;
+  max-height: 488px;
   overflow-y: auto;
-  padding-right: 4px;
+  padding: 6px 6px 10px 2px;
+  margin: -6px -2px 0;
 }
 .pg-card {
   border: 1px solid var(--vp-c-border);
