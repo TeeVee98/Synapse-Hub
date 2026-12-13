@@ -66,6 +66,8 @@
 | [ADR-0062-mcp-2025-2026-resources-prompts-streamable-http.md](./ADR-0062-mcp-2025-2026-resources-prompts-streamable-http.md) | MCP 2025/2026 Server Upgrade (Resources, Native Prompts, Tool Annotations, Completions & Stdlib Streamable HTTP Transport) | Accepted (DoD Certified) | 2026-12-13 |
 | [ADR-0063-verified-releases-and-docker-runtime-isolation.md](./ADR-0063-verified-releases-and-docker-runtime-isolation.md) | Verified releases and Docker runtime isolation | Accepted (DoD Certified) | 2026-12-13 |
 | [ADR-0064-slsa-binary-attestation-and-lockfile-cve-automation.md](./ADR-0064-slsa-binary-attestation-and-lockfile-cve-automation.md) | SLSA Binary/Archive Provenance Attestation and Automated Weekly Cross-Platform Lockfile CVE Refresh | Accepted (DoD Certified) | 2026-12-13 |
+| [ADR-0066-vscode-realtime-qa.md](./ADR-0066-vscode-realtime-qa.md) | Live QA inside the editor | Accepted | 2026-12-13 |
+| [ADR-0067-vs-code-real-time-qa-for-manual-testers-junior-engineers-and-qa-leads.md](./ADR-0067-vs-code-real-time-qa-for-manual-testers-junior-engineers-and-qa-leads.md) | VS Code real-time QA for manual testers, junior engineers and QA leads | Accepted (DoD Certified) | 2026-12-13 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*
