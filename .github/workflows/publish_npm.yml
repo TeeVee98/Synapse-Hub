@@ -1,15 +1,19 @@
 name: Publish Package (GitHub Packages & NPM)
 
 on:
-  push:
-    tags:
-      - 'v*'
+  # Tag releases (v*) are orchestrated once by .github/workflows/release.yml.
+  # Retain workflow_dispatch for manual recovery / standalone NPM publishing.
   workflow_dispatch:
     inputs:
       otp:
         description: 'NPM 2FA OTP Code (optional)'
         required: false
         type: string
+      publish:
+        description: 'Explicitly publish to NPM & GitHub Packages when manually dispatched'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -57,17 +61,17 @@ jobs:
         run: |
           python3 tools/core/check_version_sync.py
 
-      - name: Run 11 Quality Gates DoD Verification
+      - name: Run 11 Quality Gates DoD Verification (Static Fast Gates — Single-Pass Suite Below)
         run: |
-          python tools/core/verify_all.py --mode hub --parallel
+          python tools/core/verify_all.py --mode hub --fast
 
-      - name: Run Automated Test Suites & Code Coverage
+      - name: Run Automated Test Suites & Code Coverage (Single Pass)
         run: |
           python -m pytest tests --ignore=tests/aut_api -q -n auto --dist loadfile --cov=tools
 
   publish-github-packages:
     name: Publish to GitHub Packages
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish == true
     needs: build-and-verify
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -108,7 +112,7 @@ jobs:
 
   publish-npm:
     name: Publish to NPM Registry
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish == true
     needs: build-and-verify
     runs-on: ubuntu-latest
     timeout-minutes: 15

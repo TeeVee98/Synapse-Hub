@@ -13,6 +13,7 @@ Bootstraps all 13 modular domain packages in tools/ into sys.path.
 
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -35,6 +36,88 @@ if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
+
+try:
+    from tools.core.pytest_tier_classifier import (
+        classify_test_file,
+        partition_shard_indices,
+    )
+except ImportError:
+    classify_test_file = None  # type: ignore[assignment]
+    partition_shard_indices = None  # type: ignore[assignment]
+
+
+def pytest_addoption(parser):
+    """Registers deterministic zero-dependency test sharding options."""
+    group = parser.getgroup("synapse-sharding", "Deterministic CI test sharding")
+    group.addoption(
+        "--shard-index",
+        action="store",
+        type=int,
+        default=None,
+        help="1-based shard index to execute (requires --shard-total).",
+    )
+    group.addoption(
+        "--shard-total",
+        action="store",
+        type=int,
+        default=None,
+        help="Total number of shards (requires --shard-index).",
+    )
+
+
+class _SynapseShardPlugin:
+    """Applies deterministic file-grouped sharding AFTER pytest -m/-k filtering."""
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_collection_modifyitems(self, config, items):
+        shard_index = config.getoption("--shard-index")
+        shard_total = config.getoption("--shard-total")
+        if shard_index is None and shard_total is None:
+            return
+        if shard_index is None or shard_total is None:
+            raise pytest.UsageError("Both --shard-index and --shard-total must be specified together.")
+        if partition_shard_indices is None:
+            raise pytest.UsageError("Sharding requires tools.core.pytest_tier_classifier on sys.path.")
+        try:
+            selected_indices, _ = partition_shard_indices(
+                [item.nodeid for item in items],
+                shard_index=shard_index,
+                shard_total=shard_total,
+            )
+        except ValueError as exc:
+            raise pytest.UsageError(str(exc)) from exc
+
+        selected_set = set(selected_indices)
+        kept = [item for idx, item in enumerate(items) if idx in selected_set]
+        deselected = [item for idx, item in enumerate(items) if idx not in selected_set]
+        if deselected:
+            config.hook.pytest_deselected(items=deselected)
+            items[:] = kept
+
+
+def pytest_configure(config):
+    """Registers the post-filter deterministic sharding plugin once per session."""
+    if not config.pluginmanager.has_plugin("synapse_deterministic_shard"):
+        config.pluginmanager.register(_SynapseShardPlugin(), "synapse_deterministic_shard")
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_collection_modifyitems(config, items):
+    """Auto-marks slow subprocess/packaging suites before -m marker filtering."""
+    del config
+    if classify_test_file is None:
+        return
+    for item in items:
+        if item.get_closest_marker("slow") is not None:
+            continue
+        item_path = Path(str(getattr(item, "path", getattr(item, "fspath", ""))))
+        if item_path.is_file():
+            try:
+                if classify_test_file(item_path).tier == "slow":
+                    item.add_marker(pytest.mark.slow)
+            except OSError:
+                continue
 
 
 def pytest_runtest_setup(item):

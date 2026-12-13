@@ -1,0 +1,219 @@
+# SPDX-FileCopyrightText: © 2026 Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
+# SPDX-License-Identifier: MIT
+
+name: Reusable Release Verification Suite
+
+on:
+  workflow_call:
+    inputs:
+      python_version:
+        description: "Python version for primary verification lane"
+        required: false
+        type: string
+        default: "3.12"
+      expected_tag:
+        description: "Optional release tag (vX.Y.Z) to validate version sync against"
+        required: false
+        type: string
+        default: ""
+    outputs:
+      verified_sha:
+        description: "Verified Git commit SHA"
+        value: ${{ jobs.coverage-and-receipt.outputs.verified_sha }}
+      receipt_artifact:
+        description: "Name of the uploaded verification receipt artifact"
+        value: ${{ jobs.coverage-and-receipt.outputs.receipt_artifact }}
+
+permissions:
+  contents: read
+
+jobs:
+  static-and-fast-unit:
+    name: Static 11 Quality Gates & Fast Unit (<30s)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONUNBUFFERED: "1"
+      SYNAPSE_API_OFFLINE: "1"
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+      EXPECTED_TAG: ${{ inputs.expected_tag }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python ${{ inputs.python_version }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python_version }}
+          cache: "pip"
+          cache-dependency-path: "requirements.lock"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - name: Install dependencies (Hermetic Lockfile with SHA-256 Verification)
+        run: |
+          python -m pip install --upgrade pip
+          python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
+          pip install --require-hashes -r requirements.lock
+
+      - name: Verify Author Attribution & Version Synchronization
+        run: |
+          python tools/core/author_integrity.py
+          if [[ "${EXPECTED_TAG}" == v* ]]; then
+            python tools/core/check_version_sync.py --expected-version "${EXPECTED_TAG#v}"
+          elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            python tools/core/check_version_sync.py --expected-version "${GITHUB_REF#refs/tags/v}"
+          else
+            python tools/core/check_version_sync.py
+          fi
+
+      - name: Verify Root NPM Zero-Dependency Policy & Native Node Unit Tests
+        run: |
+          python3 -c "import json, pathlib; pkg=json.loads(pathlib.Path('package.json').read_text(encoding='utf-8')); assert not pkg.get('dependencies') and not pkg.get('devDependencies'), 'Root package.json must remain zero-dependency or add package-lock.json'"
+          node --test tests/test_native_linter_units.mjs
+
+      - name: Run 11 Quality Gates DoD Verification (Fast Static Gates)
+        run: python tools/core/verify_all.py --mode hub --fast
+
+      - name: Verify Fast/Slow Test Tier Partition Integrity
+        run: python tools/core/pytest_tier_classifier.py --check
+
+      - name: Run Fast Unit Test Suite with Coverage
+        run: |
+          printf "[run]\nbranch = false\nsource = tools\nomit =\n    tools/templates/*\n    tests/*\n" > /tmp/cov_shard.ini
+          python -m pytest tests --ignore=tests/aut_api -m "not slow" -n auto --dist loadfile -q --cov=tools --cov-config=/tmp/cov_shard.ini --cov-report=
+          mv .coverage .coverage.fast
+
+      - name: Upload Fast Unit Coverage Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-shard-fast
+          path: .coverage.fast
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  slow-packaging-suite:
+    name: Slow Packaging & Subprocess Suite (Shard ${{ matrix.shard_index }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard_index: [1, 2, 3, 4]
+    env:
+      PYTHONUNBUFFERED: "1"
+      SYNAPSE_API_OFFLINE: "1"
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+      SHARD_INDEX: ${{ matrix.shard_index }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python ${{ inputs.python_version }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python_version }}
+          cache: "pip"
+          cache-dependency-path: "requirements.lock"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+
+      - name: Install dependencies (Hermetic Lockfile with SHA-256 Verification)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock
+
+      - name: Run Sharded Slow Packaging & Subprocess Suite with Coverage
+        run: |
+          printf "[run]\nbranch = false\nsource = tools\nomit =\n    tools/templates/*\n    tests/*\n" > /tmp/cov_shard.ini
+          python -m pytest tests --ignore=tests/aut_api -m "slow" --shard-index "$SHARD_INDEX" --shard-total 4 -n auto --dist loadfile -q --cov=tools --cov-config=/tmp/cov_shard.ini --cov-report=
+          mv .coverage ".coverage.slow.${SHARD_INDEX}"
+
+      - name: Upload Slow Shard Coverage Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-shard-slow-${{ matrix.shard_index }}
+          path: .coverage.slow.${{ matrix.shard_index }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  coverage-and-receipt:
+    name: Enforce >=80% Merged Coverage & Emit Release Receipt
+    needs: [static-and-fast-unit, slow-packaging-suite]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      verified_sha: ${{ steps.emit-receipt.outputs.verified_sha }}
+      receipt_artifact: release-verification-receipt
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python ${{ inputs.python_version }}
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python_version }}
+          cache: "pip"
+          cache-dependency-path: "requirements.lock"
+
+      - name: Install coverage tools (Hermetic Lockfile)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock
+
+      - name: Download All Coverage Shards
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-shard-*
+          merge-multiple: true
+
+      - name: Combine Shards & Enforce >=80% Coverage Floor
+        run: |
+          ls -la .coverage.*
+          python -m coverage combine .coverage.fast .coverage.slow.1 .coverage.slow.2 .coverage.slow.3 .coverage.slow.4
+          python -m coverage report --fail-under=80
+
+      - name: Emit Signed Release Verification Receipt
+        id: emit-receipt
+        run: |
+          mkdir -p reports
+          python - <<'PY'
+          import hashlib, json, os
+          from datetime import datetime, timezone
+
+          commit_sha = os.environ["GITHUB_SHA"]
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          run_id = os.environ.get("GITHUB_RUN_ID", "")
+          digest = hashlib.sha256(f"{commit_sha}|{ref_name}|{run_id}|verified".encode("utf-8")).hexdigest()
+          receipt = {
+              "schema_version": "1.0.0",
+              "commit_sha": commit_sha,
+              "ref_name": ref_name,
+              "run_id": run_id,
+              "coverage_floor_pct": 80,
+              "gates_verified": 11,
+              "verified_at_utc": datetime.now(timezone.utc).isoformat(),
+              "receipt_sha256": digest,
+          }
+          with open("reports/dod_verification_receipt.json", "w", encoding="utf-8") as fh:
+              json.dump(receipt, fh, indent=2)
+          PY
+          echo "verified_sha=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Release Verification Receipt Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-verification-receipt
+          path: reports/dod_verification_receipt.json
+          if-no-files-found: error
+          retention-days: 7

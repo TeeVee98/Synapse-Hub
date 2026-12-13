@@ -100,12 +100,37 @@ jobs:
     name: "Gate 1-7: Static Defect & Security Sentinel"
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      docs_only: ${{ steps.change-scope.outputs.docs_only }}
 
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      - name: Classify PR Change Scope (Docs-Only Fast Path)
+        id: change-scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ] || [ -z "$BASE_SHA" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" || true)
+          if [ -z "$CHANGED" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          NON_DOC=$(echo "$CHANGED" | grep -Ev '\.(md|txt)$|^docs/' || true)
+          if [ -z "$NON_DOC" ]; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -207,11 +232,12 @@ jobs:
   e2e-crm-suite:
     name: "Web E2E: 74 Playwright TCs (CRM Auth, Customers & DAST) (Shard ${{ matrix.shard }})"
     needs: [static-gates]
+    if: github.event_name != 'pull_request' || needs.static-gates.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 4
       matrix:
         shard: [1/4, 2/4, 3/4, 4/4]
 
@@ -228,11 +254,22 @@ jobs:
           cache: "npm"
           cache-dependency-path: "examples/playwright-crm-suite/package-lock.json"
 
+      - name: Cache Playwright Browsers
+        id: playwright-cache
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('examples/playwright-crm-suite/package-lock.json') }}
+
       - name: Install Playwright Dependencies & Browsers (Chromium, Firefox, WebKit)
         working-directory: examples/playwright-crm-suite
         run: |
           npm ci
-          npx playwright install --with-deps chromium firefox webkit
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install --with-deps chromium firefox webkit
+          else
+            npx playwright install-deps chromium firefox webkit
+          fi
 
       - name: Execute Playwright Test Shard
         working-directory: examples/playwright-crm-suite
@@ -300,6 +337,7 @@ jobs:
   mobile-som-suite:
     name: "Mobile SOM: 18 Appium TCs & Resilience"
     needs: [static-gates]
+    if: github.event_name != 'pull_request' || needs.static-gates.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -549,7 +587,7 @@ jobs:
   # ==========================================================================
   dod-acceptance:
     name: "Final DoD: Quality Gatekeeper Acceptance"
-    needs: [api-suite, e2e-crm-suite, perf-sla-sentinel, mobile-som-suite, audit-ratchet-verification, rc-evidence-lane]
+    needs: [static-gates, api-suite, e2e-crm-suite, perf-sla-sentinel, mobile-som-suite, audit-ratchet-verification, rc-evidence-lane]
     runs-on: ubuntu-latest
     if: always()
     timeout-minutes: 10
@@ -571,11 +609,20 @@ jobs:
           path: artifacts/
 
       - name: Generate Executive DoD Job Summary
+        if: "!(github.event_name == 'pull_request' && needs.static-gates.outputs.docs_only == 'true')"
         env:
           SYNAPSE_CANDIDATE_BUILD: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_candidate == true) && github.sha || '' }}
           SYNAPSE_RUN_ID: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_candidate == true) && github.run_id || '' }}
           SYNAPSE_RELEASE_ENV: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_candidate == true) && inputs.release_env || '' }}
         run: python tools/report/ci_summary_generator.py --artifacts-dir artifacts/ --expected-shards playwright-e2e-report-0,playwright-e2e-report-1,playwright-e2e-report-2,playwright-e2e-report-3 --output "$GITHUB_STEP_SUMMARY"
+
+      - name: Generate Docs-Only PR Summary
+        if: github.event_name == 'pull_request' && needs.static-gates.outputs.docs_only == 'true'
+        run: |
+          {
+            echo "# Docs-Only PR Fast-Path Verified"
+            echo "- Static 11 Quality Gates & AI Docs integrity passed; heavy E2E/Mobile suites skipped for markdown-only PR."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Send Telegram Executive CI/CD Notification
         if: always()

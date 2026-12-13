@@ -1,6 +1,6 @@
 {
   "name": "@teevee98/synapse-hub",
-  "version": "5.5.1",
+  "version": "5.5.2",
   "description": "Enterprise AI Agent Intelligence Hub & Autonomous Skill Network",
   "publishConfig": {
     "access": "public"
@@ -102,6 +102,7 @@
     "!tools/core/models/**",
     "!tools/core/package_release.py",
     "!tools/core/process_supervisor.py",
+    "!tools/core/pytest_tier_classifier.py",
     "!tools/core/repo_map.json",
     "!tools/core/repo_map.txt",
     "!tools/core/rule_harvester.py",

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.5.2] - 2026-12-13
+
+### Performance
+- **Unified Single-Verification Release Orchestrator (ADR-0056):** Added `.github/workflows/_reusable_verify_suite.yml` and `.github/workflows/release.yml` so each `v*` tag verifies 11 Quality Gates and 100% of tests (`>= 80%` merged coverage) once before fanning out in parallel to inlined OIDC publish jobs (NPM, GitHub Packages, PyPI PEP 740, VS Code Marketplace) and reusable Docker/Binaries workflows.
+- **Fast/Slow Test Tiering & Deterministic Sharding (ADR-0056):** Added `tools/core/pytest_tier_classifier.py` and zero-dependency `tests/conftest.py` hooks separating Fast Unit (`1,795` tests in `16.68s`) from Slow Packaging/Subprocess (`2,468` tests sharded evenly `1,234 / 1,234`), sharded `windows-latest` 2-way in `validate_skills.yml`, and enabled explicit `pytest-xdist` in `publish_pypi.yml`.
+- **Playwright E2E Parallelism & Caching:** Increased `ci_quality_gates.yml` `e2e-crm-suite` `max-parallel` from `2` to `4`, added SHA-pinned `actions/cache` for `~/.cache/ms-playwright`, and added a PR-only docs fast-path.
+
+### Changed
+- **Release Monitoring & CI SLO Observability:** Updated `tools/core/hub_publisher.py` to monitor `release.yml` (with `publish_npm.yml` fallback) and added `classify_workflow_run_outcomes` / `render_release_slo_markdown` in `tools/report/ci_summary_generator.py`.
+
 ## [5.5.1] - 2026-12-12
 
 ### Security

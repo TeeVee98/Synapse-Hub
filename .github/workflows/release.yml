@@ -1,0 +1,271 @@
+# SPDX-FileCopyrightText: © 2026 Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
+# SPDX-License-Identifier: MIT
+
+name: Unified Release Orchestrator (Verify Once -> Fan-Out Publish)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      otp:
+        description: 'NPM 2FA OTP Code (optional)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-release:
+    name: Verify Release Once (11 Gates + Sharded Fast/Slow + >=80% Coverage)
+    uses: ./.github/workflows/_reusable_verify_suite.yml
+    with:
+      python_version: "3.12"
+      expected_tag: ${{ github.ref_name }}
+
+  publish-github-packages:
+    name: Publish to GitHub Packages
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [verify-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js for GitHub Packages
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.x'
+          registry-url: 'https://npm.pkg.github.com'
+          scope: '@${{ github.repository_owner }}'
+
+      - name: Configure Scope for GitHub Packages
+        run: |
+          OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          npm pkg set name="@${OWNER_LOWER}/synapse-hub" publishConfig.registry=https://npm.pkg.github.com
+
+      - name: Publish to GitHub Packages Registry
+        run: |
+          OUTPUT=$(npm publish 2>&1) || {
+            EXIT_CODE=$?
+            if echo "$OUTPUT" | grep -qiE "EPUBLISHCONFLICT|previously published|already exists|409 Conflict"; then
+              echo "::notice::Version already published on GitHub Packages, skipping duplicate release."
+              exit 0
+            else
+              echo "::error::Publishing to GitHub Packages failed with error:"
+              echo "$OUTPUT"
+              exit $EXIT_CODE
+            fi
+          }
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish-npm:
+    name: Publish to NPM Registry (OIDC Provenance)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [verify-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 24 for NPM Registry
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Pack, Smoke-Test, and Record Tested Tarball Digest
+        id: pack-tarball
+        run: |
+          mkdir -p /tmp/npm_dist /tmp/npm_smoke_client
+          TARBALL_NAME=$(npm pack --pack-destination /tmp/npm_dist | tail -n 1)
+          TARBALL_PATH="/tmp/npm_dist/${TARBALL_NAME}"
+          TARBALL_SHA256=$(sha256sum "$TARBALL_PATH" | awk '{print $1}')
+          echo "tarball_path=$TARBALL_PATH" >> "$GITHUB_OUTPUT"
+          echo "tarball_sha256=$TARBALL_SHA256" >> "$GITHUB_OUTPUT"
+
+          npm install --prefix /tmp/npm_smoke_client --offline --no-audit --no-fund "$TARBALL_PATH"
+          /tmp/npm_smoke_client/node_modules/.bin/agent-qa setup /tmp/npm_smoke_client --ide codex --no-git-hook
+          for wf in solo review super-plan; do
+            test -f "/tmp/npm_smoke_client/.agents/skills/${wf}/SKILL.md"
+          done
+
+      - name: Publish to NPM via Trusted Publishing (OIDC Provenance) or NPM_TOKEN Fallback
+        run: |
+          TARBALL_PATH="${{ steps.pack-tarball.outputs.tarball_path }}"
+          OTP_ARG=""
+          if [ -n "$OTP_INPUT" ]; then
+            if ! [[ "$OTP_INPUT" =~ ^[0-9]{6}$ ]]; then
+              echo "Error: Invalid OTP format. Expected 6 digits."
+              exit 1
+            fi
+            OTP_ARG="--otp=$OTP_INPUT"
+          fi
+
+          rm -f ~/.npmrc
+          if npx --yes npm@latest publish "$TARBALL_PATH" --provenance --access public $OTP_ARG; then
+            echo "Published to NPM via OIDC Trusted Publishing."
+            exit 0
+          fi
+
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            echo "//registry.npmjs.org/:_authToken=$NODE_AUTH_TOKEN" > ~/.npmrc
+            OUTPUT=$(npx --yes npm@latest publish "$TARBALL_PATH" --access public $OTP_ARG 2>&1) || {
+              EXIT_CODE=$?
+              if echo "$OUTPUT" | grep -qiE "EPUBLISHCONFLICT|previously published|already exists|409 Conflict"; then
+                echo "::notice::Version already published on NPM Registry, skipping duplicate release."
+                exit 0
+              else
+                echo "::error::Publishing to NPM failed with error:"
+                echo "$OUTPUT"
+                exit $EXIT_CODE
+              fi
+            }
+            exit 0
+          else
+            echo "::error::NPM Publish failed and no NPM_TOKEN fallback was available."
+            exit 1
+          fi
+        env:
+          OTP_INPUT: ${{ inputs.otp }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+  publish-pypi:
+    name: Publish synapse-hub to PyPI via PEP 740 OIDC
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [verify-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/synapse-hub
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements.lock"
+
+      - name: Install Build Dependencies (Hermetic Lockfile)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --require-hashes -r requirements.lock
+
+      - name: Build & Validate PEP 621 sdist and wheel
+        run: |
+          python -m build --sdist --wheel --outdir dist/
+          python -m twine check --strict dist/*
+
+      - name: Publish distribution to PyPI via Trusted Publisher
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/
+          skip-existing: true
+          attestations: true
+
+  publish-vscode:
+    name: Publish to VS Code Marketplace (OIDC)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [verify-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+
+      - name: Publish to Visual Studio Marketplace (OIDC)
+        working-directory: editors/vscode
+        run: |
+          npx --yes @vscode/vsce@latest publish --oidc --allow-missing-repository --no-dependencies
+
+  publish-docker:
+    name: Build & Push Docker Image (GHCR)
+    needs: [verify-release]
+    uses: ./.github/workflows/docker.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      verified_by_release: true
+
+  build-binaries:
+    name: Build Standalone Cross-Platform Binaries
+    needs: [verify-release]
+    uses: ./.github/workflows/build_binaries.yml
+    permissions:
+      contents: read
+
+  create-release:
+    name: Create GitHub Release (SBOM + Archives + Binaries)
+    needs: [verify-release, build-binaries]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python for Release Artifact Generation
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Download Cross-Platform Binary Artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: synapse-*
+          path: dist/bin
+          merge-multiple: true
+
+      - name: Generate SPDX SBOM
+        run: |
+          mkdir -p reports
+          python tools/report/generate_sbom.py --output reports/synapse_hub_sbom.spdx.json
+
+      - name: Package Release Archives and Provenance Checksums
+        run: |
+          python tools/core/package_release.py --output-dir dist --format both --with-checksum
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        with:
+          name: ${{ github.ref_name }} — Release ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            reports/synapse_hub_sbom.spdx.json
+            dist/*.zip
+            dist/*.tar.gz
+            dist/*.sha256
+            dist/bin/*

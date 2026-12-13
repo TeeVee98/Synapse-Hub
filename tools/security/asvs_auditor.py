@@ -165,7 +165,7 @@ class ASVSProbeRunner:
         results = {}
         req = urllib.request.Request(
             self.target_url,
-            headers={"User-Agent": "Synapse-Hub-ASVS-Auditor/5.5.1 (OWASP-Verification)"},
+            headers={"User-Agent": "Synapse-Hub-ASVS-Auditor/5.5.2 (OWASP-Verification)"},
         )
         ctx = ssl.create_default_context()
 
@@ -192,7 +192,7 @@ class ASVSProbeRunner:
             cors_req = urllib.request.Request(
                 self.target_url,
                 headers={
-                    "User-Agent": "Synapse-Hub-ASVS-Auditor/5.5.1",
+                    "User-Agent": "Synapse-Hub-ASVS-Auditor/5.5.2",
                     "Origin": "https://untrusted-attacker-domain.example",
                 },
             )

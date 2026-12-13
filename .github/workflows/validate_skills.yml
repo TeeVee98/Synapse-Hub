@@ -113,7 +113,7 @@ jobs:
   # - Push to main/develop & manual dispatch: Full suite on all 5 matrix legs
   # ==========================================================================
   skills-matrix:
-    name: validate-skills (${{ matrix.os }}, ${{ matrix.python-version }})
+    name: validate-skills (${{ matrix.os }}, ${{ matrix.python-version }}${{ matrix.shard_label }})
     strategy:
       fail-fast: false
       matrix:
@@ -121,18 +121,39 @@ jobs:
           - os: ubuntu-latest
             python-version: "3.10"
             primary: false
+            shard_index: 1
+            shard_total: 1
+            shard_label: ""
           - os: ubuntu-latest
             python-version: "3.11"
             primary: false
+            shard_index: 1
+            shard_total: 1
+            shard_label: ""
           - os: ubuntu-latest
             python-version: "3.12"
             primary: true
+            shard_index: 1
+            shard_total: 1
+            shard_label: ""
           - os: windows-latest
             python-version: "3.11"
             primary: false
+            shard_index: 1
+            shard_total: 2
+            shard_label: ", shard 1/2"
+          - os: windows-latest
+            python-version: "3.11"
+            primary: false
+            shard_index: 2
+            shard_total: 2
+            shard_label: ", shard 2/2"
           - os: macos-latest
             python-version: "3.11"
             primary: false
+            shard_index: 1
+            shard_total: 1
+            shard_label: ""
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
@@ -166,15 +187,22 @@ jobs:
         run: |
           python tests/test_cli_smoke.py
 
-      - name: Run Full Test Suite with Line Coverage (Primary Runner)
+      - name: Run Fast Unit Suite (<30s Fast-Fail) & Slow Suite with Line Coverage (Primary Runner)
         if: matrix.primary == true
+        shell: bash
         run: |
-          python -m pytest tests --ignore=tests/aut_api -n auto --dist loadfile -q --cov=tools --cov-report=term
+          printf "[run]\nbranch = false\nsource = tools\nomit =\n    tools/templates/*\n    tests/*\n" > /tmp/cov_shard.ini
+          python -m pytest tests --ignore=tests/aut_api -m "not slow" -n auto --dist loadfile -q --cov=tools --cov-config=/tmp/cov_shard.ini --cov-report=
+          python -m pytest tests --ignore=tests/aut_api -m "slow" -n auto --dist loadfile -q --cov=tools --cov-append --cov-report=term
 
-      - name: Run Full Test Suite (Main/Develop/Dispatch or full-matrix PR)
+      - name: Run Full Test Suite (Main/Develop/Dispatch or full-matrix PR, Sharded on Windows)
         if: matrix.primary == false && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix'))
+        shell: bash
+        env:
+          SHARD_INDEX: ${{ matrix.shard_index }}
+          SHARD_TOTAL: ${{ matrix.shard_total }}
         run: |
-          python -m pytest tests --ignore=tests/aut_api -n auto --dist loadfile -q
+          python -m pytest tests --ignore=tests/aut_api --shard-index "$SHARD_INDEX" --shard-total "$SHARD_TOTAL" -n auto --dist loadfile -q
 
       - name: Run Fast Cross-Platform Portability & Packaging Suite (PR Secondary Runners)
         if: matrix.primary == false && github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-matrix')
