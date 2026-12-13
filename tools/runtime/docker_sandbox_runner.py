@@ -5,8 +5,7 @@
 
 Inspired by AgentScope 2.0 workspace container backends:
 Provides sandboxed execution inside Docker containers with strict resource
-limits (CPU, Memory, timeout) and automatic fallback to Local Subprocess
-execution when Docker daemon is unavailable.
+limits, isolated networking and read-only filesystems by default.
 
 Author: Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
 License: MIT
@@ -14,7 +13,9 @@ License: MIT
 
 from __future__ import annotations
 
+import csv
 import os
+from pathlib import Path
 import shutil
 import subprocess
 import io
@@ -46,16 +47,27 @@ def normalize_docker_mount_path(workspace_dir: str) -> str:
     return os.path.abspath(workspace_dir.strip()).replace("\\", "/")
 
 
+def _bind_mount(source: str, target: str, *, readonly: bool) -> str:
+    """Encode a Docker --mount value, including paths containing commas or quotes."""
+    fields = ["type=bind", f"source={source}", f"target={target}", "bind-recursive=disabled"]
+    if readonly:
+        fields.append("readonly")
+    output = io.StringIO()
+    csv.writer(output).writerow(fields)
+    return output.getvalue().removesuffix("\r\n")
+
+
 @dataclass(frozen=True)
 class SandboxConfig:
     """Configuration constraints for Docker container sandbox."""
 
-    image: str = "python:3.12-slim"
+    image: str = "python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df"
     memory_limit: str = "2g"
     cpu_limit: float = 2.0
     timeout_sec: float = 120.0
-    network_enabled: bool = True
+    network_enabled: bool = False
     synapse_mode: Optional[str] = None
+    writable_subdir: Optional[str] = None
 
 
 class DockerSandboxRunner:
@@ -113,8 +125,13 @@ class DockerSandboxRunner:
             "-m",
             self.config.memory_limit,
             f"--cpus={self.config.cpu_limit}",
-            "-v",
-            f"{norm_workspace}:/workspace",
+            "--network", "bridge" if self.config.network_enabled else "none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m,mode=1777",
+            "--user", f"{os.getuid()}:{os.getgid()}" if hasattr(os, "getuid") else "65534:65534",
+            "--mount", _bind_mount(norm_workspace, "/workspace", readonly=True),
             "-w",
             "/workspace",
             "-e",
@@ -125,8 +142,15 @@ class DockerSandboxRunner:
             "PYTHONUNBUFFERED=1",
         ]
 
-        if not self.config.network_enabled:
-            docker_cmd.extend(["--network", "none"])
+        if self.config.writable_subdir is not None:
+            grant = Path(self.config.writable_subdir)
+            workspace = Path(norm_workspace).resolve()
+            output = (workspace / grant).resolve()
+            if (grant.is_absolute() or ".." in grant.parts or output == workspace
+                    or not output.is_relative_to(workspace) or not output.is_dir()):
+                raise ValueError("writable_subdir must be an existing directory strictly inside the workspace")
+            target = "/workspace/" + output.relative_to(workspace).as_posix()
+            docker_cmd.extend(["--mount", _bind_mount(output.as_posix(), target, readonly=False)])
 
         docker_cmd.append(self.config.image)
         docker_cmd.extend(command_args)
@@ -138,14 +162,14 @@ class DockerSandboxRunner:
         workspace_dir: Optional[str] = None,
         mode: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Executes the command in a container if available, else returns fallback flag."""
+        """Execute in Docker, reporting an error when isolation is unavailable."""
         ws_dir = workspace_dir or os.getcwd()
         if not self.is_docker_available():
             return {
-                "status": "FALLBACK_LOCAL",
-                "message": "Docker daemon unavailable or not installed. Falling back to local execution.",
+                "status": "ERROR",
+                "stderr": "Docker daemon unavailable or Docker CLI not installed.",
                 "command": command,
-                "exit_code": None,
+                "exit_code": 125,
                 "sandboxed": False,
             }
 

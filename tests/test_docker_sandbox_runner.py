@@ -11,7 +11,9 @@ Author: Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
 License: MIT
 """
 
+import csv
 import os
+from pathlib import Path
 import subprocess
 from unittest.mock import MagicMock, patch
 
@@ -27,11 +29,12 @@ def default_runner():
 
 def test_sandbox_config_defaults(default_runner):
     cfg = default_runner.config
-    assert cfg.image == "python:3.12-slim"
+    assert cfg.image == Path("Dockerfile").read_text().split("FROM ")[1].splitlines()[0]
     assert cfg.memory_limit == "2g"
     assert cfg.cpu_limit == 2.0
     assert cfg.timeout_sec == 120.0
-    assert cfg.network_enabled is True
+    assert cfg.network_enabled is False
+    assert cfg.writable_subdir is None
     assert cfg.synapse_mode is None
 
 
@@ -50,7 +53,7 @@ def test_build_docker_command_structure(default_runner, monkeypatch):
     assert "--cpus=2.0" in docker_cmd
     assert "-w" in docker_cmd and "/workspace" in docker_cmd
     assert "SYNAPSE_MODE=hub" in docker_cmd
-    assert "python:3.12-slim" in docker_cmd
+    assert default_runner.config.image in docker_cmd
     assert docker_cmd[-2:] == ["pytest", "tests/"]
 
 
@@ -75,16 +78,16 @@ def test_invalid_mode_and_empty_workspace_raise(default_runner):
 
 def test_windows_mount_path_normalization():
     docker_cmd = DockerSandboxRunner().build_docker_command(["pytest"], r"D:\Synapse Hub")
-    vol_idx = docker_cmd.index("-v") + 1
+    vol_idx = docker_cmd.index("--mount") + 1
     assert "\\" not in docker_cmd[vol_idx]
-    assert docker_cmd[vol_idx].endswith(":/workspace")
+    assert docker_cmd[vol_idx].endswith("target=/workspace,bind-recursive=disabled,readonly")
 
     # Also verifies forward-slash mount path remains intact without trailing slash corruption
     docker_cmd_posix = DockerSandboxRunner().build_docker_command(["pytest"], "/tmp/workspace/")
-    vol_idx_posix = docker_cmd_posix.index("-v") + 1
+    vol_idx_posix = docker_cmd_posix.index("--mount") + 1
     assert "\\" not in docker_cmd_posix[vol_idx_posix]
     assert not docker_cmd_posix[vol_idx_posix].startswith("//")
-    assert docker_cmd_posix[vol_idx_posix].endswith(":/workspace")
+    assert docker_cmd_posix[vol_idx_posix].endswith("target=/workspace,bind-recursive=disabled,readonly")
 
 
 def test_network_disabled_flag():
@@ -96,12 +99,13 @@ def test_network_disabled_flag():
     assert "SYNAPSE_MODE=client" in docker_cmd
 
 
-def test_fallback_when_docker_unavailable(default_runner):
+def test_error_when_docker_unavailable(default_runner):
     with patch.object(default_runner, "is_docker_available", return_value=False):
         res = default_runner.run_sandboxed(["pytest", "tests/"])
-        assert res["status"] == "FALLBACK_LOCAL"
+        assert res["status"] == "ERROR"
         assert res["sandboxed"] is False
-        assert "Falling back to local execution" in res["message"]
+        assert res["exit_code"] != 0
+        assert "Docker" in res["stderr"]
 
 
 def test_docker_run_success_and_error_handling(default_runner):
@@ -136,3 +140,59 @@ def test_jmeter_distributed_compose_v2_compliant():
     assert "services:" in raw
     assert "jmeter-master:" in raw
     assert "JVM_ARGS=-Xms1g -Xmx2g" in raw
+
+@pytest.mark.parametrize("network", [False, True])
+def test_explicit_network_and_writable_mount_are_independent(tmp_path, network):
+    workspace = tmp_path / "workspace,with comma"
+    output = workspace / "reports"
+    output.mkdir(parents=True)
+    runner = DockerSandboxRunner(SandboxConfig(network_enabled=network, writable_subdir="reports"))
+    argv = runner.build_docker_command(["echo", "ok"], str(workspace))
+    assert argv[argv.index("--network") + 1] == ("bridge" if network else "none")
+    assert "--read-only" in argv and "--cap-drop=ALL" in argv
+    assert "--security-opt=no-new-privileges" in argv
+    assert argv[argv.index("--tmpfs") + 1].startswith("/tmp:")
+    mounts = [next(csv.reader([argv[i+1]])) for i, arg in enumerate(argv) if arg == "--mount"]
+    assert mounts == [
+        ["type=bind", f"source={workspace.resolve()}", "target=/workspace", "bind-recursive=disabled", "readonly"],
+        ["type=bind", f"source={output.resolve()}", "target=/workspace/reports", "bind-recursive=disabled"],
+    ]
+    default = DockerSandboxRunner().build_docker_command(["echo"], str(workspace))
+    assert default.count("--mount") == 1
+    assert default[default.index("--network") + 1] == "none"
+
+
+@pytest.mark.parametrize("grant", ["", ".", "..", "../outside", "/tmp", "missing", "file", "link"])
+def test_invalid_writable_subdir_rejected(tmp_path, grant):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "file").touch()
+    if grant == "link":
+        (ws / "link").symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(ValueError, match="writable_subdir"):
+        DockerSandboxRunner(SandboxConfig(writable_subdir=grant)).build_docker_command(["echo"], str(ws))
+
+
+def test_live_docker_network_and_filesystem(tmp_path):
+    runner = DockerSandboxRunner(SandboxConfig(writable_subdir="reports"))
+    if not runner.is_docker_available():
+        pytest.skip("A live Docker daemon is required for kernel enforcement checks")
+    (tmp_path / "reports").mkdir()
+    # Only the designated mount and temporary storage should accept writes.
+    script = """
+from pathlib import Path
+from errno import EROFS
+assert {p.name for p in Path('/sys/class/net').iterdir()} == {'lo'}
+for candidate in ('/workspace/forbidden', '/forbidden'):
+    try:
+        Path(candidate).touch()
+    except OSError as err:
+        assert err.errno == EROFS, err
+    else:
+        raise AssertionError(candidate)
+Path('/tmp/probe').touch()
+Path('/workspace/reports/probe').write_text('ok')
+"""
+    result = runner.run_sandboxed(["python", "-c", script], str(tmp_path))
+    assert result["exit_code"] == 0, result["stderr"]
+    assert (tmp_path / "reports/probe").read_text() == "ok"
