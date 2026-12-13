@@ -303,7 +303,7 @@ def _validate_skills_manifest_sync(
     return errors
 
 
-def _read_json_dict(path: str) -> dict[str, Any]:
+def _read_json_dict(path: str | Path) -> dict[str, Any]:
     if not os.path.isfile(path):
         return {}
     try:

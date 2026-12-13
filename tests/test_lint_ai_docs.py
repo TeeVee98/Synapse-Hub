@@ -14,6 +14,7 @@ import tempfile
 import unittest
 from dataclasses import FrozenInstanceError
 from pathlib import Path
+from typing import get_type_hints
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tools", "lint"))
@@ -24,6 +25,20 @@ import lint_ai_docs
 
 class TestLintAiDocsRelativeLinks(unittest.TestCase):
     """Tests relative Markdown link checking, metric consistency, and boundary resilience."""
+
+    def test_catalog_reader_contract_for_manifest_and_index_paths(self):
+        reader = lint_ai_docs._read_json_dict
+        accepted = get_type_hints(reader)["path"]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            index = Path(tmpdir) / "skills_index.json"
+            index.write_text('{"skills": [{"id": "demo"}]}', encoding="utf-8")
+            for path in (str(index), index):
+                with self.subTest(path_type=type(path)):
+                    self.assertIsInstance(path, accepted)
+                    self.assertEqual(reader(path), {"skills": [{"id": "demo"}]})
+            index.write_text("null", encoding="utf-8")
+            self.assertEqual(reader(index), {})
+            self.assertEqual(reader(index.with_name("missing.json")), {})
 
     def test_valid_relative_external_and_anchor_links(self):
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -557,6 +557,7 @@ class QALanguageServer:
         root = Path(self.workspace_root).resolve()
         path = Path(filepath)
         target = path if path.is_absolute() else root / path
+        findings: list[infer_linter.EditorFinding]
         try:
             policy = FilePolicy()
             if target.resolve().is_relative_to(root):
