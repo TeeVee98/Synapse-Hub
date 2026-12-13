@@ -130,3 +130,57 @@ def test_cli_hub_publisher_preflight_timeout_and_dry_run() -> None:
     )
     assert proc.returncode == 0, f"hub_publisher --dry-run failed:\n{proc.stdout}\n{proc.stderr}"
     assert "DRY-RUN" in proc.stdout
+
+
+def test_positive_gate7_marker_and_shard_env_propagation(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "tests").mkdir()
+    monkeypatch.setenv("SYNAPSE_GATE7_MARKER", "not slow")
+    monkeypatch.setenv("SYNAPSE_GATE7_SHARD", "1/2")
+    monkeypatch.setattr(gate, "_try_cached_dod_receipt", lambda _: False)
+
+    marker, shard = gate.resolve_gate7_marker_and_shard(
+        {"SYNAPSE_GATE7_MARKER": "not slow", "SYNAPSE_GATE7_SHARD": "1/2"}
+    )
+    assert marker == "not slow"
+    assert shard == (1, 2)
+
+    with patch.object(gate.importlib.util, "find_spec", return_value=object()), \
+         patch.object(gate.subprocess, "run") as mock_run:
+        mock_run.return_value = MagicMock(returncode=0, stdout="12 passed in 0.90s", stderr="")
+        ok, handled = gate._run_hub_regression_suite(str(tmp_path))
+
+    assert ok is True
+    assert handled is False
+    cmd = next(c for c in mock_run.call_args_list if "pytest" in c.args[0]).args[0]
+    pytest_args = cmd[cmd.index("pytest") + 1 :]
+    assert "-m" in pytest_args and pytest_args[pytest_args.index("-m") + 1] == "not slow"
+    assert "--shard-index" in pytest_args and pytest_args[pytest_args.index("--shard-index") + 1] == "1"
+    assert "--shard-total" in pytest_args and pytest_args[pytest_args.index("--shard-total") + 1] == "2"
+
+
+def test_negative_gate7_rejects_unsafe_marker_and_malformed_shard(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "tests").mkdir()
+    monkeypatch.setattr(gate, "_try_cached_dod_receipt", lambda _: False)
+
+    for bad_marker in ("slow; rm -rf /", "unit", "not fast", "$(id)"):
+        monkeypatch.setenv("SYNAPSE_GATE7_MARKER", bad_marker)
+        monkeypatch.delenv("SYNAPSE_GATE7_SHARD", raising=False)
+        with patch.object(gate.subprocess, "run") as mock_run:
+            ok, handled = gate._run_hub_regression_suite(str(tmp_path))
+        assert ok is False and handled is True
+        mock_run.assert_not_called()
+
+    monkeypatch.delenv("SYNAPSE_GATE7_MARKER", raising=False)
+    for bad_shard in ("0/2", "3/2", "abc", "1/0"):
+        monkeypatch.setenv("SYNAPSE_GATE7_SHARD", bad_shard)
+        with patch.object(gate.subprocess, "run") as mock_run:
+            ok, handled = gate._run_hub_regression_suite(str(tmp_path))
+        assert ok is False and handled is True
+        mock_run.assert_not_called()
+
+
+def test_boundary_gate7_unset_marker_and_shard_runs_full_suite() -> None:
+    assert gate.resolve_gate7_marker_and_shard({}) == (None, None)
+    assert gate.resolve_gate7_marker_and_shard({"SYNAPSE_GATE7_MARKER": "  ", "SYNAPSE_GATE7_SHARD": ""}) == (None, None)
+    assert gate.resolve_gate7_marker_and_shard({"SYNAPSE_GATE7_MARKER": "slow"}) == ("slow", None)
+

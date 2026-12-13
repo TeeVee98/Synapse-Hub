@@ -4,10 +4,15 @@
 name: Publish Python Package to PyPI (OIDC Trusted Publishing)
 
 on:
-  push:
-    tags:
-      - 'v*'
+  # Tag releases (v*) are orchestrated once by .github/workflows/release.yml.
+  # Retain workflow_dispatch for manual recovery / standalone PyPI publishing.
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Explicitly publish distribution to PyPI when manually dispatched'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -47,8 +52,11 @@ jobs:
           TAG_VER="${GITHUB_REF#refs/tags/v}"
           python tools/core/check_version_sync.py --expected-version "$TAG_VER"
 
-      - name: Run Full 11 Quality Gates DoD Verification
-        run: python tools/core/verify_all.py --mode hub --parallel
+      - name: Run Full 11 Quality Gates DoD Verification (Fast Static Gates)
+        run: python tools/core/verify_all.py --mode hub --fast
+
+      - name: Run Automated Test Suite with pytest-xdist
+        run: python -m pytest tests --ignore=tests/aut_api -n auto --dist loadfile -q
 
       - name: Build PEP 621 sdist and wheel
         run: |
@@ -64,7 +72,7 @@ jobs:
 
   publish-pypi:
     name: Publish synapse-hub to PyPI via PEP 740 OIDC
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish == true
     needs: verify-and-build-sdist-wheel
     runs-on: ubuntu-latest
     timeout-minutes: 10

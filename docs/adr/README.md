@@ -58,6 +58,7 @@
 | [ADR-0053-hub-maintainability-hardening.md](./ADR-0053-hub-maintainability-hardening.md) | Hub Maintainability Hardening, Single-Source Governance & Facade-Preserving Monolith Decomposition | Accepted (DoD Certified) | 2026-12-12 |
 | [ADR-0054-zero-cycle-strict-typing-hermetic-supply-chain.md](./ADR-0054-zero-cycle-strict-typing-hermetic-supply-chain.md) | Zero-Cycle Architecture, Global Strict Mypy, Hermetic Supply Chain & Modular Native Linter | Accepted (DoD Certified) | 2026-12-12 |
 | [ADR-0055-zero-waiver-strict-mypy-80pct-coverage-nesting-ceiling.md](./ADR-0055-zero-waiver-strict-mypy-80pct-coverage-nesting-ceiling.md) | Zero-Waiver Strict Mypy, 80% Global Coverage Ratchet & True Control-Flow Nesting Ceiling | Accepted (DoD Certified) | 2026-12-12 |
+| [ADR-0056-unified-cicd-release-fanout-and-test-tiering.md](./ADR-0056-unified-cicd-release-fanout-and-test-tiering.md) | Unified CI/CD Release Fan-Out, Fast/Slow Test Tiering & E2E Sharding | Accepted (DoD Certified) | 2026-12-13 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*

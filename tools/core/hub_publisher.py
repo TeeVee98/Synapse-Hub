@@ -43,7 +43,8 @@ import argparse
 import subprocess
 import urllib.request
 import urllib.error
-from typing import Optional, Tuple, List
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Sequence, Tuple
 
 # Enforce UTF-8 stdout encoding and line buffering for Windows console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -421,9 +422,95 @@ def check_npm_registry_live_version(package_name: Optional[str] = None) -> Optio
     return None
 
 
+@dataclass(frozen=True)
+class ReleaseMonitorTargetDTO:
+    """Typed target descriptor for monitoring unified release.yml with publish_npm.yml fallback."""
+
+    owner: str
+    repo: str
+    version: str
+    primary_workflow: str = "release.yml"
+    fallback_workflow: str = "publish_npm.yml"
+    wait_timeout_seconds: int = 720
+
+
+def resolve_release_workflow_run(
+    runs_by_workflow: Dict[str, Sequence[Dict[str, str]]],
+    tag_name: str,
+    target: ReleaseMonitorTargetDTO,
+) -> Optional[Dict[str, str]]:
+    """Selects the active release workflow run for tag_name, preferring release.yml over publish_npm.yml."""
+    for wf_name in (target.primary_workflow, target.fallback_workflow):
+        for run in runs_by_workflow.get(wf_name, ()):
+            if run.get("head_branch") == tag_name:
+                return dict(run)
+    return None
+
+
+def _fetch_workflow_runs(
+    owner: str,
+    repo: str,
+    wf_name: str,
+    token: str,
+) -> List[Dict[str, str]]:
+    """Queries recent GitHub Actions runs for a single workflow filename."""
+    try:
+        runs_url = f"https://api.github.com/repos/{owner}/{repo}/actions/workflows/{wf_name}/runs?per_page=3"
+        req_runs = urllib.request.Request(
+            runs_url,
+            headers={"Authorization": f"token {token}", "User-Agent": "Synapse-Hub-Publisher"},
+        )
+        with urllib.request.urlopen(req_runs, timeout=10.0) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
+            runs_data = json.loads(resp.read().decode("utf-8"))
+        return [
+            {
+                "head_branch": str(r.get("head_branch", "")),
+                "status": str(r.get("status", "")),
+                "conclusion": str(r.get("conclusion") or ""),
+                "workflow": wf_name,
+            }
+            for r in runs_data.get("workflow_runs", [])
+            if isinstance(r, dict)
+        ]
+    except Exception as exc:
+        log_warn(f"GitHub Actions poll ({wf_name}) skipped: {exc}")
+        return []
+
+
+def _poll_release_workflow_status(
+    monitor_target: ReleaseMonitorTargetDTO,
+    tag_name: str,
+    token: str,
+) -> None:
+    """Polls release.yml (with publish_npm.yml fallback) and logs current run status."""
+    runs_by_workflow: Dict[str, Sequence[Dict[str, str]]] = {
+        wf_name: _fetch_workflow_runs(monitor_target.owner, monitor_target.repo, wf_name, token)
+        for wf_name in (monitor_target.primary_workflow, monitor_target.fallback_workflow)
+    }
+    active_run = resolve_release_workflow_run(runs_by_workflow, tag_name, monitor_target)
+    if active_run is None:
+        return
+    wf_used = active_run.get("workflow", monitor_target.primary_workflow)
+    status = active_run.get("status", "")
+    conclusion = active_run.get("conclusion", "")
+    print(f"  • CI Workflow {wf_used} ({tag_name}): status={status}, conclusion={conclusion}")
+    if status != "completed":
+        return
+    if conclusion == "success":
+        log_success(f"GitHub Actions {wf_used} completed with SUCCESS!")
+    else:
+        log_warn(f"GitHub Actions {wf_used} completed with conclusion: {conclusion}")
+
+
 def step_4_and_5_monitor_packages_and_npm(owner: str, repo: str, version: str, token: Optional[str], wait_timeout: int = 720, dry_run: bool = False) -> bool:
-    """Monitors GitHub Actions CI workflow for GitHub Packages and NPM Registry publication."""
+    """Monitors GitHub Actions CI workflow (release.yml with publish_npm.yml fallback) for package publication."""
     pkg_name = get_current_package_name()
+    monitor_target = ReleaseMonitorTargetDTO(
+        owner=owner,
+        repo=repo,
+        version=version,
+        wait_timeout_seconds=wait_timeout,
+    )
     log_step(4, "GitHub Packages Build & Verification")
     print(f"  Target: {pkg_name}@{version} (GitHub Packages)")
 
@@ -431,7 +518,7 @@ def step_4_and_5_monitor_packages_and_npm(owner: str, repo: str, version: str, t
     print(f"  Target: {pkg_name}@{version} on https://registry.npmjs.org")
 
     if dry_run:
-        print("  [DRY-RUN] Would poll GitHub Actions publish_npm.yml run and verify NPM Registry.")
+        print(f"  [DRY-RUN] Would poll GitHub Actions {monitor_target.primary_workflow} (fallback {monitor_target.fallback_workflow}) and verify NPM Registry.")
         return True
 
     print(f"\n{BOLD}📡 Listening to GitHub Actions CI/CD pipeline ({owner}/{repo})...{RESET}")
@@ -447,33 +534,14 @@ def step_4_and_5_monitor_packages_and_npm(owner: str, repo: str, version: str, t
 
     poll_interval = 10.0
     while time.time() - start_time < wait_timeout:
-        # Check npmjs live version
         live_ver = check_npm_registry_live_version(pkg_name)
         if live_ver == version:
             log_success(f"NPM Registry verified: {pkg_name}@{version} is LIVE on npmjs.com!")
             npm_verified = True
             break
 
-        # Check GitHub Actions runs if token available
         if token:
-            try:
-                runs_url = f"https://api.github.com/repos/{owner}/{repo}/actions/workflows/publish_npm.yml/runs?per_page=3"
-                req_runs = urllib.request.Request(runs_url, headers={"Authorization": f"token {token}", "User-Agent": "Synapse-Hub-Publisher"})
-                with urllib.request.urlopen(req_runs, timeout=10.0) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
-                    runs_data = json.loads(resp.read().decode("utf-8"))
-                    for r in runs_data.get("workflow_runs", []):
-                        if r.get("head_branch") == tag_name:
-                            status = r.get("status")
-                            conclusion = r.get("conclusion")
-                            print(f"  • CI Workflow ({tag_name}): status={status}, conclusion={conclusion}")
-                            if status == "completed":
-                                if conclusion == "success":
-                                    log_success("GitHub Actions publish_npm.yml completed with SUCCESS!")
-                                else:
-                                    log_warn(f"GitHub Actions publish_npm.yml completed with conclusion: {conclusion}")
-                                break
-            except Exception as exc:
-                log_warn(f"GitHub Actions poll skipped: {exc}")
+            _poll_release_workflow_status(monitor_target, tag_name, token)
 
         print(f"  Waiting for NPM registry replication... ({int(time.time() - start_time)}s/{wait_timeout}s)")
         time.sleep(poll_interval)  # synapse-ignore: HARD_DELAY_ANTI_PATTERN

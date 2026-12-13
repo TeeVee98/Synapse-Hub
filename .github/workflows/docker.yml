@@ -1,9 +1,14 @@
 name: Build & Publish Docker Image (GHCR)
 
 on:
-  push:
-    tags:
-      - 'v*'
+  # Tag releases (v*) invoke this workflow via workflow_call from release.yml after single verification.
+  workflow_call:
+    inputs:
+      verified_by_release:
+        description: "Set true when caller already completed 11 Quality Gates and full pytest verification"
+        required: false
+        type: boolean
+        default: false
   workflow_dispatch:
   pull_request:
     paths:
@@ -42,6 +47,7 @@ jobs:
           python tools/core/verify_all.py --mode hub --fast
 
       - name: Run Automated Test Suites
+        if: inputs.verified_by_release != true
         env:
           SYNAPSE_API_OFFLINE: "1"
         run: |

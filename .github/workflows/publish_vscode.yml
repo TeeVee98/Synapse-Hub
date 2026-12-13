@@ -1,9 +1,8 @@
 name: Publish VS Code Extension
 
 on:
-  push:
-    tags:
-      - 'v*'
+  # Tag releases (v*) are orchestrated once by .github/workflows/release.yml after verification passes.
+  # Retain workflow_dispatch for manual recovery / standalone VS Code Marketplace publishing.
   workflow_dispatch:
 
 permissions:

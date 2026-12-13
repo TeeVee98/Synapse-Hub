@@ -14,7 +14,9 @@ import math
 import os
 import subprocess
 import sys
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
+
+from tools.core.pytest_tier_classifier import parse_shard_spec
 
 from tools.core.gates.base import (
     BaseGate,
@@ -396,6 +398,29 @@ def _try_cached_dod_receipt(repo_root: str) -> bool:
 
 
 DEFAULT_HUB_REGRESSION_TIMEOUT_SECONDS = 900.0
+ALLOWED_GATE7_MARKERS = frozenset({"not slow", "slow"})
+
+
+def resolve_gate7_marker_and_shard(
+    env: Mapping[str, str],
+) -> Tuple[Optional[str], Optional[Tuple[int, int]]]:
+    """Parses allowlisted SYNAPSE_GATE7_MARKER and SYNAPSE_GATE7_SHARD env overrides."""
+    raw_marker = env.get("SYNAPSE_GATE7_MARKER", "").strip()
+    marker: Optional[str] = None
+    if raw_marker:
+        if raw_marker not in ALLOWED_GATE7_MARKERS:
+            raise ValueError(
+                f"Unsupported SYNAPSE_GATE7_MARKER={raw_marker!r}; "
+                f"allowed: {sorted(ALLOWED_GATE7_MARKERS)}"
+            )
+        marker = raw_marker
+
+    raw_shard = env.get("SYNAPSE_GATE7_SHARD", "").strip()
+    shard: Optional[Tuple[int, int]] = None
+    if raw_shard:
+        shard = parse_shard_spec(raw_shard)
+
+    return marker, shard
 
 
 def _resolve_hub_regression_timeout() -> float:
@@ -424,10 +449,20 @@ def _run_hub_regression_suite(repo_root: str) -> Tuple[bool, bool]:
         return False, True
 
     env = _pytest_child_env()
+    try:
+        gate7_marker, gate7_shard = resolve_gate7_marker_and_shard(os.environ)
+    except ValueError as cfg_err:
+        safe_print(f"[FAIL] Gate 7 Invalid marker/shard configuration: {cfg_err}")
+        return False, True
+
     reports_dir = os.path.join(repo_root, "reports")
     os.makedirs(reports_dir, exist_ok=True)
     junit_file = os.path.join(reports_dir, "junit_test_report.xml")
     pytest_cmd = [sys.executable, "-m", "pytest", "tests", "--ignore=tests/aut_api", "-q", f"--junitxml={junit_file}"]
+    if gate7_marker is not None:
+        pytest_cmd.extend(["-m", gate7_marker])
+    if gate7_shard is not None:
+        pytest_cmd.extend(["--shard-index", str(gate7_shard[0]), "--shard-total", str(gate7_shard[1])])
     if importlib.util.find_spec("xdist") is not None:
         max_workers = max(1, min(os.cpu_count() or 4, 8))
         pytest_cmd.extend(["-n", str(max_workers), "--dist", "loadfile"])

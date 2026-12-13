@@ -72,6 +72,82 @@ class CandidateProducerBindingDTO:
     artifact_sha256: str
 
 
+@dataclass(frozen=True)
+class RunOutcomeSummaryDTO:
+    """Separates superseding-commit cancellations from genuine CI failures."""
+
+    total_runs: int
+    success_count: int
+    failure_count: int
+    cancelled_by_superseding_commit: int
+    cancelled_other: int
+    completed_pass_rate_pct: float
+
+
+def _is_superseded_cancellation(run: Dict[str, str]) -> bool:
+    """Returns True when a cancelled workflow run was superseded by a newer commit."""
+    superseded_flag = str(run.get("superseded", "")).strip().lower()
+    cancel_reason = str(run.get("cancel_reason", "")).strip().lower()
+    return superseded_flag in ("true", "1", "yes") or "supersed" in cancel_reason or "concurrency" in cancel_reason
+
+
+def classify_workflow_run_outcomes(
+    runs: Sequence[Dict[str, str]],
+) -> RunOutcomeSummaryDTO:
+    """Classifies workflow runs, separating concurrency-superseded cancellations from failures."""
+    success_count = 0
+    failure_count = 0
+    cancelled_superseded = 0
+    cancelled_other = 0
+
+    for run in runs:
+        conclusion = str(run.get("conclusion", "")).strip().lower()
+        if conclusion == "success":
+            success_count += 1
+            continue
+        if conclusion in ("failure", "timed_out", "action_required"):
+            failure_count += 1
+            continue
+        if conclusion != "cancelled":
+            continue
+        if _is_superseded_cancellation(run):
+            cancelled_superseded += 1
+        else:
+            cancelled_other += 1
+
+    completed = success_count + failure_count
+    pass_rate = round((success_count / float(completed)) * 100.0, 2) if completed > 0 else 0.0
+    return RunOutcomeSummaryDTO(
+        total_runs=len(runs),
+        success_count=success_count,
+        failure_count=failure_count,
+        cancelled_by_superseding_commit=cancelled_superseded,
+        cancelled_other=cancelled_other,
+        completed_pass_rate_pct=pass_rate,
+    )
+
+
+def render_release_slo_markdown(
+    outcome_summary: RunOutcomeSummaryDTO,
+    pr_feedback_p90_target_min: float = 10.0,
+    tag_to_first_channel_target_min: float = 4.0,
+    tag_to_all_channels_target_min: float = 5.5,
+) -> str:
+    """Renders a structured Release & CI SLO observability section for GitHub Step Summaries."""
+    completed = outcome_summary.success_count + outcome_summary.failure_count
+    return (
+        "### Release & CI SLO Observability\n\n"
+        "| Metric | Observed / Target | Notes |\n"
+        "| :--- | :---: | :--- |\n"
+        f"| **Completed Run Pass Rate** | `{outcome_summary.completed_pass_rate_pct:.2f}%` ({outcome_summary.success_count}/{completed}) | Excludes concurrency-superseded runs |\n"
+        f"| **Superseded Cancellations** | `{outcome_summary.cancelled_by_superseding_commit}` | Cancelled by newer commit on same ref (`cancel-in-progress: true`) |\n"
+        f"| **Other Cancellations** | `{outcome_summary.cancelled_other}` | Manual or timeout cancellations |\n"
+        f"| **PR Feedback p90 Target** | `<= {pr_feedback_p90_target_min:.1f}m` | 4-way parallel Playwright + browser cache |\n"
+        f"| **Tag -> First Channel Target** | `<= {tag_to_first_channel_target_min:.1f}m` | Single reusable verification + OIDC fan-out |\n"
+        f"| **Tag -> All Channels Target** | `<= {tag_to_all_channels_target_min:.1f}m` | Parallel NPM, PyPI, Docker, Binaries & VS Code |\n"
+    )
+
+
 REQUIRED_RC_PRODUCERS: Tuple[str, ...] = (
     "api-suite",
     "e2e-crm-suite",
