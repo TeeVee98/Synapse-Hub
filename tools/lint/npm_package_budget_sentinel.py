@@ -84,6 +84,7 @@ DEFAULT_FORBIDDEN_SUBSTRINGS: Tuple[str, ...] = (
     "allure-results/",
     "allure-report/",
     "__pycache__/",
+    ".cache/",
     ".DS_Store",
     ".synapse/",
     "docs/",
