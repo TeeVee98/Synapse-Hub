@@ -443,6 +443,7 @@ def main() -> None:
     # 3d. agents_manifest.json & models_manifest.json
     update_json_root_version("agents_manifest.json", new_ver, args.dry_run)
     update_json_root_version("models_manifest.json", new_ver, args.dry_run)
+    update_file("models_manifest.json", r'("hub_version"\s*:\s*")[^"]+(")', rf"\g<1>{new_ver}\g<2>", args.dry_run)
 
     # 3e. .release-please-manifest.json
     full_rpm = os.path.join(REPO_ROOT, ".release-please-manifest.json")
