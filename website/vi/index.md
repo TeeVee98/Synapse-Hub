@@ -6,7 +6,7 @@ hero:
   text: "Nền tảng kiểm thử QA & điều phối AI Agent"
   tagline: "51 kỹ năng QA chuyên môn · 11 cổng kiểm định DoD · 14 lệnh CLI cốt lõi · Cảnh báo lỗi trên PR & SARIF"
   image:
-    src: /hero-emblem.svg
+    src: /hero-emblem.vi.svg
     alt: Synapse Hub — 51 kỹ năng QA, 11 cổng DoD, 14 lệnh CLI & SARIF v2.1.0
   actions:
     - theme: brand
