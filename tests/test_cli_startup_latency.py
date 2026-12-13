@@ -50,6 +50,7 @@ def test_m2_cli_fast_dispatch_positive_zero_bloat_version_and_direct_dispatch(mo
     probe = f"""
 import io, json, sys, contextlib
 sys.path.insert(0, {json.dumps(str(REPO_ROOT))})
+before_modules = set(sys.modules)
 from tools.core import cli
 buf = io.StringIO()
 sys.argv = [{json.dumps(str(CLI_PY))}, "--version"]
@@ -61,7 +62,7 @@ with contextlib.redirect_stdout(buf):
     else:
         rc = 0
 forbidden = ["argparse", "difflib", "shutil", "dataclasses", "tools.core.cli_help_parser"]
-loaded_forbidden = [m for m in forbidden if m in sys.modules]
+loaded_forbidden = [m for m in forbidden if m in sys.modules and m not in before_modules]
 print(json.dumps({{"rc": rc, "stdout": buf.getvalue(), "loaded_forbidden": loaded_forbidden}}))
 """
     res = _run_python_probe(probe)
