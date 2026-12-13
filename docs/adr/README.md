@@ -65,6 +65,7 @@
 | [ADR-0061-skill-depth-parity-and-progressive-disclosure-standard.md](./ADR-0061-skill-depth-parity-and-progressive-disclosure-standard.md) | Uniform Skill Depth Parity (1,500–3,200 Tokens) & Progressive Disclosure Standard | Accepted (DoD Certified) | 2026-12-13 |
 | [ADR-0062-mcp-2025-2026-resources-prompts-streamable-http.md](./ADR-0062-mcp-2025-2026-resources-prompts-streamable-http.md) | MCP 2025/2026 Server Upgrade (Resources, Native Prompts, Tool Annotations, Completions & Stdlib Streamable HTTP Transport) | Accepted (DoD Certified) | 2026-12-13 |
 | [ADR-0063-verified-releases-and-docker-runtime-isolation.md](./ADR-0063-verified-releases-and-docker-runtime-isolation.md) | Verified releases and Docker runtime isolation | Accepted (DoD Certified) | 2026-12-13 |
+| [ADR-0064-slsa-binary-attestation-and-lockfile-cve-automation.md](./ADR-0064-slsa-binary-attestation-and-lockfile-cve-automation.md) | SLSA Binary/Archive Provenance Attestation and Automated Weekly Cross-Platform Lockfile CVE Refresh | Accepted (DoD Certified) | 2026-12-13 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*

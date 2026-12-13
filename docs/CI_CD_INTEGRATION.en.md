@@ -101,6 +101,37 @@ docker compose run --rm lint
 docker compose run --rm shell
 ```
 
+### 2.1 Verify Standalone Binaries & GitHub Release Archives (SLSA Provenance)
+
+All tagged releases (`v*`) sign standalone cross-platform binaries (`synapse-linux-x64`, `synapse-macos-arm64`, `synapse-windows-x64.exe`), release archives (`.tar.gz`, `.zip`), and the SPDX SBOM (`synapse_hub_sbom.spdx.json`) using GitHub OIDC SLSA v1 attestations (`actions/attest`). Verify downloaded release files before execution:
+
+```sh
+# Verify a standalone binary signed by build_binaries.yml
+gh attestation verify ./synapse-linux-x64 \
+  --repo TeeVee98/Synapse-Hub \
+  --signer-workflow TeeVee98/Synapse-Hub/.github/workflows/build_binaries.yml \
+  --source-ref "refs/tags/$HUB_TAG" \
+  --predicate-type https://slsa.dev/provenance/v1 \
+  --deny-self-hosted-runners
+
+# Verify a GitHub Release archive or SPDX SBOM signed by release.yml
+gh attestation verify ./synapse_hub_sbom.spdx.json \
+  --repo TeeVee98/Synapse-Hub \
+  --signer-workflow TeeVee98/Synapse-Hub/.github/workflows/release.yml \
+  --source-ref "refs/tags/$HUB_TAG" \
+  --predicate-type https://slsa.dev/provenance/v1 \
+  --deny-self-hosted-runners
+```
+
+### 2.2 Automated Weekly Cross-Platform Lockfile & CVE Refresh
+
+`.github/workflows/lockfile_cve_refresh.yml` runs every Monday at 03:00 UTC (and supports manual `workflow_dispatch` with `dry_run: true`):
+
+- Installs `uv` hermetically via `--require-hashes --only-binary=:all: -r .github/release-tools/uv.lock` in a read-only job (`persist-credentials: false`).
+- Refreshes `requirements.lock` and `.github/release-tools/pyinstaller.lock` across Linux, macOS, and Windows (Python 3.10–3.12), verifies all SHA-256 digests offline with `tools/lint/lockfile_hash_auditor.py --check`, runs `pip-audit`, and executes fast quality gates + unit tests.
+- Opens or updates one grouped PR on `chore/lockfile-cve-refresh` (adding the `security` label whenever `pip-audit` CVEs are fixed) through an isolated publish job enforcing a SHA-256 patch digest and a strict 2-file allowlist.
+- Includes a read-only `Dockerfile` `apt-get` pin review table in the PR description so Debian Bookworm / Chromium pins are audited weekly without risking unattended container ABI breakage.
+
 ## 3. Git Submodule Integration (For Air-Gapped / Private SCM)
 
 If your enterprise network restricts public NPM registry access, mount `Synapse-Hub` as a Git Submodule inside the target repository:

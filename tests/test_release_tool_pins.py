@@ -95,3 +95,116 @@ def test_pyinstaller_lock_includes_platform_dependencies_and_hashes():
         assert package in lock
     for block in re.split(r"\n(?=[a-zA-Z])", lock):
         assert re.search(r"--hash=sha256:[a-f0-9]{64}\b", block)
+
+
+def test_standalone_binaries_and_release_archives_require_slsa_attestation():
+    pinned_attest = re.compile(r"^actions/attest@[a-f0-9]{40}$")
+
+    bin_wf = yaml.safe_load((WORKFLOWS / "build_binaries.yml").read_text(encoding="utf-8"))
+    assert bin_wf["permissions"] == {"contents": "read"}
+    bin_job = bin_wf["jobs"]["build-binaries"]
+    assert bin_job["permissions"]["id-token"] == "write"
+    assert bin_job["permissions"]["attestations"] == "write"
+    attest_steps = [s for s in bin_job["steps"] if str(s.get("uses", "")).startswith("actions/attest@")]
+    assert len(attest_steps) == 1
+    assert pinned_attest.fullmatch(attest_steps[0]["uses"])
+    assert "refs/tags/v" in str(attest_steps[0].get("if", ""))
+    assert attest_steps[0]["with"]["subject-path"] == "dist/bin/${{ matrix.artifact_name }}"
+    upload_steps = [s for s in bin_job["steps"] if str(s.get("uses", "")).startswith("actions/upload-artifact@")]
+    assert len(upload_steps) == 1
+    assert upload_steps[0]["with"]["path"] == "dist/bin/${{ matrix.artifact_name }}"
+
+    rel_wf = yaml.safe_load((WORKFLOWS / "release.yml").read_text(encoding="utf-8"))
+    call_bin = rel_wf["jobs"]["build-binaries"]
+    assert call_bin["permissions"]["id-token"] == "write"
+    assert call_bin["permissions"]["attestations"] == "write"
+
+    create_rel = rel_wf["jobs"]["create-release"]
+    assert create_rel["permissions"]["id-token"] == "write"
+    assert create_rel["permissions"]["attestations"] == "write"
+    rel_attest = [s for s in create_rel["steps"] if str(s.get("uses", "")).startswith("actions/attest@")]
+    assert len(rel_attest) == 1
+    assert pinned_attest.fullmatch(rel_attest[0]["uses"])
+    subject_path = str(rel_attest[0]["with"]["subject-path"])
+    for expected in ("dist/*.zip", "dist/*.tar.gz", "reports/synapse_hub_sbom.spdx.json"):
+        assert expected in subject_path
+    rel_script = _script(create_rel["steps"])
+    assert "gh attestation verify" in rel_script
+    assert "build_binaries.yml" in rel_script
+    assert "release.yml" in rel_script
+
+
+def test_security_audit_uses_require_hashes_without_pip_self_upgrade():
+    steps = _steps("security_audit.yml", "security-audit")
+    script = _script(steps)
+    assert "pip install --upgrade pip" not in script
+    assert "lockfile_hash_auditor.py --check --dockerfile Dockerfile" in script
+    assert "pip install --require-hashes -r requirements.lock" in script
+    checkout_steps = [s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")]
+    assert checkout_steps and checkout_steps[0].get("with", {}).get("persist-credentials") is False
+
+
+def test_uv_lock_covers_pinned_version_and_platform_hashes_and_dependabot_deconflicted():
+    uv_in = (WORKFLOWS.parent / "release-tools" / "uv.in").read_text(encoding="utf-8")
+    pin = [line.strip() for line in uv_in.splitlines() if line.strip() and not line.strip().startswith("#")][-1]
+    assert re.fullmatch(r"uv==" + VERSION, pin)
+    uv_lock = (WORKFLOWS.parent / "release-tools" / "uv.lock").read_text(encoding="utf-8")
+    assert pin in uv_lock
+    hashes = re.findall(r"--hash=sha256:[a-f0-9]{64}\b", uv_lock)
+    assert len(hashes) >= 4
+    gitignore = (WORKFLOWS.parent.parent / ".gitignore").read_text(encoding="utf-8")
+    assert "!/.github/release-tools/uv.lock" in gitignore
+
+    dependabot = yaml.safe_load((WORKFLOWS.parent / "dependabot.yml").read_text(encoding="utf-8"))
+    ecosystems = {(u["package-ecosystem"], u["directory"]) for u in dependabot["updates"]}
+    assert ("pip", "/") not in ecosystems
+    assert ("npm", "/") in ecosystems
+    assert ("npm", "/.github/release-tools/vsce") in ecosystems
+    assert ("github-actions", "/") in ecosystems
+
+
+def test_lockfile_cve_refresh_enforces_privilege_separation_and_path_allowlist():
+    wf = yaml.safe_load((WORKFLOWS / "lockfile_cve_refresh.yml").read_text(encoding="utf-8"))
+    top_perms = wf.get("permissions") or {}
+    assert top_perms == {"contents": "read"}
+    assert "concurrency" in wf
+
+    jobs = wf["jobs"]
+    refresh_job = jobs["refresh-and-verify"]
+    publish_job = jobs["publish-refresh-pr"]
+
+    refresh_perms = refresh_job.get("permissions") or top_perms
+    assert "write" not in set(refresh_perms.values())
+    checkout_steps = [s for s in refresh_job["steps"] if str(s.get("uses", "")).startswith("actions/checkout@")]
+    assert checkout_steps and checkout_steps[0].get("with", {}).get("persist-credentials") is False
+
+    pin_re = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+    untrusted_expr = re.compile(r"\$\{\{\s*(?:github\.event\.|inputs\.|needs\.|steps\.)")
+    for job in jobs.values():
+        for step in job.get("steps") or []:
+            uses = step.get("uses")
+            if uses:
+                assert pin_re.fullmatch(uses), f"Action must be pinned to 40-hex SHA: {uses}"
+            run_body = str(step.get("run", ""))
+            assert not untrusted_expr.search(run_body), f"Untrusted interpolation in run block: {step.get('name')}"
+
+    refresh_script = _script(refresh_job["steps"])
+    assert "pip install --require-hashes --only-binary=:all: -r .github/release-tools/uv.lock" in refresh_script
+    assert "lockfile_hash_auditor.py --refresh" in refresh_script
+    assert "pip-audit" in refresh_script
+    assert "requirements.lock" in refresh_script
+    assert ".github/release-tools/pyinstaller.lock" in refresh_script
+    assert "pytest tests --ignore=tests/aut_api" in refresh_script
+    req_dev = (WORKFLOWS.parent.parent / "requirements-dev.txt").read_text(encoding="utf-8")
+    assert "openpyxl>=" in req_dev
+    assert "Pillow>=" in req_dev
+
+    pub_if = str(publish_job.get("if", ""))
+    assert "dry_run" in pub_if
+    assert "has_changes" in pub_if
+    assert publish_job["permissions"]["contents"] == "write"
+    assert publish_job["permissions"]["pull-requests"] == "write"
+    pub_script = _script(publish_job["steps"])
+    assert "ALLOWED_PATHS" in pub_script
+    assert "sha256" in pub_script.lower()
+    assert "gh pr " in pub_script

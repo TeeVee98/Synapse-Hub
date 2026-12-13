@@ -68,6 +68,7 @@ repo_map.json
 repo_map.*.lock
 *.lock
 !/.github/release-tools/pyinstaller.lock
+!/.github/release-tools/uv.lock
 *.lock.*
 
 # Test reports & artifacts

@@ -5889,17 +5889,55 @@
           "required": false,
           "help": "Fetch all cross-platform PyPI SHA-256 digests and write hashed lockfile"
         },
+        "--refresh": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Compile and refresh a cross-platform lockfile via uv pip compile --universal --generate-hashes"
+        },
+        "--input": {
+          "type": "string",
+          "required": false,
+          "help": "Input requirements file for --refresh (e.g. requirements-dev.txt or .github/release-tools/pyinstaller.in)"
+        },
+        "--python-version": {
+          "type": "string",
+          "default": "3.10",
+          "required": false,
+          "help": "Minimum target Python version passed to uv pip compile during --refresh"
+        },
+        "--uv-bin": {
+          "type": "string",
+          "default": "uv",
+          "required": false,
+          "help": "Path or executable name for uv during --refresh"
+        },
+        "--audit-before": {
+          "type": "string",
+          "required": false,
+          "help": "Optional path to pip-audit -f json output captured before refresh"
+        },
+        "--audit-after": {
+          "type": "string",
+          "required": false,
+          "help": "Optional path to pip-audit -f json output captured after refresh"
+        },
+        "--pr-body-out": {
+          "type": "string",
+          "required": false,
+          "help": "Optional path to write rendered Markdown PR body for --refresh"
+        },
         "--write": {
           "type": "boolean",
           "default": false,
           "required": false,
-          "help": "With --generate, overwrite --lockfile in place instead of printing to stdout"
+          "help": "With --generate or --refresh, overwrite --lockfile in place instead of printing to stdout"
         },
         "--timeout": {
           "type": "number",
           "default": 10.0,
           "required": false,
-          "help": "Per-package HTTP timeout in seconds for --generate"
+          "help": "Per-package HTTP timeout (or uv compile timeout when >= 10s) in seconds"
         },
         "--json": {
           "type": "boolean",
@@ -5910,7 +5948,8 @@
       },
       "examples": [
         "python3 tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json",
-        "python3 tools/lint/lockfile_hash_auditor.py --generate --write --json"
+        "python3 tools/lint/lockfile_hash_auditor.py --generate --write --json",
+        "python3 tools/lint/lockfile_hash_auditor.py --refresh --input requirements-dev.txt --lockfile requirements.lock --dockerfile Dockerfile --write --json"
       ]
     },
     "npm_package_budget_sentinel": {

@@ -1,0 +1,298 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+name: Weekly Hermetic Lockfile & CVE Refresh
+
+on:
+  schedule:
+    # Run every Monday at 03:00 UTC
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Verify lockfile refresh and CVE audit without pushing branch or opening PR"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: lockfile-cve-refresh-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # ==========================================================================
+  # JOB 1 (READ-ONLY): Compile cross-platform locks, verify hashes & pip-audit
+  # ==========================================================================
+  refresh-and-verify:
+    name: Refresh Cross-Platform Lockfiles & Audit CVEs (Read-Only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      has_changes: ${{ steps.bundle.outputs.has_changes }}
+      patch_sha256: ${{ steps.bundle.outputs.patch_sha256 }}
+      has_security_fix: ${{ steps.bundle.outputs.has_security_fix }}
+    steps:
+      - name: Checkout repository (read-only, no persisted credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install hermetic uv resolver from locked hashes
+        run: |
+          set -euo pipefail
+          python -m venv /tmp/uv-tools
+          /tmp/uv-tools/bin/pip install --require-hashes --only-binary=:all: -r .github/release-tools/uv.lock
+          /tmp/uv-tools/bin/uv --version
+
+      - name: Capture baseline pip-audit JSON before refresh
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lockfile_refresh"
+          cp requirements.lock "$RUNNER_TEMP/lockfile_refresh/requirements.lock.before"
+          cp .github/release-tools/pyinstaller.lock "$RUNNER_TEMP/lockfile_refresh/pyinstaller.lock.before"
+          python -m venv /tmp/audit-before-venv
+          /tmp/audit-before-venv/bin/pip install --require-hashes -r requirements.lock
+          set +e
+          /tmp/audit-before-venv/bin/pip-audit -r requirements.lock -f json > "$RUNNER_TEMP/lockfile_refresh/audit_before.json"
+          AUDIT_RC=$?
+          set -e
+          echo "Baseline pip-audit exit code: $AUDIT_RC"
+
+      - name: Refresh cross-platform requirements.lock and pyinstaller.lock
+        run: |
+          set -euo pipefail
+          python tools/lint/lockfile_hash_auditor.py --refresh \
+            --input requirements-dev.txt \
+            --lockfile requirements.lock \
+            --uv-bin /tmp/uv-tools/bin/uv \
+            --python-version 3.10 \
+            --write --json > "$RUNNER_TEMP/lockfile_refresh/req_refresh.json"
+
+          python tools/lint/lockfile_hash_auditor.py --refresh \
+            --input .github/release-tools/pyinstaller.in \
+            --lockfile .github/release-tools/pyinstaller.lock \
+            --uv-bin /tmp/uv-tools/bin/uv \
+            --python-version 3.11 \
+            --write --json > "$RUNNER_TEMP/lockfile_refresh/pyinstaller_refresh.json"
+
+      - name: Verify refreshed lockfiles offline and install in fresh venv
+        env:
+          SYNAPSE_API_OFFLINE: "1"
+        run: |
+          set -euo pipefail
+          python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
+          python tools/lint/lockfile_hash_auditor.py --lockfile .github/release-tools/pyinstaller.lock --check --json
+
+          python -m venv /tmp/verify-after-venv
+          /tmp/verify-after-venv/bin/pip install --require-hashes -r requirements.lock
+          set +e
+          /tmp/verify-after-venv/bin/pip-audit -r requirements.lock -f json > "$RUNNER_TEMP/lockfile_refresh/audit_after.json"
+          AFTER_RC=$?
+          set -e
+          echo "Post-refresh pip-audit exit code: $AFTER_RC"
+
+          /tmp/verify-after-venv/bin/python tools/core/verify_all.py --mode hub --fast
+          /tmp/verify-after-venv/bin/python -m pytest tests --ignore=tests/aut_api -n auto --dist loadfile -q
+
+      - name: Build verified patch bundle, PR body and SHA-256 digest
+        id: bundle
+        run: |
+          set -euo pipefail
+          BUNDLE_DIR="$RUNNER_TEMP/lockfile_refresh/bundle"
+          mkdir -p "$BUNDLE_DIR"
+          git diff -- requirements.lock .github/release-tools/pyinstaller.lock > "$BUNDLE_DIR/lockfile_refresh.patch"
+          if [ ! -s "$BUNDLE_DIR/lockfile_refresh.patch" ]; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "patch_sha256=" >> "$GITHUB_OUTPUT"
+            echo "has_security_fix=false" >> "$GITHUB_OUTPUT"
+            echo "No lockfile updates detected."
+            exit 0
+          fi
+
+          PATCH_SHA=$(sha256sum "$BUNDLE_DIR/lockfile_refresh.patch" | awk '{print $1}')
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import tools.lint.lockfile_hash_auditor as lha
+
+          tmp = Path(os.environ["RUNNER_TEMP"]) / "lockfile_refresh"
+          bundle = tmp / "bundle"
+          apt_pins = lha.extract_dockerfile_apt_inventory(Path("Dockerfile").read_text(encoding="utf-8"))
+          cve_summary = lha._build_cve_summary(
+              str(tmp / "audit_before.json"),
+              str(tmp / "audit_after.json"),
+          )
+
+          reports = []
+          for rel_path, before_name, include_cve in (
+              ("requirements.lock", "requirements.lock.before", True),
+              (".github/release-tools/pyinstaller.lock", "pyinstaller.lock.before", False),
+          ):
+              old_txt = (tmp / before_name).read_text(encoding="utf-8")
+              new_txt = Path(rel_path).read_text(encoding="utf-8")
+              deltas = lha.compute_lockfile_deltas(old_txt, new_txt)
+              reports.append(
+                  lha.LockfileRefreshReportDTO(
+                      passed=True,
+                      lockfile_path=rel_path,
+                      changed=(old_txt != new_txt),
+                      package_deltas=deltas,
+                      cve_summary=cve_summary if include_cve else None,
+                      apt_pins=apt_pins,
+                  )
+              )
+
+          labels, pr_md = lha.render_refresh_pr_markdown(reports, apt_pins)
+          (bundle / "pr_body.md").write_text(pr_md, encoding="utf-8")
+          (bundle / "pr_meta.json").write_text(
+              json.dumps({"labels": list(labels), "has_security_fix": "security" in labels}, indent=2),
+              encoding="utf-8",
+          )
+          PY
+
+          HAS_SEC=$(python3 -c 'import json, os; print("true" if json.load(open(os.environ["RUNNER_TEMP"] + "/lockfile_refresh/bundle/pr_meta.json"))["has_security_fix"] else "false")')
+          echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          echo "patch_sha256=$PATCH_SHA" >> "$GITHUB_OUTPUT"
+          echo "has_security_fix=$HAS_SEC" >> "$GITHUB_OUTPUT"
+
+      - name: Upload verified lockfile refresh patch bundle
+        if: steps.bundle.outputs.has_changes == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lockfile-cve-refresh-bundle
+          path: ${{ runner.temp }}/lockfile_refresh/bundle/
+          retention-days: 7
+
+  # ==========================================================================
+  # JOB 2 (PRIVILEGED): Validate SHA-256 + 2-file allowlist & open/update PR
+  # ==========================================================================
+  publish-refresh-pr:
+    name: Publish Verified Lockfile Refresh PR
+    needs: [refresh-and-verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: >
+      (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) &&
+      needs.refresh-and-verify.outputs.has_changes == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - name: Download verified patch bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lockfile-cve-refresh-bundle
+          path: incoming_bundle/
+
+      - name: Verify patch SHA-256 digest and strict 2-file allowlist
+        env:
+          EXPECTED_PATCH_SHA256: ${{ needs.refresh-and-verify.outputs.patch_sha256 }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import sys
+
+          ALLOWED_PATHS = {
+              "requirements.lock",
+              ".github/release-tools/pyinstaller.lock",
+          }
+          ALLOWED_LABELS = {"dependencies", "security"}
+
+          expected_sha = os.environ["EXPECTED_PATCH_SHA256"]
+          if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+              sys.exit("Invalid patch SHA-256 format")
+
+          patch_path = "incoming_bundle/lockfile_refresh.patch"
+          meta_path = "incoming_bundle/pr_meta.json"
+          body_path = "incoming_bundle/pr_body.md"
+          for req_file in (patch_path, meta_path, body_path):
+              if not os.path.isfile(req_file):
+                  sys.exit(f"Missing bundle artifact: {req_file}")
+
+          patch_bytes = open(patch_path, "rb").read()
+          actual_sha = hashlib.sha256(patch_bytes).hexdigest()
+          if actual_sha != expected_sha:
+              sys.exit("Patch SHA-256 digest mismatch")
+
+          diff_text = patch_bytes.decode("utf-8", errors="replace")
+          touched = re.findall(r"^(?:diff --git a/(.+?) b/(.+)|(?:\+\+\+|---) [ab]/(.+))$", diff_text, re.M)
+          extracted = [p for grp in touched for p in grp if p]
+          if not extracted:
+              sys.exit("Patch contains zero valid diff path headers")
+
+          for rel in extracted:
+              norm = rel.replace("\\", "/")
+              while norm.startswith("./"):
+                  norm = norm[2:]
+              if not norm or norm.startswith("/") or ".." in norm.split("/") or norm not in ALLOWED_PATHS:
+                  sys.exit(f"Disallowed path in lockfile refresh patch: {rel}")
+
+          meta = json.load(open(meta_path, "r", encoding="utf-8"))
+          labels = meta.get("labels")
+          if not isinstance(labels, list) or not labels or any(lbl not in ALLOWED_LABELS for lbl in labels):
+              sys.exit(f"Invalid PR label set in bundle metadata: {labels}")
+
+          print(f"Verified SHA-256 {actual_sha} across allowlisted paths: {sorted(set(extracted))}")
+          PY
+
+      - name: Checkout default branch (privileged publish)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.SYNAPSE_PR_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Apply verified lockfile patch and open or update grouped PR
+        env:
+          GH_TOKEN: ${{ secrets.SYNAPSE_PR_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+          HAS_SECURITY_FIX: ${{ needs.refresh-and-verify.outputs.has_security_fix }}
+        run: |
+          set -euo pipefail
+          git config user.name "synapse-bot[bot]"
+          git config user.email "synapse-bot@users.noreply.github.com"
+
+          BRANCH="chore/lockfile-cve-refresh"
+          git checkout -B "$BRANCH"
+          git apply --check incoming_bundle/lockfile_refresh.patch
+          git apply --index incoming_bundle/lockfile_refresh.patch
+          if git diff --cached --quiet; then
+            echo "No lockfile changes staged after apply."
+            exit 0
+          fi
+
+          if [ "$HAS_SECURITY_FIX" = "true" ]; then
+            TITLE="fix(security): weekly cross-platform lockfile CVE refresh"
+            LABELS="dependencies,security"
+          else
+            TITLE="chore(deps): weekly cross-platform hermetic lockfile refresh"
+            LABELS="dependencies"
+          fi
+
+          git commit -m "$TITLE"
+          git push --force-with-lease -u origin "$BRANCH"
+
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // ""')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file incoming_bundle/pr_body.md --add-label "$LABELS" || \
+              gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file incoming_bundle/pr_body.md
+          else
+            gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file incoming_bundle/pr_body.md --label "$LABELS" || \
+              gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file incoming_bundle/pr_body.md
+          fi

@@ -101,6 +101,37 @@ docker compose run --rm lint
 docker compose run --rm shell
 ```
 
+### 2.1 Xác Minh Standalone Binaries & Gói Phát Hành GitHub Release (SLSA Provenance)
+
+Mọi bản phát hành gắn tag (`v*`) đều ký chứng thực OIDC SLSA v1 (`actions/attest`) cho cả 3 tệp binary độc lập (`synapse-linux-x64`, `synapse-macos-arm64`, `synapse-windows-x64.exe`), các gói nén phát hành (`.tar.gz`, `.zip`) và tệp SBOM (`synapse_hub_sbom.spdx.json`). Kiểm tra chứng thực trước khi chạy tệp tải về:
+
+```sh
+# Xác minh standalone binary do build_binaries.yml ký
+gh attestation verify ./synapse-linux-x64 \
+  --repo TeeVee98/Synapse-Hub \
+  --signer-workflow TeeVee98/Synapse-Hub/.github/workflows/build_binaries.yml \
+  --source-ref "refs/tags/$HUB_TAG" \
+  --predicate-type https://slsa.dev/provenance/v1 \
+  --deny-self-hosted-runners
+
+# Xác minh gói phát hành hoặc SPDX SBOM do release.yml ký
+gh attestation verify ./synapse_hub_sbom.spdx.json \
+  --repo TeeVee98/Synapse-Hub \
+  --signer-workflow TeeVee98/Synapse-Hub/.github/workflows/release.yml \
+  --source-ref "refs/tags/$HUB_TAG" \
+  --predicate-type https://slsa.dev/provenance/v1 \
+  --deny-self-hosted-runners
+```
+
+### 2.2 Tự Động Làm Mới Lockfile Đa Nền Tảng & Vá CVE Hàng Tuần
+
+Workflow `.github/workflows/lockfile_cve_refresh.yml` chạy định kỳ 03:00 UTC thứ Hai hàng tuần (hỗ trợ chạy thử thủ công `workflow_dispatch` với `dry_run: true`):
+
+- Cài đặt `uv` theo chế độ hermetic qua `--require-hashes --only-binary=:all: -r .github/release-tools/uv.lock` trong job chỉ đọc (`persist-credentials: false`).
+- Làm mới `requirements.lock` và `.github/release-tools/pyinstaller.lock` đa nền tảng (Linux, macOS, Windows; Python 3.10–3.12), kiểm định offline bằng `tools/lint/lockfile_hash_auditor.py --check`, quét `pip-audit` trước/sau và chạy quality gates + unit tests.
+- Mở hoặc cập nhật 1 PR gom duy nhất trên nhánh `chore/lockfile-cve-refresh` (tự gắn nhãn `security` khi có CVE được vá) qua job publish tách biệt có kiểm tra SHA-256 patch và allowlist cứng đúng 2 tệp lockfile.
+- Đính kèm bảng rà soát các gói `apt-get` đang pin trong `Dockerfile` vào nội dung PR để đội ngũ kiểm tra thủ công định kỳ mà không làm vỡ tương thích ABI của Chromium/Bookworm.
+
 ## 3. Tích Hợp Dạng Git Submodule (Dành Cho Mạng Nội Bộ / Không Có Internet)
 
 Nếu hệ thống mạng nội bộ công ty bị chặn truy cập ra ngoài internet hoặc NPM registry công khai, bạn có thể gắn `Synapse-Hub` như một Git Submodule bên trong repo của dự án test:

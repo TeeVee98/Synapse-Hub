@@ -18,15 +18,10 @@ updates:
     schedule:
       interval: "monthly"
 
-  - package-ecosystem: "pip"
-    directory: "/"
-    schedule:
-      interval: "monthly"
-    open-pull-requests-limit: 5
-    groups:
-      python-dependencies:
-        patterns:
-          - "*"
+  # Note: Python hermetic lockfiles (`requirements.lock` and `.github/release-tools/pyinstaller.lock`)
+  # require cross-platform `--hash=sha256:` blocks across Linux/macOS/Windows and Python 3.10-3.12,
+  # which Dependabot pip cannot synthesize reliably. Weekly Python dependency refreshes and CVE
+  # patches are managed by `.github/workflows/lockfile_cve_refresh.yml`.
 
   - package-ecosystem: "github-actions"
     directory: "/"
