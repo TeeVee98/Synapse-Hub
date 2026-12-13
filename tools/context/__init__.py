@@ -35,10 +35,20 @@ __all__ = [
     'rule_harvester',
 ]
 
+_LAZY_ALIASES = {
+    'count_tokens': 'tools.core.count_tokens',
+    'distill_log': 'tools.core.distill_log',
+    'repo_map': 'tools.core.repo_map',
+    'rule_harvester': 'tools.core.rule_harvester',
+}
 _LAZY_SUBMODULES = frozenset(__all__)
 
 
 def __getattr__(name: str) -> Any:
+    if name in _LAZY_ALIASES:
+        module = importlib.import_module(_LAZY_ALIASES[name])
+        globals()[name] = module
+        return module
     if name in _LAZY_SUBMODULES:
         module = importlib.import_module(f"tools.context.{name}")
         globals()[name] = module

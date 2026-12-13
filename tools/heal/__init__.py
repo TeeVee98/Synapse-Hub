@@ -28,6 +28,7 @@ __all__ = [
     'ast_assertion_optimizer',
     'auto_heal',
     'auto_heal_reflexion',
+    'cache_resolver',
     'ci_healing_hook',
     'heal_pr_automator',
     'heuristic_locator_matcher',
@@ -37,10 +38,17 @@ __all__ = [
     'visual_som_helper',
 ]
 
+_LAZY_ALIASES = {
+    'cache_resolver': 'tools.core.cache_resolver',
+}
 _LAZY_SUBMODULES = frozenset(__all__)
 
 
 def __getattr__(name: str) -> Any:
+    if name in _LAZY_ALIASES:
+        module = importlib.import_module(_LAZY_ALIASES[name])
+        globals()[name] = module
+        return module
     if name in _LAZY_SUBMODULES:
         module = importlib.import_module(f"tools.heal.{name}")
         globals()[name] = module

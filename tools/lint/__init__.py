@@ -28,6 +28,7 @@ __all__ = [
     'ast_engine',
     'ASTAnalyzer',
     'ASTFinding',
+    'author_integrity',
     'flaky_detector',
     'git_pre_commit_guard',
     'humanize_linter',
@@ -43,10 +44,26 @@ __all__ = [
     'validate_skills_schema',
 ]
 
+_LAZY_ALIASES = {
+    'author_integrity': 'tools.core.author_integrity',
+}
+_LAZY_SYMBOLS = {
+    'ASTAnalyzer': ('tools.lint.ast_engine', 'ASTAnalyzer'),
+    'ASTFinding': ('tools.lint.ast_engine', 'ASTFinding'),
+}
 _LAZY_SUBMODULES = frozenset(__all__)
 
 
 def __getattr__(name: str) -> Any:
+    if name in _LAZY_SYMBOLS:
+        mod_path, attr_name = _LAZY_SYMBOLS[name]
+        val = getattr(importlib.import_module(mod_path), attr_name)
+        globals()[name] = val
+        return val
+    if name in _LAZY_ALIASES:
+        module = importlib.import_module(_LAZY_ALIASES[name])
+        globals()[name] = module
+        return module
     if name in _LAZY_SUBMODULES:
         module = importlib.import_module(f"tools.lint.{name}")
         globals()[name] = module

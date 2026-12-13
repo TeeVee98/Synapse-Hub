@@ -24,19 +24,31 @@ for _p in (_REPO_ROOT, _TOOLS_DIR):
 
 __all__ = [
     'chaos_resilience_probe',
+    'flaky_detector',
+    'generate_jmx_plan',
     'heap_leak_analyzer',
     'jtl_analyzer',
     'k6_analyzer',
+    'matrix_sharder',
     'mobile_resilience_sentinel',
     'newman_analyzer',
     'observability_tester',
     'slow_test_profiler',
 ]
 
+_LAZY_ALIASES = {
+    'generate_jmx_plan': 'tools.contrib.generate_jmx_plan',
+    'flaky_detector': 'tools.lint.flaky_detector',
+    'matrix_sharder': 'tools.orchestration.matrix_sharder',
+}
 _LAZY_SUBMODULES = frozenset(__all__)
 
 
 def __getattr__(name: str) -> Any:
+    if name in _LAZY_ALIASES:
+        module = importlib.import_module(_LAZY_ALIASES[name])
+        globals()[name] = module
+        return module
     if name in _LAZY_SUBMODULES:
         module = importlib.import_module(f"tools.perf.{name}")
         globals()[name] = module

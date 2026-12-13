@@ -25,6 +25,7 @@ for _p in (_REPO_ROOT, _TOOLS_DIR):
 __all__ = [
     'bug_reporter',
     'coverage_reporter',
+    'dashboard_generator',
     'generate_allure_report',
     'generate_sbom',
     'generate_test_reports',
@@ -35,10 +36,17 @@ __all__ = [
     'trend_analytics',
 ]
 
+_LAZY_ALIASES = {
+    'dashboard_generator': 'tools.contrib.dashboard_generator',
+}
 _LAZY_SUBMODULES = frozenset(__all__)
 
 
 def __getattr__(name: str) -> Any:
+    if name in _LAZY_ALIASES:
+        module = importlib.import_module(_LAZY_ALIASES[name])
+        globals()[name] = module
+        return module
     if name in _LAZY_SUBMODULES:
         module = importlib.import_module(f"tools.report.{name}")
         globals()[name] = module

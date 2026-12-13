@@ -5868,6 +5868,41 @@
         "python3 tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json",
         "python3 tools/lint/lockfile_hash_auditor.py --generate --write --json"
       ]
+    },
+    "npm_package_budget_sentinel": {
+      "path": "tools/lint/npm_package_budget_sentinel.py",
+      "summary": "Enforces npm tarball size, unpacked byte, and file-count budgets with zero-bloat P0/P1/P2 checks.",
+      "args": {
+        "--check": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Enforce budget gate (exit 1 on failure)"
+        },
+        "--profile": {
+          "type": "string",
+          "default": "p2",
+          "required": false,
+          "help": "Ratchet budget profile to enforce (default: p2)"
+        },
+        "--repo-root": {
+          "type": "string",
+          "required": false,
+          "help": "Repository root containing package.json (default: current hub root)"
+        },
+        "--audit-runtime-boundary": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Include static AST core-vs-non-core tools import boundary audit for P2 planning"
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit structured JSON output"
+        }
+      }
     }
   },
   "excluded_internal_tools": {

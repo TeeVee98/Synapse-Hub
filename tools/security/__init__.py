@@ -33,10 +33,17 @@ __all__ = [
     'wcag_audit',
 ]
 
+_LAZY_ALIASES = {
+    'wcag_audit': 'tools.contrib.wcag_audit',
+}
 _LAZY_SUBMODULES = frozenset(__all__)
 
 
 def __getattr__(name: str) -> Any:
+    if name in _LAZY_ALIASES:
+        module = importlib.import_module(_LAZY_ALIASES[name])
+        globals()[name] = module
+        return module
     if name in _LAZY_SUBMODULES:
         module = importlib.import_module(f"tools.security.{name}")
         globals()[name] = module

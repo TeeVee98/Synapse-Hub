@@ -16,8 +16,6 @@ import subprocess
 import sys
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from tools.core.pytest_tier_classifier import parse_shard_spec
-
 from tools.core.gates.base import (
     BaseGate,
     LAST_GATE_METRICS,
@@ -418,6 +416,8 @@ def resolve_gate7_marker_and_shard(
     raw_shard = env.get("SYNAPSE_GATE7_SHARD", "").strip()
     shard: Optional[Tuple[int, int]] = None
     if raw_shard:
+        from tools.core.pytest_tier_classifier import parse_shard_spec
+
         shard = parse_shard_spec(raw_shard)
 
     return marker, shard
