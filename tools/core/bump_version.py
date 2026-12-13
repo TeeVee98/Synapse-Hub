@@ -440,8 +440,9 @@ def main() -> None:
     # 3c. agentskills.json
     update_json_root_version("agentskills.json", new_ver, args.dry_run)
 
-    # 3d. agents_manifest.json
+    # 3d. agents_manifest.json & models_manifest.json
     update_json_root_version("agents_manifest.json", new_ver, args.dry_run)
+    update_json_root_version("models_manifest.json", new_ver, args.dry_run)
 
     # 3e. .release-please-manifest.json
     full_rpm = os.path.join(REPO_ROOT, ".release-please-manifest.json")
