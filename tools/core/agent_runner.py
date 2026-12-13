@@ -339,23 +339,21 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     if args.json:
         print(json.dumps(result, indent=2))
+    elif result["status"] == "PASSED":
+        print(f"[PASSED] ({result['duration_sec']}s) {result['summary']}")
+        print(f"Log: {result['log_path']}")
     else:
-        if result["status"] == "PASSED":
-            print(f"[PASSED] ({result['duration_sec']}s) {result['summary']}")
-            print(f"Log: {result['log_path']}")
-        elif result["status"] == "TIMEOUT":
+        if result["status"] == "TIMEOUT":
             print(f"[TIMEOUT] {result['summary']}")
-            if result["failure_excerpt"]:
-                print(f"--- Timeout Excerpt (max {args.max_excerpt} lines) ---")
-                for line in result["failure_excerpt"]:
-                    print(line)
+            title = "Timeout"
         else:
             print(f"[FAILED] Exit code {result['exit_code']} ({result['duration_sec']}s)")
             print(result["summary"])
-            if result["failure_excerpt"]:
-                print(f"--- Failure Excerpt (max {args.max_excerpt} lines) ---")
-                for line in result["failure_excerpt"]:
-                    print(line)
+            title = "Failure"
+        if result["failure_excerpt"]:
+            print(f"--- {title} Excerpt (max {args.max_excerpt} lines) ---")
+            for line in result["failure_excerpt"]:
+                print(line)
 
     return result["exit_code"]
 
