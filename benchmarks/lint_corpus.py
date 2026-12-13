@@ -90,7 +90,9 @@ def replay(cli_root: Path, root: Path, path: str, engine: str = "auto") -> list[
         raise ValueError("Invalid source path")
     command = ["node", str(entry), "lint", str(target), "--engine", engine, "--format", "json"]
     env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "TMPDIR") if k in os.environ}
-    env.update({"HOME": str(root), "PYTHONNOUSERSITE": "1", "NO_UPDATE_NOTIFIER": "1"})
+    # Path.home() reads USERPROFILE on Windows and HOME on POSIX.
+    home = str(root.resolve())
+    env.update({"HOME": home, "USERPROFILE": home, "PYTHONNOUSERSITE": "1", "NO_UPDATE_NOTIFIER": "1"})
     with tempfile.TemporaryFile() as out:
         try:
             proc = subprocess.run(command, cwd=root, env=env, stdout=out, stderr=subprocess.DEVNULL, timeout=120)
@@ -98,6 +100,8 @@ def replay(cli_root: Path, root: Path, path: str, engine: str = "auto") -> list[
             raise ValueError("CLI timeout") from exc
         if proc.returncode not in (0, 1) or out.tell() > 32 * 1024 * 1024:
             raise ValueError("CLI failed or exceeded output limit")
+        if out.tell() == 0:
+            raise ValueError(f"CLI returned an empty report (exit {proc.returncode})")
         out.seek(0)
         report = json.load(out)
     if not isinstance(report, dict) or report.get("total_scripts") != 1:

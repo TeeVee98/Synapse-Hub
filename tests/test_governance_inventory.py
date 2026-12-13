@@ -31,7 +31,7 @@ def test_negative_public_alias():
 
 def test_boundary_package_files():
     allow = json.loads(Path("package.json").read_text())["files"]
-    assert all(path in allow or str(Path(path).parent) in allow for path in paths)
+    assert all(path in allow or Path(path).parent.as_posix() in allow for path in paths)
 
 
 def test_cli_packaged_imports():
