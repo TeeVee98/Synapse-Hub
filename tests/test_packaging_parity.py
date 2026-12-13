@@ -1236,6 +1236,9 @@ def test_npm_tarball_footprint_budget_zero_vendored_leaks_and_clean_scaffold():
             unpacked_size = sum(m.size for m in members)
         assert unpacked_size <= 8_000_000, f"Unpacked npm tarball exceeded 8.0 MB P2 ceiling: {unpacked_size}"
         assert len(names) <= 500, f"Packed npm tarball exceeded 500-file P2 ceiling: {len(names)}"
+        for skill in CATALOG_SKILLS:
+            prefix = f"package/{Path(skill['path']).parent.as_posix()}/examples/"
+            assert any(name.startswith(prefix) for name in names), f"No packaged examples for {skill['id']}"
         for forbidden in ("node_modules/", "playwright-report/", "test-results/", "/docs/", "/examples/practices/", "TOOLS_RUNBOOK.md", ".DS_Store", "tools/catalogs/", "tools/transpiler/"):
             leaks = [n for n in names if forbidden in n]
             assert not leaks, f"Forbidden artifact '{forbidden}' leaked into npm tarball: {leaks[:5]}"
