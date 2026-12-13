@@ -18,36 +18,54 @@
 
 const fs = require('fs');
 const path = require('path');
-const {
-  REPO_ROOT,
-  SUPPORTED_EXTS,
-  stripCommentsAndStrings,
-  classifyFileRole
-} = require('./lib/lexer-and-roles');
-const {
-  discoverFiles,
-  buildPomAssertionIndex
-} = require('./lib/pom-indexer');
-const {
-  analyzeScript,
-  fixCodeContent,
-  applyFileFix
-} = require('./lib/rule-scanner-fixer');
-const {
-  formatSarif,
-  getHubVersion,
-  getUpdateCachePath,
-  detectInstallChannel,
-  readStatus,
-  scheduleRefresh,
-  claimLease,
-  releaseLease,
-  runRefreshWorker,
-  notifyReleaseHint,
-  runDoctor,
-  compareSemver,
-  runUpdate
-} = require('./lib/update-manager');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+
+let _lexerMod = null;
+let _pomMod = null;
+let _scannerMod = null;
+let _updateMod = null;
+
+function getLexerMod() {
+  if (!_lexerMod) _lexerMod = require('./lib/lexer-and-roles');
+  return _lexerMod;
+}
+
+function getPomMod() {
+  if (!_pomMod) _pomMod = require('./lib/pom-indexer');
+  return _pomMod;
+}
+
+function getScannerMod() {
+  if (!_scannerMod) _scannerMod = require('./lib/rule-scanner-fixer');
+  return _scannerMod;
+}
+
+function getUpdateMod() {
+  if (!_updateMod) _updateMod = require('./lib/update-manager');
+  return _updateMod;
+}
+
+function readFastHubMeta() {
+  let manifest = {};
+  let pkg = {};
+  try {
+    manifest = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'skills_manifest.json'), 'utf-8')) || {};
+  } catch {
+    manifest = {};
+  }
+  try {
+    pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf-8')) || {};
+  } catch {
+    pkg = {};
+  }
+  const version = manifest.version || pkg.version || '5.5.3';
+  const totalSkills = Array.isArray(manifest.skills) ? manifest.skills.length : (manifest.totalSkills || 51);
+  const totalProfiles = (manifest.profiles && typeof manifest.profiles === 'object')
+    ? Object.keys(manifest.profiles).length
+    : 'unknown';
+  return { version, totalSkills, totalProfiles };
+}
 
 // ---------------------------------------------------------------------------
 // CLI Subcommands: lint, fix, version, help & unified dispatcher
@@ -101,7 +119,7 @@ function resolveScanTargets(targetArg) {
     if (st.isFile()) {
       return { scanDir: path.dirname(resolved), files: [resolved] };
     }
-    return { scanDir: resolved, files: discoverFiles(resolved) };
+    return { scanDir: resolved, files: getPomMod().discoverFiles(resolved) };
   }
 
   const cwd = process.cwd();
@@ -112,7 +130,7 @@ function resolveScanTargets(targetArg) {
   for (const cand of candidates) {
     const candPath = path.join(cwd, cand);
     if (fs.existsSync(candPath) && fs.statSync(candPath).isDirectory()) {
-      const files = discoverFiles(candPath);
+      const files = getPomMod().discoverFiles(candPath);
       if (files.length > 0) return { scanDir: candPath, files };
     }
   }
@@ -125,6 +143,7 @@ function runLint(argv, defaultFix = false) {
 
   // Auto-Fix phase if requested
   if (opts.fix || opts.dryRun) {
+    const { applyFileFix } = getScannerMod();
     let fixedFiles = 0;
     let totalFixes = 0;
     for (const f of files) {
@@ -151,9 +170,10 @@ function runLint(argv, defaultFix = false) {
         indexRoot = parentDir;
       }
     }
-    assertionMap = buildPomAssertionIndex(indexRoot, 3, 2000);
+    assertionMap = getPomMod().buildPomAssertionIndex(indexRoot, 3, 2000);
   }
 
+  const { analyzeScript } = getScannerMod();
   const results = [];
   const allDefects = [];
   let criticalCount = 0;
@@ -208,7 +228,7 @@ function runLint(argv, defaultFix = false) {
   };
 
   if (opts.format === 'sarif') {
-    const out = formatSarif(reportData);
+    const out = getUpdateMod().formatSarif(reportData);
     if (opts.outputPath) {
       fs.mkdirSync(path.dirname(path.resolve(opts.outputPath)), { recursive: true });
       fs.writeFileSync(opts.outputPath, out, 'utf-8');
@@ -243,24 +263,24 @@ function runLint(argv, defaultFix = false) {
       'FAKE_PASS_NO_ASSERTION', 'NO_ASSERTION_IN_TEST', 'DANGLING_ASSERTION_NO_MATCHER',
       'HARD_DELAY_ANTI_PATTERN', 'EXCESSIVE_HARD_DELAY'
     ].includes(d.type)).length;
-    notifyReleaseHint(REPO_ROOT, opts.format === 'text', {});
+    getUpdateMod().notifyReleaseHint(REPO_ROOT, opts.format === 'text', {});
     return (criticalCount === 0 && antiPatterns === 0) ? 0 : 1;
   }
-  notifyReleaseHint(REPO_ROOT, opts.format === 'text', {});
+  getUpdateMod().notifyReleaseHint(REPO_ROOT, opts.format === 'text', {});
   return criticalCount === 0 ? 0 : 1;
 }
 
 function runVersion() {
-  const { version, totalSkills } = getHubVersion();
+  const { version, totalSkills, totalProfiles } = readFastHubMeta();
   console.log(`Agent-QA Hub CLI v${version} (Native Node.js Engine)`);
-  console.log(`Catalog: ${totalSkills} Standardized Skills | Zero-Python Native Fallback Active`);
+  console.log(`Catalog: ${totalSkills} Standardized Skills | ${totalProfiles} Profiles | Zero-Python Native Active`);
   console.log('Created by: Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>');
   console.log('License   : MIT (Attribution Required)');
   return 0;
 }
 
 function runHelp() {
-  const { version } = getHubVersion();
+  const { version } = readFastHubMeta();
   console.log(`Synapse Hub CLI v${version} (Zero-Python Native Node.js Engine)`);
   console.log('');
   console.log('Usage: npx @teevee98/synapse-hub <command> [options] [--engine auto|python|native-js]');
@@ -286,9 +306,9 @@ function dispatchNative(subcommand, args = [], context = {}) {
     case 'fix':
       return runLint(args, true);
     case 'doctor':
-      return runDoctor(args, context);
+      return getUpdateMod().runDoctor(args, context);
     case 'update':
-      return runUpdate(args, context);
+      return getUpdateMod().runUpdate(args, context);
     case 'version':
     case '-v':
     case '--version':
@@ -310,32 +330,41 @@ if (require.main === module) {
   if (subcmd === '--refresh-worker') {
     const ownerIdx = rest.indexOf('--owner');
     const ownerArg = ownerIdx !== -1 && rest[ownerIdx + 1] ? rest[ownerIdx + 1] : REPO_ROOT;
-    process.exit(runRefreshWorker(ownerArg));
+    process.exit(getUpdateMod().runRefreshWorker(ownerArg));
   }
   const code = dispatchNative(subcmd || 'help', rest, { pythonInfo: null });
   process.exit(code);
 } else {
-  module.exports = {
-    stripCommentsAndStrings,
-    classifyFileRole,
-    buildPomAssertionIndex,
-    analyzeScript,
-    fixCodeContent,
-    applyFileFix,
-    formatSarif,
+  const lazyExports = {
     runLint,
-    runDoctor,
-    runUpdate,
-    compareSemver,
     runVersion,
     runHelp,
-    dispatchNative,
-    getUpdateCachePath,
-    detectInstallChannel,
-    readStatus,
-    scheduleRefresh,
-    claimLease,
-    releaseLease,
-    runRefreshWorker
+    dispatchNative
   };
+  const forwardMap = [
+    ['stripCommentsAndStrings', getLexerMod],
+    ['classifyFileRole', getLexerMod],
+    ['buildPomAssertionIndex', getPomMod],
+    ['analyzeScript', getScannerMod],
+    ['fixCodeContent', getScannerMod],
+    ['applyFileFix', getScannerMod],
+    ['formatSarif', getUpdateMod],
+    ['runDoctor', getUpdateMod],
+    ['runUpdate', getUpdateMod],
+    ['compareSemver', getUpdateMod],
+    ['getUpdateCachePath', getUpdateMod],
+    ['detectInstallChannel', getUpdateMod],
+    ['readStatus', getUpdateMod],
+    ['scheduleRefresh', getUpdateMod],
+    ['claimLease', getUpdateMod],
+    ['releaseLease', getUpdateMod],
+    ['runRefreshWorker', getUpdateMod]
+  ];
+  for (const [prop, loader] of forwardMap) {
+    Object.defineProperty(lazyExports, prop, {
+      enumerable: true,
+      get: () => loader()[prop]
+    });
+  }
+  module.exports = lazyExports;
 }

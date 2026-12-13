@@ -15,9 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       runs:
-        description: "Number of cold/warm install benchmark iterations"
+        description: "Number of cold/warm install & CLI startup benchmark iterations"
         required: false
-        default: "10"
+        default: "15"
         type: string
 
 permissions:
@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   npm-footprint-and-latency:
-    name: Enforce P2 Size Budget (<=2MB/<=8MB/<=500 files) & Cold/Warm Latency SLO
+    name: Enforce P2 Size Budget (<=2MB/<=8MB/<=500 files) & CLI Startup p50/p90 SLO
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -46,7 +46,18 @@ jobs:
         run: |
           python3 tools/lint/npm_package_budget_sentinel.py --check --profile p2 --json | tee /tmp/npm_budget_report.json
 
-      - name: Run 10-Iteration Cold/Warm Install & Launcher Latency Benchmark
+      - name: Run 15-Iteration Cold/Warm Install & CLI Startup p50/p90 SLO Benchmark
         run: |
-          RUNS="${{ inputs.runs || '10' }}"
-          python3 scripts/benchmark_npx_latency.py --runs "$RUNS" --cold-p50-slo 3.0 --warm-p50-slo 1.5 --check-slo --markdown | tee -a "$GITHUB_STEP_SUMMARY"
+          RUNS="${{ inputs.runs || '15' }}"
+          python3 scripts/benchmark_npx_latency.py \
+            --runs "$RUNS" \
+            --cold-p50-slo 2.5 \
+            --cold-p90-slo 3.0 \
+            --warm-p50-slo 1.5 \
+            --local-p50-ms 100.0 \
+            --local-p90-ms 150.0 \
+            --python-p50-ms 350.0 \
+            --warm-npx-p50-ms 450.0 \
+            --warm-npx-p90-ms 600.0 \
+            --check-slo \
+            --markdown | tee -a "$GITHUB_STEP_SUMMARY"

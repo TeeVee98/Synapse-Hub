@@ -60,6 +60,7 @@
 | [ADR-0055-zero-waiver-strict-mypy-80pct-coverage-nesting-ceiling.md](./ADR-0055-zero-waiver-strict-mypy-80pct-coverage-nesting-ceiling.md) | Zero-Waiver Strict Mypy, 80% Global Coverage Ratchet & True Control-Flow Nesting Ceiling | Accepted (DoD Certified) | 2026-12-12 |
 | [ADR-0056-unified-cicd-release-fanout-and-test-tiering.md](./ADR-0056-unified-cicd-release-fanout-and-test-tiering.md) | Unified CI/CD Release Fan-Out, Fast/Slow Test Tiering & E2E Sharding | Accepted (DoD Certified) | 2026-12-13 |
 | [ADR-0057-npm-package-footprint-and-git-hygiene-budget.md](./ADR-0057-npm-package-footprint-and-git-hygiene-budget.md) | NPM Package Footprint Optimization, PEP 562 Lazy Core Boundary, Git Hygiene & CI Latency Budget | Accepted (DoD Certified) | 2026-12-13 |
+| [ADR-0058-cli-cold-start-latency-fast-path-and-lazy-dispatch.md](./ADR-0058-cli-cold-start-latency-fast-path-and-lazy-dispatch.md) | CLI Cold-Start Latency Upgrade — Zero-Python Fast-Path, Lazy Python Dispatch & CI Startup SLO Gates | Accepted (DoD Certified) | 2026-12-13 |
 
 ---
 *Auto-indexed by `tools/design/plan_harvester.py`.*

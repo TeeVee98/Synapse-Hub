@@ -14,7 +14,7 @@ contrib, manual, reasoning, runtime, alm, ai, dashboard, catalogs) without
 requiring a stale hardcoded tool map.
 """
 
-__version__ = "5.5.3"
+__version__ = "5.5.4"
 __author__ = "Thế Vị (@TeeVee98)"
 
 import os
@@ -62,10 +62,11 @@ def _discover_domains_and_tools() -> tuple[List[str], Dict[str, str]]:
     return domains, tool_map
 
 
-_DOMAINS, _TOOL_DOMAIN_MAP = _discover_domains_and_tools()
+_DOMAINS_CACHE: List[str] | None = None
+_TOOL_DOMAIN_MAP_CACHE: Dict[str, str] | None = None
 
-# Bootstrap all discovered domain packages into sys.path for bare intra-tool imports
-for _d in _DOMAINS:
+# Zero-syscall pure-string sys.path bootstrap for known domain subpackages
+for _d in _PREFERRED_DOMAIN_ORDER:
     _dp = os.path.join(_TOOLS_DIR, _d)
     if _dp not in sys.path:
         sys.path.insert(0, _dp)
@@ -74,18 +75,33 @@ if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
 
 
+def _ensure_discovered() -> tuple[List[str], Dict[str, str]]:
+    """Lazily discovers all domain directories and tool stems at most once per process."""
+    global _DOMAINS_CACHE, _TOOL_DOMAIN_MAP_CACHE
+    if _DOMAINS_CACHE is None or _TOOL_DOMAIN_MAP_CACHE is None:
+        domains, tool_map = _discover_domains_and_tools()
+        for dom in domains:
+            dom_path = os.path.join(_TOOLS_DIR, dom)
+            if dom_path not in sys.path:
+                sys.path.insert(0, dom_path)
+        _DOMAINS_CACHE = domains
+        _TOOL_DOMAIN_MAP_CACHE = tool_map
+    return _DOMAINS_CACHE, _TOOL_DOMAIN_MAP_CACHE
+
+
 def resolve_tool_path(tool_name: str, domain: str = "") -> str:
     """Resolves the absolute filesystem path of a tool script across all domain subpackages."""
+    domains, tool_map = _ensure_discovered()
     clean_name = tool_name[:-3] if tool_name.endswith(".py") else tool_name
-    d = domain or _TOOL_DOMAIN_MAP.get(clean_name, "")
+    d = domain or tool_map.get(clean_name, "")
     if d:
         candidate = os.path.join(_TOOLS_DIR, d, f"{clean_name}.py")
         if os.path.isfile(candidate):
             return candidate
-    for dom in _DOMAINS:
+    for dom in domains:
         candidate = os.path.join(_TOOLS_DIR, dom, f"{clean_name}.py")
         if os.path.isfile(candidate):
-            _TOOL_DOMAIN_MAP[clean_name] = dom
+            tool_map[clean_name] = dom
             return candidate
     p_direct = os.path.join(_TOOLS_DIR, f"{clean_name}.py")
     if os.path.exists(p_direct):
@@ -107,22 +123,26 @@ class _AliasLoader(Loader):
 class _ToolsDomainRedirectFinder(MetaPathFinder):
     """Dynamic MetaPathFinder providing transparent redirection from tools.<tool> to tools.<domain>.<tool>."""
     def find_spec(self, fullname: Any, path: Any, target: Any=None) -> Any:
-        if fullname.startswith("tools."):
-            parts = fullname.split(".")
-            if len(parts) == 2:
-                tool_name = parts[1]
-                if tool_name in _TOOL_DOMAIN_MAP and tool_name not in _DOMAINS:
-                    domain = _TOOL_DOMAIN_MAP[tool_name]
-                    target_name = f"tools.{domain}.{tool_name}"
-                    try:
-                        target_module = importlib.import_module(target_name)
-                        tools_mod = sys.modules.get("tools")
-                        if tools_mod is not None:
-                            setattr(tools_mod, tool_name, target_module)
-                        return importlib.util.spec_from_loader(fullname, _AliasLoader(target_module))
-                    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-                        return None
-        return None
+        if not fullname.startswith("tools."):
+            return None
+        parts = fullname.split(".")
+        if len(parts) != 2:
+            return None
+        tool_name = parts[1]
+        if tool_name in _PREFERRED_DOMAIN_ORDER:
+            return None
+        domains, tool_map = _ensure_discovered()
+        if tool_name not in tool_map or tool_name in domains:
+            return None
+        target_name = f"tools.{tool_map[tool_name]}.{tool_name}"
+        try:
+            target_module = importlib.import_module(target_name)
+        except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+            return None
+        tools_mod = sys.modules.get("tools")
+        if tools_mod is not None:
+            setattr(tools_mod, tool_name, target_module)
+        return importlib.util.spec_from_loader(fullname, _AliasLoader(target_module))
 
 
 if not any(isinstance(finder, _ToolsDomainRedirectFinder) for finder in sys.meta_path):
@@ -130,13 +150,20 @@ if not any(isinstance(finder, _ToolsDomainRedirectFinder) for finder in sys.meta
 
 
 def __getattr__(name: str) -> Any:
-    """Dynamic attribute resolver for bare tools.<name> access."""
-    if name in _TOOL_DOMAIN_MAP:
-        domain = _TOOL_DOMAIN_MAP[name]
+    """Dynamic attribute resolver for bare tools.<name> access and deferred discovery caches."""
+    domains, tool_map = _ensure_discovered()
+    if name == "_DOMAINS":
+        return domains
+    if name == "_TOOL_DOMAIN_MAP":
+        return tool_map
+    if name == "__all__":
+        return domains + list(tool_map.keys()) + ["resolve_tool_path"]
+    if name in tool_map:
+        domain = tool_map[name]
         mod = importlib.import_module(f"tools.{domain}.{name}")
         globals()[name] = mod
         return mod
-    if name in _DOMAINS:
+    if name in domains:
         mod = importlib.import_module(f"tools.{name}")
         globals()[name] = mod
         return mod
@@ -144,11 +171,10 @@ def __getattr__(name: str) -> Any:
 
 
 def __dir__() -> Any:
-    return sorted(list(globals().keys()) + list(_TOOL_DOMAIN_MAP.keys()) + _DOMAINS)
+    domains, tool_map = _ensure_discovered()
+    return sorted(list(globals().keys()) + list(tool_map.keys()) + domains)
 
 
-# Domain packages and bare tool aliases are exposed lazily via PEP 562 __getattr__
-# and _ToolsDomainRedirectFinder so lean npm core installs never fail on omitted extras
-# and cold CLI startup avoids importing unused subpackages.
-
-__all__ = _DOMAINS + list(_TOOL_DOMAIN_MAP.keys()) + ["resolve_tool_path"]
+# Domain packages, bare tool aliases, and filesystem discovery are exposed lazily via PEP 562
+# __getattr__ and _ToolsDomainRedirectFinder so lean npm core installs never fail on omitted extras
+# and cold CLI startup performs zero os.listdir() scans until first lookup.

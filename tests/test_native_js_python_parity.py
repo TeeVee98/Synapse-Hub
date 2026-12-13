@@ -828,3 +828,201 @@ def test_channel_update_resilience(tmp_path: Path, monkeypatch) -> None:
     doc_json = json.loads(doc_res.stdout)
     assert doc_json["release_status"]["state"] == "available"
     assert doc_json["release_status"]["observed_version"] == "9.9.9"
+
+
+# ---------------------------------------------------------------------------
+# 7. M1 ZERO-PYTHON FAST-PATH & PURE JS/TS LINT AUTO-ROUTING
+# ---------------------------------------------------------------------------
+
+
+def _make_poisoned_python_env(tmp_path: Path) -> Tuple[Dict[str, str], Path]:
+    """Builds an isolated PATH with real node and failing python/python3 shims that record invocations."""
+    node_bin = _require_node()
+    shim_dir = tmp_path / "poisoned_py_bin"
+    shim_dir.mkdir(parents=True, exist_ok=True)
+    marker = tmp_path / "python_invoked.marker"
+
+    node_name = "node.exe" if os.name == "nt" else "node"
+    node_link = shim_dir / node_name
+    if not node_link.exists():
+        try:
+            os.symlink(node_bin, node_link)
+        except OSError:
+            shutil.copy2(node_bin, node_link)
+
+    if os.name == "nt":
+        for name in ("python.cmd", "python3.cmd", "py.cmd"):
+            p = shim_dir / name
+            p.write_text(f"@echo invoked>>\"{marker}\"\r\n@exit /b 99\r\n", encoding="utf-8")
+    else:
+        for name in ("python3", "python"):
+            p = shim_dir / name
+            p.write_text(f"#!/bin/sh\necho invoked >> \"{marker}\"\nexit 99\n", encoding="utf-8")
+            p.chmod(0o755)
+
+    env = dict(os.environ)
+    env["PATH"] = str(shim_dir)
+    env["NO_COLOR"] = "1"
+    env.pop("SYNAPSE_LANG", None)
+    return env, marker
+
+
+def test_m1_fast_path_positive_zero_python_for_version_help_and_pure_js_ts_lint(tmp_path: Path) -> None:
+    """M1 Positive: Default auto engine runs --version, version, --help, help, and pure JS/TS lint with zero Python spawn."""
+    poison_env, marker = _make_poisoned_python_env(tmp_path)
+
+    # 1. --version (1-line parity, zero Python)
+    vflag = _run_native_js(["--version"], env=poison_env)
+    assert vflag.returncode == 0, vflag.stderr
+    assert vflag.stdout.strip().startswith("Agent-QA Hub CLI v")
+    assert len(vflag.stdout.strip().splitlines()) == 1
+    assert not marker.exists(), "Python must NOT be probed or spawned for --version"
+
+    # 2. version (4-line catalog + Profiles + MIT attribution, zero Python)
+    vsub = _run_native_js(["version"], env=poison_env)
+    assert vsub.returncode == 0, vsub.stderr
+    assert "Agent-QA Hub CLI v" in vsub.stdout
+    assert "Standardized Skills" in vsub.stdout
+    assert "Profiles" in vsub.stdout
+    assert "Thế Vị (@TeeVee98)" in vsub.stdout
+    assert not marker.exists(), "Python must NOT be probed or spawned for version"
+
+    # 3. bare --help and help (zero Python)
+    for help_arg in ("--help", "help"):
+        hres = _run_native_js([help_arg], env=poison_env)
+        assert hres.returncode == 0, hres.stderr
+        assert "lint" in hres.stdout and "version" in hres.stdout
+        assert not marker.exists(), f"Python must NOT be spawned for bare {help_arg}"
+
+    # 4. pure JS/TS lint (default engine=auto routes straight to native-linter.js with 1:1 parity)
+    clean_proj = _write_clean_pom_project(tmp_path / "fast_clean_js")
+    lint_clean = _run_native_js(["lint", str(clean_proj), "--json"], env=poison_env)
+    assert lint_clean.returncode == 0, lint_clean.stderr
+    clean_data = json.loads(lint_clean.stdout)
+    assert clean_data["engine"] == "native-js"
+    assert clean_data["critical_defects"] == 0
+    assert not marker.exists(), "Python must NOT be spawned for pure JS/TS lint"
+
+    defect_proj = _write_six_defect_fixtures(tmp_path / "fast_defect_js")
+    lint_def = _run_native_js(["lint", str(defect_proj), "--json"], env=poison_env)
+    py_def = _run_python_linter(defect_proj, fmt="json")
+    assert lint_def.returncode == 1
+    assert py_def.returncode == 1
+    def_data = json.loads(lint_def.stdout)
+    assert def_data["engine"] == "native-js"
+    assert _extract_defect_pairs(def_data) == _extract_defect_pairs(json.loads(py_def.stdout))
+    assert not marker.exists(), "Python must NOT be spawned for pure JS/TS defect lint"
+
+
+def test_m1_fast_path_negative_python_fallback_and_security_guards(tmp_path: Path) -> None:
+    """M1 Negative: --engine python, non-JS/TS lint targets, Python-only flags, and security blocks never misuse fast-path."""
+    poison_env, marker = _make_poisoned_python_env(tmp_path)
+
+    # 1. --engine python MUST unconditionally bypass native fast-path and probe Python
+    py_forced = _run_native_js(["--engine", "python", "--version"], env=poison_env)
+    assert py_forced.returncode != 0
+    assert marker.exists(), "--engine python must attempt Python resolution"
+
+    # 2. Real Python env: --engine python version succeeds
+    py_ok = _run_native_js(["--engine", "python", "--version"])
+    assert py_ok.returncode == 0, py_ok.stderr
+    assert py_ok.stdout.strip().startswith("Agent-QA Hub CLI v")
+
+    # 3. Mixed JS + Python directory MUST NOT route to native-js in auto mode
+    mixed_dir = tmp_path / "mixed_proj"
+    mixed_tests = mixed_dir / "tests"
+    mixed_tests.mkdir(parents=True)
+    (mixed_tests / "sample.spec.ts").write_text(
+        "import { test, expect } from '@playwright/test';\ntest('ok', async ({ page }) => { await expect(page).toHaveURL(/ok/); });\n",
+        encoding="utf-8",
+    )
+    (mixed_tests / "test_api.py").write_text(
+        "def test_ok(client):\n    resp = client.get('/health')\n    assert resp.status_code == 200\n",
+        encoding="utf-8",
+    )
+    mixed_res = _run_native_js(["lint", str(mixed_dir), "--format", "json"])
+    assert mixed_res.returncode == 0, mixed_res.stderr
+    mixed_json = json.loads(mixed_res.stdout)
+    assert mixed_json.get("engine") != "native-js", "Mixed JS+Python target must fall back to Python engine"
+
+    # 4. Python-only help --json MUST route to Python and output valid JSON array
+    help_json = _run_native_js(["help", "--json"])
+    assert help_json.returncode == 0, help_json.stderr
+    parsed_help = json.loads(help_json.stdout)
+    assert isinstance(parsed_help, list) and len(parsed_help) >= 50
+
+    # 5. Security blocks still trigger before fast-path
+    for bad_args in (["--py", "-c", "print(1)"], ["/bin/sh"], ["unknown-subcmd-xyz"], ["--engine", "bogus", "version"]):
+        res = _run_native_js(bad_args, env=poison_env)
+        assert res.returncode != 0, f"Expected security/validation rejection for {bad_args}"
+
+
+def test_m1_fast_path_boundary_empty_missing_and_lazy_manifest(tmp_path: Path) -> None:
+    """M1 Boundary: Empty/missing lint dirs, lazy cli_specs.json loading, and lazy native-linter requires."""
+    node_bin = _require_node()
+    empty_dir = tmp_path / "empty_dir"
+    empty_dir.mkdir()
+    single_ts = tmp_path / "single.spec.ts"
+    single_ts.write_text("import { test, expect } from '@playwright/test';\ntest('a', async ({ page }) => { await expect(page).toHaveURL(/a/); });\n", encoding="utf-8")
+    single_py = tmp_path / "test_only.py"
+    single_py.write_text("def test_x():\n    assert True\n", encoding="utf-8")
+
+    probe_script = f"""
+const fs = require('fs');
+let specsReads = 0;
+const origRead = fs.readFileSync;
+fs.readFileSync = function(p, ...rest) {{
+  if (String(p).includes('cli_specs.json')) specsReads++;
+  return origRead.call(this, p, ...rest);
+}};
+const launcher = require({json.dumps(str(AGENT_QA_JS))});
+const readsAfterRequire = specsReads;
+const routeVersion = launcher.classifyNativeFastPath(['--version'], process.cwd(), {{}});
+const readsAfterClassifyVersion = specsReads;
+const allowSize = launcher.ALLOWLIST_SUBCOMMANDS.size;
+const readsAfterAllowlistAccess = specsReads;
+console.log(JSON.stringify({{
+  readsAfterRequire,
+  readsAfterClassifyVersion,
+  readsAfterAllowlistAccess,
+  allowSize,
+  routeVersion,
+  pureTsFile: launcher.isPureJsTsLintTarget({json.dumps(str(single_ts))}, process.cwd()),
+  purePyFile: launcher.isPureJsTsLintTarget({json.dumps(str(single_py))}, process.cwd()),
+  emptyDir: launcher.isPureJsTsLintTarget({json.dumps(str(empty_dir))}, process.cwd()),
+  missingPath: launcher.isPureJsTsLintTarget({json.dumps(str(tmp_path / 'nope'))}, process.cwd())
+}}));
+"""
+    res = subprocess.run([node_bin, "-e", probe_script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+    assert res.returncode == 0, res.stderr
+    out = json.loads(res.stdout.strip())
+    assert out["readsAfterRequire"] == 0, "Requiring bin/agent-qa.js must NOT eagerly read cli_specs.json"
+    assert out["readsAfterClassifyVersion"] == 0, "Classifying --version must NOT read cli_specs.json"
+    assert out["readsAfterAllowlistAccess"] == 1, "Accessing ALLOWLIST_SUBCOMMANDS getter must lazily load cli_specs.json"
+    assert out["allowSize"] >= 50
+    assert out["routeVersion"]["route"] == "native_fast_version"
+    assert out["routeVersion"]["skip_python_probe"] is True
+    assert out["routeVersion"]["skip_manifest_load"] is True
+    assert out["pureTsFile"] is True
+    assert out["purePyFile"] is False
+    assert out["emptyDir"] is False
+    assert out["missingPath"] is False
+
+
+def test_m1_fast_path_resilience_vi_lang_and_repeated_idempotency(tmp_path: Path) -> None:
+    """M1 Resilience: SYNAPSE_LANG=vi help falls back cleanly to Python; repeated --version calls stay deterministic."""
+    vi_env = dict(os.environ)
+    vi_env["NO_COLOR"] = "1"
+    vi_env["SYNAPSE_LANG"] = "vi"
+    vi_help = _run_native_js(["--help"], env=vi_env)
+    assert vi_help.returncode == 0, vi_help.stderr
+    assert "agent-qa" in vi_help.stdout.lower()
+
+    poison_env, marker = _make_poisoned_python_env(tmp_path)
+    outputs = []
+    for _ in range(3):
+        r = _run_native_js(["version"], env=poison_env)
+        assert r.returncode == 0, r.stderr
+        outputs.append(r.stdout)
+    assert outputs[0] == outputs[1] == outputs[2]
+    assert not marker.exists()

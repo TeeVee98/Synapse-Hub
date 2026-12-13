@@ -9,25 +9,22 @@ Enterprise Agent-QA CLI Entrypoint
 Provides a centralized command-line interface for the Synapse Hub ecosystem.
 Dispatches commands to underlying specialized tools in tools/.
 """
+from __future__ import annotations
+
 import os
 import io
 import sys
+import json
+from typing import TYPE_CHECKING, Any, List, NamedTuple, Optional, Sequence, Tuple
+
+if TYPE_CHECKING:
+    import argparse
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
-
-import os
-import sys
-import json
-import argparse
-from typing import Any, Optional, List
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -43,11 +40,34 @@ if isinstance(sys.stderr, io.TextIOWrapper):
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
-sys.path.insert(0, SCRIPT_DIR)
+if SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, SCRIPT_DIR)
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from tools.core.i18n import resolve_language, t, persist_language_preference
+
+def _ensure_tools_imported() -> None:
+    """Lazily imports the tools package only when subcommand dispatch or full parser needs it."""
+    if "tools" not in sys.modules:
+        try:
+            import tools  # noqa: F401
+        except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
+            pass
+
+
+def resolve_language(explicit_lang: Optional[str] = None) -> str:
+    from tools.core.i18n import resolve_language as _resolve_language
+    return _resolve_language(explicit_lang)
+
+
+def t(key: str, lang: Optional[str] = None, **kwargs: Any) -> str:
+    from tools.core.i18n import t as _t
+    return _t(key, lang=lang or resolve_language(), **kwargs)
+
+
+def persist_language_preference(lang: str, target_dir: Optional[str] = None) -> str:
+    from tools.core.i18n import persist_language_preference as _persist
+    return _persist(lang, target_dir=target_dir)
 
 # ANSI Color formatting
 def _is_color_allowed() -> bool:
@@ -206,19 +226,30 @@ def _forward_subcommand_args(args_or_name: Any=None) -> list[Any]:
 
 # Declarative Lazy-Import Subcommand Registry (replaces 121 repetitive cmd_* wrappers)
 
-from dataclasses import dataclass
-from typing import Sequence
 
-
-@dataclass(frozen=True)
-class CliDispatchResultDTO:
+class CliDispatchResultDTO(NamedTuple):
     subcommand: str
     exit_code: int
     degraded_code: Optional[str] = None
     diagnostic_message: Optional[str] = None
 
 
+class PythonFastDispatchPlan(NamedTuple):
+    mode: str
+    subcommand: Optional[str] = None
+    module_path: Optional[str] = None
+    entrypoint: Optional[str] = None
+    forwarded_args: Tuple[str, ...] = ()
+    offline: bool = False
+    quiet: bool = False
+    cli_lang: Optional[str] = None
+
+
 _CLI_BUNDLE_CACHE: Optional[dict[str, Any]] = None
+_SUBCOMMAND_REGISTRY_CACHE: Optional[dict[str, tuple[str, str, str]]] = None
+_CORE_COMMAND_SPECS_CACHE: Optional[list[tuple[Any, ...]]] = None
+_ADVANCED_HIGHLIGHT_SPECS_CACHE: Optional[list[tuple[Any, ...]]] = None
+_COMMAND_SPEC_INDEX_CACHE: Optional[dict[str, dict[str, Any]]] = None
 
 
 def _load_cli_bundle_from_path(spec_path: str) -> dict[str, Any]:
@@ -250,17 +281,49 @@ def _get_cli_bundle() -> dict[str, Any]:
     return _CLI_BUNDLE_CACHE
 
 
-_CLI_BUNDLE = _get_cli_bundle()
-SUBCOMMAND_REGISTRY: dict[str, tuple[str, str, str]] = {
-    k: (v[0], v[1], v[2]) for k, v in _CLI_BUNDLE["registry"].items()
-}
-CORE_COMMAND_SPECS = [tuple(x) for x in _CLI_BUNDLE["core_commands"]]
-ADVANCED_HIGHLIGHT_SPECS = [tuple(x) for x in _CLI_BUNDLE["advanced_highlights"]]
+def _get_subcommand_registry() -> dict[str, tuple[str, str, str]]:
+    global _SUBCOMMAND_REGISTRY_CACHE
+    if _SUBCOMMAND_REGISTRY_CACHE is None:
+        bundle = _get_cli_bundle()
+        _SUBCOMMAND_REGISTRY_CACHE = {
+            k: (v[0], v[1], v[2]) for k, v in bundle["registry"].items()
+        }
+    return _SUBCOMMAND_REGISTRY_CACHE
+
+
+def _get_core_command_specs() -> list[tuple[Any, ...]]:
+    global _CORE_COMMAND_SPECS_CACHE
+    if _CORE_COMMAND_SPECS_CACHE is None:
+        _CORE_COMMAND_SPECS_CACHE = [tuple(x) for x in _get_cli_bundle()["core_commands"]]
+    return _CORE_COMMAND_SPECS_CACHE
+
+
+def _get_advanced_highlight_specs() -> list[tuple[Any, ...]]:
+    global _ADVANCED_HIGHLIGHT_SPECS_CACHE
+    if _ADVANCED_HIGHLIGHT_SPECS_CACHE is None:
+        _ADVANCED_HIGHLIGHT_SPECS_CACHE = [tuple(x) for x in _get_cli_bundle()["advanced_highlights"]]
+    return _ADVANCED_HIGHLIGHT_SPECS_CACHE
+
+
+def _get_command_spec_index() -> dict[str, dict[str, Any]]:
+    global _COMMAND_SPEC_INDEX_CACHE
+    if _COMMAND_SPEC_INDEX_CACHE is None:
+        idx: dict[str, dict[str, Any]] = {}
+        for spec in _get_cli_bundle().get("commands", []):
+            name = spec.get("name")
+            if isinstance(name, str) and name:
+                idx[name] = spec
+            for alias in spec.get("aliases", []):
+                if isinstance(alias, str) and alias and alias not in idx:
+                    idx[alias] = spec
+        _COMMAND_SPEC_INDEX_CACHE = idx
+    return _COMMAND_SPEC_INDEX_CACHE
 
 
 def dispatch_subcommand(subcmd: str, argv: Sequence[str]) -> CliDispatchResultDTO:
     """Dispatches a registered CLI subcommand with explicit argv forwarding and safe sys.argv restoration."""
-    spec = SUBCOMMAND_REGISTRY.get(subcmd)
+    _ensure_tools_imported()
+    spec = _get_subcommand_registry().get(subcmd)
     if spec is None:
         return CliDispatchResultDTO(
             subcommand=subcmd,
@@ -328,11 +391,8 @@ def _make_lazy_handler(module_path: str, entrypoint: str = 'main') -> Any:
 
 def _dispatch(cmd_name: str) -> Any:
     """Returns a lazy CLI handler for a registered subcommand name (static-AST F821 safe)."""
-    mod_path, ep, _tier = SUBCOMMAND_REGISTRY[cmd_name]
+    mod_path, ep, _tier = _get_subcommand_registry()[cmd_name]
     return _make_lazy_handler(mod_path, ep)
-
-for _cmd_name, (_mod_path, _ep, _tier) in SUBCOMMAND_REGISTRY.items():
-    globals()[_cmd_name] = _make_lazy_handler(_mod_path, _ep)
 
 def cmd_fix(args: Any) -> None:
     """Automatically fixes common test defects (hard sleep, unawaited expect, swallowed catch)."""
@@ -427,9 +487,10 @@ def cmd_fpr_bench(args: Any) -> None:
 
 def cmd_lab(args: Any) -> Any:
     """Two-tier router exposing specialized contrib/research tools via `synapse lab <cmd>`."""
+    cli_bundle = _get_cli_bundle()
     core_set = set(CORE_12_COMMANDS) | {"lab", "help", "version"}
     lab_specs = [
-        spec for spec in _CLI_BUNDLE.get("commands", [])
+        spec for spec in cli_bundle.get("commands", [])
         if spec.get("name") not in core_set
     ]
     lab_names = sorted(spec["name"] for spec in lab_specs)
@@ -443,7 +504,7 @@ def cmd_lab(args: Any) -> Any:
             "core_commands_count": len(CORE_12_COMMANDS),
             "lab_commands_count": len(lab_names),
             "legacy_aliases_preserved": True,
-            "lsp_registered": any(s.get("name") == "lsp" for s in _CLI_BUNDLE.get("commands", [])),
+            "lsp_registered": any(s.get("name") == "lsp" for s in cli_bundle.get("commands", [])),
             "core_commands": list(CORE_12_COMMANDS),
             "lab_commands": lab_names,
         }
@@ -460,7 +521,7 @@ def cmd_lab(args: Any) -> Any:
 
     # Resolve target command or alias against declarative command table
     matched_spec = None
-    for spec in _CLI_BUNDLE.get("commands", []):
+    for spec in cli_bundle.get("commands", []):
         if spec.get("name") == target_cmd or target_cmd in spec.get("aliases", []):
             matched_spec = spec
             break
@@ -576,12 +637,13 @@ def get_registered_commands(parser: Optional[argparse.ArgumentParser] = None, la
     Dynamically introspects the CLI parser subparsers action and extracts
     all registered commands, aliases, and localized descriptions directly from the registry.
     """
+    import argparse as _argparse
     if parser is None:
         parser = build_parser(lang)
 
     subparsers_action = None
     for action in parser._actions:
-        if isinstance(action, argparse._SubParsersAction):
+        if isinstance(action, _argparse._SubParsersAction):
             subparsers_action = action
             break
 
@@ -611,7 +673,8 @@ def cmd_help(args: Any) -> None:
     """Displays command-line help and usage documentation."""
     parser = getattr(args, "_parser", None)
     if not parser:
-        lang = getattr(args, "lang", None) or resolve_language(_extract_cli_lang())
+        hp = _ensure_help_parser_synced()
+        lang = getattr(args, "lang", None) or resolve_language(hp._extract_cli_lang())
         parser = build_parser(lang)
 
     lang = getattr(parser, "lang", "en")
@@ -774,53 +837,255 @@ def cmd_flow(args: Any) -> None:
 
 def _hub_version() -> str:
     manifest_path = _resolve_manifest_path()
-    version = "5.5.3"
+    version = "5.5.4"
     if manifest_path and os.path.exists(manifest_path):
         try:
             with open(manifest_path, "r", encoding="utf-8") as f:
                 version = json.load(f).get("version", version)
         except (OSError, json.JSONDecodeError):
-            version = "5.5.3"
+            version = "5.5.4"
     return version
 
 
-from tools.core.cli_help_parser import (  # noqa: E402, F401
-    sync_cli_help_context,
-    _extract_cli_lang,
-    _render_tiered_cli_help,
-    SynapseArgumentParser,
-    _lh,
-    _resolve_spec_text,
-    _resolve_spec_value,
-    _register_commands_from_specs,
-    _register_core_and_setup_commands,
-    _register_testing_and_execution_commands,
-    _register_audit_and_inspection_commands,
-    _register_platform_and_tools_commands,
-    _handle_interactive_wizard,
-)
-
-sync_cli_help_context(
-    cyan=CYAN,
-    green=GREEN,
-    yellow=YELLOW,
-    red=RED,
-    bold=BOLD,
-    reset=RESET,
-    cli_bundle=_CLI_BUNDLE,
-    cli_fallback_help=_CLI_FALLBACK_HELP,
-    core_specs=CORE_COMMAND_SPECS,
-    advanced_specs=ADVANCED_HIGHLIGHT_SPECS,
-    dispatch_fn=_dispatch,
-    resolve_manifest_fn=_resolve_manifest_path,
-    handlers_ns=globals(),
-)
+_HELP_PARSER_SYNCED = False
+_HELP_PARSER_EXPORTS = {
+    "sync_cli_help_context",
+    "_extract_cli_lang",
+    "_render_tiered_cli_help",
+    "SynapseArgumentParser",
+    "_lh",
+    "_resolve_spec_text",
+    "_resolve_spec_value",
+    "_register_commands_from_specs",
+    "_register_core_and_setup_commands",
+    "_register_testing_and_execution_commands",
+    "_register_audit_and_inspection_commands",
+    "_register_platform_and_tools_commands",
+    "_handle_interactive_wizard",
+}
 
 
+def _ensure_help_parser_synced() -> Any:
+    """Lazily imports and binds cli_help_parser only when full parser/help is requested."""
+    global _HELP_PARSER_SYNCED
+    _ensure_tools_imported()
+    from tools.core import cli_help_parser as _hp
 
-def build_parser(active_lang: str) -> SynapseArgumentParser:
+    if not _HELP_PARSER_SYNCED:
+        _hp.sync_cli_help_context(
+            cyan=CYAN,
+            green=GREEN,
+            yellow=YELLOW,
+            red=RED,
+            bold=BOLD,
+            reset=RESET,
+            cli_bundle=_get_cli_bundle(),
+            cli_fallback_help=_CLI_FALLBACK_HELP,
+            core_specs=_get_core_command_specs(),
+            advanced_specs=_get_advanced_highlight_specs(),
+            dispatch_fn=_dispatch,
+            resolve_manifest_fn=_resolve_manifest_path,
+            handlers_ns=globals(),
+        )
+        _HELP_PARSER_SYNCED = True
+    return _hp
+
+
+def __getattr__(name: str) -> Any:
+    """PEP 562 lazy attribute resolver preserving 100% legacy tools.core.cli surface."""
+    if name == "_CLI_BUNDLE":
+        return _get_cli_bundle()
+    if name == "SUBCOMMAND_REGISTRY":
+        return _get_subcommand_registry()
+    if name == "CORE_COMMAND_SPECS":
+        return _get_core_command_specs()
+    if name == "ADVANCED_HIGHLIGHT_SPECS":
+        return _get_advanced_highlight_specs()
+    if name in _HELP_PARSER_EXPORTS:
+        hp = _ensure_help_parser_synced()
+        return getattr(hp, name)
+    registry = _get_subcommand_registry()
+    if name in registry:
+        mod_path, ep, _tier = registry[name]
+        handler = _make_lazy_handler(mod_path, ep)
+        globals()[name] = handler
+        return handler
+    raise AttributeError(f"module '{__name__}' has no attribute '{name}'")
+
+
+_FULL_PARSER_ONLY_SUBCOMMANDS = frozenset({
+    "help", "update", "set-lang", "clean", "uninstall", "transpile",
+    "omni-scan", "migrate", "ui", "knowledge-lake", "harvest-journey",
+    "grid", "schedule", "flow", "lab", "fix", "debug", "manual",
+    "ship", "teamwork", "lsp", "fpr-bench", "new", "release", "verify-author",
+})
+
+
+def resolve_python_fast_dispatch(argv: Sequence[str]) -> PythonFastDispatchPlan:
+    """Classifies raw CLI argv before constructing argparse subparsers."""
+    for tok in argv:
+        if not isinstance(tok, str):
+            raise ValueError(f"CLI argv tokens must be strings, got {type(tok).__name__}")
+
+    offline = False
+    quiet = False
+    cli_lang: Optional[str] = None
+    idx = 0
+    total = len(argv)
+
+    while idx < total:
+        tok = argv[idx]
+        if tok in ("--help", "-h", "--all", "-a"):
+            return PythonFastDispatchPlan(mode="full_parser", offline=offline, quiet=quiet, cli_lang=cli_lang)
+        if tok in ("--version", "-v", "-V"):
+            return PythonFastDispatchPlan(
+                mode="fast_version_flag",
+                subcommand="--version",
+                offline=offline,
+                quiet=quiet,
+                cli_lang=cli_lang,
+            )
+        if tok in ("--offline", "--offline-deterministic"):
+            offline = True
+            idx += 1
+            continue
+        if tok in ("-q", "--quiet"):
+            quiet = True
+            idx += 1
+            continue
+        if tok in ("-l", "--lang") and idx + 1 < total:
+            val = argv[idx + 1].strip().lower()
+            if val in ("en", "vi"):
+                cli_lang = val
+                idx += 2
+                continue
+            return PythonFastDispatchPlan(mode="full_parser", offline=offline, quiet=quiet, cli_lang=cli_lang)
+        if tok.startswith(("--lang=", "-l=")):
+            val = tok.split("=", 1)[1].strip().lower()
+            if val in ("en", "vi"):
+                cli_lang = val
+                idx += 1
+                continue
+            return PythonFastDispatchPlan(mode="full_parser", offline=offline, quiet=quiet, cli_lang=cli_lang)
+        if tok.startswith("-"):
+            return PythonFastDispatchPlan(mode="full_parser", offline=offline, quiet=quiet, cli_lang=cli_lang)
+        break
+
+    if idx >= total:
+        return PythonFastDispatchPlan(mode="full_parser", offline=offline, quiet=quiet, cli_lang=cli_lang)
+
+    subcmd = argv[idx]
+    rest = list(argv[idx + 1:])
+
+    if subcmd == "version":
+        if not rest:
+            return PythonFastDispatchPlan(
+                mode="fast_version_subcommand",
+                subcommand="version",
+                offline=offline,
+                quiet=quiet,
+                cli_lang=cli_lang,
+            )
+        return PythonFastDispatchPlan(mode="full_parser", offline=offline, quiet=quiet, cli_lang=cli_lang)
+
+    if subcmd in _FULL_PARSER_ONLY_SUBCOMMANDS:
+        return PythonFastDispatchPlan(mode="full_parser", offline=offline, quiet=quiet, cli_lang=cli_lang)
+
+    spec = _get_command_spec_index().get(subcmd)
+    if spec is None:
+        return PythonFastDispatchPlan(mode="full_parser", offline=offline, quiet=quiet, cli_lang=cli_lang)
+
+    handler_name = spec.get("handler", "")
+    registry = _get_subcommand_registry()
+    reg_entry = registry.get(handler_name)
+    if reg_entry is None:
+        return PythonFastDispatchPlan(mode="full_parser", offline=offline, quiet=quiet, cli_lang=cli_lang)
+
+    # Preserve custom argparse subcommand help when a command defines explicit parser args
+    if spec.get("args") and any(tok in ("-h", "--help") for tok in rest):
+        return PythonFastDispatchPlan(mode="full_parser", offline=offline, quiet=quiet, cli_lang=cli_lang)
+
+    forwarded = tuple(_strip_interface_lang_flags(rest))
+    return PythonFastDispatchPlan(
+        mode="direct_subcommand",
+        subcommand=subcmd,
+        module_path=reg_entry[0],
+        entrypoint=reg_entry[1],
+        forwarded_args=forwarded,
+        offline=offline,
+        quiet=quiet,
+        cli_lang=cli_lang,
+    )
+
+
+def _execute_direct_dispatch_plan(plan: PythonFastDispatchPlan) -> int:
+    """Executes a verified single-command direct dispatch without constructing argparse subparsers."""
+    import importlib
+
+    _ensure_tools_imported()
+    if plan.cli_lang:
+        os.environ["SYNAPSE_LANG"] = plan.cli_lang
+        try:
+            persist_language_preference(plan.cli_lang)
+        except Exception as _err:
+            import logging
+            logging.getLogger("cli").debug("Failed to persist language preference: %s", _err)
+
+    protocol_commands = {"mcp", "mcp-serve", "mcp-excel", "mcp-docx", "lsp"}
+    machine_output = any(
+        flag in ("--json", "--sarif", "--format") or flag.startswith("--format=")
+        for flag in plan.forwarded_args
+    )
+    if plan.offline:
+        os.environ["AGENT_QA_OFFLINE"] = "1"
+        active_lang = plan.cli_lang or os.environ.get("SYNAPSE_LANG", "en")
+        offline_stream = sys.stderr if (machine_output or plan.subcommand in protocol_commands) else sys.stdout
+        if active_lang == "vi":
+            print("🔒 [CHẾ ĐỘ OFFLINE] Chế độ cục bộ 100% không mạng. Sử dụng AST & Heuristics nội bộ.", file=offline_stream)
+        else:
+            print("🔒 [OFFLINE MODE] Air-Gapped Deterministic Mode Active. 100% Local AST & Heuristics (Zero External API calls).", file=offline_stream)
+
+    from author_integrity import assert_integrity_or_raise
+    assert_integrity_or_raise()
+
+    if plan.quiet:
+        os.environ["SYNAPSE_QUIET"] = "1"
+    elif plan.subcommand not in protocol_commands | {"update", "version", "help"} and not machine_output:
+        try:
+            import update_sentinel
+            update_sentinel.check_for_updates(force=False, notify=True)
+        except (ImportError, OSError, TimeoutError) as err:
+            import logging
+            logging.getLogger("cli").debug("Update check skipped: %s", err)
+
+    assert plan.module_path is not None and plan.entrypoint is not None
+    saved_argv = list(sys.argv)
+    try:
+        try:
+            mod = importlib.import_module(plan.module_path)
+            fn = getattr(mod, plan.entrypoint)
+        except (ModuleNotFoundError, ImportError, AttributeError) as err:
+            print(
+                f"[OPTIONAL EXTRAS] Subcommand '{plan.subcommand}' ({plan.module_path}) is not bundled in the lean npm core package: {err}",
+                file=sys.stderr,
+            )
+            print(
+                "  Install the full Python suite (`pip install synapse-hub`) or clone https://github.com/TeeVee98/Synapse-Hub to run optional extras.",
+                file=sys.stderr,
+            )
+            return 2
+        sys.argv = [saved_argv[0] if saved_argv else "agent-qa"] + list(plan.forwarded_args)
+        res = fn()
+        return res if isinstance(res, int) else 0
+    finally:
+        sys.argv = saved_argv
+
+
+def build_parser(active_lang: str) -> Any:
     """Builds and configures the root SynapseArgumentParser with all arguments and subcommands."""
-    parser = SynapseArgumentParser(
+    hp = _ensure_help_parser_synced()
+    from tools.core.cli_help_parser import SynapseArgumentParser as _SynapseArgumentParser
+    parser = _SynapseArgumentParser(
         prog="agent-qa",
         description=t("hub_cli_description", lang=active_lang),
         lang=active_lang
@@ -857,7 +1122,7 @@ def build_parser(active_lang: str) -> SynapseArgumentParser:
         dest="lang",
         help=t("opt_lang", lang=parser.lang)
     )
-    class _LangSubParser(SynapseArgumentParser):
+    class _LangSubParser(_SynapseArgumentParser):
         def __init__(self, *sp_args: Any, **sp_kwargs: Any) -> None:
             sp_kwargs.setdefault("lang", parser.lang)
             super().__init__(*sp_args, **sp_kwargs)
@@ -869,14 +1134,32 @@ def build_parser(active_lang: str) -> SynapseArgumentParser:
     )
 
     # Modular command registration (Refactored Command Dispatcher Pattern)
-    _register_core_and_setup_commands(subparsers, lang=parser.lang)
-    _register_testing_and_execution_commands(subparsers, lang=parser.lang)
-    _register_audit_and_inspection_commands(subparsers, lang=parser.lang)
-    _register_platform_and_tools_commands(subparsers, lang=parser.lang)
+    hp._register_core_and_setup_commands(subparsers, lang=parser.lang)
+    hp._register_testing_and_execution_commands(subparsers, lang=parser.lang)
+    hp._register_audit_and_inspection_commands(subparsers, lang=parser.lang)
+    hp._register_platform_and_tools_commands(subparsers, lang=parser.lang)
     return parser
 
 def main() -> Any:
-    cli_lang = _extract_cli_lang()
+    fast_plan = resolve_python_fast_dispatch(sys.argv[1:])
+    if fast_plan.mode == "fast_version_flag":
+        print(f"Agent-QA Hub CLI v{_hub_version()}")
+        sys.exit(0)
+    if fast_plan.mode == "fast_version_subcommand":
+        if fast_plan.offline:
+            os.environ["AGENT_QA_OFFLINE"] = "1"
+            active_lang = fast_plan.cli_lang or os.environ.get("SYNAPSE_LANG", "en")
+            if active_lang == "vi":
+                print("🔒 [CHẾ ĐỘ OFFLINE] Chế độ cục bộ 100% không mạng. Sử dụng AST & Heuristics nội bộ.")
+            else:
+                print("🔒 [OFFLINE MODE] Air-Gapped Deterministic Mode Active. 100% Local AST & Heuristics (Zero External API calls).")
+        cmd_version(None)
+        sys.exit(0)
+    if fast_plan.mode == "direct_subcommand":
+        sys.exit(_execute_direct_dispatch_plan(fast_plan))
+
+    hp = _ensure_help_parser_synced()
+    cli_lang = hp._extract_cli_lang()
     if cli_lang:
         try:
             persist_language_preference(cli_lang)
@@ -915,7 +1198,7 @@ def main() -> Any:
     if not args.subcommand:
         if unknown:
             parser.error(f"unrecognized arguments: {' '.join(unknown)}")
-        return _handle_interactive_wizard(parser, args)
+        return hp._handle_interactive_wizard(parser, args)
     if args.subcommand == "help":
         args._parser = parser
 
