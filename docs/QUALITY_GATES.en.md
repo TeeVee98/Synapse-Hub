@@ -81,9 +81,11 @@
 - **Remediation:** Differentiate skill descriptions using the standardized formula `[Function] + Use when [context]` (<= 350 characters).
 
 ### Gate 10: Performance & SLA Sentinel
-- **Objective:** Prevents latency regressions, unbounded response degradation, or uncontained error bursts from merging or deploying to target environments.
-- **Verification Rule:** Detects and parses load testing artifacts in `Reports/perf/` (`.jtl`, `.csv`, `summary.json`). Enforces SLA thresholds (P95 $\le$ 500ms, P99 $\le$ 1000ms, Error Rate $\le$ 1.0%), returning Exit Code 1 on failure. Automatically yields `PASS (SKIPPED)` within < 1ms if no performance test artifacts exist in the project.
-- **Remediation:** Optimize slow endpoints or DB queries, review thread pool / connection pooling, or adjust custom SLA thresholds in `synapse.config.json` to reflect project-specific capacity budgets.
+- **Objective:** Prevents latency regressions, unbounded response degradation, or uncontained error bursts from merging or deploying across Backend, Web, and Mobile applications.
+- **Verification Rule:**
+  - **Backend & Web:** Detects and parses load testing artifacts in `Reports/perf/` (`.jtl`, `.csv`, `summary.json`). Enforces SLA thresholds (P95 $\le$ 500ms, P99 $\le$ 1000ms, Error Rate $\le$ 1.0%), returning Exit Code 1 on failure. Automatically yields `PASS (SKIPPED)` within < 1ms if no performance test artifacts exist in the project.
+  - **Mobile (Android Vitals, iOS MetricKit & OWASP MASVS v2.1):** Evaluates `adb shell dumpsys gfxinfo` or mobile telemetry JSON against `synapse.config.json::performance.sla_profiles.mobile_app` (Cold Start `<= 2000ms`, Janky Frames `<= 5.0%`, Frozen Frames `<= 0.1%`, ANR `< 0.47%`, PSS RAM `<= 250 MB`) alongside structured static audits of `AndroidManifest.xml`, `network_security_config.xml`, and `Info.plist` via `synapse lab mobile-guard --audit-manifest <xml> --audit-network-config <nsc.xml> --audit-perf-report <gfxinfo.txt> --gate --json`.
+- **Remediation:** Optimize slow endpoints, DB queries, or mobile startup/rendering paths, review thread/connection pooling, or adjust custom SLA thresholds in `synapse.config.json` to reflect project-specific capacity budgets.
 
 ### Gate 11: 15-Tier Token Reduction Architecture Sentinel
 - **Objective:** Ensures all 15 token-efficiency and neuro-symbolic subsystems (KV-Cache Prefix Immutability, MCP Meta-Tool, AST Slicer/TOON, CodeAct, Macro Cache, Neuro-Symbolic Solver) remain operational across the Hub.

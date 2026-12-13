@@ -56,7 +56,7 @@ const stats = computed<StatCard[]>(() => {
       },
       {
         id: 'adrs',
-        target: 60,
+        target: 61,
         label: viI18n.home_stats.adrs_label,
         sub: viI18n.home_stats.adrs_sub,
         link: `${prefix}/adr/`,
@@ -91,7 +91,7 @@ const stats = computed<StatCard[]>(() => {
     },
     {
       id: 'adrs',
-      target: 60,
+      target: 61,
       label: 'Architecture ADRs',
       sub: 'Transparent engineering rulings',
       link: '/adr/',
@@ -105,7 +105,7 @@ const displayed = ref<Record<string, number>>({
   skills: 51,
   cli: 14,
   gates: 11,
-  adrs: 60,
+  adrs: 61,
 })
 
 const stripRef = ref<HTMLElement | null>(null)
@@ -115,7 +115,7 @@ let rafId: number | null = null
 function runCountUp() {
   const duration = 950
   const start = performance.now()
-  const targets = { skills: 51, cli: 14, gates: 11, adrs: 60 }
+  const targets = { skills: 51, cli: 14, gates: 11, adrs: 61 }
 
   function frame(now: number) {
     const t = Math.min(1, (now - start) / duration)

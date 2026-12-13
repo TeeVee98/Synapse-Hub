@@ -30,7 +30,7 @@ features:
     linkText: Xem hướng dẫn CI/CD & SARIF
   - icon: 🧠
     title: 51 kỹ năng QA chuyên môn
-    details: Bao phủ Playwright Clean POM, API & Contract Testing, Security DAST, WCAG 2.2, Load Test k6/JMeter, Manual ISO 29119-3 và MCP QA.
+    details: Bao phủ Playwright Clean POM, Mobile (Appium/Maestro, OWASP MASVS v2.1, Android Vitals/MetricKit), API & Contract Testing, Security DAST, WCAG 2.2, Load Test k6/JMeter, Manual ISO 29119-3 và MCP QA.
     link: /vi/skills/
     linkText: Xem danh mục 51 kỹ năng
   - icon: ⚡
@@ -79,8 +79,8 @@ Toàn bộ tài liệu kiến trúc, hướng dẫn dùng CLI, 11 cổng kiểm 
     <p class="synapse-guide-card-desc">Cách thêm kỹ năng mới, viết test đủ 4 nhóm kịch bản và gửi Pull Request vào dự án.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/skills/">
-    <div class="synapse-guide-card-title">📚 51 kỹ năng QA &amp; 60 ADRs</div>
-    <p class="synapse-guide-card-desc">Tra cứu toàn bộ 51 kỹ năng chia theo 11 nhóm QA cùng 60 bản ghi quyết định kiến trúc.</p>
+    <div class="synapse-guide-card-title">📚 51 kỹ năng QA &amp; 61 ADRs</div>
+    <p class="synapse-guide-card-desc">Tra cứu toàn bộ 51 kỹ năng chia theo 11 nhóm QA cùng 61 bản ghi quyết định kiến trúc.</p>
   </a>
 </div>
 

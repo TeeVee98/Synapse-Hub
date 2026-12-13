@@ -205,7 +205,7 @@ Auto-generated directly from `tools/core/cli_specs.json` (Single Source of Truth
 | `heal-pr` | `test` | `python` | Calculate self-healing confidence and generate Git PR draft | `synapse-hub lab heal-pr --help` |
 | `impact` | `test` | `python` | Analyze code change impact using AST Knowledge Graph | `synapse-hub lab impact --help` |
 | `migrate` | `test` | `python` | Autonomous suite migration from legacy (Katalon/Cypress) to modern Playwright | `synapse-hub lab migrate --help` |
-| `mobile-guard` | `test` | `python` | Mobile Appium session watchdog detecting driver crashes and hung emulators | `synapse-hub lab mobile-guard --help` |
+| `mobile-guard` | `test` | `python` | Mobile QA sentinel for OWASP MASVS v2.1 security audits, Android Vitals / iOS MetricKit performance SLA, and HIG/Material tap targets | `synapse-hub lab mobile-guard --sample --json` |
 | `omni-scan` | `test` | `python` | Scan repository and build polyglot test inventory (0-token) | `synapse-hub lab omni-scan --help` |
 | `pinpoint-failure` | `test` | `python` | Parse JUnit XML and locate exact failing line in 0.1s | `synapse-hub lab pinpoint-failure --help` |
 | `shard` | `test` | `python` | Balance parallel CI/CD test execution using duration-balanced bin-packing | `synapse-hub lab shard --help` |

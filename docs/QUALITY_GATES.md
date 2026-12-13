@@ -81,9 +81,11 @@
 - **Cách khắc phục:** Viết lại mô tả kỹ năng theo công thức chuẩn: `[Tính năng] + Dùng khi [ngữ cảnh cụ thể]` (tối đa 350 ký tự).
 
 ### Gate 10: Kiểm Soát Hiệu Năng & SLA (Performance & SLA Sentinel)
-- **Mục tiêu:** Chặn đứng các bản build hoặc mã gây suy thoái độ trễ nghiêm trọng (latency regressions hoặc lỗi quá ngưỡng) trước khi merge hoặc deploy.
-- **Quy tắc kiểm tra:** Tự động phát hiện và phân tích kết quả chạy tải trong `Reports/perf/` (`.jtl`, `.csv`, `k6_summary.json`). Báo lỗi (Exit Code 1) nếu P95 > 500ms, P99 > 1000ms hoặc Error Rate > 1.0%. Tự động ghi nhận `PASS (SKIPPED)` trong < 1ms nếu dự án không phát sinh file kết quả chạy tải.
-- **Cách khắc phục:** Tối ưu hóa API/DB query, kiểm tra tài nguyên hệ thống, hoặc tùy chỉnh lại ngưỡng SLA trong `synapse.config.json` theo yêu cầu dự án.
+- **Mục tiêu:** Chặn đứng các bản build hoặc mã gây suy thoái độ trễ nghiêm trọng (latency regressions hoặc lỗi quá ngưỡng) trước khi merge hoặc deploy cho cả Backend/Web và ứng dụng Mobile.
+- **Quy tắc kiểm tra:**
+  - **Backend & Web:** Tự động phát hiện và phân tích kết quả chạy tải trong `Reports/perf/` (`.jtl`, `.csv`, `k6_summary.json`). Báo lỗi (Exit Code 1) nếu P95 > 500ms, P99 > 1000ms hoặc Error Rate > 1.0%. Tự động ghi nhận `PASS (SKIPPED)` trong < 1ms nếu dự án không phát sinh file kết quả chạy tải.
+  - **Mobile (Android Vitals, iOS MetricKit & OWASP MASVS v2.1):** Đối chiếu `adb shell dumpsys gfxinfo` / JSON telemetry theo hồ sơ `performance.sla_profiles.mobile_app` trong `synapse.config.json` (Cold Start `<= 2000ms`, Janky Frames `<= 5.0%`, Frozen Frames `<= 0.1%`, ANR `< 0.47%`, PSS RAM `<= 250 MB`) kết hợp quét tĩnh `AndroidManifest.xml`, `network_security_config.xml` và `Info.plist` qua lệnh `synapse lab mobile-guard --audit-manifest <xml> --audit-network-config <nsc.xml> --audit-perf-report <gfxinfo.txt> --gate --json`.
+- **Cách khắc phục:** Tối ưu hóa API/DB query, tối ưu frame/startup trên Mobile, kiểm tra tài nguyên hệ thống, hoặc tùy chỉnh lại ngưỡng SLA trong `synapse.config.json` theo yêu cầu dự án.
 
 ### Gate 11: Kiểm Soát Kiến Trúc Giảm Token 15 Tầng (Tier 1–15 Token Reduction Sentinel)
 - **Mục tiêu:** Bảo đảm hệ thống tối ưu ngữ cảnh và tiết kiệm token (KV-Cache Prefix Immutability, MCP Meta-Tool, AST Slicer & TOON, CodeAct, Macro Cache, Neuro-Symbolic Solver) vận hành thông suốt trên Hub.

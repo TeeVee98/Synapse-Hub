@@ -6269,8 +6269,8 @@
         "mobile-sentinel"
       ],
       "help": {
-        "$en": "Mobile Appium session watchdog detecting driver crashes and hung emulators",
-        "$vi": "Giám sát phiên kiểm thử di động Appium phát hiện crash driver và treo máy ảo"
+        "$en": "Mobile QA sentinel: OWASP MASVS v2.1 (AndroidManifest, network_security_config, iOS Info.plist), Android Vitals / iOS MetricKit performance SLA, hardware interrupts & HIG/Material tap targets",
+        "$vi": "Cảm biến QA di động: kiểm tra OWASP MASVS v2.1 (AndroidManifest, network_security_config, iOS Info.plist), hiệu năng Android Vitals / iOS MetricKit, gián đoạn phần cứng và vùng chạm HIG/Material"
       },
       "handler": "cmd_mobile_guard",
       "namespace": "lab",
@@ -6278,10 +6278,11 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "legacy_compat",
-      "summary_en": "Mobile Appium session watchdog detecting driver crashes and hung emulators",
-      "summary_vi": "Giám sát phiên kiểm thử di động Appium phát hiện crash driver và treo máy ảo",
+      "summary_en": "Mobile QA sentinel for OWASP MASVS v2.1 security audits, Android Vitals / iOS MetricKit performance SLA, and HIG/Material tap targets",
+      "summary_vi": "Cảm biến QA di động kiểm tra bảo mật OWASP MASVS v2.1, hiệu năng Android Vitals / iOS MetricKit và vùng chạm HIG/Material",
       "examples": [
-        "synapse-hub lab mobile-guard --help"
+        "synapse-hub lab mobile-guard --sample --json",
+        "synapse-hub lab mobile-guard --audit-manifest AndroidManifest.xml --audit-network-config network_security_config.xml --audit-perf-report gfxinfo.txt --gate --json"
       ],
       "engine": "python"
     },

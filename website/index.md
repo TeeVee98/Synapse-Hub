@@ -30,7 +30,7 @@ features:
     linkText: CI/CD & SARIF Guide
   - icon: 🧠
     title: 51 Enterprise QA Skills
-    details: Progressive-disclosure skills covering Playwright Clean POM, API Contracts, Security DAST, WCAG 2.2, k6/JMeter Load, Manual ISO 29119-3, and MCP QA.
+    details: Progressive-disclosure skills covering Playwright Clean POM, Mobile (Appium/Maestro, OWASP MASVS v2.1, Android Vitals/MetricKit), API Contracts, Security DAST, WCAG 2.2, k6/JMeter Load, Manual ISO 29119-3, and MCP QA.
     link: /skills/
     linkText: Explore 51 Skills
   - icon: ⚡

@@ -205,7 +205,7 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 | `heal-pr` | `test` | `python` | Tính điểm tin cậy tự phục hồi và tạo bản nháp Git PR tự động | `synapse-hub lab heal-pr --help` |
 | `impact` | `test` | `python` | Phân tích phạm vi ảnh hưởng thay đổi mã nguồn qua đồ thị tri thức AST | `synapse-hub lab impact --help` |
 | `migrate` | `test` | `python` | Tự động chuyển đổi toàn diện bộ test cũ (Katalon/Cypress) sang Playwright hiện đại | `synapse-hub lab migrate --help` |
-| `mobile-guard` | `test` | `python` | Giám sát phiên kiểm thử di động Appium phát hiện crash driver và treo máy ảo | `synapse-hub lab mobile-guard --help` |
+| `mobile-guard` | `test` | `python` | Cảm biến QA di động kiểm tra bảo mật OWASP MASVS v2.1, hiệu năng Android Vitals / iOS MetricKit và vùng chạm HIG/Material | `synapse-hub lab mobile-guard --sample --json` |
 | `omni-scan` | `test` | `python` | Quét toàn bộ dự án và thống kê danh mục kiểm thử đa ngôn ngữ (0-token) | `synapse-hub lab omni-scan --help` |
 | `pinpoint-failure` | `test` | `python` | Phân tích JUnit XML và định vị chính xác dòng lỗi trong 0.1s | `synapse-hub lab pinpoint-failure --help` |
 | `shard` | `test` | `python` | Phân bổ tải kiểm thử CI/CD song song cân bằng theo thời lượng | `synapse-hub lab shard --help` |

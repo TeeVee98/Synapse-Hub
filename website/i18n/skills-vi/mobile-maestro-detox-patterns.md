@@ -90,8 +90,10 @@ maestro test .maestro/checkout_e2e.yaml --format junit --output reports/maestro-
 npx detox test --configuration ios.sim.release --artifacts-location reports/detox
 agent-qa verify --json
 
-# Kiểm tra Manifest/Plist trên Hub:
-python3 tools/perf/mobile_resilience_sentinel.py --help
+# Kiểm tra OWASP MASVS v2.1 (Manifest/Network Security Config/Info.plist) & Hiệu năng Android Vitals/MetricKit:
+synapse lab mobile-guard --audit-manifest AndroidManifest.xml \
+  --audit-network-config network_security_config.xml \
+  --audit-plist Info.plist --audit-perf-report gfxinfo.txt --gate --json
 ```
 
 #### Các lỗi cần tránh ngay

@@ -108,8 +108,10 @@ maestro test .maestro/checkout_e2e.yaml --format junit --output reports/maestro-
 npx detox test --configuration ios.sim.release --artifacts-location reports/detox
 agent-qa verify --json
 
-# Hub-Internal Mode (SYNAPSE_MODE=hub) — Manifest & Plist Resilience Check:
-python3 tools/perf/mobile_resilience_sentinel.py --help
+# Hub-Internal Mode (SYNAPSE_MODE=hub) — OWASP MASVS v2.1 & Mobile Performance SLA Gate:
+python3 tools/perf/mobile_resilience_sentinel.py --audit-manifest AndroidManifest.xml \
+  --audit-network-config network_security_config.xml --audit-plist Info.plist \
+  --audit-perf-report gfxinfo.txt --gate --json
 ```
 
 ### Anti-Patterns to Reject Immediately

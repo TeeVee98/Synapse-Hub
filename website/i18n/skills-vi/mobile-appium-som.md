@@ -63,7 +63,12 @@
 - Bật `autoGrantPermissions: true` trong capabilities Android để tránh popup quyền hệ thống chặn pipeline.
 - Kiểm tra giữ phiên khi đưa app xuống nền bằng `driver.runAppInBackground(Duration.ofSeconds(5))`.
 - Dùng dữ liệu test có timestamp/UUID duy nhất và xóa sạch dữ liệu đã tạo trong teardown.
-- Có thể lấy mẫu tình huống gián đoạn từ `tools/perf/mobile_resilience_sentinel.py --sample` để kiểm tra app giữ đúng màn hình và dữ liệu nhập sau khi quay lại.
+- Kết hợp kiểm tra bảo mật **OWASP MASVS v2.1** (`AndroidManifest.xml`, `network_security_config.xml`, `Info.plist`), hiệu năng **Android Vitals / iOS MetricKit** (`dumpsys gfxinfo` / JSON SLA) và gián đoạn phần cứng bằng:
+  ```bash
+  synapse lab mobile-guard --audit-manifest AndroidManifest.xml \
+    --audit-network-config network_security_config.xml \
+    --audit-perf-report gfxinfo.txt --gate --json
+  ```
 
 ### 4. Tiêu chí nghiệm thu (DoD)
 
