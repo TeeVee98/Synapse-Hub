@@ -15,7 +15,7 @@
 ## Context
 
 Release tools have a separate dependency graph from the packages shipped to users.
-A mutable registry tag alone cannot establish who built an image. QA commands need
+A registry tag can point to a different image after publication. QA commands need
 scratch space for generated tests and reports, while the source checkout must
 remain protected from unintended changes.
 
