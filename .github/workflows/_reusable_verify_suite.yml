@@ -84,7 +84,8 @@ jobs:
 
       - name: Run Fast Unit Test Suite with Coverage
         run: |
-          python -m pytest tests --ignore=tests/aut_api -m "not slow" -n auto --dist loadfile -q --cov=tools --cov-report= --cov-fail-under=0
+          printf "[run]\nbranch = false\nsource = tools\nomit =\n    tools/templates/*\n    tests/*\n" > /tmp/cov_shard.ini
+          python -m pytest tests --ignore=tests/aut_api -m "not slow" -n auto --dist loadfile -q --cov=tools --cov-config=/tmp/cov_shard.ini --cov-report=
           mv .coverage .coverage.fast
 
       - name: Upload Fast Unit Coverage Artifact
@@ -133,7 +134,8 @@ jobs:
 
       - name: Run Sharded Slow Packaging & Subprocess Suite with Coverage
         run: |
-          python -m pytest tests --ignore=tests/aut_api -m "slow" --shard-index "$SHARD_INDEX" --shard-total 4 -n auto --dist loadfile -q --cov=tools --cov-report= --cov-fail-under=0
+          printf "[run]\nbranch = false\nsource = tools\nomit =\n    tools/templates/*\n    tests/*\n" > /tmp/cov_shard.ini
+          python -m pytest tests --ignore=tests/aut_api -m "slow" --shard-index "$SHARD_INDEX" --shard-total 4 -n auto --dist loadfile -q --cov=tools --cov-config=/tmp/cov_shard.ini --cov-report=
           mv .coverage ".coverage.slow.${SHARD_INDEX}"
 
       - name: Upload Slow Shard Coverage Artifact

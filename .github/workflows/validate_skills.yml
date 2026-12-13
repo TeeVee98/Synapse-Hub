@@ -191,7 +191,8 @@ jobs:
         if: matrix.primary == true
         shell: bash
         run: |
-          python -m pytest tests --ignore=tests/aut_api -m "not slow" -n auto --dist loadfile -q --cov=tools --cov-report= --cov-fail-under=0
+          printf "[run]\nbranch = false\nsource = tools\nomit =\n    tools/templates/*\n    tests/*\n" > /tmp/cov_shard.ini
+          python -m pytest tests --ignore=tests/aut_api -m "not slow" -n auto --dist loadfile -q --cov=tools --cov-config=/tmp/cov_shard.ini --cov-report=
           python -m pytest tests --ignore=tests/aut_api -m "slow" -n auto --dist loadfile -q --cov=tools --cov-append --cov-report=term
 
       - name: Run Full Test Suite (Main/Develop/Dispatch or full-matrix PR, Sharded on Windows)
