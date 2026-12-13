@@ -43,6 +43,7 @@ import re
 import sys
 import glob
 import json
+import shutil
 import shlex
 import html as html_lib
 import argparse
@@ -1126,6 +1127,16 @@ def _has_valid_mutant_syntax(mutant: Dict[str, Any], file_path: str) -> bool:
         return True
     if not file_path.endswith((".js", ".jsx", ".ts", ".tsx", ".groovy")):
         return True
+    if file_path.endswith(".js") and shutil.which("node"):
+        checked = subprocess.run(["node", "--check", "-"], input=mutated_code, text=True,
+                                 capture_output=True, timeout=10, check=False)
+        if checked.returncode == 0:
+            return True
+        if "SyntaxError" in checked.stderr:
+            mutant["status"] = "INVALID_SYNTAX"
+            mutant["reason"] = "Node rejected the JavaScript syntax before executing the tests."
+            return False
+        checked.check_returncode()
     b_diff = mutated_code.count("{") - mutated_code.count("}")
     p_diff = mutated_code.count("(") - mutated_code.count(")")
     k_diff = mutated_code.count("[") - mutated_code.count("]")
@@ -1194,6 +1205,25 @@ def _evaluate_single_mutant_subprocess(
         m["status"] = "SURVIVED"
         m["reason"] = f"Test execution error: {e}"
         return 0, 0
+
+
+def _node_shadow_env(original: str, shadow: str, directory: str, env: Dict[str, str]) -> None:
+    """Compile a CommonJS mutant with its real filename, including child Node test processes."""
+    preload = Path(directory) / "synapse-shadow.cjs"
+    preload.write_text(
+        "const fs = require('node:fs');\n"
+        "const Module = require('node:module');\n"
+        f"const target = {json.dumps(os.path.realpath(original))};\n"
+        f"const shadow = {json.dumps(shadow)};\n"
+        "const load = Module._extensions['.js'];\n"
+        "Module._extensions['.js'] = function (mod, file) {\n"
+        "  if (file !== target) return load(mod, file);\n"
+        "  mod._compile(fs.readFileSync(shadow, 'utf8'), file);\n"
+        "};\n",
+        encoding="utf-8",
+    )
+    option = "--require=" + json.dumps(preload.as_posix(), ensure_ascii=False)
+    env["NODE_OPTIONS"] = (env.get("NODE_OPTIONS", "") + " " + option).strip()
 
 
 def evaluate_mutants_dynamically(
@@ -1320,6 +1350,10 @@ def evaluate_mutants_dynamically(
             mut_cmd_args.append(updated)
 
         mut_env = run_env.copy()
+        if abs_path.endswith(".js"):
+            # Keep the original entry path so relative imports and __dirname remain valid.
+            mut_cmd_args = list(cmd_args)
+            _node_shadow_env(abs_path, shadow_file, shadow_root, mut_env)
         if abs_path.endswith(".py"):
             # Write sitecustomize.py so even tests calling sys.path.insert(0, REPO_ROOT) load shadow_file
             site_custom = os.path.join(shadow_root, "sitecustomize.py")

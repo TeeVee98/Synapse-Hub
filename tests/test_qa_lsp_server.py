@@ -78,6 +78,7 @@ def test_positive_full_lsp_lifecycle_diagnostics_and_code_actions(tmp_path: Path
         "import { test, expect } from '@playwright/test';\n"
         "test('bad', async ({ page }) => {\n"
         "  await page.waitForTimeout(5000);\n"
+        "  await expect(page).toHaveTitle('Checkout');\n"
         "  expect(page.locator('#banner')).toBeVisible();\n"
         "});\n"
     )
@@ -119,7 +120,14 @@ def test_positive_full_lsp_lifecycle_diagnostics_and_code_actions(tmp_path: Path
     assert all(bad_uri in a["edit"]["changes"] for a in actions)
     new_texts = [a["edit"]["changes"][bad_uri][0]["newText"] for a in actions]
     assert any("await " in t for t in new_texts)
-    assert any("waitForLoadState" in t for t in new_texts)
+    assert all("waitForLoadState" not in t for t in new_texts)
+    edits = [a["edit"]["changes"][bad_uri][0] for a in actions]
+    deletion = next(e for e in edits if e["newText"] == "")
+    assert deletion["range"] == {"start": {"line": 2, "character": 0}, "end": {"line": 3, "character": 0}}
+    fixed = bad_text.splitlines()
+    del fixed[2]
+    assert "waitForTimeout" not in "\n".join(fixed)
+    assert fixed[2] == "  await expect(page).toHaveTitle('Checkout');"
 
     # 5. didChange to clean test calling cross-file POM helper -> 0 diagnostics!
     clean_text = (
@@ -340,6 +348,7 @@ def test_cli_check_health_json_and_stdio_serve(tmp_path: Path) -> None:
     assert err1 is None and msg1 is not None and msg1["id"] == 1
     assert err2 is None and msg2 is not None and msg2["id"] == 2
 
+
 def test_lsp_policy_refresh_with_unsaved_source(tmp_path):
     from tools.mcp.qa_lsp_server import QALanguageServer
     server = QALanguageServer(str(tmp_path))
@@ -376,3 +385,67 @@ def test_analyzer_failure_is_not_a_config_error(tmp_path, monkeypatch):
     monkeypatch.setattr(qa_lsp_server.infer_linter, "analyze_script", broken)
     with pytest.raises(ValueError, match="analyzer failure"):
         server._lint_document((tmp_path / "test_example.py").as_uri(), "")
+
+
+def test_versioned_negative_stale_and_boundary_null(tmp_path: Path) -> None:
+    from tools.mcp.qa_lsp_server import QALanguageServer
+    server = QALanguageServer(str(tmp_path))
+    uri = (tmp_path / "stale.spec.ts").as_uri()
+    document = {"uri": uri, "version": 5, "text": "await page.waitForTimeout(150);"}
+    result = server.handle_message({"method": "textDocument/didOpen", "params": {"textDocument": document}})
+    params = result[1][0]["params"]
+    assert params.get("version") == 5
+    assert params["diagnostics"][0]["range"]["start"]["character"] == 6
+    assert server.handle_message({"method": "textDocument/didChange", "params": {
+        "textDocument": {"uri": uri, "version": 4}, "contentChanges": [{"text": ""}]
+    }}) == (None, [])
+    for request in ({"textDocument": None}, {"textDocument": document, "contentChanges": [None]}):
+        assert server.handle_message({"method": "textDocument/didChange", "params": request}) == (None, [])
+    answer, _ = server.handle_message({"method": "textDocument/codeAction", "id": 3, "params": {
+        "textDocument": document, "context": {"diagnostics": params["diagnostics"]}}})
+    assert answer and answer["result"] == []
+    assert server._documents[uri] == document["text"]
+
+
+def test_stale_save_and_malformed_reopen_preserve_current_buffer(tmp_path):
+    from tools.mcp.qa_lsp_server import QALanguageServer
+    server = QALanguageServer(str(tmp_path))
+    uri = (tmp_path / "stable.spec.ts").as_uri()
+    current = {"uri": uri, "version": 9, "text": "await page.waitForTimeout(100);"}
+    server.handle_message({"method": "textDocument/didOpen", "params": {"textDocument": current}})
+    for action, document in [("didSave", {"uri": uri, "version": 8}), ("didOpen", {"uri": uri, "version": 10})]:
+        result = server.handle_message({"method": "textDocument/" + action,
+                                        "params": {"textDocument": document, "text": ""}})
+        assert result == (None, [])
+        assert server._versions[uri] == 9
+        assert server._documents[uri] == current["text"]
+
+def test_no_removal_when_the_delay_is_the_body_of_a_conditional():
+    from tools.mcp.qa_lsp_server import _build_quick_fix_for_diagnostic
+    lines = ["if (retry)", "  await page.waitForTimeout(20);", "await expect(page).toHaveTitle('Ok');"]
+    diag = {"code": "HARD_DELAY_ANTI_PATTERN", "range": {"start": {"line": 1}}}
+    assert _build_quick_fix_for_diagnostic("untitled:test", diag, lines) is None
+
+def test_boolean_version_cannot_authorize_an_edit_for_version_one(tmp_path):
+    from tools.mcp.qa_lsp_server import QALanguageServer
+    uri = (tmp_path / "typed.spec.ts").as_uri()
+    server = QALanguageServer(str(tmp_path))
+    source = "await page.waitForTimeout(10);\nawait expect(page).toHaveTitle('Paid');"
+    server.handle_message({"method": "textDocument/didOpen", "params": {
+        "textDocument": {"uri": uri, "version": 1, "text": source}}})
+    for version, expected in [(1, 1), (True, 0), (1.0, 0), ("1", 0), (2, 0)]:
+        response, _ = server.handle_message({"method": "textDocument/codeAction", "id": 8, "params": {
+            "textDocument": {"uri": uri, "version": version}}})
+        assert response and len(response["result"]) == expected
+
+def test_editor_policy_filters_only_scoped_rules(tmp_path):
+    from tools.mcp.qa_lsp_server import QALanguageServer
+    server = QALanguageServer(str(tmp_path))
+    code = "test('cart', () => { page.waitForTimeout(delay()); cartPage.save(); });"
+    cfg = {"infer_linter": {"overrides": [{"directory": "tests", "ignore_rules": ["HARD_DELAY_ANTI_PATTERN"]}]}}
+    (tmp_path / "synapse.config.json").write_text(json.dumps(cfg))
+    def codes(directory):
+        uri = (tmp_path / directory / "cart.spec.ts").as_uri()
+        return {d["code"] for d in server._lint_document(uri, code)[0]}
+    assert codes("tests") == {"FAKE_PASS_NO_ASSERTION"}
+    assert codes("e2e") == {"FAKE_PASS_NO_ASSERTION", "HARD_DELAY_ANTI_PATTERN"}

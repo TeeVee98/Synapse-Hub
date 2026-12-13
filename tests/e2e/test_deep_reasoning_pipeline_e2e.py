@@ -13,7 +13,6 @@ End-to-End Integration Suite for 5 Deep Autonomous Reasoning Engines:
 
 import os
 import sys
-import tempfile
 import datetime
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -27,7 +26,7 @@ from reasoning.entropy_pruning import EntropyPruner
 from reasoning.associative_memory import AssociativeMemory
 
 
-def test_e2e_full_5_engine_pipeline():
+def test_e2e_full_5_engine_pipeline(tmp_path):
     """Validates the complete 5-engine reasoning and memory pipeline end-to-end."""
 
     # -------------------------------------------------------------
@@ -113,11 +112,9 @@ def test_e2e_full_5_engine_pipeline():
     # -------------------------------------------------------------
     # Stage 5: Associative Graph Memory & Sleep Consolidation (R5)
     # -------------------------------------------------------------
-    with tempfile.NamedTemporaryFile("w", suffix=".db", delete=False) as f:
-        db_path = f.name
-
+    db_path = tmp_path / "memory.db"
+    mem = AssociativeMemory(db_path=str(db_path))
     try:
-        mem = AssociativeMemory(db_path=db_path)
         # Record nodes and associations
         mem.record_node("CHECKOUT_SERVICE", "MODULE", attributes={"desc": "Service module"})
         mem.record_node("DEFECT_DOUBLE_CLICK", "DEFECT", attributes={"desc": "Double click race bug"})
@@ -143,8 +140,3 @@ def test_e2e_full_5_engine_pipeline():
 
     finally:
         mem.close()
-        if os.path.exists(db_path):
-            try:
-                os.remove(db_path)
-            except OSError:
-                pass

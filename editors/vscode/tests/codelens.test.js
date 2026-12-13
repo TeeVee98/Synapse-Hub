@@ -138,7 +138,7 @@ async function runAll() {
     const provider = new SynapseCodeLensProvider(untrustedVscode, bridge);
     const lenses = await provider.provideCodeLenses({
       fileName: 'tests/login.spec.ts',
-      uri: { toString: () => 'file:///tests/login.spec.ts' },
+      uri: { toString: () => require('node:url').pathToFileURL('/tests/login.spec.ts').href },
       getText: () => "// REQ-014\ntest('login', async () => {});\n"
     });
     assert.strictEqual(spawnCount, 0, 'Untrusted workspace must not spawn child processes');
@@ -153,9 +153,9 @@ async function runAll() {
   await it('Handles empty docs, multi-REQ lines, malformed offsets, and split JSON-RPC frames', () => {
     assert.deepStrictEqual(extractCodeLensEntries('', 'empty.spec.ts'), []);
     const index = {
-      'REQ-001': [{ reqId: 'REQ-001', filePath: '/specs/a.md', uri: 'file:///specs/a.md', line: 0, startChar: 0, endChar: 7, role: 'spec' }],
-      'AC-002': [{ reqId: 'AC-002', filePath: '/specs/a.md', uri: 'file:///specs/a.md', line: 1, startChar: 0, endChar: 6, role: 'spec' }],
-      'YC-003': [{ reqId: 'YC-003', filePath: '/specs/a.md', uri: 'file:///specs/a.md', line: 2, startChar: 0, endChar: 6, role: 'spec' }]
+      'REQ-001': [{ reqId: 'REQ-001', filePath: '/specs/a.md', uri: require('node:url').pathToFileURL('/specs/a.md').href, line: 0, startChar: 0, endChar: 7, role: 'spec' }],
+      'AC-002': [{ reqId: 'AC-002', filePath: '/specs/a.md', uri: require('node:url').pathToFileURL('/specs/a.md').href, line: 1, startChar: 0, endChar: 6, role: 'spec' }],
+      'YC-003': [{ reqId: 'YC-003', filePath: '/specs/a.md', uri: require('node:url').pathToFileURL('/specs/a.md').href, line: 2, startChar: 0, endChar: 6, role: 'spec' }]
     };
     const multiLine = '// REQ-001, AC-002, YC-003\n';
     assert.strictEqual(resolveLocalRtmDefinitions('/tests/a.ts', multiLine, 0, multiLine.indexOf('AC-002') + 2, index)[0].line, 1);
@@ -196,4 +196,104 @@ async function runAll() {
 runAll().catch((err) => {
   console.error(err);
   process.exit(1);
+});
+
+
+const test = require('node:test');
+test('positive real stdio handshake, push diagnostics and shutdown resilience', {timeout: 8000}, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse bridge '));
+  const serverScript = path.resolve(__dirname, '../../../tools/mcp/qa_lsp_server.py');
+  let publish;
+  const publication = new Promise(resolve => { publish = resolve; });
+  const bridge = new LspStdioBridgeClient({serverScript, workspaceRoot: root, onDiagnostics: publish});
+  try {
+    assert.strictEqual(typeof bridge.notify, 'function');
+    const uri = require('url').pathToFileURL(path.join(root, 'a.spec.ts')).href;
+    assert.ok(await bridge.notify('textDocument/didOpen', {textDocument: {uri, version: 9, text: 'await page.waitForTimeout(50);'}}, true));
+    const result = await publication;
+    assert.strictEqual(result.version, 9);
+    assert.strictEqual(result.diagnostics[0].code, 'HARD_DELAY_ANTI_PATTERN');
+    assert.deepStrictEqual(await bridge.sendRequest('textDocument/codeAction', {textDocument: {uri}}, '', true), []);
+    assert.strictEqual(await bridge.sendRequest('unknown', {}, '', true), null);
+  } finally {
+    await bridge.dispose();
+    fs.rmdirSync(root);
+  }
+});
+
+test('negative frames, boundary header and missing interpreter fallback', async () => {
+  for (const input of ['Content-Length: 5242881\r\n\r\n', 'Z'.repeat(8193), 'Content-Length: 1\r\n\r\n{']) {
+    assert.throws(() => new LspJsonRpcFrameParser().feed(Buffer.from(input)));
+  }
+  const bridge = new LspStdioBridgeClient({serverScript: __filename, pythonBin: 'no-such-synapse-python'});
+  assert.strictEqual(await bridge.sendRequest('x', {}, '', true), null);
+  await bridge.dispose();
+  assert.strictEqual(bridge._pending.size, 0);
+});
+
+test('orphaned exit cannot stop the replacement or signal a child without a PID',()=>{
+  const client=new LspStdioBridgeClient();
+  const proc={stdin:{destroyed:true},kill:()=>assert.fail('No OS process was started')};
+  assert.equal(client._write({}),false);
+  client._proc=proc;
+  client._end({pid:77});
+  assert.equal(client._proc,proc);
+  assert.equal(client._write({}),false);
+  client._inFlightKeys.set('stale',Promise.resolve());
+  client._end(proc);
+  assert.equal(client._inFlightKeys.size,0);
+});
+test('partial body, empty body and excessive queued output',()=>{
+  const parser=new LspJsonRpcFrameParser();
+  const frame=encodeLspFrame({id:17,result:'ok'});
+  assert.deepEqual(parser.feed(frame.subarray(0,-1)),[]);
+  assert.equal(parser.feed(frame.subarray(-1))[0].id,17);
+  assert.throws(()=>parser.feed(Buffer.from('Content-Length: 0\r\n\r\n')));
+  const client=new LspStdioBridgeClient();
+  const proc={exitCode:0,stdin:{writableLength:10485760,write:()=>assert.fail('Backpressure limit')}};
+  client._proc=proc;
+  assert.equal(client._write({id:7}),false);
+  assert.equal(client._proc,null);
+});
+
+test('only signal a live child once and never reuse an exited pid',()=>{
+  for (const [pid,exitCode,signalCode,killed,expected] of [
+    [0,null,null,false,0], [15,null,null,false,1], [15,null,null,true,0],
+    [15,1,null,false,0], [15,null,'SIGTERM',false,0]]) {
+    const client=new LspStdioBridgeClient();
+    let attempts=0;
+    const proc={pid,exitCode,signalCode,killed,kill(){attempts++;}};
+    client._proc=proc;
+    client._end(proc);
+    client._end(proc);
+    assert.equal(attempts,expected);
+  }
+});
+
+test('reject non-object JSON-RPC payloads and accept exactly 5 MiB',()=>{
+  for (const value of [null,false,1,[], 'bad']) {
+    assert.throws(()=>new LspJsonRpcFrameParser().feed(encodeLspFrame(value)));
+  }
+  const payload={id:1,result:''};
+  payload.result='a'.repeat(5*1024*1024-JSON.stringify(payload).length);
+  assert.equal(new LspJsonRpcFrameParser().feed(encodeLspFrame(payload))[0].result.length,payload.result.length);
+});
+
+test('the bridge never writes initialization bytes to a failed spawn',async()=>{
+  const {EventEmitter}=require('node:events');
+  const child=new EventEmitter();
+  let writes=0;
+  child.stdin=Object.assign(new EventEmitter(),{writableLength:0,write(){writes++;}});
+  child.stdout=new EventEmitter();
+  child.stderr=Object.assign(new EventEmitter(),{resume(){}});
+  const bridge=new LspStdioBridgeClient({serverScript:__filename,spawn:()=>{
+    queueMicrotask(()=>child.emit('error',Object.assign(Error('missing interpreter'),{code:'ENOENT'})));
+    return child;
+  }});
+  assert.equal(await bridge.ensureStarted(true),false);
+  assert.equal(writes,0);
+  assert.equal(bridge._pending.size,0);
+  assert.equal(bridge.failures,1);
+  assert.equal(bridge._proc,null);
+  await bridge.dispose();
 });

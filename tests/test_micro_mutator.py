@@ -977,3 +977,36 @@ def test_micro_mutator_scoring_and_gatekeeper_rejection():
     assert score_taut == 0.0, "Tautology assertion assert len(x) >= 0 must not kill mutants"
 
 
+
+
+@pytest.mark.parametrize("mode", ["node", "pytest_child"])
+def test_javascript_positive_shadow_and_negative_pristine_control(tmp_path, monkeypatch, mode):
+    """CLI resilience with relative requires, spaces and unchanged module paths."""
+    import tools.lint.micro_mutator as mm
+    project = tmp_path / "node project"
+    project.mkdir()
+    (project / "tests").mkdir()
+    monkeypatch.setattr(mm, "HUB_ROOT", str(project))
+    target = project / "feature.js"
+    original = "module.exports = require('./fixture') + 1;\n"
+    target.write_text(original)
+    (project / "fixture.js").write_text("module.exports = 4;\n")
+    (project / "tests/probe.js").write_text(
+        "require('node:assert/strict').equal(require('../feature'), 5);\n")
+    command = ["node", "tests/probe.js"]
+    if mode == "pytest_child":
+        command = [sys.executable, "-c", "import subprocess,sys;sys.exit(subprocess.call(['node','tests/probe.js']))"]
+    samples = [{"id": "control", "mutated_code": original},
+               {"id": "mutation", "mutated_code": original.replace("+", "-")}]
+    results, score = mm.evaluate_mutants_dynamically(str(target), original, samples, command, filter_equivalent=False)
+    assert [m["status"] for m in results] == ["SURVIVED", "KILLED"]
+    assert score == 50
+    assert target.read_text() == original
+
+
+def test_javascript_boundary_delimiters_inside_literal():
+    from tools.lint.micro_mutator import _has_valid_mutant_syntax
+    assert _has_valid_mutant_syntax({"mutated_code": "module.exports = '(';"}, "message.js")
+    invalid = {"mutated_code": "const flag = ;"}
+    assert not _has_valid_mutant_syntax(invalid, "broken.js")
+    assert invalid["status"] == "INVALID_SYNTAX"

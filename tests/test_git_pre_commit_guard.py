@@ -262,6 +262,87 @@ class TestGitPreCommitGuard(unittest.TestCase):
         # Boundary: empty list
         self.assertEqual(git_pre_commit_guard.find_hub_polluting_files([]), [])
 
+def test_vscode_unit_positive_and_cli_pom_resilience(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "skills_manifest.json").write_text("{}")
+    (tmp_path / ".agents").mkdir()
+    unit = "editors/vscode/tests/linter.test.js"
+    path = tmp_path / unit
+    path.parent.mkdir(parents=True)
+    fixture = (
+        "const test = require('node:test');\n"
+        "const lint = require('../src/linter');\n"
+        "const sample = \"page.getByTestId('fixture')\";\n"
+    )
+    path.write_text(fixture)
+    assert git_pre_commit_guard.is_test_script(unit)
+    assert git_pre_commit_guard.find_hub_polluting_files([unit, unit.replace("/", "\\")]) == []
+    assert git_pre_commit_guard.check_scripts_clean_pom([unit]) == []
+    path.write_text(fixture + "page.getByLabel('real');\n")
+    errors = git_pre_commit_guard.check_scripts_clean_pom([unit])
+    assert len(errors) == 1 and errors[0][:2] == (unit, 4)
+    (tmp_path / "skills_manifest.json").rename(tmp_path / "other.json")
+    assert len(git_pre_commit_guard.check_scripts_clean_pom([unit])) == 2
+
+
+def test_vscode_unit_negative_external_tests_and_boundary_empty(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    root = "editors/vscode/tests/"
+    blocked = [root + suffix for suffix in ("login.spec.js", "login.cy.js", "e2e/login.test.js",
+               "node_modules/module.test.js", "empty.test.js", "missing.test.js",
+               "checkout.test.js", "standalone.test.js", "pages.test.ts")]
+    blocked.append("client/editors/vscode/tests/linter.test.js")
+    for name in blocked:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if name.endswith("missing.test.js"):
+            continue
+        code = "const test = require('node:test');\nconst lint = require('../src/linter');"
+        if name.endswith("empty.test.js"):
+            code = ""
+        elif name.endswith("checkout.test.js"):
+            code = "const test = require('@playwright/test');\nconst lint = require('../src/linter');"
+        elif name.endswith("standalone.test.js"):
+            code = "const test = require('node:test');"
+        path.write_text(code)
+    assert git_pre_commit_guard.find_hub_polluting_files(blocked) == blocked
+    assert git_pre_commit_guard.find_hub_polluting_files([]) == []
+
+
+def test_vscode_unit_preserves_other_pom_checks(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "skills_manifest.json").write_text("{}")
+    (tmp_path / ".agents").mkdir()
+    unit = "editors/vscode/tests/rules.test.js"
+    path = tmp_path / unit
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "const test = require('node:test');\n"
+        "const lint = require('../src/linter');\n"
+        "// page.getByRole('button'); xpath=//button\n"
+        "const url = 'https://example.org'; // reference endpoint\n"
+        "findTestObject('login');\n"
+        "const selector = 'xpath=//button';\n"
+        "const sample = \"page.getByText('fixture')\"; frame.getByTitle('live');\n"
+    )
+    findings = git_pre_commit_guard.check_scripts_clean_pom([unit, 'README.md', 'missing.test.js'])
+    assert [row[1] for row in findings] == [5, 6, 6, 7]
+    assert "Raw XPath" in findings[2][2] and "semantic locator" in findings[3][2]
+
+
+def test_vscode_unit_rejects_linked_or_invalid_files(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    unit = "editors/vscode/tests/guard.test.js"
+    path = tmp_path / unit
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"\xff")
+    assert git_pre_commit_guard.find_hub_polluting_files([unit]) == [unit]
+    path.write_text("const test = require('node:test');\nconst lint = require('../src/linter');")
+    assert git_pre_commit_guard.find_hub_polluting_files([unit]) == []
+    with monkeypatch.context() as linked:
+        linked.setattr(os.path, "islink", lambda name: name == unit)
+        assert git_pre_commit_guard.find_hub_polluting_files([unit]) == [unit]
+
 
 if __name__ == "__main__":
     unittest.main()

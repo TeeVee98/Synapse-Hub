@@ -13,6 +13,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import tools.core.setup_project as sp
@@ -65,6 +66,55 @@ class TestSetupProjectDeep(unittest.TestCase):
         finally:
             if os.path.exists(py_dir):
                 shutil.rmtree(py_dir)
+
+    def test_detect_tech_stack_negative_dependencies_and_empty_boundary(self):
+        root = Path(self.temp_dir)
+        self.assertEqual(sp._resolve_active_profile("auto", sp.detect_tech_stack(root)), "core")
+        for folder in ("node_modules/pkg", "app/node_modules/pkg", ".venv/lib", "venv/lib",
+                       ".git/hooks", "build/lib", "dist/runtime", ".agents/skills"):
+            dep = root / folder / "driver.py"
+            dep.parent.mkdir(parents=True)
+            dep.write_text("import selenium.webdriver", encoding="utf-8")
+            self.assertEqual(sp._resolve_active_profile("auto", sp.detect_tech_stack(root)), "core", folder)
+        (root / "pytest.ini").touch()
+        self.assertEqual(sp.detect_tech_stack(root)["framework"], "Pytest")
+
+    def test_detect_tech_stack_negative_non_imports_and_invalid_source(self):
+        root = Path(self.temp_dir)
+        (root / "helpers.py").write_text("import pathlib", encoding="utf-8")
+        self.assertEqual(sp._resolve_active_profile("auto", sp.detect_tech_stack(root)), "core")
+        (root / "notes.py").write_text(
+            '# import selenium\nhelp_text = "from selenium import webdriver"\nimport selenium_helpers\n',
+            encoding="utf-8")
+        (root / "incomplete.py").write_text("from selenium import (", encoding="utf-8")
+        (root / "requirements.txt").write_text("# selenium\nselenium-tools==1.2\n", encoding="utf-8")
+        self.assertEqual(sp._resolve_active_profile("auto", sp.detect_tech_stack(root)), "core")
+
+    def test_detect_tech_stack_negative_linked_dependency(self):
+        root = Path(self.temp_dir)
+        (root / "linked.py").write_text("import selenium", encoding="utf-8")
+        # Model a file link even on Windows hosts without symlink privileges.
+        with patch.object(Path, "is_symlink", autospec=True, side_effect=lambda p: p.name == "linked.py"):
+            self.assertEqual(sp._resolve_active_profile("auto", sp.detect_tech_stack(root)), "core")
+
+    def test_detect_tech_stack_positive_nested_imports_and_cli_profile(self):
+        root = Path(self.temp_dir)
+        for i in range(15):
+            (root / f"module_{i}.py").touch()
+        tests = root / "tests"
+        tests.mkdir()
+        for source in ("from selenium.webdriver import Chrome", "import selenium as se",
+                       "import os, selenium.webdriver", "from selenium import webdriver"):
+            (tests / "driver.py").write_text(source, encoding="utf-8")
+            stack = sp.detect_tech_stack(root)
+            self.assertEqual(stack["framework"], "Selenium WebDriver", source)
+            self.assertEqual(sp._resolve_active_profile("auto", stack), "selenium")
+
+    def test_detect_tech_stack_positive_requirements(self):
+        root = Path(self.temp_dir)
+        for spec in ("selenium", "Selenium>=4.20.0", "  selenium [extra] == 4.0", "selenium; python_version > '3'"):
+            (root / "requirements.txt").write_text(spec, encoding="utf-8")
+            self.assertEqual(sp.detect_tech_stack(root)["framework"], "Selenium WebDriver", spec)
 
     def test_ensure_project_ai_guide(self):
         stack_info = {

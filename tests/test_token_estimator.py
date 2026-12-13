@@ -135,11 +135,11 @@ class TestTokenEstimator(unittest.TestCase):
         from core.telemetry import SessionTelemetryRecord, record_session_telemetry, get_telemetry_summary
         import glob
 
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as f:
-            temp_ledger = f.name
-            f.write('{"truncated_json": true, "error": ')  # Malformed JSON
+        with tempfile.TemporaryDirectory() as directory:
+            temp_ledger = os.path.join(directory, "ledger.json")
+            with open(temp_ledger, "w", encoding="utf-8") as f:
+                f.write('{"truncated_json": true, "error": ')  # Malformed JSON
 
-        try:
             rec = SessionTelemetryRecord(
                 session_id="test_sess_corrupt_recovery",
                 timestamp="2026-11-16T12:00:00Z",
@@ -170,20 +170,13 @@ class TestTokenEstimator(unittest.TestCase):
             self.assertEqual(summary["sample_size"], 1)
             self.assertEqual(summary["resolved_bugs"], 1)
 
-            for cb in corrupted_backups:
-                try:
-                    os.remove(cb)
-                except OSError:
-                    pass
-        finally:
-            if os.path.exists(temp_ledger):
-                os.remove(temp_ledger)
+            with open(corrupted_backups[0], encoding="utf-8") as backup:
+                self.assertEqual(backup.read(), '{"truncated_json": true, "error": ')
 
     def test_skills_manifest_multi_repo_isolation_and_mutation(self):
         """Verifies skills manifest cache keys by repo canonical path and invalidates on mutation/deletion."""
         import json
         import shutil
-        import time
 
         dir_a = tempfile.mkdtemp(prefix="repo_a_")
         dir_b = tempfile.mkdtemp(prefix="repo_b_")
@@ -214,10 +207,11 @@ class TestTokenEstimator(unittest.TestCase):
             self.assertIn("skill-A", manifest_a2)
 
             # 4. Mutate Repo A manifest on disk
-            time.sleep(0.05)  # Ensure mtime difference
+            before = os.stat(path_a)
             with open(path_a, "w", encoding="utf-8") as f:
                 json.dump({"skills": [{"id": "skill-A-v2", "name": "Skill A v2", "description": "Mutated"}]}, f)
 
+            os.utime(path_a, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
             manifest_a3 = _get_skills_manifest(dir_a)
             self.assertIn("skill-A-v2", manifest_a3)
             self.assertNotIn("skill-A", manifest_a3)

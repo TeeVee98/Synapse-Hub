@@ -42,7 +42,7 @@ from tools.manual.requirement_trace import _REQ_ID_RE
 
 LSP_PROTOCOL_VERSION: str = "3.17"
 SERVER_NAME: str = "synapse-qa-lsp"
-SERVER_VERSION: str = "4.9.0"
+SERVER_VERSION: str = "5.6.0"
 MAX_LSP_BODY_BYTES: int = 5 * 1024 * 1024  # 5 MB safety cap against OOM
 
 JSONRPC_PARSE_ERROR: int = -32700
@@ -423,75 +423,33 @@ def read_lsp_frame(
 
 
 def _build_quick_fix_for_diagnostic(
-    uri: str,
-    diag: Dict[str, Any],
-    lines: List[str],
+    uri: str, diag: Dict[str, Any], lines: List[str]
 ) -> Optional[Dict[str, Any]]:
-    """Builds an LSP 3.17 Quick-Fix CodeAction with WorkspaceEdit for a supported defect."""
-    code = str(diag.get("code", "")).upper()
-    diag_range = diag.get("range", {})
-    start_line = int(diag_range.get("start", {}).get("line", 0))
-    if start_line < 0 or start_line >= len(lines):
+    """Only edit standalone, locally provable statements in the current buffer."""
+    code = diag["code"]
+    row = diag["range"]["start"]["line"]
+    if not 0 <= row < len(lines):
         return None
-
-    orig_line = lines[start_line]
-    new_line: Optional[str] = None
-    title = ""
-
-    if code == "UNAWAITED_ASYNC_ASSERTION":
-        if "await " not in orig_line and "expect" in orig_line:
-            new_line = re.sub(r"\bexpect\b", "await expect", orig_line, count=1)
-            title = "Synapse Quick-Fix: Prepend 'await' to async Playwright assertion"
-    elif code in ("EXCESSIVE_HARD_DELAY", "HARD_DELAY_ANTI_PATTERN"):
-        if "waitForTimeout" in orig_line:
-            new_line = re.sub(
-                r"(?:page\.)?waitForTimeout\s*\([^)]*\)",
-                "page.waitForLoadState('domcontentloaded')",
-                orig_line,
-                count=1,
-            )
-            title = "Synapse Quick-Fix: Replace static waitForTimeout with smart wait"
-        elif "time.sleep" in orig_line:
-            indent = orig_line[: len(orig_line) - len(orig_line.lstrip())]
-            new_line = f"{indent}# Synapse Quick-Fix: replace static sleep with explicit smart wait"
-            title = "Synapse Quick-Fix: Remove static time.sleep delay"
-        elif "Thread.sleep" in orig_line or "WebUI.delay" in orig_line:
-            indent = orig_line[: len(orig_line) - len(orig_line.lstrip())]
-            new_line = f"{indent}// Synapse Quick-Fix: replace static delay with dynamic smart wait"
-            title = "Synapse Quick-Fix: Remove static sleep delay"
-    elif code == "SWALLOWED_EXCEPTION":
-        if "catch" in orig_line and "{}" in orig_line.replace(" ", ""):
-            new_line = re.sub(r"\{\s*\}", "{ throw e; }", orig_line, count=1)
-            title = "Synapse Quick-Fix: Re-throw caught exception instead of swallowing"
-        elif orig_line.strip() == "pass":
-            indent = orig_line[: len(orig_line) - len(orig_line.lstrip())]
-            new_line = f"{indent}raise"
-            title = "Synapse Quick-Fix: Replace swallowed 'pass' with 'raise'"
-    elif code == "DANGLING_ASSERTION_NO_MATCHER":
-        stripped = orig_line.rstrip()
-        if stripped.endswith(";"):
-            new_line = stripped[:-1] + ".toBeVisible();"
-        else:
-            new_line = stripped + ".toBeVisible()"
-        title = "Synapse Quick-Fix: Append '.toBeVisible()' matcher to dangling expect()"
-
-    if new_line is None or new_line == orig_line:
+    line = lines[row]
+    start = {"line": row, "character": 0}
+    end = {"line": row, "character": len(line.encode("utf-16-le")) // 2}
+    if code == "UNAWAITED_ASYNC_ASSERTION" and re.fullmatch(
+        r"\s*expect\([^\n;]+\)\.(?:not\.)?to\w+\([^;]*\);?\s*", line
+    ) and re.search(r"\basync\b", "\n".join(lines[:row])):
+        replacement = line.replace("expect", "await expect", 1)
+        title = "Await the Playwright assertion"
+    elif (code in {"EXCESSIVE_HARD_DELAY", "HARD_DELAY_ANTI_PATTERN"}
+          and re.fullmatch(r"\s*await page\.waitForTimeout\(\s*\d+\s*\);?\s*", line)
+          and (row == 0 or lines[row - 1].rstrip().endswith(("{", ";", "}")))
+          and row + 1 < len(lines)
+          and re.fullmatch(r"\s*await expect\([^;]+\)\.(?:not\.)?(?:toBeVisible|toHaveTitle|toHaveURL|toHaveText|toHaveValue|toBeEnabled)\([^;]*\);?\s*", lines[row + 1])):
+        replacement = ""
+        end = {"line": row + 1, "character": 0}
+        title = "Remove delay before the retrying assertion"
+    else:
         return None
-
-    edit_range = {
-        "start": {"line": start_line, "character": 0},
-        "end": {"line": start_line, "character": len(orig_line)},
-    }
-    return {
-        "title": title,
-        "kind": "quickfix",
-        "diagnostics": [diag],
-        "edit": {
-            "changes": {
-                uri: [{"range": edit_range, "newText": new_line}],
-            }
-        },
-    }
+    return {"title": title, "kind": "quickfix", "diagnostics": [diag],
+            "edit": {"changes": {uri: [{"range": {"start": start, "end": end}, "newText": replacement}]}}}
 
 
 class QALanguageServer:
@@ -502,6 +460,7 @@ class QALanguageServer:
         self.shutdown_requested: bool = False
         self.exit_requested: bool = False
         self._lock = threading.RLock()
+        self._versions: Dict[str, int] = {}
         self._documents: Dict[str, str] = {}
         self._diagnostics: Dict[str, List[Dict[str, Any]]] = {}
         self._pom_cache_key: Optional[Tuple[str, str]] = None
@@ -537,6 +496,8 @@ class QALanguageServer:
 
     def _get_assertion_map(self, force_refresh: bool = False) -> CrossFileAssertionMapDTO:
         with self._lock:
+            if not force_refresh and self._pom_cache_map is not None and self._pom_cache_key:
+                return self._pom_cache_map
             fp = self._compute_workspace_fingerprint()
             cache_key = (self.workspace_root, fp)
             if not force_refresh and self._pom_cache_key == cache_key and self._pom_cache_map is not None:
@@ -601,32 +562,18 @@ class QALanguageServer:
             if target.resolve().is_relative_to(root):
                 policy = resolve_policy(root, target, read_config(root))
         except ValueError as exc:
-            report = {"defects": [{"type": "INVALID_LINT_CONFIG",
-                                    "severity": "CRITICAL", "message": str(exc)}]}
+            findings = [{"line": 0, "start_utf16": 0, "end_utf16": 0, "severity": 1,
+                         "code": "INVALID_LINT_CONFIG", "message": str(exc)}]
         else:
-            report = infer_linter.analyze_script(
-                filepath, assertion_map=assertion_map, source_content=text,
-                repo_root=self.workspace_root, policy=policy,
+            findings = infer_linter.analyze_editor_document(
+                filepath, text, assertion_map, policy=policy, repo_root=self.workspace_root,
             )
-
-        lines = text.splitlines()
-        lsp_diags: List[Dict[str, Any]] = []
-        for defect in report.get("defects", []):
-            line_0 = max(0, int(defect.get("line", 1)) - 1)
-            line_len = len(lines[line_0]) if line_0 < len(lines) else 1
-            lsp_diags.append(
-                {
-                    "range": {
-                        "start": {"line": line_0, "character": 0},
-                        "end": {"line": line_0, "character": max(1, line_len)},
-                    },
-                    "severity": SEVERITY_MAP.get(str(defect.get("severity", "WARNING")).upper(), 2),
-                    "code": str(defect.get("type", "QA_DEFECT")),
-                    "source": SERVER_NAME,
-                    "message": str(defect.get("message", "")),
-                }
-            )
-
+        lsp_diags = [
+            {"range": {"start": {"line": f["line"], "character": f["start_utf16"]},
+                       "end": {"line": f["line"], "character": f["end_utf16"]}},
+             "severity": f["severity"], "code": f["code"], "source": SERVER_NAME, "message": f["message"]}
+            for f in findings
+        ]
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         with self._lock:
             self._diagnostics[uri] = lsp_diags
@@ -681,89 +628,20 @@ class QALanguageServer:
             self.exit_requested = True
             return None, []
 
-        if method == "textDocument/didOpen":
-            td = params.get("textDocument", {})
-            uri = str(td.get("uri", ""))
-            text = str(td.get("text", ""))
-            with self._lock:
-                self._documents[uri] = text
-            diags, _ = self._lint_document(uri, text)
-            notif = {
-                "jsonrpc": "2.0",
-                "method": "textDocument/publishDiagnostics",
-                "params": {"uri": uri, "diagnostics": diags},
-            }
-            return None, [notif]
-
-        if method == "textDocument/didChange":
-            td = params.get("textDocument", {})
-            uri = str(td.get("uri", ""))
-            changes = params.get("contentChanges", [])
-            if isinstance(changes, list) and changes:
-                last_change = changes[-1]
-                text = str(last_change.get("text", "")) if isinstance(last_change, dict) else ""
-                with self._lock:
-                    self._documents[uri] = text
-                diags, _ = self._lint_document(uri, text)
-                notif = {
-                    "jsonrpc": "2.0",
-                    "method": "textDocument/publishDiagnostics",
-                    "params": {"uri": uri, "diagnostics": diags},
-                }
-                return None, [notif]
+        if method == "workspace/didChangeWatchedFiles":
+            self._pom_cache_map = None
+            self._rtm_cache = None
             return None, []
 
-        if method == "textDocument/didSave":
-            td = params.get("textDocument", {})
-            uri = str(td.get("uri", ""))
+        if method in {"textDocument/didOpen", "textDocument/didChange", "textDocument/didSave",
+                      "textDocument/didClose", "textDocument/codeAction"}:
+            td = params.get("textDocument")
+            uri = td.get("uri") if isinstance(td, dict) else None
+            if not isinstance(td, dict) or not isinstance(uri, str) or not uri:
+                return (_jsonrpc_error(JSONRPC_INVALID_REQUEST, "Invalid document", req_id)
+                        if req_id is not None else None), []
             with self._lock:
-                text = str(params.get("text", self._documents.get(uri, "")))
-                self._documents[uri] = text
-                self._rtm_cache = None
-            diags, _ = self._lint_document(uri, text, force_refresh=True)
-            notif = {
-                "jsonrpc": "2.0",
-                "method": "textDocument/publishDiagnostics",
-                "params": {"uri": uri, "diagnostics": diags},
-            }
-            return None, [notif]
-
-        if method == "textDocument/didClose":
-            td = params.get("textDocument", {})
-            uri = str(td.get("uri", ""))
-            with self._lock:
-                self._documents.pop(uri, None)
-                self._diagnostics.pop(uri, None)
-            notif = {
-                "jsonrpc": "2.0",
-                "method": "textDocument/publishDiagnostics",
-                "params": {"uri": uri, "diagnostics": []},
-            }
-            return None, [notif]
-
-        if method == "textDocument/codeAction":
-            td = params.get("textDocument", {})
-            uri = str(td.get("uri", ""))
-            ctx = params.get("context", {})
-            req_range = params.get("range", {})
-            start_l = int(req_range.get("start", {}).get("line", 0))
-            end_l = int(req_range.get("end", {}).get("line", 10**9))
-            with self._lock:
-                text = self._documents.get(uri, "")
-                stored_diags = self._diagnostics.get(uri, [])
-            ctx_diags = ctx.get("diagnostics") if isinstance(ctx, dict) else None
-            diag_source: List[Any] = ctx_diags if isinstance(ctx_diags, list) and ctx_diags else stored_diags
-            lines = text.splitlines()
-            actions: List[Dict[str, Any]] = []
-            for d in diag_source:
-                if not isinstance(d, dict):
-                    continue
-                d_line = int(d.get("range", {}).get("start", {}).get("line", 0))
-                if start_l <= d_line <= end_l:
-                    action = _build_quick_fix_for_diagnostic(uri, d, lines)
-                    if action is not None:
-                        actions.append(action)
-            return {"jsonrpc": "2.0", "id": req_id, "result": actions}, []
+                return self._sync_document(method, uri, td, params, req_id)
 
         if method == "textDocument/codeLens":
             return {"jsonrpc": "2.0", "id": req_id, "result": self._handle_code_lens(params)}, []
@@ -774,6 +652,77 @@ class QALanguageServer:
         if req_id is not None:
             return _jsonrpc_error(JSONRPC_METHOD_NOT_FOUND, f"Method not found: {method}", req_id), []
         return None, []
+
+    def _sync_document(
+        self, method: str, uri: str, td: Dict[str, Any], params: Dict[str, Any], req_id: Any
+    ) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+        """Process one document under the session lock, before publishing its accepted version."""
+        version = td.get("version")
+        previous = self._versions.get(uri)
+        if method == "textDocument/codeAction":
+            current = version is None or (type(version) is int and version == previous)
+            actions = self._actions(uri, params) if current else []
+            return {"jsonrpc": "2.0", "id": req_id, "result": actions}, []
+        if version is not None and type(version) is not int:
+            return None, []
+        if method == "textDocument/didClose":
+            self._versions.pop(uri, None)
+            self._documents.pop(uri, None)
+            self._diagnostics.pop(uri, None)
+            diags: List[Dict[str, Any]] = []
+        else:
+            saving = method == "textDocument/didSave"
+            if method == "textDocument/didOpen":
+                text = td.get("text")
+            elif saving:
+                if previous is not None and version is not None and version < previous:
+                    return None, []
+                text = params.get("text", self._documents.get(uri))
+                self._rtm_cache = None
+            else:
+                if previous is not None and (version is None or version <= previous):
+                    return None, []
+                changes = params.get("contentChanges")
+                last = changes[-1] if isinstance(changes, list) and changes else None
+                text = last.get("text") if isinstance(last, dict) and "range" not in last else None
+            if not isinstance(text, str):
+                return None, []
+            if method == "textDocument/didOpen":
+                self._versions.pop(uri, None)
+            self._documents[uri] = text
+            if version is not None:
+                self._versions[uri] = version
+            diags, _ = self._lint_document(uri, text, force_refresh=saving)
+        publication: Dict[str, Any] = {"uri": uri, "diagnostics": diags}
+        if uri in self._versions:
+            publication["version"] = self._versions[uri]
+        return None, [{"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics",
+                       "params": publication}]
+
+    def _actions(self, uri: str, params: Dict[str, Any]) -> List[Dict[str, Any]]:
+        context = params.get("context", {})
+        span = params.get("range", {})
+        if not isinstance(context, dict) or not isinstance(span, dict):
+            return []
+        start, end = span.get("start", {}), span.get("end", {})
+        if not isinstance(start, dict) or not isinstance(end, dict):
+            return []
+        first, last = start.get("line", 0), end.get("line", 10**9)
+        if type(first) is not int or type(last) is not int or not 0 <= first <= last:
+            return []
+        requested = context.get("diagnostics", [])
+        if not isinstance(requested, list):
+            return []
+        lines = self._documents.get(uri, "").splitlines()
+        actions = []
+        for diag in self._diagnostics.get(uri, []):
+            if requested and diag not in requested:
+                continue
+            if first <= diag["range"]["start"]["line"] <= last:
+                action = _build_quick_fix_for_diagnostic(uri, diag, lines)
+                if action:
+                    actions.append(action)
+        return actions
 
     def serve_stdio(self, stdin_stream: BinaryIO, stdout_stream: BinaryIO) -> int:
         """Runs the blocking Content-Length JSON-RPC 2.0 stdio message loop."""
