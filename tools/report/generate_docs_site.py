@@ -356,6 +356,7 @@ def _build_vi_skills_index(
     """Renders the localized Vietnamese skills catalog index page."""
     catalogs = _i18n_section(vi_i18n, "catalogs")
     domain_labels = _i18n_section(vi_i18n, "domains")
+    skill_summaries = _i18n_section(vi_i18n, "skill_summaries")
     title = str(catalogs.get("skills_title") or "51 Enterprise QA Skills Catalog")
     intro_tpl = str(
         catalogs.get("skills_intro")
@@ -377,9 +378,44 @@ def _build_vi_skills_index(
         ])
         for sk in domains[dom]:
             trig = ", ".join(f"`{t}`" for t in sk["stack_triggers"])
-            lines.append(f"| [`{sk['id']}`](/skills/{sk['id']}) | {trig} | {sk['summary']} |")
+            vi_sum = str(skill_summaries.get(sk["id"]) or sk["summary"])
+            lines.append(f"| [`{sk['id']}`](/vi/skills/{sk['id']}) | {trig} | {vi_sum} |")
         lines.append("")
     return "\n".join(lines)
+
+
+def _build_vi_skill_detail(sk: Dict[str, Any], vi_i18n: Dict[str, Any]) -> str:
+    """Renders a localized Vietnamese skill detail wrapper page keeping /vi/ navigation intact."""
+    detail = _i18n_section(vi_i18n, "skill_detail")
+    domain_labels = _i18n_section(vi_i18n, "domains")
+    skill_summaries = _i18n_section(vi_i18n, "skill_summaries")
+
+    dom_label = str(detail.get("domain_label") or "Domain")
+    ver_label = str(detail.get("version_label") or "Version")
+    trig_label = str(detail.get("triggers_label") or "Triggers")
+    src_label = str(detail.get("source_label") or "Source")
+    back_label = str(detail.get("back_to_catalog") or "Back to 51 Skills")
+    view_en_label = str(detail.get("view_en") or "English Edition")
+    spec_note = str(
+        detail.get("spec_note")
+        or "Note: The technical SKILL.md specification below stays in canonical English for AI agent execution fidelity."
+    )
+    dom_display = str(domain_labels.get(sk["domain"]) or sk["domain"])
+    vi_summary = str(skill_summaries.get(sk["id"]) or sk["summary"])
+    triggers_md = ", ".join(f"`{t}`" for t in sk["stack_triggers"])
+
+    return (
+        f"# {sk['id']}\n\n"
+        f"[{back_label}](/vi/skills/) · [{view_en_label}](/skills/{sk['id']})\n\n"
+        f"- **{dom_label}:** `{dom_display}`\n"
+        f"- **{ver_label}:** `{sk['version']}`\n"
+        f"- **{trig_label}:** {triggers_md}\n"
+        f"- **{src_label}:** `{sk['path']}`\n\n"
+        f"> {vi_summary}\n\n"
+        f"::: info\n{spec_note}\n:::\n\n"
+        "---\n\n"
+        + _sanitize_markdown_for_vitepress(sk["body"])
+    )
 
 
 def _build_vi_cli_index(cli_catalog: List[Dict[str, Any]], vi_i18n: Dict[str, Any]) -> str:
@@ -517,6 +553,7 @@ def compile_docs_site(
                 trig = ", ".join(f"`{t}`" for t in sk["stack_triggers"])
                 skills_index_lines.append(f"| [`{sk['id']}`](/skills/{sk['id']}) | {trig} | {sk['summary']} |")
                 valid_routes.add(f"/skills/{sk['id']}")
+                valid_routes.add(f"/vi/skills/{sk['id']}")
                 skill_md = (
                     f"# {sk['id']}\n\n"
                     f"- **Domain:** `{sk['domain']}`\n"
@@ -528,6 +565,7 @@ def compile_docs_site(
                     + _sanitize_markdown_for_vitepress(sk["body"])
                 )
                 _write_text(gen_root / "skills" / f"{sk['id']}.md", skill_md)
+                _write_text(gen_root / "vi" / "skills" / f"{sk['id']}.md", _build_vi_skill_detail(sk, vi_i18n))
             skills_index_lines.append("")
         _write_text(gen_root / "skills" / "index.md", "\n".join(skills_index_lines))
         _write_text(gen_root / "vi" / "skills" / "index.md", _build_vi_skills_index(skills, domains, vi_i18n))
@@ -649,7 +687,7 @@ def compile_docs_site(
                     {
                         "text": str(vi_domains_i18n.get(dom) or dom),
                         "collapsed": True,
-                        "items": [{"text": sk["id"], "link": f"/skills/{sk['id']}"} for sk in domains[dom]],
+                        "items": [{"text": sk["id"], "link": f"/vi/skills/{sk['id']}"} for sk in domains[dom]],
                     }
                     for dom in sorted(domains.keys())
                 ],

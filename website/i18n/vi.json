@@ -59,12 +59,87 @@
     "10-agent-orchestration": "10 · Điều Phối Đa Agent & MCP",
     "11-ai-and-prompting": "11 · Đánh Giá AI, RAG & Prompt"
   },
+  "domain_short": {
+    "01-web-automation": "Web & Mobile",
+    "02-test-design": "Thiết Kế Test",
+    "03-api-and-contracts": "API & Hợp Đồng",
+    "04-performance-and-load": "Hiệu Năng & Tải",
+    "05-security-and-compliance": "Bảo Mật & WCAG",
+    "06-healing-and-resilience": "Chữa Lành & Flaky",
+    "07-data-and-state": "Dữ Liệu & CSDL",
+    "08-code-quality": "Chất Lượng Mã",
+    "09-ci-and-devops": "CI/CD & DevOps",
+    "10-agent-orchestration": "Đa Agent & MCP",
+    "11-ai-and-prompting": "AI & Prompt"
+  },
+  "skill_summaries": {
+    "auth-session-and-cookie-manager": "Quản lý phiên đăng nhập trình duyệt, storageState, JWT token và tái sử dụng trạng thái đa vai trò trong kiểm thử",
+    "clean-pom-crafter": "Xây dựng và tái cấu trúc Page Class chuẩn Clean POM, chuyển hóa User Story sang kịch bản kiến trúc phẳng không locator thô",
+    "e2e-testing-patterns": "Thiết kế kiến trúc kiểm thử E2E đa trình duyệt bền vững, chia mảnh song song (sharding) và kiểm soát chính sách retry",
+    "katalon-cli-runner": "Thực thi bộ kiểm thử Katalon và Gradle ở chế độ headless kèm cơ chế tự động dọn dẹp driver an toàn",
+    "mobile-appium-som": "Chuẩn Screen Object Model (SOM) doanh nghiệp và tự động hóa di động Appium trên iOS (XCUITest) và Android (UIAutomator2)",
+    "mobile-maestro-detox-patterns": "Mẫu kiểm thử UI di động dạng khai báo với Maestro và kiểm thử hộp xám tốc độ cao bằng Detox cho React Native",
+    "playwright-live-interaction": "Thăm dò DOM/AOM trang web thực tế và xác minh selector dưới 200ms bằng Playwright headless",
+    "web-agent-gym-benchmarking": "Hệ thống đo chuẩn thực nghiệm đánh giá AI Web Agent và Page Class trên các bài toán doanh nghiệp với kiểm chứng CSDL thật",
+    "architecture-decision-records": "Ghi chép, cấu trúc hóa và duy trì Hồ sơ Quyết định Kiến trúc (ADR) theo chuẩn kỹ thuật doanh nghiệp",
+    "gherkin-to-suite": "Biên dịch file BDD Gherkin (.feature) thành ma trận kiểm thử mở rộng, Universal IR và báo cáo lỗ hổng độ phủ với 0 token LLM",
+    "manual-qa-and-rtm-bridge": "Chuẩn thực thi Manual QA (ISO/IEC/IEEE 29119-2/3), báo cáo lỗi, chọn ứng viên automation và cầu nối truy vết RTM",
+    "rbt-manual-testing": "Sinh test case thủ công theo Kiểm thử Dựa trên Rủi ro (AI-RBT), phân tích mơ hồ Q&A, kiểm tra 25 loại trường và xuất Excel 12 cột",
+    "review-spec": "Thẩm định khắt khe đặc tả yêu cầu, User Story và file BDD trước khi viết code để phát hiện sớm lỗ hổng nghiệp vụ",
+    "tot-exploratory-testing": "Bộ máy kiểm thử thăm dò Tree/Graph-of-Thoughts bao phủ luồng chuẩn, biên/đồng thời và hỗn loạn trạng thái với chấm điểm rủi ro",
+    "api-network-mocking-interception": "Chặn bắt lưu lượng HTTP/GraphQL, giả lập route phản hồi và mô phỏng lỗi mạng hỗn loạn (chaos) trong kiểm thử UI/API",
+    "api-spec-to-e2e-matrix": "Tự động sinh ma trận kiểm thử tích cực, giá trị biên và tiêu cực từ đặc tả OpenAPI/Swagger",
+    "concurrency-and-payment-interop-qa": "Kiểm chứng khóa idempotency, chống phát lại webhook, điều kiện tranh chấp gửi trùng và cổng thanh toán chuẩn ISO 8583",
+    "consumer-driven-contract-testing": "Chuẩn hóa kiểm thử hợp đồng hướng người dùng (CDC) với Pact và OpenAPI hai chiều nhằm chặn thay đổi phá vỡ schema",
+    "graphql-and-grpc-testing": "Kiểm tra lan truyền giá trị null trong GraphQL, tương thích ngược protobuf, deadline RPC và mã trạng thái streaming gRPC",
+    "backend-load-and-stress-patterns": "Điều phối bộ kiểm thử tải, chịu áp lực và sức bền SLA cho backend bằng k6, Locust và JMeter",
+    "observability-and-chaos-qa": "Xác minh khả năng tương quan telemetry (log/trace/metric), cửa sổ lỗi, kích hoạt cảnh báo và thời gian phục hồi hệ thống",
+    "web-vitals-and-performance-profiler": "Đo lường Core Web Vitals (LCP, CLS, INP) và phân tích thác mạng (network waterfall) qua giao thức CDP",
+    "security-dast-sentinel": "Chạy kiểm toán bảo mật động DAST: OWASP Top 10, tiêu đề bảo mật HTTP, lỗ hổng BOLA/IDOR và rò rỉ token",
+    "skillspector-security-guard": "Kiểm toán và xác minh kỹ năng AI, prompt và cấu hình MCP trước 71 vector lỗ hổng bảo mật và prompt injection",
+    "wcag-audit-patterns": "Kiểm toán khả năng tiếp cận WCAG 2.2 (cấp A/AA), điều hướng bàn phím, độ tương phản màu và vai trò ARIA",
+    "failure-autopsy-and-healing": "Phân loại lỗi kiểm thử từ JUnit XML/ảnh chụp màn hình, vá lỗi 3 pha không cần agent và tự chữa lành locator Page Class bị vỡ",
+    "flaky-test-sentinel-and-quarantine": "Phát hiện kiểm thử chập chờn không xác định (flaky), tính điểm độ chập chờn và quản lý vòng đời cách ly (quarantine)",
+    "systematic-debugging": "Điều tra nguyên nhân gốc rễ qua 4 pha kỷ luật trước khi đề xuất bất kỳ bản sửa lỗi nào cho test hoặc sản phẩm",
+    "test-driven-development": "Thực thi nghiêm ngặt chu trình ĐỎ–XANH–TÁI CẤU TRÚC (RED-GREEN-REFACTOR): không viết mã thực thi trước khi có test lỗi thực tế",
+    "verification-before-completion": "Bắt buộc chạy lệnh kiểm chứng mới ngay trong phiên hiện tại với đầu ra thực tế trước khi tuyên bố hoàn thành",
+    "visual-regression-sentinel": "So sánh hồi quy giao diện theo từng điểm ảnh và độ dịch chuyển bố cục kèm che vùng động chống báo lỗi giả",
+    "db-state-verifier-and-seeder": "Khởi tạo dữ liệu mẫu cô lập và kiểm chứng trực tiếp các thay đổi trong cơ sở dữ liệu SQL và NoSQL sau kiểm thử",
+    "file-and-report-validator": "Kiểm tra cấu trúc schema và tính toàn vẹn dữ liệu bảng cho các tệp tải lên/tải xuống (Excel, CSV, PDF)",
+    "localization-and-i18n-qa": "Kiểm thử đa ngôn ngữ (i18n): định dạng ngày tháng, tiền tệ, độ giãn bố cục giao diện và cơ chế dự phòng locale",
+    "synthetic-test-data-generator": "Sinh dữ liệu kiểm thử tổng hợp bất biến theo giá trị biên kèm dấu thời gian duy nhất tránh xung đột CSDL",
+    "graphify-impact-analyzer": "Phân tích phạm vi ảnh hưởng (blast radius) của thay đổi mã nguồn bằng đồ thị phụ thuộc AST để chọn đúng test cần chạy",
+    "lean-code-ladder": "Áp dụng thang ưu tiên tái sử dụng 7 bậc giúp mọi thay đổi mã kiểm thử luôn tinh gọn nhất nhưng giải quyết trọn vẹn bài toán",
+    "repo-quality-audit": "Kiểm toán toàn diện chất lượng kho mã nguồn bao gồm lỗi tiềm ẩn, điểm nghẽn hiệu năng, mã phình to và tuân thủ kiến trúc",
+    "senior-code-review": "Đánh giá mã nguồn chuyên sâu theo góc nhìn Senior về logic, bảo mật, xử lý đồng thời và độ phủ kiểm thử trước khi merge",
+    "ci-cd-pipeline-templates": "Khởi tạo mẫu pipeline CI/CD sẵn sàng cho production trên GitHub Actions, GitLab CI và Jenkins kèm sharding và cổng chất lượng",
+    "actor-qa-swarm": "Bộ điều phối nhắn tin bất đồng bộ mô hình Actor và chia mảnh ma trận cho thực thi kiểm thử đa agent song song",
+    "agent-orchestration-multi-agent-optimize": "Đo lường, đánh giá hiệu năng và tối ưu hóa phân bổ tải công việc cùng thông lượng token cho đội ngũ đa agent",
+    "event-stream-qa-orchestrator": "Bộ điều phối dòng sự kiện bất biến ghi lại chuỗi hành động/quan sát kèm chuỗi băm SHA-256 và điểm khôi phục hoàn tác",
+    "mcp-server-and-bridge-qa": "Kiểm toán MCP server JSON-RPC 2.0 qua stdio, cầu nối kiểm tra DOCX/XLSX và giới hạn an toàn chống path traversal",
+    "persistent-planning-files": "Lưu trữ bền vững kế hoạch đa bước, phát hiện và tiến độ vào 3 tệp Markdown trên đĩa để không mất ngữ cảnh khi gián đoạn",
+    "qa-memory-os": "Hệ điều hành bộ nhớ phân tầng 3 lớp (Core, Recall, Archival) giữ trạng thái phiên kiểm thử dài hạn và chống suy giảm ngữ cảnh",
+    "ai-rag-and-llm-eval": "Đánh giá độ liên quan truy xuất và tính trung thực câu trả lời của hệ thống RAG/LLM trên tập bằng chứng cố định",
+    "meta-prompt-crafter": "Kỹ sư meta-prompt chuyển đổi yêu cầu thô thành prompt có cấu trúc chuẩn production cho các mô hình AI hàng đầu",
+    "mipro-prompt-compiler": "Bộ tối ưu hóa prompt Bayesian MIPROv2 và biên dịch few-shot tinh chỉnh chỉ thị QA theo điểm tiêu diệt đột biến AST",
+    "qa-aci-interface": "Giao diện Agent-Computer an toàn giúp xem mã theo cửa sổ giới hạn và chỉnh sửa chính xác kèm kiểm tra AST trước khi lưu",
+    "token-and-context-optimizer": "Tối ưu ngữ cảnh prompt, cô đọng log dài dòng và ngăn ngừa suy giảm chất lượng ngữ cảnh trong phiên làm việc AI"
+  },
+  "skill_detail": {
+    "domain_label": "Lĩnh vực",
+    "version_label": "Phiên bản",
+    "triggers_label": "Stack kích hoạt",
+    "source_label": "Tệp nguồn",
+    "back_to_catalog": "Quay lại danh mục 51 kỹ năng",
+    "view_en": "Xem bản Tiếng Anh",
+    "spec_note": "Lưu ý: Phần đặc tả kỹ thuật `SKILL.md` bên dưới giữ nguyên bản Tiếng Anh gốc để đảm bảo độ chính xác tuyệt đối khi AI Agent nạp vào ngữ cảnh thực thi."
+  },
   "catalogs": {
     "skills_title": "Danh Mục 51 Kỹ Năng QA AI Doanh Nghiệp",
     "skills_intro": "Synapse Hub cung cấp **{skills_count} kỹ năng QA AI dạng mô-đun** trải rộng trên **{domains_count} lĩnh vực**, được biên dịch tự động từ `skills_index.json`. Nhấp vào từng mã kỹ năng để xem đặc tả chi tiết và quy trình chuẩn.",
     "skills_col_id": "Mã Kỹ Năng",
     "skills_col_triggers": "Stack Kích Hoạt",
-    "skills_col_summary": "Mô Tả (Chi Tiết Kỹ Thuật)",
+    "skills_col_summary": "Mô Tả Chức Năng",
     "cli_title": "14 Lệnh CLI Cốt Lõi & 4 Namespace Gateway",
     "cli_intro": "Cài đặt một lần qua `brew install teevee98/tap/synapse-hub`, `pip install synapse-hub`, hoặc chạy trực tiếp không cần cài bằng `npx @teevee98/synapse-hub`. Xem thêm [Cẩm Nang Lệnh CLI đầy đủ](/vi/guide/cli-reference).",
     "cli_core_heading": "CLI Cốt Lõi (14 Lệnh Thiết Yếu)",
@@ -105,7 +180,8 @@
     "tab_skills": "Khám Phá 51 Kỹ Năng",
     "tab_cli": "Tạo Lệnh 14 Core CLI",
     "tab_linter": "Chạy Thử QA Linter & SARIF",
-    "search_placeholder": "Tìm trong 51 kỹ năng theo tên hoặc stack (playwright, k6, mcp, manual, security)...",
+    "search_placeholder": "Tìm trong 51 kỹ năng theo tên, mô tả hoặc stack (playwright, k6, bảo mật, manual)...",
+    "domain_aria": "Lọc theo lĩnh vực",
     "all_domains": "Tất cả lĩnh vực",
     "showing_prefix": "Đang hiển thị",
     "showing_of": "trên tổng",
@@ -119,10 +195,37 @@
     "preset_pytest": "Pytest (Có lỗi)",
     "preset_clean": "Clean POM (Đạt chuẩn)",
     "detected_findings": "Lỗi Phát Hiện",
+    "line_label": "Dòng",
     "pass_banner": "Đạt toàn bộ quy tắc chất lượng Synapse Hub đang kiểm tra — 0 lỗi.",
     "fix_prefix": "Cách sửa:",
     "pr_preview_heading": "Xem Trước Chú Thích Nội Tuyến Trên GitHub PR",
     "sarif_preview_heading": "Xem Trước Đầu Ra OASIS SARIF v2.1.0",
     "zero_violations_comment": "# Đạt chuẩn — không có vi phạm nào trong các Cổng Chất Lượng Synapse Hub."
+  },
+  "linter_rules": {
+    "SYNAPSE001": {
+      "message": "Không phát hiện lệnh kiểm chứng (assertion) nào — vi phạm Truth Anchor (test pass ảo).",
+      "remediation": "Thêm ít nhất một lệnh kiểm chứng hành vi cụ thể (expect/assert)."
+    },
+    "SYNAPSE002": {
+      "message": "Nuốt ngoại lệ (`except: pass`) che giấu lỗi thật của hệ thống cần kiểm thử.",
+      "remediation": "Để ngoại lệ lan truyền hoặc kiểm chứng chính xác mã/loại lỗi mong đợi."
+    },
+    "SYNAPSE003": {
+      "message": "Phát hiện lệnh sleep tĩnh (waitForTimeout/time.sleep) trong kịch bản tự động hóa.",
+      "remediation": "Thay sleep tĩnh bằng web-first assertion hoặc waitForResponse tường minh."
+    },
+    "SYNAPSE004": {
+      "message": "Vi phạm Clean POM: dùng trực tiếp selector thô bên trong tệp test.",
+      "remediation": "Chuyển selector vào Page Class kế thừa từ BasePage."
+    },
+    "SYNAPSE005": {
+      "message": "Phát hiện secret hoặc API token viết cứng trong mã nguồn (Cổng 6).",
+      "remediation": "Chỉ nạp secret qua biến môi trường hoặc CI secret fixture."
+    },
+    "SYNAPSE009": {
+      "message": "Thiếu `await` trước Playwright `expect()` bất đồng bộ gây kết quả pass giả.",
+      "remediation": "Thêm từ khóa `await` trước lệnh `expect(...)`."
+    }
   }
 }

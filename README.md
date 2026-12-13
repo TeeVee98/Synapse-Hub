@@ -4,8 +4,9 @@
 
 <br />
 
-**[Tiếng Việt](README.md)** · [English](README.en.md)
+**[Tiếng Việt](README.md)** · [English](README.en.md) · [Docs Website & Playground](https://teevee98.github.io/Synapse-Hub/vi/)
 
+[![Docs Website](https://img.shields.io/badge/Docs-GitHub%20Pages-06b6d4.svg?style=flat-square)](https://teevee98.github.io/Synapse-Hub/vi/)
 [![npm version](docs/badges/npm-version.svg)](https://www.npmjs.com/package/@teevee98/synapse-hub)
 [![PyPI version](https://img.shields.io/pypi/v/synapse-hub?style=flat-square&color=blue)](https://pypi.org/project/synapse-hub/)
 [![CI Quality Gates](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml/badge.svg)](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml)
@@ -24,7 +25,7 @@
 
 Synapse Hub là **nền tảng kiểm thử QA và điều phối AI Agent** (lõi thực thi chạy độc lập không cần dependency ngoài), kết hợp **51 kỹ năng QA chuyên môn** (Manual RBT, Playwright E2E, API, Mobile Appium, Security DAST/ASVS, Load, WCAG), **7 quy trình agent** (`/super-plan`, `/solo`, `/review`, `/debug`, `/manual`, `/teamwork`, `/ship`), **MCP Server / VS Code Extension**, và **11 cổng kiểm định DoD** (trong đó bộ linter bắt test pass ảo & sleep cứng là chốt chặn ở Gate 7).
 
-| 11 cổng DoD | 51 kỹ năng QA | 359/359 strict mypy | 80.26% coverage |
+| 11 cổng DoD | 51 kỹ năng QA | 380/380 strict mypy | 80.26% coverage |
 | :---: | :---: | :---: | :---: |
 | Lõi chạy không cần dep ngoài | 15 vai trò & 7 quy trình agent | 0 waiver trên toàn bộ `tools/` | Khóa sàn `fail_under = 80` |
 
@@ -134,7 +135,7 @@ npx @teevee98/synapse-hub verify .
 
 **Kênh cài đặt:**
 - **Node.js / NPX (khuyên dùng):** `npx @teevee98/synapse-hub` hoặc `npm install -g @teevee98/synapse-hub` — đi kèm đủ 51 kỹ năng, thư mục `examples/` và cầu nối AI IDE (gọi lõi Python 3.10+ qua `bin/agent-qa.js` với 249 tên lệnh tính cả bí danh).
-- **Python CLI & SDK:** `pip install git+https://github.com/TeeVee98/Synapse-Hub.git` (hỗ trợ nhóm tùy chọn `[excel,vision,treesitter,ai-optimizer,all]`, không cần Node.js). Các bản đóng gói khác có sẵn trên [PyPI](https://pypi.org/project/synapse-hub/), [GitHub Releases](https://github.com/TeeVee98/Synapse-Hub/releases/latest) (binary độc lập cho Windows/macOS/Linux và `.vsix`), và Docker GHCR.
+- **Python CLI & SDK:** `pip install git+https://github.com/TeeVee98/Synapse-Hub.git` (hỗ trợ nhóm tùy chọn `[excel,vision,treesitter,ai-optimizer,all]`, không cần Node.js). Các bản đóng gói khác có sẵn trên [PyPI](https://pypi.org/project/synapse-hub/), **Homebrew** (`brew install teevee98/tap/synapse-hub` cho macOS/Linux), [GitHub Releases](https://github.com/TeeVee98/Synapse-Hub/releases/latest) (binary độc lập & `.vsix`), và Docker GHCR.
 - **Dự án mẫu Clean POM (`examples/`):** [Playwright TS](examples/playwright-crm-suite) · [Cypress](examples/cypress-ecommerce-suite) · [Pytest API](examples/pytest-api-suite) · [Katalon](examples/katalon-suite) · [Selenium Java](examples/selenium-suite) · [Mobile Appium](examples/mobile-crm-suite) · [Perf k6/Locust](examples/perf-backend-suite).
 
 ---
@@ -245,7 +246,7 @@ Mọi thay đổi trong bộ test đều được kiểm qua 11 cổng trước 
 | **Kiểm tra tất định (`DETERMINISTIC`)** | Gates 1–7, Gate 9, kiểm tra đồng bộ phiên bản (`check_version_sync.py`), ranh giới quyền CI và đối chiếu CLI Node/Python. | Mã thoát `0` khi chạy local hoặc CI trên chính commit đó. |
 | **Heuristic / chạy đột biến thực (`HEURISTIC_OR_LIVE`)** | Gate 8 (`micro_mutator.py`: chế độ tĩnh ghi `HEURISTIC_PASS`; chế độ thực cần `--test-cmd`) và 6/15 tầng `INFO / SIMULATION` của Gate 11. | Chỉ tính là kiểm chứng thực tế khi chạy với `--test-cmd` và đạt kill rate `>= 80%`. |
 | **Phụ thuộc artifact thực (`ARTIFACT_DEPENDENT`)** | Gate 10 (`.jtl` / `perf_metrics.json`), Dashboard telemetry (`serve_dashboard.py` đánh dấu `UNVERIFIED` nếu thiếu dữ liệu), và lane `rc-evidence-lane` (staging secrets fail-closed). | Artifact có timestamp, commit SHA và mã thoát `0`; không lấy số mặc định thay thế. |
-| **Ngưỡng cấu hình và kết quả CI (`SCOPED_FLOOR`)** | Ngưỡng coverage toàn cục `fail_under = 80` (CI đạt `80.26%`), `mypy` `strict = true` cho toàn bộ **359/359** module `tools/` với **0 waiver**, và `requirements.lock` pin SHA-256 đa nền tảng. | Cấu hình khóa mức tối thiểu; số liệu thực tế lấy từ kết quả CI của commit hiện tại. |
+| **Ngưỡng cấu hình và kết quả CI (`SCOPED_FLOOR`)** | Ngưỡng coverage toàn cục `fail_under = 80` (CI đạt `80.26%`), `mypy` `strict = true` cho toàn bộ **380/380** module `tools/` với **0 waiver**, và `requirements.lock` pin SHA-256 đa nền tảng. | Cấu hình khóa mức tối thiểu; số liệu thực tế lấy từ kết quả CI của commit hiện tại. |
 
 *Synapse Hub tích hợp sẵn bước Pre-flight Integrity Guard để bảo toàn thông tin tác giả Thế Vị (@TeeVee98) và giấy phép MIT.*
 
@@ -306,7 +307,8 @@ Chế độ này chỉ báo các cảnh báo mới phát sinh trong PR, bỏ qua
 
 | Nhóm | Tài liệu | Nội dung |
 | :--- | :--- | :--- |
-| **Hướng dẫn tích hợp** | [Tích hợp CI/CD](docs/CI_CD_INTEGRATION.md) · [Cài đặt MCP Server](docs/MCP_SETUP.md) | Cấu hình GitHub Actions/GitLab CI và kết nối MCP với Cursor, Claude, Antigravity |
+| **Trang tài liệu web** | [Docs Website & Playground (VI)](https://teevee98.github.io/Synapse-Hub/vi/) · [English Docs](https://teevee98.github.io/Synapse-Hub/) | Tra cứu tương tác 51 kỹ năng, 14 Core CLI và chạy thử Playground trực tiếp trên trình duyệt |
+| **Hướng dẫn tích hợp** | [Tích hợp CI/CD](docs/CI_CD_INTEGRATION.md) · [Cài đặt MCP Server](docs/MCP_SETUP.md) | Cấu hình GitHub Actions/GitLab CI (kèm PR SARIF Annotations) và kết nối MCP với Cursor, Claude, Antigravity |
 | **Tra cứu kỹ thuật** | [Cẩm nang CLI](docs/CLI_REFERENCE.md) · [11 cổng DoD](docs/QUALITY_GATES.md) · [Ma trận hỗ trợ Client](docs/CLIENT_SUPPORT_MATRIX.md) | Tra cứu 172 lệnh CLI, mã lỗi Gate 1–11 và mức độ hỗ trợ từng IDE |
 | **Kiến trúc & thay đổi** | [Kiến trúc hệ thống](docs/ARCHITECTURE.md) · [Lịch sử phiên bản](CHANGELOG.md) | Thiết kế Clean POM, cấu trúc bên trong và ghi chú phát hành |
 | **Quản trị dự án** | [Hướng dẫn đóng góp](docs/CONTRIBUTING.md) · [Chính sách bảo mật](SECURITY.md) · [Quy tắc ứng xử](.github/CODE_OF_CONDUCT.md) | Quy trình gửi PR, báo cáo lỗ hổng bảo mật và quy chuẩn cộng đồng |

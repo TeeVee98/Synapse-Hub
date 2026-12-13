@@ -109,6 +109,48 @@ def test_positive_website_visual_theme_and_vi_homepage_assets_present() -> None:
     assert "logo: '/logo.svg'" in config_text
 
 
+def test_positive_all_51_skills_have_vietnamese_summaries_and_vi_routes(tmp_path: Path) -> None:
+    manifest = compile_docs_site(str(REPO_ROOT), str(tmp_path))
+    assert manifest.broken_links == ()
+
+    gen = tmp_path / "generated"
+    skills_data = json.loads((gen / "skills-catalog.json").read_text(encoding="utf-8"))
+    vi_i18n = json.loads((REPO_ROOT / "website" / "i18n" / "vi.json").read_text(encoding="utf-8"))
+
+    skill_summaries = vi_i18n.get("skill_summaries", {})
+    domain_short = vi_i18n.get("domain_short", {})
+    assert isinstance(skill_summaries, dict)
+    assert isinstance(domain_short, dict)
+
+    # Every single one of the 51 skills must have a non-empty localized Vietnamese summary
+    missing_skills = [s["id"] for s in skills_data if not str(skill_summaries.get(s["id"], "")).strip()]
+    assert missing_skills == [], f"Missing Vietnamese skill summaries: {missing_skills}"
+
+    # Every domain must have a short Vietnamese badge label
+    missing_domains = sorted({s["domain"] for s in skills_data if not str(domain_short.get(s["domain"], "")).strip()})
+    assert missing_domains == [], f"Missing Vietnamese short domain labels: {missing_domains}"
+
+    # Vietnamese skills index must render localized summaries and link to /vi/skills/<id>
+    vi_skills_index = (gen / "vi" / "skills" / "index.md").read_text(encoding="utf-8")
+    first_skill = skills_data[0]
+    assert f"](/vi/skills/{first_skill['id']})" in vi_skills_index
+    assert skill_summaries[first_skill["id"]] in vi_skills_index
+
+    # All 51 /vi/skills/<id>.md pages must be generated
+    vi_skill_pages = list((gen / "vi" / "skills").glob("*.md"))
+    assert len(vi_skill_pages) == 52  # index.md + 51 skill pages
+    sample_vi_page = (gen / "vi" / "skills" / f"{first_skill['id']}.md").read_text(encoding="utf-8")
+    assert skill_summaries[first_skill["id"]] in sample_vi_page
+
+    # Playground must wire skill_summaries and /vi/skills/ routes in Vietnamese mode
+    pg_vue = (
+        REPO_ROOT / "website" / ".vitepress" / "theme" / "components" / "InteractivePlayground.vue"
+    ).read_text(encoding="utf-8")
+    assert "skill_summaries" in pg_vue
+    assert "domain_short" in pg_vue
+    assert "/vi${sk.route}" in pg_vue
+
+
 # ---------------------------------------------------------------------------
 # 2. NEGATIVE: Missing Repo Root or Missing skills_index.json Fails Closed
 # ---------------------------------------------------------------------------

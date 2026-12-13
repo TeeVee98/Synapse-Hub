@@ -50,6 +50,7 @@ const ui = computed(() => {
     tab_cli: '14 Core CLI Builder',
     tab_linter: 'Live QA Linter & SARIF Preview',
     search_placeholder: 'Search 51 skills by name, stack (playwright, k6, mcp, manual, security)...',
+    domain_aria: 'Filter by domain',
     all_domains: 'ALL',
     showing_prefix: 'Showing',
     showing_of: 'of',
@@ -63,6 +64,7 @@ const ui = computed(() => {
     preset_pytest: 'Pytest (Buggy)',
     preset_clean: 'Clean POM (Pass)',
     detected_findings: 'Detected Findings',
+    line_label: 'Line',
     pass_banner: 'All checked Synapse Hub Quality Rules passed with zero defects.',
     fix_prefix: 'Fix:',
     pr_preview_heading: 'GitHub PR Inline Annotations Preview',
@@ -73,10 +75,40 @@ const ui = computed(() => {
 
 const viCliDescriptions = viI18n.catalogs.cli_descriptions as Record<string, string>
 const viDomains = viI18n.domains as Record<string, string>
+const viDomainShort = viI18n.domain_short as Record<string, string>
+const viSkillSummaries = viI18n.skill_summaries as Record<string, string>
+const viLinterRules = viI18n.linter_rules as Record<string, { message: string; remediation: string }>
+
+function normalizeSearch(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+}
 
 function formatDomain(dom: string): string {
   if (dom === 'ALL') return ui.value.all_domains
   return isVi.value ? viDomains[dom] || dom : dom
+}
+
+function formatDomainBadge(dom: string): string {
+  return isVi.value ? viDomainShort[dom] || dom : dom
+}
+
+function formatSkillSummary(sk: SkillEntry): string {
+  return isVi.value ? viSkillSummaries[sk.id] || sk.summary : sk.summary
+}
+
+function skillHref(sk: SkillEntry): string {
+  return isVi.value ? `/Synapse-Hub/vi${sk.route}` : `/Synapse-Hub${sk.route}`
+}
+
+function localizedRule(ruleId: string, enMessage: string, enRemediation: string): { message: string; remediation: string } {
+  if (isVi.value && viLinterRules[ruleId]) {
+    return viLinterRules[ruleId]
+  }
+  return { message: enMessage, remediation: enRemediation }
 }
 
 const activeTab = ref<'skills' | 'cli' | 'linter'>('skills')
@@ -92,16 +124,20 @@ const domains = computed(() => {
 })
 
 const filteredSkills = computed(() => {
-  const q = skillQuery.value.trim().toLowerCase()
+  const q = normalizeSearch(skillQuery.value.trim())
   return skills.filter((s) => {
     const domOk = selectedDomain.value === 'ALL' || s.domain === selectedDomain.value
     if (!domOk) return false
     if (!q) return true
+    const viSummary = viSkillSummaries[s.id] || ''
+    const viDom = viDomains[s.domain] || ''
     return (
-      s.id.toLowerCase().includes(q) ||
-      s.summary.toLowerCase().includes(q) ||
-      s.domain.toLowerCase().includes(q) ||
-      s.stack_triggers.some((t) => t.toLowerCase().includes(q))
+      normalizeSearch(s.id).includes(q) ||
+      normalizeSearch(s.summary).includes(q) ||
+      normalizeSearch(viSummary).includes(q) ||
+      normalizeSearch(s.domain).includes(q) ||
+      normalizeSearch(viDom).includes(q) ||
+      s.stack_triggers.some((t) => normalizeSearch(t).includes(q))
     )
   })
 })
@@ -227,8 +263,11 @@ const lintFindings = computed<LintFinding[]>(() => {
         ruleId: 'SYNAPSE003',
         level: 'warning',
         line: lineNo,
-        message: 'Static sleep detected in test automation script.',
-        remediation: 'Replace static sleep with web-first assertion or explicit waitForResponse.',
+        ...localizedRule(
+          'SYNAPSE003',
+          'Static sleep detected in test automation script.',
+          'Replace static sleep with web-first assertion or explicit waitForResponse.'
+        ),
       })
     }
     if (/\.(locator|waitForSelector)\s*\(\s*['"`][.#/\[]|cy\.get\s*\(/.test(trimmed)) {
@@ -236,8 +275,11 @@ const lintFindings = computed<LintFinding[]>(() => {
         ruleId: 'SYNAPSE004',
         level: 'error',
         line: lineNo,
-        message: 'Clean POM violation: raw selector inside test script.',
-        remediation: 'Move selector into a Page Class extending BasePage.',
+        ...localizedRule(
+          'SYNAPSE004',
+          'Clean POM violation: raw selector inside test script.',
+          'Move selector into a Page Class extending BasePage.'
+        ),
       })
     }
     if (/except\s*[^:]*:\s*$/.test(trimmed)) {
@@ -247,8 +289,11 @@ const lintFindings = computed<LintFinding[]>(() => {
           ruleId: 'SYNAPSE002',
           level: 'error',
           line: lineNo,
-          message: 'Swallowed exception (`except: pass`) masks real AUT failures.',
-          remediation: 'Propagate exception or assert the exact error condition.',
+          ...localizedRule(
+            'SYNAPSE002',
+            'Swallowed exception (`except: pass`) masks real AUT failures.',
+            'Propagate exception or assert the exact error condition.'
+          ),
         })
       }
     }
@@ -257,8 +302,11 @@ const lintFindings = computed<LintFinding[]>(() => {
         ruleId: 'SYNAPSE009',
         level: 'error',
         line: lineNo,
-        message: 'Unawaited async Playwright expect() causes false-positive passes.',
-        remediation: 'Prefix assertion with `await expect(...)`.',
+        ...localizedRule(
+          'SYNAPSE009',
+          'Unawaited async Playwright expect() causes false-positive passes.',
+          'Prefix assertion with `await expect(...)`.'
+        ),
       })
     }
     if (/\b(?:sk_(?:live|test)_[0-9a-zA-Z]{24,}|AKIA[0-9A-Z]{16}|ghp_[0-9A-Z]{36})\b/i.test(trimmed)) {
@@ -266,8 +314,11 @@ const lintFindings = computed<LintFinding[]>(() => {
         ruleId: 'SYNAPSE005',
         level: 'error',
         line: lineNo,
-        message: 'Hardcoded secret or API token detected (Gate 6).',
-        remediation: 'Load secrets exclusively via environment variables or CI secret fixtures.',
+        ...localizedRule(
+          'SYNAPSE005',
+          'Hardcoded secret or API token detected (Gate 6).',
+          'Load secrets exclusively via environment variables or CI secret fixtures.'
+        ),
       })
     }
   })
@@ -277,8 +328,11 @@ const lintFindings = computed<LintFinding[]>(() => {
       ruleId: 'SYNAPSE001',
       level: 'error',
       line: 1,
-      message: 'Zero assertions detected (Truth Anchor fake-pass violation).',
-      remediation: 'Add at least one concrete behavioral assertion.',
+      ...localizedRule(
+        'SYNAPSE001',
+        'Zero assertions detected (Truth Anchor fake-pass violation).',
+        'Add at least one concrete behavioral assertion.'
+      ),
     })
   }
   return findings
@@ -360,7 +414,7 @@ const sarifPreview = computed(() =>
           class="pg-input"
           :placeholder="ui.search_placeholder"
         />
-        <select v-model="selectedDomain" class="pg-select" aria-label="Filter by domain">
+        <select v-model="selectedDomain" class="pg-select" :aria-label="ui.domain_aria">
           <option v-for="d in domains" :key="d" :value="d">{{ formatDomain(d) }}</option>
         </select>
       </div>
@@ -371,10 +425,10 @@ const sarifPreview = computed(() =>
       <div class="pg-grid">
         <div v-for="sk in filteredSkills" :key="sk.id" class="pg-card">
           <div class="pg-card-head">
-            <a :href="`/Synapse-Hub${sk.route}`" class="pg-skill-link">{{ sk.id }}</a>
-            <span class="pg-badge">{{ sk.domain }}</span>
+            <a :href="skillHref(sk)" class="pg-skill-link">{{ sk.id }}</a>
+            <span class="pg-badge">{{ formatDomainBadge(sk.domain) }}</span>
           </div>
-          <p class="pg-desc">{{ sk.summary }}</p>
+          <p class="pg-desc">{{ formatSkillSummary(sk) }}</p>
           <div class="pg-chips">
             <span v-for="t in sk.stack_triggers" :key="t" class="pg-chip">{{ t }}</span>
           </div>
@@ -442,7 +496,7 @@ const sarifPreview = computed(() =>
         </div>
         <ul v-else class="pg-finding-list">
           <li v-for="(f, idx) in lintFindings" :key="idx" :class="['pg-finding', f.level]">
-            <strong>[{{ f.ruleId }}] Line {{ f.line }}:</strong> {{ f.message }}
+            <strong>[{{ f.ruleId }}] {{ ui.line_label }} {{ f.line }}:</strong> {{ f.message }}
             <div class="pg-fix">{{ ui.fix_prefix }} {{ f.remediation }}</div>
           </li>
         </ul>

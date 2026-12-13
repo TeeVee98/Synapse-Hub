@@ -4,8 +4,9 @@
 
 <br />
 
-[Tiếng Việt](README.md) · **[English](README.en.md)**
+[Tiếng Việt](README.md) · **[English](README.en.md)** · [Docs Website & Playground](https://teevee98.github.io/Synapse-Hub/)
 
+[![Docs Website](https://img.shields.io/badge/Docs-GitHub%20Pages-06b6d4.svg?style=flat-square)](https://teevee98.github.io/Synapse-Hub/)
 [![npm version](docs/badges/npm-version.svg)](https://www.npmjs.com/package/@teevee98/synapse-hub)
 [![PyPI version](https://img.shields.io/pypi/v/synapse-hub?style=flat-square&color=blue)](https://pypi.org/project/synapse-hub/)
 [![CI Quality Gates](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml/badge.svg)](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml)
@@ -24,7 +25,7 @@
 
 Synapse Hub is an **Agentic QA Engineering Hub** (zero external dependencies for the core engine and DoD gates) combining **51 specialized QA skills** (Manual RBT, Playwright E2E, API, Mobile Appium, Security DAST/ASVS, Load, WCAG), **7 agent workflows** (`/super-plan`, `/solo`, `/review`, `/debug`, `/manual`, `/teamwork`, `/ship`), an **MCP Server & VS Code Extension**, and **11 DoD Quality Gates** (with static fake-pass & hard-sleep linting enforced at Gate 7).
 
-| 11 DoD Gates | 51 QA Skills | 359/359 Strict Mypy | 80.26% Coverage |
+| 11 DoD Gates | 51 QA Skills | 380/380 Strict Mypy | 80.26% Coverage |
 | :---: | :---: | :---: | :---: |
 | Zero external core deps | 15 roles & 7 workflows | Zero waivers across `tools/` | Enforced `fail_under = 80` |
 
@@ -134,7 +135,7 @@ npx @teevee98/synapse-hub verify .
 
 **Installation channels:**
 - **Node.js / NPX (recommended):** `npx @teevee98/synapse-hub` or `npm install -g @teevee98/synapse-hub` — includes all 51 domain skills, 7 workflow skills, `examples/`, templates, and IDE bridges, dispatching 249 allowlisted command names (including aliases) through `bin/agent-qa.js` to Python 3.10+.
-- **Python CLI & SDK:** `pip install git+https://github.com/TeeVee98/Synapse-Hub.git` (supports optional extras `[excel,vision,treesitter,ai-optimizer,all]`, no Node.js required). Published artifacts are also available on [PyPI](https://pypi.org/project/synapse-hub/), [GitHub Releases](https://github.com/TeeVee98/Synapse-Hub/releases/latest) (standalone binaries for Windows/macOS/Linux and `.vsix`), and Docker GHCR.
+- **Python CLI & SDK:** `pip install git+https://github.com/TeeVee98/Synapse-Hub.git` (supports optional extras `[excel,vision,treesitter,ai-optimizer,all]`, no Node.js required). Published artifacts are also available on [PyPI](https://pypi.org/project/synapse-hub/), **Homebrew** (`brew install teevee98/tap/synapse-hub` for macOS/Linux), [GitHub Releases](https://github.com/TeeVee98/Synapse-Hub/releases/latest) (standalone binaries & `.vsix`), and Docker GHCR.
 - **Reference suites (`examples/`):** [Playwright TS](examples/playwright-crm-suite) · [Cypress](examples/cypress-ecommerce-suite) · [Pytest API](examples/pytest-api-suite) · [Katalon](examples/katalon-suite) · [Selenium Java](examples/selenium-suite) · [Mobile Appium](examples/mobile-crm-suite) · [Perf k6/Locust](examples/perf-backend-suite).
 
 ---
@@ -245,7 +246,7 @@ Every test change is checked against 11 gates before merge (see full rules and e
 | **Deterministic (`DETERMINISTIC`)** | Gates 1–7, Gate 9, manifest version sync (`check_version_sync.py`), CI workflow permission checks, and Node/Python CLI allowlist parity. | Exit code `0` from local or CI execution on the target commit. |
 | **Heuristic / live opt-in (`HEURISTIC_OR_LIVE`)** | Gate 8 (`micro_mutator.py`: static mode logs `HEURISTIC_PASS`; live mutation requires `--test-cmd`) and the 6/15 `INFO / SIMULATION` tiers of Gate 11. | Counts as live verification only when executed with `--test-cmd` at `>= 80%` kill rate. |
 | **Artifact-dependent (`ARTIFACT_DEPENDENT`)** | Gate 10 (`.jtl` / `perf_metrics.json`), dashboard telemetry (`serve_dashboard.py` marks missing artifacts `UNVERIFIED`), and staging `rc-evidence-lane` (fail-closed secrets). | Fresh artifact tied to commit SHA and timestamp; never inferred from defaults. |
-| **Policy floor vs CI results (`SCOPED_FLOOR`)** | Global `pyproject.toml` coverage floor (`fail_under = 80`, CI verified at `80.26%`), zero-waiver global `mypy` (`strict = true` across all **359/359** `tools/` modules), and cross-platform SHA-256 `requirements.lock`. | Config enforces hard floors; actual numbers come from CI artifacts on the current commit. |
+| **Policy floor vs CI results (`SCOPED_FLOOR`)** | Global `pyproject.toml` coverage floor (`fail_under = 80`, CI verified at `80.26%`), zero-waiver global `mypy` (`strict = true` across all **380/380** `tools/` modules), and cross-platform SHA-256 `requirements.lock`. | Config enforces hard floors; actual numbers come from CI artifacts on the current commit. |
 
 *Synapse Hub includes a Pre-flight Integrity Guard preserving author attribution for Thế Vị (@TeeVee98) and MIT license notices.*
 
@@ -306,8 +307,9 @@ This mode reports only new lint findings introduced by a PR, filtering out pre-e
 
 | Category | Documents | Covers |
 | :--- | :--- | :--- |
-| **How-to guides** | [CI/CD Playbook](docs/CI_CD_INTEGRATION.en.md) · [MCP Server Setup](docs/MCP_SETUP.en.md) | GitHub Actions/GitLab CI setup and MCP integration for Cursor, Claude, and Antigravity |
-| **Reference** | [CLI Reference](docs/CLI_REFERENCE.en.md) · [11 DoD Quality Gates](docs/QUALITY_GATES.md) · [Client Support Matrix](docs/CLIENT_SUPPORT_MATRIX.md) | 172 canonical CLI commands, Gate 1–11 rules, and IDE integration scope |
+| **Docs website** | [Docs Website & Playground](https://teevee98.github.io/Synapse-Hub/) · [Vietnamese Docs](https://teevee98.github.io/Synapse-Hub/vi/) | Searchable 51-skill catalog, 14 Core CLI reference, and zero-backend Interactive Playground |
+| **How-to guides** | [CI/CD Playbook](docs/CI_CD_INTEGRATION.en.md) · [MCP Server Setup](docs/MCP_SETUP.en.md) | GitHub Actions/GitLab CI setup (with PR SARIF annotations) and MCP integration for Cursor, Claude, and Antigravity |
+| **Reference** | [CLI Reference](docs/CLI_REFERENCE.en.md) · [11 DoD Quality Gates](docs/QUALITY_GATES.en.md) · [Client Support Matrix](docs/CLIENT_SUPPORT_MATRIX.md) | 172 canonical CLI commands, Gate 1–11 rules, and IDE integration scope |
 | **Architecture & releases** | [Architecture & Benchmarks](docs/ARCHITECTURE.en.md) · [Changelog](CHANGELOG.md) | System internals, Clean POM layout, and release history |
 | **Governance** | [Contributing](docs/CONTRIBUTING.en.md) · [Security Policy](SECURITY.md) · [Code of Conduct](.github/CODE_OF_CONDUCT.md) | PR workflow, vulnerability disclosure, and community standards |
 
