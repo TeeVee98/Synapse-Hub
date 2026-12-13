@@ -45,8 +45,12 @@ When generating test cases for Auth, API, or transactional features, include `TC
 - **File Upload Bypass:** Test spoofed MIME types, polyglot headers, and double extensions (`.jpg.php`, `.svg` script payloads).
 - **Supply Chain (SCA):** Run `npm audit` / `pip-audit` in CI and block builds on unpatched Critical/High CVEs.
 
-### C. Mobile App Security (OWASP MASVS & MASTG)
-- **MASVS-STORAGE:** Verify SharedPreferences, UserDefaults, SQLite, Cache, and Logcat store zero cleartext tokens, passwords, or PII (mandate Android Keystore / iOS Keychain).
-- **MASVS-NETWORK:** Enforce `cleartextTrafficPermitted=false` and verify **SSL/TLS Certificate Pinning** via MITM proxy inspection — the app must reject untrusted certificates.
-- **MASVS-PLATFORM:** Audit **Deep Links / URL Schemes** against unauthorized internal screen access; disable unused WebView JS bridges and local file access.
-- **MASVS-RESILIENCE:** Verify tamper/debugger detection on **Rooted/Jailbroken** devices or Frida attachment, and mask sensitive screens when backgrounded.
+### C. Mobile App Security (OWASP MASVS v2.1, MASTG & Store Privacy)
+Enforce all 8 OWASP MASVS v2.1 groups via static gate (`tools/perf/mobile_resilience_sentinel.py --gate --json`) and authorized staging dynamic tests:
+- **MASVS-STORAGE:** Zero cleartext tokens/PII in SharedPreferences, UserDefaults, SQLite, Cache, or Logcat; mandate Android Keystore / iOS Keychain (`WhenUnlockedThisDeviceOnly`), `android:allowBackup="false"`, and `UIFileSharingEnabled=false`.
+- **MASVS-CRYPTO:** Ban MD5/SHA-1/DES/RC4/AES-ECB, static IVs, and hardcoded keys; require `AES-256-GCM` / `ChaCha20-Poly1305` bound to Keystore / Secure Enclave.
+- **MASVS-AUTH:** Bind BiometricPrompt / `LAContext` to Keystore `CryptoObject` / Keychain ACL (never boolean-only UI bypassable by Frida); revoke server sessions on logout/device switch.
+- **MASVS-NETWORK:** Enforce `usesCleartextTraffic="false"`, `network_security_config.xml` (no `<certificates src="user"/>` outside debug), strict iOS ATS (`NSAllowsArbitraryLoads=false`, `NSAllowsArbitraryLoadsInWebContent=false`), and **SSL/TLS Certificate Pinning** verified via staging MITM proxy.
+- **MASVS-PLATFORM:** Audit `android:exported="true"` components for explicit `android:permission`, enforce `android:autoVerify="true"` on App Links, validate Deep Links/URL Schemes, and disable WebView file access & unused `@JavascriptInterface`.
+- **MASVS-CODE & RESILIENCE:** Require R8/ProGuard obfuscation, APK v2/v3+ signing, `android:debuggable="false"`, mobile SDK SCA, Root/Jailbreak/Frida checks, and `FLAG_SECURE` / iOS privacy snapshot masking.
+- **MASVS-PRIVACY & `TC_MSEC_XXX`:** Align Apple `PrivacyInfo.xcprivacy` & Google Play Data Safety, block clipboard/keyboard-cache leakage, and include `TC_MSEC_001..005` (MITM pinning, exported/deep-link bypass, post-logout storage/logcat, biometric/snapshot, static manifest/plist gate).

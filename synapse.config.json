@@ -106,6 +106,18 @@
         "inp_ms": 200.0,
         "cls": 0.1,
         "network_profile": "Slow 4G + 4x CPU"
+      },
+      "mobile_app": {
+        "cold_start_ms": 2000.0,
+        "warm_start_ms": 1000.0,
+        "hot_start_ms": 500.0,
+        "max_janky_frames_pct": 5.0,
+        "max_frozen_frames_pct": 0.1,
+        "max_anr_rate_pct": 0.47,
+        "max_crash_rate_pct": 1.09,
+        "max_pss_memory_mb": 250.0,
+        "max_apk_size_mb": 100.0,
+        "max_ipa_size_mb": 150.0
       }
     },
     "auto_benchmark_fallback": false

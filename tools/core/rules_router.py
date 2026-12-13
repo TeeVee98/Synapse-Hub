@@ -101,7 +101,7 @@ CORE_BASE_RULES = [
 STACK_RULE_MAPPINGS = {
     "playwright": ["mandatory-playwright-live.md", "systematic-debugging.md"],
     "cypress": ["cypress_rules.md", "systematic-debugging.md"],
-    "mobile": ["mobile_appium_rules.md", "systematic-debugging.md"],
+    "mobile": ["performance_testing_rules.md", "security_testing_rules.md", "systematic-debugging.md"],
     "katalon": ["systematic-debugging.md"],
     "selenium": ["systematic-debugging.md"],
     "performance": ["performance_testing_rules.md"],
@@ -127,6 +127,7 @@ STACK_SKILL_MAPPINGS = {
     ],
     "mobile": [
         "mobile-appium-som",
+        "mobile-maestro-detox-patterns",
         "clean-pom-crafter",
     ],
     "katalon": [

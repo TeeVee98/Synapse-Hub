@@ -77,8 +77,9 @@ Before authoring load scripts, lock down 3 foundational parameters anchored to `
 - **Standard Measurement Profile:** Measure Core Web Vitals under emulated **Slow 4G + 4x CPU slowdown** rather than unconstrained local loopback bandwidth.
 - **SPA Memory Leak Guard:** For long-lived web apps (dashboards, POS), repeat tab switches and modal open/close cycles 20–50 times and verify JS Heap Memory stabilizes without monotonic linear growth.
 
-### C. Mobile App Performance (Android Vitals & iOS MetricKit)
-Enforced on mid-tier physical devices (`mobile-appium`, `katalon`):
-- **App Startup Time:** Measure **Cold / Warm / Hot Start** separately across `TTID` (Time to Initial Display) and `TTFD` (Time to Full Display).
-- **UI Rendering & Smoothness:** Sustain `60 FPS` (`<= 16.6ms/frame`); track **Janky Frames** (`> 16.6ms`), **Frozen Frames** (`> 700ms`), and **ANR** (`> 5s` Android / Watchdog crash iOS) during long-list scrolling.
-- **Resource & Network Resilience:** Monitor **RAM/Memory** (zero leaks across repeated screen transitions), **CPU %**, background **Battery drain**, APK/IPA binary size, and live network handoffs (**Wi-Fi <-> 4G/5G <-> Offline**).
+### C. Mobile App Performance (Android Vitals, iOS MetricKit & Cross-Platform)
+Enforced on mid-tier physical devices (`mobile-appium`, `mobile-maestro-detox`, `katalon`), anchored to `synapse.config.json::performance.sla_profiles.mobile_app`:
+- **Startup (`TTID`/`TTFD`):** **Cold** `<= 2000ms` (Vitals ceiling `5000ms`), **Warm** `<= 1000ms`, **Hot** `<= 500ms` (`adb am start-activity -W`, Jetpack Macrobenchmark, iOS `XCTApplicationLaunchMetric`/`MXAppLaunchMetric`).
+- **Rendering & Hitches:** Frame budgets `<= 16.6ms` (`60Hz`), `<= 11.1ms` (`90Hz`), `<= 8.3ms` (`120Hz`). Ceilings: **Jank** `<= 5.0%`, **Frozen** (`> 700ms`) `<= 0.1%`, **ANR** (`> 5s`) `< 0.47%`, **Crash** `< 1.09%`, iOS **Scroll Hitch** `< 5 ms/s`, **Hang** (`> 250ms`) (`dumpsys gfxinfo framestats`, Perfetto, Xcode Instruments).
+- **Resources & Runtimes:** Stable PSS RAM `<= 250 MB` across `>= 20` screen loops (`dumpsys meminfo`/LeakCanary/Jetsam); audit WakeLocks, ThermalState, binary size (`APK <= 100 MB`, `IPA <= 150 MB`), network handoffs (**Wi-Fi <-> 4G/5G <-> Offline**), RN JS/UI FPS, Flutter UI/Raster Impeller, and WebView init.
+- **Automated Gate:** `python3 tools/perf/mobile_resilience_sentinel.py --audit-perf-report <path> --gate --json`.
