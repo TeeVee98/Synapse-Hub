@@ -292,3 +292,66 @@ class TestNpmPackageBudgetSentinel:
         valid, errors = verify_archive_integrity(str(bad_zip))
         assert valid is False
         assert any("playwright-report/index.html" in e for e in errors)
+
+
+def test_profile_positive_cli_split_is_lossless_and_core_runs_alone(tmp_path):
+    output = tmp_path / "bundles"
+    subprocess.run([sys.executable, "scripts/package_dist.py", "--split-tools", str(output)],
+                   cwd=REPO_ROOT, capture_output=True, text=True, check=True)
+    expected = {p.relative_to(REPO_ROOT).as_posix(): p.read_bytes()
+                for p in (REPO_ROOT / "tools").rglob("*.py")}
+    seen = set()
+    root = tmp_path / "client"
+    for profile, required in (("core", "tools/orchestration/solo_runner.py"),
+                              ("optional", "tools/alm/alm_bridge.py"),
+                              ("experimental", "tools/orchestration/browsergym_eval.py")):
+        with zipfile.ZipFile(output / (profile + ".zip")) as archive:
+            assert archive.testzip() is None
+            assert {"LICENSE", "NOTICE", required} <= set(archive.namelist())
+            modules = {p for p in archive.namelist() if p.startswith("tools/") and p.endswith(".py")}
+            assert not modules.intersection(seen)
+            for path in modules:
+                assert archive.read(path) == expected[path]
+            seen.update(modules)
+            if profile == "core":
+                assert {"action.yml", "editors/vscode/scripts/stageRuntime.js",
+                        "tools/report/sarif_exporter.py", "tools/mcp/qa_lsp_server.py"} <= set(archive.namelist())
+                lines = sum(len(expected[p].splitlines()) for p in modules)
+                assert lines <= 0.70 * sum(len(data.splitlines()) for data in expected.values())
+                archive.extractall(root)
+    assert seen == set(expected)
+    probe = """
+import importlib, json, pathlib, sys
+sys.path.insert(0, str(pathlib.Path.cwd()))
+import tools
+from synapse import SessionVault, LiveVisualHealer, VisualSoMHelper
+assert all(isinstance(cls, type) for cls in (SessionVault, LiveVisualHealer, VisualSoMHelper))
+for module in set(tools._MERGED_IMPORTS.values()):
+    assert pathlib.Path(importlib.import_module(module).__file__).resolve().is_relative_to(pathlib.Path.cwd())
+for cmd in json.loads(pathlib.Path('tools/TOOL_CORE_PROFILE.json').read_text(encoding='utf-8'))['categories']['cli']:
+    path = pathlib.Path(cmd.split()[1])
+    module = importlib.import_module('.'.join(path.with_suffix('').parts))
+    assert pathlib.Path(module.__file__).resolve() == path.resolve()
+"""
+    result = subprocess.run([sys.executable, "-I", "-c", probe], cwd=root, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_profile_negative_missing_entry_and_boundary_empty_graph(tmp_path):
+    from tools.lint.npm_package_budget_sentinel import audit_runtime_boundary
+
+    assert audit_runtime_boundary(tmp_path, entrypoints=[]).core_tool_modules == ()
+    with pytest.raises(FileNotFoundError, match="missing.py"):
+        audit_runtime_boundary(tmp_path, entrypoints=["tools/missing.py"])
+
+
+def test_profile_closure_resolves_bare_relative_and_dynamic_imports(tmp_path):
+    folder = tmp_path / "tools" / "core"
+    folder.mkdir(parents=True)
+    (folder / "start.py").write_text(
+        "import alpha\nfrom . import beta\nimportlib.import_module('tools.core.gamma')\n", encoding="utf-8")
+    for name in ("alpha", "beta", "gamma", "unrelated"):
+        (folder / (name + ".py")).write_text("import start\n", encoding="utf-8")
+    report = audit_runtime_boundary(tmp_path, entrypoints=["tools/core/start.py"])
+    assert set(report.core_tool_modules) == {"tools/core/" + name + ".py" for name in ("start", "alpha", "beta", "gamma")}
+    assert report.non_core_tool_modules == ("tools/core/unrelated.py",)

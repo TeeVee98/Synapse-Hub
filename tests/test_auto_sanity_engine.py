@@ -4,7 +4,7 @@
 
 """
 Unit Tests for Phase 3: Auto-Sanity Headless Playwright Verification Engine
-(tools/design/auto_sanity_engine.py)
+(tools.design.auto_sanity_engine)
 """
 
 import os
@@ -198,7 +198,7 @@ def test_auto_sanity_cli_execution(tmp_path):
 
     cmd = [
         sys.executable,
-        os.path.join(_REPO_ROOT, "tools", "design", "auto_sanity_engine.py"),
+        "-m", "tools.design.auto_sanity_engine",
         str(tc_path),
         "-o", str(out_rep),
         "--export-spec", str(out_spec)
@@ -364,3 +364,11 @@ def test_auto_sanity_main_direct_execution(tmp_path, monkeypatch):
 
 
 
+
+
+def test_boundary_empty_label_and_exact_match_before_substring():
+    engine = AutoSanityEngine('<form><button disabled>Save all</button><button>Save</button></form>')
+    steps = [ActionStep(1, "Click Save", "CLICK", "Save"), ActionStep(2, "Blank", "CLICK", ' "" ')]
+    checked, stats = engine.verify_steps_against_dom(steps)
+    assert [step.status for step in checked] == ["PASSED", "LOCATOR_DRIFT"]
+    assert stats["passed"] == stats["locator_drift"] == 1

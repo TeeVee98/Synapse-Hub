@@ -4,7 +4,7 @@
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
 """
-tools/generate_tool_catalog.py — Enterprise Tooling Ecosystem Catalog Generator
+tools/report/generate_tool_catalog.py — Enterprise Tooling Ecosystem Catalog Generator
 --------------------------------------------------------------------------------
 Inventories, classifies, and documents all CLI tools in Synapse Hub:
   - Command invocation & primary executable file
@@ -18,29 +18,23 @@ Generates:
   - tools/TOOL_CATALOG.json (Machine-readable manifest)
   - docs/TOOL_CATALOG.md    (Human-readable comprehensive runbook)
 """
-import os
-import io
-import sys
-
-_TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
-for _p in (_REPO_ROOT, _TOOLS_ROOT):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
-
-
-import os
-import sys
-import json
 import ast
+import io
+import json
+import os
 import re
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Dict, Any, List
+from typing import Any, Dict, List
+
+TOOLS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO_ROOT = os.path.dirname(TOOLS_DIR)
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+with open(os.path.join(TOOLS_DIR, "TOOL_CORE_PROFILE.json"), encoding="utf-8") as profile_file:
+    CORE_PROFILE = json.load(profile_file)["categories"]
 
 
 @dataclass(frozen=True)
@@ -119,7 +113,9 @@ def _extract_ast_argparse_flags(tree: ast.AST) -> List[str]:
     return flags
 
 
-_SUPERSEDED_TOOL_ALIASES: Dict[str, str] = {}
+_SUPERSEDED_TOOL_ALIASES = {
+    "tools/contrib/md_to_xlsx.py": "tools/contrib/template_excel_exporter.py",
+}
 
 
 def infer_tool_risk_and_cli_metadata(filepath: str, fname: str) -> Dict[str, object]:
@@ -168,7 +164,7 @@ def infer_tool_risk_and_cli_metadata(filepath: str, fname: str) -> Dict[str, obj
 
     canonical_group = re.sub(r"[^a-z0-9]+", "_", inferred_category.lower()).strip("_") or "general"
     superseded_by = _SUPERSEDED_TOOL_ALIASES.get(rel_file)
-    surface_tier = "core_front_door" if (fname in TOOL_REGISTRY_METADATA and not superseded_by) else "internal_specialist"
+    surface_tier = "core_front_door" if f"python {rel_file}" in CORE_PROFILE["cli"] and not superseded_by else "internal_specialist"
 
     return {
         "risk_level": inferred_risk,
@@ -180,35 +176,38 @@ def infer_tool_risk_and_cli_metadata(filepath: str, fname: str) -> Dict[str, obj
         "superseded_by": superseded_by,
     }
 
-# Enforce UTF-8 console output
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-TOOLS_DIR = os.path.join(REPO_ROOT, "tools")
-
 # Well-defined tool metadata overrides & classifications
-TOOL_REGISTRY_METADATA = {
-    "verify_all.py": {
-        "command": "python tools/core/verify_all.py",
+TOOL_REGISTRY_METADATA: Dict[str, Dict[str, Any]] = {
+    "tools/report/ci_summary_generator.py": {
+        "risk_level": "modifying",
+        "outputs": ["CI quality gate summary"],
+        "description": "Summarize required test suites and release evidence for CI."
+    },
+    "tools/report/github_pr_annotator.py": {
+        "risk_level": "network",
+        "outputs": ["Workflow annotations and PR review comments"],
+        "description": "Annotate changed lines and publish a GitHub pull request summary."
+    },
+    "tools/contrib/tms_export_core.py": {
+        "risk_level": "modifying",
+        "inputs": ["testrail | xray", "--input", "--output", "--format", "--suite-name", "--project-key"],
+        "outputs": ["TestRail CSV/XML or Jira Xray CSV/JSON"],
+    },
+    "tools/report/sarif_exporter.py": {
+        "risk_level": "modifying",
+        "outputs": ["SARIF 2.1.0 report"],
+        "description": "Export verification findings for GitHub Code Scanning."
+    },
+    "tools/core/verify_all.py": {
         "category": "Quality Gates",
         "owner_role": "quality-gatekeeper",
         "status": "stable",
         "risk_level": "read_only",
-        "inputs": ["--mode auto|hub|target", "--test-cmd", "--format text|json|junit"],
+        "inputs": ["--mode auto|hub|target", "--test-cmd", "--format text|json|junit|sarif", "--sarif-out"],
         "outputs": ["Console report", "Exit code 0/1", "reports/PROJECT_HEALTH_REPORT.md"],
-        "description": "One-command 10 Quality Gates Definition of Done (DoD) verification sentinel."
+        "description": "Run all 11 Definition of Done quality gates before merging a change."
     },
-    "hub_publisher.py": {
-        "command": "python tools/core/hub_publisher.py",
+    "tools/core/hub_publisher.py": {
         "category": "CI/CD & Packaging",
         "owner_role": "orchestrator",
         "status": "stable",
@@ -217,8 +216,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Git main push", "Git tag", "GitHub Release", "NPM publication"],
         "description": "Autonomous 1-click 5-step release pipeline for Synapse Hub."
     },
-    "package_release.py": {
-        "command": "python tools/core/package_release.py",
+    "tools/core/package_release.py": {
         "category": "CI/CD & Packaging",
         "owner_role": "orchestrator",
         "status": "stable",
@@ -227,8 +225,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["dist/synapse-hub-vX.Y.Z.zip", "dist/*-checksums.sha256"],
         "description": "Enterprise release packager preserving .github/workflows and generating SHA-256 provenance."
     },
-    "db_sandbox.py": {
-        "command": "python tools/core/db_sandbox.py",
+    "tools/core/db_sandbox.py": {
         "category": "Sandboxing & Isolation",
         "owner_role": "failure-analyst",
         "status": "stable",
@@ -237,8 +234,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Database snapshots", "Purge audit logs"],
         "description": "Database state isolation sentinel with granular consent-governed snapshot and purge capabilities."
     },
-    "reversible_sandbox.py": {
-        "command": "python tools/heal/reversible_sandbox.py",
+    "tools/heal/reversible_sandbox.py": {
         "category": "Sandboxing & Isolation",
         "owner_role": "failure-analyst",
         "status": "stable",
@@ -247,8 +243,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": [".agent_memory/undo_wal.jsonl", "Reversible execution rollbacks"],
         "description": "Two-phase commit write-ahead logging (WAL) execution sandbox providing crash-resilient rollback guarantees."
     },
-    "fsm_enforcer.py": {
-        "command": "python tools/core/fsm_enforcer.py",
+    "tools/core/fsm_enforcer.py": {
         "category": "Orchestration",
         "owner_role": "orchestrator",
         "status": "stable",
@@ -257,8 +252,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": [".agent_memory/fsm_session.json", "Cryptographic HMAC proof tokens"],
         "description": "5-Stage QA Multi-Agent Finite State Machine enforcer with cryptographic proof tokens."
     },
-    "micro_mutator.py": {
-        "command": "python tools/lint/micro_mutator.py",
+    "tools/lint/micro_mutator.py": {
         "category": "Quality Gates",
         "owner_role": "quality-gatekeeper",
         "status": "stable",
@@ -267,8 +261,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Mutation score report", "SARIF output", "JUnit XML output"],
         "description": "Syntactic micro-mutation sentinel eliminating tautological tests and measuring assertion sensitivity."
     },
-    "benchmark_swarm_context.py": {
-        "command": "python tools/context/benchmark_swarm_context.py",
+    "tools/context/benchmark_swarm_context.py": {
         "category": "Benchmarking",
         "owner_role": "orchestrator",
         "status": "stable",
@@ -277,8 +270,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["benchmarks/CONTEXT_TOKEN_BENCHMARK.md", "reports/context_benchmark.json"],
         "description": "Empirical context token reduction benchmark harness proving >= 40% savings."
     },
-    "universal_ir.py": {
-        "command": "python tools/transpiler/universal_ir.py",
+    "tools/transpiler/universal_ir.py": {
         "category": "Code Generation & AST",
         "owner_role": "pom-crafter",
         "status": "stable",
@@ -287,8 +279,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["ProjectIR AST", "Hermetic test fixtures"],
         "description": "Language-agnostic and framework-agnostic AST data model for automated test suites."
     },
-    "omni_emitter.py": {
-        "command": "python tools/transpiler/omni_emitter.py",
+    "tools/transpiler/omni_emitter.py": {
         "category": "Code Generation & AST",
         "owner_role": "pom-crafter",
         "status": "stable",
@@ -297,8 +288,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Generated Playwright TS/Python, Selenium Java, Katalon Groovy code"],
         "description": "Universal polyglot code generator emitting Clean POM Flat Architecture scripts."
     },
-    "omni_parser.py": {
-        "command": "python tools/transpiler/omni_parser.py",
+    "tools/transpiler/omni_parser.py": {
         "category": "Code Generation & AST",
         "owner_role": "pom-crafter",
         "status": "stable",
@@ -307,8 +297,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["ProjectIR AST"],
         "description": "Deterministic 0-token polyglot AST parser extracting Page Classes and test workflows."
     },
-    "omni_transpiler.py": {
-        "command": "python tools/transpiler/omni_transpiler.py",
+    "tools/transpiler/omni_transpiler.py": {
         "category": "Code Generation & AST",
         "owner_role": "pom-crafter",
         "status": "stable",
@@ -317,8 +306,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Transpiled target framework files"],
         "description": "Instant 0-token transpiler between Playwright, Selenium, and Katalon."
     },
-    "pinpoint_failure.py": {
-        "command": "python tools/report/pinpoint_failure.py",
+    "tools/report/pinpoint_failure.py": {
         "category": "Failure Autopsy & Healing",
         "owner_role": "failure-analyst",
         "status": "stable",
@@ -327,8 +315,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Triage report", "Failing line & locator signature"],
         "description": "Sub-0.1s JUnit XML autopsy parser diagnosing test crashes without LLM token waste."
     },
-    "auto_heal.py": {
-        "command": "python tools/heal/auto_heal.py",
+    "tools/heal/auto_heal.py": {
         "category": "Failure Autopsy & Healing",
         "owner_role": "failure-analyst",
         "status": "stable",
@@ -337,8 +324,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Patched Page Class locator", "Healing ledger record"],
         "description": "Closed-loop locator self-healing engine matching broken selectors against DOM/AOM."
     },
-    "setup_project.py": {
-        "command": "python tools/core/setup_project.py",
+    "tools/core/setup_project.py": {
         "category": "Setup & Onboarding",
         "owner_role": "orchestrator",
         "status": "stable",
@@ -347,8 +333,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["PROJECT_AI_GUIDE.md", "Universal IDE AI rules", "Pre-push hooks"],
         "description": "Zero-command automated project bootstrap tailoring AI agent rules to the target stack."
     },
-    "analyze_project.py": {
-        "command": "python tools/core/analyze_project.py",
+    "tools/core/analyze_project.py": {
         "category": "Quality Gates",
         "owner_role": "quality-gatekeeper",
         "status": "stable",
@@ -357,8 +342,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["reports/PROJECT_HEALTH_REPORT.md", "AST repo map"],
         "description": "Comprehensive health audit analyzing environment, POM structure, and Quality Gates."
     },
-    "safety_firewall.py": {
-        "command": "python tools/security/safety_firewall.py",
+    "tools/security/safety_firewall.py": {
         "category": "Security",
         "owner_role": "quality-gatekeeper",
         "status": "stable",
@@ -367,8 +351,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Authorization verdict PASS/BLOCKED"],
         "description": "Non-bypassable safety firewall blocking destructive operations (drop database, git push force, rm -rf)."
     },
-    "skillspector.py": {
-        "command": "python tools/core/skillspector.py",
+    "tools/core/skillspector.py": {
         "category": "Security",
         "owner_role": "quality-gatekeeper",
         "status": "stable",
@@ -377,8 +360,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Vulnerability audit report", "Zero-day prompt injection alerts"],
         "description": "Security scanner detecting prompt injection, Unicode obfuscation, and dangerous CLI tools."
     },
-    "security_scanner.py": {
-        "command": "python tools/security/security_scanner.py",
+    "tools/security/security_scanner.py": {
         "category": "Security",
         "owner_role": "quality-gatekeeper",
         "status": "stable",
@@ -387,8 +369,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Security audit report", "Dependency vulnerability alerts"],
         "description": "Comprehensive enterprise security sentinel auditing Python & NPM dependencies and threat-model defense."
     },
-    "generate_sbom.py": {
-        "command": "python tools/report/generate_sbom.py",
+    "tools/report/generate_sbom.py": {
         "category": "Security",
         "owner_role": "orchestrator",
         "status": "stable",
@@ -397,8 +378,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["reports/synapse_hub_sbom.spdx.json"],
         "description": "Standard SPDX 2.3 JSON Software Bill of Materials (SBOM) generator for software supply chain security."
     },
-    "generate_jmx_plan.py": {
-        "command": "python tools/contrib/generate_jmx_plan.py",
+    "tools/contrib/generate_jmx_plan.py": {
         "category": "Performance Testing",
         "owner_role": "perf-engineer",
         "status": "stable",
@@ -407,8 +387,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["JMeter .jmx test plan XML", "Locust locustfile.py"],
         "description": "Enterprise Apache JMeter 5.x & Locust test plan generator from OpenAPI/Postman/HAR specs."
     },
-    "jtl_analyzer.py": {
-        "command": "python tools/perf/jtl_analyzer.py",
+    "tools/perf/jtl_analyzer.py": {
         "category": "Performance Testing",
         "owner_role": "perf-engineer",
         "status": "stable",
@@ -417,8 +396,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Performance SLA Quality Gate report", "Structured JSON metrics"],
         "description": "Sub-0.1s Apache JMeter JTL results analyzer enforcing automated CI/CD SLA quality gates."
     },
-    "telemetry_correlator.py": {
-        "command": "python tools/report/telemetry_correlator.py",
+    "tools/report/telemetry_correlator.py": {
         "category": "Performance Testing",
         "owner_role": "perf-engineer",
         "status": "stable",
@@ -427,8 +405,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Markdown RCA report", "JSON diagnostics", "OpenTelemetry metrics payload"],
         "description": "Full-stack APM & server telemetry performance correlator linking client latencies with server hardware."
     },
-    "template_excel_exporter.py": {
-        "command": "python tools/contrib/template_excel_exporter.py",
+    "tools/contrib/template_excel_exporter.py": {
         "category": "Manual Testing & Design",
         "owner_role": "test-designer",
         "status": "stable",
@@ -437,8 +414,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Standardized 12-column Excel test suite (.xlsx)"],
         "description": "Enterprise template-driven Excel test case exporter with dropdown Data Validation."
     },
-    "interview_story.py": {
-        "command": "python tools/contrib/interview_story.py",
+    "tools/contrib/interview_story.py": {
         "category": "Manual Testing & Design",
         "owner_role": "test-designer",
         "status": "stable",
@@ -447,8 +423,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Ambiguity audit report", "Clarified Acceptance Criteria"],
         "description": "Interactive requirement interrogation engine surfacing hidden assumptions and ambiguous acceptance criteria."
     },
-    "tot_exploratory_tester.py": {
-        "command": "python tools/orchestration/tot_exploratory_tester.py",
+    "tools/orchestration/tot_exploratory_tester.py": {
         "category": "Manual Testing & Design",
         "owner_role": "test-designer",
         "status": "stable",
@@ -457,8 +432,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Exploratory testing tree (Happy, Boundary, Chaos)", "Risk scores"],
         "description": "Tree-of-Thoughts exploratory scenario generator with risk scoring and boundary decomposition."
     },
-    "gherkin_suite.py": {
-        "command": "python tools/transpiler/gherkin_suite.py",
+    "tools/transpiler/gherkin_suite.py": {
         "category": "Manual Testing & Design",
         "owner_role": "test-designer",
         "status": "stable",
@@ -467,8 +441,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Compiled test matrix", "Proven-vs-owed coverage gap report"],
         "description": "Compiles Gherkin .feature specs into expanded test matrices and coverage reports."
     },
-    "generate_api_matrix.py": {
-        "command": "python tools/api/generate_api_matrix.py",
+    "tools/api/generate_api_matrix.py": {
         "category": "API & Contract Testing",
         "owner_role": "api-engineer",
         "status": "stable",
@@ -477,8 +450,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["E2E API test matrix (.md / .json)"],
         "description": "Converts OpenAPI/Swagger specs into automated positive, boundary, and negative test matrices."
     },
-    "api_drift_sentinel.py": {
-        "command": "python tools/api/api_drift_sentinel.py",
+    "tools/api/api_drift_sentinel.py": {
         "category": "API & Contract Testing",
         "owner_role": "api-engineer",
         "status": "stable",
@@ -487,8 +459,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Schema drift analysis report"],
         "description": "Detects contract drift and breaking schema mutations against OpenAPI specifications."
     },
-    "newman_analyzer.py": {
-        "command": "python tools/perf/newman_analyzer.py",
+    "tools/perf/newman_analyzer.py": {
         "category": "API & Contract Testing",
         "owner_role": "api-engineer",
         "status": "stable",
@@ -497,8 +468,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["API execution metrics & CI/CD SLA quality gate status"],
         "description": "Sub-0.1s Postman/Newman JSON test report analyzer enforcing CI/CD quality gates."
     },
-    "network_mock_shield.py": {
-        "command": "python tools/api/network_mock_shield.py",
+    "tools/api/network_mock_shield.py": {
         "category": "API & Contract Testing",
         "owner_role": "api-engineer",
         "status": "stable",
@@ -507,8 +477,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Stubbed HTTP/GraphQL response mocks"],
         "description": "Network interception shield stubbing external routes and injecting chaos network faults."
     },
-    "export_postman_collection.py": {
-        "command": "python tools/contrib/export_postman_collection.py",
+    "tools/contrib/export_postman_collection.py": {
         "category": "API & Contract Testing",
         "owner_role": "api-engineer",
         "status": "stable",
@@ -517,8 +486,7 @@ TOOL_REGISTRY_METADATA = {
         "outputs": ["Postman Collection v2.1.0 (.json)"],
         "description": "Exports API test matrices into runnable Postman Collections with pre-request scripts."
     },
-    "traffic_session_converter.py": {
-        "command": "python tools/transpiler/traffic_session_converter.py",
+    "tools/transpiler/traffic_session_converter.py": {
         "category": "API & Contract Testing",
         "owner_role": "api-engineer",
         "status": "stable",
@@ -530,20 +498,16 @@ TOOL_REGISTRY_METADATA = {
 }
 
 
-CANONICAL_TOOL_FILES = {
+CANONICAL_TOOL_FILES = set(TOOL_REGISTRY_METADATA) | {
     "tools/api/_openapi_parser.py",
-    "tools/api/api_drift_sentinel.py",
     "tools/api/api_fuzzer.py",
     "tools/api/contract_validator.py",
     "tools/api/e2e_flow_prober.py",
     "tools/api/fuzz_payloads.py",
-    "tools/api/generate_api_matrix.py",
-    "tools/api/network_mock_shield.py",
     "tools/api/pairwise_generator.py",
     "tools/api/spec_drift_sentinel.py",
     "tools/api/vcr_cassette_guard.py",
     "tools/context/ast_cache.py",
-    "tools/context/benchmark_swarm_context.py",
     "tools/context/content_store.py",
     "tools/context/context_slicer.py",
     "tools/context/lookup_tc.py",
@@ -554,25 +518,19 @@ CANONICAL_TOOL_FILES = {
     "tools/contrib/dashboard_generator.py",
     "tools/contrib/diagram_architect.py",
     "tools/contrib/etl_data_reconciler.py",
-    "tools/contrib/export_postman_collection.py",
-    "tools/contrib/generate_jmx_plan.py",
     "tools/contrib/generate_tc_from_story.py",
-    "tools/contrib/interview_story.py",
     "tools/contrib/jira_sync.py",
     "tools/contrib/md_to_xlsx.py",
     "tools/contrib/openxml_guard.py",
     "tools/contrib/payment_interop_simulator.py",
     "tools/contrib/slide_deck_exporter.py",
-    "tools/contrib/template_excel_exporter.py",
     "tools/contrib/tmmi_auditor.py",
-    "tools/contrib/tms_export_core.py",
     "tools/contrib/tms_sync_bridge.py",
     "tools/contrib/ui_server.py",
     "tools/contrib/vpat_exporter.py",
     "tools/contrib/wcag_audit.py",
     "tools/contrib/welcome_page.py",
     "tools/core/adapters.py",
-    "tools/core/analyze_project.py",
     "tools/core/author_integrity.py",
     "tools/core/bm25_retriever.py",
     "tools/core/bump_version.py",
@@ -582,33 +540,24 @@ CANONICAL_TOOL_FILES = {
     "tools/core/circuit_breaker.py",
     "tools/core/cli.py",
     "tools/core/cli_runtime.py",
-    "tools/core/codemod_tool_imports.py",
     "tools/core/config_decoupler.py",
     "tools/core/count_tokens.py",
-    "tools/core/db_sandbox.py",
     "tools/core/debt_harvester.py",
     "tools/core/distill_log.py",
     "tools/core/distill_skill.py",
     "tools/core/file_lock.py",
-    "tools/core/fsm_enforcer.py",
-    "tools/core/fsm_middleware.py",
-    "tools/core/hub_publisher.py",
     "tools/core/i18n.py",
     "tools/core/init_config.py",
     "tools/core/memory_bus.py",
-    "tools/core/package_release.py",
     "tools/core/process_supervisor.py",
     "tools/core/project_state.py",
     "tools/core/provider_usage_adapter.py",
     "tools/core/repo_map.py",
     "tools/core/rule_harvester.py",
     "tools/core/rules_router.py",
-    "tools/core/session_vault.py",
-    "tools/core/setup_project.py",
     "tools/core/skill_canonical_digest.py",
     "tools/core/skill_profiles.py",
     "tools/core/skill_vault.py",
-    "tools/core/skillspector.py",
     "tools/core/sync_agent_rules.py",
     "tools/core/sync_skills_manifest.py",
     "tools/core/task_memory_manager.py",
@@ -617,7 +566,6 @@ CANONICAL_TOOL_FILES = {
     "tools/core/test_memory_os.py",
     "tools/core/token_estimator.py",
     "tools/core/validate_host_interop.py",
-    "tools/core/verify_all.py",
     "tools/core/watch_mode.py",
     "tools/design/break_ui_generator.py",
     "tools/design/mechanical_ui_gate.py",
@@ -626,14 +574,11 @@ CANONICAL_TOOL_FILES = {
     "tools/heal/agentless_patcher.py",
     "tools/heal/assertion_optimizer.py",
     "tools/heal/ast_assertion_optimizer.py",
-    "tools/heal/auto_heal.py",
     "tools/heal/auto_heal_reflexion.py",
     "tools/heal/ci_healing_hook.py",
     "tools/heal/heal_pr_automator.py",
     "tools/heal/heuristic_locator_matcher.py",
-    "tools/heal/live_visual_healer.py",
     "tools/heal/lookup_xpath.py",
-    "tools/heal/reversible_sandbox.py",
     "tools/heal/visual_som_helper.py",
     "tools/lint/agent_canary.py",
     "tools/lint/ai_eval_sentinel.py",
@@ -642,7 +587,6 @@ CANONICAL_TOOL_FILES = {
     "tools/lint/humanize_linter.py",
     "tools/lint/infer_linter.py",
     "tools/lint/lint_ai_docs.py",
-    "tools/lint/micro_mutator.py",
     "tools/lint/mipro_assertion_tuner.py",
     "tools/lint/pre_bash_guard.py",
     "tools/lint/pre_push_guard.py",
@@ -660,47 +604,32 @@ CANONICAL_TOOL_FILES = {
     "tools/orchestration/qa_event_stream.py",
     "tools/orchestration/senior_code_review.py",
     "tools/orchestration/swe_qa_aci.py",
-    "tools/orchestration/synapse_doctor.py",
     "tools/orchestration/synapse_observer.py",
     "tools/orchestration/synapse_qa_bench.py",
-    "tools/orchestration/tot_exploratory_tester.py",
     "tools/orchestration/typed_prompt_signatures.py",
     "tools/orchestration/worktree_manager.py",
     "tools/perf/benchmark_perf_runner.py",
     "tools/perf/chaos_resilience_probe.py",
     "tools/perf/heap_leak_analyzer.py",
-    "tools/perf/jtl_analyzer.py",
     "tools/perf/mobile_resilience_sentinel.py",
-    "tools/perf/newman_analyzer.py",
     "tools/perf/observability_tester.py",
     "tools/perf/slow_test_profiler.py",
     "tools/report/bug_reporter.py",
     "tools/report/coverage_reporter.py",
     "tools/report/generate_allure_report.py",
-    "tools/report/generate_sbom.py",
     "tools/report/generate_test_reports.py",
     "tools/report/generate_tool_catalog.py",
-    "tools/report/output_formatter.py",
-    "tools/report/pinpoint_failure.py",
-    "tools/report/telemetry_correlator.py",
     "tools/report/trend_analytics.py",
     "tools/security/asvs_auditor.py",
     "tools/security/cvss_calculator.py",
     "tools/security/pentest_scope_guard.py",
     "tools/security/regulatory_compliance.py",
-    "tools/security/safety_firewall.py",
     "tools/security/security_coverage_ledger.py",
-    "tools/security/security_scanner.py",
-    "tools/transpiler/gherkin_suite.py",
-    "tools/transpiler/omni_emitter.py",
-    "tools/transpiler/omni_parser.py",
-    "tools/transpiler/omni_transpiler.py",
-    "tools/transpiler/traffic_session_converter.py",
-    "tools/transpiler/universal_ir.py",
 }
 
+
 def build_catalog() -> Dict[str, Any]:
-    """Scans all Python scripts in tools/ and builds a comprehensive catalog."""
+    """Build the inventory of registered scripts present in this checkout."""
     catalog: Dict[str, Any] = {
         "schema_version": "1.0.0",
         "updated_at": datetime.now(timezone.utc).isoformat(),
@@ -710,53 +639,33 @@ def build_catalog() -> Dict[str, Any]:
         "tools": []
     }
 
-    all_tool_entries = []
-    for root, dirs, files in os.walk(TOOLS_DIR):
-        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "__pycache__"]
-        for f in sorted(files):
-            if f.endswith(".py") and not f.startswith("__"):
-                rel_path = os.path.relpath(os.path.join(root, f), REPO_ROOT).replace("\\", "/")
-                if rel_path in CANONICAL_TOOL_FILES:
-                    all_tool_entries.append((f, rel_path, os.path.join(root, f)))
-    all_tool_entries.sort(key=lambda x: x[0])
+    commands = [(path, f"python {path}", TOOL_REGISTRY_METADATA.get(path, {})) for path in CANONICAL_TOOL_FILES]
+    # A shared file may expose several independently callable module commands.
+    with open(os.path.join(TOOLS_DIR, "tools_schema.json"), encoding="utf-8") as schema:
+        for tool in json.load(schema)["tools"].values():
+            if tool.get("entrypoint"):
+                commands.append((tool["path"], tool["command"], tool))
 
-    for fname, rel_file, full_path in all_tool_entries:
-        meta = TOOL_REGISTRY_METADATA.get(fname)
-        inferred = infer_tool_risk_and_cli_metadata(full_path, fname)
-
-        if meta:
-            raw_cmd = str(meta["command"])
-            cmd = raw_cmd.replace("tools/", f"tools/{rel_file.split('/')[1]}/") if "tools/" in raw_cmd and "/" not in raw_cmd.split("tools/")[1] else raw_cmd
-            entry = {
-                "file": rel_file,
-                "command": cmd,
-                "category": meta["category"],
-                "owner_role": meta["owner_role"],
-                "status": meta["status"],
-                "risk_level": meta["risk_level"],
-                "inputs": meta["inputs"],
-                "outputs": meta["outputs"],
-                "description": meta["description"],
-                "surface_tier": "internal_specialist" if inferred["superseded_by"] else "core_front_door",
-                "canonical_group": re.sub(r"[^a-z0-9]+", "_", str(meta["category"]).lower()).strip("_") or "general",
-                "superseded_by": inferred["superseded_by"],
-            }
-        else:
-            entry = {
-                "file": rel_file,
-                "command": f"python {rel_file}",
-                "category": inferred["category"],
-                "owner_role": "orchestrator",
-                "status": "stable" if os.path.getsize(full_path) > 1000 else "experimental",
-                "risk_level": inferred["risk_level"],
-                "inputs": inferred["inputs"],
-                "outputs": ["Artifacts / Telemetry"],
-                "description": inferred["description"],
-                "surface_tier": inferred["surface_tier"],
-                "canonical_group": inferred["canonical_group"],
-                "superseded_by": inferred["superseded_by"],
-            }
-
+    for rel_file, command, meta in sorted(commands, key=lambda row: (os.path.basename(row[0]), row[1])):
+        full_path = os.path.join(REPO_ROOT, rel_file)
+        if not os.path.isfile(full_path):
+            continue
+        inferred = infer_tool_risk_and_cli_metadata(full_path, os.path.basename(rel_file))
+        category = str(meta.get("category", inferred["category"]))
+        entry = {
+            "file": rel_file,
+            "command": command,
+            "category": category,
+            "owner_role": meta.get("owner_role", "orchestrator"),
+            "status": meta.get("status", "stable" if os.path.getsize(full_path) > 1000 else "experimental"),
+            "risk_level": meta.get("risk_level", inferred["risk_level"]),
+            "inputs": meta.get("inputs", inferred["inputs"]),
+            "outputs": meta.get("outputs", ["Artifacts / Telemetry"]),
+            "description": meta.get("description", meta.get("summary", inferred["description"])),
+            "surface_tier": inferred["surface_tier"],
+            "canonical_group": re.sub(r"[^a-z0-9]+", "_", category.lower()).strip("_") or "general",
+            "superseded_by": inferred["superseded_by"],
+        }
         catalog["tools"].append(entry)
 
     catalog["total_tools"] = len(catalog["tools"])
@@ -774,7 +683,15 @@ def format_markdown_catalog(catalog: Dict[str, Any]) -> str:
         "> **Audience:** QA Engineers, Autonomous AI Agents (Lead Orchestrator, POM-Crafter, Test-Runner, Failure-Analyst, Quality-Gatekeeper).",
         f"> **Total Tools Cataloged:** `{catalog['total_tools']}` | **Stable:** `{catalog['stable_count']}` | **Experimental:** `{catalog['experimental_count']}`",
         "",
-        "## 1. Primary Enterprise CLI Tools",
+        "## 1. Priority workflows",
+        "",
+        *(f"- {description}" for description in CORE_PROFILE["cli"].values()),
+        *(f"- **{name}**. {description}" for name, description in CORE_PROFILE["integrations"].items()),
+        "",
+        "## 2. Script inventory",
+        "",
+        "Use `synapse-hub help --search <term>` to find specialist commands. "
+        "Deprecated entry points remain available for existing scripts.",
         "",
         "| Command | Category | Owner Role | Status | Risk Level | Description |",
         "|---|---|:---:|:---:|:---:|---|"
@@ -782,12 +699,14 @@ def format_markdown_catalog(catalog: Dict[str, Any]) -> str:
 
     for t in catalog["tools"]:
         status_badge = "🟢 Stable" if t["status"] == "stable" else "🟡 Exp"
+        if t.get("superseded_by"):
+            status_badge = f"Deprecated. Use `{t['superseded_by']}`"
         risk_badge = f"`{t['risk_level']}`"
         md.append(f"| `{t['command']}` | **{t['category']}** | `{t['owner_role']}` | {status_badge} | {risk_badge} | {t['description']} |")
 
     md.extend([
         "",
-        "## 2. Risk & Operational Classification",
+        "## 3. Risk & Operational Classification",
         "",
         "- `read_only`: Diagnostic, linting, AST inspection, reporting (zero side effects on workspace or git).",
         "- `modifying`: Generates files, updates Page Classes, or writes test suites.",
@@ -802,14 +721,13 @@ def format_markdown_catalog(catalog: Dict[str, Any]) -> str:
 
 def generate_tool_index(catalog: Dict[str, Any]) -> Dict[str, Any]:
     """Generates Tier-1 lightweight tool index grouped by owner_role (< 12 KB)."""
-    import re
     personas = [
         "core-profile", "orchestrator", "live-explorer", "pom-crafter", "test-runner",
         "failure-analyst", "quality-gatekeeper", "api-engineer",
         "perf-engineer", "test-designer"
     ]
     by_role: Dict[str, Any] = {p: {} for p in personas}
-    by_role["core-profile"] = {"catalog": "tools/TOOL_CORE_PROFILE.json", "count": 18}
+    by_role["core-profile"] = {"catalog": "tools/TOOL_CORE_PROFILE.json", "count": sum(map(len, CORE_PROFILE.values()))}
     for t in catalog["tools"]:
         if t.get("superseded_by"):
             continue
@@ -829,7 +747,6 @@ def generate_tool_index(catalog: Dict[str, Any]) -> Dict[str, Any]:
 
 def shard_catalogs(catalog: Dict[str, Any], catalogs_dir: str) -> int:
     """Shards full schemas into per-category Tier-2 catalogs."""
-    import re
     os.makedirs(catalogs_dir, exist_ok=True)
     by_category: Dict[str, List[Dict[str, Any]]] = {}
     for t in catalog["tools"]:
@@ -943,4 +860,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
     sys.exit(main())

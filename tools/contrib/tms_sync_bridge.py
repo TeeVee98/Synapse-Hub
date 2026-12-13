@@ -871,8 +871,9 @@ def _load_sync_run_results(results_file: Optional[str]) -> List[Dict[str, Any]]:
 
 def _handle_export_cli(args: Any) -> int:
     """Handles the 'export' subcommand for TestRail and Xray exporters."""
-    from tools.contrib.testrail_exporter import export_testrail_csv_file, export_testrail_xml_file
-    from tools.contrib.xray_exporter import export_xray_csv_file, export_xray_json_file
+    from tools.contrib.tms_export_core import (
+        export_testrail_csv_file, export_testrail_xml_file, export_xray_csv_file, export_xray_json_file,
+    )
 
     if not os.path.isfile(args.input):
         err_payload = {"status": "ERROR", "error": f"Input file not found: {args.input}"}

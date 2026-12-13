@@ -128,7 +128,7 @@ Hệ thống điều phối 9 subagent FSM cốt lõi (cùng 6 specialist agents
 - `qa_lsp_server.py`: Universal QA Language Server (LSP 3.17 qua stdio JSON-RPC 2.0, hỗ trợ JetBrains, Neovim, Cursor, VS Code).
 - `pom_assertion_indexer.py`: Bộ lập chỉ mục hàm assertion xuyên tệp Page Object (độ sâu gọi <= 3, hỗ trợ tùy chọn `tree-sitter-language-pack`).
 - `alm_bridge.py` & `synapse_grid.py`: Bộ kết nối Enterprise TMS (`Jira`/`Xray`/`TestRail`/`Zephyr Scale`/`Qase.io`/`ReportPortal`) và cấu hình Cloud Grid (`BrowserStack`/`Sauce Labs`/`LambdaTest`).
-- `output_formatter.py`: Định dạng màu sắc ANSI và bảng biểu trên terminal.
+- `core/cli_runtime.py`: Định dạng màu sắc ANSI và xuất JSON trên terminal.
 - `welcome_page.py`: Khởi tạo trang hướng dẫn trực quan dạng HTML (`agent-qa welcome`).
 - `bump_version.py`: Bộ nâng số phiên bản semver đồng loạt trên toàn bộ repo (`agent-qa bump`).
 - `sync_agent_rules.py`: Đồng bộ rules sang các trợ lý AI (Cursor, Claude Code, Copilot, Windsurf).
@@ -173,7 +173,7 @@ flowchart TD
 5. **Sandbox Tự Hoàn Tác Trạng Thái (`reversible_sandbox.py`):** Giống cơ chế GoEx, ghi nhận mọi thay đổi trên ổ đĩa và cơ sở dữ liệu để rollback sạch sẽ sau khi chạy test khám phá.
 6. **Đo Lường Độ Chuẩn Xác Khi Gọi Tool (`synapse_qa_bench.py`):** Áp dụng thang đo chuẩn Berkeley Function-Calling Leaderboard (BFCL) để đánh giá khả năng chọn đúng công cụ và thực thi chính xác của các subagent.
 7. **Thị Giác Dự Phòng Multimodal Set-of-Marks (Layer 3.5 SoM):** Khi cây DOM văn bản thất bại trên Canvas/Shadow DOM, tự động kích hoạt Set-of-Marks visual coordinate grounding để dispatch thao tác chuột vật lý `page.mouse.click(x, y)` với độ chính xác $\ge 92\%$.
-8. **Kho Quản Lý Phiên Doanh Nghiệp (`session_vault.py`):** Quản lý Playwright `storageState.json` và kiểm tra hạn dùng TTL/JWT, cho phép bypass các luồng đăng nhập SSO lặp lại trong dưới 5ms.
+8. **Kho Quản Lý Phiên Doanh Nghiệp (`tools.core.session_vault.SessionVault`):** Quản lý Playwright `storageState.json` và kiểm tra hạn dùng TTL/JWT, cho phép bypass các luồng đăng nhập SSO lặp lại trong dưới 5ms.
 
 > ℹ️ **Minh Bạch Kỹ Thuật (Scientific Disclosure — Production vs Offline Heuristic Simulation):**
 > Synapse Hub phân định rạch ròi giữa các lớp thực thi sản xuất (Production-Active) và các lớp mô phỏng nghiên cứu ngoại tuyến (`[Offline Heuristic]`), được kiểm chứng minh bạch qua Gate 11 (`tier_classification.counts`):

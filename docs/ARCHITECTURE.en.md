@@ -127,7 +127,7 @@ The remaining 7 tools serve as global repository entry points and offline infras
 - `qa_lsp_server.py`: Zero-dependency Universal QA Language Server (LSP 3.17 over stdio JSON-RPC 2.0 for JetBrains, Neovim, Cursor, and VS Code).
 - `pom_assertion_indexer.py`: Cross-file Page Object assertion symbol indexer (call depth <= 3, with optional `tree-sitter-language-pack` AST integration).
 - `alm_bridge.py` & `synapse_grid.py`: Enterprise TMS sync adapters (`Jira`, `Xray`, `TestRail`, `Zephyr Scale`, `Qase.io`, `ReportPortal`) and Cloud Grid profiles (`BrowserStack`, `Sauce Labs`, `LambdaTest`).
-- `output_formatter.py`: ANSI terminal color styling, status badges, and table formatting utility.
+- `core/cli_runtime.py`: ANSI terminal color styling, status badges, and JSON output.
 - `welcome_page.py`: Visual HTML onboarding and landing page generator (`agent-qa welcome`).
 - `bump_version.py`: Atomic polyglot semantic version bumper for releases (`agent-qa bump`).
 - `sync_agent_rules.py`: Universal AI bridge synchronization engine (Cursor, Claude Code, Copilot, Windsurf).
@@ -172,7 +172,7 @@ flowchart TD
 5. **Reversible Execution Teardown (`reversible_sandbox.py`):** Implements GoEx-style reversible rollback stacks for filesystem and database mutations during automated exploratory runs.
 6. **Tool Function Calling Benchmark (`synapse_qa_bench.py`):** Implements Berkeley Function-Calling Leaderboard (BFCL) standards for enterprise QA tools, benchmarking tool selection precision and multi-turn execution accuracy.
 7. **Multimodal Set-of-Marks Grounding (Layer 3.5 SoM):** When text-based DOM trees fail on Canvas or Shadow DOM, triggers visual bounding box coordinate grounding to dispatch physical mouse actions `page.mouse.click(x, y)` with $\ge 92\%$ accuracy.
-8. **Enterprise Session State Vault (`session_vault.py`):** Manages Playwright `storageState.json` with TTL and JWT expiration checks, enabling zero-second SSO login bypass in under 5ms.
+8. **Enterprise Session State Vault (`tools.core.session_vault.SessionVault`):** Manages Playwright `storageState.json` with TTL and JWT expiration checks, enabling zero-second SSO login bypass in under 5ms.
 
 > ℹ️ **Scientific & Implementation Disclosure:** Mechanisms inspired by DSPy and TextGrad in Synapse Hub are engineered as **deterministic, offline AST scaffolds**. This guarantees sub-second execution (< 0.1s) and zero cloud token billing while providing plug-and-play compatibility with live `dspy-ai` or `textgrad` libraries when configured in the environment.
 

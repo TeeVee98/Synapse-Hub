@@ -114,6 +114,7 @@
         "--db-path",
         "--report",
         "--context-savings",
+        "--paired-summary",
         "--session-id",
         "--json",
         "--record-fix",

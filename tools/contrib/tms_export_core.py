@@ -4,7 +4,7 @@
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 # Author: Thế Vị (@TeeVee98) | MIT License
 
-"""Shared Markdown Test Case Parser & Normalizer for TMS Exporters (TestRail / Xray).
+"""Export Markdown test cases to TestRail CSV/XML and Jira Xray CSV/JSON.
 
 Provides the standardized ISO/IEC/IEEE 29119-3 12-column Markdown parser,
 priority normalizer, tag parser, and multi-step alignment helpers.
@@ -13,8 +13,17 @@ priority normalizer, tag parser, and multi-step alignment helpers.
 
 from __future__ import annotations
 
+import argparse
+import csv
+import io
+import json
 import re
-from typing import Dict, List, Optional, Tuple
+import sys
+import xml.etree.ElementTree as ET
+from importlib.machinery import SourceFileLoader
+from types import ModuleType
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple, TypeVar
 
 
 class TestCase:
@@ -204,20 +213,7 @@ def _build_test_case_from_row(row_line: str, raw_headers: List[str], col_map: Di
     }
     if not any(row_data.values()):
         return None
-    tc = TestCase(
-        case_id=row_data.get("case_id", ""),
-        req_id=row_data.get("req_id", ""),
-        module=row_data.get("module", ""),
-        title=row_data.get("title", ""),
-        precondition=row_data.get("precondition", ""),
-        steps=row_data.get("steps", ""),
-        test_data=row_data.get("test_data", ""),
-        expected_result=row_data.get("expected_result", ""),
-        priority=row_data.get("priority", "Medium"),
-        rpn=row_data.get("rpn", ""),
-        automatable=row_data.get("automatable", ""),
-        tags=row_data.get("tags", ""),
-    )
+    tc = TestCase(**row_data)
     return tc if (tc.case_id or tc.title or tc.steps) else None
 
 
@@ -265,3 +261,270 @@ def parse_markdown_test_cases(content: str) -> List[TestCase]:
         i = j
 
     return test_cases
+
+
+def _steps(tc: TestCase) -> zip[tuple[str, str, str]]:
+    return zip(*align_steps(tc.steps, tc.test_data, tc.expected_result))
+
+
+def render_csv(
+    markdown: str, headers: list[str],
+    row: Callable[[TestCase, str, str, str], list[str]],
+) -> str:
+    """Write one provider-specific row for each aligned step."""
+    output = io.StringIO()
+    writer = csv.writer(output, lineterminator="\n")
+    writer.writerow(headers)
+    for tc in parse_markdown_test_cases(markdown):
+        for action, data, result in _steps(tc):
+            writer.writerow(row(tc, action, data, result))
+    return output.getvalue()
+
+
+_Result = TypeVar("_Result", str, list[dict[str, Any]])
+
+
+def _serialize(result: str | list[dict[str, Any]]) -> str:
+    return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, indent=2)
+
+
+def _save(output: str, text: str) -> None:
+    path = Path(output)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def export_file(source: str, output: str | None, render: Callable[[str], _Result]) -> _Result:
+    """Preserve each Python API's return type even when writing an output file."""
+    result = render(Path(source).read_text(encoding="utf-8"))
+    if output:
+        _save(output, _serialize(result))
+    return result
+
+
+def run_export_cli(
+    argv: list[str] | None, provider: str, fmt: str, option: str, default: str,
+    csv_export: Callable[[str], str],
+    structured_export: Callable[[str, str], str | list[dict[str, Any]]],
+) -> int:
+    """Share input, output and error handling across the two standalone exporters."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
+    parser = argparse.ArgumentParser(
+        description=f"Synapse-Hub {provider} Test Case Exporter (CSV & {fmt.upper()})",
+        prog=f"python -m tools.contrib.tms_export_core {provider.lower()}",
+    )
+    parser.add_argument("source", nargs="?", help="Path to input Markdown file")
+    parser.add_argument("-i", "--input", help="Path to input Markdown file")
+    parser.add_argument("-o", "--output", help="Path to output file")
+    parser.add_argument("-f", "--format", choices=["csv", fmt], default="csv")
+    parser.add_argument(option, dest="setting", default=default, metavar=option[2:].upper().replace("-", "_"),
+                        help=f"{option[2:].replace('-', ' ')} for {fmt.upper()} export (default: %(default)s)")
+    args = parser.parse_args(argv)
+    source = args.input or args.source
+    if not source and sys.stdin.isatty():
+        parser.print_help()
+        return 1
+    try:
+        content = Path(source).read_text(encoding="utf-8") if source else sys.stdin.read()
+        result = csv_export(content) if args.format == "csv" else structured_export(content, args.setting)
+        text = _serialize(result)
+        if args.output:
+            _save(args.output, text)
+            print(f"Exported {provider} {args.format.upper()} to: {args.output}")
+        else:
+            sys.stdout.write(text)
+    except (OSError, UnicodeError) as exc:
+        print(f"{provider} export failed: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+TESTRAIL_CSV_HEADERS = [
+    "ID", "Title", "Section", "Template", "Type", "Priority", "Estimate", "References",
+    "Preconditions", "Steps (Step)", "Steps (Data)", "Steps (Expected Result)", "Custom (RPN)", "Custom (Tags)",
+]
+XRAY_CSV_HEADERS = [
+    "Test ID", "Summary", "Description", "Test Type", "Action", "Data", "Result",
+    "Preconditions", "Priority", "Component", "Labels", "Link",
+]
+
+
+def _testrail_row(tc: TestCase, action: str, data: str, result: str) -> list[str]:
+    return [
+        tc.case_id, tc.title, tc.module, "Test Case (Steps)",
+        "Automated" if is_automated_type(tc.automatable) else "Functional",
+        tc.priority, "180", tc.req_id, tc.precondition, action, data, result,
+        tc.rpn, ", ".join(parse_tags(tc.tags)),
+    ]
+
+
+def export_to_testrail_csv(markdown_text: str) -> str:
+    """Export aligned TestRail steps, or only the header if no cases were found."""
+    return render_csv(markdown_text, TESTRAIL_CSV_HEADERS, _testrail_row)
+
+
+def export_to_testrail_xml(markdown_text: str, suite_name: str = "Test Suite") -> str:
+    """Exports 12-column ISO 29119-3 Markdown test cases to TestRail Test Suite XML schema.
+
+    Generates valid XML with UTF-8 declaration, grouping test cases into sections
+    by Module / Screen.
+    """
+    test_cases = parse_markdown_test_cases(markdown_text)
+
+    root = ET.Element("suite")
+    ET.SubElement(root, "id").text = "S1"
+    ET.SubElement(root, "name").text = suite_name
+    ET.SubElement(root, "description").text = "Exported from Synapse-Hub ISO 29119-3 Markdown Specification"
+    sections_elem = ET.SubElement(root, "sections")
+
+    sections_map: dict[str, list[TestCase]] = {}
+    for tc in test_cases:
+        sec_name = tc.module if tc.module else "General"
+        sections_map.setdefault(sec_name, []).append(tc)
+
+    for sec_name, cases in sections_map.items():
+        sec_elem = ET.SubElement(sections_elem, "section")
+        ET.SubElement(sec_elem, "name").text = sec_name
+        ET.SubElement(sec_elem, "description").text = f"Test cases for {sec_name}"
+        cases_elem = ET.SubElement(sec_elem, "cases")
+
+        for tc in cases:
+            case_elem = ET.SubElement(cases_elem, "case")
+
+            ET.SubElement(case_elem, "id").text = tc.case_id
+            ET.SubElement(case_elem, "title").text = tc.title
+            ET.SubElement(case_elem, "template").text = "Test Case (Steps)"
+            ET.SubElement(case_elem, "type").text = "Automated" if is_automated_type(tc.automatable) else "Functional"
+            ET.SubElement(case_elem, "priority").text = tc.priority
+            ET.SubElement(case_elem, "estimate").text = "180"
+            ET.SubElement(case_elem, "references").text = tc.req_id
+
+            custom_elem = ET.SubElement(case_elem, "custom")
+
+            ET.SubElement(custom_elem, "preconds").text = tc.precondition
+
+            steps_sep = ET.SubElement(custom_elem, "steps_separated")
+            for idx, (act, dt, res) in enumerate(_steps(tc), start=1):
+                step_elem = ET.SubElement(steps_sep, "step")
+                ET.SubElement(step_elem, "index").text = str(idx)
+                ET.SubElement(step_elem, "content").text = act
+                ET.SubElement(step_elem, "additional_info").text = dt
+                ET.SubElement(step_elem, "expected").text = res
+            ET.SubElement(custom_elem, "rpn").text = tc.rpn
+            ET.SubElement(custom_elem, "automation_type").text = tc.automatable
+            ET.SubElement(custom_elem, "tags").text = ", ".join(parse_tags(tc.tags))
+
+    ET.indent(root, space="  ")
+    xml_body = ET.tostring(root, encoding="unicode")
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n{xml_body}\n'
+
+
+def export_testrail_csv_file(input_file: str, output_file: str | None = None) -> str:
+    return export_file(input_file, output_file, export_to_testrail_csv)
+
+
+def export_testrail_xml_file(
+    input_file: str, output_file: str | None = None, suite_name: str = "Test Suite"
+) -> str:
+    return export_file(input_file, output_file, lambda text: export_to_testrail_xml(text, suite_name))
+
+
+def testrail_main(argv: list[str] | None = None) -> int:
+    return run_export_cli(
+        argv, "TestRail", "xml", "--suite-name", "Test Suite",
+        export_to_testrail_csv, export_to_testrail_xml,
+    )
+
+
+def _xray_row(tc: TestCase, action: str, data: str, result: str) -> list[str]:
+    return [
+        tc.case_id, tc.title, tc.title,
+        "Automated" if is_automated_type(tc.automatable) else "Manual",
+        action, data, result, tc.precondition, tc.priority, tc.module,
+        ", ".join(parse_tags(tc.tags)), tc.req_id,
+    ]
+
+
+def export_to_xray_csv(markdown_text: str) -> str:
+    """Export aligned Xray steps, or only the header if no cases were found."""
+    return render_csv(markdown_text, XRAY_CSV_HEADERS, _xray_row)
+
+
+def export_to_xray_json(markdown_text: str, project_key: str = "SYN") -> list[dict[str, Any]]:
+    """Exports 12-column ISO 29119-3 Markdown test cases to Jira Xray REST API JSON schema.
+
+    Returns a list of dictionaries ready for Xray bulk import endpoint.
+    If input has no test cases, returns [].
+    """
+    cases = []
+    for tc in parse_markdown_test_cases(markdown_text):
+        cases.append({
+            "testtype": "Automated" if is_automated_type(tc.automatable) else "Manual",
+            "fields": {
+                "summary": tc.title, "description": tc.title,
+                "project": {"key": project_key}, "priority": {"name": tc.priority},
+                "labels": parse_tags(tc.tags), "components": [{"name": tc.module}] if tc.module else [],
+            },
+            "steps": [{"action": a, "data": d, "result": r} for a, d, r in _steps(tc)],
+            "xrayFields": {
+                "preconditions": [{"definition": tc.precondition}] if tc.precondition else [],
+                "requirements": [{"key": tc.req_id}] if tc.req_id else [],
+            },
+        })
+    return cases
+
+
+def export_xray_csv_file(input_file: str, output_file: str | None = None) -> str:
+    return export_file(input_file, output_file, export_to_xray_csv)
+
+
+def export_xray_json_file(
+    input_file: str, output_file: str | None = None, project_key: str = "SYN"
+) -> list[dict[str, Any]]:
+    return export_file(input_file, output_file, lambda text: export_to_xray_json(text, project_key))
+
+
+def xray_main(argv: list[str] | None = None) -> int:
+    return run_export_cli(
+        argv, "Xray", "json", "--project-key", "SYN",
+        export_to_xray_csv, export_to_xray_json,
+    )
+
+
+_PROVIDERS = {"testrail": testrail_main, "xray": xray_main}
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Select a provider before passing its flags through to the original CLI."""
+    parser = argparse.ArgumentParser(description="Export Markdown test cases to TestRail or Jira Xray.")
+    parser.add_argument("provider", choices=_PROVIDERS)
+    args = sys.argv[1:] if argv is None else argv
+    provider = parser.parse_args(args[:1]).provider
+    return _PROVIDERS[provider](args[1:])
+
+
+class _LegacyCliLoader(SourceFileLoader):
+    """Expose the original provider modules without reloading their shared parser."""
+
+    def __init__(self, name: str, core: ModuleType):
+        super().__init__(name, __file__)
+        self.core = core
+
+    def exec_module(self, module: ModuleType) -> None:
+        provider = module.__name__.split(".")[-1].removesuffix("_exporter")
+        module.main = _PROVIDERS[provider]
+        module.__getattr__ = lambda name: getattr(self.core, name)
+        module.__all__ = [
+            "TestCase", "align_steps", "is_automated_type", "main", "map_table_headers",
+            "normalize_priority", "parse_markdown_test_cases", "parse_tags", "split_steps_text",
+            f"{provider.upper()}_CSV_HEADERS",
+            *(name for name in vars(self.core) if name.startswith("export_") and provider in name),
+        ]
+
+
+if __name__ == "__main__":
+    entry = __spec__.name.split(".")[-1] if __spec__ else ""
+    run = _PROVIDERS.get(entry.removesuffix("_exporter"), main)
+    sys.exit(run())

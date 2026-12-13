@@ -12,7 +12,6 @@ tap targets, and zero empty/unstyled placeholder divs.
 100% UTF-8 No BOM.
 """
 import os
-import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,11 +19,8 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
+import tools
 
 import re
 import json
@@ -104,17 +100,7 @@ def _collect_ui_critique_warnings(html_text: str) -> List[Dict[str, str]]:
 
     return warns
 
-# Enforce UTF-8 stdout encoding
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+tools._configure_utf8()
 
 def parse_css_color(color_str: str) -> Optional[Tuple[int, int, int]]:
     c = color_str.strip().lower()

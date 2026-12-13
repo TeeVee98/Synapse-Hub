@@ -62,7 +62,7 @@
         "reports/synapse_hub_sbom.spdx.json"
       ],
       "description": "Standard SPDX 2.3 JSON Software Bill of Materials (SBOM) generator for software supply chain security.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "security",
       "superseded_by": null
     },
@@ -127,7 +127,7 @@
         "Authorization verdict PASS/BLOCKED"
       ],
       "description": "Non-bypassable safety firewall blocking destructive operations (drop database, git push force, rm -rf).",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "security",
       "superseded_by": null
     },
@@ -180,7 +180,7 @@
         "Dependency vulnerability alerts"
       ],
       "description": "Comprehensive enterprise security sentinel auditing Python & NPM dependencies and threat-model defense.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "security",
       "superseded_by": null
     },
@@ -200,7 +200,7 @@
         "Zero-day prompt injection alerts"
       ],
       "description": "Security scanner detecting prompt injection, Unicode obfuscation, and dangerous CLI tools.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "security",
       "superseded_by": null
     }

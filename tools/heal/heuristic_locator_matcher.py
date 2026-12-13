@@ -19,25 +19,25 @@ locators, Apache-2.0 - re-implemented stdlib-only): pass
 satisfying the geometric relation to the anchor's bounding box. Snapshots
 without bounding boxes fall back to the order-based anchor heuristic.
 """
+import json
+import logging
+import math
 import os
+import re
 import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
-
-import os
-import math
-import re
-import time
-from typing import Dict, List, Any, Optional, Tuple
+from tools.heal.visual_som_helper import VisualSoMHelper
 
 INTERACTIVE_TAGS = {"button", "a", "input", "select", "textarea"}
 GEOMETRY_TOLERANCE_PX = 8.0
@@ -360,7 +360,6 @@ class HeuristicLocatorMatcher:
         # ---------------------------------------------------------------------
         if visual_context or screenshot_path:
             try:
-                from visual_som_helper import VisualSoMHelper
                 som_helper = VisualSoMHelper()
 
                 # 1. Check perceptual cache first if screenshot image is available
@@ -420,3 +419,145 @@ class HeuristicLocatorMatcher:
             "needs_llm": True,
             "execution_time_ms": round(elapsed_ms, 2)
         }
+
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = _REPO_ROOT
+REPORTS_DIR = os.path.join(REPO_ROOT, "reports")
+_PIXEL_RATIO = "() => window.devicePixelRatio || 1"
+
+
+def record_healing_event(
+    broken_locator: str,
+    action: str,
+    coordinates: Dict[str, int],
+    strategy: str,
+    confidence: float,
+    screenshot_path: Optional[str] = None
+) -> None:
+    """Records self-healing event to persistent JSON ledger for audit and telemetry."""
+    ledger_path = Path(REPORTS_DIR) / "visual_healing_ledger.json"
+
+    entry = {
+        "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "broken_locator": broken_locator,
+        "action": action,
+        "coordinates": coordinates,
+        "strategy": strategy,
+        "confidence": confidence,
+        "screenshot_saved": bool(screenshot_path and os.path.exists(screenshot_path)),
+    }
+
+    try:
+        ledger_path.parent.mkdir(parents=True, exist_ok=True)
+        ledger = json.loads(ledger_path.read_text(encoding="utf-8")) if ledger_path.exists() else []
+        if not isinstance(ledger, list):
+            raise ValueError("Expected a list of healing events")
+        ledger.append(entry)
+        ledger_path.write_text(json.dumps(ledger, indent=2), encoding="utf-8")
+    except (OSError, ValueError, TypeError) as error:
+        logging.warning("Could not update visual healing ledger: %s", error)
+
+
+class LiveVisualHealer:
+    """Synchronous & Asynchronous Playwright Visual Self-Healing Interceptor."""
+
+    def __init__(self, debug_shots: bool = False):
+        self.som_helper = VisualSoMHelper()
+        self.debug_shots = debug_shots
+
+    @contextmanager
+    def _screenshot_path(self) -> Iterator[str]:
+        # Close the handle before Playwright opens it on Windows.
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as shot:
+            path = shot.name
+        try:
+            yield path
+        finally:
+            if not self.debug_shots:
+                try:
+                    Path(path).unlink(missing_ok=True)
+                except OSError as error:
+                    logging.warning("Could not remove screenshot: %s", error)
+
+    def _match(self, locator: str, path: str) -> Optional[Dict[str, Any]]:
+        regions = self.som_helper.detect_canvas_interactive_regions(path)
+        match = HeuristicLocatorMatcher.match(
+            broken_locator=locator, dom_snapshot=[], visual_context={"marks": regions}, screenshot_path=path,
+        )
+        if not match or not match.get("matched"):
+            return None
+        coords = match.get("coordinates")
+        if not isinstance(coords, dict):
+            return None
+        for axis in ("x", "y"):
+            value = coords.get(axis)
+            if type(value) not in (int, float) or not math.isfinite(value):
+                return None
+        return match
+
+    @staticmethod
+    def _position(match: Dict[str, Any], ratio: Any) -> Tuple[int, int]:
+        if not isinstance(ratio, (int, float)) or not math.isfinite(ratio) or ratio <= 0:
+            ratio = 1
+        coords = match["coordinates"]
+        return round(coords["x"] / ratio), round(coords["y"] / ratio)
+
+    def _record(self, locator: str, path: str, match: Dict[str, Any], x: int, y: int) -> None:
+        record_healing_event(
+            broken_locator=locator, action="click", coordinates={"x": x, "y": y},
+            strategy=match.get("strategy", "VISUAL_SOM"), confidence=match.get("confidence", 0.9),
+            screenshot_path=path if self.debug_shots else None,
+        )
+
+    def heal_and_click_sync(
+        self,
+        page: Any,
+        broken_locator: str,
+        timeout_ms: int = 3000,
+        fallback_keyword: Optional[str] = None,
+    ) -> bool:
+        """Click the locator first, then try a grounded visual match on failure."""
+        try:
+            page.locator(broken_locator).click(timeout=timeout_ms)
+        except Exception:
+            with self._screenshot_path() as path:
+                page.screenshot(path=path)
+                match = self._match(broken_locator, path)
+                if not match:
+                    raise
+                try:
+                    ratio = page.evaluate(_PIXEL_RATIO)
+                except Exception as error:
+                    logging.debug("Device pixel ratio unavailable: %s", error)
+                    ratio = 1
+                x, y = self._position(match, ratio)
+                page.mouse.click(x, y)
+                self._record(broken_locator, path, match, x, y)
+        return True
+
+    async def heal_and_click_async(
+        self,
+        page: Any,
+        broken_locator: str,
+        timeout_ms: int = 3000,
+        fallback_keyword: Optional[str] = None,
+    ) -> bool:
+        """Click the locator first, then try a grounded visual match on failure."""
+        try:
+            await page.locator(broken_locator).click(timeout=timeout_ms)
+        except Exception:
+            with self._screenshot_path() as path:
+                await page.screenshot(path=path)
+                match = self._match(broken_locator, path)
+                if not match:
+                    raise
+                try:
+                    ratio = await page.evaluate(_PIXEL_RATIO)
+                except Exception as error:
+                    logging.debug("Device pixel ratio unavailable: %s", error)
+                    ratio = 1
+                x, y = self._position(match, ratio)
+                await page.mouse.click(x, y)
+                self._record(broken_locator, path, match, x, y)
+        return True

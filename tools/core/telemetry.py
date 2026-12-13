@@ -137,7 +137,7 @@ def parse_traceparent(header_val: str) -> Optional[TraceContext]:
 
     # Validate hex characters and non-all-zero ids
     try:
-        v_int = int(version, 16)
+        int(version, 16)  # Validate the version even when no version-specific logic is needed.
         t_int = int(trace_id, 16)
         s_int = int(span_id, 16)
         f_int = int(flags, 16)
@@ -146,7 +146,7 @@ def parse_traceparent(header_val: str) -> Optional[TraceContext]:
     except ValueError:
         return None
 
-    sampled = flags == FLAG_SAMPLED or bool(int(flags, 16) & 1)
+    sampled = bool(f_int & 1)
     return TraceContext(
         trace_id=trace_id.lower(),
         span_id=span_id.lower(),

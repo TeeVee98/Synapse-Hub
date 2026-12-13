@@ -16,7 +16,6 @@ Multi-tier Resolution:
   4. Internal Hub archive fallback: archive/legacy_references/Enterprise_scraped_xpaths.json
 """
 import os
-import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -24,81 +23,27 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
+import tools
 
-import sys
 import json
-import os
 import argparse
 from typing import Any, Dict, Optional
 
-# Enforce UTF-8 stdout encoding for Windows console compatibility
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+tools._configure_utf8()
 
 
 def resolve_json_path(cli_file: Optional[str] = None) -> Optional[str]:
-    """Resolves Selector/XPath JSON file path via precedence order."""
-    # 1. CLI flag
-    if cli_file:
-        if os.path.exists(cli_file):
-            return os.path.abspath(cli_file)
-        else:
-            print(f"⚠️  Warning: File specified via --file '{cli_file}' does not exist.")
+    """Resolve the selector JSON location."""
+    from tools.context.lookup_tc import _resolve_lookup_path
 
-    # 2. Environment variable
-    env_file = os.environ.get("XPATH_DATA_FILE") or os.environ.get("SELECTORS_JSON") or os.environ.get("LOCATORS_JSON")
-    if env_file and os.path.exists(env_file):
-        return os.path.abspath(env_file)
-
-    # 3. Automatic discovery in CWD and common directories
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    hub_root = os.path.abspath(os.path.join(script_dir, ".."))
-    cwd = os.getcwd()
-
-    search_dirs = [
-        cwd,
-        os.path.join(cwd, "references"),
-        os.path.join(cwd, "data"),
-        os.path.join(cwd, "tools"),
-        os.path.join(cwd, "docs"),
-        script_dir
-    ]
-
-    candidate_names = [
-        "selectors.json",
-        "scraped_xpaths.json",
-        "locators.json",
-        "Enterprise_scraped_xpaths.json",
-        "page_selectors.json",
-        "elements.json"
-    ]
-
-    for d in search_dirs:
-        for name in candidate_names:
-            candidate = os.path.join(d, name)
-            if os.path.isfile(candidate):
-                return os.path.abspath(candidate)
-
-    # 4. Hub Archive fallback
-    for legacy_name in ["Enterprise_scraped_xpaths.json", "dmit_scraped_xpaths.json", "batch01_scraped_xpaths.json"]:
-        legacy_file = os.path.join(hub_root, "archive", "legacy_references", legacy_name)
-        if os.path.isfile(legacy_file):
-            return os.path.abspath(legacy_file)
-
-    return None
+    return _resolve_lookup_path(
+        cli_file, os.environ.get("XPATH_DATA_FILE") or os.environ.get("SELECTORS_JSON") or os.environ.get("LOCATORS_JSON"),
+        __file__,
+        ("selectors.json", "scraped_xpaths.json", "locators.json",
+         "Enterprise_scraped_xpaths.json", "page_selectors.json", "elements.json"),
+        ("Enterprise_scraped_xpaths.json", "dmit_scraped_xpaths.json", "batch01_scraped_xpaths.json"),
+    )
 
 
 def normalize_selector_data(raw_data: Any) -> Dict[str, Any]:

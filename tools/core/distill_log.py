@@ -21,7 +21,6 @@ Key Guarantees:
 from __future__ import annotations
 
 import os
-import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,40 +28,23 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
-
 
 import argparse
-import os
 import re
-import sys
 from typing import List, Optional, Set
 
-# Enforce UTF-8 stdout encoding for cross-platform compatibility
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+import tools
 
-# Ensure repository root is on sys.path
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _REPO_ROOT not in sys.path:
-    sys.path.insert(0, _REPO_ROOT)
+tools._configure_utf8()
 
-try:
-    from tools.core.token_estimator import count_tokens
-except ImportError:
-    def count_tokens(text: str, model_hint: str = "cl100k") -> int:
+
+def count_tokens(text: str, model_hint: str = "cl100k") -> int:
+    """Resolve the current estimator on each call so temporary overrides stay temporary."""
+    try:
+        from tools.core.token_estimator import count_tokens as estimate
+    except ImportError:
         return max(1, len(text) // 4)
+    return estimate(text, model_hint)
 
 
 def truncate_to_tokens(text: str, max_tokens: int) -> str:

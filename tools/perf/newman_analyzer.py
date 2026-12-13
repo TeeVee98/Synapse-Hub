@@ -32,7 +32,6 @@ Usage:
   agent-qa analyze-newman report.json --markdown pr_api_report.md
 """
 import os
-import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -40,29 +39,14 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
+import tools
 
-import os
-import sys
 import json
 import argparse
 from typing import Dict, List, Any, Optional, Tuple
 
-# Enforce UTF-8 stdout encoding for Windows/macOS/Linux console compatibility
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+tools._configure_utf8()
 
 
 def parse_newman_json(report_path: str) -> Dict[str, Any]:

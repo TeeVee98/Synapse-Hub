@@ -1,6 +1,6 @@
 {
   "category": "Failure Autopsy & Healing",
-  "total_tools": 12,
+  "total_tools": 11,
   "tools": [
     {
       "file": "tools/heal/agentless_patcher.py",
@@ -88,7 +88,7 @@
         "Healing ledger record"
       ],
       "description": "Closed-loop locator self-healing engine matching broken selectors against DOM/AOM.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "failure_autopsy_healing",
       "superseded_by": null
     },
@@ -186,24 +186,6 @@
       "superseded_by": null
     },
     {
-      "file": "tools/heal/live_visual_healer.py",
-      "command": "python tools/heal/live_visual_healer.py",
-      "category": "Failure Autopsy & Healing",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "read_only",
-      "inputs": [
-        "CLI options"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "Live Visual Healer & Playwright Grounding Bridge",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "failure_autopsy_healing",
-      "superseded_by": null
-    },
-    {
       "file": "tools/heal/lookup_xpath.py",
       "command": "python tools/heal/lookup_xpath.py",
       "category": "Failure Autopsy & Healing",
@@ -237,7 +219,7 @@
         "Failing line & locator signature"
       ],
       "description": "Sub-0.1s JUnit XML autopsy parser diagnosing test crashes without LLM token waste.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "failure_autopsy_healing",
       "superseded_by": null
     },

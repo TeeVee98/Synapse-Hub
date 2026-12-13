@@ -392,3 +392,23 @@ class TestJUnitTestReportAndGate7Execution(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_ratchet_finite_scores_and_console(tmp_path):
+    import subprocess
+    from tools.lint.ratchet_sentinel import evaluate_ratchet
+
+    findings = tmp_path / "findings.json"
+    baseline = tmp_path / "baseline.json"
+    for value, previous in (("NaN", "80"), ("93", "Infinity"), ("93", "null")):
+        findings.write_text(value, encoding="utf-8")
+        old = '{"score": ' + previous + '}'
+        baseline.write_text(old, encoding="utf-8")
+        report, code = evaluate_ratchet(str(findings), str(baseline), "coverage", update=True)
+        assert code == 1 and report["status"] == "FAIL_REGRESSION"
+        assert baseline.read_text(encoding="utf-8") == old
+    probe = "import sys, tools.lint.ratchet_sentinel; print(sys.stdout.encoding, sys.stderr.encoding)"
+    run = subprocess.run([sys.executable, "-c", probe], cwd=REPO_ROOT,
+                         env=dict(os.environ, PYTHONIOENCODING="ascii"), capture_output=True, text=True)
+    assert run.returncode == 0, run.stderr
+    assert run.stdout.strip() == "utf-8 utf-8"

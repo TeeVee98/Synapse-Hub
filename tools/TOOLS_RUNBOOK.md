@@ -1,148 +1,23 @@
-# TOOLS RUNBOOK — Automated Tools Handbook for AI Agents
+# Synapse Hub tools runbook
 
-> **Standard reference guide for AI Agents (Google Antigravity, Cursor, Claude Code, Windsurf)**  
-> Every script in the `tools/` directory has an explicit purpose, CLI syntax, and mandatory dispatch trigger. Guessing syntax is strictly prohibited.
+## Start with the priority workflows
 
----
+Run `synapse-hub --help` for the six common commands and the VS Code and GitHub integrations.
+The [generated catalog](../docs/TOOL_CATALOG.md) lists the scripts behind those commands and the specialist tools.
 
-## 1. SITUATIONAL TOOL DISPATCH MATRIX
+- Search by task with `synapse-hub help --search flaky` or browse `synapse-hub help --all`.
+- Use `hub` for governance, `admin` for workspace operations, `eval` for benchmarks and `lab` for specialist QA tools.
+- Check `synapse-hub help --legacy` before migrating an alias. Existing aliases remain available.
+- For editor setup, see the [VS Code guide](../editors/vscode/README.md). For SARIF reports, see the [CI guide](../docs/CI_CD_INTEGRATION.en.md).
 
-| Practical Agent Context | Required Tool | Typical Execution Command |
-| :--- | :--- | :--- |
-| **Autonomous Bootstrap (New project / "setup project")** | `tools/core/setup_project.py` | `python tools/core/setup_project.py [target]` (or `agent-qa setup`).<br/>*Autonomous:* Detects stack, generates `PROJECT_AI_GUIDE.md`, installs `pre-push` Git hook, runs initial audit. |
-| **Prerequisites & Environment Health Diagnostic ("doctor")** | `tools/core/check_env.py` | `agent-qa doctor` (or `npx @teevee98/synapse-hub doctor`) |
-| **Visual Product Landing Page & Interactive Guide ("welcome")** | `tools/contrib/welcome_page.py` | `agent-qa welcome` (or `npx @teevee98/synapse-hub welcome`) |
-| **Flaky Test Detection & Quarantine Governance ("flaky")** | `tools/lint/flaky_detector.py` | `agent-qa flaky --detect` (or `npx @teevee98/synapse-hub flaky`) |
-| **Executive Project Health & Quality Dashboard ("dashboard")** | `tools/contrib/dashboard_generator.py` | `agent-qa dashboard` (or `npx @teevee98/synapse-hub dashboard`) |
-| **Clean Uninstall of AI Bridges & Global Plugins ("uninstall")** | `tools/core/cli.py` | `agent-qa uninstall` (or `npx @teevee98/synapse-hub uninstall`) |
-| **Comprehensive Health & AST Analysis ("analyze project")** | `tools/core/analyze_project.py` | `python tools/core/analyze_project.py [target]` (or `agent-qa analyze`).<br/>*Post-Audit:* Stages and commits `PROJECT_HEALTH_REPORT.md` & `repo_map.txt` locally; confirms with user before pushing to remote. |
-| **Action Safety Firewall (Environment Protection)** | `tools/security/safety_firewall.py` | `python tools/security/safety_firewall.py --text "Delete" --action click` (or `agent-qa safety-check`) |
-| **API Contract Drift (Breaking Change Detection)** | `tools/api/api_drift_sentinel.py` | `python tools/api/api_drift_sentinel.py --old base.json --new curr.json` (or `agent-qa contract-drift`) |
-| **Autonomous API Fuzzing & Chaos Breaker** | `tools/api/api_fuzzer.py` | `agent-qa fuzz-api --base-url <url> --spec <swagger.json>` (Catches 500, DB leaks, SLA breach) |
-| **FastMCP JSON-RPC Server (Cursor/Claude/Antigravity)** | `tools/mcp/mcp_server.py` | `python tools/mcp/mcp_server.py` (or `agent-qa mcp-serve`) |
-| **Syntactic Micro-Mutation (Assertion Quality Verification)** | `tools/lint/micro_mutator.py` | `python tools/lint/micro_mutator.py [target]` (or `agent-qa mutate`) |
-| **Gherkin BDD Suite Compiler (Natural-Language Ingestion, 0-token)** | `tools/transpiler/gherkin_suite.py` | `python tools/transpiler/gherkin_suite.py tests/bdd/` (or `agent-qa gherkin`; `--emit-ir` for Universal IR) |
-| **Self-Healing PR Automator (Trace & Visual Diff Proof)** | `tools/heal/heal_pr_automator.py` | `python tools/heal/heal_pr_automator.py --page P.groovy --old "//a" --new "//b" --trace-zip trace.zip` (or `agent-qa heal-pr`) |
-| **Duration-Balanced Matrix Sharder (CI/CD Load Balancing)** | `tools/orchestration/matrix_sharder.py` | `python tools/orchestration/matrix_sharder.py [target] --shards 4` (or `agent-qa shard`) |
-| **Enterprise ALM & TMS Sync Bridge (Jira/Xray/TestRail)** | `tools/contrib/tms_sync_bridge.py` | `python tools/contrib/tms_sync_bridge.py pull PROJ-1042` / `report-bug` |
-| **Zero-Pollution DB Sandbox (Ephemeral Teardown)** | `tools/core/db_sandbox.py` | `python tools/core/db_sandbox.py snapshot` / `restore` / `rollback-test` |
-| **Shift-Right Traffic Replay (HAR / RUM to Test)** | `tools/transpiler/traffic_session_converter.py` | `python tools/transpiler/traffic_session_converter.py session.har -o test.ts` |
-| **Multimodal Vision Grounding & Zero-Token Cache (SoM)** | `tools/heal/visual_som_helper.py` | `python tools/heal/visual_som_helper.py --image shot.png --component "Submit" --cache-lookup` |
-| **Edge-Case Fuzzing & Input Sanitization Suite** | `tools/api/fuzz_payloads.py` | `python tools/api/fuzz_payloads.py --field username --type string` |
-| **Subprocess Runner & Watch-Trap Interceptor (Grafana/DuckDB)** | `tools/core/agent_runner.py` | `python tools/core/agent_runner.py <cmd>` (blocks `--watch`, `-w`, `-f`, `:dev`; bounds token budget < 60) |
-| **Monotonic Quality Ratchet (Hashimoto Principle / ADT-Studio)** | `tools/lint/ratchet_sentinel.py` | `python tools/lint/ratchet_sentinel.py --findings <report.json> --update` (prevents regression in defect count & scores) |
-| **AST Tool Schema Sentinel (Antfu / Trigger.dev)** | `tools/lint/cli_schema_sentinel.py` | `python tools/lint/cli_schema_sentinel.py --check --json` (or `--sync` to update tools_schema.json from AST truth) |
-| **Ephemeral Breadcrumbs Tracer (Twenty / PostHog)** | `tools/core/debug_crumbs.py` | `python tools/core/debug_crumbs.py --check --json` (or `--strip` to purge `# @crumbs` from source code) |
-| **Deterministic Architectural Invariant Sentinel (ADT-Studio)** | `tools/lint/invariant_checker.py` | `python tools/lint/invariant_checker.py --json` (checks all 14 invariants in docs/INVARIANTS.md) |
-| **Spec-Driven Planning Sentinel (AGENTS.md §5)** | `tools/lint/plan_schema_sentinel.py` | `python tools/lint/plan_schema_sentinel.py --file <plan.md> --json` (validates 4-part plan structure & test matrix) |
-| **Starting task / Querying Page Class methods** | `tools/core/repo_map.py` | `python tools/core/repo_map.py` (Reads `tools/repo_map.txt`) |
-| **Pre-Commit / Completing Task** | `tools/core/verify_all.py` | `python tools/core/verify_all.py` |
-| **After creating/editing Test Script (Fake-Pass scan)**| `tools/lint/infer_linter.py` | `python tools/lint/infer_linter.py` |
-| **After modifying Page Class (Impact Analysis)** | `tools/core/test_impact.py` | `python tools/core/test_impact.py --git-diff` |
-| **When Test FAILS (Pinpoint line & error in 0.1s / Autopsy HTML)** | `tools/report/pinpoint_failure.py` | `python tools/report/pinpoint_failure.py <report.xml> --html` (or `agent-qa pinpoint-failure report.xml --html`) |
-| **Manual QC to Clean POM Test Scaffolder ("scaffold-tc")** | `tools/design/testcase_transpiler.py` | `agent-qa scaffold-tc <testcase.md> --out e2e/` (or `python tools/design/testcase_transpiler.py <file.md>`) |
-| **When CLI/Gradle logs are verbose (Observation Masking)**| `tools/core/distill_log.py` | `python tools/core/distill_log.py <path_to_log>` |
-| **When encountering UI error / Overlay / Stale Element**| `tools/core/cache_resolver.py` | `python tools/core/cache_resolver.py query "<error_msg>"` |
-| **Before authoring test for Page/Flow** | `tools/core/cache_resolver.py` | `python tools/core/cache_resolver.py get-lessons --context "<page>"` (or `agent-qa heal get-lessons --context "<page>"`) |
-| **After healing a test failure** | `tools/core/cache_resolver.py` | `python tools/core/cache_resolver.py record-lesson --context "<page>" --error "<sig>" --lesson "<summary>"` |
-| **Generating test scripts from Natural Language Story** | `tools/contrib/generate_tc_from_story.py`| `python tools/contrib/generate_tc_from_story.py "<story>"` (or `agent-qa generate-tc story.md`) |
-| **Generating E2E matrix from OpenAPI/Swagger** | `tools/api/generate_api_matrix.py` | `python tools/api/generate_api_matrix.py --spec <swagger.json>` |
-| **Exporting API tests to Postman Collection v2.1** | `tools/contrib/export_postman_collection.py` | `agent-qa export-postman --spec <swagger.json> -o col.json` |
-| **Analyzing Newman Results & CI/CD Gatekeeper** | `tools/perf/newman_analyzer.py` | `agent-qa analyze-newman report.json --max-failures 0` |
-| **Generating JMeter Performance Test Plan (.jmx)** | `tools/contrib/generate_jmx_plan.py` | `agent-qa generate-jmx --spec <swagger.json> --vus 100 -o plan.jmx` |
-| **Analyzing JMeter JTL & Enforcing CI/CD SLA Gate** | `tools/perf/jtl_analyzer.py` | `agent-qa analyze-jtl results.jtl --sla-p95 500 --max-error-rate 1.0` |
-| **Full-Stack APM & Server Telemetry RCA Correlator** | `tools/report/telemetry_correlator.py` | `agent-qa correlate-telemetry --jtl results.jtl --server-metrics srv.csv` |
-| **Auditing Web Accessibility (WCAG 2.2)** | `tools/contrib/wcag_audit.py` | `python tools/contrib/wcag_audit.py <path_to_html_or_url>` (or `agent-qa wcag-audit`) |
-| **0-Token Polyglot Test Transpilation** | `tools/transpiler/omni_transpiler.py` | `agent-qa transpile <file> --to <target>` (Playwright TS, Python, Java, Katalon, Cypress) |
-| **0-Token Repository Polyglot AST Scan** | `tools/transpiler/omni_transpiler.py` | `agent-qa omni-scan [path]` (Instant inventory of Pages, Locators, Tests across languages) |
-| **Sync Single-Source Agent Rules ("sync-rules")** | `tools/core/sync_agent_rules.py` | `agent-qa sync-rules` (or `python tools/core/sync_agent_rules.py --check`) |
-| **Lookup Test Case Identifier Index ("lookup-tc")** | `tools/context/lookup_tc.py` | `agent-qa lookup-tc [query]` (or `python tools/context/lookup_tc.py [query]`) |
-| **Lookup Cached Element XPaths / AOM ("lookup-xpath")** | `tools/heal/lookup_xpath.py` | `agent-qa lookup-xpath [query]` (or `python tools/heal/lookup_xpath.py [query]`) |
-| **Trace Data Flow & Teardown Verification ("trace-data-flow")** | `tools/context/trace_data_flow.py` | `agent-qa trace-data-flow ./tests` (or `python tools/context/trace_data_flow.py`) |
-| **Autonomous Legacy Suite Migration** | `tools/core/cli.py` | `agent-qa migrate --src ./katalon_project --dest ./playwright_ts` |
-| **Environment & Secret Decoupling Engine** | `tools/core/config_decoupler.py` | `agent-qa decouple-config [target] --fix` (Extracts env.default.json & .env.example) |
-| **Single Portable Binary Distribution** | `scripts/package_dist.py` | `python scripts/package_dist.py --binary` (Builds standalone omni-qc.exe) |
-| **Autonomous Bug Report & Jira/Allure Ticket** | `tools/report/bug_reporter.py` | `agent-qa report-bug --title "<title>" --error "<msg>"` |
-| **API Network Mocking & Chaos Shield** | `tools/api/network_mock_shield.py` | `agent-qa mock-shield --preset payment_success` |
-| **Smart Visual Masking (Anti-Flake)** | `tools/design/smart_visual_masker.py` | `agent-qa visual-mask --playwright-snippet` |
-| **CI/CD Silent Self-Healing Hook & Auto-PR** | `tools/heal/ci_healing_hook.py` | `agent-qa ci-hook --file <f> --old-loc <old> --new-loc <new>` |
-| **Checking DB data leaks (Taint Analysis)** | `tools/context/trace_data_flow.py` | `python tools/context/trace_data_flow.py` |
-| **Detecting Canvas / GIS Map visual regression** | `tools/design/visual_diff_canvas.py` | `python tools/design/visual_diff_canvas.py compare <b> <a> --diff <d>` (or `agent-qa canvas-diff`) |
-| **Universal Release Version Synchronization Audit** | `tools/core/check_version_sync.py` | `python tools/core/check_version_sync.py` (or `agent-qa check-version`) |
-| **Groovy Scripts & Keywords Syntax Pre-check** | `tools/lint/validate_groovy_scripts.py` | `python tools/lint/validate_groovy_scripts.py` (or `agent-qa validate-groovy`) |
-| **Cognitive Observer & Tradeoff Sentinel** | `tools/orchestration/synapse_observer.py` | `python tools/orchestration/synapse_observer.py [--diff \| --text <txt>]` (Anthropic Observer pattern) |
-| **Anti-AI Slop & Human-Centric Writing Linter** | `tools/lint/humanize_linter.py` | `python tools/lint/humanize_linter.py [--file <f> \| --text <txt>]` (Scans buzzwords & cliches) |
-| **Mathematical Security Coverage Ledger** | `tools/security/security_coverage_ledger.py` | `python tools/security/security_coverage_ledger.py [init\|add\|validate\|summary]` (Cloudflare pattern) |
-| **Model Context Protocol (MCP) Excel Server** | `tools/mcp/mcp_excel_server.py` | `python tools/mcp/mcp_excel_server.py` (or `agent-qa mcp-excel`) |
-| **3-Layer Heuristic Locator Matcher (0-Token Recovery)** | `tools/heal/heuristic_locator_matcher.py` | `python tools/heal/heuristic_locator_matcher.py` (Internal autonomous fallback engine) |
-| **Output Formatter & Exit Code Spec (NO_COLOR standard)** | `tools/report/output_formatter.py` | `from output_formatter import is_color_enabled, EXIT_SUCCESS` |
-| **Canary Self-Healing Audit** | `tools/lint/agent_canary.py` | `python tools/lint/agent_canary.py --run` |
-| **Lookup XPath Locator in cached memory** | `tools/heal/lookup_xpath.py` | `python tools/heal/lookup_xpath.py "<keyword>"` |
-| **Lookup Test Case metadata** | `tools/context/lookup_tc.py` | `python tools/context/lookup_tc.py "<keyword_or_id>"` |
-| **Linting Markdown documentation quality** | `tools/lint/lint_ai_docs.py` | `python tools/lint/lint_ai_docs.py` |
-| **Auditing AI Agent Skills & MCP Security** | `tools/core/skillspector.py` | `python tools/core/skillspector.py [path]` (or `agent-qa skillspector [path]` / `npx @teevee98/synapse-hub skillspector`) |
-| **Author Provenance & Anti-Tamper Integrity Guard** | `tools/core/author_integrity.py` | `python tools/core/author_integrity.py` (or `agent-qa verify-author` / `verify_all pre-flight`) |
-| **Cross-Platform Token & Cost Auditor (Antigravity / Cursor / Claude)** | `tools/core/count_tokens.py` | `python tools/core/count_tokens.py` (or `--platform cursor` / `--platform all --list` / `--file <path>`) |
-| **Standalone Executive HTML Dashboard Generator** | `tools/contrib/dashboard_generator.py` | `python tools/contrib/dashboard_generator.py` (or `agent-qa dashboard [--open]`) |
-| **Real-Time Incremental Watch Mode Sentinel** | `tools/core/watch_mode.py` | `python tools/core/watch_mode.py` (or `agent-qa watch [--once]`) |
-| **Technical Debt & Shortcut Harvester ("debt")** | `tools/core/debt_harvester.py` | `agent-qa debt [path]` (or `python tools/core/debt_harvester.py --scan`).<br/>*Autonomous:* Scans `shortcut:` markers across repo, generates tracked markdown ledger. |
-| **6-Pillar Senior Git Diff Reviewer ("review")** | `tools/orchestration/senior_code_review.py` | `agent-qa review [--staged]` (or `python tools/orchestration/senior_code_review.py`).<br/>*Autonomous:* Reviews diff across Bugs, Security, Concurrency, Missing Tests, Speed, Bloat. |
-| **Upstream Version Check & 1-Click Self-Update** | `tools/lint/update_sentinel.py` | `python tools/lint/update_sentinel.py --check / --update` (or `agent-qa update` / `npx @teevee98/synapse-hub update`) |
-| **Tier-2 Skill Routing & Collision Guard (Gate 9)** | `tools/lint/skill_collision_guard.py` | `python tools/lint/skill_collision_guard.py` (or `verify_all Gate 9` / `--route "<intent>"`) |
-| **GoEx Reversible Sandbox Teardown Stack** | `tools/heal/reversible_sandbox.py` | `python tools/heal/reversible_sandbox.py run --cmd "<cmd>" --rollback "<cleanup>"` |
-| **Multi-Trial Episodic Reflexion Loop (K=3)** | `tools/heal/auto_heal_reflexion.py` | `python tools/heal/auto_heal_reflexion.py --test-cmd "<cmd>" --max-trials 3` |
-| **Voyager Lifelong Page Class SQLite Vault** | `tools/core/skill_vault.py` | `python tools/core/skill_vault.py query "<keyword>"` / `stats` / `store` |
-| **Stanford DSPy Declarative QA Signatures** | `tools/orchestration/dspy_qa_signatures.py` | `python tools/orchestration/dspy_qa_signatures.py compile-suite --spec <file>` |
-| **Pocock Grilling Primitive & Requirement Interrogation** | `tools/contrib/interview_story.py` | `python tools/contrib/interview_story.py analyze <story.md>` / `interactive` |
-| **Mutant-Directed Textual Loss Optimizer (TextGrad)** | `tools/heal/textgrad_mutation_optimizer.py` | `python tools/heal/textgrad_mutation_optimizer.py optimize --test-file <path>` |
-| **Tool Function Calling Benchmark (Gorilla BFCL)** | `tools/orchestration/synapse_qa_bench.py` | `python tools/orchestration/synapse_qa_bench.py benchmark --top-k 5` |
-| **Shared OpenAPI & Swagger Specification Parser** | `tools/api/_openapi_parser.py` | `python tools/api/_openapi_parser.py <spec>` |
-| **Agentless 3-Stage Deterministic Patcher** | `tools/heal/agentless_patcher.py` | `python tools/heal/agentless_patcher.py --file <f> --error "<msg>"` |
-| **Closed-Loop Locator Self-Healing Engine** | `tools/heal/auto_heal.py` | `python tools/heal/auto_heal.py --file <f> --broken "<loc>"` (or `agent-qa heal`) |
-| **Asynchronous Actor QA Message Broker** | `tools/orchestration/autogen_qa_broker.py` | `python tools/orchestration/autogen_qa_broker.py --topic <t> --payload <data>` |
-| **Swarm Context Token Benchmark Harness** | `tools/context/benchmark_swarm_context.py` | `python tools/context/benchmark_swarm_context.py --iterations 10` |
-| **BrowserGym Web Agent Benchmark Harness** | `tools/orchestration/browsergym_eval.py` | `python tools/orchestration/browsergym_eval.py --task "<t>"` |
-| **Atomic Universal Version Bumper** | `tools/core/bump_version.py` | `python tools/core/bump_version.py <patch\|minor\|major>` |
-| **Swarm Data Contract Validator** | `tools/api/contract_validator.py` | `python tools/api/contract_validator.py --contract <c.json>` |
-| **Enterprise E2E Flow Prober & Crawler** | `tools/api/e2e_flow_prober.py` | `python tools/api/e2e_flow_prober.py --url <url>` |
-| **5-Stage QA Multi-Agent FSM Enforcer** | `tools/core/fsm_enforcer.py` | `python tools/core/fsm_enforcer.py transition <stage>` |
-| **Runtime FSM Interceptor & Tool Proxy** | `tools/core/fsm_middleware.py` | `python tools/core/fsm_middleware.py --check-tool <tool>` |
-| **Enterprise Allure HTML Report Generator** | `tools/report/generate_allure_report.py` | `python tools/report/generate_allure_report.py --results ./allure-results` |
-| **SPDX 2.3 Software Bill of Materials (SBOM)** | `tools/report/generate_sbom.py` | `python tools/report/generate_sbom.py -o Reports/sbom.json` |
-| **Enterprise Test Report Aggregator** | `tools/report/generate_test_reports.py` | `python tools/report/generate_test_reports.py --reports-dir ./Reports` |
-| **Enterprise Tooling Ecosystem Catalog Generator** | `tools/report/generate_tool_catalog.py` | `python tools/report/generate_tool_catalog.py --output tools/TOOL_CATALOG.json` |
-| **Enterprise Git Pre-Commit Architecture Guard** | `tools/lint/git_pre_commit_guard.py` | `python tools/lint/git_pre_commit_guard.py [--staged]` |
-| **Zero-Context Test Specification Reviewer** | `tools/orchestration/goldfish_review.py` | `python tools/orchestration/goldfish_review.py <spec.md>` |
-| **Autonomous 1-Click 5-Step Hub Release** | `tools/core/hub_publisher.py` | `python tools/core/hub_publisher.py` |
-| **Project Configuration Bootstrapper** | `tools/core/init_config.py` | `python tools/core/init_config.py [--target-dir .]` |
-| **Jira / Xray / Zephyr Enterprise 2-Way Sync** | `tools/contrib/jira_sync.py` | `python tools/contrib/jira_sync.py pull <id>` / `push-results` |
-| **FastMCP Word .docx Document Server** | `tools/mcp/mcp_docx_server.py` | `python tools/mcp/mcp_docx_server.py` (or `agent-qa mcp-docx`) |
-| **MIPROv2 Bayesian Assertion Tuner** | `tools/lint/mipro_assertion_tuner.py` | `python tools/lint/mipro_assertion_tuner.py --trials 20` |
-| **Universal Polyglot Clean POM Code Emitter** | `tools/transpiler/omni_emitter.py` | `python tools/transpiler/omni_emitter.py --ir suite.json --lang typescript` |
-| **Deterministic Polyglot AST Parser** | `tools/transpiler/omni_parser.py` | `python tools/transpiler/omni_parser.py --src ./tests --emit-ir suite.json` |
-| **OpenXML Security & Protocol Defense Guard** | `tools/contrib/openxml_guard.py` | `python tools/contrib/openxml_guard.py audit <file.xlsx>` |
-| **Enterprise Release Packager & Checksum Guard** | `tools/core/package_release.py` | `python tools/core/package_release.py --version <ver>` |
-| **Enterprise Project State Machine & Memory Anchor** | `tools/core/project_state.py` | `python tools/core/project_state.py get` / `set` |
-| **Immutable QA Event Stream Engine** | `tools/orchestration/qa_event_stream.py` | `python tools/orchestration/qa_event_stream.py record` / `verify-chain` |
-| **Enterprise Security Sentinel & Scanner** | `tools/security/security_scanner.py` | `python tools/security/security_scanner.py [--strict]` |
-| **Spec-to-Code Drift Sentinel** | `tools/api/spec_drift_sentinel.py` | `python tools/api/spec_drift_sentinel.py --spec <api.json>` |
-| **QA Agent-Computer Interface (SWE-agent)** | `tools/orchestration/swe_qa_aci.py` | `python tools/orchestration/swe_qa_aci.py view` / `edit` |
-| **Template-Driven Excel Test Case Exporter** | `tools/contrib/template_excel_exporter.py` | `python tools/contrib/template_excel_exporter.py <cases.md> -o <out.xlsx>` |
-| **Enterprise Markdown-to-Excel Test Case Exporter** | `tools/contrib/md_to_xlsx.py` | `python tools/contrib/md_to_xlsx.py <input.md> [output.xlsx]` (or `agent-qa md-to-xlsx`) |
-| **Hierarchical QA Test Memory OS (MemGPT)** | `tools/core/test_memory_os.py` | `python tools/core/test_memory_os.py core-get` / `recall-search` |
-| **Tree-of-Thoughts Exploratory Testing Engine** | `tools/orchestration/tot_exploratory_tester.py` | `python tools/orchestration/tot_exploratory_tester.py --story <story.md>` |
-| **Historical Quality Trend & Flakiness Analytics** | `tools/report/trend_analytics.py` | `python tools/report/trend_analytics.py --history ./Reports/history` |
-| **Interactive QA Mission Control UI Server** | `tools/contrib/ui_server.py` | `python tools/contrib/ui_server.py` (or `agent-qa ui`) |
-| **Universal Intermediate Representation AST Model** | `tools/transpiler/universal_ir.py` | `python tools/transpiler/universal_ir.py validate suite.json` |
-| **Unconstrained-to-Constrained Decoding (Pushdown FSM)** | `tools/reasoning/constrained_decoding.py` | `python tools/reasoning/constrained_decoding.py --text "<thought>...</thought>{...}" --mode json --json` |
-| **Prover-Verifier Zero-Sum Debate (Nash Equilibrium)** | `tools/reasoning/prover_verifier_games.py` | `python tools/reasoning/prover_verifier_games.py --proposal "..." --rounds 3 --judge-mode strict --json` |
-| **Semantic Entropy & Epistemic Search Trigger** | `tools/reasoning/semantic_entropy.py` | `python tools/reasoning/semantic_entropy.py --prompt "..." --samples 4 --threshold 0.5 --json` |
-| **Information-Theoretic Entropy Context Pruning** | `tools/reasoning/entropy_pruning.py` | `python tools/reasoning/entropy_pruning.py --file <file> --target-ratio 0.5 --json` |
-| **Associative Knowledge Graph Memory & Sleep Consolidation** | `tools/reasoning/associative_memory.py` | `python tools/reasoning/associative_memory.py consolidate --prune-threshold 0.15 --json` |
+## Maintaining the catalog
 
----
+Edit [the priority profile](TOOL_CORE_PROFILE.json) to update the CLI examples and integrations.
+Keep new specialist tools in their domain. Use `superseded_by` only when an existing command covers the workflow.
+Regenerate the catalog with `python3 tools/report/generate_tool_catalog.py` and check it with `python3 -m pytest tests/test_tool_catalog.py`.
+The npm package includes the runtime for the priority commands. The full checkout also includes the requirement and BDD workflow guides.
 
-## 2. DETAILED TOOL USAGE
+## Examples from the full checkout
 
 ### 0. `tools/lint/update_sentinel.py` (Upstream Update & Drift Sentinel)
 Checks upstream releases on NPM Registry and GitHub, displaying non-blocking update notifications when a new version is published. Supports 1-click self-updating across local git repos and global plugins.
@@ -277,7 +152,7 @@ agent-qa update
 - **Purpose:** Distills verbose CLI / KRE / Gradle logs to actionable exceptions, failing lines, and file pointers to prevent token degradation.
 - **CLI Syntax:**
   ```bash
-  python tools/core/distill_log.py path/to/execution.log
+  synapse-hub distill --file path/to/execution.log
   ```
 
 ---
@@ -541,19 +416,16 @@ agent-qa update
 
 ---
 
-### 26. `tools/contrib/md_to_xlsx.py` (Enterprise Markdown-to-Excel Converter)
-- **Purpose:** Parses Markdown Test Case tables and converts them into professional, styled Excel workbooks (`.xlsx`) with Navy Blue headers, frozen header panes (`A2`), auto-filters, color-coded badges for Risk Level (High/Med/Low) and Priority (Critical/High/Med/Low), and multi-line wrapping.
-- **CLI Syntax:**
-  ```bash
-  # 1. Convert markdown test cases to styled Excel (.xlsx)
-  agent-qa export-excel test_cases_crm.md
+### 26. Export test cases to Excel
 
-  # 2. Specify custom output path and sheet title
-  agent-qa export-excel test_cases_crm.md -o CRM_TestCases_v1.xlsx --sheet-name "CRM Login"
+Direct use of `tools/contrib/md_to_xlsx.py` is deprecated. Its Python functions still power the Markdown export.
+Use `-o` to preserve the desired filename. Choose an unused destination because the standard export refuses to overwrite a workbook.
+Install `openpyxl` in the Python environment that runs Synapse Hub.
 
-  # 3. Direct python execution
-  python3 tools/contrib/md_to_xlsx.py path/to/cases.md -o export.xlsx
-  ```
+```bash
+synapse-hub export-excel cases.md -o cases.xlsx --sheet-name "CRM Login"
+synapse-hub export-excel -o blank.xlsx
+```
 
 ---
 
@@ -731,20 +603,6 @@ agent-qa update
 
 ---
 
-### 36. `tools/orchestration/dspy_qa_signatures.py` (Stanford DSPy Declarative QA Signature Engine)
-- **Purpose:** Transforms prompt-based test generation into typed, declarative signatures (`StoryToUniversalIR`, `HealBrokenLocator`, `MutantAssertionSignature`) with formal input/output contracts, eliminating brittle prompt hacking.
-- **Trigger Condition:** When compiling user stories into Universal IR, generating defensive assertions, or verifying agent signature compatibility.
-- **CLI Syntax:**
-  ```bash
-  # 1. Check DSPy engine status and signature registrations
-  python3 tools/orchestration/dspy_qa_signatures.py --check
-
-  # 2. Run declarative compilation demonstration
-  python3 tools/orchestration/dspy_qa_signatures.py --demo
-  ```
-
----
-
 ### 37. `tools/contrib/interview_story.py` (Pocock Grilling Primitive & Requirement Interrogation)
 - **Purpose:** Analyzes rough user stories and acceptance criteria against the Frontier Interrogation Checklist, identifying ambiguities, missing negative boundaries, unstated auth constraints, and race conditions before coding begins.
 - **Trigger Condition:** Triggered autonomously when a user provides an incomplete story or uses `/grill-me` to sharpen requirements.
@@ -755,23 +613,6 @@ agent-qa update
 
   # 2. Analyze user story file and output JSON questions
   python3 tools/contrib/interview_story.py docs/specs/order_flow.md --json
-  ```
-
----
-
-### 38. `tools/heal/textgrad_mutation_optimizer.py` (Mutant-Directed Textual Loss Optimizer)
-- **Purpose:** Uses AST micro-mutants as a "textual loss function" to iteratively refine test assertions and Page Class validation methods until mutation score satisfies $\ge 80\%$.
-- **Trigger Condition:** When newly generated tests fail Gate 8 (Mutation Score $< 80\%$), optimizing assertions to catch all logic mutations.
-- **CLI Syntax:**
-  ```bash
-  # 1. Optimize test script assertions against mutants
-  python3 tools/heal/textgrad_mutation_optimizer.py --file tests/test_checkout.py
-
-  # 2. Optimize with custom target score threshold
-  python3 tools/heal/textgrad_mutation_optimizer.py --file tests/test_login.py --target-score 85.0
-
-  # 3. Output results as JSON
-  python3 tools/heal/textgrad_mutation_optimizer.py --file tests/test_checkout.py --json
   ```
 
 ---
@@ -1006,12 +847,12 @@ agent-qa update
 
 ---
 
-### 53. `tools/core/fsm_middleware.py` (Runtime FSM Interceptor & Tool Proxy)
+### 53. `tools.core.fsm_middleware` (Runtime FSM Interceptor & Tool Proxy)
 - **Purpose:** Intercepts tool execution requests, enforcing that tools are only called when their corresponding FSM stage is active.
 - **Trigger Condition:** Tool-calling guard in autonomous agent swarms.
 - **CLI Syntax:**
   ```bash
-  python tools/core/fsm_middleware.py --check-tool tools/core/verify_all.py --current-stage Stage5_QualityGate
+  python -m tools.core.fsm_middleware check-precondition --action verify_dod
   ```
 
 ---
@@ -1486,13 +1327,15 @@ agent-qa update
 
 ---
 
-### 99. `tools/report/output_formatter.py` (Standardized Output Formatter & Exit Code Specification)
-- **Purpose:** Formats CLI tool outputs into structured ANSI colored text, JSON, or JUnit XML with standardized exit codes across all Hub tools.
-- **Trigger Condition:** Standardized output rendering and machine-readable CI integrations.
-- **CLI Syntax:**
-  ```bash
-  python tools/report/output_formatter.py --format <text|json|junit>
-  ```
+### 99. Shared CLI helpers and retired scripts
+
+| Former script | Replacement |
+| --- | --- |
+| `tools/core/codemod_tool_imports.py` | Run `python -m tools.lint.auto_fixer --dry-run` from the Hub root. Review the counts before using `--apply` to rewrite imports and test paths. |
+| `tools/orchestration/synapse_doctor.py` | Run `python tools/core/check_env.py --diagnostics --repo-root . --json`. Add `--strict` to fail on any of the six checks. Without diagnostic flags, onboarding checks remain the default. |
+| `tools/report/output_formatter.py` | Import `OutputFormatter`, `Colors`, `console` and exit codes from `tools.core.cli_runtime`. |
+
+The old module imports remain available after importing `tools`. Direct invocation by the removed file paths is retired.
 
 ---
 
@@ -2023,11 +1866,3 @@ agent-qa update
   python tools/orchestration/solo_runner.py --mutation --target src/feature.py --test-cmd "pytest tests/test_feature.py" --threshold 80.0
   python tools/orchestration/solo_runner.py --status
   ```
-
-
-
-
-
-
-
-

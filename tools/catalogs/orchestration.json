@@ -1,6 +1,6 @@
 {
   "category": "Orchestration",
-  "total_tools": 13,
+  "total_tools": 12,
   "tools": [
     {
       "file": "tools/orchestration/autogen_qa_broker.py",
@@ -77,7 +77,7 @@
         "Cryptographic HMAC proof tokens"
       ],
       "description": "5-Stage QA Multi-Agent Finite State Machine enforcer with cryptographic proof tokens.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "orchestration",
       "superseded_by": null
     },
@@ -168,7 +168,8 @@
         "--no-receipt",
         "--cross-llm",
         "--offline",
-        "--profile"
+        "--profile",
+        "--council-file"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -203,26 +204,6 @@
         "Artifacts / Telemetry"
       ],
       "description": "QA Agent-Computer Interface (SWE-agent ACI Pattern)",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "orchestration",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/orchestration/synapse_doctor.py",
-      "command": "python tools/orchestration/synapse_doctor.py",
-      "category": "Orchestration",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "read_only",
-      "inputs": [
-        "--repo-root",
-        "--json",
-        "--strict"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "tools/orchestration/synapse_doctor.py — Autonomous Environment Diagnostic Suite (`agent-qa doctor`)",
       "surface_tier": "internal_specialist",
       "canonical_group": "orchestration",
       "superseded_by": null
@@ -289,7 +270,9 @@
         "--story",
         "--target",
         "--rca",
-        "--optimize"
+        "--optimize",
+        "--textgrad-target",
+        "--textgrad-iterations"
       ],
       "outputs": [
         "Artifacts / Telemetry"

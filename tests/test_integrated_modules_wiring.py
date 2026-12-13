@@ -446,3 +446,23 @@ def test_deep_mcp_full_a2a_bridge_council_and_property_evidence(tmp_path: Path) 
     )
     assert rc_tg == 0
     assert json.loads(out_tg)
+
+
+def test_tms_cli_utf8_and_nested_output(tmp_path: Path) -> None:
+    """Keep JSON readable on non-UTF-8 consoles and reuse nested export directories."""
+    from tools.contrib import xray_exporter
+
+    source = tmp_path / "cases.md"
+    title = "Caf\u00e9 \u2713"
+    source.write_text(f"| ID | Title |\n|---|---|\n| TC-1 | {title} |\n", encoding="utf-8")
+    dest = tmp_path / "reports" / "xray" / "cases.json"
+    for _ in range(2):
+        result = xray_exporter.export_xray_json_file(str(source), str(dest))
+        assert result[0]["fields"]["summary"] == title
+        assert title in dest.read_text(encoding="utf-8")
+
+    output = io.BytesIO()
+    with io.TextIOWrapper(output, encoding="ascii") as console, redirect_stdout(console):
+        assert xray_exporter.main([str(source), "-f", "json"]) == 0
+        console.flush()
+        assert output.getvalue() == dest.read_bytes()

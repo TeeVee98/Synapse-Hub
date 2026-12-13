@@ -17,7 +17,7 @@
         "Generated Playwright TS/Python, Selenium Java, Katalon Groovy code"
       ],
       "description": "Universal polyglot code generator emitting Clean POM Flat Architecture scripts.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "code_generation_ast",
       "superseded_by": null
     },
@@ -35,7 +35,7 @@
         "ProjectIR AST"
       ],
       "description": "Deterministic 0-token polyglot AST parser extracting Page Classes and test workflows.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "code_generation_ast",
       "superseded_by": null
     },
@@ -55,7 +55,7 @@
         "Transpiled target framework files"
       ],
       "description": "Instant 0-token transpiler between Playwright, Selenium, and Katalon.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "code_generation_ast",
       "superseded_by": null
     },
@@ -74,7 +74,7 @@
         "Hermetic test fixtures"
       ],
       "description": "Language-agnostic and framework-agnostic AST data model for automated test suites.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "code_generation_ast",
       "superseded_by": null
     }

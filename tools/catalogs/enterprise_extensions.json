@@ -35,6 +35,11 @@
       "risk_level": "read_only",
       "inputs": [
         "--output",
+        "--out",
+        "--mode",
+        "--max-commits",
+        "--since",
+        "--branch",
         "--open",
         "--json",
         "--lang"
@@ -161,7 +166,7 @@
       "description": "Markdown to Excel (.xlsx) Enterprise Converter",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
-      "superseded_by": null
+      "superseded_by": "tools/contrib/template_excel_exporter.py"
     },
     {
       "file": "tools/contrib/openxml_guard.py",
@@ -246,14 +251,19 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
-      "risk_level": "read_only",
+      "risk_level": "modifying",
       "inputs": [
-        "CLI options"
+        "testrail | xray",
+        "--input",
+        "--output",
+        "--format",
+        "--suite-name",
+        "--project-key"
       ],
       "outputs": [
-        "Artifacts / Telemetry"
+        "TestRail CSV/XML or Jira Xray CSV/JSON"
       ],
-      "description": "Shared Markdown Test Case Parser & Normalizer for TMS Exporters (TestRail / Xray).",
+      "description": "Export Markdown test cases to TestRail CSV/XML and Jira Xray CSV/JSON.",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -279,7 +289,12 @@
         "--stack",
         "--screenshot",
         "--plan-key",
-        "--results-file"
+        "--results-file",
+        "--format",
+        "--input",
+        "--output",
+        "--suite-name",
+        "--project-key"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -368,7 +383,10 @@
         "--lang",
         "--no-browser",
         "--open",
-        "--first-run"
+        "--first-run",
+        "--wizard",
+        "--role",
+        "--json"
       ],
       "outputs": [
         "Artifacts / Telemetry"

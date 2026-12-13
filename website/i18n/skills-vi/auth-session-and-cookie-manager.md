@@ -124,7 +124,7 @@ teardown('revoke and purge this run’s sessions', async () => {
 
 Chạy song song lượt A và B trên cùng checkout với 2 `AUTH_RUN_ID` tách biệt. Cho lượt A fail sau khi đăng nhập, xác nhận file phiên của A đã bị xóa sạch nhưng request dùng phiên đã lưu của B vẫn hoạt động bình thường.
 
-Lưu trạng thái phiên theo vai trò bằng `tools/core/session_vault.py save --role qa --file state.json`, và kiểm tra hạn bằng `tools/core/session_vault.py check --role qa` trước khi tái sử dụng.
+Lưu trạng thái phiên theo vai trò bằng `python -m tools.core.session_vault save --role qa --file state.json`, và kiểm tra hạn bằng `python -m tools.core.session_vault check --role qa` trước khi tái sử dụng.
 
 ### 4. Tiêu chí nghiệm thu (DoD)
 

@@ -1236,6 +1236,10 @@ def test_npm_tarball_footprint_budget_zero_vendored_leaks_and_clean_scaffold():
             unpacked_size = sum(m.size for m in members)
         assert unpacked_size <= 8_000_000, f"Unpacked npm tarball exceeded 8.0 MB P2 ceiling: {unpacked_size}"
         assert len(names) <= 500, f"Packed npm tarball exceeded 500-file P2 ceiling: {len(names)}"
+        profile = json.loads((Path(REPO_ROOT) / "tools/TOOL_CORE_PROFILE.json").read_text(encoding="utf-8"))
+        required = {"package/" + cmd.removeprefix("python ") for cmd in profile["categories"]["cli"]}
+        required.add("package/tools/contrib/md_to_xlsx.py")
+        assert required <= set(names), sorted(required - set(names))
         for skill in CATALOG_SKILLS:
             prefix = f"package/{Path(skill['path']).parent.as_posix()}/examples/"
             assert any(name.startswith(prefix) for name in names), f"No packaged examples for {skill['id']}"
@@ -1258,6 +1262,35 @@ def test_npm_tarball_footprint_budget_zero_vendored_leaks_and_clean_scaffold():
         assert (smoke_proj / "playwright.config.ts").is_file()
         assert not (smoke_proj / "node_modules").exists()
         assert not (smoke_proj / "playwright-report").exists()
+
+        help_result = subprocess.run(
+            [agent_qa_bin, "--help"], cwd=scaffold_dir, capture_output=True, text=True, timeout=30,
+        )
+        assert help_result.returncode == 0, help_result.stderr
+        for example in profile["categories"]["cli"].values():
+            assert example in help_result.stdout
+        for name in profile["categories"]["integrations"]:
+            assert name in help_result.stdout
+
+        distilled = subprocess.run(
+            [agent_qa_bin, "distill"], input="ERROR: checkout failed\n",
+            cwd=scaffold_dir, capture_output=True, text=True, timeout=30,
+        )
+        assert distilled.returncode == 0, distilled.stderr
+        assert "checkout failed" in distilled.stdout
+
+        workbook = Path(scaffold_dir) / "cases.xlsx"
+        exported = subprocess.run(
+            [agent_qa_bin, "export-excel", "-o", str(workbook), "--json"],
+            cwd=scaffold_dir, capture_output=True, text=True, timeout=30,
+        )
+        if exported.returncode == 1:
+            assert "requires openpyxl" in exported.stderr
+            assert not workbook.exists()
+        else:
+            assert exported.returncode == 0, exported.stderr
+            assert json.loads(exported.stdout)["columns"] == 12
+            assert zipfile.is_zipfile(workbook)
 
         # Optional extras subcommand exits gracefully with code 2 and actionable hint (no traceback)
         extras_res = subprocess.run(

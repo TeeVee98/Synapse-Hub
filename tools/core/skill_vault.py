@@ -15,7 +15,6 @@ Reference:
   - Synapse-Hub Subsystem 1: Section 6.2 of agent_skill_training_analysis.md.
 """
 import os
-import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -23,14 +22,9 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
+import tools
 
-import os
-import sys
 import sqlite3
 import json
 import re
@@ -40,17 +34,7 @@ import ast
 from dataclasses import dataclass
 from typing import List, Optional, Dict, Any, Set
 
-# Enforce UTF-8 stdout encoding for Windows console compatibility
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+tools._configure_utf8()
 
 
 # Domain synonym ontology for enterprise QA & UI interactions (Offline Fuzzy Semantic Matching)

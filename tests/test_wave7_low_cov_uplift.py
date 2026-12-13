@@ -24,6 +24,9 @@ import pytest
 def test_codemod_tool_imports_refactor_and_main(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tools.core import codemod_tool_imports as cti
 
+    from tools.lint import auto_fixer
+
+    assert cti.refactor_file is auto_fixer.refactor_file
     src_py = tmp_path / "sample.py"
     src_py.write_text(
         "from tools.verify_all import run_all_gates\n"
@@ -31,9 +34,14 @@ def test_codemod_tool_imports_refactor_and_main(tmp_path: Path, monkeypatch: pyt
         "path = 'tools/verify_all.py'\n",
         encoding="utf-8",
     )
+    before = src_py.read_bytes()
     changed_dry = cti.refactor_file(str(src_py), dry_run=True)
+    assert src_py.read_bytes() == before
     changed_real = cti.refactor_file(str(src_py), dry_run=False)
-    assert isinstance(changed_dry, (bool, int)) and isinstance(changed_real, (bool, int))
+    assert changed_dry == changed_real == 2
+    assert "from tools.core.verify_all import run_all_gates" in src_py.read_text()
+    assert "import tools.lint.infer_linter" in src_py.read_text()
+    assert cti.refactor_file(str(src_py)) == 0
 
     test_py = tmp_path / "test_sample.py"
     test_py.write_text(
@@ -41,9 +49,17 @@ def test_codemod_tool_imports_refactor_and_main(tmp_path: Path, monkeypatch: pyt
         'alt = "tools/infer_linter.py"\n',
         encoding="utf-8",
     )
+    with test_py.open("a", encoding="utf-8") as output:
+        output.write('joined = os.path.join(root, "tools", "infer_linter.py")\n')
+    before = test_py.read_bytes()
     changed_t_dry = cti.refactor_test_paths(str(test_py), dry_run=True)
+    assert test_py.read_bytes() == before
     changed_t = cti.refactor_test_paths(str(test_py), dry_run=False)
-    assert isinstance(changed_t_dry, (bool, int)) and isinstance(changed_t, (bool, int))
+    assert changed_t_dry == changed_t == 3
+    assert 'os.path.join(root, "tools", "lint", "infer_linter.py")' in test_py.read_text()
+    assert "tools/core/verify_all.py" in test_py.read_text()
+    assert "tools/lint/infer_linter.py" in test_py.read_text()
+    assert cti.refactor_test_paths(str(test_py)) == 0
 
     # Dry-run main scoped to tmp_path
     monkeypatch.setattr(cti, "REPO_ROOT", str(tmp_path), raising=False)

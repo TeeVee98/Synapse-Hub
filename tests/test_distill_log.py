@@ -229,3 +229,24 @@ class TestDistillLog(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_distiller_recovers_after_temporary_estimator_failure():
+    """A failed first probe must not poison later calls in the same interpreter."""
+    import subprocess
+
+    probe = """
+from unittest.mock import patch
+from tools.core.harness_sentinel import HarnessSentinel
+import os
+sentinel = HarnessSentinel(os.getcwd())
+with patch("tools.core.token_estimator.count_tokens", side_effect=RuntimeError("temporarily unavailable")):
+    failed = sentinel.audit_step6_observability()
+    assert failed["status"] == "FAIL"
+    assert any("Log Distiller smoke probe failed" in detail for detail in failed["details"])
+recovered = sentinel.audit_step6_observability()
+assert recovered["passed"], recovered["details"]
+assert "Log Distiller callable smoke probe verified" in recovered["details"]
+"""
+    result = subprocess.run([sys.executable, "-c", probe], cwd=REPO_ROOT, text=True, capture_output=True, timeout=30)
+    assert result.returncode == 0, result.stderr

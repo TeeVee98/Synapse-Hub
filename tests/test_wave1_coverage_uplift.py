@@ -578,3 +578,18 @@ def test_export_postman_collection_all_domains_har_and_cli(tmp_path: Path) -> No
     with patch.object(sys, "argv", ["export_postman_collection.py", "--har", str(har_path), "--output", str(har_col)]):
         postman_mod.main()
     assert har_col.exists()
+
+
+def test_domain_specs_are_isolated_and_have_matching_required_properties():
+    for domain in ("banking", "saas", "ecommerce"):
+        spec = postman_mod.get_domain_spec(domain)
+        assert sum(map(len, spec["paths"].values())) == 4
+        for path in spec["paths"].values():
+            for operation in path.values():
+                assert len(operation["responses"]) == 1
+                if "requestBody" in operation:
+                    schema = operation["requestBody"]["content"]["application/json"]["schema"]
+                    assert set(schema["required"]).issubset(schema["properties"])
+        spec["paths"].clear()
+        assert len(postman_mod.get_domain_spec(domain)["paths"]) >= 3
+    assert postman_mod.get_domain_spec("unknown") == postman_mod.get_domain_spec()

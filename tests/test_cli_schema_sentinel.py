@@ -479,3 +479,36 @@ p_info.add_argument("item")
         assert report["field_drifts"] == []
         assert report["unregistered_public"] == []
 
+
+
+def test_shared_file_cli_positive_negative_and_boundary(tmp_path):
+    script = tmp_path / "shared.py"
+    script.write_text("""
+import argparse
+def build_parser():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--host')
+    return parser
+
+def extra_main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--extra')
+""", encoding="utf-8")
+    schema = tmp_path / "schema.json"
+    tools = {
+        "host": {"path": str(script), "args": ["--host"]},
+        "extra": {"path": str(script), "entrypoint": "extra_main", "args": ["--extra"]},
+    }
+    schema.write_text(json.dumps({"tools": tools}), encoding="utf-8")
+    report, code = validate_schema_drift(str(schema))
+    assert code == 0 and report["tools_checked"] == 2
+    tools["extra"]["args"] = ["--host"]
+    schema.write_text(json.dumps({"tools": tools}), encoding="utf-8")
+    report, code = validate_schema_drift(str(schema))
+    assert code == 1 and report["drift_count"] == 1
+    assert report["drifts"][0]["missing_in_schema"] == ["--extra"]
+    assert report["drifts"][0]["phantom_in_schema"] == ["--host"]
+    tools["extra"].update(entrypoint="missing_main", args=[])
+    schema.write_text(json.dumps({"tools": tools}), encoding="utf-8")
+    report, code = validate_schema_drift(str(schema), tool_scope="extra")
+    assert code == 1 and "missing_main" in report["drifts"][0]["error"]

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "updated_at": "2026-12-03T01:30:46.424751+00:00",
+  "updated_at": "2026-12-13T14:46:20.067620+00:00",
   "total_tools": 166,
   "stable_count": 166,
   "experimental_count": 0,
@@ -128,7 +128,7 @@
         "AST repo map"
       ],
       "description": "Comprehensive health audit analyzing environment, POM structure, and Quality Gates.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates",
       "superseded_by": null
     },
@@ -148,7 +148,7 @@
         "Schema drift analysis report"
       ],
       "description": "Detects contract drift and breaking schema mutations against OpenAPI specifications.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "api_contract_testing",
       "superseded_by": null
     },
@@ -300,7 +300,7 @@
         "Healing ledger record"
       ],
       "description": "Closed-loop locator self-healing engine matching broken selectors against DOM/AOM.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "failure_autopsy_healing",
       "superseded_by": null
     },
@@ -398,7 +398,7 @@
         "reports/context_benchmark.json"
       ],
       "description": "Empirical context token reduction benchmark harness proving >= 40% savings.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "benchmarking",
       "superseded_by": null
     },
@@ -596,7 +596,11 @@
       "inputs": [
         "--repo",
         "--path",
-        "--insecure"
+        "--insecure",
+        "--diagnostics",
+        "--repo-root",
+        "--json",
+        "--strict"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -647,6 +651,27 @@
       "description": "CI/CD Silent Self-Healing Pipeline Hook",
       "surface_tier": "internal_specialist",
       "canonical_group": "failure_autopsy_healing",
+      "superseded_by": null
+    },
+    {
+      "file": "tools/report/ci_summary_generator.py",
+      "command": "python tools/report/ci_summary_generator.py",
+      "category": "Reporting & Analytics",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "modifying",
+      "inputs": [
+        "--artifacts-dir",
+        "--output",
+        "--expected-shards",
+        "--release-pilot"
+      ],
+      "outputs": [
+        "CI quality gate summary"
+      ],
+      "description": "Summarize required test suites and release evidence for CI.",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
       "superseded_by": null
     },
     {
@@ -707,12 +732,11 @@
       "inputs": [
         "--version",
         "--all",
+        "--legacy",
         "--offline",
         "--offline-deterministic",
         "--quiet",
-        "--lang",
-        "--status",
-        "--json"
+        "--lang"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -736,24 +760,6 @@
         "Artifacts / Telemetry"
       ],
       "description": "Shared CLI Runtime Utilities for Synapse-Hub Tools",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/core/codemod_tool_imports.py",
-      "command": "python tools/core/codemod_tool_imports.py",
-      "category": "Core Orchestration & Platform",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "modifying",
-      "inputs": [
-        "--dry-run"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "tools/core/codemod_tool_imports.py",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -871,6 +877,8 @@
         "--ledger",
         "--release-window",
         "--telemetry-summary",
+        "--audit-transcript",
+        "--min-prefix-align",
         "--file"
       ],
       "outputs": [
@@ -937,6 +945,11 @@
       "risk_level": "read_only",
       "inputs": [
         "--output",
+        "--out",
+        "--mode",
+        "--max-commits",
+        "--since",
+        "--branch",
         "--open",
         "--json",
         "--lang"
@@ -966,7 +979,7 @@
         "Purge audit logs"
       ],
       "description": "Database state isolation sentinel with granular consent-governed snapshot and purge capabilities.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "sandboxing_isolation",
       "superseded_by": null
     },
@@ -1030,7 +1043,7 @@
         "Artifacts / Telemetry"
       ],
       "description": "tools/core/distill_log.py — Enterprise Multi-Framework Log Distiller (Token & Failure Sentinel)",
-      "surface_tier": "internal_specialist",
+      "surface_tier": "core_front_door",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
     },
@@ -1112,7 +1125,7 @@
         "Postman Collection v2.1.0 (.json)"
       ],
       "description": "Exports API test matrices into runnable Postman Collections with pre-request scripts.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "api_contract_testing",
       "superseded_by": null
     },
@@ -1163,6 +1176,28 @@
     },
     {
       "file": "tools/core/fsm_enforcer.py",
+      "command": "python -m tools.core.fsm_middleware",
+      "category": "Core Orchestration & Platform",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "modifying",
+      "inputs": [
+        "check-precondition",
+        "intercept",
+        "status",
+        "trip-circuit-breaker",
+        "reset-circuit-breaker"
+      ],
+      "outputs": [
+        "FSM verdict or updated circuit breaker state"
+      ],
+      "description": "Check FSM preconditions and intercept tool calls.",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
+    },
+    {
+      "file": "tools/core/fsm_enforcer.py",
       "command": "python tools/core/fsm_enforcer.py",
       "category": "Orchestration",
       "owner_role": "orchestrator",
@@ -1179,29 +1214,8 @@
         "Cryptographic HMAC proof tokens"
       ],
       "description": "5-Stage QA Multi-Agent Finite State Machine enforcer with cryptographic proof tokens.",
-      "surface_tier": "core_front_door",
-      "canonical_group": "orchestration",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/core/fsm_middleware.py",
-      "command": "python tools/core/fsm_middleware.py",
-      "category": "Core Orchestration & Platform",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "read_only",
-      "inputs": [
-        "--action",
-        "--params",
-        "--tool",
-        "--reason"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "Runtime FSM Interceptor & Tool Proxy Middleware",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "orchestration",
       "superseded_by": null
     },
     {
@@ -1262,7 +1276,7 @@
         "E2E API test matrix (.md / .json)"
       ],
       "description": "Converts OpenAPI/Swagger specs into automated positive, boundary, and negative test matrices.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "api_contract_testing",
       "superseded_by": null
     },
@@ -1288,7 +1302,7 @@
         "Locust locustfile.py"
       ],
       "description": "Enterprise Apache JMeter 5.x & Locust test plan generator from OpenAPI/Postman/HAR specs.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "performance_testing",
       "superseded_by": null
     },
@@ -1307,7 +1321,7 @@
         "reports/synapse_hub_sbom.spdx.json"
       ],
       "description": "Standard SPDX 2.3 JSON Software Bill of Materials (SBOM) generator for software supply chain security.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "security",
       "superseded_by": null
     },
@@ -1385,7 +1399,7 @@
         "Proven-vs-owed coverage gap report"
       ],
       "description": "Compiles Gherkin .feature specs into expanded test matrices and coverage reports.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "manual_testing_design",
       "superseded_by": null
     },
@@ -1405,6 +1419,35 @@
       "description": "Enterprise Git Pre-Commit Architecture & Discipline Guard",
       "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates_linters",
+      "superseded_by": null
+    },
+    {
+      "file": "tools/report/github_pr_annotator.py",
+      "command": "python tools/report/github_pr_annotator.py",
+      "category": "Reporting & Analytics",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "network",
+      "inputs": [
+        "--input",
+        "--mode",
+        "--repo",
+        "--pr-number",
+        "--commit-sha",
+        "--diff-file",
+        "--step-summary",
+        "--sarif-file",
+        "--max-comments",
+        "--no-pr-comment",
+        "--dry-run",
+        "--json"
+      ],
+      "outputs": [
+        "Workflow annotations and PR review comments"
+      ],
+      "description": "Annotate changed lines and publish a GitHub pull request summary.",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
       "superseded_by": null
     },
     {
@@ -1519,7 +1562,7 @@
         "NPM publication"
       ],
       "description": "Autonomous 1-click 5-step release pipeline for Synapse Hub.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "ci_cd_packaging",
       "superseded_by": null
     },
@@ -1576,6 +1619,7 @@
         "--output",
         "--format",
         "--html",
+        "--base-dir",
         "--baseline",
         "--generate-baseline",
         "--config",
@@ -1590,7 +1634,7 @@
         "Artifacts / Telemetry"
       ],
       "description": "Universal QA Static Defect & Assertion Sentinel (Inspired by facebook/infer)",
-      "surface_tier": "internal_specialist",
+      "surface_tier": "core_front_door",
       "canonical_group": "quality_gates_linters",
       "superseded_by": null
     },
@@ -1613,13 +1657,17 @@
         "--force",
         "--dry-run",
         "--interactive",
-        "--profile"
+        "--non-interactive",
+        "--yes",
+        "--profile",
+        "--ci",
+        "--json"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
       "description": "tools/core/init_config.py — Standardized Project Configuration Bootstrapper",
-      "surface_tier": "internal_specialist",
+      "surface_tier": "core_front_door",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
     },
@@ -1640,7 +1688,7 @@
         "Clarified Acceptance Criteria"
       ],
       "description": "Interactive requirement interrogation engine surfacing hidden assumptions and ambiguous acceptance criteria.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "manual_testing_design",
       "superseded_by": null
     },
@@ -1695,7 +1743,7 @@
         "Structured JSON metrics"
       ],
       "description": "Sub-0.1s Apache JMeter JTL results analyzer enforcing automated CI/CD SLA quality gates.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "performance_testing",
       "superseded_by": null
     },
@@ -1715,24 +1763,6 @@
       "description": "Enterprise AI Documentation & Artifact Linter (Anti-Drift Guard v2.0)",
       "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates_linters",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/heal/live_visual_healer.py",
-      "command": "python tools/heal/live_visual_healer.py",
-      "category": "Failure Autopsy & Healing",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "read_only",
-      "inputs": [
-        "CLI options"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "Live Visual Healer & Playwright Grounding Bridge",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "failure_autopsy_healing",
       "superseded_by": null
     },
     {
@@ -1865,7 +1895,7 @@
       "description": "Markdown to Excel (.xlsx) Enterprise Converter",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
-      "superseded_by": null
+      "superseded_by": "tools/contrib/template_excel_exporter.py"
     },
     {
       "file": "tools/design/mechanical_ui_gate.py",
@@ -1924,7 +1954,7 @@
         "JUnit XML output"
       ],
       "description": "Syntactic micro-mutation sentinel eliminating tautological tests and measuring assertion sensitivity.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates",
       "superseded_by": null
     },
@@ -1991,7 +2021,7 @@
         "Stubbed HTTP/GraphQL response mocks"
       ],
       "description": "Network interception shield stubbing external routes and injecting chaos network faults.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "api_contract_testing",
       "superseded_by": null
     },
@@ -2011,7 +2041,7 @@
         "API execution metrics & CI/CD SLA quality gate status"
       ],
       "description": "Sub-0.1s Postman/Newman JSON test report analyzer enforcing CI/CD quality gates.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "api_contract_testing",
       "superseded_by": null
     },
@@ -2048,7 +2078,7 @@
         "Generated Playwright TS/Python, Selenium Java, Katalon Groovy code"
       ],
       "description": "Universal polyglot code generator emitting Clean POM Flat Architecture scripts.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "code_generation_ast",
       "superseded_by": null
     },
@@ -2066,7 +2096,7 @@
         "ProjectIR AST"
       ],
       "description": "Deterministic 0-token polyglot AST parser extracting Page Classes and test workflows.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "code_generation_ast",
       "superseded_by": null
     },
@@ -2086,7 +2116,7 @@
         "Transpiled target framework files"
       ],
       "description": "Instant 0-token transpiler between Playwright, Selenium, and Katalon.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "code_generation_ast",
       "superseded_by": null
     },
@@ -2106,24 +2136,6 @@
       "description": "OpenXML Security & Protocol Defense Guard",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/report/output_formatter.py",
-      "command": "python tools/report/output_formatter.py",
-      "category": "Reporting & Analytics",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "read_only",
-      "inputs": [
-        "CLI options"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "Enterprise Standardized Output Formatter & Exit Code Specification",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "reporting_analytics",
       "superseded_by": null
     },
     {
@@ -2161,7 +2173,7 @@
         "dist/*-checksums.sha256"
       ],
       "description": "Enterprise release packager preserving .github/workflows and generating SHA-256 provenance.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "ci_cd_packaging",
       "superseded_by": null
     },
@@ -2241,7 +2253,7 @@
         "Failing line & locator signature"
       ],
       "description": "Sub-0.1s JUnit XML autopsy parser diagnosing test crashes without LLM token waste.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "failure_autopsy_healing",
       "superseded_by": null
     },
@@ -2425,7 +2437,7 @@
         "Reversible execution rollbacks"
       ],
       "description": "Two-phase commit write-ahead logging (WAL) execution sandbox providing crash-resilient rollback guarantees.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "sandboxing_isolation",
       "superseded_by": null
     },
@@ -2489,8 +2501,29 @@
         "Authorization verdict PASS/BLOCKED"
       ],
       "description": "Non-bypassable safety firewall blocking destructive operations (drop database, git push force, rm -rf).",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "security",
+      "superseded_by": null
+    },
+    {
+      "file": "tools/report/sarif_exporter.py",
+      "command": "python tools/report/sarif_exporter.py",
+      "category": "Reporting & Analytics",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "modifying",
+      "inputs": [
+        "--input",
+        "--output",
+        "--repo-root",
+        "--json"
+      ],
+      "outputs": [
+        "SARIF 2.1.0 report"
+      ],
+      "description": "Export verification findings for GitHub Code Scanning.",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
       "superseded_by": null
     },
     {
@@ -2542,7 +2575,7 @@
         "Dependency vulnerability alerts"
       ],
       "description": "Comprehensive enterprise security sentinel auditing Python & NPM dependencies and threat-model defense.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "security",
       "superseded_by": null
     },
@@ -2568,7 +2601,8 @@
         "--no-receipt",
         "--cross-llm",
         "--offline",
-        "--profile"
+        "--profile",
+        "--council-file"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -2576,26 +2610,6 @@
       "description": "tools/orchestration/senior_code_review.py — Senior Developer Quality & Lean Diff Reviewer",
       "surface_tier": "internal_specialist",
       "canonical_group": "orchestration",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/core/session_vault.py",
-      "command": "python tools/core/session_vault.py",
-      "category": "Core Orchestration & Platform",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "read_only",
-      "inputs": [
-        "--role",
-        "--file",
-        "--ttl"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "Enterprise Session State & Authentication Vault (Zero-Second Auth Bridge)",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
       "superseded_by": null
     },
     {
@@ -2617,7 +2631,7 @@
         "Pre-push hooks"
       ],
       "description": "Zero-command automated project bootstrap tailoring AI agent rules to the target stack.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "setup_onboarding",
       "superseded_by": null
     },
@@ -2723,7 +2737,7 @@
         "Zero-day prompt injection alerts"
       ],
       "description": "Security scanner detecting prompt injection, Unicode obfuscation, and dangerous CLI tools.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "security",
       "superseded_by": null
     },
@@ -2842,26 +2856,6 @@
       "superseded_by": null
     },
     {
-      "file": "tools/orchestration/synapse_doctor.py",
-      "command": "python tools/orchestration/synapse_doctor.py",
-      "category": "Orchestration",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "read_only",
-      "inputs": [
-        "--repo-root",
-        "--json",
-        "--strict"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "tools/orchestration/synapse_doctor.py — Autonomous Environment Diagnostic Suite (`agent-qa doctor`)",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "orchestration",
-      "superseded_by": null
-    },
-    {
       "file": "tools/orchestration/synapse_observer.py",
       "command": "python tools/orchestration/synapse_observer.py",
       "category": "Orchestration",
@@ -2943,7 +2937,8 @@
         "--skills-dir",
         "--manifest",
         "--check",
-        "--write"
+        "--write",
+        "--fix-client-mode"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -3030,7 +3025,7 @@
         "OpenTelemetry metrics payload"
       ],
       "description": "Full-stack APM & server telemetry performance correlator linking client latencies with server hardware.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "performance_testing",
       "superseded_by": null
     },
@@ -3100,6 +3095,31 @@
       "superseded_by": null
     },
     {
+      "file": "tools/design/testcase_transpiler.py",
+      "command": "python -m tools.design.auto_sanity_engine",
+      "category": "Spec-Driven Design & UI",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "modifying",
+      "inputs": [
+        "test_cases",
+        "--html",
+        "--url",
+        "--live",
+        "--output-report",
+        "--export-spec",
+        "--annotated-output"
+      ],
+      "outputs": [
+        "Sanity report",
+        "Optional Playwright spec and annotated cases"
+      ],
+      "description": "Check manual steps against HTML or a live Playwright page.",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "spec_driven_design_ui",
+      "superseded_by": null
+    },
+    {
       "file": "tools/contrib/tmmi_auditor.py",
       "command": "python tools/contrib/tmmi_auditor.py",
       "category": "Enterprise Extensions",
@@ -3125,14 +3145,19 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
-      "risk_level": "read_only",
+      "risk_level": "modifying",
       "inputs": [
-        "CLI options"
+        "testrail | xray",
+        "--input",
+        "--output",
+        "--format",
+        "--suite-name",
+        "--project-key"
       ],
       "outputs": [
-        "Artifacts / Telemetry"
+        "TestRail CSV/XML or Jira Xray CSV/JSON"
       ],
-      "description": "Shared Markdown Test Case Parser & Normalizer for TMS Exporters (TestRail / Xray).",
+      "description": "Export Markdown test cases to TestRail CSV/XML and Jira Xray CSV/JSON.",
       "surface_tier": "internal_specialist",
       "canonical_group": "enterprise_extensions",
       "superseded_by": null
@@ -3158,7 +3183,12 @@
         "--stack",
         "--screenshot",
         "--plan-key",
-        "--results-file"
+        "--results-file",
+        "--format",
+        "--input",
+        "--output",
+        "--suite-name",
+        "--project-key"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -3197,6 +3227,7 @@
         "--db-path",
         "--report",
         "--context-savings",
+        "--paired-summary",
         "--session-id",
         "--json",
         "--record-fix",
@@ -3233,7 +3264,7 @@
         "Risk scores"
       ],
       "description": "Tree-of-Thoughts exploratory scenario generator with risk scoring and boundary decomposition.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "manual_testing_design",
       "superseded_by": null
     },
@@ -3258,6 +3289,27 @@
     },
     {
       "file": "tools/transpiler/traffic_session_converter.py",
+      "command": "python -m tools.core.session_vault",
+      "category": "Core Orchestration & Platform",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "modifying",
+      "inputs": [
+        "save",
+        "check",
+        "list",
+        "prune"
+      ],
+      "outputs": [
+        "Local session state and validity information"
+      ],
+      "description": "Manage local Playwright sessions and check their expiry.",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
+    },
+    {
+      "file": "tools/transpiler/traffic_session_converter.py",
       "command": "python tools/transpiler/traffic_session_converter.py",
       "category": "API & Contract Testing",
       "owner_role": "api-engineer",
@@ -3271,7 +3323,7 @@
         "Executable API test scripts"
       ],
       "description": "Converts recorded HAR traffic sessions into executable API automation test cases.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "api_contract_testing",
       "superseded_by": null
     },
@@ -3309,7 +3361,9 @@
         "--story",
         "--target",
         "--rca",
-        "--optimize"
+        "--optimize",
+        "--textgrad-target",
+        "--textgrad-iterations"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -3356,7 +3410,7 @@
         "Hermetic test fixtures"
       ],
       "description": "Language-agnostic and framework-agnostic AST data model for automated test suites.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "code_generation_ast",
       "superseded_by": null
     },
@@ -3372,6 +3426,13 @@
         "--update",
         "--auto",
         "--force",
+        "--verify-integrity",
+        "--tag",
+        "--commit-sha",
+        "--checksums-file",
+        "--target-dir",
+        "--require-checksums",
+        "--json",
         "--refresh-worker"
       ],
       "outputs": [
@@ -3439,7 +3500,9 @@
         "--json",
         "--use-manifest",
         "--sync-manifest",
-        "--manifest"
+        "--manifest",
+        "--check-portability",
+        "--check-depth"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -3480,14 +3543,15 @@
       "inputs": [
         "--mode auto|hub|target",
         "--test-cmd",
-        "--format text|json|junit"
+        "--format text|json|junit|sarif",
+        "--sarif-out"
       ],
       "outputs": [
         "Console report",
         "Exit code 0/1",
         "reports/PROJECT_HEALTH_REPORT.md"
       ],
-      "description": "One-command 10 Quality Gates Definition of Done (DoD) verification sentinel.",
+      "description": "Run all 11 Definition of Done quality gates before merging a change.",
       "surface_tier": "core_front_door",
       "canonical_group": "quality_gates",
       "superseded_by": null
@@ -3616,7 +3680,10 @@
         "--lang",
         "--no-browser",
         "--open",
-        "--first-run"
+        "--first-run",
+        "--wizard",
+        "--role",
+        "--json"
       ],
       "outputs": [
         "Artifacts / Telemetry"

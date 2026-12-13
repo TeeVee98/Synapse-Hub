@@ -291,76 +291,45 @@ def evaluate_package_budget(
     )
 
 
-def _resolve_tools_module_path(repo_root: Path, module_name: str) -> Optional[str]:
-    """Resolves a dotted Python module name under tools/ to a repo-relative .py file path."""
-    parts = [p for p in module_name.split(".") if p]
-    if not parts:
-        return None
-    candidates: List[Path] = []
-    if parts[0] == "tools":
-        rel = Path(*parts)
-        candidates.append(repo_root / f"{rel}.py")
-        candidates.append(repo_root / rel / "__init__.py")
-    else:
-        rel = Path("tools", *parts)
-        candidates.append(repo_root / f"{rel}.py")
-        candidates.append(repo_root / rel / "__init__.py")
-    for cand in candidates:
-        if cand.is_file():
-            return cand.relative_to(repo_root).as_posix()
-    return None
+def _import_names(source: Path, package: str) -> Set[str]:
+    """Collect module names, including relative imports and literal import_module calls."""
+    from importlib.util import resolve_name
 
-
-def _collect_import_from_deps(repo_root: Path, pkg_parts: Tuple[str, ...], node: ast.ImportFrom) -> Set[str]:
-    """Resolves local tools/*.py targets from a single ast.ImportFrom node."""
-    base_module = node.module or ""
-    if node.level > 0:
-        trim = max(0, len(pkg_parts) - (node.level - 1))
-        prefix = ".".join(pkg_parts[:trim])
-        full_mod = f"{prefix}.{base_module}".strip(".")
-    else:
-        full_mod = base_module
-    if not full_mod:
-        return set()
-
-    found: Set[str] = set()
-    direct = _resolve_tools_module_path(repo_root, full_mod)
-    if direct:
-        found.add(direct)
-    for alias in node.names:
-        sub = _resolve_tools_module_path(repo_root, f"{full_mod}.{alias.name}")
-        if sub:
-            found.add(sub)
-    return found
-
-
-def _extract_local_imports(repo_root: Path, rel_py_path: str) -> Set[str]:
-    """Extracts repo-relative tools/*.py dependencies imported by rel_py_path via AST."""
-    full_path = repo_root / rel_py_path
-    if not full_path.is_file():
-        return set()
-    try:
-        source = full_path.read_text(encoding="utf-8", errors="ignore")
-        tree = ast.parse(source, filename=rel_py_path)
-    except (OSError, SyntaxError):
-        return set()
-
-    pkg_parts = Path(rel_py_path).with_suffix("").parts[:-1]
-    deps: Set[str] = set()
+    tree = ast.parse(source.read_bytes(), filename=str(source))
+    names: Set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
-            for alias in node.names:
-                resolved = _resolve_tools_module_path(repo_root, alias.name)
-                if resolved:
-                    deps.add(resolved)
+            names.update(item.name for item in node.names)
         elif isinstance(node, ast.ImportFrom):
-            deps.update(_collect_import_from_deps(repo_root, pkg_parts, node))
-    return deps
+            base = resolve_name("." * node.level + (node.module or ""), package)
+            names.add(base)
+            names.update(f"{base}.{item.name}" for item in node.names)
+        if isinstance(node, ast.Call) and node.args:
+            fn = getattr(node.func, "attr", None) or getattr(node.func, "id", None)
+            arg = node.args[0]
+            if fn in ("import_module", "__import__") and isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                names.add(arg.value)
+    return names
+
+
+def _module_index(paths: Sequence[str]) -> Dict[str, str]:
+    """Support domain, shorthand and legacy bare imports using the same physical files."""
+    index: Dict[str, str] = {}
+    for path in paths:
+        module = path[:-3].replace("/", ".").removesuffix(".__init__")
+        index[module] = path
+        index[module.removeprefix("tools.")] = path
+        if not path.endswith("/__init__.py"):
+            stem = Path(path).stem
+            index.setdefault(stem, path)
+            index.setdefault("tools." + stem, path)
+    return index
 
 
 def audit_runtime_boundary(
     repo_root: Path,
     core_commands: Optional[Sequence[str]] = None,
+    *, entrypoints: Optional[Sequence[str]] = None,
 ) -> RuntimeBoundaryAuditReport:
     """Computes static AST import closure of core CLI commands to produce the P2 core-vs-extras tools boundary manifest."""
     traced = tuple(core_commands) if core_commands else DEFAULT_CORE_COMMANDS
@@ -373,17 +342,22 @@ def audit_runtime_boundary(
             rel = py_file.relative_to(repo_root).as_posix()
             all_tool_files[rel] = py_file.stat().st_size
 
-    queue: deque[str] = deque()
-    visited: Set[str] = set()
-    for seed in CORE_ENTRYPOINT_FILES:
-        if seed in all_tool_files:
-            visited.add(seed)
-            queue.append(seed)
-
+    seeds = CORE_ENTRYPOINT_FILES if entrypoints is None else entrypoints
+    if entrypoints is not None:
+        missing = set(seeds).difference(all_tool_files)
+        if missing:
+            raise FileNotFoundError(f"Missing runtime entrypoints: {sorted(missing)}")
+    modules = _module_index(list(all_tool_files))
+    visited = set(seeds).intersection(all_tool_files)
+    queue = deque(sorted(visited))
     while queue:
         current = queue.popleft()
-        for dep in _extract_local_imports(repo_root, current):
-            if dep in all_tool_files and dep not in visited:
+        package = current.rsplit("/", 1)[0].replace("/", ".")
+        names = _import_names(repo_root / current, package)
+        names.add(package)
+        for name in names:
+            dep = modules.get(name)
+            if dep and dep not in visited:
                 visited.add(dep)
                 queue.append(dep)
 

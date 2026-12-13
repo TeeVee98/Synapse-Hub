@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: © 2026 Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
 # SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
 """
 ==============================================================================
@@ -29,8 +31,9 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 
 
 import json
-import os
-import sys
+import shutil
+import tempfile
+from datetime import datetime, timezone
 import shlex
 import platform
 import subprocess
@@ -161,11 +164,6 @@ class DiagnosticRunner:
                 if p.exists():
                     self.log_check("Google Chrome (Browser)", "PASS", f"Installed at {p}")
                     return
-            # Also check Playwright managed browser installations
-            pw_cache = Path.home() / "Library/Caches/ms-playwright"
-            if pw_cache.exists() and any(pw_cache.glob("chromium-*")):
-                self.log_check("Google Chrome (Browser)", "PASS", f"Playwright Chromium runtime verified at {pw_cache}")
-                return
 
         # 3. Search Windows standard installation paths
         if platform.system() == "Windows":
@@ -178,6 +176,11 @@ class DiagnosticRunner:
                 if os.path.exists(win_path):
                     self.log_check("Google Chrome (Browser)", "PASS", f"Installed at {win_path}")
                     return
+
+        browsers = check_playwright_browsers()
+        if browsers["passed"]:
+            self.log_check("Google Chrome (Browser)", "PASS", browsers["message"])
+            return
 
         self.log_check("Google Chrome (Browser)", "FAIL", "Google Chrome browser not found on system",
                        "Download and install Google Chrome from https://www.google.com/chrome/")
@@ -615,12 +618,124 @@ class DiagnosticRunner:
         return 0 if not self.errors else 1
 
 
+def _check(name: str, passed: bool, message: str, remedy: str, **details: Any) -> Dict[str, Any]:
+    return dict(name=name, passed=passed, message=message, remedy=None if passed else remedy, **details)
+
+
+def check_python_environment() -> Dict[str, Any]:
+    version = platform.python_version()
+    return _check("Python Runtime", sys.version_info[:2] >= (3, 10), f"Python {version} (>= 3.10 required)",
+                  "Upgrade Python to 3.10+.", version=version, executable=sys.executable)
+
+
+def check_nodejs_environment() -> Dict[str, Any]:
+    try:
+        version = subprocess.run(["node", "--version"], text=True, capture_output=True,
+                                 check=True, timeout=5).stdout.strip()
+        supported = int(version.removeprefix("v").split(".")[0]) >= 18
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        return _check("Node.js Runtime", False, f"Node.js probe failed: {exc}", "Install Node.js 18+.", version=None)
+    return _check("Node.js Runtime", supported, f"Node.js {version} (>= 18 required)",
+                  "Upgrade Node.js to 18+.", version=version)
+
+
+def check_playwright_browsers() -> Dict[str, Any]:
+    """Inspect local browser caches without invoking a package manager."""
+    cache = os.getenv("PLAYWRIGHT_BROWSERS_PATH")
+    if cache:
+        roots = [Path(cache)] if cache != "0" else []
+    elif platform.system() == "Windows":
+        roots = [Path(os.environ["LOCALAPPDATA"]) / "ms-playwright"] if os.getenv("LOCALAPPDATA") else []
+    else:
+        roots = [Path.home() / ".cache/ms-playwright", Path.home() / "Library/Caches/ms-playwright"]
+    browsers = sorted(p.name for root in roots for p in root.glob("*")
+                      if p.is_dir() and p.name.lower().startswith(("chromium", "firefox", "webkit", "ffmpeg")))
+    found = any(name.lower().startswith("chromium") for name in browsers)
+    return _check("Playwright Browsers", found, f"Found {len(browsers)} packages (Chromium detected: {found})",
+                  "Run 'npx playwright install chromium'.", detected_browsers=browsers)
+
+
+def check_filesystem_health(repo_root: str) -> Dict[str, Any]:
+    def writable(directory: Optional[str]) -> bool:
+        try:
+            with tempfile.NamedTemporaryFile(dir=directory) as probe:
+                probe.write(b"probe")
+            return True
+        except OSError:
+            return False
+
+    workspace, temp = writable(repo_root), writable(None)
+    return _check("Filesystem Health", workspace and temp, f"Workspace writable: {workspace}, temp writable: {temp}",
+                  "Check permissions and disk quotas.", workspace_writable=workspace, temp_writable=temp)
+
+
+def check_git_status(repo_root: str) -> Dict[str, Any]:
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=repo_root, capture_output=True, text=True,
+                              check=True, timeout=5).stdout.strip()
+
+    try:
+        branch = git("rev-parse", "--abbrev-ref", "HEAD")
+        dirty = len(git("status", "-s").splitlines())
+    except (OSError, subprocess.SubprocessError) as exc:
+        return _check("Git Repository", False, f"Git status probe failed: {exc}",
+                      "Check that Git is installed and the folder is a valid checkout.")
+    return _check("Git Repository", True, f"Branch '{branch}' ({dirty} modified files).", "",
+                  branch=branch, dirty_files_count=dirty)
+
+
+def check_ci_and_display_environment() -> Dict[str, Any]:
+    system = platform.system()
+    name = "Display / CI Environment"
+    if system != "Linux":
+        return _check(name, True, f"Non-Linux platform ({system}).", "", system=system)
+    display, xvfb, ci = os.getenv("DISPLAY"), shutil.which("xvfb-run") is not None, "CI" in os.environ
+    return _check(name, bool(display) or xvfb or not ci, f"DISPLAY={display}, xvfb-run={xvfb}",
+                  "Install xvfb or set DISPLAY.", display=display, has_xvfb=xvfb, is_ci=ci)
+
+
+def run_doctor_diagnostics(repo_root: Optional[str] = None) -> Dict[str, Any]:
+    """Run the six offline probes without triggering onboarding network checks."""
+    root = os.path.abspath(repo_root or os.getcwd())
+    checks = [check_python_environment(), check_nodejs_environment(), check_playwright_browsers(),
+              check_filesystem_health(root), check_git_status(root), check_ci_and_display_environment()]
+    failed = sum(not check["passed"] for check in checks)
+    return {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "repo_root": root,
+        "platform": {"system": platform.system(), "release": platform.release(), "machine": platform.machine()},
+        "all_passed": failed == 0, "total_checks": len(checks), "failed_count": failed, "checks": checks,
+    }
+
+
+def _print_diagnostics(report: Dict[str, Any], as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(report, indent=2))
+        return
+    print(f"Synapse Hub diagnostics for {report['repo_root']}")
+    for check in report["checks"]:
+        badge = "PASS" if check["passed"] else "FAIL"
+        print(f"[{badge}] {check['name']}: {check['message']}")
+        if check["remedy"]:
+            print(f"  -> {check['remedy']}")
+    print(f"{report['failed_count']} of {report['total_checks']} checks failed.")
+
+
 def main() -> Any:
     parser = argparse.ArgumentParser(description="Enterprise Environment Diagnostic Tool")
     parser.add_argument("target", nargs="?", default=None, help="Target repository path to diagnose")
     parser.add_argument("--repo", "--path", dest="repo_path", default=None, help="Target repository path")
     parser.add_argument("--insecure", action="store_true", help="Allow unverified SSL certificates during connectivity checks")
+    parser.add_argument("--diagnostics", action="store_true", help="Run six offline readiness checks")
+    parser.add_argument("--repo-root", help="Directory for offline diagnostics")
+    parser.add_argument("--json", action="store_true", help="Emit the offline diagnostic report as JSON")
+    parser.add_argument("--strict", action="store_true", help="Fail on any offline diagnostic issue")
     args = parser.parse_args()
+
+    if args.diagnostics or args.repo_root is not None or args.json or args.strict:
+        report = run_doctor_diagnostics(args.repo_root or args.repo_path or args.target)
+        _print_diagnostics(report, args.json)
+        return int(args.strict and not report["all_passed"])
 
     try:
         target_dir = resolve_target_repo(cli_target=args.target, cli_repo=args.repo_path)

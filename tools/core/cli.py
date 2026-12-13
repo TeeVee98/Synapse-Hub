@@ -1001,7 +1001,16 @@ def cmd_release(args: Any) -> None:
 
 def cmd_ui(args: Any) -> None:
     """Launches the interactive QA Mission Control Web UI."""
-    from tools.contrib.ui_server import run_server
+    from tools import contrib
+
+    try:
+        run_server = contrib.ui_server.run_server
+    except ModuleNotFoundError as exc:
+        if exc.name != "tools.contrib.ui_server":
+            raise
+        print("The ui command requires optional.zip over core.zip or the full Synapse Hub installation.",
+              file=sys.stderr)
+        sys.exit(2)
     target = getattr(args, "target", None) or getattr(args, "repo", None)
     run_server(host=args.host, port=args.port, open_browser=not args.no_browser, target_dir=target)
 

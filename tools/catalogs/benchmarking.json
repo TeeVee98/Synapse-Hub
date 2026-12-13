@@ -18,7 +18,7 @@
         "reports/context_benchmark.json"
       ],
       "description": "Empirical context token reduction benchmark harness proving >= 40% savings.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "benchmarking",
       "superseded_by": null
     }

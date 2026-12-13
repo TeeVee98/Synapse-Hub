@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
-"""Unit tests for tools/fsm_middleware.py (Runtime FSM Interceptor & Tool Proxy)."""
+"""Unit tests for tools.core.fsm_middleware (Runtime FSM Interceptor & Tool Proxy)."""
 
 import os
 import sys
@@ -513,9 +513,8 @@ def test_m6_cli_check_precondition_json_output():
     import json
     import subprocess
 
-    script = os.path.join(ROOT_DIR, "tools", "core", "fsm_middleware.py")
     proc = subprocess.run(
-        [sys.executable, script, "check-precondition", "--action", "view_file"],
+        [sys.executable, "-m", "tools.core.fsm_middleware", "check-precondition", "--action", "view_file"],
         capture_output=True,
         text=True,
         check=False,
@@ -528,3 +527,42 @@ def test_m6_cli_check_precondition_json_output():
 
 
 
+
+
+def test_intercept_preserves_handler_result_and_error_contract(temp_middleware):
+    middleware, _enforcer = temp_middleware
+    assert middleware.intercept("view_file", handler=lambda params: None) == {
+        "status": "PASS", "tool": "view_file", "precondition_passed": True, "result": None
+    }
+
+    def fail(params):
+        raise ValueError("unreadable")
+
+    assert middleware.intercept("view_file", handler=fail) == {
+        "status": "EXECUTION_ERROR", "tool": "view_file", "precondition_passed": True, "error": "unreadable"
+    }
+
+
+def test_positive_consolidated_python_and_cli_entry_points():
+    import importlib
+    import subprocess
+    from pathlib import Path
+    import tools
+
+    for alias, target, symbol, banner in (
+        ("core.fsm_middleware", "core.fsm_enforcer", "FsmMiddleware", "check-precondition"),
+        ("core.session_vault", "transpiler.traffic_session_converter", "SessionVault", "prune"),
+        ("design.auto_sanity_engine", "design.testcase_transpiler", "AutoSanityEngine", "--export-spec"),
+    ):
+        host = importlib.import_module("tools." + target)
+        domain, name = alias.split(".")
+        assert not (Path(ROOT_DIR) / "tools" / domain / (name + ".py")).exists()
+        assert tools.resolve_tool_path(name, domain) == host.__file__
+        for path in (name, "tools." + name, "tools." + alias):
+            module = importlib.import_module(path)
+            assert getattr(module, symbol) is getattr(host, symbol)
+            assert module.main is not host.main
+        result = subprocess.run([sys.executable, "-m", "tools." + alias, "--help"],
+                                capture_output=True, text=True, check=True)
+        assert banner in result.stdout
+        assert not result.stderr

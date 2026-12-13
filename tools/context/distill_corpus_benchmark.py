@@ -70,405 +70,212 @@ def _build_default_log_corpus() -> List[Dict[str, Any]]:
     """Constructs the 25-sample versioned multi-framework labeled log corpus (v2.0.0)."""
     samples: List[Dict[str, Any]] = []
 
+    def add(
+        sample_id: str, framework: str, raw_log: str, signals: List[str], noise: List[str],
+        *, kind: str = "failure", exit_code: int = 1, anchor: str = "FAILURES",
+    ) -> None:
+        samples.append({
+            "id": sample_id, "framework": framework, "kind": kind, "exit_code": exit_code,
+            "raw_log": raw_log, "critical_signals": signals, "noise_markers": noise,
+            "expected_anchor": anchor,
+        })
+
     # --- 1-4: Pytest (standard, chained exception, >5 failure blocks, clean pass) ---
-    samples.append(
-        {
-            "id": "CORPUS-PYTEST-01",
-            "framework": "pytest",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                "============================= test session starts ==============================\n"
-                + _noise_lines("tests/test_smoke_{i}.py::test_ok_{i} PASSED [ {i}% ]", 95)
-                + "\nFAILED tests/test_billing.py::test_idempotent_charge - AssertionError: expected status 200 got 409\n"
-                "E       AssertionError: expected status 200 got 409\n"
-                "tests/test_billing.py:88: AssertionError\n"
-            ),
-            "critical_signals": ["test_idempotent_charge", "AssertionError", "409"],
-            "noise_markers": ["test_ok_50 PASSED"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-PYTEST-01", "pytest",
+        "============================= test session starts ==============================\n"
+        + _noise_lines("tests/test_smoke_{i}.py::test_ok_{i} PASSED [ {i}% ]", 95)
+        + "\nFAILED tests/test_billing.py::test_idempotent_charge - AssertionError: expected status 200 got 409\n"
+        "E       AssertionError: expected status 200 got 409\n"
+        "tests/test_billing.py:88: AssertionError\n",
+        signals=["test_idempotent_charge", "AssertionError", "409"], noise=["test_ok_50 PASSED"],
     )
-    samples.append(
-        {
-            "id": "CORPUS-PYTEST-02-CHAINED",
-            "framework": "pytest",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                _noise_lines("tests/test_api_{i}.py::test_get_{i} PASSED", 120)
-                + "\nFAILED tests/test_ledger.py::test_atomic_transfer - RuntimeError: commit failed\n"
-                "ValueError: negative balance -150.00 detected\n"
-                "RuntimeError: commit failed at tests/test_ledger.py:142\n"
-            ),
-            "critical_signals": ["test_atomic_transfer", "RuntimeError", "142"],
-            "noise_markers": ["test_get_60 PASSED"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-PYTEST-02-CHAINED", "pytest",
+        _noise_lines("tests/test_api_{i}.py::test_get_{i} PASSED", 120)
+        + "\nFAILED tests/test_ledger.py::test_atomic_transfer - RuntimeError: commit failed\n"
+        "ValueError: negative balance -150.00 detected\n"
+        "RuntimeError: commit failed at tests/test_ledger.py:142\n",
+        signals=["test_atomic_transfer", "RuntimeError", "142"], noise=["test_get_60 PASSED"],
     )
     multi_pytest_blocks = "\n".join(
         f"FAILED tests/test_shard_{k}.py::test_case_{k} - AssertionError: shard mismatch {k}\n"
         + _noise_lines("tests/test_pass_inner_{i}.py::test_p PASSED", 18)
         for k in range(1, 8)
     )
-    samples.append(
-        {
-            "id": "CORPUS-PYTEST-03-MULTI-TRUNC",
-            "framework": "pytest",
-            "kind": "failure_truncated",
-            "exit_code": 1,
-            "raw_log": _noise_lines("tests/test_pre_{i}.py::test_ok PASSED", 60) + "\n" + multi_pytest_blocks,
-            "critical_signals": ["test_case_1", "AssertionError", "Omitted Failure Blocks: 2"],
-            "noise_markers": ["test_pre_30"],
-            "expected_anchor": "Truncated: True",
-        }
+    add(
+        "CORPUS-PYTEST-03-MULTI-TRUNC", "pytest",
+        _noise_lines("tests/test_pre_{i}.py::test_ok PASSED", 60) + "\n" + multi_pytest_blocks,
+        signals=["test_case_1", "AssertionError", "Omitted Failure Blocks: 2"], noise=["test_pre_30"],
+        kind="failure_truncated", anchor="Truncated: True",
     )
-    samples.append(
-        {
-            "id": "CORPUS-PYTEST-04-PASS",
-            "framework": "pytest",
-            "kind": "clean_pass",
-            "exit_code": 0,
-            "raw_log": _noise_lines("tests/test_unit_{i}.py::test_ok_{i} PASSED", 110) + "\n110 passed in 2.41s\n",
-            "critical_signals": ["ALL TESTS PASSED"],
-            "noise_markers": ["test_ok_55 PASSED"],
-            "expected_anchor": "ALL TESTS PASSED",
-        }
+    add(
+        "CORPUS-PYTEST-04-PASS", "pytest",
+        _noise_lines("tests/test_unit_{i}.py::test_ok_{i} PASSED", 110) + "\n110 passed in 2.41s\n",
+        signals=["ALL TESTS PASSED"], noise=["test_ok_55 PASSED"],
+        kind="clean_pass", exit_code=0, anchor="ALL TESTS PASSED",
     )
 
     # --- 5-9: Playwright (locator timeout, unicode assertion, network 500, conflicting signal, clean pass) ---
-    samples.append(
-        {
-            "id": "CORPUS-PLAYWRIGHT-01",
-            "framework": "playwright",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                "Running 85 tests using 4 workers\n"
-                + _noise_lines("[INFO] [chromium] › tests/ui/nav_{i}.spec.ts:12:5 › navigates view {i} (210ms)", 85)
-                + "\n  1) [chromium] › tests/ui/checkout.spec.ts:44:7 › Checkout flow submits invoice\n"
-                "    Error: expect(locator).toBeVisible() failed\n"
-                "    TimeoutError: locator.waitFor: Timeout 5000ms exceeded.\n"
-            ),
-            "critical_signals": ["checkout.spec.ts", "toBeVisible", "TimeoutError"],
-            "noise_markers": ["nav_40.spec.ts"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-PLAYWRIGHT-01", "playwright",
+        "Running 85 tests using 4 workers\n"
+        + _noise_lines("[INFO] [chromium] › tests/ui/nav_{i}.spec.ts:12:5 › navigates view {i} (210ms)", 85)
+        + "\n  1) [chromium] › tests/ui/checkout.spec.ts:44:7 › Checkout flow submits invoice\n"
+        "    Error: expect(locator).toBeVisible() failed\n"
+        "    TimeoutError: locator.waitFor: Timeout 5000ms exceeded.\n",
+        signals=["checkout.spec.ts", "toBeVisible", "TimeoutError"], noise=["nav_40.spec.ts"],
     )
-    samples.append(
-        {
-            "id": "CORPUS-PLAYWRIGHT-02-UNICODE",
-            "framework": "playwright",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                _noise_lines("[INFO] [webkit] step {i} completed ok", 90)
-                + "\nFAILED tests/ui/profile.spec.ts:71:9 - AssertionError: expected 'Lưu thành công' received 'Lỗi hệ thống'\n"
-            ),
-            "critical_signals": ["profile.spec.ts", "Lưu thành công", "AssertionError"],
-            "noise_markers": ["step 45 completed"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-PLAYWRIGHT-02-UNICODE", "playwright",
+        _noise_lines("[INFO] [webkit] step {i} completed ok", 90)
+        + "\nFAILED tests/ui/profile.spec.ts:71:9 - AssertionError: expected 'Lưu thành công' received 'Lỗi hệ thống'\n",
+        signals=["profile.spec.ts", "Lưu thành công", "AssertionError"], noise=["step 45 completed"],
     )
-    samples.append(
-        {
-            "id": "CORPUS-PLAYWRIGHT-03-API500",
-            "framework": "playwright",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                _noise_lines("[INFO] [firefox] loaded widget {i}", 100)
-                + "\n  1) [firefox] › tests/ui/orders.spec.ts:92:5 › creates order\n"
-                "    Error: expect(response.status()).toBe(201) failed — received 500 Internal Server Error\n"
-            ),
-            "critical_signals": ["orders.spec.ts", "500", "Error:"],
-            "noise_markers": ["loaded widget 50"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-PLAYWRIGHT-03-API500", "playwright",
+        _noise_lines("[INFO] [firefox] loaded widget {i}", 100)
+        + "\n  1) [firefox] › tests/ui/orders.spec.ts:92:5 › creates order\n"
+        "    Error: expect(response.status()).toBe(201) failed — received 500 Internal Server Error\n",
+        signals=["orders.spec.ts", "500", "Error:"], noise=["loaded widget 50"],
     )
-    samples.append(
-        {
-            "id": "CORPUS-PLAYWRIGHT-04-CONFLICT",
-            "framework": "playwright",
-            "kind": "conflicting_signal",
-            "exit_code": 0,
-            "raw_log": (
-                _noise_lines("[INFO] spec {i} ok", 70)
-                + "\nError: expect(page).toHaveURL('/dashboard') failed at tests/ui/login.spec.ts:30\n"
-            ),
-            "critical_signals": ["CONFLICTING_SIGNALS", "login.spec.ts"],
-            "noise_markers": ["spec 35 ok"],
-            "expected_anchor": "CONFLICTING_SIGNALS",
-        }
+    add(
+        "CORPUS-PLAYWRIGHT-04-CONFLICT", "playwright",
+        _noise_lines("[INFO] spec {i} ok", 70)
+        + "\nError: expect(page).toHaveURL('/dashboard') failed at tests/ui/login.spec.ts:30\n",
+        signals=["CONFLICTING_SIGNALS", "login.spec.ts"], noise=["spec 35 ok"],
+        kind="conflicting_signal", exit_code=0, anchor="CONFLICTING_SIGNALS",
     )
-    samples.append(
-        {
-            "id": "CORPUS-PLAYWRIGHT-05-PASS",
-            "framework": "playwright",
-            "kind": "clean_pass",
-            "exit_code": 0,
-            "raw_log": _noise_lines("[INFO] [chromium] test_{i}.spec.ts ok (100ms)", 95) + "\n95 passed (12.1s)\n",
-            "critical_signals": ["ALL TESTS PASSED"],
-            "noise_markers": ["test_40.spec.ts"],
-            "expected_anchor": "ALL TESTS PASSED",
-        }
+    add(
+        "CORPUS-PLAYWRIGHT-05-PASS", "playwright",
+        _noise_lines("[INFO] [chromium] test_{i}.spec.ts ok (100ms)", 95) + "\n95 passed (12.1s)\n",
+        signals=["ALL TESTS PASSED"], noise=["test_40.spec.ts"],
+        kind="clean_pass", exit_code=0, anchor="ALL TESTS PASSED",
     )
 
     # --- 10-13: Jest (snapshot mismatch, async timeout, typeerror, clean pass) ---
-    samples.append(
-        {
-            "id": "CORPUS-JEST-01",
-            "framework": "jest",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                _noise_lines("PASS src/components/Widget{i}.test.tsx (12 ms)", 90)
-                + "\nFAIL src/services/authClient.test.ts\n"
-                "  ● AuthClient › refreshes expired JWT once under concurrency\n"
-                "    Expected: 1\n"
-                "    Received: 3\n"
-            ),
-            "critical_signals": ["authClient.test.ts", "Expected: 1", "Received: 3"],
-            "noise_markers": ["Widget45.test.tsx"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-JEST-01", "jest",
+        _noise_lines("PASS src/components/Widget{i}.test.tsx (12 ms)", 90)
+        + "\nFAIL src/services/authClient.test.ts\n"
+        "  ● AuthClient › refreshes expired JWT once under concurrency\n"
+        "    Expected: 1\n"
+        "    Received: 3\n",
+        signals=["authClient.test.ts", "Expected: 1", "Received: 3"], noise=["Widget45.test.tsx"],
     )
-    samples.append(
-        {
-            "id": "CORPUS-JEST-02-TYPEERR",
-            "framework": "jest",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                _noise_lines("PASS src/utils/format_{i}.test.ts (8 ms)", 110)
-                + "\nFAIL src/store/cartSlice.test.ts\n"
-                "    TypeError: Cannot read properties of undefined (reading 'subtotal')\n"
-                "      at src/store/cartSlice.ts:54:18\n"
-            ),
-            "critical_signals": ["cartSlice.test.ts", "TypeError", "subtotal"],
-            "noise_markers": ["format_55.test.ts"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-JEST-02-TYPEERR", "jest",
+        _noise_lines("PASS src/utils/format_{i}.test.ts (8 ms)", 110)
+        + "\nFAIL src/store/cartSlice.test.ts\n"
+        "    TypeError: Cannot read properties of undefined (reading 'subtotal')\n"
+        "      at src/store/cartSlice.ts:54:18\n",
+        signals=["cartSlice.test.ts", "TypeError", "subtotal"], noise=["format_55.test.ts"],
     )
-    samples.append(
-        {
-            "id": "CORPUS-JEST-03-TIMEOUT",
-            "framework": "jest",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                _noise_lines("PASS src/hooks/useQuery_{i}.test.ts (9 ms)", 85)
-                + "\nFAIL src/hooks/useWebhook.test.ts\n"
-                "    Error: Exceeded timeout of 5000 ms for a test.\n"
-            ),
-            "critical_signals": ["useWebhook.test.ts", "timeout", "5000 ms"],
-            "noise_markers": ["useQuery_42.test.ts"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-JEST-03-TIMEOUT", "jest",
+        _noise_lines("PASS src/hooks/useQuery_{i}.test.ts (9 ms)", 85)
+        + "\nFAIL src/hooks/useWebhook.test.ts\n"
+        "    Error: Exceeded timeout of 5000 ms for a test.\n",
+        signals=["useWebhook.test.ts", "timeout", "5000 ms"], noise=["useQuery_42.test.ts"],
     )
-    samples.append(
-        {
-            "id": "CORPUS-JEST-04-PASS",
-            "framework": "jest",
-            "kind": "clean_pass",
-            "exit_code": 0,
-            "raw_log": _noise_lines("PASS src/pages/Page{i}.test.tsx (10 ms)", 100) + "\nTest Suites: 100 passed, 100 total\n",
-            "critical_signals": ["ALL TESTS PASSED"],
-            "noise_markers": ["Page50.test.tsx"],
-            "expected_anchor": "ALL TESTS PASSED",
-        }
+    add(
+        "CORPUS-JEST-04-PASS", "jest",
+        _noise_lines("PASS src/pages/Page{i}.test.tsx (10 ms)", 100) + "\nTest Suites: 100 passed, 100 total\n",
+        signals=["ALL TESTS PASSED"], noise=["Page50.test.tsx"],
+        kind="clean_pass", exit_code=0, anchor="ALL TESTS PASSED",
     )
 
     # --- 14-17: Gradle / Katalon (StepFailedException, Groovy Caused by, compilation error, clean pass) ---
-    samples.append(
-        {
-            "id": "CORPUS-GRADLE-KATALON-01",
-            "framework": "gradle_katalon",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                "> Task :katalonRun\n"
-                + _noise_lines("2026-12-11 10:00:01.120 INFO  c.k.k.core.webui.keyword - Step {i} PASSED: Clicked menu item", 100)
-                + "\n2026-12-11 10:02:14.901 ERROR c.k.k.core.keyword.internal.KeywordMain - "
-                "Test Cases/TC_ORDER_042 FAILED because (of) com.kms.katalon.core.exception.StepFailedException: "
-                "Unable to verify element 'Object Repository/Order/btn_Confirm' is present\n"
-                "FAILURE: Build failed with an exception.\n"
-            ),
-            "critical_signals": ["TC_ORDER_042", "StepFailedException", "btn_Confirm"],
-            "noise_markers": ["Step 50 PASSED"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-GRADLE-KATALON-01", "gradle_katalon",
+        "> Task :katalonRun\n"
+        + _noise_lines("2026-12-11 10:00:01.120 INFO  c.k.k.core.webui.keyword - Step {i} PASSED: Clicked menu item", 100)
+        + "\n2026-12-11 10:02:14.901 ERROR c.k.k.core.keyword.internal.KeywordMain - "
+        "Test Cases/TC_ORDER_042 FAILED because (of) com.kms.katalon.core.exception.StepFailedException: "
+        "Unable to verify element 'Object Repository/Order/btn_Confirm' is present\n"
+        "FAILURE: Build failed with an exception.\n",
+        signals=["TC_ORDER_042", "StepFailedException", "btn_Confirm"], noise=["Step 50 PASSED"],
     )
-    samples.append(
-        {
-            "id": "CORPUS-GRADLE-KATALON-02-CAUSED-BY",
-            "framework": "gradle_katalon",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                _noise_lines("2026-12-11 10:01:00 INFO  c.k.k.core.testobject - Resolved locator {i}", 95)
-                + "\nERROR Test Cases/TC_AUTH_009 FAILED\n"
-                "Caused by: org.openqa.selenium.StaleElementReferenceException: stale element reference\n"
-                "    at pages/LoginPage.groovy:63\n"
-            ),
-            "critical_signals": ["TC_AUTH_009", "StaleElementReferenceException", "LoginPage.groovy:63"],
-            "noise_markers": ["Resolved locator 45"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-GRADLE-KATALON-02-CAUSED-BY", "gradle_katalon",
+        _noise_lines("2026-12-11 10:01:00 INFO  c.k.k.core.testobject - Resolved locator {i}", 95)
+        + "\nERROR Test Cases/TC_AUTH_009 FAILED\n"
+        "Caused by: org.openqa.selenium.StaleElementReferenceException: stale element reference\n"
+        "    at pages/LoginPage.groovy:63\n",
+        signals=["TC_AUTH_009", "StaleElementReferenceException", "LoginPage.groovy:63"], noise=["Resolved locator 45"],
     )
-    samples.append(
-        {
-            "id": "CORPUS-GRADLE-KATALON-03-COMPILE",
-            "framework": "gradle_katalon",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                _noise_lines("> Task :compileStep{i} UP-TO-DATE", 80)
-                + "\n> Task :compileGroovy FAILED\n"
-                "ERROR: Keywords/com/crm/InvoiceHelper.groovy: 29: unable to resolve class TaxCalculator\n"
-            ),
-            "critical_signals": ["compileGroovy FAILED", "InvoiceHelper.groovy", "TaxCalculator"],
-            "noise_markers": ["compileStep40"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-GRADLE-KATALON-03-COMPILE", "gradle_katalon",
+        _noise_lines("> Task :compileStep{i} UP-TO-DATE", 80)
+        + "\n> Task :compileGroovy FAILED\n"
+        "ERROR: Keywords/com/crm/InvoiceHelper.groovy: 29: unable to resolve class TaxCalculator\n",
+        signals=["compileGroovy FAILED", "InvoiceHelper.groovy", "TaxCalculator"], noise=["compileStep40"],
     )
-    samples.append(
-        {
-            "id": "CORPUS-GRADLE-KATALON-04-PASS",
-            "framework": "gradle_katalon",
-            "kind": "clean_pass",
-            "exit_code": 0,
-            "raw_log": _noise_lines("2026-12-11 10:00:00 INFO  Step {i} PASSED", 90) + "\nBUILD SUCCESSFUL in 14s\n",
-            "critical_signals": ["ALL TESTS PASSED"],
-            "noise_markers": ["Step 45 PASSED"],
-            "expected_anchor": "ALL TESTS PASSED",
-        }
+    add(
+        "CORPUS-GRADLE-KATALON-04-PASS", "gradle_katalon",
+        _noise_lines("2026-12-11 10:00:00 INFO  Step {i} PASSED", 90) + "\nBUILD SUCCESSFUL in 14s\n",
+        signals=["ALL TESTS PASSED"], noise=["Step 45 PASSED"],
+        kind="clean_pass", exit_code=0, anchor="ALL TESTS PASSED",
     )
 
     # --- 18-21: Cypress (assertion timeout, cy.intercept 403, uncaught exception, multi-failure) ---
-    samples.append(
-        {
-            "id": "CORPUS-CYPRESS-01",
-            "framework": "cypress",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                _noise_lines("  ✓ renders dashboard card {i} (42ms)", 95)
-                + "\n  1) Checkout Flow submits voucher:\n"
-                "     AssertionError: Timed out retrying after 4000ms: Expected to find element: `[data-testid=voucher-ok]`\n"
-                "      at Context.eval (cypress/e2e/voucher.cy.ts:38:12)\n"
-            ),
-            "critical_signals": ["AssertionError", "voucher-ok", "voucher.cy.ts"],
-            "noise_markers": ["dashboard card 48"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-CYPRESS-01", "cypress",
+        _noise_lines("  ✓ renders dashboard card {i} (42ms)", 95)
+        + "\n  1) Checkout Flow submits voucher:\n"
+        "     AssertionError: Timed out retrying after 4000ms: Expected to find element: `[data-testid=voucher-ok]`\n"
+        "      at Context.eval (cypress/e2e/voucher.cy.ts:38:12)\n",
+        signals=["AssertionError", "voucher-ok", "voucher.cy.ts"], noise=["dashboard card 48"],
     )
-    samples.append(
-        {
-            "id": "CORPUS-CYPRESS-02-403",
-            "framework": "cypress",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                _noise_lines("  ✓ RBAC viewer checks tab {i} (35ms)", 85)
-                + "\n  1) Admin API rejects unauthorized mutation:\n"
-                "     CypressError: cy.request() failed with status 403 Forbidden on /api/v2/tenants\n"
-            ),
-            "critical_signals": ["CypressError", "403", "/api/v2/tenants"],
-            "noise_markers": ["checks tab 40"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-CYPRESS-02-403", "cypress",
+        _noise_lines("  ✓ RBAC viewer checks tab {i} (35ms)", 85)
+        + "\n  1) Admin API rejects unauthorized mutation:\n"
+        "     CypressError: cy.request() failed with status 403 Forbidden on /api/v2/tenants\n",
+        signals=["CypressError", "403", "/api/v2/tenants"], noise=["checks tab 40"],
     )
-    samples.append(
-        {
-            "id": "CORPUS-CYPRESS-03-UNCAUGHT",
-            "framework": "cypress",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                _noise_lines("  ✓ navigates route {i} (28ms)", 90)
-                + "\n  1) Billing modal opens cleanly:\n"
-                "     Error: The following error originated from your application code: ReferenceError: stripeClient is not defined\n"
-            ),
-            "critical_signals": ["ReferenceError", "stripeClient"],
-            "noise_markers": ["navigates route 44"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-CYPRESS-03-UNCAUGHT", "cypress",
+        _noise_lines("  ✓ navigates route {i} (28ms)", 90)
+        + "\n  1) Billing modal opens cleanly:\n"
+        "     Error: The following error originated from your application code: ReferenceError: stripeClient is not defined\n",
+        signals=["ReferenceError", "stripeClient"], noise=["navigates route 44"],
     )
-    samples.append(
-        {
-            "id": "CORPUS-CYPRESS-04-CONFLICT",
-            "framework": "cypress",
-            "kind": "conflicting_signal",
-            "exit_code": 0,
-            "raw_log": (
-                _noise_lines("  ✓ smoke check {i} (20ms)", 80)
-                + "\n     AssertionError: expected 200 to equal 204 at cypress/e2e/sync.cy.ts:19\n"
-            ),
-            "critical_signals": ["CONFLICTING_SIGNALS", "sync.cy.ts"],
-            "noise_markers": ["smoke check 40"],
-            "expected_anchor": "CONFLICTING_SIGNALS",
-        }
+    add(
+        "CORPUS-CYPRESS-04-CONFLICT", "cypress",
+        _noise_lines("  ✓ smoke check {i} (20ms)", 80)
+        + "\n     AssertionError: expected 200 to equal 204 at cypress/e2e/sync.cy.ts:19\n",
+        signals=["CONFLICTING_SIGNALS", "sync.cy.ts"], noise=["smoke check 40"],
+        kind="conflicting_signal", exit_code=0, anchor="CONFLICTING_SIGNALS",
     )
 
     # --- 22-25: Generic Runner (DB migration fatal, OOM killed, network ECONNREFUSED, silent nonzero exit) ---
-    samples.append(
-        {
-            "id": "CORPUS-GENERIC-01",
-            "framework": "generic_runner",
-            "kind": "failure",
-            "exit_code": 2,
-            "raw_log": (
-                _noise_lines("[DEBUG] worker-pool heartbeat tick={i} queue_depth=0 status=ok", 95)
-                + "\nFATAL: database migration checksum mismatch in migration 20261211_add_receipts.sql\n"
-                "RuntimeError: schema migration aborted with exit code 2\n"
-            ),
-            "critical_signals": ["20261211_add_receipts.sql", "RuntimeError", "exit code 2"],
-            "noise_markers": ["heartbeat tick=45"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-GENERIC-01", "generic_runner",
+        _noise_lines("[DEBUG] worker-pool heartbeat tick={i} queue_depth=0 status=ok", 95)
+        + "\nFATAL: database migration checksum mismatch in migration 20261211_add_receipts.sql\n"
+        "RuntimeError: schema migration aborted with exit code 2\n",
+        signals=["20261211_add_receipts.sql", "RuntimeError", "exit code 2"], noise=["heartbeat tick=45"],
+        exit_code=2,
     )
-    samples.append(
-        {
-            "id": "CORPUS-GENERIC-02-OOM",
-            "framework": "generic_runner",
-            "kind": "failure",
-            "exit_code": 137,
-            "raw_log": (
-                _noise_lines("[INFO] processing batch shard={i} rows=1000 elapsed=18ms", 120)
-                + "\nERROR: Worker container killed by OOMKiller (MemoryError: heap limit 2048MB exceeded)\n"
-            ),
-            "critical_signals": ["OOMKiller", "MemoryError", "2048MB"],
-            "noise_markers": ["shard=60"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-GENERIC-02-OOM", "generic_runner",
+        _noise_lines("[INFO] processing batch shard={i} rows=1000 elapsed=18ms", 120)
+        + "\nERROR: Worker container killed by OOMKiller (MemoryError: heap limit 2048MB exceeded)\n",
+        signals=["OOMKiller", "MemoryError", "2048MB"], noise=["shard=60"],
+        exit_code=137,
     )
-    samples.append(
-        {
-            "id": "CORPUS-GENERIC-03-NET",
-            "framework": "generic_runner",
-            "kind": "failure",
-            "exit_code": 1,
-            "raw_log": (
-                _noise_lines("[INFO] polling staging endpoint attempt={i} status=200", 90)
-                + "\nException: ConnectionRefusedError: ECONNREFUSED 127.0.0.1:5432 during fixture seed\n"
-            ),
-            "critical_signals": ["ConnectionRefusedError", "ECONNREFUSED", "5432"],
-            "noise_markers": ["attempt=45"],
-            "expected_anchor": "FAILURES",
-        }
+    add(
+        "CORPUS-GENERIC-03-NET", "generic_runner",
+        _noise_lines("[INFO] polling staging endpoint attempt={i} status=200", 90)
+        + "\nException: ConnectionRefusedError: ECONNREFUSED 127.0.0.1:5432 during fixture seed\n",
+        signals=["ConnectionRefusedError", "ECONNREFUSED", "5432"], noise=["attempt=45"],
     )
-    samples.append(
-        {
-            "id": "CORPUS-GENERIC-04-SILENT-NONZERO",
-            "framework": "generic_runner",
-            "kind": "nonzero_no_keyword",
-            "exit_code": 2,
-            "raw_log": _noise_lines("pipeline stage {i} completed normally", 75) + "\nprocess terminated unexpectedly\n",
-            "critical_signals": ["RUNNER_NONZERO_EXIT", "process terminated unexpectedly"],
-            "noise_markers": ["stage 35 completed"],
-            "expected_anchor": "RUNNER_NONZERO_EXIT",
-        }
+    add(
+        "CORPUS-GENERIC-04-SILENT-NONZERO", "generic_runner",
+        _noise_lines("pipeline stage {i} completed normally", 75) + "\nprocess terminated unexpectedly\n",
+        signals=["RUNNER_NONZERO_EXIT", "process terminated unexpectedly"], noise=["stage 35 completed"],
+        kind="nonzero_no_keyword", exit_code=2, anchor="RUNNER_NONZERO_EXIT",
     )
 
     return samples

@@ -250,24 +250,19 @@ function printFastHelp() {
   console.log('Usage: synapse-hub <command> [options]  |  agent-qa <command> [options] [--engine auto|python|native-js]');
   console.log('Package: @teevee98/synapse-hub (always use scoped @teevee98/synapse-hub; unscoped synapse-hub@3.0.1 is a legacy package)');
   console.log('');
-  console.log('Core CLI — Zero-Python Native Fast-Path (<= 100ms, no Python required):');
-  console.log('  lint [target] [--json|--sarif] [--fix] [--dry-run]   Static QA defect & Clean POM linter');
-  console.log('  fix [target] [--dry-run]                             Auto-fix hard sleeps, unawaited expects & empty catches');
-  console.log('  doctor [--json]                                      Environment & runtime diagnostics');
-  console.log('  update [--check] [--json]                            Check or upgrade @teevee98/synapse-hub via npm');
-  console.log('  version                                              Display hub version & MIT attribution');
-  console.log('  help [--search <term>|--group <grp>|--all|--legacy]  Discover commands, search by task, or list legacy aliases');
+  const { categories } = readJsonSafe(path.join(REPO_ROOT, 'tools', 'TOOL_CORE_PROFILE.json'));
+  console.log('Daily QA workflows (Python 3.10+ except native JS/TS lint)');
+  for (const example of Object.values(categories?.cli ?? {})) console.log(`  ${example}`);
+  for (const [name, summary] of Object.entries(categories?.integrations ?? {})) {
+    console.log(`  ${name} — ${summary}`);
+  }
   console.log('');
-  console.log('Core CLI — Daily QA & Executive Workflows (Python 3.10+):');
-  console.log('  init [--ci github|gitlab|none] [--non-interactive]   Interactive setup wizard (auto-detects stack + CI workflow)');
-  console.log('  roi [repo] [--out ROI.html] [--json]                 100% local Executive ROI Dashboard from git commit history');
-  console.log('  verify, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, new');
-  console.log('');
-  console.log('Namespaces (all legacy top-level aliases remain 100% active):');
-  console.log('  hub <cmd>      Hub governance, rules/catalog sync, skill validation & release (`hub --list`)');
-  console.log('  admin <cmd>    Workspace setup, git hooks, worktrees, caches & memory ops (`admin --list`)');
-  console.log('  eval <cmd>     Empirical benchmarks, FPR, LLM/RAG evaluation & AUT harness (`eval --list`)');
-  console.log('  lab <cmd>      Domain-grouped QA specialist tools (`lab --list --group <qa|test|api|perf|security|agent|report|integrations>`)');
+  console.log('More commands');
+  console.log('  Native JS/TS: lint [target] [--json|--sarif] [--fix], fix, doctor, update, version');
+  console.log('  Python: mutate, analyze, scaffold-tc, mcp-serve, lsp, new, roi (some require the full checkout)');
+  console.log('  hub <cmd>    Governance and releases     admin <cmd>    Workspace and caches');
+  console.log('  eval <cmd>   Benchmarks and evaluation   lab <cmd>      Specialist tools');
+  console.log('  help --search <term> | --group <group> | --all | --legacy');
 }
 
 /**

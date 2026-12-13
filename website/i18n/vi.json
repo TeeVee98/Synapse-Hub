@@ -267,7 +267,8 @@
     "ADR-0066-vscode-realtime-qa": "ADR-0066: Kiểm định chất lượng QA theo thời gian thực ngay trong trình soạn thảo",
     "ADR-0067-vs-code-real-time-qa-for-manual-testers-junior-engineers-and-qa-leads": "ADR-0067: Trải nghiệm QA real-time trên VS Code cho Manual QC, kỹ sư trẻ và QA Lead",
     "ADR-0068-pr-annotations-sarif-docs-site-and-homebrew-tap": "ADR-0068: Cảnh báo trên GitHub PR, quét SARIF, cổng tài liệu VitePress & Homebrew Tap",
-    "ADR-0069-enterprise-governance": "ADR-0069: Kế thừa chính sách cố định phiên bản & cô lập bằng chứng CI cho doanh nghiệp"
+    "ADR-0069-enterprise-governance": "ADR-0069: Kế thừa chính sách cố định phiên bản & cô lập bằng chứng CI cho doanh nghiệp",
+    "ADR-0070-tools-runtime-profiles": "ADR-0070: Tách công cụ thành ba gói cài đặt"
   },
   "playground": {
     "tab_skills": "Khám phá 51 kỹ năng",

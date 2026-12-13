@@ -1267,26 +1267,6 @@ def install_universal_ai_bridges(target_dir: Any, ide: str="all") -> Any:
     return True
 
 
-def _refresh_codex_skills_for_target(resolved_target: str) -> List[str]:
-    """Refreshes managed Codex skills and prunes obsolete managed entries."""
-    codex_manifest = os.path.join(resolved_target, ".agents", "skills", ".synapse-managed.json")
-    if not os.path.isfile(codex_manifest):
-        return []
-    sync_res = auto_sync_codex_skills_if_stale(resolved_target)
-    if sync_res.get("synced"):
-        return list(sync_res.get("pruned_skills", []))
-    try:
-        with open(codex_manifest, "r", encoding="utf-8") as mf:
-            prev_managed = set(json.load(mf).get("skills", []))
-        current_ids = {sid for sid, _ in _iter_codex_skill_sources()}
-        if not (prev_managed - current_ids):
-            return []
-        return list(install_codex_skills(resolved_target).pruned_skills)
-    except (OSError, json.JSONDecodeError, TypeError) as err:
-        sys.stderr.write(f"[setup_project] Codex skill prune skipped: {err}\n")
-        return []
-
-
 def _semver_sort_key(ver_str: str) -> Any:
     """Returns a prerelease-aware semver comparison tuple without cyclic imports."""
     clean = str(ver_str or "").strip().lstrip("v")

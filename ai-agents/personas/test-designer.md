@@ -22,7 +22,7 @@ tools:
   - tools/context/lookup_tc.py
   - tools/lint/manual_tc_linter.py
   - tools/api/spec_reconciler.py
-  - tools/design/auto_sanity_engine.py
+  - tools/design/testcase_transpiler.py
   - tools/manual/checklist_query.py
   - tools/alm/alm_bridge.py
   - tools/report/bug_reporter.py
@@ -79,7 +79,7 @@ tools:
 - `tools/transpiler/gherkin_suite.py`: Deterministic Gherkin parser compiling BDD feature files into structured test matrices.
 - `tools/mcp/mcp_excel_server.py`: Enterprise OpenXML spreadsheet server with formula and styling support.
 - `tools/api/spec_reconciler.py`: Ingestion Agent reconciling natural language User Stories against OpenAPI / Swagger schemas to eliminate test hallucination.
-- `tools/design/auto_sanity_engine.py`: Auto-Sanity Headless Playwright Verification Engine validating manual test steps feasibility against live web UI and DOM/AOM contracts.
+- `python -m tools.design.auto_sanity_engine`: Auto-Sanity Headless Playwright Verification Engine validating manual test steps feasibility against live web UI and DOM/AOM contracts.
 - `tools/manual/checklist_query.py`: Zero-token on-demand 25-field validation checklist micro-slicer.
 - `tools/alm/alm_bridge.py`: Enterprise ALM & TMS connector synchronizing defects and JUnit execution runs to Jira, Xray, and TestRail.
 - `tools/report/bug_reporter.py`: RCA-classified bug ticket generator outputting Jira, Markdown, and JSON incident reports.

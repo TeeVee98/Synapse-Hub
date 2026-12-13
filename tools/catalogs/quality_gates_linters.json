@@ -127,6 +127,7 @@
         "--output",
         "--format",
         "--html",
+        "--base-dir",
         "--baseline",
         "--generate-baseline",
         "--config",
@@ -141,7 +142,7 @@
         "Artifacts / Telemetry"
       ],
       "description": "Universal QA Static Defect & Assertion Sentinel (Inspired by facebook/infer)",
-      "surface_tier": "internal_specialist",
+      "surface_tier": "core_front_door",
       "canonical_group": "quality_gates_linters",
       "superseded_by": null
     },
@@ -264,6 +265,13 @@
         "--update",
         "--auto",
         "--force",
+        "--verify-integrity",
+        "--tag",
+        "--commit-sha",
+        "--checksums-file",
+        "--target-dir",
+        "--require-checksums",
+        "--json",
         "--refresh-worker"
       ],
       "outputs": [
@@ -309,7 +317,9 @@
         "--json",
         "--use-manifest",
         "--sync-manifest",
-        "--manifest"
+        "--manifest",
+        "--check-portability",
+        "--check-depth"
       ],
       "outputs": [
         "Artifacts / Telemetry"

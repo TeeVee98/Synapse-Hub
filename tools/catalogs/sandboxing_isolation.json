@@ -19,7 +19,7 @@
         "Purge audit logs"
       ],
       "description": "Database state isolation sentinel with granular consent-governed snapshot and purge capabilities.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "sandboxing_isolation",
       "superseded_by": null
     },
@@ -40,7 +40,7 @@
         "Reversible execution rollbacks"
       ],
       "description": "Two-phase commit write-ahead logging (WAL) execution sandbox providing crash-resilient rollback guarantees.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "sandboxing_isolation",
       "superseded_by": null
     }

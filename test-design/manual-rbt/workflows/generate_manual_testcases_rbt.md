@@ -54,6 +54,6 @@ Execute the structured 6-stage **AI-Driven Risk-Based Testing (AI-RBT)** pipelin
    <!-- classification: illustrative -->
    ```bash
    agent-qa export-excel path/to/test_cases.md -o output.xlsx
-   python tools/contrib/xray_exporter.py path/to/test_cases.md -o xray.csv
-   python tools/contrib/testrail_exporter.py path/to/test_cases.md -o testrail.csv
+   python -m tools.contrib.tms_export_core xray path/to/test_cases.md -o xray.csv
+   python -m tools.contrib.tms_export_core testrail path/to/test_cases.md -o testrail.csv
    ```

@@ -21,8 +21,8 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import math
 import os
-import io
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -32,57 +32,41 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-# Enforce UTF-8 stdout/stderr encoding
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+import tools
+
+tools._configure_utf8()
 
 
 def parse_defects_report(data: Any) -> Dict[str, int]:
-    """
-    Extracts per-file defect counts from varied report formats
-    (dict with files/details/raw mapping, or list of findings).
-    """
-    file_counts: Dict[str, int] = {}
+    """Normalize file counts and the supported lists of findings."""
+    source = "list"
+    if isinstance(data, dict):
+        if isinstance(data.get("files"), dict):
+            data = data["files"]
+        elif isinstance(data.get("details"), list):
+            source, data = "details", data["details"]
+        elif isinstance(data.get("defects"), list):
+            source, data = "defects", data["defects"]
+        else:
+            metadata = {"metric", "updated_at", "total", "critical_defects", "warnings"}
+            data = {key: value for key, value in data.items() if key not in metadata}
 
     if isinstance(data, dict):
-        if "files" in data and isinstance(data["files"], dict):
-            for f, count in data["files"].items():
-                file_counts[f] = int(count) if isinstance(count, (int, float)) else len(count)
-        elif "details" in data and isinstance(data["details"], list):
-            for item in data["details"]:
-                if isinstance(item, dict):
-                    f = item.get("file") or item.get("path") or "unknown"
-                    file_counts[f] = file_counts.get(f, 0) + 1
-        elif "defects" in data and isinstance(data["defects"], list):
-            for item in data["defects"]:
-                if isinstance(item, dict):
-                    f = item.get("file") or item.get("path") or "defects"
-                    file_counts[f] = file_counts.get(f, 0) + 1
-                else:
-                    file_counts[str(item)] = file_counts.get(str(item), 0) + 1
-        else:
-            for k, v in data.items():
-                if k in ("metric", "updated_at", "total", "critical_defects", "warnings"):
-                    continue
-                file_counts[k] = int(v) if isinstance(v, (int, float)) else len(v)
+        return {path: int(count) if isinstance(count, (int, float)) else len(count)
+                for path, count in data.items()}
 
-    elif isinstance(data, list):
+    counts: Dict[str, int] = {}
+    if isinstance(data, list):
+        fallback = "defects" if source == "defects" else "unknown"
         for item in data:
             if isinstance(item, dict):
-                f = item.get("file") or item.get("path") or "unknown"
+                path = item.get("file") or item.get("path") or fallback
+            elif source == "details":
+                continue
             else:
-                f = str(item)
-            file_counts[f] = file_counts.get(f, 0) + 1
-
-    return file_counts
+                path = str(item)
+            counts[path] = counts.get(path, 0) + 1
+    return counts
 
 
 def parse_score_report(data: Any) -> float:
@@ -96,86 +80,11 @@ def parse_score_report(data: Any) -> float:
     raise ValueError(f"Unable to extract numerical score from report data: {data}")
 
 
-def _handle_missing_score_baseline(
-    metric: str,
-    current_score: float,
-    baseline_path: str,
-    update: bool,
-) -> Tuple[Dict[str, Any], int]:
-    """Handles initialization or fail-closed reporting when a score ratchet baseline is absent."""
-    if not update:
-        return {
-            "status": "FAIL_STALE_BASELINE",
-            "metric": metric,
-            "baseline_total": 0.0,
-            "current_total": current_score,
-            "delta": current_score,
-            "ratcheted": False,
-            "regressions": {},
-            "improvements": {},
-            "message": f"Baseline file does not exist at '{baseline_path}'. Run with --update to initialize the ratchet baseline.",
-        }, 1
-    os.makedirs(os.path.dirname(os.path.abspath(baseline_path)), exist_ok=True)
-    new_baseline = {
-        "metric": metric,
-        "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "score": current_score,
-    }
-    with open(baseline_path, "w", encoding="utf-8") as f:
-        json.dump(new_baseline, f, indent=2)
-    return {
-        "status": "PASS",
-        "metric": metric,
-        "baseline_total": current_score,
-        "current_total": current_score,
-        "delta": 0.0,
-        "ratcheted": True,
-        "regressions": {},
-        "improvements": {},
-        "message": f"Baseline initialized with {metric} score of {current_score}%.",
-    }, 0
-
-
-def _handle_score_improvement(
-    metric: str,
-    baseline_score: float,
-    current_score: float,
-    score_delta: float,
-    baseline_path: str,
-    update: bool,
-) -> Tuple[Dict[str, Any], int]:
-    """Handles ratcheting up or flagging stale baseline when a score improves."""
-    if not update:
-        return {
-            "status": "FAIL_STALE_BASELINE",
-            "metric": metric,
-            "baseline_total": baseline_score,
-            "current_total": current_score,
-            "delta": score_delta,
-            "ratcheted": False,
-            "regressions": {},
-            "improvements": {"score_gain": score_delta},
-            "message": f"Baseline is stale! Score improved from {baseline_score}% to {current_score}%. Run with --update to lock in the higher baseline.",
-        }, 1
-    os.makedirs(os.path.dirname(os.path.abspath(baseline_path)), exist_ok=True)
-    new_baseline = {
-        "metric": metric,
-        "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "score": current_score,
-    }
-    with open(baseline_path, "w", encoding="utf-8") as f:
-        json.dump(new_baseline, f, indent=2)
-    return {
-        "status": "PASS",
-        "metric": metric,
-        "baseline_total": baseline_score,
-        "current_total": current_score,
-        "delta": score_delta,
-        "ratcheted": True,
-        "regressions": {},
-        "improvements": {"score_gain": score_delta},
-        "message": f"Baseline ratcheted up to {current_score}%. Locked in improvement.",
-    }, 0
+def _write_baseline(path: str, metric: str, **values: Any) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    with open(path, "w", encoding="utf-8") as stream:
+        json.dump({"metric": metric, "updated_at": timestamp, **values}, stream, indent=2)
 
 
 def evaluate_ratchet(
@@ -185,255 +94,130 @@ def evaluate_ratchet(
     update: bool = False,
     min_score: Optional[float] = None,
 ) -> Tuple[Dict[str, Any], int]:
-    """
-    Evaluates current findings against baseline and returns (result_dict, exit_code).
-    """
+    """Compare findings with the baseline and persist only verified improvements."""
+    def report(
+        status: str, message: str, previous: float = 0, current: float = 0, *,
+        ratcheted: bool = False, regressions: Optional[dict] = None,
+        improvements: Optional[dict] = None, delta: Optional[float] = None,
+    ) -> Tuple[Dict[str, Any], int]:
+        return {
+            "status": status,
+            "metric": metric,
+            "baseline_total": previous,
+            "current_total": current,
+            "delta": current - previous if delta is None else delta,
+            "ratcheted": ratcheted,
+            "regressions": regressions or {},
+            "improvements": improvements or {},
+            "message": message,
+        }, int(status != "PASS")
+
     if not os.path.isfile(findings_path):
-        return {
-            "status": "FAIL_REGRESSION",
-            "metric": metric,
-            "baseline_total": 0,
-            "current_total": 0,
-            "delta": 0,
-            "ratcheted": False,
-            "regressions": {},
-            "improvements": {},
-            "message": f"Findings file not found at: {findings_path}",
-        }, 1
-
+        return report("FAIL_REGRESSION", f"Findings file not found at: {findings_path}")
     try:
-        with open(findings_path, "r", encoding="utf-8") as f:
-            findings_data = json.load(f)
-    except Exception as e:
-        return {
-            "status": "FAIL_REGRESSION",
-            "metric": metric,
-            "baseline_total": 0,
-            "current_total": 0,
-            "delta": 0,
-            "ratcheted": False,
-            "regressions": {},
-            "improvements": {},
-            "message": f"Malformed findings JSON: {e}",
-        }, 1
+        with open(findings_path, encoding="utf-8") as stream:
+            findings = json.load(stream)
+    except (OSError, ValueError, RecursionError) as exc:
+        return report("FAIL_REGRESSION", f"Malformed findings JSON: {exc}")
 
-    baseline_data: Optional[Dict[str, Any]] = None
+    baseline = None
     if os.path.isfile(baseline_path):
         try:
-            with open(baseline_path, "r", encoding="utf-8") as f:
-                baseline_data = json.load(f)
-        except Exception as e:
-            return {
-                "status": "FAIL_REGRESSION",
-                "metric": metric,
-                "baseline_total": 0,
-                "current_total": 0,
-                "delta": 0,
-                "ratcheted": False,
-                "regressions": {},
-                "improvements": {},
-                "message": f"Malformed baseline JSON: {e}",
-            }, 1
+            with open(baseline_path, encoding="utf-8") as stream:
+                baseline = json.load(stream)
+        except (OSError, ValueError, RecursionError) as exc:
+            return report("FAIL_REGRESSION", f"Malformed baseline JSON: {exc}")
+        if not isinstance(baseline, dict):
+            return report("FAIL_REGRESSION", "Malformed baseline JSON: expected an object.")
 
-    # --- METRIC: DEFECTS ---
     if metric == "defects":
-        current_files = parse_defects_report(findings_data)
-        current_total = sum(current_files.values())
-
-        if baseline_data is None:
-            if update:
-                os.makedirs(os.path.dirname(os.path.abspath(baseline_path)), exist_ok=True)
-                new_baseline = {
-                    "metric": "defects",
-                    "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                    "total": current_total,
-                    "files": current_files,
-                }
-                with open(baseline_path, "w", encoding="utf-8") as f:
-                    json.dump(new_baseline, f, indent=2)
-                return {
-                    "status": "PASS",
-                    "metric": "defects",
-                    "baseline_total": current_total,
-                    "current_total": current_total,
-                    "delta": 0,
-                    "ratcheted": True,
-                    "regressions": {},
-                    "improvements": {},
-                    "message": f"Baseline initialized with {current_total} defect(s) across {len(current_files)} file(s).",
-                }, 0
-            else:
-                return {
-                    "status": "FAIL_STALE_BASELINE",
-                    "metric": "defects",
-                    "baseline_total": 0,
-                    "current_total": current_total,
-                    "delta": current_total,
-                    "ratcheted": False,
-                    "regressions": {},
-                    "improvements": {},
-                    "message": f"Baseline file does not exist at '{baseline_path}'. Run with --update to initialize the ratchet baseline.",
-                }, 1
-
-        if "files" in baseline_data and isinstance(baseline_data["files"], dict):
-            baseline_files = baseline_data["files"]
-        else:
-            baseline_files = parse_defects_report(baseline_data)
-        baseline_total = int(baseline_data.get("total", sum(baseline_files.values())))
-
-        regressions: Dict[str, int] = {}
-        improvements: Dict[str, int] = {}
-
-        # Check all current files
-        for fname, c_count in current_files.items():
-            b_count = int(baseline_files.get(fname, 0))
-            if c_count > b_count:
-                regressions[fname] = c_count - b_count
-            elif c_count < b_count:
-                improvements[fname] = b_count - c_count
-
-        # Check baseline files that might now be completely clean (count = 0)
-        for fname, b_count in baseline_files.items():
-            if fname not in current_files and b_count > 0:
-                improvements[fname] = b_count
-
-        delta = current_total - baseline_total
-
-        if regressions:
-            return {
-                "status": "FAIL_REGRESSION",
-                "metric": "defects",
-                "baseline_total": baseline_total,
-                "current_total": current_total,
-                "delta": delta,
-                "ratcheted": False,
-                "regressions": regressions,
-                "improvements": improvements,
-                "message": f"Quality regression detected! Findings increased by {sum(regressions.values())} in {len(regressions)} file(s).",
-            }, 1
-
-        if improvements:
-            if update:
-                os.makedirs(os.path.dirname(os.path.abspath(baseline_path)), exist_ok=True)
-                new_baseline = {
-                    "metric": "defects",
-                    "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                    "total": current_total,
-                    "files": {k: v for k, v in current_files.items() if v > 0},
-                }
-                with open(baseline_path, "w", encoding="utf-8") as f:
-                    json.dump(new_baseline, f, indent=2)
-                return {
-                    "status": "PASS",
-                    "metric": "defects",
-                    "baseline_total": baseline_total,
-                    "current_total": current_total,
-                    "delta": delta,
-                    "ratcheted": True,
-                    "regressions": {},
-                    "improvements": improvements,
-                    "message": f"Baseline ratcheted down successfully! Locked in {sum(improvements.values())} resolved defect(s).",
-                }, 0
-            else:
-                return {
-                    "status": "FAIL_STALE_BASELINE",
-                    "metric": "defects",
-                    "baseline_total": baseline_total,
-                    "current_total": current_total,
-                    "delta": delta,
-                    "ratcheted": False,
-                    "regressions": {},
-                    "improvements": improvements,
-                    "message": f"Baseline is stale! {sum(improvements.values())} defect(s) resolved. Run with --update to lock in the improved ratchet baseline.",
-                }, 1
-
-        return {
-            "status": "PASS",
-            "metric": "defects",
-            "baseline_total": baseline_total,
-            "current_total": current_total,
-            "delta": 0,
-            "ratcheted": False,
-            "regressions": {},
-            "improvements": {},
-            "message": "Ratchet check passed: findings match baseline.",
-        }, 0
-
-    # --- METRIC: MUTATION-SCORE OR COVERAGE ---
+        files = parse_defects_report(findings)
+        current = sum(files.values())
     elif metric in ("mutation-score", "coverage"):
         try:
-            current_score = parse_score_report(findings_data)
-        except ValueError as e:
-            return {
-                "status": "FAIL_REGRESSION",
-                "metric": metric,
-                "baseline_total": 0,
-                "current_total": 0,
-                "delta": 0,
-                "ratcheted": False,
-                "regressions": {},
-                "improvements": {},
-                "message": str(e),
-            }, 1
+            current = parse_score_report(findings)
+        except ValueError as exc:
+            return report("FAIL_REGRESSION", str(exc))
+        if not math.isfinite(current):
+            return report("FAIL_REGRESSION", "Expected a finite score.")
+        if min_score is not None and current < min_score:
+            return report(
+                "FAIL_REGRESSION", f"Current score {current}% is below minimum required score {min_score}%.",
+                min_score, current, delta=round(current - min_score, 2),
+                regressions={"minimum_score": round(min_score - current, 2)},
+            )
+    else:
+        return report("FAIL_REGRESSION", f"Unsupported metric: '{metric}'. Supported: defects, mutation-score, coverage.")
 
-        if min_score is not None and current_score < min_score:
-            return {
-                "status": "FAIL_REGRESSION",
-                "metric": metric,
-                "baseline_total": min_score,
-                "current_total": current_score,
-                "delta": round(current_score - min_score, 2),
-                "ratcheted": False,
-                "regressions": {"minimum_score": round(min_score - current_score, 2)},
-                "improvements": {},
-                "message": f"Current score {current_score}% is below minimum required score {min_score}%.",
-            }, 1
+    if baseline is None:
+        if not update:
+            return report(
+                "FAIL_STALE_BASELINE",
+                f"Baseline file does not exist at '{baseline_path}'. Run with --update to initialize the ratchet baseline.",
+                0 if metric == "defects" else 0.0, current,
+            )
+        if metric == "defects":
+            _write_baseline(baseline_path, metric, total=current, files=files)
+            message = f"Baseline initialized with {current} defect(s) across {len(files)} file(s)."
+        else:
+            _write_baseline(baseline_path, metric, score=current)
+            message = f"Baseline initialized with {metric} score of {current}%."
+        return report("PASS", message, current, current, ratcheted=True)
 
-        if baseline_data is None:
-            return _handle_missing_score_baseline(metric, current_score, baseline_path, update)
+    if metric != "defects":
+        try:
+            previous = float(baseline.get("score", 0.0))
+        except (ValueError, TypeError, OverflowError) as exc:
+            return report("FAIL_REGRESSION", f"Invalid baseline score: {exc}")
+        if not math.isfinite(previous):
+            return report("FAIL_REGRESSION", "Expected a finite baseline score.")
+        delta = round(current - previous, 2)
+        if current < previous:
+            return report(
+                "FAIL_REGRESSION", f"Score regressed from {previous}% to {current}% (delta: {delta}%).",
+                previous, current, delta=delta, regressions={"score_drop": round(previous - current, 2)},
+            )
+        if current == previous:
+            return report("PASS", f"Score matches baseline ({current}%).", previous, current)
+        gains = {"score_gain": delta}
+        if update:
+            _write_baseline(baseline_path, metric, score=current)
+            message = f"Baseline ratcheted up to {current}%. Locked in improvement."
+        else:
+            message = (f"Baseline is stale! Score improved from {previous}% to {current}%. "
+                       "Run with --update to lock in the higher baseline.")
+    else:
+        old = baseline.get("files")
+        if not isinstance(old, dict):
+            old = parse_defects_report(baseline)
+        previous = int(baseline.get("total", sum(old.values())))
+        delta = current - previous
+        increases = {}
+        gains = {}
+        for path in dict.fromkeys([*files, *old]):
+            change = files.get(path, 0) - int(old.get(path, 0))
+            if change > 0:
+                increases[path] = change
+            elif change < 0:
+                gains[path] = -change
+        if increases:
+            return report(
+                "FAIL_REGRESSION",
+                f"Quality regression detected! Findings increased by {sum(increases.values())} in {len(increases)} file(s).",
+                previous, current, regressions=increases, improvements=gains,
+            )
+        if not gains:
+            return report("PASS", "Ratchet check passed: findings match baseline.", previous, current, delta=0)
+        resolved = sum(gains.values())
+        if update:
+            _write_baseline(baseline_path, metric, total=current, files={k: v for k, v in files.items() if v > 0})
+            message = f"Baseline ratcheted down successfully! Locked in {resolved} resolved defect(s)."
+        else:
+            message = (f"Baseline is stale! {resolved} defect(s) resolved. "
+                       "Run with --update to lock in the improved ratchet baseline.")
 
-        baseline_score = float(baseline_data.get("score", 0.0))
-        score_delta = round(current_score - baseline_score, 2)
-
-        if current_score < baseline_score:
-            return {
-                "status": "FAIL_REGRESSION",
-                "metric": metric,
-                "baseline_total": baseline_score,
-                "current_total": current_score,
-                "delta": score_delta,
-                "ratcheted": False,
-                "regressions": {"score_drop": round(baseline_score - current_score, 2)},
-                "improvements": {},
-                "message": f"Score regressed from {baseline_score}% to {current_score}% (delta: {score_delta}%).",
-            }, 1
-
-        if current_score > baseline_score:
-            return _handle_score_improvement(metric, baseline_score, current_score, score_delta, baseline_path, update)
-
-        return {
-            "status": "PASS",
-            "metric": metric,
-            "baseline_total": baseline_score,
-            "current_total": current_score,
-            "delta": 0.0,
-            "ratcheted": False,
-            "regressions": {},
-            "improvements": {},
-            "message": f"Score matches baseline ({current_score}%).",
-        }, 0
-
-    return {
-        "status": "FAIL_REGRESSION",
-        "metric": metric,
-        "baseline_total": 0,
-        "current_total": 0,
-        "delta": 0,
-        "ratcheted": False,
-        "regressions": {},
-        "improvements": {},
-        "message": f"Unsupported metric: '{metric}'. Supported: defects, mutation-score, coverage.",
-    }, 1
+    return report("PASS" if update else "FAIL_STALE_BASELINE", message, previous, current,
+                  delta=delta, ratcheted=update, improvements=gains)
 
 
 def build_parser() -> argparse.ArgumentParser:

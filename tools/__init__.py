@@ -38,6 +38,43 @@ _PREFERRED_DOMAIN_ORDER = [
 ]
 
 
+def _configure_utf8() -> None:
+    """Configure real console streams independently and leave redirected objects alone."""
+    from io import TextIOWrapper
+
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, TextIOWrapper):
+            try:
+                stream.reconfigure(encoding="utf-8")
+            except (OSError, ValueError) as exc:
+                import logging
+                logging.getLogger(__name__).debug("Cannot reconfigure console stream: %s", exc)
+
+
+def _lazy_domain(namespace: Dict[str, Any]) -> tuple[Any, Any]:
+    """Share PEP 562 lookups without eagerly importing optional domain modules."""
+    names = frozenset(namespace["__all__"])
+    domain = namespace["__name__"].split(".")[-1]
+    aliases = namespace.get("_LAZY_ALIASES", {})
+    symbols = namespace.get("_LAZY_SYMBOLS", {})
+
+    def get_member(name: str) -> Any:
+        if name not in names:
+            raise AttributeError(f"module {namespace['__name__']!r} has no attribute {name!r}")
+        if name in symbols:
+            module, attr = symbols[name]
+            value = getattr(importlib.import_module(module), attr)
+        else:
+            value = importlib.import_module(aliases.get(name, f"tools.{domain}.{name}"))
+        namespace[name] = value
+        return value
+
+    def members() -> List[str]:
+        return sorted(names.union(namespace))
+
+    return get_member, members
+
+
 def _discover_domains_and_tools() -> tuple[List[str], Dict[str, str]]:
     """Dynamically discovers all domain subpackages and maps bare tool stems to their domain."""
     if not os.path.isdir(_TOOLS_DIR):
@@ -93,10 +130,32 @@ def _ensure_discovered() -> tuple[List[str], Dict[str, str]]:
     return _DOMAINS_CACHE, _TOOL_DOMAIN_MAP_CACHE
 
 
+# Retired standalone files. Keep imports lazy and discovery limited to physical tools.
+_MERGED_TOOLS = {
+    "codemod_tool_imports": ("core", "tools.lint.auto_fixer"),
+    "synapse_doctor": ("orchestration", "tools.core.check_env"),
+    "fsm_middleware": ("core", "tools.core.fsm_enforcer"),
+    "session_vault": ("core", "tools.transpiler.traffic_session_converter"),
+    "auto_sanity_engine": ("design", "tools.design.testcase_transpiler"),
+    "live_visual_healer": ("heal", "tools.heal.heuristic_locator_matcher"),
+    "output_formatter": ("report", "tools.core.cli_runtime"),
+    "testrail_exporter": ("contrib", "tools.contrib.tms_export_core"),
+    "xray_exporter": ("contrib", "tools.contrib.tms_export_core"),
+}
+_MERGED_IMPORTS = {
+    alias: target
+    for name, (domain, target) in _MERGED_TOOLS.items()
+    for alias in (name, f"tools.{name}", f"tools.{domain}.{name}")
+}
+
+
 def resolve_tool_path(tool_name: str, domain: str = "") -> str:
     """Resolves the absolute filesystem path of a tool script across all domain subpackages."""
     domains, tool_map = _ensure_discovered()
     clean_name = tool_name[:-3] if tool_name.endswith(".py") else tool_name
+    merged = _MERGED_TOOLS.get(clean_name)
+    if merged and (not domain or domain == merged[0]):
+        _, domain, clean_name = merged[1].split(".")
     d = domain or tool_map.get(clean_name, "")
     if d:
         candidate = os.path.join(_TOOLS_DIR, d, f"{clean_name}.py")
@@ -114,19 +173,47 @@ def resolve_tool_path(tool_name: str, domain: str = "") -> str:
 
 
 class _AliasLoader(Loader):
-    def __init__(self, target_module: Any) -> None:
+    def __init__(self, target_module: Any, entry: Any = None) -> None:
+        self.entry = entry
         self.target_module = target_module
+        self.target_spec = target_module.__spec__
 
     def create_module(self, spec: Any) -> Any:
-        return self.target_module
+        return self.target_module if self.entry is None else None
 
     def exec_module(self, module: Any) -> None:
-        pass
+        if self.entry is None:
+            # Preserve identity for library aliases, including shared state and patches.
+            module.__spec__ = self.target_spec
+            return
+        module.__file__ = self.target_module.__file__
+        module.main = self.entry
+        module.__getattr__ = lambda name: getattr(self.target_module, name)
+        module.__all__ = [name for name in vars(self.target_module) if not name.startswith("_")]
+
+    def get_code(self, fullname: str) -> Any:
+        """Run the original module command without executing the host CLI."""
+        if self.entry is not None:
+            source = "from importlib import import_module\nraise SystemExit(import_module(__spec__.name).main())"
+        elif fullname.rsplit(".", 1)[-1] == "live_visual_healer":
+            # This module historically only defined the library when invoked with -m.
+            source = "from tools.heal.heuristic_locator_matcher import LiveVisualHealer, record_healing_event"
+        else:
+            raise ImportError(f"{fullname} has no module command")
+        return compile(source, self.target_module.__file__, "exec")
 
 
 class _ToolsDomainRedirectFinder(MetaPathFinder):
     """Dynamic MetaPathFinder providing transparent redirection from tools.<tool> to tools.<domain>.<tool>."""
     def find_spec(self, fullname: Any, path: Any, target: Any=None) -> Any:
+        merged = _MERGED_IMPORTS.get(fullname)
+        if merged:
+            from importlib.util import spec_from_loader
+            module = importlib.import_module(merged)
+            # Multiple old CLIs may share a target while retaining distinct main functions.
+            entry = getattr(module, fullname.rsplit(".", 1)[-1] + "_main", None)
+            loader = getattr(module, "_LegacyCliLoader", None)
+            return spec_from_loader(fullname, loader(fullname, module) if loader else _AliasLoader(module, entry))
         if not fullname.startswith("tools."):
             return None
         parts = fullname.split(".")
@@ -163,6 +250,8 @@ def __getattr__(name: str) -> Any:
         return tool_map
     if name == "__all__":
         return domains + list(tool_map.keys()) + ["resolve_tool_path"]
+    if name in _MERGED_TOOLS:
+        return importlib.import_module(f"tools.{name}")
     if name in tool_map:
         domain = tool_map[name]
         mod = importlib.import_module(f"tools.{domain}.{name}")

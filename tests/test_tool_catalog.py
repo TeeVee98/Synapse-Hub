@@ -23,6 +23,47 @@ import generate_tool_catalog
 class TestToolCatalog(unittest.TestCase):
     """Verifies that all tools are cataloged with owner, status, risk, and input/output contracts."""
 
+    def test_priority_workflows_match_live_cli_and_integrations(self):
+        root = Path(TOOLS_DIR)
+        profile = json.loads((root / "TOOL_CORE_PROFILE.json").read_text(encoding="utf-8"))
+        specs = json.loads((root / "core/cli_specs.json").read_text(encoding="utf-8"))
+        commands = {c["name"]: c["handler"] for c in specs["commands"]}
+        expected = {
+            "python " + specs["registry"][commands[name]][0].replace(".", "/") + ".py"
+            for name in ("lint", "verify", "distill", "init", "export-excel", "solo")
+        }
+        self.assertEqual(set(profile["categories"]["cli"]), expected)
+        self.assertEqual(set(profile["categories"]["integrations"]), {"VS Code Extension", "GitHub Action SARIF"})
+        self.assertEqual(profile["total_core_tools"], 8)
+        catalog = generate_tool_catalog.build_catalog()
+        index = generate_tool_catalog.generate_tool_index(catalog)
+        self.assertEqual(index["core-profile"]["count"], 8)
+        self.assertEqual(index, json.loads((root / "TOOL_INDEX.json").read_text(encoding="utf-8")))
+        # /solo is an orchestration workflow outside the script inventory.
+        primary = {t["command"] for t in catalog["tools"] if t["surface_tier"] == "core_front_door"}
+        self.assertEqual(primary, expected - {"python tools/orchestration/solo_runner.py"})
+        self.assertNotIn("python tools/contrib/md_to_xlsx.py", index["orchestrator"])
+
+    def test_consolidated_helpers_are_not_standalone_scripts(self):
+        files = {entry["file"] for entry in generate_tool_catalog.build_catalog()["tools"]}
+        for name in ("codemod_tool_imports", "synapse_doctor", "output_formatter"):
+            self.assertEqual(list(Path(TOOLS_DIR).rglob(name + ".py")), [])
+        for name in ("ci_summary_generator", "github_pr_annotator", "sarif_exporter"):
+            self.assertIn(f"tools/report/{name}.py", files)
+
+    def test_category_shards_cover_each_tool_once(self):
+        root = Path(TOOLS_DIR)
+        tools = json.loads((root / "TOOL_CATALOG.json").read_text(encoding="utf-8"))["tools"]
+        entries = []
+        for path in (root / "catalogs").glob("*.json"):
+            shard = json.loads(path.read_text(encoding="utf-8"))
+            if "tools" in shard:
+                self.assertEqual(shard["total_tools"], len(shard["tools"]))
+                entries.extend(shard["tools"])
+        self.assertEqual(len({tool["command"] for tool in tools}), len(tools))
+        self.assertEqual(sorted(entries, key=lambda entry: (entry["file"], entry["command"])),
+                         sorted(tools, key=lambda entry: (entry["file"], entry["command"])))
+
     def test_catalog_builds_and_all_files_exist(self):
         catalog = generate_tool_catalog.build_catalog()
         self.assertGreaterEqual(catalog["total_tools"], 50)
@@ -97,3 +138,24 @@ class TestToolCatalog(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_module_commands_keep_distinct_catalog_identities(tmp_path):
+    from tools.runtime.meta_tool_engine import MetaToolEngine
+
+    root = tmp_path / "tools"
+    root.mkdir()
+    catalog = generate_tool_catalog.build_catalog()
+    (root / "TOOL_CATALOG.json").write_text(json.dumps(catalog), encoding="utf-8")
+    engine = MetaToolEngine(str(tmp_path))
+    for alias, host in (
+        ("core.session_vault", "traffic_session_converter"),
+        ("core.fsm_middleware", "fsm_enforcer"),
+        ("design.auto_sanity_engine", "testcase_transpiler"),
+    ):
+        name = alias.rsplit(".", 1)[-1]
+        entry = engine._tools_catalog[name]
+        assert entry["command"] == "python -m tools." + alias
+        assert entry["path"].endswith("/" + host + ".py")
+        if host != "testcase_transpiler":
+            assert engine._tools_catalog[host]["command"] == "python " + entry["path"]

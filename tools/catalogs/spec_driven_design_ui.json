@@ -1,6 +1,6 @@
 {
   "category": "Spec-Driven Design & UI",
-  "total_tools": 4,
+  "total_tools": 5,
   "tools": [
     {
       "file": "tools/design/break_ui_generator.py",
@@ -57,6 +57,31 @@
         "Artifacts / Telemetry"
       ],
       "description": "Smart Visual Masker & Anti-Flake Visual Engine",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "spec_driven_design_ui",
+      "superseded_by": null
+    },
+    {
+      "file": "tools/design/testcase_transpiler.py",
+      "command": "python -m tools.design.auto_sanity_engine",
+      "category": "Spec-Driven Design & UI",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "modifying",
+      "inputs": [
+        "test_cases",
+        "--html",
+        "--url",
+        "--live",
+        "--output-report",
+        "--export-spec",
+        "--annotated-output"
+      ],
+      "outputs": [
+        "Sanity report",
+        "Optional Playwright spec and annotated cases"
+      ],
+      "description": "Check manual steps against HTML or a live Playwright page.",
       "surface_tier": "internal_specialist",
       "canonical_group": "spec_driven_design_ui",
       "superseded_by": null

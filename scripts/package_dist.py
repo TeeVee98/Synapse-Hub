@@ -17,8 +17,11 @@ Ensures 100% inclusion of all mandatory folders:
 Excludes ephemeral clutter (.git, .venv, __pycache__, reports, temp files).
 """
 
+import json
 import os
+import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -343,6 +346,97 @@ def create_package(output_zip: str = "agent-skills.zip") -> Path:
     return out_path
 
 
+# Research harnesses and prompt optimizers are opt-in. Shared dependencies
+# always take precedence over this list when a core workflow imports them.
+_EXPERIMENTAL = {
+    "tools/ai/agent_aut_harness.py", "tools/ai/textgrad_optimizer.py",
+    "tools/context/benchmark_swarm_context.py", "tools/context/distill_corpus_benchmark.py",
+    "tools/context/paired_provider_benchmark.py", "tools/heal/assertion_optimizer.py",
+    "tools/lint/benchmark_decontaminator.py", "tools/lint/mipro_assertion_tuner.py",
+    "tools/orchestration/browsergym_eval.py", "tools/orchestration/synapse_qa_bench.py",
+    "tools/orchestration/typed_prompt_signatures.py",
+}
+
+
+def _runtime_entries() -> set[str]:
+    """Cover subprocess calls and the extension's actual staging list in addition to imports."""
+    profile = json.loads((REPO_ROOT / "tools/TOOL_CORE_PROFILE.json").read_text(encoding="utf-8"))
+    paths = {cmd.split()[1] for cmd in profile["categories"]["cli"]}
+    paths.update({
+        "tools/core/cli.py", "tools/core/debug_crumbs.py", "tools/core/session_snapshot.py",
+        "tools/core/sync_schemas.py", "tools/design/mechanical_ui_gate.py", "tools/lint/lint_ai_docs.py",
+        "tools/lint/skill_collision_guard.py", "tools/lint/validate_skills_schema.py",
+        "tools/report/github_pr_annotator.py", "tools/report/sarif_exporter.py", "tools/security/cvss_calculator.py",
+    })
+    with tempfile.TemporaryDirectory() as tmp:
+        stage = Path(tmp) / "runtime"
+        subprocess.run(["node", "editors/vscode/scripts/stageRuntime.js", str(stage)],
+                       cwd=REPO_ROOT, check=True, capture_output=True)
+        runtime = json.loads((stage / "runtime.json").read_text(encoding="utf-8"))
+        paths.update(p for p in runtime["hashes"] if p.endswith(".py"))
+    return paths
+
+
+def _tool_bundles() -> dict[str, set[str]]:
+    """Partition Python sources once. Only ship tracked runtime assets and the npm allowlist."""
+    if str(REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(REPO_ROOT))
+    from tools import _MERGED_IMPORTS
+    from tools.lint.npm_package_budget_sentinel import audit_runtime_boundary, inspect_npm_pack_payload
+
+    tracked = subprocess.check_output(
+        ["git", "ls-files", "-z"],
+        cwd=REPO_ROOT,
+    ).decode("utf-8").split("\0")
+    files = {p for p in tracked if p.startswith(("tools/", "synapse/", "editors/vscode/")) and (REPO_ROOT / p).is_file()}
+    modules = {p for p in files if p.startswith("tools/") and p.endswith(".py")}
+    npm = {item.path for item in inspect_npm_pack_payload(REPO_ROOT)[-1]}
+    untracked_assets = npm.difference(tracked)
+    if untracked_assets:
+        raise ValueError(f"Review untracked npm files before packaging: {sorted(untracked_assets)}")
+    seeds = _runtime_entries() | {p for p in modules if p in npm or p.endswith("/__init__.py")}
+    # Dynamic SDK aliases and legacy module commands have no ordinary import edge.
+    seeds.update(name.replace(".", "/") + ".py" for name in _MERGED_IMPORTS.values())
+    audit = audit_runtime_boundary(REPO_ROOT, entrypoints=sorted(seeds))
+    untracked = (set(audit.core_tool_modules) | set(audit.non_core_tool_modules)) - modules
+    if untracked:
+        raise ValueError(f"Review untracked Python sources before packaging: {sorted(untracked)}")
+    assets = {p for p in files if p.startswith(("editors/vscode/", "synapse/", "tools/catalogs/"))}
+    core = set(audit.core_tool_modules) | npm | assets | {
+        "action.yml", "tools/TOOL_INDEX.json", "tools/tools_schema.min.json", "skills-lock.json",
+    }
+    extras = modules - core
+    optional = extras - _EXPERIMENTAL
+    optional.update(p for p in files if p.startswith(("tools/templates/", "tools/mcp/")) and not p.endswith(".py"))
+    return {"core": core, "optional": optional, "experimental": extras & _EXPERIMENTAL}
+
+
+def _write_bundle(archive: Path, members: set[str]) -> None:
+    with zipfile.ZipFile(archive, "x", compression=zipfile.ZIP_DEFLATED) as zf:
+        for path in sorted(members | {"LICENSE", "NOTICE"}):
+            src = REPO_ROOT / path
+            if Path(path).is_absolute() or src.resolve() != src or not src.is_file():
+                raise ValueError(f"Unsafe or missing runtime file: {path}")
+            zf.write(src, path)
+    with zipfile.ZipFile(archive) as zf:
+        if zf.testzip() is not None:
+            raise ValueError(f"Corrupt bundle: {archive.name}")
+
+
+def split_tools(output: Path) -> None:
+    """Build a client runtime plus optional and experimental ZIP overlays."""
+    bundles = _tool_bundles()
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output) as tmp:
+        stage = Path(tmp)
+        for name, members in bundles.items():
+            archive = stage / f"{name}.zip"
+            _write_bundle(archive, members)
+            print(f"{name}: {sum(p.startswith('tools/') and p.endswith('.py') for p in members)} Python modules")
+        for archive in stage.glob("*.zip"):
+            archive.replace(output / archive.name)
+
+
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser(description="Enterprise Hub Packager & Portable Binary Distribution")
@@ -350,9 +444,14 @@ if __name__ == "__main__":
     parser.add_argument("-o", "--output", default="agent-skills.zip", help="Target output path for ZIP distribution")
     parser.add_argument("--binary", action="store_true", help="Build single-file portable executable (omni-qc)")
     parser.add_argument("--all", action="store_true", help="Build both ZIP distribution and portable binary")
+    parser.add_argument("--split-tools", type=Path, metavar="DIR", help="Build core, optional and experimental ZIPs")
     args = parser.parse_args()
 
-    if args.binary:
+    if args.split_tools is not None:
+        if args.binary or args.zip or args.all:
+            parser.error("--split-tools cannot be combined with full release modes")
+        split_tools(args.split_tools)
+    elif args.binary:
         build_binary()
     elif args.all:
         create_package(output_zip=args.output)

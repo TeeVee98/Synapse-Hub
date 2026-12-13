@@ -95,11 +95,6 @@ def _extract_cli_flag_map(argv: Sequence[str]) -> Dict[str, Optional[str]]:
     return values
 
 
-def _extract_cli_flag_values(argv: Sequence[str]) -> Tuple[Optional[str], Optional[str]]:
-    flag_map = _extract_cli_flag_map(argv)
-    return flag_map["--tools"], flag_map["--schema-compat"]
-
-
 def parse_mcp_server_cli_args(
     argv: Sequence[str],
     env: Optional[Dict[str, str]] = None,

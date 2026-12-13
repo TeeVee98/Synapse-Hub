@@ -20,7 +20,6 @@ Usage:
 """
 
 import os
-import io
 import sys
 import json
 import argparse
@@ -33,22 +32,10 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
-# UTF-8 stdout encoding for cross-platform compatibility
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-        pass
+import tools
+
+tools._configure_utf8()
 
 
 class HarnessSentinel:

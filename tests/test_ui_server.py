@@ -308,3 +308,28 @@ class TestUiServer(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_cli_ui_optional_runtime_diagnostic_and_arguments(monkeypatch):
+    from argparse import Namespace
+    from unittest.mock import Mock
+    import subprocess
+    from tools import contrib
+    from tools.core.cli import cmd_ui
+
+    server = Mock()
+    args = Namespace(host="127.0.0.1", port=0, no_browser=True, target=None, repo="sample")
+    monkeypatch.setattr(contrib.ui_server, "run_server", server)
+    cmd_ui(args)
+    server.assert_called_once_with(host="127.0.0.1", port=0, open_browser=False, target_dir="sample")
+    probe = """
+import sys
+from argparse import Namespace
+from tools.core.cli import cmd_ui
+sys.modules["tools.contrib.ui_server"] = None
+cmd_ui(Namespace(host="127.0.0.1", port=0, no_browser=True, target=None, repo="sample"))
+"""
+    result = subprocess.run([sys.executable, "-c", probe], cwd=REPO_ROOT, text=True, capture_output=True, timeout=10)
+    assert result.returncode == 2
+    assert "optional.zip" in result.stderr
+    assert "Traceback" not in result.stderr

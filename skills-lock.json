@@ -62,7 +62,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/01-web-automation/auth-session-and-cookie-manager/SKILL.md",
       "skillPath": "skills/01-web-automation/auth-session-and-cookie-manager/SKILL.md",
-      "skillFolderHash": "8bcca6f19d3d49145dbcd2e6ce70168774ffd8168950452a3dfc004d86f614fd",
+      "skillFolderHash": "a86345a70ba02937a5d74b2a444bf51676bfa294179d7f4d731ad23a0e18919d",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -140,7 +140,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/06-healing-and-resilience/failure-autopsy-and-healing/SKILL.md",
       "skillPath": "skills/06-healing-and-resilience/failure-autopsy-and-healing/SKILL.md",
-      "skillFolderHash": "7b14e6730f4e25f4f538e670af567794c15ed4362059d3444608114817391b49",
+      "skillFolderHash": "c6d9e3a54ad1609762075209a6c14edf3d7e006be4c1f0a30370106f24d9e1e7",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },

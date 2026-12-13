@@ -152,7 +152,7 @@ teardown('revoke and purge this run’s sessions', async () => {
 
 Start runs A and B in the same checkout with separate launcher IDs and provider sessions. Fail A after login, verify its state files are removed, and make an authenticated request with B's saved state to confirm B is still usable.
 
-Save a role-specific Playwright storage state with `tools/core/session_vault.py save --role qa --file state.json`. Before reuse, run `tools/core/session_vault.py check --role qa`; obtain a fresh login when the cached role has expired.
+Save a role-specific Playwright storage state with `python -m tools.core.session_vault save --role qa --file state.json`. Before reuse, run `python -m tools.core.session_vault check --role qa`; obtain a fresh login when the cached role has expired.
 
 ## 4. Verification Points & DoD
 

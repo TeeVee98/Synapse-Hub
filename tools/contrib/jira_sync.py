@@ -15,7 +15,6 @@ Bridges Synapse Hub with Atlassian Jira Cloud & Data Center:
 5. test-conn: Verifies API connectivity and credentials.
 """
 import os
-import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -23,15 +22,10 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
+import tools
 
-import os
 import re
-import sys
 import time
 import json
 import base64
@@ -42,17 +36,7 @@ from typing import Dict, Any, List, Optional
 import urllib.request
 import urllib.error
 
-# Enforce UTF-8 stdout encoding for Windows console compatibility
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+tools._configure_utf8()
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
@@ -268,14 +252,12 @@ def parse_markdown_testcases(md_content: str) -> List[Dict[str, Any]]:
 
     # Look for table header with Test ID / Summary / Steps / Expected
     table_mode = False
-    headers = []
     for line in lines:
         line_clean = line.strip()
         if "|" in line_clean:
             cols = [c.strip() for c in line_clean.split("|")[1:-1]]
             if any("test" in c.lower() or "summary" in c.lower() or "tiêu chí" in c.lower() for c in cols):
                 table_mode = True
-                headers = [c.lower() for c in cols]
                 continue
             if table_mode and re.match(r"^[\s\-|:]+$", line_clean):
                 continue

@@ -286,3 +286,29 @@ class TestRatchetSentinelCLIFlags:
         out = capsys.readouterr().out
         assert "[PASS]" in out
         assert "Metric: defects" in out
+
+
+def test_invalid_baseline_shape_cannot_be_overwritten(tmp_path):
+    findings = tmp_path / "findings.json"
+    baseline = tmp_path / "baseline.json"
+    for metric, value in (("coverage", "92"), ("defects", "{}")):
+        findings.write_text(value, encoding="utf-8")
+        for invalid in ("null", "[]", "42"):
+            baseline.write_text(invalid, encoding="utf-8")
+            report, code = evaluate_ratchet(str(findings), str(baseline), metric, update=True)
+            assert code == 1 and report["status"] == "FAIL_REGRESSION"
+            assert report["ratcheted"] is False
+            assert baseline.read_text(encoding="utf-8") == invalid
+
+
+def test_ratchet_reports_mixed_changes_without_hiding_regressions(tmp_path):
+    findings = tmp_path / "findings.json"
+    baseline = tmp_path / "baseline.json"
+    findings.write_text('{"a": 1, "b": 3}', encoding="utf-8")
+    old = '{"files": {"a": 2, "b": 1, "removed": 4}, "total": 7}'
+    baseline.write_text(old, encoding="utf-8")
+    result, code = evaluate_ratchet(str(findings), str(baseline), update=True)
+    assert code == 1
+    assert result["regressions"] == {"b": 2}
+    assert result["improvements"] == {"a": 1, "removed": 4}
+    assert result["delta"] == -3 and baseline.read_text(encoding="utf-8") == old

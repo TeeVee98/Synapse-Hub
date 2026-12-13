@@ -159,5 +159,23 @@ class TestPackageRelease(unittest.TestCase):
             self.assertNotIn("symlink_to_secret.key", packaged_rel_paths)
 
 
+
+def test_split_runtime_package_initializers_and_shorthand(tmp_path):
+    from tools.lint.npm_package_budget_sentinel import audit_runtime_boundary
+
+    folder = tmp_path / "tools" / "feature"
+    folder.mkdir(parents=True)
+    (folder / "launcher.py").write_text(
+        "from tools.feature.helper import hook\nfrom .nested import name\nimport tools.short\n"
+        "importlib.import_module('tools.feature.dynamic')\n__import__('feature.extra')\n"
+        "print('tools.feature.unrelated')\nhook()\n", encoding="utf-8")
+    expected = {"__init__", "helper", "nested", "short", "dynamic", "extra"}
+    for name in expected | {"unrelated"}:
+        (folder / (name + ".py")).write_text("", encoding="utf-8")
+    report = audit_runtime_boundary(tmp_path, entrypoints=["tools/feature/launcher.py"])
+    assert set(report.core_tool_modules) == {f"tools/feature/{n}.py" for n in expected | {"launcher"}}
+    assert report.non_core_tool_modules == ("tools/feature/unrelated.py",)
+
+
 if __name__ == "__main__":
     unittest.main()

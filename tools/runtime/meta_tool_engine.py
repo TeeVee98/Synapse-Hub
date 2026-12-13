@@ -263,6 +263,9 @@ class MetaToolEngine:
                 continue
             rel_file = str(entry.get("file", "")).strip()
             stem = os.path.splitext(os.path.basename(rel_file))[0] if rel_file else ""
+            module = re.fullmatch(r"python3? -m tools(?:\.\w+)*\.(\w+)", str(entry.get("command", "")))
+            if module:
+                stem = module.group(1)
             if not stem or stem in self._tools_catalog:
                 continue
             raw_inputs = entry.get("inputs", [])

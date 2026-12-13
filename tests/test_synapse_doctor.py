@@ -53,6 +53,32 @@ class TestSynapseDoctor(unittest.TestCase):
         self.assertEqual(report["total_checks"], 6)
         self.assertIsInstance(report["checks"], list)
 
+    def test_positive_doctor_alias_shares_diagnostics(self):
+        from tools.core import check_env
+
+        self.assertIs(run_doctor_diagnostics, check_env.run_doctor_diagnostics)
+        self.assertEqual(tools.resolve_tool_path("synapse_doctor.py"), check_env.__file__)
+
+    def test_negative_doctor_cli_strict_outside_repository(self):
+        script = tools.resolve_tool_path("check_env.py")
+        result = subprocess.run(
+            [sys.executable, script, "--diagnostics", "--repo-root", self.temp_dir, "--strict", "--json"],
+            capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertFalse(report["all_passed"])
+        self.assertEqual(report["failed_count"], sum(not c["passed"] for c in report["checks"]))
+        git = next(c for c in report["checks"] if c["name"] == "Git Repository")
+        self.assertFalse(git["passed"])
+        self.assertTrue(git["remedy"])
+
+    def test_boundary_missing_workspace_still_checks_temp(self):
+        report = check_filesystem_health(os.path.join(self.temp_dir, "absent"))
+        self.assertFalse(report["workspace_writable"])
+        self.assertTrue(report["temp_writable"])
+        self.assertFalse(report["passed"])
+
     def test_cli_execution(self):
         script = tools.resolve_tool_path("synapse_doctor.py")
         res = subprocess.run(
@@ -63,6 +89,7 @@ class TestSynapseDoctor(unittest.TestCase):
         self.assertEqual(res.returncode, 0)
         data = json.loads(res.stdout)
         self.assertIn("checks", data)
+        self.assertEqual(len(data["checks"]), 6)
 
 
 if __name__ == "__main__":

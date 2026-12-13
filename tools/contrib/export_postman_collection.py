@@ -36,7 +36,6 @@ Usage:
   python tools/export_postman_collection.py --har traffic.har -o collection.json
 """
 import os
-import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -44,14 +43,9 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
+import tools
 
-import os
-import sys
 import json
 import re
 import uuid
@@ -60,17 +54,7 @@ import argparse
 from typing import Dict, Any, List, Optional
 from urllib.parse import urlparse
 
-# Enforce UTF-8 stdout encoding for Windows/macOS/Linux console compatibility
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+tools._configure_utf8()
 
 
 def generate_uuid() -> str:
@@ -531,371 +515,196 @@ def generate_ddt_dataset(domain: str = "ecommerce") -> List[Dict[str, Any]]:
         ]
 
 
+def _json_content(properties: Dict[str, Any], optional: tuple[str, ...] = ()) -> Dict[str, Any]:
+    """Keep sample schemas and required fields in sync."""
+    schema = {
+        "type": "object",
+        "required": [field for field in properties if field not in optional],
+        "properties": properties,
+    }
+    return {"application/json": {"schema": schema}}
+
+
+def _operation(
+    tag: str, summary: str, status: str, description: str, *,
+    parameters: Optional[List[Dict[str, Any]]] = None,
+    body: Optional[Dict[str, Any]] = None,
+    optional: tuple[str, ...] = (),
+    result: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    operation: Dict[str, Any] = {"tags": [tag], "summary": summary}
+    if parameters:
+        operation["parameters"] = parameters
+    if body:
+        operation["requestBody"] = {"content": _json_content(body, optional)}
+    response: Dict[str, Any] = {"description": description}
+    if result:
+        response["content"] = _json_content(result)
+    operation["responses"] = {status: response}
+    return operation
+
+
 def get_domain_spec(domain: str = "ecommerce") -> Dict[str, Any]:
-    """Autonomous Zero-Input Domain Spec Synthesizer."""
+    """Build an independent OpenAPI sample for each export."""
+    by_id = [{"name": "id", "in": "path", "required": True, "example": "{{lastCreatedId}}"}]
     if domain == "banking":
-        return {
-            "openapi": "3.0.3",
-            "info": {
-                "title": "Enterprise Banking & Fund Transfer API",
-                "version": "2.4.0",
-                "description": "Production Banking API with OAuth2, Idempotent Transfers, and Audit Queries"
+        info = {
+            "title": 'Enterprise Banking & Fund Transfer API',
+            "version": '2.4.0',
+            "description": 'Production Banking API with OAuth2, Idempotent Transfers, and Audit Queries',
+        }
+        url = 'https://api.banking.staging.local'
+        paths = {
+            "/api/v1/auth/token": {
+                "post": _operation(
+                    'Authentication', 'Obtain Bearer JWT Token', "200", 'Token granted',
+                    body={
+                        "clientId": {'type': 'string', 'example': 'bank_admin'},
+                        "clientSecret": {'type': 'string', 'example': 'SecretVault#2026'},
+                    },
+                    result={
+                        "token": {'type': 'string', 'example': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.fake'},
+                        "tokenType": {'type': 'string', 'example': 'Bearer'},
+                        "expiresIn": {'type': 'integer', 'example': 3600},
+                    },
+                ),
             },
-            "servers": [{"url": "https://api.banking.staging.local"}],
-            "paths": {
-                "/api/v1/auth/token": {
-                    "post": {
-                        "tags": ["Authentication"],
-                        "summary": "Obtain Bearer JWT Token",
-                        "requestBody": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "required": ["clientId", "clientSecret"],
-                                        "properties": {
-                                            "clientId": {"type": "string", "example": "bank_admin"},
-                                            "clientSecret": {"type": "string", "example": "SecretVault#2026"}
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        "responses": {
-                            "200": {
-                                "description": "Token granted",
-                                "content": {
-                                    "application/json": {
-                                        "schema": {
-                                            "type": "object",
-                                            "required": ["token", "tokenType", "expiresIn"],
-                                            "properties": {
-                                                "token": {"type": "string", "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.fake"},
-                                                "tokenType": {"type": "string", "example": "Bearer"},
-                                                "expiresIn": {"type": "integer", "example": 3600}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                "/api/v1/accounts/me": {
-                    "get": {
-                        "tags": ["Account Management"],
-                        "summary": "Get Account Balance & Profile",
-                        "responses": {
-                            "200": {
-                                "description": "Account details retrieved",
-                                "content": {
-                                    "application/json": {
-                                        "schema": {
-                                            "type": "object",
-                                            "required": ["accountNumber", "balance", "currency"],
-                                            "properties": {
-                                                "accountNumber": {"type": "string", "example": "ACC-889922"},
-                                                "balance": {"type": "number", "example": 25000000.0},
-                                                "currency": {"type": "string", "example": "VND"}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                "/api/v1/transfers": {
-                    "post": {
-                        "tags": ["Fund Transfers"],
-                        "summary": "Execute Idempotent Fund Transfer",
-                        "requestBody": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "required": ["recipientAccount", "amount", "idempotencyKey"],
-                                        "properties": {
-                                            "recipientAccount": {"type": "string", "example": "ACC-990011"},
-                                            "amount": {"type": "number", "example": 500000.0},
-                                            "idempotencyKey": {"type": "string", "example": "{{$guid}}"},
-                                            "remark": {"type": "string", "example": "Payment for invoice"}
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        "responses": {
-                            "201": {
-                                "description": "Transfer queued or completed",
-                                "content": {
-                                    "application/json": {
-                                        "schema": {
-                                            "type": "object",
-                                            "required": ["id", "status", "transactionRef"],
-                                            "properties": {
-                                                "id": {"type": "string", "example": "TX-998822"},
-                                                "status": {"type": "string", "example": "COMPLETED"},
-                                                "transactionRef": {"type": "string", "example": "REF-AUTO-2026"}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                "/api/v1/transfers/{id}": {
-                    "get": {
-                        "tags": ["Fund Transfers"],
-                        "summary": "Audit Transfer Status by ID",
-                        "parameters": [
-                            {"name": "id", "in": "path", "required": True, "example": "{{lastCreatedId}}"}
-                        ],
-                        "responses": {
-                            "200": {
-                                "description": "Transfer status verified",
-                                "content": {
-                                    "application/json": {
-                                        "schema": {
-                                            "type": "object",
-                                            "required": ["id", "status", "amount"],
-                                            "properties": {
-                                                "id": {"type": "string", "example": "TX-998822"},
-                                                "status": {"type": "string", "example": "COMPLETED"},
-                                                "amount": {"type": "number", "example": 500000.0}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            "/api/v1/accounts/me": {
+                "get": _operation(
+                    'Account Management', 'Get Account Balance & Profile', "200", 'Account details retrieved',
+                    result={
+                        "accountNumber": {'type': 'string', 'example': 'ACC-889922'},
+                        "balance": {'type': 'number', 'example': 25000000.0},
+                        "currency": {'type': 'string', 'example': 'VND'},
+                    },
+                ),
+            },
+            "/api/v1/transfers": {
+                "post": _operation(
+                    'Fund Transfers', 'Execute Idempotent Fund Transfer', "201", 'Transfer queued or completed',
+                    body={
+                        "recipientAccount": {'type': 'string', 'example': 'ACC-990011'},
+                        "amount": {'type': 'number', 'example': 500000.0},
+                        "idempotencyKey": {'type': 'string', 'example': '{{$guid}}'},
+                        "remark": {'type': 'string', 'example': 'Payment for invoice'},
+                    },
+                    optional=('remark',),
+                    result={
+                        "id": {'type': 'string', 'example': 'TX-998822'},
+                        "status": {'type': 'string', 'example': 'COMPLETED'},
+                        "transactionRef": {'type': 'string', 'example': 'REF-AUTO-2026'},
+                    },
+                ),
+            },
+            "/api/v1/transfers/{id}": {
+                "get": _operation(
+                    'Fund Transfers', 'Audit Transfer Status by ID', "200", 'Transfer status verified',
+                    parameters=by_id,
+                    result={
+                        "id": {'type': 'string', 'example': 'TX-998822'},
+                        "status": {'type': 'string', 'example': 'COMPLETED'},
+                        "amount": {'type': 'number', 'example': 500000.0},
+                    },
+                ),
+            },
         }
     elif domain == "saas":
-        return {
-            "openapi": "3.0.3",
-            "info": {
-                "title": "Enterprise SaaS Tenant & User RBAC API",
-                "version": "1.8.0",
-                "description": "Multi-Tenant SaaS Management Suite"
-            },
-            "servers": [{"url": "https://api.saas.staging.local"}],
-            "paths": {
-                "/api/v1/auth/login": {
-                    "post": {
-                        "tags": ["Identity"],
-                        "summary": "Tenant Admin Login",
-                        "requestBody": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "required": ["tenantId", "username", "password"],
-                                        "properties": {
-                                            "tenantId": {"type": "string", "example": "tenant_enterprise"},
-                                            "username": {"type": "string", "example": "admin"},
-                                            "password": {"type": "string", "example": "SecretPass#2026"}
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        "responses": {
-                            "200": {
-                                "description": "Login successful",
-                                "content": {
-                                    "application/json": {
-                                        "schema": {
-                                            "type": "object",
-                                            "required": ["token", "role"],
-                                            "properties": {
-                                                "token": {"type": "string", "example": "jwt.tenant.token"},
-                                                "role": {"type": "string", "example": "TENANT_ADMIN"}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                "/api/v1/users": {
-                    "get": {
-                        "tags": ["User Directory"],
-                        "summary": "List Active Tenant Users",
-                        "responses": {"200": {"description": "Users list"}}
-                    },
-                    "post": {
-                        "tags": ["User Directory"],
-                        "summary": "Provision New Tenant Member",
-                        "requestBody": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "required": ["email", "role"],
-                                        "properties": {
-                                            "email": {"type": "string", "example": "user_auto@tenant.com"},
-                                            "role": {"type": "string", "example": "MEMBER"}
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        "responses": {
-                            "201": {
-                                "description": "User created",
-                                "content": {
-                                    "application/json": {
-                                        "schema": {
-                                            "type": "object",
-                                            "required": ["id", "email"],
-                                            "properties": {
-                                                "id": {"type": "string", "example": "USR-101"},
-                                                "email": {"type": "string", "example": "user_auto@tenant.com"}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                "/api/v1/users/{id}": {
-                    "delete": {
-                        "tags": ["User Directory"],
-                        "summary": "Deprovision Member (Teardown Cleanup)",
-                        "parameters": [{"name": "id", "in": "path", "required": True, "example": "{{lastCreatedId}}"}],
-                        "responses": {"204": {"description": "User deprovisioned"}}
-                    }
-                }
-            }
+        info = {
+            "title": 'Enterprise SaaS Tenant & User RBAC API',
+            "version": '1.8.0',
+            "description": 'Multi-Tenant SaaS Management Suite',
         }
-    else:  # E-commerce default
-        return {
-            "openapi": "3.0.3",
-            "info": {
-                "title": "Enterprise E-Commerce Core API",
-                "version": "3.2.0",
-                "description": "Enterprise E-Commerce Commerce Engine API with Auth, Search, Cart, Order, and Teardown"
-            },
-            "servers": [{"url": "https://api.staging.enterprise.local"}],
-            "paths": {
-                "/api/v1/auth/login": {
-                    "post": {
-                        "tags": ["Authentication"],
-                        "summary": "User Authentication (Login)",
-                        "requestBody": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "required": ["username", "password"],
-                                        "properties": {
-                                            "username": {"type": "string", "example": "admin"},
-                                            "password": {"type": "string", "example": "SecretVault#2026"}
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        "responses": {
-                            "200": {
-                                "description": "Successful Login",
-                                "content": {
-                                    "application/json": {
-                                        "schema": {
-                                            "type": "object",
-                                            "required": ["token", "tokenType"],
-                                            "properties": {
-                                                "token": {"type": "string", "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.fake"},
-                                                "tokenType": {"type": "string", "example": "Bearer"}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                "/api/v1/catalogs": {
-                    "get": {
-                        "tags": ["Catalog Service"],
-                        "summary": "Search Product Catalogs",
-                        "parameters": [
-                            {"name": "query", "in": "query", "example": "server"},
-                            {"name": "limit", "in": "query", "example": "20"}
-                        ],
-                        "responses": {
-                            "200": {
-                                "description": "Catalogs search result",
-                                "content": {
-                                    "application/json": {
-                                        "schema": {
-                                            "type": "object",
-                                            "required": ["items", "total"],
-                                            "properties": {
-                                                "items": {"type": "array", "items": {"type": "object"}},
-                                                "total": {"type": "integer", "example": 42}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+        url = 'https://api.saas.staging.local'
+        paths = {
+            "/api/v1/auth/login": {
+                "post": _operation(
+                    'Identity', 'Tenant Admin Login', "200", 'Login successful',
+                    body={
+                        "tenantId": {'type': 'string', 'example': 'tenant_enterprise'},
+                        "username": {'type': 'string', 'example': 'admin'},
+                        "password": {'type': 'string', 'example': 'SecretPass#2026'},
                     },
-                    "post": {
-                        "tags": ["Catalog Service"],
-                        "summary": "Create Product Item",
-                        "requestBody": {
-                            "content": {
-                                "application/json": {
-                                    "schema": {
-                                        "type": "object",
-                                        "required": ["code", "name"],
-                                        "properties": {
-                                            "code": {"type": "string", "example": "SKU_AUTO_2026"},
-                                            "name": {"type": "string", "example": "Enterprise Quantum Server"},
-                                            "priority": {"type": "integer", "example": 10}
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        "responses": {
-                            "201": {
-                                "description": "Product created",
-                                "content": {
-                                    "application/json": {
-                                        "schema": {
-                                            "type": "object",
-                                            "required": ["id", "code"],
-                                            "properties": {
-                                                "id": {"type": "string", "example": "PRD-998811"},
-                                                "code": {"type": "string", "example": "SKU_AUTO_2026"}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                },
-                "/api/v1/catalogs/{id}": {
-                    "delete": {
-                        "tags": ["Catalog Service"],
-                        "summary": "Delete Catalog Item (Idempotent Teardown)",
-                        "parameters": [
-                            {"name": "id", "in": "path", "required": True, "example": "{{lastCreatedId}}"}
-                        ],
-                        "responses": {"204": {"description": "Item deleted"}}
-                    }
-                }
-            }
+                    result={
+                        "token": {'type': 'string', 'example': 'jwt.tenant.token'},
+                        "role": {'type': 'string', 'example': 'TENANT_ADMIN'},
+                    },
+                ),
+            },
+            "/api/v1/users": {
+                "get": _operation(
+                    'User Directory', 'List Active Tenant Users', "200", 'Users list',
+                ),
+                "post": _operation(
+                    'User Directory', 'Provision New Tenant Member', "201", 'User created',
+                    body={
+                        "email": {'type': 'string', 'example': 'user_auto@tenant.com'},
+                        "role": {'type': 'string', 'example': 'MEMBER'},
+                    },
+                    result={
+                        "id": {'type': 'string', 'example': 'USR-101'},
+                        "email": {'type': 'string', 'example': 'user_auto@tenant.com'},
+                    },
+                ),
+            },
+            "/api/v1/users/{id}": {
+                "delete": _operation(
+                    'User Directory', 'Deprovision Member (Teardown Cleanup)', "204", 'User deprovisioned',
+                    parameters=by_id,
+                ),
+            },
         }
+    else:
+        info = {
+            "title": 'Enterprise E-Commerce Core API',
+            "version": '3.2.0',
+            "description": 'Enterprise E-Commerce Commerce Engine API with Auth, Search, Cart, Order, and Teardown',
+        }
+        url = 'https://api.staging.enterprise.local'
+        paths = {
+            "/api/v1/auth/login": {
+                "post": _operation(
+                    'Authentication', 'User Authentication (Login)', "200", 'Successful Login',
+                    body={
+                        "username": {'type': 'string', 'example': 'admin'},
+                        "password": {'type': 'string', 'example': 'SecretVault#2026'},
+                    },
+                    result={
+                        "token": {'type': 'string', 'example': 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.fake'},
+                        "tokenType": {'type': 'string', 'example': 'Bearer'},
+                    },
+                ),
+            },
+            "/api/v1/catalogs": {
+                "get": _operation(
+                    'Catalog Service', 'Search Product Catalogs', "200", 'Catalogs search result',
+                    parameters=[{'name': 'query', 'in': 'query', 'example': 'server'}, {'name': 'limit', 'in': 'query', 'example': '20'}],
+                    result={
+                        "items": {'type': 'array', 'items': {'type': 'object'}},
+                        "total": {'type': 'integer', 'example': 42},
+                    },
+                ),
+                "post": _operation(
+                    'Catalog Service', 'Create Product Item', "201", 'Product created',
+                    body={
+                        "code": {'type': 'string', 'example': 'SKU_AUTO_2026'},
+                        "name": {'type': 'string', 'example': 'Enterprise Quantum Server'},
+                        "priority": {'type': 'integer', 'example': 10},
+                    },
+                    optional=('priority',),
+                    result={
+                        "id": {'type': 'string', 'example': 'PRD-998811'},
+                        "code": {'type': 'string', 'example': 'SKU_AUTO_2026'},
+                    },
+                ),
+            },
+            "/api/v1/catalogs/{id}": {
+                "delete": _operation(
+                    'Catalog Service', 'Delete Catalog Item (Idempotent Teardown)', "204", 'Item deleted',
+                    parameters=by_id,
+                ),
+            },
+        }
+    return {"openapi": "3.0.3", "info": info, "servers": [{"url": url}], "paths": paths}
 
 
 def main() -> None:

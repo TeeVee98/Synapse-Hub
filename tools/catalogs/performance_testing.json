@@ -75,7 +75,7 @@
         "Locust locustfile.py"
       ],
       "description": "Enterprise Apache JMeter 5.x & Locust test plan generator from OpenAPI/Postman/HAR specs.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "performance_testing",
       "superseded_by": null
     },
@@ -122,7 +122,7 @@
         "Structured JSON metrics"
       ],
       "description": "Sub-0.1s Apache JMeter JTL results analyzer enforcing automated CI/CD SLA quality gates.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "performance_testing",
       "superseded_by": null
     },
@@ -206,7 +206,7 @@
         "OpenTelemetry metrics payload"
       ],
       "description": "Full-stack APM & server telemetry performance correlator linking client latencies with server hardware.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "performance_testing",
       "superseded_by": null
     }

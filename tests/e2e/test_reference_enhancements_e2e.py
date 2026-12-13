@@ -849,3 +849,23 @@ def test_tier4_full_agent_workflow_simulation(tmp_path):
     assert compliance["status"] == "PASS"
     assert compliance["compliant"] is True
     assert len(compliance["proof_tokens"]) == 5
+
+
+def test_ratchet_normalization_and_nested_report(tmp_path):
+    from tools.lint.ratchet_sentinel import evaluate_ratchet, parse_defects_report
+
+    assert parse_defects_report({"files": {"a": [1, 2]}}) == {"a": 2}
+    assert parse_defects_report({"details": [{"file": "a"}, {}, "ignored"]}) == {"a": 1, "unknown": 1}
+    assert parse_defects_report({"defects": [{"path": "b"}, {}, "b"]}) == {"b": 2, "defects": 1}
+    assert parse_defects_report(["a", {"file": "a"}]) == {"a": 2}
+    assert parse_defects_report({"total": 4, "a": 4}) == {"a": 4}
+    findings = tmp_path / "findings.json"
+    baseline = tmp_path / "nested" / "baseline.json"
+    missing, code = evaluate_ratchet(str(findings), str(baseline))
+    assert code == 1
+    assert missing["baseline_total"] == missing["current_total"] == missing["delta"] == 0
+    assert missing["ratcheted"] is False
+    findings.write_text('{"defects": [{"path": "a"}]}', encoding="utf-8")
+    result, code = evaluate_ratchet(str(findings), str(baseline), update=True)
+    assert code == 0 and result["ratcheted"] is True
+    assert json.loads(baseline.read_text(encoding="utf-8"))["files"] == {"a": 1}

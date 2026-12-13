@@ -21,7 +21,7 @@
         "Pre-push hooks"
       ],
       "description": "Zero-command automated project bootstrap tailoring AI agent rules to the target stack.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "setup_onboarding",
       "superseded_by": null
     }

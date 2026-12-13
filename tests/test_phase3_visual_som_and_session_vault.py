@@ -151,3 +151,24 @@ class TestPhase3Capabilities(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_boundary_session_metadata_and_cli(tmp_path, monkeypatch):
+    import json
+    import subprocess
+    import synapse
+
+    assert synapse.SessionVault is SessionVault
+    monkeypatch.setenv("SYNAPSE_AUTH_VAULT_DIR", str(tmp_path))
+    vault = SessionVault()
+    vault.save_session("Test-User", {})
+    assert vault.load_session("test-user") == {}
+    for invalid in (None, {"expires_ts": None}, {"expires_ts": float("nan")}):
+        (tmp_path / "test-user_meta.json").write_text(json.dumps(invalid), encoding="utf-8")
+        valid, reason, info = vault.validate_session("test-user")
+        assert not valid and "Corrupted session metadata" in reason and info == {}
+        assert vault.load_session("test-user") is None
+    result = subprocess.run([sys.executable, "-m", "tools.core.session_vault", "check", "--role", "test-user"],
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 1 and "Corrupted session metadata" in result.stdout
+    assert not result.stderr

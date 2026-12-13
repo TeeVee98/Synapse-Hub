@@ -39,6 +39,40 @@ class TestOutputFormatterCoverage(unittest.TestCase):
         self.output_formatter = output_formatter
         self.fmt = output_formatter.OutputFormatter()
 
+    def test_positive_shared_cli_runtime(self):
+        from tools.core import cli_runtime
+        from tools.report import output_formatter
+
+        self.assertIs(self.output_formatter.OutputFormatter, cli_runtime.OutputFormatter)
+        self.assertIs(output_formatter.console, cli_runtime.console)
+        self.assertEqual([cli_runtime.EXIT_SUCCESS, cli_runtime.EXIT_FAILURE, cli_runtime.EXIT_USAGE_ERROR,
+                          cli_runtime.EXIT_SECURITY_BLOCK, cli_runtime.EXIT_ENVIRONMENT_ERROR], list(range(5)))
+
+    def test_negative_color_override_and_boundary_empty_payload(self):
+        from contextlib import redirect_stdout
+        from unittest.mock import patch
+
+        fmt = self.output_formatter
+        with patch.dict(os.environ, {"FORCE_COLOR": "1", "TERM": "xterm"}, clear=True):
+            self.assertEqual(fmt.Colors.green("yes"), "\033[92myes\033[0m")
+            os.environ["NO_COLOR"] = ""
+            self.assertFalse(fmt.is_color_enabled())
+            del os.environ["NO_COLOR"]
+            os.environ["TERM"] = "dumb"
+            self.assertFalse(fmt.is_color_enabled())
+        with patch.dict(os.environ, {}, clear=True), redirect_stdout(io.StringIO()) as buf:
+            self.assertFalse(fmt.is_color_enabled())
+            quiet = fmt.OutputFormatter(json_mode=True, verbose=True)
+            quiet.header("hidden")
+            quiet.debug("hidden")
+            quiet.step(1, 1, "hidden")
+            quiet.info("hidden")
+            quiet.warn("hidden")
+            quiet.success("hidden")
+            quiet.error("hidden")
+            quiet.print_data({})
+            self.assertEqual(buf.getvalue(), "{}\n")
+
     def test_basic_logging_functions(self):
         buf = io.StringIO()
         old_stdout = sys.stdout

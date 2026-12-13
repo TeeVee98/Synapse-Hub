@@ -18,7 +18,7 @@
         "Proven-vs-owed coverage gap report"
       ],
       "description": "Compiles Gherkin .feature specs into expanded test matrices and coverage reports.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "manual_testing_design",
       "superseded_by": null
     },
@@ -39,7 +39,7 @@
         "Clarified Acceptance Criteria"
       ],
       "description": "Interactive requirement interrogation engine surfacing hidden assumptions and ambiguous acceptance criteria.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "manual_testing_design",
       "superseded_by": null
     },
@@ -84,7 +84,7 @@
         "Risk scores"
       ],
       "description": "Tree-of-Thoughts exploratory scenario generator with risk scoring and boundary decomposition.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "manual_testing_design",
       "superseded_by": null
     }

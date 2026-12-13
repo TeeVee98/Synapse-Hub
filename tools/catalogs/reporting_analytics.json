@@ -1,6 +1,6 @@
 {
   "category": "Reporting & Analytics",
-  "total_tools": 7,
+  "total_tools": 9,
   "tools": [
     {
       "file": "tools/report/bug_reporter.py",
@@ -22,6 +22,27 @@
         "Artifacts / Telemetry"
       ],
       "description": "Auto-Bug Reporter & Root Cause Analysis (RCA) Ticket Generator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
+    },
+    {
+      "file": "tools/report/ci_summary_generator.py",
+      "command": "python tools/report/ci_summary_generator.py",
+      "category": "Reporting & Analytics",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "modifying",
+      "inputs": [
+        "--artifacts-dir",
+        "--output",
+        "--expected-shards",
+        "--release-pilot"
+      ],
+      "outputs": [
+        "CI quality gate summary"
+      ],
+      "description": "Summarize required test suites and release evidence for CI.",
       "surface_tier": "internal_specialist",
       "canonical_group": "reporting_analytics",
       "superseded_by": null
@@ -109,19 +130,51 @@
       "superseded_by": null
     },
     {
-      "file": "tools/report/output_formatter.py",
-      "command": "python tools/report/output_formatter.py",
+      "file": "tools/report/github_pr_annotator.py",
+      "command": "python tools/report/github_pr_annotator.py",
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
-      "risk_level": "read_only",
+      "risk_level": "network",
       "inputs": [
-        "CLI options"
+        "--input",
+        "--mode",
+        "--repo",
+        "--pr-number",
+        "--commit-sha",
+        "--diff-file",
+        "--step-summary",
+        "--sarif-file",
+        "--max-comments",
+        "--no-pr-comment",
+        "--dry-run",
+        "--json"
       ],
       "outputs": [
-        "Artifacts / Telemetry"
+        "Workflow annotations and PR review comments"
       ],
-      "description": "Enterprise Standardized Output Formatter & Exit Code Specification",
+      "description": "Annotate changed lines and publish a GitHub pull request summary.",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "reporting_analytics",
+      "superseded_by": null
+    },
+    {
+      "file": "tools/report/sarif_exporter.py",
+      "command": "python tools/report/sarif_exporter.py",
+      "category": "Reporting & Analytics",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "modifying",
+      "inputs": [
+        "--input",
+        "--output",
+        "--repo-root",
+        "--json"
+      ],
+      "outputs": [
+        "SARIF 2.1.0 report"
+      ],
+      "description": "Export verification findings for GitHub Code Scanning.",
       "surface_tier": "internal_specialist",
       "canonical_group": "reporting_analytics",
       "superseded_by": null

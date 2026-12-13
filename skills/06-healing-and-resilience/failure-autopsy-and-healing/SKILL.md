@@ -103,13 +103,13 @@ flowchart LR
   ```bash
   python3 tools/heal/agentless_patcher.py heal-failure --error-log reports/failed_run.log --repo-map reports/repo_map.txt --max-candidates 3
   ```
-- **Semantic AOM Diffing & Visual Healing (`<= 500` tokens):** When failure is attributed to locator drift, extract a bounded AOM subtree around the active container (`.p-dialog, .modal-content, form` or `document.body`) returning `{tag, role, name, label, testId}` attributes — never dump raw full-page HTML (`>50k` tokens). Rank candidates using the 6-tier hierarchy (`Role > Label > TestId > Form > Text > Scoped CSS/XPath`) inside `tools/heal/heuristic_locator_matcher.py` and verify `count() === 1` + original action postcondition (see [AOM diff sample](examples/aom_diff_sample.json)). For DOM-less controls, capture marked screenshots via `tools/heal/visual_som_helper.py` and verify in-page via `tools/heal/live_visual_healer.py`.
+- **Semantic AOM Diffing & Visual Healing (`<= 500` tokens):** When failure is attributed to locator drift, extract a bounded AOM subtree around the active container (`.p-dialog, .modal-content, form` or `document.body`) returning `{tag, role, name, label, testId}` attributes — never dump raw full-page HTML (`>50k` tokens). Rank candidates using the 6-tier hierarchy (`Role > Label > TestId > Form > Text > Scoped CSS/XPath`) inside `tools/heal/heuristic_locator_matcher.py` and verify `count() === 1` + original action postcondition (see [AOM diff sample](examples/aom_diff_sample.json)). For DOM-less controls, capture marked screenshots via `tools/heal/visual_som_helper.py` and verify in-page with `LiveVisualHealer` from `tools.heal.heuristic_locator_matcher`. The former `live_visual_healer.py` module remains available as an import alias.
   <!-- classification: illustrative -->
   ```bash
   # Offline heuristic locator matching & visual SoM verification
   python3 tools/heal/heuristic_locator_matcher.py --help
   python3 tools/heal/visual_som_helper.py --help
-  python3 tools/heal/live_visual_healer.py --help
+  python3 -c "from tools.heal.heuristic_locator_matcher import LiveVisualHealer; help(LiveVisualHealer)"
   ```
 
 ---

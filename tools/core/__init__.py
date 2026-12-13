@@ -1,27 +1,17 @@
 # SPDX-FileCopyrightText: © 2026 Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
 # SPDX-License-Identifier: MIT
 
-"""
-Synapse Hub — CORE Package (tools.core)
+"""Lazy exports for tools.core."""
 
-Uses PEP 562 lazy submodule loading (__getattr__) so running
-`python3 -m tools.core.cli` never triggers RuntimeWarning from eager imports
-while preserving 100% compatibility for `from tools.core import <module>`.
-"""
+if "." not in __name__:  # Legacy imports with only tools/ on sys.path.
+    import os
+    import sys
 
-from __future__ import annotations
+    _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    if _root not in sys.path:
+        sys.path.insert(0, _root)
 
-import importlib
-import os
-import sys
-from typing import Any, List
-
-_DOMAIN_DIR = os.path.dirname(os.path.abspath(__file__))
-_TOOLS_DIR = os.path.dirname(_DOMAIN_DIR)
-_REPO_ROOT = os.path.dirname(_TOOLS_DIR)
-for _p in (_REPO_ROOT, _TOOLS_DIR):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+from tools import _lazy_domain
 
 __all__ = [
     "analyze_project",
@@ -70,16 +60,4 @@ __all__ = [
     "i18n",
 ]
 
-_LAZY_SUBMODULES = frozenset(__all__)
-
-
-def __getattr__(name: str) -> Any:
-    if name in _LAZY_SUBMODULES:
-        module = importlib.import_module(f"tools.core.{name}")
-        globals()[name] = module
-        return module
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
-
-def __dir__() -> List[str]:
-    return sorted(set(globals().keys()) | set(__all__))
+__getattr__, __dir__ = _lazy_domain(globals())

@@ -18,7 +18,6 @@ Usage:
   python tools/payment_interop_simulator.py --verify-webhook --payload '{"id":"evt_1"}' --secret "sec_123" --signature "..."
 """
 import os
-import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,13 +25,9 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
+import tools
 
-import sys
 import hmac
 import hashlib
 import time
@@ -40,17 +35,7 @@ import json
 import argparse
 from typing import Dict, Any, Optional, Tuple
 
-# Enforce UTF-8 stdout encoding for Windows console compatibility
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+tools._configure_utf8()
 
 
 class ISO8583Message:
@@ -294,7 +279,7 @@ class PaymentInteropSentinel:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Payment & Financial Interoperability Sentinel")
     parser.add_argument("--sample", action="store_true", help="Run self-verifying sample interoperability matrix")
-    args = parser.parse_args()
+    parser.parse_args()
 
     sentinel = PaymentInteropSentinel()
 

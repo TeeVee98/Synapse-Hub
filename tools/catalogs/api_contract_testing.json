@@ -36,7 +36,7 @@
         "Schema drift analysis report"
       ],
       "description": "Detects contract drift and breaking schema mutations against OpenAPI specifications.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "api_contract_testing",
       "superseded_by": null
     },
@@ -120,7 +120,7 @@
         "Postman Collection v2.1.0 (.json)"
       ],
       "description": "Exports API test matrices into runnable Postman Collections with pre-request scripts.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "api_contract_testing",
       "superseded_by": null
     },
@@ -161,7 +161,7 @@
         "E2E API test matrix (.md / .json)"
       ],
       "description": "Converts OpenAPI/Swagger specs into automated positive, boundary, and negative test matrices.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "api_contract_testing",
       "superseded_by": null
     },
@@ -182,7 +182,7 @@
         "Stubbed HTTP/GraphQL response mocks"
       ],
       "description": "Network interception shield stubbing external routes and injecting chaos network faults.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "api_contract_testing",
       "superseded_by": null
     },
@@ -202,7 +202,7 @@
         "API execution metrics & CI/CD SLA quality gate status"
       ],
       "description": "Sub-0.1s Postman/Newman JSON test report analyzer enforcing CI/CD quality gates.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "api_contract_testing",
       "superseded_by": null
     },
@@ -261,7 +261,7 @@
         "Executable API test scripts"
       ],
       "description": "Converts recorded HAR traffic sessions into executable API automation test cases.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "api_contract_testing",
       "superseded_by": null
     },

@@ -267,3 +267,19 @@ def test_eligible_lines_have_inclusive_bounds_and_match_rule():
     assert len(edits) == 2 and diff.count("+await ") == 2
     invalid = {0: eligible[1], 4: eligible[1]}
     assert generate_fixes_for_code(source, "sample.spec.ts", eligible=invalid) == (source, [], "")
+
+
+def test_domain_migration_preserves_negative_assertions_and_examples(tmp_path):
+    from tools.lint.auto_fixer import refactor_file, refactor_test_paths
+
+    sample = tmp_path / "example.py"
+    example = (
+        '# import tools.verify_all\r\n'
+        'doc = "from tools.verify_all import main"\r\n'
+        'assert "tools/verify_all.py" not in result\r\n'
+        'assert "tools/verify_all.py" in result or "tools/core/verify_all.py" in result\r\n'
+    )
+    sample.write_bytes((example + 'script = "tools/verify_all.py"\r\n').encode())
+    assert refactor_file(str(sample)) == 0
+    assert refactor_test_paths(str(sample)) == 1
+    assert sample.read_bytes() == (example + 'script = "tools/core/verify_all.py"\r\n').encode()

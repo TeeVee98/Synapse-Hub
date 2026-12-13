@@ -316,7 +316,7 @@ class TestMemoryOSAdapter:
     def update_core(self, block_key: str, data: Any) -> Dict[str, Any]:
         """Stores key-value environment state into memory_blocks partition."""
         now_iso = datetime.now(timezone.utc).isoformat()
-        res = self.bus.set_block(
+        self.bus.set_block(
             label=block_key,
             content=data,
             scope="core_memory"

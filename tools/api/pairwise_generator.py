@@ -11,7 +11,6 @@ reducing test case bloat by 80-90% while guaranteeing pairwise boundary coverage
 100% UTF-8 No BOM.
 """
 import os
-import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -19,28 +18,14 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
+import tools
 
-import sys
 import json
 import argparse
 from typing import Dict, List, Any, Set, Tuple
 
-# Enforce UTF-8 stdout encoding
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+tools._configure_utf8()
 
 def generate_all_pairs(parameters: Dict[str, List[Any]]) -> Set[Tuple[Tuple[str, Any], Tuple[str, Any]]]:
     """Generates all 2-way parameter value pairs."""
@@ -85,7 +70,6 @@ def generate_pairwise(parameters: Dict[str, List[Any]]) -> List[Dict[str, Any]]:
         return [{p: v} for v in parameters[p]]
 
     uncovered_pairs = generate_all_pairs(parameters)
-    total_pairs = len(uncovered_pairs)
     test_cases: List[Dict[str, Any]] = []
 
     # Sort parameters by domain size descending for faster coverage

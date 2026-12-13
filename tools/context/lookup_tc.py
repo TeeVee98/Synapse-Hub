@@ -16,7 +16,6 @@ Multi-tier Resolution:
   4. Internal Hub archive fallback: archive/legacy_references/Enterprise_testcases.json
 """
 import os
-import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -24,80 +23,51 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
+import tools
 
-import sys
 import json
-import os
 import argparse
 from typing import Any, Dict, List, Optional
 
-# Enforce UTF-8 stdout encoding for Windows console compatibility
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+tools._configure_utf8()
 
 
-def resolve_json_path(cli_file: Optional[str] = None) -> Optional[str]:
-    """Resolves Test Case JSON file path via precedence order."""
-    # 1. CLI flag
+def _resolve_lookup_path(
+    cli_file: Optional[str], env_file: Optional[str], script_file: str,
+    candidates: tuple[str, ...], legacy: tuple[str, ...],
+) -> Optional[str]:
+    """Search explicit input, environment, project, script directory and archive in order."""
     if cli_file:
         if os.path.exists(cli_file):
             return os.path.abspath(cli_file)
-        else:
-            print(f"⚠️  Warning: File specified via --file '{cli_file}' does not exist.")
-
-    # 2. Environment variable
-    env_file = os.environ.get("TC_DATA_FILE") or os.environ.get("TESTCASES_JSON")
+        print(f"⚠️  Warning: File specified via --file '{cli_file}' does not exist.")
     if env_file and os.path.exists(env_file):
         return os.path.abspath(env_file)
 
-    # 3. Automatic discovery in CWD and common directories
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    hub_root = os.path.abspath(os.path.join(script_dir, ".."))
+    script_dir = os.path.dirname(os.path.abspath(script_file))
     cwd = os.getcwd()
-
-    search_dirs = [
-        cwd,
-        os.path.join(cwd, "references"),
-        os.path.join(cwd, "data"),
-        os.path.join(cwd, "tools"),
-        os.path.join(cwd, "docs"),
-        script_dir
-    ]
-
-    candidate_names = [
-        "testcases.json",
-        "tc_index.json",
-        "Enterprise_testcases.json",
-        "test_cases.json",
-        "tc_matrix.json"
-    ]
-
-    for d in search_dirs:
-        for name in candidate_names:
-            candidate = os.path.join(d, name)
+    locations = [cwd, *(os.path.join(cwd, name) for name in ("references", "data", "tools", "docs")), script_dir]
+    archive = os.path.join(os.path.dirname(script_dir), "archive", "legacy_references")
+    for folder in locations:
+        for name in candidates:
+            candidate = os.path.join(folder, name)
             if os.path.isfile(candidate):
-                return os.path.abspath(candidate)
-
-    # 4. Hub Archive fallback
-    for legacy_name in ["Enterprise_testcases.json", "dmit_testcases.json", "odp_testcases.json"]:
-        legacy_file = os.path.join(hub_root, "archive", "legacy_references", legacy_name)
-        if os.path.isfile(legacy_file):
-            return os.path.abspath(legacy_file)
-
+                return candidate
+    for name in legacy:
+        candidate = os.path.join(archive, name)
+        if os.path.isfile(candidate):
+            return candidate
     return None
+
+
+def resolve_json_path(cli_file: Optional[str] = None) -> Optional[str]:
+    """Resolve the test case JSON location."""
+    return _resolve_lookup_path(
+        cli_file, os.environ.get("TC_DATA_FILE") or os.environ.get("TESTCASES_JSON"), __file__,
+        ("testcases.json", "tc_index.json", "Enterprise_testcases.json", "test_cases.json", "tc_matrix.json"),
+        ("Enterprise_testcases.json", "dmit_testcases.json", "odp_testcases.json"),
+    )
 
 
 def normalize_testcase_data(raw_data: Any) -> List[Dict[str, Any]]:

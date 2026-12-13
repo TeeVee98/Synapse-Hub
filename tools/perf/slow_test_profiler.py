@@ -18,7 +18,6 @@ Core Capabilities:
 from __future__ import annotations
 
 import os
-import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,33 +25,19 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
+import tools
 
 import argparse
 import json
 import logging
-import os
-import sys
 from tools.core.safe_xml import safe_parse
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 logger = logging.getLogger("slow_test_profiler")
 
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+tools._configure_utf8()
 
 DEFAULT_SLOW_THRESHOLD_SEC = 5.0
 DEFAULT_MODERATE_THRESHOLD_SEC = 1.0

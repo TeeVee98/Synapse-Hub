@@ -39,7 +39,6 @@ import json
 import logging
 import os
 import subprocess
-import io
 import sys
 import time
 import urllib.error
@@ -55,22 +54,10 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
-# Ensure UTF-8 stdout encoding
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-        pass
+import tools
+
+tools._configure_utf8()
 
 logger = logging.getLogger("synapse.telegram_bot")
 
@@ -473,7 +460,6 @@ class TelegramAdapter:
         rc = run_all_gates(self.repo_root, mode="HUB", fast=True, tier="fast", output_format="text")
         elapsed = round(time.time() - t0, 2)
 
-        g7 = LAST_GATE_METRICS.get("gate_7", {})
         g8 = LAST_GATE_METRICS.get("gate_8", {})
 
         icon = "✅" if rc == 0 else "🚨"

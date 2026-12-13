@@ -6042,6 +6042,207 @@
           "help": "Display language for HTML report"
         }
       }
+    },
+    "fsm_middleware": {
+      "path": "tools/core/fsm_enforcer.py",
+      "entrypoint": "fsm_middleware_main",
+      "command": "python -m tools.core.fsm_middleware",
+      "summary": "Check FSM preconditions and intercept tool calls.",
+      "risk_level": "modifying",
+      "category": "Core Orchestration & Platform",
+      "inputs": [
+        "check-precondition",
+        "intercept",
+        "status",
+        "trip-circuit-breaker",
+        "reset-circuit-breaker"
+      ],
+      "outputs": [
+        "FSM verdict or updated circuit breaker state"
+      ],
+      "args": {},
+      "subcommands": {
+        "check-precondition": {
+          "args": {
+            "--action": {
+              "type": "string",
+              "required": true,
+              "help": "Tool or action name to evaluate"
+            },
+            "--params": {
+              "type": "string",
+              "default": "{}",
+              "required": false,
+              "help": "Optional JSON parameters for the tool call"
+            }
+          }
+        },
+        "intercept": {
+          "args": {
+            "--tool": {
+              "type": "string",
+              "required": true,
+              "help": "Target tool name"
+            },
+            "--params": {
+              "type": "string",
+              "default": "{}",
+              "required": false,
+              "help": "JSON parameters"
+            }
+          }
+        },
+        "trip-circuit-breaker": {
+          "args": {
+            "--reason": {
+              "type": "string",
+              "default": "Live Explorer CDP hung",
+              "required": false,
+              "help": "Reason for emergency bypass"
+            }
+          }
+        },
+        "status": {
+          "args": {}
+        },
+        "reset-circuit-breaker": {
+          "args": {}
+        }
+      }
+    },
+    "session_vault": {
+      "path": "tools/transpiler/traffic_session_converter.py",
+      "entrypoint": "session_vault_main",
+      "command": "python -m tools.core.session_vault",
+      "summary": "Manage local Playwright sessions and check their expiry.",
+      "risk_level": "modifying",
+      "category": "Core Orchestration & Platform",
+      "inputs": [
+        "save",
+        "check",
+        "list",
+        "prune"
+      ],
+      "outputs": [
+        "Local session state and validity information"
+      ],
+      "args": {},
+      "subcommands": {
+        "save": {
+          "args": {
+            "--role": {
+              "type": "string",
+              "required": true,
+              "help": "Session profile role identifier (e.g. 'admin')"
+            },
+            "--file": {
+              "type": "string",
+              "required": true,
+              "help": "Path to storageState.json file"
+            },
+            "--ttl": {
+              "type": "integer",
+              "default": 3600,
+              "required": false,
+              "help": "Session Time-to-Live in seconds (default: 3600)"
+            }
+          }
+        },
+        "check": {
+          "args": {
+            "--role": {
+              "type": "string",
+              "required": true,
+              "help": "Session profile role identifier"
+            }
+          }
+        },
+        "list": {
+          "args": {}
+        },
+        "prune": {
+          "args": {}
+        }
+      }
+    },
+    "auto_sanity_engine": {
+      "path": "tools/design/testcase_transpiler.py",
+      "entrypoint": "auto_sanity_engine_main",
+      "command": "python -m tools.design.auto_sanity_engine",
+      "summary": "Check manual steps against HTML or a live Playwright page.",
+      "risk_level": "modifying",
+      "category": "Spec-Driven Design & UI",
+      "inputs": [
+        "test_cases",
+        "--html",
+        "--url",
+        "--live",
+        "--output-report",
+        "--export-spec",
+        "--annotated-output"
+      ],
+      "outputs": [
+        "Sanity report",
+        "Optional Playwright spec and annotated cases"
+      ],
+      "args": {
+        "test_cases": {
+          "type": "string",
+          "required": true,
+          "help": "Path to ISO 29119-3 12-column test cases markdown file"
+        },
+        "--html": {
+          "type": "string",
+          "required": false,
+          "help": "Path to target HTML file or mock UI for DOM/AOM contract verification"
+        },
+        "--url": {
+          "type": "string",
+          "required": false,
+          "help": "Target URL for live headless Playwright execution"
+        },
+        "--live": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Execute live headless Playwright in-browser verification"
+        },
+        "--output-report": {
+          "type": "string",
+          "required": false,
+          "help": "Output path for Auto-Sanity markdown report"
+        },
+        "--export-spec": {
+          "type": "string",
+          "required": false,
+          "help": "Export Clean POM Playwright TypeScript spec (.spec.ts)"
+        },
+        "--annotated-output": {
+          "type": "string",
+          "required": false,
+          "help": "Output path for annotated 12-column test cases with verification badges"
+        }
+      }
+    },
+    "auto_fixer": {
+      "path": "tools/lint/auto_fixer.py",
+      "command": "python3 tools/lint/auto_fixer.py",
+      "risk_level": "modifying",
+      "summary": "Preview or apply migrations from flat tool imports to domain packages.",
+      "args": {
+        "--dry-run": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Preview replacements (default)."
+        },
+        "--apply": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Write the replacements."
+        }
+      }
     }
   },
   "excluded_internal_tools": {
@@ -6079,7 +6280,8 @@
     },
     "tools/lint/flaky_ci.py": {
       "category": "lint",
-      "classification": "internal_helper"},
+      "classification": "internal_helper"
+    },
     "tools/ai/cove_verifier.py": {
       "category": "ai",
       "classification": "internal_helper"
@@ -6178,7 +6380,7 @@
       "category": "contrib",
       "classification": "internal_helper"
     },
-    "tools/contrib/testrail_exporter.py": {
+    "tools/contrib/tms_export_core.py": {
       "category": "contrib",
       "classification": "internal_helper"
     },
@@ -6203,10 +6405,6 @@
       "classification": "internal_helper"
     },
     "tools/contrib/welcome_page.py": {
-      "category": "contrib",
-      "classification": "internal_helper"
-    },
-    "tools/contrib/xray_exporter.py": {
       "category": "contrib",
       "classification": "internal_helper"
     },
@@ -6246,10 +6444,6 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/codemod_tool_imports.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
     "tools/core/config_decoupler.py": {
       "category": "core",
       "classification": "internal_helper"
@@ -6279,10 +6473,6 @@
       "classification": "internal_helper"
     },
     "tools/core/fact_forcing_gate.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/core/fsm_middleware.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -6339,10 +6529,6 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/session_vault.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
     "tools/core/setup_project.py": {
       "category": "core",
       "classification": "internal_helper"
@@ -6393,10 +6579,6 @@
     },
     "tools/core/watch_mode.py": {
       "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/design/auto_sanity_engine.py": {
-      "category": "design",
       "classification": "internal_helper"
     },
     "tools/design/break_ui_generator.py": {
@@ -6528,10 +6710,6 @@
       "classification": "internal_helper"
     },
     "tools/orchestration/swe_qa_aci.py": {
-      "category": "orchestration",
-      "classification": "internal_helper"
-    },
-    "tools/orchestration/synapse_doctor.py": {
       "category": "orchestration",
       "classification": "internal_helper"
     },

@@ -23,7 +23,7 @@ import os
 import re
 import io
 import sys
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Set, Tuple
 
 _OVERLAP_STOPWORDS = frozenset({"tools", "synapse", "hub", "module", "and", "the", "for", "with", "from", "into"})
 
@@ -548,11 +548,19 @@ def _extract_subparser_bindings(
             cmd_name = val.args[0].value
             subparser_var_to_cmd[var_name] = cmd_name
             subcommands.setdefault(cmd_name, {})
+    # A subcommand without flags need not assign the parser to a variable.
+    for stmt in ast.walk(tree):
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call):
+            call = stmt.value
+            if (isinstance(call.func, ast.Attribute) and call.func.attr == "add_parser"
+                    and isinstance(call.func.value, ast.Name) and call.func.value.id in subparsers_vars
+                    and call.args and isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, str)):
+                subcommands.setdefault(call.args[0].value, {})
     return subparsers_vars, subparser_var_to_cmd
 
 
 def extract_ast_subparsers(
-    py_path: str,
+    py_path: str, *, entrypoint: Optional[str] = None, sibling_entries: Tuple[str, ...] = (),
 ) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Dict[str, Dict[str, Any]]]]:
     """
     Parses a Python file AST into (root_args, subcommands_args_map).
@@ -570,6 +578,15 @@ def extract_ast_subparsers(
         return {}, {}
 
     module_constants, module_dict_keys, module_sequences = _extract_module_ast_literals(tree)
+
+    # Keep parser helpers in the default command. Only carve out explicitly registered CLIs.
+    if entrypoint:
+        tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == entrypoint]
+        if not tree.body:
+            raise ValueError(f"Missing CLI entrypoint: {entrypoint}")
+    elif sibling_entries:
+        tree.body = [node for node in tree.body
+                     if not (isinstance(node, ast.FunctionDef) and node.name in sibling_entries)]
 
     root_args: Dict[str, Dict[str, Any]] = {}
     subcommands: Dict[str, Dict[str, Dict[str, Any]]] = {}
@@ -601,7 +618,13 @@ def extract_ast_arguments(py_path: str) -> Dict[str, Dict[str, Any]]:
     Returns dict mapping canonical argument name to its schema metadata.
     """
     root_args, subcommands = extract_ast_subparsers(py_path)
-    merged: Dict[str, Dict[str, Any]] = dict(root_args)
+    return _merge_arguments(root_args, subcommands)
+
+
+def _merge_arguments(
+    root_args: Dict[str, Dict[str, Any]], subcommands: Dict[str, Dict[str, Dict[str, Any]]],
+) -> Dict[str, Dict[str, Any]]:
+    merged = dict(root_args)
     for sub_args in subcommands.values():
         merged.update(sub_args)
     return merged
@@ -726,6 +749,136 @@ def _compare_arg_fields(
     return diffs
 
 
+def _unregistered_scripts(tools_dir: str, registered_paths: Set[str]) -> Iterator[Tuple[str, str]]:
+    for root, _, files in os.walk(tools_dir):
+        for filename in files:
+            if not filename.endswith(".py"):
+                continue
+            path = os.path.abspath(os.path.join(root, filename))
+            if path in registered_paths or not has_argparse_entrypoint(path):
+                continue
+            try:
+                relative = os.path.relpath(path, _REPO_ROOT)
+            except ValueError:
+                relative = os.path.relpath(path, tools_dir)
+            yield path, relative.replace(os.sep, "/")
+
+
+def _check_command_arguments(
+    tool_name: str, script_rel_path: str, tool_info: Dict[str, Any],
+    root_args: Dict[str, Any], ast_subcommands: Dict[str, Any], sync: bool,
+    drifts: List[Dict[str, Any]], field_drifts: List[Dict[str, Any]],
+) -> None:
+    """Check one parser, preserving scoped subcommand names when specified."""
+    schema_args = tool_info.get("args", {})
+    schema_subcommands = tool_info.get("subcommands")
+    if isinstance(schema_subcommands, dict):
+        ast_names = set(root_args.keys())
+        schema_names = set(schema_args.keys()) if isinstance(schema_args, dict) else set(schema_args or [])
+
+        missing_in_schema = sorted(list(ast_names - schema_names))
+        phantom_in_schema = sorted(list(schema_names - ast_names))
+        tool_field_drifts: List[Dict[str, Any]] = []
+        if isinstance(schema_args, dict):
+            for arg_name in sorted(ast_names & schema_names):
+                tool_field_drifts.extend(
+                    _compare_arg_fields(tool_name, arg_name, root_args[arg_name], schema_args[arg_name])
+                )
+
+        missing_subcommands = sorted(list(set(ast_subcommands.keys()) - set(schema_subcommands.keys())))
+        phantom_subcommands = sorted(list(set(schema_subcommands.keys()) - set(ast_subcommands.keys())))
+
+        for sub_name in sorted(set(ast_subcommands.keys()) & set(schema_subcommands.keys())):
+            sub_ast_args = ast_subcommands[sub_name]
+            sub_entry = schema_subcommands.get(sub_name, {})
+            sub_schema_args = sub_entry.get("args", {}) if isinstance(sub_entry, dict) else {}
+            sub_ast_names = set(sub_ast_args.keys())
+            sub_schema_names = set(sub_schema_args.keys()) if isinstance(sub_schema_args, dict) else set()
+
+            for m in sorted(sub_ast_names - sub_schema_names):
+                missing_in_schema.append(f"{sub_name}:{m}")
+            for p in sorted(sub_schema_names - sub_ast_names):
+                phantom_in_schema.append(f"{sub_name}:{p}")
+            if isinstance(sub_schema_args, dict):
+                for arg_name in sorted(sub_ast_names & sub_schema_names):
+                    tool_field_drifts.extend(
+                        _compare_arg_fields(
+                            tool_name,
+                            f"{sub_name}:{arg_name}",
+                            sub_ast_args[arg_name],
+                            sub_schema_args[arg_name],
+                        )
+                    )
+
+        if (
+            missing_in_schema
+            or phantom_in_schema
+            or missing_subcommands
+            or phantom_subcommands
+            or tool_field_drifts
+        ):
+            drift_entry: Dict[str, Any] = {
+                "tool": tool_name,
+                "script": script_rel_path,
+                "missing_in_schema": missing_in_schema,
+                "phantom_in_schema": phantom_in_schema,
+                "missing_subcommands": missing_subcommands,
+                "phantom_subcommands": phantom_subcommands,
+                "ast_arguments": sorted(list(ast_names)),
+            }
+            if tool_field_drifts:
+                drift_entry["field_drifts"] = tool_field_drifts
+                field_drifts.extend(tool_field_drifts)
+            drifts.append(drift_entry)
+
+            if sync:
+                tool_info["args"] = root_args
+                synced_subs: Dict[str, Any] = {}
+                for sub_name, sub_args in ast_subcommands.items():
+                    prev_sub = schema_subcommands.get(sub_name, {})
+                    new_sub = dict(prev_sub) if isinstance(prev_sub, dict) else {}
+                    new_sub["args"] = sub_args
+                    synced_subs[sub_name] = new_sub
+                tool_info["subcommands"] = synced_subs
+        return
+
+    ast_args = _merge_arguments(root_args, ast_subcommands)
+
+    ast_names = set(ast_args.keys())
+    if isinstance(schema_args, dict):
+        schema_names = set(schema_args.keys())
+    elif isinstance(schema_args, (list, tuple, set)):
+        schema_names = set(schema_args)
+    else:
+        schema_names = set()
+
+    missing_in_schema = sorted(list(ast_names - schema_names))
+    phantom_in_schema = sorted(list(schema_names - ast_names))
+    tool_field_drifts = []
+    if isinstance(schema_args, dict):
+        for arg_name in sorted(ast_names & schema_names):
+            tool_field_drifts.extend(
+                _compare_arg_fields(tool_name, arg_name, ast_args[arg_name], schema_args[arg_name])
+            )
+
+    if missing_in_schema or phantom_in_schema or tool_field_drifts:
+        drift_entry = {
+            "tool": tool_name,
+            "script": script_rel_path,
+            "missing_in_schema": missing_in_schema,
+            "phantom_in_schema": phantom_in_schema,
+            "ast_arguments": sorted(list(ast_names)),
+        }
+        if tool_field_drifts:
+            drift_entry["field_drifts"] = tool_field_drifts
+            field_drifts.extend(tool_field_drifts)
+        drifts.append(drift_entry)
+
+        if sync:
+            # Synchronize schema from AST code truth
+            tool_info["args"] = ast_args
+
+
 def validate_schema_drift(
     schema_path: str = "tools/tools_schema.json",
     tools_dir: str = "tools",
@@ -801,115 +954,19 @@ def validate_schema_drift(
             continue
 
         tools_checked += 1
-        schema_args = tool_info.get("args", {})
-        schema_subcommands = tool_info.get("subcommands")
-
-        if isinstance(schema_subcommands, dict):
-            root_args, ast_subcommands = extract_ast_subparsers(script_abs_path)
-            ast_names = set(root_args.keys())
-            schema_names = set(schema_args.keys()) if isinstance(schema_args, dict) else set(schema_args or [])
-
-            missing_in_schema = sorted(list(ast_names - schema_names))
-            phantom_in_schema = sorted(list(schema_names - ast_names))
-            tool_field_drifts: List[Dict[str, Any]] = []
-            if isinstance(schema_args, dict):
-                for arg_name in sorted(ast_names & schema_names):
-                    tool_field_drifts.extend(
-                        _compare_arg_fields(tool_name, arg_name, root_args[arg_name], schema_args[arg_name])
-                    )
-
-            missing_subcommands = sorted(list(set(ast_subcommands.keys()) - set(schema_subcommands.keys())))
-            phantom_subcommands = sorted(list(set(schema_subcommands.keys()) - set(ast_subcommands.keys())))
-
-            for sub_name in sorted(set(ast_subcommands.keys()) & set(schema_subcommands.keys())):
-                sub_ast_args = ast_subcommands[sub_name]
-                sub_entry = schema_subcommands.get(sub_name, {})
-                sub_schema_args = sub_entry.get("args", {}) if isinstance(sub_entry, dict) else {}
-                sub_ast_names = set(sub_ast_args.keys())
-                sub_schema_names = set(sub_schema_args.keys()) if isinstance(sub_schema_args, dict) else set()
-
-                for m in sorted(sub_ast_names - sub_schema_names):
-                    missing_in_schema.append(f"{sub_name}:{m}")
-                for p in sorted(sub_schema_names - sub_ast_names):
-                    phantom_in_schema.append(f"{sub_name}:{p}")
-                if isinstance(sub_schema_args, dict):
-                    for arg_name in sorted(sub_ast_names & sub_schema_names):
-                        tool_field_drifts.extend(
-                            _compare_arg_fields(
-                                tool_name,
-                                f"{sub_name}:{arg_name}",
-                                sub_ast_args[arg_name],
-                                sub_schema_args[arg_name],
-                            )
-                        )
-
-            if (
-                missing_in_schema
-                or phantom_in_schema
-                or missing_subcommands
-                or phantom_subcommands
-                or tool_field_drifts
-            ):
-                drift_entry: Dict[str, Any] = {
-                    "tool": tool_name,
-                    "script": script_rel_path,
-                    "missing_in_schema": missing_in_schema,
-                    "phantom_in_schema": phantom_in_schema,
-                    "missing_subcommands": missing_subcommands,
-                    "phantom_subcommands": phantom_subcommands,
-                    "ast_arguments": sorted(list(ast_names)),
-                }
-                if tool_field_drifts:
-                    drift_entry["field_drifts"] = tool_field_drifts
-                    field_drifts.extend(tool_field_drifts)
-                drifts.append(drift_entry)
-
-                if sync:
-                    tool_info["args"] = root_args
-                    synced_subs: Dict[str, Any] = {}
-                    for sub_name, sub_args in ast_subcommands.items():
-                        prev_sub = schema_subcommands.get(sub_name, {})
-                        new_sub = dict(prev_sub) if isinstance(prev_sub, dict) else {}
-                        new_sub["args"] = sub_args
-                        synced_subs[sub_name] = new_sub
-                    tool_info["subcommands"] = synced_subs
+        siblings = tuple(t["entrypoint"] for t in tools_dict.values()
+                         if t.get("path") == script_rel_path and t.get("entrypoint"))
+        try:
+            root_args, ast_subcommands = extract_ast_subparsers(
+                script_abs_path, entrypoint=tool_info.get("entrypoint"), sibling_entries=siblings,
+            )
+        except ValueError as error:
+            drifts.append({"tool": tool_name, "script": script_rel_path, "error": str(error),
+                           "missing_in_schema": [], "phantom_in_schema": []})
             continue
 
-        ast_args = extract_ast_arguments(script_abs_path)
-
-        ast_names = set(ast_args.keys())
-        if isinstance(schema_args, dict):
-            schema_names = set(schema_args.keys())
-        elif isinstance(schema_args, (list, tuple, set)):
-            schema_names = set(schema_args)
-        else:
-            schema_names = set()
-
-        missing_in_schema = sorted(list(ast_names - schema_names))
-        phantom_in_schema = sorted(list(schema_names - ast_names))
-        tool_field_drifts = []
-        if isinstance(schema_args, dict):
-            for arg_name in sorted(ast_names & schema_names):
-                tool_field_drifts.extend(
-                    _compare_arg_fields(tool_name, arg_name, ast_args[arg_name], schema_args[arg_name])
-                )
-
-        if missing_in_schema or phantom_in_schema or tool_field_drifts:
-            drift_entry = {
-                "tool": tool_name,
-                "script": script_rel_path,
-                "missing_in_schema": missing_in_schema,
-                "phantom_in_schema": phantom_in_schema,
-                "ast_arguments": sorted(list(ast_names)),
-            }
-            if tool_field_drifts:
-                drift_entry["field_drifts"] = tool_field_drifts
-                field_drifts.extend(tool_field_drifts)
-            drifts.append(drift_entry)
-
-            if sync:
-                # Synchronize schema from AST code truth
-                tool_info["args"] = ast_args
+        _check_command_arguments(tool_name, script_rel_path, tool_info, root_args, ast_subcommands,
+                                 sync, drifts, field_drifts)
 
     unregistered_tools: List[str] = []
     unregistered_public: List[str] = []
@@ -922,19 +979,10 @@ def validate_schema_drift(
                 if not os.path.isabs(p):
                     registered_paths.add(os.path.abspath(os.path.join(_REPO_ROOT, p)))
 
-        for root, _, files in os.walk(tools_dir):
-            for file in files:
-                if file.endswith(".py"):
-                    full_p = os.path.abspath(os.path.join(root, file))
-                    if full_p not in registered_paths and has_argparse_entrypoint(full_p):
-                        try:
-                            rel_p = os.path.relpath(full_p, _REPO_ROOT)
-                        except ValueError:
-                            rel_p = os.path.relpath(full_p, tools_dir)
-                        rel_p = rel_p.replace("\\", "/")
-                        unregistered_tools.append(rel_p)
-                        if full_p not in excluded_abs_paths:
-                            unregistered_public.append(rel_p)
+        for full_p, rel_p in _unregistered_scripts(tools_dir, registered_paths):
+            unregistered_tools.append(rel_p)
+            if full_p not in excluded_abs_paths:
+                unregistered_public.append(rel_p)
         unregistered_tools.sort()
         unregistered_public.sort()
 

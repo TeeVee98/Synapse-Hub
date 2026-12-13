@@ -19,7 +19,6 @@ Guarantees:
 from __future__ import annotations
 
 import os
-import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -27,37 +26,18 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
+import tools
 
 import argparse
 from datetime import datetime, timezone
 import json
 import logging
-import os
-import sys
 
 logger = logging.getLogger("rules_router")
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-
-# Ensure repository root is on sys.path
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-if _REPO_ROOT not in sys.path:
-    sys.path.insert(0, _REPO_ROOT)
+tools._configure_utf8()
 
 # Import core token estimator with graceful fallback
 try:
@@ -733,110 +713,11 @@ def route_rules(
     measurement_kind = "synthetic" if estimator_info.get("is_exact") else "static_estimate"
     tokenizer_name = estimator_info.get("encoding", "cl100k_base")
 
-    # If workspace is unclassified (no stack detected) and no task_type was specified, report honest fallback metrics
-    if is_unknown_stack and task_type is None:
-        # Validate cap against core base rules even on unclassified workspaces
-        final_rules, final_skills, pruned_skills, routed_payload = prune_payload_to_cap(
-            repo_root=repo_root,
-            rules=sorted(CORE_BASE_RULES),
-            skills=[],
-            token_cap=effective_cap,
-            mandatory_skills=[],
-            allow_partial=allow_partial,
-        )
+    # A fallback uses core rules only and cannot claim workload-specific savings.
+    fallback = is_unknown_stack and task_type is None
+    if fallback:
+        ordered_skills = []
 
-        return {
-            "workspace": os.path.abspath(workspace_dir),
-            "task_mode": "minimal" if is_minimal_mode else "full",
-            "token_cap": effective_cap,
-            "token_cap_enforced": effective_cap is not None,
-            "pruned_skills": pruned_skills,
-            "task_type": task_type,
-            "status": "UNCLASSIFIED_WORKSPACE",
-            "detected_stacks": ["unknown"],
-            "classification": "UNCLASSIFIED_WORKSPACE (Fallback Core Base Rules)",
-            "confidence_score": 0.0,
-            "evidence": {},
-            "recommended_rules": final_rules,
-            "recommended_skills": final_skills,
-            "estimator_info": estimator_info,
-            "token_metrics": {
-                "unrouted_baseline_tokens": unrouted_summary_baseline,
-                "routed_tokens": routed_payload["total_summary_tokens"],
-                "catalog_summary_tokens": routed_payload["total_summary_tokens"],
-                "estimated_payload_tokens": routed_payload["total_hydrated_tokens"],
-                "estimated_hydration_tokens": routed_payload["total_hydrated_tokens"],
-                "static_estimated_tokens": routed_payload["total_hydrated_tokens"],
-                "commit_sha": routed_payload.get("commit_sha", "unversioned"),
-                "timestamp": routed_payload.get("timestamp") or datetime.now(timezone.utc).isoformat(),
-                "input_hash": routed_payload.get("input_hash", ""),
-                "is_fallback": routed_payload.get("is_fallback", not estimator_info.get("is_exact", False)),
-                "encoding": routed_payload.get("encoding", estimator_info.get("encoding", "cl100k_base")),
-                "synthetic_tokens": None,
-                "provider_reported_input_tokens": None,
-                "provider_reported_output_tokens": None,
-                "provider_cached_tokens": None,
-                "token_cap": effective_cap,
-                "provider_reported_tokens": None,
-                "measurement_kind": measurement_kind,
-                "tokenizer_or_model": tokenizer_name,
-                "measurement_source": "offline_token_estimator",
-                "context_scope": "hydrated_documentation_and_rules",
-                "avoided_disk_bytes": 0,
-                "tokens_saved": 0,
-                "reduction_percentage": 0.0,
-                "core_rule_tokens": core_floor_tokens,
-                "hard_floor_tokens": hard_floor_tokens,
-                "pruned_items_count": len(pruned_skills),
-                "cap_excludes_system_prompt_and_wrapper": True,
-                "note": "Stack unclassified; routed to core base profile without claiming workload-specific token reduction. Cap applies to hydrated documentation, not host context.",
-            },
-            "hydration_contracts": {
-                "catalog_summary": {
-                    "baseline_tokens": unrouted_summary_baseline,
-                    "routed_tokens": routed_payload["total_summary_tokens"],
-                    "catalog_summary_tokens": routed_payload["total_summary_tokens"],
-                    "estimated_payload_tokens": routed_payload["total_summary_tokens"],
-                    "measurement_kind": measurement_kind,
-                    "tokenizer_or_model": tokenizer_name,
-                    "measurement_source": "offline_token_estimator",
-                    "tokens_saved": 0,
-                    "reduction_pct": 0.0,
-                    "scope": "Skill registry metadata for Front-Door Orchestrator",
-                },
-                "full_hydration": {
-                    "baseline_tokens": unrouted_full_baseline,
-                    "routed_tokens": routed_payload["total_hydrated_tokens"],
-                    "static_estimated_tokens": routed_payload["total_hydrated_tokens"],
-                    "estimated_hydration_tokens": routed_payload["total_hydrated_tokens"],
-                    "estimated_payload_tokens": routed_payload["total_hydrated_tokens"],
-                    "provider_reported_input_tokens": None,
-                    "provider_reported_output_tokens": None,
-                    "provider_cached_tokens": None,
-                    "token_cap": effective_cap,
-                    "cap_excludes_system_prompt_and_wrapper": True,
-                    "provider_reported_tokens": None,
-                    "measurement_kind": measurement_kind,
-                    "tokenizer_or_model": tokenizer_name,
-                    "measurement_source": "offline_token_estimator",
-                    "tokens_saved": 0,
-                    "reduction_pct": 0.0,
-                    "scope": "Complete SKILL.md bodies injected into Specialized Subagents",
-                },
-                "retrieval_footprint": {
-                    "full_catalog_bytes": unrouted_full_bytes,
-                    "routed_catalog_bytes": routed_payload["total_hydrated_bytes"],
-                    "avoided_bytes": 0,
-                    "avoided_disk_bytes": 0,
-                    "io_reduction_pct": 0.0,
-                    "measurement_kind": "synthetic",
-                    "measurement_source": "disk_file_stat",
-                    "label": "Disk Read I/O Footprint Avoided (Disk File Size, Not Context Tokens)",
-                },
-            },
-        }
-
-    # Classified stacks or task-directed profiles: priority pruning & token cap enforcement
     primary_skills_list: Optional[List[str]] = None
     if task_type is not None:
         primary_skills_list = mandatory_skills_list
@@ -854,17 +735,21 @@ def route_rules(
         allow_partial=allow_partial,
     )
 
-    summary_saved = max(0, unrouted_summary_baseline - routed_payload["total_summary_tokens"])
+    summary_saved = 0 if fallback else max(0, unrouted_summary_baseline - routed_payload["total_summary_tokens"])
     summary_pct = round((summary_saved / max(1, unrouted_summary_baseline)) * 100, 1)
 
-    hydrated_saved = max(0, unrouted_full_baseline - routed_payload["total_hydrated_tokens"])
+    hydrated_saved = 0 if fallback else max(0, unrouted_full_baseline - routed_payload["total_hydrated_tokens"])
     hydrated_pct = round((hydrated_saved / max(1, unrouted_full_baseline)) * 100, 1)
 
-    avoided_io_bytes = max(0, unrouted_full_bytes - routed_payload["total_hydrated_bytes"])
+    avoided_io_bytes = 0 if fallback else max(0, unrouted_full_bytes - routed_payload["total_hydrated_bytes"])
     io_reduction_pct = round((avoided_io_bytes / max(1, unrouted_full_bytes)) * 100, 1)
 
     partial_reason = None
-    if effective_cap is not None and routed_payload["total_hydrated_tokens"] > effective_cap:
+    if fallback:
+        avg_conf = 0.0
+        status_label = "UNCLASSIFIED_WORKSPACE"
+        class_label = "UNCLASSIFIED_WORKSPACE (Fallback Core Base Rules)"
+    elif effective_cap is not None and routed_payload["total_hydrated_tokens"] > effective_cap:
         avg_conf = 0.0
         status_label = "PARTIAL_CAP_EXCEEDED"
         class_label = f"PARTIAL_CAP_EXCEEDED (Mandatory floor {hard_floor_tokens} exceeds cap {effective_cap})"
@@ -889,6 +774,10 @@ def route_rules(
         "Cap applies strictly to router-managed rules and hydrated documentation; it does not include host system prompt or provider request wrappers."
     )
 
+    if fallback:
+        routing_note = ("Stack unclassified; routed to core base profile without claiming workload-specific token reduction. "
+                        "Cap applies to hydrated documentation, not host context.")
+
     return {
         "workspace": os.path.abspath(workspace_dir),
         "task_mode": "minimal" if is_minimal_mode else "full",
@@ -900,7 +789,7 @@ def route_rules(
         "detected_stacks": active_stacks if active_stacks else ["unknown"],
         "classification": class_label,
         "confidence_score": round(avg_conf, 2),
-        "evidence": stack_info["evidence"],
+        "evidence": {} if fallback else stack_info["evidence"],
         "recommended_rules": final_rules,
         "recommended_skills": final_skills,
         "estimator_info": estimator_info,

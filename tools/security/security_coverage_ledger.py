@@ -22,7 +22,6 @@ Features:
 from __future__ import annotations
 
 import os
-import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,17 +29,13 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
+import tools
 
 import argparse
 import copy
 import json
 import re
-import sys
 import urllib.parse
 from dataclasses import asdict, dataclass, field
 from enum import Enum
@@ -49,17 +44,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 
 from tools.core.state_machine import TransitionGuardError, build_state_envelope
 
-# Enforce UTF-8 output encoding
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding="utf-8")
-    except Exception:
-        pass
+tools._configure_utf8()
 
 class CoverageUnitStatus(str, Enum):
     """Canonical lifecycle statuses for Cloudflare-pattern security coverage units."""

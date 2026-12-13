@@ -49,7 +49,7 @@
   ```bash
   python3 tools/heal/heuristic_locator_matcher.py --help
   python3 tools/heal/visual_som_helper.py --help
-  python3 tools/heal/live_visual_healer.py --help
+  python3 -c "from tools.heal.heuristic_locator_matcher import LiveVisualHealer; help(LiveVisualHealer)"
   ```
 - Có thể chạy thêm `tools/heal/auto_heal_reflexion.py` để đánh giá phương án sửa và `tools/heal/ci_healing_hook.py` để tạo patch trên CI.
 

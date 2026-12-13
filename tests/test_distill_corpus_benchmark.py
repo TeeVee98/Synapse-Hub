@@ -93,3 +93,14 @@ def test_m7_cli_resilience_json_output_and_custom_corpus(tmp_path: Path) -> None
     assert data["metrics"]["sample_count"] >= 25
     assert "by_framework" in data
     assert "per_sample" in data
+
+
+def test_versioned_corpus_preserves_all_logs_and_labels():
+    """Pin all v2.0.0 fixtures, including ordering, noise, exit codes and signal labels."""
+    import hashlib
+    from tools.context.distill_corpus_benchmark import _build_default_log_corpus
+
+    samples = _build_default_log_corpus()
+    assert len({sample["id"] for sample in samples}) == 25
+    payload = json.dumps(samples, sort_keys=True).encode("utf-8")
+    assert hashlib.sha256(payload).hexdigest() == "58b38645f97542d8720fbb49ceadb16db3fb163ecc230ee07a9a2569718ad8c9"

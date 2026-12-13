@@ -460,7 +460,6 @@ def print_eval_dashboard(result: Dict[str, Any]) -> None:
     # ANSI colors
     GREEN = "\033[92m"
     RED = "\033[91m"
-    YELLOW = "\033[93m"
     CYAN = "\033[96m"
     BOLD = "\033[1m"
     RESET = "\033[0m"

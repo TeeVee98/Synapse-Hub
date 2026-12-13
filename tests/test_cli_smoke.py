@@ -50,7 +50,7 @@ CORE_CLI_SCRIPTS = [
     "tools/heal/heuristic_locator_matcher.py",
     "tools/contrib/interview_story.py",
     "tools/lint/micro_mutator.py",
-    "tools/report/output_formatter.py",
+    "tools/report/sarif_exporter.py",
     "tools/report/pinpoint_failure.py",
     "tools/heal/reversible_sandbox.py",
     "tools/security/safety_firewall.py",
@@ -78,7 +78,7 @@ CORE_CLI_SCRIPTS = [
     "tools/api/vcr_cassette_guard.py",
     "tools/perf/heap_leak_analyzer.py",
     "tools/perf/slow_test_profiler.py",
-    "tools/orchestration/synapse_doctor.py",
+    "tools/lint/auto_fixer.py",
 ]
 
 

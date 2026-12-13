@@ -1,6 +1,6 @@
 {
   "category": "Core Orchestration & Platform",
-  "total_tools": 40,
+  "total_tools": 39,
   "tools": [
     {
       "file": "tools/core/adapters.py",
@@ -135,7 +135,11 @@
       "inputs": [
         "--repo",
         "--path",
-        "--insecure"
+        "--insecure",
+        "--diagnostics",
+        "--repo-root",
+        "--json",
+        "--strict"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -199,12 +203,11 @@
       "inputs": [
         "--version",
         "--all",
+        "--legacy",
         "--offline",
         "--offline-deterministic",
         "--quiet",
-        "--lang",
-        "--status",
-        "--json"
+        "--lang"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -228,24 +231,6 @@
         "Artifacts / Telemetry"
       ],
       "description": "Shared CLI Runtime Utilities for Synapse-Hub Tools",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
-      "superseded_by": null
-    },
-    {
-      "file": "tools/core/codemod_tool_imports.py",
-      "command": "python tools/core/codemod_tool_imports.py",
-      "category": "Core Orchestration & Platform",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "modifying",
-      "inputs": [
-        "--dry-run"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "tools/core/codemod_tool_imports.py",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -299,6 +284,8 @@
         "--ledger",
         "--release-window",
         "--telemetry-summary",
+        "--audit-transcript",
+        "--min-prefix-align",
         "--file"
       ],
       "outputs": [
@@ -350,7 +337,7 @@
         "Artifacts / Telemetry"
       ],
       "description": "tools/core/distill_log.py — Enterprise Multi-Framework Log Distiller (Token & Failure Sentinel)",
-      "surface_tier": "internal_specialist",
+      "surface_tier": "core_front_door",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
     },
@@ -391,22 +378,23 @@
       "superseded_by": null
     },
     {
-      "file": "tools/core/fsm_middleware.py",
-      "command": "python tools/core/fsm_middleware.py",
+      "file": "tools/core/fsm_enforcer.py",
+      "command": "python -m tools.core.fsm_middleware",
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
-      "risk_level": "read_only",
+      "risk_level": "modifying",
       "inputs": [
-        "--action",
-        "--params",
-        "--tool",
-        "--reason"
+        "check-precondition",
+        "intercept",
+        "status",
+        "trip-circuit-breaker",
+        "reset-circuit-breaker"
       ],
       "outputs": [
-        "Artifacts / Telemetry"
+        "FSM verdict or updated circuit breaker state"
       ],
-      "description": "Runtime FSM Interceptor & Tool Proxy Middleware",
+      "description": "Check FSM preconditions and intercept tool calls.",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
@@ -448,13 +436,17 @@
         "--force",
         "--dry-run",
         "--interactive",
-        "--profile"
+        "--non-interactive",
+        "--yes",
+        "--profile",
+        "--ci",
+        "--json"
       ],
       "outputs": [
         "Artifacts / Telemetry"
       ],
       "description": "tools/core/init_config.py — Standardized Project Configuration Bootstrapper",
-      "surface_tier": "internal_specialist",
+      "surface_tier": "core_front_door",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null
     },
@@ -597,26 +589,6 @@
       "superseded_by": null
     },
     {
-      "file": "tools/core/session_vault.py",
-      "command": "python tools/core/session_vault.py",
-      "category": "Core Orchestration & Platform",
-      "owner_role": "orchestrator",
-      "status": "stable",
-      "risk_level": "read_only",
-      "inputs": [
-        "--role",
-        "--file",
-        "--ttl"
-      ],
-      "outputs": [
-        "Artifacts / Telemetry"
-      ],
-      "description": "Enterprise Session State & Authentication Vault (Zero-Second Auth Bridge)",
-      "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
-      "superseded_by": null
-    },
-    {
       "file": "tools/core/skill_canonical_digest.py",
       "command": "python tools/core/skill_canonical_digest.py",
       "category": "Core Orchestration & Platform",
@@ -712,7 +684,8 @@
         "--skills-dir",
         "--manifest",
         "--check",
-        "--write"
+        "--write",
+        "--fix-client-mode"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -834,6 +807,27 @@
         "Artifacts / Telemetry"
       ],
       "description": "tools/core/token_estimator.py — Unified Polyglot BPE Token Estimator",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "core_orchestration_platform",
+      "superseded_by": null
+    },
+    {
+      "file": "tools/transpiler/traffic_session_converter.py",
+      "command": "python -m tools.core.session_vault",
+      "category": "Core Orchestration & Platform",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "modifying",
+      "inputs": [
+        "save",
+        "check",
+        "list",
+        "prune"
+      ],
+      "outputs": [
+        "Local session state and validity information"
+      ],
+      "description": "Manage local Playwright sessions and check their expiry.",
       "surface_tier": "internal_specialist",
       "canonical_group": "core_orchestration_platform",
       "superseded_by": null

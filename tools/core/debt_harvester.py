@@ -17,7 +17,6 @@ Usage:
   python3 tools/debt_harvester.py [target_dir] --keyword "custom-tag:"
 """
 import os
-import io
 import sys
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,16 +24,11 @@ _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
+import tools
 
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-import os
-import sys
 import re
 import json
 import argparse
@@ -93,17 +87,7 @@ def build_cleanup_pr_payload(
         target_files=target_files,
     )
 
-# UTF-8 stdout encoding enforcement
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+tools._configure_utf8()
 
 # Default directories to ignore during scan
 IGNORED_DIRS = {

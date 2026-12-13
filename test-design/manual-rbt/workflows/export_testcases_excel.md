@@ -26,20 +26,20 @@ agent-qa export-excel path/to/test_cases.md -o output_name.xlsx --sheet-name "Re
 <!-- classification: illustrative -->
 ```bash
 # Export to Jira Xray CSV
-python tools/contrib/xray_exporter.py path/to/test_cases.md -o xray_testcases.csv --format csv
+python -m tools.contrib.tms_export_core xray path/to/test_cases.md -o xray_testcases.csv --format csv
 
 # Export to Jira Xray JSON (Xray Cloud API ready)
-python tools/contrib/xray_exporter.py path/to/test_cases.md -o xray_payload.json --format json --test-exec-key "PROJ-102"
+python -m tools.contrib.tms_export_core xray path/to/test_cases.md -o xray_payload.json --format json --project-key "PROJ"
 ```
 
 ### 3. Export to TestRail (CSV / XML)
 <!-- classification: illustrative -->
 ```bash
 # Export to TestRail Multi-Step CSV
-python tools/contrib/testrail_exporter.py path/to/test_cases.md -o testrail_cases.csv --format csv
+python -m tools.contrib.tms_export_core testrail path/to/test_cases.md -o testrail_cases.csv --format csv
 
 # Export to TestRail Suite XML
-python tools/contrib/testrail_exporter.py path/to/test_cases.md -o testrail_suite.xml --format xml --section-name "Regression Suite"
+python -m tools.contrib.tms_export_core testrail path/to/test_cases.md -o testrail_suite.xml --format xml --suite-name "Regression Suite"
 ```
 
 ## Features of Exported Workbooks

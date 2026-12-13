@@ -16,52 +16,31 @@ Coverage Tiers:
   - Tier 2: Boundary & Corner Cases (20 tests)
   - Tier 3: Pairwise Cross-Feature Interactions (4 tests)
   - Tier 4: Real-World Application Scenarios (3 tests)
-Total: 47 Tests.
+  - CLI, file output and error handling for both exporters.
 """
 
 import csv
 import io
 import json
 import os
+from pathlib import Path
+import subprocess
+import sys
 import xml.etree.ElementTree as ET
 
 import pytest
 
-# ==============================================================================
-# Shared Fixtures & Dynamic Imports (Progressive Testability & Zero Crash)
-# ==============================================================================
+from tools.contrib import testrail_exporter as testrail, xray_exporter as xray
 
 
 @pytest.fixture
 def xray_exporter():
-    """Dynamically loads tools.contrib.xray_exporter or skips gracefully if not yet implemented."""
-    try:
-        import tools.contrib.xray_exporter as mod
-
-        return mod
-    except ImportError:
-        try:
-            import xray_exporter as mod
-
-            return mod
-        except ImportError:
-            pytest.skip("tools.contrib.xray_exporter not yet implemented")
+    return xray
 
 
 @pytest.fixture
 def testrail_exporter():
-    """Dynamically loads tools.contrib.testrail_exporter or skips gracefully if not yet implemented."""
-    try:
-        import tools.contrib.testrail_exporter as mod
-
-        return mod
-    except ImportError:
-        try:
-            import testrail_exporter as mod
-
-            return mod
-        except ImportError:
-            pytest.skip("tools.contrib.testrail_exporter not yet implemented")
+    return testrail
 
 
 # Sample canonical 12-column ISO 29119-3 Markdown fixture
@@ -926,3 +905,103 @@ class TestTier4RealWorldScenarios:
         case_titles = [c.find("title").text for c in root.findall(".//case")]
         assert "Xác thực đăng nhập hệ thống với tài khoản quản trị viên cấp cao" in case_titles
         assert "Kiểm tra tính năng thu hồi quyền hạn nhân viên bán hàng" in case_titles
+
+
+@pytest.mark.parametrize("module,provider", [(xray, "xray"), (testrail, "testrail")])
+def test_positive_csv_file_and_cli_parity(tmp_path, capsys, module, provider):
+    source = tmp_path / "cases.md"
+    source.write_text(SAMPLE_12_COL_MD, encoding="utf-8")
+    dest = tmp_path / "new" / "cases.csv"
+    expected = getattr(module, f"export_{provider}_csv_file")(str(source), str(dest))
+    assert dest.read_text(encoding="utf-8") == expected
+    assert module.main([str(source)]) == 0
+    assert capsys.readouterr().out == expected
+    rows = list(csv.reader(io.StringIO(expected)))
+    assert len(rows) == 5
+    assert rows[-1][0] == "TC_MULTI_01"
+    assert "Click Submit" in rows[-1]
+
+
+@pytest.mark.parametrize("module", [xray, testrail])
+def test_negative_cli_missing_source_preserves_output(tmp_path, capsys, module):
+    dest = tmp_path / "existing.csv"
+    dest.write_text("keep", encoding="utf-8")
+    assert module.main(["-i", str(tmp_path / "missing.md"), "-o", str(dest)]) == 1
+    captured = capsys.readouterr()
+    assert "missing.md" in captured.err
+    assert "Traceback" not in captured.err
+    assert captured.out == ""
+    assert dest.read_text(encoding="utf-8") == "keep"
+
+
+@pytest.mark.parametrize("module,headers", [(xray, xray.XRAY_CSV_HEADERS), (testrail, testrail.TESTRAIL_CSV_HEADERS)])
+def test_boundary_empty_stdin_and_interactive_cli(monkeypatch, capsys, module, headers):
+    stream = io.StringIO("")
+    monkeypatch.setattr(sys, "stdin", stream)
+    assert module.main([]) == 0
+    assert list(csv.reader(io.StringIO(capsys.readouterr().out))) == [headers]
+    monkeypatch.setattr(stream, "isatty", lambda: True)
+    assert module.main([]) == 1
+    assert "usage:" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("module,fmt,flag", [(xray, "json", "--project-key"), (testrail, "xml", "--suite-name")])
+def test_cli_structured_export_matches_file_api(monkeypatch, tmp_path, capsys, module, fmt, flag):
+    source = tmp_path / "cases.md"
+    source.write_text(SAMPLE_12_COL_MD, encoding="utf-8")
+    dest = tmp_path / "nested" / f"cases.{fmt}"
+    assert module.main(["-i", str(source), "-f", fmt, flag, "TEAM", "-o", str(dest)]) == 0
+    assert str(dest) in capsys.readouterr().out
+    expected = dest.read_text(encoding="utf-8")
+    assert "TEAM" in expected
+    if fmt == "json":
+        assert xray.export_xray_json_file(str(source), project_key="TEAM") == json.loads(expected)
+    else:
+        assert testrail.export_testrail_xml_file(str(source), suite_name="TEAM") == expected
+    monkeypatch.setattr(sys, "stdin", io.StringIO(SAMPLE_12_COL_MD))
+    assert module.main(["--format", fmt, flag, "TEAM"]) == 0
+    assert capsys.readouterr().out == expected
+
+
+@pytest.mark.parametrize("provider,module,fmt", [("xray", xray, "json"), ("testrail", testrail, "xml")])
+def test_positive_shared_renderer_and_cli_aliases(provider, module, fmt):
+    from importlib import import_module
+    from tools.contrib import tms_export_core as core
+
+    assert module.TestCase is core.TestCase
+    assert getattr(module, f"export_to_{provider}_{fmt}") is getattr(core, f"export_to_{provider}_{fmt}")
+    assert not Path(core.__file__).with_name(f"{provider}_exporter.py").exists()
+    root = Path(__file__).resolve().parents[1]
+    for name in (f"tools.{provider}_exporter", f"tools.contrib.{provider}_exporter"):
+        assert import_module(name).main is module.main
+    for args in (["tools.contrib.tms_export_core", provider], [f"tools.contrib.{provider}_exporter"]):
+        result = subprocess.run(
+            [sys.executable, "-m", *args, "--format", fmt], input=SAMPLE_12_COL_MD,
+            capture_output=True, text=True, encoding="utf-8", cwd=root, timeout=15,
+        )
+        assert result.returncode == 0, result.stderr
+        if fmt == "json":
+            assert json.loads(result.stdout) == xray.export_to_xray_json(SAMPLE_12_COL_MD)
+        else:
+            assert result.stdout == testrail.export_to_testrail_xml(SAMPLE_12_COL_MD)
+
+
+@pytest.mark.parametrize("args", [[], ["other"], ["testrail", "-f", "json"], ["xray", "-f", "xml"]])
+def test_negative_cli_rejects_missing_or_incompatible_format(args, capsys):
+    from tools.contrib import tms_export_core as core
+
+    with pytest.raises(SystemExit) as exc:
+        core.main(args)
+    assert exc.value.code == 2
+    assert "usage:" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("provider,columns", [("testrail", 14), ("xray", 12)])
+def test_boundary_shared_cli_empty_input(provider, columns, monkeypatch, capsys):
+    from tools.contrib import tms_export_core as core
+
+    monkeypatch.setattr(sys, "stdin", io.StringIO(""))
+    assert core.main([provider]) == 0
+    rows = list(csv.reader(io.StringIO(capsys.readouterr().out)))
+    assert len(rows) == 1
+    assert len(rows[0]) == columns

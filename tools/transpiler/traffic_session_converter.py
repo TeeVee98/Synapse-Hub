@@ -9,6 +9,7 @@ Transforms production HTTP Archives (.har), RUM logs, and network telemetry into
 executable, 100% PII-sanitized automated E2E test suites (Playwright / Clean POM).
 
 Features:
+  - Manage local Playwright storage state separately via python -m tools.core.session_vault.
   1. Ingestion of standard HTTP Archive (.har) and JSON network traces.
   2. Autonomous PII & Credential Sanitizer:
      - Redacts Bearer tokens, Cookies, API keys, passwords, credit cards, CVVs, SSNs.
@@ -20,40 +21,26 @@ Features:
      - Emits production-grade Playwright (TypeScript/Python) test cases with route mocks
        and state assertions replicating authentic production user journeys.
 """
+import argparse
+import base64
+import json
+import math
 import os
-import io
+import re
 import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
 for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
-try:
-    import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
-    pass
 
-
-import os
-import re
-import sys
-import json
-import argparse
-from typing import Dict, Any, List
-from urllib.parse import urlparse
-
-# Enforce UTF-8 stdout encoding for Windows console compatibility
-if isinstance(sys.stdout, io.TextIOWrapper):
-    try:
-        sys.stdout.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
-if isinstance(sys.stderr, io.TextIOWrapper):
-    try:
-        sys.stderr.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+from tools.core import cli_runtime  # noqa: F401 - shared UTF-8 console setup
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 QA_HUB_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
@@ -271,6 +258,208 @@ def main() -> int:
         print("=" * 70 + "\n")
 
     return 0
+
+
+REPO_ROOT = QA_HUB_ROOT
+DEFAULT_VAULT_DIR = os.path.join(REPO_ROOT, ".auth")
+
+
+def _decode_jwt_payload(token: str) -> Optional[Dict[str, Any]]:
+    """Extracts and decodes JWT payload without signature verification for expiry check."""
+    try:
+        parts = token.split(".")
+        if len(parts) < 2:
+            return None
+        payload = parts[1]
+        return json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except Exception:
+        return None
+
+
+class SessionVault:
+    """Enterprise authentication state manager and zero-second login vault."""
+
+    def __init__(self, vault_dir: Optional[str] = None):
+        self.vault_dir = vault_dir or os.environ.get("SYNAPSE_AUTH_VAULT_DIR") or DEFAULT_VAULT_DIR
+        os.makedirs(self.vault_dir, exist_ok=True)
+
+    def _role_file(self, role: str, kind: str) -> str:
+        safe_role = "".join(c for c in role if c.isalnum() or c in "-_").lower()
+        return os.path.join(self.vault_dir, f"{safe_role}_{kind}.json")
+
+    def _state_file(self, role: str) -> str:
+        return self._role_file(role, "state")
+
+    def _meta_file(self, role: str) -> str:
+        return self._role_file(role, "meta")
+
+    def save_session(
+        self,
+        role: str,
+        state: Dict[str, Any],
+        metadata: Optional[Dict[str, Any]] = None,
+        ttl_seconds: int = 3600,
+    ) -> str:
+        """
+        Saves browser storageState (cookies & origins) to the vault with TTL metadata.
+        Returns the absolute path to the stored storageState JSON file.
+        """
+        state_path = self._state_file(role)
+        meta_path = self._meta_file(role)
+
+        now = time.time()
+        meta = {
+            "role": role,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "created_ts": now,
+            "ttl_seconds": ttl_seconds,
+            "expires_ts": now + ttl_seconds,
+            "cookie_count": len(state.get("cookies", [])),
+            "origin_count": len(state.get("origins", [])),
+            "custom": metadata or {},
+        }
+
+        for path, data in ((state_path, state), (meta_path, meta)):
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+        return state_path
+
+    def save_from_file(self, role: str, file_path: str, ttl_seconds: int = 3600) -> str:
+        """Loads a storageState file from disk and imports it into the vault."""
+        with open(file_path, "r", encoding="utf-8") as f:
+            state = json.load(f)
+        return self.save_session(role, state, ttl_seconds=ttl_seconds)
+
+    def validate_session(self, role: str) -> Tuple[bool, str, Dict[str, Any]]:
+        """Return validity, the reason and metadata without exposing browser state."""
+        state, reason, meta = self._validated_state(role)
+        return state is not None, reason, meta
+
+    def _validated_state(self, role: str) -> Tuple[Optional[Dict[str, Any]], str, Dict[str, Any]]:
+        state_path, meta_path = Path(self._state_file(role)), Path(self._meta_file(role))
+        if not state_path.exists() or not meta_path.exists():
+            return None, f"No stored session found for role '{role}'", {}
+
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            expires = meta.get("expires_ts", 0)
+            if type(expires) not in (int, float) or not math.isfinite(expires):
+                raise ValueError("Invalid expires_ts")
+        except (OSError, ValueError, AttributeError, OverflowError) as error:
+            return None, f"Corrupted session metadata for '{role}': {error}", {}
+
+        now = time.time()
+        if now >= expires:
+            return None, f"Session expired {int(now - expires)}s ago", meta
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            for cookie in state.get("cookies", []):
+                expiry = cookie.get("expires")
+                if expiry and 0 < expiry < now:
+                    return None, f"Cookie '{cookie.get('name')}' has expired", meta
+
+            for origin in state.get("origins", []):
+                for item in origin.get("localStorage", []):
+                    value = item.get("value", "")
+                    claims = _decode_jwt_payload(value) if value.startswith("eyJ") else None
+                    if claims and "exp" in claims and claims["exp"] < now:
+                        return None, f"JWT token in localStorage '{item.get('name')}' has expired", meta
+        except (OSError, ValueError, AttributeError, TypeError, KeyError) as error:
+            return None, f"Could not parse session state file: {error}", meta
+        return state, f"Session valid (expires in {int(expires - now)}s)", meta
+
+    def get_state_path(self, role: str) -> Optional[str]:
+        return self._state_file(role) if self.validate_session(role)[0] else None
+
+    def load_session(self, role: str) -> Optional[Dict[str, Any]]:
+        """Return the same snapshot that passed the expiry checks."""
+        return self._validated_state(role)[0]
+
+    def list_sessions(self) -> List[Dict[str, Any]]:
+        """Enumerates all sessions stored in the vault with their validity status."""
+        results: List[Any] = []
+        if not os.path.exists(self.vault_dir):
+            return results
+
+        for fname in os.listdir(self.vault_dir):
+            if fname.endswith("_meta.json"):
+                role = fname[:-10]
+                valid, reason, meta = self.validate_session(role)
+                results.append({
+                    "role": role,
+                    "valid": valid,
+                    "reason": reason,
+                    "expires_ts": meta.get("expires_ts"),
+                    "cookie_count": meta.get("cookie_count", 0),
+                    "created_at": meta.get("created_at"),
+                })
+        return results
+
+    def prune_expired(self) -> int:
+        """Removes all expired session and metadata files. Returns number of pruned sessions."""
+        pruned = 0
+        for s in self.list_sessions():
+            if not s["valid"]:
+                role = s["role"]
+                for path in (self._state_file(role), self._meta_file(role)):
+                    Path(path).unlink(missing_ok=True)
+                pruned += 1
+        return pruned
+
+
+def session_vault_main() -> None:
+    parser = argparse.ArgumentParser(description="Enterprise Session State Vault CLI")
+    subparsers = parser.add_subparsers(dest="command", help="Session vault subcommands")
+
+    # save
+    p_save = subparsers.add_parser("save", help="Save a session from a Playwright storageState JSON file")
+    p_save.add_argument("--role", required=True, help="Session profile role identifier (e.g. 'admin')")
+    p_save.add_argument("--file", required=True, help="Path to storageState.json file")
+    p_save.add_argument("--ttl", type=int, default=3600, help="Session Time-to-Live in seconds (default: 3600)")
+
+    # check
+    p_check = subparsers.add_parser("check", help="Check validity of a stored session role")
+    p_check.add_argument("--role", required=True, help="Session profile role identifier")
+
+    # list
+    subparsers.add_parser("list", help="List all stored sessions in the vault")
+
+    # prune
+    subparsers.add_parser("prune", help="Prune all expired sessions from the vault")
+
+    args = parser.parse_args()
+    vault = SessionVault()
+
+    if args.command == "save":
+        saved_path = vault.save_from_file(args.role, args.file, ttl_seconds=args.ttl)
+        print(f"✅ Session for role '{args.role}' successfully saved to: {saved_path}")
+
+    elif args.command == "check":
+        valid, reason, meta = vault.validate_session(args.role)
+        status_icon = "✅" if valid else "❌"
+        print(f"{status_icon} Role '{args.role}': {reason}")
+        if meta:
+            print(f"   Created At: {meta.get('created_at')}")
+            print(f"   Cookies   : {meta.get('cookie_count')}")
+        sys.exit(0 if valid else 1)
+
+    elif args.command == "list":
+        sessions = vault.list_sessions()
+        if not sessions:
+            print("ℹ️ No session profiles currently stored in vault.")
+            return
+        print(f"{'ROLE':<15} {'STATUS':<10} {'COOKIES':<10} {'REASON'}")
+        print("-" * 60)
+        for s in sessions:
+            st = "VALID" if s["valid"] else "EXPIRED"
+            print(f"{s['role']:<15} {st:<10} {s['cookie_count']:<10} {s['reason']}")
+
+    elif args.command == "prune":
+        count = vault.prune_expired()
+        print(f"🧹 Pruned {count} expired session(s) from vault.")
+
+    else:
+        parser.print_help()
 
 
 if __name__ == "__main__":

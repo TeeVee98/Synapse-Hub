@@ -23,7 +23,7 @@
         "NPM publication"
       ],
       "description": "Autonomous 1-click 5-step release pipeline for Synapse Hub.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "ci_cd_packaging",
       "superseded_by": null
     },
@@ -44,7 +44,7 @@
         "dist/*-checksums.sha256"
       ],
       "description": "Enterprise release packager preserving .github/workflows and generating SHA-256 provenance.",
-      "surface_tier": "core_front_door",
+      "surface_tier": "internal_specialist",
       "canonical_group": "ci_cd_packaging",
       "superseded_by": null
     }

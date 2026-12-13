@@ -324,3 +324,115 @@ def apply_file_fix(file_path: str, dry_run: bool = False, create_backup: bool = 
         "diff": diff_str,
         "error": None
     }
+
+
+# The optional domain migration is separate from normal lint fixes.
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _migrate_tools(file_path: str, dry_run: bool, *, paths: bool) -> int:
+    """Rewrite only known tools, preserving comments, line endings and unrelated strings."""
+    import ast
+    import tools
+
+    with open(file_path, encoding="utf-8", newline="") as source:
+        content = source.read()
+    tree = ast.parse(content, filename=file_path)
+    lines = content.encode().splitlines(keepends=True)
+    edits: list[tuple[int, int, bytes]] = []
+    domains = tools._TOOL_DOMAIN_MAP
+    packages = tools._DOMAINS
+
+    def insert(node: ast.AST, name: str, separator: str, offset: int) -> None:
+        if name in domains and name not in packages:
+            edits.append((node.lineno - 1, node.col_offset + offset, (domains[name] + separator).encode()))
+
+    def migrate_path(node: ast.AST) -> None:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.lineno == node.end_lineno:
+            raw = lines[node.lineno - 1][node.col_offset:node.end_col_offset]
+            match = re.fullmatch(rb"""[rRuU]?(["'])tools(/|\\{1,2})(\w+)\.py\1""", raw)
+            if match:
+                insert(node, match[3].decode(), match[2].decode(), match.start(3))
+            return
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            return
+        if node.func.attr != "join" or ast.unparse(node.func) != "os.path.join":
+            return
+        for folder, item in zip(node.args, node.args[1:]):
+            if not isinstance(folder, ast.Constant) or folder.value != "tools":
+                continue
+            if not isinstance(item, ast.Constant) or not isinstance(item.value, str) or not item.value.endswith(".py"):
+                continue
+            name = item.value[:-3]
+            if name in domains and name not in packages:
+                edits.append((item.lineno - 1, item.col_offset, f'"{domains[name]}", '.encode()))
+
+    pending: list[ast.AST] = [tree]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.Assert, ast.Compare)):
+            continue
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr.startswith("assert"):
+            continue
+        pending.extend(ast.iter_child_nodes(node))
+        if paths:
+            migrate_path(node)
+            continue
+        if isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            line = lines[node.lineno - 1][node.col_offset:]
+            match_from = re.match(rb"from[ \t]+tools\.", line)
+            if match_from:
+                insert(node, node.module.removeprefix("tools."), ".", match_from.end())
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if lines[alias.lineno - 1][alias.col_offset:].startswith(b"tools."):
+                    insert(alias, alias.name.removeprefix("tools."), ".", 6)
+
+    if edits and not dry_run:
+        for index, column, fragment in sorted(edits, reverse=True):
+            line = lines[index]
+            lines[index] = line[:column] + fragment + line[column:]
+        updated = b"".join(lines)
+        compile(updated, file_path, "exec")
+        with open(file_path, "wb") as output:
+            output.write(updated)
+    return len(edits)
+
+
+def refactor_file(file_path: str, dry_run: bool = False) -> int:
+    return _migrate_tools(file_path, dry_run, paths=False)
+
+
+def refactor_test_paths(file_path: str, dry_run: bool = False) -> int:
+    return _migrate_tools(file_path, dry_run, paths=True)
+
+
+def main() -> None:
+    """Preview or explicitly apply the historical flat-to-domain import migration."""
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description="Migrate legacy Hub imports and test paths.")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="Preview replacements (default).")
+    mode.add_argument("--apply", action="store_true", help="Write the replacements.")
+    args = parser.parse_args()
+    if REPO_ROOT not in sys.path:
+        sys.path.insert(0, REPO_ROOT)
+    imports = paths = 0
+    for folder in ("tests", "tools"):
+        for file in (Path(REPO_ROOT) / folder).rglob("*.py"):
+            if file.is_symlink() or not file.is_file():
+                continue
+            changes = refactor_file(str(file), dry_run=not args.apply)
+            replacements = refactor_test_paths(str(file), dry_run=not args.apply) if folder == "tests" else 0
+            if changes or replacements:
+                print(f"{file.relative_to(REPO_ROOT)}: {changes} imports, {replacements} paths")
+            imports += changes
+            paths += replacements
+    print(f"[DONE] Total import replacements: {imports}")
+    print(f"[DONE] Total path replacements: {paths}")
+
+
+if __name__ == "__main__":
+    main()
