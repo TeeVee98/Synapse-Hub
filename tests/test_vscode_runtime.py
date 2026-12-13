@@ -16,6 +16,7 @@ def test_positive_runtime_and_negative_missing_files(tmp_path):
     runtime = tmp_path / "hub"
     manifest = json.loads((runtime / "runtime.json").read_text())
     assert manifest["version"] == json.loads((ROOT / "package.json").read_text())["version"]
+    assert {"tools/core/policy_pack.py", "tools/lint/lint_rules.py"} <= manifest["hashes"].keys()
     for path, digest in manifest["hashes"].items():
         assert hashlib.sha256((runtime / path).read_bytes()).hexdigest() == digest
     assert not (runtime / "tools/mcp/mcp_server.py").exists()

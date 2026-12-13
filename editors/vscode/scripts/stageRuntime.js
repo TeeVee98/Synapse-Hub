@@ -7,12 +7,12 @@ const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '../../..');
 const out = path.resolve(process.argv[2] || path.join(__dirname, '../dist/runtime'));
 const files = ['LICENSE', 'NOTICE', 'package.json', 'skills_manifest.json', ...[
-  '__init__', 'core/__init__', 'core/init_config', 'core/safe_xml',
+  '__init__', 'core/__init__', 'core/init_config', 'core/safe_xml', 'core/policy_pack',
   'core/gates/base', 'core/gates/gate_06_credentials',
   'context/__init__', 'context/polyglot_ast_parser', 'context/pom_assertion_indexer',
   'contrib/__init__', 'contrib/openxml_guard', 'contrib/roi_history_analyzer',
   'manual/__init__', 'manual/requirement_trace', 'lint/__init__', 'lint/infer_linter',
-  'lint/assertion_evidence', 'lint/lint_policy', 'lint/managed_tests',
+  'lint/assertion_evidence', 'lint/lint_policy', 'lint/lint_rules', 'lint/managed_tests',
   'mcp/__init__', 'mcp/mcp_docx_server', 'mcp/qa_lsp_server'
 ].map(name => 'tools/' + name + '.py')];
 // gates is a namespace package here. Its full initializer imports all 11 CI gates.

@@ -7,6 +7,7 @@ import sys
 
 paths = [
     "tools/core/policy_pack.py",
+    "tools/lint/lint_rules.py",
     "tools/lint/flaky_events.py",
     "tools/core/flaky_history.py",
     "tools/lint/flaky_governance.py",
