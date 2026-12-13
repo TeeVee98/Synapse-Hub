@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98)
+# SPDX-License-Identifier: MIT
+# Inactive example for a protected collector repository. See docs/enterprise-governance.md.
+name: Process signed QA evidence
+on:
+  workflow_dispatch:
+    inputs:
+      batch:
+        description: Immutable signed batch directory name
+        required: true
+        type: string
+permissions: {}
+jobs:
+  collect:
+    runs-on: [self-hosted, governance-writer]
+    environment: qa-collector
+    timeout-minutes: 10
+    env:
+      BATCH: ${{ inputs.batch }}
+      SYNAPSE_CI_CONTEXT: ${{ vars.SYNAPSE_CI_CONTEXT }}
+      SYNAPSE_REQUIRED_POLICY_SHA256: ${{ vars.SYNAPSE_REQUIRED_POLICY_SHA256 }}
+      SYNAPSE_CI_KEY: ${{ secrets.SYNAPSE_CI_KEY }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: /srv/qa/policy
+    steps:
+      - name: Verify the signed batch and preserve test status
+        run: |
+          set -euo pipefail
+          [[ "$BATCH" =~ ^[a-zA-Z0-9_-]+$ ]]
+          dir="/srv/qa/inbox/$BATCH"
+          rc=0
+          agent-qa flaky --ci ingest --reports "$dir/*.xml" --run-meta "$dir/run.json" --db /srv/qa/history.db --json || rc=$?
+          if (( rc > 1 )); then exit "$rc"; fi
+          echo "SUITE_RESULT=$rc" >> "$GITHUB_ENV"
+      - name: Preview incident delivery
+        run: agent-qa flaky --ci dispatch --dry-run --db /srv/qa/history.db --json
+      - name: Deliver only with protected approval
+        if: vars.QA_ENABLE_DELIVERY == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.QA_ISSUE_TOKEN }}
+          SYNAPSE_JIRA_HOST: ${{ vars.SYNAPSE_JIRA_HOST }}
+          JIRA_EMAIL: ${{ secrets.JIRA_EMAIL }}
+          JIRA_API_TOKEN: ${{ secrets.JIRA_API_TOKEN }}
+        run: agent-qa flaky --ci dispatch --apply --db /srv/qa/history.db --json
+      - name: Publish for the next trusted test selection
+        run: |
+          agent-qa flaky --ci manifest --db /srv/qa/history.db --output /srv/qa/manifest.json --json
+          exit "$SUITE_RESULT"

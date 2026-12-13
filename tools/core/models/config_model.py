@@ -5,7 +5,7 @@
 """
 Typed definitions for Synapse Hub configuration schema (synapse.config.json).
 """
-from typing import TypedDict, List
+from typing import TypedDict, List, Literal
 
 
 class QualityGatesDict(TypedDict):
@@ -21,9 +21,34 @@ class QualityGatesDict(TypedDict):
     gate_10_performance_sla: bool
 
 
+class EffectiveGates(QualityGatesDict, total=False):
+    gate_11_token_reduction: bool
+
+
+class FlakyCI(TypedDict, total=False):
+    mode: Literal["off", "observe", "enforce"]
+    owner: str
+    tracker: Literal["jira", "github"]
+
+
+class _ChildIdentity(TypedDict):
+    extends: str
+    version: str
+
+
+class PolicyOverrides(TypedDict, total=False):
+    mutation_min_score: float
+    gates: dict[str, bool]
+
+
+class PolicyChild(_ChildIdentity, total=False):
+    quality_gates: PolicyOverrides
+    flaky_ci: FlakyCI
+
+
 class QualityGateConfig(TypedDict):
     mutation_min_score: float
-    gates: QualityGatesDict
+    gates: EffectiveGates
 
 
 class PerformanceSLA(TypedDict, total=False):
@@ -65,6 +90,7 @@ class InferLinterConfig(TypedDict, total=False):
 class SynapseConfig(TypedDict, total=False):
     version: str
     quality_gates: QualityGateConfig
+    flaky_ci: FlakyCI
     performance: PerformanceConfig
     security: SecurityConfig
     infer_linter: InferLinterConfig

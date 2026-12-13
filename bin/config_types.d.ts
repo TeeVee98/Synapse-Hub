@@ -15,6 +15,18 @@ export interface QualityGatesMap {
   gate_8_micro_mutator: boolean;
   gate_9_skill_collision: boolean;
   gate_10_performance_sla: boolean;
+  gate_11_token_reduction?: boolean;
+}
+
+export interface FlakyCI {
+  mode?: "off" | "observe" | "enforce";
+  owner?: string;
+  tracker?: "jira" | "github";
+}
+
+export interface PolicyChild extends Omit<SynapseConfig, "quality_gates"> {
+  extends: string;
+  quality_gates?: { mutation_min_score?: number; gates?: Partial<QualityGatesMap> };
 }
 
 export interface QualityGateConfig {
@@ -59,6 +71,7 @@ export interface SynapseConfig {
   $schema?: string;
   version: string;
   quality_gates: QualityGateConfig;
+  flaky_ci?: FlakyCI;
   performance?: PerformanceConfig;
   security?: SecurityConfig;
   infer_linter?: InferLinterConfig;

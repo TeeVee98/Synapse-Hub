@@ -12,6 +12,16 @@
       "type": "string",
       "description": "Synapse Hub release semver"
     },
+    "extends": { "type": "string", "minLength": 1 },
+    "flaky_ci": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "enum": ["off", "observe", "enforce"], "default": "off" },
+        "owner": { "type": "string", "minLength": 1 },
+        "tracker": { "enum": ["jira", "github"] }
+      }
+    },
     "quality_gates": {
       "type": "object",
       "description": "Definition-of-Done Quality Gate configuration",
@@ -35,12 +45,12 @@
             "gate_7_infer_linter": { "type": "boolean" },
             "gate_8_micro_mutator": { "type": "boolean" },
             "gate_9_skill_collision": { "type": "boolean" },
-            "gate_10_performance_sla": { "type": "boolean" }
+            "gate_10_performance_sla": { "type": "boolean" },
+            "gate_11_token_reduction": { "type": "boolean" }
           },
           "additionalProperties": false
         }
-      },
-      "required": ["mutation_min_score", "gates"]
+      }
     },
     "project": {
       "type": "object",
@@ -175,5 +185,30 @@
       }
     }
   },
-  "required": ["version", "quality_gates"]
+  "required": ["version"],
+  "if": { "required": ["extends"] },
+  "then": { "properties": { "quality_gates": { "$ref": "#/definitions/policyGates" } } },
+  "else": {
+    "required": ["quality_gates"],
+    "properties": { "quality_gates": { "required": ["mutation_min_score", "gates"] } }
+  },
+  "definitions": {
+    "policyGates": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "mutation_min_score": { "type": "number", "minimum": 80, "maximum": 100 },
+        "gates": { "$ref": "#/properties/quality_gates/properties/gates" }
+      }
+    },
+    "policyPack": {
+      "type": "object", "additionalProperties": false,
+      "required": ["pack_version"],
+      "properties": {
+        "pack_version": { "type": "string", "minLength": 1 },
+        "extends": { "$ref": "#/properties/extends" },
+        "quality_gates": { "$ref": "#/definitions/policyGates" },
+        "infer_linter": { "$ref": "#/properties/infer_linter" }
+      }
+    }
+  }
 }

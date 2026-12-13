@@ -678,10 +678,16 @@ def _dispatch_hub_test_tier(repo_root: str, fast: bool) -> Tuple[bool, bool]:
     return True, False
 
 
-def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False) -> bool:
+def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False,
+                        config_path: Optional[str] = None, policy_digest: Optional[str] = None) -> bool:
     """Gate 7: Runs Meta Infer-style static defect sentinel catching fake passes, 0 assert, and sleeps."""
     print("\n[GATE 7] Running Meta Infer-Style Static Defect & Fake-Pass Sentinel...")
     effective_mode = detect_repo_mode(repo_root) if mode == "AUTO" else mode
+
+    config_args = ["--config", config_path] if config_path else []
+    lint_env = dict(os.environ)
+    if policy_digest:
+        lint_env["SYNAPSE_REQUIRED_POLICY_SHA256"] = policy_digest
 
     # Static Python AST & Undefined Name (F821) Sentinel
     ast_violations = check_python_ast_integrity(repo_root, fast=fast)
@@ -704,8 +710,8 @@ def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False) 
             tools_dir = os.path.join(repo_root, "tools")
             try:
                 res = subprocess.run([
-                    sys.executable, infer_script, "--strict", "--baseline", baseline_file, "--dir", tools_dir
-                ], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=60.0)
+                    sys.executable, infer_script, "--strict", "--baseline", baseline_file, "--dir", tools_dir, *config_args
+                ], env=lint_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=60.0)
                 if res.returncode != 0:
                     print("[FAIL] Hub internal tools contain unbaselined critical defects:")
                     safe_print(res.stdout)
@@ -714,7 +720,8 @@ def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False) 
                 print("[FAIL] infer_linter.py timed out after 60s!")
                 return False
             except (OSError, subprocess.SubprocessError) as err:
-                print(f"[WARN] Failed to execute infer_linter: {err}")
+                print(f"[FAIL] Failed to execute infer_linter: {err}")
+                return False
 
         # Hub Mode Version Synchronization Verification
         try:
@@ -754,10 +761,10 @@ def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False) 
     if os.path.exists(infer_script):
         try:
             target_baseline = os.path.join(repo_root, ".infer_baseline.json")
-            cmd = [sys.executable, infer_script, "--strict", "--dir", target_scan_dir]
+            cmd = [sys.executable, infer_script, "--strict", "--dir", target_scan_dir, *config_args]
             if os.path.exists(target_baseline):
                 cmd.extend(["--baseline", target_baseline])
-            res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=60.0)
+            res = subprocess.run(cmd, env=lint_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=60.0)
             if res.returncode != 0:
                 print("[FAIL] Static Defect Sentinel detected critical issues in test scripts:")
                 safe_print(res.stdout)
