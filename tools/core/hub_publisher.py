@@ -481,25 +481,26 @@ def _poll_release_workflow_status(
     monitor_target: ReleaseMonitorTargetDTO,
     tag_name: str,
     token: str,
-) -> None:
-    """Polls release.yml (with publish_npm.yml fallback) and logs current run status."""
+) -> Optional[str]:
+    """Polls release.yml (with publish_npm.yml fallback) and returns terminal conclusion if completed."""
     runs_by_workflow: Dict[str, Sequence[Dict[str, str]]] = {
         wf_name: _fetch_workflow_runs(monitor_target.owner, monitor_target.repo, wf_name, token)
         for wf_name in (monitor_target.primary_workflow, monitor_target.fallback_workflow)
     }
     active_run = resolve_release_workflow_run(runs_by_workflow, tag_name, monitor_target)
     if active_run is None:
-        return
+        return None
     wf_used = active_run.get("workflow", monitor_target.primary_workflow)
     status = active_run.get("status", "")
     conclusion = active_run.get("conclusion", "")
     print(f"  • CI Workflow {wf_used} ({tag_name}): status={status}, conclusion={conclusion}")
     if status != "completed":
-        return
+        return None
     if conclusion == "success":
         log_success(f"GitHub Actions {wf_used} completed with SUCCESS!")
     else:
-        log_warn(f"GitHub Actions {wf_used} completed with conclusion: {conclusion}")
+        log_error(f"GitHub Actions {wf_used} completed with conclusion: {conclusion}")
+    return conclusion or "unknown"
 
 
 def step_4_and_5_monitor_packages_and_npm(owner: str, repo: str, version: str, token: Optional[str], wait_timeout: int = 720, dry_run: bool = False) -> bool:
@@ -541,7 +542,9 @@ def step_4_and_5_monitor_packages_and_npm(owner: str, repo: str, version: str, t
             break
 
         if token:
-            _poll_release_workflow_status(monitor_target, tag_name, token)
+            terminal_conclusion = _poll_release_workflow_status(monitor_target, tag_name, token)
+            if terminal_conclusion in ("failure", "cancelled", "timed_out"):
+                return False
 
         print(f"  Waiting for NPM registry replication... ({int(time.time() - start_time)}s/{wait_timeout}s)")
         time.sleep(poll_interval)  # synapse-ignore: HARD_DELAY_ANTI_PATTERN

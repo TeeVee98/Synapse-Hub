@@ -84,7 +84,7 @@ jobs:
 
       - name: Run Fast Unit Test Suite with Coverage
         run: |
-          python -m pytest tests --ignore=tests/aut_api -m "not slow" -n auto --dist loadfile -q --cov=tools --cov-report=
+          python -m pytest tests --ignore=tests/aut_api -m "not slow" -n auto --dist loadfile -q --cov=tools --cov-report= --cov-fail-under=0
           mv .coverage .coverage.fast
 
       - name: Upload Fast Unit Coverage Artifact
@@ -97,13 +97,13 @@ jobs:
           retention-days: 7
 
   slow-packaging-suite:
-    name: Slow Packaging & Subprocess Suite (Shard ${{ matrix.shard_index }}/2)
+    name: Slow Packaging & Subprocess Suite (Shard ${{ matrix.shard_index }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard_index: [1, 2]
+        shard_index: [1, 2, 3, 4]
     env:
       PYTHONUNBUFFERED: "1"
       SYNAPSE_API_OFFLINE: "1"
@@ -133,7 +133,7 @@ jobs:
 
       - name: Run Sharded Slow Packaging & Subprocess Suite with Coverage
         run: |
-          python -m pytest tests --ignore=tests/aut_api -m "slow" --shard-index "$SHARD_INDEX" --shard-total 2 -n auto --dist loadfile -q --cov=tools --cov-report=
+          python -m pytest tests --ignore=tests/aut_api -m "slow" --shard-index "$SHARD_INDEX" --shard-total 4 -n auto --dist loadfile -q --cov=tools --cov-report= --cov-fail-under=0
           mv .coverage ".coverage.slow.${SHARD_INDEX}"
 
       - name: Upload Slow Shard Coverage Artifact
@@ -178,7 +178,7 @@ jobs:
       - name: Combine Shards & Enforce >=80% Coverage Floor
         run: |
           ls -la .coverage.*
-          python -m coverage combine .coverage.fast .coverage.slow.1 .coverage.slow.2
+          python -m coverage combine .coverage.fast .coverage.slow.1 .coverage.slow.2 .coverage.slow.3 .coverage.slow.4
           python -m coverage report --fail-under=80
 
       - name: Emit Signed Release Verification Receipt

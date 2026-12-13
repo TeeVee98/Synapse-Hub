@@ -310,6 +310,7 @@ def test_positive_reusable_verify_and_unified_release_orchestrator() -> None:
     assert "--shard-total" in reusable_text
     assert "coverage combine" in reusable_text
     assert "--fail-under=80" in reusable_text
+    assert "--cov-fail-under=0" in reusable_text
     assert "if-no-files-found: error" in reusable_text
     assert "verify_all.py --mode hub --fast" in reusable_text
     _assert_all_external_uses_sha_pinned(reusable_text, "_reusable_verify_suite.yml")

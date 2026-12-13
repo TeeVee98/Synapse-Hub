@@ -189,12 +189,14 @@ jobs:
 
       - name: Run Fast Unit Suite (<30s Fast-Fail) & Slow Suite with Line Coverage (Primary Runner)
         if: matrix.primary == true
+        shell: bash
         run: |
-          python -m pytest tests --ignore=tests/aut_api -m "not slow" -n auto --dist loadfile -q --cov=tools --cov-report=
+          python -m pytest tests --ignore=tests/aut_api -m "not slow" -n auto --dist loadfile -q --cov=tools --cov-report= --cov-fail-under=0
           python -m pytest tests --ignore=tests/aut_api -m "slow" -n auto --dist loadfile -q --cov=tools --cov-append --cov-report=term
 
       - name: Run Full Test Suite (Main/Develop/Dispatch or full-matrix PR, Sharded on Windows)
         if: matrix.primary == false && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix'))
+        shell: bash
         env:
           SHARD_INDEX: ${{ matrix.shard_index }}
           SHARD_TOTAL: ${{ matrix.shard_total }}
