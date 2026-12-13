@@ -191,6 +191,10 @@ class _AliasLoader(Loader):
         module.__getattr__ = lambda name: getattr(self.target_module, name)
         module.__all__ = [name for name in vars(self.target_module) if not name.startswith("_")]
 
+    def get_filename(self, fullname: str) -> str:
+        """Give runpy a real spec.origin for sys.argv[0] when invoked with -m."""
+        return self.target_module.__file__
+
     def get_code(self, fullname: str) -> Any:
         """Run the original module command without executing the host CLI."""
         if self.entry is not None:
