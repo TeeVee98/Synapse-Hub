@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 360" width="460" height="360" role="img" aria-label="Synapse Hub — 51 Skills, 11 DoD Quality Gates, 14 Core CLI, SARIF v2.1.0">
+  <defs>
+    <linearGradient id="panelBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090f20"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#17153b"/>
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22d3ee"/>
+      <stop offset="50%" stop-color="#6366f1"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+    <linearGradient id="shieldFill" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#6366f1" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#a855f7" stop-opacity="0.24"/>
+    </linearGradient>
+    <radialGradient id="coreGlow" cx="50%" cy="46%" r="44%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#6366f1" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#6366f1" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="gridDots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.1" fill="#94a3b8" fill-opacity="0.18"/>
+    </pattern>
+  </defs>
+
+  <!-- Outer dark glass frame -->
+  <rect x="8" y="8" width="444" height="344" rx="22" fill="url(#panelBg)" stroke="url(#accentGrad)" stroke-width="2"/>
+  <rect x="10" y="10" width="440" height="340" rx="20" fill="url(#gridDots)"/>
+  <ellipse cx="230" cy="164" rx="180" ry="130" fill="url(#coreGlow)"/>
+
+  <!-- Window header dots + terminal badge -->
+  <circle cx="34" cy="34" r="5" fill="#fb7185"/>
+  <circle cx="52" cy="34" r="5" fill="#fbbf24"/>
+  <circle cx="70" cy="34" r="5" fill="#34d399"/>
+  <rect x="278" y="22" width="152" height="24" rx="12" fill="#1e293b" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1"/>
+  <text x="354" y="38" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700" fill="#7dd3fc">SARIF v2.1.0 READY</text>
+
+  <!-- Orbital rings -->
+  <circle cx="230" cy="166" r="96" fill="none" stroke="#38bdf8" stroke-opacity="0.22" stroke-width="1.2" stroke-dasharray="5 6"/>
+  <circle cx="230" cy="166" r="126" fill="none" stroke="#818cf8" stroke-opacity="0.18" stroke-width="1.2" stroke-dasharray="3 7"/>
+
+  <!-- Synapse connection lines to badges -->
+  <line x1="168" y1="128" x2="104" y2="96" stroke="#22d3ee" stroke-opacity="0.65" stroke-width="1.6"/>
+  <line x1="292" y1="128" x2="356" y2="96" stroke="#818cf8" stroke-opacity="0.65" stroke-width="1.6"/>
+  <line x1="168" y1="204" x2="104" y2="236" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.6"/>
+  <line x1="292" y1="204" x2="356" y2="236" stroke="#c084fc" stroke-opacity="0.65" stroke-width="1.6"/>
+
+  <!-- Central QA Shield Emblem -->
+  <path d="M230 92 L292 118 V170 C292 208 266 234 230 246 C194 234 168 208 168 170 V118 Z"
+        fill="url(#shieldFill)" stroke="url(#accentGrad)" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M230 108 L276 127 V168 C276 196 256 216 230 226 C204 216 184 196 184 168 V127 Z"
+        fill="#0b1120" fill-opacity="0.68" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1.2"/>
+
+  <!-- Neural network nodes inside shield -->
+  <line x1="205" y1="148" x2="230" y2="168" stroke="#22d3ee" stroke-width="2.6" stroke-linecap="round"/>
+  <line x1="255" y1="148" x2="230" y2="168" stroke="#818cf8" stroke-width="2.6" stroke-linecap="round"/>
+  <line x1="230" y1="168" x2="230" y2="202" stroke="#c084fc" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="205" cy="148" r="6" fill="#22d3ee"/>
+  <circle cx="255" cy="148" r="6" fill="#818cf8"/>
+  <circle cx="230" cy="202" r="6" fill="#c084fc"/>
+  <circle cx="230" cy="168" r="10" fill="#ffffff" stroke="#38bdf8" stroke-width="3"/>
+
+  <!-- 4 Metric Pill Cards -->
+  <!-- Top-Left: 51 Skills -->
+  <g transform="translate(26, 72)">
+    <rect width="124" height="46" rx="12" fill="#0f1d36" stroke="#22d3ee" stroke-opacity="0.7" stroke-width="1.4"/>
+    <text x="14" y="21" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="800" fill="#22d3ee">51 Skills</text>
+    <text x="14" y="36" font-family="Inter, system-ui, sans-serif" font-size="10.5" fill="#cbd5e1">11 QA Domains</text>
+  </g>
+
+  <!-- Top-Right: 11 DoD Gates -->
+  <g transform="translate(310, 72)">
+    <rect width="124" height="46" rx="12" fill="#171a3a" stroke="#818cf8" stroke-opacity="0.75" stroke-width="1.4"/>
+    <text x="14" y="21" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="800" fill="#a5b4fc">11 DoD Gates</text>
+    <text x="14" y="36" font-family="Inter, system-ui, sans-serif" font-size="10.5" fill="#cbd5e1">Zero Fake Passes</text>
+  </g>
+
+  <!-- Bottom-Left: 14 Core CLI -->
+  <g transform="translate(26, 214)">
+    <rect width="124" height="46" rx="12" fill="#0f1d36" stroke="#38bdf8" stroke-opacity="0.7" stroke-width="1.4"/>
+    <text x="14" y="21" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="800" fill="#38bdf8">14 Core CLI</text>
+    <text x="14" y="36" font-family="Inter, system-ui, sans-serif" font-size="10.5" fill="#cbd5e1">Brew · PyPI · NPX</text>
+  </g>
+
+  <!-- Bottom-Right: Mutation >= 80% -->
+  <g transform="translate(310, 214)">
+    <rect width="124" height="46" rx="12" fill="#23163b" stroke="#c084fc" stroke-opacity="0.75" stroke-width="1.4"/>
+    <text x="14" y="21" font-family="Inter, system-ui, sans-serif" font-size="14" font-weight="800" fill="#d8b4fe">Mutation ≥80%</text>
+    <text x="14" y="36" font-family="Inter, system-ui, sans-serif" font-size="10.5" fill="#cbd5e1">Live AST Sentinel</text>
+  </g>
+
+  <!-- Bottom terminal command bar -->
+  <rect x="26" y="286" width="408" height="44" rx="11" fill="#060a14" stroke="#334155" stroke-width="1.3"/>
+  <text x="40" y="313" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" fill="#22d3ee">$</text>
+  <text x="54" y="313" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" fill="#f1f5f9">synapse verify --sarif-out quality.sarif</text>
+  <rect x="382" y="297" width="42" height="22" rx="6" fill="#065f46" stroke="#34d399" stroke-width="1"/>
+  <text x="403" y="312" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#a7f3d0">PASS</text>
+</svg>
