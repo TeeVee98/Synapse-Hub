@@ -165,7 +165,7 @@ jobs:
           docker buildx imagetools inspect "$IMAGE_NAME@$DIGEST" --format '{{json .SBOM}}' |
             jq -se 'any(.[] | .. | objects; .SPDXID == "SPDXRef-DOCUMENT" and (.packages | type == "array" and length > 0))' >/dev/null
           docker buildx imagetools inspect "$IMAGE_NAME@$DIGEST" --format '{{json .Provenance}}' |
-            jq -se 'any(.[] | .. | objects; (.buildType // "" | startswith("https://mobyproject.org/buildkit@")))' >/dev/null
+            jq -se 'any(.[] | .. | objects; (.buildType // "" | startswith("https://mobyproject.org/buildkit@") or startswith("https://github.com/moby/buildkit/")))' >/dev/null
 
   attest-release:
     needs: build-and-push
