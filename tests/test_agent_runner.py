@@ -28,7 +28,6 @@ for p in (ROOT_DIR, TOOLS_DIR):
 
 from tools.core.agent_runner import (
     _terminate_timed_out_process,
-    _try_docker_sandbox,
     execute_agent_run,
     detect_watch_flags,
     extract_failure_excerpt,
@@ -245,34 +244,37 @@ class TestAgentRunnerCLIFlags:
         assert res["offloaded"] is not None
         assert res["offloaded"]["total_bytes"] >= 3000
 
-    def test_docker_sandbox_helper_and_fallback(self, tmp_path, capsys):
-        fake_runner = MagicMock()
-        fake_runner.is_docker_available.return_value = True
-        fake_runner.run_sandboxed.return_value = {
-            "sandboxed": True,
-            "stdout": "docker_out\n",
-            "stderr": "docker_err\n",
-            "status": "FAILED",
-        }
-        with patch("tools.runtime.docker_sandbox_runner.DockerSandboxRunner", return_value=fake_runner):
-            executed, out, rc, status = _try_docker_sandbox(["echo", "hi"], 5.0)
-        assert executed is True
-        assert out == "docker_out\ndocker_err\n"
-        assert rc == 1
-        assert status == "FAILED"
+    def test_docker_failure_never_executes_on_host(self, tmp_path):
+        command = ["echo", "hello"]
+        with patch("tools.runtime.docker_sandbox_runner.DockerSandboxRunner.is_docker_available", return_value=False), \
+             patch("tools.core.agent_runner._run_local_subprocess") as local:
+            result = execute_agent_run(command, sandbox="docker", log_dir=str(tmp_path))
+        local.assert_not_called()
+        assert result["status"] == "FAILED"
+        assert result["exit_code"] == 125
+        assert "Docker" in result["failure_excerpt"][0]
 
-        fake_runner.is_docker_available.return_value = False
-        with patch("tools.runtime.docker_sandbox_runner.DockerSandboxRunner", return_value=fake_runner):
-            executed2, out2, rc2, status2 = _try_docker_sandbox(["echo", "hi"], 5.0)
-        assert executed2 is False
-        assert out2 == ""
-        assert rc2 == 0
-        assert status2 == "PASSED"
+    def test_docker_startup_error_is_reported(self, tmp_path):
+        with patch("tools.runtime.docker_sandbox_runner.DockerSandboxRunner", side_effect=RuntimeError("boom")), \
+             patch("tools.core.agent_runner._run_local_subprocess") as local:
+            result = execute_agent_run(["echo"], sandbox="docker", log_dir=str(tmp_path))
+        local.assert_not_called()
+        assert result["exit_code"] == 125
+        assert "boom" in result["failure_excerpt"][0]
 
-        with patch("tools.runtime.docker_sandbox_runner.DockerSandboxRunner", side_effect=RuntimeError("boom")):
-            executed3, _, _, _ = _try_docker_sandbox(["echo", "hi"], 5.0)
-        assert executed3 is False
-        assert "Docker sandbox runner error" in capsys.readouterr().err
+    def test_cli_passes_only_requested_docker_grants(self, tmp_path, capsys):
+        with patch("tools.runtime.docker_sandbox_runner.DockerSandboxRunner") as runner:
+            runner.return_value.run_sandboxed.return_value = {
+                "sandboxed": True, "exit_code": 7, "status": "FAILED", "stdout": "out\n", "stderr": "err",
+            }
+            rc = main(["--json", "--log-dir", str(tmp_path), "--sandbox", "docker",
+                       "--docker-network", "--docker-write-dir", "reports", "--", "echo", "hi"])
+        assert rc == 7
+        result = json.loads(capsys.readouterr().out)
+        assert result["failure_excerpt"] == ["out", "err"]
+        assert runner.call_args.kwargs["config"].network_enabled is True
+        assert runner.call_args.kwargs["config"].writable_subdir == "reports"
+        runner.return_value.run_sandboxed.assert_called_once_with(["echo", "hi"])
 
     def test_terminate_timed_out_process_posix_and_windows_paths(self, tmp_path):
         proc = MagicMock()

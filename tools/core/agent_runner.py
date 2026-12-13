@@ -105,20 +105,19 @@ def extract_failure_excerpt(full_text: str, max_lines: int = 20) -> List[str]:
     return lines[-max_lines:]
 
 
-def _try_docker_sandbox(command: List[str], timeout_sec: float) -> Tuple[bool, str, int, str]:
-    """Attempts command execution inside DockerSandboxRunner. Returns (executed, output, exit_code, status)."""
+def _try_docker_sandbox(
+    command: List[str], timeout_sec: float, network: bool, writable_subdir: Optional[str],
+) -> Tuple[str, int, str]:
+    """Run only in Docker. Surface sandbox setup failures to the CLI."""
     try:
         from tools.runtime.docker_sandbox_runner import DockerSandboxRunner, SandboxConfig
 
-        dsr = DockerSandboxRunner(config=SandboxConfig(timeout_sec=timeout_sec))
-        if dsr.is_docker_available():
-            docker_res = dsr.run_sandboxed(command)
-            if docker_res.get("sandboxed"):
-                full_output = (docker_res.get("stdout") or "") + (docker_res.get("stderr") or "")
-                return True, full_output, docker_res.get("exit_code", 1), docker_res.get("status", "FAILED")
-    except (ImportError, Exception) as d_err:
-        sys.stderr.write(f"[WARN] Docker sandbox runner error, falling back to local: {d_err}\n")
-    return False, "", 0, "PASSED"
+        config = SandboxConfig(timeout_sec=timeout_sec, network_enabled=network, writable_subdir=writable_subdir)
+        result = DockerSandboxRunner(config=config).run_sandboxed(command)
+    except (ImportError, OSError, ValueError, RuntimeError) as error:
+        return f"Docker sandbox setup failed: {error}", 125, "FAILED"
+    output = (result.get("stdout") or "") + (result.get("stderr") or "")
+    return output, result["exit_code"], result["status"]
 
 
 def _terminate_timed_out_process(proc: subprocess.Popen[Any], is_posix: bool) -> str:
@@ -169,6 +168,8 @@ def execute_agent_run(
     max_excerpt: int = 20,
     allow_watch: bool = False,
     sandbox: str = "local",
+    docker_network: bool = False,
+    docker_write_dir: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Executes command with context shielding, watch traps, and log persistence.
@@ -228,18 +229,11 @@ def execute_agent_run(
     log_path = os.path.join(log_dir, log_filename)
 
     start_time = time.perf_counter()
-    full_output = ""
-    exit_code = 0
-    status = "PASSED"
-    executed_in_docker = False
-
-    # Optional Docker Sandbox Execution
-    executed_in_docker = False
     if sandbox == "docker":
-        executed_in_docker, full_output, exit_code, status = _try_docker_sandbox(command, timeout_sec)
-
-    # Local Process execution fallback/default
-    if not executed_in_docker:
+        full_output, exit_code, status = _try_docker_sandbox(command, timeout_sec, docker_network, docker_write_dir)
+    elif sandbox != "local" or docker_network or docker_write_dir is not None:
+        full_output, exit_code, status = "Invalid sandbox or Docker grants without --sandbox docker.", 2, "FAILED"
+    else:
         full_output, exit_code, status, not_found = _run_local_subprocess(command, timeout_sec)
         if not_found:
             duration_sec = round(time.perf_counter() - start_time, 2)
@@ -316,6 +310,8 @@ def build_parser() -> argparse.ArgumentParser:
         default="local",
         help="Sandbox execution mode (local, docker; default: local)",
     )
+    parser.add_argument("--docker-network", action="store_true", help="Enable bridge networking for --sandbox docker")
+    parser.add_argument("--docker-write-dir", metavar="SUBDIR", help="Allow Docker writes to one existing workspace subdirectory")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="Command and arguments to execute")
     return parser
 
@@ -336,7 +332,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         label=args.label,
         max_excerpt=args.max_excerpt,
         allow_watch=args.allow_watch,
-        sandbox=getattr(args, "sandbox", "local"),
+        sandbox=args.sandbox,
+        docker_network=args.docker_network,
+        docker_write_dir=args.docker_write_dir,
     )
 
     if args.json:
