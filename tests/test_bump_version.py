@@ -295,6 +295,7 @@ class TestBumpVersion(unittest.TestCase):
 
                 # Resilience: missing local badge SVGs return False without crashing
                 npm_svg.unlink()
+                pypi_svg.unlink()
                 vsc_svg.unlink()
                 self.assertFalse(update_badges("4.9.1"))
             finally:
