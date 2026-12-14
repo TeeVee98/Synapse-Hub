@@ -624,11 +624,16 @@ jobs:
             echo "- Static 11 Quality Gates & AI Docs integrity passed; heavy E2E/Mobile suites skipped for markdown-only PR."
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Send Telegram Executive CI/CD Notification
-        if: always()
+      - name: Send Telegram CI Failure Alert
+        if: >-
+          always() &&
+          contains(needs.*.result, 'failure') &&
+          !(github.event_name == 'pull_request' && needs.static-gates.outputs.docs_only == 'true') &&
+          !(github.event_name == 'pull_request' && endsWith(github.actor, '[bot]'))
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NEEDS_RESULTS_JSON: ${{ toJSON(needs) }}
         run: |
-          STATUS="${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'failure' || 'success' }}"
-          python tools/core/telegram_bot.py --ci-notify --ci-status "$STATUS"
+          FAILED_JOBS=$(python -c 'import json, os; d = json.loads(os.environ.get("NEEDS_RESULTS_JSON", "{}")); print(",".join(sorted(k for k, v in d.items() if isinstance(v, dict) and v.get("result") == "failure")))')
+          python tools/core/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "Quality Gates CI" --failed-jobs "$FAILED_JOBS"

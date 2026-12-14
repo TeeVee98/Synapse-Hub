@@ -236,7 +236,54 @@
           "type": "string",
           "default": "success",
           "required": false,
-          "help": "CI build status ('success' or 'failure')"
+          "help": "CI build status ('success', 'failure', or 'cancelled')"
+        },
+        "--notify-policy": {
+          "type": "string",
+          "choices": [
+            "failures-only",
+            "always",
+            "off"
+          ],
+          "default": "failures-only",
+          "required": false,
+          "help": "Notification filter policy for --ci-notify (default: failures-only)"
+        },
+        "--workflow": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Workflow display name override"
+        },
+        "--failed-jobs": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Comma-separated list of failed job names"
+        },
+        "--summary": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Short failure or update summary line"
+        },
+        "--docs-only": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Mark run as docs-only PR to suppress notification"
+        },
+        "--has-changes": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Signal actionable update (e.g. PR opened) under failures-only policy"
+        },
+        "--silent": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Send Telegram notification silently (disable_notification=true)"
         },
         "--simulate": {
           "type": "string",

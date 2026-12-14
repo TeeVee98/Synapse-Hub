@@ -57,6 +57,7 @@ jobs:
           fi
 
       - name: Open Evolution & Debt Cleanup PR (If Updated)
+        id: evolution_pr
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -71,14 +72,22 @@ jobs:
             git commit -m "$PR_TITLE"
             git push -u origin "$BRANCH" --force-with-lease
             gh pr create --title "$PR_TITLE" --body-file /tmp/debt_pr_body.md --base main --head "$BRANCH" || echo "PR already exists or updated in place"
+            echo "pr_opened=true" >> "$GITHUB_OUTPUT"
           else
+            echo "pr_opened=false" >> "$GITHUB_OUTPUT"
             echo "Zero changes: Current harness is already optimal."
           fi
 
-      - name: Send Morning Telegram Digest
-        if: always()
+      - name: Send Telegram Nightly Alert (Failures or New PR Only)
+        if: failure() || steps.evolution_pr.outputs.pr_opened == 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          JOB_STATUS: ${{ job.status }}
+          PR_OPENED: ${{ steps.evolution_pr.outputs.pr_opened }}
         run: |
-          python tools/core/telegram_bot.py --ci-notify --ci-status "${{ job.status }}"
+          if [ "$JOB_STATUS" = "failure" ]; then
+            python tools/core/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "Nightly Evolution" --failed-jobs "nightly-evolution"
+          elif [ "$PR_OPENED" = "true" ]; then
+            python tools/core/telegram_bot.py --ci-notify --ci-status success --notify-policy failures-only --workflow "Nightly Evolution" --has-changes --silent --summary "Đã mở/cập nhật PR dọn nợ kỹ thuật tự động."
+          fi
