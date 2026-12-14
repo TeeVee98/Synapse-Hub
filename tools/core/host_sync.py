@@ -33,11 +33,16 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+_toml_mod: Any = None
 try:
-    import tomllib as _toml_mod
+    import tomllib as _stdlib_tomllib
+
+    _toml_mod = _stdlib_tomllib
 except ModuleNotFoundError:  # Python 3.10 stdlib lacks tomllib
     try:
-        import tomli as _toml_mod  # type: ignore[no-redef]
+        import tomli as _backport_tomli
+
+        _toml_mod = _backport_tomli
     except ModuleNotFoundError:
         _toml_mod = None
 
