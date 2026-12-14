@@ -51,10 +51,10 @@ import siteStats from './generated/site-stats.json'
 
 ## 30-Second Walkthrough
 
-See Synapse Hub catch fake-pass tests & hard sleeps live in VS Code, apply 1-click Quick Fixes, and post inline GitHub PR annotations + SARIF results:
+See Synapse Hub block an AI-generated fake-pass PR with inline annotations, fix it in VS Code with 1-click Quick Fix, and re-run all 11 DoD Quality Gates + SARIF:
 
 <p align="center">
-  <img src="/synapse-demo.gif" alt="Synapse Hub 30-second demo: VS Code fake-pass detection, 1-click Quick Fix, and GitHub PR inline annotations" style="border-radius: 12px; border: 1px solid var(--vp-c-divider); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25); max-width: 100%;" />
+  <img src="/synapse-demo.gif" alt="Synapse Hub 30-second demo: GitHub PR blocks AI fake-pass test, 1-click Quick Fix in VS Code, and 11/11 DoD Quality Gates pass" style="border-radius: 12px; border: 1px solid var(--vp-c-divider); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25); max-width: 100%;" />
 </p>
 
 ## Quick Install (v{{ siteStats.version }})

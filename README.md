@@ -37,9 +37,9 @@ Synapse Hub là **nền tảng kiểm thử QA và điều phối AI Agent** (l�
 
 <div align="center">
 
-<img src="docs/diagrams/synapse-demo.gif" alt="Demo 30 giây Synapse Hub: VS Code gạch chân test pass ảo, sửa 1 chạm bằng Quick Fix và gắn cảnh báo trực tiếp trên GitHub PR" width="92%" />
+<img src="docs/diagrams/synapse-demo.gif" alt="Demo 30 giây Synapse Hub: PR chặn test pass ảo do AI sinh, sửa 1 chạm bằng Quick Fix trên VS Code và đạt 11/11 cổng DoD" width="92%" />
 
-<sub><i>Demo 30 giây: VS Code gạch chân lỗi pass ảo & sleep cứng theo thời gian thực → 1-click Quick Fix → cảnh báo trực tiếp trên dòng code PR & đạt 11/11 cổng DoD.</i></sub>
+<sub><i>Demo 30 giây: GitHub PR chặn test pass ảo & sleep cứng do AI sinh → mở VS Code sửa 1 chạm bằng Quick Fix → đẩy commit fix & đạt 11/11 cổng DoD.</i></sub>
 
 </div>
 

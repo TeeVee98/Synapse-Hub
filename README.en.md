@@ -37,9 +37,9 @@ Synapse Hub is an **Agentic QA Engineering Hub** (zero external dependencies for
 
 <div align="center">
 
-<img src="docs/diagrams/synapse-demo.gif" alt="Synapse Hub 30-second demo: VS Code fake-pass detection, 1-click Quick Fix, and GitHub PR inline annotations" width="92%" />
+<img src="docs/diagrams/synapse-demo.gif" alt="Synapse Hub 30-second demo: GitHub PR blocks AI fake-pass test, 1-click Quick Fix in VS Code, and 11/11 DoD Quality Gates pass" width="92%" />
 
-<sub><i>30-second walkthrough: real-time fake-pass &amp; hard-sleep detection in VS Code → 1-click Quick Fix → GitHub PR inline annotations &amp; 11/11 DoD Quality Gates.</i></sub>
+<sub><i>30-second walkthrough: GitHub PR blocks AI-generated fake-pass &amp; hard-sleep test → 1-click Quick Fix in VS Code → push fix &amp; pass all 11/11 DoD Quality Gates.</i></sub>
 
 </div>
 
