@@ -309,6 +309,82 @@
         "python3 tools/core/telegram_bot.py --poll"
       ]
     },
+    "host_sync": {
+      "path": "tools/core/host_sync.py",
+      "command": "python3 tools/core/host_sync.py",
+      "summary": "Auto-detect and synchronize global Synapse Hub rules, skills, and MCP configs across AI hosts",
+      "args": {
+        "--hosts": {
+          "type": "string",
+          "default": "auto",
+          "required": false,
+          "help": "Comma-separated hosts to target (auto, codex, antigravity, claude, cursor, windsurf)"
+        },
+        "--mcp-source": {
+          "type": "string",
+          "choices": [
+            "auto",
+            "local",
+            "npx"
+          ],
+          "default": "auto",
+          "required": false,
+          "help": "MCP command target for global configs (default: auto)"
+        },
+        "--check": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Read-only drift check (exits 1 if any host is stale)"
+        },
+        "--if-stale": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Sync only when Hub digest changed (honors SYNAPSE_AUTO_SYNC_HOSTS=0)"
+        },
+        "--dry-run": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Preview changes without modifying disk"
+        },
+        "--uninstall": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Remove Synapse-managed global host assets"
+        },
+        "--session-hooks": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Also register native SessionStart hooks"
+        },
+        "--home": {
+          "type": "string",
+          "required": false,
+          "help": "Override user home directory (for testing)"
+        },
+        "--quiet": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Suppress stdout output on success"
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit machine-readable JSON report"
+        }
+      },
+      "examples": [
+        "python3 tools/core/host_sync.py --check --json",
+        "python3 tools/core/host_sync.py --dry-run",
+        "python3 tools/core/host_sync.py"
+      ]
+    },
     "check_version_sync": {
       "path": "tools/core/check_version_sync.py",
       "command": "python3 tools/core/check_version_sync.py",

@@ -858,6 +858,11 @@ def _validate_workspace_dir(raw_path: str) -> Optional[str]:
 def _reconcile_workspaces(workspaces: List[str], local_version: str) -> None:
     seen: Set[str] = set()
     with _redirect_stdout_to_stderr():
+        try:
+            from tools.core import host_sync
+            host_sync.auto_sync_global_hosts_if_stale()
+        except (ImportError, OSError, ValueError, TypeError) as exc:
+            logger.debug("Deferred MCP global host sync skipped: %s", exc)
         for raw_ws in workspaces:
             safe_ws = _validate_workspace_dir(raw_ws)
             if not safe_ws:

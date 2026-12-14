@@ -9,10 +9,10 @@ Auto-generated directly from `tools/core/cli_specs.json` (Single Source of Truth
 
 ## 1. Surface Overview
 
-### Command Inventory (172 Canonical Commands, 249 Names Including Aliases via `synapse-hub --help --all`)
+### Command Inventory (173 Canonical Commands, 250 Names Including Aliases via `synapse-hub --help --all`)
 
 - **Core CLI**: `14` commands (`lint, fix, verify, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
-- **Namespaces**: `hub` (`20`), `admin` (`22`), `eval` (`14`), `lab` (`95`)
+- **Namespaces**: `hub` (`20`), `admin` (`23`), `eval` (`14`), `lab` (`95`)
 
 ---
 
@@ -89,6 +89,7 @@ Auto-generated directly from `tools/core/cli_specs.json` (Single Source of Truth
 | `security-ledger` | `admin` | `python` | CSO Security Coverage Ledger & DAST/SAST audit tracker | `synapse-hub admin security-ledger --help` |
 | `setup` | `admin` | `python` | Autonomous 1-click bootstrap of target project (AI guide, Git hook, AST map) | `synapse-hub admin setup --help` |
 | `skill-vault` | `admin` | `python` | Skill Vault & local agent capabilities manager | `synapse-hub admin skill-vault --help` |
+| `sync-hosts` | `admin` | `python` | Auto-detect and synchronize global rules, skills, and MCP config across installed AI hosts (Codex, Antigravity, Claude, Cursor, Windsurf) | `synapse-hub sync-hosts` |
 | `task-memory` | `admin` | `python` | Cross-session task memory persistence and resumption manager | `synapse-hub admin task-memory --help` |
 | `ui` | `admin` | `python` | Launch real-time Interactive Mission Control Web UI dashboard | `synapse-hub admin ui --help` |
 | `uninstall` | `admin` | `python` | Revert and remove files installed by setup in target project | `synapse-hub admin uninstall --help` |

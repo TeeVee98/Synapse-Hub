@@ -22,6 +22,26 @@ Synapse Hub cung cấp máy chủ **Model Context Protocol (MCP 2025/2026)** ti�
 
 ## 2. Hướng Dẫn Cấu Hình Nhanh (1 Phút)
 
+### 2.0 Tự Động Hóa 1 Lệnh Cho Mọi AI App (Khuyên Dùng)
+
+Thay vì chỉnh sửa từng file cấu hình thủ công cho Codex, Antigravity, Claude Code, Cursor hay Windsurf, hãy chạy một lệnh duy nhất để tự nhận diện các AI app đã cài và đồng bộ không phá hủy (Rules + Skills + MCP Server):
+
+```bash
+# Kiểm tra trạng thái đồng bộ hiện tại (read-only)
+npx @teevee98/synapse-hub sync-hosts --check
+
+# Xem trước thay đổi mà chưa ghi ra đĩa
+npx @teevee98/synapse-hub sync-hosts --dry-run
+
+# Đồng bộ tự động toàn bộ AI app đang cài trên máy
+npx @teevee98/synapse-hub sync-hosts
+
+# Gỡ sạch phần do Synapse Hub quản lý (giữ nguyên cấu hình cá nhân)
+npx @teevee98/synapse-hub sync-hosts --uninstall
+```
+
+Sau khi đồng bộ, Synapse Hub cũng tự động làm mới ở chế độ nền khi bạn chạy `git pull` trong Hub, `agent-qa update`, hoặc khi MCP Server khởi động phát hiện phiên bản mới (tắt tự động bằng biến môi trường `SYNAPSE_AUTO_SYNC_HOSTS=0`).
+
 ### 2.1 Cấu Hình Cho Cursor (`.cursor/mcp.json`)
 
 Tạo hoặc chỉnh sửa tệp `.cursor/mcp.json` trong thư mục dự án hoặc cấu hình toàn cục:

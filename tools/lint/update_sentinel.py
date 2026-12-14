@@ -1037,6 +1037,13 @@ class UpgradeOutcome:
 def _sync_verified(version: Any, workspace: Any) -> Any:
     global_expected = Path(GLOBAL_PLUGIN_DIR).exists() and Path(GLOBAL_PLUGIN_DIR).resolve() != Path(HUB_ROOT).resolve()
     plugin = _refresh_global_antigravity_plugin(silent=True)
+    if os.path.realpath(GLOBAL_PLUGIN_DIR).startswith(os.path.realpath(os.path.expanduser("~"))):
+        try:
+            from tools.core import host_sync
+            with redirect_stdout(sys.stderr):
+                host_sync.auto_sync_global_hosts_if_stale(force=True, exclude_hosts=("antigravity",))
+        except (ImportError, OSError, TypeError, ValueError) as exc:
+            sys.stderr.write(f"[synapse] Global host sync skipped: {exc}\n")
     workspace = _enrolled_workspace(workspace)
     synced = False
     try:

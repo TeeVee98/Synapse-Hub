@@ -9,10 +9,10 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 
 ## 1. Tổng Quan Bề Mặt CLI
 
-### Danh Mục Lệnh Cốt Lõi (172 Lệnh Chính, 249 Tên Tính Cả Bí Danh via `synapse-hub --help --all`)
+### Danh Mục Lệnh Cốt Lõi (173 Lệnh Chính, 250 Tên Tính Cả Bí Danh via `synapse-hub --help --all`)
 
 - **Core CLI**: `14` commands (`lint, fix, verify, mutate, distill, analyze, export-excel, scaffold-tc, mcp-serve, lsp, doctor, new, init, roi`)
-- **Namespaces**: `hub` (`20`), `admin` (`22`), `eval` (`14`), `lab` (`95`)
+- **Namespaces**: `hub` (`20`), `admin` (`23`), `eval` (`14`), `lab` (`95`)
 
 ---
 
@@ -89,6 +89,7 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 | `security-ledger` | `admin` | `python` | Sổ cái kiểm toán an ninh và theo dõi độ phủ DAST/SAST | `synapse-hub admin security-ledger --help` |
 | `setup` | `admin` | `python` | Thiết lập bảo vệ 1-click cho dự án mục tiêu (AI rules, Git hook, AST map) | `synapse-hub admin setup --help` |
 | `skill-vault` | `admin` | `python` | Quản lý kho lưu trữ kỹ năng và năng lực agent cục bộ | `synapse-hub admin skill-vault --help` |
+| `sync-hosts` | `admin` | `python` | Tự động nhận diện và đồng bộ rules, skills và MCP toàn cục cho các AI IDE đã cài (Codex, Antigravity, Claude, Cursor, Windsurf) | `synapse-hub sync-hosts` |
 | `task-memory` | `admin` | `python` | Quản lý lưu trữ và khôi phục ngữ cảnh tác vụ đa phiên | `synapse-hub admin task-memory --help` |
 | `ui` | `admin` | `python` | Khởi chạy Web UI Mission Control tương tác thời gian thực (Live Dashboard) | `synapse-hub admin ui --help` |
 | `uninstall` | `admin` | `python` | Gỡ bỏ các file cấu hình và hook do lệnh setup cài đặt | `synapse-hub admin uninstall --help` |

@@ -22,6 +22,26 @@ Synapse Hub provides a standard **Model Context Protocol (MCP 2025/2026)** serve
 
 ## 2. 1-Minute Quick Setup Guides
 
+### 2.0 Zero-Touch 1-Command Auto-Sync Across All AI Hosts (Recommended)
+
+Instead of manually editing config files for Codex, Antigravity, Claude Code, Cursor, or Windsurf, run a single command to auto-detect installed AI hosts and non-destructively synchronize global rules, skills, and MCP server entries:
+
+```bash
+# Read-only drift check across installed AI hosts
+npx @teevee98/synapse-hub sync-hosts --check
+
+# Preview changes without modifying disk
+npx @teevee98/synapse-hub sync-hosts --dry-run
+
+# Synchronize all detected AI hosts automatically
+npx @teevee98/synapse-hub sync-hosts
+
+# Remove Synapse-managed global assets while preserving personal settings
+npx @teevee98/synapse-hub sync-hosts --uninstall
+```
+
+Once configured, Synapse Hub automatically refreshes stale global host assets in the background on `git pull` inside the Hub checkout, after `agent-qa update`, and during deferred MCP server startup (opt out via `SYNAPSE_AUTO_SYNC_HOSTS=0`).
+
 ### 2.1 Cursor IDE (`.cursor/mcp.json`)
 
 Create or update `.cursor/mcp.json` in your project root or user config:

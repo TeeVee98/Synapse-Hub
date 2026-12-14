@@ -531,9 +531,10 @@ def register_session_hook(settings: Path, host: str) -> None:
             _save_manifest(settings, data)
 
 
-def inject_antigravity_global_plugin(session_hook: bool=False) -> Any:
+def inject_antigravity_global_plugin(session_hook: bool = False, home_dir: Optional[Path] = None) -> Any:
     root = Path(HUB_ROOT).resolve()
-    dest = Path(os.path.expanduser("~/.gemini/config/plugins/synapse-hub"))
+    base_home = Path(home_dir).resolve() if home_dir is not None else Path(os.path.expanduser("~"))
+    dest = base_home / ".gemini" / "config" / "plugins" / "synapse-hub"
     if dest == root or dest.is_symlink() or (dest / ".git").exists():
         return False
     try:
@@ -820,7 +821,24 @@ def compute_codex_skills_digest(skill_sources: Optional[list[Any]] = None, profi
     return hasher.hexdigest()
 
 
-def install_codex_skills(target_dir: str, profile: str = "auto") -> CodexSkillDeployResultDTO:
+def _maybe_adopt_legacy_skill_baseline(owned: _OwnedAssets, dest: Path, key: str) -> None:
+    """Adopts an unbaselined legacy Synapse Hub skill file already tracked under skills[]."""
+    if key in owned.baselines:
+        return
+    candidate = dest / key
+    if not candidate.is_file() or candidate.is_symlink():
+        return
+    raw = candidate.read_bytes()
+    text = raw.decode("utf-8", errors="ignore")
+    if "Synapse Hub" in text or "Synapse-Hub" in text or "TeeVee98" in text:
+        owned.baselines[key] = hashlib.sha256(raw).hexdigest()
+
+
+def install_codex_skills(
+    target_dir: str,
+    profile: str = "auto",
+    adopt_synapse_legacy: bool = False,
+) -> CodexSkillDeployResultDTO:
     root = Path(target_dir).resolve()
     if root == Path(HUB_ROOT).resolve():
         raise ValueError("Refusing to deploy Codex skills into Synapse-Hub root itself.")
@@ -842,6 +860,8 @@ def install_codex_skills(target_dir: str, profile: str = "auto") -> CodexSkillDe
             data = file.read_bytes()
             if file == Path(source) / "SKILL.md":
                 data = _normalize_skill_frontmatter(file.read_text(encoding="utf-8")).encode()
+            if adopt_synapse_legacy and skill_id in prior:
+                _maybe_adopt_legacy_skill_baseline(owned, dest, key)
             owned.apply(key, data)
             desired.add(key)
         installed.append(skill_id)
@@ -1861,6 +1881,19 @@ def main() -> Any:
         return 1
 
     if args.refresh_assets:
+        if Path(target_repo).resolve() == Path(HUB_ROOT).resolve():
+            host_sync_script = Path(HUB_ROOT) / "tools" / "core" / "host_sync.py"
+            if host_sync_script.is_file():
+                try:
+                    subprocess.run(
+                        [sys.executable, "-I", str(host_sync_script), "--if-stale", "--quiet"],
+                        cwd=str(HUB_ROOT),
+                        check=False,
+                        timeout=30,
+                    )
+                except (OSError, subprocess.SubprocessError) as exc:
+                    print(f"Notice: Global host auto-sync skipped: {exc}", file=sys.stderr)
+            return 0
         result = reconcile_assets(Path(target_repo), HUB_ROOT, _resolve_hub_pkg_version())
         if result.conflicts or result.failures:
             print(result, file=sys.stderr)

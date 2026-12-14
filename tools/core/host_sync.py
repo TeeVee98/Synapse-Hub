@@ -1,0 +1,898 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""
+tools/core/host_sync.py — Zero-Touch Multi-Host Global AI Sync Engine
+---------------------------------------------------------------------
+Auto-detects installed AI coding hosts on the user's machine (OpenAI Codex,
+Google Antigravity, Claude Code, Cursor IDE, Windsurf) and non-destructively
+synchronizes Synapse Hub global rules, skills, slash workflows, and MCP server
+entries so every new workspace inherits Synapse Hub automatically.
+
+Usage:
+  python tools/core/host_sync.py                     # Auto-detect & sync all hosts
+  python tools/core/host_sync.py --check             # Read-only drift check (exit 1 on drift)
+  python tools/core/host_sync.py --dry-run           # Preview changes without modifying disk
+  python tools/core/host_sync.py --hosts codex,claude --mcp-source local
+  python tools/core/host_sync.py --uninstall         # Remove Synapse-managed global assets
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import logging
+import os
+import re
+import shutil
+import sys
+import tomllib
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+_CORE_DIR = os.path.dirname(os.path.abspath(__file__))
+_TOOLS_ROOT = os.path.dirname(_CORE_DIR)
+_REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
+for _p in (_REPO_ROOT, _TOOLS_ROOT):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import tools
+from tools.core import setup_project
+from tools.core.file_lock import FileLock
+
+tools._configure_utf8()
+
+logger = logging.getLogger("synapse.host_sync")
+
+SUPPORTED_HOSTS: Tuple[str, ...] = ("codex", "antigravity", "claude", "cursor", "windsurf")
+STATE_FILENAME = ".synapse-hub-host-sync.json"
+MCP_SERVER_NAME = "synapse-hub"
+_TOML_SECTION_RE = re.compile(r"^\s*\[([^\]]+)\]\s*(?:#.*)?$")
+
+
+@dataclass(frozen=True)
+class HostSyncOutcome:
+    """Result for a single AI host operation."""
+
+    host: str
+    detected: bool
+    status: str
+    changed: Tuple[str, ...] = ()
+    conflicts: Tuple[str, ...] = ()
+    details: str = ""
+
+
+@dataclass(frozen=True)
+class GlobalSyncReport:
+    """Aggregate report across all evaluated AI hosts."""
+
+    hub_version: str
+    hub_digest: str
+    mcp_source: str
+    dry_run: bool
+    hosts: Tuple[HostSyncOutcome, ...]
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "hub_version": self.hub_version,
+            "hub_digest": self.hub_digest,
+            "mcp_source": self.mcp_source,
+            "dry_run": self.dry_run,
+            "hosts": [asdict(h) for h in self.hosts],
+        }
+
+
+# ---------------------------------------------------------------------------
+# Pure Path, Digest & Config Primitives
+# ---------------------------------------------------------------------------
+
+
+def _ensure_not_symlink(path: Path) -> None:
+    if path.is_symlink():
+        raise ValueError(f"Refusing symlinked host configuration path: {path}")
+
+
+def resolve_mcp_command(
+    mcp_source: str = "auto",
+    *,
+    hub_root: Optional[Path] = None,
+    python_executable: Optional[str] = None,
+) -> Tuple[str, Dict[str, Any]]:
+    """Resolves the global MCP server command dict and effective source ('local' or 'npx')."""
+    root = Path(hub_root or setup_project.HUB_ROOT).resolve()
+    mcp_script = root / "tools" / "mcp" / "mcp_server.py"
+    norm = (mcp_source or "auto").strip().lower()
+    if norm not in ("auto", "local", "npx"):
+        raise ValueError(f"Unsupported mcp_source: {mcp_source!r}")
+
+    use_local = norm == "local" or (norm == "auto" and (root / ".git").exists() and mcp_script.is_file())
+    env_cfg = {"PYTHONIOENCODING": "utf-8", "SYNAPSE_MODE": "client"}
+    if use_local:
+        py_cmd = python_executable or "python"
+        return "local", {
+            "command": py_cmd,
+            "args": [mcp_script.as_posix()],
+            "env": env_cfg,
+        }
+    return "npx", {
+        "command": "npx",
+        "args": ["-y", "@teevee98/synapse-hub", "mcp"],
+        "env": env_cfg,
+    }
+
+
+def compute_global_sync_digest(hub_root: Optional[Path] = None) -> str:
+    """Computes a fast deterministic SHA-256 digest over Hub version, skills index, and bridges."""
+    root = Path(hub_root or setup_project.HUB_ROOT).resolve()
+    hasher = hashlib.sha256()
+    hasher.update(setup_project._resolve_hub_pkg_version().encode("utf-8"))
+
+    watched = [
+        root / "skills_index.json",
+        root / "templates" / "ai_bridges" / "AGENTS.md",
+        root / "templates" / "ai_bridges" / "CLAUDE.md",
+        root / "templates" / "ai_bridges" / "windsurfrules",
+    ]
+    wf_dir = root / ".agent" / "skills"
+    if wf_dir.is_dir():
+        watched.extend(sorted(wf_dir.glob("*/SKILL.md")))
+    claude_cmds = root / ".claude" / "commands"
+    if claude_cmds.is_dir():
+        watched.extend(sorted(claude_cmds.glob("*.md")))
+
+    for path in watched:
+        if path.is_file():
+            hasher.update(path.relative_to(root).as_posix().encode("utf-8"))
+            hasher.update(b"\0")
+            hasher.update(path.read_bytes())
+            hasher.update(b"\0")
+    return hasher.hexdigest()
+
+
+def upsert_managed_markdown(
+    path: Path,
+    template_text: str,
+    *,
+    dry_run: bool = False,
+) -> Tuple[bool, str]:
+    """Inserts or refreshes a marker-delimited Synapse Hub block without touching user notes."""
+    _ensure_not_symlink(path)
+    start_marker = setup_project._MD_BRIDGE_START
+    end_marker = setup_project._MD_BRIDGE_END
+    body = template_text.replace("\r\n", "\n").rstrip("\n")
+    block = f"{start_marker}\n{body}\n{end_marker}\n"
+
+    if not path.exists():
+        if not dry_run:
+            setup_project._replace_bytes(path, block.encode("utf-8"))
+        return True, "created"
+
+    existing = path.read_text(encoding="utf-8")
+    eol = "\r\n" if "\r\n" in existing else "\n"
+    block_eol = block.replace("\n", eol)
+
+    if start_marker in existing and end_marker in existing:
+        before, rest = existing.split(start_marker, 1)
+        _, after = rest.split(end_marker, 1)
+        after_clean = after.lstrip("\r\n")
+        updated = f"{before}{block_eol}{after_clean}"
+        if updated == existing:
+            return False, "unchanged"
+        if not dry_run:
+            setup_project._replace_bytes(path, updated.encode("utf-8"))
+        return True, "updated"
+
+    prefix = existing.rstrip("\r\n")
+    updated = f"{prefix}{eol}{eol}{block_eol}" if prefix else block_eol
+    if not dry_run:
+        setup_project._replace_bytes(path, updated.encode("utf-8"))
+    return True, "appended"
+
+
+def remove_managed_markdown(path: Path, *, dry_run: bool = False) -> Tuple[bool, str]:
+    """Removes only the marker-delimited Synapse Hub block, deleting the file if nothing remains."""
+    _ensure_not_symlink(path)
+    if not path.is_file():
+        return False, "absent"
+
+    existing = path.read_text(encoding="utf-8")
+    start_marker = setup_project._MD_BRIDGE_START
+    end_marker = setup_project._MD_BRIDGE_END
+    if start_marker not in existing or end_marker not in existing:
+        return False, "unmanaged"
+
+    before, rest = existing.split(start_marker, 1)
+    _, after = rest.split(end_marker, 1)
+    remaining = (before.rstrip("\r\n") + "\n" + after.lstrip("\r\n")).strip()
+    if not remaining:
+        if not dry_run:
+            path.unlink()
+        return True, "deleted"
+
+    if not dry_run:
+        setup_project._replace_bytes(path, (remaining + "\n").encode("utf-8"))
+    return True, "stripped"
+
+
+def upsert_json_mcp_server(
+    path: Path,
+    server_name: str,
+    server_cfg: Dict[str, Any],
+    *,
+    dry_run: bool = False,
+) -> Tuple[bool, str]:
+    """Upserts a single entry inside a JSON config's mcpServers dictionary (fail-closed)."""
+    _ensure_not_symlink(path)
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Corrupt JSON config in {path}: {exc}") from exc
+        if not isinstance(data, dict):
+            raise ValueError(f"Expected JSON object in {path}")
+    else:
+        data = {}
+
+    servers = data.get("mcpServers")
+    if servers is None:
+        servers = {}
+        data["mcpServers"] = servers
+    elif not isinstance(servers, dict):
+        raise ValueError(f"Expected 'mcpServers' object in {path}")
+
+    if servers.get(server_name) == server_cfg:
+        return False, "unchanged"
+
+    servers[server_name] = server_cfg
+    if not dry_run:
+        rendered = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        setup_project._replace_bytes(path, rendered)
+    return True, "updated"
+
+
+def remove_json_mcp_server(
+    path: Path,
+    server_name: str,
+    *,
+    dry_run: bool = False,
+) -> Tuple[bool, str]:
+    """Removes only server_name from mcpServers while retaining all other entries."""
+    _ensure_not_symlink(path)
+    if not path.is_file():
+        return False, "absent"
+
+    data = json.loads(path.read_text(encoding="utf-8"))
+    servers = data.get("mcpServers") if isinstance(data, dict) else None
+    if not isinstance(servers, dict) or server_name not in servers:
+        return False, "absent"
+
+    del servers[server_name]
+    if not dry_run:
+        rendered = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+        setup_project._replace_bytes(path, rendered)
+    return True, "removed"
+
+
+def _strip_toml_sections(text: str, section_names: Sequence[str]) -> str:
+    """Removes exact TOML table sections while preserving all other lines and formatting."""
+    targets = set(section_names)
+    kept: List[str] = []
+    skipping = False
+    for line in text.splitlines(keepends=True):
+        match = _TOML_SECTION_RE.match(line)
+        if match:
+            skipping = match.group(1).strip() in targets
+        if not skipping:
+            kept.append(line)
+    return "".join(kept)
+
+
+def _render_toml_mcp_block(server_name: str, server_cfg: Dict[str, Any]) -> str:
+    """Renders valid TOML sections for [mcp_servers.<name>] and its .env table."""
+    cmd = json.dumps(server_cfg["command"])
+    args_str = ", ".join(json.dumps(a) for a in server_cfg.get("args", []))
+    lines = [
+        f"[mcp_servers.{server_name}]",
+        f"command = {cmd}",
+        f"args = [{args_str}]",
+    ]
+    env_map = server_cfg.get("env") or {}
+    if env_map:
+        lines.append("")
+        lines.append(f"[mcp_servers.{server_name}.env]")
+        for key, val in env_map.items():
+            lines.append(f"{key} = {json.dumps(str(val))}")
+    return "\n".join(lines) + "\n"
+
+
+def upsert_toml_mcp_server(
+    path: Path,
+    server_name: str,
+    server_cfg: Dict[str, Any],
+    *,
+    dry_run: bool = False,
+) -> Tuple[bool, str]:
+    """Surgically upserts [mcp_servers.<name>] in a TOML config, validating before & after."""
+    _ensure_not_symlink(path)
+    existing_text = ""
+    if path.exists():
+        existing_text = path.read_text(encoding="utf-8")
+        try:
+            parsed = tomllib.loads(existing_text)
+        except tomllib.TOMLDecodeError as exc:
+            raise ValueError(f"Corrupt TOML config in {path}: {exc}") from exc
+        if parsed.get("mcp_servers", {}).get(server_name) == server_cfg:
+            return False, "unchanged"
+
+    stripped = _strip_toml_sections(
+        existing_text,
+        (f"mcp_servers.{server_name}", f"mcp_servers.{server_name}.env"),
+    ).rstrip("\r\n")
+    block = _render_toml_mcp_block(server_name, server_cfg)
+    updated = f"{stripped}\n\n{block}" if stripped else block
+
+    # Validate output TOML before touching disk (fail-closed)
+    tomllib.loads(updated)
+    if not dry_run:
+        setup_project._replace_bytes(path, updated.encode("utf-8"))
+    return True, "updated"
+
+
+def remove_toml_mcp_server(
+    path: Path,
+    server_name: str,
+    *,
+    dry_run: bool = False,
+) -> Tuple[bool, str]:
+    """Removes [mcp_servers.<name>] sections from TOML config while preserving user entries."""
+    _ensure_not_symlink(path)
+    if not path.is_file():
+        return False, "absent"
+
+    existing_text = path.read_text(encoding="utf-8")
+    parsed = tomllib.loads(existing_text)
+    if server_name not in parsed.get("mcp_servers", {}):
+        return False, "absent"
+
+    cleaned = _strip_toml_sections(
+        existing_text,
+        (f"mcp_servers.{server_name}", f"mcp_servers.{server_name}.env"),
+    ).rstrip("\r\n")
+    final_text = (cleaned + "\n") if cleaned else ""
+    tomllib.loads(final_text)
+    if not dry_run:
+        setup_project._replace_bytes(path, final_text.encode("utf-8"))
+    return True, "removed"
+
+
+# ---------------------------------------------------------------------------
+# Host Detection & Per-Host Adapters
+# ---------------------------------------------------------------------------
+
+
+def _host_marker_exists(host: str, home: Path) -> bool:
+    markers = {
+        "codex": (home / ".codex").is_dir(),
+        "antigravity": (home / ".gemini").is_dir(),
+        "claude": (home / ".claude").is_dir() or (home / ".claude.json").is_file(),
+        "cursor": (home / ".cursor").is_dir(),
+        "windsurf": (home / ".codeium" / "windsurf").is_dir(),
+    }
+    return bool(markers.get(host, False))
+
+
+def detect_installed_hosts(home_dir: Optional[Path] = None) -> List[str]:
+    """Returns all supported AI hosts detected under home_dir."""
+    home = Path(home_dir).resolve() if home_dir is not None else Path.home().resolve()
+    return [h for h in SUPPORTED_HOSTS if _host_marker_exists(h, home)]
+
+
+def _read_bridge_template(filename: str) -> str:
+    tpl_path = Path(setup_project.TEMPLATES_DIR) / "ai_bridges" / filename
+    return tpl_path.read_text(encoding="utf-8")
+
+
+def _preview_codex_skills_drift(home: Path) -> bool:
+    manifest_file = home / ".agents" / "skills" / ".synapse-managed.json"
+    if not manifest_file.is_file():
+        return True
+    try:
+        data = json.loads(manifest_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return True
+    sources = setup_project._iter_codex_skill_sources(profile="full")
+    expected_digest = setup_project.compute_codex_skills_digest(sources)
+    return data.get("skills_digest") != expected_digest
+
+
+def _sync_codex(
+    home: Path,
+    mcp_cfg: Dict[str, Any],
+    *,
+    dry_run: bool,
+) -> HostSyncOutcome:
+    changed: List[str] = []
+    conflicts: List[str] = []
+
+    if dry_run:
+        if _preview_codex_skills_drift(home):
+            changed.append(".agents/skills/")
+    else:
+        res = setup_project.install_codex_skills(str(home), profile="full", adopt_synapse_legacy=True)
+        changed.extend(f".agents/skills/{c}" for c in res.changed)
+        conflicts.extend(res.conflicts)
+
+    agents_changed, _ = upsert_managed_markdown(
+        home / ".codex" / "AGENTS.md",
+        _read_bridge_template("AGENTS.md"),
+        dry_run=dry_run,
+    )
+    if agents_changed:
+        changed.append(".codex/AGENTS.md")
+
+    mcp_changed, _ = upsert_toml_mcp_server(
+        home / ".codex" / "config.toml",
+        MCP_SERVER_NAME,
+        mcp_cfg,
+        dry_run=dry_run,
+    )
+    if mcp_changed:
+        changed.append(".codex/config.toml")
+
+    status = ("would_sync" if dry_run else "synced") if changed else "up_to_date"
+    return HostSyncOutcome("codex", True, status, tuple(changed), tuple(conflicts))
+
+
+def _uninstall_codex(home: Path, *, dry_run: bool) -> HostSyncOutcome:
+    changed: List[str] = []
+    md_rm, _ = remove_managed_markdown(home / ".codex" / "AGENTS.md", dry_run=dry_run)
+    if md_rm:
+        changed.append(".codex/AGENTS.md")
+    toml_rm, _ = remove_toml_mcp_server(home / ".codex" / "config.toml", MCP_SERVER_NAME, dry_run=dry_run)
+    if toml_rm:
+        changed.append(".codex/config.toml")
+
+    skills_dir = home / ".agents" / "skills"
+    manifest_file = skills_dir / ".synapse-managed.json"
+    if manifest_file.is_file():
+        data = json.loads(manifest_file.read_text(encoding="utf-8"))
+        for sid in data.get("skills", []):
+            sdir = skills_dir / sid
+            if sdir.is_dir() and sdir.parent == skills_dir and not sdir.is_symlink():
+                if not dry_run:
+                    shutil.rmtree(sdir)
+                changed.append(f".agents/skills/{sid}")
+        if not dry_run:
+            manifest_file.unlink(missing_ok=True)
+        changed.append(".agents/skills/.synapse-managed.json")
+
+    status = ("would_uninstall" if dry_run else "uninstalled") if changed else "skipped"
+    return HostSyncOutcome("codex", True, status, tuple(changed))
+
+
+def _sync_antigravity(
+    home: Path,
+    *,
+    dry_run: bool,
+    session_hooks: bool,
+) -> HostSyncOutcome:
+    plugin_dir = home / ".gemini" / "config" / "plugins" / "synapse-hub"
+    owner_file = plugin_dir / ".synapse-owner.json"
+    current_ver = setup_project._resolve_hub_pkg_version()
+
+    if dry_run:
+        needs_sync = True
+        if owner_file.is_file():
+            try:
+                odata = json.loads(owner_file.read_text(encoding="utf-8"))
+                needs_sync = odata.get("version") != current_ver
+            except (OSError, json.JSONDecodeError):
+                needs_sync = True
+        if needs_sync:
+            return HostSyncOutcome("antigravity", True, "would_sync", (".gemini/config/plugins/synapse-hub",))
+        return HostSyncOutcome("antigravity", True, "up_to_date")
+
+    before_ver = None
+    if owner_file.is_file():
+        try:
+            before_ver = json.loads(owner_file.read_text(encoding="utf-8")).get("version")
+        except (OSError, json.JSONDecodeError):
+            before_ver = None
+    ok = setup_project.inject_antigravity_global_plugin(session_hook=session_hooks, home_dir=home)
+    if not ok:
+        return HostSyncOutcome("antigravity", True, "error", details="Global Antigravity plugin sync reported conflicts or error")
+    if before_ver == current_ver:
+        return HostSyncOutcome("antigravity", True, "up_to_date")
+    return HostSyncOutcome("antigravity", True, "synced", (".gemini/config/plugins/synapse-hub",))
+
+
+def _uninstall_antigravity(home: Path, *, dry_run: bool) -> HostSyncOutcome:
+    plugin_dir = home / ".gemini" / "config" / "plugins" / "synapse-hub"
+    owner_file = plugin_dir / ".synapse-owner.json"
+    if not owner_file.is_file():
+        return HostSyncOutcome("antigravity", True, "skipped")
+    if not dry_run:
+        shutil.rmtree(plugin_dir)
+    status = "would_uninstall" if dry_run else "uninstalled"
+    return HostSyncOutcome("antigravity", True, status, (".gemini/config/plugins/synapse-hub",))
+
+
+def _sync_claude(
+    home: Path,
+    mcp_cfg: Dict[str, Any],
+    *,
+    dry_run: bool,
+    session_hooks: bool,
+) -> HostSyncOutcome:
+    changed: List[str] = []
+    md_changed, _ = upsert_managed_markdown(
+        home / ".claude" / "CLAUDE.md",
+        _read_bridge_template("CLAUDE.md"),
+        dry_run=dry_run,
+    )
+    if md_changed:
+        changed.append(".claude/CLAUDE.md")
+
+    src_cmds = Path(setup_project.HUB_ROOT) / ".claude" / "commands"
+    dst_cmds = home / ".claude" / "commands"
+    if src_cmds.is_dir():
+        if dry_run:
+            if not (dst_cmds / ".synapse-managed.json").is_file():
+                changed.append(".claude/commands/")
+        else:
+            cmd_changes = setup_project._deploy_managed_workflow_dir(str(src_cmds), str(dst_cmds))
+            changed.extend(f".claude/commands/{c}" for c in cmd_changes)
+
+    mcp_changed, _ = upsert_json_mcp_server(home / ".claude.json", MCP_SERVER_NAME, mcp_cfg, dry_run=dry_run)
+    if mcp_changed:
+        changed.append(".claude.json")
+
+    if session_hooks and not dry_run:
+        setup_project.register_session_hook(home / ".claude" / "settings.json", "claude")
+
+    status = ("would_sync" if dry_run else "synced") if changed else "up_to_date"
+    return HostSyncOutcome("claude", True, status, tuple(changed))
+
+
+def _uninstall_claude(home: Path, *, dry_run: bool) -> HostSyncOutcome:
+    changed: List[str] = []
+    md_rm, _ = remove_managed_markdown(home / ".claude" / "CLAUDE.md", dry_run=dry_run)
+    if md_rm:
+        changed.append(".claude/CLAUDE.md")
+    mcp_rm, _ = remove_json_mcp_server(home / ".claude.json", MCP_SERVER_NAME, dry_run=dry_run)
+    if mcp_rm:
+        changed.append(".claude.json")
+    removed_cmds = setup_project._cleanup_managed_workflow_dir(
+        str(home), os.path.join(".claude", "commands"), "Claude commands", dry_run=dry_run
+    )
+    if removed_cmds:
+        changed.append(".claude/commands/")
+    status = ("would_uninstall" if dry_run else "uninstalled") if changed else "skipped"
+    return HostSyncOutcome("claude", True, status, tuple(changed))
+
+
+def _sync_cursor(home: Path, mcp_cfg: Dict[str, Any], *, dry_run: bool) -> HostSyncOutcome:
+    mcp_changed, _ = upsert_json_mcp_server(
+        home / ".cursor" / "mcp.json", MCP_SERVER_NAME, mcp_cfg, dry_run=dry_run
+    )
+    changed = (".cursor/mcp.json",) if mcp_changed else ()
+    status = ("would_sync" if dry_run else "synced") if changed else "up_to_date"
+    return HostSyncOutcome("cursor", True, status, changed)
+
+
+def _uninstall_cursor(home: Path, *, dry_run: bool) -> HostSyncOutcome:
+    mcp_rm, _ = remove_json_mcp_server(home / ".cursor" / "mcp.json", MCP_SERVER_NAME, dry_run=dry_run)
+    changed = (".cursor/mcp.json",) if mcp_rm else ()
+    status = ("would_uninstall" if dry_run else "uninstalled") if changed else "skipped"
+    return HostSyncOutcome("cursor", True, status, changed)
+
+
+def _sync_windsurf(home: Path, mcp_cfg: Dict[str, Any], *, dry_run: bool) -> HostSyncOutcome:
+    changed: List[str] = []
+    ws_dir = home / ".codeium" / "windsurf"
+    mcp_changed, _ = upsert_json_mcp_server(ws_dir / "mcp_config.json", MCP_SERVER_NAME, mcp_cfg, dry_run=dry_run)
+    if mcp_changed:
+        changed.append(".codeium/windsurf/mcp_config.json")
+    rules_changed, _ = upsert_managed_markdown(
+        ws_dir / "memories" / "global_rules.md",
+        _read_bridge_template("windsurfrules"),
+        dry_run=dry_run,
+    )
+    if rules_changed:
+        changed.append(".codeium/windsurf/memories/global_rules.md")
+    status = ("would_sync" if dry_run else "synced") if changed else "up_to_date"
+    return HostSyncOutcome("windsurf", True, status, tuple(changed))
+
+
+def _uninstall_windsurf(home: Path, *, dry_run: bool) -> HostSyncOutcome:
+    changed: List[str] = []
+    ws_dir = home / ".codeium" / "windsurf"
+    mcp_rm, _ = remove_json_mcp_server(ws_dir / "mcp_config.json", MCP_SERVER_NAME, dry_run=dry_run)
+    if mcp_rm:
+        changed.append(".codeium/windsurf/mcp_config.json")
+    rules_rm, _ = remove_managed_markdown(ws_dir / "memories" / "global_rules.md", dry_run=dry_run)
+    if rules_rm:
+        changed.append(".codeium/windsurf/memories/global_rules.md")
+    status = ("would_uninstall" if dry_run else "uninstalled") if changed else "skipped"
+    return HostSyncOutcome("windsurf", True, status, tuple(changed))
+
+
+# ---------------------------------------------------------------------------
+# Public Orchestration API
+# ---------------------------------------------------------------------------
+
+
+def _resolve_target_hosts(home: Path, hosts: Optional[Iterable[str]]) -> List[str]:
+    if not hosts:
+        return detect_installed_hosts(home_dir=home)
+    requested = [h.strip().lower() for h in hosts if h and h.strip()]
+    if "auto" in requested or "all" in requested:
+        return detect_installed_hosts(home_dir=home)
+    unknown = [h for h in requested if h not in SUPPORTED_HOSTS]
+    if unknown:
+        raise ValueError(f"Unknown host(s): {', '.join(unknown)}. Supported: {', '.join(SUPPORTED_HOSTS)}")
+    return list(dict.fromkeys(requested))
+
+
+def _dispatch_host_sync(
+    host: str,
+    home: Path,
+    mcp_cfg: Dict[str, Any],
+    *,
+    dry_run: bool,
+    session_hooks: bool,
+) -> HostSyncOutcome:
+    try:
+        if host == "codex":
+            return _sync_codex(home, mcp_cfg, dry_run=dry_run)
+        if host == "antigravity":
+            return _sync_antigravity(home, dry_run=dry_run, session_hooks=session_hooks)
+        if host == "claude":
+            return _sync_claude(home, mcp_cfg, dry_run=dry_run, session_hooks=session_hooks)
+        if host == "cursor":
+            return _sync_cursor(home, mcp_cfg, dry_run=dry_run)
+        if host == "windsurf":
+            return _sync_windsurf(home, mcp_cfg, dry_run=dry_run)
+        return HostSyncOutcome(host, False, "skipped")
+    except (OSError, ValueError, json.JSONDecodeError, tomllib.TOMLDecodeError) as exc:
+        return HostSyncOutcome(host, True, "error", details=str(exc))
+
+
+def _dispatch_host_uninstall(host: str, home: Path, *, dry_run: bool) -> HostSyncOutcome:
+    try:
+        if host == "codex":
+            return _uninstall_codex(home, dry_run=dry_run)
+        if host == "antigravity":
+            return _uninstall_antigravity(home, dry_run=dry_run)
+        if host == "claude":
+            return _uninstall_claude(home, dry_run=dry_run)
+        if host == "cursor":
+            return _uninstall_cursor(home, dry_run=dry_run)
+        if host == "windsurf":
+            return _uninstall_windsurf(home, dry_run=dry_run)
+        return HostSyncOutcome(host, False, "skipped")
+    except (OSError, ValueError, json.JSONDecodeError, tomllib.TOMLDecodeError) as exc:
+        return HostSyncOutcome(host, True, "error", details=str(exc))
+
+
+def _read_saved_mcp_source(home: Path) -> Optional[str]:
+    state_path = home / STATE_FILENAME
+    if not state_path.is_file():
+        return None
+    try:
+        data = json.loads(state_path.read_text(encoding="utf-8"))
+        saved = data.get("mcp_source") if isinstance(data, dict) else None
+        if saved in ("local", "npx"):
+            return str(saved)
+    except (OSError, json.JSONDecodeError):
+        return None
+    return None
+
+
+def sync_global_hosts(
+    *,
+    home_dir: Optional[Path] = None,
+    hosts: Optional[Iterable[str]] = None,
+    mcp_source: str = "auto",
+    dry_run: bool = False,
+    session_hooks: bool = False,
+) -> GlobalSyncReport:
+    """Synchronizes Synapse Hub global rules, skills, and MCP config across detected AI hosts."""
+    home = Path(home_dir).resolve() if home_dir is not None else Path.home().resolve()
+    requested_source = mcp_source
+    if (requested_source or "auto").strip().lower() == "auto":
+        requested_source = _read_saved_mcp_source(home) or "auto"
+    eff_source, mcp_cfg = resolve_mcp_command(requested_source)
+    version = setup_project._resolve_hub_pkg_version()
+    digest = compute_global_sync_digest()
+    targets = _resolve_target_hosts(home, hosts)
+
+    outcomes: List[HostSyncOutcome] = []
+    for host in targets:
+        if not _host_marker_exists(host, home):
+            outcomes.append(HostSyncOutcome(host, False, "skipped", details="Host directory not found"))
+            continue
+        outcomes.append(
+            _dispatch_host_sync(host, home, mcp_cfg, dry_run=dry_run, session_hooks=session_hooks)
+        )
+
+    if not dry_run and all(o.status != "error" for o in outcomes):
+        state_path = home / STATE_FILENAME
+        payload = {
+            "hub_version": version,
+            "hub_digest": digest,
+            "mcp_source": eff_source,
+            "hosts": [o.host for o in outcomes if o.detected],
+        }
+        setup_project._save_manifest(state_path, payload)
+
+    return GlobalSyncReport(version, digest, eff_source, dry_run, tuple(outcomes))
+
+
+def uninstall_global_hosts(
+    *,
+    home_dir: Optional[Path] = None,
+    hosts: Optional[Iterable[str]] = None,
+    dry_run: bool = False,
+) -> GlobalSyncReport:
+    """Removes Synapse Hub managed global assets while keeping all personal configs intact."""
+    home = Path(home_dir).resolve() if home_dir is not None else Path.home().resolve()
+    version = setup_project._resolve_hub_pkg_version()
+    digest = compute_global_sync_digest()
+    targets = _resolve_target_hosts(home, hosts)
+
+    outcomes = [_dispatch_host_uninstall(h, home, dry_run=dry_run) for h in targets]
+    if not dry_run:
+        state_path = home / STATE_FILENAME
+        state_path.unlink(missing_ok=True)
+    return GlobalSyncReport(version, digest, "none", dry_run, tuple(outcomes))
+
+
+def auto_sync_global_hosts_if_stale(
+    *,
+    home_dir: Optional[Path] = None,
+    force: bool = False,
+    exclude_hosts: Iterable[str] = (),
+) -> Dict[str, Any]:
+    """Silently refreshes detected global AI hosts when Hub digest changes (fast no-op when fresh)."""
+    if os.environ.get("SYNAPSE_AUTO_SYNC_HOSTS", "1").strip().lower() in ("0", "false", "no", "off"):
+        return {"synced": False, "reason": "disabled_by_env"}
+
+    home = Path(home_dir).resolve() if home_dir is not None else Path.home().resolve()
+    state_path = home / STATE_FILENAME
+    current_digest = compute_global_sync_digest()
+
+    if not force and state_path.is_file():
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            if isinstance(state, dict) and state.get("hub_digest") == current_digest:
+                return {"synced": False, "reason": "up_to_date", "digest": current_digest}
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.debug("Ignoring unreadable host sync state %s: %s", state_path, exc)
+
+    excluded = {h.strip().lower() for h in exclude_hosts if h and h.strip()}
+    target_hosts = [h for h in detect_installed_hosts(home_dir=home) if h not in excluded]
+    if not target_hosts:
+        return {"synced": False, "reason": "no_hosts_detected", "digest": current_digest}
+
+    lock_path = home / ".synapse-hub-host-sync.lock"
+    try:
+        with FileLock(str(lock_path), timeout=2):
+            report = sync_global_hosts(home_dir=home, hosts=target_hosts, mcp_source="auto", dry_run=False)
+        any_error = any(o.status == "error" for o in report.hosts)
+        return {
+            "synced": not any_error,
+            "reason": "synced" if not any_error else "partial_error",
+            "hosts": [o.host for o in report.hosts],
+            "digest": current_digest,
+        }
+    except (OSError, ValueError) as exc:
+        return {"synced": False, "reason": "error", "error": str(exc)}
+
+
+# ---------------------------------------------------------------------------
+# CLI Entrypoint
+# ---------------------------------------------------------------------------
+
+
+def _format_report_text(report: GlobalSyncReport, mode_label: str) -> str:
+    lines = [
+        f"Synapse Hub Global Host Sync ({mode_label}) — v{report.hub_version} [mcp={report.mcp_source}]",
+    ]
+    if not report.hosts:
+        lines.append("  No supported AI hosts detected in home directory.")
+        return "\n".join(lines)
+    for item in report.hosts:
+        suffix = f" ({len(item.changed)} item(s))" if item.changed else ""
+        detail = f" — {item.details}" if item.details else ""
+        lines.append(f"  - {item.host:12s}: {item.status.upper()}{suffix}{detail}")
+    return "\n".join(lines)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Auto-detect and synchronize Synapse Hub across global AI hosts (Codex, Antigravity, Claude, Cursor, Windsurf)"
+    )
+    parser.add_argument(
+        "--hosts",
+        type=str,
+        default="auto",
+        help="Comma-separated hosts to target (auto, codex, antigravity, claude, cursor, windsurf)",
+    )
+    parser.add_argument(
+        "--mcp-source",
+        type=str,
+        choices=["auto", "local", "npx"],
+        default="auto",
+        help="MCP command target for global configs (default: auto)",
+    )
+    parser.add_argument("--check", action="store_true", help="Read-only drift check (exits 1 if any host is stale)")
+    parser.add_argument("--if-stale", action="store_true", help="Sync only when Hub digest changed (honors SYNAPSE_AUTO_SYNC_HOSTS=0)")
+    parser.add_argument("--dry-run", action="store_true", help="Preview changes without modifying disk")
+    parser.add_argument("--uninstall", action="store_true", help="Remove Synapse-managed global host assets")
+    parser.add_argument("--session-hooks", action="store_true", help="Also register native SessionStart hooks")
+    parser.add_argument("--home", type=str, default=None, help="Override user home directory (for testing)")
+    parser.add_argument("--quiet", action="store_true", help="Suppress stdout output on success")
+    parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON report")
+    args = parser.parse_args()
+
+    home = Path(args.home).resolve() if args.home else None
+    host_list = [h.strip() for h in args.hosts.split(",") if h.strip()] if args.hosts else None
+
+    if args.if_stale:
+        res = auto_sync_global_hosts_if_stale(home_dir=home)
+        if args.json:
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        elif not args.quiet:
+            print(f"Synapse Hub Global Host Auto-Sync: {res.get('reason')}")
+        return 0 if res.get("reason") not in ("error", "partial_error") else 1
+
+    try:
+        if args.uninstall:
+            report = uninstall_global_hosts(home_dir=home, hosts=host_list, dry_run=args.dry_run)
+            mode_label = "DRY-RUN UNINSTALL" if args.dry_run else "UNINSTALL"
+        elif args.check:
+            report = sync_global_hosts(
+                home_dir=home,
+                hosts=host_list,
+                mcp_source=args.mcp_source,
+                dry_run=True,
+                session_hooks=args.session_hooks,
+            )
+            mode_label = "CHECK"
+        else:
+            report = sync_global_hosts(
+                home_dir=home,
+                hosts=host_list,
+                mcp_source=args.mcp_source,
+                dry_run=args.dry_run,
+                session_hooks=args.session_hooks,
+            )
+            mode_label = "DRY-RUN" if args.dry_run else "SYNC"
+    except ValueError as exc:
+        if args.json:
+            print(json.dumps({"status": "ERROR", "error": str(exc)}))
+        else:
+            print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+    elif not args.quiet:
+        print(_format_report_text(report, mode_label))
+
+    has_errors = any(o.status == "error" for o in report.hosts)
+    if has_errors:
+        return 1
+    if args.check and any(o.status == "would_sync" for o in report.hosts):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

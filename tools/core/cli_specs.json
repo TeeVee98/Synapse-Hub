@@ -615,6 +615,11 @@
       "main",
       "contrib"
     ],
+    "cmd_sync_hosts": [
+      "tools.core.host_sync",
+      "main",
+      "core"
+    ],
     "cmd_sync_rules": [
       "tools.core.sync_agent_rules",
       "main",
@@ -1265,6 +1270,29 @@
       "summary_vi": "Thiết lập bảo vệ 1-click cho dự án mục tiêu (AI rules, Git hook, AST map)",
       "examples": [
         "synapse-hub admin setup --help"
+      ],
+      "engine": "python"
+    },
+    {
+      "name": "sync-hosts",
+      "group": "core_and_setup",
+      "args": [],
+      "help": {
+        "$en": "Auto-detect and synchronize global rules, skills, and MCP config across installed AI hosts (Codex, Antigravity, Claude, Cursor, Windsurf)",
+        "$vi": "Tự động nhận diện và đồng bộ rules, skills và MCP toàn cục cho các AI IDE đã cài (Codex, Antigravity, Claude, Cursor, Windsurf)"
+      },
+      "handler": "cmd_sync_hosts",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "core",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Auto-detect and synchronize global rules, skills, and MCP config across installed AI hosts (Codex, Antigravity, Claude, Cursor, Windsurf)",
+      "summary_vi": "Tự động nhận diện và đồng bộ rules, skills và MCP toàn cục cho các AI IDE đã cài (Codex, Antigravity, Claude, Cursor, Windsurf)",
+      "examples": [
+        "synapse-hub sync-hosts",
+        "synapse-hub sync-hosts --check",
+        "synapse-hub sync-hosts --dry-run"
       ],
       "engine": "python"
     },
@@ -7894,6 +7922,7 @@
     "swarm-contract",
     "swe-aci",
     "synapse-observer",
+    "sync-hosts",
     "sync-jira",
     "sync-rules",
     "sync-schemas",

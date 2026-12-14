@@ -31,7 +31,7 @@ Synapse Hub is an **Agentic QA Engineering Hub** (zero external dependencies for
 
 > [!NOTE]
 > **Author:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **License:** [MIT License](LICENSE)  
-> **Version:** `v5.7.4` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 172 CLI Commands (249 names including aliases), 166 Catalog Tools, 7 Agent Workflows.  
+> **Version:** `v5.7.4` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 173 CLI Commands (250 names including aliases), 166 Catalog Tools, 7 Agent Workflows.  
 > **Requirements:** `Python >= 3.10` (core runtime), `Node.js >= 18.0.0` (for `npx` / `npm`), and `Git`. Check your setup with `npx @teevee98/synapse-hub doctor`.  
 > **Canonical npm package:** Always use the scoped package **`@teevee98/synapse-hub`** (unscoped `synapse-hub@3.0.1` is a separate legacy package on npm).
 
@@ -134,7 +134,7 @@ npx @teevee98/synapse-hub verify .
 </details>
 
 **Installation channels:**
-- **Node.js / NPX (recommended):** `npx @teevee98/synapse-hub` or `npm install -g @teevee98/synapse-hub` — includes all 51 domain skills, 7 workflow skills, `examples/`, templates, and IDE bridges, dispatching 249 allowlisted command names (including aliases) through `bin/agent-qa.js` to Python 3.10+.
+- **Node.js / NPX (recommended):** `npx @teevee98/synapse-hub` or `npm install -g @teevee98/synapse-hub` — includes all 51 domain skills, 7 workflow skills, `examples/`, templates, and IDE bridges, dispatching 250 allowlisted command names (including aliases) through `bin/agent-qa.js` to Python 3.10+.
 - **Python CLI & SDK:** `pip install git+https://github.com/TeeVee98/Synapse-Hub.git` (supports optional extras `[excel,vision,treesitter,ai-optimizer,all]`, no Node.js required). Published artifacts are also available on [PyPI](https://pypi.org/project/synapse-hub/), **Homebrew** (`brew install teevee98/tap/synapse-hub` for macOS/Linux), [GitHub Releases](https://github.com/TeeVee98/Synapse-Hub/releases/latest) (standalone binaries & `.vsix`), and Docker GHCR.
 - **Reference suites (`examples/`):** [Playwright TS](examples/playwright-crm-suite) · [Cypress](examples/cypress-ecommerce-suite) · [Pytest API](examples/pytest-api-suite) · [Katalon](examples/katalon-suite) · [Selenium Java](examples/selenium-suite) · [Mobile Appium](examples/mobile-crm-suite) · [Perf k6/Locust](examples/perf-backend-suite).
 
@@ -309,7 +309,7 @@ This mode reports only new lint findings introduced by a PR, filtering out pre-e
 | :--- | :--- | :--- |
 | **Docs website** | [Docs Website & Playground](https://teevee98.github.io/Synapse-Hub/) · [Vietnamese Docs](https://teevee98.github.io/Synapse-Hub/vi/) | Searchable 51-skill catalog, 14 Core CLI reference, and zero-backend Interactive Playground |
 | **How-to guides** | [CI/CD Playbook](docs/CI_CD_INTEGRATION.en.md) · [MCP Server Setup](docs/MCP_SETUP.en.md) | GitHub Actions/GitLab CI setup (with PR SARIF annotations) and MCP integration for Cursor, Claude, and Antigravity |
-| **Reference** | [CLI Reference](docs/CLI_REFERENCE.en.md) · [11 DoD Quality Gates](docs/QUALITY_GATES.en.md) · [Client Support Matrix](docs/CLIENT_SUPPORT_MATRIX.md) | 172 canonical CLI commands, Gate 1–11 rules, and IDE integration scope |
+| **Reference** | [CLI Reference](docs/CLI_REFERENCE.en.md) · [11 DoD Quality Gates](docs/QUALITY_GATES.en.md) · [Client Support Matrix](docs/CLIENT_SUPPORT_MATRIX.md) | 173 canonical CLI commands, Gate 1–11 rules, and IDE integration scope |
 | **Architecture & releases** | [Architecture & Benchmarks](docs/ARCHITECTURE.en.md) · [Changelog](CHANGELOG.md) | System internals, Clean POM layout, and release history |
 | **Governance** | [Contributing](docs/CONTRIBUTING.en.md) · [Security Policy](SECURITY.md) · [Code of Conduct](.github/CODE_OF_CONDUCT.md) | PR workflow, vulnerability disclosure, and community standards |
 

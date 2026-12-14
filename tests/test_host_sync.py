@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""
+tests/test_host_sync.py — Unit & Contract Tests for Multi-Host Global Auto-Sync
+Covers 4 mandatory scenarios:
+  1. Positive: Auto-detects installed AI hosts (Codex, Antigravity, Claude, Cursor, Windsurf),
+     syncs rules/skills/MCP non-destructively, idempotent second run, and clean uninstall.
+  2. Negative: Fail-closed on corrupt TOML/JSON and symlinked targets; skips uninstalled hosts;
+     respects SYNAPSE_AUTO_SYNC_HOSTS=0 disable switch.
+  3. Boundary: Preserves existing user rules outside managed markers, preserves unrelated MCP
+     servers & Codex native skills, dry-run makes zero disk mutations, legacy missing-baseline
+     Synapse skill files are adopted cleanly without blocking upgrades.
+  4. CLI & Trigger Contracts: --check, --dry-run, --hosts, --mcp-source, --uninstall, --json,
+     and auto_sync_global_hosts_if_stale digest short-circuiting.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import importlib
+import json
+import os
+import sys
+import tempfile
+import tomllib
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+
+def _load_host_sync():
+    try:
+        return importlib.import_module("tools.core.host_sync")
+    except ImportError:
+        return None
+
+
+class TestHostSyncPositive(unittest.TestCase):
+    """Positive scenario tests: detection, multi-host sync, idempotency, uninstall."""
+
+    def test_positive_detects_and_syncs_all_five_hosts_idempotently(self):
+        hs = _load_host_sync()
+        self.assertIsNotNone(hs, "tools.core.host_sync module must exist")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            # Simulate all 5 AI hosts installed with existing user configs
+            (home / ".codex").mkdir()
+            (home / ".codex" / "config.toml").write_text(
+                'model = "gpt-6"\n\n[desktop]\nappearanceTheme = "dark"\n',
+                encoding="utf-8",
+            )
+            (home / ".agents" / "skills" / "native-codex-skill").mkdir(parents=True)
+            (home / ".agents" / "skills" / "native-codex-skill" / "SKILL.md").write_text(
+                "---\nname: native-codex-skill\n---\n# Keep me\n",
+                encoding="utf-8",
+            )
+            (home / ".gemini").mkdir()
+            (home / ".claude").mkdir()
+            (home / ".claude" / "CLAUDE.md").write_text("# My Personal Claude Rules\n", encoding="utf-8")
+            (home / ".claude.json").write_text(
+                json.dumps({"mcpServers": {"other": {"command": "node", "args": ["x.js"]}}}),
+                encoding="utf-8",
+            )
+            (home / ".cursor").mkdir()
+            (home / ".cursor" / "mcp.json").write_text(
+                json.dumps({"mcpServers": {"playwright": {"command": "npx", "args": ["pw"]}}}),
+                encoding="utf-8",
+            )
+            (home / ".codeium" / "windsurf").mkdir(parents=True)
+
+            detected = hs.detect_installed_hosts(home_dir=home)
+            self.assertEqual(set(detected), {"codex", "antigravity", "claude", "cursor", "windsurf"})
+
+            report = hs.sync_global_hosts(home_dir=home, mcp_source="local")
+            self.assertEqual(len(report.hosts), 5)
+            for item in report.hosts:
+                self.assertIn(item.status, ("synced", "up_to_date"), f"Host {item.host} failed: {item}")
+                self.assertEqual(item.conflicts, (), f"Unexpected conflicts on {item.host}: {item.conflicts}")
+
+            # Codex checks: AGENTS.md, config.toml valid TOML with client mode, native skill intact
+            codex_cfg = tomllib.loads((home / ".codex" / "config.toml").read_text(encoding="utf-8"))
+            self.assertEqual(codex_cfg["model"], "gpt-6")
+            self.assertEqual(codex_cfg["desktop"]["appearanceTheme"], "dark")
+            self.assertEqual(codex_cfg["mcp_servers"]["synapse-hub"]["env"]["SYNAPSE_MODE"], "client")
+            self.assertTrue((home / ".codex" / "AGENTS.md").is_file())
+            self.assertIn("SYNAPSE-HUB:BRIDGE:START", (home / ".codex" / "AGENTS.md").read_text(encoding="utf-8"))
+            self.assertTrue((home / ".agents" / "skills" / "native-codex-skill" / "SKILL.md").is_file())
+            self.assertTrue((home / ".agents" / "skills" / ".synapse-managed.json").is_file())
+
+            # Antigravity checks
+            self.assertTrue((home / ".gemini" / "config" / "plugins" / "synapse-hub" / "plugin.json").is_file())
+
+            # Claude checks: personal rules preserved + MCP other server preserved
+            claude_md = (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
+            self.assertIn("# My Personal Claude Rules", claude_md)
+            self.assertIn("SYNAPSE-HUB:BRIDGE:START", claude_md)
+            claude_json = json.loads((home / ".claude.json").read_text(encoding="utf-8"))
+            self.assertIn("other", claude_json["mcpServers"])
+            self.assertIn("synapse-hub", claude_json["mcpServers"])
+
+            # Cursor & Windsurf checks
+            cursor_json = json.loads((home / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
+            self.assertIn("playwright", cursor_json["mcpServers"])
+            self.assertIn("synapse-hub", cursor_json["mcpServers"])
+            ws_json = json.loads((home / ".codeium" / "windsurf" / "mcp_config.json").read_text(encoding="utf-8"))
+            self.assertIn("synapse-hub", ws_json["mcpServers"])
+            self.assertTrue((home / ".codeium" / "windsurf" / "memories" / "global_rules.md").is_file())
+
+            # Idempotent second run reports up_to_date with zero changed files
+            second = hs.sync_global_hosts(home_dir=home, mcp_source="local")
+            for item in second.hosts:
+                self.assertEqual(item.status, "up_to_date", f"Second run mutated {item.host}: {item.changed}")
+                self.assertEqual(item.changed, ())
+
+            # Uninstall cleans Synapse assets while preserving user configs & native skills
+            removed = hs.uninstall_global_hosts(home_dir=home)
+            self.assertTrue(all(h.status in ("uninstalled", "skipped") for h in removed.hosts))
+            self.assertFalse((home / ".codex" / "AGENTS.md").exists())
+            self.assertTrue((home / ".agents" / "skills" / "native-codex-skill" / "SKILL.md").is_file())
+            codex_after = tomllib.loads((home / ".codex" / "config.toml").read_text(encoding="utf-8"))
+            self.assertNotIn("synapse-hub", codex_after.get("mcp_servers", {}))
+            self.assertEqual(codex_after["model"], "gpt-6")
+            claude_after = (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
+            self.assertIn("# My Personal Claude Rules", claude_after)
+            self.assertNotIn("SYNAPSE-HUB:BRIDGE:START", claude_after)
+            cursor_after = json.loads((home / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
+            self.assertIn("playwright", cursor_after["mcpServers"])
+            self.assertNotIn("synapse-hub", cursor_after["mcpServers"])
+
+
+class TestHostSyncNegativeAndBoundary(unittest.TestCase):
+    """Negative and boundary tests: fail-closed corrupt files, dry-run, env guard, legacy adopt."""
+
+    def test_negative_corrupt_toml_and_json_fail_closed_without_clobbering(self):
+        hs = _load_host_sync()
+        self.assertIsNotNone(hs, "tools.core.host_sync module must exist")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / ".codex").mkdir()
+            bad_toml = "model = [unterminated\n"
+            (home / ".codex" / "config.toml").write_text(bad_toml, encoding="utf-8")
+
+            (home / ".cursor").mkdir()
+            bad_json = "{corrupt json"
+            (home / ".cursor" / "mcp.json").write_text(bad_json, encoding="utf-8")
+
+            report = hs.sync_global_hosts(home_dir=home, hosts=["codex", "cursor"])
+            by_host = {h.host: h for h in report.hosts}
+            self.assertEqual(by_host["codex"].status, "error")
+            self.assertEqual(by_host["cursor"].status, "error")
+            # Original corrupt files untouched
+            self.assertEqual((home / ".codex" / "config.toml").read_text(encoding="utf-8"), bad_toml)
+            self.assertEqual((home / ".cursor" / "mcp.json").read_text(encoding="utf-8"), bad_json)
+
+    def test_boundary_dry_run_makes_zero_disk_changes_and_skips_uninstalled(self):
+        hs = _load_host_sync()
+        self.assertIsNotNone(hs, "tools.core.host_sync module must exist")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / ".cursor").mkdir()
+            report = hs.sync_global_hosts(home_dir=home, dry_run=True, mcp_source="npx")
+            self.assertEqual([h.host for h in report.hosts], ["cursor"])
+            self.assertEqual(report.hosts[0].status, "would_sync")
+            self.assertFalse((home / ".cursor" / "mcp.json").exists())
+
+    def test_boundary_auto_sync_digest_short_circuit_and_env_opt_out(self):
+        hs = _load_host_sync()
+        self.assertIsNotNone(hs, "tools.core.host_sync module must exist")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / ".cursor").mkdir()
+
+            with patch.dict(os.environ, {"SYNAPSE_AUTO_SYNC_HOSTS": "0"}, clear=False):
+                off_res = hs.auto_sync_global_hosts_if_stale(home_dir=home)
+                self.assertFalse(off_res["synced"])
+                self.assertEqual(off_res["reason"], "disabled_by_env")
+
+            with patch.dict(os.environ, {"SYNAPSE_AUTO_SYNC_HOSTS": "1"}, clear=False):
+                first = hs.auto_sync_global_hosts_if_stale(home_dir=home)
+                self.assertTrue(first["synced"])
+                second = hs.auto_sync_global_hosts_if_stale(home_dir=home)
+                self.assertFalse(second["synced"])
+                self.assertEqual(second["reason"], "up_to_date")
+
+    def test_boundary_legacy_synapse_skill_missing_baseline_is_adopted(self):
+        hs = _load_host_sync()
+        self.assertIsNotNone(hs, "tools.core.host_sync module must exist")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / ".codex").mkdir()
+            legacy_skill_dir = home / ".agents" / "skills" / "lean-code-ladder"
+            legacy_skill_dir.mkdir(parents=True)
+            (legacy_skill_dir / "SKILL.md").write_text(
+                "---\nname: lean-code-ladder\n---\n# Old Synapse Hub Skill by Thế Vị (@TeeVee98)\n",
+                encoding="utf-8",
+            )
+            # Legacy manifest lists skill in skills[] but omits lean-code-ladder/SKILL.md from baselines
+            (home / ".agents" / "skills" / ".synapse-managed.json").write_text(
+                json.dumps({
+                    "hub_version": "5.4.2",
+                    "managed_by": "synapse-hub",
+                    "profile": "full",
+                    "skills": ["lean-code-ladder"],
+                    "baselines": {},
+                }),
+                encoding="utf-8",
+            )
+            report = hs.sync_global_hosts(home_dir=home, hosts=["codex"], mcp_source="local")
+            codex_res = report.hosts[0]
+            self.assertEqual(codex_res.status, "synced")
+            self.assertEqual(codex_res.conflicts, ())
+            updated_text = (legacy_skill_dir / "SKILL.md").read_text(encoding="utf-8")
+            self.assertIn("7-Rung", updated_text)
+
+
+class TestHostSyncCliAndIntegration(unittest.TestCase):
+    """CLI flag contracts and JSON output verification."""
+
+    def test_cli_check_dry_run_and_json_flags(self):
+        hs = _load_host_sync()
+        self.assertIsNotNone(hs, "tools.core.host_sync module must exist")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / ".cursor").mkdir()
+
+            with patch.object(
+                sys,
+                "argv",
+                ["host_sync.py", "--home", str(home), "--check", "--json"],
+            ):
+                rc_check = hs.main()
+            # --check exits 1 when drift/missing sync is detected
+            self.assertEqual(rc_check, 1)
+
+            with patch.object(
+                sys,
+                "argv",
+                ["host_sync.py", "--home", str(home), "--mcp-source", "npx", "--json"],
+            ):
+                rc_sync = hs.main()
+            self.assertEqual(rc_sync, 0)
+
+            cfg = json.loads((home / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
+            self.assertEqual(cfg["mcpServers"]["synapse-hub"]["command"], "npx")
+
+            with patch.object(
+                sys,
+                "argv",
+                ["host_sync.py", "--home", str(home), "--check", "--json"],
+            ):
+                rc_after = hs.main()
+            self.assertEqual(rc_after, 0)
+
+    def test_pure_primitives_immutability_digest_and_markdown_edge_cases(self):
+        hs = _load_host_sync()
+        self.assertIsNotNone(hs, "tools.core.host_sync module must exist")
+
+        # 1. DTO immutability (frozen=True)
+        outcome = hs.HostSyncOutcome("codex", True, "synced")
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            outcome.status = "mutated"  # type: ignore[misc]
+        report = hs.GlobalSyncReport("5.7.4", "abc", "local", False, (outcome,))
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            report.dry_run = True  # type: ignore[misc]
+
+        # 2. resolve_mcp_command auto vs local vs npx
+        with tempfile.TemporaryDirectory() as tmp:
+            plain_root = Path(tmp)
+            src_local, cfg_local = hs.resolve_mcp_command("local", hub_root=plain_root)
+            self.assertEqual(src_local, "local")
+            self.assertIn("mcp_server.py", cfg_local["args"][0])
+
+            src_auto_npx, cfg_auto_npx = hs.resolve_mcp_command("auto", hub_root=plain_root)
+            self.assertEqual(src_auto_npx, "npx")
+            self.assertEqual(cfg_auto_npx["command"], "npx")
+
+            src_auto_local, _ = hs.resolve_mcp_command("auto", hub_root=REPO_ROOT)
+            self.assertEqual(src_auto_local, "local")
+
+            # 3. compute_global_sync_digest exact hash contract (version + rel path + NUL + bytes + NUL)
+            (plain_root / "skills_index.json").write_bytes(b'{"skills": []}')
+            with patch.object(hs.setup_project, "_resolve_hub_pkg_version", return_value="9.9.9"):
+                d_exact = hs.compute_global_sync_digest(hub_root=plain_root)
+                expected_hasher = hashlib.sha256()
+                expected_hasher.update(b"9.9.9")
+                expected_hasher.update(b"skills_index.json\0" + b'{"skills": []}\0')
+                self.assertEqual(d_exact, expected_hasher.hexdigest())
+
+            # 4. upsert_managed_markdown create default dry_run=False and partial-marker boundary
+            md_path = plain_root / "AGENTS.md"
+            changed, action = hs.upsert_managed_markdown(md_path, "# Hub Rules")
+            self.assertTrue(changed)
+            self.assertEqual(action, "created")
+            self.assertTrue(md_path.is_file())
+
+            partial_path = plain_root / "PARTIAL.md"
+            partial_path.write_text(f"{hs.setup_project._MD_BRIDGE_START}\n# Orphan start only\n", encoding="utf-8")
+            p_changed, p_action = hs.upsert_managed_markdown(partial_path, "# Clean Block")
+            self.assertTrue(p_changed)
+            self.assertEqual(p_action, "appended")
+            self.assertIn(hs.setup_project._MD_BRIDGE_END, partial_path.read_text(encoding="utf-8"))
+
+
+if __name__ == "__main__":
+    unittest.main()
