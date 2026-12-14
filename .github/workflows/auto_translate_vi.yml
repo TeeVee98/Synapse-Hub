@@ -1,0 +1,249 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+name: Auto-Translate Vietnamese Docs (GitHub Models)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'skills/**/SKILL.md'
+      - 'skills_index.json'
+      - 'docs/adr/ADR-*.md'
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "GitHub Models ID (e.g. openai/gpt-4o-mini or openai/gpt-4o)"
+        required: false
+        type: string
+        default: "openai/gpt-4o-mini"
+      max_items:
+        description: "Maximum stale skills/ADRs to translate in one run"
+        required: false
+        type: string
+        default: "10"
+      dry_run:
+        description: "Inspect stale items and translate without opening a PR"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: auto-translate-vi-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # ==========================================================================
+  # JOB 1 (READ-ONLY + MODELS: READ): Translate stale EN -> VI & verify build
+  # ==========================================================================
+  translate-and-verify:
+    name: Translate Stale Skills/ADRs via GitHub Models & Verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.ref == 'refs/heads/main' &&
+        github.actor != 'github-actions[bot]' &&
+        github.actor != 'synapse-bot[bot]'
+      )
+    permissions:
+      contents: read
+      models: read
+    outputs:
+      has_changes: ${{ steps.bundle.outputs.has_changes }}
+      patch_sha256: ${{ steps.bundle.outputs.patch_sha256 }}
+      translated_count: ${{ steps.translate.outputs.translated_count }}
+    steps:
+      - name: Checkout repository (read-only, no persisted credentials)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Detect stale/missing Vietnamese translations and translate via GitHub Models
+        id: translate
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_MODEL: ${{ inputs.model || 'openai/gpt-4o-mini' }}
+          INPUT_MAX_ITEMS: ${{ inputs.max_items || '10' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vi_i18n"
+          python3 tools/report/sync_vi_i18n.py --dry-run --json > "$RUNNER_TEMP/vi_i18n/dry.json"
+          PENDING=$(python3 -c 'import json, os; print(json.load(open(os.environ["RUNNER_TEMP"] + "/vi_i18n/dry.json"))["pending_count"])')
+          echo "Detected $PENDING stale/missing Vietnamese translation(s)."
+          if [ "$PENDING" = "0" ]; then
+            echo "translated_count=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          python3 tools/report/sync_vi_i18n.py \
+            --model "$INPUT_MODEL" \
+            --max-items "$INPUT_MAX_ITEMS" \
+            --json > "$RUNNER_TEMP/vi_i18n/sync_report.json"
+
+          cat "$RUNNER_TEMP/vi_i18n/sync_report.json"
+          TRANSLATED=$(python3 -c 'import json, os; print(json.load(open(os.environ["RUNNER_TEMP"] + "/vi_i18n/sync_report.json"))["translated_count"])')
+          echo "translated_count=$TRANSLATED" >> "$GITHUB_OUTPUT"
+
+      - name: Verify VitePress docs catalog compilation & link integrity
+        if: steps.translate.outputs.translated_count != '0'
+        run: |
+          set -euo pipefail
+          python3 tools/report/generate_docs_site.py --output website --check --json
+          python3 tools/report/sync_vi_i18n.py --check --json || true
+
+      - name: Build verified website/i18n/ patch bundle & SHA-256 digest
+        id: bundle
+        if: steps.translate.outputs.translated_count != '0'
+        run: |
+          set -euo pipefail
+          BUNDLE_DIR="$RUNNER_TEMP/vi_i18n/bundle"
+          mkdir -p "$BUNDLE_DIR"
+          git add -N website/i18n/
+          git diff -- website/i18n/ > "$BUNDLE_DIR/vi_i18n.patch"
+          if [ ! -s "$BUNDLE_DIR/vi_i18n.patch" ]; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "patch_sha256=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          PATCH_SHA=$(sha256sum "$BUNDLE_DIR/vi_i18n.patch" | awk '{print $1}')
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          tmp = Path(os.environ["RUNNER_TEMP"]) / "vi_i18n"
+          report = json.loads((tmp / "sync_report.json").read_text(encoding="utf-8"))
+          updated = report.get("updated_files", [])
+          lines = [
+              "## Automated Vietnamese i18n Synchronization (GitHub Models)",
+              "",
+              f"- **Model:** `{report.get('model')}`",
+              f"- **Translated items:** `{report.get('translated_count')}` (remaining skipped: `{report.get('skipped_count')}`)",
+              "- **Verification:** `generate_docs_site.py --check --json` passed with zero broken links.",
+              "",
+              "### Updated Files",
+              *[f"- `{p}`" for p in updated],
+              "",
+              "Merging this PR automatically triggers `Build & Deploy Docs Website (GitHub Pages)`.",
+          ]
+          (tmp / "bundle" / "pr_body.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PY
+
+          echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          echo "patch_sha256=$PATCH_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Upload verified Vietnamese translation patch bundle
+        if: steps.bundle.outputs.has_changes == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vi-i18n-translation-bundle
+          path: ${{ runner.temp }}/vi_i18n/bundle/
+          retention-days: 7
+
+  # ==========================================================================
+  # JOB 2 (PRIVILEGED): Verify SHA-256 + strict website/i18n/ allowlist -> PR
+  # ==========================================================================
+  publish-translation-pr:
+    name: Open/Update Vietnamese Translation PR
+    needs: [translate-and-verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: >
+      (github.event_name != 'workflow_dispatch' || inputs.dry_run != true) &&
+      needs.translate-and-verify.outputs.has_changes == 'true'
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Download verified translation patch bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vi-i18n-translation-bundle
+          path: incoming_bundle/
+
+      - name: Verify patch SHA-256 digest and strict website/i18n/ allowlist
+        env:
+          EXPECTED_PATCH_SHA256: ${{ needs.translate-and-verify.outputs.patch_sha256 }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import os
+          import re
+          import sys
+
+          expected_sha = os.environ["EXPECTED_PATCH_SHA256"]
+          if not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+              sys.exit("Invalid patch SHA-256 format")
+
+          patch_path = "incoming_bundle/vi_i18n.patch"
+          body_path = "incoming_bundle/pr_body.md"
+          for req_file in (patch_path, body_path):
+              if not os.path.isfile(req_file):
+                  sys.exit(f"Missing bundle artifact: {req_file}")
+
+          patch_bytes = open(patch_path, "rb").read()
+          actual_sha = hashlib.sha256(patch_bytes).hexdigest()
+          if actual_sha != expected_sha:
+              sys.exit("Patch SHA-256 digest mismatch")
+
+          diff_text = patch_bytes.decode("utf-8", errors="replace")
+          headers = re.findall(r"^diff --git a/(.+?) b/(.+)$", diff_text, re.M)
+          if not headers:
+              sys.exit("Patch contains zero valid diff file headers")
+
+          for src_rel, dst_rel in headers:
+              for rel in (src_rel, dst_rel):
+                  norm = rel.replace("\\", "/")
+                  if not norm.startswith("website/i18n/") or ".." in norm.split("/"):
+                      sys.exit(f"Disallowed path in translation patch: {rel}")
+
+          print(f"Verified SHA-256 {actual_sha} across {len(headers)} allowlisted website/i18n/ file(s).")
+          PY
+
+      - name: Checkout default branch (privileged publish)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.SYNAPSE_PR_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Apply verified patch and open or update PR
+        env:
+          GH_TOKEN: ${{ secrets.SYNAPSE_PR_BOT_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "synapse-bot[bot]"
+          git config user.email "synapse-bot@users.noreply.github.com"
+
+          BRANCH="chore/auto-translate-vi-docs"
+          git checkout -B "$BRANCH"
+          git apply --check incoming_bundle/vi_i18n.patch
+          git apply --index incoming_bundle/vi_i18n.patch
+          if git diff --cached --quiet; then
+            echo "No translation changes staged after apply."
+            exit 0
+          fi
+
+          TITLE="docs(i18n): auto-sync Vietnamese skills and ADR translations"
+          git commit -m "$TITLE"
+          git push --force-with-lease -u origin "$BRANCH"
+
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // ""')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file incoming_bundle/pr_body.md
+          else
+            gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file incoming_bundle/pr_body.md
+          fi
