@@ -36,6 +36,7 @@ from tools.orchestration.synapse_qa_bench import SynapseQABench
 # 1. POSITIVE SCENARIOS
 # ==============================================================================
 
+@pytest.mark.xdist_group("repo_root_verify")
 def test_positive_canary_arena_achieves_level_5_and_dod(tmp_path: Path):
     """Positive: agent_canary reaches 8/8 (100.0%) detection/healing and Level 5.0 with DoD PASS."""
     arena = agent_canary.CanaryArena()
@@ -61,6 +62,7 @@ def test_positive_synapse_qa_bench_open_pool_166_tools():
     assert report["passed"] is True
 
 
+@pytest.mark.xdist_group("repo_root_verify")
 def test_positive_harness_sentinel_and_verify_all_bundle(tmp_path: Path):
     """Positive: HarnessSentinel smoke probes pass 100% and verify_all returns isolated in-memory bundle."""
     sentinel = HarnessSentinel(str(ROOT_DIR))

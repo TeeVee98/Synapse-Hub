@@ -35,6 +35,7 @@ from tools.lint import manual_tc_linter, pre_bash_guard, validate_skills_schema
 # 1. POSITIVE SCENARIO — Tri-State Quality Gates & Fast-Tier Truthfulness
 # ==============================================================================
 
+@pytest.mark.xdist_group("repo_root_verify")
 def test_positive_tristate_gates_and_fast_tier_honesty(tmp_path: Path):
     """Positive happy path: Tri-State gates report honest PARTIAL_FAST_TIER, SKIPPED_NO_LOAD_ARTIFACT, and SIMULATION."""
     # 1. Fast tier must report PARTIAL_FAST_TIER and never claim 100% DoD COMPLIANT

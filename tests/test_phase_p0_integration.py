@@ -16,6 +16,8 @@ import sys
 import tempfile
 import shutil
 
+import pytest
+
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS_DIR = os.path.join(ROOT_DIR, "tools")
 sys.path.insert(0, TOOLS_DIR)
@@ -145,6 +147,7 @@ def test_quality_gate_9_skill_collision_in_verify_all():
     assert ok is True
 
 
+@pytest.mark.xdist_group("repo_root_verify")
 def test_quality_gate_10_performance_sla_in_verify_all():
     ok = verify_all.gate_10_performance_sla(ROOT_DIR, mode="HUB")
     assert ok is True

@@ -102,6 +102,20 @@ class TestInvariantCheckerBoundary:
         report, code = evaluate_invariants(repo_root=str(tmp_path), rule_scope=99)
         assert report["rules_checked"] == 1
 
+    def test_rule1_utf8_ignores_ephemeral_reports_but_flags_source_bom(self, tmp_path):
+        reports_dir = tmp_path / "reports"
+        reports_dir.mkdir()
+        (reports_dir / "ephemeral.json").write_bytes(b"\xef\xbb\xbf{}\n")
+        report_clean, code_clean = evaluate_invariants(repo_root=str(tmp_path), rule_scope=1)
+        assert code_clean == 0
+        assert report_clean["violations_count"] == 0
+
+        (tmp_path / "src_bom.py").write_bytes(b"\xef\xbb\xbfx = 1\n")
+        report_bad, code_bad = evaluate_invariants(repo_root=str(tmp_path), rule_scope=1)
+        assert code_bad == 1
+        assert report_bad["violations_count"] == 1
+        assert report_bad["violations"][0]["file"] == "src_bom.py"
+
 
 class TestInvariantCheckerCLIFlags:
     def test_cli_json_flag(self):

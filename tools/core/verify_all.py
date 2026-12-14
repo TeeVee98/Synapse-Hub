@@ -187,11 +187,43 @@ def _run_hub_invariant_preflight(repo_root: str, output_format: str) -> Optional
             safe_print(f"[DoD BLOCKED] Invariant checker preflight failed: {inv_err}")
         return f"Invariant checker preflight failed: {inv_err}"
     if inv_res.returncode != 0:
+        detail = (inv_res.stdout or "").strip() or (inv_res.stderr or "").strip()
+        summary = f"exit code {inv_res.returncode}"
+        if detail:
+            try:
+                parsed_inv = json.loads(detail)
+                viols = parsed_inv.get("violations", []) if isinstance(parsed_inv, dict) else []
+                if viols:
+                    summary = "; ".join(
+                        f"Rule {v.get('rule')} ({v.get('file', '?')}): {v.get('message', '')}"
+                        for v in viols[:3]
+                    )[:280]
+                else:
+                    summary = detail.splitlines()[0][:240]
+            except (ValueError, TypeError):
+                summary = detail.splitlines()[0][:240]
         if output_format == "text":
-            print("\n[DoD BLOCKED] Pre-flight Invariant Sentinel failed: Architectural Invariants Violated.")
-            safe_print(inv_res.stdout)
-        return "Pre-flight Invariant Sentinel failed"
+            print(f"\n[DoD BLOCKED] Pre-flight Invariant Sentinel failed: Architectural Invariants Violated ({summary}).")
+            if detail:
+                safe_print(detail)
+        return f"Pre-flight Invariant Sentinel failed: {summary}"
     return None
+
+
+def _emit_preflight_failure(
+    error_doc: Dict[str, Any],
+    repo_root: str,
+    output_format: str,
+    sarif_out: Optional[str],
+    gate_label: str,
+) -> None:
+    """Emits structured output for early preflight failures across json, junit, and sarif modes."""
+    if _emit_sarif(error_doc, repo_root, sarif_out, output_format):
+        return
+    if output_format == "json":
+        print(json.dumps(error_doc, indent=2))
+    elif output_format == "junit":
+        print(format_gates_junit([(gate_label, False, "FAIL")], repo_root))
 
 
 def _evaluate_single_gate(
@@ -371,7 +403,7 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
         if output_format == "text":
             print("\n[DoD BLOCKED] Pre-flight Engine Integrity Guard failed: Author Attribution / MIT License Violated.")
             print("   Under MIT License, original author copyright notice to 'Thế Vị (@TeeVee98)' must be preserved.")
-        return 1, {
+        err_doc: Dict[str, Any] = {
             "timestamp": datetime.now().isoformat(),
             "target": repo_root,
             "mode": effective_mode,
@@ -381,10 +413,12 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
             "gates": [],
             "error": "Pre-flight Engine Integrity Guard failed",
         }
+        _emit_preflight_failure(err_doc, repo_root, output_format, sarif_out, "Pre-flight Engine Integrity Guard")
+        return 1, err_doc
 
     preflight_error = _run_hub_invariant_preflight(repo_root, output_format) if effective_mode == "HUB" else None
     if preflight_error:
-        return 1, {
+        inv_doc: Dict[str, Any] = {
             "timestamp": datetime.now().isoformat(),
             "target": repo_root,
             "mode": effective_mode,
@@ -394,12 +428,14 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
             "gates": [],
             "error": preflight_error,
         }
+        _emit_preflight_failure(inv_doc, repo_root, output_format, sarif_out, "Pre-flight Invariant Sentinel")
+        return 1, inv_doc
 
     overlap_ok, overlap_msg = run_tool_overlap_gate(repo_root) if effective_mode == "HUB" else (True, "")
     if not overlap_ok:
         if output_format == "text":
             safe_print(f"\n[DoD BLOCKED] Tool Overlap Governance failed: {overlap_msg}")
-        return 1, {
+        ov_doc: Dict[str, Any] = {
             "timestamp": datetime.now().isoformat(),
             "target": repo_root,
             "mode": effective_mode,
@@ -409,6 +445,8 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
             "gates": [],
             "error": overlap_msg,
         }
+        _emit_preflight_failure(ov_doc, repo_root, output_format, sarif_out, "Tool Overlap Governance")
+        return 1, ov_doc
 
     gates = [
         ("gate_1_bom_check", "Gate 1: UTF-8 No BOM", lambda r, mode: gate_1_bom_check(r, mode=mode, fast=fast)),

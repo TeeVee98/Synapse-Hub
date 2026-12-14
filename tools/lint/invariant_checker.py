@@ -55,7 +55,10 @@ def check_rule_1_utf8(repo_root: str) -> List[Dict[str, Any]]:
     """Invariant 1: Zero BOM bytes across repo files."""
     violations: List[Dict[str, Any]] = []
     bom = b"\xef\xbb\xbf"
-    ignored_dirs = {".git", ".mypy_cache", ".pytest_cache", ".ruff_cache", "node_modules", "reference_repos", "allure-report"}
+    ignored_dirs = {
+        ".git", ".mypy_cache", ".pytest_cache", ".ruff_cache", "node_modules",
+        "reference_repos", "allure-report", "build", "dist", ".venv", "Reports", "reports",
+    }
     for root, files in _walk_checkout(repo_root, ignored_dirs):
         for f in files:
             if f.endswith((".py", ".ts", ".js", ".json", ".md", ".groovy", ".yaml", ".yml")):

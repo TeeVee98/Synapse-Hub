@@ -12,8 +12,11 @@ import json
 import os
 import sys
 import unittest
+from unittest.mock import patch
 import tempfile
 import subprocess
+
+import pytest
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO_ROOT, "tools"))
@@ -194,6 +197,7 @@ class TestVerifyAllGates(unittest.TestCase):
         self.assertIsNotNone(failure)
         self.assertIn("Gate 3: Clean POM & Flat Architecture", failure.attrib["message"])
 
+    @pytest.mark.xdist_group("repo_root_verify")
     def test_verify_all_json_format_purity(self):
         """Verifies that run_all_gates with output_format='json' emits strictly parseable JSON to stdout."""
         old_stdout = sys.stdout
@@ -272,6 +276,29 @@ class TestVerifyAllGates(unittest.TestCase):
             subprocess.run(["git", "add", "bad_secret.py"], cwd=tmpdir, stdout=subprocess.PIPE, check=True)
             self.assertFalse(verify_all.gate_6_credential_security(tmpdir, mode="TARGET", fast=True))
 
+    def test_preflight_failure_emits_valid_json_with_error_details(self):
+        """Negative: preflight failure in json mode still emits parseable JSON with diagnostic error details."""
+        old_stdout = sys.stdout
+        sys.stdout = io.StringIO()
+        try:
+            with patch.object(
+                verify_all,
+                "_run_hub_invariant_preflight",
+                return_value="Pre-flight Invariant Sentinel failed: synthetic violation",
+            ):
+                code, doc = verify_all.run_all_gates_detailed(REPO_ROOT, mode="HUB", output_format="json")
+            output = sys.stdout.getvalue().strip()
+        finally:
+            sys.stdout = old_stdout
+
+        self.assertEqual(code, 1)
+        self.assertTrue(output.startswith("{") and output.endswith("}"), f"Expected JSON stdout, got: {output!r}")
+        parsed = json.loads(output)
+        self.assertFalse(parsed["all_passed"])
+        self.assertIn("synthetic violation", parsed["error"])
+        self.assertEqual(parsed["error"], doc["error"])
+
+    @pytest.mark.xdist_group("repo_root_verify")
     def test_parallel_run_all_gates_json_thread_safe(self):
         """Regression (P1-5): --parallel must never corrupt sys.stdout across threads and must emit clean JSON."""
         import concurrent.futures
