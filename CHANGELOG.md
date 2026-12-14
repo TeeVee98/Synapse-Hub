@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.8.1] - 2026-12-14
+
+### Added
+- **Bilingual 60 FPS Animated WebP Walkthrough Demos:** Added 22-second 60 FPS 24-bit walkthrough demos (`docs/diagrams/synapse-demo.webp`, `docs/diagrams/synapse-demo.vi.webp`, and matching `website/public/` assets) illustrating AI fake-pass PR blocking, 1-click VS Code Quick Fixes, and 11/11 DoD Quality Gate verification across `README.md`, `README.en.md`, and the Docs Website (`/` & `/vi/`).
+
+### Changed
+- **VS Code Extension Icon Synchronization:** Updated `editors/vscode/media/icon.png` (256x256 transparent PNG) and `editors/vscode/media/shield.svg` (24x24 Activity Bar monochrome vector) to match the Synapse neural S-logo across Marketplace, Docs Website, and GitHub banners.
+
 ## [5.8.0] - 2026-12-14
 
 ### Added
