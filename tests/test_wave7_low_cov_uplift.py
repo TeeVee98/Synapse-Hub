@@ -135,9 +135,14 @@ def test_lookup_tc_normalize_and_cli(
 def test_e2e_flow_prober_modes_and_cli(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    from types import SimpleNamespace
     from tools.api import e2e_flow_prober as efp
 
-    with patch("subprocess.run", return_value=subprocess.CompletedProcess(["cmd"], 0, stdout="ok", stderr="")):
+    fake_sup_res = SimpleNamespace(returncode=0, timed_out=False, stdout="ok", stderr="")
+    with (
+        patch("subprocess.run", return_value=subprocess.CompletedProcess(["cmd"], 0, stdout="ok", stderr="")),
+        patch("tools.core.process_supervisor.ProcessSupervisor.run", return_value=fake_sup_res),
+    ):
         res = efp._run_cmd_supervised(["echo", "ok"], timeout=5, error_label="demo")
         assert isinstance(res, (tuple, dict, int, bool))
         out = efp.run_prober("playwright", suite_path=None, timeout=10)

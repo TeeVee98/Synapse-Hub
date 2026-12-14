@@ -32,10 +32,10 @@ def test_negative_invalid_config(tmp_path, cfg):
         lint_policy.compile_policy(tmp_path, cfg)
 
 
-def test_boundary_links(tmp_path):
+def test_boundary_links(tmp_path, linked_path):
     root = tmp_path / "repo"
     root.mkdir()
-    (root / "outside").symlink_to(tmp_path)
+    linked_path(tmp_path, root / "outside")
     policy = lint_policy.compile_policy(root, {"custom_assertion_patterns": ["a"*128]})
     assert len(policy.for_file(root / "x.py").patterns[0]) == 128
     with pytest.raises(ValueError):

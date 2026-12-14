@@ -38,6 +38,9 @@ def test_positive_deploy_docs_privilege_separated_and_locked() -> None:
     assert "generate_docs_site.py --output website --check --json" in text
     assert "environment:\n      name: github-pages" in text
     assert "github.ref == 'refs/heads/main' && github.event_name != 'pull_request'" in text
+    # Dynamic SSOT triggers: version bumps (package.json) and quality gate updates (verify_all.py) auto-deploy docs
+    assert text.count("'package.json'") >= 2
+    assert text.count("'tools/core/verify_all.py'") >= 2
 
 
 # ---------------------------------------------------------------------------

@@ -102,6 +102,7 @@
     "!tools/core/config_decoupler.py",
     "!tools/core/count_tokens.py",
     "!tools/core/db_sandbox.py",
+    "!tools/core/debug_crumbs.py",
     "!tools/core/distill_skill.py",
     "!tools/core/eval_runner.py",
     "!tools/core/fact_forcing_gate.py",
@@ -211,6 +212,7 @@
     "!examples/mobile-crm-suite/README.md",
     "!examples/playwright-crm-suite/package-lock.json",
     "!examples/playwright-crm-suite/project_state.json",
+    "!examples/**/PROJECT_STATE.md",
     "LICENSE",
     "NOTICE",
     "README.md",
@@ -233,7 +235,8 @@
     "!**/*.py[cod]",
     "!**/*.db",
     "!**/*.sqlite*",
-    "!**/*.lock"
+    "!**/*.lock",
+    "!**/*.bak"
   ],
   "scripts": {
     "start": "node ./bin/agent-qa.js welcome",

@@ -168,12 +168,12 @@ def test_explicit_network_and_writable_mount_are_independent(tmp_path, network):
 
 
 @pytest.mark.parametrize("grant", ["", ".", "..", "../outside", "/tmp", "missing", "file", "link"])
-def test_invalid_writable_subdir_rejected(tmp_path, grant):
+def test_invalid_writable_subdir_rejected(tmp_path, linked_path, grant):
     ws = tmp_path / "ws"
     ws.mkdir()
     (ws / "file").touch()
     if grant == "link":
-        (ws / "link").symlink_to(tmp_path, target_is_directory=True)
+        linked_path(tmp_path, ws / "link")
     with pytest.raises(ValueError, match="writable_subdir"):
         DockerSandboxRunner(SandboxConfig(writable_subdir=grant)).build_docker_command(["echo"], str(ws))
 

@@ -317,6 +317,7 @@ def test_boundary_validate_generated_links_checks_vi_catalogs_and_bad_i18n_json(
 
 def test_resilience_cli_check_json_does_not_mutate_output_dir(tmp_path: Path) -> None:
     target_dir = tmp_path / "untouched_site"
+    pkg_version = json.loads((REPO_ROOT / "package.json").read_text(encoding="utf-8"))["version"]
     proc = subprocess.run(
         [
             sys.executable,
@@ -334,8 +335,216 @@ def test_resilience_cli_check_json_does_not_mutate_output_dir(tmp_path: Path) ->
     payload = json.loads(proc.stdout)
     assert payload["skills_count"] == 51
     assert payload["core_cli_count"] == 14
+    assert payload["domains_count"] == 11
+    assert payload["quality_gates_count"] == 11
+    assert payload["version"] == pkg_version
     assert payload["broken_links"] == []
     assert not target_dir.exists()
+
+
+# ---------------------------------------------------------------------------
+# 5. DYNAMIC SSOT SYNC: Live site-stats.json, Dynamic Counts & Zero Hardcoding
+# ---------------------------------------------------------------------------
+
+
+def test_positive_emits_live_site_stats_json_and_dynamic_synthetic_counts(tmp_path: Path) -> None:
+    # 1. Real repo emits live site-stats.json matching package.json, skills_index.json, cli_specs.json, verify_all.py, ADRs
+    real_out = tmp_path / "real_out"
+    manifest = compile_docs_site(str(REPO_ROOT), str(real_out))
+    pkg_version = json.loads((REPO_ROOT / "package.json").read_text(encoding="utf-8"))["version"]
+    stats_path = real_out / "generated" / "site-stats.json"
+    assert stats_path.is_file(), "generate_docs_site.py must emit generated/site-stats.json"
+    stats = json.loads(stats_path.read_text(encoding="utf-8"))
+    assert stats["version"] == pkg_version
+    assert stats["major_version"] == pkg_version.split(".")[0]
+    assert stats["skills_count"] == manifest.skills_count == 51
+    assert stats["domains_count"] == manifest.domains_count == 11
+    assert stats["core_cli_count"] == manifest.core_cli_count == 14
+    assert stats["namespaces_count"] == manifest.namespaces_count == 4
+    assert stats["quality_gates_count"] == manifest.quality_gates_count == 11
+    assert stats["adr_count"] == manifest.adr_count
+    assert stats["docs_pages_count"] == manifest.docs_pages_count
+
+    # 2. Synthetic repo with custom counts proves ZERO hardcoded 51/14/11/61 leaks in generated output
+    synth = tmp_path / "synth_repo"
+    (synth / "skills" / "01-alpha" / "s1").mkdir(parents=True)
+    (synth / "skills" / "02-beta" / "s2").mkdir(parents=True)
+    (synth / "skills" / "01-alpha" / "s1" / "SKILL.md").write_text("---\nversion: 1.2.3\n---\n# S1\n", encoding="utf-8")
+    (synth / "skills" / "02-beta" / "s2" / "SKILL.md").write_text("---\nversion: 1.2.3\n---\n# S2\n", encoding="utf-8")
+    (synth / "skills_index.json").write_text(
+        json.dumps({
+            "skills": [
+                {"id": "s1", "domain": "01-alpha", "path": "skills/01-alpha/s1/SKILL.md", "stack_triggers": ["a"], "summary": "S1"},
+                {"id": "s2", "domain": "02-beta", "path": "skills/02-beta/s2/SKILL.md", "stack_triggers": ["b"], "summary": "S2"},
+            ]
+        }),
+        encoding="utf-8",
+    )
+    (synth / "package.json").write_text(json.dumps({"version": "9.4.2"}), encoding="utf-8")
+    (synth / "tools" / "core").mkdir(parents=True)
+    (synth / "tools" / "core" / "cli_specs.json").write_text(
+        json.dumps({
+            "core_commands": [["lint", "cmd_lint"], ["verify", "cmd_verify"], ["custom-cmd", "cmd_custom"]],
+            "commands": [
+                {"name": "lint", "help": "Lint code"},
+                {"name": "verify", "help": "Verify repo"},
+                {"name": "custom-cmd", "help": "Custom command"},
+            ],
+        }),
+        encoding="utf-8",
+    )
+    (synth / "tools" / "core" / "verify_all.py").write_text(
+        'gates = [\n'
+        '    ("gate_0_precheck", "Gate 0: Precheck", fn0),\n'
+        '    ("gate_1_bom", "Gate 1: BOM", fn1),\n'
+        '    ("gate_2_pom", "Gate 2: POM", fn2),\n'
+        '    ("gate_3_sec", "Gate 3: Sec", fn3),\n'
+        '    ("gate_4_mut", "Gate 4: Mut", fn4),\n'
+        ']\n',
+        encoding="utf-8",
+    )
+    (synth / "docs" / "adr").mkdir(parents=True)
+    (synth / "docs" / "adr" / "ADR-0001-first.md").write_text("# ADR-0001: First\n", encoding="utf-8")
+    (synth / "docs" / "adr" / "ADR-0002-second.md").write_text("# ADR-0002: Second\n", encoding="utf-8")
+    (synth / "website" / "i18n").mkdir(parents=True)
+    (synth / "website" / "i18n" / "vi.json").write_text(
+        (REPO_ROOT / "website" / "i18n" / "vi.json").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+    synth_out = tmp_path / "synth_out"
+    synth_manifest = compile_docs_site(str(synth), str(synth_out))
+    assert synth_manifest.version == "9.4.2"
+    assert synth_manifest.skills_count == 2
+    assert synth_manifest.domains_count == 2
+    assert synth_manifest.core_cli_count == 3
+    assert synth_manifest.quality_gates_count == 4
+    assert synth_manifest.adr_count == 2
+    assert synth_manifest.broken_links == ()
+
+    synth_stats = json.loads((synth_out / "generated" / "site-stats.json").read_text(encoding="utf-8"))
+    assert synth_stats["version"] == "9.4.2"
+    assert synth_stats["major_version"] == "9"
+    assert synth_stats["skills_count"] == 2
+    assert synth_stats["core_cli_count"] == 3
+    assert synth_stats["quality_gates_count"] == 4
+    assert synth_stats["adr_count"] == 2
+
+    en_skills_idx = (synth_out / "generated" / "skills" / "index.md").read_text(encoding="utf-8")
+    vi_skills_idx = (synth_out / "generated" / "vi" / "skills" / "index.md").read_text(encoding="utf-8")
+    en_cli_idx = (synth_out / "generated" / "cli" / "index.md").read_text(encoding="utf-8")
+    vi_cli_idx = (synth_out / "generated" / "vi" / "cli" / "index.md").read_text(encoding="utf-8")
+    sidebar = json.loads((synth_out / "generated" / "sidebar.json").read_text(encoding="utf-8"))
+
+    assert "# 2 Enterprise QA Skills Catalog" in en_skills_idx
+    assert "51" not in en_skills_idx
+    assert "# Danh mục 2 kỹ năng QA" in vi_skills_idx
+    assert "51" not in vi_skills_idx
+    assert "# 3 Core CLI Commands" in en_cli_idx
+    assert "custom-cmd" in en_cli_idx
+    assert "14" not in en_cli_idx
+    assert "3 lệnh CLI" in vi_cli_idx and "14" not in vi_cli_idx
+    assert "3 Core CLI" in sidebar["/cli/"][0]["items"][0]["text"]
+    assert "3 lệnh CLI" in sidebar["/vi/cli/"][0]["items"][0]["text"]
+
+
+def test_positive_website_components_consume_generated_site_stats_without_hardcoding() -> None:
+    website_dir = REPO_ROOT / "website"
+    stats_vue = (website_dir / ".vitepress" / "theme" / "components" / "SynapseStatsStrip.vue").read_text(encoding="utf-8")
+    assert "site-stats.json" in stats_vue
+    assert "target: 51" not in stats_vue
+    assert "target: 14" not in stats_vue
+    assert "target: 11" not in stats_vue
+    assert "target: 61" not in stats_vue
+
+    pg_vue = (website_dir / ".vitepress" / "theme" / "components" / "InteractivePlayground.vue").read_text(encoding="utf-8")
+    assert "site-stats.json" in pg_vue
+    assert "'51 Skills Explorer'" not in pg_vue
+    assert "'14 Core CLI Builder'" not in pg_vue
+
+    config_mts = (website_dir / ".vitepress" / "config.mts").read_text(encoding="utf-8")
+    assert "site-stats.json" in config_mts
+    assert "transformPageData" in config_mts
+
+    en_home = (website_dir / "index.md").read_text(encoding="utf-8")
+    vi_home = (website_dir / "vi" / "index.md").read_text(encoding="utf-8")
+    assert "site-stats.json" in en_home
+    assert "site-stats.json" in vi_home
+    assert "61 ADRs" not in vi_home
+
+
+def test_negative_and_boundary_version_gate_and_template_fallbacks(tmp_path: Path) -> None:
+    extract_ver = getattr(gen_mod, "_extract_hub_version", None)
+    count_gates = getattr(gen_mod, "_count_quality_gates", None)
+    format_tpl = getattr(gen_mod, "_format_i18n_template", None)
+    assert callable(extract_ver), "_extract_hub_version helper must exist"
+    assert callable(count_gates), "_count_quality_gates helper must exist"
+    assert callable(format_tpl), "_format_i18n_template helper must exist"
+
+    # Missing package.json & verify_all.py fall back cleanly
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert extract_ver(empty) == ("0.0.0", "0")
+    assert count_gates(empty) == 11
+
+    # Invalid JSON / empty version / pre-release semver boundaries
+    (empty / "package.json").write_text("{invalid-json", encoding="utf-8")
+    assert extract_ver(empty) == ("0.0.0", "0")
+    (empty / "package.json").write_text(json.dumps({"version": ""}), encoding="utf-8")
+    assert extract_ver(empty) == ("0.0.0", "0")
+    (empty / "package.json").write_text(json.dumps({"version": "10.2.3-rc.1"}), encoding="utf-8")
+    assert extract_ver(empty) == ("10.2.3-rc.1", "10")
+
+    # verify_all.py with zero numbered gates falls back to 11; gate_0 is ignored
+    (empty / "tools" / "core").mkdir(parents=True)
+    (empty / "tools" / "core" / "verify_all.py").write_text('("gate_0_overlap", "Gate 0", fn)\n', encoding="utf-8")
+    assert count_gates(empty) == 11
+    (empty / "tools" / "core" / "verify_all.py").write_text(
+        '("gate_0_overlap", "Gate 0", fn)\n("gate_1_a", "G1", fn)\n("gate_1_a", "dup", fn)\n("gate_2_b", "G2", fn)\n',
+        encoding="utf-8",
+    )
+    assert count_gates(empty) == 2
+
+    # Malformed core_commands in cli_specs.json falls back to default 14 commands
+    (empty / "tools" / "core" / "cli_specs.json").write_text(
+        json.dumps({"core_commands": "not-a-list", "commands": []}),
+        encoding="utf-8",
+    )
+    assert len(_extract_cli_catalog(empty)) == 14
+
+    # Mixed valid/invalid core_commands entries filter strictly to valid command names (list pairs + plain strings)
+    (empty / "tools" / "core" / "cli_specs.json").write_text(
+        json.dumps({
+            "core_commands": ["", "  ", [], [123, "bad"], ["  ", "blank"], ["lint", "cmd_lint"], "verify", 42],
+            "commands": [{"name": "lint", "help": "L"}, {"name": "verify", "help": "V"}],
+        }),
+        encoding="utf-8",
+    )
+    mixed_cli = _extract_cli_catalog(empty)
+    assert [c["name"] for c in mixed_cli] == ["lint", "verify"]
+
+    # Template formatter handles valid, missing-key, and raw brace strings without raising
+    assert format_tpl("Count: {skills_count}", skills_count=51) == "Count: 51"
+    assert format_tpl("Keep {unknown_key} safe", skills_count=51) == "Keep {unknown_key} safe"
+    assert format_tpl("Broken {brace", skills_count=51) == "Broken {brace"
+
+    # DTO defaults, _to_fs_path short-vs-long behavior, and _build_vi_skill_detail default count
+    default_dto = gen_mod.DocsBuildManifestDTO(1, 1, 1, 1, 1, (), "out")
+    assert default_dto.domains_count == 0
+    assert default_dto.version == "0.0.0"
+    short_fs = gen_mod._to_fs_path(tmp_path / "short.txt")
+    assert not str(short_fs).startswith("\\\\?\\")
+    sample_sk = {
+        "id": "demo-skill",
+        "domain": "01-demo",
+        "version": "1.0.0",
+        "stack_triggers": ["demo"],
+        "path": "skills/01-demo/demo-skill/SKILL.md",
+        "summary": "Demo summary",
+        "body": "# Demo\n",
+    }
+    vi_detail_default = gen_mod._build_vi_skill_detail(sample_sk, {}, empty)
+    assert "[Back to 0 Skills](/vi/skills/)" in vi_detail_default
 
 
 def test_docs_theme_motion_assets_and_reduced_motion_accessibility() -> None:

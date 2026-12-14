@@ -4,10 +4,10 @@ layout: home
 hero:
   name: "Synapse Hub"
   text: "Nền tảng kiểm thử QA & điều phối AI Agent"
-  tagline: "51 kỹ năng QA chuyên môn · 11 cổng kiểm định DoD · 14 lệnh CLI cốt lõi · Cảnh báo lỗi trên PR & SARIF"
+  tagline: "v{version} · {skills_count} kỹ năng QA chuyên môn · {gates_count} cổng kiểm định DoD · {cli_count} lệnh CLI cốt lõi · Cảnh báo lỗi trên PR & SARIF"
   image:
     src: /hero-emblem.vi.svg
-    alt: Synapse Hub — 51 kỹ năng QA, 11 cổng DoD, 14 lệnh CLI & SARIF v2.1.0
+    alt: Synapse Hub — {skills_count} kỹ năng QA, {gates_count} cổng DoD, {cli_count} lệnh CLI & SARIF v2.1.0
   actions:
     - theme: brand
       text: Tra cứu
@@ -16,10 +16,10 @@ hero:
       text: Bắt đầu nhanh
       link: /vi/guide/quickstart
     - theme: alt
-      text: 51 kỹ năng QA
+      text: "{skills_count} kỹ năng QA"
       link: /vi/skills/
     - theme: alt
-      text: 14 lệnh CLI
+      text: "{cli_count} lệnh CLI"
       link: /vi/cli/
 
 features:
@@ -29,25 +29,29 @@ features:
     link: /vi/guide/ci-cd-integration
     linkText: Xem hướng dẫn CI/CD & SARIF
   - icon: 🧠
-    title: 51 kỹ năng QA chuyên môn
+    title: "{skills_count} kỹ năng QA chuyên môn"
     details: Bao phủ Playwright Clean POM, Mobile (Appium/Maestro, OWASP MASVS v2.1, Android Vitals/MetricKit), API & Contract Testing, Security DAST, WCAG 2.2, Load Test k6/JMeter, Manual ISO 29119-3 và MCP QA.
     link: /vi/skills/
-    linkText: Xem danh mục 51 kỹ năng
+    linkText: Xem danh mục {skills_count} kỹ năng
   - icon: ⚡
-    title: 14 lệnh CLI cốt lõi & Homebrew Tap
+    title: "{cli_count} lệnh CLI cốt lõi & Homebrew Tap"
     details: Cài binary độc lập qua Homebrew, PyPI, Docker GHCR hoặc chạy thẳng bằng npx mà không cần cài vào máy.
     link: /vi/cli/
-    linkText: Tra cứu 14 lệnh CLI
+    linkText: Tra cứu {cli_count} lệnh CLI
   - icon: 🎯
-    title: 11 cổng kiểm định chất lượng (DoD)
+    title: "{gates_count} cổng kiểm định chất lượng (DoD)"
     details: Chặn test pass ảo (0 assert), try-catch nuốt lỗi, sleep cứng, kiểm tra mutation testing (>= 80%) và quét mật khẩu rò rỉ trước khi merge.
     link: /vi/guide/quality-gates
-    linkText: Xem chi tiết 11 cổng DoD
+    linkText: Xem chi tiết {gates_count} cổng DoD
 ---
+
+<script setup>
+import siteStats from '../generated/site-stats.json'
+</script>
 
 ## Tài liệu hướng dẫn Tiếng Việt
 
-Toàn bộ tài liệu kiến trúc, hướng dẫn dùng CLI, 11 cổng kiểm định và cách tích hợp thực tế cho đội QA:
+Toàn bộ tài liệu kiến trúc, hướng dẫn dùng CLI, {{ siteStats.quality_gates_count }} cổng kiểm định và cách tích hợp thực tế cho đội QA:
 
 <div class="synapse-guide-grid">
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/quickstart">
@@ -59,12 +63,12 @@ Toàn bộ tài liệu kiến trúc, hướng dẫn dùng CLI, 11 cổng kiểm 
     <p class="synapse-guide-card-desc">Kiến trúc lõi của Synapse Hub, luồng điều phối /solo và cách thiết kế các chốt chặn kiểm định.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/quality-gates">
-    <div class="synapse-guide-card-title">🛡️ 11 cổng kiểm định DoD</div>
+    <div class="synapse-guide-card-title">🛡️ {{ siteStats.quality_gates_count }} cổng kiểm định DoD</div>
     <p class="synapse-guide-card-desc">Tiêu chuẩn chặn test pass ảo, sleep cứng, vi phạm Clean POM, lỗi UTF-8 BOM và lộ secret.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/cli-reference">
     <div class="synapse-guide-card-title">💻 Cẩm nang lệnh CLI</div>
-    <p class="synapse-guide-card-desc">Chi tiết 14 lệnh cốt lõi, 4 nhóm lệnh mở rộng (namespace) và các ví dụ chạy thực tế.</p>
+    <p class="synapse-guide-card-desc">Chi tiết {{ siteStats.core_cli_count }} lệnh cốt lõi, {{ siteStats.namespaces_count }} nhóm lệnh mở rộng (namespace) và các ví dụ chạy thực tế.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/ci-cd-integration">
     <div class="synapse-guide-card-title">🚀 Tích hợp CI/CD, SARIF &amp; Homebrew</div>
@@ -79,12 +83,12 @@ Toàn bộ tài liệu kiến trúc, hướng dẫn dùng CLI, 11 cổng kiểm 
     <p class="synapse-guide-card-desc">Cách thêm kỹ năng mới, viết test đủ 4 nhóm kịch bản và gửi Pull Request vào dự án.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/skills/">
-    <div class="synapse-guide-card-title">📚 51 kỹ năng QA &amp; 61 ADRs</div>
-    <p class="synapse-guide-card-desc">Tra cứu toàn bộ 51 kỹ năng chia theo 11 nhóm QA cùng 61 bản ghi quyết định kiến trúc.</p>
+    <div class="synapse-guide-card-title">📚 {{ siteStats.skills_count }} kỹ năng QA &amp; {{ siteStats.adr_count }} ADRs</div>
+    <p class="synapse-guide-card-desc">Tra cứu toàn bộ {{ siteStats.skills_count }} kỹ năng chia theo {{ siteStats.domains_count }} nhóm QA cùng {{ siteStats.adr_count }} bản ghi quyết định kiến trúc.</p>
   </a>
 </div>
 
-## Cài đặt nhanh
+## Cài đặt nhanh (v{{ siteStats.version }})
 
 ::: code-group
 
@@ -110,6 +114,6 @@ npx @teevee98/synapse-hub verify --fast
 
 ## Tra cứu nhanh {#interactive-playground}
 
-Tìm nhanh **51 kỹ năng QA**, ghép câu lệnh cho **14 lệnh CLI cốt lõi**, hoặc dán đoạn code test để quét thử **QA Linter & SARIF v2.1.0** ngay trên trình duyệt (xử lý phía client, không gửi code ra ngoài).
+Tìm nhanh **{{ siteStats.skills_count }} kỹ năng QA**, ghép câu lệnh cho **{{ siteStats.core_cli_count }} lệnh CLI cốt lõi**, hoặc dán đoạn code test để quét thử **QA Linter & SARIF v2.1.0** ngay trên trình duyệt (xử lý phía client, không gửi code ra ngoài).
 
 <InteractivePlayground />

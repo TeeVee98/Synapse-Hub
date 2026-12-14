@@ -9,6 +9,7 @@ import { computed, ref } from 'vue'
 import { useData } from 'vitepress'
 import skillsCatalog from '../../../generated/skills-catalog.json'
 import cliCatalog from '../../../generated/cli-catalog.json'
+import siteStats from '../../../generated/site-stats.json'
 import viI18n from '../../../i18n/vi.json'
 
 interface SkillEntry {
@@ -46,10 +47,10 @@ const ui = computed(() => {
     return viI18n.playground
   }
   return {
-    tab_skills: '51 Skills Explorer',
-    tab_cli: '14 Core CLI Builder',
+    tab_skills: 'Skills Explorer',
+    tab_cli: 'Core CLI Builder',
     tab_linter: 'Live QA Linter & SARIF Preview',
-    search_placeholder: 'Search 51 skills by name, stack (playwright, k6, mcp, manual, security)...',
+    search_placeholder: `Search ${siteStats.skills_count} skills by name, stack (playwright, k6, mcp, manual, security)...`,
     domain_aria: 'Filter by domain',
     all_domains: 'ALL',
     showing_prefix: 'Showing',
@@ -160,7 +161,10 @@ const activeCliDescription = computed(() => {
   const entry = activeCliEntry.value
   if (!entry) return ''
   if (isVi.value && viCliDescriptions[entry.name]) {
-    return viCliDescriptions[entry.name]
+    return viCliDescriptions[entry.name].replace(
+      '{gates_count}',
+      String(siteStats.quality_gates_count)
+    )
   }
   return entry.description
 })
@@ -356,7 +360,12 @@ const sarifPreview = computed(() =>
       version: '2.1.0',
       runs: [
         {
-          tool: { driver: { name: 'Synapse-Hub-Quality-Sentinel' } },
+          tool: {
+            driver: {
+              name: 'Synapse-Hub-Quality-Sentinel',
+              semanticVersion: siteStats.version,
+            },
+          },
           results: lintFindings.value.map((f) => ({
             ruleId: f.ruleId,
             level: f.level,

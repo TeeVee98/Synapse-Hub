@@ -8,20 +8,24 @@ on:
   push:
     branches: [ main ]
     paths:
+      - 'package.json'
       - 'docs/**'
       - 'skills/**'
       - 'skills_index.json'
       - 'tools/core/cli_specs.json'
+      - 'tools/core/verify_all.py'
       - 'tools/report/generate_docs_site.py'
       - 'website/**'
       - '.github/workflows/deploy_docs.yml'
   pull_request:
     branches: [ main ]
     paths:
+      - 'package.json'
       - 'docs/**'
       - 'skills/**'
       - 'skills_index.json'
       - 'tools/core/cli_specs.json'
+      - 'tools/core/verify_all.py'
       - 'tools/report/generate_docs_site.py'
       - 'website/**'
       - '.github/workflows/deploy_docs.yml'
@@ -36,7 +40,7 @@ concurrency:
 
 jobs:
   build-docs:
-    name: Compile 51 Skills + 14 Core CLI & Build VitePress
+    name: Compile Hub Catalogs & Build VitePress
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -60,7 +64,7 @@ jobs:
           cache: 'npm'
           cache-dependency-path: 'website/package-lock.json'
 
-      - name: Compile Docs, 51 Skills & 14 Core CLI Catalogs
+      - name: Compile Docs, Skills, CLI & Live Hub Stats
         run: |
           python3 tools/report/generate_docs_site.py --output website --check --json
           python3 tools/report/generate_docs_site.py --output website --json

@@ -82,6 +82,9 @@ SAFE_HTML_TAGS = frozenset({
 
 TAG_TOKEN_RE = re.compile(r"<(/?)([A-Za-z][A-Za-z0-9._:-]*)([^>]*)>")
 MD_LINK_RE = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
+SEMVER_MAJOR_RE = re.compile(r"^(\d+)\.\d+\.\d+")
+NUMBERED_GATE_RE = re.compile(r'\(\s*"gate_([1-9]\d*)_[a-z0-9_]+"')
+DEFAULT_QUALITY_GATES_COUNT = 11
 
 
 @dataclass(frozen=True)
@@ -95,6 +98,48 @@ class DocsBuildManifestDTO:
     adr_count: int
     broken_links: Tuple[str, ...]
     output_dir: str
+    version: str = "0.0.0"
+    domains_count: int = 0
+    quality_gates_count: int = DEFAULT_QUALITY_GATES_COUNT
+
+
+def _extract_hub_version(repo_root: Path) -> Tuple[str, str]:
+    """Reads canonical Hub semantic version and major version from package.json."""
+    pkg_path = repo_root / "package.json"
+    if not pkg_path.is_file():
+        return "0.0.0", "0"
+    try:
+        data = json.loads(pkg_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return "0.0.0", "0"
+    if not isinstance(data, dict):
+        return "0.0.0", "0"
+    raw_ver = str(data.get("version") or "").strip()
+    match = SEMVER_MAJOR_RE.match(raw_ver)
+    if not match:
+        return "0.0.0", "0"
+    return raw_ver, match.group(1)
+
+
+def _count_quality_gates(repo_root: Path) -> int:
+    """Dynamically counts numbered DoD Quality Gates (gate_1..gate_N) in tools/core/verify_all.py."""
+    verify_path = repo_root / "tools" / "core" / "verify_all.py"
+    if not verify_path.is_file():
+        return DEFAULT_QUALITY_GATES_COUNT
+    try:
+        source = verify_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return DEFAULT_QUALITY_GATES_COUNT
+    gate_ids = set(NUMBERED_GATE_RE.findall(source))
+    return len(gate_ids) if gate_ids else DEFAULT_QUALITY_GATES_COUNT
+
+
+def _format_i18n_template(template: str, **values: Any) -> str:
+    """Safely formats i18n count templates without raising on missing or malformed braces."""
+    try:
+        return template.format(**values)
+    except (KeyError, ValueError, IndexError):
+        return template
 
 
 def _sanitize_markdown_for_vitepress(raw_md: str) -> str:
@@ -211,8 +256,18 @@ def _extract_cli_catalog(repo_root: Path) -> List[Dict[str, Any]]:
         "roi": "Render QA ROI & token-efficiency analytics dashboard",
     }
 
+    core_names: List[str] = []
+    raw_core = specs.get("core_commands")
+    if isinstance(raw_core, list):
+        for item in raw_core:
+            if isinstance(item, (list, tuple)) and item and isinstance(item[0], str) and item[0].strip():
+                core_names.append(item[0].strip())
+            elif isinstance(item, str) and item.strip():
+                core_names.append(item.strip())
+    selected_core = tuple(core_names) if core_names else CORE_CLI_COMMANDS
+
     catalog: List[Dict[str, Any]] = []
-    for cmd_name in CORE_CLI_COMMANDS:
+    for cmd_name in selected_core:
         spec = by_name.get(cmd_name, {})
         raw_help = spec.get("help", spec.get("description", ""))
         desc = str(raw_help.get("$en", "")).strip() if isinstance(raw_help, dict) else str(raw_help).strip()
@@ -321,9 +376,20 @@ def _rewrite_internal_doc_links(md_text: str, is_vi: bool) -> str:
     return rewritten
 
 
+def _to_fs_path(path: Path) -> Path:
+    """Applies Windows extended-length path prefix when resolved path approaches MAX_PATH."""
+    resolved = path.resolve()
+    if os.name == "nt":
+        raw = str(resolved)
+        if len(raw) >= 240 and not raw.startswith("\\\\?\\"):
+            return Path("\\\\?\\" + raw)
+    return resolved
+
+
 def _write_text(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content, encoding="utf-8")
+    target = _to_fs_path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
 
 
 def _validate_generated_links(generated_root: Path, valid_routes: set[str]) -> Tuple[str, ...]:
@@ -357,12 +423,13 @@ def _build_vi_skills_index(
     catalogs = _i18n_section(vi_i18n, "catalogs")
     domain_labels = _i18n_section(vi_i18n, "domains")
     skill_summaries = _i18n_section(vi_i18n, "skill_summaries")
-    title = str(catalogs.get("skills_title") or "51 Enterprise QA Skills Catalog")
+    title_tpl = str(catalogs.get("skills_title") or "{skills_count} Enterprise QA Skills Catalog")
+    title = _format_i18n_template(title_tpl, skills_count=len(skills), domains_count=len(domains))
     intro_tpl = str(
         catalogs.get("skills_intro")
         or "Synapse Hub ships **{skills_count} modular AI QA skills** across **{domains_count} domains**."
     )
-    intro = intro_tpl.format(skills_count=len(skills), domains_count=len(domains))
+    intro = _format_i18n_template(intro_tpl, skills_count=len(skills), domains_count=len(domains))
     col_id = str(catalogs.get("skills_col_id") or "Skill ID")
     col_trig = str(catalogs.get("skills_col_triggers") or "Triggers")
     col_sum = str(catalogs.get("skills_col_summary") or "Summary")
@@ -396,7 +463,12 @@ def _load_vi_skill_body(repo_root: Path, skill_id: str) -> Optional[str]:
         return None
 
 
-def _build_vi_skill_detail(sk: Dict[str, Any], vi_i18n: Dict[str, Any], repo_root: Path) -> str:
+def _build_vi_skill_detail(
+    sk: Dict[str, Any],
+    vi_i18n: Dict[str, Any],
+    repo_root: Path,
+    skills_count: int = 0,
+) -> str:
     """Renders a localized Vietnamese skill detail page using full translation when available."""
     detail = _i18n_section(vi_i18n, "skill_detail")
     domain_labels = _i18n_section(vi_i18n, "domains")
@@ -406,7 +478,8 @@ def _build_vi_skill_detail(sk: Dict[str, Any], vi_i18n: Dict[str, Any], repo_roo
     ver_label = str(detail.get("version_label") or "Version")
     trig_label = str(detail.get("triggers_label") or "Triggers")
     src_label = str(detail.get("source_label") or "Source")
-    back_label = str(detail.get("back_to_catalog") or "Back to 51 Skills")
+    back_tpl = str(detail.get("back_to_catalog") or "Back to {skills_count} Skills")
+    back_label = _format_i18n_template(back_tpl, skills_count=skills_count)
     view_en_label = str(detail.get("view_en") or "English Edition")
     spec_note = str(
         detail.get("spec_note")
@@ -434,24 +507,48 @@ def _build_vi_skill_detail(sk: Dict[str, Any], vi_i18n: Dict[str, Any], repo_roo
     )
 
 
-def _build_vi_cli_index(cli_catalog: List[Dict[str, Any]], vi_i18n: Dict[str, Any]) -> str:
+def _build_vi_cli_index(
+    cli_catalog: List[Dict[str, Any]],
+    vi_i18n: Dict[str, Any],
+    gates_count: int = DEFAULT_QUALITY_GATES_COUNT,
+    include_cli_guide_link: bool = True,
+) -> str:
     """Renders the localized Vietnamese Core CLI and Namespace Gateways index page."""
     catalogs = _i18n_section(vi_i18n, "catalogs")
     cli_descs = catalogs.get("cli_descriptions")
     ns_descs = catalogs.get("namespace_descriptions")
     cli_map = cli_descs if isinstance(cli_descs, dict) else {}
     ns_map = ns_descs if isinstance(ns_descs, dict) else {}
+    fmt_vals = {
+        "cli_count": len(cli_catalog),
+        "namespaces_count": len(NAMESPACE_GATEWAYS),
+        "gates_count": gates_count,
+    }
 
-    title = str(catalogs.get("cli_title") or "14 Core CLI Commands & 4 Namespace Gateways")
-    intro = str(
-        catalogs.get("cli_intro")
-        or "Install via `brew install teevee98/tap/synapse-hub`, `pip install synapse-hub`, or `npx @teevee98/synapse-hub`."
+    title = _format_i18n_template(
+        str(catalogs.get("cli_title") or "{cli_count} Core CLI Commands & {namespaces_count} Namespace Gateways"),
+        **fmt_vals,
     )
-    core_heading = str(catalogs.get("cli_core_heading") or "Core CLI (14 Essential Commands)")
+    intro = _format_i18n_template(
+        str(
+            catalogs.get("cli_intro")
+            or "Install via `brew install teevee98/tap/synapse-hub`, `pip install synapse-hub`, or `npx @teevee98/synapse-hub`."
+        ),
+        **fmt_vals,
+    )
+    if not include_cli_guide_link:
+        intro = re.sub(r"\[([^\]]+)\]\(/vi/guide/cli-reference\)", r"\1", intro)
+    core_heading = _format_i18n_template(
+        str(catalogs.get("cli_core_heading") or "Core CLI ({cli_count} Essential Commands)"),
+        **fmt_vals,
+    )
     col_cmd = str(catalogs.get("cli_col_cmd") or "Command")
     col_desc = str(catalogs.get("cli_col_desc") or "Description")
     col_flags = str(catalogs.get("cli_col_flags") or "Key Flags")
-    ns_heading = str(catalogs.get("cli_ns_heading") or "4 Namespace Gateways")
+    ns_heading = _format_i18n_template(
+        str(catalogs.get("cli_ns_heading") or "{namespaces_count} Namespace Gateways"),
+        **fmt_vals,
+    )
     col_ns = str(catalogs.get("cli_col_ns") or "Namespace")
     col_scope = str(catalogs.get("cli_col_scope") or "Scope")
 
@@ -466,7 +563,7 @@ def _build_vi_cli_index(cli_catalog: List[Dict[str, Any]], vi_i18n: Dict[str, An
         "| :--- | :--- | :--- |",
     ]
     for c in cli_catalog:
-        desc = str(cli_map.get(c["name"]) or c["description"])
+        desc = _format_i18n_template(str(cli_map.get(c["name"]) or c["description"]), **fmt_vals)
         flags_str = ", ".join(f"`{f}`" for f in c["flags"][:5]) or "`--help`"
         lines.append(f"| `{c['command']}` | {desc} | {flags_str} |")
     lines.extend([
@@ -556,6 +653,8 @@ def compile_docs_site(
 
     skills = _extract_skills_catalog(root)
     cli_catalog = _extract_cli_catalog(root)
+    version, major_version = _extract_hub_version(root)
+    quality_gates_count = _count_quality_gates(root)
     vi_i18n = _load_vi_i18n(root)
     vi_guides_i18n = _i18n_section(vi_i18n, "guides")
     vi_sidebar_i18n = _i18n_section(vi_i18n, "sidebar")
@@ -592,7 +691,7 @@ def compile_docs_site(
             domains.setdefault(sk["domain"], []).append(sk)
 
         skills_index_lines = [
-            "# 51 Enterprise QA Skills Catalog",
+            f"# {len(skills)} Enterprise QA Skills Catalog",
             "",
             f"Synapse Hub ships **{len(skills)} modular AI QA skills** across **{len(domains)} domains**, auto-compiled from `skills_index.json`.",
             "",
@@ -620,12 +719,15 @@ def compile_docs_site(
                     + _sanitize_markdown_for_vitepress(sk["body"])
                 )
                 _write_text(gen_root / "skills" / f"{sk['id']}.md", skill_md)
-                _write_text(gen_root / "vi" / "skills" / f"{sk['id']}.md", _build_vi_skill_detail(sk, vi_i18n, root))
+                _write_text(
+                    gen_root / "vi" / "skills" / f"{sk['id']}.md",
+                    _build_vi_skill_detail(sk, vi_i18n, root, skills_count=len(skills)),
+                )
             skills_index_lines.append("")
         _write_text(gen_root / "skills" / "index.md", "\n".join(skills_index_lines))
         _write_text(gen_root / "vi" / "skills" / "index.md", _build_vi_skills_index(skills, domains, vi_i18n))
 
-        # 2. 14 Core CLI + 4 Namespace Gateways catalog + page
+        # 2. Core CLI + Namespace Gateways catalog + page
         cli_bundle = {
             "core_commands": cli_catalog,
             "namespaces": [{"name": n, "description": d} for n, d in NAMESPACE_GATEWAYS],
@@ -633,11 +735,11 @@ def compile_docs_site(
         _write_text(gen_root / "cli-catalog.json", json.dumps(cli_bundle, indent=2, ensure_ascii=False) + "\n")
 
         cli_lines = [
-            "# 14 Core CLI Commands & 4 Namespace Gateways",
+            f"# {len(cli_catalog)} Core CLI Commands & {len(NAMESPACE_GATEWAYS)} Namespace Gateways",
             "",
             "Install once via `brew install teevee98/tap/synapse-hub`, `pip install synapse-hub`, or zero-install `npx @teevee98/synapse-hub`.",
             "",
-            "## Core CLI (14 Essential Commands)",
+            f"## Core CLI ({len(cli_catalog)} Essential Commands)",
             "",
             "| Command | Description | Key Flags |",
             "| :--- | :--- | :--- |",
@@ -647,15 +749,27 @@ def compile_docs_site(
             cli_lines.append(f"| `{c['command']}` | {c['description']} | {flags_str} |")
         cli_lines.extend([
             "",
-            "## 4 Namespace Gateways",
+            f"## {len(NAMESPACE_GATEWAYS)} Namespace Gateways",
             "",
             "| Namespace | Scope |",
             "| :--- | :--- |",
         ])
         for ns_name, ns_desc in NAMESPACE_GATEWAYS:
             cli_lines.append(f"| `synapse {ns_name} --list` | {ns_desc} |")
+        has_vi_cli_guide = (
+            (root / "docs" / "CLI_REFERENCE.md").is_file()
+            or (root / "docs" / "CLI_REFERENCE.en.md").is_file()
+        )
         _write_text(gen_root / "cli" / "index.md", "\n".join(cli_lines) + "\n")
-        _write_text(gen_root / "vi" / "cli" / "index.md", _build_vi_cli_index(cli_catalog, vi_i18n))
+        _write_text(
+            gen_root / "vi" / "cli" / "index.md",
+            _build_vi_cli_index(
+                cli_catalog,
+                vi_i18n,
+                gates_count=quality_gates_count,
+                include_cli_guide_link=has_vi_cli_guide,
+            ),
+        )
 
         # 3. Curated bilingual guides (EN + VI) + local SVG diagrams
         diagrams_src = root / "docs" / "diagrams"
@@ -667,12 +781,13 @@ def compile_docs_site(
         en_guide_sidebar: List[Dict[str, str]] = []
         vi_guide_sidebar: List[Dict[str, str]] = []
         for slug, title, en_rel, vi_rel in CURATED_DOCS:
+            resolved_en_title = f"{quality_gates_count} DoD Quality Gates" if slug == "quality-gates" else title
             en_src = root / en_rel
             if en_src.is_file():
                 body = _rewrite_internal_doc_links(en_src.read_text(encoding="utf-8", errors="replace"), is_vi=False)
                 _write_text(gen_root / "guide" / f"{slug}.md", _sanitize_markdown_for_vitepress(body))
                 valid_routes.add(f"/guide/{slug}")
-                en_guide_sidebar.append({"text": title, "link": f"/guide/{slug}"})
+                en_guide_sidebar.append({"text": resolved_en_title, "link": f"/guide/{slug}"})
                 docs_pages_count += 1
             vi_src = root / vi_rel
             if not vi_src.is_file():
@@ -681,7 +796,10 @@ def compile_docs_site(
                 body_vi = _rewrite_internal_doc_links(vi_src.read_text(encoding="utf-8", errors="replace"), is_vi=True)
                 _write_text(gen_root / "vi" / "guide" / f"{slug}.md", _sanitize_markdown_for_vitepress(body_vi))
                 valid_routes.add(f"/vi/guide/{slug}")
-                vi_title = str(vi_guides_i18n.get(slug) or title)
+                vi_title = _format_i18n_template(
+                    str(vi_guides_i18n.get(slug) or resolved_en_title),
+                    gates_count=quality_gates_count,
+                )
                 vi_guide_sidebar.append({"text": vi_title, "link": f"/vi/guide/{slug}"})
                 docs_pages_count += 1
 
@@ -712,12 +830,16 @@ def compile_docs_site(
         _write_text(gen_root / "adr" / "index.md", "\n".join(adr_lines) + "\n")
         _write_text(gen_root / "vi" / "adr" / "index.md", _build_vi_adr_index(adr_rows, vi_i18n))
 
-        # 5. VitePress Sidebar manifest (EN + VI parity)
+        # 5. VitePress Sidebar manifest (EN + VI parity) + live site-stats.json SSOT
         vi_guides_heading = str(vi_sidebar_i18n.get("guides") or "Vietnamese Guides")
         vi_skills_heading = str(vi_sidebar_i18n.get("skills_overview") or "Skills Overview")
         vi_all_skills_tpl = str(vi_sidebar_i18n.get("all_skills") or "All {count} Skills")
         vi_cli_heading = str(vi_sidebar_i18n.get("cli_reference") or "CLI Reference")
-        vi_cli_gateways = str(vi_sidebar_i18n.get("cli_gateways") or "14 Core CLI & Gateways")
+        vi_cli_gateways = _format_i18n_template(
+            str(vi_sidebar_i18n.get("cli_gateways") or "{cli_count} Core CLI & Gateways"),
+            cli_count=len(cli_catalog),
+            namespaces_count=len(NAMESPACE_GATEWAYS),
+        )
         vi_decisions_heading = str(vi_sidebar_i18n.get("decisions") or "Decisions")
         vi_all_adrs_tpl = str(vi_sidebar_i18n.get("all_adrs") or "All {count} ADRs")
 
@@ -738,7 +860,7 @@ def compile_docs_site(
             "/vi/skills/": [
                 {
                     "text": vi_skills_heading,
-                    "items": [{"text": vi_all_skills_tpl.format(count=len(skills)), "link": "/vi/skills/"}],
+                    "items": [{"text": _format_i18n_template(vi_all_skills_tpl, count=len(skills)), "link": "/vi/skills/"}],
                 },
                 *[
                     {
@@ -749,13 +871,17 @@ def compile_docs_site(
                     for dom in sorted(domains.keys())
                 ],
             ],
-            "/cli/": [{"text": "CLI Reference", "items": [{"text": "14 Core CLI & Gateways", "link": "/cli/"}]}],
+            "/cli/": [{"text": "CLI Reference", "items": [{"text": f"{len(cli_catalog)} Core CLI & Gateways", "link": "/cli/"}]}],
             "/vi/cli/": [
                 {
                     "text": vi_cli_heading,
                     "items": [
                         {"text": vi_cli_gateways, "link": "/vi/cli/"},
-                        {"text": str(vi_guides_i18n.get("cli-reference") or "CLI Reference"), "link": "/vi/guide/cli-reference"},
+                        *(
+                            [{"text": str(vi_guides_i18n.get("cli-reference") or "CLI Reference"), "link": "/vi/guide/cli-reference"}]
+                            if has_vi_cli_guide
+                            else []
+                        ),
                     ],
                 }
             ],
@@ -763,11 +889,24 @@ def compile_docs_site(
             "/vi/adr/": [
                 {
                     "text": vi_decisions_heading,
-                    "items": [{"text": vi_all_adrs_tpl.format(count=len(adr_files)), "link": "/vi/adr/"}],
+                    "items": [{"text": _format_i18n_template(vi_all_adrs_tpl, count=len(adr_files)), "link": "/vi/adr/"}],
                 }
             ],
         }
         _write_text(gen_root / "sidebar.json", json.dumps(sidebar, indent=2, ensure_ascii=False) + "\n")
+
+        site_stats = {
+            "version": version,
+            "major_version": major_version,
+            "skills_count": len(skills),
+            "domains_count": len(domains),
+            "core_cli_count": len(cli_catalog),
+            "namespaces_count": len(NAMESPACE_GATEWAYS),
+            "quality_gates_count": quality_gates_count,
+            "adr_count": len(adr_files),
+            "docs_pages_count": docs_pages_count,
+        }
+        _write_text(gen_root / "site-stats.json", json.dumps(site_stats, indent=2, ensure_ascii=False) + "\n")
 
         broken_links = _validate_generated_links(gen_root, valid_routes)
         return DocsBuildManifestDTO(
@@ -778,6 +917,9 @@ def compile_docs_site(
             adr_count=len(adr_files),
             broken_links=broken_links,
             output_dir=str(gen_root if not check_only else Path(output_dir).resolve() / "generated"),
+            version=version,
+            domains_count=len(domains),
+            quality_gates_count=quality_gates_count,
         )
     finally:
         if tmp_ctx is not None:

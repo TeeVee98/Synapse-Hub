@@ -77,7 +77,7 @@ def test_boundary_chain(tmp_path, depth):
         assert resolve(tmp_path)[1].floor == 85
 
 
-def test_resilience_size_duplicate_symlink(tmp_path):
+def test_resilience_size_duplicate_symlink(tmp_path, linked_path):
     root = tmp_path / "repo"
     root.mkdir()
     child, pin = company(root)
@@ -91,8 +91,11 @@ def test_resilience_size_duplicate_symlink(tmp_path):
         resolve(root)
     child, _ = company(root)
     pack = root / "company.json"
-    outer = pack.rename(tmp_path / "outside")
-    pack.symlink_to(outer)
+    ext_dir = tmp_path / "outside_dir"
+    ext_dir.mkdir()
+    outer = pack.rename(ext_dir / "company.json")
+    alias = linked_path(outer, root / "ext")
+    child.write_text(json.dumps({"version": "1", "extends": alias.relative_to(root).as_posix()}))
     with pytest.raises(ValueError):
         resolve(root)
 
@@ -187,12 +190,15 @@ def test_cycle_is_rejected_on_first_revisit(tmp_path, monkeypatch):
         resolve(tmp_path)
 
 
-def test_external_pack_rejected_before_read(tmp_path):
+def test_external_pack_rejected_before_read(tmp_path, linked_path):
     root = tmp_path / "child"
     root.mkdir()
     child, _ = company(root)
-    external = (root / "company.json").rename(tmp_path / "outside.json")
-    (root / "company.json").symlink_to(external)
+    ext_dir = tmp_path / "outside_dir"
+    ext_dir.mkdir()
+    external = (root / "company.json").rename(ext_dir / "outside.json")
+    alias = linked_path(external, root / "ext")
+    child.write_text(json.dumps({"version": "1", "extends": alias.relative_to(root).as_posix()}))
     with pytest.raises(ValueError, match="external"):
         resolve(root)
     for ref in [str(external), "sub/../outside.json", "company:pack"]:

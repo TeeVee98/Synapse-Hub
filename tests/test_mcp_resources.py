@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import ast
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -127,7 +126,7 @@ def test_positive_list_resources_includes_51_skills_15_personas_and_core_uris(tm
         complete_resource_argument("synapse://unknown/{id}", "id", "", HUB_ROOT)
 
 
-def test_negative_rejects_traversal_unknown_scheme_and_missing_resources(tmp_path: Path) -> None:
+def test_negative_rejects_traversal_unknown_scheme_and_missing_resources(tmp_path: Path, linked_path) -> None:
     """Negative: rejects non-synapse schemes, path traversal, null bytes, symlink escapes, and unknown IDs."""
     from tools.mcp.mcp_resources import (
         McpResourceError,
@@ -178,7 +177,7 @@ def test_negative_rejects_traversal_unknown_scheme_and_missing_resources(tmp_pat
     ws_dir = tmp_path / "ws"
     ws_dir.mkdir()
     symlink_report = ws_dir / "PROJECT_HEALTH_REPORT.md"
-    os.symlink(secret_file, symlink_report)
+    linked_path(secret_file, symlink_report)
 
     with pytest.raises(McpResourceError) as exc_info:
         read_resource("synapse://reports/health", hub_root=HUB_ROOT, workspace_root=str(ws_dir))

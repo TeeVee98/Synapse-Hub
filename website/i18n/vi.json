@@ -1,6 +1,6 @@
 {
   "site": {
-    "description": "Nền tảng kiểm thử QA & điều phối AI Agent — 51 kỹ năng QA, 11 cổng kiểm định DoD, 14 lệnh CLI cốt lõi & quét mã SARIF"
+    "description": "Nền tảng kiểm thử QA & điều phối AI Agent — {skills_count} kỹ năng QA, {gates_count} cổng kiểm định DoD, {cli_count} lệnh CLI cốt lõi & quét mã SARIF (v{version})"
   },
   "nav": {
     "playground": "Công cụ",
@@ -48,7 +48,7 @@
   "home_stats": {
     "aria_label": "Chỉ số tổng quan Synapse Hub",
     "skills_label": "Kỹ năng QA chuyên môn",
-    "skills_sub": "11 nhóm lĩnh vực kiểm thử",
+    "skills_sub": "{domains_count} nhóm lĩnh vực kiểm thử",
     "cli_label": "Lệnh CLI cốt lõi",
     "cli_sub": "Homebrew · PyPI · Docker · NPX",
     "gates_label": "Cổng kiểm định DoD",
@@ -61,14 +61,14 @@
     "skills_overview": "Danh mục kỹ năng",
     "all_skills": "Tất cả {count} kỹ năng",
     "cli_reference": "Tra cứu CLI",
-    "cli_gateways": "14 lệnh CLI & 4 nhóm mở rộng",
+    "cli_gateways": "{cli_count} lệnh CLI & {namespaces_count} nhóm mở rộng",
     "decisions": "Quyết định kiến trúc",
     "all_adrs": "Tất cả {count} ADRs"
   },
   "guides": {
     "quickstart": "Bắt đầu nhanh QC",
     "architecture": "Tổng quan kiến trúc",
-    "quality-gates": "11 cổng kiểm định DoD",
+    "quality-gates": "{gates_count} cổng kiểm định DoD",
     "ci-cd-integration": "Tích hợp CI/CD, SARIF & Homebrew",
     "cli-reference": "Cẩm nang lệnh CLI",
     "mcp-setup": "Kết nối MCP Server",
@@ -161,29 +161,29 @@
     "version_label": "Phiên bản",
     "triggers_label": "Từ khóa kích hoạt",
     "source_label": "File gốc",
-    "back_to_catalog": "Về danh mục 51 kỹ năng",
+    "back_to_catalog": "Về danh mục {skills_count} kỹ năng",
     "view_en": "Xem bản Tiếng Anh",
     "spec_note": "Lưu ý: Nội dung file `SKILL.md` bên dưới được giữ nguyên bản Tiếng Anh gốc để AI Agent đọc và thực thi chính xác nhất."
   },
   "catalogs": {
-    "skills_title": "Danh mục 51 kỹ năng QA",
+    "skills_title": "Danh mục {skills_count} kỹ năng QA",
     "skills_intro": "Synapse Hub đi kèm **{skills_count} kỹ năng QA** chia thành **{domains_count} nhóm lĩnh vực**, tự động tổng hợp từ `skills_index.json`. Bấm vào từng kỹ năng để xem chi tiết cách dùng và quy trình chuẩn.",
     "skills_col_id": "Mã kỹ năng",
     "skills_col_triggers": "Stack / Từ khóa",
     "skills_col_summary": "Mô tả",
-    "cli_title": "14 lệnh CLI cốt lõi & 4 nhóm lệnh mở rộng",
+    "cli_title": "{cli_count} lệnh CLI cốt lõi & {namespaces_count} nhóm lệnh mở rộng",
     "cli_intro": "Cài một lần qua `brew install teevee98/tap/synapse-hub`, `pip install synapse-hub`, hoặc chạy thẳng bằng `npx @teevee98/synapse-hub`. Xem thêm [Cẩm nang lệnh CLI đầy đủ](/vi/guide/cli-reference).",
-    "cli_core_heading": "14 lệnh CLI dùng hàng ngày",
+    "cli_core_heading": "{cli_count} lệnh CLI dùng hàng ngày",
     "cli_col_cmd": "Câu lệnh",
     "cli_col_desc": "Công dụng",
     "cli_col_flags": "Tham số chính",
-    "cli_ns_heading": "4 nhóm lệnh mở rộng (Namespace)",
+    "cli_ns_heading": "{namespaces_count} nhóm lệnh mở rộng (Namespace)",
     "cli_col_ns": "Nhóm lệnh",
     "cli_col_scope": "Phạm vi",
     "cli_descriptions": {
       "lint": "Quét tĩnh AST để bắt test pass ảo (0 assert), sleep cứng và khối try-catch nuốt lỗi",
       "fix": "Tự động sửa một số lỗi viết test phổ biến và xóa ký tự UTF-8 BOM",
-      "verify": "Chạy đầy đủ 11 cổng kiểm định DoD (hỗ trợ xuất báo cáo SARIF, JUnit và JSON)",
+      "verify": "Chạy đầy đủ {gates_count} cổng kiểm định DoD (hỗ trợ xuất báo cáo SARIF, JUnit và JSON)",
       "mutate": "Chạy mutation testing trực tiếp trên AST để kiểm tra độ nhạy của assert (yêu cầu >= 80%)",
       "distill": "Rút gọn log CI/test dài dòng nhưng vẫn giữ nguyên stack trace báo lỗi",
       "analyze": "Quét tech stack của repo, đánh giá mức độ phủ test và gợi ý kỹ năng phù hợp",
@@ -271,7 +271,7 @@
     "ADR-0070-tools-runtime-profiles": "ADR-0070: Tách công cụ thành ba gói cài đặt"
   },
   "playground": {
-    "tab_skills": "Khám phá 51 kỹ năng",
+    "tab_skills": "Khám phá kỹ năng",
     "tab_cli": "Tạo câu lệnh CLI",
     "tab_linter": "Chạy thử QA Linter & SARIF",
     "search_placeholder": "Tìm theo tên kỹ năng, công dụng hoặc stack (playwright, k6, bảo mật, manual)...",

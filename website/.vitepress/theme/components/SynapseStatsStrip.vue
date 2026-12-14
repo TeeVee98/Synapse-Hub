@@ -8,6 +8,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useData, withBase } from 'vitepress'
 import viI18n from '../../../i18n/vi.json'
+import siteStats from '../../../generated/site-stats.json'
 
 interface StatCard {
   id: string
@@ -22,6 +23,19 @@ interface StatCard {
 const { lang } = useData()
 const isVi = computed(() => lang.value.toLowerCase().startsWith('vi'))
 
+const liveTargets = {
+  skills: Number(siteStats.skills_count) || 0,
+  cli: Number(siteStats.core_cli_count) || 0,
+  gates: Number(siteStats.quality_gates_count) || 0,
+  adrs: Number(siteStats.adr_count) || 0,
+}
+
+const domainsCount = Number(siteStats.domains_count) || 0
+const viSkillsSub = String(viI18n.home_stats.skills_sub || '').replace(
+  '{domains_count}',
+  String(domainsCount)
+)
+
 const sectionAria = computed(() =>
   isVi.value ? viI18n.home_stats.aria_label : 'Synapse Hub key metrics'
 )
@@ -32,15 +46,15 @@ const stats = computed<StatCard[]>(() => {
     return [
       {
         id: 'skills',
-        target: 51,
+        target: liveTargets.skills,
         label: viI18n.home_stats.skills_label,
-        sub: viI18n.home_stats.skills_sub,
+        sub: viSkillsSub,
         link: `${prefix}/skills/`,
         accent: 'cyan',
       },
       {
         id: 'cli',
-        target: 14,
+        target: liveTargets.cli,
         label: viI18n.home_stats.cli_label,
         sub: viI18n.home_stats.cli_sub,
         link: `${prefix}/cli/`,
@@ -48,7 +62,7 @@ const stats = computed<StatCard[]>(() => {
       },
       {
         id: 'gates',
-        target: 11,
+        target: liveTargets.gates,
         label: viI18n.home_stats.gates_label,
         sub: viI18n.home_stats.gates_sub,
         link: `${prefix}/guide/quality-gates`,
@@ -56,7 +70,7 @@ const stats = computed<StatCard[]>(() => {
       },
       {
         id: 'adrs',
-        target: 61,
+        target: liveTargets.adrs,
         label: viI18n.home_stats.adrs_label,
         sub: viI18n.home_stats.adrs_sub,
         link: `${prefix}/adr/`,
@@ -67,15 +81,15 @@ const stats = computed<StatCard[]>(() => {
   return [
     {
       id: 'skills',
-      target: 51,
+      target: liveTargets.skills,
       label: 'Modular QA Skills',
-      sub: '11 enterprise QA domains',
+      sub: `${domainsCount} enterprise QA domains`,
       link: '/skills/',
       accent: 'cyan',
     },
     {
       id: 'cli',
-      target: 14,
+      target: liveTargets.cli,
       label: 'Core CLI Commands',
       sub: 'Homebrew · PyPI · Docker · NPX',
       link: '/cli/',
@@ -83,7 +97,7 @@ const stats = computed<StatCard[]>(() => {
     },
     {
       id: 'gates',
-      target: 11,
+      target: liveTargets.gates,
       label: 'DoD Quality Gates',
       sub: 'Zero fake-pass & Mutation >= 80%',
       link: '/guide/quality-gates',
@@ -91,7 +105,7 @@ const stats = computed<StatCard[]>(() => {
     },
     {
       id: 'adrs',
-      target: 61,
+      target: liveTargets.adrs,
       label: 'Architecture ADRs',
       sub: 'Transparent engineering rulings',
       link: '/adr/',
@@ -101,12 +115,7 @@ const stats = computed<StatCard[]>(() => {
 })
 
 // Initialize to target values for SSR & reduced-motion friendliness
-const displayed = ref<Record<string, number>>({
-  skills: 51,
-  cli: 14,
-  gates: 11,
-  adrs: 61,
-})
+const displayed = ref<Record<string, number>>({ ...liveTargets })
 
 const stripRef = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | null = null
@@ -115,7 +124,7 @@ let rafId: number | null = null
 function runCountUp() {
   const duration = 950
   const start = performance.now()
-  const targets = { skills: 51, cli: 14, gates: 11, adrs: 61 }
+  const targets = { ...liveTargets }
 
   function frame(now: number) {
     const t = Math.min(1, (now - start) / duration)

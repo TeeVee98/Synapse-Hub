@@ -111,7 +111,7 @@ def test_strict_text_and_types(tmp_path):
         assert native(tmp_path, pin).returncode != 0
 
 
-def test_canonical_relative_references(tmp_path):
+def test_canonical_relative_references(tmp_path, linked_path):
     import hashlib
 
     root = tmp_path / "child"
@@ -124,9 +124,11 @@ def test_canonical_relative_references(tmp_path):
         if ":" in ref and os.name != "nt":
             (root / ref).write_bytes(parent.read_bytes())
         assert native(root, pin).returncode != 0
-    child.write_text(json.dumps({"extends": "company.json", "version": "1"}))
-    outside = parent.rename(tmp_path / "external")
-    parent.symlink_to(outside)
+    ext_dir = tmp_path / "external_dir"
+    ext_dir.mkdir()
+    outside = parent.rename(ext_dir / "company.json")
+    alias = linked_path(outside, root / "ext")
+    child.write_text(json.dumps({"extends": alias.relative_to(root).as_posix(), "version": "1"}))
     assert native(root, pin).returncode != 0
     nested = tmp_path / "nested"
     nested.mkdir()

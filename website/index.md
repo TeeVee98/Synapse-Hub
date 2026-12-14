@@ -4,19 +4,19 @@ layout: home
 hero:
   name: "Synapse Hub"
   text: "Enterprise AI QA Intelligence Hub"
-  tagline: "51 Modular Skills · 11 DoD Quality Gates · 14 Core CLI · GitHub PR Annotations & SARIF Code Scanning"
+  tagline: "v{version} · {skills_count} Modular Skills · {gates_count} DoD Quality Gates · {cli_count} Core CLI · GitHub PR Annotations & SARIF Code Scanning"
   image:
     src: /hero-emblem.svg
-    alt: Synapse Hub — 51 Skills, 11 DoD Quality Gates, 14 Core CLI & SARIF v2.1.0
+    alt: Synapse Hub — {skills_count} Skills, {gates_count} DoD Quality Gates, {cli_count} Core CLI & SARIF v2.1.0
   actions:
     - theme: brand
       text: Interactive Playground
       link: /#interactive-playground
     - theme: alt
-      text: Browse 51 Skills
+      text: Browse {skills_count} Skills
       link: /skills/
     - theme: alt
-      text: 14 Core CLI
+      text: "{cli_count} Core CLI"
       link: /cli/
     - theme: alt
       text: CI/CD & SARIF Guide
@@ -29,23 +29,27 @@ features:
     link: /guide/ci-cd-integration
     linkText: CI/CD & SARIF Guide
   - icon: 🧠
-    title: 51 Enterprise QA Skills
+    title: "{skills_count} Enterprise QA Skills"
     details: Progressive-disclosure skills covering Playwright Clean POM, Mobile (Appium/Maestro, OWASP MASVS v2.1, Android Vitals/MetricKit), API Contracts, Security DAST, WCAG 2.2, k6/JMeter Load, Manual ISO 29119-3, and MCP QA.
     link: /skills/
-    linkText: Explore 51 Skills
+    linkText: Explore {skills_count} Skills
   - icon: ⚡
-    title: 14 Core CLI + Homebrew Tap
+    title: "{cli_count} Core CLI + Homebrew Tap"
     details: Install standalone SLSA-attested binaries via Homebrew (brew install teevee98/tap/synapse-hub), PyPI, Docker GHCR, or zero-install npx.
     link: /cli/
-    linkText: View 14 Core CLI
+    linkText: View {cli_count} Core CLI
   - icon: 🎯
-    title: 11 DoD Quality Gates
+    title: "{gates_count} DoD Quality Gates"
     details: Zero fake-passes, zero swallowed exceptions, zero static sleeps, dynamic mutation testing (>= 80%), and strict credential isolation.
     link: /guide/quality-gates
-    linkText: Read 11 Quality Gates
+    linkText: Read {gates_count} Quality Gates
 ---
 
-## Quick Install
+<script setup>
+import siteStats from './generated/site-stats.json'
+</script>
+
+## Quick Install (v{{ siteStats.version }})
 
 ::: code-group
 
@@ -71,6 +75,6 @@ npx @teevee98/synapse-hub verify --fast
 
 ## Interactive Playground {#interactive-playground}
 
-Explore all **51 Skills**, build commands for the **14 Core CLI**, or test **live PR Inline Annotations & SARIF v2.1.0** directly in your browser (100% client-side, zero backend).
+Explore all **{{ siteStats.skills_count }} Skills**, build commands for the **{{ siteStats.core_cli_count }} Core CLI**, or test **live PR Inline Annotations & SARIF v2.1.0** directly in your browser (100% client-side, zero backend).
 
 <InteractivePlayground />
