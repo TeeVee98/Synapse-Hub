@@ -54,7 +54,7 @@ import siteStats from '../generated/site-stats.json'
 Xem cách Synapse Hub chặn PR chứa test pass ảo do AI sinh bằng cảnh báo trực tiếp trên dòng code, sửa 1 chạm bằng Quick Fix trên VS Code và xanh trọn bộ 11 cổng DoD:
 
 <p align="center">
-  <img src="/synapse-demo.gif" alt="Demo 22 giây Synapse Hub: PR chặn test pass ảo do AI sinh, sửa 1 chạm bằng Quick Fix trên VS Code và đạt 11/11 cổng DoD" style="border-radius: 12px; border: 1px solid var(--vp-c-divider); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25); max-width: 100%;" />
+  <img src="/synapse-demo.webp" alt="Demo 22 giây Synapse Hub: PR chặn test pass ảo do AI sinh, sửa 1 chạm bằng Quick Fix trên VS Code và đạt 11/11 cổng DoD" style="border-radius: 12px; border: 1px solid var(--vp-c-divider); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25); max-width: 100%;" />
 </p>
 
 ## Tài liệu hướng dẫn Tiếng Việt
