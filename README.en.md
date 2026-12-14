@@ -8,7 +8,7 @@
 
 [![Docs Website](https://img.shields.io/badge/Docs-GitHub%20Pages-06b6d4.svg?style=flat-square)](https://teevee98.github.io/Synapse-Hub/)
 [![npm version](docs/badges/npm-version.svg)](https://www.npmjs.com/package/@teevee98/synapse-hub)
-[![PyPI version](https://img.shields.io/pypi/v/synapse-hub?style=flat-square&color=blue)](https://pypi.org/project/synapse-hub/)
+[![PyPI version](docs/badges/pypi-version.svg)](https://pypi.org/project/synapse-hub/)
 [![CI Quality Gates](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml/badge.svg)](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml)
 [![Quality Gates](https://img.shields.io/badge/Quality%20Gates-11%2F11%20DoD%20PASS-success.svg?style=flat-square)](docs/QUALITY_GATES.en.md)
 [![node version](https://img.shields.io/badge/node-%3E%3D18.0.0-brightgreen.svg?style=flat-square)](https://nodejs.org)

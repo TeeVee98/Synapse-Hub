@@ -292,7 +292,11 @@ def update_readme_version_badges(new_ver: str, dry_run: bool = False) -> bool:
     ver_pattern = r'v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.]+)?'
     replacement = f"v{new_ver}"
     updated = False
-    for badge_path in ("docs/badges/npm-version.svg", "docs/badges/vscode-marketplace.svg"):
+    for badge_path in (
+        "docs/badges/npm-version.svg",
+        "docs/badges/pypi-version.svg",
+        "docs/badges/vscode-marketplace.svg",
+    ):
         if update_file(badge_path, ver_pattern, replacement, dry_run):
             updated = True
     return updated

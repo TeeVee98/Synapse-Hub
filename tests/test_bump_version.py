@@ -114,6 +114,16 @@ class TestBumpVersion(unittest.TestCase):
             '<text x="605" y="140" textLength="430" transform="scale(.1)">v4.8.1</text></g></svg>\n',
             encoding="utf-8",
         )
+        (badges_dir / "pypi-version.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="87" height="20" role="img" aria-label="pypi: v4.8.1">'
+            '<title>pypi: v4.8.1</title><g shape-rendering="crispEdges"><rect width="34" height="20" fill="#555"/>'
+            '<rect x="34" width="53" height="20" fill="#007ec6"/></g>'
+            '<g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" '
+            'text-rendering="geometricPrecision" font-size="110">'
+            '<text x="180" y="140" textLength="240" transform="scale(.1)">pypi</text>'
+            '<text x="595" y="140" textLength="430" transform="scale(.1)">v4.8.1</text></g></svg>\n',
+            encoding="utf-8",
+        )
         (badges_dir / "vscode-marketplace.svg").write_text(
             '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="20" role="img" aria-label="VS Code Marketplace: v4.8.1">'
             '<title>VS Code Marketplace: v4.8.1</title><g shape-rendering="crispEdges"><rect width="127" height="20" fill="#555"/>'
@@ -249,11 +259,13 @@ class TestBumpVersion(unittest.TestCase):
             bump_version.ORIGINAL_SNAPSHOTS.clear()
             try:
                 npm_svg = root / "docs" / "badges" / "npm-version.svg"
+                pypi_svg = root / "docs" / "badges" / "pypi-version.svg"
                 vsc_svg = root / "docs" / "badges" / "vscode-marketplace.svg"
 
                 # Boundary: dry_run=True detects change without writing to disk
                 self.assertTrue(update_badges("4.8.2", dry_run=True))
                 self.assertIn("v4.8.1", npm_svg.read_text(encoding="utf-8"))
+                self.assertIn("v4.8.1", pypi_svg.read_text(encoding="utf-8"))
 
                 # Negative: invalid or empty version raises ValueError cleanly
                 with self.assertRaises(ValueError):
@@ -261,11 +273,15 @@ class TestBumpVersion(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     update_badges("invalid-ver")
 
-                # Positive: updates both local SVG badges via main()
+                # Positive: updates all local SVG badges via main()
                 with patch.object(sys, "argv", ["bump_version.py", "4.8.2", "--no-test"]):
                     bump_version.main()
 
-                for svg_path, prefix in ((npm_svg, "npm: v4.8.2"), (vsc_svg, "VS Code Marketplace: v4.8.2")):
+                for svg_path, prefix in (
+                    (npm_svg, "npm: v4.8.2"),
+                    (pypi_svg, "pypi: v4.8.2"),
+                    (vsc_svg, "VS Code Marketplace: v4.8.2"),
+                ):
                     txt = svg_path.read_text(encoding="utf-8")
                     self.assertIn(prefix, txt)
                     self.assertIn(">v4.8.2</text>", txt)
