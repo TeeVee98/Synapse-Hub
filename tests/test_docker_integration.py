@@ -29,6 +29,40 @@ except ImportError:
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def _resolve_bash(os_name=None, which=shutil.which, environ=None):
+    """Return a usable bash executable, preferring Git Bash over the Windows WSL stub."""
+    active_os = os.name if os_name is None else os_name
+    env = os.environ if environ is None else environ
+    if active_os != "nt":
+        return which("bash")
+
+    candidates = []
+    git = which("git")
+    if git:
+        # Git for Windows may expose git.exe under cmd/, bin/, or mingw64/bin/ (inside shell: bash).
+        for root in tuple(Path(git).parents)[:3]:
+            candidates.append(root / "bin" / "bash.exe")
+            candidates.append(root / "usr" / "bin" / "bash.exe")
+    for key in ("ProgramFiles", "ProgramFiles(x86)"):
+        program_files = env.get(key)
+        if program_files:
+            git_root = Path(program_files) / "Git"
+            candidates.append(git_root / "bin" / "bash.exe")
+            candidates.append(git_root / "usr" / "bin" / "bash.exe")
+    for candidate in candidates:
+        if candidate.is_file():
+            return str(candidate)
+
+    found = which("bash")
+    if not found:
+        return None
+    # Reject Windows System32 / WindowsApps WSL launchers that fail without an installed distro.
+    lowered_parts = {part.lower() for part in Path(found).parts}
+    if "system32" in lowered_parts or "windowsapps" in lowered_parts:
+        return None
+    return found
+
+
 class TestDockerIntegration(unittest.TestCase):
     """Verifies Docker container configuration and enterprise CI/CD integration."""
 
@@ -208,7 +242,53 @@ class TestDockerIntegration(unittest.TestCase):
         for expected in ("--pull never", "verify --help", "NoNewPrivs", "CapBnd", "geteuid()"):
             self.assertIn(expected, probe["run"])
 
-    @unittest.skipUnless(yaml and shutil.which("bash") and shutil.which("jq"), "Requires PyYAML, bash and jq")
+    def test_resolve_bash_prefers_git_bash_under_mingw64_and_rejects_wsl_stub(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Positive: Git Bash discovered when git.exe lives under Git/mingw64/bin/ (GitHub Actions shell: bash).
+            mingw_git = root / "Git" / "mingw64" / "bin" / "git.exe"
+            git_bash = root / "Git" / "bin" / "bash.exe"
+            wsl_bash = root / "Windows" / "System32" / "bash.exe"
+            for path in (mingw_git, git_bash, wsl_bash):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("", encoding="utf-8")
+
+            resolved = _resolve_bash(
+                os_name="nt",
+                which=lambda name: str(mingw_git) if name == "git" else str(wsl_bash),
+                environ={},
+            )
+            self.assertEqual(resolved, str(git_bash))
+
+            # Positive: Fallback via ProgramFiles when git is absent from PATH.
+            pf_root = root / "ProgramFiles"
+            pf_bash = pf_root / "Git" / "usr" / "bin" / "bash.exe"
+            pf_bash.parent.mkdir(parents=True, exist_ok=True)
+            pf_bash.write_text("", encoding="utf-8")
+            resolved_pf = _resolve_bash(
+                os_name="nt",
+                which=lambda name: str(wsl_bash) if name == "bash" else None,
+                environ={"ProgramFiles": str(pf_root)},
+            )
+            self.assertEqual(resolved_pf, str(pf_bash))
+
+            # Negative: Reject System32 WSL launcher when no Git Bash is present.
+            rejected = _resolve_bash(
+                os_name="nt",
+                which=lambda name: str(wsl_bash) if name == "bash" else None,
+                environ={},
+            )
+            self.assertIsNone(rejected)
+
+            # Boundary: Non-Windows resolves directly from PATH.
+            posix_bash = _resolve_bash(
+                os_name="posix",
+                which=lambda name: "/bin/bash" if name == "bash" else None,
+                environ={},
+            )
+            self.assertEqual(posix_bash, "/bin/bash")
+
+    @unittest.skipUnless(yaml and _resolve_bash() and shutil.which("jq"), "Requires PyYAML, bash and jq")
     def test_published_image_evidence_accepts_documents_and_rejects_missing_data(self):
         _, job, build = self._docker_publication()
         self.assertEqual(build["with"]["sbom"], "${{ github.event_name != 'pull_request' }}")
@@ -232,14 +312,8 @@ docker() {
 """
         sbom = '{"SPDX":{"SPDXID":"SPDXRef-DOCUMENT","packages":[{"name":"sample"}]}}'
         provenance = '{"SLSA":{"buildType":"https://mobyproject.org/buildkit@v1"}}'
-        bash = "bash"
-        if os.name == "nt":
-            # The Windows system bash launcher can point to an unconfigured WSL instance.
-            git = shutil.which("git")
-            if git:
-                git_bash = Path(git).parent.parent / "bin" / "bash.exe"
-                if git_bash.is_file():
-                    bash = str(git_bash)
+        bash = _resolve_bash()
+        self.assertIsNotNone(bash)
         for bom, prov, status, expected in (
             (sbom, provenance, 0, True), ("null", provenance, 0, False),
             (sbom, "{}", 0, False), ("", provenance, 0, False),
