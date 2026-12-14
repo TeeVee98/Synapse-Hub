@@ -29,10 +29,24 @@ import os
 import re
 import shutil
 import sys
-import tomllib
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+try:
+    import tomllib as _toml_mod
+except ModuleNotFoundError:  # Python 3.10 stdlib lacks tomllib
+    try:
+        import tomli as _toml_mod  # type: ignore[no-redef]
+    except ModuleNotFoundError:
+        _toml_mod = None
+
+
+class _FallbackTOMLDecodeError(ValueError):
+    """Raised when the stdlib TOML fallback encounters invalid TOML syntax."""
+
+
+TOMLDecodeError = _toml_mod.TOMLDecodeError if _toml_mod is not None else _FallbackTOMLDecodeError
 
 _CORE_DIR = os.path.dirname(os.path.abspath(__file__))
 _TOOLS_ROOT = os.path.dirname(_CORE_DIR)
@@ -292,6 +306,186 @@ def _strip_toml_sections(text: str, section_names: Sequence[str]) -> str:
     return "".join(kept)
 
 
+def _strip_toml_comment(line: str) -> str:
+    """Strips an unquoted trailing '#' comment from a TOML line."""
+    in_double = False
+    in_single = False
+    escaped = False
+    for idx, ch in enumerate(line):
+        if escaped:
+            escaped = False
+        elif in_double:
+            if ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_double = False
+        elif in_single:
+            if ch == "'":
+                in_single = False
+        elif ch == '"':
+            in_double = True
+        elif ch == "'":
+            in_single = True
+        elif ch == "#":
+            return line[:idx]
+    return line
+
+
+def _split_toml_top_level(text: str, delimiter: str) -> List[str]:
+    """Splits TOML text on delimiter outside quotes and nested brackets/braces."""
+    parts: List[str] = []
+    buf: List[str] = []
+    depth = 0
+    in_double = False
+    in_single = False
+    escaped = False
+    for ch in text:
+        if escaped:
+            escaped = False
+            buf.append(ch)
+            continue
+        if in_double:
+            if ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_double = False
+            buf.append(ch)
+            continue
+        if in_single:
+            if ch == "'":
+                in_single = False
+            buf.append(ch)
+            continue
+        if ch == '"':
+            in_double = True
+            buf.append(ch)
+        elif ch == "'":
+            in_single = True
+            buf.append(ch)
+        elif ch in "[{":
+            depth += 1
+            buf.append(ch)
+        elif ch in "]}":
+            depth -= 1
+            buf.append(ch)
+        elif ch == delimiter and depth == 0:
+            parts.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    if in_double or in_single or depth != 0:
+        raise TOMLDecodeError(f"Unterminated TOML structure in: {text!r}")
+    parts.append("".join(buf))
+    return parts
+
+
+def _parse_toml_key_path(raw: str) -> List[str]:
+    segments = _split_toml_top_level(raw.strip(), ".")
+    keys: List[str] = []
+    for seg in segments:
+        token = seg.strip()
+        if not token:
+            raise TOMLDecodeError(f"Empty TOML key segment in {raw!r}")
+        if token.startswith('"') and token.endswith('"') and len(token) >= 2:
+            keys.append(str(json.loads(token)))
+        elif token.startswith("'") and token.endswith("'") and len(token) >= 2:
+            keys.append(token[1:-1])
+        else:
+            keys.append(token)
+    return keys
+
+
+def _parse_toml_value(raw: str) -> Any:
+    val = raw.strip()
+    if not val:
+        raise TOMLDecodeError("Empty TOML value")
+    if val.startswith('"'):
+        try:
+            return json.loads(val)
+        except json.JSONDecodeError as exc:
+            raise TOMLDecodeError(f"Invalid TOML basic string: {exc}") from exc
+    if val.startswith("'"):
+        if len(val) < 2 or not val.endswith("'"):
+            raise TOMLDecodeError(f"Unterminated TOML literal string: {val!r}")
+        return val[1:-1]
+    if val.startswith("["):
+        if not val.endswith("]"):
+            raise TOMLDecodeError(f"Unterminated TOML array: {val!r}")
+        inner = val[1:-1].strip()
+        if not inner:
+            return []
+        return [_parse_toml_value(item) for item in _split_toml_top_level(inner, ",") if item.strip()]
+    if val.startswith("{"):
+        if not val.endswith("}"):
+            raise TOMLDecodeError(f"Unterminated TOML inline table: {val!r}")
+        inner = val[1:-1].strip()
+        tbl: Dict[str, Any] = {}
+        if not inner:
+            return tbl
+        for pair in _split_toml_top_level(inner, ","):
+            if "=" not in pair:
+                raise TOMLDecodeError(f"Invalid inline table entry: {pair!r}")
+            k_raw, v_raw = pair.split("=", 1)
+            tbl[_parse_toml_key_path(k_raw)[-1]] = _parse_toml_value(v_raw)
+        return tbl
+    if val == "true":
+        return True
+    if val == "false":
+        return False
+    compact = val.replace("_", "")
+    if re.fullmatch(r"[+-]?\d+", compact):
+        return int(compact)
+    try:
+        return float(compact)
+    except ValueError as exc:
+        raise TOMLDecodeError(f"Unsupported TOML value: {val!r}") from exc
+
+
+def _loads_toml_stdlib_fallback(text: str) -> Dict[str, Any]:
+    """Minimal fail-closed TOML parser for Python 3.10 environments lacking tomllib/tomli."""
+    root: Dict[str, Any] = {}
+    current = root
+    for raw_line in text.splitlines():
+        line = _strip_toml_comment(raw_line).strip()
+        if not line:
+            continue
+        if line.startswith("["):
+            if line.startswith("[[") and line.endswith("]]"):
+                path_keys = _parse_toml_key_path(line[2:-2])
+                target = root
+                for key in path_keys[:-1]:
+                    target = target.setdefault(key, {})
+                arr = target.setdefault(path_keys[-1], [])
+                item: Dict[str, Any] = {}
+                arr.append(item)
+                current = item
+                continue
+            if not line.endswith("]"):
+                raise TOMLDecodeError(f"Malformed TOML section header: {line!r}")
+            path_keys = _parse_toml_key_path(line[1:-1])
+            target = root
+            for key in path_keys:
+                target = target.setdefault(key, {})
+            current = target
+            continue
+        if "=" not in line:
+            raise TOMLDecodeError(f"Expected key = value in TOML line: {line!r}")
+        key_raw, val_raw = line.split("=", 1)
+        keys = _parse_toml_key_path(key_raw)
+        target = current
+        for key in keys[:-1]:
+            target = target.setdefault(key, {})
+        target[keys[-1]] = _parse_toml_value(val_raw)
+    return root
+
+
+def loads_toml(text: str) -> Dict[str, Any]:
+    """Parses TOML using stdlib tomllib (3.11+), tomli (3.10), or fail-closed stdlib fallback."""
+    if _toml_mod is not None:
+        return _toml_mod.loads(text)
+    return _loads_toml_stdlib_fallback(text)
+
+
 def _render_toml_mcp_block(server_name: str, server_cfg: Dict[str, Any]) -> str:
     """Renders valid TOML sections for [mcp_servers.<name>] and its .env table."""
     cmd = json.dumps(server_cfg["command"])
@@ -323,8 +517,8 @@ def upsert_toml_mcp_server(
     if path.exists():
         existing_text = path.read_text(encoding="utf-8")
         try:
-            parsed = tomllib.loads(existing_text)
-        except tomllib.TOMLDecodeError as exc:
+            parsed = loads_toml(existing_text)
+        except TOMLDecodeError as exc:
             raise ValueError(f"Corrupt TOML config in {path}: {exc}") from exc
         if parsed.get("mcp_servers", {}).get(server_name) == server_cfg:
             return False, "unchanged"
@@ -337,7 +531,7 @@ def upsert_toml_mcp_server(
     updated = f"{stripped}\n\n{block}" if stripped else block
 
     # Validate output TOML before touching disk (fail-closed)
-    tomllib.loads(updated)
+    loads_toml(updated)
     if not dry_run:
         setup_project._replace_bytes(path, updated.encode("utf-8"))
     return True, "updated"
@@ -355,7 +549,7 @@ def remove_toml_mcp_server(
         return False, "absent"
 
     existing_text = path.read_text(encoding="utf-8")
-    parsed = tomllib.loads(existing_text)
+    parsed = loads_toml(existing_text)
     if server_name not in parsed.get("mcp_servers", {}):
         return False, "absent"
 
@@ -364,7 +558,7 @@ def remove_toml_mcp_server(
         (f"mcp_servers.{server_name}", f"mcp_servers.{server_name}.env"),
     ).rstrip("\r\n")
     final_text = (cleaned + "\n") if cleaned else ""
-    tomllib.loads(final_text)
+    loads_toml(final_text)
     if not dry_run:
         setup_project._replace_bytes(path, final_text.encode("utf-8"))
     return True, "removed"
@@ -659,7 +853,7 @@ def _dispatch_host_sync(
         if host == "windsurf":
             return _sync_windsurf(home, mcp_cfg, dry_run=dry_run)
         return HostSyncOutcome(host, False, "skipped")
-    except (OSError, ValueError, json.JSONDecodeError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, ValueError, json.JSONDecodeError, TOMLDecodeError) as exc:
         return HostSyncOutcome(host, True, "error", details=str(exc))
 
 
@@ -676,7 +870,7 @@ def _dispatch_host_uninstall(host: str, home: Path, *, dry_run: bool) -> HostSyn
         if host == "windsurf":
             return _uninstall_windsurf(home, dry_run=dry_run)
         return HostSyncOutcome(host, False, "skipped")
-    except (OSError, ValueError, json.JSONDecodeError, tomllib.TOMLDecodeError) as exc:
+    except (OSError, ValueError, json.JSONDecodeError, TOMLDecodeError) as exc:
         return HostSyncOutcome(host, True, "error", details=str(exc))
 
 

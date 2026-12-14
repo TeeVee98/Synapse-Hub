@@ -26,7 +26,6 @@ import json
 import os
 import sys
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -87,7 +86,7 @@ class TestHostSyncPositive(unittest.TestCase):
                 self.assertEqual(item.conflicts, (), f"Unexpected conflicts on {item.host}: {item.conflicts}")
 
             # Codex checks: AGENTS.md, config.toml valid TOML with client mode, native skill intact
-            codex_cfg = tomllib.loads((home / ".codex" / "config.toml").read_text(encoding="utf-8"))
+            codex_cfg = hs.loads_toml((home / ".codex" / "config.toml").read_text(encoding="utf-8"))
             self.assertEqual(codex_cfg["model"], "gpt-6")
             self.assertEqual(codex_cfg["desktop"]["appearanceTheme"], "dark")
             self.assertEqual(codex_cfg["mcp_servers"]["synapse-hub"]["env"]["SYNAPSE_MODE"], "client")
@@ -126,7 +125,7 @@ class TestHostSyncPositive(unittest.TestCase):
             self.assertTrue(all(h.status in ("uninstalled", "skipped") for h in removed.hosts))
             self.assertFalse((home / ".codex" / "AGENTS.md").exists())
             self.assertTrue((home / ".agents" / "skills" / "native-codex-skill" / "SKILL.md").is_file())
-            codex_after = tomllib.loads((home / ".codex" / "config.toml").read_text(encoding="utf-8"))
+            codex_after = hs.loads_toml((home / ".codex" / "config.toml").read_text(encoding="utf-8"))
             self.assertNotIn("synapse-hub", codex_after.get("mcp_servers", {}))
             self.assertEqual(codex_after["model"], "gpt-6")
             claude_after = (home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
@@ -313,6 +312,84 @@ class TestHostSyncCliAndIntegration(unittest.TestCase):
             self.assertTrue(p_changed)
             self.assertEqual(p_action, "appended")
             self.assertIn(hs.setup_project._MD_BRIDGE_END, partial_path.read_text(encoding="utf-8"))
+
+    def test_py310_toml_fallback_positive_negative_and_boundary(self):
+        hs = _load_host_sync()
+        self.assertIsNotNone(hs, "tools.core.host_sync module must exist")
+        self.assertTrue(hasattr(hs, "loads_toml"), "host_sync must expose Python 3.10-safe loads_toml")
+        self.assertTrue(hasattr(hs, "TOMLDecodeError"), "host_sync must expose TOMLDecodeError")
+        if hs._toml_mod is not None:
+            self.assertIs(hs.TOMLDecodeError, hs._toml_mod.TOMLDecodeError)
+
+        sample_toml = (
+            '# Leading comment\n'
+            'model = "gpt-6" # trailing comment\n'
+            'note = "hash # inside string"\n'
+            'escaped = "say \\"hi #1\\"" # comment after escaped quote\n'
+            "literal = 'keep # literal' # comment after single-quoted string\n"
+            'enabled = true\n'
+            'disabled = false\n'
+            'retries = 3\n'
+            'ratio = 1.5\n'
+            'empty_arr = []\n'
+            'inline = { a = "x", b = 2 }\n'
+            '\n'
+            '[desktop]\n'
+            'appearanceTheme = "dark"\n'
+            '\n'
+            '[mcp_servers.synapse-hub]\n'
+            'command = "python"\n'
+            'args = ["tools/mcp/mcp_server.py", "--flag"]\n'
+            '\n'
+            '[mcp_servers.synapse-hub.env]\n'
+            'SYNAPSE_MODE = "client"\n'
+            '\n'
+            '[[items]]\n'
+            'name = "first"\n'
+        )
+        with patch.object(hs, "_toml_mod", None):
+            # Positive
+            parsed = hs.loads_toml(sample_toml)
+            self.assertEqual(parsed["model"], "gpt-6")
+            self.assertEqual(parsed["note"], "hash # inside string")
+            self.assertEqual(parsed["escaped"], 'say "hi #1"')
+            self.assertEqual(parsed["literal"], "keep # literal")
+            self.assertIs(parsed["enabled"], True)
+            self.assertIs(parsed["disabled"], False)
+            self.assertEqual(parsed["retries"], 3)
+            self.assertEqual(parsed["ratio"], 1.5)
+            self.assertEqual(parsed["empty_arr"], [])
+            self.assertEqual(parsed["inline"], {"a": "x", "b": 2})
+            self.assertEqual(parsed["items"], [{"name": "first"}])
+            self.assertEqual(parsed["desktop"]["appearanceTheme"], "dark")
+            self.assertEqual(parsed["mcp_servers"]["synapse-hub"]["args"], ["tools/mcp/mcp_server.py", "--flag"])
+            self.assertEqual(parsed["mcp_servers"]["synapse-hub"]["env"]["SYNAPSE_MODE"], "client")
+
+            # Boundary: empty / comment-only
+            self.assertEqual(hs.loads_toml(""), {})
+            self.assertEqual(hs.loads_toml("# only comment\n\n"), {})
+
+            # Negative: corrupt TOML fails closed with TOMLDecodeError (subclass of ValueError)
+            for bad in ("model = [unterminated\n", 'model = "unterminated\n', "[broken\n", "no_equals_here\n"):
+                with self.assertRaises(hs.TOMLDecodeError):
+                    hs.loads_toml(bad)
+
+            # End-to-end upsert & remove under fallback parser
+            with tempfile.TemporaryDirectory() as tmp:
+                cfg_path = Path(tmp) / "config.toml"
+                cfg_path.write_text('model = "gpt-6"\n', encoding="utf-8")
+                mcp_cfg = {"command": "python", "args": ["srv.py"], "env": {"SYNAPSE_MODE": "client"}}
+                changed, action = hs.upsert_toml_mcp_server(cfg_path, "synapse-hub", mcp_cfg)
+                self.assertTrue(changed)
+                self.assertEqual(action, "updated")
+                unchanged, action2 = hs.upsert_toml_mcp_server(cfg_path, "synapse-hub", mcp_cfg)
+                self.assertFalse(unchanged)
+                self.assertEqual(action2, "unchanged")
+                removed, action3 = hs.remove_toml_mcp_server(cfg_path, "synapse-hub")
+                self.assertTrue(removed)
+                self.assertEqual(action3, "removed")
+                after = hs.loads_toml(cfg_path.read_text(encoding="utf-8"))
+                self.assertEqual(after, {"model": "gpt-6"})
 
 
 if __name__ == "__main__":

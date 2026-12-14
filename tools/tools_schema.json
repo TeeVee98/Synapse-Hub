@@ -6930,6 +6930,7 @@
       "category": "report",
       "classification": "internal_helper"
     },
+    "tools/report/sync_vi_i18n.py": "Hub-internal incremental Vietnamese docs auto-translator invoked by auto_translate_vi.yml.",
     "tools/report/telemetry_correlator.py": {
       "category": "report",
       "classification": "internal_helper"
