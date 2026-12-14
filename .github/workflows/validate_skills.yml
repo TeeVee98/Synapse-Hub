@@ -201,8 +201,9 @@ jobs:
         env:
           SHARD_INDEX: ${{ matrix.shard_index }}
           SHARD_TOTAL: ${{ matrix.shard_total }}
+          XDIST_WORKERS: ${{ runner.os == 'Windows' && '2' || 'auto' }}
         run: |
-          python -m pytest tests --ignore=tests/aut_api --shard-index "$SHARD_INDEX" --shard-total "$SHARD_TOTAL" -n auto --dist loadgroup -q
+          python -m pytest tests --ignore=tests/aut_api --shard-index "$SHARD_INDEX" --shard-total "$SHARD_TOTAL" -n "$XDIST_WORKERS" --dist loadgroup -q
 
       - name: Run Fast Cross-Platform Portability & Packaging Suite (PR Secondary Runners)
         if: matrix.primary == false && github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-matrix')
