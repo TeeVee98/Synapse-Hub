@@ -35,6 +35,14 @@ Synapse Hub is an **Agentic QA Engineering Hub** (zero external dependencies for
 > **Requirements:** `Python >= 3.10` (core runtime), `Node.js >= 18.0.0` (for `npx` / `npm`), and `Git`. Check your setup with `npx @teevee98/synapse-hub doctor`.  
 > **Canonical npm package:** Always use the scoped package **`@teevee98/synapse-hub`** (unscoped `synapse-hub@3.0.1` is a separate legacy package on npm).
 
+<div align="center">
+
+<img src="docs/diagrams/synapse-demo.gif" alt="Synapse Hub 30-second demo: VS Code fake-pass detection, 1-click Quick Fix, and GitHub PR inline annotations" width="92%" />
+
+<sub><i>30-second walkthrough: real-time fake-pass &amp; hard-sleep detection in VS Code → 1-click Quick Fix → GitHub PR inline annotations &amp; 11/11 DoD Quality Gates.</i></sub>
+
+</div>
+
 ---
 
 ## What it catches

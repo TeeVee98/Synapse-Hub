@@ -49,6 +49,14 @@ features:
 import siteStats from '../generated/site-stats.json'
 </script>
 
+## Demo 30 giây thực tế
+
+Xem cách Synapse Hub gạch chân test pass ảo & sleep cứng ngay trong VS Code, tự sửa 1 chạm bằng Quick Fix và gắn cảnh báo trực tiếp trên Pull Request GitHub:
+
+<p align="center">
+  <img src="/synapse-demo.gif" alt="Demo 30 giây Synapse Hub: VS Code gạch chân test pass ảo, sửa 1 chạm Quick Fix và gắn cảnh báo trực tiếp trên GitHub PR" style="border-radius: 12px; border: 1px solid var(--vp-c-divider); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25); max-width: 100%;" />
+</p>
+
 ## Tài liệu hướng dẫn Tiếng Việt
 
 Toàn bộ tài liệu kiến trúc, hướng dẫn dùng CLI, {{ siteStats.quality_gates_count }} cổng kiểm định và cách tích hợp thực tế cho đội QA:

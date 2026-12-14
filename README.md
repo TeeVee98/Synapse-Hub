@@ -35,6 +35,14 @@ Synapse Hub là **nền tảng kiểm thử QA và điều phối AI Agent** (l�
 > **Yêu cầu:** `Python >= 3.10` (bắt buộc cho lõi thực thi), `Node.js >= 18.0.0` (khi chạy qua `npx` / `npm`), và `Git`. Kiểm tra nhanh: `npx @teevee98/synapse-hub doctor`.  
 > **Gói npm chuẩn:** Luôn dùng tên có scope **`@teevee98/synapse-hub`** (gói không scope `synapse-hub@3.0.1` là gói legacy khác trên npm).
 
+<div align="center">
+
+<img src="docs/diagrams/synapse-demo.gif" alt="Demo 30 giây Synapse Hub: VS Code gạch chân test pass ảo, sửa 1 chạm bằng Quick Fix và gắn cảnh báo trực tiếp trên GitHub PR" width="92%" />
+
+<sub><i>Demo 30 giây: VS Code gạch chân lỗi pass ảo & sleep cứng theo thời gian thực → 1-click Quick Fix → cảnh báo trực tiếp trên dòng code PR & đạt 11/11 cổng DoD.</i></sub>
+
+</div>
+
 ---
 
 ## Vấn đề giải quyết

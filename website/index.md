@@ -49,6 +49,14 @@ features:
 import siteStats from './generated/site-stats.json'
 </script>
 
+## 30-Second Walkthrough
+
+See Synapse Hub catch fake-pass tests & hard sleeps live in VS Code, apply 1-click Quick Fixes, and post inline GitHub PR annotations + SARIF results:
+
+<p align="center">
+  <img src="/synapse-demo.gif" alt="Synapse Hub 30-second demo: VS Code fake-pass detection, 1-click Quick Fix, and GitHub PR inline annotations" style="border-radius: 12px; border: 1px solid var(--vp-c-divider); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25); max-width: 100%;" />
+</p>
+
 ## Quick Install (v{{ siteStats.version }})
 
 ::: code-group
