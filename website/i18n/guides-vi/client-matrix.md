@@ -13,15 +13,15 @@ Mọi tuyên bố hỗ trợ IDE hoặc runtime trong bảng dưới đây đề
 
 | IDE / Client / Runtime | Trạng thái | Phiên bản | Ngày kiểm tra | Nguồn bằng chứng | Phạm vi đã xác minh & lưu ý |
 | :--- | :---: | :--- | :---: | :--- | :--- |
-| **Node.js / NPX CLI (`@teevee98/synapse-hub`)** | **Đã xác minh** | `5.7.4` (Node >= 18) | `2026-11-28` | `tests/test_packaging_parity.py`, `tests/test_model_registry.py`, `tests/test_support_claims.py` | Đóng gói npm tarball sạch, khớp danh mục 18 model, chạy CLI `setup` và giữ nguyên toàn vẹn byte khi nâng cấp skill |
-| **Python CLI (`synapse-hub`)** | **Đã xác minh** | `5.7.4` (Python >= 3.10) | `2026-11-28` | `tests/test_packaging_parity.py`, `tests/test_model_registry.py`, `tests/test_support_claims.py` | Đóng gói Python wheel đầy đủ bộ kỹ năng, luồng `solo`/`review`/`super-plan` và đọc chuẩn danh mục 18 model |
-| **Google Antigravity** | **Chỉ cấu hình** | `5.7.4` | `2026-11-28` | `tools/core/sync_agent_rules.py`, `docs/CLIENT_SUPPORT_MATRIX.md` | Đã có cầu nối cấu hình tĩnh (`skills/`, `.agent/skills/`, `plugin.json`, `agentskills.json`); chờ biên lai phiên IDE thực tế |
-| **OpenAI Codex** | **Chỉ cấu hình** | `5.7.4` | `2026-11-28` | `tests/test_codex_discovery_evidence.py`, `tests/test_support_claims.py` | Đã kiểm chứng triển khai file (`AGENTS.md`, `.codex/config.toml`, `.agents/skills/`); cần bản ghi phiên chạy Codex thật để nâng lên `Đã xác minh` |
-| **Claude Code** | **Chỉ cấu hình** | `5.7.4` | `2026-11-28` | `tools/core/sync_agent_rules.py` | Đã sinh chuẩn `CLAUDE.md` và `.claude/commands/*`; chờ bản ghi phiên chạy thực tế |
-| **Cursor IDE** | **Chỉ cấu hình** | `5.7.4` | `2026-11-28` | `tools/core/sync_agent_rules.py` | Đã sinh `.cursorrules` và `.cursor/rules/synapse-qa.mdc`; chờ xác nhận phiên Composer thực tế |
-| **GitHub Copilot** | **Chỉ cấu hình** | `5.7.4` | `2026-11-28` | `tools/core/sync_agent_rules.py` | Đã sinh `.github/copilot-instructions.md` và `.github/instructions/*.instructions.md`; chờ kiểm thử trực tiếp trên IDE |
-| **Windsurf** | **Chỉ cấu hình** | `5.7.4` | `2026-11-28` | `tools/core/sync_agent_rules.py` | Đã sinh `.windsurfrules`; chờ kiểm thử phiên Cascade thực tế |
-| **Trình đọc màn hình (Accessibility / Screen Reader)** | **Đang chờ** | `5.7.4` | `2026-11-28` | `docs/accessibility-pilot.md`, `examples/playwright-crm-suite/tests/accessibility.spec.ts` | Luồng điều hướng bàn phím tự động trên Chromium đã pass; chờ biên lai kiểm tra thực tế bằng VoiceOver / NVDA |
+| **Node.js / NPX CLI (`@teevee98/synapse-hub`)** | **Đã xác minh** | `5.8.0` (Node >= 18) | `2026-11-28` | `tests/test_packaging_parity.py`, `tests/test_model_registry.py`, `tests/test_support_claims.py` | Đóng gói npm tarball sạch, khớp danh mục 18 model, chạy CLI `setup` và giữ nguyên toàn vẹn byte khi nâng cấp skill |
+| **Python CLI (`synapse-hub`)** | **Đã xác minh** | `5.8.0` (Python >= 3.10) | `2026-11-28` | `tests/test_packaging_parity.py`, `tests/test_model_registry.py`, `tests/test_support_claims.py` | Đóng gói Python wheel đầy đủ bộ kỹ năng, luồng `solo`/`review`/`super-plan` và đọc chuẩn danh mục 18 model |
+| **Google Antigravity** | **Chỉ cấu hình** | `5.8.0` | `2026-11-28` | `tools/core/sync_agent_rules.py`, `docs/CLIENT_SUPPORT_MATRIX.md` | Đã có cầu nối cấu hình tĩnh (`skills/`, `.agent/skills/`, `plugin.json`, `agentskills.json`); chờ biên lai phiên IDE thực tế |
+| **OpenAI Codex** | **Chỉ cấu hình** | `5.8.0` | `2026-11-28` | `tests/test_codex_discovery_evidence.py`, `tests/test_support_claims.py` | Đã kiểm chứng triển khai file (`AGENTS.md`, `.codex/config.toml`, `.agents/skills/`); cần bản ghi phiên chạy Codex thật để nâng lên `Đã xác minh` |
+| **Claude Code** | **Chỉ cấu hình** | `5.8.0` | `2026-11-28` | `tools/core/sync_agent_rules.py` | Đã sinh chuẩn `CLAUDE.md` và `.claude/commands/*`; chờ bản ghi phiên chạy thực tế |
+| **Cursor IDE** | **Chỉ cấu hình** | `5.8.0` | `2026-11-28` | `tools/core/sync_agent_rules.py` | Đã sinh `.cursorrules` và `.cursor/rules/synapse-qa.mdc`; chờ xác nhận phiên Composer thực tế |
+| **GitHub Copilot** | **Chỉ cấu hình** | `5.8.0` | `2026-11-28` | `tools/core/sync_agent_rules.py` | Đã sinh `.github/copilot-instructions.md` và `.github/instructions/*.instructions.md`; chờ kiểm thử trực tiếp trên IDE |
+| **Windsurf** | **Chỉ cấu hình** | `5.8.0` | `2026-11-28` | `tools/core/sync_agent_rules.py` | Đã sinh `.windsurfrules`; chờ kiểm thử phiên Cascade thực tế |
+| **Trình đọc màn hình (Accessibility / Screen Reader)** | **Đang chờ** | `5.8.0` | `2026-11-28` | `docs/accessibility-pilot.md`, `examples/playwright-crm-suite/tests/accessibility.spec.ts` | Luồng điều hướng bàn phím tự động trên Chromium đã pass; chờ biên lai kiểm tra thực tế bằng VoiceOver / NVDA |
 | **OpenCode / Goose / Devin / Cline** | **Thử nghiệm** | `N/A` | `2026-11-27` | `N/A` | Chạy dự phòng qua cơ chế đọc `AGENTS.md` chung của workspace; chưa kiểm thử chuyên sâu |
 
 ---

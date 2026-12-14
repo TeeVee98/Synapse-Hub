@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.8.0] - 2026-12-14
+
+### Added
+- Run `synapse-hub sync-hosts` to synchronize rules, skills and MCP settings across installed AI hosts. Use `--check` to inspect the current state or `--dry-run` to preview changes.
+- Mobile QA checks now cover Android Vitals, iOS MetricKit and OWASP MASVS 2.1.
+
+### Changed
+- Separated core QA tools from optional runtime profiles.
+- Expanded the Vietnamese documentation portal and added incremental translation for updated pages.
+
+### Fixed
+- Improved Git Bash detection on Windows and TOML parsing on Python 3.10.
+
 ## [5.7.4] - 2026-12-13
 
 ### Added

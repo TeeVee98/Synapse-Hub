@@ -479,7 +479,7 @@ def get_local_version() -> Any:
         try:
             with open(pkg_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                return data.get("version", "5.7.4")
+                return data.get("version", "5.8.0")
         except (OSError, json.JSONDecodeError):
             data = {}
 
@@ -488,11 +488,11 @@ def get_local_version() -> Any:
         try:
             with open(manifest_file, "r", encoding="utf-8") as f:
                 data = json.load(f)
-                return data.get("version", "5.7.4")
+                return data.get("version", "5.8.0")
         except (OSError, json.JSONDecodeError):
             data = {}
 
-    return "5.7.4"
+    return "5.8.0"
 
 
 def fetch_remote_version() -> Any:
