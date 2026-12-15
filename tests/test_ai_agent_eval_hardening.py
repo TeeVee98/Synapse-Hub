@@ -166,6 +166,29 @@ def test_negative_ai_eval_sentinel_blocks_prompt_injection(tmp_path: Path):
 # 3. BOUNDARY SCENARIOS
 # ==============================================================================
 
+@pytest.mark.parametrize(
+    "actions,runner_os,expected_seconds",
+    [("true", "macOS", 300), ("true", "Linux", 120), ("", "macOS", 120), ("", "", 120)],
+)
+def test_canary_verification_timeout_fails_closed(
+    tmp_path: Path, monkeypatch, capsys, actions, runner_os, expected_seconds
+):
+    monkeypatch.setenv("GITHUB_ACTIONS", actions)
+    monkeypatch.setenv("RUNNER_OS", runner_os)
+    monkeypatch.setattr(agent_canary, "REPORTS_DIR", str(tmp_path))
+    monkeypatch.setattr(agent_canary, "CACHE_DB", str(tmp_path / "canary.db"))
+    with patch.object(agent_canary.subprocess, "run", side_effect=subprocess.TimeoutExpired(
+        "verify_all.py", expected_seconds
+    )) as verify:
+        assert agent_canary.CanaryArena().run_benchmark() == 1
+    verify.assert_called_once()
+    assert verify.call_args.kwargs["timeout"] == expected_seconds
+    assert f"verify_all timed out after {expected_seconds}s" in capsys.readouterr().out
+    report = json.loads((tmp_path / "canary_benchmark_report.json").read_text(encoding="utf-8"))
+    assert report["dod_compliant"] is False
+    assert report["autonomous_tier"] == "Level 4.5"
+
+
 def test_boundary_canary_clean_ci_without_global_cache_db(tmp_path: Path, monkeypatch):
     """Boundary: Clean CI without ~/.agent_memory/global_cache.db still heals 8/8 vectors cleanly."""
     missing_db = str(tmp_path / "missing_home" / "global_cache.db")

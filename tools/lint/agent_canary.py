@@ -582,6 +582,9 @@ class CanaryArena:
         verify_script = resolve_tool_path(REPO_ROOT, "verify_all.py", "core")
         dod_pass = False
         if os.path.exists(verify_script):
+            # Cold repository scans can exceed two minutes on hosted macOS runners.
+            macos_ci = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "macOS"
+            verify_timeout = 300 if macos_ci else 120
             try:
                 proc = subprocess.run(
                     [sys.executable, verify_script, "--mode", "hub", "--tier", "fast"],
@@ -591,7 +594,7 @@ class CanaryArena:
                     text=True,
                     encoding="utf-8",
                     errors="replace",
-                    timeout=120.0
+                    timeout=verify_timeout,
                 )
                 if proc.returncode == 0:
                     print(f"  All Quality Gates         : {GREEN}100% DoD COMPLIANT (PASS){RESET}")
@@ -608,7 +611,7 @@ class CanaryArena:
                         for fl in fail_lines[:5]:
                             print(f"    {fl[:200]}")
             except subprocess.TimeoutExpired:
-                print(f"  All Quality Gates         : {RED}TIMEOUT EXPIRED (verify_all timed out after 120s){RESET}")
+                print(f"  All Quality Gates         : {RED}TIMEOUT EXPIRED (verify_all timed out after {verify_timeout}s){RESET}")
 
         level = "Level 5.0 (Fully Autonomous & Self-Healing)" if resolution_rate == 100 and dod_pass else "Level 4.5"
         print(f"  Autonomous Capability Tier: {BOLD}{MAGENTA}{level}{RESET}")
