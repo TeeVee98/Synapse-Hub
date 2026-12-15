@@ -98,7 +98,9 @@ export class LoginPage extends BasePage {
    */
   async submit(): Promise<void> {
     await this.btnSubmit.click();
-    await this.waitForDomLoaded();
+    // Dashboard scripts can delay DOMContentLoaded after the login result is visible.
+    await this.profileDropdown.or(this.alertError).filter({ visible: true }).first()
+      .waitFor({ state: 'visible', timeout: 25000 });
   }
 
   /**
@@ -125,7 +127,7 @@ export class LoginPage extends BasePage {
     // Open profile dropdown
     if (await this.profileDropdown.isVisible()) {
       await this.profileDropdown.click();
-      await this.waitForDomLoaded();
+      await this.linkLogout.waitFor({ state: 'visible' });
     }
     if (await this.linkLogout.isVisible()) {
       await this.linkLogout.click();
@@ -141,7 +143,7 @@ export class LoginPage extends BasePage {
     if (this.page.url().includes('/admin/') && !this.page.url().includes('authentication')) {
       await this.page.goto('/admin/authentication/logout');
     }
-    await this.waitForNetworkIdle();
+    await this.txtEmail.waitFor({ state: 'visible' });
   }
 
   /**

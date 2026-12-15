@@ -411,6 +411,25 @@ def test_positive_m5_single_tag_orchestrator_and_windows_sharding() -> None:
     _assert_all_external_uses_sha_pinned(val_text, "validate_skills.yml")
 
 
+def test_macos_runs_resource_sensitive_suites_once_before_xdist() -> None:
+    import yaml
+
+    workflow = REPO_ROOT / ".github/workflows/validate_skills.yml"
+    steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["skills-matrix"]["steps"]
+    script = next(step["run"] for step in steps if "XDIST_WORKERS" in step.get("env", {}))
+    macos, parallel = script.split("\nfi\n", 1)
+    assert 'if [[ "$RUNNER_OS" == "macOS" ]]' in macos
+    for suite in ("ai_agent_eval_hardening", "core_type_safety_and_win32_guards", "real_world_fpr_runner"):
+        path = f"tests/test_{suite}.py"
+        assert (REPO_ROOT / path).is_file()
+        assert macos.count(path) == 1
+    assert 'python -m pytest -n 0 -q "${serial_suites[@]}"' in macos
+    assert 'for suite in "${serial_suites[@]}"' in macos
+    assert 'extra_args+=("--ignore=$suite")' in macos
+    assert '"${extra_args[@]}"' in parallel
+    assert '-n "$XDIST_WORKERS" --dist loadgroup' in parallel
+
+
 # ---------------------------------------------------------------------------
 # M6: Playwright E2E Concurrency/Caching, Release Monitor & CI Outcome SLOs
 # ---------------------------------------------------------------------------

@@ -178,3 +178,39 @@ test.describe('CRM Authentication Suite — Phase 2 Clean POM Specifications', (
     await expect(loginPage.txtEmail).toBeVisible();
   });
 });
+
+test('Login and logout remain usable while a deferred dashboard script is pending', async ({ page }) => {
+  const login = new LoginPage(page);
+  const origin = 'https://crm.test';
+  const signIn = origin + '/admin/authentication';
+  const script = origin + '/calendar.js';
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+
+  await page.route(signIn, route => route.fulfill({
+    contentType: 'text/html',
+    body: '<form action="/admin/" method="post"><input id="email"><button type="submit">Sign in</button></form>'
+  }));
+  await page.route(origin + '/admin/', route => route.fulfill({
+    contentType: 'text/html',
+    body: `<li class="header-user-profile">
+      <a class="profile" href="#" onclick="this.nextElementSibling.hidden=false; return false">Profile</a>
+      <ul hidden><li class="header-logout"><a href="/admin/authentication">Logout</a></li></ul>
+    </li><script defer src="/calendar.js"></script>`
+  }));
+  await page.route(script, async route => {
+    await pending;
+    await route.fulfill({ contentType: 'text/javascript', body: '' });
+  });
+
+  try {
+    await login.navigate(signIn);
+    await Promise.all([page.waitForRequest(script), login.submit()]);
+    await expect(login.profileDropdown).toBeVisible();
+    await login.logout();
+    await expect(page).toHaveURL(signIn);
+    await expect(login.txtEmail).toBeVisible();
+  } finally {
+    release();
+  }
+});
