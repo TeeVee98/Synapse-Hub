@@ -116,6 +116,17 @@ def _ensure_not_symlink(path: Path) -> None:
         raise ValueError(f"Refusing symlinked host configuration path: {path}")
 
 
+def _resolve_local_python_executable(python_executable: Optional[str] = None) -> str:
+    """Resolves a runnable Python interpreter for local MCP configs across macOS/Linux/Windows."""
+    explicit = (python_executable or "").strip()
+    if explicit:
+        return explicit
+    current = (sys.executable or "").strip()
+    if current and not getattr(sys, "frozen", False):
+        return current
+    return shutil.which("python3") or shutil.which("python") or "python3"
+
+
 def resolve_mcp_command(
     mcp_source: str = "auto",
     *,
@@ -132,7 +143,7 @@ def resolve_mcp_command(
     use_local = norm == "local" or (norm == "auto" and (root / ".git").exists() and mcp_script.is_file())
     env_cfg = {"PYTHONIOENCODING": "utf-8", "SYNAPSE_MODE": "client"}
     if use_local:
-        py_cmd = python_executable or "python"
+        py_cmd = _resolve_local_python_executable(python_executable)
         return "local", {
             "command": py_cmd,
             "args": [mcp_script.as_posix()],

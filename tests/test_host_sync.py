@@ -290,6 +290,23 @@ class TestHostSyncCliAndIntegration(unittest.TestCase):
             src_auto_local, _ = hs.resolve_mcp_command("auto", hub_root=REPO_ROOT)
             self.assertEqual(src_auto_local, "local")
 
+            # 2b. resolve_mcp_command local interpreter resolution (macOS/GUI-safe + frozen fallback)
+            self.assertEqual(cfg_local["command"], sys.executable)
+            _, cfg_explicit = hs.resolve_mcp_command("local", hub_root=plain_root, python_executable="/opt/custom/python3")
+            self.assertEqual(cfg_explicit["command"], "/opt/custom/python3")
+            _, cfg_blank = hs.resolve_mcp_command("local", hub_root=plain_root, python_executable="   ")
+            self.assertEqual(cfg_blank["command"], sys.executable)
+
+            with patch.object(hs.sys, "frozen", True, create=True), \
+                 patch.object(hs.shutil, "which", side_effect=lambda name: "/opt/homebrew/bin/python3" if name == "python3" else None):
+                _, cfg_frozen = hs.resolve_mcp_command("local", hub_root=plain_root)
+                self.assertEqual(cfg_frozen["command"], "/opt/homebrew/bin/python3")
+
+            with patch.object(hs.sys, "executable", ""), \
+                 patch.object(hs.shutil, "which", return_value=None):
+                _, cfg_fallback = hs.resolve_mcp_command("local", hub_root=plain_root)
+                self.assertEqual(cfg_fallback["command"], "python3")
+
             # 3. compute_global_sync_digest exact hash contract (version + rel path + NUL + bytes + NUL)
             (plain_root / "skills_index.json").write_bytes(b'{"skills": []}')
             with patch.object(hs.setup_project, "_resolve_hub_pkg_version", return_value="9.9.9"):
