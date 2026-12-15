@@ -411,6 +411,26 @@ def test_positive_m5_single_tag_orchestrator_and_windows_sharding() -> None:
     _assert_all_external_uses_sha_pinned(val_text, "validate_skills.yml")
 
 
+@pytest.mark.parametrize(("file", "job", "command"), [
+    ("ci_quality_gates.yml", "static-gates", "python tools/core/verify_all.py"),
+    ("validate_skills.yml", "skills-matrix", "python -m pytest"),
+])
+def test_linux_docker_ready_before_sandbox_tests(file: str, job: str, command: str) -> None:
+    import yaml
+
+    workflow = REPO_ROOT / ".github/workflows" / file
+    steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"][job]["steps"]
+    first_test = next(i for i, step in enumerate(steps) if command in step.get("run", ""))
+    probes = [step for step in steps[:first_test] if "docker info" in step.get("run", "")]
+    assert len(probes) == 1
+    probe = probes[0]
+    assert probe["if"] == "runner.os == 'Linux'"
+    assert probe["timeout-minutes"] == 1
+    assert probe["shell"] == "bash"
+    assert probe["run"].strip() == "docker info --format '{{.OSType}}' | grep -Fx linux"
+    assert not probe.get("continue-on-error")
+
+
 def test_macos_runs_resource_sensitive_suites_once_before_xdist() -> None:
     import yaml
 

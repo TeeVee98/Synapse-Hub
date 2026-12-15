@@ -146,6 +146,12 @@ jobs:
       - name: Author Attribution & Cryptographic Provenance Sentinel
         run: python tools/core/author_integrity.py
 
+      - name: Check Linux Docker readiness before sandbox tests
+        if: runner.os == 'Linux'
+        timeout-minutes: 1
+        shell: bash
+        run: docker info --format '{{.OSType}}' | grep -Fx linux
+
       - name: Enterprise Full 11 Quality Gates & Integrity Sentinel
         env:
           SYNAPSE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}

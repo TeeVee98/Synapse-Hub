@@ -189,6 +189,12 @@ jobs:
         run: |
           python tests/test_cli_smoke.py
 
+      - name: Check Linux Docker readiness before sandbox tests
+        if: runner.os == 'Linux'
+        timeout-minutes: 1
+        shell: bash
+        run: docker info --format '{{.OSType}}' | grep -Fx linux
+
       - name: Run Fast Unit Suite (<30s Fast-Fail) & Slow Suite with Line Coverage (Primary Runner)
         if: matrix.primary == true
         shell: bash
