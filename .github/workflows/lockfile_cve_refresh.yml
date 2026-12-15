@@ -95,15 +95,19 @@ jobs:
           python tools/lint/lockfile_hash_auditor.py --lockfile .github/release-tools/pyinstaller.lock --check --json
 
           python -m venv /tmp/verify-after-venv
-          /tmp/verify-after-venv/bin/pip install --require-hashes -r requirements.lock
+          # Activate the fresh venv so subprocesses (python3/pytest/node->python3) resolve locked packages.
+          set +u
+          source /tmp/verify-after-venv/bin/activate
+          set -u
+          pip install --require-hashes -r requirements.lock
           set +e
-          /tmp/verify-after-venv/bin/pip-audit -r requirements.lock -f json > "$RUNNER_TEMP/lockfile_refresh/audit_after.json"
+          pip-audit -r requirements.lock -f json > "$RUNNER_TEMP/lockfile_refresh/audit_after.json"
           AFTER_RC=$?
           set -e
           echo "Post-refresh pip-audit exit code: $AFTER_RC"
 
-          /tmp/verify-after-venv/bin/python tools/core/verify_all.py --mode hub --fast
-          /tmp/verify-after-venv/bin/python -m pytest tests --ignore=tests/aut_api -n auto --dist loadfile -q
+          python tools/core/verify_all.py --mode hub --fast
+          python -m pytest tests --ignore=tests/aut_api -n auto --dist loadgroup -q
 
       - name: Build verified patch bundle, PR body and SHA-256 digest
         id: bundle

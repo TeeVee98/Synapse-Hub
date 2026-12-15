@@ -195,6 +195,9 @@ def test_lockfile_cve_refresh_enforces_privilege_separation_and_path_allowlist()
     assert "requirements.lock" in refresh_script
     assert ".github/release-tools/pyinstaller.lock" in refresh_script
     assert "pytest tests --ignore=tests/aut_api" in refresh_script
+    assert "source /tmp/verify-after-venv/bin/activate" in refresh_script
+    assert "--dist loadgroup" in refresh_script
+    assert "--dist loadfile" not in refresh_script
     req_dev = (WORKFLOWS.parent.parent / "requirements-dev.txt").read_text(encoding="utf-8")
     assert "openpyxl>=" in req_dev
     assert "Pillow>=" in req_dev
