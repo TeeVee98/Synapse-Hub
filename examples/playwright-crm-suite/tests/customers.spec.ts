@@ -303,9 +303,7 @@ test.describe('CRM Customers Suite — Phase 2 Clean POM Specifications', () => 
 
     await customerPage.createCustomerSimple(uniqueCompany);
     await customerPage.tabContacts.click();
-    await customerPage.btnNewContact.waitFor({ state: 'visible', timeout: 10000 });
-    await customerPage.btnNewContact.click();
-    await customerPage.txtContactFirstName.waitFor({ state: 'visible', timeout: 10000 });
+    await customerPage.openNewContact();
 
     // Leave First Name blank and submit
     await customerPage.txtContactLastName.fill('Tester');
@@ -323,9 +321,7 @@ test.describe('CRM Customers Suite — Phase 2 Clean POM Specifications', () => 
 
     await customerPage.createCustomerSimple(uniqueCompany);
     await customerPage.tabContacts.click();
-    await customerPage.btnNewContact.waitFor({ state: 'visible', timeout: 10000 });
-    await customerPage.btnNewContact.click();
-    await customerPage.txtContactFirstName.waitFor({ state: 'visible', timeout: 10000 });
+    await customerPage.openNewContact();
 
     await customerPage.txtContactFirstName.fill('An');
     await customerPage.txtContactEmail.fill(BasePage.uniqueEmail('ln_test_'));
@@ -341,9 +337,7 @@ test.describe('CRM Customers Suite — Phase 2 Clean POM Specifications', () => 
 
     await customerPage.createCustomerSimple(uniqueCompany);
     await customerPage.tabContacts.click();
-    await customerPage.btnNewContact.waitFor({ state: 'visible', timeout: 10000 });
-    await customerPage.btnNewContact.click();
-    await customerPage.txtContactFirstName.waitFor({ state: 'visible', timeout: 10000 });
+    await customerPage.openNewContact();
 
     await customerPage.txtContactFirstName.fill('An');
     await customerPage.txtContactLastName.fill('Tester');
@@ -359,9 +353,7 @@ test.describe('CRM Customers Suite — Phase 2 Clean POM Specifications', () => 
 
     await customerPage.createCustomerSimple(uniqueCompany);
     await customerPage.tabContacts.click();
-    await customerPage.btnNewContact.waitFor({ state: 'visible', timeout: 10000 });
-    await customerPage.btnNewContact.click();
-    await customerPage.txtContactFirstName.waitFor({ state: 'visible', timeout: 10000 });
+    await customerPage.openNewContact();
 
     await customerPage.txtContactEmail.fill('invalid-email-no-at-sign');
     const validationMessage = await customerPage.txtContactEmail.evaluate((el: HTMLInputElement) => el.validationMessage);
@@ -384,9 +376,7 @@ test.describe('CRM Customers Suite — Phase 2 Clean POM Specifications', () => 
     });
 
     // Attempt second contact with identical email
-    await customerPage.btnNewContact.waitFor({ state: 'visible', timeout: 10000 });
-    await customerPage.btnNewContact.click();
-    await customerPage.txtContactFirstName.waitFor({ state: 'visible', timeout: 10000 });
+    await customerPage.openNewContact();
     await customerPage.txtContactFirstName.fill('ContactTwo');
     await customerPage.txtContactLastName.fill('Tester');
     await customerPage.txtContactEmail.fill(sharedEmail);
@@ -461,4 +451,25 @@ test.describe('CRM Customers Suite — Phase 2 Clean POM Specifications', () => 
     await customerPage.searchCustomer('');
     await expect(customerPage.tableRows.first()).toBeVisible();
   });
+});
+
+test('Contact form opens when the button precedes its script', async ({ page }) => {
+  const customer = new CustomerPage(page);
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const url = 'https://crm.test/contacts';
+  await page.route(url, route => route.fulfill({
+    contentType: 'text/html',
+    body: `<a href="#" class="new-contact" onclick="contact(); return false">New Contact</a>
+      <div hidden id="contact"><input id="firstname"></div>
+      <script async src="/contacts.js"></script>`
+  }));
+  await page.route('https://crm.test/contacts.js', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: 'const form = window.contact; window.contact = () => { form.hidden = false; };'
+  }));
+  await page.goto(url, { waitUntil: 'commit' });
+  await customer.openNewContact();
+  await expect(customer.txtContactFirstName).toBeVisible();
+  expect(errors).toEqual([]);
 });

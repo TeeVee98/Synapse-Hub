@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: © 2026 Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
 // SPDX-License-Identifier: MIT
 
-import { Page, Locator } from '@playwright/test';
+import { expect, Page, Locator } from '@playwright/test';
 import { BasePage } from './BasePage';
 
 export interface CustomerData {
@@ -348,14 +348,21 @@ export class CustomerPage extends BasePage {
     }
   }
 
-  /**
-   * Open the Contact modal and add a new contact.
-   */
-  async addNewContact(contact: ContactData): Promise<void> {
-    await this.tabContacts.click();
+  /** The inline contact() handler can still be loading when the tab renders. */
+  async openNewContact(): Promise<void> {
     await this.btnNewContact.waitFor({ state: 'visible', timeout: 10000 });
+    await this.page.waitForFunction(
+      () => typeof (window as Window & { contact?: unknown }).contact === 'function',
+      undefined, { timeout: 10000 }
+    );
     await this.btnNewContact.click();
     await this.txtContactFirstName.waitFor({ state: 'visible', timeout: 10000 });
+  }
+
+  /** Open the Contact modal and add a new contact. */
+  async addNewContact(contact: ContactData): Promise<void> {
+    await this.tabContacts.click();
+    await this.openNewContact();
 
     await this.txtContactFirstName.fill(contact.firstName);
     await this.txtContactLastName.fill(contact.lastName);
@@ -434,14 +441,18 @@ export class CustomerPage extends BasePage {
       ? columnName
       : (columnName.toLowerCase() === 'company' ? /Company|Công ty/i : columnName);
     const header = this.tableHeaders.filter({ hasText: matcher }).first();
-    const responsePromise = this.page.waitForResponse(
-      res => res.url().includes('clients') && res.status() === 200,
-      { timeout: 8000 }
-    ).catch(() => null);
-    await header.click();
-    await responsePromise;
-    await this.waitForDomLoaded();
-    return (await header.getAttribute('aria-sort')) || (await header.getAttribute('class')) || '';
+    // The initial table request can otherwise satisfy the first sort wait.
+    await expect(this.tableRows.first()).toBeVisible();
+    await expect(this.page.locator('#clients_processing')).toBeHidden();
+    const before = await header.getAttribute('aria-sort');
+    const [response] = await Promise.all([
+      this.page.waitForResponse(res => new URL(res.url()).pathname.endsWith('/clients/table'), { timeout: 8000 }),
+      header.click()
+    ]);
+    expect(response.status()).toBe(200);
+    const direction = before === 'ascending' ? 'descending' : before === 'descending' ? 'ascending' : /^(ascending|descending)$/;
+    await expect(header).toHaveAttribute('aria-sort', direction);
+    return (await header.getAttribute('aria-sort')) || '';
   }
 
   /**
