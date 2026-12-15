@@ -131,11 +131,14 @@ export class LoginPage extends BasePage {
     await this.profileDropdown.click();
     await this.linkLogout.click();
 
-    // Handle timer warning popup if present in demo AUT
-    const timerLogoutConfirm = this.page.locator('.modal:visible a[href*="logout"], .modal:visible a:has-text("Logout"), a:has-text("Logout without stopping timers")');
+    // Perfex also renders localized timer warnings outside Bootstrap modals.
+    const timerLogoutConfirm = this.page.locator(
+      '#system-popup a[href$="/authentication/logout"], .modal a[href*="logout"], ' +
+      '.modal a:has-text("Logout"), a:has-text("Logout without stopping timers")'
+    ).filter({ visible: true }).first();
     await this.txtEmail.or(timerLogoutConfirm).filter({ visible: true }).first().waitFor();
-    if (await timerLogoutConfirm.first().isVisible()) {
-      await timerLogoutConfirm.first().click();
+    if (await timerLogoutConfirm.isVisible()) {
+      await timerLogoutConfirm.click();
     }
     await this.txtEmail.waitFor({ state: 'visible' });
   }

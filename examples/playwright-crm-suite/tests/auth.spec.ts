@@ -248,3 +248,34 @@ test('Logout uses the desktop menu and confirms the active timer warning', async
   await expect(page).toHaveURL(signIn);
   await expect(login.txtEmail).toBeVisible();
 });
+
+test('Logout confirms a localized active timer warning in the system popup', async ({ page }) => {
+  const login = new LoginPage(page);
+  const dashboard = 'https://crm.test/admin/';
+  const signIn = dashboard + 'authentication';
+  const logout = signIn + '/logout';
+  await page.route(dashboard, route => route.fulfill({
+    contentType: 'text/html',
+    body: `<li class="header-user-profile">
+      <a class="profile" href="#" onclick="this.nextElementSibling.hidden=false; return false">Profile</a>
+      <ul hidden><li class="header-logout">
+        <a href="#" onclick="document.getElementById('system-popup').hidden=false; return false">Quitter</a>
+      </li></ul>
+    </li>
+    <div id="timers-logout-template-warning" hidden><a href="${logout}">Quitter</a></div>
+    <div id="system-popup" hidden><div class="popup-content">
+      <a href="${logout}">Quitter</a>
+    </div></div>`
+  }));
+  await page.route(logout, route => route.fulfill({
+    contentType: 'text/html', body: `<script>location.replace('${signIn}')</script>`
+  }));
+  await page.route(signIn, route => route.fulfill({
+    contentType: 'text/html', body: '<input id="email">'
+  }));
+
+  await page.goto(dashboard);
+  await login.logout();
+  await expect(page).toHaveURL(signIn);
+  await expect(login.txtEmail).toBeVisible();
+});
