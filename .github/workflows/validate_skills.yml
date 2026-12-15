@@ -148,14 +148,16 @@ jobs:
             shard_index: 2
             shard_total: 2
             shard_label: ", shard 2/2"
-          - os: macos-latest
+          # Use macos-15-intel here while ci_quality_gates.yml runs macos-latest (arm64):
+          # avoids dual-workflow arm64 runner-pool contention and covers both macOS architectures per push.
+          - os: macos-15-intel
             python-version: "3.11"
             primary: false
             shard_index: 1
             shard_total: 1
             shard_label: ""
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       PYTHONUNBUFFERED: "1"
       PYTHONUTF8: "1"

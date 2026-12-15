@@ -399,8 +399,11 @@ def test_positive_m5_single_tag_orchestrator_and_windows_sharding() -> None:
     assert "workflow_dispatch:" in bin_text
     assert "workflow_dispatch:" in vscode_text
 
-    # validate_skills.yml shards windows-latest into 2 legs and runs Fast Unit before Slow on primary
+    # validate_skills.yml shards windows-latest into 2 legs, uses macos-15-intel to avoid
+    # dual-workflow arm64 queue contention with ci_quality_gates.yml, and runs Fast Unit before Slow on primary
     assert val_text.count("os: windows-latest") == 2, "windows-latest must be sharded across 2 matrix entries"
+    assert "os: macos-15-intel" in val_text, "validate_skills.yml must use macos-15-intel to avoid arm64 pool contention"
+    assert "--dist loadgroup" in val_text and "--dist loadfile" not in val_text
     assert "--shard-index" in val_text and "--shard-total" in val_text
     assert '-m "not slow"' in val_text and '-m "slow"' in val_text
     _assert_all_external_uses_sha_pinned(bin_text, "build_binaries.yml")
