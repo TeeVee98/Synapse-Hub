@@ -320,6 +320,7 @@ Chế độ này chỉ báo các cảnh báo mới phát sinh trong PR, bỏ qua
 | **Tra cứu kỹ thuật** | [Cẩm nang CLI](docs/CLI_REFERENCE.md) · [11 cổng DoD](docs/QUALITY_GATES.md) · [Ma trận hỗ trợ Client](docs/CLIENT_SUPPORT_MATRIX.md) | Tra cứu 173 lệnh CLI, mã lỗi Gate 1–11 và mức độ hỗ trợ từng IDE |
 | **Kiến trúc & thay đổi** | [Kiến trúc hệ thống](docs/ARCHITECTURE.md) · [Lịch sử phiên bản](CHANGELOG.md) | Thiết kế Clean POM, cấu trúc bên trong và ghi chú phát hành |
 | **Quản trị dự án** | [Hướng dẫn đóng góp](docs/CONTRIBUTING.md) · [Chính sách bảo mật](SECURITY.md) · [Quy tắc ứng xử](.github/CODE_OF_CONDUCT.md) | Quy trình gửi PR, báo cáo lỗ hổng bảo mật và quy chuẩn cộng đồng |
+| **Góp ý & báo lỗi** | [Báo bug](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=bug_report.yml) · [Góp ý tưởng / Skill](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=feature_request.yml) · [Góp ý tài liệu](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=docs_and_feedback.yml) · [Discussions](https://github.com/TeeVee98/Synapse-Hub/discussions) | Báo lỗi, đề xuất ý tưởng hoặc hỏi đáp bằng tiếng Việt/tiếng Anh (không cần viết code) |
 
 ---
 

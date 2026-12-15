@@ -1,0 +1,35 @@
+name: Documentation & General Feedback
+description: Report unclear docs, typos, broken links, or share UX feedback without writing code.
+title: "[DOCS] "
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Spotted a typo, confusing instruction, or have UX feedback? No code or PR needed — just drop a note here in **English or Vietnamese**.
+
+  - type: input
+    id: location
+    attributes:
+      label: Page, File, or Command
+      description: Which doc page, README section, skill, or CLI help message does this refer to?
+      placeholder: "e.g. README.md, Docs Website Quickstart, or `synapse-hub init`"
+    validations:
+      required: false
+
+  - type: textarea
+    id: feedback
+    attributes:
+      label: Feedback or Issue
+      description: What was unclear, outdated, or could be improved?
+      placeholder: The quickstart example was hard to follow because ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested Improvement (Optional)
+      description: If you already have a clearer wording or example in mind, share it here.
+    validations:
+      required: false

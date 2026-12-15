@@ -2,7 +2,19 @@
 
 [Tiếng Việt](CONTRIBUTING.md) · [English](CONTRIBUTING.en.md)
 
-Chúng tôi hoan nghênh mọi đóng góp cho **Synapse Hub** (kỹ năng QA, công cụ CLI, quy tắc kiểm thử và sửa lỗi). Mọi PR cần tuân thủ 2 nguyên tắc cốt lõi: **Truth Anchor** (không viết test pass ảo, không nới lỏng assertion để tạo pass) và **giữ gọn ngữ cảnh token**.
+Chúng tôi hoan nghênh mọi đóng góp cho **Synapse Hub** — dù bạn chỉ góp ý bằng chữ, báo lỗi, đề xuất ý tưởng hay gửi Pull Request viết code. Mọi PR code cần tuân thủ 2 nguyên tắc cốt lõi: **Truth Anchor** (không viết test pass ảo, không nới lỏng assertion để tạo pass) và **giữ gọn ngữ cảnh token**.
+
+---
+
+## Đóng góp không cần viết code (Báo lỗi · Ý tưởng · Hỏi đáp)
+
+Bạn có thể viết bằng **tiếng Việt hoặc tiếng Anh** qua các kênh sau:
+
+- **Báo bug / lỗi chạy thực tế:** Mở [Bug Report](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=bug_report.yml) (kèm phiên bản, hệ điều hành và log hoặc kết quả `npx @teevee98/synapse-hub doctor`).
+- **Đề xuất tính năng / skill QA mới:** Mở [Feature or Skill Idea](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=feature_request.yml).
+- **Góp ý tài liệu / lỗi chính tả / trải nghiệm dùng thử:** Mở [Documentation & General Feedback](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=docs_and_feedback.yml).
+- **Hỏi đáp & trao đổi ý tưởng mở:** Tạo chủ đề mới tại [GitHub Discussions](https://github.com/TeeVee98/Synapse-Hub/discussions).
+- **Báo lỗ hổng bảo mật (riêng tư):** Không mở issue công khai; gửi qua [Private Security Advisory](https://github.com/TeeVee98/Synapse-Hub/security/advisories/new) hoặc xem [Chính sách bảo mật](../SECURITY.md).
 
 ---
 

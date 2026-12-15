@@ -6,7 +6,17 @@
 
 ## Tiếng Việt
 
-Chúng tôi hoan nghênh mọi đóng góp cho **Synapse Hub** (kỹ năng QA, công cụ CLI, quy tắc kiểm thử và sửa lỗi). Mọi PR cần tuân thủ 2 nguyên tắc cốt lõi: **Truth Anchor** (không viết test pass ảo, không nới lỏng assertion để tạo pass) và **giữ gọn ngữ cảnh token**.
+Chúng tôi hoan nghênh mọi đóng góp cho **Synapse Hub** — dù bạn chỉ góp ý bằng chữ, báo lỗi, đề xuất ý tưởng hay gửi Pull Request viết code. Mọi PR code cần tuân thủ 2 nguyên tắc cốt lõi: **Truth Anchor** (không viết test pass ảo, không nới lỏng assertion để tạo pass) và **giữ gọn ngữ cảnh token**.
+
+### Đóng góp không cần viết code (Báo lỗi · Ý tưởng · Hỏi đáp)
+
+Bạn có thể viết bằng **tiếng Việt hoặc tiếng Anh** qua các kênh sau:
+
+- **Báo bug / lỗi chạy thực tế:** Mở [Bug Report](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=bug_report.yml) (kèm phiên bản, hệ điều hành và log hoặc kết quả `npx @teevee98/synapse-hub doctor`).
+- **Đề xuất tính năng / skill QA mới:** Mở [Feature or Skill Idea](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=feature_request.yml).
+- **Góp ý tài liệu / lỗi chính tả / trải nghiệm dùng thử:** Mở [Documentation & General Feedback](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=docs_and_feedback.yml).
+- **Hỏi đáp & trao đổi ý tưởng mở:** Tạo chủ đề mới tại [GitHub Discussions](https://github.com/TeeVee98/Synapse-Hub/discussions).
+- **Báo lỗ hổng bảo mật (riêng tư):** Không mở issue công khai; gửi qua [Private Security Advisory](https://github.com/TeeVee98/Synapse-Hub/security/advisories/new) hoặc xem [SECURITY.md](../SECURITY.md).
 
 ### 1. Quy chuẩn viết kỹ năng mới (`skills/`)
 
@@ -60,7 +70,17 @@ python3 tools/core/check_version_sync.py
 
 ## English
 
-We welcome contributions to **Synapse Hub** (QA skills, CLI tools, rules, and bug fixes). Every PR must follow **Truth Anchor** (no fake passes, never weaken assertions to force a green run) and **token-efficient design**.
+We welcome all contributions to **Synapse Hub** — whether you share written feedback, report a bug, propose an idea, or open a code Pull Request. Every code PR must follow **Truth Anchor** (no fake passes, never weaken assertions to force a green run) and **token-efficient design**.
+
+### Contributing without code (Bugs · Ideas · Q&A)
+
+You can write in **English or Vietnamese** through any of the channels below:
+
+- **Report a bug:** Open a [Bug Report](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=bug_report.yml) (include your version, OS, and logs or `npx @teevee98/synapse-hub doctor` output).
+- **Propose a feature or new QA skill:** Open a [Feature or Skill Idea](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=feature_request.yml).
+- **Documentation or UX feedback:** Open [Documentation & General Feedback](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=docs_and_feedback.yml).
+- **Ask questions or discuss open ideas:** Start a thread in [GitHub Discussions](https://github.com/TeeVee98/Synapse-Hub/discussions).
+- **Report a security vulnerability (private):** Do not open a public issue; submit a [Private Security Advisory](https://github.com/TeeVee98/Synapse-Hub/security/advisories/new) or see [SECURITY.md](../SECURITY.md).
 
 ### 1. Skill authoring standards (`skills/`)
 

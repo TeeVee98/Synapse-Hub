@@ -2,7 +2,19 @@
 
 [Tiếng Việt](CONTRIBUTING.md) · [English](CONTRIBUTING.en.md)
 
-We welcome contributions to **Synapse Hub** (QA skills, CLI tools, rules, and bug fixes). Every PR must follow **Truth Anchor** (no fake passes, never weaken assertions to force a green run) and **token-efficient design**.
+We welcome all contributions to **Synapse Hub** — whether you share written feedback, report a bug, propose an idea, or open a code Pull Request. Every code PR must follow **Truth Anchor** (no fake passes, never weaken assertions to force a green run) and **token-efficient design**.
+
+---
+
+## Contributing without code (Bugs · Ideas · Q&A)
+
+You can write in **English or Vietnamese** through any of the channels below:
+
+- **Report a bug:** Open a [Bug Report](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=bug_report.yml) (include your version, OS, and logs or `npx @teevee98/synapse-hub doctor` output).
+- **Propose a feature or new QA skill:** Open a [Feature or Skill Idea](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=feature_request.yml).
+- **Documentation or UX feedback:** Open [Documentation & General Feedback](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=docs_and_feedback.yml).
+- **Ask questions or discuss open ideas:** Start a thread in [GitHub Discussions](https://github.com/TeeVee98/Synapse-Hub/discussions).
+- **Report a security vulnerability (private):** Do not open a public issue; submit a [Private Security Advisory](https://github.com/TeeVee98/Synapse-Hub/security/advisories/new) or see [Security Policy](../SECURITY.md).
 
 ---
 

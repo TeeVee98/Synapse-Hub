@@ -1,0 +1,50 @@
+name: Feature or Skill Idea
+description: Propose a new QA skill, CLI command, linter rule, or workflow improvement.
+title: "[FEAT] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas and feedback are always welcome — no code required! You can write in **English or Vietnamese**.
+        If you want to brainstorm an open-ended topic first, feel free to start a thread in [GitHub Discussions](https://github.com/TeeVee98/Synapse-Hub/discussions).
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Goal
+      description: What pain point, testing gap, or workflow bottleneck would this solve?
+      placeholder: I often run into ... when writing tests with ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Idea
+      description: Describe how you envision this feature, skill, or rule working.
+      placeholder: It would help if Synapse Hub could ...
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: stacks
+    attributes:
+      label: Relevant Stacks (Optional)
+      options:
+        - label: Playwright (TypeScript / Python)
+        - label: Pytest
+        - label: Cypress
+        - label: Katalon / Selenium
+        - label: Mobile (Appium / Maestro / Detox)
+        - label: API / Contract (OpenAPI / Pact / GraphQL / gRPC)
+        - label: Performance / Security (k6 / Locust / JMeter / DAST)
+        - label: Manual QA / BDD / RBT
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context
+      description: Links, examples, screenshots, or related tools (optional).
+    validations:
+      required: false

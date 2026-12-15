@@ -1,0 +1,75 @@
+name: Bug Report
+description: Report a bug in the CLI, VS Code extension, quality gates, or skills.
+title: "[BUG] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! You can write in **English or Vietnamese**.
+        For security vulnerabilities, please use [Private Security Advisories](https://github.com/TeeVee98/Synapse-Hub/security/advisories/new) instead.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area
+      options:
+        - CLI (`npx @teevee98/synapse-hub` / `agent-qa`)
+        - VS Code Extension
+        - 11 DoD Quality Gates (`verify_all.py` / `infer_linter.py`)
+        - Skills / Prompts (`skills/` or `.agent/skills/`)
+        - MCP Server / IDE Bridge
+        - Documentation / Docs Website
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Briefly describe the unexpected behavior and what you expected to happen instead.
+      placeholder: When I ran `synapse-hub lint ...`, it reported a false positive on line 14.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Minimal commands, sample test snippet, or steps needed to trigger the bug.
+      placeholder: |
+        1. Run `npx @teevee98/synapse-hub ...`
+        2. Observe error ...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Synapse Hub Version
+      description: Output of `npx @teevee98/synapse-hub --version` or VS Code extension version.
+      placeholder: "e.g. 5.8.1"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - macOS
+        - Windows
+        - Linux (Ubuntu / Debian / etc.)
+        - CI / Docker Container
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or `doctor` Output
+      description: Paste any terminal output, stack trace, or `npx @teevee98/synapse-hub doctor` summary (redact secrets).
+      render: shell
+    validations:
+      required: false

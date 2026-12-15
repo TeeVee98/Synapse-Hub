@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: "Questions, Open Ideas & Show-and-Tell (GitHub Discussions)"
+    url: https://github.com/TeeVee98/Synapse-Hub/discussions
+    about: Ask usage questions, brainstorm ideas, or share how you use Synapse Hub (English or Vietnamese welcome).
+  - name: "Report a Security Vulnerability (Private)"
+    url: https://github.com/TeeVee98/Synapse-Hub/security/advisories/new
+    about: Please do not disclose security vulnerabilities publicly. Submit a private advisory instead.
+  - name: "Documentation & Interactive Playground"
+    url: https://teevee98.github.io/Synapse-Hub/
+    about: Browse all 51 QA skills, CLI references, and test the browser playground before opening an issue.

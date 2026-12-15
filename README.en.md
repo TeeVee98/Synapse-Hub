@@ -320,6 +320,7 @@ This mode reports only new lint findings introduced by a PR, filtering out pre-e
 | **Reference** | [CLI Reference](docs/CLI_REFERENCE.en.md) · [11 DoD Quality Gates](docs/QUALITY_GATES.en.md) · [Client Support Matrix](docs/CLIENT_SUPPORT_MATRIX.md) | 173 canonical CLI commands, Gate 1–11 rules, and IDE integration scope |
 | **Architecture & releases** | [Architecture & Benchmarks](docs/ARCHITECTURE.en.md) · [Changelog](CHANGELOG.md) | System internals, Clean POM layout, and release history |
 | **Governance** | [Contributing](docs/CONTRIBUTING.en.md) · [Security Policy](SECURITY.md) · [Code of Conduct](.github/CODE_OF_CONDUCT.md) | PR workflow, vulnerability disclosure, and community standards |
+| **Feedback & issues** | [Report a Bug](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=bug_report.yml) · [Propose an Idea](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=feature_request.yml) · [Docs Feedback](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=docs_and_feedback.yml) · [Discussions](https://github.com/TeeVee98/Synapse-Hub/discussions) | Report bugs, propose skills/features, or ask questions in English or Vietnamese (no code required) |
 
 ---
 
