@@ -140,8 +140,16 @@ class TestCircuitBreaker(unittest.TestCase):
         # Failed execution should not charge estimated tokens
         self.assertEqual(cb.task_tokens, 0)
 
+    def _isolated_locator_breaker(self):
+        import os
+        import tempfile
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return LocatorRetryCircuitBreaker(max_failures=3, state_file=os.path.join(tmp.name, "breaker.json"))
+
     def test_locator_circuit_breaker_trips_at_three_failures(self):
-        lcb = LocatorRetryCircuitBreaker(max_failures=3)
+        lcb = self._isolated_locator_breaker()
         res1 = lcb.record_failure("//btn[@id='save']", "Timeout waiting for element")
         self.assertFalse(res1["tripped"])
         self.assertEqual(res1["failure_count"], 1)
@@ -158,11 +166,14 @@ class TestCircuitBreaker(unittest.TestCase):
         self.assertTrue(lcb.is_tripped("//btn[@id='save']"))
 
     def test_locator_circuit_breaker_resets_on_success(self):
-        lcb = LocatorRetryCircuitBreaker(max_failures=3)
+        lcb = self._isolated_locator_breaker()
         lcb.record_failure("//btn[@id='save']", "Fail 1")
+        self.assertEqual(lcb.failure_history["//btn[@id='save']"], 1)
         lcb.record_success("//btn[@id='save']")
         self.assertFalse(lcb.is_tripped("//btn[@id='save']"))
         self.assertNotIn("//btn[@id='save']", lcb.failure_history)
+        reloaded = LocatorRetryCircuitBreaker(max_failures=3, state_file=lcb.state_file)
+        self.assertNotIn("//btn[@id='save']", reloaded.failure_history)
 
     def test_locator_breaker_cooldown_positive_half_open_to_closed(self):
         """Positive: OPEN transitions to HALF_OPEN after cooldown TTL and heals to CLOSED on success."""
