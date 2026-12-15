@@ -214,3 +214,37 @@ test('Login and logout remain usable while a deferred dashboard script is pendin
     release();
   }
 });
+
+test('Logout uses the desktop menu and confirms the active timer warning', async ({ page }) => {
+  const login = new LoginPage(page);
+  const dashboard = 'https://crm.test/admin/';
+  const signIn = dashboard + 'authentication';
+  await page.route(dashboard, route => route.fulfill({
+    contentType: 'text/html',
+    body: `<a hidden href="/mobile/logout">Logout</a>
+      <li class="header-user-profile">
+        <a id="profile" class="profile" href="#">Profile</a>
+        <ul hidden><li class="header-logout">
+          <a href="#" onclick="window.timer.hidden=false; return false">Logout</a>
+        </li></ul>
+      </li>
+      <div hidden id="timer" class="modal"><a href="/admin/authentication">Confirm Logout</a></div>
+      <script src="/menu.js"></script>`
+  }));
+  await page.route('https://crm.test/menu.js', route => route.fulfill({
+    contentType: 'text/javascript',
+    body: `window.profile.onclick = function () {
+      this.nextElementSibling.hidden = false;
+      return false;
+    };`
+  }));
+  await page.route(signIn, route => route.fulfill({
+    contentType: 'text/html', body: '<input id="email">'
+  }));
+
+  await page.goto(dashboard, { waitUntil: 'commit' });
+  await expect(login.profileDropdown).toBeVisible();
+  await login.logout();
+  await expect(page).toHaveURL(signIn);
+  await expect(login.txtEmail).toBeVisible();
+});

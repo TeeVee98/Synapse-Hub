@@ -48,7 +48,8 @@ export class LoginPage extends BasePage {
     // Dashboard navigation & user session elements
     this.profileDropdown = page.locator('li.header-user-profile a.profile, a.dropdown-toggle.profile').first();
     this.menuItemDashboard = page.locator('li.menu-item-dashboard, a.profile').first();
-    this.linkLogout = page.locator('li.header-user-profile li.header-logout a, a:has-text("Logout")').first();
+    this.linkLogout = page.locator('li.header-user-profile li.header-logout a, a:has-text("Logout")')
+      .filter({ visible: true }).first();
 
     // Forgot Password form controls
     this.txtForgotEmail = page.locator('input#email');
@@ -124,24 +125,17 @@ export class LoginPage extends BasePage {
    * Log out from the current authenticated session.
    */
   async logout(): Promise<void> {
-    // Open profile dropdown
-    if (await this.profileDropdown.isVisible()) {
-      await this.profileDropdown.click();
-      await this.linkLogout.waitFor({ state: 'visible' });
-    }
-    if (await this.linkLogout.isVisible()) {
-      await this.linkLogout.click();
-    }
+    // Perfex renders the header before its parser-blocking menu scripts.
+    // Interactive means those scripts ran, even if deferred calendar code is pending.
+    await this.page.waitForFunction(() => document.readyState !== 'loading', undefined, { timeout: 30000 });
+    await this.profileDropdown.click();
+    await this.linkLogout.click();
 
     // Handle timer warning popup if present in demo AUT
     const timerLogoutConfirm = this.page.locator('.modal:visible a[href*="logout"], .modal:visible a:has-text("Logout"), a:has-text("Logout without stopping timers")');
-    if (await timerLogoutConfirm.count() > 0) {
+    await this.txtEmail.or(timerLogoutConfirm).filter({ visible: true }).first().waitFor();
+    if (await timerLogoutConfirm.first().isVisible()) {
       await timerLogoutConfirm.first().click();
-    }
-
-    // Direct fallback navigation to ensure session termination
-    if (this.page.url().includes('/admin/') && !this.page.url().includes('authentication')) {
-      await this.page.goto('/admin/authentication/logout');
     }
     await this.txtEmail.waitFor({ state: 'visible' });
   }

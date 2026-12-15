@@ -189,18 +189,42 @@ def test_absolute_writable_subdir_inside_workspace_is_rejected(tmp_path):
 def test_daemon_availability_requires_successful_info(default_runner):
     with patch("shutil.which", return_value="/bin/docker"), patch("subprocess.run") as run:
         run.return_value.returncode = 0
+        run.return_value.stdout = "linux\r\n"
         assert default_runner.is_docker_available()
+        assert run.call_args.args[0] == ["docker", "info", "--format", "{{.OSType}}"]
+        assert run.call_args.kwargs["stdout"] == subprocess.PIPE
+        assert run.call_args.kwargs["text"] is True
         assert run.call_args.kwargs["check"] is False
+        assert run.call_args.kwargs["timeout"] == 5.0
         run.return_value.returncode = 1
         assert not default_runner.is_docker_available()
         run.side_effect = OSError("unavailable")
         assert not default_runner.is_docker_available()
 
 
+@pytest.mark.parametrize("os_type", ["windows\n", "unknown", "", None])
+def test_non_linux_daemon_rejects_sandbox_before_launch(default_runner, os_type):
+    with patch("shutil.which", return_value="/bin/docker"), patch("subprocess.run") as run:
+        run.return_value = subprocess.CompletedProcess(["docker", "info"], 0, os_type, "")
+        result = default_runner.run_sandboxed(["python", "--version"])
+        assert result["status"] == "ERROR"
+        assert result["sandboxed"] is False
+        assert result["exit_code"] == 125
+        assert "Linux" in result["stderr"]
+        assert run.call_count == 1
+
+
+def _require_linux_docker(runner):
+    available = runner.is_docker_available()
+    if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Linux":
+        assert available, "Linux CI must run the live Docker sandbox checks"
+    elif not available:
+        pytest.skip("The sandbox requires a Docker daemon running Linux containers")
+
+
 def test_live_docker_network_and_filesystem(tmp_path):
     runner = DockerSandboxRunner(SandboxConfig(writable_subdir="reports"))
-    if not runner.is_docker_available():
-        pytest.skip("A live Docker daemon is required for kernel enforcement checks")
+    _require_linux_docker(runner)
     (tmp_path / "reports").mkdir()
     # Only the designated mount and temporary storage should accept writes.
     script = """
@@ -251,8 +275,7 @@ def test_timeout_reports_failed_cleanup(default_runner, message, reported):
 
 def test_live_timeout_removes_container(tmp_path):
     runner = DockerSandboxRunner(SandboxConfig(timeout_sec=2))
-    if not runner.is_docker_available():
-        pytest.skip("A Docker daemon is required for the lifecycle check")
+    _require_linux_docker(runner)
     subprocess.run(["docker", "run", "--rm", "--network", "none", runner.config.image, "python", "--version"],
                    check=True, capture_output=True, timeout=120)
     result = runner.run_sandboxed(["python", "-c", "import signal; signal.pause()"], str(tmp_path))

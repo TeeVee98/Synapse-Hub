@@ -124,6 +124,11 @@ def test_boundary_excel_row_normalization_and_perf_benchmark_numeric_sum(tmp_pat
 
 
 def test_cli_mypy_zero_errors_across_all_six_core_packages() -> None:
+    import mypy
+
+    # Intel macOS installs the pure-Python wheel. A cold strict scan is much
+    # slower there than with mypyc, even without competing pytest workers.
+    timeout_seconds = 240 if mypy.__file__.endswith(".py") else 60
     cmd = [
         sys.executable,
         "-m",
@@ -144,7 +149,9 @@ def test_cli_mypy_zero_errors_across_all_six_core_packages() -> None:
         capture_output=True,
         text=True,
         encoding="utf-8",
-        timeout=60,
+        timeout=timeout_seconds,
     )
     assert proc.returncode == 0, f"Strict mypy failed across core packages:\n{proc.stdout}\n{proc.stderr}"
     assert "Success: no issues found" in proc.stdout
+    checked = re.search(r"Success: no issues found in (\d+) source files", proc.stdout)
+    assert checked and int(checked.group(1)) >= 145, proc.stdout

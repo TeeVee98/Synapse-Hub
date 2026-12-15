@@ -131,19 +131,20 @@ class DockerSandboxRunner:
         return normalized
 
     def is_docker_available(self) -> bool:
-        """Probes whether the Docker CLI and daemon are operational."""
+        """Require a Linux daemon for the sandbox image, mounts and kernel limits."""
         docker_bin = shutil.which("docker")
         if not docker_bin:
             return False
         try:
             res = subprocess.run(
-                ["docker", "info"],
-                stdout=subprocess.DEVNULL,
+                ["docker", "info", "--format", "{{.OSType}}"],
+                stdout=subprocess.PIPE,
+                text=True,
                 stderr=subprocess.DEVNULL,
                 timeout=5.0,
                 check=False,
             )
-            return res.returncode == 0
+            return res.returncode == 0 and (res.stdout or "").strip() == "linux"
         except (subprocess.SubprocessError, OSError) as err:
             sys.stderr.write(f"[WARN] Docker availability check failed: {err}\n")
             return False
@@ -194,7 +195,7 @@ class DockerSandboxRunner:
         if not self.is_docker_available():
             return {
                 "status": "ERROR",
-                "stderr": "Docker daemon unavailable or Docker CLI not installed.",
+                "stderr": "Docker CLI or Linux container daemon unavailable.",
                 "command": command,
                 "exit_code": 125,
                 "sandboxed": False,
