@@ -4,7 +4,7 @@
 
 <br />
 
-**[Tiếng Việt](README.md)** · [English](README.en.md) · [Docs Website & Playground](https://teevee98.github.io/Synapse-Hub/vi/)
+**[Tiếng Việt](README.md)** · [English](README.en.md) · [Thử ngay trên web (Playground)](https://teevee98.github.io/Synapse-Hub/vi/#interactive-playground) · [Góp ý & Báo lỗi](https://github.com/TeeVee98/Synapse-Hub/discussions)
 
 [![Docs Website](https://img.shields.io/badge/Docs-GitHub%20Pages-06b6d4.svg?style=flat-square)](https://teevee98.github.io/Synapse-Hub/vi/)
 [![npm version](docs/badges/npm-version.svg)](https://www.npmjs.com/package/@teevee98/synapse-hub)
@@ -25,9 +25,9 @@
 
 Synapse Hub là **nền tảng kiểm thử QA và điều phối AI Agent** (lõi thực thi chạy độc lập không cần dependency ngoài), kết hợp **51 kỹ năng QA chuyên môn** (Manual RBT, Playwright E2E, API, Mobile Appium, Security DAST/ASVS, Load, WCAG), **7 quy trình agent** (`/super-plan`, `/solo`, `/review`, `/debug`, `/manual`, `/teamwork`, `/ship`), **MCP Server / VS Code Extension**, và **11 cổng kiểm định DoD** (trong đó bộ linter bắt test pass ảo & sleep cứng là chốt chặn ở Gate 7).
 
-| 11 cổng DoD | 51 kỹ năng QA | 380/380 strict mypy | 80.26% coverage |
+| 11 cổng DoD | 51 kỹ năng QA | Dùng thử ngay trên web | VS Code & CI/CD |
 | :---: | :---: | :---: | :---: |
-| Lõi chạy không cần dep ngoài | 15 vai trò & 7 quy trình agent | 0 waiver trên toàn bộ `tools/` | Khóa sàn `fail_under = 80` |
+| Chặn test pass ảo & sleep cứng | 15 vai trò & 7 quy trình agent | [Interactive Playground](https://teevee98.github.io/Synapse-Hub/vi/#interactive-playground) | Quick Fix 1 chạm & SARIF PR |
 
 > [!NOTE]
 > **Tác giả:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **Giấy phép:** [MIT License](LICENSE)  

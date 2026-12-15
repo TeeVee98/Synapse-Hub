@@ -8,7 +8,8 @@
     "cli": "CLI",
     "guides": "Hướng dẫn",
     "architecture": "Kiến trúc",
-    "adrs": "ADRs"
+    "adrs": "ADRs",
+    "feedback": "Góp ý"
   },
   "ui": {
     "outline_label": "Trong trang này",

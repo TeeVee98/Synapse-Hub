@@ -4,7 +4,7 @@
 
 <br />
 
-[Tiếng Việt](README.md) · **[English](README.en.md)** · [Docs Website & Playground](https://teevee98.github.io/Synapse-Hub/)
+[Tiếng Việt](README.md) · **[English](README.en.md)** · [Try Online (Playground)](https://teevee98.github.io/Synapse-Hub/#interactive-playground) · [Feedback & Issues](https://github.com/TeeVee98/Synapse-Hub/discussions)
 
 [![Docs Website](https://img.shields.io/badge/Docs-GitHub%20Pages-06b6d4.svg?style=flat-square)](https://teevee98.github.io/Synapse-Hub/)
 [![npm version](docs/badges/npm-version.svg)](https://www.npmjs.com/package/@teevee98/synapse-hub)
@@ -25,9 +25,9 @@
 
 Synapse Hub is an **Agentic QA Engineering Hub** (zero external dependencies for the core engine and DoD gates) combining **51 specialized QA skills** (Manual RBT, Playwright E2E, API, Mobile Appium, Security DAST/ASVS, Load, WCAG), **7 agent workflows** (`/super-plan`, `/solo`, `/review`, `/debug`, `/manual`, `/teamwork`, `/ship`), an **MCP Server & VS Code Extension**, and **11 DoD Quality Gates** (with static fake-pass & hard-sleep linting enforced at Gate 7).
 
-| 11 DoD Gates | 51 QA Skills | 380/380 Strict Mypy | 80.26% Coverage |
+| 11 DoD Gates | 51 QA Skills | Try Online (Zero Install) | VS Code & CI/CD |
 | :---: | :---: | :---: | :---: |
-| Zero external core deps | 15 roles & 7 workflows | Zero waivers across `tools/` | Enforced `fail_under = 80` |
+| Blocks fake passes & hard sleeps | 15 roles & 7 agent workflows | [Interactive Playground](https://teevee98.github.io/Synapse-Hub/#interactive-playground) | 1-click Quick Fix & SARIF PR |
 
 > [!NOTE]
 > **Author:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **License:** [MIT License](LICENSE)  

@@ -10,7 +10,7 @@ hero:
     alt: Synapse Hub — {skills_count} kỹ năng QA, {gates_count} cổng DoD, {cli_count} lệnh CLI & SARIF v2.1.0
   actions:
     - theme: brand
-      text: Tra cứu
+      text: Thử ngay trên web
       link: /vi/#interactive-playground
     - theme: alt
       text: Bắt đầu nhanh
@@ -87,8 +87,8 @@ Toàn bộ tài liệu kiến trúc, hướng dẫn dùng CLI, {{ siteStats.qual
     <p class="synapse-guide-card-desc">Hướng dẫn kết nối Synapse Hub vào Cursor, Claude Code, Antigravity và Windsurf qua MCP.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/guide/contributing">
-    <div class="synapse-guide-card-title">🤝 Hướng dẫn đóng góp</div>
-    <p class="synapse-guide-card-desc">Cách thêm kỹ năng mới, viết test đủ 4 nhóm kịch bản và gửi Pull Request vào dự án.</p>
+    <div class="synapse-guide-card-title">🤝 Hướng dẫn đóng góp &amp; Góp ý</div>
+    <p class="synapse-guide-card-desc">Báo bug, góp ý tưởng không cần viết code, hỏi đáp trên Discussions hoặc gửi Pull Request vào dự án.</p>
   </a>
   <a class="synapse-guide-card" href="/Synapse-Hub/vi/skills/">
     <div class="synapse-guide-card-title">📚 {{ siteStats.skills_count }} kỹ năng QA &amp; {{ siteStats.adr_count }} ADRs</div>

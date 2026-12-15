@@ -12,8 +12,8 @@
       "python tools/orchestration/solo_runner.py": "synapse-hub solo --status — Inspect the /solo verification workflow."
     },
     "integrations": {
-      "VS Code Extension": "Open QA Sentinel Toolkit to lint, verify or export test cases. See editors/vscode/README.md.",
-      "GitHub Action SARIF": "Set format to sarif and upload-sarif to true for code scanning. See action.yml."
+      "VS Code Extension": "Open QA Sentinel Toolkit to lint, verify or export test cases. Docs: https://marketplace.visualstudio.com/items?itemName=Teevee98.synapse-hub-vscode",
+      "GitHub Action SARIF": "Set format to sarif and upload-sarif to true for code scanning. Docs: https://teevee98.github.io/Synapse-Hub/guide/ci-cd-integration"
     }
   }
 }

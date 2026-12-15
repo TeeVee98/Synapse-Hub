@@ -118,6 +118,7 @@ export default defineConfig({
           { text: 'CLI', link: '/cli/' },
           { text: 'Guides', link: '/guide/quickstart' },
           { text: 'ADRs', link: '/adr/' },
+          { text: 'Feedback', link: 'https://github.com/TeeVee98/Synapse-Hub/discussions' },
           versionNavItem,
         ],
         sidebar: {
@@ -150,6 +151,7 @@ export default defineConfig({
           { text: viI18n.nav?.guides || 'Guides', link: '/vi/guide/quickstart' },
           { text: viI18n.nav?.architecture || 'Architecture', link: '/vi/guide/architecture' },
           { text: viI18n.nav?.adrs || 'ADRs', link: '/vi/adr/' },
+          { text: viI18n.nav?.feedback || 'Feedback', link: 'https://github.com/TeeVee98/Synapse-Hub/discussions' },
           versionNavItem,
         ],
         sidebar: {
