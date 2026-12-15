@@ -41,17 +41,18 @@ test.describe('CRM Authentication Suite — Phase 2 Clean POM Specifications', (
     expect(token.length).toBeGreaterThanOrEqual(16);
   });
 
-  test('TC-LOGIN-04 (CRM_LOGIN_TC_004): Verify responsive layout across mobile and tablet viewports', async ({ page }) => {
-    // Mobile Viewport: iPhone 14 (390 x 844)
-    await page.setViewportSize({ width: 390, height: 844 });
-    await expect(loginPage.txtEmail).toBeVisible();
-    await expect(loginPage.btnSubmit).toBeVisible();
+  for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }]) {
+    test.describe(`Login layout at ${viewport.width}x${viewport.height}`, () => {
+      // Set the viewport before navigation to avoid a live resize during Firefox page load.
+      test.use({ viewport });
 
-    // Tablet Viewport: iPad (768 x 1024)
-    await page.setViewportSize({ width: 768, height: 1024 });
-    await expect(loginPage.txtEmail).toBeVisible();
-    await expect(loginPage.btnSubmit).toBeVisible();
-  });
+      test('TC-LOGIN-04 (CRM_LOGIN_TC_004): Verify responsive login layout', async ({ page }) => {
+        expect(await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))).toEqual(viewport);
+        await expect(loginPage.txtEmail).toBeVisible();
+        await expect(loginPage.btnSubmit).toBeVisible();
+      });
+    });
+  }
 
   // --- M2: Login Authentication Core Workflows ---
 
