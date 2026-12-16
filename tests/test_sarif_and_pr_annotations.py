@@ -235,6 +235,63 @@ def test_boundary_empty_findings_produces_valid_empty_sarif(tmp_path: Path) -> N
     ]
 
 
+def test_boundary_non_failing_gate_statuses_do_not_emit_synapse012(tmp_path: Path) -> None:
+    """HEURISTIC_PASS and SKIPPED* gates must not emit false-positive SYNAPSE012 SARIF errors."""
+    non_failing_out = tmp_path / "non_failing.sarif"
+    non_failing_report: Dict[str, Any] = {
+        "all_passed": True,
+        "gates": [
+            {"name": "Gate 1: UTF-8 No BOM", "passed": True, "status": "PASS"},
+            {"name": "Gate 8: Assertion Sensitivity & Syntactic Mutation Sentinel", "passed": False, "status": "HEURISTIC_PASS"},
+            {"name": "Gate 10: Performance SLA", "passed": False, "status": "SKIPPED_NO_LOAD_ARTIFACT"},
+            {"name": "Gate 11: Token Reduction", "passed": False, "status": "SKIPPED"},
+            {"name": "Gate 9: Skill Collision", "passed": False, "status": "SKIPPED_BY_CONFIG"},
+            {"name": "Gate 8 Lower", "passed": False, "status": " heuristic_pass "},
+        ],
+        "findings": [],
+    }
+    meta = sarif_exporter.export_verify_report_to_sarif(
+        non_failing_report,
+        str(non_failing_out),
+        repo_root=str(tmp_path),
+    )
+    assert meta.findings_count == 0
+    assert meta.fingerprints_generated == 0
+    doc = json.loads(non_failing_out.read_text(encoding="utf-8"))
+    assert doc["runs"][0]["results"] == []
+
+    # Genuine failure (FAIL or empty/missing status) must still synthesize SYNAPSE012
+    failing_out = tmp_path / "failing.sarif"
+    failing_report: Dict[str, Any] = {
+        "all_passed": False,
+        "gates": [
+            {"name": "Gate 8: Mutation Sentinel", "passed": False, "status": "FAIL"},
+        ],
+        "findings": [],
+    }
+    fail_meta = sarif_exporter.export_verify_report_to_sarif(
+        failing_report,
+        str(failing_out),
+        repo_root=str(tmp_path),
+    )
+    assert fail_meta.findings_count == 1
+    fail_doc = json.loads(failing_out.read_text(encoding="utf-8"))
+    assert fail_doc["runs"][0]["results"][0]["ruleId"] == "SYNAPSE012"
+    assert fail_doc["runs"][0]["results"][0]["level"] == "error"
+
+    missing_status_out = tmp_path / "missing_status.sarif"
+    missing_meta = sarif_exporter.export_verify_report_to_sarif(
+        {
+            "all_passed": False,
+            "gates": [{"name": "Gate 7: Infer Linter", "passed": False, "status": ""}],
+            "findings": [],
+        },
+        str(missing_status_out),
+        repo_root=str(tmp_path),
+    )
+    assert missing_meta.findings_count == 1
+
+
 # ---------------------------------------------------------------------------
 # 4. RESILIENCE & CLI CONTRACT: sarif_exporter.py --json CLI and verify_all --format sarif
 # ---------------------------------------------------------------------------

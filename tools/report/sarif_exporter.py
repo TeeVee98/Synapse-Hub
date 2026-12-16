@@ -329,6 +329,15 @@ def export_sarif(findings: List[Dict[str, Any]], output_path: str, repo_root: st
     return output_path
 
 
+_NON_FAILING_GATE_STATUSES = frozenset({
+    "PASS",
+    "HEURISTIC_PASS",
+    "SKIPPED",
+    "SKIPPED_BY_CONFIG",
+    "SKIPPED_NO_LOAD_ARTIFACT",
+})
+
+
 def export_verify_report_to_sarif(
     report_doc: Dict[str, Any],
     output_path: str,
@@ -351,6 +360,9 @@ def export_verify_report_to_sarif(
     if isinstance(gates_list, list):
         for gate in gates_list:
             if not isinstance(gate, dict) or gate.get("passed", True):
+                continue
+            gate_status = str(gate.get("status", "FAIL") or "FAIL").strip().upper()
+            if gate_status in _NON_FAILING_GATE_STATUSES:
                 continue
             gate_name = str(gate.get("name", "Quality Gate"))
             if any(k and k in gate_name.lower() for k in gates_covered):

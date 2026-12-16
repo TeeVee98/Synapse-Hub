@@ -96,7 +96,8 @@ IGNORED_DIRS = {
     ".vscode", "coverage", ".mypy_cache", ".ruff_cache",
     ".pytest_cache", ".sandbox_snapshots", "graphify-out",
     "claude-ecosystem-repos", "Reports", "reports", "TestReports",
-    "allure-results", "results", "execution_results", "bin", "Libs", "Drivers"
+    "allure-results", "results", "execution_results", "bin", "Libs", "Drivers",
+    "website"
 }
 
 # Supported standalone comment markers across major languages

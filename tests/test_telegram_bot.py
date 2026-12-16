@@ -37,6 +37,11 @@ from telegram_bot import (
 class TestTelegramNotificationPolicy(unittest.TestCase):
     """Tests noise-reduction filtering for CI/CD Telegram notifications."""
 
+    def setUp(self):
+        env_patch = patch.dict(os.environ, {"GITHUB_EVENT_NAME": "", "GITHUB_ACTOR": ""}, clear=False)
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+
     def test_positive_allows_failure_and_actionable_updates(self):
         fn = getattr(telegram_bot, "should_send_ci_notification", None)
         self.assertIsNotNone(fn, "should_send_ci_notification must be defined")
@@ -125,6 +130,9 @@ class TestTelegramAdapter(unittest.TestCase):
     """Tests TelegramAdapter formatting, command routing, RBAC, and resilience."""
 
     def setUp(self):
+        env_patch = patch.dict(os.environ, {"GITHUB_EVENT_NAME": "", "GITHUB_ACTOR": ""}, clear=False)
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
         self.adapter = TelegramAdapter(
             token="123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11",
             allowed_chat_id="999888777",
@@ -309,6 +317,11 @@ class TestTelegramAdapter(unittest.TestCase):
 
 class TestTelegramCliAndWorkflowContracts(unittest.TestCase):
     """Tests CLI flag behavior and GitHub Actions workflow notification guards."""
+
+    def setUp(self):
+        env_patch = patch.dict(os.environ, {"GITHUB_EVENT_NAME": "", "GITHUB_ACTOR": ""}, clear=False)
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
 
     def test_cli_ci_notify_defaults_to_failures_only(self):
         with patch.dict(
