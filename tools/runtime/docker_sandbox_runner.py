@@ -130,7 +130,7 @@ class DockerSandboxRunner:
             raise ValueError(f"Invalid SYNAPSE_MODE '{raw}': expected 'hub' or 'client'.")
         return normalized
 
-    def is_docker_available(self) -> bool:
+    def is_docker_available(self, timeout: float = 15.0) -> bool:
         """Require a Linux daemon for the sandbox image, mounts and kernel limits."""
         docker_bin = shutil.which("docker")
         if not docker_bin:
@@ -141,7 +141,7 @@ class DockerSandboxRunner:
                 stdout=subprocess.PIPE,
                 text=True,
                 stderr=subprocess.DEVNULL,
-                timeout=5.0,
+                timeout=timeout,
                 check=False,
             )
             return res.returncode == 0 and (res.stdout or "").strip() == "linux"

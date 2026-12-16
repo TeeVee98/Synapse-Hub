@@ -195,7 +195,9 @@ def test_daemon_availability_requires_successful_info(default_runner):
         assert run.call_args.kwargs["stdout"] == subprocess.PIPE
         assert run.call_args.kwargs["text"] is True
         assert run.call_args.kwargs["check"] is False
-        assert run.call_args.kwargs["timeout"] == 5.0
+        assert run.call_args.kwargs["timeout"] == 15.0
+        assert default_runner.is_docker_available(timeout=7.5)
+        assert run.call_args.kwargs["timeout"] == 7.5
         run.return_value.returncode = 1
         assert not default_runner.is_docker_available()
         run.side_effect = OSError("unavailable")
