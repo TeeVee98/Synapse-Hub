@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.9.2] - 2026-12-16
+
+### Fixed
+- **Docker Sandbox CI Resilience:** Raised the default `docker info` availability check timeout in `tools/runtime/docker_sandbox_runner.py` from `5.0s` to `15.0s` (configurable via `timeout` parameter) to eliminate false timeouts under parallel Linux CI load.
+- **Coverage-Instrumented Benchmark Stability:** Detected active in-process `coverage.py` / `pytest-cov` frame tracing in `tests/general/test_real_world_fpr_runner.py` while keeping the strict `50ms` p95 SLA enforced for normal and uninstrumented CLI runs.
+
 ## [5.9.1] - 2026-12-16
 
 ### Fixed
