@@ -64,7 +64,7 @@ Có thể ghi nhận xu hướng theo thời gian bằng `tools/report/trend_ana
 
 #### Chuẩn 2026 phát hiện & cô lập Flaky Test
 - **Phát hiện rò rỉ trạng thái (`--shuffle`):** Chạy các test trong diện cách ly theo thứ tự ngẫu nhiên (`--shuffle`) để tách biệt lỗi ô nhiễm dữ liệu phụ thuộc thứ tự với race condition theo thời gian.
-- **Chiến lược retry trì hoãn:** Ưu tiên retry trì hoãn (`retryStrategy: 'deferred'`) kèm bộ lọc mẫu lỗi để tách sạch lỗi hạ tầng thoáng qua khỏi lỗi assertion tất định.
+- **Chiến lược retry trì hoãn & phân mức chi tiết (Playwright v1.66.0):** Ưu tiên retry trì hoãn (`retryStrategy: 'deferred'`) kèm kiểm soát chi tiết `testConfig.retries` / `testProject.retries` và bộ lọc mẫu lỗi để tách sạch lỗi hạ tầng thoáng qua khỏi lỗi assertion tất định.
 - **Đồng hồ ảo tất định:** Thay thế chờ đếm ngược/hết hạn theo thời gian thực bằng đồng hồ ảo `page.clock` (`install`/`fastForward`) để loại bỏ lỗi lệch đồng hồ.
 
 ### 4. Tiêu chí nghiệm thu (DoD — Điều kiện ra khỏi Quarantine)

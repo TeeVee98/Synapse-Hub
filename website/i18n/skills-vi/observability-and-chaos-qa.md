@@ -55,6 +55,9 @@ python3 tools/perf/chaos_resilience_probe.py \
   --out-json reports/chaos_probe.json
 ```
 
+#### Bổ sung đối chiếu Telemetry 2026 (Grafana k6 v2.4.0)
+- **Tương quan đầu-cuối từ tải đến trace:** Xuất các span OpenTelemetry cấp run/scenario/VU/iteration của k6 v2.4.0 song song với trace ứng dụng để khoanh vùng chính xác cửa sổ tiêm lỗi và độ trễ hồi phục.
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Thời gian hồi phục thực đo `RTO <= target_rto` với đầy đủ mốc thời gian không null.

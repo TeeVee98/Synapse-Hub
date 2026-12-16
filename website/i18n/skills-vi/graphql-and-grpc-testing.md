@@ -60,6 +60,9 @@ python3 tools/api/graphql_grpc_probe.py --grpc fixtures/grpc_deadlines.json --js
 - Xóa field trong `.proto` mà không giữ `reserved` cho số tag cũ.
 - Trả mã gRPC `UNKNOWN (2)` cho lỗi validate dữ liệu thay vì mã chuẩn (`INVALID_ARGUMENT`, `NOT_FOUND`, `PERMISSION_DENIED`).
 
+#### Đồng bộ đặc tả 2026 (GraphQL September 2026)
+- Kiểm chứng validate schema, chỉ thị deprecation, lan truyền null và cơ chế phân phối tăng dần (incremental delivery) theo chu kỳ phát hành thường niên của **GraphQL Specification (September 2026)** (`https://spec.graphql.org/September2026/`).
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Test GraphQL assert cả `data`, `errors[].path`, `extensions.code` và giới hạn độ sâu `--max-depth`.

@@ -4,13 +4,19 @@
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
 """
-tools/report/sync_vi_i18n.py — Incremental Vietnamese i18n Auto-Translator (Multi-Provider)
--------------------------------------------------------------------------------------------
+tools/report/sync_vi_i18n.py — Incremental Vietnamese i18n Auto-Translator (Multi-Provider Failover)
+----------------------------------------------------------------------------------------------------
 Detects added or modified English SKILL.md (body-only, frontmatter-exempt) and ADR-*.md files
 using normalized SHA-256 source hashes stored in `website/i18n/.translation-hashes.json`,
-translates ONLY stale entries into Vietnamese via stdlib HTTPS inference (defaulting to
-Google Gemini `gemini-3.8-flash` via `GEMINI_API_KEY`, with built-in support for OpenAI,
-Anthropic, DeepSeek, or custom HTTPS OpenAI-compatible `--endpoint`), and updates:
+translates ONLY stale entries into Vietnamese via stdlib HTTPS inference with:
+  - Automatic 404/429 model exhaustion & 500/502/503/504 failover across active Dec 2026 Gemini
+    models (`gemini-3.8-flash` -> `gemini-4-hydrogen` -> `gemini-3.5-flash-lite` ->
+    `gemini-flash-latest`), plus automatic cross-provider failover to Anthropic / OpenAI / DeepSeek
+    whenever their API keys are configured.
+  - Built-in RPM pacing (`--min-interval 13.0`) to stay safely within Gemini Free Tier limits.
+  - Optional custom HTTPS OpenAI-compatible `--endpoint`.
+
+Updates:
   - `website/i18n/skills-vi/<skill_id>.md`
   - `website/i18n/adrs-vi/<adr_stem>.md`
   - `website/i18n/vi.json` (`skill_summaries` and `adr_titles`)
@@ -20,7 +26,7 @@ Usage:
   python3 tools/report/sync_vi_i18n.py --check --json
   python3 tools/report/sync_vi_i18n.py --init-baseline --json
   python3 tools/report/sync_vi_i18n.py --dry-run --json
-  python3 tools/report/sync_vi_i18n.py --model gemini-3.8-flash --max-items 10 --json
+  python3 tools/report/sync_vi_i18n.py --model gemini-3.8-flash --max-items 10 --min-interval 13 --json
 """
 
 from __future__ import annotations
@@ -33,7 +39,9 @@ import os
 from pathlib import Path
 import re
 import sys
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+import threading
+import time
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 import urllib.error
 import urllib.request
 
@@ -46,10 +54,27 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 DEFAULT_ENDPOINT = ""
 DEFAULT_MODEL = "gemini-3.8-flash"
 DEFAULT_MAX_TOKENS = 8192
+DEFAULT_MIN_INTERVAL_SEC = 13.0
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
 OPENAI_API_URL = "https://api.openai.com/v1/chat/completions"
 DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions"
+
+# Active December 2026 Gemini Developer API models matched to Free Tier quotas
+# (aligned with tools/hub/knowledge_editorial_council.py).
+GEMINI_API_FALLBACK_MODELS: Tuple[str, ...] = (
+    "gemini-3.8-flash",
+    "gemini-4-hydrogen",
+    "gemini-3.5-flash-lite",
+    "gemini-flash-latest",
+)
+CROSS_PROVIDER_FALLBACK_MODELS: Tuple[str, ...] = (
+    "claude-haiku-5.5",
+    "gpt-6-luna",
+    "deepseek-v4.1-flash",
+)
+_LAST_LIVE_CALL_MONOTONIC: float = 0.0
+
 HASH_MANIFEST_REL = Path("website") / "i18n" / ".translation-hashes.json"
 VI_JSON_REL = Path("website") / "i18n" / "vi.json"
 BODY_SEPARATOR = "---BODY---"
@@ -76,6 +101,14 @@ SYSTEM_PROMPT_ADR = (
 )
 
 
+class _InferenceHTTPError(RuntimeError):
+    """Structured HTTP error preserving status code for failover classification."""
+
+    def __init__(self, status_code: int, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
 @dataclass(frozen=True)
 class TranslationItemDTO:
     """Single stale or missing Vietnamese translation unit."""
@@ -99,6 +132,7 @@ class TranslationSyncReportDTO:
     model: str
     dry_run: bool
     updated_files: Tuple[str, ...]
+    models_used: Tuple[str, ...] = ()
 
 
 def _sha256_text(text: str) -> str:
@@ -125,6 +159,18 @@ def _canonical_source_text(kind: str, source_text: str) -> str:
     return source_text
 
 
+def _pace_live_request(min_interval_sec: float) -> None:
+    """Enforces safe RPM pacing (< 5 RPM on Gemini Free Tier) between live HTTP calls."""
+    global _LAST_LIVE_CALL_MONOTONIC
+    if min_interval_sec <= 0.0:
+        return
+    now = time.monotonic()
+    elapsed = now - _LAST_LIVE_CALL_MONOTONIC
+    if _LAST_LIVE_CALL_MONOTONIC > 0.0 and elapsed < min_interval_sec:
+        threading.Event().wait(min_interval_sec - elapsed)
+    _LAST_LIVE_CALL_MONOTONIC = time.monotonic()
+
+
 def resolve_provider_route(model: str) -> Tuple[str, str, str]:
     """Resolves `(provider, auth_env_var, endpoint_url)` deterministically from a model ID."""
     clean_model = (model or DEFAULT_MODEL).strip()
@@ -136,6 +182,32 @@ def resolve_provider_route(model: str) -> Tuple[str, str, str]:
     if "gpt" in low or low.startswith(("o1", "o3", "o4")) or "codex" in low:
         return ("openai", "OPENAI_API_KEY", OPENAI_API_URL)
     return ("gemini", "GEMINI_API_KEY", f"{GEMINI_API_BASE}/{clean_model}:generateContent")
+
+
+def _build_candidate_models(model: str, token: str = "") -> List[Tuple[str, str, str]]:
+    """Builds deduplicated `(model_id, provider, api_key)` failover chain with available credentials."""
+    primary_model = (model or DEFAULT_MODEL).strip()
+    primary_provider, _, _ = resolve_provider_route(primary_model)
+    env_gemini_override = os.environ.get("SYNAPSE_GEMINI_API_MODEL", "").strip()
+
+    raw_order: List[str] = []
+    if primary_provider == "gemini" and env_gemini_override:
+        raw_order.append(env_gemini_override)
+    raw_order.append(primary_model)
+    raw_order.extend(GEMINI_API_FALLBACK_MODELS)
+    raw_order.extend(CROSS_PROVIDER_FALLBACK_MODELS)
+
+    seen: Set[str] = set()
+    candidates: List[Tuple[str, str, str]] = []
+    for cand_model in raw_order:
+        if not cand_model or cand_model in seen:
+            continue
+        seen.add(cand_model)
+        provider, env_var, _url = resolve_provider_route(cand_model)
+        cand_key = (token if provider == primary_provider and token.strip() else "") or os.environ.get(env_var, "").strip()
+        if cand_key:
+            candidates.append((cand_model, provider, cand_key))
+    return candidates
 
 
 def load_hash_manifest(repo_root: Path) -> Dict[str, str]:
@@ -330,8 +402,8 @@ def _post_json_https(
             )
     except urllib.error.HTTPError as exc:
         err_body = exc.read().decode("utf-8", errors="replace")[:400]
-        raise RuntimeError(f"Inference API HTTP {exc.code}: {err_body}") from exc
-    except urllib.error.URLError as exc:
+        raise _InferenceHTTPError(int(exc.code), f"Inference API HTTP {exc.code}: {err_body}") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise RuntimeError(f"Inference API network error: {exc}") from exc
 
     try:
@@ -461,6 +533,106 @@ def call_openai_compatible(
     return content
 
 
+def _invoke_single_provider_model(
+    provider: str,
+    model_id: str,
+    api_key: str,
+    prompt_system: str,
+    prompt_user: str,
+    *,
+    timeout: float,
+    max_tokens: int,
+) -> str:
+    if provider == "gemini":
+        return call_gemini_api(
+            prompt_system, prompt_user, api_key=api_key, model=model_id, timeout=timeout, max_tokens=max_tokens
+        )
+    if provider == "anthropic":
+        return call_anthropic_api(
+            prompt_system, prompt_user, api_key=api_key, model=model_id, timeout=timeout, max_tokens=max_tokens
+        )
+    _prov, _env, default_url = resolve_provider_route(model_id)
+    return call_openai_compatible(
+        prompt_system, prompt_user, token=api_key, model=model_id, endpoint=default_url, timeout=timeout
+    )
+
+
+def call_llm_with_failover(
+    prompt_system: str,
+    prompt_user: str,
+    *,
+    model: str = DEFAULT_MODEL,
+    token: str = "",
+    endpoint: str = DEFAULT_ENDPOINT,
+    timeout: float = 90.0,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+    min_interval_sec: float = DEFAULT_MIN_INTERVAL_SEC,
+    exhausted_models: Optional[Set[str]] = None,
+) -> Tuple[str, str]:
+    """
+    Calls LLM inference with automatic 404/429 model exhaustion, 500/502/503/504 failover,
+    cross-provider fallback, and RPM pacing. Returns `(response_text, resolved_model_id)`.
+    """
+    clean_endpoint = (endpoint or "").strip()
+    if clean_endpoint:
+        effective_token = token or os.environ.get("OPENAI_API_KEY") or ""
+        _pace_live_request(min_interval_sec)
+        text = call_openai_compatible(
+            prompt_system,
+            prompt_user,
+            token=effective_token,
+            model=model,
+            endpoint=clean_endpoint,
+            timeout=timeout,
+        )
+        return text, model
+
+    candidates = _build_candidate_models(model, token=token)
+    if not candidates:
+        raise ValueError(
+            "Missing LLM provider credentials: set GEMINI_API_KEY (or ANTHROPIC_API_KEY / OPENAI_API_KEY / "
+            "DEEPSEEK_API_KEY) or pass --token."
+        )
+
+    exhausted = exhausted_models if exhausted_models is not None else set()
+    auth_failed_providers: Set[str] = set()
+    last_exc: Optional[Exception] = None
+
+    for cand_model, provider, api_key in candidates:
+        if cand_model in exhausted or provider in auth_failed_providers:
+            continue
+        _pace_live_request(min_interval_sec)
+        try:
+            text = _invoke_single_provider_model(
+                provider,
+                cand_model,
+                api_key,
+                prompt_system,
+                prompt_user,
+                timeout=timeout,
+                max_tokens=max_tokens,
+            )
+            return text, cand_model
+        except _InferenceHTTPError as exc:
+            last_exc = exc
+            if exc.status_code in (401, 403):
+                auth_failed_providers.add(provider)
+                continue
+            if exc.status_code in (404, 429):
+                exhausted.add(cand_model)
+                continue
+            if exc.status_code in (500, 502, 503, 504):
+                continue
+            raise
+        except (RuntimeError, ValueError) as exc:
+            last_exc = exc
+            continue
+
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError("All configured translation fallback models are exhausted.")
+
+
 def call_llm_provider(
     prompt_system: str,
     prompt_user: str,
@@ -470,36 +642,20 @@ def call_llm_provider(
     endpoint: str = DEFAULT_ENDPOINT,
     timeout: float = 90.0,
     max_tokens: int = DEFAULT_MAX_TOKENS,
+    min_interval_sec: float = 0.0,
 ) -> str:
-    """Routes translation inference to Gemini, Anthropic, OpenAI, DeepSeek, or a custom HTTPS endpoint."""
-    clean_endpoint = (endpoint or "").strip()
-    if clean_endpoint:
-        effective_token = token or os.environ.get("OPENAI_API_KEY") or ""
-        return call_openai_compatible(
-            prompt_system,
-            prompt_user,
-            token=effective_token,
-            model=model,
-            endpoint=clean_endpoint,
-            timeout=timeout,
-        )
-
-    provider, env_var, default_url = resolve_provider_route(model)
-    api_key = token or os.environ.get(env_var, "")
-    if not api_key.strip():
-        raise ValueError(f"Missing {env_var}: set {env_var} or pass --token for model '{model}'.")
-
-    if provider == "gemini":
-        return call_gemini_api(
-            prompt_system, prompt_user, api_key=api_key, model=model, timeout=timeout, max_tokens=max_tokens
-        )
-    if provider == "anthropic":
-        return call_anthropic_api(
-            prompt_system, prompt_user, api_key=api_key, model=model, timeout=timeout, max_tokens=max_tokens
-        )
-    return call_openai_compatible(
-        prompt_system, prompt_user, token=api_key, model=model, endpoint=default_url, timeout=timeout
+    """Convenience wrapper returning translated text via `call_llm_with_failover`."""
+    text, _used_model = call_llm_with_failover(
+        prompt_system,
+        prompt_user,
+        model=model,
+        token=token,
+        endpoint=endpoint,
+        timeout=timeout,
+        max_tokens=max_tokens,
+        min_interval_sec=min_interval_sec,
     )
+    return text
 
 
 def _build_user_prompt(item: TranslationItemDTO, source_text: str) -> Tuple[str, str]:
@@ -526,6 +682,7 @@ def sync_translations(
     model: str = DEFAULT_MODEL,
     endpoint: str = DEFAULT_ENDPOINT,
     max_items: int = 10,
+    min_interval_sec: float = DEFAULT_MIN_INTERVAL_SEC,
     dry_run: bool = False,
     init_baseline: bool = False,
     translator: Optional[Callable[[str, str], str]] = None,
@@ -561,23 +718,38 @@ def sync_translations(
         )
 
     clean_endpoint = (endpoint or "").strip()
+    exhausted_models: Set[str] = set()
+    used_models: List[str] = []
+
     if translator is not None:
-        call_fn = translator
+        call_fn: Callable[[str, str], Tuple[str, str]] = lambda sys_p, usr_p: (translator(sys_p, usr_p), model)
     elif clean_endpoint:
         effective_token = token or os.environ.get("OPENAI_API_KEY") or ""
         if not effective_token.strip():
             raise ValueError("Missing API token: set OPENAI_API_KEY or pass --token for custom --endpoint.")
-        call_fn = lambda sys_p, usr_p: call_openai_compatible(
-            sys_p, usr_p, token=effective_token, model=model, endpoint=clean_endpoint
+        call_fn = lambda sys_p, usr_p: call_llm_with_failover(
+            sys_p,
+            usr_p,
+            model=model,
+            token=effective_token,
+            endpoint=clean_endpoint,
+            min_interval_sec=min_interval_sec,
+            exhausted_models=exhausted_models,
         )
     else:
-        _provider, env_var, _url = resolve_provider_route(model)
-        effective_key = token or os.environ.get(env_var, "")
-        if not effective_key.strip():
+        if not _build_candidate_models(model, token=token):
             raise ValueError(
-                f"Missing {env_var}: set {env_var} or pass --token to translate stale entries with model '{model}'."
+                "Missing LLM provider credentials: set GEMINI_API_KEY (or ANTHROPIC_API_KEY / OPENAI_API_KEY / "
+                "DEEPSEEK_API_KEY) to translate stale entries."
             )
-        call_fn = lambda sys_p, usr_p: call_llm_provider(sys_p, usr_p, model=model, token=effective_key)
+        call_fn = lambda sys_p, usr_p: call_llm_with_failover(
+            sys_p,
+            usr_p,
+            model=model,
+            token=token,
+            min_interval_sec=min_interval_sec,
+            exhausted_models=exhausted_models,
+        )
 
     limit = max(1, int(max_items))
     batch = pending[:limit]
@@ -596,11 +768,14 @@ def sync_translations(
         src_text = (root / item.source_path).read_text(encoding="utf-8", errors="replace")
         sys_p, usr_p = _build_user_prompt(item, src_text)
         try:
-            raw_out = call_fn(sys_p, usr_p)
+            raw_out, active_model = call_fn(sys_p, usr_p)
             summary, vi_body = _parse_translation_response(raw_out)
         except (ValueError, RuntimeError) as exc:
             failed.append(f"{item.kind}:{item.item_id} ({exc})")
             continue
+
+        if active_model not in used_models:
+            used_models.append(active_model)
 
         tgt_path = root / item.target_path
         tgt_path.parent.mkdir(parents=True, exist_ok=True)
@@ -627,12 +802,13 @@ def sync_translations(
         model=model,
         dry_run=False,
         updated_files=tuple(sorted(set(updated))),
+        models_used=tuple(used_models),
     )
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Incremental Vietnamese i18n Auto-Translator (Gemini / OpenAI / Anthropic / DeepSeek)"
+        description="Incremental Vietnamese i18n Auto-Translator with Multi-Model 404/429/503 Failover & RPM Pacing"
     )
     parser.add_argument("--repo-root", default=_REPO_ROOT, help="Repository root directory")
     parser.add_argument("--check", action="store_true", help="Exit 1 if any skill/ADR translation is stale or missing")
@@ -641,7 +817,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument(
         "--model",
         default=os.environ.get("SYNAPSE_I18N_MODEL", DEFAULT_MODEL),
-        help="LLM model ID (default: gemini-3.8-flash)",
+        help="Primary LLM model ID (default: gemini-3.8-flash; auto-fails over across active Gemini & configured providers)",
     )
     parser.add_argument(
         "--endpoint",
@@ -649,6 +825,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="Optional custom HTTPS OpenAI-compatible inference URL",
     )
     parser.add_argument("--max-items", type=int, default=10, help="Maximum items to translate per run (rate-limit cap)")
+    parser.add_argument(
+        "--min-interval",
+        type=float,
+        default=float(os.environ.get("SYNAPSE_I18N_MIN_INTERVAL_SEC", str(DEFAULT_MIN_INTERVAL_SEC))),
+        help="Minimum seconds between live LLM HTTP calls for Free-Tier RPM pacing (default: 13.0)",
+    )
     parser.add_argument("--token", default="", help="Optional API key/token override")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured JSON output")
     args = parser.parse_args(argv)
@@ -673,6 +855,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         model=args.model,
         endpoint=args.endpoint,
         max_items=args.max_items,
+        min_interval_sec=args.min_interval,
         dry_run=args.dry_run,
         init_baseline=args.init_baseline,
     )
@@ -681,7 +864,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     else:
         print(
             f"[VI I18N SYNC] pending={report.pending_count}, translated={report.translated_count}, "
-            f"skipped={report.skipped_count}, failed={len(report.failed_items)} (model={report.model})"
+            f"skipped={report.skipped_count}, failed={len(report.failed_items)} "
+            f"(model={report.model}, used={','.join(report.models_used) or 'none'})"
         )
     return 1 if report.failed_items else 0
 

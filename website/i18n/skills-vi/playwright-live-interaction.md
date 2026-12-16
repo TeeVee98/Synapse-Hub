@@ -63,7 +63,7 @@ await expect(page.getByRole('status')).toContainText('Saved');
 #### Bổ sung chuẩn 2026 (Playwright 1.6x, ARIA Snapshots & Clock API)
 - **ARIA Snapshots (`toMatchAriaSnapshot`):** Ưu tiên assertion trên cây trợ năng YAML ngữ nghĩa thay vì snapshot DOM/CSS dễ vỡ để kiểm tra đồng thời role, tên và trạng thái trợ năng.
 - **Clock API tất định (`page.clock`):** Dùng `page.clock.install()` / `tick()` / `fastForward()` khi dò bộ đếm ngược, khoảng debounce hoặc hết hạn phiên thay vì chờ theo thời gian thực.
-- **Thanh tra phiên Agent:** Tận dụng `@playwright/mcp` và lớp phủ `page.screencast()` khi kiểm toán phiên trình duyệt AI trực tiếp.
+- **Thanh tra phiên Agent & tự động hóa hộp thoại tệp:** Tận dụng `@playwright/mcp`, lớp phủ `page.screencast()` và chuẩn W3C WebDriver BiDi `browser.setFileDialogBehavior` để tự động hóa hộp thoại tải lên/tải xuống gốc một cách tất định.
 
 ### 4. Tiêu chí nghiệm thu (DoD)
 

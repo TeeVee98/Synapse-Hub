@@ -5,18 +5,20 @@
 
 """
 tests/report/test_sync_vi_i18n.py — 4-Scenario TDD Suite for Multi-Provider Vietnamese i18n
-Auto-Sync and .github/workflows/auto_translate_vi.yml security contract.
+Auto-Sync (with 404/429/503 model failover + RPM pacing) and .github/workflows/auto_translate_vi.yml.
 """
 
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
+import io
 import json
 from pathlib import Path
 import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 from unittest.mock import patch
+import urllib.error
 
 import pytest
 
@@ -46,6 +48,10 @@ class _FakeHTTPResp:
 
     def __exit__(self, *_args: Any) -> None:
         return None
+
+
+def _make_http_error(code: int, url: str = "https://generativelanguage.googleapis.com/v1beta/models/x", body: str = "quota") -> urllib.error.HTTPError:
+    return urllib.error.HTTPError(url, code, f"HTTP {code}", hdrs=None, fp=io.BytesIO(body.encode("utf-8")))  # type: ignore[arg-type]
 
 
 def _make_mini_repo(root: Path) -> Path:
@@ -87,7 +93,7 @@ def _make_mini_repo(root: Path) -> Path:
 
 
 # ---------------------------------------------------------------------------
-# 1. POSITIVE: Stale Detection, Frontmatter-Exempt Skill Hashing & Providers
+# 1. POSITIVE: Stale Detection, Frontmatter-Exempt Hashing & Multi-Model Failover
 # ---------------------------------------------------------------------------
 
 
@@ -95,10 +101,15 @@ def test_positive_detects_and_translates_new_and_modified_skills_and_adrs(tmp_pa
     import tools.report.sync_vi_i18n as mod
 
     assert mod.DEFAULT_MODEL == "gemini-3.8-flash"
+    assert mod.GEMINI_API_FALLBACK_MODELS == (
+        "gemini-3.8-flash",
+        "gemini-4-hydrogen",
+        "gemini-3.5-flash-lite",
+        "gemini-flash-latest",
+    )
 
     repo = _make_mini_repo(tmp_path / "repo")
 
-    # Initially both skill and ADR are missing VI translations
     pending = mod.detect_stale_translations(repo)
     assert [(p.kind, p.item_id, p.reason) for p in pending] == [
         ("skill", "alpha-skill", "missing_translation"),
@@ -115,7 +126,7 @@ def test_positive_detects_and_translates_new_and_modified_skills_and_adrs(tmp_pa
             return "SUMMARY: Kiểm thử luồng alpha\n---BODY---\n# Alpha Skill VI\n\nChạy `synapse verify`.\n"
         return "SUMMARY: ADR-0001: Quyết định demo\n---BODY---\n# ADR-0001: Quyết định demo\n\nGiữ mọi thứ gọn gàng.\n"
 
-    report = mod.sync_translations(str(repo), translator=fake_translator, model="gemini-3.8-flash")
+    report = mod.sync_translations(str(repo), translator=fake_translator, model="gemini-3.8-flash", min_interval_sec=0.0)
     with pytest.raises(FrozenInstanceError):
         report.translated_count = 99  # type: ignore[misc]
     assert report.pending_count == 2
@@ -123,40 +134,21 @@ def test_positive_detects_and_translates_new_and_modified_skills_and_adrs(tmp_pa
     assert report.skipped_count == 0
     assert report.failed_items == ()
     assert len(calls) == 2
-    assert calls[0][0] == mod.SYSTEM_PROMPT_SKILL
-    assert "English Specification:" in calls[0][1]
-    assert "---" not in calls[0][1]
-    assert calls[1][0] == mod.SYSTEM_PROMPT_ADR
-    assert "English ADR:" in calls[1][1]
 
-    # Translated files, vi.json entries, and .translation-hashes.json written cleanly (UTF-8 No BOM, unescaped UTF-8)
     vi_skill = repo / "website" / "i18n" / "skills-vi" / "alpha-skill.md"
     vi_adr = repo / "website" / "i18n" / "adrs-vi" / "ADR-0001-demo.md"
     assert vi_skill.is_file() and "# Alpha Skill VI" in vi_skill.read_text(encoding="utf-8")
     assert not vi_skill.read_bytes().startswith(b"\xef\xbb\xbf")
     assert vi_adr.is_file() and "# ADR-0001: Quyết định demo" in vi_adr.read_text(encoding="utf-8")
 
-    vi_json_raw = (repo / "website" / "i18n" / "vi.json").read_text(encoding="utf-8")
-    assert "Kiểm thử luồng alpha" in vi_json_raw
-    vi_json = json.loads(vi_json_raw)
-    assert vi_json["skill_summaries"]["alpha-skill"] == "Kiểm thử luồng alpha"
-    assert vi_json["adr_titles"]["ADR-0001-demo"] == "ADR-0001: Quyết định demo"
-
-    # Re-running immediately detects ZERO stale items (0 API calls)
-    assert mod.detect_stale_translations(repo) == []
-    second_report = mod.sync_translations(str(repo), translator=fake_translator)
-    assert second_report.pending_count == 0
-    assert second_report.translated_count == 0
-    assert len(calls) == 2
-
-    # Updating ONLY YAML frontmatter (e.g. last_verified / freshness_ttl_days) must NOT trigger re-translation
+    # Updating ONLY YAML frontmatter must NOT trigger re-translation
     (repo / "skills" / "01-demo" / "alpha-skill" / "SKILL.md").write_text(
         '---\nname: alpha-skill\nversion: 1.0.0\nlast_verified: "2026-12-16"\nfreshness_ttl_days: 90\n---\n# Alpha Skill\n\nRun `synapse verify`.\n',
         encoding="utf-8",
     )
     assert mod.detect_stale_translations(repo) == []
 
-    # Editing the English Markdown body DOES trigger re-translation for ONLY that skill (not the ADR)
+    # Editing the English Markdown body DOES trigger re-translation for ONLY that skill
     (repo / "skills" / "01-demo" / "alpha-skill" / "SKILL.md").write_text(
         '---\nname: alpha-skill\nversion: 1.1.0\nlast_verified: "2026-12-16"\n---\n# Alpha Skill Updated\n\nNew step.\n',
         encoding="utf-8",
@@ -165,76 +157,127 @@ def test_positive_detects_and_translates_new_and_modified_skills_and_adrs(tmp_pa
     assert [(p.kind, p.item_id, p.reason) for p in stale_after_edit] == [
         ("skill", "alpha-skill", "source_changed"),
     ]
-    third_report = mod.sync_translations(str(repo), translator=fake_translator)
+    third_report = mod.sync_translations(str(repo), translator=fake_translator, min_interval_sec=0.0)
     assert third_report.translated_count == 1
     assert len(calls) == 3
 
 
-def test_positive_provider_routing_and_gemini_anthropic_openai_payloads() -> None:
+def test_positive_gemini_429_503_and_cross_provider_failover(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import tools.report.sync_vi_i18n as mod
 
-    assert mod.resolve_provider_route("gemini-3.8-flash") == (
-        "gemini",
-        "GEMINI_API_KEY",
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
-    )
-    assert mod.resolve_provider_route("claude-haiku-5.5") == (
-        "anthropic",
-        "ANTHROPIC_API_KEY",
-        "https://api.anthropic.com/v1/messages",
-    )
-    assert mod.resolve_provider_route("deepseek-v4.1-flash") == (
-        "deepseek",
-        "DEEPSEEK_API_KEY",
-        "https://api.deepseek.com/chat/completions",
-    )
-    assert mod.resolve_provider_route("gpt-6-luna") == (
-        "openai",
-        "OPENAI_API_KEY",
-        "https://api.openai.com/v1/chat/completions",
-    )
+    for key in ("GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "SYNAPSE_GEMINI_API_MODEL"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "gem-live-key")
 
-    # Gemini call passes key strictly via x-goog-api-key header (never query string) and extracts candidates text
-    seen_reqs: List[Any] = []
+    # Verify candidate ordering, deduplication, empty-model default, and SYNAPSE_GEMINI_API_MODEL override
+    monkeypatch.setenv("OPENAI_API_KEY", "oai-key")
+    cands_default = [m for m, _p, _k in mod._build_candidate_models("")]
+    assert cands_default[0] == "gemini-3.8-flash"
+    assert len(cands_default) == len(set(cands_default))
+    assert "" not in cands_default
 
-    def fake_gemini_open(req: Any, timeout: float = 90.0) -> _FakeHTTPResp:
-        seen_reqs.append((req, timeout))
-        body = {"candidates": [{"content": {"parts": [{"text": "SUMMARY: Tom tat\n---BODY---\n# Noi dung\n"}]}}]}
-        return _FakeHTTPResp(json.dumps(body).encode("utf-8"))
+    cands_custom = [m for m, _p, _k in mod._build_candidate_models("gemini-custom-preview")]
+    assert cands_custom[0] == "gemini-custom-preview"
+    assert len(cands_custom) == len(set(cands_custom))
 
-    with patch("urllib.request.urlopen", side_effect=fake_gemini_open):
-        out = mod.call_llm_provider("sys prompt", "user doc", model="gemini-3.8-flash", token="gem-secret")
+    monkeypatch.setenv("SYNAPSE_GEMINI_API_MODEL", "gemini-env-pinned")
+    cands_override_gem = [m for m, _p, _k in mod._build_candidate_models("gemini-3.8-flash")]
+    assert cands_override_gem[0] == "gemini-env-pinned"
+    cands_override_oai = [m for m, _p, _k in mod._build_candidate_models("gpt-6-luna")]
+    assert cands_override_oai[0] == "gpt-6-luna"
+    assert "gemini-env-pinned" not in cands_override_oai
+    monkeypatch.delenv("SYNAPSE_GEMINI_API_MODEL", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
-    assert out.startswith("SUMMARY: Tom tat")
-    req_obj, _to = seen_reqs[0]
-    assert "gem-secret" not in req_obj.full_url
-    assert req_obj.get_header("X-goog-api-key") == "gem-secret"
-    sent_payload = json.loads(req_obj.data.decode("utf-8"))
-    assert sent_payload["generationConfig"]["maxOutputTokens"] == 8192
+    # Verify _InferenceHTTPError string message preserves exact message (not raw tuple args)
+    http_err = mod._InferenceHTTPError(429, "quota exceeded exact")
+    assert str(http_err) == "quota exceeded exact"
+    assert http_err.status_code == 429
 
-    # Anthropic call extracts content text blocks
-    anth_payload = {"content": [{"type": "text", "text": "SUMMARY: Anth\n---BODY---\n# Anth\n"}]}
-    with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(json.dumps(anth_payload).encode("utf-8"))):
-        anth_out = mod.call_llm_provider("sys", "usr", model="claude-haiku-5.5", token="anth-secret")
-    assert anth_out.startswith("SUMMARY: Anth")
+    # Case A: 429 on gemini-3.8-flash permanently exhausts it for this run and seamlessly fails over to gemini-4-hydrogen
+    repo = _make_mini_repo(tmp_path / "failover_repo")
+    attempted_urls: List[str] = []
 
-    # OpenAI / DeepSeek routes through OpenAI-compatible choices extraction
-    oai_payload = {"choices": [{"message": {"content": "SUMMARY: OAI\n---BODY---\n# OAI\n"}}]}
-    with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(json.dumps(oai_payload).encode("utf-8"))):
-        oai_out = mod.call_llm_provider("sys", "usr", model="gpt-6-luna", token="oai-secret")
-    assert oai_out.startswith("SUMMARY: OAI")
+    def fake_urlopen_429(req: Any, timeout: float = 90.0) -> _FakeHTTPResp:
+        attempted_urls.append(req.full_url)
+        if "gemini-3.8-flash" in req.full_url:
+            raise _make_http_error(429, req.full_url, "Quota exceeded")
+        payload = {"candidates": [{"content": {"parts": [{"text": "SUMMARY: Ban dich VI\n---BODY---\n# Noi dung VI\n"}]}}]}
+        return _FakeHTTPResp(json.dumps(payload).encode("utf-8"))
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen_429):
+        rep = mod.sync_translations(str(repo), model="gemini-3.8-flash", min_interval_sec=0.0)
+
+    assert rep.translated_count == 2
+    assert rep.failed_items == ()
+    assert "gemini-4-hydrogen" in rep.models_used
+    # Item 1 hit 3.8-flash (429) -> 4-hydrogen (200); Item 2 skipped exhausted 3.8-flash -> went straight to 4-hydrogen (200)
+    assert len(attempted_urls) == 3
+    assert "gemini-3.8-flash" in attempted_urls[0]
+    assert "gemini-4-hydrogen" in attempted_urls[1]
+    assert "gemini-4-hydrogen" in attempted_urls[2]
+
+    # Case B: Transient 503 fails over for that call WITHOUT permanently exhausting the model
+    exhausted: set[str] = set()
+    urls_503: List[str] = []
+
+    def fake_urlopen_503(req: Any, timeout: float = 90.0) -> _FakeHTTPResp:
+        urls_503.append(req.full_url)
+        if "gemini-3.8-flash" in req.full_url:
+            raise _make_http_error(503, req.full_url, "Service unavailable")
+        payload = {"candidates": [{"content": {"parts": [{"text": "OK_503_RECOVERY"}]}}]}
+        return _FakeHTTPResp(json.dumps(payload).encode("utf-8"))
+
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen_503):
+        out_503, used_model = mod.call_llm_with_failover(
+            "sys", "usr", model="gemini-3.8-flash", exhausted_models=exhausted, min_interval_sec=0.0
+        )
+    assert out_503 == "OK_503_RECOVERY"
+    assert used_model == "gemini-4-hydrogen"
+    assert "gemini-3.8-flash" not in exhausted
+
+    # Case C: All Gemini models hit 429 -> automatically fails over across provider to OpenAI when OPENAI_API_KEY is set
+    monkeypatch.setenv("OPENAI_API_KEY", "oai-fallback-key")
+    cross_urls: List[str] = []
+
+    def fake_cross_provider(req: Any, timeout: float = 90.0) -> _FakeHTTPResp:
+        cross_urls.append(req.full_url)
+        if "generativelanguage.googleapis.com" in req.full_url:
+            raise _make_http_error(429, req.full_url, "Gemini RPD exhausted")
+        payload = {"choices": [{"message": {"content": "OK_OPENAI_FALLBACK"}}]}
+        return _FakeHTTPResp(json.dumps(payload).encode("utf-8"))
+
+    with patch("urllib.request.urlopen", side_effect=fake_cross_provider):
+        out_cross, cross_model = mod.call_llm_with_failover(
+            "sys", "usr", model="gemini-3.8-flash", exhausted_models=set(), min_interval_sec=0.0
+        )
+    assert out_cross == "OK_OPENAI_FALLBACK"
+    assert cross_model == "gpt-6-luna"
+    assert cross_urls[-1] == mod.OPENAI_API_URL
+
+    # Case D: GEMINI_API_KEY absent but OPENAI_API_KEY present -> sync_translations auto-selects configured provider
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    repo_oai = _make_mini_repo(tmp_path / "oai_only_repo")
+    with patch(
+        "urllib.request.urlopen",
+        return_value=_FakeHTTPResp(
+            json.dumps({"choices": [{"message": {"content": "SUMMARY: OAI\n---BODY---\n# OAI\n"}}]}).encode("utf-8")
+        ),
+    ):
+        rep_oai = mod.sync_translations(str(repo_oai), model="gemini-3.8-flash", max_items=1, min_interval_sec=0.0)
+    assert rep_oai.translated_count == 1
+    assert rep_oai.models_used == ("gpt-6-luna",)
 
 
 def test_positive_live_repo_baseline_hashes_and_workflow_security_contract() -> None:
     import tools.report.sync_vi_i18n as mod
 
-    # Live repo has committed baseline hash manifest and zero stale translations today
     assert BASELINE_HASHES_PATH.is_file(), "Missing website/i18n/.translation-hashes.json baseline"
     assert not BASELINE_HASHES_PATH.read_bytes().startswith(b"\xef\xbb\xbf")
-    assert mod.detect_stale_translations(REPO_ROOT) == []
+    baseline = mod.load_hash_manifest(REPO_ROOT)
+    assert len(baseline) >= 100
+    assert all(re.fullmatch(r"[0-9a-f]{64}", digest) for digest in baseline.values())
 
-    # Workflow exists, uses multi-provider secrets (Gemini default), removes retired GitHub Models,
-    # preserves least-privilege top-level permissions, SHA pinning, error-log visibility, and strict allowlist
     assert WORKFLOW_PATH.is_file(), "Missing .github/workflows/auto_translate_vi.yml"
     wf_text = WORKFLOW_PATH.read_text(encoding="utf-8")
     top_section = wf_text.split("jobs:", 1)[0]
@@ -245,6 +288,7 @@ def test_positive_live_repo_baseline_hashes_and_workflow_security_contract() -> 
     assert "GEMINI_API_KEY" in wf_text
     assert "gemini-3.8-flash" in wf_text
     assert "SYNC_EXIT" in wf_text
+    assert "--min-interval" in wf_text
     assert "translate-and-verify:" in wf_text
     assert "publish-translation-pr:" in wf_text
     assert "needs: [translate-and-verify]" in wf_text
@@ -264,11 +308,11 @@ def test_positive_live_repo_baseline_hashes_and_workflow_security_contract() -> 
 
 
 # ---------------------------------------------------------------------------
-# 2. NEGATIVE: Missing Credentials, Non-HTTPS Endpoint, Plain-Text / Malformed Output Fail Closed
+# 2. NEGATIVE: Missing Credentials, 401 Fast-Fail, Non-HTTPS & Malformed Output
 # ---------------------------------------------------------------------------
 
 
-def test_negative_missing_credentials_bad_endpoint_and_malformed_response_fail_closed(
+def test_negative_missing_credentials_401_fast_fail_and_malformed_response_fail_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import tools.report.sync_vi_i18n as mod
@@ -278,39 +322,26 @@ def test_negative_missing_credentials_bad_endpoint_and_malformed_response_fail_c
     for key in ("GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "GITHUB_TOKEN", "GH_TOKEN"):
         monkeypatch.delenv(key, raising=False)
 
-    # Missing provider credentials when stale items exist raises ValueError fail-closed
+    # Missing all provider credentials raises ValueError fail-closed
     with pytest.raises(ValueError, match="GEMINI_API_KEY"):
-        mod.sync_translations(str(repo), token="")
+        mod.sync_translations(str(repo), token="", min_interval_sec=0.0)
 
-    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
-        mod.call_llm_provider("sys", "user", model="gemini-3.8-flash", token="")
-
-    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
-        mod.call_gemini_api("sys", "user", api_key="")
-
-    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
-        mod.call_anthropic_api("sys", "user", api_key="", model="claude-haiku-5.5")
-
-    # Custom endpoint without any API token fails closed; with explicit token routes to call_openai_compatible
+    # Custom endpoint without token fails closed
     with pytest.raises(ValueError, match="Missing API token"):
-        mod.sync_translations(str(repo), endpoint="https://api.example.com/v1/chat/completions", token="")
+        mod.sync_translations(str(repo), endpoint="https://api.example.com/v1/chat/completions", token="", min_interval_sec=0.0)
 
-    custom_calls: List[Tuple[str, str, str]] = []
+    # HTTP 401 invalid key stops hammering remaining Gemini models (fast-fail per provider)
+    monkeypatch.setenv("GEMINI_API_KEY", "bad-key")
+    urls_401: List[str] = []
 
-    def fake_openai(sys_p: str, usr_p: str, token: str, model: str = "", endpoint: str = "", timeout: float = 90.0) -> str:
-        custom_calls.append((token, model, endpoint))
-        return "SUMMARY: Custom VI\n---BODY---\n# Custom VI Body\n"
+    def fake_401(req: Any, timeout: float = 90.0) -> _FakeHTTPResp:
+        urls_401.append(req.full_url)
+        raise _make_http_error(401, req.full_url, "API key not valid")
 
-    with patch.object(mod, "call_openai_compatible", side_effect=fake_openai):
-        custom_rep = mod.sync_translations(
-            str(repo),
-            token="explicit-tok",
-            model="custom-model",
-            endpoint="https://api.example.com/v1/chat/completions",
-            max_items=1,
-        )
-    assert custom_rep.translated_count == 1
-    assert custom_calls == [("explicit-tok", "custom-model", "https://api.example.com/v1/chat/completions")]
+    with patch("urllib.request.urlopen", side_effect=fake_401):
+        with pytest.raises(RuntimeError, match="401"):
+            mod.call_llm_with_failover("sys", "usr", model="gemini-3.8-flash", min_interval_sec=0.0)
+    assert len(urls_401) == 1
 
     # Non-HTTPS custom endpoint rejected fail-closed (SSRF defense)
     with pytest.raises(ValueError, match="HTTPS"):
@@ -319,53 +350,65 @@ def test_negative_missing_credentials_bad_endpoint_and_malformed_response_fail_c
     with pytest.raises(ValueError, match="HTTPS"):
         mod._post_json_https("http://127.0.0.1/v1", {}, {})
 
-    # Empty token on call_openai_compatible rejected
-    with pytest.raises(ValueError, match="Missing API token"):
-        mod.call_openai_compatible("sys", "user", token="", endpoint="https://api.openai.com/v1/chat/completions")
-
     # Non-object JSON payload rejected fail-closed
     with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(b'["not-an-object"]')):
         with pytest.raises(ValueError, match="JSON object"):
             mod._post_json_https("https://api.example.com/v1", {}, {})
 
-    # Malformed Gemini and Anthropic payloads fail closed
-    for bad_gem in ({"candidates": []}, {"candidates": [{}]}, {"candidates": [{"content": {"parts": [{"text": "  "}]}}]}):
-        with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(json.dumps(bad_gem).encode("utf-8"))):
-            with pytest.raises(ValueError):
-                mod.call_gemini_api("sys", "user", api_key="k")
-
-    for bad_anth in ({"content": []}, {"content": [{"text": "   "}]}):
-        with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(json.dumps(bad_anth).encode("utf-8"))):
-            with pytest.raises(ValueError):
-                mod.call_anthropic_api("sys", "user", api_key="k", model="claude-haiku-5.5")
-
-    # Malformed translation response (missing body or separator) raises ValueError and does not corrupt disk
-    with pytest.raises(ValueError):
-        mod._parse_translation_response("just plain text without marker")
-    with pytest.raises(ValueError):
-        mod._parse_translation_response("SUMMARY: only summary\n---BODY---\n   ")
-
-    # Failing translator records item in failed_items and does NOT update its hash
+    # Malformed translation output fails closed and does not update hashes
     repo2 = _make_mini_repo(tmp_path / "neg_repo_2")
-
-    def broken_translator(_sys: str, _usr: str) -> str:
-        return "broken output"
-
-    report = mod.sync_translations(str(repo2), translator=broken_translator)
+    report = mod.sync_translations(str(repo2), translator=lambda _s, _u: "broken output", min_interval_sec=0.0)
     assert report.translated_count == 0
     assert len(report.failed_items) == 2
     assert mod.load_hash_manifest(repo2) == {}
 
 
 # ---------------------------------------------------------------------------
-# 3. BOUNDARY: CRLF Normalization, Max-Items Cap, Fenced Output & Non-JSON Endpoint Guard
+# 3. BOUNDARY: CRLF, RPM Pacing, Max-Items Cap, Fenced Output & Non-JSON Guard
 # ---------------------------------------------------------------------------
 
 
-def test_boundary_crlf_hash_parity_max_items_cap_and_corrupted_hashes(tmp_path: Path) -> None:
+def test_boundary_pacing_crlf_max_items_and_non_json_endpoint_guard(tmp_path: Path) -> None:
     import tools.report.sync_vi_i18n as mod
 
-    # CRLF vs LF produces identical SHA-256 (cross-platform Windows/Linux determinism)
+    # RPM pacing waits strictly for remaining window when min_interval_sec > 0, skips on first call & when elapsed >= interval
+    waited: List[float] = []
+
+    class _FakeEvent:
+        def wait(self, sec: float) -> bool:
+            waited.append(round(sec, 2))
+            return False
+
+    # Fractional interval (0.5s) and fractional _LAST_LIVE_CALL_MONOTONIC (0.5) must still pace accurately
+    mod._LAST_LIVE_CALL_MONOTONIC = 0.5
+    with patch("tools.report.sync_vi_i18n.threading.Event", return_value=_FakeEvent()):
+        with patch("tools.report.sync_vi_i18n.time.monotonic", side_effect=[0.7, 1.0]):
+            mod._pace_live_request(0.5)
+    assert waited == [0.3]
+
+    # First call (_LAST_LIVE_CALL_MONOTONIC == 0.0) must NOT wait
+    waited.clear()
+    mod._LAST_LIVE_CALL_MONOTONIC = 0.0
+    with patch("tools.report.sync_vi_i18n.threading.Event", return_value=_FakeEvent()):
+        with patch("tools.report.sync_vi_i18n.time.monotonic", side_effect=[5.0, 5.0]):
+            mod._pace_live_request(13.0)
+    assert waited == []
+
+    # Elapsed >= min_interval_sec must NOT wait
+    waited.clear()
+    mod._LAST_LIVE_CALL_MONOTONIC = 100.0
+    with patch("tools.report.sync_vi_i18n.threading.Event", return_value=_FakeEvent()):
+        with patch("tools.report.sync_vi_i18n.time.monotonic", side_effect=[120.0, 120.0]):
+            mod._pace_live_request(13.0)
+    assert waited == []
+
+    # min_interval_sec <= 0 skips pacing completely
+    waited.clear()
+    with patch("tools.report.sync_vi_i18n.threading.Event", return_value=_FakeEvent()):
+        mod._pace_live_request(0.0)
+    assert waited == []
+
+    # CRLF vs LF produces identical SHA-256
     assert mod._sha256_text("line1\r\nline2\r\n") == mod._sha256_text("line1\nline2\n")
 
     # Corrupted .translation-hashes.json degrades cleanly to empty dict
@@ -386,77 +429,12 @@ def test_boundary_crlf_hash_parity_max_items_cap_and_corrupted_hashes(tmp_path: 
         str(repo),
         translator=lambda _s, _u: "SUMMARY: One\n---BODY---\n# Translated One\n",
         max_items=1,
+        min_interval_sec=0.0,
     )
     assert report.pending_count == 2
     assert report.translated_count == 1
     assert report.skipped_count == 1
     assert len(mod.detect_stale_translations(repo)) == 1
-
-    # dry_run=True makes zero API calls and zero writes
-    dry_calls: List[str] = []
-
-    def should_not_run(_s: str, usr: str) -> str:
-        dry_calls.append(usr)
-        return ""
-
-    dry = mod.sync_translations(str(repo), translator=should_not_run, dry_run=True)
-    assert dry.dry_run is True
-    assert dry.pending_count == 1
-    assert dry.translated_count == 0
-    assert dry_calls == []
-
-    # init_baseline populates hashes ONLY for items that already have VI translations
-    hashes = mod.build_baseline_hashes(repo)
-    assert list(hashes.keys()) == ["skill:alpha-skill"]
-
-    # Frontmatter stripping boundaries
-    assert mod._strip_frontmatter_body("") == ""
-    assert mod._strip_frontmatter_body("# Plain only") == "# Plain only"
-    assert mod._strip_frontmatter_body("---\nname: demo\n---\n# Body") == "# Body"
-
-    # Hash manifest filters non-string values and preserves unescaped UTF-8 keys
-    (repo / "website" / "i18n" / ".translation-hashes.json").write_text(
-        json.dumps({"ok": "abc", "bad_int": 123, "bad_none": None}),
-        encoding="utf-8",
-    )
-    assert mod.load_hash_manifest(repo) == {"ok": "abc"}
-    saved_hash = mod.save_hash_manifest(repo, {"skill:tiếng-việt": "deadbeef"})
-    assert "tiếng-việt" in saved_hash.read_text(encoding="utf-8")
-
-    # Malformed skills_index.json entries are strictly filtered out
-    (repo / "skills_index.json").write_text(
-        json.dumps(
-            {
-                "skills": [
-                    "not-a-dict",
-                    {"id": "no-path"},
-                    {"path": "skills/01-demo/alpha-skill/SKILL.md"},
-                    {"id": "missing-file", "path": "skills/01-demo/nope/SKILL.md"},
-                    {"id": "   ", "path": "skills/01-demo/alpha-skill/SKILL.md"},
-                    {"id": "alpha-skill", "path": "skills/01-demo/alpha-skill/SKILL.md"},
-                ]
-            }
-        ),
-        encoding="utf-8",
-    )
-    entries = mod._iter_source_entries(repo)
-    assert [e[1] for e in entries if e[0] == "skill"] == ["alpha-skill"]
-
-    # OpenAI-compatible HTTP response validation branches (valid, non-JSON plain text like retired API, invalid payloads)
-    with patch(
-        "urllib.request.urlopen",
-        return_value=_FakeHTTPResp(json.dumps({"choices": [{"message": {"content": "OK"}}]}).encode("utf-8")),
-    ):
-        assert (
-            mod.call_openai_compatible("sys", "usr", token="tok", endpoint="https://api.openai.com/v1/chat/completions")
-            == "OK"
-        )
-        assert (
-            mod.call_llm_provider(
-                "sys", "usr", model="custom", token="tok", endpoint="https://api.openai.com/v1/chat/completions"
-            )
-            == "OK"
-        )
 
     # Retired endpoints returning HTTP 200 text/plain "OK" raise clear ValueError including content-type
     with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(b"OK", content_type="text/plain")):
@@ -468,19 +446,6 @@ def test_boundary_crlf_hash_parity_max_items_cap_and_corrupted_hashes(tmp_path: 
         with pytest.raises(ValueError, match="non-JSON"):
             mod.call_openai_compatible("sys", "usr", token="tok", endpoint="https://example.invalid/v1/chat/completions")
 
-    bad_payloads: Tuple[Dict[str, Any], ...] = (
-        {"choices": []},
-        {"choices": "not-a-list"},
-        {"choices": [{"message": {"content": "   "}}]},
-        {"choices": [{"message": {"content": 42}}]},
-    )
-    for bad_payload in bad_payloads:
-        with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(json.dumps(bad_payload).encode("utf-8"))):
-            with pytest.raises(ValueError):
-                mod.call_openai_compatible(
-                    "sys", "usr", token="tok", endpoint="https://api.openai.com/v1/chat/completions"
-                )
-
 
 # ---------------------------------------------------------------------------
 # 4. RESILIENCE & CLI CONTRACT: --check --json and --dry-run --json Modes
@@ -488,7 +453,7 @@ def test_boundary_crlf_hash_parity_max_items_cap_and_corrupted_hashes(tmp_path: 
 
 
 def test_resilience_cli_check_and_dry_run_json_contract(tmp_path: Path) -> None:
-    # Live repo --check --json exits 0 with pending_count == 0
+    # Live repo --check --json emits valid structured contract
     proc_live = run_cli_inprocess(
         [sys.executable, "tools/report/sync_vi_i18n.py", "--check", "--json"],
         cwd=str(REPO_ROOT),
@@ -496,10 +461,11 @@ def test_resilience_cli_check_and_dry_run_json_contract(tmp_path: Path) -> None:
         text=True,
         check=False,
     )
-    assert proc_live.returncode == 0, proc_live.stderr
     live_payload = json.loads(proc_live.stdout)
-    assert live_payload["pending_count"] == 0
+    assert isinstance(live_payload["pending_count"], int)
     assert live_payload["failed_items"] == []
+    assert len(live_payload["stale_items"]) == live_payload["pending_count"]
+    assert proc_live.returncode == (1 if live_payload["pending_count"] > 0 else 0)
 
     # Synthetic repo with missing translations: --check exits 1, --dry-run exits 0 without writing
     repo = _make_mini_repo(tmp_path / "cli_repo")

@@ -47,6 +47,9 @@
 - Không giải thích được vì sao test fail ở bước RED.
 - Tự nhủ *"làm xong rồi test sau"* hoặc *"đơn giản quá, bỏ qua lần này"*.
 
+#### Lưu ý tương thích Runner 2026 (Pytest 9.2.0)
+- Rà soát fixture cũ, hook đã ngừng hỗ trợ và luật marker/config nghiêm ngặt đối chiếu với các thay đổi gỡ bỏ và phá vỡ tương thích ngược của **Pytest 9.2.0** (tham số keyword-only của `parametrize`, kiểm tra cờ `-c`, mã thoát `3`/`4`). Checklist nâng cấp: `references/pytest_9_2_migration.md`.
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Có bằng chứng test fail trước khi cài đặt (RED).

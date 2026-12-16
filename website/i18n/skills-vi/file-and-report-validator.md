@@ -97,6 +97,9 @@ python3 tools/contrib/etl_data_reconciler.py --quality-audit report.csv
 agent-qa etl --reconcile --source src.csv --target tgt.csv --key id --gate
 ```
 
+#### Chuẩn hộp thoại tệp & truyền tải 2026
+- **Hộp thoại tệp W3C WebDriver BiDi:** Khi kiểm chứng tải lên/xuất tệp đa trình duyệt, ưu tiên chặn bắt hộp thoại tất định (`browser.setFileDialogBehavior` trong WebDriver BiDi hoặc listener file-chooser của Playwright) thay vì tự động hóa GUI cấp hệ điều hành.
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Kiểm tra đủ định dạng file, MIME type và dung lượng.

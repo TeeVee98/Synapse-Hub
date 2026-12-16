@@ -70,6 +70,9 @@
     --audit-perf-report gfxinfo.txt --gate --json
   ```
 
+#### Chuẩn hóa bảo mật Mobile 2026 (OWASP MASTG v2.0.0)
+- Kết hợp kiểm thử hồi quy chức năng Appium SOM với bộ kiểm tra **OWASP MASTG v2.0.0** (phiên bản tái cấu trúc mô-đun hoàn tất năm 2026) cho lưu trữ cục bộ an toàn, certificate pinning và chống giả mạo tham số IPC/deep-link. Ma trận đầy đủ: `references/owasp_mastg_v2_matrix.md`.
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Mọi Screen class kế thừa `BaseScreen` và đóng gói sạch locator native.

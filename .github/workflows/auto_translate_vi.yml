@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
-name: Auto-Translate Vietnamese Docs (Multi-Model Gateway)
+name: Auto-Translate Vietnamese Docs (Multi-Provider Failover)
 
 on:
   push:
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       model:
-        description: "LLM model ID via Synapse Multi-Model Gateway (e.g. gemini-3.8-flash, gpt-6-luna, claude-haiku-5.5)"
+        description: "Primary LLM model ID (auto-fails over across active Gemini & configured providers)"
         required: false
         type: string
         default: "gemini-3.8-flash"
@@ -23,6 +23,11 @@ on:
         required: false
         type: string
         default: "10"
+      min_interval:
+        description: "Minimum seconds between live LLM requests (Gemini Free Tier RPM pacing)"
+        required: false
+        type: string
+        default: "13"
       dry_run:
         description: "Inspect stale items and translate without opening a PR"
         required: false
@@ -38,10 +43,10 @@ permissions:
 
 jobs:
   # ==========================================================================
-  # JOB 1 (READ-ONLY): Translate stale EN -> VI via Multi-Model Gateway & verify
+  # JOB 1 (READ-ONLY): Translate stale EN -> VI with model failover & verify
   # ==========================================================================
   translate-and-verify:
-    name: Translate Stale Skills/ADRs via Multi-Model Gateway & Verify
+    name: Translate Stale Skills/ADRs via Multi-Provider Failover & Verify
     runs-on: ubuntu-latest
     timeout-minutes: 15
     if: >
@@ -68,7 +73,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Detect stale/missing Vietnamese translations and translate via Multi-Model Gateway
+      - name: Detect stale/missing Vietnamese translations and translate with failover
         id: translate
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -77,6 +82,7 @@ jobs:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           INPUT_MODEL: ${{ inputs.model || 'gemini-3.8-flash' }}
           INPUT_MAX_ITEMS: ${{ inputs.max_items || '10' }}
+          INPUT_MIN_INTERVAL: ${{ inputs.min_interval || '13' }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/vi_i18n"
@@ -97,17 +103,25 @@ jobs:
           python3 tools/report/sync_vi_i18n.py \
             --model "$INPUT_MODEL" \
             --max-items "$INPUT_MAX_ITEMS" \
+            --min-interval "$INPUT_MIN_INTERVAL" \
             --json > "$RUNNER_TEMP/vi_i18n/sync_report.json" || SYNC_EXIT=$?
 
           if [ -s "$RUNNER_TEMP/vi_i18n/sync_report.json" ]; then
             cat "$RUNNER_TEMP/vi_i18n/sync_report.json"
           fi
-          if [ "$SYNC_EXIT" -ne 0 ]; then
-            exit "$SYNC_EXIT"
-          fi
 
-          TRANSLATED=$(python3 -c 'import json, os; print(json.load(open(os.environ["RUNNER_TEMP"] + "/vi_i18n/sync_report.json"))["translated_count"])')
+          TRANSLATED=0
+          if [ -s "$RUNNER_TEMP/vi_i18n/sync_report.json" ]; then
+            TRANSLATED=$(python3 -c 'import json, os; print(json.load(open(os.environ["RUNNER_TEMP"] + "/vi_i18n/sync_report.json")).get("translated_count", 0))')
+          fi
           echo "translated_count=$TRANSLATED" >> "$GITHUB_OUTPUT"
+
+          if [ "$SYNC_EXIT" -ne 0 ]; then
+            if [ "$TRANSLATED" = "0" ]; then
+              exit "$SYNC_EXIT"
+            fi
+            echo "::warning::Partial translation batch completed ($TRANSLATED translated; remaining items failed or hit quota and will retry on the next run)."
+          fi
 
       - name: Verify VitePress docs catalog compilation & link integrity
         if: steps.translate.outputs.translated_count != '0'
@@ -140,11 +154,13 @@ jobs:
           tmp = Path(os.environ["RUNNER_TEMP"]) / "vi_i18n"
           report = json.loads((tmp / "sync_report.json").read_text(encoding="utf-8"))
           updated = report.get("updated_files", [])
+          used_models = report.get("models_used") or [report.get("model")]
+          failed_items = report.get("failed_items", [])
           lines = [
-              "## Automated Vietnamese i18n Synchronization (Multi-Model Gateway)",
+              "## Automated Vietnamese i18n Synchronization (Multi-Provider Failover)",
               "",
-              f"- **Model:** `{report.get('model')}`",
-              f"- **Translated items:** `{report.get('translated_count')}` (remaining skipped: `{report.get('skipped_count')}`)",
+              f"- **Primary Model:** `{report.get('model')}` (used: `{', '.join(used_models)}`)",
+              f"- **Translated items:** `{report.get('translated_count')}` (remaining skipped: `{report.get('skipped_count')}`, failed: `{len(failed_items)}`)",
               "- **Verification:** `generate_docs_site.py --check --json` passed with zero broken links.",
               "",
               "### Updated Files",

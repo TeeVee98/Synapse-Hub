@@ -101,6 +101,9 @@ synapse lab mobile-guard --audit-manifest AndroidManifest.xml \
 - Tưởng `newInstance: true` tự xóa Keychain/SharedPreferences — luôn truyền thêm `delete: true` cho test cold-start.
 - Cuộn vòng lặp không giới hạn — luôn đặt `maxAttempts` / `timeout` cho `scrollUntilVisible`.
 
+#### Chuẩn hóa bảo mật Mobile 2026 (OWASP MASTG v2.0.0)
+- Đối chiếu các luồng xác thực và deep-link của Maestro/Detox với bộ test case di động tái cấu trúc của **OWASP MASTG v2.0.0** để phát hiện sớm lỗi lưu token thiếu an toàn và giả mạo deep-link.
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Flow `.yaml` của Maestro và spec `.e2e.ts` của Detox pass linter và chạy xanh trên simulator/emulator kèm báo cáo JUnit.

@@ -42,6 +42,9 @@ python3 tools/lint/mipro_assertion_tuner.py evaluate \
 agent-qa ai-eval --query "..." --context "..." --answer "..." --gate-faithfulness 0.8
 ```
 
+#### Chuẩn trình biên dịch 2026 (DSPy 3.5.0)
+- Tận dụng các LM adapter gọn nhẹ của **DSPy 3.5.0**, các mô-đun lõi đã ổn định (`dspy.RLM`, `dspy.Flex`, `dspy.GEPA`, `dspy.ReAct`) cùng hỗ trợ gốc cho `History` và hình ảnh đa phương thức. Hướng dẫn nâng cấp: `references/dspy_3_5_upgrade_guide.md` | ví dụ: `examples/dspy_35_multimodal_history_eval.py`.
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Chạy ngoại tuyến `compile-module` ghi rõ `mutation_status: "UNMEASURED"` và `certification: "SCREENED_ONLY"`.

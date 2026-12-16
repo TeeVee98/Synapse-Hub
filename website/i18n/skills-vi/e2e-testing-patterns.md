@@ -146,8 +146,8 @@ python3 tools/design/mechanical_ui_gate.py --help
 
 #### Bổ sung chuẩn 2026 (Playwright 1.6x & WebDriver BiDi)
 - **Kiểm thử độc lập thứ tự (`--shuffle`):** Định kỳ chạy bộ E2E theo thứ tự ngẫu nhiên (`--shuffle`) để phát hiện sớm trạng thái ẩn rò rỉ giữa các test case.
-- **Retry trì hoãn & có điều kiện:** Ưu tiên `retryStrategy: 'deferred'` hoặc retry có lọc mã lỗi thay vì retry mù ngay lập tức để không che khuất lỗi hồi quy tất định.
-- **Kiểm chứng ARIA ngữ nghĩa & đồng hồ ảo:** Kết hợp `toMatchAriaSnapshot()` để kiểm tra cấu trúc UI bền vững với `page.clock` cho các luồng phụ thuộc thời gian song song với chuẩn đa trình duyệt W3C WebDriver BiDi.
+- **Retry trì hoãn & phân mức chi tiết (Playwright v1.66.0):** Ưu tiên `retryStrategy: 'deferred'` cùng cấu hình retry chi tiết theo từng project/config (`testConfig.retries`, `testProject.retries`) thay vì retry mù ngay lập tức để không che khuất lỗi hồi quy tất định.
+- **Kiểm chứng ARIA ngữ nghĩa & đồng hồ ảo:** Kết hợp `toMatchAriaSnapshot()` để kiểm tra cấu trúc UI bền vững với `page.clock` cho các luồng phụ thuộc thời gian song song với chuẩn đa trình duyệt W3C WebDriver BiDi. Xem tài liệu chuyên sâu `references/playwright_2026_patterns.md` và ví dụ Clean POM chạy được `examples/playwright_2026_retries_clock_aria.ts`.
 
 ### 4. Tiêu chí nghiệm thu (DoD)
 

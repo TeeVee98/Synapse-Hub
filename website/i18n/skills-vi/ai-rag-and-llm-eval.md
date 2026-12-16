@@ -81,6 +81,7 @@ assert report.passed, report.violations
 #### Chuẩn hóa QA cho AI 2026 (ISTQB CT-GenAI, ISO/IEC 29119-11 & OWASP LLM 2025)
 - **Kiểm toán `LLM08` Vector/Embedding & `LLM09` Misinformation:** Bổ sung dữ liệu gây nhiễu gần đúng (near-neighbor retrieval distractors) và xác minh cơ chế từ chối trả lời có trích dẫn căn cứ khi bằng chứng bị thiếu hoặc mâu thuẫn.
 - **Bảo vệ chi phí & tiêu thụ không giới hạn (`LLM10`):** Khẳng định trần token/số lượt gọi nghiêm ngặt và độ trễ có giới hạn trên mọi lần chạy khung đánh giá RAG theo **ISTQB CT-GenAI** và **ISO/IEC 29119-11** (Testing of AI-Based Systems).
+- **Đánh giá đa phương thức & lịch sử hội thoại DSPy 3.5.0:** Bổ sung kiểm tra tính nhất quán `History` nhiều lượt và assertion có căn cứ hình ảnh đa phương thức khi kiểm toán các đường ống RAG hướng agent.
 
 ### 4. Tiêu chí nghiệm thu (DoD)
 

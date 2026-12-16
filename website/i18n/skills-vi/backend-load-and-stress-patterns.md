@@ -68,6 +68,10 @@ Trước khi kết luận hiệu năng tăng hay giảm:
 6. **Có ảnh hưởng luồng người dùng thật không?** Không chỉ nhìn micro-endpoint cô lập.
 7. **Việc đo có chạy thật trong cửa sổ thời gian không?** Xác nhận backend nhận request và trả đúng dữ liệu thật.
 
+#### Bổ sung chuẩn 2026 (Grafana k6 v2.4.0)
+- **OpenTelemetry Tracing gốc:** Bật tính năng tracing thử nghiệm của k6 v2.4.0 cho từng lượt chạy, kịch bản, VU và vòng lặp để đối chiếu trực tiếp suy giảm p95/p99 với distributed trace của backend.
+- **Ký số mật mã cho artifact & payload:** Kiểm chứng luồng xác thực chữ ký Ed25519 trực tiếp bên trong script k6 khi kiểm tải webhook có chữ ký hoặc API gateway zero-trust. Xem tài liệu chuyên sâu `references/k6_v24_tracing_and_crypto.md` và script mẫu `examples/k6_v24_ed25519_signed_load.js`.
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Kịch bản tải tách rõ 3 pha: ramp-up, steady-state và ramp-down.
