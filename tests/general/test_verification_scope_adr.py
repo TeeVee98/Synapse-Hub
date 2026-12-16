@@ -4,7 +4,7 @@
 
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,10 +21,10 @@ def test_cli_examples_and_negative_boundary_describe_observed_behavior(tmp_path)
     doc = ADR.read_text()
     for script in ("tools/reasoning/property_evidence.py", "benchmarks/qa_eval/blind_comparison.py"):
         assert script in doc
-        proc = subprocess.run([sys.executable, str(ROOT / script), "--help"], capture_output=True)
+        proc = run_cli_inprocess([sys.executable, str(ROOT / script), "--help"], capture_output=True)
         assert proc.returncode == 0 and b"usage:" in proc.stdout
     for term in ("inconclusive", "bounded", "stale", "order_flips", "13", "12345"):
         assert term in doc
-    proc = subprocess.run([sys.executable, str(ROOT / "tools/reasoning/property_evidence.py"),
+    proc = run_cli_inprocess([sys.executable, str(ROOT / "tools/reasoning/property_evidence.py"),
                            "--root", str(tmp_path), "status", "identity"], capture_output=True)
     assert proc.returncode == 1 and json.loads(proc.stdout)["state"] == "unknown"

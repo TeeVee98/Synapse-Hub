@@ -3,13 +3,13 @@
 
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 
 
 def run(*args, expected=0):
-    proc = subprocess.run([sys.executable, "-c", "from benchmarks.qa_eval.blind_comparison import main; raise SystemExit(main())", *map(str, args)], capture_output=True, text=True)
+    proc = run_cli_inprocess([sys.executable, "-c", "from benchmarks.qa_eval.blind_comparison import main; raise SystemExit(main())", *map(str, args)], capture_output=True, text=True)
     assert proc.returncode == expected, (proc.stdout, proc.stderr)
     return json.loads(proc.stdout)
 

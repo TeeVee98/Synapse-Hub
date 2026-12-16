@@ -8,7 +8,7 @@ from dataclasses import FrozenInstanceError
 import importlib
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 import pytest
@@ -138,13 +138,13 @@ def test_cli_json_synthesizes_cited_notes_and_rejects_null_source():
         "topic": "SQLite", "outline": "# SQLite\n## Findings",
         "sources": [{"source_id": 1, "url": "https://example.edu", "excerpt": "SQLite limits concurrent writes."}],
     }
-    result = subprocess.run(command, cwd=ROOT, input=json.dumps(data), capture_output=True, text=True, check=False)
+    result = run_cli_inprocess(command, cwd=ROOT, input=json.dumps(data), capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
     assert payload["persona_count"] == 5 and payload["node_count"] == 2
     assert payload["verified_citations"] == 1
     assert "## Findings" in payload["report"]
-    invalid = subprocess.run(
+    invalid = run_cli_inprocess(
         command, cwd=ROOT, input=json.dumps(data | {"sources": [None]}),
         capture_output=True, text=True, check=False,
     )
@@ -243,7 +243,7 @@ def test_cli_json_governed_storm_with_conflicts_and_unresolved_gaps():
             {"source_id": 2, "url": "https://bench.example.org/wal", "excerpt": "SQLite WAL checkpoint defaults to 4000 pages."},
         ],
     }
-    res = subprocess.run(command, cwd=ROOT, input=json.dumps(data), capture_output=True, text=True, check=False)
+    res = run_cli_inprocess(command, cwd=ROOT, input=json.dumps(data), capture_output=True, text=True, check=False)
     assert res.returncode == 0, res.stderr
     payload = json.loads(res.stdout)
     assert len(payload["conflicts"]) >= 1

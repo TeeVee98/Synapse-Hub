@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import FrozenInstanceError
 import io
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -291,7 +291,7 @@ def test_resilience_sticky_comment_updates_in_place_and_cli_json(tmp_path: Path)
         encoding="utf-8",
     )
     summary_out = tmp_path / "summary.md"
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             "tools/report/github_pr_annotator.py",

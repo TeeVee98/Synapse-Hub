@@ -13,6 +13,7 @@ import unittest
 import os
 import sys
 import json
+from tests.helpers.cli_harness import run_cli_inprocess
 
 # Ensure tools directory is in sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "tools")))
@@ -264,14 +265,13 @@ class TestEcosystemIntegrations(unittest.TestCase):
         self.assertEqual(empty_res["warn_count"], 0)
 
     def test_cli_json_mechanical_ui_gate_critique_warnings(self):
-        import subprocess
         import tempfile
         with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False, encoding="utf-8") as fh:
             fh.write('<meta name="viewport" content="width=device-width"><p style="transition: all 0.2s; font-size: 11px;">Hi</p>')
             tmp_html = fh.name
         try:
             script = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "tools", "design", "mechanical_ui_gate.py"))
-            proc = subprocess.run([sys.executable, script, tmp_html, "--json"], capture_output=True, text=True, check=False)
+            proc = run_cli_inprocess([sys.executable, script, tmp_html, "--json"], capture_output=True, text=True, check=False)
             self.assertEqual(proc.returncode, 0, proc.stderr)
             payload = json.loads(proc.stdout)
             self.assertTrue(payload["overall_passed"])

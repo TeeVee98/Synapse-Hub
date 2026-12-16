@@ -199,3 +199,54 @@ def test_m13_gate_rejects_unverifiable_metadata(tmp_path, monkeypatch):
 
     monkeypatch.setattr(subprocess, "check_output", missing_git)
     assert not gate.gate_10_performance_sla(str(tmp_path), mode="HUB")
+
+
+def test_gate_10_enforces_k6_p99_and_records_sarif_findings(tmp_path):
+    from tools.core.gates.base import clear_gate_findings, get_gate_findings_snapshot
+
+    clear_gate_findings()
+    perf_dir = tmp_path / "Reports" / "perf"
+    perf_dir.mkdir(parents=True)
+    # P95 is compliant (200ms <= 500ms) and error rate is 0%, but P99 breaches 1000ms SLA
+    (perf_dir / "k6_summary.json").write_text(json.dumps({
+        "metrics": {
+            "http_req_duration": {"values": {"p(95)": 200.0, "p(99)": 1500.0}},
+            "http_req_failed": {"values": {"rate": 0.0}},
+        },
+        "metadata": {"generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
+    }), encoding="utf-8")
+
+    assert gate_10_performance_sla(str(tmp_path), mode="TARGET") is False
+    findings = [f for f in get_gate_findings_snapshot() if f.gate_key == "gate_10_performance_sla"]
+    assert len(findings) >= 1
+    assert any("P99" in f.message for f in findings)
+
+
+def test_gate_10_fast_mode_skips_stale_loopback_in_hub_but_full_fails_closed(tmp_path, monkeypatch):
+    import subprocess
+    from tools.core.gates.base import get_gate_metrics_snapshot
+
+    perf_dir = tmp_path / "reports" / "perf"
+    perf_dir.mkdir(parents=True)
+    (perf_dir / "perf_metadata.json").write_text(json.dumps({
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "commit": "0" * 40,
+        "sample_count": 10,
+        "fixture_environment": {"benchmark_kind": "http_loopback"},
+    }), encoding="utf-8")
+    (perf_dir / "k6_summary.json").write_text(json.dumps({
+        "metrics": {
+            "http_reqs": {"values": {"count": 10}},
+            "http_req_duration": {"values": {"p(95)": 5.0, "p(99)": 10.0}},
+            "http_req_failed": {"values": {"rate": 0.0}},
+        },
+    }), encoding="utf-8")
+    monkeypatch.setattr(subprocess, "check_output", lambda *args, **kwargs: "a" * 40)
+
+    # Full HUB mode must remain strictly fail-closed on commit mismatch
+    assert gate_10_performance_sla(str(tmp_path), mode="HUB", fast=False) is False
+    # Fast HUB mode skips stale loopback artifact cleanly without blocking sub-3s feedback
+    assert gate_10_performance_sla(str(tmp_path), mode="HUB", fast=True) is True
+    assert get_gate_metrics_snapshot()["gate_10"]["status"] == "SKIPPED_STALE_FAST_MODE"
+    # Target mode stays fail-closed even with fast=True
+    assert gate_10_performance_sla(str(tmp_path), mode="TARGET", fast=True) is False

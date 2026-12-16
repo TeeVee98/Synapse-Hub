@@ -16,7 +16,7 @@ Covers:
 from __future__ import annotations
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import zipfile
 from dataclasses import FrozenInstanceError
@@ -615,7 +615,7 @@ def test_trace2pom_cli_contract_json_gate_and_idempotency(tmp_path: Path) -> Non
     out_dir_2 = tmp_path / "out2"
     script_path = str(REPO_ROOT / "tools" / "transpiler" / "trace_to_pom.py")
 
-    proc1 = subprocess.run(
+    proc1 = run_cli_inprocess(
         [
             sys.executable,
             script_path,
@@ -646,7 +646,7 @@ def test_trace2pom_cli_contract_json_gate_and_idempotency(tmp_path: Path) -> Non
         assert not raw_bytes.startswith(b"\xef\xbb\xbf"), f"BOM found in {rel_path}"
 
     # Second run must produce byte-for-byte identical output
-    proc2 = subprocess.run(
+    proc2 = run_cli_inprocess(
         [
             sys.executable,
             script_path,
@@ -671,7 +671,7 @@ def test_trace2pom_cli_contract_json_gate_and_idempotency(tmp_path: Path) -> Non
     # Negative CLI gate test -> exit code 1 with structured JSON
     bad_file = tmp_path / "invalid.json"
     bad_file.write_text("{not valid json", encoding="utf-8")
-    proc_fail = subprocess.run(
+    proc_fail = run_cli_inprocess(
         [
             sys.executable,
             script_path,

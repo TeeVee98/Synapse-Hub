@@ -7,7 +7,7 @@
 import json
 import os
 import shutil
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import pytest
@@ -168,7 +168,7 @@ def test_surgical_edit_cli_json_exposes_syntax_check_level(temp_repo):
     with open(js_file, "w", encoding="utf-8") as f:
         f.write("const flag = false;\n")
     script = os.path.join(ROOT_DIR, "tools", "orchestration", "swe_qa_aci.py")
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             script,

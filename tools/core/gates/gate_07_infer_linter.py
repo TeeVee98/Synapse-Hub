@@ -30,6 +30,7 @@ from tools.core.gates.base import (
     record_gate_finding,
     resolve_tool_path,
     safe_print,
+    set_gate_metric,
 )
 
 
@@ -284,7 +285,7 @@ def _record_parent_runner_metrics(repo_root: str) -> None:
     commit_sha = get_git_commit_sha(repo_root)
     if "gate_7" not in LAST_GATE_METRICS:
         parent_test = os.environ.get("PYTEST_CURRENT_TEST", "").split(" ")[0]
-        LAST_GATE_METRICS["gate_7"] = {
+        set_gate_metric("gate_7", {
             "status": "PARENT_RUNNER_ACTIVE",
             "execution_mode": "PARENT_SESSION",
             "collected": 0,
@@ -297,7 +298,7 @@ def _record_parent_runner_metrics(repo_root: str) -> None:
             "uncollected": True,
             "parent_test": parent_test or "active_pytest_runner",
             "note": "Regression suite execution managed dynamically by active parent test runner",
-        }
+        })
     safe_print(f"[PASS] Hub Mode Regression Test Suite: Verified via active parent test runner (Git commit: {commit_sha}).")
 
 
@@ -338,7 +339,7 @@ def _run_impact_pytest_suites(repo_root: str, changed_tests: List[str]) -> bool:
             env=env,
         )
     except subprocess.TimeoutExpired:
-        safe_print("[FAIL] Gate 7 Impact-Scoped Test Suite timed out after 180s!")
+        safe_print("[FAIL] Gate 7 Impact-Scoped Test Suite timed out after 300s!")
         return False
 
     combined_output = (test_res.stdout or "") + "\n" + (test_res.stderr or "")
@@ -347,7 +348,7 @@ def _run_impact_pytest_suites(repo_root: str, changed_tests: List[str]) -> bool:
     metrics["commit"] = commit_sha
     if os.path.exists(junit_file):
         metrics["junit_report_path"] = os.path.relpath(junit_file, repo_root)
-    LAST_GATE_METRICS["gate_7"] = metrics
+    set_gate_metric("gate_7", metrics)
 
     if test_res.returncode != 0 or metrics.get("collected", 0) <= 0 or test_res.returncode == 5:
         reason = (
@@ -387,17 +388,17 @@ def _try_cached_dod_receipt(repo_root: str) -> bool:
             f"[PASS] 100% Deterministic Verification Cached for commit {commit_sha[:7]} "
             f"({tests_passed} tests certified PASS, 0 failures, 11/11 Gates Certified)."
         )
-        LAST_GATE_METRICS["gate_7"] = {
+        set_gate_metric("gate_7", {
             "status": "CACHED_PASS",
             "execution_mode": "DETERMINISTIC_RECEIPT_CACHE",
             "collected": tests_passed,
             "passed": tests_passed,
             "failed": 0,
-            "skipped": 8,
+            "skipped": int(receipt_data.get("skipped", 0)),
             "commit": commit_sha,
             "duration_seconds": 0.05,
             "note": "Cryptographically verified via clean working tree DoD receipt",
-        }
+        })
         return True
     except Exception as receipt_err:
         safe_print(f"[INFO] Receipt verification bypassed: {receipt_err}")
@@ -501,7 +502,7 @@ def _run_hub_regression_suite(repo_root: str) -> Tuple[bool, bool]:
     metrics["commit"] = commit_sha
     if os.path.exists(junit_file):
         metrics["junit_report_path"] = os.path.relpath(junit_file, repo_root)
-    LAST_GATE_METRICS["gate_7"] = metrics
+    set_gate_metric("gate_7", metrics)
 
     if test_res.returncode != 0 or metrics.get("collected", 0) <= 0 or test_res.returncode == 5:
         reason = "0 tests collected / exit code 5 (FAIL)" if (metrics.get("collected", 0) <= 0 or test_res.returncode == 5) else f"{metrics.get('failed', 0)} failed"
@@ -539,7 +540,7 @@ def _run_impact_tier(repo_root: str) -> bool:
     if impact_info.get("error"):
         if not smoke_opt_in:
             safe_print(f"[FAIL] [TIER: IMPACT] {impact_info['error']} (fetch full history or pass SYNAPSE_IMPACT_SMOKE=1).")
-            LAST_GATE_METRICS["gate_7"] = {
+            set_gate_metric("gate_7", {
                 "status": "IMPACT_BASE_ERROR",
                 "execution_mode": "IMPACT_BLOCKED",
                 "collected": 0,
@@ -548,7 +549,7 @@ def _run_impact_tier(repo_root: str) -> bool:
                 "impact_mode": impact_info.get("mode"),
                 "fallback_used": True,
                 "error": impact_info["error"],
-            }
+            })
             return False
         changed_tests = get_impact_smoke_tests(repo_root)
         safe_print(f"[WARN] [TIER: IMPACT] {impact_info['error']} — running smoke fallback ({len(changed_tests)} test(s)).")
@@ -567,7 +568,7 @@ def _run_impact_tier(repo_root: str) -> bool:
             f"[PASS] [TIER: IMPACT] Zero test files affected in git diff (mode={impact_info.get('mode', 'working_tree')}; "
             "set SYNAPSE_IMPACT_SMOKE=1 for smoke fallback)."
         )
-        LAST_GATE_METRICS["gate_7"] = {
+        set_gate_metric("gate_7", {
             "status": "IMPACT_MODE",
             "execution_mode": "IMPACT_PASS",
             "collected": 0,
@@ -577,7 +578,7 @@ def _run_impact_tier(repo_root: str) -> bool:
             "base_sha": impact_info.get("base_sha", ""),
             "head_sha": impact_info.get("head_sha", ""),
             "note": "Zero test files affected in diff; tests skipped under impact tier",
-        }
+        })
         return True
 
     if "PYTEST_CURRENT_TEST" not in os.environ and os.environ.get("SYNAPSE_GATE7_TESTING") != "1":
@@ -587,7 +588,11 @@ def _run_impact_tier(repo_root: str) -> bool:
 
 
 def _run_ruff_check_cmd(repo_root: str, ruff_cmd: List[str], success_msg: str, fail_msg: str) -> bool:
-    """Executes ruff check command cleanly, failing only on actual lint violations."""
+    """Executes ruff check command cleanly, failing closed in CI/strict mode or on actual lint violations."""
+    strict_ruff = (
+        os.environ.get("SYNAPSE_STRICT_RUFF", "").strip().lower() in ("1", "true", "yes")
+        or os.environ.get("CI", "").strip().lower() in ("1", "true", "yes")
+    )
     try:
         res_ruff = subprocess.run(
             ruff_cmd,
@@ -597,12 +602,18 @@ def _run_ruff_check_cmd(repo_root: str, ruff_cmd: List[str], success_msg: str, f
             timeout=45.0,
         )
     except (subprocess.SubprocessError, FileNotFoundError, OSError) as err:
+        if strict_ruff:
+            print(f"[FAIL] Ruff execution failed under strict/CI policy: {err}")
+            return False
         print(f"[WARN] Ruff execution skipped: {err}")
         return True
     if res_ruff.returncode == 0:
         print(success_msg)
         return True
     if "No module named ruff" in (res_ruff.stderr or ""):
+        if strict_ruff:
+            print("[FAIL] Ruff is not installed in strict/CI environment.")
+            return False
         print("[INFO] Ruff not installed in current environment, skipping ruff check.")
         return True
     print(fail_msg)
@@ -670,14 +681,14 @@ def _dispatch_hub_test_tier(repo_root: str, fast: bool) -> Tuple[bool, bool]:
     tier_mode = os.environ.get("SYNAPSE_VERIFY_TIER", "").lower()
     if fast or tier_mode == "fast":
         safe_print("[PASS] [FAST MODE] Hub Regression Test Suite skipped for sub-3s rapid verification.")
-        LAST_GATE_METRICS["gate_7"] = {
+        set_gate_metric("gate_7", {
             "status": "FAST_MODE",
             "execution_mode": "FAST_PASS",
             "collected": 0,
-            "passed": 1,
+            "passed": 0,
             "duration_seconds": 0.05,
             "note": "Regression suite execution skipped via --fast for sub-3s feedback",
-        }
+        })
         return True, False
     if tier_mode == "impact":
         return _run_impact_tier(repo_root), False
@@ -728,10 +739,16 @@ def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False,
         infer_script = resolve_tool_path(repo_root, "infer_linter.py", "lint")
         if os.path.exists(baseline_file) and os.path.exists(infer_script):
             tools_dir = os.path.join(repo_root, "tools")
+            infer_cmd = [
+                sys.executable, infer_script, "--strict", "--baseline", baseline_file, "--dir", tools_dir, *config_args
+            ]
+            if fast:
+                infer_cmd.append("--changed-only")
             try:
-                res = subprocess.run([
-                    sys.executable, infer_script, "--strict", "--baseline", baseline_file, "--dir", tools_dir, *config_args
-                ], env=lint_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=60.0)
+                res = subprocess.run(
+                    infer_cmd, env=lint_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True, encoding="utf-8", errors="replace", timeout=60.0,
+                )
                 if res.returncode != 0:
                     print("[FAIL] Hub internal tools contain unbaselined critical defects:")
                     safe_print(res.stdout)
@@ -759,41 +776,38 @@ def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False,
             return tier_ok
 
     test_dirs = ["examples"] if effective_mode == "HUB" else ["Scripts", "tests", "test", "e2e", "specs", "cypress"]
-    has_tests = False
-    target_scan_dir = None
+    target_scan_dirs: List[str] = []
     for td in test_dirs:
         d = os.path.join(repo_root, td)
-        if os.path.isdir(d):
+        if os.path.isdir(d) and not any(os.path.samefile(d, existing) for existing in target_scan_dirs):
             for ext in ("*.groovy", "*.ts", "*.js", "*.py", "*.java"):
                 if glob.glob(os.path.join(d, "**", ext), recursive=True):
-                    has_tests = True
-                    target_scan_dir = d
+                    target_scan_dirs.append(d)
                     break
-        if has_tests:
-            break
 
-    if not has_tests or target_scan_dir is None:
-        LAST_GATE_METRICS["gate_7"] = {"status": "SKIPPED", "collected": 0, "passed": 0}
+    if not target_scan_dirs:
+        set_gate_metric("gate_7", {"status": "SKIPPED", "collected": 0, "passed": 0})
         print("[N/A] No test scripts (Groovy/TS/JS/Py) present in candidate test directories.")
         return True
 
     infer_script = resolve_tool_path(repo_root, "infer_linter.py", "lint")
 
     if os.path.exists(infer_script):
-        try:
-            target_baseline = os.path.join(repo_root, ".infer_baseline.json")
-            cmd = [sys.executable, infer_script, "--strict", "--format", "json", "--dir", target_scan_dir, *config_args]
-            if os.path.exists(target_baseline):
-                cmd.extend(["--baseline", target_baseline])
-            res = subprocess.run(cmd, env=lint_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=60.0)
-            if res.returncode != 0:
-                print("[FAIL] Static Defect Sentinel detected critical issues in test scripts:")
-                _record_infer_json_findings(res.stdout, repo_root)
-                safe_print(res.stdout)
+        target_baseline = os.path.join(repo_root, ".infer_baseline.json")
+        for target_scan_dir in target_scan_dirs:
+            try:
+                cmd = [sys.executable, infer_script, "--strict", "--format", "json", "--dir", target_scan_dir, *config_args]
+                if os.path.exists(target_baseline):
+                    cmd.extend(["--baseline", target_baseline])
+                res = subprocess.run(cmd, env=lint_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=60.0)
+                if res.returncode != 0:
+                    print(f"[FAIL] Static Defect Sentinel detected critical issues in {os.path.relpath(target_scan_dir, repo_root)}:")
+                    _record_infer_json_findings(res.stdout, repo_root)
+                    safe_print(res.stdout)
+                    return False
+            except subprocess.TimeoutExpired:
+                print("[FAIL] infer_linter.py timed out after 60s!")
                 return False
-        except subprocess.TimeoutExpired:
-            print("[FAIL] infer_linter.py timed out after 60s!")
-            return False
     print("[PASS] Zero critical defects / zero swallowed exceptions across active test suites.")
     return True
 
@@ -858,5 +872,13 @@ class Gate07InferLinter(BaseGate):
     key = "gate_7_infer_linter"
 
     def run(self, repo_root: str, mode: str = "AUTO", **kwargs: Any) -> bool:
-        fast = kwargs.get("fast", False)
-        return gate_7_infer_linter(repo_root, mode=mode, fast=fast)
+        fast = bool(kwargs.get("fast", False))
+        config_path = kwargs.get("config_path")
+        policy_digest = kwargs.get("policy_digest")
+        return gate_7_infer_linter(
+            repo_root,
+            mode=mode,
+            fast=fast,
+            config_path=config_path,
+            policy_digest=policy_digest,
+        )

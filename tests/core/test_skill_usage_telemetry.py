@@ -10,7 +10,7 @@ from dataclasses import FrozenInstanceError, fields
 import json
 import os
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from threading import Barrier
 
@@ -23,7 +23,7 @@ CLI = Path(telemetry.__file__).resolve()
 
 
 def cli(command, ledger, *flags, check=True):
-    return subprocess.run([sys.executable, str(CLI), command, "--ledger", str(ledger),
+    return run_cli_inprocess([sys.executable, str(CLI), command, "--ledger", str(ledger),
                            "--json", *flags], check=check, capture_output=True, text=True)
 
 

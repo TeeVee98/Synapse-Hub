@@ -11,7 +11,7 @@ import sys
 import json
 import base64
 import unittest
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 from unittest.mock import patch, MagicMock
 
 from tools.contrib.tms_sync_bridge import (
@@ -258,7 +258,7 @@ class TestTMSSyncBridge(unittest.TestCase):
         self.assertIn("Line 1\nLine 2", res_text)
 
     def test_cli_pull_command(self):
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, "tools/contrib/tms_sync_bridge.py", "pull", "PROJ-123", "--json"],
             capture_output=True,
             text=True,
@@ -267,7 +267,7 @@ class TestTMSSyncBridge(unittest.TestCase):
         self.assertIn("PROJ-123", res.stdout)
 
     def test_cli_report_bug_command(self):
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, "tools/contrib/tms_sync_bridge.py", "report-bug", "--tc-id", "TC-01", "--summary", "Bug title", "--error", "NullPointer", "--json"],
             capture_output=True,
             text=True,
@@ -277,7 +277,7 @@ class TestTMSSyncBridge(unittest.TestCase):
 
     def test_cli_sync_run_command_with_providers(self):
         for prov in ("jira", "testrail", "xray"):
-            res = subprocess.run(
+            res = run_cli_inprocess(
                 [sys.executable, "tools/contrib/tms_sync_bridge.py", "--provider", prov, "sync-run", "--plan-key", f"RUN-{prov.upper()}", "--json"],
                 capture_output=True,
                 text=True,

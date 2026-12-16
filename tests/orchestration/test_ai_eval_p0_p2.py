@@ -5,7 +5,7 @@
 """4-Scenario Red-First Verification Suite for P0-P2 AI/RAG/Agent Fixes."""
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -262,7 +262,7 @@ def test_p2_prover_verifier_gate_enforces_user_proposal():
         "--gate",
         "--json",
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = run_cli_inprocess(cmd, capture_output=True, text=True)
     assert proc.returncode == 1
     payload = json.loads(proc.stdout)
     assert payload["status"] == "REFUTED"
@@ -302,7 +302,7 @@ def test_p2_semantic_entropy_gate_and_epistemic_target_cleanup():
         "--gate",
         "--json",
     ]
-    proc_high = subprocess.run(cmd_high, capture_output=True, text=True)
+    proc_high = run_cli_inprocess(cmd_high, capture_output=True, text=True)
     assert proc_high.returncode == 1
     parsed_high = json.loads(proc_high.stdout)
     assert parsed_high["epistemic_search_required"] is True
@@ -322,7 +322,7 @@ def test_p2_semantic_entropy_gate_and_epistemic_target_cleanup():
         "--gate",
         "--json",
     ]
-    proc_low = subprocess.run(cmd_low, capture_output=True, text=True)
+    proc_low = run_cli_inprocess(cmd_low, capture_output=True, text=True)
     assert proc_low.returncode == 0
     parsed_low = json.loads(proc_low.stdout)
     assert parsed_low["normalized_entropy"] == 0.0

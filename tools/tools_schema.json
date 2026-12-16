@@ -504,6 +504,12 @@
           "default": false,
           "required": false,
           "help": "Only scan files modified in Git working tree"
+        },
+        "--no-cache": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Bypass content-hashed incremental scan cache"
         }
       },
       "examples": [
@@ -672,6 +678,12 @@
           "type": "string",
           "required": false,
           "help": "Path to JSON file to record or compare mutation baseline metrics"
+        },
+        "--no-cache": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Bypass content-hashed static AST scan cache"
         },
         "--format": {
           "type": "string",

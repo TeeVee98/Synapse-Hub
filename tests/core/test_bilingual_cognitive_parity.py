@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import time
 from dataclasses import FrozenInstanceError
@@ -182,7 +182,7 @@ def test_cli_normalizer_json_output_contract(capsys):
     assert exc_info.value.code != 0
 
     script = os.path.join(REPO_ROOT, "tools", "core", "bilingual_intent_normalizer.py")
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, script, "--text", "/super-plan " + VI_PAYMENT_RACE_PROMPT, "--json"],
         cwd=REPO_ROOT,
         capture_output=True,
@@ -428,7 +428,7 @@ def test_boundary_clarification_single_word_or_empty_vi():
 def test_cli_super_plan_ambiguity_check_blocks_unmapped_vietnamese():
     """CLI: super_plan_engine.py ambiguity-check --auto-recommend blocks unmapped vague Vietnamese (exit 3)."""
     script = os.path.join(REPO_ROOT, "tools", "design", "super_plan_engine.py")
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             script,

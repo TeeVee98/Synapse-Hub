@@ -8,7 +8,7 @@ Unit tests for tools/security_coverage_ledger.py
 """
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -270,7 +270,7 @@ class TestSecurityCoverageLedger(unittest.TestCase):
         test_file = Path(self.temp_dir.name) / "cli_ledger.json"
 
         # 1. init
-        res_init = subprocess.run(
+        res_init = run_cli_inprocess(
             [sys.executable, str(script_path), "init", "-f", str(test_file)],
             capture_output=True,
             text=True,
@@ -280,7 +280,7 @@ class TestSecurityCoverageLedger(unittest.TestCase):
         self.assertTrue(test_file.exists())
 
         # 2. add
-        res_add = subprocess.run(
+        res_add = run_cli_inprocess(
             [
                 sys.executable, str(script_path), "add", "-f", str(test_file),
                 "-s", "api", "-b", "auth", "--subsystem", "user", "-a", "idor",
@@ -292,7 +292,7 @@ class TestSecurityCoverageLedger(unittest.TestCase):
         self.assertEqual(res_add.returncode, 0)
 
         # 3. validate
-        res_val = subprocess.run(
+        res_val = run_cli_inprocess(
             [sys.executable, str(script_path), "validate", str(test_file)],
             capture_output=True,
             text=True,
@@ -301,7 +301,7 @@ class TestSecurityCoverageLedger(unittest.TestCase):
         self.assertEqual(res_val.returncode, 0)
 
         # 4. summary --json
-        res_sum = subprocess.run(
+        res_sum = run_cli_inprocess(
             [sys.executable, str(script_path), "summary", str(test_file), "--json"],
             capture_output=True,
             text=True,
@@ -373,7 +373,7 @@ class TestSecurityCoverageLedger(unittest.TestCase):
             encoding="utf-8",
         )
         script_path = tools.resolve_tool_path("security_coverage_ledger.py")
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, str(script_path), "summary", str(p)],
             capture_output=True,
             text=True,
@@ -527,7 +527,7 @@ class TestSecurityCoverageLedger(unittest.TestCase):
         self.assertEqual(updated.attempts, 1)
 
         script_path = tools.resolve_tool_path("security_coverage_ledger.py")
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, str(script_path), "summary", str(self.ledger_file), "--json"],
             capture_output=True, text=True, encoding="utf-8",
         )

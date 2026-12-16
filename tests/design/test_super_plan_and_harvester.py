@@ -2,23 +2,15 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
-# Author: Thế Vị (@TeeVee98) | MIT License
 
-"""
-tests/design/test_super_plan_and_harvester.py — Test Battery for /super-plan Engine & Harvester
-----------------------------------------------------------------------------------------
-Validates 4 Scenarios across Super-Plan mechanical pipeline:
-  1. Positive: Full Spec-Driven Super-Plan passes validation & harvests to ADR with calibration.
-  2. Negative: Missing Circuit Breaker, missing depends_on, missing compute tier, or phantom files fail.
-  3. Boundary: Empty files, Unicode slugs, and extreme inputs handled gracefully.
-  4. CLI & Flag: Sub-commands (--json, --dry-run, --mode super, --tournament) adhere to contract.
-"""
+"""Consolidated Super-Plan engine, harvester, and routing facade tests."""
+
+from __future__ import annotations
 
 import os
 import shutil
 import tempfile
 import unittest
-
 from tools.lint.plan_schema_sentinel import (
     validate_plan_content,
     detect_dag_cycles,
@@ -33,7 +25,15 @@ from tools.design.plan_harvester import (
     update_project_state_calibration,
 )
 from tools.design.super_plan_engine import check_ambiguities, scaffold_super_plan
+from tests.helpers.cli_harness import run_cli_inprocess
+import ast
+import importlib
+from dataclasses import FrozenInstanceError
+from pathlib import Path
+import pytest
 
+
+# === Consolidated from tests/design/test_super_plan_and_harvester.py ===
 
 VALID_SUPER_PLAN = """<!--
 # Author: Thế Vị (@TeeVee98) | MIT License
@@ -591,7 +591,6 @@ pytest tests/core/test_agent_runner.py
 
     def test_cli_scaffold_execution_mode_flag(self):
         import json
-        import subprocess
         import sys
 
         base_cmd = [
@@ -606,13 +605,13 @@ pytest tests/core/test_agent_runner.py
             "standard",
             "--json",
         ]
-        res_default = subprocess.run(base_cmd, capture_output=True, text=True, check=True)
+        res_default = run_cli_inprocess(base_cmd, capture_output=True, text=True, check=True)
         data_default = json.loads(res_default.stdout)
         self.assertNotIn("[PARALLEL_OK]", data_default["plan_markdown"])
         self.assertIn("/solo", data_default["plan_markdown"])
         self.assertNotIn("/solo-swarm", data_default["plan_markdown"])
 
-        res_team = subprocess.run(
+        res_team = run_cli_inprocess(
             base_cmd + ["--execution-mode", "teamwork"],
             capture_output=True,
             text=True,
@@ -730,14 +729,13 @@ pytest tests/core/test_agent_runner.py
 
     def test_cli_calibrate_subcommand_json_and_errors(self):
         import json
-        import subprocess
         import sys
 
         plan_file = os.path.join(self.temp_dir, "cli_calibration_6node_plan.md")
         with open(plan_file, "w", encoding="utf-8") as fh:
             fh.write(VALID_6NODE_CALIBRATION_PLAN)
 
-        res_json = subprocess.run(
+        res_json = run_cli_inprocess(
             [
                 sys.executable,
                 "tools/design/super_plan_engine.py",
@@ -757,7 +755,7 @@ pytest tests/core/test_agent_runner.py
         self.assertIsInstance(data["textgrad_loss"], float)
         self.assertIsInstance(data["textgrad_gradients"], list)
 
-        res_text = subprocess.run(
+        res_text = run_cli_inprocess(
             [
                 sys.executable,
                 "tools/design/super_plan_engine.py",
@@ -771,7 +769,7 @@ pytest tests/core/test_agent_runner.py
         )
         self.assertIn("[CALIBRATE:CALIBRATED]", res_text.stdout)
 
-        res_missing_json = subprocess.run(
+        res_missing_json = run_cli_inprocess(
             [
                 sys.executable,
                 "tools/design/super_plan_engine.py",
@@ -789,7 +787,7 @@ pytest tests/core/test_agent_runner.py
         self.assertEqual(err_data["status"], "ERROR")
         self.assertIn("error", err_data)
 
-        res_missing_text = subprocess.run(
+        res_missing_text = run_cli_inprocess(
             [
                 sys.executable,
                 "tools/design/super_plan_engine.py",
@@ -988,11 +986,10 @@ pytest tests/core/test_agent_runner.py
     def test_m5_cli_run_pipeline_subcommand_json_and_artifacts(self):
         """CLI (TC-08): super_plan_engine.py run-pipeline outputs JSON receipt and writes stage artifacts."""
         import json
-        import subprocess
         import sys
 
         out_dir = os.path.join(self.temp_dir, "cli_pipeline")
-        proc = subprocess.run(
+        proc = run_cli_inprocess(
             [
                 sys.executable,
                 "tools/design/super_plan_engine.py",
@@ -1022,5 +1019,117 @@ pytest tests/core/test_agent_runner.py
         self.assertTrue(os.path.isfile(data["manifest_path"]))
 
 
-if __name__ == "__main__":
-    unittest.main()
+# === Consolidated from tests/design/test_super_plan_routing_facade.py ===
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+
+REQUIRED_ROUTING_SYMBOLS = (
+    "PlanningTier",
+    "RiskMetricDTO",
+    "WorkflowResearchCueDTO",
+    "FacadeExportParityDTO",
+    "calculate_risk_routing",
+    "check_ambiguities",
+    "assess_intent_clarity",
+    "extract_file_signatures",
+    "synthesize_cognitive_planning_brief",
+    "run_pre_plan_research",
+    "detect_active_host",
+    "assess_pre_plan_model_fit",
+    "verify_facade_export_parity",
+)
+
+
+def test_super_plan_routing_facade_positive_parity() -> None:
+    """Positive: Extracted module and super_plan_engine facade expose identical contracts and outputs."""
+    from tools.design import super_plan_engine, super_plan_routing
+
+    parity = super_plan_routing.verify_facade_export_parity(
+        facade_module="tools.design.super_plan_engine",
+        extracted_module="tools.design.super_plan_routing",
+        required_symbols=REQUIRED_ROUTING_SYMBOLS,
+    )
+    assert parity.is_parity_valid is True
+    assert parity.missing_symbols == ()
+    assert set(REQUIRED_ROUTING_SYMBOLS).issubset(set(parity.exported_symbols))
+
+    with pytest.raises(FrozenInstanceError):
+        parity.is_parity_valid = False  # type: ignore[misc]
+
+    # Behavioral equivalence for routing and ambiguity check
+    tier1, metric1 = super_plan_engine.calculate_risk_routing(
+        "Update README docs", ["README.md"], repo_root=str(REPO_ROOT)
+    )
+    tier2, metric2 = super_plan_routing.calculate_risk_routing(
+        "Update README docs", ["README.md"], repo_root=str(REPO_ROOT)
+    )
+    assert tier1 == tier2
+    assert metric1.risk_score == metric2.risk_score
+
+    amb1 = super_plan_engine.check_ambiguities("in-memory cache, no redis")
+    amb2 = super_plan_routing.check_ambiguities("in-memory cache, no redis")
+    assert amb1 == amb2
+
+
+def test_super_plan_routing_facade_negative_missing_symbol_detection() -> None:
+    """Negative: verify_facade_export_parity flags missing symbols and invalid module names safely."""
+    from tools.design.super_plan_routing import verify_facade_export_parity
+
+    missing_res = verify_facade_export_parity(
+        facade_module="tools.design.super_plan_engine",
+        extracted_module="tools.design.super_plan_routing",
+        required_symbols=("calculate_risk_routing", "nonexistent_facade_symbol_404"),
+    )
+    assert missing_res.is_parity_valid is False
+    assert "nonexistent_facade_symbol_404" in missing_res.missing_symbols
+
+    bad_mod_res = verify_facade_export_parity(
+        facade_module="tools.design.does_not_exist_xyz",
+        extracted_module="tools.design.super_plan_routing",
+        required_symbols=("calculate_risk_routing",),
+    )
+    assert bad_mod_res.is_parity_valid is False
+    assert "calculate_risk_routing" in bad_mod_res.missing_symbols
+
+
+def test_super_plan_routing_facade_boundary_empty_inputs() -> None:
+    """Boundary: Empty required symbols, empty task strings, and empty file lists handled safely."""
+    from tools.design import super_plan_routing
+
+    empty_parity = super_plan_routing.verify_facade_export_parity(
+        facade_module="tools.design.super_plan_engine",
+        extracted_module="tools.design.super_plan_routing",
+        required_symbols=(),
+    )
+    assert empty_parity.is_parity_valid is True
+    assert empty_parity.exported_symbols == ()
+    assert empty_parity.missing_symbols == ()
+
+    tier, metric = super_plan_routing.calculate_risk_routing("", [], repo_root=str(REPO_ROOT))
+    assert metric.risk_score >= 0.0
+    assert tier in tuple(super_plan_routing.PlanningTier)
+
+
+def test_super_plan_routing_resilience_acyclic_and_size_reduction() -> None:
+    """Resilience/Architecture: super_plan_routing must not import super_plan_engine and must shrink the monolith."""
+    routing_path = REPO_ROOT / "tools" / "design" / "super_plan_routing.py"
+    engine_path = REPO_ROOT / "tools" / "design" / "super_plan_engine.py"
+    assert routing_path.is_file()
+
+    tree = ast.parse(routing_path.read_text(encoding="utf-8"))
+    imported = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                imported.add(alias.name)
+    assert not any("super_plan_engine" in m for m in imported), f"Circular import detected: {imported}"
+
+    engine_loc = len(engine_path.read_text(encoding="utf-8").splitlines())
+    assert engine_loc < 2400, f"Expected super_plan_engine.py to drop below 2400 LOC after extraction, got {engine_loc}"
+
+    # Repeated idempotent reload/import
+    mod_a = importlib.import_module("tools.design.super_plan_routing")
+    mod_b = importlib.import_module("tools.design.super_plan_routing")
+    assert mod_a is mod_b

@@ -6,7 +6,7 @@
 """4-scenario TDD tests for M11: Real-World 51-Skill & 15-Agent Trajectory Evaluation Arena."""
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -127,7 +127,7 @@ class TestSkillAgentRealEval(unittest.TestCase):
             r1.passed_gate = False  # type: ignore[misc]
 
         script = REPO_ROOT / "benchmarks" / "qa_eval" / "skill_agent_real_eval.py"
-        proc = subprocess.run(
+        proc = run_cli_inprocess(
             [sys.executable, str(script), "--gate", "--json"],
             cwd=str(REPO_ROOT),
             capture_output=True,

@@ -71,3 +71,50 @@ def test_negative_inconsistent_live_evidence(sample, counts):
     payload = {**report(1, 1), **counts}
     with patch.object(gate.subprocess, "run", return_value=CompletedProcess([], 0, json.dumps(payload))):
         assert not gate.gate_8_micro_mutator(str(sample), mode="HUB", live_sample=True)
+
+
+def test_gate_8_records_sarif_finding_on_low_score_and_forwards_config(sample):
+    from tools.core.gates.base import clear_gate_findings, get_gate_findings_snapshot
+
+    clear_gate_findings()
+    low_payload = report(2, 5)
+    with patch.object(gate.subprocess, "run", return_value=CompletedProcess([], 1, json.dumps(low_payload))):
+        assert not gate.gate_8_micro_mutator(str(sample), mode="HUB", live_sample=True)
+    findings = [f for f in get_gate_findings_snapshot() if f.gate_key == "gate_8_micro_mutator"]
+    assert len(findings) >= 1
+    assert findings[0].rule_id == "SYNAPSE008"
+
+    cfg = {"quality_gates": {"mutation_min_score": 85.0}}
+    with patch.object(gate, "gate_8_micro_mutator", return_value=True) as mock_fn:
+        g8 = gate.Gate08Mutation()
+        assert g8.run(str(sample), mode="HUB", config=cfg) is True
+        assert mock_fn.call_args.kwargs.get("config") == cfg
+
+
+def test_gate_11_honest_summary_when_simulation_tier_missing_and_sarif_on_failure(tmp_path, capsys):
+    import importlib
+    g11 = importlib.import_module("tools.core.gates.gate_11_token_reduction")
+    from tools.core.gates.base import clear_gate_findings, get_gate_findings_snapshot
+
+    # Missing all subsystems in an empty HUB dir -> fails and records SARIF finding
+    clear_gate_findings()
+    (tmp_path / "AGENTS.md").write_text("# empty\n", encoding="utf-8")
+    (tmp_path / "tools").mkdir()
+    assert g11.gate_11_token_reduction(str(tmp_path), mode="HUB") is False
+    findings = [f for f in get_gate_findings_snapshot() if f.gate_key == "gate_11_token_reduction"]
+    assert len(findings) >= 1
+
+    # Run on real repo with one simulation tier file absent -> still passes production gate,
+    # but output must NOT claim "All 15 Tiers operational"
+    real_root = str(Path(__file__).resolve().parents[2])
+    real_exists = g11.os.path.exists
+    def hide_tier8(p):
+        if str(p).endswith("ast_symbol_minifier.py"):
+            return False
+        return real_exists(p)
+    capsys.readouterr()
+    with patch.object(g11.os.path, "exists", side_effect=hide_tier8):
+        assert g11.gate_11_token_reduction(real_root, mode="HUB") is True
+    out = capsys.readouterr().out
+    assert "All 15 Tiers operational" not in out
+    assert "14/15" in out

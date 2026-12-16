@@ -4,7 +4,7 @@
 
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 import pytest
@@ -15,7 +15,7 @@ from tools.core import cli
 def test_positive_version_cli_uses_live_catalog():
     root = Path(cli.REPO_ROOT)
     catalog = json.loads((root / "skills_manifest.json").read_text(encoding="utf-8"))
-    result = subprocess.run(
+    result = run_cli_inprocess(
         [sys.executable, str(root / "tools/core/cli.py"), "version"],
         capture_output=True, text=True, check=True, timeout=15,
     )

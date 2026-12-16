@@ -10,7 +10,7 @@ across count_tokens.py, cli.py, and circuit_breaker.py.
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -128,7 +128,7 @@ class TestGemini4NeonAndCarbonSupport(unittest.TestCase):
                 ("gemini-4-neon", "Neon"),
                 ("gemini-4-carbon", "Carbon"),
             ]:
-                proc = subprocess.run(
+                proc = run_cli_inprocess(
                     [
                         sys.executable,
                         "tools/hub/count_tokens.py",

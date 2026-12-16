@@ -7,7 +7,7 @@
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -77,7 +77,7 @@ class TestTrafficSessionConverter:
         out_spec = tmp_path / "replay.spec.ts"
         tool = os.path.join(ROOT_DIR, "tools", "transpiler", "traffic_session_converter.py")
 
-        res_json = subprocess.run(
+        res_json = run_cli_inprocess(
             [sys.executable, tool, str(har_file), "--json"],
             cwd=ROOT_DIR,
             capture_output=True,
@@ -89,7 +89,7 @@ class TestTrafficSessionConverter:
         assert parsed["total_requests"] == 1
         assert len(parsed["requests"]) == 1
 
-        res_out = subprocess.run(
+        res_out = run_cli_inprocess(
             [sys.executable, tool, str(har_file), "--output", str(out_spec), "--name", "E2EReplay"],
             cwd=ROOT_DIR,
             capture_output=True,
@@ -100,7 +100,7 @@ class TestTrafficSessionConverter:
         assert out_spec.is_file()
         assert "E2EReplay" in out_spec.read_text(encoding="utf-8")
 
-        res_stdout = subprocess.run(
+        res_stdout = run_cli_inprocess(
             [sys.executable, tool, str(har_file), "--name", "StdoutReplay"],
             cwd=ROOT_DIR,
             capture_output=True,

@@ -10,7 +10,7 @@ in tools/report/ci_summary_generator.py.
 import dataclasses
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -317,7 +317,7 @@ def test_ci_summary_cli_dedup_shards_and_exit_codes():
         assert ok is True
         assert "2 TCs" in md
 
-        proc_ok = subprocess.run(
+        proc_ok = run_cli_inprocess(
             [sys.executable, "tools/report/ci_summary_generator.py", "--artifacts-dir", str(root)],
             capture_output=True,
             text=True,
@@ -326,7 +326,7 @@ def test_ci_summary_cli_dedup_shards_and_exit_codes():
         assert proc_ok.returncode == 0
 
         (root / "k6_summary.json").write_text("{}", encoding="utf-8")
-        proc_fail = subprocess.run(
+        proc_fail = run_cli_inprocess(
             [sys.executable, "tools/report/ci_summary_generator.py", "--artifacts-dir", str(root)],
             capture_output=True,
             text=True,
@@ -567,7 +567,7 @@ def test_shard_relative_directory_matching_cli_flag_and_unverified_empty_invaria
             _write_junit(shard_dir / "junit.xml", "e2e", [(f"crm_tc_{idx}", "pass")])
 
         shards_csv = "playwright-e2e-report-0,playwright-e2e-report-1,playwright-e2e-report-2,playwright-e2e-report-3"
-        proc_ok = subprocess.run(
+        proc_ok = run_cli_inprocess(
             [
                 sys.executable,
                 "tools/report/ci_summary_generator.py",
@@ -586,7 +586,7 @@ def test_shard_relative_directory_matching_cli_flag_and_unverified_empty_invaria
 
         # Drop shard 2 -> must fail closed and pinpoint playwright-e2e-report-2
         (root / "playwright-e2e-report-2" / "junit.xml").unlink()
-        proc_drop = subprocess.run(
+        proc_drop = run_cli_inprocess(
             [
                 sys.executable,
                 "tools/report/ci_summary_generator.py",

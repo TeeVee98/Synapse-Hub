@@ -588,15 +588,31 @@ def test_positive_weighted_lpt_sharding_separates_heavy_files_and_6way_slow_shar
     )
     assert b_shard_files == {"tests/heavy_b.py"}
 
-    # _reusable_verify_suite.yml scales slow-packaging-suite to 6 parallel shards
+    # _reusable_verify_suite.yml right-sizes slow-packaging-suite to 3 parallel shards with loadgroup isolation
     reusable_text = (REPO_ROOT / ".github" / "workflows" / "_reusable_verify_suite.yml").read_text(encoding="utf-8")
-    assert "shard_index: [1, 2, 3, 4, 5, 6]" in reusable_text
-    assert "--shard-total 6" in reusable_text
-    assert ".coverage.slow.6" in reusable_text
+    assert "shard_index: [1, 2, 3]" in reusable_text
+    assert "--shard-total 3" in reusable_text
+    assert ".coverage.slow.3" in reusable_text
+    assert ".coverage.slow.4" not in reusable_text
+    assert "--dist loadgroup" in reusable_text and "--dist loadfile" not in reusable_text
 
-    # docker.yml skips redundant verify job when verified_by_release == true and fails closed otherwise
+    # Ratchet guard: in-process CLI harness keeps slow tier trimmed (<= 130 files)
+    tier_summary = ptc.classify_tests_directory(REPO_ROOT / "tests")
+    assert tier_summary["slow_count"] <= 130, f"Slow tier regressed above 130 files: {tier_summary['slow_count']}"
+
+    # nightly-mutation.yml pins lockfile hashes, excludes aut_api/slow suites, and bounds artifact retention
+    nightly_text = (REPO_ROOT / ".github" / "workflows" / "nightly-mutation.yml").read_text(encoding="utf-8")
+    assert "--require-hashes -r requirements.lock" in nightly_text
+    assert "--ignore=tests/aut_api" in nightly_text
+    assert "-m 'not slow'" in nightly_text
+    assert "--dist loadgroup" in nightly_text
+    assert "retention-days: 14" in nightly_text
+    _assert_all_external_uses_sha_pinned(nightly_text, "nightly-mutation.yml")
+
+    # docker.yml skips redundant verify job when verified_by_release == true, uses loadgroup, and fails closed otherwise
     docker_text = (REPO_ROOT / ".github" / "workflows" / "docker.yml").read_text(encoding="utf-8")
     assert "needs.verify.result == 'skipped' && inputs.verified_by_release == true" in docker_text
+    assert "--dist loadgroup" in docker_text
     assert "docker/setup-qemu-action" not in docker_text
 
 

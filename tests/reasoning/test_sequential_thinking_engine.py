@@ -7,7 +7,7 @@
 """4-Scenario Verification Battery for M2: SequentialThinking, ToT Beam Pruner, Ulysses & OODA."""
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -116,7 +116,7 @@ def test_sequential_thinking_cli_json_flags() -> None:
     """CLI Contract: think, ulysses, and beam subcommands emit valid JSON with exit 0."""
     script = Path(__file__).resolve().parents[2] / "tools" / "reasoning" / "sequential_thinking_engine.py"
 
-    r1 = subprocess.run(
+    r1 = run_cli_inprocess(
         [sys.executable, str(script), "think", "--thought", "Check boundary", "--number", "1", "--total", "2", "--json"],
         capture_output=True,
         text=True,
@@ -127,7 +127,7 @@ def test_sequential_thinking_cli_json_flags() -> None:
     assert p1["thought_number"] == 1
     assert p1["content"] == "Check boundary"
 
-    r2 = subprocess.run(
+    r2 = run_cli_inprocess(
         [sys.executable, str(script), "ulysses", "--iteration", "2", "--max-iterations", "2", "--elapsed", "5.0", "--budget", "30.0", "--json"],
         capture_output=True,
         text=True,

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from tests.helpers.cli_harness import run_cli_inprocess
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -367,7 +368,6 @@ def test_wave2_m4_fileless_vs_file_present_negative_exemptions() -> None:
 def test_wave2_m4_fileless_vs_file_present_boundary_and_cli() -> None:
     """Boundary & CLI (M4): Empty raw_query stays safe and CLI --files --json preserves domain-aligned skill."""
     import json
-    import subprocess
     import sys
     from tools.core.skill_router import get_utterance_router_index
 
@@ -376,7 +376,7 @@ def test_wave2_m4_fileless_vs_file_present_boundary_and_cli() -> None:
     assert idx.match_routes("   ", raw_query=None) == []
 
     script = REPO_ROOT / "tools" / "core" / "skill_router.py"
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             str(script),

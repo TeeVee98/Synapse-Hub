@@ -9,6 +9,7 @@ Scans for and rejects machine-specific absolute filepaths in code.
 """
 
 import os
+import re
 import subprocess
 from typing import Any, Iterable, List, Tuple
 
@@ -20,14 +21,30 @@ from tools.core.gates.base import (
     record_gate_finding,
 )
 
+_HTTP_URL_RE = re.compile(r"https?://[^\s\"'`\)\]\}>]+", re.IGNORECASE)
+_POSIX_HOME_CASE_SENSITIVE_RE = re.compile(r"(?:^|[\s\"'`\(\[\{</])/(?:Users|home)/[a-zA-Z0-9_.\-]+/")
+
+
+def _is_binary_file(full_path: str) -> bool:
+    """Fast 4KB NUL-byte sniff to avoid scanning binary artifacts as source code."""
+    try:
+        with open(full_path, "rb") as probe:
+            return b"\x00" in probe.read(4096)
+    except OSError:
+        return True
+
 
 def _path_violations(rel_path: str, lines: Iterable[str]) -> List[Tuple[str, int, str]]:
-    return [
-        (rel_path, number, description)
-        for number, line in enumerate(lines, 1)
-        for pattern, description in FORBIDDEN_PATH_PATTERNS
-        if pattern.search(line)
-    ]
+    found: List[Tuple[str, int, str]] = []
+    for number, line in enumerate(lines, 1):
+        sanitized = _HTTP_URL_RE.sub("", line)
+        for pattern, description in FORBIDDEN_PATH_PATTERNS:
+            if description == "User home directory path":
+                if _POSIX_HOME_CASE_SENSITIVE_RE.search(sanitized):
+                    found.append((rel_path, number, description))
+            elif pattern.search(sanitized):
+                found.append((rel_path, number, description))
+    return found
 
 
 _IGNORED_DIRS = {
@@ -74,8 +91,11 @@ def _scan_portability_path(repo_root: str, rel_path: str) -> List[Tuple[str, int
         return []
     if any(token in rel_path for token in ("FINAL_REPORT.md", ".gitignore", ".coverage")):
         return []
+    full_path = os.path.join(repo_root, *parts)
+    if _is_binary_file(full_path):
+        return []
     try:
-        with open(os.path.join(repo_root, *parts), "r", encoding="utf-8", errors="ignore") as file:
+        with open(full_path, "r", encoding="utf-8", errors="ignore") as file:
             return _path_violations(rel_path, file)
     except OSError:
         return []

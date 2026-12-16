@@ -9,7 +9,7 @@ from datetime import date
 import importlib
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 import pytest
@@ -141,12 +141,12 @@ def test_cli_json_offline_research_and_invalid_null_chunk():
         "query": QUERY, "depth": 1, "max_context_words": 30,
         "chunks": [{"chunk_id": "db", "source_url": "https://example.edu/db", "text": "SQLite WAL checkpoint interval defaults to 1000 pages."}],
     }
-    completed = subprocess.run(args, cwd=ROOT, input=json.dumps(payload), capture_output=True, text=True, check=False)
+    completed = run_cli_inprocess(args, cwd=ROOT, input=json.dumps(payload), capture_output=True, text=True, check=False)
     assert completed.returncode == 0, completed.stderr
     output = json.loads(completed.stdout)
     assert output["learnings_count"] == 1
     assert output["learnings"][0]["citations"] == ["https://example.edu/db"]
-    invalid = subprocess.run(args, cwd=ROOT, input=json.dumps(payload | {"chunks": [None]}), capture_output=True, text=True, check=False)
+    invalid = run_cli_inprocess(args, cwd=ROOT, input=json.dumps(payload | {"chunks": [None]}), capture_output=True, text=True, check=False)
     assert invalid.returncode == 2
     assert json.loads(invalid.stdout)["error"]
 
@@ -368,7 +368,7 @@ def test_cli_json_governed_research_mode():
             }
         ],
     }
-    completed = subprocess.run(args, cwd=ROOT, input=json.dumps(payload), capture_output=True, text=True, check=False)
+    completed = run_cli_inprocess(args, cwd=ROOT, input=json.dumps(payload), capture_output=True, text=True, check=False)
     assert completed.returncode == 0, completed.stderr
     output = json.loads(completed.stdout)
     assert output["model_capped"] is True
@@ -377,7 +377,7 @@ def test_cli_json_governed_research_mode():
     assert output["followup_passes_used"] <= 1
     assert output["learnings_count"] >= 1
 
-    bad_budget = subprocess.run(
+    bad_budget = run_cli_inprocess(
         args,
         cwd=ROOT,
         input=json.dumps(payload | {"step_budget": 20}),

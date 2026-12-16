@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -218,7 +218,7 @@ def test_boundary_bfcl_empty_and_unicode_intents():
 def test_cli_bfcl_bench_and_meta_tool_json_flags():
     """CLI (TC-04): `synapse_qa_bench.py --json` and `meta_tool_engine.py search --json` exit 0 with valid JSON."""
     bench_script = os.path.join(REPO_ROOT, "tools", "orchestration", "synapse_qa_bench.py")
-    proc_bench = subprocess.run(
+    proc_bench = run_cli_inprocess(
         [sys.executable, bench_script, "--json"],
         cwd=REPO_ROOT,
         capture_output=True,
@@ -232,7 +232,7 @@ def test_cli_bfcl_bench_and_meta_tool_json_flags():
     assert bench_data["passed"] is True
 
     meta_script = os.path.join(REPO_ROOT, "tools", "runtime", "meta_tool_engine.py")
-    proc_meta = subprocess.run(
+    proc_meta = run_cli_inprocess(
         [sys.executable, meta_script, "search", "super-plan", "--json"],
         cwd=REPO_ROOT,
         capture_output=True,

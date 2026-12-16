@@ -12,7 +12,7 @@ Validates Positive, Negative, Boundary, and CLI Flag scenarios for invariant_che
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 
@@ -121,7 +121,7 @@ class TestInvariantCheckerCLIFlags:
     def test_cli_json_flag(self):
         tool = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "lint", "invariant_checker.py")
         cmd = [sys.executable, tool, "--rule", "1", "--json"]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = run_cli_inprocess(cmd, capture_output=True, text=True)
         assert res.returncode == 0
         data = json.loads(res.stdout.strip())
         assert data["status"] == "PASS"
@@ -130,6 +130,6 @@ class TestInvariantCheckerCLIFlags:
     def test_cli_human_output(self):
         tool = os.path.join(os.path.dirname(__file__), "..", "..", "tools", "lint", "invariant_checker.py")
         cmd = [sys.executable, tool, "--rule", "1"]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = run_cli_inprocess(cmd, capture_output=True, text=True)
         assert res.returncode == 0
         assert "[PASS]" in res.stdout

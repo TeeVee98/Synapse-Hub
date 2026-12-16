@@ -74,6 +74,14 @@ def test_negative_xml(tmp_path, bad):
         {"started_utc": "bad"},
         {"pr": True},
         {"shards": 0},
+        {"started_utc": "2026-12-01 00:00:00Z"},
+        {"run_id": "bad id"},
+        {"attempt": 2**63},
+        {"attempt": True},
+        {"shards": 257},
+        {"lane": "invalid"},
+        {"definition": "x" * 40},
+        {"critical": 1},
     ],
 )
 def test_boundary_meta(tmp_path, fields):
@@ -110,24 +118,6 @@ def test_immutable_defaults_and_identity(tmp_path):
     with pytest.raises(FrozenInstanceError):
         case.lane = "lab"
     assert events.fingerprint("\u00e9", "case") == hashlib.sha256(b'["\\u00e9","case"]').hexdigest()
-
-
-@pytest.mark.parametrize(
-    "fields",
-    [
-        {"started_utc": "2026-12-01 00:00:00Z"},
-        {"run_id": "bad id"},
-        {"attempt": 2**63},
-        {"attempt": True},
-        {"shards": 257},
-        {"lane": "invalid"},
-        {"definition": "x" * 40},
-        {"critical": 1},
-    ],
-)
-def test_invalid_wire_format(tmp_path, fields):
-    with pytest.raises(ValueError):
-        parse(tmp_path, xml(), **fields)
 
 
 def test_nested_partial_suite(tmp_path):

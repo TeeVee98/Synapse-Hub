@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 from pathlib import Path
 import re
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import json
 
@@ -29,7 +29,7 @@ def test_boundary_unreviewed(tmp_path):
     manifest = tmp_path / "empty.json"
     manifest.write_text('{"projects":[]}')
     out = tmp_path / "receipt.json"
-    proc = subprocess.run([sys.executable, "benchmarks/real_world_fpr_runner.py",
+    proc = run_cli_inprocess([sys.executable, "benchmarks/real_world_fpr_runner.py",
                            "--manifest", str(manifest), "--labels", str(tmp_path / "missing"),
                            "--corpus-root", str(tmp_path), "--json", "--out", str(out)],
                           capture_output=True, text=True, timeout=10)

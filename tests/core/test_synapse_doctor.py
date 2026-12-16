@@ -6,7 +6,7 @@
 import json
 import os
 import shutil
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -61,7 +61,7 @@ class TestSynapseDoctor(unittest.TestCase):
 
     def test_negative_doctor_cli_strict_outside_repository(self):
         script = tools.resolve_tool_path("check_env.py")
-        result = subprocess.run(
+        result = run_cli_inprocess(
             [sys.executable, script, "--diagnostics", "--repo-root", self.temp_dir, "--strict", "--json"],
             capture_output=True, text=True, timeout=15,
         )
@@ -81,7 +81,7 @@ class TestSynapseDoctor(unittest.TestCase):
 
     def test_cli_execution(self):
         script = tools.resolve_tool_path("synapse_doctor.py")
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, script, "--repo-root", self.temp_dir, "--json"],
             capture_output=True,
             text=True,

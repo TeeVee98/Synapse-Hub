@@ -7,7 +7,7 @@
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -58,7 +58,7 @@ class TestScaffoldAndTemplate:
         rc = scaffold_project("BadProj", template="unknown_stack", target_dir=str(tmp_path))
         assert rc == 1
 
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, os.path.join(ROOT_DIR, "tools", "core", "scaffold.py"), "--help"],
             cwd=ROOT_DIR,
             capture_output=True,

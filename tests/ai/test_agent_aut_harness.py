@@ -10,7 +10,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 from typing import Tuple
@@ -619,7 +619,7 @@ def test_aut_harness_cli_contract_pass_fail_gate_and_idempotency(tmp_path: Path)
         "--output",
         str(out_report),
     ]
-    res1 = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=False)
+    res1 = run_cli_inprocess(cmd, capture_output=True, text=True, encoding="utf-8", check=False)
     assert res1.returncode == 0, res1.stderr
     parsed1 = json.loads(res1.stdout)
     assert parsed1["passed"] is True
@@ -631,7 +631,7 @@ def test_aut_harness_cli_contract_pass_fail_gate_and_idempotency(tmp_path: Path)
     assert json.loads(report_bytes1.decode("utf-8")) == parsed1
 
     # Idempotent re-run produces byte-identical output
-    res2 = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=False)
+    res2 = run_cli_inprocess(cmd, capture_output=True, text=True, encoding="utf-8", check=False)
     assert res2.returncode == 0
     assert out_report.read_bytes() == report_bytes1
 

@@ -25,6 +25,7 @@ import json
 import time
 import uuid
 import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -61,7 +62,7 @@ def run_cli(
     full_env = os.environ.copy()
     if env:
         full_env.update(env)
-    return subprocess.run(
+    return run_cli_inprocess(
         cmd,
         cwd=str(cwd) if cwd else str(REPO_ROOT),
         capture_output=True,

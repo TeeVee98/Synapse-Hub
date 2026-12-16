@@ -9,6 +9,7 @@ import sys
 import tempfile
 import shutil
 import pytest
+from tests.helpers.cli_harness import run_cli_inprocess
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TOOLS_DIR = os.path.join(ROOT_DIR, "tools")
@@ -431,12 +432,11 @@ def test_fsm_uninitialized_envelope_boundary(temp_fsm_state):
 def test_fsm_status_cli_json_resilience(temp_fsm_state):
     """Resilience & CLI Contract: fsm_enforcer.py status outputs state_envelope with exit code 0."""
     import json
-    import subprocess
 
     script = os.path.join(ROOT_DIR, "tools", "core", "fsm_enforcer.py")
     env = os.environ.copy()
     env["FSM_STATE_FILE"] = temp_fsm_state
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, script, "status"],
         capture_output=True,
         text=True,

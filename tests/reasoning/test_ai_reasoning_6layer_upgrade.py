@@ -15,7 +15,7 @@ Validates TC-01 through TC-06 from implementation_plan_ai_reasoning_upgrade.md a
 """
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -269,7 +269,7 @@ class TestSixLayerNegative:
         with pytest.raises(ValueError):
             TextGradOptimizer(target_path=str(test_draft), metric="unknown")
 
-        proc = subprocess.run(
+        proc = run_cli_inprocess(
             [
                 sys.executable,
                 str(TOOLS_DIR / "ai" / "textgrad_optimizer.py"),
@@ -368,7 +368,7 @@ class TestSixLayerCLIFlags:
             [sys.executable, str(TOOLS_DIR / "ai" / "textgrad_optimizer.py"), "--target", str(TOOLS_DIR / "hub" / "eval_runner.py"), "--metric", "all", "--json"],
         ]
         for cmd in cmds:
-            proc = subprocess.run(cmd, capture_output=True, text=True)
+            proc = run_cli_inprocess(cmd, capture_output=True, text=True)
             assert proc.returncode == 0, f"Command failed: {cmd}\nstderr: {proc.stderr}"
             parsed = json.loads(proc.stdout)
             assert isinstance(parsed, dict)

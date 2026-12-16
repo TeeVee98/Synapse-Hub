@@ -9,7 +9,7 @@
 from dataclasses import FrozenInstanceError
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -140,7 +140,7 @@ class TestAgentHooks(unittest.TestCase):
             target = os.path.join(tmpdir, "ok.py")
             with open(target, "w", encoding="utf-8") as fh:
                 fh.write("VALUE = 42\n")
-            proc = subprocess.run(
+            proc = run_cli_inprocess(
                 [sys.executable, hook_script, "--post-edit", target, "--repo-root", tmpdir, "--json"],
                 capture_output=True,
                 text=True,
@@ -152,7 +152,7 @@ class TestAgentHooks(unittest.TestCase):
             self.assertTrue(data["passed"])
             self.assertEqual(data["violations_count"], 0)
 
-            stdin_post = subprocess.run(
+            stdin_post = run_cli_inprocess(
                 [sys.executable, hook_script, "--post-edit-stdin", "--repo-root", tmpdir, "--json"],
                 input=json.dumps({"tool_input": {"file_path": target}}),
                 capture_output=True,
@@ -162,7 +162,7 @@ class TestAgentHooks(unittest.TestCase):
             self.assertEqual(stdin_post.returncode, 0, stdin_post.stderr)
             self.assertTrue(json.loads(stdin_post.stdout)["passed"])
 
-            stdin_pre = subprocess.run(
+            stdin_pre = run_cli_inprocess(
                 [sys.executable, hook_script, "--pre-bash-stdin", "--repo-root", tmpdir, "--json"],
                 input=json.dumps({"tool_input": {"command": "rm -rf /"}}),
                 capture_output=True,

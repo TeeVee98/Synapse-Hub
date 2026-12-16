@@ -7,7 +7,7 @@
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -99,7 +99,7 @@ class TestLookupXPath:
         lookup_main()
         assert "No selectors found matching" in capsys.readouterr().out
 
-        res_no_file = subprocess.run(
+        res_no_file = run_cli_inprocess(
             [sys.executable, os.path.join(ROOT_DIR, "tools", "heal", "lookup_xpath.py"), "CheckoutPage", "--file", str(tmp_path / "missing.json")],
             cwd=str(tmp_path),
             capture_output=True,

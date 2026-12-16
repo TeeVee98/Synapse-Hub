@@ -29,7 +29,7 @@ Verifies:
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -523,7 +523,7 @@ class TestBenchmarkJsonStdoutAndDisclosures(unittest.TestCase):
     def test_benchmark_cli_json_stdout_single_load(self):
         """Executing benchmark_swarm_context.py --json emits valid JSON parseable with single json.load."""
         cmd = [sys.executable, os.path.join(REPO_ROOT, "tools", "context", "benchmark_swarm_context.py"), "--json"]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        proc = run_cli_inprocess(cmd, capture_output=True, text=True, check=True)
 
         # stdout must be parseable with json.loads alone
         raw_stdout = proc.stdout.strip()

@@ -13,6 +13,7 @@ import sys
 import unittest
 import json
 import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 TOOLS_DIR = os.path.join(REPO_ROOT, "tools")
@@ -122,7 +123,7 @@ class TestSkillProfiles(unittest.TestCase):
 
     def test_cli_skills_command_execution(self):
         cmd = [sys.executable, tools.resolve_tool_path("cli.py"), "skills", "--list-profiles"]
-        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO_ROOT)
+        res = run_cli_inprocess(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO_ROOT)
         self.assertEqual(res.returncode, 0)
         self.assertIn("core-web-qa", res.stdout)
         self.assertIn("perf-and-load", res.stdout)
@@ -131,7 +132,7 @@ class TestSkillProfiles(unittest.TestCase):
 
     def test_cli_skills_profile_json_format(self):
         cmd = [sys.executable, tools.resolve_tool_path("cli.py"), "skills", "-p", "api-security", "--format", "json"]
-        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO_ROOT)
+        res = run_cli_inprocess(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO_ROOT)
         self.assertEqual(res.returncode, 0)
         data = json.loads(res.stdout)
         self.assertIsInstance(data, list)
@@ -206,7 +207,7 @@ class TestCoreDefaultProfileAndOverlapDisambiguation(unittest.TestCase):
 
     def test_core_default_cli_and_resilience_real_eval_10_of_10(self):
         cmd = [sys.executable, os.path.join(REPO_ROOT, "benchmarks", "qa_eval", "skill_agent_real_eval.py"), "--gate", "--json"]
-        proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, check=False)
+        proc = run_cli_inprocess(cmd, cwd=REPO_ROOT, capture_output=True, text=True, check=False)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         payload = json.loads(proc.stdout)
         self.assertTrue(payload["passed_gate"])
@@ -282,7 +283,7 @@ class TestComposableProfiles(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             setup_script = os.path.join(REPO_ROOT, "tools", "core", "setup_project.py")
-            ok_proc = subprocess.run(
+            ok_proc = run_cli_inprocess(
                 [
                     sys.executable,
                     setup_script,
@@ -300,7 +301,7 @@ class TestComposableProfiles(unittest.TestCase):
             self.assertEqual(ok_proc.returncode, 0, ok_proc.stderr)
             self.assertIn("CORE,MANUAL-QA", ok_proc.stdout)
 
-            bad_proc = subprocess.run(
+            bad_proc = run_cli_inprocess(
                 [
                     sys.executable,
                     setup_script,

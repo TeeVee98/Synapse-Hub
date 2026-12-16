@@ -21,7 +21,7 @@ TRUTH ANCHOR: Zero fake passes, zero swallowed exceptions, zero static sleeps.
 
 import sys
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 from pathlib import Path
 
 import pytest
@@ -199,7 +199,7 @@ class TestSemanticEntropyNegative:
     def test_nonexistent_hypotheses_file(self) -> None:
         """Verifies non-existent file path terminates with exit code 1 and descriptive error."""
         cmd = [PYTHON_EXECUTABLE, SEMANTIC_ENTROPY_SCRIPT, "--hypotheses-file", "nonexistent_hypo_file.json"]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = run_cli_inprocess(cmd, capture_output=True, text=True)
 
         assert proc.returncode == 1
         assert "not found" in proc.stderr.lower()
@@ -210,7 +210,7 @@ class TestSemanticEntropyNegative:
         bad_file.write_text("{ this is broken json", encoding="utf-8")
 
         cmd = [PYTHON_EXECUTABLE, SEMANTIC_ENTROPY_SCRIPT, "--hypotheses-file", str(bad_file)]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = run_cli_inprocess(cmd, capture_output=True, text=True)
 
         assert proc.returncode == 1
         assert "failed to read" in proc.stderr.lower() or "error" in proc.stderr.lower()
@@ -222,7 +222,7 @@ class TestSemanticEntropyNegative:
             "--prompt", "test query",
             "--threshold", "-0.1"
         ]
-        proc_neg = subprocess.run(cmd_neg, capture_output=True, text=True)
+        proc_neg = run_cli_inprocess(cmd_neg, capture_output=True, text=True)
         assert proc_neg.returncode == 1
         assert "between 0.0 and 1.0" in proc_neg.stderr
 
@@ -231,14 +231,14 @@ class TestSemanticEntropyNegative:
             "--prompt", "test query",
             "--threshold", "1.5"
         ]
-        proc_high = subprocess.run(cmd_high, capture_output=True, text=True)
+        proc_high = run_cli_inprocess(cmd_high, capture_output=True, text=True)
         assert proc_high.returncode == 1
         assert "between 0.0 and 1.0" in proc_high.stderr
 
     def test_missing_cli_arguments(self) -> None:
         """Verifies invocation without prompt or hypotheses file exits with code 1."""
         cmd = [PYTHON_EXECUTABLE, SEMANTIC_ENTROPY_SCRIPT]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = run_cli_inprocess(cmd, capture_output=True, text=True)
 
         assert proc.returncode == 1
         assert "must provide either --prompt or --hypotheses-file" in proc.stderr.lower()
@@ -282,7 +282,7 @@ class TestSemanticEntropyBoundary:
         samples = tmp_path / "samples.json"
         samples.write_text(content, encoding="utf-8")
         output = tmp_path / "decision.json"
-        proc = subprocess.run(
+        proc = run_cli_inprocess(
             [PYTHON_EXECUTABLE, SEMANTIC_ENTROPY_SCRIPT,
              "--hypotheses-file", str(samples), "--gate", "--json", "--output", str(output)],
             capture_output=True, text=True, encoding="utf-8", timeout=30, check=False,
@@ -395,7 +395,7 @@ class TestSemanticEntropyCLIFlags:
             "--threshold", "0.50",
             "--json"
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = run_cli_inprocess(cmd, capture_output=True, text=True)
 
         assert proc.returncode == 0
         parsed = json.loads(proc.stdout)
@@ -413,7 +413,7 @@ class TestSemanticEntropyCLIFlags:
             "--threshold", "0.50",
             "--json"
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = run_cli_inprocess(cmd, capture_output=True, text=True)
 
         assert proc.returncode == 0
         parsed = json.loads(proc.stdout)
@@ -432,7 +432,7 @@ class TestSemanticEntropyCLIFlags:
             "--output", str(out_file),
             "--json"
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = run_cli_inprocess(cmd, capture_output=True, text=True)
 
         assert proc.returncode == 0
         assert out_file.exists()
@@ -447,7 +447,7 @@ class TestSemanticEntropyCLIFlags:
             "--prompt", "ambiguous architecture patterns",
             "--epistemic-search"
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = run_cli_inprocess(cmd, capture_output=True, text=True)
 
         assert proc.returncode == 0
         assert "SEMANTIC ENTROPY & EPISTEMIC SEARCH ENGINE" in proc.stdout
@@ -462,7 +462,7 @@ class TestSemanticEntropyCLIFlags:
             "--threshold", "0.85",
             "--json"
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
+        proc = run_cli_inprocess(cmd, capture_output=True, text=True)
 
         assert proc.returncode == 0
         parsed = json.loads(proc.stdout)

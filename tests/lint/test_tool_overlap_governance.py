@@ -10,7 +10,7 @@ from dataclasses import FrozenInstanceError
 import io
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -151,7 +151,7 @@ class TestToolOverlapGovernance(unittest.TestCase):
         self.assertEqual(in_proc["overlap_count"], 0)
 
         sentinel = os.path.join(REPO_ROOT, "tools", "lint", "cli_schema_sentinel.py")
-        proc = subprocess.run(
+        proc = run_cli_inprocess(
             [sys.executable, sentinel, "--check-overlap", "--json"],
             capture_output=True,
             text=True,

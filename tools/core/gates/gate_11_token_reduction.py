@@ -36,7 +36,9 @@ from typing import Any, List
 
 from tools.core.gates.base import (
     BaseGate,
-    LAST_GATE_METRICS,
+    GateFindingDTO,
+    record_gate_finding,
+    set_gate_metric,
 )
 from tools.core.token_estimator import count_tokens, get_estimator_info
 
@@ -77,8 +79,8 @@ def gate_11_token_reduction(repo_root: str, mode: str = "AUTO", fast: bool = Fal
             "total_checks": 15,
             "details": ["Target project mode: skipped"],
         }
-        LAST_GATE_METRICS["gate_11"] = target_metrics
-        LAST_GATE_METRICS["gate_11_token_reduction"] = target_metrics
+        set_gate_metric("gate_11", target_metrics)
+        set_gate_metric("gate_11_token_reduction", target_metrics)
         return True
 
     checks_passed = 0
@@ -226,52 +228,58 @@ def gate_11_token_reduction(repo_root: str, mode: str = "AUTO", fast: bool = Fal
         except Exception as e:
             details.append(f"Tier 4: Check failed with exception: {e}")
 
-        # 5. Tier 5 (Production Active): Check Diff Sentinel & Telegraphic Enforcer
+        # 5. Tier 5 (Production Active): Check Diff Sentinel & Telegraphic Enforcer (behavioral probe)
         try:
             from tools.lint.output_diff_sentinel import OutputDiffSentinel
             from tools.reasoning.telegraphic_enforcer import TelegraphicEnforcer
 
             diff_res = OutputDiffSentinel.validate_search_replace_block("a\n", "b\n", "a\nc\n")
-            if diff_res.get("valid") and hasattr(TelegraphicEnforcer, "purify_to_telegraphic"):
+            purified, saved_t5 = TelegraphicEnforcer.purify_to_telegraphic("Okay, I will check the logs carefully.")
+            if diff_res.get("valid") and isinstance(purified, str) and isinstance(saved_t5, int):
                 checks_passed += 1
                 production_active_passed += 1
                 details.append("Tier 5: Output Diff Sentinel & Telegraphic Enforcer VERIFIED")
             else:
-                details.append("Tier 5: Diff sentinel validation failed")
+                details.append("Tier 5: Diff sentinel or telegraphic purifier behavioral check failed")
         except Exception as e:
             details.append(f"Tier 5: Check failed with exception: {e}")
 
-        # 6. Tier 6 (Production Active): Check Action Bundler & Deterministic Tools
+        # 6. Tier 6 (Production Active): Check Action Bundler & Deterministic Tools (behavioral probe)
         try:
             from tools.runtime.action_bundler import ActionBundler
 
-            if hasattr(ActionBundler, "execute_batch") and os.path.exists(
-                os.path.join(repo_root, "tools", "lint", "infer_linter.py")
+            batch_res = ActionBundler.execute_batch([], repo_root=repo_root)
+            if (
+                isinstance(batch_res, dict)
+                and batch_res.get("batch_size") == 0
+                and os.path.exists(os.path.join(repo_root, "tools", "lint", "infer_linter.py"))
             ):
                 checks_passed += 1
                 production_active_passed += 1
                 details.append("Tier 6: Multi-Action Bundler & Deterministic Tooling VERIFIED")
             else:
-                details.append("Tier 6: Action bundler missing or incomplete")
+                details.append("Tier 6: Action bundler behavioral check failed or infer_linter missing")
         except Exception as e:
             details.append(f"Tier 6: Check failed with exception: {e}")
 
-        # 7. Tier 7 (Production Active): Check CodeAct Subprocess Sandbox & In-Memory Distillation
+        # 7. Tier 7 (Production Active): Check CodeAct Subprocess Sandbox & In-Memory Distillation (behavioral probe)
         try:
             from tools.runtime.codeact_engine import CodeActEngine
 
             codeact_file = os.path.join(repo_root, "tools", "runtime", "codeact_engine.py")
+            savings = CodeActEngine().calculate_token_savings("line\n" * 100, "print(1)", "1")
             if (
                 os.path.exists(codeact_file)
                 and hasattr(CodeActEngine, "execute_script")
                 and hasattr(CodeActEngine, "filter_in_memory")
-                and hasattr(CodeActEngine, "calculate_token_savings")
+                and savings.get("tokens_saved", 0) > 0
+                and savings.get("savings_percent", 0.0) > 50.0
             ):
                 checks_passed += 1
                 production_active_passed += 1
                 details.append("Tier 7: CodeAct / Programmatic Tool Calling Engine VERIFIED")
             else:
-                details.append("Tier 7: CodeActEngine missing or incomplete")
+                details.append("Tier 7: CodeActEngine behavioral savings probe failed or file missing")
         except Exception as e:
             details.append(f"Tier 7: Check failed with exception: {e}")
 
@@ -480,12 +488,17 @@ def gate_11_token_reduction(repo_root: str, mode: str = "AUTO", fast: bool = Fal
         "status": "PASS" if passed else "FAIL",
         "details": details,
     }
-    LAST_GATE_METRICS["gate_11"] = metric_payload
-    LAST_GATE_METRICS["gate_11_token_reduction"] = metric_payload
+    set_gate_metric("gate_11", metric_payload)
+    set_gate_metric("gate_11_token_reduction", metric_payload)
 
     if passed:
+        tier_headline = (
+            "All 15 Tiers operational"
+            if checks_passed == total_checks
+            else f"{checks_passed}/{total_checks} Tiers inventoried"
+        )
         print(
-            f"[PASS] 100% Token Reduction Architecture Verified: All 15 Tiers operational "
+            f"[PASS] 100% Token Reduction Architecture Verified: {tier_headline} "
             f"(production_active={production_active_passed}/{production_active_total}, "
             f"research_simulation={research_tiers_inventoried}/{len(RESEARCH_SIMULATION_TIERS)}, "
             f"estimator={est_info['engine']}, is_exact={est_info['is_exact']}, "
@@ -495,6 +508,21 @@ def gate_11_token_reduction(repo_root: str, mode: str = "AUTO", fast: bool = Fal
             print(f"       • {d}")
         return True
     else:
+        record_gate_finding(
+            GateFindingDTO(
+                gate_key="gate_11_token_reduction",
+                rule_id="SYNAPSE012",
+                message=(
+                    f"Token Reduction Architecture gate failed "
+                    f"(production_active={production_active_passed}/{production_active_total}, "
+                    f"core={core_production_passed}/{core_production_total})."
+                ),
+                file_path="tools/core/gates/gate_11_token_reduction.py",
+                line=1,
+                level="error",
+                remediation="Inspect failing Core/Production token-reduction tiers and restore missing modules or prefix sections.",
+            )
+        )
         print(
             f"[FAIL] Token Reduction Architecture Failed "
             f"(production_active={production_active_passed}/{production_active_total}, "

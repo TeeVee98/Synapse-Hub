@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import FrozenInstanceError
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 import pytest
@@ -178,7 +178,7 @@ def test_ast_sandbox_cli_json_contract() -> None:
     """CLI scenario: execute safe Python snippet via --code --json."""
     worktree_root = Path(__file__).resolve().parents[2]
     script = str(worktree_root / "tools" / "runtime" / "codeact_engine.py")
-    r = subprocess.run(
+    r = run_cli_inprocess(
         [
             sys.executable,
             script,

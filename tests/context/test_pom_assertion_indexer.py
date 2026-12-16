@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import builtins
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -452,7 +452,7 @@ def test_cli_flags_json_and_no_tree_sitter(tmp_path: Path) -> None:
     )
 
     script = REPO_ROOT / "tools" / "context" / "pom_assertion_indexer.py"
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             str(script),

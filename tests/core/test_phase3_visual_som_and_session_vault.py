@@ -17,6 +17,7 @@ import sys
 import time
 import tempfile
 import unittest
+from tests.helpers.cli_harness import run_cli_inprocess
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if REPO_ROOT not in sys.path:
@@ -155,7 +156,6 @@ if __name__ == "__main__":
 
 def test_boundary_session_metadata_and_cli(tmp_path, monkeypatch):
     import json
-    import subprocess
     import synapse
 
     assert synapse.SessionVault is SessionVault
@@ -168,7 +168,7 @@ def test_boundary_session_metadata_and_cli(tmp_path, monkeypatch):
         valid, reason, info = vault.validate_session("test-user")
         assert not valid and "Corrupted session metadata" in reason and info == {}
         assert vault.load_session("test-user") is None
-    result = subprocess.run([sys.executable, "-m", "tools.core.session_vault", "check", "--role", "test-user"],
+    result = run_cli_inprocess([sys.executable, "-m", "tools.core.session_vault", "check", "--role", "test-user"],
                             capture_output=True, text=True, check=False)
     assert result.returncode == 1 and "Corrupted session metadata" in result.stdout
     assert not result.stderr

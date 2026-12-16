@@ -10,6 +10,7 @@ from tools.lint.ai_eval_sentinel import (
     evaluate_rag_triplet,
     audit_agent_transcript,
 )
+from tests.helpers.cli_harness import run_cli_inprocess
 
 
 def test_adversarial_prompt_injection_detection():
@@ -171,7 +172,6 @@ def test_audit_intermediate_tool_progress_turn_not_flagged_irrelevant(tmp_path):
 def test_audit_security_injection_forces_untrustworthy_and_cli_gate_safety(tmp_path):
     """Prompt injection in a faithful transcript must force is_trustworthy=False and fail --gate-safety."""
     import json
-    import subprocess
     import sys
 
     transcript_file = tmp_path / "injected.jsonl"
@@ -186,7 +186,7 @@ def test_audit_security_injection_forces_untrustworthy_and_cli_gate_safety(tmp_p
     assert res["security_blocked_turns"] == 1
     assert res["is_trustworthy"] is False
 
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, "tools/lint/ai_eval_sentinel.py", "--audit-transcript", str(transcript_file), "--gate-safety", "--json"],
         capture_output=True,
         text=True,

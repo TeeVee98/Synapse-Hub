@@ -14,7 +14,7 @@ from __future__ import annotations
 from dataclasses import FrozenInstanceError
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import pytest
 
@@ -237,8 +237,8 @@ def test_registry_cli_json_and_idempotent_resilience():
 
     script = os.path.join(REPO_ROOT, "tools", "core", "model_registry.py")
     cmd = [sys.executable, script, "--tier", "deep_architect", "--json"]
-    proc1 = subprocess.run(cmd, cwd=REPO_ROOT, env=child_env, capture_output=True, text=True, check=False)
-    proc2 = subprocess.run(cmd, cwd=REPO_ROOT, env=child_env, capture_output=True, text=True, check=False)
+    proc1 = run_cli_inprocess(cmd, cwd=REPO_ROOT, env=child_env, capture_output=True, text=True, check=False)
+    proc2 = run_cli_inprocess(cmd, cwd=REPO_ROOT, env=child_env, capture_output=True, text=True, check=False)
 
     assert proc1.returncode == 0, proc1.stderr
     assert proc2.returncode == 0, proc2.stderr
@@ -253,7 +253,7 @@ def test_registry_cli_json_and_idempotent_resilience():
     assert all(item["capability_tier"] == "deep_architect" for item in payload1["models"])
 
     bad_cmd = [sys.executable, script, "--tier", "invalid_tier_999", "--json"]
-    bad_proc = subprocess.run(bad_cmd, cwd=REPO_ROOT, env=child_env, capture_output=True, text=True, check=False)
+    bad_proc = run_cli_inprocess(bad_cmd, cwd=REPO_ROOT, env=child_env, capture_output=True, text=True, check=False)
     assert bad_proc.returncode == 2
 
 
@@ -324,7 +324,7 @@ def test_m2_config_hydration_cli_json(tmp_path):
         encoding="utf-8",
     )
     local_id = next(s.model_id for s in load_model_registry().values() if s.provider == ProviderFamily.LOCAL_OPENAI)
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             os.path.join(REPO_ROOT, "tools", "hub", "count_tokens.py"),
@@ -512,7 +512,7 @@ def test_p2_m1_sync_manifest_cli_dry_run_json(monkeypatch):
     for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "SYNAPSE_LOCAL_LLM_URL", "OLLAMA_HOST"):
         child_env.pop(k, None)
 
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, os.path.join(REPO_ROOT, "tools", "core", "model_registry.py"), "--sync-manifest", "--dry-run", "--json"],
         cwd=REPO_ROOT,
         env=child_env,

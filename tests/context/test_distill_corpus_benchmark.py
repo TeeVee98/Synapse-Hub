@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -79,7 +79,7 @@ def test_m7_boundary_more_than_five_failure_blocks_discloses_omitted_count_and_p
 def test_m7_cli_resilience_json_output_and_custom_corpus(tmp_path: Path) -> None:
     """CLI/Resilience: Running distill_corpus_benchmark.py --json returns valid deterministic JSON."""
     script = REPO_ROOT / "tools" / "context" / "distill_corpus_benchmark.py"
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, str(script), "--json"],
         cwd=str(REPO_ROOT),
         capture_output=True,

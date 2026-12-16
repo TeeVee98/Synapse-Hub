@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict
@@ -316,7 +316,7 @@ def test_resilience_sarif_cli_json_flag_and_clear_isolation(tmp_path: Path) -> N
         }),
         encoding="utf-8",
     )
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, "tools/report/sarif_exporter.py", "--input", str(in_file), "--output", str(out_file), "--json"],
         capture_output=True,
         text=True,

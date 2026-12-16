@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -107,7 +107,7 @@ def test_boundary_sanitize_tsv_cell_and_malformed_row(tmp_path: Path) -> None:
 def test_cli_append_and_audit_json(tmp_path: Path) -> None:
     """CLI: supports --json for both append and --audit modes."""
     log_file = tmp_path / "cli_decisions.tsv"
-    append_proc = subprocess.run(
+    append_proc = run_cli_inprocess(
         [
             sys.executable,
             "tools/core/decision_log.py",
@@ -127,7 +127,7 @@ def test_cli_append_and_audit_json(tmp_path: Path) -> None:
     append_payload = json.loads(append_proc.stdout)
     assert append_payload["appended"] is True
 
-    audit_proc = subprocess.run(
+    audit_proc = run_cli_inprocess(
         [
             sys.executable,
             "tools/core/decision_log.py",

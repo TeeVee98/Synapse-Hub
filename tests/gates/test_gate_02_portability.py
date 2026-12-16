@@ -67,6 +67,18 @@ class TestGate02Portability(unittest.TestCase):
             stream.write("gitdir: /" + "home/developer/stale")
         self.assertFalse(gate_2_path_portability(self.temp_dir))
 
+    def test_url_routes_and_binary_files_do_not_false_positive_while_dotted_user_fails(self):
+        with open(os.path.join(self.temp_dir, "routes.ts"), "w", encoding="utf-8") as stream:
+            stream.write('const api = "https://example.com/users/admin/profile";\nconst r = "/users/settings/home";\n')
+        with open(os.path.join(self.temp_dir, "blob.bin"), "wb") as stream:
+            stream.write(b"\x00\x01\x02/" + b"Users/binary/fake\x00")
+        self.assertTrue(gate_2_path_portability(self.temp_dir, mode="TARGET"))
+
+        dotted = "/" + "Users/john.doe/project"
+        with open(os.path.join(self.temp_dir, "bad_dotted.py"), "w", encoding="utf-8") as stream:
+            stream.write(f'P = "{dotted}"\n')
+        self.assertFalse(gate_2_path_portability(self.temp_dir, mode="TARGET"))
+
 
 if __name__ == "__main__":
     unittest.main()

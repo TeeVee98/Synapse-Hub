@@ -9,6 +9,7 @@ import importlib
 import json
 from pathlib import Path
 import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 import pytest
@@ -160,13 +161,13 @@ def test_boundary_experiment_repairs_preserve_incumbent_and_stderr(engine):
 
 def test_cli_json_catalog_and_invalid_catalog_schema(tmp_path):
     command = [sys.executable, "-m", MODULE, "--json"]
-    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
+    result = run_cli_inprocess(command, cwd=ROOT, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
     assert payload["pattern_count"] == 18
     assert {entry["id"] for entry in payload["catalog"]["patterns"]} == PATTERN_IDS
     invalid = tmp_path / "broken.json"
     invalid.write_text('{"patterns":null}', encoding="utf-8")
-    negative = subprocess.run(command + ["--catalog", str(invalid)], cwd=ROOT, capture_output=True, text=True, check=False)
+    negative = run_cli_inprocess(command + ["--catalog", str(invalid)], cwd=ROOT, capture_output=True, text=True, check=False)
     assert negative.returncode == 2
     assert json.loads(negative.stdout)["error"]

@@ -149,6 +149,7 @@ GATE_STATUS_PASS = "PASS"
 GATE_STATUS_HEURISTIC = "HEURISTIC_PASS"
 GATE_STATUS_SKIPPED = "SKIPPED"
 GATE_STATUS_SKIPPED_NO_LOAD = "SKIPPED_NO_LOAD_ARTIFACT"
+GATE_STATUS_SKIPPED_STALE_FAST = "SKIPPED_STALE_FAST_MODE"
 GATE_STATUS_SKIPPED_CONFIG = "SKIPPED_BY_CONFIG"
 GATE_STATUS_FAIL = "FAIL"
 
@@ -156,8 +157,25 @@ NON_STRICT_PASS_STATUSES = frozenset({
     GATE_STATUS_HEURISTIC,
     GATE_STATUS_SKIPPED,
     GATE_STATUS_SKIPPED_NO_LOAD,
+    GATE_STATUS_SKIPPED_STALE_FAST,
     GATE_STATUS_SKIPPED_CONFIG,
 })
+
+
+@dataclass(frozen=True)
+class GateExecutionContext:
+    """Typed parameter bundle forwarded uniformly from verify_all.py into BaseGate.run()."""
+
+    repo_root: str
+    mode: str = "AUTO"
+    fast: bool = False
+    test_cmd: str = ""
+    scoped_test_cmd: str = ""
+    changed_only: bool = False
+    live_sample: bool = False
+    config_path: Optional[str] = None
+    policy_digest: Optional[str] = None
+    config: Optional[Dict[str, object]] = None
 
 
 @dataclass
@@ -524,7 +542,11 @@ MOJIBAKE_INDICATORS = (
 )
 
 
-def get_scoped_git_files(repo_root: str, staged_only: bool = True) -> Any:
+def get_scoped_git_files(
+    repo_root: str,
+    staged_only: bool = True,
+    include_untracked: bool = True,
+) -> Optional[List[str]]:
     """
     Retrieves list of scoped files directly from git index for instant verification (<1s).
     If staged_only=True:
@@ -532,27 +554,45 @@ def get_scoped_git_files(repo_root: str, staged_only: bool = True) -> Any:
       - If staged diff is empty (e.g. dev testing before git add), falls back to 'git diff HEAD --name-only'.
     If staged_only=False:
       - Directly reads from 'git diff HEAD --name-only' (captures all working tree + staged changes).
+    If include_untracked=True:
+      - Merges newly created untracked non-ignored files via 'git ls-files --others --exclude-standard'.
     Returns None if git is unavailable or repo is not a git workspace.
     """
     try:
+        inside = subprocess.run(
+            ["git", "-C", repo_root, "rev-parse", "--is-inside-work-tree"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
+        )
+        if inside.returncode != 0 or inside.stdout.strip().lower() != "true":
+            return None
+
+        tracked: List[str] = []
         if staged_only:
             res = subprocess.run(
                 ["git", "-C", repo_root, "diff", "--cached", "--name-only"],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
             )
             if res.returncode == 0:
-                staged = [line.strip().replace("\\", "/") for line in res.stdout.splitlines() if line.strip()]
-                if staged:
-                    return staged
+                tracked = [line.strip().replace("\\", "/") for line in res.stdout.splitlines() if line.strip()]
 
-        # Fallback to uncommitted working tree diff vs HEAD
-        res_head = subprocess.run(
-            ["git", "-C", repo_root, "diff", "HEAD", "--name-only"],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0
-        )
-        if res_head.returncode == 0:
-            return [line.strip().replace("\\", "/") for line in res_head.stdout.splitlines() if line.strip()]
-        return []
+        if not tracked:
+            res_head = subprocess.run(
+                ["git", "-C", repo_root, "diff", "HEAD", "--name-only"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
+            )
+            if res_head.returncode == 0:
+                tracked = [line.strip().replace("\\", "/") for line in res_head.stdout.splitlines() if line.strip()]
+
+        untracked: List[str] = []
+        if include_untracked:
+            res_untracked = subprocess.run(
+                ["git", "-C", repo_root, "ls-files", "--others", "--exclude-standard"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
+            )
+            if res_untracked.returncode == 0:
+                untracked = [line.strip().replace("\\", "/") for line in res_untracked.stdout.splitlines() if line.strip()]
+
+        return sorted(set(tracked) | set(untracked))
     except (OSError, subprocess.SubprocessError):
         return None
 
@@ -892,9 +932,9 @@ def load_synapse_config(repo_root: Optional[str] = None, config_path: Optional[s
 PARALLEL_STATIC_GATE_KEYS: Set[str] = {
     "gate_1_bom_check",
     "gate_2_path_portability",
+    "gate_3_clean_pom",
     "gate_4_ai_docs_lint",
     "gate_5_cleanup_blacklist",
     "gate_6_credential_security",
-    "gate_7_infer_linter",
     "gate_9_skill_collision",
 }

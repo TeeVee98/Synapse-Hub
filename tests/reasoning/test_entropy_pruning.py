@@ -24,7 +24,7 @@ TRUTH ANCHOR: Zero fake passes, zero swallowed exceptions, zero static sleeps.
 import sys
 import ast
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 from pathlib import Path
 import pytest
 
@@ -191,14 +191,14 @@ class TestEntropyPruningNegative:
             "--file",
             "non_existent_entropy_file_987654.py",
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = run_cli_inprocess(cmd, capture_output=True, text=True)
         assert res.returncode == 1
         assert "not found" in res.stderr
 
     def test_missing_file_and_text_cli(self):
         """Verifies CLI returns exit code 1 when neither --file nor --text is supplied."""
         cmd = [PYTHON_EXECUTABLE, ENTROPY_PRUNER_SCRIPT]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = run_cli_inprocess(cmd, capture_output=True, text=True)
         assert res.returncode == 1
         assert "Either --file or --text must be specified" in res.stderr
 
@@ -215,7 +215,7 @@ class TestEntropyPruningNegative:
             "--text",
             "x = 1",
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = run_cli_inprocess(cmd, capture_output=True, text=True)
         assert res.returncode == 1
         assert "Cannot specify both --file and --text" in res.stderr
 
@@ -298,7 +298,7 @@ class TestEntropyPruningCLIFlags:
             "--text",
             "def foo(x):\n # comment\n return x",
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = run_cli_inprocess(cmd, capture_output=True, text=True)
         assert res.returncode == 0
         assert "def foo" in res.stdout
 
@@ -313,7 +313,7 @@ class TestEntropyPruningCLIFlags:
             "--file",
             str(sample_file),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = run_cli_inprocess(cmd, capture_output=True, text=True)
         assert res.returncode == 0
         assert "def calculate_total" in res.stdout
 
@@ -328,7 +328,7 @@ class TestEntropyPruningCLIFlags:
             "0.25",
             "--json",
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = run_cli_inprocess(cmd, capture_output=True, text=True)
         assert res.returncode == 0
         data = json.loads(res.stdout)
         assert data["status"] == "ok"
@@ -345,7 +345,7 @@ class TestEntropyPruningCLIFlags:
             "50",
             "--json",
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = run_cli_inprocess(cmd, capture_output=True, text=True)
         assert res.returncode == 0
         data = json.loads(res.stdout)
         assert data["status"] == "ok"
@@ -362,7 +362,7 @@ class TestEntropyPruningCLIFlags:
             "--output",
             str(out_file),
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = run_cli_inprocess(cmd, capture_output=True, text=True)
         assert res.returncode == 0
         assert out_file.exists()
         content = out_file.read_text(encoding="utf-8")
@@ -378,7 +378,7 @@ class TestEntropyPruningCLIFlags:
             SAMPLE_PYTHON_CODE,
             "--json",
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = run_cli_inprocess(cmd, capture_output=True, text=True)
         assert res.returncode == 0
         data = json.loads(res.stdout)
 
@@ -407,7 +407,7 @@ class TestEntropyPruningCLIFlags:
             "0.10",
             "--json",
         ]
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = run_cli_inprocess(cmd, capture_output=True, text=True)
         assert res.returncode == 0
         data = json.loads(res.stdout)
         assert data["status"] == "ok"

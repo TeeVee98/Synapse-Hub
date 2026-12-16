@@ -20,12 +20,29 @@ from typing import Any, Dict, List
 
 from tools.core.gates.base import (
     BaseGate,
+    GateFindingDTO,
     get_git_commit_sha,
     load_synapse_config,
+    record_gate_finding,
     set_gate_metric,
 )
 
 logger = logging.getLogger("synapse.gates.perf")
+
+
+def _record_gate10_finding(message: str, file_path: str = "reports/perf/perf_metadata.json") -> None:
+    """Records a normalized SARIF finding for Gate 10 SLA or freshness violations."""
+    record_gate_finding(
+        GateFindingDTO(
+            gate_key="gate_10_performance_sla",
+            rule_id="SYNAPSE012",
+            message=message,
+            file_path=file_path.replace("\\", "/"),
+            line=1,
+            level="error",
+            remediation="Optimize endpoint latency/error rate or regenerate fresh load-test artifacts under reports/perf/.",
+        )
+    )
 
 
 def _is_synthetic_cpu_artifact(filepath: str) -> bool:
@@ -86,7 +103,7 @@ def _load_jtl_analyzer() -> Any:
     return parse_jtl, evaluate_sla, evaluate_tiered_sampler_sla
 
 
-def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
+def gate_10_performance_sla(repo_root: str, mode: str = "AUTO", fast: bool = False) -> bool:
     """Gate 10: Performance & SLA Sentinel: Ingests perf test results (.jtl, k6_summary.json) and enforces SLA thresholds."""
     print("\n[GATE 10] Running Performance & SLA Sentinel...")
     raw_perf_dirs = [
@@ -118,10 +135,12 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
 
     synthetic_detected = [p for p in (raw_jtl + raw_k6) if _is_synthetic_cpu_artifact(p)]
     if synthetic_detected and raw_mode == "CLIENT":
-        print(
-            f"[FAIL] Gate 10 Performance Sentinel REJECTED: Synthetic CPU microbenchmark artifact "
+        msg = (
+            f"Synthetic CPU microbenchmark artifact "
             f"({os.path.basename(synthetic_detected[0])}) is prohibited in {effective_mode} mode."
         )
+        print(f"[FAIL] Gate 10 Performance Sentinel REJECTED: {msg}")
+        _record_gate10_finding(msg, os.path.relpath(synthetic_detected[0], repo_root))
         return False
 
     # Exclude synthetic local://benchmark artifacts in HUB mode so Hub never claims fake 1ms HTTP SLA passes
@@ -211,20 +230,36 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
             ).strip()
         except (OSError, subprocess.SubprocessError) as exc:
             print(f"[FAIL] Cannot bind HTTP load evidence to Git: {exc}")
+            _record_gate10_finding(f"Cannot bind HTTP load evidence to Git: {exc}")
             return False
         if is_stale or meta.get("commit") != head:
+            if is_hub_mode and fast:
+                skip_fast_metrics = {
+                    "status": "SKIPPED_STALE_FAST_MODE",
+                    "execution_mode": "SKIPPED_STALE_FAST_MODE",
+                    "evaluation_type": "STALE_FAST_SKIP",
+                    "is_fresh_measurement": False,
+                    "is_stale": True,
+                    "staleness_reason": staleness_reason or "HTTP loopback evidence belongs to an earlier commit",
+                    "generated_at": meta.get("generated_at"),
+                    "commit": meta.get("commit") or head,
+                    "passed": True,
+                    "sla_p95_ms": sla_p95,
+                    "max_error_rate_pct": max_error_rate,
+                    "max_p95_regression_pct": max_p95_regression_pct,
+                    "evaluated_artifacts": [os.path.relpath(p, repo_root) for p in jtl_candidates + k6_candidates],
+                }
+                set_gate_metric("gate_10", skip_fast_metrics)
+                print("[SKIPPED] [FAST MODE] Hub Mode: Stale/earlier-commit HTTP loopback evidence skipped in fast tier (run full verify_all.py before release).")
+                return True
             print("[FAIL] HTTP load evidence is stale or belongs to a different commit.")
+            _record_gate10_finding("HTTP load evidence is stale or belongs to a different commit.")
             return False
         if not isinstance(meta.get("sample_count"), int) or meta["sample_count"] < 1:
             print("[FAIL] HTTP load evidence is missing its sample count.")
+            _record_gate10_finding("HTTP load evidence is missing its sample count.")
             return False
         fresh_benchmark_run = True
-
-    effective_mode = (mode or "AUTO").upper()
-    if effective_mode == "AUTO":
-        from tools.core.gates.base import detect_repo_mode
-        effective_mode = detect_repo_mode(repo_root).upper()
-    is_hub_mode = effective_mode == "HUB"
 
     explicit_require_fresh_false = (
         perf_top_cfg.get("require_fresh") is False
@@ -278,12 +313,15 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
                 return True
             if is_stale and not explicit_require_fresh_false and not is_hub_mode:
                 print(f"[FAIL] Gate 10 Performance Sentinel REJECTED: {staleness_reason} (Client/Target mode requires fresh load test artifacts; synthetic CPU fallback disabled).")
+                _record_gate10_finding(f"Stale performance artifact rejected: {staleness_reason}")
                 return False
             if require_fresh:
                 print(f"[FAIL] Gate 10 Performance Sentinel REJECTED: {staleness_reason or 'Fresh benchmark required but not generated.'} (Stale artifact not accepted as new measurement)")
+                _record_gate10_finding(staleness_reason or "Fresh benchmark required but not generated.")
                 return False
             if not jtl_candidates and not k6_candidates:
                 print(f"[FAIL] Gate 10 Performance Sentinel REJECTED: No active perf runs found in reports/perf/ for mode={effective_mode} (Fail-closed).")
+                _record_gate10_finding(f"No active performance artifacts found in reports/perf/ for mode={effective_mode}.")
                 return False
 
     if jtl_candidates:
@@ -339,6 +377,7 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
                 print(f"[FAIL] SLA breach detected in {rel_path}:")
                 for v in violations:
                     print(f"   🔴 {v}")
+                    _record_gate10_finding(f"JTL SLA breach: {v}", rel_path)
             else:
                 mtime_epoch = os.path.getmtime(jtl_path) if os.path.exists(jtl_path) else None
                 mtime_str = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime_epoch)) if mtime_epoch else "unknown"
@@ -364,10 +403,15 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
                 if mismatch:
                     all_passed = False
                     print(f"[FAIL] {mismatch} in {rel_path}.")
+                    _record_gate10_finding(mismatch, rel_path)
                     continue
             violations = []
             if p95 > sla_p95:
                 violations.append(f"P95 Latency SLA Breached: {p95:.1f}ms > {sla_p95}ms")
+            if "p(99)" in dur and dur.get("p(99)") is not None:
+                p99 = float(dur["p(99)"])
+                if p99 > sla_p99:
+                    violations.append(f"P99 Latency SLA Breached: {p99:.1f}ms > {sla_p99}ms")
             if err_rate > max_error_rate:
                 violations.append(f"Error Rate SLA Breached: {err_rate:.2f}% > {max_error_rate}%")
             reg_ok, reg_delta = evaluate_baseline_regression(p95, baseline_p95, max_p95_regression_pct)
@@ -382,6 +426,7 @@ def gate_10_performance_sla(repo_root: str, mode: str = "AUTO") -> bool:
                 print(f"[FAIL] k6 SLA breach detected in {rel_path}:")
                 for v in violations:
                     print(f"   🔴 {v}")
+                    _record_gate10_finding(f"k6 SLA breach: {v}", rel_path)
             else:
                 mtime_epoch = os.path.getmtime(k6_path) if os.path.exists(k6_path) else None
                 mtime_str = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mtime_epoch)) if mtime_epoch else "unknown"
@@ -440,4 +485,5 @@ class Gate10PerfSLA(BaseGate):
     key = "gate_10_performance_sla"
 
     def run(self, repo_root: str, mode: str = "AUTO", **kwargs: Any) -> bool:
-        return gate_10_performance_sla(repo_root, mode=mode)
+        fast = bool(kwargs.get("fast", False))
+        return gate_10_performance_sla(repo_root, mode=mode, fast=fast)

@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import FrozenInstanceError
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 import pytest
@@ -180,7 +180,7 @@ def test_self_improve_cli_json_contract(capsys: pytest.CaptureFixture[str]) -> N
 
     worktree_root = Path(__file__).resolve().parents[2]
     script = str(worktree_root / "tools" / "orchestration" / "self_improve_harness.py")
-    r = subprocess.run([sys.executable, script, "--demo", "--json"], capture_output=True, text=True, check=False)
+    r = run_cli_inprocess([sys.executable, script, "--demo", "--json"], capture_output=True, text=True, check=False)
     assert r.returncode == 0, r.stderr
     sub_data = json.loads(r.stdout)
     assert sub_data["result"]["pass_rate"] == 1.0

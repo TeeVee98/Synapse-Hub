@@ -6,7 +6,7 @@
 import json
 import os
 import shutil
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -86,7 +86,7 @@ class TestHeapLeakAnalyzer(unittest.TestCase):
         t0 = json.dumps({"JSHeapUsedSize": 1000, "DetachedDOMNodes": 0})
         t1 = json.dumps({"JSHeapUsedSize": 1050, "DetachedDOMNodes": 0})
 
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, script, "--t0", t0, "--t1", t1, "--json"],
             capture_output=True,
             text=True,

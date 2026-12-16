@@ -8,7 +8,7 @@ from dataclasses import FrozenInstanceError
 import importlib
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 import pytest
@@ -188,10 +188,10 @@ def test_boundary_model_sizing_and_non_r1_temperature():
 
 def test_cli_json_grade_and_negative_field():
     command = [sys.executable, "-m", MODULE, "--json", "--expected-answer", "42"]
-    result = subprocess.run(command, cwd=ROOT, input=TRACE, capture_output=True, text=True, check=False)
+    result = run_cli_inprocess(command, cwd=ROOT, input=TRACE, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
     assert payload["format_score"] == 1.0 and payload["extracted_answer"] == "42"
-    failed = subprocess.run(command + ["--max-length", "0"], cwd=ROOT, input=TRACE, capture_output=True, text=True, check=False)
+    failed = run_cli_inprocess(command + ["--max-length", "0"], cwd=ROOT, input=TRACE, capture_output=True, text=True, check=False)
     assert failed.returncode == 2
     assert json.loads(failed.stdout)["error"]

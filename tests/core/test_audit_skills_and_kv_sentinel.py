@@ -23,7 +23,7 @@ import io
 import json
 import os
 import re
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -422,7 +422,7 @@ class TestAuditSkillsAndKVSentinel(unittest.TestCase):
             with open(history_path, "r", encoding="utf-8") as fh:
                 self.assertEqual(fh.read(), raw_history)
 
-            proc = subprocess.run(
+            proc = run_cli_inprocess(
                 [
                     sys.executable,
                     os.path.join(REPO_ROOT, "tools", "hub", "kv_cache_sentinel.py"),

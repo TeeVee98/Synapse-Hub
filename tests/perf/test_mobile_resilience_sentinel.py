@@ -17,7 +17,7 @@ from __future__ import annotations
 from dataclasses import FrozenInstanceError
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -378,7 +378,7 @@ class TestMobileResilienceSentinel(unittest.TestCase):
             )
             self.assertTrue(matches, f"Routed mobile rule does not exist on disk: {rule_name}")
 
-        proc_sample = subprocess.run(
+        proc_sample = run_cli_inprocess(
             [sys.executable, "tools/perf/mobile_resilience_sentinel.py", "--sample", "--json"],
             cwd=str(REPO_ROOT),
             capture_output=True,
@@ -400,7 +400,7 @@ class TestMobileResilienceSentinel(unittest.TestCase):
             bad_gfx = Path(tmpdir) / "gfxinfo.txt"
             bad_gfx.write_text(SAMPLE_GFXINFO_FAIL, encoding="utf-8")
 
-            proc_fail = subprocess.run(
+            proc_fail = run_cli_inprocess(
                 [
                     sys.executable,
                     "tools/perf/mobile_resilience_sentinel.py",

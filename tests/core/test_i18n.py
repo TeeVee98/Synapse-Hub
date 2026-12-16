@@ -14,7 +14,7 @@ import re
 import json
 import unittest
 import tempfile
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TOOLS_DIR = os.path.join(REPO_ROOT, "tools")
@@ -384,7 +384,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
         cli_tool = tools.resolve_tool_path("cli.py")
 
         # 1. mutate --help should show --min-score and --baseline
-        res_mutate = subprocess.run(
+        res_mutate = run_cli_inprocess(
             [sys.executable, cli_tool, "mutate", "--help"],
             capture_output=True,
             text=True,
@@ -395,7 +395,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
         self.assertIn("--baseline", res_mutate.stdout)
 
         # 2. verify --help should show --mode and --test-cmd
-        res_verify = subprocess.run(
+        res_verify = run_cli_inprocess(
             [sys.executable, cli_tool, "verify", "--help"],
             capture_output=True,
             text=True,
@@ -406,7 +406,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
         self.assertIn("--test-cmd", res_verify.stdout)
 
         # 3. lint --help should show --strict and --format
-        res_lint = subprocess.run(
+        res_lint = run_cli_inprocess(
             [sys.executable, cli_tool, "lint", "--help"],
             capture_output=True,
             text=True,
@@ -445,7 +445,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
     def test_cli_subcommand_forwarding_with_lang_flag(self):
         """Verifies that global --lang flag passed after subcommand does not break delegated tools."""
         cli_tool = tools.resolve_tool_path("cli.py")
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, cli_tool, "verify", "--mode", "hub", "--lang", "vi", "--help"],
             capture_output=True,
             text=True,
@@ -557,7 +557,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
         cli_tool = tools.resolve_tool_path("cli.py")
         env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1")
 
-        res_vi = subprocess.run(
+        res_vi = run_cli_inprocess(
             [sys.executable, cli_tool, "verify", "--mode", "hub", "-l=vi", "--help"],
             capture_output=True,
             text=True,
@@ -567,7 +567,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
         self.assertEqual(res_vi.returncode, 0)
         self.assertIn("--mode", res_vi.stdout)
 
-        res_en = subprocess.run(
+        res_en = run_cli_inprocess(
             [sys.executable, cli_tool, "verify", "--mode", "hub", "--lang=en", "--help"],
             capture_output=True,
             text=True,
@@ -786,7 +786,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
 
         # 1. Subprocess boundary test: Execute a representative sample via actual subprocess to verify CLI OS boundary
         for subcmd in ["doctor", "welcome"]:
-            res_en = subprocess.run(
+            res_en = run_cli_inprocess(
                 [sys.executable, cli_tool, "--lang", "en", subcmd, "--help"],
                 capture_output=True,
                 text=True,
@@ -799,7 +799,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
                 self.assertIsNone(vn_char.search(line), f"Unexpected Vietnamese text in en mode for {subcmd}: {line}")
             self.assertIn("💡 Switch language:", res_en.stdout)
 
-            res_vi = subprocess.run(
+            res_vi = run_cli_inprocess(
                 [sys.executable, cli_tool, "--lang", "vi", subcmd, "--help"],
                 capture_output=True,
                 text=True,

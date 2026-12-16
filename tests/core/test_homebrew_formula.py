@@ -13,6 +13,7 @@ import hashlib
 import json
 import shutil
 import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from dataclasses import FrozenInstanceError
 from pathlib import Path
@@ -234,7 +235,7 @@ def test_resilience_cli_json_and_release_workflow_integration(tmp_path: Path) ->
     sums_out = tmp_path / "SHA256SUMS.txt"
     formula_out = tmp_path / "Formula" / "synapse-hub.rb"
 
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             "tools/hub/generate_homebrew_formula.py",

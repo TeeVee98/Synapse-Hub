@@ -5,14 +5,14 @@
 
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 CLI = Path(__file__).resolve().parents[2] / "tools" / "core" / "cli.py"
 
 
 def lint(target, base):
-    return subprocess.run(
+    return run_cli_inprocess(
         [sys.executable, "-I", str(CLI), "lint", str(target), "--repo",
          str(target.parent), "--base-dir", str(base), "--format", "json"],
         capture_output=True, text=True, encoding="utf-8", check=False,

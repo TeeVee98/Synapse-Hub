@@ -16,7 +16,7 @@ import os
 import sys
 import json
 import ast
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import tempfile
 import pytest
 
@@ -203,7 +203,7 @@ class TestConstrainedDecodingNegative:
         assert "Schema violation: expected object" in str(exc_info.value)
 
     def test_cli_missing_input_file_gracefully_handled(self):
-        result = subprocess.run(
+        result = run_cli_inprocess(
             [sys.executable, "tools/reasoning/constrained_decoding.py", "--input", "nonexistent_file_xyz123.log", "--json"],
             capture_output=True,
             text=True,
@@ -214,7 +214,7 @@ class TestConstrainedDecodingNegative:
         assert "not found" in data["error"].lower()
 
     def test_cli_missing_schema_file_gracefully_handled(self):
-        result = subprocess.run(
+        result = run_cli_inprocess(
             [
                 sys.executable,
                 "tools/reasoning/constrained_decoding.py",
@@ -325,7 +325,7 @@ class TestConstrainedDecodingCLIFlags:
             "json",
             "--json",
         ]
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = run_cli_inprocess(cmd, capture_output=True, text=True)
 
         assert result.returncode == 0
         data = json.loads(result.stdout)
@@ -350,7 +350,7 @@ class TestConstrainedDecodingCLIFlags:
                 "json",
                 "--json",
             ]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = run_cli_inprocess(cmd, capture_output=True, text=True)
             assert result.returncode == 0
             data = json.loads(result.stdout)
             assert data["projected_output"]["source"] == "temp_file"
@@ -379,7 +379,7 @@ class TestConstrainedDecodingCLIFlags:
                 sf_path,
                 "--json",
             ]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = run_cli_inprocess(cmd, capture_output=True, text=True)
             assert result.returncode == 0
             data = json.loads(result.stdout)
             assert data["projected_output"]["version"] == 4
@@ -400,7 +400,7 @@ class TestConstrainedDecodingCLIFlags:
             "patch",
             "--json",
         ]
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = run_cli_inprocess(cmd, capture_output=True, text=True)
 
         assert result.returncode == 0
         data = json.loads(result.stdout)
@@ -418,7 +418,7 @@ class TestConstrainedDecodingCLIFlags:
             "ast",
             "--json",
         ]
-        result = subprocess.run(cmd, capture_output=True, text=True)
+        result = run_cli_inprocess(cmd, capture_output=True, text=True)
 
         assert result.returncode == 0
         data = json.loads(result.stdout)
@@ -439,7 +439,7 @@ class TestConstrainedDecodingCLIFlags:
                 "--output",
                 out_path,
             ]
-            result = subprocess.run(cmd, capture_output=True, text=True)
+            result = run_cli_inprocess(cmd, capture_output=True, text=True)
             assert result.returncode == 0
             with open(out_path, "r", encoding="utf-8") as f:
                 content = json.load(f)

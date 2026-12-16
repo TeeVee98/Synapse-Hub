@@ -7,7 +7,7 @@
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 import pytest
@@ -108,7 +108,7 @@ class TestNetworkMockShieldNegativeAndBoundary:
 class TestNetworkMockShieldCLI:
     def test_cli_list_presets_and_python_generation(self):
         tool_path = os.path.join(ROOT_DIR, "tools", "api", "network_mock_shield.py")
-        res_presets = subprocess.run(
+        res_presets = run_cli_inprocess(
             [sys.executable, tool_path, "--list-presets"],
             cwd=ROOT_DIR,
             capture_output=True,
@@ -118,7 +118,7 @@ class TestNetworkMockShieldCLI:
         assert res_presets.returncode == 0
         assert "payment_success" in res_presets.stdout
 
-        res_py = subprocess.run(
+        res_py = run_cli_inprocess(
             [sys.executable, tool_path, "--preset", "rate_limit_429", "--delay", "200", "--lang", "python"],
             cwd=ROOT_DIR,
             capture_output=True,

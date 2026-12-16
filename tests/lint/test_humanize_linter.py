@@ -8,7 +8,7 @@ Unit tests for tools/humanize_linter.py
 """
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -121,7 +121,7 @@ class TestHumanizeLinter(unittest.TestCase):
         script_path = tools.resolve_tool_path("humanize_linter.py")
 
         # 1. Text with AI slop -> exit code 1 with --strict
-        res_fail = subprocess.run(
+        res_fail = run_cli_inprocess(
             [sys.executable, str(script_path), "--text", "We leverage AI to optimize everything.", "--strict", "--json"],
             capture_output=True,
             text=True,
@@ -133,7 +133,7 @@ class TestHumanizeLinter(unittest.TestCase):
         self.assertGreater(data_fail["issue_count"], 0)
 
         # 2. Clean text -> exit code 0 with --strict
-        res_pass = subprocess.run(
+        res_pass = run_cli_inprocess(
             [sys.executable, str(script_path), "--text", "We use standard tools to improve speed.", "--strict", "--json"],
             capture_output=True,
             text=True,
@@ -169,7 +169,7 @@ class TestHumanizeLinter(unittest.TestCase):
         self.assertEqual([i.matched_text.lower() for i in mixed_issues], ["leverage"])
 
         script_path = tools.resolve_tool_path("humanize_linter.py")
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, str(script_path), "--text", clean_md, "--strict", "--json"],
             capture_output=True,
             text=True,

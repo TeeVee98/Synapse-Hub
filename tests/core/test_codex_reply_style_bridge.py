@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -138,7 +138,7 @@ def test_boundary_codex_modes_and_client_invariants_propagation() -> None:
 
 
 def test_cli_sync_check_and_invariant_rule16_pass() -> None:
-    sync_proc = subprocess.run(
+    sync_proc = run_cli_inprocess(
         [sys.executable, str(REPO_ROOT / "tools" / "core" / "sync_agent_rules.py"), "--check"],
         cwd=str(REPO_ROOT),
         capture_output=True,
@@ -147,7 +147,7 @@ def test_cli_sync_check_and_invariant_rule16_pass() -> None:
     )
     assert sync_proc.returncode == 0, f"sync_agent_rules --check failed:\n{sync_proc.stdout}\n{sync_proc.stderr}"
 
-    inv_proc = subprocess.run(
+    inv_proc = run_cli_inprocess(
         [sys.executable, str(REPO_ROOT / "tools" / "lint" / "invariant_checker.py"), "--rule", "16", "--json"],
         cwd=str(REPO_ROOT),
         capture_output=True,
@@ -168,7 +168,7 @@ def test_m8_positive_shared_rule_ceilings_and_linter_json_provenance() -> None:
     assert CachePrefixEnforcer.get_rule_token_ceiling(is_exact=True) == 3350
     assert CachePrefixEnforcer.get_rule_token_ceiling(is_exact=False) == 3550
 
-    lint_proc = subprocess.run(
+    lint_proc = run_cli_inprocess(
         [sys.executable, str(REPO_ROOT / "tools" / "lint" / "lint_cache_prefix.py"), "--json"],
         cwd=str(REPO_ROOT),
         capture_output=True,

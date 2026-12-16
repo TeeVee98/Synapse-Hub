@@ -6,6 +6,7 @@
 import json
 import os
 import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import unittest
 
@@ -20,7 +21,7 @@ class TestPreToolUseHook(unittest.TestCase):
         self.assertTrue(os.path.isfile(HOOK_SCRIPT), f"{HOOK_SCRIPT} must exist")
 
     def test_benign_command_allowed(self):
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, HOOK_SCRIPT, "pytest tests/ -q"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -35,7 +36,7 @@ class TestPreToolUseHook(unittest.TestCase):
         self.assertEqual(data["command"], "pytest tests/ -q")
 
     def test_destructive_test_deletion_blocked(self):
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, HOOK_SCRIPT, "rm -rf tests/"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -54,7 +55,7 @@ class TestPreToolUseHook(unittest.TestCase):
             "tool_name": "Bash",
             "tool_input": {"command": "npm install malicious-pkg"},
         })
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, HOOK_SCRIPT],
             input=stdin_payload,
             stdout=subprocess.PIPE,
@@ -69,7 +70,7 @@ class TestPreToolUseHook(unittest.TestCase):
         self.assertIn("Rule 9 (Ask First)", data["permissionDecisionReason"])
 
     def test_empty_tool_input_allowed_as_benign(self):
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, HOOK_SCRIPT],
             input="",
             stdout=subprocess.PIPE,

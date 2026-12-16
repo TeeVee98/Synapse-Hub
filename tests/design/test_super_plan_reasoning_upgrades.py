@@ -7,7 +7,7 @@
 """4-Scenario Verification Battery for M5: Spec-Kit Go/Kill Gate, Converge, Complexity & PlanHarvester Memory Archive."""
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -166,7 +166,7 @@ def test_super_plan_new_cli_subcommands_json(tmp_path: Path) -> None:
     """CLI Contract: assess-idea and converge subcommands emit valid JSON with exit 0."""
     script = Path(__file__).resolve().parents[2] / "tools" / "design" / "super_plan_engine.py"
 
-    r1 = subprocess.run(
+    r1 = run_cli_inprocess(
         [
             sys.executable,
             str(script),
@@ -187,7 +187,7 @@ def test_super_plan_new_cli_subcommands_json(tmp_path: Path) -> None:
 
     plan_file = tmp_path / "plan.md"
     plan_file.write_text("### Milestone 1: Test\n- **Node ID:** `M1` | **depends_on:** `[]`\n- **Write Set:** `['missing_file.py']`\n", encoding="utf-8")
-    r2 = subprocess.run(
+    r2 = run_cli_inprocess(
         [sys.executable, str(script), "converge", "--file", str(plan_file), "--repo-root", str(tmp_path), "--json"],
         capture_output=True,
         text=True,

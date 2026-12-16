@@ -15,10 +15,27 @@ import sys
 
 from tools.core.gates.base import (
     BaseGate,
-    LAST_GATE_METRICS,
+    GateFindingDTO,
+    record_gate_finding,
     resolve_tool_path,
     safe_print,
+    set_gate_metric,
 )
+
+
+def _record_gate9_finding(message: str, file_path: str = "skills_manifest.json") -> None:
+    """Records a normalized SARIF finding for Gate 9 skill schema, collision, or lockfile failure."""
+    record_gate_finding(
+        GateFindingDTO(
+            gate_key="gate_9_skill_collision",
+            rule_id="SYNAPSE012",
+            message=message,
+            file_path=file_path,
+            line=1,
+            level="error",
+            remediation="Differentiate overlapping SKILL.md descriptions (< 0.75 similarity) and sync skills-lock.json.",
+        )
+    )
 
 
 def gate_9_skill_collision(repo_root: str, mode: str = "AUTO") -> bool:
@@ -27,13 +44,17 @@ def gate_9_skill_collision(repo_root: str, mode: str = "AUTO") -> bool:
     guard_script = resolve_tool_path(repo_root, "skill_collision_guard.py", "lint")
     if not os.path.exists(guard_script):
         print("[FAIL] skill_collision_guard.py not found in tools/!")
+        _record_gate9_finding("skill_collision_guard.py not found in tools/.", "tools/lint/skill_collision_guard.py")
+        set_gate_metric("gate_9", {"status": "FAIL", "passed": False})
         return False
 
     skills_dir = os.path.join(repo_root, ".agents", "skills")
     rules_dir = os.path.join(repo_root, ".agents", "rules")
     manifest_file = os.path.join(repo_root, "skills_manifest.json")
     if not os.path.exists(skills_dir) and not os.path.exists(manifest_file):
-        LAST_GATE_METRICS["gate_9_skill_collision"] = {"status": "SKIPPED", "passed": False}
+        skip_payload = {"status": "SKIPPED", "passed": False}
+        set_gate_metric("gate_9", skip_payload)
+        set_gate_metric("gate_9_skill_collision", skip_payload)
         print("[SKIPPED] No skills or manifest found.")
         return True
 
@@ -47,16 +68,22 @@ def gate_9_skill_collision(repo_root: str, mode: str = "AUTO") -> bool:
                 validator_cmd.extend(["--skills-dir", skills_dir])
             s_res = subprocess.run(
                 validator_cmd,
+                cwd=repo_root,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=60.0
             )
             if s_res.returncode != 0:
                 print("[FAIL] Gate 9 Skill Schema Validation Failed:")
                 safe_print(s_res.stdout)
                 safe_print(s_res.stderr)
+                snippet = ((s_res.stdout or s_res.stderr or "Skill schema validation failed").strip().splitlines() or ["Skill schema validation failed"])[0][:240]
+                _record_gate9_finding(f"Skill schema validation failed: {snippet}")
+                set_gate_metric("gate_9", {"status": "FAIL", "passed": False, "reason": "schema_validation"})
                 return False
             print("[PASS] 100% Verified: All registered skills conform to Frontmatter Schema & Policies.")
         except Exception as s_err:
             print(f"[FAIL] Gate 9 Skill Schema Validator execution error: {s_err}")
+            _record_gate9_finding(f"Skill schema validator error: {s_err}")
+            set_gate_metric("gate_9", {"status": "FAIL", "passed": False, "reason": "schema_error"})
             return False
 
     # 2. Addy Osmani TF-IDF Skill Collision Guard
@@ -67,14 +94,23 @@ def gate_9_skill_collision(repo_root: str, mode: str = "AUTO") -> bool:
         cmd.extend(["--scan-rules", "--rules-dir", rules_dir])
 
     try:
-        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=60.0)
+        res = subprocess.run(
+            cmd,
+            cwd=repo_root,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=60.0
+        )
     except subprocess.TimeoutExpired:
         print("[FAIL] skill_collision_guard.py timed out after 60s!")
+        _record_gate9_finding("skill_collision_guard.py timed out after 60s.")
+        set_gate_metric("gate_9", {"status": "FAIL", "passed": False, "reason": "collision_timeout"})
         return False
 
     if res.returncode != 0:
         safe_print(res.stdout)
         safe_print(res.stderr)
+        snippet = ((res.stdout or res.stderr or "Skill trigger collision detected").strip().splitlines() or ["Skill trigger collision detected"])[0][:240]
+        _record_gate9_finding(f"Skill routing collision detected: {snippet}")
+        set_gate_metric("gate_9", {"status": "FAIL", "passed": False, "reason": "collision"})
         return False
     print("[PASS] 100% Verified: 0 skill description and rule collisions detected (similarity < 0.75).")
 
@@ -86,7 +122,11 @@ def gate_9_skill_collision(repo_root: str, mode: str = "AUTO") -> bool:
     mech_script = resolve_tool_path(repo_root, "mechanical_ui_gate.py", "design")
     if has_frontend_ui and os.path.exists(mech_script):
         try:
-            m_res = subprocess.run([sys.executable, mech_script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=30.0)
+            m_res = subprocess.run(
+                [sys.executable, mech_script],
+                cwd=repo_root,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=30.0
+            )
             if m_res.returncode == 0:
                 print("[PASS] Mechanical UI Finish Gate: Layout, contrast, and interactive elements verified.")
             else:
@@ -101,20 +141,26 @@ def gate_9_skill_collision(repo_root: str, mode: str = "AUTO") -> bool:
         or os.path.isdir(os.path.join(repo_root, "tools", "core"))
     )
     if not is_hub_repo:
+        set_gate_metric("gate_9", {"status": "PASS", "passed": True, "lockfile_checked": False})
         print("[PASS] Target project mode: Hub canonical skills-lock.json not required (SKIPPED).")
         return True
 
     try:
-        from skill_canonical_digest import validate_lockfile_integrity
+        from tools.hub.skill_canonical_digest import validate_lockfile_integrity
         lock_ok, lock_msg = validate_lockfile_integrity(repo_root, enforce_content_hash=True)
         if not lock_ok:
             print(f"[FAIL] Gate 9 Skills Lockfile Integrity: {lock_msg}")
+            _record_gate9_finding(f"Skills lockfile integrity failed: {lock_msg}", "skills-lock.json")
+            set_gate_metric("gate_9", {"status": "FAIL", "passed": False, "reason": "lockfile_integrity"})
             return False
         print(f"[PASS] 100% Verified: {lock_msg}.")
     except Exception as lock_err:
         print(f"[FAIL] Gate 9 Skills Lockfile verification exception: {lock_err}")
+        _record_gate9_finding(f"Skills lockfile verification error: {lock_err}", "skills-lock.json")
+        set_gate_metric("gate_9", {"status": "FAIL", "passed": False, "reason": "lockfile_exception"})
         return False
 
+    set_gate_metric("gate_9", {"status": "PASS", "passed": True, "lockfile_checked": True})
     return True
 
 

@@ -8,6 +8,7 @@ import sys
 import unittest
 import tempfile
 import shutil
+from tests.helpers.cli_harness import run_cli_inprocess
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "tools")))
 from token_telemetry import TokenTelemetryStore
@@ -142,7 +143,6 @@ class TestTokenTelemetry(unittest.TestCase):
     def test_m6_resilience_idempotent_store_reinit_and_cli_paired_summary(self):
         """Resilience: Re-initializing TokenTelemetryStore on same DB preserves paired receipts and CLI outputs JSON."""
         import json
-        import subprocess
 
         self.store.record_paired_receipt(
             {
@@ -174,7 +174,7 @@ class TestTokenTelemetry(unittest.TestCase):
         self.assertEqual(reopened.get_paired_receipt_summary()["paired_runs_count"], 1)
 
         script = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "tools", "context", "token_telemetry.py"))
-        proc = subprocess.run(
+        proc = run_cli_inprocess(
             [sys.executable, script, "--db-path", self.db_path, "--paired-summary", "--json"],
             capture_output=True,
             text=True,

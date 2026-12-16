@@ -7,7 +7,7 @@
 """4-Scenario Verification Battery for M1: TaskGraphMemory & project_state bridge."""
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -137,7 +137,7 @@ def test_task_graph_cli_json_flags(tmp_path: Path) -> None:
     db_path = tmp_path / ".synapse" / "task_graph.db"
     script = Path(__file__).resolve().parents[2] / "tools" / "core" / "task_graph_memory.py"
 
-    r1 = subprocess.run(
+    r1 = run_cli_inprocess(
         [sys.executable, str(script), "--db", str(db_path), "add", "--id", "M1", "--title", "Graph", "--complexity", "5", "--json"],
         capture_output=True,
         text=True,
@@ -148,7 +148,7 @@ def test_task_graph_cli_json_flags(tmp_path: Path) -> None:
     assert p1["task_id"] == "M1"
     assert p1["complexity_score"] == 5
 
-    r2 = subprocess.run(
+    r2 = run_cli_inprocess(
         [sys.executable, str(script), "--db", str(db_path), "ready", "--json"],
         capture_output=True,
         text=True,

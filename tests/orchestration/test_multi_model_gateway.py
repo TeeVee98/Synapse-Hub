@@ -16,7 +16,7 @@ from dataclasses import FrozenInstanceError
 import io
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import urllib.error
 import pytest
@@ -307,7 +307,7 @@ def test_gateway_cli_json_dry_run_and_offline_guard():
     child_env["DEEPSEEK_API_KEY"] = "ds-cli-secret-xyz"
 
     # 1. Offline CLI invocation without --enable-network refuses live socket cleanly
-    proc_offline = subprocess.run(
+    proc_offline = run_cli_inprocess(
         [sys.executable, script, "--model", "deepseek-r1", "--prompt", "Check POM", "--json"],
         cwd=REPO_ROOT,
         env=child_env,
@@ -322,7 +322,7 @@ def test_gateway_cli_json_dry_run_and_offline_guard():
     assert "ds-cli-secret-xyz" not in proc_offline.stdout
 
     # 2. Dry-run builds wire preview without opening network sockets
-    proc_dry = subprocess.run(
+    proc_dry = run_cli_inprocess(
         [sys.executable, script, "--model", "deepseek-r1", "--prompt", "Check POM", "--dry-run", "--json"],
         cwd=REPO_ROOT,
         env=child_env,

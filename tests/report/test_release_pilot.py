@@ -14,7 +14,7 @@ checksum archive, and CLI JSON output.
 import hashlib
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 
@@ -241,7 +241,7 @@ def test_cli_release_pilot_green_verify_artifacts_and_negative_rehearsal(tmp_pat
     repo_root = Path(__file__).resolve().parent.parent.parent
     script = str(repo_root / "tools" / "report" / "release_pilot.py")
 
-    r_ok = subprocess.run(
+    r_ok = run_cli_inprocess(
         [sys.executable, script, "--manifest", str(green_file), "--verify-artifacts", "--json"],
         cwd=str(repo_root),
         capture_output=True,
@@ -254,7 +254,7 @@ def test_cli_release_pilot_green_verify_artifacts_and_negative_rehearsal(tmp_pat
     assert p_ok["achieved_total"] == 93
     assert p_ok["verified_total"] == 93
 
-    r_tamper = subprocess.run(
+    r_tamper = run_cli_inprocess(
         [sys.executable, script, "--manifest", str(tamper_file), "--verify-artifacts", "--json"],
         cwd=str(repo_root),
         capture_output=True,
@@ -266,7 +266,7 @@ def test_cli_release_pilot_green_verify_artifacts_and_negative_rehearsal(tmp_pat
     assert p_tamper["passed"] is False
     assert p_tamper["domains"]["support_documentation"]["reason"] == "artifact_checksum_mismatch"
 
-    r_no_art = subprocess.run(
+    r_no_art = run_cli_inprocess(
         [sys.executable, script, "--manifest", str(no_art_file), "--verify-artifacts", "--json"],
         cwd=str(repo_root),
         capture_output=True,
@@ -283,7 +283,7 @@ def test_cli_release_pilot_green_verify_artifacts_and_negative_rehearsal(tmp_pat
     assert pilot_main(["--manifest", str(green_file), "--verify-artifacts", "--json"]) == 0
     assert pilot_main(["--manifest", str(no_art_file), "--verify-artifacts", "--json"]) == 1
 
-    r_empty = subprocess.run(
+    r_empty = run_cli_inprocess(
         [sys.executable, script, "--manifest", str(empty_file), "--json"],
         cwd=str(repo_root),
         capture_output=True,

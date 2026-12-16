@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from dataclasses import FrozenInstanceError
 from pathlib import Path
@@ -195,7 +195,7 @@ def test_bitemporal_cli_json_contract(tmp_path: Path) -> None:
     script = str(worktree_root / "tools" / "reasoning" / "temporal_context_graph.py")
 
     facts_json = json.dumps([["api_v1", "depends_on", "db_primary", "API depends on primary DB"]])
-    r1 = subprocess.run(
+    r1 = run_cli_inprocess(
         [
             sys.executable,
             script,
@@ -221,7 +221,7 @@ def test_bitemporal_cli_json_contract(tmp_path: Path) -> None:
     assert p1["status"] == "ok"
     assert p1["episode"]["source"] == "ci_run"
 
-    r2 = subprocess.run(
+    r2 = run_cli_inprocess(
         [
             sys.executable,
             script,
@@ -240,7 +240,7 @@ def test_bitemporal_cli_json_contract(tmp_path: Path) -> None:
     p2 = json.loads(r2.stdout)
     assert p2["community_count"] == 1
 
-    r3 = subprocess.run(
+    r3 = run_cli_inprocess(
         [
             sys.executable,
             script,

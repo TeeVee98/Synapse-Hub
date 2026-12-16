@@ -11,7 +11,7 @@ import dataclasses
 import json
 import os
 import stat
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import time
 from pathlib import Path
@@ -336,7 +336,7 @@ def test_m1_boundary_fold_green_protects_final_15_lines() -> None:
 
 def test_m1_cli_contract_json_output_respects_max_bytes() -> None:
     payload = "INFO step\n" * 100 + "ERROR: boom at line 99\n" + ("中" * 500)
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, "tools/context/output_budget.py", "--max-bytes", "360", "--json"],
         input=payload,
         capture_output=True,

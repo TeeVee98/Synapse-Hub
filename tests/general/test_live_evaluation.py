@@ -11,7 +11,7 @@ incomplete/missing-data ranking blocks, budget/rubric approvals, boundary handli
 
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 
@@ -172,7 +172,7 @@ def test_cli_live_evaluation_json_and_require_comparable_gate(tmp_path):
     repo_root = Path(__file__).resolve().parent.parent.parent
     script = str(repo_root / "benchmarks" / "qa_eval" / "live_evaluation.py")
 
-    ok = subprocess.run(
+    ok = run_cli_inprocess(
         [sys.executable, script, "--dataset", str(ds_file), "--records", str(rec_file), "--require-comparable", "--json"],
         cwd=str(repo_root),
         capture_output=True,
@@ -184,7 +184,7 @@ def test_cli_live_evaluation_json_and_require_comparable_gate(tmp_path):
     assert ok_payload["ranking_eligible"] is True
     assert ok_payload["rankings"][0]["model_id"] == "model-alpha"
 
-    fail = subprocess.run(
+    fail = run_cli_inprocess(
         [sys.executable, script, "--dataset", str(ds_file), "--records", str(bad_rec_file), "--require-comparable", "--json"],
         cwd=str(repo_root),
         capture_output=True,

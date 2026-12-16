@@ -34,6 +34,14 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
     pass
 
 from tools.lint.equivalent_mutant_filter import EquivalentMutantDetector
+from tools.lint.scan_cache import (
+    ScanCache,
+    compute_bytes_sha256,
+    compute_context_fingerprint,
+    compute_file_sha256,
+    is_cache_disabled,
+    resolve_cache_file,
+)
 
 
 import ast
@@ -638,14 +646,19 @@ def generate_mutants_for_code(
     file_path: str = "",
     target_lines: Optional[Set[int]] = None,
     assertion_map: Optional[Any] = None,
+    include_mutated_code: bool = True,
 ) -> List[Dict[str, Any]]:
     """Combine routing-data and syntactic operators within the existing per-file budget."""
-    syntactic = _generate_syntactic_mutants(code, file_path, target_lines, assertion_map)
+    syntactic = _generate_syntactic_mutants(
+        code, file_path, target_lines, assertion_map, include_mutated_code=include_mutated_code,
+    )
     routing = (
         generate_vi_routing_mutants(code, file_path, target_lines, limit=max(10, 20 - len(syntactic)))
         if generate_vi_routing_mutants is not None
         else []
     )
+    if not include_mutated_code and routing:
+        routing = [{k: v for k, v in m.items() if k != "mutated_code"} for m in routing]
     return (routing + syntactic)[:20]
 
 
@@ -667,6 +680,7 @@ def _generate_line_rule_mutants(
     file_path: str,
     start_id: int,
     max_remaining: int,
+    include_mutated_code: bool = True,
 ) -> List[Dict[str, Any]]:
     """Apply MUTATION_RULES across a single active line up to max_remaining mutants."""
     line = lines[line_idx]
@@ -680,24 +694,26 @@ def _generate_line_rule_mutants(
             if _should_skip_arithmetic_mutant(line, start, end, desc):
                 continue
             mutated_line = line[:start] + replacement + line[end:]
-            mutated_lines = list(lines)
-            mutated_lines[line_idx] = mutated_line
-            mutated_code = "".join(mutated_lines)
-            if file_path.endswith((".py", ".pyw")):
-                try:
-                    compile(mutated_code, file_path, "exec")
-                except SyntaxError:
-                    continue
-            generated.append({
+            entry: Dict[str, Any] = {
                 "id": f"MUT-{mutant_id:04d}",
                 "file": file_path,
                 "line": line_idx + 1,
                 "original_snippet": line.strip(),
                 "mutated_snippet": mutated_line.strip(),
                 "description": desc,
-                "mutated_code": mutated_code,
                 "status": "SURVIVED",
-            })
+            }
+            if include_mutated_code:
+                mutated_lines = list(lines)
+                mutated_lines[line_idx] = mutated_line
+                mutated_code = "".join(mutated_lines)
+                if file_path.endswith((".py", ".pyw")):
+                    try:
+                        compile(mutated_code, file_path, "exec")
+                    except SyntaxError:
+                        continue
+                entry["mutated_code"] = mutated_code
+            generated.append(entry)
             mutant_id += 1
             if len(generated) >= max_remaining:
                 return generated
@@ -709,6 +725,7 @@ def _generate_syntactic_mutants(
     file_path: str = "",
     target_lines: Optional[Set[int]] = None,
     assertion_map: Optional[Any] = None,
+    include_mutated_code: bool = True,
 ) -> List[Dict[str, Any]]:
     """
     Generates single-point syntactic mutants from source code string.
@@ -782,18 +799,20 @@ def _generate_syntactic_mutants(
                 mutated_line = f"{indent}pass  # MUTANT_DELETED: {stripped}\n"
             else:
                 mutated_line = f"{indent}// MUTANT_DELETED: {stripped}\n"
-            mutated_lines = list(lines)
-            mutated_lines[line_idx] = mutated_line
-            mutants.append({
+            entry = {
                 "id": f"MUT-{mutant_id:04d}",
                 "file": file_path,
                 "line": line_idx + 1,
                 "original_snippet": line.strip(),
                 "mutated_snippet": mutated_line.strip(),
                 "description": "Statement Deletion (Omit critical action/mutation call)",
-                "mutated_code": "".join(mutated_lines),
-                "status": "SURVIVED"
-            })
+                "status": "SURVIVED",
+            }
+            if include_mutated_code:
+                mutated_lines = list(lines)
+                mutated_lines[line_idx] = mutated_line
+                entry["mutated_code"] = "".join(mutated_lines)
+            mutants.append(entry)
             mutant_id += 1
             if len(mutants) >= 20:
                 return mutants
@@ -804,6 +823,7 @@ def _generate_syntactic_mutants(
             file_path,
             start_id=mutant_id,
             max_remaining=20 - len(mutants),
+            include_mutated_code=include_mutated_code,
         )
         mutants.extend(line_mutants)
         mutant_id += len(line_mutants)
@@ -1469,6 +1489,26 @@ def scan_directory_for_mutants(target_dir: str) -> List[Dict[str, Any]]:
     return all_mutants
 
 
+_STATIC_MUTATOR_CACHE_SCHEMA = "1"
+
+
+def _strip_static_mutated_code(mutants: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Strip full-file mutated_code blobs from static-heuristic mutant records."""
+    return [
+        ({k: v for k, v in m.items() if k != "mutated_code"} if "mutated_code" in m else m)
+        for m in mutants
+    ]
+
+
+def _resolve_static_cache_root(target: str, eff_root: str) -> str:
+    """Resolve hermetic cache root: use eff_root if target lives inside it, else target's parent directory."""
+    try:
+        Path(target).resolve().relative_to(Path(eff_root).resolve())
+        return eff_root
+    except ValueError:
+        return str(Path(target).resolve().parent)
+
+
 def evaluate_target(
     target_path: str,
     min_score: float = 80.0,
@@ -1479,6 +1519,7 @@ def evaluate_target(
     diff_only: bool = False,
     mutation_scope: Optional[str] = None,
     allow_full_fallback: bool = False,
+    use_cache: bool = True,
 ) -> Dict[str, Any]:
     """
     Evaluates target file or directory for mutation robustness.
@@ -1558,20 +1599,71 @@ def evaluate_target(
         else:
             masked_code = mask_non_executable_contexts(code)
             evaluated_mutants, score = evaluate_mutants_statically(masked_code, mutants)
+            evaluated_mutants = _strip_static_mutated_code(evaluated_mutants)
         all_mutants.extend(evaluated_mutants)
         file_scores = {os.path.basename(target): score}
     else:
         valid_exts = {".groovy", ".py", ".ts", ".js"}
+        pruned_walk_dirs = {".git", "__pycache__", "node_modules", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".venv", "venv"}
+        include_code_in_dir = exec_mode != "STATIC"
+        scoped_abs_files: Optional[Set[str]] = None
+        if effective_diff_only and exec_mode == "STATIC":
+            try:
+                st = subprocess.run(
+                    ["git", "-C", eff_root, "status", "--porcelain"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
+                )
+                if st.returncode == 0:
+                    scoped_set: Set[str] = set()
+                    for ln in st.stdout.splitlines():
+                        if len(ln) > 3:
+                            p = ln[3:].strip()
+                            if " -> " in p:
+                                p = p.split(" -> ", 1)[1].strip()
+                            scoped_set.add(os.path.abspath(os.path.join(eff_root, p)))
+                    scoped_abs_files = scoped_set
+            except (OSError, subprocess.SubprocessError):
+                scoped_abs_files = None
         file_scores = {}
-        for root, _, files in os.walk(target):
-            for filename in files:
+        static_cache: Optional[ScanCache] = None
+        if exec_mode == "STATIC" and not is_cache_disabled(not use_cache):
+            cache_root = _resolve_static_cache_root(target, eff_root)
+            target_id = compute_bytes_sha256(os.path.abspath(target).encode("utf-8"))[:12]
+            tool_sha = compute_file_sha256(__file__)
+            ctx_fp = compute_context_fingerprint(_STATIC_MUTATOR_CACHE_SCHEMA, tool_sha, os.path.abspath(target))
+            static_cache = ScanCache.load(
+                resolve_cache_file(cache_root, f"micro_mutator_static_{target_id}.json"),
+                schema_version=_STATIC_MUTATOR_CACHE_SCHEMA,
+                context_fingerprint=ctx_fp,
+            )
+
+        seen_cache_keys: List[str] = []
+        for root, dirs, files in os.walk(target):
+            dirs[:] = [d for d in dirs if d not in pruned_walk_dirs]
+            for filename in sorted(files):
                 if any(filename.endswith(ext) for ext in valid_exts) and is_targetable_source_file(filename):
                     file_full = os.path.join(root, filename)
+                    if scoped_abs_files is not None and os.path.abspath(file_full) not in scoped_abs_files:
+                        continue
                     try:
-                        with open(file_full, "r", encoding="utf-8", errors="ignore") as fp:
-                            code = fp.read()
+                        raw_bytes = Path(file_full).read_bytes()
                         rel_path = os.path.relpath(file_full, target)
-                        f_mutants = generate_mutants_for_code(code, file_path=rel_path)
+                        rel_key = rel_path.replace("\\", "/")
+                        seen_cache_keys.append(rel_key)
+                        file_sha = compute_bytes_sha256(raw_bytes) if static_cache is not None else ""
+                        if static_cache is not None:
+                            cached_entry = static_cache.get(rel_key, file_sha)
+                            if cached_entry is not None:
+                                cached_mutants = cached_entry.get("mutants", [])
+                                if cached_mutants:
+                                    all_mutants.extend(cached_mutants)
+                                    file_scores[rel_path] = float(cached_entry.get("score", 0.0))
+                                continue
+
+                        code = raw_bytes.decode("utf-8", errors="ignore")
+                        f_mutants = generate_mutants_for_code(
+                            code, file_path=rel_path, include_mutated_code=include_code_in_dir,
+                        )
                         if f_mutants:
                             if scoped_test_cmd:
                                 resolved_cmd, impacted_files = resolve_scoped_test_cmd(scoped_test_cmd, file_full, repo_root=eff_root)
@@ -1589,10 +1681,19 @@ def evaluate_target(
                             else:
                                 masked_code = mask_non_executable_contexts(code)
                                 eval_m, f_score = evaluate_mutants_statically(masked_code, f_mutants)
+                                eval_m = _strip_static_mutated_code(eval_m)
                             all_mutants.extend(eval_m)
                             file_scores[rel_path] = f_score
+                            if static_cache is not None:
+                                static_cache.put(rel_key, file_sha, {"mutants": eval_m, "score": f_score})
+                        elif static_cache is not None:
+                            static_cache.put(rel_key, file_sha, {"mutants": [], "score": 0.0})
                     except (OSError, UnicodeDecodeError):
                         code = ""
+
+        if static_cache is not None:
+            static_cache.prune_missing(seen_cache_keys)
+            static_cache.save()
 
         killed_count = sum(1 for m in all_mutants if m["status"] == "KILLED")
         if "DYNAMIC" in exec_mode:
@@ -1811,6 +1912,7 @@ def main() -> Any:
     parser.add_argument("--mutation-scope", choices=["diff_only", "full"], default=None, help="Explicit mutation scope: diff_only or full (overrides --diff-only without silent fallback)")
     parser.add_argument("--json", action="store_true", help="Output results in JSON format")
     parser.add_argument("--baseline", default=None, help="Path to JSON file to record or compare mutation baseline metrics")
+    parser.add_argument("--no-cache", action="store_true", default=False, help="Bypass content-hashed static AST scan cache")
     parser.add_argument("--format", choices=["text", "json", "sarif", "junit"], default="text",
                         help="Output format: text (default), json, sarif, or junit")
     args = parser.parse_args()
@@ -1826,6 +1928,7 @@ def main() -> Any:
         min_file_score=args.min_file_score,
         diff_only=args.diff_only,
         mutation_scope=args.mutation_scope,
+        use_cache=not args.no_cache,
     )
     if report.get("no_mutants_generated") and args.allow_empty:
         report["passed"] = True

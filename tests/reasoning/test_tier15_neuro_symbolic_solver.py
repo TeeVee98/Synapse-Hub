@@ -10,7 +10,7 @@ Enforces 4-Scenario Testing: Positive, Negative, Boundary, and CLI invocation.
 """
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import unittest
 from tools.reasoning.neuro_symbolic_solver import (
@@ -111,7 +111,7 @@ class TestTier15NeuroSymbolicSolver(unittest.TestCase):
         self.assertEqual(bench["status"], "PASS")
 
         # Subprocess CLI run: SAT problem
-        proc = subprocess.run(
+        proc = run_cli_inprocess(
             [sys.executable, "tools/reasoning/neuro_symbolic_solver.py", "--problem", "sat", "--cnf", "[[1, 2], [-1, 3]]", "--json"],
             capture_output=True,
             text=True,
@@ -121,7 +121,7 @@ class TestTier15NeuroSymbolicSolver(unittest.TestCase):
         self.assertTrue(data["is_sat"])
 
         # Subprocess Gate run
-        gate_proc = subprocess.run(
+        gate_proc = run_cli_inprocess(
             [sys.executable, "tools/reasoning/neuro_symbolic_solver.py", "--gate"],
             capture_output=True,
             text=True,

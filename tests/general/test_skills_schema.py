@@ -3,19 +3,22 @@
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
-"""
-tests/general/test_skills_schema.py — Regression Test Suite for Requirements R4 & R7.1
-Validates frontmatter YAML syntax, upstream schema layer, Synapse policy extensions layer,
-code block classification, link & backtick reference resolution, GitHub Actions pinning,
-and validator CLI across layers.
-"""
+"""Consolidated skills schema validation and examples completeness tests."""
+
+from __future__ import annotations
 
 import sys
 import json
 import tempfile
 import unittest
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 from pathlib import Path
+import tools
+import validate_skills_schema
+import os
+
+
+# === Consolidated from tests/general/test_skills_schema.py ===
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SKILLS_DIR = REPO_ROOT / "skills"
@@ -23,8 +26,6 @@ MANIFEST_PATH = REPO_ROOT / "skills_manifest.json"
 TOOLS_DIR = REPO_ROOT / "tools"
 sys.path.insert(0, str(TOOLS_DIR))
 
-import tools
-import validate_skills_schema
 
 
 def _get_skill_files():
@@ -92,14 +93,14 @@ class TestSkillsSchema(unittest.TestCase):
     def test_validator_cli_exit_code_zero_on_clean_repo(self):
         """Executes tools/validate_skills_schema.py via CLI and checks returncode 0."""
         script = Path(tools.resolve_tool_path("validate_skills_schema.py"))
-        res = subprocess.run([sys.executable, str(script), "--layer", "all", "--check-links"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        res = run_cli_inprocess([sys.executable, str(script), "--layer", "all", "--check-links"], capture_output=True, text=True, encoding="utf-8", errors="replace")
         self.assertEqual(res.returncode, 0, f"CLI validation failed: {res.stderr}\n{res.stdout}")
 
     def test_validator_cli_layers(self):
         """Tests CLI execution across --layer upstream, --layer policy, and --layer all."""
         script = Path(tools.resolve_tool_path("validate_skills_schema.py"))
         for layer in ("upstream", "policy", "all"):
-            res = subprocess.run([sys.executable, str(script), "--layer", layer], capture_output=True, text=True, encoding="utf-8", errors="replace")
+            res = run_cli_inprocess([sys.executable, str(script), "--layer", layer], capture_output=True, text=True, encoding="utf-8", errors="replace")
             self.assertEqual(res.returncode, 0, f"CLI validation failed for layer '{layer}': {res.stderr}\n{res.stdout}")
 
     def test_validate_upstream_schema_contract(self):
@@ -233,7 +234,7 @@ class TestSkillsSchema(unittest.TestCase):
         coll_script = REPO_ROOT / "tools" / "lint" / "skill_collision_guard.py"
 
         # 1. .agent/skills scans exact 7 workflows with workflow_1level profile
-        res_wf = subprocess.run(
+        res_wf = run_cli_inprocess(
             [sys.executable, str(script), "--skills-dir", ".agent/skills", "--check-links", "--json"],
             cwd=str(REPO_ROOT),
             capture_output=True,
@@ -249,7 +250,7 @@ class TestSkillsSchema(unittest.TestCase):
         self.assertTrue(wf_json["passed"])
 
         # 2. skills scans exact 51 domain skills with domain_catalog_2level profile
-        res_dom = subprocess.run(
+        res_dom = run_cli_inprocess(
             [sys.executable, str(script), "--skills-dir", "skills", "--check-links", "--json"],
             cwd=str(REPO_ROOT),
             capture_output=True,
@@ -284,7 +285,7 @@ class TestSkillsSchema(unittest.TestCase):
                 "Run `agent-qa demo-wf` and inspect [Missing Guide](./missing_guide.md).\n",
                 encoding="utf-8",
             )
-            res_brk = subprocess.run(
+            res_brk = run_cli_inprocess(
                 [sys.executable, str(script), "--skills-dir", str(tmp_root / ".agent" / "skills"), "--check-links", "--json"],
                 cwd=str(REPO_ROOT),
                 capture_output=True,
@@ -303,7 +304,7 @@ class TestSkillsSchema(unittest.TestCase):
             # 4. Empty directory MUST fail with total_skills=0 (never 58/58 from parent manifest)
             empty_dir = tmp_root / "empty_skills"
             empty_dir.mkdir()
-            res_emp = subprocess.run(
+            res_emp = run_cli_inprocess(
                 [sys.executable, str(script), "--skills-dir", str(empty_dir), "--check-links", "--json"],
                 cwd=str(REPO_ROOT),
                 capture_output=True,
@@ -317,7 +318,7 @@ class TestSkillsSchema(unittest.TestCase):
             self.assertFalse(emp_json["passed"])
 
             # Collision guard on .agent/skills reports 7 scanned files and fails on empty dir instead of 58/58
-            res_cg_wf = subprocess.run(
+            res_cg_wf = run_cli_inprocess(
                 [sys.executable, str(coll_script), "--dir", ".agent/skills", "--threshold", "0.75", "--json"],
                 cwd=str(REPO_ROOT),
                 capture_output=True,
@@ -329,7 +330,7 @@ class TestSkillsSchema(unittest.TestCase):
             cg_wf = json.loads(res_cg_wf.stdout)
             self.assertEqual(cg_wf["scanned_count"], 7)
 
-            res_cg_emp = subprocess.run(
+            res_cg_emp = run_cli_inprocess(
                 [sys.executable, str(coll_script), "--dir", str(empty_dir), "--threshold", "0.75", "--json"],
                 cwd=str(REPO_ROOT),
                 capture_output=True,
@@ -343,5 +344,47 @@ class TestSkillsSchema(unittest.TestCase):
             self.assertFalse(cg_emp["passed"])
 
 
-if __name__ == "__main__":
-    unittest.main()
+# === Consolidated from tests/general/test_skills_examples_completeness.py ===
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+M1_REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
+M1_MANIFEST_PATH = os.path.join(M1_REPO_ROOT, "skills_manifest.json")
+M1_SKILLS_DIR = os.path.join(M1_REPO_ROOT, ".agents", "skills")
+
+
+class TestSkillsExamplesCompleteness(unittest.TestCase):
+    """Verifies that 100% of skills include demonstrable examples/."""
+
+    def setUp(self):
+        with open(M1_MANIFEST_PATH, "r", encoding="utf-8") as f:
+            self.manifest = json.load(f)
+        self.declared_skills = self.manifest.get("skills", [])
+
+    def test_all_declared_skills_have_examples_directory(self):
+        """Assert that every skill in manifest contains examples/ with valid files."""
+        expected_total = self.manifest.get("totalSkills", 30)
+        skill_ids = [s["id"] for s in self.declared_skills]
+        self.assertEqual(
+            len(skill_ids), expected_total,
+            f"Manifest must declare exactly {expected_total} skills",
+        )
+
+        missing_examples = []
+        for skill in self.declared_skills:
+            skill_id = skill["id"]
+            domain = skill.get("domain", "")
+            if "path" in skill:
+                ex_dir = os.path.join(M1_REPO_ROOT, os.path.dirname(skill["path"]), "examples")
+            else:
+                ex_dir = os.path.join(M1_SKILLS_DIR, domain, skill_id, "examples")
+            if not os.path.isdir(ex_dir):
+                missing_examples.append(f"{skill_id}: missing examples/ directory")
+            else:
+                files = os.listdir(ex_dir)
+                if not files:
+                    missing_examples.append(f"{skill_id}: examples/ directory is empty")
+
+        self.assertEqual(
+            len(missing_examples), 0,
+            f"All skills must have examples: {missing_examples}",
+        )

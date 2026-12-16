@@ -2,36 +2,276 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
-# Author: Thế Vị (@TeeVee98) | MIT License
 
-"""
-Comprehensive 4-Scenario Regression Suite for Hub Rules & Skills Perfection Overhaul (M1-M14).
-Covers Positive, Negative, Boundary, and CLI/Subprocess contracts across:
-  - M1-M3: Dynamic AGENTS.md AST parser & Multi-IDE rule synchronization
-  - M4: Canonical 12/13-column Manual QA contract & @REQ-xxx RTM traceability
-  - M5, M8: Skill canonical code-fence linting (ban waitForTimeout & networkidle)
-  - M6: Mode-split Gate 10 Performance SLA (HUB microbenchmark vs CLIENT fail-closed)
-  - M7: Fail-closed PreToolUse hook & context-aware Safety Firewall risk tiers
-  - M9: Invariant 16 English-only enforcement across standards/ and testing/
-  - M10-M12: lean-impact-scoreboard relocation & skill router/manifest parity
-  - M13-M14: Bilingual # language: vi Gherkin compiler & ADR-0021 verification
-"""
+"""Consolidated architectural hardening and hub remediation contract tests."""
 
 from __future__ import annotations
 
 import json
 import os
-import subprocess
+import shutil
 import sys
+import tempfile
+import unittest
+from tools.lint.micro_mutator import (
+    classify_test_failure,
+    evaluate_adaptive_mutation_score,
+)
+from tools.orchestration.solo_runner import (
+    certify_red_phase,
+)
+from tools.orchestration.worktree_manager import link_shared_dependencies
+from tools.design.super_plan_engine import (
+    calculate_risk_routing,
+    PlanningTier,
+    check_ambiguities,
+)
+from tools.design.plan_harvester import (
+    is_adr_worthy_decision,
+)
+from benchmarks.qa_eval.ablation_10_benchmark import (
+    generate_synthetic_benchmark_tasks,
+    run_benchmark_simulation,
+)
+from tests.helpers.cli_harness import run_cli_inprocess
 import time
 from pathlib import Path
-
 import pytest
 
+
+# === Consolidated from tests/core/test_architectural_hardening.py ===
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+
+def _is_directory_link_or_junction(path: str) -> bool:
+    """Returns True when path is a POSIX/Windows symlink or a Windows NTFS junction."""
+    if os.path.islink(path):
+        return True
+    if sys.platform == "win32":
+        is_junction = getattr(os.path, "isjunction", None)
+        if callable(is_junction):
+            return bool(is_junction(path))
+        return os.path.isdir(path)
+    return False
+
+
+class TestArchitectural10Hardening(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp(prefix="synapse_10_test_")
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    # 1. POSITIVE SCENARIOS
+
+    def test_tc01_classify_test_failure_positive_assertion(self):
+        """TC-01: Assertion failures are correctly classified as legitimate mutant kills."""
+        stdout = "test_feature.py:10: in test_logic\n    assert x == 5\nE   AssertionError: assert 4 == 5"
+        cat, is_valid, reason = classify_test_failure(stdout, "", 1)
+        self.assertEqual(cat, "ASSERTION_FAILURE")
+        self.assertTrue(is_valid)
+
+    def test_tc02_adaptive_mutation_score_small_diff(self):
+        """TC-02: Micro-PRs with < 5 mutants pass when all or near-all mutants are killed."""
+        # 2 out of 2 killed (100%)
+        passed, score, policy = evaluate_adaptive_mutation_score(killed_count=2, total_eval=2)
+        self.assertTrue(passed)
+        self.assertEqual(policy, "ALL_KILLED")
+
+        # 2 out of 3 killed (66.7%) -> small diff adaptive policy passes
+        passed_adapt, score_adapt, policy_adapt = evaluate_adaptive_mutation_score(killed_count=2, total_eval=3)
+        self.assertTrue(passed_adapt)
+        self.assertEqual(policy_adapt, "SMALL_DIFF_ADAPTIVE")
+
+    def test_tc03_semantic_red_receipt_certified(self):
+        """TC-03: Real assertion failure is certified as legitimate Red Phase."""
+        receipt_file = os.path.join(self.temp_dir, "red_receipt.json")
+        res = certify_red_phase(
+            test_cmd='python3 -c "x = len([1, 2]); assert x == 5, \\"length mismatch\\""',
+            receipt_path=receipt_file,
+            cwd=REPO_ROOT,
+        )
+        self.assertEqual(res["passed"], True)
+        self.assertEqual(res.get("status"), "CERTIFIED_RED")
+        self.assertTrue(os.path.isfile(receipt_file))
+        with open(receipt_file, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            self.assertTrue(data.get("is_semantic_red"))
+
+    def test_tc04_worktree_dependency_sharing(self):
+        """TC-04: Read-only dependency sharing creates valid symlinks without copying."""
+        src_dir = os.path.join(self.temp_dir, "src")
+        wt_dir = os.path.join(self.temp_dir, "wt")
+        os.makedirs(os.path.join(src_dir, "node_modules"), exist_ok=True)
+        os.makedirs(wt_dir, exist_ok=True)
+
+        res = link_shared_dependencies(src_dir, wt_dir)
+        self.assertTrue(res.get("symlink_success"))
+        self.assertIn("node_modules", res.get("linked", []))
+        self.assertTrue(_is_directory_link_or_junction(os.path.join(wt_dir, "node_modules")))
+
+    def test_tc05_blast_radius_single_critical_file(self):
+        """TC-05: Modifying a single critical path file (auth/middleware) escalates out of Tier 0."""
+        tier, metric = calculate_risk_routing(
+            task="Refactor session authentication middleware",
+            target_files=["src/auth/session_middleware.py"],
+            repo_root=REPO_ROOT,
+        )
+        self.assertTrue(metric.critical_path)
+        self.assertGreaterEqual(metric.blast_radius, 5)
+        # Must NOT be Tier 0 Micro-Plan
+        self.assertNotEqual(tier, PlanningTier.TIER_0_FAST)
+        self.assertIn(tier, (PlanningTier.TIER_1_STANDARD, PlanningTier.TIER_2_DEEP))
+
+    def test_tc06_dual_mode_ambiguity_gate(self):
+        """TC-06: Ambiguity Gate detects architectural forks and provides recommended options."""
+        task = "Choose between in-memory cache and redis storage"
+        questions = check_ambiguities(task)
+        self.assertGreater(len(questions), 0)
+        recommended = questions[0]["options"][0]
+        self.assertTrue(recommended.startswith("(Recommended)"))
+
+    def test_tc07_adr_gating_filter(self):
+        """TC-07: Low-impact plans bypass ADR markdown creation, high-impact plans create ADRs."""
+        # Low impact
+        low_content = "# Plan: Fix typo in button label\nArchitectural-Impact: Low"
+        worthy_low, impact_low, _ = is_adr_worthy_decision(low_content, {"title": "Fix typo"})
+        self.assertFalse(worthy_low)
+        self.assertEqual(impact_low, "LOW")
+
+        # High impact
+        high_content = "# Plan: Migrate to Distributed Ledger Engine\nArchitectural-Impact: High"
+        worthy_high, impact_high, _ = is_adr_worthy_decision(high_content, {"title": "Ledger Migration"})
+        self.assertTrue(worthy_high)
+        self.assertEqual(impact_high, "HIGH")
+
+    def test_tc08_single_source_of_truth_parity(self):
+        """TC-08: synapse.config.json and AGENTS.md specify identical Circuit Breaker limit (2)."""
+        config_path = os.path.join(REPO_ROOT, "synapse.config.json")
+        with open(config_path, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+        self.assertEqual(cfg.get("circuit_breaker", {}).get("max_fix_attempts"), 2)
+
+        agents_path = os.path.join(REPO_ROOT, "AGENTS.md")
+        with open(agents_path, "r", encoding="utf-8") as f:
+            content = f.read()
+        self.assertIn("fails 2 consecutive times", content)
+
+    # 2. NEGATIVE SCENARIOS
+
+    def test_tc01_negative_syntax_error_not_killed(self):
+        """Negative: Syntax error in test output is rejected from being counted as valid assertion kill."""
+        stdout = "SyntaxError: invalid syntax in test file"
+        cat, is_valid, _ = classify_test_failure(stdout, "", 1)
+        self.assertEqual(cat, "SYNTAX_ERROR")
+        self.assertFalse(is_valid)
+
+    def test_tc03_negative_environmental_red_rejected(self):
+        """Negative: Test failing due to connection timeout is rejected from Red Phase certification."""
+        receipt_file = os.path.join(self.temp_dir, "red_receipt_env.json")
+        res = certify_red_phase(
+            test_cmd='python3 -c "import sys; print(\'ECONNREFUSED: Connection refused to redis:6379\'); sys.exit(1)"',
+            receipt_path=receipt_file,
+            cwd=REPO_ROOT,
+        )
+        self.assertEqual(res["passed"], False)
+        self.assertEqual(res.get("status"), "ENVIRONMENT_ERROR_RED_REJECTED")
+
+    # 3. BOUNDARY SCENARIOS
+
+    def test_boundary_empty_inputs(self):
+        """Boundary: Empty test command or zero mutants handled safely without unhandled exceptions."""
+        cat, is_valid, _ = classify_test_failure("", "", 0)
+        self.assertEqual(cat, "PASSED")
+        self.assertFalse(is_valid)
+
+        passed, score, policy = evaluate_adaptive_mutation_score(0, 0)
+        self.assertTrue(passed)
+        self.assertEqual(policy, "EMPTY")
+
+    # 4. CLI & BENCHMARK INTEGRATION
+
+    def test_tc10_empirical_benchmark_battery(self):
+        """TC-10: Empirical benchmark battery executes and certifies all 4 performance dimensions."""
+        tasks = generate_synthetic_benchmark_tasks(sample_size=30)
+        results, summary = run_benchmark_simulation(tasks)
+        self.assertEqual(summary.total_tasks, 30)
+        self.assertLess(summary.false_pass_escape_rate_synapse, 1.0)
+        self.assertGreaterEqual(summary.real_kv_cache_hit_rate_pct, 85.0)
+        self.assertLess(summary.p50_latency_sec, 30.0)
+        self.assertGreaterEqual(summary.self_healing_recovery_rate_pct, 90.0)
+        self.assertTrue(summary.verdict_10_perfection)
+
+    def test_tc11_context_aware_skill_router_exemption_and_trigger(self):
+        """TC-11: Context-aware Skill Router distinguishes Inquiries, Micro-fixes and Domain Actions."""
+        from tools.core.skill_router import evaluate_skill_first_trigger
+
+        # 1. Inquiry: exempt even with keywords
+        inquiry_res = evaluate_skill_first_trigger(
+            prompt="Can you explain how POM verification works in Playwright?",
+            repo_root=REPO_ROOT,
+        )
+        self.assertFalse(inquiry_res["is_triggered"])
+        self.assertTrue(inquiry_res["is_exempt"])
+
+        # 2. Micro-fix: exempt from triggering skill overhead
+        micro_res = evaluate_skill_first_trigger(
+            prompt="fix off-by-one index error",
+            target_files=["src/math_util.py"],
+            is_single_line_hotfix=True,
+            repo_root=REPO_ROOT,
+        )
+        self.assertFalse(micro_res["is_triggered"])
+        self.assertTrue(micro_res["is_exempt"])
+
+        # 3. Action on POM test file: properly triggers clean-pom-crafter
+        action_res = evaluate_skill_first_trigger(
+            prompt="implement login page object model for checkout",
+            target_files=["tests/e2e/pages/login_page.py"],
+            repo_root=REPO_ROOT,
+        )
+        self.assertTrue(action_res["is_triggered"])
+        self.assertEqual(action_res["recommended_skill"], "clean-pom-crafter")
+
+    def test_tc12_kv_cache_sentinel_telemetry_evaluation(self):
+        """TC-12: Live KV-cache sentinel audits hit rates and emits alerts when < 85%."""
+        from tools.hub.kv_cache_sentinel import evaluate_cache_hit_rate
+
+        # Conforming payload (90% >= 85%)
+        audit_pass = evaluate_cache_hit_rate(input_tokens=4000, cached_tokens=3600, min_pct=85.0)
+        self.assertTrue(audit_pass.passed)
+        self.assertFalse(audit_pass.alert_triggered)
+
+        # Non-conforming payload (70% < 85%)
+        audit_fail = evaluate_cache_hit_rate(input_tokens=4000, cached_tokens=2800, min_pct=85.0)
+        self.assertFalse(audit_fail.passed)
+        self.assertTrue(audit_fail.alert_triggered)
+        self.assertIn("Attention dilution detected", audit_fail.details)
+
+    def test_tc13_micro_mutator_ast_verified_generation(self):
+        """TC-13: Micro-mutator generates genuine AST-verified Python mutants."""
+        from tools.lint.micro_mutator import generate_ast_mutants_python
+
+        sample_code = """
+def discount_calculator(price: int, is_vip: bool) -> int:
+    if is_vip == True and price > 100:
+        return price - 20
+    return price
+"""
+        ast_muts = generate_ast_mutants_python(sample_code, "discount.py")
+        self.assertGreaterEqual(len(ast_muts), 4)
+        for m in ast_muts:
+            self.assertTrue(m.get("ast_verified"))
+            self.assertIn(m["description"][:3], ("Equ", "Rel", "Boo", "Ret", "Ari"))
+
+
+# === Consolidated from tests/core/test_hub_perfection_remediation.py ===
+
 _DEFAULT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-REPO_ROOT = os.getcwd() if os.path.isfile(os.path.join(os.getcwd(), "AGENTS.md")) else _DEFAULT_ROOT
-if REPO_ROOT not in sys.path:
-    sys.path.insert(0, REPO_ROOT)
+M1_REPO_ROOT = os.getcwd() if os.path.isfile(os.path.join(os.getcwd(), "AGENTS.md")) else _DEFAULT_ROOT
+if M1_REPO_ROOT not in sys.path:
+    sys.path.insert(0, M1_REPO_ROOT)
 
 
 # ============================================================================
@@ -42,7 +282,7 @@ def test_m1_m3_positive_dynamic_agents_md_parser_and_bridge_parity(tmp_path: Pat
     from tools.core import sync_agent_rules
 
     assert hasattr(sync_agent_rules, "extract_agents_md_sections"), "Missing extract_agents_md_sections"
-    bundle = sync_agent_rules.extract_agents_md_sections(os.path.join(REPO_ROOT, "AGENTS.md"))
+    bundle = sync_agent_rules.extract_agents_md_sections(os.path.join(M1_REPO_ROOT, "AGENTS.md"))
     assert bundle.invariant_count == 17
     assert "non-trivial implementation" in bundle.invariants_markdown
     assert ".agent/rules" not in bundle.invariants_markdown
@@ -70,7 +310,7 @@ def test_m1_m3_positive_dynamic_agents_md_parser_and_bridge_parity(tmp_path: Pat
 
     # Protected stack rules must include security.mdc and repo sync check must pass
     assert ".cursor/rules/security.mdc" in sync_agent_rules.PROTECTED_STACK_RULES
-    assert os.path.isfile(os.path.join(REPO_ROOT, ".cursor", "rules", "security.mdc"))
+    assert os.path.isfile(os.path.join(M1_REPO_ROOT, ".cursor", "rules", "security.mdc"))
     assert sync_agent_rules.sync_all(check_only=True) == 0
 
 
@@ -89,7 +329,7 @@ def test_m4_boundary_manual_qa_12_and_13_column_schema_and_rtm(tmp_path: Path):
     assert missing_res["metrics"]["rtm_linked_cases"] == 0
     assert missing_res["metrics"]["vague_preconditions"] == 0
 
-    manual_mdc = Path(REPO_ROOT, ".cursor", "rules", "manual-qa.mdc").read_text(encoding="utf-8")
+    manual_mdc = Path(M1_REPO_ROOT, ".cursor", "rules", "manual-qa.mdc").read_text(encoding="utf-8")
     assert "TC ID | Module | Risk Level | Test Title | Pre-Condition" in manual_mdc
     assert "Risk/Priority" not in manual_mdc
 
@@ -143,11 +383,11 @@ def test_m4_boundary_manual_qa_12_and_13_column_schema_and_rtm(tmp_path: Path):
 def test_m5_m8_negative_skill_code_fences_and_playwright_mdc(tmp_path: Path):
     from tools.lint import lint_ai_docs
 
-    pw_mdc = Path(REPO_ROOT, ".cursor", "rules", "playwright.mdc").read_text(encoding="utf-8")
+    pw_mdc = Path(M1_REPO_ROOT, ".cursor", "rules", "playwright.mdc").read_text(encoding="utf-8")
     assert "networkidle" not in pw_mdc
 
     assert hasattr(lint_ai_docs, "check_skill_code_fences"), "Missing check_skill_code_fences"
-    repo_audit = lint_ai_docs.check_skill_code_fences(REPO_ROOT)
+    repo_audit = lint_ai_docs.check_skill_code_fences(M1_REPO_ROOT)
     assert repo_audit.scanned_blocks >= 20
     assert repo_audit.violations == [], f"Skill code-fence anti-patterns found: {repo_audit.violations}"
 
@@ -205,7 +445,7 @@ def test_m5_m8_negative_skill_code_fences_and_playwright_mdc(tmp_path: Path):
 def test_m6_gate_10_hub_vs_client_fail_closed(tmp_path: Path):
     from tools.core.gates.gate_10_perf_sla import gate_10_performance_sla
 
-    perf_mdc = Path(REPO_ROOT, ".cursor", "rules", "perf.mdc").read_text(encoding="utf-8")
+    perf_mdc = Path(M1_REPO_ROOT, ".cursor", "rules", "perf.mdc").read_text(encoding="utf-8")
     assert "reports/perf/" in perf_mdc
     assert "Reports/perf/" not in perf_mdc
 
@@ -332,7 +572,7 @@ def test_m7_cli_resilience_security_hook_and_firewall():
     assert unscoped_del_danger is True
 
     # 5. PreToolUse Hook (direct module + subprocess): Fail-Closed on malformed JSON & dangerous stdin command
-    hooks_dir = os.path.join(REPO_ROOT, "ai-agents", "hooks")
+    hooks_dir = os.path.join(M1_REPO_ROOT, "ai-agents", "hooks")
     if hooks_dir not in sys.path:
         sys.path.append(hooks_dir)
     import pre_tool_use as hook_mod
@@ -350,7 +590,7 @@ def test_m7_cli_resilience_security_hook_and_firewall():
 
     env_malformed = os.environ.copy()
     env_malformed["TOOL_INPUT"] = "{malformed_json_payload"
-    proc_bad_env = subprocess.run(
+    proc_bad_env = run_cli_inprocess(
         [sys.executable, hook_script],
         input="",
         text=True,
@@ -363,7 +603,7 @@ def test_m7_cli_resilience_security_hook_and_firewall():
 
     env_clean = os.environ.copy()
     env_clean.pop("TOOL_INPUT", None)
-    proc_bad_stdin = subprocess.run(
+    proc_bad_stdin = run_cli_inprocess(
         [sys.executable, hook_script],
         input="{broken_stdin_json",
         text=True,
@@ -374,7 +614,7 @@ def test_m7_cli_resilience_security_hook_and_firewall():
     assert proc_bad_stdin.returncode == 1
     assert json.loads(proc_bad_stdin.stdout)["permissionDecision"] == "deny"
 
-    proc_dangerous_stdin = subprocess.run(
+    proc_dangerous_stdin = run_cli_inprocess(
         [sys.executable, hook_script],
         input=json.dumps({"command": "rm -rf /"}),
         text=True,
@@ -386,7 +626,7 @@ def test_m7_cli_resilience_security_hook_and_firewall():
     assert json.loads(proc_dangerous_stdin.stdout)["permissionDecision"] == "deny"
 
     # CLI argument takes precedence over TOOL_INPUT
-    proc_cli_precedence = subprocess.run(
+    proc_cli_precedence = run_cli_inprocess(
         [sys.executable, hook_script, "echo ok"],
         input="",
         text=True,
@@ -398,7 +638,7 @@ def test_m7_cli_resilience_security_hook_and_firewall():
     assert json.loads(proc_cli_precedence.stdout)["permissionDecision"] == "allow"
 
     # Empty stdin + unset TOOL_INPUT (benign non-Bash tool call) -> allow
-    proc_benign = subprocess.run(
+    proc_benign = run_cli_inprocess(
         [sys.executable, hook_script],
         input="",
         text=True,
@@ -418,7 +658,7 @@ def test_m9_invariant_16_covers_standards_and_testing(tmp_path: Path):
     from tools.lint.invariant_checker import check_rule_16_english_codebase
 
     # Live repository must have 0 violations across AGENTS.md, standards/, testing/, .cursor/rules/
-    live_violations = check_rule_16_english_codebase(REPO_ROOT)
+    live_violations = check_rule_16_english_codebase(M1_REPO_ROOT)
     assert live_violations == [], f"Rule 16 violations in repo: {live_violations}"
 
     # Synthetic negative check: Vietnamese text inside testing/ and standards/ must be flagged
@@ -458,14 +698,14 @@ def test_m10_m12_scoreboard_relocation_and_trigger_hygiene():
     from tools.core.rules_router import TASK_TYPE_CONFIGS
     from tools.lint.invariant_checker import check_rule_7_skills
 
-    old_path = os.path.join(REPO_ROOT, "skills", "04-performance-and-load", "lean-impact-scoreboard", "SKILL.md")
-    new_path = os.path.join(REPO_ROOT, "skills", "08-code-quality", "lean-impact-scoreboard", "SKILL.md")
+    old_path = os.path.join(M1_REPO_ROOT, "skills", "04-performance-and-load", "lean-impact-scoreboard", "SKILL.md")
+    new_path = os.path.join(M1_REPO_ROOT, "skills", "08-code-quality", "lean-impact-scoreboard", "SKILL.md")
     assert not os.path.exists(old_path)
     assert not os.path.exists(new_path)
-    assert Path(REPO_ROOT, "docs/audits/BENCHMARK_GAIN.md").is_file()
-    assert Path(REPO_ROOT, "commands/synapse-gain.toml").is_file()
+    assert Path(M1_REPO_ROOT, "docs/audits/BENCHMARK_GAIN.md").is_file()
+    assert Path(M1_REPO_ROOT, "commands/synapse-gain.toml").is_file()
 
-    idx_data = json.loads(Path(REPO_ROOT, "skills_index.json").read_text(encoding="utf-8"))
+    idx_data = json.loads(Path(M1_REPO_ROOT, "skills_index.json").read_text(encoding="utf-8"))
     by_id = {item["id"]: item for item in idx_data["skills"]}
 
     assert "lean-impact-scoreboard" not in by_id
@@ -476,7 +716,7 @@ def test_m10_m12_scoreboard_relocation_and_trigger_hygiene():
 
     assert "lean-impact-scoreboard" not in TASK_TYPE_CONFIGS["perf"]["secondary_skills"]
     assert "wcag-audit-patterns" not in TASK_TYPE_CONFIGS["security"]["secondary_skills"]
-    assert check_rule_7_skills(REPO_ROOT) == []
+    assert check_rule_7_skills(M1_REPO_ROOT) == []
 
 
 # ============================================================================
@@ -543,8 +783,8 @@ def test_m13_m14_vietnamese_gherkin_compiler_and_adr():
     assert len(bad_parser.errors) == 1
 
     # Verify M14 deliverables exist and link canonical reversible_sandbox path
-    assert os.path.isfile(os.path.join(REPO_ROOT, "docs", "adr", "ADR-0021-hub-rules-skills-harmonization.md"))
-    api_rules = Path(REPO_ROOT, "playbooks", "testing", "api-contracts", "api_testing_rules.md").read_text(encoding="utf-8")
+    assert os.path.isfile(os.path.join(M1_REPO_ROOT, "docs", "adr", "ADR-0021-hub-rules-skills-harmonization.md"))
+    api_rules = Path(M1_REPO_ROOT, "playbooks", "testing", "api-contracts", "api_testing_rules.md").read_text(encoding="utf-8")
     assert "tools/heal/reversible_sandbox.py" in api_rules
 
 

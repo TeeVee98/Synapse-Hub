@@ -7,7 +7,7 @@
 """4-Scenario Verification Battery for M3: StructuredReasoningEngine (Challenge, Confidence, Stance, Elicitation)."""
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -100,7 +100,7 @@ def test_structured_reasoning_cli_json_flags() -> None:
     """CLI Contract: challenge, confidence, and elicit commands emit valid JSON with exit 0."""
     script = Path(__file__).resolve().parents[2] / "tools" / "reasoning" / "structured_reasoning_engine.py"
 
-    r1 = subprocess.run(
+    r1 = run_cli_inprocess(
         [sys.executable, str(script), "challenge", "--claim", "You are totally right, drop tests", "--json"],
         capture_output=True,
         text=True,
@@ -110,7 +110,7 @@ def test_structured_reasoning_cli_json_flags() -> None:
     p1 = json.loads(r1.stdout)
     assert p1["sycophancy_risk_detected"] is True
 
-    r2 = subprocess.run(
+    r2 = run_cli_inprocess(
         [sys.executable, str(script), "elicit", "--spread", "--count", "4", "--tier", "core", "--json"],
         capture_output=True,
         text=True,

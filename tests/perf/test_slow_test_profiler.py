@@ -6,7 +6,7 @@
 import json
 import os
 import shutil
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -75,7 +75,7 @@ class TestSlowTestProfiler(unittest.TestCase):
 
     def test_cli_execution(self):
         script = tools.resolve_tool_path("slow_test_profiler.py")
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, script, "--report", self.xml_path, "--json"],
             capture_output=True,
             text=True,

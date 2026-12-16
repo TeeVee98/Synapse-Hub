@@ -12,7 +12,7 @@ formulas, merged banners, unmapped/unrun dispositions, and summary reconciliatio
 
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import zipfile
 import openpyxl
@@ -393,13 +393,13 @@ def test_cli_trace_export_json_and_reopen_idempotency(tmp_path):
         str(profile_json),
         "--json",
     ]
-    res1 = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True, timeout=30)
+    res1 = run_cli_inprocess(cmd, cwd=str(repo_root), capture_output=True, text=True, timeout=30)
     assert res1.returncode == 0, res1.stderr
     payload1 = json.loads(res1.stdout)
     assert payload1["case_count"] == 75
     assert payload1["comparison"]["passed"] is True
 
-    res2 = subprocess.run(cmd, cwd=str(repo_root), capture_output=True, text=True, timeout=30)
+    res2 = run_cli_inprocess(cmd, cwd=str(repo_root), capture_output=True, text=True, timeout=30)
     assert res2.returncode == 0, res2.stderr
     payload2 = json.loads(res2.stdout)
     assert payload2["disposition_counts"] == payload1["disposition_counts"]

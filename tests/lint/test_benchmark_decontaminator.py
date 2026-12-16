@@ -9,7 +9,7 @@ import importlib
 import json
 from pathlib import Path
 import re
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 import pytest
@@ -140,12 +140,12 @@ def test_negative_metric_flat_reversed_nonfinite_and_bounds(engine):
 def test_cli_json_contamination_and_malformed_inputs():
     command = [sys.executable, "-m", MODULE, "--json"]
     valid = {"sources": {"src": SHARED}, "benchmarks": {"benchmark": SHARED}}
-    result = subprocess.run(command, cwd=ROOT, input=json.dumps(valid), capture_output=True, text=True, check=False)
+    result = run_cli_inprocess(command, cwd=ROOT, input=json.dumps(valid), capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     output = json.loads(result.stdout)
     assert output["contaminated_count"] == 1
     assert output["matches"][0]["sample_ngram"] == SHARED
-    bad = subprocess.run(
+    bad = run_cli_inprocess(
         command, cwd=ROOT, input='{"sources":{"src":null},"benchmarks":{}}',
         capture_output=True, text=True, check=False,
     )

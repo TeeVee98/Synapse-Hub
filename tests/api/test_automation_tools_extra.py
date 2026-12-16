@@ -7,7 +7,7 @@
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -99,7 +99,7 @@ class TestApiToolsCoverage:
         assert any("Emoji" in name for name in sc_names)
         assert any("10^4" in name for name in sc_names)
 
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, os.path.join(ROOT_DIR, "tools", "api", "fuzz_payloads.py"), "--category", "xss", "--json"],
             cwd=ROOT_DIR,
             capture_output=True,

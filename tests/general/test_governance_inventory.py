@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 from pathlib import Path
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 paths = [
@@ -35,7 +35,7 @@ def test_boundary_package_files():
 
 
 def test_cli_packaged_imports():
-    result = subprocess.run(
+    result = run_cli_inprocess(
         [sys.executable, "tools/core/cli.py", "flaky", "--ci", "report", "--help"],
         capture_output=True,
         text=True,

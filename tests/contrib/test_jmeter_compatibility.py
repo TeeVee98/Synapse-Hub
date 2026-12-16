@@ -12,7 +12,7 @@ Covers Positive, Negative, Boundary, and Concurrency/CLI Scenarios.
 import os
 import re
 import shutil
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -241,7 +241,7 @@ class TestJMeterCompatibilityAndUpgrades(unittest.TestCase):
         self.assertFalse(generate_jmx_plan._is_production_host("http://[::1"))
 
         out_jmx = os.path.join(self.temp_dir, "prod_blocked.jmx")
-        proc = subprocess.run(
+        proc = run_cli_inprocess(
             [
                 sys.executable,
                 os.path.join(_REPO_ROOT, "tools", "contrib", "generate_jmx_plan.py"),
@@ -261,7 +261,7 @@ class TestJMeterCompatibilityAndUpgrades(unittest.TestCase):
     def test_cli_defaults_include_realistic_think_time(self):
         """Default CLI execution injects UniformRandomTimer (1000-3000ms) instead of 0ms socket hammer."""
         out_jmx = os.path.join(self.temp_dir, "default_think.jmx")
-        proc = subprocess.run(
+        proc = run_cli_inprocess(
             [
                 sys.executable,
                 os.path.join(_REPO_ROOT, "tools", "contrib", "generate_jmx_plan.py"),

@@ -18,7 +18,7 @@ Validates:
 import os
 import sys
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import unittest
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -137,7 +137,7 @@ class TestChecklistQuery(unittest.TestCase):
     def test_cli_execution_success(self):
         """Verifies CLI execution with exit code 0."""
         cmd = [sys.executable, os.path.join(REPO_ROOT, "tools", "manual", "checklist_query.py"), "--fields", "email,otp", "--format", "json"]
-        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+        proc = run_cli_inprocess(cmd, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 0)
         data = json.loads(proc.stdout)
         self.assertEqual(len(data["fields"]), 2)
@@ -147,7 +147,7 @@ class TestChecklistQuery(unittest.TestCase):
     def test_cli_execution_invalid_field_exit_code_1(self):
         """Verifies CLI execution with invalid field produces exit code 1."""
         cmd = [sys.executable, os.path.join(REPO_ROOT, "tools", "manual", "checklist_query.py"), "--fields", "nonexistent_field"]
-        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+        proc = run_cli_inprocess(cmd, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(proc.returncode, 1)
         self.assertIn("Unknown field", proc.stderr)
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 import pytest
@@ -148,7 +148,7 @@ def test_super_plan_manual_resilience_cli_and_code_compat(tmp_path: Path) -> Non
     spec_file.write_text(SAMPLE_SPEC, encoding="utf-8")
     out_plan = tmp_path / "manual_plan.md"
 
-    scaff_proc = subprocess.run(
+    scaff_proc = run_cli_inprocess(
         [
             sys.executable,
             os.path.join(REPO_ROOT, "tools", "design", "super_plan_engine.py"),
@@ -176,7 +176,7 @@ def test_super_plan_manual_resilience_cli_and_code_compat(tmp_path: Path) -> Non
     assert scaff_data["profile"] == "manual"
     assert out_plan.is_file()
 
-    lint_proc = subprocess.run(
+    lint_proc = run_cli_inprocess(
         [
             sys.executable,
             os.path.join(REPO_ROOT, "tools", "lint", "plan_schema_sentinel.py"),
@@ -217,7 +217,7 @@ def test_super_plan_manual_run_pipeline_forwards_profile(tmp_path: Path) -> None
         encoding="utf-8",
     )
     out_dir = tmp_path / "pipeline_out"
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             os.path.join(REPO_ROOT, "tools", "design", "super_plan_engine.py"),

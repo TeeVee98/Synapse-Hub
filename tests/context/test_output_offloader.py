@@ -14,7 +14,7 @@ from dataclasses import FrozenInstanceError
 import json
 import os
 import shutil
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import pytest
@@ -219,7 +219,7 @@ def test_offloader_resilience_and_telemetry_cli(temp_offload_dir):
     tel.record_context_saving("sess-cli", "pytest", raw_bytes=4096, returned_bytes=512)
 
     worktree_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             "tools/context/token_telemetry.py",

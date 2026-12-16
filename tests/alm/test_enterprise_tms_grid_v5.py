@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 from typing import Any, Dict
@@ -199,7 +199,7 @@ def test_cli_alm_bridge_sync_exec_dry_run_flags(tmp_path: Path, platform: str) -
     xml_path.write_text(SAMPLE_JUNIT_XML, encoding="utf-8")
 
     script = REPO_ROOT / "tools" / "alm" / "alm_bridge.py"
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, str(script), "sync-exec", "--report", str(xml_path), "--platform", platform, "--dry-run"],
         capture_output=True,
         text=True,

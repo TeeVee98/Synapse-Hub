@@ -11,7 +11,7 @@ from dataclasses import FrozenInstanceError
 import io
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -235,7 +235,7 @@ class TestObservabilityQuery(unittest.TestCase):
             self.assertEqual(t_parsed["matched_count"], 1)
 
             script = os.path.join(REPO_ROOT, "tools", "core", "observability_query.py")
-            proc = subprocess.run(
+            proc = run_cli_inprocess(
                 [sys.executable, script, "--backend", "local_jsonl", "--query", "ERROR", "--endpoint", log_path, "--json"],
                 capture_output=True,
                 text=True,

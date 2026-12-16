@@ -18,14 +18,31 @@ from typing import Any, Dict, List, Tuple
 
 from tools.core.gates.base import (
     BaseGate,
-    LAST_GATE_METRICS,
+    GateFindingDTO,
     detect_repo_mode,
     load_synapse_config,
+    record_gate_finding,
     resolve_tool_path,
     safe_print,
+    set_gate_metric,
 )
 
 logger = logging.getLogger("synapse.gates.mutation")
+
+
+def _record_gate8_finding(message: str, file_path: str = "tests") -> None:
+    """Records a normalized SARIF finding for Gate 8 mutation or assertion sensitivity failures."""
+    record_gate_finding(
+        GateFindingDTO(
+            gate_key="gate_8_micro_mutator",
+            rule_id="SYNAPSE008",
+            message=message,
+            file_path=file_path.replace("\\", "/"),
+            line=1,
+            level="error",
+            remediation="Strengthen test assertions to kill surviving syntactic mutants (>= 80% mutation score).",
+        )
+    )
 
 
 def _run_cvss_sample(repo_root: str, mutator: str, test_cmd: str, threshold: float) -> bool:
@@ -53,16 +70,22 @@ def _run_cvss_sample(repo_root: str, mutator: str, test_cmd: str, threshold: flo
                   and score == round(100 * killed / valid, 2) and score >= threshold)
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as exc:
         print(f"[FAIL] Cannot verify live CVSS mutation evidence: {exc}")
+        _record_gate8_finding(f"Cannot verify live CVSS mutation evidence: {exc}", "tools/security/cvss_calculator.py")
         return False
-    LAST_GATE_METRICS["gate_8"] = {
+    set_gate_metric("gate_8", {
         "mode": f"DYNAMIC SAMPLE ({command})", "measurement_kind": "dynamic_execution",
         "static_assertion_sensitivity_score": None, "dynamic_mutation_score": score,
         "mutation_score": score, "killed": killed, "valid_mutants": valid,
         "survived": data.get("survived", valid - killed), "total_mutants": data.get("total_mutants", valid),
         "timed_out": data.get("timed_out", 0), "invalid_syntax": data.get("invalid_syntax", 0),
         "passed": passed,
-    }
+    })
     print(f"[{'PASS' if passed else 'FAIL'}] CVSS live mutation: {killed}/{valid} ({score}%).")
+    if not passed:
+        _record_gate8_finding(
+            f"CVSS live mutation score below threshold: {killed}/{valid} ({score}% < {threshold}%).",
+            "tools/security/cvss_calculator.py",
+        )
     return passed
 
 
@@ -84,6 +107,7 @@ def gate_8_micro_mutator(
 
     if not os.path.exists(mutator_script):
         print("[FAIL] micro_mutator.py not found in tools/! Gate 8 requires micro_mutator.py (fail-closed).")
+        _record_gate8_finding("micro_mutator.py not found in tools/ (fail-closed).", "tools/lint/micro_mutator.py")
         return False
 
     cfg = load_synapse_config(repo_root) if config is None else config
@@ -128,7 +152,7 @@ def gate_8_micro_mutator(
 
         if not py_targets:
             print("[PASS] Scoped Dynamic Mutation: Zero modified source files in tools/ detected in Git diff. Gate 8 passed.")
-            LAST_GATE_METRICS["gate_8"] = {
+            set_gate_metric("gate_8", {
                 "mode": "DYNAMIC_SCOPED",
                 "measurement_kind": "no_modified_code",
                 "modified_files": [],
@@ -142,7 +166,7 @@ def gate_8_micro_mutator(
                 "invalid_syntax": 0,
                 "passed": True,
                 "note": "Zero modified Python source files in tools/ detected in Git diff"
-            }
+            })
             return True
 
         print(f"   Detected {len(py_targets)} modified source file(s) for scoped mutation: {', '.join(py_targets)}")
@@ -158,7 +182,7 @@ def gate_8_micro_mutator(
                 sys.executable, mutator_script, target_abs,
                 "--scoped-test-cmd", effective_scoped_cmd,
                 "--min-score", min_score_str,
-                *(["--allow-empty"] if config is None else []),
+                *(["--allow-empty"] if (allow_empty_val or config is None) else []),
                 "--json"
             ]
             try:
@@ -184,10 +208,15 @@ def gate_8_micro_mutator(
                     continue
                 all_ok = False
                 safe_print(f"[FAIL] Scoped Dynamic Mutation failed on {target_rel} (Score: {dyn_score}% < {min_score_str}%, survived: {rep.get('survived', 0)})")
+                _record_gate8_finding(
+                    f"Scoped dynamic mutation score {dyn_score}% < {min_score_str}% (survived: {rep.get('survived', 0)}).",
+                    target_rel,
+                )
                 if proc.stderr:
                     safe_print(proc.stderr)
             except subprocess.TimeoutExpired:
                 safe_print(f"[FAIL] Scoped Dynamic Mutation timed out on {target_rel} after 180s")
+                _record_gate8_finding(f"Scoped dynamic mutation timed out after 180s on {target_rel}.", target_rel)
                 all_ok = False
 
         total_killed = sum(r.get("killed", 0) for r in [x[1] for x in gate8_reports])
@@ -197,7 +226,7 @@ def gate_8_micro_mutator(
         total_valid = total_killed + total_survived + total_timed_out
         overall_score = round((total_killed / total_valid) * 100.0, 2) if total_valid > 0 else 0.0
 
-        LAST_GATE_METRICS["gate_8"] = {
+        set_gate_metric("gate_8", {
             "mode": "DYNAMIC_SCOPED",
             "measurement_kind": "dynamic_execution",
             "modified_files": py_targets,
@@ -211,7 +240,7 @@ def gate_8_micro_mutator(
             "invalid_syntax": total_invalid,
             "passed": all_ok,
             "reports": [r[1] for r in gate8_reports]
-        }
+        })
         return all_ok
 
     eval_mode_desc = f"DYNAMIC EXECUTION MODE ({test_cmd})" if test_cmd else "HEURISTIC STATIC MODE"
@@ -247,14 +276,18 @@ def gate_8_micro_mutator(
     cmd = [sys.executable, mutator_script, target_dir, "--min-score", min_score_str, "--baseline", baseline_file, "--json"]
     if test_cmd:
         cmd.extend(["--test-cmd", test_cmd])
-    if allow_empty_val:
+    elif fast:
+        cmd.extend(["--diff-only", "--allow-empty"])
+    if allow_empty_val and "--allow-empty" not in cmd:
         cmd.append("--allow-empty")
     try:
         res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=120.0)
     except subprocess.TimeoutExpired:
         print("[FAIL] Assertion Sensitivity Sentinel timed out after 120s!")
+        _record_gate8_finding("Assertion Sensitivity Sentinel timed out after 120s.", os.path.relpath(target_dir, repo_root))
         return False
     if res.returncode != 0:
+        rel_target = os.path.relpath(target_dir, repo_root)
         try:
             data = json.loads(res.stdout)
             if data.get("total_mutants", 0) == 0 or data.get("no_mutants_generated"):
@@ -263,13 +296,19 @@ def gate_8_micro_mutator(
                     return True
                 else:
                     print(f"[FAIL] Gate 8 REJECTED: Zero mutable expressions detected in {target_dir}! Test suite must contain mutable logic or assertions. (Fail-closed)")
+                    _record_gate8_finding(f"Zero mutable expressions detected in {rel_target} (fail-closed).", rel_target)
                     return False
             print("[FAIL] Assertion Sensitivity Sentinel REJECTED: Score < 80% or unasserted logic found.")
             print(f"   Assertion Sensitivity: {data.get('mutation_score', 0)}% (Required: >= 80%)")
             print(f"   Mutants Caught: {data.get('killed', 0)} / {data.get('total_mutants', 0)}")
+            _record_gate8_finding(
+                f"Assertion sensitivity score {data.get('mutation_score', 0)}% < {min_score_str}% (killed {data.get('killed', 0)}/{data.get('total_mutants', 0)}).",
+                rel_target,
+            )
         except (json.JSONDecodeError, ValueError, KeyError):
             if res.stdout:
                 safe_print(res.stdout)
+            _record_gate8_finding(f"Gate 8 micro_mutator failed with non-zero exit code on {rel_target}.", rel_target)
         return False
     else:
         try:
@@ -286,7 +325,7 @@ def gate_8_micro_mutator(
                 print("   [INFO] Note: Evaluated via static AST dataflow heuristic. Pass --test-cmd '<command>' to execute live mutant runs.")
             if os.path.exists(baseline_file):
                 print(f"   Mutant Baseline: Recorded {data.get('killed', 0)}/{data.get('total_mutants', 0)} mutants ({score_val}%) into reports/mutant_baseline.json")
-            LAST_GATE_METRICS["gate_8"] = {
+            set_gate_metric("gate_8", {
                 "status": tri_status,
                 "mode": mode_label,
                 "measurement_kind": "dynamic_execution" if is_dynamic else "static_ast_heuristic",
@@ -300,10 +339,10 @@ def gate_8_micro_mutator(
                 "total_mutants": data.get("total_mutants", 0),
                 "valid_mutants": data.get("valid_mutants", data.get("total_mutants", 0)),
                 "passed": True
-            }
+            })
         except (json.JSONDecodeError, ValueError, KeyError):
             print(f"[PASS] Assertion Sensitivity Sentinel passed: Score >= 80% [{eval_mode_desc}].")
-            LAST_GATE_METRICS["gate_8"] = {
+            set_gate_metric("gate_8", {
                 "mode": eval_mode_desc,
                 "measurement_kind": "dynamic_execution" if test_cmd else "static_ast_heuristic",
                 "static_assertion_sensitivity_score": 100.0 if not test_cmd else None,
@@ -313,7 +352,7 @@ def gate_8_micro_mutator(
                 "total_mutants": 0,
                 "valid_mutants": 0,
                 "passed": True
-            }
+            })
         return True
 
 
@@ -330,6 +369,7 @@ class Gate08Mutation(BaseGate):
         changed_only = kwargs.get("changed_only", False)
         fast = kwargs.get("fast", False)
         live_sample = kwargs.get("live_sample", False)
+        config = kwargs.get("config")
         return gate_8_micro_mutator(
             repo_root,
             mode=mode,
@@ -338,4 +378,5 @@ class Gate08Mutation(BaseGate):
             changed_only=changed_only,
             fast=fast,
             live_sample=live_sample,
+            config=config,
         )

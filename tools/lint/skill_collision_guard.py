@@ -92,12 +92,30 @@ def tokenize(text: str) -> List[str]:
 
 
 def build_tf_vector(tokens: List[str]) -> Dict[str, float]:
-    """Builds normalized term-frequency vector."""
+    """Builds normalized term-frequency vector (retained for backward compatibility)."""
     counts = Counter(tokens)
     total = len(tokens)
     if total == 0:
         return {}
     return {word: count / total for word, count in counts.items()}
+
+
+def build_tfidf_vectors(tokenized_docs: Dict[str, List[str]]) -> Dict[str, Dict[str, float]]:
+    """Computes smooth TF-IDF vectors (IDF = log((N + 1) / (df + 1)) + 1.0) across corpus documents."""
+    n_docs = len(tokenized_docs)
+    if n_docs == 0:
+        return {}
+    doc_freq: Counter[str] = Counter()
+    for tokens in tokenized_docs.values():
+        doc_freq.update(set(tokens))
+    vectors: Dict[str, Dict[str, float]] = {}
+    for name, tokens in tokenized_docs.items():
+        tf = build_tf_vector(tokens)
+        vectors[name] = {
+            word: weight * (math.log((n_docs + 1.0) / (doc_freq[word] + 1.0)) + 1.0)
+            for word, weight in tf.items()
+        }
+    return vectors
 
 
 def cosine_similarity(vec1: Dict[str, float], vec2: Dict[str, float]) -> float:
@@ -208,10 +226,11 @@ class SkillCollisionGuard:
             return None
 
     def audit_rules(self, rules_dir: str = ".agents/rules") -> Tuple[bool, List[Dict[str, Any]]]:
-        """Computes pairwise similarity across all rule files."""
+        """Computes pairwise TF-IDF cosine similarity across all rule files."""
         rules = self.load_rules(rules_dir)
         names = sorted(list(rules.keys()))
-        vectors = {name: build_tf_vector(tokenize(rules[name])) for name in names}
+        tokenized = {name: tokenize(rules[name]) for name in names}
+        vectors = build_tfidf_vectors(tokenized)
         findings = []
         has_critical = False
         for i in range(len(names)):
@@ -259,12 +278,13 @@ class SkillCollisionGuard:
 
     def audit(self) -> Tuple[bool, List[Dict[str, Any]]]:
         """
-        Computes pairwise similarity.
+        Computes pairwise TF-IDF cosine similarity.
         Returns (is_clean, report_items).
         """
         descriptions = self.load_descriptions()
         names = sorted(list(descriptions.keys()))
-        vectors = {name: build_tf_vector(tokenize(descriptions[name])) for name in names}
+        tokenized = {name: tokenize(descriptions[name]) for name in names}
+        vectors = build_tfidf_vectors(tokenized)
 
         findings = []
         has_critical = False

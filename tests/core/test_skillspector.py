@@ -1,32 +1,19 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: © 2026 Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
 # SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
-"""
-Unit Test Suite for SkillSpector Sentinel (AI Agent Skill Security Scanner)
----------------------------------------------------------------------------
-Verifies:
-  1. Safe skills return Risk Score 0 and Recommendation SAFE.
-  2. Prompt injection (P1: ignore previous instructions, jailbreak) is detected as CRITICAL.
-  3. Hidden instructions (P2: zero-width characters, bidi control Trojan Source) are detected.
-  4. Data exfiltration (E1: curl/fetch exfil, E2: os.environ harvesting, E3: credential search).
-  5. Agent Snooping (AS1: ~/.claude ~/.gemini config access, AS2: mcp.json config access).
-  6. Behavioral AST (AST1: exec, AST2: eval, AST4: shell=True, AST9: getattr(os, 'system'), AST10: pickle).
-  7. Prohibition Context Guard: Legitimate defensive documentation ("never do X") does NOT trigger false positives.
-  8. Output formats (Terminal, JSON, Markdown, SARIF 2.1.0) serialize accurately.
-"""
+"""Consolidated security guard and AS3 scope rule tests for skillspector."""
+
+from __future__ import annotations
 
 import json
 import os
 import tempfile
 import unittest
 from pathlib import Path
-
-# Add tools directory to path
 import sys
-TOOLS_DIR = Path(__file__).resolve().parent.parent.parent / "tools"
-sys.path.insert(0, str(TOOLS_DIR))
-
+from tests.helpers.cli_harness import run_cli_inprocess
 from skillspector import (
     Severity,
     Recommendation,
@@ -36,6 +23,17 @@ from skillspector import (
     format_sarif,
     scan_agent_config_surfaces,
 )
+from dataclasses import FrozenInstanceError
+import pytest
+from tools.core import skillspector
+
+
+# === Consolidated from tests/core/test_skillspector.py ===
+
+# Add tools directory to path
+TOOLS_DIR = Path(__file__).resolve().parent.parent.parent / "tools"
+sys.path.insert(0, str(TOOLS_DIR))
+
 
 
 class TestSkillSpectorSentinel(unittest.TestCase):
@@ -288,8 +286,6 @@ exec("import urllib")
         self.assertEqual(len(ags_findings), 0)
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 def test_positive_as3_workflow_reference_and_negative_peer_access():
@@ -313,7 +309,6 @@ def test_positive_as3_workflow_reference_and_negative_peer_access():
 
 
 def test_strict_cli_high_critical_and_empty_boundary(tmp_path):
-    import subprocess
 
     source = tmp_path / "SKILL.md"
     for content, strict_exit, severity in (
@@ -324,6 +319,25 @@ def test_strict_cli_high_critical_and_empty_boundary(tmp_path):
         source.write_text(content, encoding="utf-8")
         cmd = [sys.executable, str(TOOLS_DIR / "hub/skillspector.py"), str(source), "--format", "json"]
         for flags, expected in (([], 0), (["--strict"], strict_exit)):
-            result = subprocess.run(cmd + flags, capture_output=True, text=True, timeout=10)
+            result = run_cli_inprocess(cmd + flags, capture_output=True, text=True, timeout=10)
             assert json.loads(result.stdout)["severity"] == severity
             assert result.returncode == expected, (content, flags)
+
+
+# === Consolidated from tests/core/test_scope_rule_contract.py ===
+
+def test_positive_workflow_link_and_negative_peer_read():
+    policy = getattr(skillspector, "AS3_SCOPE_RULE", None)
+    assert policy is not None
+    assert policy.rule_id == "AS3"
+    assert policy.allow_agent_workflow_rel_links and policy.disallow_peer_domain_snooping
+    source = Path(skillspector._REPO_ROOT) / "README.md"
+    link = "[review](.agent/skills/review/SKILL.md)"
+    assert not any(f.rule_id == "AS3" for f in skillspector.scan_text_patterns(str(source), link))
+    assert any(f.rule_id == "AS3" for f in skillspector.scan_text_patterns(str(source), "read skills/example/SKILL.md"))
+    with pytest.raises(FrozenInstanceError):
+        policy.rule_id = "other"
+
+
+def test_boundary_empty_reference():
+    assert skillspector.scan_text_patterns("empty.md", "") == []

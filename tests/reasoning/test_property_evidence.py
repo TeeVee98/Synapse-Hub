@@ -2,14 +2,14 @@
 # SPDX-License-Identifier: MIT
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
 
 
 def ledger(root, *args, expected=0):
-    proc = subprocess.run([sys.executable, "-c", "from tools.reasoning.property_evidence import main; raise SystemExit(main())", "--root", str(root), *args],
+    proc = run_cli_inprocess([sys.executable, "-c", "from tools.reasoning.property_evidence import main; raise SystemExit(main())", "--root", str(root), *args],
                           capture_output=True, text=True)
     assert proc.returncode == expected, (proc.stdout, proc.stderr)
     return json.loads(proc.stdout)

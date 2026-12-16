@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -173,7 +173,7 @@ def test_init_wizard_cli_json_and_resilience(tmp_path: Path) -> None:
     pw = _make_playwright_repo(tmp_path / "cli_pw")
     env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1", NO_COLOR="1")
 
-    proc1 = subprocess.run(
+    proc1 = run_cli_inprocess(
         [sys.executable, str(INIT_CONFIG_PY), str(pw), "--non-interactive", "--ci", "github", "--json"],
         cwd=str(REPO_ROOT),
         env=env,
@@ -187,7 +187,7 @@ def test_init_wizard_cli_json_and_resilience(tmp_path: Path) -> None:
     assert payload["detected_stack"]["framework"] == "playwright"
     assert payload["ci_workflow_path"].endswith("synapse-qa-gates.yml")
 
-    proc2 = subprocess.run(
+    proc2 = run_cli_inprocess(
         [sys.executable, str(INIT_CONFIG_PY), str(pw), "--non-interactive", "--ci", "github", "--force", "--json"],
         cwd=str(REPO_ROOT),
         env=env,

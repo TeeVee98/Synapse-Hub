@@ -6,7 +6,7 @@
 import json
 import os
 import shutil
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -158,7 +158,7 @@ class TestVCRCassetteGuard(unittest.TestCase):
 
     def test_cli_execution(self):
         script = tools.resolve_tool_path("vcr_cassette_guard.py")
-        res = subprocess.run([sys.executable, script, "--help"], capture_output=True, text=True)
+        res = run_cli_inprocess([sys.executable, script, "--help"], capture_output=True, text=True)
         self.assertEqual(res.returncode, 0)
         self.assertIn("VCR Cassette Guard", res.stdout)
 

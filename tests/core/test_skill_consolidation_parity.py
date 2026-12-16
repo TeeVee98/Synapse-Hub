@@ -20,7 +20,7 @@ from dataclasses import FrozenInstanceError
 import json
 from pathlib import Path
 import re
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import unittest
 
@@ -147,7 +147,7 @@ class TestSkillConsolidationParity(unittest.TestCase):
             [sys.executable, "tools/hub/skillspector.py", "--scan-skills", "--strict", "--format", "json"],
         )
         for cmd in commands:
-            res = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, encoding="utf-8")
+            res = run_cli_inprocess(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, encoding="utf-8")
             self.assertEqual(res.returncode, 0, f"Command failed {cmd}: {res.stdout}\n{res.stderr}")
             if "--format" in cmd:
                 payload = json.loads(res.stdout)

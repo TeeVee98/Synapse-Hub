@@ -4,7 +4,7 @@ import json
 import os
 import hashlib
 import secrets
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
@@ -56,7 +56,7 @@ def cli(root, env, op, *args):
     ]
     if op == "ingest":
         cmd += ["--reports", "*.xml", "--run-meta", "run.json"]
-    out = subprocess.run(
+    out = run_cli_inprocess(
         cmd + list(args), cwd=root, env={**os.environ, **env}, capture_output=True, text=True, timeout=15
     )
     assert out.stdout.startswith("{"), out.stderr

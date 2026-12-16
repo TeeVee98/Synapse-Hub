@@ -8,7 +8,7 @@ Unit tests for tools/synapse_observer.py
 """
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -179,7 +179,7 @@ class TestSynapseObserver(unittest.TestCase):
         script_path = tools.resolve_tool_path("synapse_observer.py")
 
         # 1. Strict mode with text alert -> exit code 1
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, str(script_path), "--text", "+ Thread.sleep(2000)", "--strict", "--json", "--memory-file", str(self.memory_file)],
             capture_output=True,
             text=True,
@@ -190,7 +190,7 @@ class TestSynapseObserver(unittest.TestCase):
         self.assertEqual(data.get("tag"), "Heads up")
 
         # 2. Strict mode with clean text -> exit code 0
-        res_clean = subprocess.run(
+        res_clean = run_cli_inprocess(
             [sys.executable, str(script_path), "--text", "+ cleanFunction()", "--strict", "--json", "--memory-file", str(self.memory_file)],
             capture_output=True,
             text=True,

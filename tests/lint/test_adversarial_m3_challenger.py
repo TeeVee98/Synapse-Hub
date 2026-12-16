@@ -8,7 +8,7 @@ Adversarial Stress Test Suite for Synapse Observer & Humanize Linter
 Empirical Challenger 1 - Milestone 3
 """
 
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -161,7 +161,7 @@ class TestSynapseObserverAdversarial(unittest.TestCase):
 
     def test_bug_cli_file_pointing_to_directory_crashes(self):
         """BUG: synapse_observer.py --file <directory> crashes with PermissionError instead of clean error exit."""
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, str(self.script_path), "--file", str(ROOT / "tools")],
             capture_output=True,
             text=True,
@@ -232,7 +232,7 @@ class TestHumanizeLinterAdversarial(unittest.TestCase):
 
     def test_bug_nonexistent_file_exits_0_reporting_clean(self):
         """BUG: humanize_linter.py --file <nonexistent> reports 'Clean!' with exit code 0 instead of error."""
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, str(self.script_path), "--file", "nonexistent_file_xyz.md"],
             capture_output=True,
             text=True,
@@ -242,7 +242,7 @@ class TestHumanizeLinterAdversarial(unittest.TestCase):
 
     def test_bug_directory_as_file_exits_0_reporting_clean(self):
         """BUG: humanize_linter.py --file <dir> reports 'Clean!' with exit code 0 instead of error."""
-        res = subprocess.run(
+        res = run_cli_inprocess(
             [sys.executable, str(self.script_path), "--file", str(ROOT / "tools")],
             capture_output=True,
             text=True,

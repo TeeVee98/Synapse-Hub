@@ -2,16 +2,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
-# Author: Thế Vị (@TeeVee98) | MIT License
 
-"""4-Scenario Pytest Suite: Context-Aware Skill Router Turn-1 & Slash Precision (M3).
-
-Covers:
-  1. Positive: Turn-1 file-less routing (generate/design/mock/heal/transpile/export), .agent/skills slash commands, bilingual VI prompts.
-  2. Negative: Pure INQUIRY exemption, --micro-fix exemption, out-of-domain touched files exemption, low-confidence abstention.
-  3. Boundary: Empty prompt, unicode/emoji prompt, non-existent /unknown-slash command.
-  4. CLI / Resilience: `skill_router.py --prompt ... --json` contract & exit code 0.
-"""
+"""Consolidated precision, audit contract, and paraphrase routing tests for skill_router."""
 
 from __future__ import annotations
 
@@ -19,17 +11,10 @@ from dataclasses import FrozenInstanceError
 from itertools import product
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import patch
-
 import pytest
-
-REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-if REPO_ROOT not in sys.path:
-    sys.path.insert(0, REPO_ROOT)
-
 from tools.core.skill_router import (
     SkillRouteVerdictDTO,
     _detect_meta_workflow_skill,
@@ -37,6 +22,18 @@ from tools.core.skill_router import (
     evaluate_skill_first_trigger,
     load_agent_local_skills,
 )
+from tools.core import skill_router
+from tests.helpers.cli_harness import run_cli_inprocess
+from tools.core.skill_router import classify_intent_stateless  # noqa: E402
+from tools.core.skill_utterances_registry import SKILL_ROUTE_SPECS  # noqa: E402
+
+
+# === Consolidated from tests/core/test_skill_router_precision.py ===
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
 
 
 # ==============================================================================
@@ -219,7 +216,7 @@ def test_boundary_empty_unicode_and_unknown_slash_command():
 def test_cli_skill_router_json_output_turn1():
     """CLI: Running tools/core/skill_router.py --prompt ... --json returns exit 0 and Turn-1 recommendation."""
     script = os.path.join(REPO_ROOT, "tools", "core", "skill_router.py")
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             script,
@@ -295,7 +292,7 @@ def test_clarification_gate_on_vague_vietnamese_vs_exemptions():
 
     # CLI JSON contract includes needs_clarification
     script = os.path.join(REPO_ROOT, "tools", "core", "skill_router.py")
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             script,
@@ -607,7 +604,7 @@ def test_boundary_and_cli_hybrid_router_calibrated_json_contract():
     assert empty_res["matched_utterances"] == []
 
     script = os.path.join(REPO_ROOT, "tools", "core", "skill_router.py")
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             script,
@@ -716,7 +713,7 @@ def test_wave2_m1_vi_intent_cli_json_resilience():
         ("Đọc diff nhánh hiện tại tìm lỗi logic trước khi merge", "DIAGNOSTIC"),
         ("Playwright là gì?", "INQUIRY"),
     ):
-        proc = subprocess.run(
+        proc = run_cli_inprocess(
             [sys.executable, script, "--prompt", prompt_text, "--json"],
             cwd=REPO_ROOT,
             capture_output=True,
@@ -833,7 +830,7 @@ def test_wave2_m2_lexicon_boundary_empty_and_long_input():
 def test_wave2_m2_lexicon_cli_json_resilience():
     """CLI (M2): bilingual_intent_normalizer.py --json emits structured tokens with exit code 0."""
     script = os.path.join(REPO_ROOT, "tools", "core", "bilingual_intent_normalizer.py")
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [
             sys.executable,
             script,
@@ -977,7 +974,7 @@ def test_wave2_m3_registry65_cli_slash_and_paraphrase_resilience():
         ("/teamwork", "teamwork"),
         ("Viết test đỏ trước khi sửa hàm tính thuế rồi refactor khi test xanh", "test-driven-development"),
     ):
-        proc = subprocess.run(
+        proc = run_cli_inprocess(
             [sys.executable, script, "--prompt", prompt_text, "--json"],
             cwd=REPO_ROOT,
             capture_output=True,
@@ -1012,3 +1009,99 @@ def test_registry_english_qa_imperatives_and_review_ownership():
                  "record", "persist"):
         assert classify_intent(f"Please {verb} the fixture") == "ACTION"
         assert classify_intent(f"What does {verb} mean?") == "INQUIRY"
+
+
+# === Consolidated from tests/core/test_router_audit_contract.py ===
+
+def test_positive_action_and_negative_inquiry():
+    spec = getattr(skill_router, "ROUTER_AUDIT_SPEC", None)
+    assert spec is not None
+    assert "benchmark" in spec.added_en_action_verbs
+    assert {"review", "senior-code-review"} <= set(spec.disambiguated_skill_ids)
+    for verb in spec.added_en_action_verbs:
+        assert skill_router.classify_intent_stateless(f"Please {verb} the fixture") == "ACTION"
+        assert skill_router.classify_intent_stateless(f"What does {verb} mean?") == "INQUIRY"
+
+
+def test_boundary_and_interleaved_calls():
+    classify = getattr(skill_router, "classify_intent_stateless", None)
+    assert callable(classify)
+    assert classify("") == "INQUIRY"
+    assert classify("/review the diff") == "DIAGNOSTIC"
+    assert classify("") == skill_router.classify_intent("") == "INQUIRY"
+    with pytest.raises(FrozenInstanceError):
+        skill_router.ROUTER_AUDIT_SPEC.stateless_cache_reset = False
+
+
+# === Consolidated from tests/core/test_skill_router_paraphrase_remediation.py ===
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+
+
+def test_positive_all_utterances_meet_90_percent_and_disambiguate():
+    """Positive: Full paraphrase set exceeds 90% EN & VI, and key overlapping pairs route accurately."""
+    en_total = vi_total = en_hit = vi_hit = 0
+    for spec in SKILL_ROUTE_SPECS:
+        for u in spec.utterances_en:
+            en_total += 1
+            if evaluate_skill_first_trigger(u, repo_root=REPO_ROOT).get("recommended_skill") == spec.skill_id:
+                en_hit += 1
+        for u in spec.utterances_vi:
+            vi_total += 1
+            if evaluate_skill_first_trigger(u, repo_root=REPO_ROOT).get("recommended_skill") == spec.skill_id:
+                vi_hit += 1
+
+    assert (en_hit / en_total) >= 0.90, f"EN paraphrase accuracy too low: {en_hit}/{en_total}"
+    assert (vi_hit / vi_total) >= 0.90, f"VI paraphrase accuracy too low: {vi_hit}/{vi_total}"
+
+    for prompt, expected in (
+        ("debug complex production bug with hypothesis testing reproduction and evidence logs", "systematic-debugging"),
+        ("conduct senior developer adversarial code review before merging changes", "senior-code-review"),
+        ("execute --from-plan DAG milestones sequentially with adversarial self-audit", "solo"),
+        ("audit completed /solo implementation for plan compliance bugs and simplify lenses", "review"),
+        ("Check partial GraphQL data and error paths on nullable fields", "graphql-and-grpc-testing"),
+        ("Check CLDR number formats and locale fallback", "localization-and-i18n-qa"),
+        ("Check abstention on unanswerable questions in a held-out RAG corpus", "ai-rag-and-llm-eval"),
+    ):
+        got = evaluate_skill_first_trigger(prompt, repo_root=REPO_ROOT).get("recommended_skill")
+        assert got == expected, f"Expected {expected}, got {got} for: {prompt}"
+
+
+def test_negative_conceptual_inquiry_stays_exempt():
+    """Negative: Conceptual questions containing QA verbs remain INQUIRY without triggering a skill."""
+    for question in (
+        "What does check mean in Playwright?",
+        "How does automated GraphQL schema verification work?",
+        "Explain how to compress context tokens conceptually",
+        "Hàm chuẩn hóa này hoạt động như thế nào?",
+    ):
+        res = evaluate_skill_first_trigger(question, target_files=[], repo_root=REPO_ROOT)
+        assert res["intent"] == "INQUIRY", question
+        assert res["is_triggered"] is False, question
+        assert res["recommended_skill"] is None, question
+
+
+def test_boundary_empty_whitespace_and_unknown():
+    """Boundary: Empty, whitespace, and punctuation prompts return INQUIRY cleanly."""
+    for prompt in ("", "   ", "..."):
+        assert classify_intent_stateless(prompt) == "INQUIRY"
+
+
+def test_cli_paraphrase_routing_json():
+    """CLI / Resilience: CLI invocation handles previously-missed EN paraphrase cleanly with exit 0."""
+    script = os.path.join(REPO_ROOT, "tools", "core", "skill_router.py")
+    proc = run_cli_inprocess(
+        [sys.executable, script, "--prompt", "automate headless Katalon CLI runner and JUnit report generation", "--json"],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=15,
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(proc.stdout)
+    assert data["is_triggered"] is True
+    assert data["recommended_skill"] == "katalon-cli-runner"

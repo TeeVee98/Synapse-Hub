@@ -9,7 +9,7 @@ tests/core/test_token_estimator.py — Tests for Unified Polyglot BPE Token Esti
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -383,9 +383,9 @@ def test_router_telemetry_cli_positive_and_read_only(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
     cmd = [sys.executable, "tools/core/skill_router.py", "--prompt", prompt,
            "--ledger", str(ledger), "--release-window", "r4", "--json"]
-    subprocess.run(cmd, check=True, capture_output=True)
+    run_cli_inprocess(cmd, check=True, capture_output=True)
     assert list(tmp_path.iterdir()) == []
-    result = subprocess.run(cmd + ["--record-telemetry"], check=True, capture_output=True)
+    result = run_cli_inprocess(cmd + ["--record-telemetry"], check=True, capture_output=True)
     row, = json.loads(ledger.read_text(encoding="utf-8"))
     assert json.loads(result.stdout)["recommended_skill"] == row["skill_id"] == "solo"
     assert row["skill_version"] == "2.0.0" and row["release_window"] == "r4"
@@ -410,12 +410,12 @@ def test_token_cli_skill_usage_empty_and_observed(tmp_path):
     ledger = tmp_path / "ledger.json"
     cmd = [sys.executable, "tools/hub/count_tokens.py", "--telemetry-summary",
            "--ledger", str(ledger), "--release-window", "spring"]
-    empty = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    empty = run_cli_inprocess(cmd, check=True, capture_output=True, text=True).stdout
     assert "0/0 (unobserved)" in empty
     row = {"skill_id": "solo", "release_window": "spring", "skill_recommended": "observed_true",
            "skill_read": "observed_true", "output_check_completed": "observed_true", "skill_outcome": "FAIL"}
     ledger.write_text(json.dumps([row, {"release_window": "spring"}]), encoding="utf-8")
-    result = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    result = run_cli_inprocess(cmd, check=True, capture_output=True, text=True).stdout
     assert "1/1 (100.0%)" in result and "0/1 (0.0%)" in result
     assert "1/2 (50.0%)" in result and "spring" in result
 

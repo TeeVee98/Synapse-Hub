@@ -8,8 +8,12 @@ Gate 6: Credential Security Sentinel.
 Scans for plaintext passwords, API tokens, and private keys across codebase.
 """
 
+from collections import Counter
+from dataclasses import dataclass
+import math
 import os
 import re
+import subprocess
 from typing import Any, List, Sequence, Tuple
 
 from tools.core.gates.base import (
@@ -19,14 +23,82 @@ from tools.core.gates.base import (
     record_gate_finding,
 )
 
+
+@dataclass(frozen=True)
+class EntropyFindingSpec:
+    """Deterministic Shannon entropy threshold configuration for Gate 6 secret literals."""
+
+    min_length: int = 20
+    min_shannon_entropy: float = 4.2
+    exempt_prefixes: Tuple[str, ...] = ("http://", "https://", "file://", "urn:")
+
+
+DEFAULT_ENTROPY_SPEC = EntropyFindingSpec()
+
+_HEX_ONLY_RE = re.compile(r"^[0-9a-fA-F]+$")
+_UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+_ENTROPY_ASSIGN_RE = re.compile(
+    r"""(?i)\b[A-Za-z0-9_]*(?:API_KEY|APIKEY|CLIENT_SECRET|APP_SECRET|AUTH_TOKEN|ACCESS_TOKEN|SECRET_KEY|PRIVATE_KEY)\b\s*[:=]\s*["']([^"'\s]{20,})["']"""
+)
+
+
+def compute_shannon_entropy(candidate: str) -> float:
+    """Computes base-2 Shannon entropy of a candidate secret string with zero external dependencies."""
+    if not candidate:
+        return 0.0
+    counts = Counter(candidate)
+    length = len(candidate)
+    return -sum((c / length) * math.log2(c / length) for c in counts.values())
+
+
+def _has_high_entropy_secret(line: str, spec: EntropyFindingSpec = DEFAULT_ENTROPY_SPEC) -> bool:
+    """Detects high-entropy literal secrets assigned to sensitive key/token variables."""
+    for m in _ENTROPY_ASSIGN_RE.finditer(line):
+        val = m.group(1)
+        if len(val) < spec.min_length:
+            continue
+        if val.startswith(spec.exempt_prefixes) or _UUID_RE.match(val) or _HEX_ONLY_RE.match(val):
+            continue
+        if any(tok in val.lower() for tok in ("example", "placeholder", "dummy", "changeme", "your_", "test_")):
+            continue
+        has_upper = any(c.isupper() for c in val)
+        has_lower = any(c.islower() for c in val)
+        has_digit = any(c.isdigit() for c in val)
+        if sum((has_upper, has_lower, has_digit)) < 3:
+            continue
+        if compute_shannon_entropy(val) >= spec.min_shannon_entropy:
+            return True
+    return False
+
+
+_DB_URI_CRED_RE = re.compile(
+    r"""(?i)\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis)://([^:\s/@"'`]+):([^@\s/"'`]{4,})@([^/\s"'`]+)"""
+)
+_DB_URI_PLACEHOLDER_PASSWORDS = frozenset({
+    "pass", "password", "secret", "changeme", "dummy", "placeholder", "example", "test", "<password>", "***",
+})
+
+
+def _has_db_uri_credentials(line: str) -> bool:
+    """Detects database connection URIs containing non-placeholder embedded plaintext passwords."""
+    for m in _DB_URI_CRED_RE.finditer(line):
+        pw = m.group(2).strip()
+        if pw.lower() in _DB_URI_PLACEHOLDER_PASSWORDS or pw.startswith("${") or pw.startswith("$"):
+            continue
+        return True
+    return False
+
+
 CREDENTIAL_TOKEN_PATTERNS: List[Tuple[re.Pattern[str], str]] = [
-    (re.compile(r'\bghp_[0-9a-zA-Z]{36}\b'), "GitHub Personal Access Token"),
+    (re.compile(r'\bgh[opsu]_[0-9a-zA-Z]{36}\b'), "GitHub Access Token"),
     (re.compile(r'\bgithub_pat_[0-9a-zA-Z_]{82}\b'), "GitHub Fine-Grained Personal Access Token"),
     (re.compile(r'\bAKIA[0-9A-Z]{16}\b'), "AWS Access Key ID"),
     (re.compile(r'\bsk_(?:live|test)_[0-9a-zA-Z]{24,}\b'), "Stripe Secret Key"),
+    (re.compile(r'\bsk-proj-[0-9a-zA-Z_-]{20,}\b'), "OpenAI Project API Key"),
+    (re.compile(r'\bsk-ant-[0-9a-zA-Z_-]{20,}\b'), "Anthropic API Key"),
     (re.compile(r'\bxox[baprs]-[0-9a-zA-Z-]{10,}\b'), "Slack API Token"),
     (re.compile(r'\bAIza[0-9A-Za-z-_]{35}\b'), "Google API Key"),
-    (re.compile(r'-----BEGIN (?:RSA )?PRIVATE KEY-----'), "Private Key Header"),
+    (re.compile(r'-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----'), "Private Key Header"),
     (re.compile(r'\beyJ[a-zA-Z0-9_-]{10,}\.eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}\b'), "JSON Web Token (JWT)"),
     (re.compile(r'\b\d{8,12}:AA[A-Za-z0-9_-]{33}\b'), "Telegram Bot Token"),
 ]
@@ -40,7 +112,7 @@ CREDENTIAL_ALLOWLIST_INDICATORS: List[str] = [
     "System.getenv", "os.getenv", "os.environ", "process.env",
     "dummy", "placeholder", "***", "<password>",
     "secret_patterns", "<name>PASSWORD</name>", 'password = ""', "password = ''",
-    "type=str", "help=",
+    "type=str",
 ]
 
 CREDENTIAL_FALLBACK_PATTERNS: List[Tuple[re.Pattern[str], str]] = [
@@ -66,11 +138,15 @@ def scan_lines_for_credentials(
         for pat, desc in token_patterns:
             if pat.search(line):
                 found.append((rel_path, line_no, desc))
+        if _has_db_uri_credentials(line):
+            found.append((rel_path, line_no, "Database Connection URI with Plaintext Credentials"))
         for pat, desc in polyglot_fallback_patterns:
             if pat.search(line):
                 found.append((rel_path, line_no, desc))
         if any(ind in line for ind in password_allowlist_indicators):
             continue
+        if _has_high_entropy_secret(line):
+            found.append((rel_path, line_no, "High-Entropy Secret Assignment"))
         for pat, desc in password_patterns:
             if pat.search(line):
                 found.append((rel_path, line_no, desc))
@@ -142,7 +218,29 @@ def gate_6_credential_security(repo_root: str, mode: str = "AUTO", fast: bool = 
         "dist", "build", "claude-ecosystem-repos", "external_repos", "reference_repos", "teamwork", ".synapse", ".sandbox_snapshots"
     }
 
-    valid_exts = (".py", ".groovy", ".ts", ".js", ".json", ".txt", ".md", ".yml", ".yaml", ".properties", ".sh", ".ps1", ".glbl")
+    valid_exts = (
+        ".py", ".groovy", ".ts", ".js", ".json", ".txt", ".md", ".yml", ".yaml",
+        ".properties", ".sh", ".ps1", ".glbl", ".env", ".pem", ".key", ".toml",
+        ".ini", ".cfg", ".xml",
+    )
+
+    def _is_scannable_name(filename: str) -> bool:
+        return filename.endswith(valid_exts) or filename == ".env" or filename.startswith(".env.")
+
+    def _is_gitignored_env(rel_path_norm: str) -> bool:
+        base = os.path.basename(rel_path_norm)
+        if not (base == ".env" or base.startswith(".env.")):
+            return False
+        if not os.path.exists(os.path.join(repo_root, ".git")):
+            return False
+        try:
+            res = subprocess.run(
+                ["git", "-C", repo_root, "check-ignore", "-q", rel_path_norm],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3.0,
+            )
+            return res.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
 
     exempt_files = {
         "tools/verify_all.py", "tools/core/verify_all.py",
@@ -166,10 +264,12 @@ def gate_6_credential_security(repo_root: str, mode: str = "AUTO", fast: bool = 
             parts = rel_path.split("/")
             if any(p in ignored_dirs or p.endswith(".egg-info") or p.startswith(("synapse_hub-", "synapse-hub-", ".temp-")) for p in parts[:-1]):
                 continue
-            if not parts[-1].endswith(valid_exts):
+            if not _is_scannable_name(parts[-1]):
                 continue
             norm_rel = rel_path.replace("\\", "/")
             if norm_rel in exempt_files or norm_rel.endswith(("/verify_all.py", "/gate_06_credentials.py", "/test_tools.py", "/test_git_pre_commit_guard.py", "/AUDIT_REMEDIATION_PLAN.md")):
+                continue
+            if _is_gitignored_env(norm_rel):
                 continue
             full_path = os.path.join(repo_root, *parts)
             if os.path.isfile(full_path):
@@ -182,12 +282,14 @@ def gate_6_credential_security(repo_root: str, mode: str = "AUTO", fast: bool = 
         for root, dirs, files in os.walk(repo_root):
             dirs[:] = [d for d in dirs if d not in ignored_dirs and not d.endswith(".egg-info") and not d.startswith(("synapse_hub-", "synapse-hub-", ".temp-"))]
             for f in files:
-                if not f.endswith(valid_exts):
+                if not _is_scannable_name(f):
                     continue
                 full_path = os.path.join(root, f)
                 rel_path = os.path.relpath(full_path, repo_root)
                 norm_rel = rel_path.replace("\\", "/")
                 if norm_rel in exempt_files or norm_rel.endswith(("/verify_all.py", "/gate_06_credentials.py", "/test_tools.py", "/test_git_pre_commit_guard.py", "/AUDIT_REMEDIATION_PLAN.md")):
+                    continue
+                if _is_gitignored_env(norm_rel):
                     continue
                 violations.extend(_scan_file_for_credentials(
                     full_path, rel_path, token_patterns, polyglot_fallback_patterns,

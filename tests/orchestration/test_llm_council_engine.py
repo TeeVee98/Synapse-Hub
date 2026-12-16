@@ -7,7 +7,7 @@
 """4-Scenario Verification Battery for M4: Double-Blind LLMCouncilEngine, MARS & PlanSearch."""
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -129,7 +129,7 @@ def test_llm_council_cli_json_flags(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     script = Path(__file__).resolve().parents[2] / "tools" / "orchestration" / "llm_council_engine.py"
-    res = subprocess.run(
+    res = run_cli_inprocess(
         [sys.executable, str(script), "adjudicate", "--candidates-file", str(fixture), "--json"],
         capture_output=True,
         text=True,

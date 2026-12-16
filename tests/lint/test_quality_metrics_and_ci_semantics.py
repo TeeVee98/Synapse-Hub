@@ -33,6 +33,7 @@ import tempfile
 import time
 import unittest
 from datetime import datetime, timezone, timedelta
+from tests.helpers.cli_harness import run_cli_inprocess
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TOOLS_DIR = os.path.join(REPO_ROOT, "tools")
@@ -395,7 +396,6 @@ if __name__ == "__main__":
 
 
 def test_ratchet_finite_scores_and_console(tmp_path):
-    import subprocess
     from tools.lint.ratchet_sentinel import evaluate_ratchet
 
     findings = tmp_path / "findings.json"
@@ -408,7 +408,7 @@ def test_ratchet_finite_scores_and_console(tmp_path):
         assert code == 1 and report["status"] == "FAIL_REGRESSION"
         assert baseline.read_text(encoding="utf-8") == old
     probe = "import sys, tools.lint.ratchet_sentinel; print(sys.stdout.encoding, sys.stderr.encoding)"
-    run = subprocess.run([sys.executable, "-c", probe], cwd=REPO_ROOT,
+    run = run_cli_inprocess([sys.executable, "-c", probe], cwd=REPO_ROOT,
                          env=dict(os.environ, PYTHONIOENCODING="ascii"), capture_output=True, text=True)
     assert run.returncode == 0, run.stderr
     assert run.stdout.strip() == "utf-8 utf-8"

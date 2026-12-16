@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import FrozenInstanceError
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -283,7 +283,7 @@ class TestContentStoreAndShapeDigest(unittest.TestCase):
                 fh.write("\n".join([f"INFO tick={i}" for i in range(22)] + ["ERROR critical_timeout_token"]))
 
             db_cli = os.path.join(tmpdir, "cli.db")
-            idx_proc = subprocess.run(
+            idx_proc = run_cli_inprocess(
                 [
                     sys.executable,
                     "tools/context/content_store.py",
@@ -308,7 +308,7 @@ class TestContentStoreAndShapeDigest(unittest.TestCase):
             idx_data = json.loads(idx_proc.stdout)
             self.assertGreater(idx_data["source_id"], 0)
 
-            srch_proc = subprocess.run(
+            srch_proc = run_cli_inprocess(
                 [
                     sys.executable,
                     "tools/context/content_store.py",
@@ -332,7 +332,7 @@ class TestContentStoreAndShapeDigest(unittest.TestCase):
             srch_data = json.loads(srch_proc.stdout)
             self.assertGreaterEqual(len(srch_data["hits"]), 1)
 
-            dig_proc = subprocess.run(
+            dig_proc = run_cli_inprocess(
                 [
                     sys.executable,
                     "tools/context/shape_digest.py",

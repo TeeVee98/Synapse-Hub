@@ -24,7 +24,7 @@ import io
 import json
 import os
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import xml.etree.ElementTree as ET
 
@@ -975,7 +975,7 @@ def test_positive_shared_renderer_and_cli_aliases(provider, module, fmt):
     for name in (f"tools.{provider}_exporter", f"tools.contrib.{provider}_exporter"):
         assert import_module(name).main is module.main
     for args in (["tools.contrib.tms_export_core", provider], [f"tools.contrib.{provider}_exporter"]):
-        result = subprocess.run(
+        result = run_cli_inprocess(
             [sys.executable, "-m", *args, "--format", fmt], input=SAMPLE_12_COL_MD,
             capture_output=True, text=True, encoding="utf-8", cwd=root, timeout=15,
         )

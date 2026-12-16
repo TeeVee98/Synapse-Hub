@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import FrozenInstanceError
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 import pytest
@@ -197,7 +197,7 @@ def test_got_cli_json_contract(capsys: pytest.CaptureFixture[str]) -> None:
 
     worktree_root = Path(__file__).resolve().parents[2]
     script = str(worktree_root / "tools" / "reasoning" / "graph_of_thoughts.py")
-    r = subprocess.run(
+    r = run_cli_inprocess(
         [sys.executable, script, "--story", "Auth token refresh race condition", "--top-k", "2", "--json"],
         capture_output=True,
         text=True,

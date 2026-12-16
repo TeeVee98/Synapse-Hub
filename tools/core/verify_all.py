@@ -29,6 +29,8 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 from tools.core.policy_pack import selected_policy
 from tools.core.gates.base import (
     ACTIVE_CONFIG,
+    GateExecutionContext,
+    NON_STRICT_PASS_STATUSES,
     ThreadLocalStdoutProxy,
     clear_gate_findings,
     get_gate_findings_snapshot,
@@ -40,7 +42,8 @@ from tools.core.gates import (
     MOJIBAKE_INDICATORS, PARALLEL_STATIC_GATE_KEYS, REPO_ROOT, SCRIPT_DIR,
     BaseGate, Gate01UTF8, Gate02Portability, Gate03CleanPOM, Gate04AIDocs,
     Gate05Blacklist, Gate06Credentials, Gate07InferLinter, Gate08Mutation,
-    Gate09Collisions, Gate10PerfSLA, GateResult, check_python_ast_integrity,
+    Gate09Collisions, Gate10PerfSLA, Gate11TokenReduction, GateResult,
+    check_python_ast_integrity,
     detect_repo_mode, gate_0_author_integrity, gate_1_bom_check,
     gate_2_path_portability, gate_3_clean_pom, gate_4_ai_docs_lint,
     gate_5_cleanup_blacklist, gate_6_credential_security, gate_7_infer_linter,
@@ -57,13 +60,14 @@ logger = logging.getLogger("synapse.verify_all")
 __all__ = (
     "ALL_GATES", "BOM_EXTENSIONS", "FORBIDDEN_PATH_PATTERNS", "LAST_GATE_METRICS",
     "MOJIBAKE_INDICATORS", "PARALLEL_STATIC_GATE_KEYS", "REPO_ROOT", "SCRIPT_DIR",
-    "BaseGate", "Gate01UTF8", "Gate02Portability", "Gate03CleanPOM", "Gate04AIDocs",
+    "BaseGate", "GateExecutionContext", "Gate01UTF8", "Gate02Portability", "Gate03CleanPOM", "Gate04AIDocs",
     "Gate05Blacklist", "Gate06Credentials", "Gate07InferLinter", "Gate08Mutation",
-    "Gate09Collisions", "Gate10PerfSLA", "GateResult", "check_python_ast_integrity",
+    "Gate09Collisions", "Gate10PerfSLA", "Gate11TokenReduction", "GateResult", "check_python_ast_integrity",
     "detect_repo_mode", "gate_0_author_integrity", "gate_1_bom_check",
     "gate_2_path_portability", "gate_3_clean_pom", "gate_4_ai_docs_lint",
     "gate_5_cleanup_blacklist", "gate_6_credential_security", "gate_7_infer_linter",
     "gate_8_micro_mutator", "gate_9_skill_collision", "gate_10_performance_sla",
+    "gate_11_token_reduction",
     "get_git_commit_sha", "get_scoped_git_files", "has_python_sources",
     "is_page_class_path", "load_synapse_config", "parse_pytest_metrics",
     "parse_pytest_output", "print_header", "resolve_target_repo", "resolve_tool_path",
@@ -171,10 +175,32 @@ def run_tool_overlap_gate(repo_root: str) -> Tuple[bool, str]:
 
 
 def _run_hub_invariant_preflight(repo_root: str, output_format: str) -> Optional[str]:
-    """Runs invariant_checker preflight in Hub mode and returns error message on failure."""
+    """Runs invariant_checker preflight in Hub mode (in-process fast path with subprocess fallback)."""
     invariant_script = resolve_tool_path(repo_root, "invariant_checker.py", "lint")
     if not os.path.exists(invariant_script):
         return None
+    try:
+        from tools.lint.invariant_checker import evaluate_invariants
+
+        report, exit_code = evaluate_invariants(repo_root=repo_root)
+        if exit_code == 0:
+            return None
+        viols = report.get("violations", []) if isinstance(report, dict) else []
+        summary = (
+            "; ".join(f"Rule {v.get('rule')} ({v.get('file', '?')}): {v.get('message', '')}" for v in viols[:3])[:280]
+            if viols else f"exit code {exit_code}"
+        )
+        if output_format == "text":
+            print(f"\n[DoD BLOCKED] Pre-flight Invariant Sentinel failed: Architectural Invariants Violated ({summary}).")
+            safe_print(json.dumps(report, indent=2))
+        return f"Pre-flight Invariant Sentinel failed: {summary}"
+    except ImportError as imp_err:
+        logger.debug("In-process invariant_checker import unavailable; using subprocess fallback: %s", imp_err)
+    except Exception as inv_err:
+        if output_format == "text":
+            safe_print(f"[DoD BLOCKED] Invariant checker preflight failed: {inv_err}")
+        return f"Invariant checker preflight failed: {inv_err}"
+
     try:
         inv_res = subprocess.run(
             [sys.executable, invariant_script, "--json"],
@@ -260,16 +286,18 @@ def _evaluate_single_gate(
         success = gate_fn(repo_root, mode=effective_mode)
 
     metric_alias = {
+        "gate_4_ai_docs_lint": "gate_4",
         "gate_7_infer_linter": "gate_7",
         "gate_8_micro_mutator": "gate_8",
+        "gate_9_skill_collision": "gate_9",
         "gate_10_performance_sla": "gate_10",
         "gate_11_token_reduction": "gate_11",
     }.get(g_key, g_key)
-    recorded_meta = LAST_GATE_METRICS.get(metric_alias, {})
+    recorded_meta = LAST_GATE_METRICS.get(metric_alias) or LAST_GATE_METRICS.get(g_key) or {}
     recorded_status = str(recorded_meta.get("status", "")) if isinstance(recorded_meta, dict) else ""
     if not success:
         return False, "FAIL"
-    if recorded_status in ("HEURISTIC_PASS", "SKIPPED", "SKIPPED_NO_LOAD_ARTIFACT"):
+    if recorded_status in NON_STRICT_PASS_STATUSES:
         return True, recorded_status
     return True, "PASS"
 
@@ -330,6 +358,58 @@ def _emit_sarif(res_doc: Dict[str, Any], repo_root: str, sarif_out: Optional[str
     return False
 
 
+def _run_parallel_gates(
+    gates: List[Tuple[str, str, Any]],
+    gate_toggles: Dict[str, Any],
+    repo_root: str,
+    effective_mode: str,
+    fast: bool,
+    static_gate8: bool,
+) -> Dict[str, Tuple[bool, str]]:
+    """Executes eligible independent gates concurrently using isolated thread-local stdout buffers."""
+    effective_parallel_keys = set(PARALLEL_STATIC_GATE_KEYS)
+    if fast:
+        effective_parallel_keys.update({"gate_7_infer_linter", "gate_10_performance_sla", "gate_11_token_reduction"})
+        if static_gate8:
+            effective_parallel_keys.add("gate_8_micro_mutator")
+
+    static_gates = [(gk, n, fn) for gk, n, fn in gates if gk in effective_parallel_keys and gate_toggles.get(gk) is not False]
+    if not static_gates:
+        return {}
+
+    parallel_outputs: Dict[str, Tuple[bool, str]] = {}
+    original_stdout = sys.stdout
+    sys.stdout = ThreadLocalStdoutProxy(original_stdout)
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(static_gates), 8)) as ex:
+            futs = {
+                ex.submit(execute_gate_isolated, gk, fn, repo_root, effective_mode, io.StringIO(), n): gk
+                for gk, n, fn in static_gates
+            }
+            for fut in concurrent.futures.as_completed(futs):
+                dto = fut.result()
+                parallel_outputs[dto.gate_key] = (dto.passed, dto.captured_log)
+    finally:
+        sys.stdout = original_stdout
+    return parallel_outputs
+
+
+def _apply_tier_override(tier: Optional[str], fast: bool) -> bool:
+    """Applies CLI tier override to fast flag and SYNAPSE_VERIFY_TIER env var."""
+    if not tier:
+        return fast
+    tier_lower = tier.lower()
+    if tier_lower == "fast":
+        return True
+    if tier_lower == "impact":
+        os.environ["SYNAPSE_VERIFY_TIER"] = "impact"
+        return fast
+    if tier_lower == "full":
+        os.environ["SYNAPSE_VERIFY_TIER"] = "full"
+        return False
+    return fast
+
+
 def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "", scoped_test_cmd: str = "", changed_only: bool = False, output_format: str = "text", config_path: Optional[str] = None, fast: bool = False, parallel: bool = False, live_sample: bool = False, tier: Optional[str] = None, report_path: Optional[str] = None, sarif_out: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
     """Programmatic entrypoint returning (exit_code, result_dict) in memory for all 11 DoD Quality Gates."""
     clear_gate_findings()
@@ -377,9 +457,12 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
             print(f"Invalid policy: {exc}")
         return 2, error
 
-    def performance_gate(directory: str, mode: str) -> bool:
+    def performance_gate(directory: str, mode: str, fast: bool = False) -> bool:
         scope = ACTIVE_CONFIG.set((str(root), cfg))
         try:
+            for g in ALL_GATES:
+                if g.key == "gate_10_performance_sla":
+                    return g.run(directory, mode=mode, fast=fast)
             return gate_10_performance_sla(directory, mode=mode)
         finally:
             ACTIVE_CONFIG.reset(scope)
@@ -389,223 +472,233 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
         lint_options["config_path"] = str(selected)
     if governed:
         lint_options["policy_digest"] = governed[1].digest
-    if tier:
-        tier_lower = tier.lower()
-        if tier_lower == "fast":
-            fast = True
-        elif tier_lower == "impact":
-            os.environ["SYNAPSE_VERIFY_TIER"] = "impact"
-        elif tier_lower == "full":
-            fast = False
-            os.environ["SYNAPSE_VERIFY_TIER"] = "full"
 
-    effective_changed = changed_only or fast
-    gate_toggles = cfg.get("quality_gates", {}).get("gates", {})
-
-    if output_format == "text":
-        tier_label = f" TIER:{tier.upper()}" if tier else ""
-        suffix = f" [{effective_mode}{tier_label} FAST MODE]" if fast else f" [{effective_mode}{tier_label} MODE]"
-        print_header(f"ENTERPRISE AUTOMATION - ONE-COMMAND DoD VERIFICATION{suffix}")
-        print(f"Target Repository: {repo_root}\nOperational Mode : {effective_mode}")
-        if fast:
-            print("Execution Speed  : FAST (Sub-3s targeted feedback loop)")
-        elif tier and tier.lower() == "impact":
-            print("Execution Tier   : IMPACT (Test impact-scoped feedback loop)")
-        if parallel:
-            print("Concurrency Mode : PARALLEL (ThreadPoolExecutor for independent static gates)")
-
-    if not verify_engine_preflight(repo_root, mode=effective_mode, silent=True):
-        if output_format == "text":
-            print("\n[DoD BLOCKED] Pre-flight Engine Integrity Guard failed: Author Attribution / MIT License Violated.")
-            print("   Under MIT License, original author copyright notice to 'Thế Vị (@TeeVee98)' must be preserved.")
-        err_doc: Dict[str, Any] = {
-            "timestamp": datetime.now().isoformat(),
-            "target": repo_root,
-            "mode": effective_mode,
-            "all_passed": False,
-            "return_code": 1,
-            "summary": {"total": 11, "passed": 0, "skipped": 0, "failed": 1},
-            "gates": [],
-            "error": "Pre-flight Engine Integrity Guard failed",
-        }
-        _emit_preflight_failure(err_doc, repo_root, output_format, sarif_out, "Pre-flight Engine Integrity Guard")
-        return 1, err_doc
-
-    preflight_error = _run_hub_invariant_preflight(repo_root, output_format) if effective_mode == "HUB" else None
-    if preflight_error:
-        inv_doc: Dict[str, Any] = {
-            "timestamp": datetime.now().isoformat(),
-            "target": repo_root,
-            "mode": effective_mode,
-            "all_passed": False,
-            "return_code": 1,
-            "summary": {"total": 11, "passed": 0, "skipped": 0, "failed": 1},
-            "gates": [],
-            "error": preflight_error,
-        }
-        _emit_preflight_failure(inv_doc, repo_root, output_format, sarif_out, "Pre-flight Invariant Sentinel")
-        return 1, inv_doc
-
-    overlap_ok, overlap_msg = run_tool_overlap_gate(repo_root) if effective_mode == "HUB" else (True, "")
-    if not overlap_ok:
-        if output_format == "text":
-            safe_print(f"\n[DoD BLOCKED] Tool Overlap Governance failed: {overlap_msg}")
-        ov_doc: Dict[str, Any] = {
-            "timestamp": datetime.now().isoformat(),
-            "target": repo_root,
-            "mode": effective_mode,
-            "all_passed": False,
-            "return_code": 1,
-            "summary": {"total": 11, "passed": 0, "skipped": 0, "failed": 1},
-            "gates": [],
-            "error": overlap_msg,
-        }
-        _emit_preflight_failure(ov_doc, repo_root, output_format, sarif_out, "Tool Overlap Governance")
-        return 1, ov_doc
-
-    gates = [
-        ("gate_1_bom_check", "Gate 1: UTF-8 No BOM", lambda r, mode: gate_1_bom_check(r, mode=mode, fast=fast)),
-        ("gate_2_path_portability", "Gate 2: Path Portability", lambda r, mode: gate_2_path_portability(r, mode=mode, fast=fast)),
-        ("gate_3_clean_pom", "Gate 3: Clean POM & Flat Architecture", gate_3_clean_pom),
-        ("gate_4_ai_docs_lint", "Gate 4: AI Documentation Linter", gate_4_ai_docs_lint),
-        ("gate_5_cleanup_blacklist", "Gate 5: Temporary Files Blacklist", gate_5_cleanup_blacklist),
-        ("gate_6_credential_security", "Gate 6: Credential Security", lambda r, mode: gate_6_credential_security(r, mode=mode, fast=fast)),
-        ("gate_7_infer_linter", "Gate 7: Static Defect Sentinel", lambda r, mode: gate_7_infer_linter(r, mode=mode, fast=fast, **lint_options)),
-        ("gate_8_micro_mutator", "Gate 8: Assertion Sensitivity & Syntactic Mutation Sentinel", lambda r, mode: gate_8_micro_mutator(r, mode=mode, test_cmd=test_cmd, scoped_test_cmd=scoped_test_cmd, changed_only=effective_changed, fast=fast, live_sample=live_sample, **({"config": cfg} if governed or config_path else {}))),
-        ("gate_9_skill_collision", "Gate 9: Tier-2 Skill Routing & Collision Guard", gate_9_skill_collision),
-        ("gate_10_performance_sla", "Gate 10: Performance & SLA Sentinel", performance_gate),
-        ("gate_11_token_reduction", "Gate 11: Token Reduction Architecture Sentinel", lambda r, mode: gate_11_token_reduction(r, mode=mode, fast=fast)),
-    ]
-
-    all_passed, gate_results, parallel_outputs = True, [], {}
-    if parallel:
-        static_gates = [(gk, n, fn) for gk, n, fn in gates if gk in PARALLEL_STATIC_GATE_KEYS and gate_toggles.get(gk) is not False]
-        original_stdout = sys.stdout
-        proxy_stdout = ThreadLocalStdoutProxy(original_stdout)
-        sys.stdout = proxy_stdout
-        try:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(static_gates), 6) or 1) as ex:
-                futs = {
-                    ex.submit(execute_gate_isolated, gk, fn, repo_root, effective_mode, io.StringIO(), n): gk
-                    for gk, n, fn in static_gates
-                }
-                for fut in concurrent.futures.as_completed(futs):
-                    dto = fut.result()
-                    parallel_outputs[dto.gate_key] = (dto.passed, dto.captured_log)
-        finally:
-            sys.stdout = original_stdout
-
-    old_stdout = sys.stdout if output_format in ("json", "junit", "sarif") else None
-    if old_stdout:
-        sys.stdout = io.StringIO()
+    prev_verify_tier = os.environ.get("SYNAPSE_VERIFY_TIER")
     try:
-        for g_key, name, gate_fn in gates:
-            success, tri_status = _evaluate_single_gate(
-                g_key, name, gate_fn, repo_root, effective_mode,
-                gate_toggles, parallel, parallel_outputs, bool(old_stdout),
+        fast = _apply_tier_override(tier, fast)
+
+        effective_changed = changed_only or fast
+        gate_toggles = cfg.get("quality_gates", {}).get("gates", {})
+
+        if output_format == "text":
+            tier_label = f" TIER:{tier.upper()}" if tier else ""
+            suffix = f" [{effective_mode}{tier_label} FAST MODE]" if fast else f" [{effective_mode}{tier_label} MODE]"
+            print_header(f"ENTERPRISE AUTOMATION - ONE-COMMAND DoD VERIFICATION{suffix}")
+            print(f"Target Repository: {repo_root}\nOperational Mode : {effective_mode}")
+            if fast:
+                print("Execution Speed  : FAST (Sub-3s targeted feedback loop)")
+            elif tier and tier.lower() == "impact":
+                print("Execution Tier   : IMPACT (Test impact-scoped feedback loop)")
+            if parallel:
+                print("Concurrency Mode : PARALLEL (ThreadPoolExecutor for independent static gates)")
+
+        if not verify_engine_preflight(repo_root, mode=effective_mode, silent=True):
+            if output_format == "text":
+                print("\n[DoD BLOCKED] Pre-flight Engine Integrity Guard failed: Author Attribution / MIT License Violated.")
+                print("   Under MIT License, original author copyright notice to 'Thế Vị (@TeeVee98)' must be preserved.")
+            err_doc: Dict[str, Any] = {
+                "timestamp": datetime.now().isoformat(),
+                "target": repo_root,
+                "mode": effective_mode,
+                "all_passed": False,
+                "return_code": 1,
+                "summary": {"total": 11, "passed": 0, "skipped": 0, "failed": 1},
+                "gates": [],
+                "error": "Pre-flight Engine Integrity Guard failed",
+            }
+            _emit_preflight_failure(err_doc, repo_root, output_format, sarif_out, "Pre-flight Engine Integrity Guard")
+            return 1, err_doc
+
+        preflight_error = _run_hub_invariant_preflight(repo_root, output_format) if effective_mode == "HUB" else None
+        if preflight_error:
+            inv_doc: Dict[str, Any] = {
+                "timestamp": datetime.now().isoformat(),
+                "target": repo_root,
+                "mode": effective_mode,
+                "all_passed": False,
+                "return_code": 1,
+                "summary": {"total": 11, "passed": 0, "skipped": 0, "failed": 1},
+                "gates": [],
+                "error": preflight_error,
+            }
+            _emit_preflight_failure(inv_doc, repo_root, output_format, sarif_out, "Pre-flight Invariant Sentinel")
+            return 1, inv_doc
+
+        overlap_ok, overlap_msg = run_tool_overlap_gate(repo_root) if effective_mode == "HUB" else (True, "")
+        if not overlap_ok:
+            if output_format == "text":
+                safe_print(f"\n[DoD BLOCKED] Tool Overlap Governance failed: {overlap_msg}")
+            ov_doc: Dict[str, Any] = {
+                "timestamp": datetime.now().isoformat(),
+                "target": repo_root,
+                "mode": effective_mode,
+                "all_passed": False,
+                "return_code": 1,
+                "summary": {"total": 11, "passed": 0, "skipped": 0, "failed": 1},
+                "gates": [],
+                "error": overlap_msg,
+            }
+            _emit_preflight_failure(ov_doc, repo_root, output_format, sarif_out, "Tool Overlap Governance")
+            return 1, ov_doc
+
+        ctx = GateExecutionContext(
+            repo_root=repo_root,
+            mode=effective_mode,
+            fast=fast,
+            test_cmd=test_cmd,
+            scoped_test_cmd=scoped_test_cmd,
+            changed_only=effective_changed,
+            live_sample=live_sample,
+            config_path=lint_options.get("config_path"),
+            policy_digest=lint_options.get("policy_digest"),
+            config=cfg if (governed or config_path) else None,
+        )
+
+        def _make_gate_runner(gate_obj: BaseGate) -> Any:
+            if gate_obj.key == "gate_7_infer_linter":
+                return lambda r, mode: gate_7_infer_linter(r, mode=mode, fast=ctx.fast, **lint_options)
+            if gate_obj.key == "gate_8_micro_mutator":
+                return lambda r, mode: gate_8_micro_mutator(
+                    r, mode=mode, test_cmd=ctx.test_cmd, scoped_test_cmd=ctx.scoped_test_cmd,
+                    changed_only=ctx.changed_only, fast=ctx.fast, live_sample=ctx.live_sample,
+                    **({"config": cfg} if (governed or config_path) else {}),
+                )
+            if gate_obj.key == "gate_10_performance_sla":
+                return lambda r, mode: performance_gate(r, mode=mode, fast=ctx.fast)
+            return lambda r, mode, _g=gate_obj: _g.run(r, mode=mode, fast=ctx.fast)
+
+        gates = [(g.key, g.name, _make_gate_runner(g)) for g in ALL_GATES]
+
+        all_passed, gate_results = True, []
+        parallel_outputs = (
+            _run_parallel_gates(
+                gates, gate_toggles, repo_root, effective_mode,
+                fast=fast, static_gate8=(not test_cmd and not live_sample),
             )
-            gate_results.append((name, success, tri_status))
-            if not success:
-                all_passed = False
-    finally:
+            if parallel else {}
+        )
+
+        old_stdout = sys.stdout if output_format in ("json", "junit", "sarif") else None
         if old_stdout:
-            sys.stdout = old_stdout
+            sys.stdout = io.StringIO()
+        try:
+            for g_key, name, gate_fn in gates:
+                success, tri_status = _evaluate_single_gate(
+                    g_key, name, gate_fn, repo_root, effective_mode,
+                    gate_toggles, parallel, parallel_outputs, bool(old_stdout),
+                )
+                gate_results.append((name, success, tri_status))
+                if not success:
+                    all_passed = False
+        finally:
+            if old_stdout:
+                sys.stdout = old_stdout
 
-    strict_passed_cnt = sum(1 for _, p, s in gate_results if p and s == "PASS")
-    heuristic_cnt = sum(1 for _, p, s in gate_results if p and s == "HEURISTIC_PASS")
-    skipped_cnt = sum(1 for _, _, s in gate_results if s in ("SKIPPED_BY_CONFIG", "SKIPPED", "SKIPPED_NO_LOAD_ARTIFACT"))
-    failed_cnt = sum(1 for _, p, s in gate_results if not p or s.startswith("FAIL"))
+        strict_passed_cnt = sum(1 for _, p, s in gate_results if p and s == "PASS")
+        heuristic_cnt = sum(1 for _, p, s in gate_results if p and s == "HEURISTIC_PASS")
+        skipped_cnt = sum(1 for _, _, s in gate_results if s.startswith("SKIPPED"))
+        failed_cnt = sum(1 for _, p, s in gate_results if not p or s.startswith("FAIL"))
 
-    gates_json: List[Dict[str, Any]] = []
-    for index, (name, _, status) in enumerate(gate_results, 1):
-        gate: Dict[str, Any] = {"name": name, "passed": status == "PASS", "status": status}
-        metrics = LAST_GATE_METRICS.get(f"gate_{index}")
-        if metrics and status != "SKIPPED_BY_CONFIG":
-            gate["metrics"] = metrics
-        gates_json.append(gate)
-    overall_ok = all_passed and failed_cnt == 0
-    exit_code = 0 if overall_ok else 1
-    if not overall_ok:
-        verification_completeness = "FAILED"
-    elif fast:
-        verification_completeness = "PARTIAL_FAST_TIER"
-    elif skipped_cnt or heuristic_cnt:
-        verification_completeness = "PARTIAL_VERIFICATION"
-    else:
-        verification_completeness = "FULL_DOD"
-    summary_dict: Dict[str, Any] = {
-        "total": len(gates),
-        "passed": strict_passed_cnt,
-        "strict_passed": strict_passed_cnt,
-        "heuristic": heuristic_cnt,
-        "skipped": skipped_cnt,
-        "failed": failed_cnt,
-    }
-    findings_snapshot = [f.to_dict() for f in get_gate_findings_snapshot()]
-    res_doc: Dict[str, Any] = {
-        "timestamp": datetime.now().isoformat(), "target": repo_root, "mode": effective_mode,
-        "git_commit": get_git_commit_sha(repo_root), "all_passed": overall_ok,
-        "verification_completeness": verification_completeness,
-        "return_code": exit_code,
-        "summary": summary_dict,
-        "gates": gates_json,
-        "findings": findings_snapshot,
-    }
-    if governed:
-        res_doc["policy"] = {**asdict(governed[1]), "gates": gate_toggles}
-    for k, outk in (("gate_7", "pytest_metrics"), ("gate_8", "assertion_and_mutation_metrics"), ("gate_10", "performance_metrics"), ("gate_11", "token_reduction_metrics")):
-        if k in LAST_GATE_METRICS:
-            res_doc[outk] = LAST_GATE_METRICS[k]
-    target_report_path = report_path or os.path.join(repo_root, "reports", "verify_all_report.json")
-    try:
-        os.makedirs(os.path.dirname(os.path.abspath(target_report_path)), exist_ok=True)
-        with open(target_report_path, "w", encoding="utf-8") as vf:
-            json.dump(res_doc, vf, indent=2)
-    except (OSError, TypeError) as err:
-        logger.debug("Could not persist %s: %s", target_report_path, err)
-
-    if _emit_sarif(res_doc, repo_root, sarif_out, output_format):
-        return exit_code, res_doc
-
-    if output_format == "json":
-        print(json.dumps(res_doc, indent=2))
-        return exit_code, res_doc
-
-    if output_format == "junit":
-        print(format_gates_junit(gate_results, repo_root, gate_metrics=LAST_GATE_METRICS))
-        return exit_code, res_doc
-
-    print("\n" + "=" * 70)
-    if overall_ok:
-        if not fast:
-            _emit_nonfast_dod_artifacts(
-                repo_root, effective_mode,
-                strict_passed_cnt, heuristic_cnt, skipped_cnt, summary_dict,
-            )
-
-        detail_parts = [f"{strict_passed_cnt} PASS"]
-        if heuristic_cnt > 0:
-            detail_parts.append(f"{heuristic_cnt} HEURISTIC")
-        if skipped_cnt > 0:
-            detail_parts.append(f"{skipped_cnt} SKIPPED")
-        breakdown_str = ", ".join(detail_parts)
-        if fast:
-            print(f"[PARTIAL PASS - FAST TIER: {breakdown_str} | Regression Suite Not Run]")
-            print("   Fast static feedback succeeded. Run full 'verify_all.py --mode hub' before CI/CD release.\n" + "=" * 70 + "\n")
+        gates_json: List[Dict[str, Any]] = []
+        for index, (name, success_flag, status) in enumerate(gate_results, 1):
+            gate: Dict[str, Any] = {
+                "name": name,
+                "passed": status == "PASS",
+                "non_blocking": bool(success_flag),
+                "status": status,
+            }
+            metrics = LAST_GATE_METRICS.get(f"gate_{index}")
+            if metrics and status != "SKIPPED_BY_CONFIG":
+                gate["metrics"] = metrics
+            gates_json.append(gate)
+        overall_ok = all_passed and failed_cnt == 0
+        exit_code = 0 if overall_ok else 1
+        if not overall_ok:
+            verification_completeness = "FAILED"
+        elif fast:
+            verification_completeness = "PARTIAL_FAST_TIER"
+        elif skipped_cnt or heuristic_cnt:
+            verification_completeness = "PARTIAL_VERIFICATION"
         else:
-            print(f"[{verification_completeness}] {breakdown_str}")
-        return 0, res_doc
+            verification_completeness = "FULL_DOD"
+        summary_dict: Dict[str, Any] = {
+            "total": len(gates),
+            "passed": strict_passed_cnt,
+            "strict_passed": strict_passed_cnt,
+            "heuristic": heuristic_cnt,
+            "skipped": skipped_cnt,
+            "failed": failed_cnt,
+        }
+        findings_snapshot = [f.to_dict() for f in get_gate_findings_snapshot()]
+        res_doc: Dict[str, Any] = {
+            "timestamp": datetime.now().isoformat(), "target": repo_root, "mode": effective_mode,
+            "git_commit": get_git_commit_sha(repo_root), "all_passed": overall_ok,
+            "verification_completeness": verification_completeness,
+            "return_code": exit_code,
+            "summary": summary_dict,
+            "gates": gates_json,
+            "findings": findings_snapshot,
+        }
+        if governed:
+            res_doc["policy"] = {**asdict(governed[1]), "gates": gate_toggles}
+        for k, outk in (("gate_7", "pytest_metrics"), ("gate_8", "assertion_and_mutation_metrics"), ("gate_10", "performance_metrics"), ("gate_11", "token_reduction_metrics")):
+            if k in LAST_GATE_METRICS:
+                res_doc[outk] = LAST_GATE_METRICS[k]
+        target_report_path = report_path or os.path.join(repo_root, "reports", "verify_all_report.json")
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(target_report_path)), exist_ok=True)
+            with open(target_report_path, "w", encoding="utf-8") as vf:
+                json.dump(res_doc, vf, indent=2)
+        except (OSError, TypeError) as err:
+            logger.debug("Could not persist %s: %s", target_report_path, err)
 
-    # Invalidate any cached receipt on gate failure
-    try:
-        from tools.core.dod_receipt import invalidate_receipt
-        invalidate_receipt(repo_root)
-    except Exception as inv_err:
-        logger.debug("DoD receipt invalidation error: %s", inv_err)
+        if _emit_sarif(res_doc, repo_root, sarif_out, output_format):
+            return exit_code, res_doc
 
-    print(f"{strict_passed_cnt} PASS, {heuristic_cnt} HEURISTIC, {skipped_cnt} SKIPPED")
-    print(f"[DoD BLOCKED] {failed_cnt} OF {len(gates)} QUALITY GATES FAILED.\n" + "=" * 70 + "\n")
-    return 1, res_doc
+        if output_format == "json":
+            print(json.dumps(res_doc, indent=2))
+            return exit_code, res_doc
+
+        if output_format == "junit":
+            print(format_gates_junit(gate_results, repo_root, gate_metrics=LAST_GATE_METRICS))
+            return exit_code, res_doc
+
+        print("\n" + "=" * 70)
+        if overall_ok:
+            if not fast:
+                _emit_nonfast_dod_artifacts(
+                    repo_root, effective_mode,
+                    strict_passed_cnt, heuristic_cnt, skipped_cnt, summary_dict,
+                )
+
+            detail_parts = [f"{strict_passed_cnt} PASS"]
+            if heuristic_cnt > 0:
+                detail_parts.append(f"{heuristic_cnt} HEURISTIC")
+            if skipped_cnt > 0:
+                detail_parts.append(f"{skipped_cnt} SKIPPED")
+            breakdown_str = ", ".join(detail_parts)
+            if fast:
+                print(f"[PARTIAL PASS - FAST TIER: {breakdown_str} | Regression Suite Not Run]")
+                print("   Fast static feedback succeeded. Run full 'verify_all.py --mode hub' before CI/CD release.\n" + "=" * 70 + "\n")
+            else:
+                print(f"[{verification_completeness}] {breakdown_str}")
+            return 0, res_doc
+
+        # Invalidate any cached receipt on gate failure
+        try:
+            from tools.core.dod_receipt import invalidate_receipt
+            invalidate_receipt(repo_root)
+        except Exception as inv_err:
+            logger.debug("DoD receipt invalidation error: %s", inv_err)
+
+        print(f"{strict_passed_cnt} PASS, {heuristic_cnt} HEURISTIC, {skipped_cnt} SKIPPED")
+        print(f"[DoD BLOCKED] {failed_cnt} OF {len(gates)} QUALITY GATES FAILED.\n" + "=" * 70 + "\n")
+        return 1, res_doc
+    finally:
+        if prev_verify_tier is None:
+            os.environ.pop("SYNAPSE_VERIFY_TIER", None)
+        else:
+            os.environ["SYNAPSE_VERIFY_TIER"] = prev_verify_tier
 
 
 def run_all_gates(repo_root: str, mode: str = "AUTO", test_cmd: str = "", scoped_test_cmd: str = "", changed_only: bool = False, output_format: str = "text", config_path: Optional[str] = None, fast: bool = False, parallel: bool = False, live_sample: bool = False, tier: Optional[str] = None, sarif_out: Optional[str] = None) -> int:

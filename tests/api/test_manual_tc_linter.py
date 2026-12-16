@@ -26,7 +26,8 @@ Implements 46 rigorous tests across 4 tiers:
 
 import os
 import sys
-import subprocess
+import pytest
+from tests.helpers.cli_harness import run_cli_inprocess
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if _REPO_ROOT not in sys.path:
@@ -99,7 +100,7 @@ def _run_subprocess_cli(cmd_args, cwd=_REPO_ROOT):
     text_flag = True
     assert capture_flag is True
     assert text_flag is True
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         cmd,
         capture_output=capture_flag,
         text=text_flag,
@@ -541,136 +542,32 @@ def test_f4_cli_dispatcher_subcommand_routing():
 # TIER 2: BOUNDARY & CORNER CASES (20 TESTS)
 # ==============================================================================
 
-# --- Blacklist Terms (6 Tests) ---
+# --- Blacklist Terms (6 Parametrized Cases) ---
 
-def test_f1_bva_blacklist_hop_le(tmp_path):
-    """Tier 2 - BVA.1: Rejects blacklist term 'hợp lệ'."""
-    row = [
-        "TC_01", "Login", "High", "Đăng nhập với tài khoản hợp lệ",
-        "Sẵn sàng", "1. Nhập thông tin",
-        "Hệ thống cho phép đăng nhập với dữ liệu hợp lệ", "High",
-        "-", "Yes", "UI", "@Smoke"
-    ]
-    content = _build_markdown_table(ALIAS_12_HEADERS, [row])
-    p = tmp_path / "test_blacklist_hop_le.md"
-    p.write_text(content, encoding="utf-8")
-
-    res = lint_test_case_file(str(p))
-    assert res["passed"] is False, "Filter 1 contract: 'hợp lệ' must be rejected"
-    assert any(
-        "hợp lệ" in d.get("matched", "").lower() or
-        "hợp lệ" in d.get("message", "").lower() or
-        d.get("type") in ("SPECULATIVE_ORACLE", "BLACKLIST_TERM_DETECTED")
-        for d in res["defects"]
-    )
-
-
-def test_f1_bva_blacklist_dep(tmp_path):
-    """Tier 2 - BVA.2: Rejects subjective blacklist term 'đẹp'."""
-    row = [
-        "TC_01", "UI", "Low", "Kiểm tra giao diện đăng nhập",
-        "Sẵn sàng", "1. Mở trang",
-        "Form hiển thị đẹp, cân đối trên màn hình", "Low",
-        "-", "Yes", "UI", "@UI"
-    ]
-    content = _build_markdown_table(ALIAS_12_HEADERS, [row])
-    p = tmp_path / "test_blacklist_dep.md"
-    p.write_text(content, encoding="utf-8")
+@pytest.mark.parametrize(
+    ("term", "module", "severity", "title", "step", "expected", "tag"),
+    [
+        ("hợp lệ", "Login", "High", "Đăng nhập với tài khoản hợp lệ", "1. Nhập thông tin", "Hệ thống cho phép đăng nhập với dữ liệu hợp lệ", "@Smoke"),
+        ("đẹp", "UI", "Low", "Kiểm tra giao diện đăng nhập", "1. Mở trang", "Form hiển thị đẹp, cân đối trên màn hình", "@UI"),
+        ("bình thường", "System", "Med", "Kiểm tra trạng thái hệ thống", "1. Mở trang", "Hệ thống hoạt động bình thường không gặp sự cố", "@Smoke"),
+        ("như mong đợi", "Checkout", "High", "Thanh toán đơn hàng", "1. Bấm thanh toán", "Kết quả xử lý như mong đợi của khách hàng", "@Smoke"),
+        ("valid data", "Registration", "High", "User registration test", "1. Fill form", "Registration completes successfully with valid data", "@Smoke"),
+        ("works properly", "Dashboard", "Med", "Load dashboard page", "1. Open URL", "Dashboard loads and all widgets works properly", "@Smoke"),
+    ],
+    ids=["hop_le", "dep", "binh_thuong", "nhu_mong_doi", "valid_data", "works_properly"],
+)
+def test_f1_bva_blacklist_terms(tmp_path, term, module, severity, title, step, expected, tag):
+    """Tier 2 - BVA.1-6: Rejects vague/subjective Vietnamese and English blacklist terms."""
+    row = ["TC_01", module, severity, title, "Ready", step, expected, severity, "-", "Yes", "UI", tag]
+    p = tmp_path / f"test_blacklist_{module.lower()}.md"
+    p.write_text(_build_markdown_table(ALIAS_12_HEADERS, [row]), encoding="utf-8")
 
     res = lint_test_case_file(str(p))
-    assert res["passed"] is False, "Filter 1 contract: 'đẹp' must be rejected"
+    assert res["passed"] is False, f"Filter 1 contract: '{term}' must be rejected"
     assert any(
-        "đẹp" in d.get("matched", "").lower() or
-        "đẹp" in d.get("message", "").lower() or
-        d.get("type") in ("SPECULATIVE_ORACLE", "BLACKLIST_TERM_DETECTED")
-        for d in res["defects"]
-    )
-
-
-def test_f1_bva_blacklist_binh_thuong(tmp_path):
-    """Tier 2 - BVA.3: Rejects vague blacklist term 'bình thường'."""
-    row = [
-        "TC_01", "System", "Med", "Kiểm tra trạng thái hệ thống",
-        "Sẵn sàng", "1. Mở trang",
-        "Hệ thống hoạt động bình thường không gặp sự cố", "Med",
-        "-", "Yes", "UI", "@Smoke"
-    ]
-    content = _build_markdown_table(ALIAS_12_HEADERS, [row])
-    p = tmp_path / "test_blacklist_binh_thuong.md"
-    p.write_text(content, encoding="utf-8")
-
-    res = lint_test_case_file(str(p))
-    assert res["passed"] is False, "Filter 1 contract: 'bình thường' must be rejected"
-    assert any(
-        "bình thường" in d.get("matched", "").lower() or
-        "bình thường" in d.get("message", "").lower() or
-        d.get("type") in ("SPECULATIVE_ORACLE", "BLACKLIST_TERM_DETECTED")
-        for d in res["defects"]
-    )
-
-
-def test_f1_bva_blacklist_nhu_mong_doi(tmp_path):
-    """Tier 2 - BVA.4: Rejects ambiguous blacklist term 'như mong đợi'."""
-    row = [
-        "TC_01", "Checkout", "High", "Thanh toán đơn hàng",
-        "Sẵn sàng", "1. Bấm thanh toán",
-        "Kết quả xử lý như mong đợi của khách hàng", "High",
-        "-", "Yes", "UI", "@Smoke"
-    ]
-    content = _build_markdown_table(ALIAS_12_HEADERS, [row])
-    p = tmp_path / "test_blacklist_nhu_mong_doi.md"
-    p.write_text(content, encoding="utf-8")
-
-    res = lint_test_case_file(str(p))
-    assert res["passed"] is False, "Filter 1 contract: 'như mong đợi' must be rejected"
-    assert any(
-        "như mong đợi" in d.get("matched", "").lower() or
-        "như mong đợi" in d.get("message", "").lower() or
-        d.get("type") in ("SPECULATIVE_ORACLE", "BLACKLIST_TERM_DETECTED")
-        for d in res["defects"]
-    )
-
-
-def test_f1_bva_blacklist_valid_data(tmp_path):
-    """Tier 2 - BVA.5: Rejects generic English blacklist term 'valid data'."""
-    row = [
-        "TC_01", "Registration", "High", "User registration test",
-        "Ready", "1. Fill form",
-        "Registration completes successfully with valid data", "High",
-        "-", "Yes", "UI", "@Smoke"
-    ]
-    content = _build_markdown_table(ALIAS_12_HEADERS, [row])
-    p = tmp_path / "test_blacklist_valid_data.md"
-    p.write_text(content, encoding="utf-8")
-
-    res = lint_test_case_file(str(p))
-    assert res["passed"] is False, "Filter 1 contract: 'valid data' must be rejected"
-    assert any(
-        "valid data" in d.get("matched", "").lower() or
-        "valid data" in d.get("message", "").lower() or
-        d.get("type") in ("SPECULATIVE_ORACLE", "BLACKLIST_TERM_DETECTED")
-        for d in res["defects"]
-    )
-
-
-def test_f1_bva_blacklist_works_properly(tmp_path):
-    """Tier 2 - BVA.6: Rejects vague English blacklist term 'works properly'."""
-    row = [
-        "TC_01", "Dashboard", "Med", "Load dashboard page",
-        "Ready", "1. Open URL",
-        "Dashboard loads and all widgets works properly", "Med",
-        "-", "Yes", "UI", "@Smoke"
-    ]
-    content = _build_markdown_table(ALIAS_12_HEADERS, [row])
-    p = tmp_path / "test_blacklist_works_properly.md"
-    p.write_text(content, encoding="utf-8")
-
-    res = lint_test_case_file(str(p))
-    assert res["passed"] is False, "Filter 1 contract: 'works properly' must be rejected"
-    assert any(
-        "works properly" in d.get("matched", "").lower() or
-        "works properly" in d.get("message", "").lower() or
-        d.get("type") in ("SPECULATIVE_ORACLE", "BLACKLIST_TERM_DETECTED")
+        term in d.get("matched", "").lower()
+        or term in d.get("message", "").lower()
+        or d.get("type") in ("SPECULATIVE_ORACLE", "BLACKLIST_TERM_DETECTED")
         for d in res["defects"]
     )
 
@@ -864,86 +761,38 @@ def test_f2_bva_empty_steps_or_title_similarity_handling(tmp_path):
     assert res["total_test_cases"] == 3
 
 
-# --- Golden Ratio Boundaries (5 Tests) ---
+# --- Golden Ratio Boundaries (5 Parametrized Cases) ---
 
-def test_f3_bva_exact_boundary_14_9_pct_security_warns(tmp_path):
-    """Tier 2 - BVA.15: Exact boundary 14.0% (< 15.0%) triggers GOLDEN_RATIO_DEFICIT."""
-    rows = []
-    # 100 test cases: 14 Security, 86 Happy
-    for i in range(1, 15):
-        rows.append([f"TC_{i:03d}", "Mod", "Crit", f"Security test {i}", "Ready", "Step", "Block SQLi", "Crit", "-", "Yes", "API", "@Security"])
-    for i in range(15, 101):
-        rows.append([f"TC_{i:03d}", "Mod", "Low", f"Standard test {i}", "Ready", "Step", "OK", "Low", "-", "Yes", "UI", "@Happy"])
-
-    content = _build_markdown_table(ALIAS_12_HEADERS, rows)
-    p = tmp_path / "test_ratio_14_pct.md"
-    p.write_text(content, encoding="utf-8")
-
-    res = lint_test_case_file(str(p))
-    assert res["total_test_cases"] == 100
-    assert res["metrics"]["security_resilience_ratio"] == "14.0%"
-    assert any(w.get("type") == "GOLDEN_RATIO_DEFICIT" for w in res["warnings"])
-
-
-def test_f3_bva_exact_boundary_15_0_pct_security_passes(tmp_path):
-    """Tier 2 - BVA.16: Exact boundary 15.0% (>= 15.0%) passes without GOLDEN_RATIO_DEFICIT."""
-    rows = []
-    # 20 test cases: 3 Security (15.0%), 17 Happy
-    for i in range(1, 4):
-        rows.append([f"TC_{i:02d}", "Mod", "Crit", f"Security test {i}", "Ready", "Step", "Block SQLi", "Crit", "-", "Yes", "API", "@Security"])
-    for i in range(4, 21):
-        rows.append([f"TC_{i:02d}", "Mod", "Low", f"Standard test {i}", "Ready", "Step", "OK", "Low", "-", "Yes", "UI", "@Happy"])
-
-    content = _build_markdown_table(ALIAS_12_HEADERS, rows)
-    p = tmp_path / "test_ratio_15_pct.md"
-    p.write_text(content, encoding="utf-8")
+@pytest.mark.parametrize(
+    ("sec_count", "happy_count", "expected_ratio", "expect_deficit"),
+    [
+        (14, 86, "14.0%", True),
+        (3, 17, "15.0%", False),
+        (0, 9, "0.0%", False),
+        (0, 10, "0.0%", True),
+        (0, 0, "0.0%", False),
+    ],
+    ids=["14pct_warns", "15pct_passes", "9tcs_exempt", "10tcs_evaluated", "0tcs_safe"],
+)
+def test_f3_bva_golden_ratio_boundaries(tmp_path, sec_count, happy_count, expected_ratio, expect_deficit):
+    """Tier 2 - BVA.15-19: Verifies 14% vs 15% security ratio, 9 vs 10 TC threshold, and 0 TC safety."""
+    rows = [
+        [f"TC_{i:03d}", "Mod", "Crit", f"Security test {i}", "Ready", "Step", "Block SQLi", "Crit", "-", "Yes", "API", "@Security"]
+        for i in range(1, sec_count + 1)
+    ] + [
+        [f"TC_{i:03d}", "Mod", "Low", f"Standard test {i}", "Ready", "Step", "OK", "Low", "-", "Yes", "UI", "@Happy"]
+        for i in range(sec_count + 1, sec_count + happy_count + 1)
+    ]
+    p = tmp_path / f"test_ratio_{sec_count}_{happy_count}.md"
+    p.write_text(_build_markdown_table(ALIAS_12_HEADERS, rows), encoding="utf-8")
 
     res = lint_test_case_file(str(p))
-    assert res["total_test_cases"] == 20
-    assert res["metrics"]["security_resilience_ratio"] == "15.0%"
-    assert not any(w.get("type") == "GOLDEN_RATIO_DEFICIT" for w in res["warnings"])
-
-
-def test_f3_bva_suite_with_exact_9_tcs_exempt(tmp_path):
-    """Tier 2 - BVA.17: Exactly 9 test cases with 0% security is exempt from GOLDEN_RATIO_DEFICIT."""
-    rows = []
-    for i in range(1, 10):
-        rows.append([f"TC_{i:02d}", "Mod", "Low", f"Happy test {i}", "Ready", "Step", "OK", "Low", "-", "Yes", "UI", "@Happy"])
-
-    content = _build_markdown_table(ALIAS_12_HEADERS, rows)
-    p = tmp_path / "test_exact_9_tcs.md"
-    p.write_text(content, encoding="utf-8")
-
-    res = lint_test_case_file(str(p))
-    assert res["total_test_cases"] == 9
-    assert not any(w.get("type") == "GOLDEN_RATIO_DEFICIT" for w in res["warnings"])
-
-
-def test_f3_bva_suite_with_exact_10_tcs_evaluated(tmp_path):
-    """Tier 2 - BVA.18: Exactly 10 test cases with 0% security is evaluated and triggers warning."""
-    rows = []
-    for i in range(1, 11):
-        rows.append([f"TC_{i:02d}", "Mod", "Low", f"Happy test {i}", "Ready", "Step", "OK", "Low", "-", "Yes", "UI", "@Happy"])
-
-    content = _build_markdown_table(ALIAS_12_HEADERS, rows)
-    p = tmp_path / "test_exact_10_tcs.md"
-    p.write_text(content, encoding="utf-8")
-
-    res = lint_test_case_file(str(p))
-    assert res["total_test_cases"] == 10
-    assert any(w.get("type") == "GOLDEN_RATIO_DEFICIT" for w in res["warnings"])
-
-
-def test_f3_bva_zero_test_cases_no_division_by_zero(tmp_path):
-    """Tier 2 - BVA.19: Empty table (headers only, 0 data rows) handles ratios without ZeroDivisionError."""
-    content = _build_markdown_table(ALIAS_12_HEADERS, [])
-    p = tmp_path / "test_zero_tcs.md"
-    p.write_text(content, encoding="utf-8")
-
-    res = lint_test_case_file(str(p))
-    assert res["total_test_cases"] == 0
-    assert res["metrics"]["happy_ratio"] == "0.0%"
-    assert res["metrics"]["security_resilience_ratio"] == "0.0%"
+    assert res["total_test_cases"] == sec_count + happy_count
+    assert res["metrics"]["security_resilience_ratio"] == expected_ratio
+    has_deficit = any(w.get("type") == "GOLDEN_RATIO_DEFICIT" for w in res["warnings"])
+    assert has_deficit is expect_deficit
+    if sec_count + happy_count == 0:
+        assert res["metrics"]["happy_ratio"] == "0.0%"
 
 
 # --- CLI and Encoding Boundaries (1 Test) ---
@@ -1165,106 +1014,42 @@ This document contains multiple corrupted sections simulating editing errors.
 # TIER 5: CONTEXT-AWARE GOLDEN RATIO PROFILES & INLINE PROFILE OVERRIDE
 # ==============================================================================
 
-def test_t5_profile_crud_threshold(tmp_path):
-    """Tier 5 - P1: CRUD profile accepts 10% security without deficit warning."""
-    rows = [
-        ["TC_01", "Mod", "Med", "Thao tác happy 1", "Ready", "Step", "Thành công 1", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_02", "Mod", "Med", "Thao tác happy 2", "Ready", "Step", "Thành công 2", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_03", "Mod", "Med", "Thao tác happy 3", "Ready", "Step", "Thành công 3", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_04", "Mod", "Med", "Thao tác happy 4", "Ready", "Step", "Thành công 4", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_05", "Mod", "Med", "Thao tác happy 5", "Ready", "Step", "Thành công 5", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_06", "Mod", "High", "Thao tác negative 1", "Ready", "Step", "Báo lỗi 400 Bad Request", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_07", "Mod", "High", "Thao tác negative 2", "Ready", "Step", "Báo lỗi 404 Not Found", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_08", "Mod", "High", "Thao tác negative 3", "Ready", "Step", "Báo lỗi 409 Conflict", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_09", "Mod", "High", "Thao tác negative 4", "Ready", "Step", "Báo lỗi 422 Unprocessable", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_10", "Mod", "Crit", "Ngăn chặn SQL injection vào tham số id", "Ready", "Step", "Chặn truy cập SQLi", "Crit", "-", "Yes", "API", "@Security"],
-    ]
-    content = _build_markdown_table(ALIAS_12_HEADERS, rows)
-    p = tmp_path / "test_crud_profile.md"
-    p.write_text(content, encoding="utf-8")
+def _build_profile_rows(happy: int, negative: int, security: int):
+    rows = []
+    idx = 1
+    for i in range(1, happy + 1):
+        rows.append([f"TC_{idx:02d}", "Mod", "Med", f"Thao tác happy {i}", "Ready", "Step", f"Thành công {i}", "Med", "-", "Yes", "UI", "@Happy"])
+        idx += 1
+    for i in range(1, negative + 1):
+        rows.append([f"TC_{idx:02d}", "Mod", "High", f"Thao tác negative {i}", "Ready", "Step", f"Báo lỗi 40{i}", "High", "-", "Yes", "UI", "@Negative"])
+        idx += 1
+    for i in range(1, security + 1):
+        rows.append([f"TC_{idx:02d}", "Mod", "Crit", f"Kiểm tra bảo mật {i}", "Ready", "Step", f"Chặn truy cập {i}", "Crit", "-", "Yes", "API", "@Security"])
+        idx += 1
+    return rows
 
-    # With default profile, 10% < 15% triggers GOLDEN_RATIO_DEFICIT
+
+@pytest.mark.parametrize(
+    ("profile", "counts", "default_deficit", "profile_deficit"),
+    [
+        ("crud", (5, 4, 1), True, False),
+        ("auth-payment", (4, 4, 2), False, True),
+        ("api-integration", (4, 4, 2), False, True),
+        ("ui-readonly", (6, 3, 1), True, False),
+    ],
+    ids=["crud", "auth-payment", "api-integration", "ui-readonly"],
+)
+def test_t5_profile_thresholds(tmp_path, profile, counts, default_deficit, profile_deficit):
+    """Tier 5 - P1-P4: Context-aware Golden Ratio profile thresholds vs default profile."""
+    p = tmp_path / f"test_{profile}.md"
+    p.write_text(_build_markdown_table(ALIAS_12_HEADERS, _build_profile_rows(*counts)), encoding="utf-8")
+
     res_default = lint_test_case_file(str(p), profile="default")
-    assert any(w.get("type") == "GOLDEN_RATIO_DEFICIT" for w in res_default["warnings"])
+    assert any(w.get("type") == "GOLDEN_RATIO_DEFICIT" for w in res_default["warnings"]) is default_deficit
 
-    # With crud profile, sec_min is 10.0%, 10.0% >= 10.0% -> no deficit
-    res_crud = lint_test_case_file(str(p), profile="crud")
-    assert res_crud["profile"] == "crud"
-    assert not any(w.get("type") == "GOLDEN_RATIO_DEFICIT" for w in res_crud["warnings"])
-
-
-def test_t5_profile_auth_payment_high_security(tmp_path):
-    """Tier 5 - P2: Auth-Payment requires >= 30% security; 20% triggers deficit warning."""
-    rows = [
-        ["TC_01", "Mod", "Med", "Thao tác happy 1", "Ready", "Step", "Thành công 1", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_02", "Mod", "Med", "Thao tác happy 2", "Ready", "Step", "Thành công 2", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_03", "Mod", "Med", "Thao tác happy 3", "Ready", "Step", "Thành công 3", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_04", "Mod", "Med", "Thao tác happy 4", "Ready", "Step", "Thành công 4", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_05", "Mod", "High", "Thao tác negative 1", "Ready", "Step", "Báo lỗi 400 Bad Request", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_06", "Mod", "High", "Thao tác negative 2", "Ready", "Step", "Báo lỗi 404 Not Found", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_07", "Mod", "High", "Thao tác negative 3", "Ready", "Step", "Báo lỗi 409 Conflict", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_08", "Mod", "High", "Thao tác negative 4", "Ready", "Step", "Báo lỗi 422 Unprocessable", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_09", "Mod", "Crit", "Kiểm tra chống double-submit thanh toán", "Ready", "Step", "Chặn double click idempotent", "Crit", "-", "Yes", "API", "@Security"],
-        ["TC_10", "Mod", "Crit", "Ngăn chặn IDOR trên hóa đơn", "Ready", "Step", "Chặn truy cập IDOR 403", "Crit", "-", "Yes", "API", "@Security"],
-    ]
-    content = _build_markdown_table(ALIAS_12_HEADERS, rows)
-    p = tmp_path / "test_auth_payment.md"
-    p.write_text(content, encoding="utf-8")
-
-    # Default profile: 20% >= 15% -> no deficit
-    res_default = lint_test_case_file(str(p), profile="default")
-    assert not any(w.get("type") == "GOLDEN_RATIO_DEFICIT" for w in res_default["warnings"])
-
-    # Auth-payment profile: 20% < 30% -> triggers GOLDEN_RATIO_DEFICIT
-    res_auth = lint_test_case_file(str(p), profile="auth-payment")
-    assert res_auth["profile"] == "auth-payment"
-    assert any(w.get("type") == "GOLDEN_RATIO_DEFICIT" for w in res_auth["warnings"])
-
-
-def test_t5_profile_api_integration_threshold(tmp_path):
-    """Tier 5 - P3: API-Integration requires >= 25% security; 20% triggers deficit."""
-    rows_20 = [
-        ["TC_01", "Mod", "Med", "Thao tác happy 1", "Ready", "Step", "Thành công 1", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_02", "Mod", "Med", "Thao tác happy 2", "Ready", "Step", "Thành công 2", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_03", "Mod", "Med", "Thao tác happy 3", "Ready", "Step", "Thành công 3", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_04", "Mod", "Med", "Thao tác happy 4", "Ready", "Step", "Thành công 4", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_05", "Mod", "High", "Thao tác negative 1", "Ready", "Step", "Báo lỗi 400 Bad Request", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_06", "Mod", "High", "Thao tác negative 2", "Ready", "Step", "Báo lỗi 404 Not Found", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_07", "Mod", "High", "Thao tác negative 3", "Ready", "Step", "Báo lỗi 409 Conflict", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_08", "Mod", "High", "Thao tác negative 4", "Ready", "Step", "Báo lỗi 422 Unprocessable", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_09", "Mod", "Crit", "Kiểm tra timeout 504 khi webhook chậm", "Ready", "Step", "Xử lý timeout 504", "Crit", "-", "Yes", "API", "@Security"],
-        ["TC_10", "Mod", "Crit", "Xử lý retry queue khi API downstream trả về 502", "Ready", "Step", "Đẩy vào retry DLQ", "Crit", "-", "Yes", "API", "@Security"],
-    ]
-    content = _build_markdown_table(ALIAS_12_HEADERS, rows_20)
-    p = tmp_path / "test_api_integration.md"
-    p.write_text(content, encoding="utf-8")
-
-    res = lint_test_case_file(str(p), profile="api-integration")
-    assert res["profile"] == "api-integration"
-    assert any(w.get("type") == "GOLDEN_RATIO_DEFICIT" for w in res["warnings"])
-
-
-def test_t5_profile_ui_readonly_threshold(tmp_path):
-    """Tier 5 - P4: UI-Readonly requires only >= 5% security; 10% passes."""
-    rows = [
-        ["TC_01", "Mod", "Med", "Xem danh sách báo cáo trang 1", "Ready", "Step", "Hiển thị trang 1", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_02", "Mod", "Med", "Xem danh sách báo cáo trang 2", "Ready", "Step", "Hiển thị trang 2", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_03", "Mod", "Med", "Lọc báo cáo theo ngày", "Ready", "Step", "Hiển thị kết quả lọc", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_04", "Mod", "Med", "Sắp xếp theo tên cột", "Ready", "Step", "Hiển thị kết quả sắp xếp", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_05", "Mod", "Med", "Xem chi tiết đồ thị biểu đồ", "Ready", "Step", "Hiển thị biểu đồ", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_06", "Mod", "Med", "Xuất báo cáo PDF", "Ready", "Step", "Tải file PDF", "Med", "-", "Yes", "UI", "@Happy"],
-        ["TC_07", "Mod", "High", "Tìm kiếm từ khóa không có dữ liệu", "Ready", "Step", "Báo lỗi 404 Không tìm thấy kết quả", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_08", "Mod", "High", "Lọc theo khoảng ngày không phù hợp", "Ready", "Step", "Báo lỗi 400 Khoảng ngày không", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_09", "Mod", "High", "Truy cập báo cáo ngoài phạm vi phân quyền", "Ready", "Step", "Báo lỗi 403 Forbidden", "High", "-", "Yes", "UI", "@Negative"],
-        ["TC_10", "Mod", "Crit", "Kiểm tra render Unicode tiếng Việt và ký tự đặc biệt", "Ready", "Step", "Hiển thị đúng ký tự Unicode", "Crit", "-", "Yes", "UI", "@Security"],
-    ]
-    content = _build_markdown_table(ALIAS_12_HEADERS, rows)
-    p = tmp_path / "test_ui_readonly.md"
-    p.write_text(content, encoding="utf-8")
-
-    res = lint_test_case_file(str(p), profile="ui-readonly")
-    assert res["profile"] == "ui-readonly"
-    assert not any(w.get("type") == "GOLDEN_RATIO_DEFICIT" for w in res["warnings"])
+    res_prof = lint_test_case_file(str(p), profile=profile)
+    assert res_prof["profile"] == profile
+    assert any(w.get("type") == "GOLDEN_RATIO_DEFICIT" for w in res_prof["warnings"]) is profile_deficit
 
 
 def test_t5_precedence_cli_overrides_inline(tmp_path):

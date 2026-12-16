@@ -7,7 +7,7 @@
 import importlib
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 import pytest
@@ -147,7 +147,7 @@ def test_positive_trajectory_preselection_and_tie_order(pipeline):
 def test_cli_json_history_and_invalid_payload():
     command = [sys.executable, "-m", MODULE, "--json"]
     input_history = [{"role": "system", "content": "Task"}, {"role": "tool", "content": "Latest output"}]
-    result = subprocess.run(
+    result = run_cli_inprocess(
         command, cwd=TEST_ROOT, input=json.dumps(input_history), capture_output=True, text=True, check=False,
     )
     assert result.returncode == 0, result.stderr
@@ -155,7 +155,7 @@ def test_cli_json_history_and_invalid_payload():
     assert payload["history"][0] == input_history[0]
     assert payload["history"][1]["content"] == "Latest output"
     assert payload["receipt"]["processed_turns"] == 2
-    invalid = subprocess.run(
+    invalid = run_cli_inprocess(
         command, cwd=TEST_ROOT, input='[{"role": "tool", "content": null}]', capture_output=True, text=True, check=False,
     )
     assert invalid.returncode == 2

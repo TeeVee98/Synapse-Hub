@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import FrozenInstanceError
 import json
 from pathlib import Path
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import threading
 import pytest
@@ -243,7 +243,7 @@ def test_state_machine_resilience() -> None:
     assert unknown_env.terminal is False
 
     script = Path(__file__).resolve().parents[2] / "tools" / "core" / "state_machine.py"
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, str(script), "--json"],
         capture_output=True,
         text=True,

@@ -13,7 +13,7 @@ from __future__ import annotations
 from dataclasses import FrozenInstanceError
 import json
 import re
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 from typing import Any, List, Tuple
@@ -328,7 +328,7 @@ def test_boundary_crlf_hash_parity_max_items_cap_and_corrupted_hashes(tmp_path: 
 
 def test_resilience_cli_check_and_dry_run_json_contract(tmp_path: Path) -> None:
     # Live repo --check --json exits 0 with pending_count == 0
-    proc_live = subprocess.run(
+    proc_live = run_cli_inprocess(
         [sys.executable, "tools/report/sync_vi_i18n.py", "--check", "--json"],
         cwd=str(REPO_ROOT),
         capture_output=True,
@@ -342,7 +342,7 @@ def test_resilience_cli_check_and_dry_run_json_contract(tmp_path: Path) -> None:
 
     # Synthetic repo with missing translations: --check exits 1, --dry-run exits 0 without writing
     repo = _make_mini_repo(tmp_path / "cli_repo")
-    proc_check = subprocess.run(
+    proc_check = run_cli_inprocess(
         [sys.executable, "tools/report/sync_vi_i18n.py", "--repo-root", str(repo), "--check", "--json"],
         cwd=str(REPO_ROOT),
         capture_output=True,
@@ -354,7 +354,7 @@ def test_resilience_cli_check_and_dry_run_json_contract(tmp_path: Path) -> None:
     assert chk_payload["pending_count"] == 2
     assert not (repo / "website" / "i18n" / ".translation-hashes.json").exists()
 
-    proc_dry = subprocess.run(
+    proc_dry = run_cli_inprocess(
         [sys.executable, "tools/report/sync_vi_i18n.py", "--repo-root", str(repo), "--dry-run", "--json"],
         cwd=str(REPO_ROOT),
         capture_output=True,

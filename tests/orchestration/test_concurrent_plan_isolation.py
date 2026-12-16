@@ -14,7 +14,7 @@ detection, .synapse/ review/harvester exemption, and CLI route/scaffold --output
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import time
@@ -206,7 +206,7 @@ class TestConcurrentPlanIsolation(unittest.TestCase):
     # Scenario 4: CLI Flags (route & scaffold --output auto --json)
     # -------------------------------------------------------------------------
     def test_cli_flags_route_concurrency_and_scaffold_auto_output_json(self):
-        route_proc = subprocess.run(
+        route_proc = run_cli_inprocess(
             [
                 sys.executable,
                 os.path.join(REPO_ROOT, "tools", "design", "super_plan_engine.py"),
@@ -228,7 +228,7 @@ class TestConcurrentPlanIsolation(unittest.TestCase):
         self.assertIn("concurrency_status", route_data)
         self.assertIn("recommended_worktree_cmd", route_data)
 
-        scaff_proc = subprocess.run(
+        scaff_proc = run_cli_inprocess(
             [
                 sys.executable,
                 os.path.join(REPO_ROOT, "tools", "design", "super_plan_engine.py"),

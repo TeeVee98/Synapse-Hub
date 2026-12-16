@@ -6,7 +6,7 @@
 """4-scenario TDD tests for M9: Skill Client-Mode portability and progressive-disclosure token budgets."""
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -94,7 +94,7 @@ class TestSkillClientPortability(unittest.TestCase):
                 r1.passed = False  # type: ignore[misc]
 
         schema_script = REPO_ROOT / "tools" / "lint" / "validate_skills_schema.py"
-        s_proc = subprocess.run(
+        s_proc = run_cli_inprocess(
             [sys.executable, str(schema_script), "--check-portability", "--json"],
             cwd=str(REPO_ROOT),
             capture_output=True,
@@ -108,7 +108,7 @@ class TestSkillClientPortability(unittest.TestCase):
         self.assertEqual(s_payload["portability"]["checked_skills"], 51)
 
         bench_script = REPO_ROOT / "benchmarks" / "qa_eval" / "bilingual_vi_intent_bench.py"
-        proc = subprocess.run(
+        proc = run_cli_inprocess(
             [sys.executable, str(bench_script), "--json"],
             cwd=str(REPO_ROOT),
             capture_output=True,
@@ -216,7 +216,7 @@ class TestSkillDepthParity(unittest.TestCase):
             r1.passed = False  # type: ignore[misc]
 
         schema_script = REPO_ROOT / "tools" / "lint" / "validate_skills_schema.py"
-        proc = subprocess.run(
+        proc = run_cli_inprocess(
             [sys.executable, str(schema_script), "--check-portability", "--check-depth", "--json"],
             cwd=str(REPO_ROOT),
             capture_output=True,

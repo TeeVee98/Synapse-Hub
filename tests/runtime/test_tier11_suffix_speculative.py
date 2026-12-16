@@ -10,7 +10,7 @@ Enforces 4-Scenario Testing: Positive, Negative, Boundary, and CLI invocation.
 """
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import unittest
 from tools.runtime.suffix_speculative_decoder import (
@@ -83,7 +83,7 @@ class TestTier11SuffixSpeculative(unittest.TestCase):
         self.assertLess(bench["lookup_time_ms"], 50.0)
 
         # Subprocess CLI run
-        proc = subprocess.run(
+        proc = run_cli_inprocess(
             [sys.executable, "tools/runtime/suffix_speculative_decoder.py", "--benchmark", "--json"],
             capture_output=True,
             text=True,
@@ -93,7 +93,7 @@ class TestTier11SuffixSpeculative(unittest.TestCase):
         self.assertEqual(data["status"], "PASS")
 
         # Subprocess Gate run
-        gate_proc = subprocess.run(
+        gate_proc = run_cli_inprocess(
             [sys.executable, "tools/runtime/suffix_speculative_decoder.py", "--gate"],
             capture_output=True,
             text=True,

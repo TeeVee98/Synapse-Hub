@@ -12,7 +12,7 @@ from dataclasses import FrozenInstanceError
 import json
 import os
 import sqlite3
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -340,7 +340,7 @@ class TestContextGuardAndCompaction(unittest.TestCase):
             mem.close()
 
             qa_cli = os.path.join(WORKTREE_ROOT, "tools", "core", "qa_memory_os.py")
-            proc_qa = subprocess.run(
+            proc_qa = run_cli_inprocess(
                 [sys.executable, qa_cli, "compact-state", "--session", "s-cli", "--turn", "2", "--budget", "2048", "--db-path", mem_db, "--json"],
                 capture_output=True,
                 text=True,
@@ -352,7 +352,7 @@ class TestContextGuardAndCompaction(unittest.TestCase):
             self.assertIn("<synapse_state", qa_json["state_xml"])
 
             hook_cli = os.path.join(WORKTREE_ROOT, "tools", "core", "agent_hooks.py")
-            proc_hook = subprocess.run(
+            proc_hook = run_cli_inprocess(
                 [sys.executable, hook_cli, "--context-guard-stdin", "--hook-event", "PostToolUse", "--repo-root", tmpdir, "--json"],
                 input=json.dumps({"tool_name": "Bash", "output": "z" * 5000, "session_id": "s-cli"}),
                 capture_output=True,

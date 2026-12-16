@@ -7,7 +7,7 @@
 import json
 import os
 import shutil
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -224,7 +224,7 @@ def test_mipro_cli_compile_and_evaluate_flags(temp_module_dir):
     script = Path(ROOT_DIR) / "tools" / "lint" / "mipro_assertion_tuner.py"
     out_file = os.path.join(temp_module_dir, "cli_compiled.json")
 
-    comp = subprocess.run(
+    comp = run_cli_inprocess(
         [sys.executable, str(script), "compile-module", "--signature", "AssertionGenerator", "--trials", "5", "--out-module", out_file],
         capture_output=True,
         text=True,
@@ -235,7 +235,7 @@ def test_mipro_cli_compile_and_evaluate_flags(temp_module_dir):
     assert comp_data["certification"] == "SCREENED_ONLY"
     assert comp_data["mutation_status"] == "UNMEASURED"
 
-    ev = subprocess.run(
+    ev = run_cli_inprocess(
         [sys.executable, str(script), "evaluate", "--module", out_file],
         capture_output=True,
         text=True,

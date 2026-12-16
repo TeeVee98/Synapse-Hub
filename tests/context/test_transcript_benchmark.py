@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -202,7 +202,7 @@ def test_m6_cli_contract_json_and_gate_pass_fail(tmp_path: Path) -> None:
         ],
     )
 
-    p_pass = subprocess.run(
+    p_pass = run_cli_inprocess(
         [sys.executable, "tools/context/transcript_benchmark.py", "--files", good, "--gate", "--json"],
         capture_output=True,
         text=True,
@@ -213,7 +213,7 @@ def test_m6_cli_contract_json_and_gate_pass_fail(tmp_path: Path) -> None:
     assert data_pass["gate_passed"] is True
     assert data_pass["metrics"]["prefix_alignment_pct"] >= 85.0
 
-    p_fail = subprocess.run(
+    p_fail = run_cli_inprocess(
         [sys.executable, "tools/context/transcript_benchmark.py", "--files", bad, "--gate", "--json"],
         capture_output=True,
         text=True,

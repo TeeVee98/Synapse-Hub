@@ -7,7 +7,7 @@
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -88,7 +88,7 @@ class TestGenerateApiMatrix:
         assert "Kiểm tra Tiếng Việt" in uni_out
         assert "\\u1ec3" not in uni_out
 
-        res_missing = subprocess.run(
+        res_missing = run_cli_inprocess(
             [sys.executable, os.path.join(ROOT_DIR, "tools", "api", "generate_api_matrix.py"), "--spec", str(tmp_path / "missing_spec.json")],
             cwd=ROOT_DIR,
             capture_output=True,

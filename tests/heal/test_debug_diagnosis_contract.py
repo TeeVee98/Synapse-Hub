@@ -1,3 +1,4 @@
+from tests.helpers.cli_harness import run_cli_inprocess
 # SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
@@ -31,10 +32,9 @@ def test_debug_diagnosis_boundary_falls_back_to_nonblank_legacy_text(tmp_path):
 
 def test_debug_cli_rejects_missing_junit(tmp_path):
     import json
-    import subprocess
     import sys
 
-    result = subprocess.run(
+    result = run_cli_inprocess(
         [sys.executable, "-m", "tools.core.cli", "debug", "--target-dir", str(tmp_path),
          "--junit", "missing.xml", "--no-cache", "--json"], capture_output=True, text=True,
     )

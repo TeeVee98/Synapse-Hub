@@ -226,3 +226,57 @@ def test_negative_parent_mutation_request_does_not_override_scoped_gate(tmp_path
     pytest_call = next(call for call in child.call_args_list if "pytest" in call.args[0])
     assert "SYNAPSE_DYNAMIC_MUTATION" not in pytest_call.kwargs["env"]
     assert os.environ["SYNAPSE_DYNAMIC_MUTATION"] == "1"
+
+
+def test_gate_7_target_scans_all_present_test_dirs_not_just_first(tmp_path):
+    from tools.core.gates import gate_07_infer_linter as gate
+
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "e2e").mkdir()
+    (tmp_path / "tests" / "test_ok.py").write_text("def test_ok():\n    assert 1 == 1\n", encoding="utf-8")
+    (tmp_path / "e2e" / "test_bad.py").write_text("def test_bad():\n    x = 1\n", encoding="utf-8")
+
+    scanned_dirs = []
+
+    def fake_run(cmd, *args, **kwargs):
+        if "--dir" in cmd:
+            scanned_dirs.append(cmd[cmd.index("--dir") + 1])
+        return MagicMock(returncode=0, stdout="{}", stderr="")
+
+    with patch.object(gate, "_run_ruff_gate_check", return_value=True), \
+         patch.object(gate.subprocess, "run", side_effect=fake_run):
+        assert gate.gate_7_infer_linter(str(tmp_path), mode="TARGET") is True
+
+    basenames = {os.path.basename(d) for d in scanned_dirs}
+    assert {"tests", "e2e"}.issubset(basenames)
+
+
+def test_gate_7_fast_and_cached_metrics_have_zero_phantom_counts_and_class_forwards_options(tmp_path):
+    from tools.core.gates import gate_07_infer_linter as gate
+    from tools.core.gates.base import get_gate_metrics_snapshot
+
+    ok, _ = gate._dispatch_hub_test_tier(str(tmp_path), fast=True)
+    assert ok is True
+    snap = get_gate_metrics_snapshot()["gate_7"]
+    assert snap["collected"] == 0
+    assert snap["passed"] == 0
+
+    with patch("tools.core.dod_receipt.verify_receipt", return_value=(True, {"git_commit": "a" * 40, "tests_passed": 42}, "ok")):
+        assert gate._try_cached_dod_receipt(str(tmp_path)) is True
+    cached = get_gate_metrics_snapshot()["gate_7"]
+    assert cached["skipped"] == 0
+
+    with patch.object(gate, "gate_7_infer_linter", return_value=True) as mock_fn:
+        g7 = gate.Gate07InferLinter()
+        assert g7.run(str(tmp_path), mode="HUB", fast=True, config_path="/c.json", policy_digest="deadbeef") is True
+        mock_fn.assert_called_once_with(
+            str(tmp_path), mode="HUB", fast=True, config_path="/c.json", policy_digest="deadbeef"
+        )
+
+
+def test_gate_7_ruff_fails_closed_when_strict_ci_enabled(tmp_path, monkeypatch):
+    from tools.core.gates import gate_07_infer_linter as gate
+
+    monkeypatch.setenv("SYNAPSE_STRICT_RUFF", "1")
+    with patch.object(gate.subprocess, "run", side_effect=OSError("ruff unavailable")):
+        assert gate._run_ruff_check_cmd(str(tmp_path), ["ruff", "check"], "ok", "fail") is False

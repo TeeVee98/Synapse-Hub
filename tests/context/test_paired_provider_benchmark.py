@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -237,7 +237,7 @@ def test_m5_boundary_empty_replay_dir_and_invalid_category(tmp_path: Path) -> No
 def test_m5_cli_resilience_json_dry_run_and_replay(tmp_path: Path) -> None:
     """CLI/Resilience: CLI supports --dry-run --json and --replay-receipts --json cleanly."""
     script = REPO_ROOT / "tools" / "context" / "paired_provider_benchmark.py"
-    proc_dry = subprocess.run(
+    proc_dry = run_cli_inprocess(
         [sys.executable, str(script), "--dry-run", "--runs", "1", "--json"],
         cwd=str(REPO_ROOT),
         capture_output=True,
@@ -255,7 +255,7 @@ def test_m5_cli_resilience_json_dry_run_and_replay(tmp_path: Path) -> None:
         category="tool_heavy_flow",
         optimization_toggle="cache_prefix",
     )
-    proc_replay = subprocess.run(
+    proc_replay = run_cli_inprocess(
         [sys.executable, str(script), "--replay-receipts", str(tmp_path), "--json"],
         cwd=str(REPO_ROOT),
         capture_output=True,

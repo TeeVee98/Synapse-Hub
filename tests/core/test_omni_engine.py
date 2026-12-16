@@ -15,6 +15,7 @@ import os
 import sys
 import tempfile
 import unittest
+from tests.helpers.cli_harness import run_cli_inprocess
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 TOOLS_DIR = os.path.join(REPO_ROOT, "tools")
@@ -560,7 +561,7 @@ public class TransferPage extends BasePage {
         import subprocess
         cli_py = tools.resolve_tool_path("cli.py")
         cmd = [sys.executable, cli_py, "--offline", "version"]
-        res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        res = run_cli_inprocess(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
         self.assertEqual(res.returncode, 0)
         self.assertIn("OFFLINE MODE", res.stdout)

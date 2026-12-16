@@ -10,7 +10,7 @@ Unit Tests for Phase 2: Ingestion Agent Đối Soát OpenAPI/Swagger + User Stor
 import os
 import sys
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import pytest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -321,7 +321,7 @@ Acceptance Criteria:
         "--report", str(out_rep)
     ]
 
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = run_cli_inprocess(cmd, capture_output=True, text=True)
     assert res.returncode == 0
     assert out_tc.exists()
     assert out_rep.exists()

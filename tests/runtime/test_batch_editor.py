@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -256,7 +256,7 @@ def test_m5_cli_contract_action_bundler_batch_edit_and_cli_json(tmp_path: Path) 
     assert f.read_text(encoding="utf-8") == "status = 'new'\n"
 
     payload = json.dumps({"cwd": str(tmp_path), "edits": [{"path": "target.py", "hunks": [{"target": "status = 'new'", "replacement": "status = 'cli'"}]}]})
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, "tools/runtime/batch_editor.py", "--stdin", "--json"],
         input=payload,
         capture_output=True,

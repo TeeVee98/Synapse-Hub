@@ -11,7 +11,7 @@ from dataclasses import FrozenInstanceError
 import io
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import tempfile
 import unittest
@@ -98,7 +98,7 @@ class TestDebtPRPipeline(unittest.TestCase):
             self.assertIn("Automated Harness & Tech-Debt Digest", txt_buf.getvalue())
 
             script = os.path.join(REPO_ROOT, "tools", "core", "debt_harvester.py")
-            proc = subprocess.run(
+            proc = run_cli_inprocess(
                 [sys.executable, script, tmpdir, "--format", "pr-body", "--json"],
                 capture_output=True,
                 text=True,

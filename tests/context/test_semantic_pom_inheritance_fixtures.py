@@ -12,7 +12,7 @@
 from __future__ import annotations
 
 import json
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 import time
 from pathlib import Path
@@ -318,7 +318,7 @@ def test_cli_pom_indexer_json_exposes_semantic_graph_fields(tmp_path: Path) -> N
         encoding="utf-8",
     )
 
-    proc = subprocess.run(
+    proc = run_cli_inprocess(
         [sys.executable, "tools/context/pom_assertion_indexer.py", "--root", str(tmp_path), "--no-tree-sitter", "--json"],
         capture_output=True,
         text=True,

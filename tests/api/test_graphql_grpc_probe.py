@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
+from tests.helpers.cli_harness import run_cli_inprocess
 import sys
 from pathlib import Path
 
@@ -124,7 +124,7 @@ def test_boundary_empty_payloads_and_query_depth_limit():
 def test_cli_sample_and_missing_file_fail_closed(tmp_path: Path):
     """CLI / Resilience: --sample --json exits 0; missing fixture fails closed with exit code 2."""
     script = os.path.join(REPO_ROOT, "tools", "api", "graphql_grpc_probe.py")
-    ok = subprocess.run(
+    ok = run_cli_inprocess(
         [sys.executable, script, "--sample", "--json"],
         cwd=REPO_ROOT,
         capture_output=True,
@@ -137,7 +137,7 @@ def test_cli_sample_and_missing_file_fail_closed(tmp_path: Path):
     assert payload["passed"] is True
 
     missing = tmp_path / "does_not_exist.json"
-    bad = subprocess.run(
+    bad = run_cli_inprocess(
         [sys.executable, script, "--graphql", str(missing), "--json"],
         cwd=REPO_ROOT,
         capture_output=True,
