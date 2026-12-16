@@ -211,27 +211,30 @@ def test_journal_negative_stale_worker_fencing_and_threading_event_recovery(tmp_
         assert claimed is not None
         _, att1 = claimed
         started.set()
-        assert lease_reclaimed.wait(timeout=2.0)
+        assert lease_reclaimed.wait(timeout=15.0)
         results_seen["stale_commit"] = g1.commit_task_result(t_id, att1, "worker_1", 1, "late failure", 2.0)
 
     t = threading.Thread(target=stalled_worker_fn)
     t.start()
-    assert started.wait(timeout=2.0)
+    try:
+        assert started.wait(timeout=15.0)
 
-    # Wrong worker rejected while attempt 1 active
-    assert g1.commit_task_result(t_id, 1, "worker_wrong", 0, None, 0.1) is False
+        # Wrong worker rejected while attempt 1 active
+        assert g1.commit_task_result(t_id, 1, "worker_wrong", 0, None, 0.1) is False
 
-    # Expire lease and recover on new coordinator instance
-    clock_now[0] = 205.0
-    g2 = SynapseGrid(worker_count=1, journal_path=db_path, run_id="run-fence", lease_sec=4.0, clock_fn=lambda: clock_now[0])
-    rec = g2.recover_from_journal()
-    assert rec["requeued_expired"] == 1
+        # Expire lease and recover on new coordinator instance
+        clock_now[0] = 205.0
+        g2 = SynapseGrid(worker_count=1, journal_path=db_path, run_id="run-fence", lease_sec=4.0, clock_fn=lambda: clock_now[0])
+        rec = g2.recover_from_journal()
+        assert rec["requeued_expired"] == 1
 
-    res2 = g2.execute_all(test_runner_fn=lambda p: (0, "fresh success"), poll_interval_sec=0.01)
-    assert res2["completed"] == 1
-    lease_reclaimed.set()
-    t.join(timeout=2.0)
+        res2 = g2.execute_all(test_runner_fn=lambda p: (0, "fresh success"), poll_interval_sec=0.01)
+        assert res2["completed"] == 1
+    finally:
+        lease_reclaimed.set()
+        t.join(timeout=15.0)
 
+    assert not t.is_alive()
     assert results_seen["stale_commit"] is False
     assert g2.tasks[t_id].status == "COMPLETED"
 
