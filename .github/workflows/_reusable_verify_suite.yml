@@ -56,7 +56,6 @@ jobs:
 
       - name: Install dependencies (Hermetic Lockfile with SHA-256 Verification)
         run: |
-          python -m pip install --upgrade pip
           python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
           pip install --require-hashes -r requirements.lock
 
@@ -129,7 +128,6 @@ jobs:
 
       - name: Install dependencies (Hermetic Lockfile with SHA-256 Verification)
         run: |
-          python -m pip install --upgrade pip
           pip install --require-hashes -r requirements.lock
 
       - name: Run Sharded Slow Packaging & Subprocess Suite with Coverage
@@ -168,7 +166,6 @@ jobs:
 
       - name: Install coverage tools (Hermetic Lockfile)
         run: |
-          python -m pip install --upgrade pip
           pip install --require-hashes -r requirements.lock
 
       - name: Download All Coverage Shards

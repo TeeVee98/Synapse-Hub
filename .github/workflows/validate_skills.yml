@@ -46,7 +46,6 @@ jobs:
       - name: Install dependencies (Hermetic Lockfile with SHA-256 Verification)
         shell: bash
         run: |
-          python -m pip install --upgrade pip
           python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
           pip install --require-hashes -r requirements.lock
 
@@ -148,14 +147,20 @@ jobs:
             shard_index: 2
             shard_total: 2
             shard_label: ", shard 2/2"
-          # Use macos-15-intel here while ci_quality_gates.yml runs macos-latest (arm64):
-          # avoids dual-workflow arm64 runner-pool contention and covers both macOS architectures per push.
+          # Use macos-15-intel (sharded 2-way like Windows) while ci_quality_gates.yml runs macos-latest (arm64):
+          # avoids dual-workflow arm64 runner-pool contention, halves macOS wall-clock time, and covers both arches.
           - os: macos-15-intel
             python-version: "3.11"
             primary: false
             shard_index: 1
-            shard_total: 1
-            shard_label: ""
+            shard_total: 2
+            shard_label: ", shard 1/2"
+          - os: macos-15-intel
+            python-version: "3.11"
+            primary: false
+            shard_index: 2
+            shard_total: 2
+            shard_label: ", shard 2/2"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -181,7 +186,6 @@ jobs:
       - name: Install dependencies (Hermetic Lockfile with SHA-256 Verification)
         shell: bash
         run: |
-          python -m pip install --upgrade pip
           python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
           pip install --require-hashes -r requirements.lock
 
@@ -209,18 +213,18 @@ jobs:
         env:
           SHARD_INDEX: ${{ matrix.shard_index }}
           SHARD_TOTAL: ${{ matrix.shard_total }}
-          XDIST_WORKERS: ${{ runner.os == 'Windows' && '2' || 'auto' }}
+          XDIST_WORKERS: ${{ runner.os == 'Windows' && '3' || 'auto' }}
         run: |
           extra_args=()
           if [[ "$RUNNER_OS" == "macOS" ]]; then
-            # Keep nested repository scans, cold mypy and latency probes off competing Intel workers.
+            # Keep nested repository scans, cold mypy and latency probes off competing Intel workers (run once on shard 1).
             serial_suites=(
               tests/core/test_ai_agent_eval_hardening.py
               tests/core/test_core_type_safety_and_win32_guards.py
               tests/general/test_real_world_fpr_runner.py
               tests/lint/test_v5_ten_of_ten_hardening.py
             )
-            python -m pytest -n 0 -q "${serial_suites[@]}"
+            [[ "$SHARD_INDEX" != "1" ]] || python -m pytest -n 0 -q "${serial_suites[@]}"
             for suite in "${serial_suites[@]}"; do
               extra_args+=("--ignore=$suite")
             done

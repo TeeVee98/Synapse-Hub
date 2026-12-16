@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: © 2026 Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
 // SPDX-License-Identifier: MIT
 
-import { test, expect } from '@playwright/test';
+import { test, expect, BrowserContext } from '@playwright/test';
 import { LoginPage } from '../pages/LoginPage';
 import { CustomerPage } from '../pages/CustomerPage';
 import { BasePage } from '../pages/BasePage';
@@ -12,16 +12,45 @@ const CRM_ADMIN_PASS = process.env.CRM_PASS || '';
 test.describe('CRM Customers Suite — Phase 2 Clean POM Specifications', () => {
   let loginPage: LoginPage;
   let customerPage: CustomerPage;
+  let cachedAuthCookies: Awaited<ReturnType<BrowserContext['storageState']>>['cookies'] = [];
   const createdCompanies: string[] = [];
+
+  test.beforeAll(async ({ browser }) => {
+    // Authenticate once per browser worker and reuse session cookies in memory (zero plaintext session files on disk).
+    const authContext = await browser.newContext();
+    const authPage = await authContext.newPage();
+    try {
+      const setupLogin = new LoginPage(authPage);
+      await setupLogin.navigate();
+      await setupLogin.login(CRM_ADMIN_USER, CRM_ADMIN_PASS);
+      await expect(authPage).toHaveURL(/.*admin(\/)?$/);
+      const state = await authContext.storageState();
+      cachedAuthCookies = state.cookies;
+    } finally {
+      await authContext.close();
+    }
+  });
 
   test.beforeEach(async ({ page }) => {
     loginPage = new LoginPage(page);
     customerPage = new CustomerPage(page);
 
-    await loginPage.navigate();
-    await loginPage.login(CRM_ADMIN_USER, CRM_ADMIN_PASS);
-    await expect(page).toHaveURL(/.*admin(\/)?$/);
-    await customerPage.navigate();
+    if (cachedAuthCookies.length > 0) {
+      await page.context().addCookies(cachedAuthCookies);
+      await customerPage.navigate();
+      if (page.url().includes('/authentication')) {
+        await loginPage.login(CRM_ADMIN_USER, CRM_ADMIN_PASS);
+        await expect(page).toHaveURL(/.*admin(\/)?$/);
+        cachedAuthCookies = (await page.context().storageState()).cookies;
+        await customerPage.navigate();
+      }
+    } else {
+      await loginPage.navigate();
+      await loginPage.login(CRM_ADMIN_USER, CRM_ADMIN_PASS);
+      await expect(page).toHaveURL(/.*admin(\/)?$/);
+      cachedAuthCookies = (await page.context().storageState()).cookies;
+      await customerPage.navigate();
+    }
   });
 
   test.afterEach(async () => {

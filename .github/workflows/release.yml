@@ -183,9 +183,10 @@ jobs:
     with:
       verified_by_release: true
 
+  # Compile cross-platform binary artifacts in parallel with verify-release to overlap macOS runner queue time.
+  # Zero artifacts are published here; create-release and all publish-* jobs remain strictly gated on verify-release.
   build-binaries:
     name: Build Standalone Cross-Platform Binaries
-    needs: [verify-release]
     uses: ./.github/workflows/build_binaries.yml
     permissions:
       contents: read

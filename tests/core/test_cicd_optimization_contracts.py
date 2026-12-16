@@ -616,6 +616,42 @@ def test_positive_weighted_lpt_sharding_separates_heavy_files_and_6way_slow_shar
     assert "docker/setup-qemu-action" not in docker_text
 
 
+def test_positive_round3_playwright_storage_state_macos_2shard_and_parallel_binaries() -> None:
+    """Ratchet: verifies balanced per-browser Playwright shards, macOS 2-way shard, parallel binary build, and no redundant pip upgrade."""
+    import yaml
+
+    wf_dir = REPO_ROOT / ".github" / "workflows"
+
+    # 1. Playwright E2E uses 4 balanced per-browser shards + in-memory storageState cookie reuse in customers.spec.ts
+    qg_wf = yaml.safe_load((wf_dir / "ci_quality_gates.yml").read_text(encoding="utf-8"))
+    e2e_inc = qg_wf["jobs"]["e2e-crm-suite"]["strategy"]["matrix"]["include"]
+    assert len(e2e_inc) == 4
+    assert {entry["browser"] for entry in e2e_inc} == {"chromium", "firefox", "webkit"}
+    cust_spec = (REPO_ROOT / "examples" / "playwright-crm-suite" / "tests" / "customers.spec.ts").read_text(encoding="utf-8")
+    assert "storageState()" in cust_spec and "addCookies(" in cust_spec
+
+    # 2. validate_skills.yml shards macos-15-intel 2-way (running serial_suites once on shard 1) and uses 3 Windows workers
+    val_text = (wf_dir / "validate_skills.yml").read_text(encoding="utf-8")
+    assert val_text.count("os: macos-15-intel") == 2
+    assert '[[ "$SHARD_INDEX" != "1" ]] || python -m pytest -n 0 -q "${serial_suites[@]}"' in val_text
+    assert "runner.os == 'Windows' && '3' || 'auto'" in val_text
+
+    # 3. release.yml builds binaries in parallel with verify-release while keeping create-release + publish-* gated
+    rel_wf = yaml.safe_load((wf_dir / "release.yml").read_text(encoding="utf-8"))
+    assert "needs" not in rel_wf["jobs"]["build-binaries"]
+    assert "verify-release" in rel_wf["jobs"]["create-release"]["needs"]
+    assert "build-binaries" in rel_wf["jobs"]["create-release"]["needs"]
+    for pub_job in ("publish-npm", "publish-pypi", "publish-github-packages", "publish-vscode", "publish-docker", "publish-homebrew"):
+        assert "verify-release" in rel_wf["jobs"][pub_job]["needs"]
+
+    # 4. Zero redundant `pip install --upgrade pip` in core CI workflows and live npm benchmark marked slow
+    for wf_name in ("_reusable_verify_suite.yml", "validate_skills.yml", "ci_quality_gates.yml"):
+        assert "pip install --upgrade pip" not in (wf_dir / wf_name).read_text(encoding="utf-8"), wf_name
+    bench_test = (REPO_ROOT / "tests" / "general" / "test_benchmark_npx_latency.py").read_text(encoding="utf-8")
+    assert "pytestmark = pytest.mark.slow" in bench_test
+
+
+
 
 
 
