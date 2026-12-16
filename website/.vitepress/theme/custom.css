@@ -59,6 +59,10 @@
   --synapse-spotlight-color: rgba(37, 99, 235, 0.11);
   --synapse-dot-color: rgba(15, 23, 42, 0.11);
   --synapse-stat-bg: rgba(255, 255, 255, 0.84);
+  --synapse-scroll-track: rgba(203, 213, 225, 0.34);
+  --synapse-scroll-thumb: rgba(37, 99, 235, 0.36);
+  --synapse-scroll-thumb-hover: rgba(37, 99, 235, 0.65);
+  --synapse-scroll-thumb-active: #1d4ed8;
 }
 
 .dark {
@@ -105,6 +109,10 @@
   --synapse-spotlight-color: rgba(56, 189, 248, 0.14);
   --synapse-dot-color: rgba(148, 163, 184, 0.14);
   --synapse-stat-bg: rgba(19, 29, 51, 0.78);
+  --synapse-scroll-track: rgba(15, 23, 42, 0.58);
+  --synapse-scroll-thumb: rgba(56, 189, 248, 0.34);
+  --synapse-scroll-thumb-hover: rgba(56, 189, 248, 0.62);
+  --synapse-scroll-thumb-active: #38bdf8;
 }
 
 /* ==========================================================================

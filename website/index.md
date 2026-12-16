@@ -3,46 +3,46 @@ layout: home
 
 hero:
   name: "Synapse Hub"
-  text: "Enterprise AI QA Intelligence Hub"
-  tagline: "v{version} · {skills_count} Modular Skills · {gates_count} DoD Quality Gates · {cli_count} Core CLI · GitHub PR Annotations & SARIF Code Scanning"
+  text: "Turn requirements into evidence-backed tests"
+  tagline: "v{version} · {skills_count} QA Skills · {gates_count} DoD Quality Gates · 7 AI Workflows · Standalone Local CLI"
   image:
     src: /hero-emblem.svg
     alt: Synapse Hub — {skills_count} Skills, {gates_count} DoD Quality Gates, {cli_count} Core CLI & SARIF v2.1.0
   actions:
     - theme: brand
-      text: Interactive Playground
+      text: Quick Lookup
       link: /#interactive-playground
     - theme: alt
-      text: Browse {skills_count} Skills
+      text: Quick Start
+      link: /guide/quickstart
+    - theme: alt
+      text: "Browse {skills_count} Skills"
       link: /skills/
     - theme: alt
       text: "{cli_count} Core CLI"
       link: /cli/
-    - theme: alt
-      text: CI/CD & SARIF Guide
-      link: /guide/ci-cd-integration
 
 features:
-  - icon: 🛡️
-    title: PR Inline Annotations & SARIF v2.1.0
-    details: Drop in TeeVee98/Synapse-Hub GitHub Action for SonarQube/CodeQL-grade inline PR annotations and GitHub Security Code Scanning alerts.
-    link: /guide/ci-cd-integration
-    linkText: CI/CD & SARIF Guide
-  - icon: 🧠
-    title: "{skills_count} Enterprise QA Skills"
-    details: Progressive-disclosure skills covering Playwright Clean POM, Mobile (Appium/Maestro, OWASP MASVS v2.1, Android Vitals/MetricKit), API Contracts, Security DAST, WCAG 2.2, k6/JMeter Load, Manual ISO 29119-3, and MCP QA.
-    link: /skills/
-    linkText: Explore {skills_count} Skills
-  - icon: ⚡
-    title: "{cli_count} Core CLI + Homebrew Tap"
-    details: Install standalone SLSA-attested binaries via Homebrew (brew install teevee98/tap/synapse-hub), PyPI, Docker GHCR, or zero-install npx.
-    link: /cli/
-    linkText: View {cli_count} Core CLI
   - icon: 🎯
-    title: "{gates_count} DoD Quality Gates"
-    details: Zero fake-passes, zero swallowed exceptions, zero static sleeps, dynamic mutation testing (>= 80%), and strict credential isolation.
+    title: "{gates_count} Honest DoD Quality Gates"
+    details: Catch fake-pass tests (0 assertions), static sleeps, Clean POM violations, leaked secrets, and weak assertions. Explicitly distinguishes PASS, SKIPPED, and PARTIAL_VERIFICATION.
     link: /guide/quality-gates
     linkText: Read {gates_count} Quality Gates
+  - icon: 🧠
+    title: "{skills_count} QA Skills & 7 End-to-End Workflows"
+    details: Covers Playwright Clean POM, API, Mobile, Security DAST, WCAG 2.2, Load Testing, and Manual QA Excel (ISO 29119-3) across 7 structured workflows from /manual and /super-plan to /ship.
+    link: /skills/
+    linkText: Explore {skills_count} Skills
+  - icon: 🤖
+    title: 6 AI Assistants & MCP Server
+    details: Project-scoped setup for OpenAI Codex, Claude Code, Cursor, Windsurf, GitHub Copilot, and Antigravity plus a stdio MCP server exposing tools directly to your assistant.
+    link: /guide/mcp-setup
+    linkText: Read AI & MCP Setup
+  - icon: 🛡️
+    title: Standalone CLI, VS Code & CI/CD
+    details: Run locally via npx, npm, Python CLI (agent-qa), or drop in TeeVee98/Synapse-Hub GitHub Action for PR feedback and SARIF output — zero API keys or AI subscription required.
+    link: /guide/ci-cd-integration
+    linkText: Read CI/CD & SARIF Guide
 ---
 
 <script setup>
@@ -51,38 +51,86 @@ import siteStats from './generated/site-stats.json'
 
 ## 22-Second Walkthrough
 
-See Synapse Hub block an AI-generated fake-pass PR with inline annotations, fix it in VS Code with 1-click Quick Fix, and re-run all 11 DoD Quality Gates + SARIF:
+See an illustrated scenario of Synapse Hub flagging an AI-generated fake-pass PR with inline annotations, refactoring in VS Code with 1-click Quick Fix to Clean POM, and re-running the DoD Quality Gates:
 
 <p align="center">
-  <img src="/synapse-demo.webp" alt="Synapse Hub 22-second demo: GitHub PR blocks AI fake-pass test, 1-click Quick Fix in VS Code, and 11/11 DoD Quality Gates pass" style="border-radius: 12px; border: 1px solid var(--vp-c-divider); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25); max-width: 100%;" />
+  <img src="/synapse-demo.webp" alt="Synapse Hub 22-second walkthrough: PR blocks fake-pass test, 1-click Quick Fix in VS Code to Clean POM, and DoD Quality Gates re-verified" style="border-radius: 12px; border: 1px solid var(--vp-c-divider); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25); max-width: 100%;" />
 </p>
 
-## Quick Install (v{{ siteStats.version }})
+## Documentation Guides
+
+Architecture references, CLI handbook, {{ siteStats.quality_gates_count }} quality gates, and practical integration guides for QA and engineering teams:
+
+<div class="synapse-guide-grid">
+  <a class="synapse-guide-card" href="/Synapse-Hub/guide/quickstart">
+    <div class="synapse-guide-card-title">⚡ QA Quickstart</div>
+    <p class="synapse-guide-card-desc">3 focused tracks for Test Automation &amp; CI, AI Assistant Setup, and Manual QA Excel.</p>
+  </a>
+  <a class="synapse-guide-card" href="/Synapse-Hub/guide/architecture">
+    <div class="synapse-guide-card-title">🏗️ Architecture Overview</div>
+    <p class="synapse-guide-card-desc">Core design of Synapse Hub, the /solo verification loop, and deterministic harness sensors.</p>
+  </a>
+  <a class="synapse-guide-card" href="/Synapse-Hub/guide/quality-gates">
+    <div class="synapse-guide-card-title">🛡️ {{ siteStats.quality_gates_count }} DoD Quality Gates</div>
+    <p class="synapse-guide-card-desc">Rules catching fake passes, static sleeps, Clean POM breaks, UTF-8 BOM, and leaked secrets.</p>
+  </a>
+  <a class="synapse-guide-card" href="/Synapse-Hub/guide/cli-reference">
+    <div class="synapse-guide-card-title">💻 CLI Reference</div>
+    <p class="synapse-guide-card-desc">{{ siteStats.core_cli_count }} core commands, {{ siteStats.namespaces_count }} extension namespaces, and real execution examples.</p>
+  </a>
+  <a class="synapse-guide-card" href="/Synapse-Hub/guide/ci-cd-integration">
+    <div class="synapse-guide-card-title">🚀 CI/CD &amp; SARIF Integration</div>
+    <p class="synapse-guide-card-desc">Ready-to-use workflows for GitHub Actions, GitLab CI, Jenkins, PR feedback, and SARIF export.</p>
+  </a>
+  <a class="synapse-guide-card" href="/Synapse-Hub/guide/mcp-setup">
+    <div class="synapse-guide-card-title">🔌 6 AI IDEs &amp; MCP Server</div>
+    <p class="synapse-guide-card-desc">Connect OpenAI Codex, Claude Code, Cursor, Windsurf, GitHub Copilot, and Antigravity via MCP.</p>
+  </a>
+  <a class="synapse-guide-card" href="/Synapse-Hub/guide/contributing">
+    <div class="synapse-guide-card-title">🤝 Contributing &amp; Feedback</div>
+    <p class="synapse-guide-card-desc">Report bugs, share ideas without writing code, ask questions on Discussions, or submit a PR.</p>
+  </a>
+  <a class="synapse-guide-card" href="/Synapse-Hub/skills/">
+    <div class="synapse-guide-card-title">📚 {{ siteStats.skills_count }} QA Skills &amp; {{ siteStats.adr_count }} ADRs</div>
+    <p class="synapse-guide-card-desc">Browse all {{ siteStats.skills_count }} skills across {{ siteStats.domains_count }} QA domains plus {{ siteStats.adr_count }} Architecture Decision Records.</p>
+  </a>
+</div>
+
+## Quick Start (v{{ siteStats.version }})
 
 ::: code-group
 
-```bash [Homebrew (macOS / Linux)]
-brew install teevee98/tap/synapse-hub
-synapse verify --sarif-out reports/synapse_quality.sarif
+```bash [NPX · Lint & Verify]
+npx @teevee98/synapse-hub lint ./tests
+npx @teevee98/synapse-hub init --profile standard --ci none --yes
+npx @teevee98/synapse-hub verify . --config .synapse.json
 ```
 
-```bash [Zero-Install NPX]
-npx @teevee98/synapse-hub verify --fast
+```bash [Connect AI Assistant]
+npx @teevee98/synapse-hub setup --target . --dry-run
+npx @teevee98/synapse-hub setup --target . --local-only --no-git-hook
 ```
 
-```yaml [GitHub Action (PR Annotations + SARIF)]
+```bash [Manual QA & Python CLI]
+npx @teevee98/synapse-hub export-excel -o cases.xlsx
+python -m pip install git+https://github.com/TeeVee98/Synapse-Hub.git
+agent-qa doctor
+```
+
+```yaml [GitHub Action]
 - name: Synapse Hub Quality Sentinel
   uses: TeeVee98/Synapse-Hub@v5
   with:
     mode: target
-    pr-annotations: both
-    upload-sarif: "true"
+    config: .synapse.json
+    pr-comment: 'false'
+    upload-sarif: 'false'
 ```
 
 :::
 
-## Interactive Playground {#interactive-playground}
+## Quick Lookup {#interactive-playground}
 
-Explore all **{{ siteStats.skills_count }} Skills**, build commands for the **{{ siteStats.core_cli_count }} Core CLI**, or test **live PR Inline Annotations & SARIF v2.1.0** directly in your browser (100% client-side, zero backend).
+Explore all **{{ siteStats.skills_count }} QA Skills**, build commands for the **{{ siteStats.core_cli_count }} Core CLI**, or paste test code to run **Live QA Linter & SARIF v2.1.0** directly in your browser (100% client-side, zero backend).
 
 <InteractivePlayground />

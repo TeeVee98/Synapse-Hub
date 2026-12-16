@@ -37,11 +37,12 @@ def test_positive_onboarding(name):
     body = (ROOT / name).read_text(encoding="utf-8")
     assert not body.startswith("\ufeff")
     assert not broken_links(body, ROOT)
-    assert re.findall(r"^### ([A-G])\. ", body, re.M) == list("ABCDEFG")
+    assert re.findall(r"^### ([1-3])\. ", body, re.M) == ["1", "2", "3"]
     assert len(re.findall(r"\[!\[", body)) in (5, 6)
     assert not re.search(r"11(?:%2F|/)11|100% DoD|hero-banner|FAKE_PASS_NO_ASSERTION", body, re.I)
     version = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["version"]
     assert f"`v{version}`" in body
+    assert f"@v{version}" in body
     for token in ("3 PASS", "8 SKIPPED", "6 PASS", "5 SKIPPED", "NO_ASSERTION_IN_TEST",
                   "EXCESSIVE_HARD_DELAY", "Configuration Only", "reports/perf/"):
         assert token in body
@@ -53,7 +54,8 @@ def test_positive_onboarding(name):
     examples = "".join(commands(body))
     for command in ("setup --target . --dry-run", "setup --target . --local-only --no-git-hook",
                     "init --profile standard --ci none --yes", "verify . --config .synapse.json",
-                    "new my-tests --template playwright --profile starter", "lint ./tests"):
+                    "new my-tests --template playwright --profile starter", "lint ./tests",
+                    "doctor", "export-excel -o cases.xlsx", "distill --file path/to/ci.log"):
         assert f"npx @teevee98/synapse-hub {command}\n" in examples
     assert "python tools/" not in body and "python3 tools/" not in body
 

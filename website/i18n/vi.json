@@ -1,9 +1,9 @@
 {
   "site": {
-    "description": "Nền tảng kiểm thử QA & điều phối AI Agent — {skills_count} kỹ năng QA, {gates_count} cổng kiểm định DoD, {cli_count} lệnh CLI cốt lõi & quét mã SARIF (v{version})"
+    "description": "Biến yêu cầu thành bộ kiểm thử có bằng chứng thực thi — {skills_count} kỹ năng QA, {gates_count} cổng kiểm định DoD, {cli_count} lệnh CLI cốt lõi & 7 quy trình AI (v{version})"
   },
   "nav": {
-    "playground": "Công cụ",
+    "playground": "Tra cứu nhanh",
     "skills": "Kỹ năng",
     "cli": "CLI",
     "guides": "Hướng dẫn",

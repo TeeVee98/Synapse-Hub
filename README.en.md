@@ -4,11 +4,11 @@
 
 # 🧠 Synapse Hub
 
-**Turn requirements into tests you can verify.**
+**Turn requirements into evidence-backed tests.**
 
-Synapse Hub pairs standardized QA skills for AI assistants with deterministic quality gates you can run in a terminal or CI.<br>
-Export manual test cases to Excel, flag tests that never assert anything, and see exactly which quality gates ran.<br>
-*All local checks work standalone — even without an AI assistant.*
+Standardized QA skills for AI coding assistants paired with 11 deterministic quality gates in your terminal and CI —<br>
+catch fake-pass tests, enforce Clean POM, and export Manual QA workbooks to Excel.<br>
+*All local checks run standalone — zero AI subscription or API key required.*
 
 [![CI](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml/badge.svg)](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml)
 [![npm](https://img.shields.io/npm/v/%40teevee98%2Fsynapse-hub)](https://www.npmjs.com/package/@teevee98/synapse-hub)
@@ -16,17 +16,33 @@ Export manual test cases to Excel, flag tests that never assert anything, and se
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-🔎 **[Quick Lookup](https://teevee98.github.io/Synapse-Hub/#interactive-playground)** · 🚀 [Quick start](#start) · 📦 [Installation](#install) · 🤖 [AI setup](#ai) · 📚 [Documentation](#docs) · 💬 [Feedback](https://github.com/TeeVee98/Synapse-Hub/discussions)
+🔎 **[Quick Lookup](https://teevee98.github.io/Synapse-Hub/#interactive-playground)** · ⚡ [60-Second Demo](#demo) · 🚀 [Quick Start](#start) · 🤖 [AI Setup](#ai) · 📊 [Quality Gates](#evidence) · 📚 [Docs](#docs)
 
 </div>
 
-> 🏷️ **Version:** `v5.8.2` | 🧩 **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 173 CLI Commands (250 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
+<br>
+
+| 🧩 51 QA Skills | 🎭 15 Agent Roles | 🛡️ 11 Quality Gates | 🧭 7 End-to-End Workflows |
+| :--- | :--- | :--- | :--- |
+| Web, API, Mobile, Perf, Security & Manual RBT | 9 Personas + 6 Specialists for cross-review | Fake-pass, Clean POM, secrets, perf & mutation | `/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship` |
+
+<div align="center">
+
+![Illustration of finding and fixing a test](synapse/media/synapse-demo.webp)
+
+*Illustrated workflow from pull request to VS Code — [Watch the full animation on GitHub](https://github.com/TeeVee98/Synapse-Hub/blob/main/docs/diagrams/synapse-demo.webp)*
+
+</div>
 
 ---
 
-## 🚨 A test that passes without checking anything
+<a name="demo"></a>
 
-Save this as `tests/login.spec.ts` in an empty scratch project. It waits five seconds and finishes even if the dashboard never appears:
+## ⚡ See It in 60 Seconds: Bug → Catch → Clean POM Fix
+
+### Step 1 · A fake-pass test that checks nothing
+
+Save this as `tests/login.spec.ts` in an empty scratch folder. It sleeps for 5 seconds and passes even if the dashboard never loads:
 
 ```ts
 import { test } from '@playwright/test';
@@ -35,7 +51,9 @@ test('dashboard', async ({ page }) => {
 });
 ```
 
-From the directory containing `tests/` (with Node.js 18+ and npm), run:
+### Step 2 · Catch it with one CLI command
+
+From the folder containing `tests/` (Node.js 18+ required), run:
 
 ```bash
 npx @teevee98/synapse-hub lint ./tests
@@ -49,225 +67,13 @@ Observed terminal output (exit code `1`):
   [WARNING] NO_ASSERTION_IN_TEST (tests/login.spec.ts:2) - Test contains no verification or assertion statements.
 ```
 
-> [!NOTE]
-> **Observed on [v5.8.1](https://github.com/TeeVee98/Synapse-Hub/releases/tag/v5.8.1)** (Windows, Node 24, Python 3.12): both the native JS linter and the Python CLI exited with `1`, reporting `EXCESSIVE_HARD_DELAY` on line 3 and warning `NO_ASSERTION_IN_TEST` on line 2. This is static source analysis — run Playwright to verify live UI behavior. 🛠️ [See the Clean POM fix →](#pom)
-
-<div align="center">
-
-![Illustration of finding and fixing a test](synapse/media/synapse-demo.webp)
-
-*🎬 Simulated pull request and VS Code workflow (not live CI status; always review the Page Object after applying a fix).*<br>
-🔗 [Watch the full animation on GitHub](https://github.com/TeeVee98/Synapse-Hub/blob/main/docs/diagrams/synapse-demo.webp)
-
-</div>
-
----
-
-<a name="start"></a>
-
-## 🚀 Quick start by goal
-
-Pick a path below (sample outputs were recorded on v5.8.1). For every path except Quick Lookup, review [prerequisites](#install) first and check [troubleshooting](#help) if results differ.
-
-| Path | Best when you want to... | Prerequisites |
-| :--- | :--- | :--- |
-| 🌐 **[A. Explore without installing](#path-a)** | Try the live QA linter interactively with zero setup | Browser only |
-| 🤖 **[B. Connect your AI assistant](#path-b)** | Wire QA skills & workflows into Codex, Claude, Cursor, etc. | Node.js 18+ & Git repo |
-| 🔍 **[C. Inspect an existing suite](#path-c)** | Scan existing tests for fake passes and static sleeps | Node.js 18+ |
-| 📊 **[D. Start a manual QA workbook](#path-d)** | Generate a 12-column manual QA Excel template | Node.js 18+ & Python + `openpyxl` |
-| 🎭 **[E. Scaffold a Playwright project](#path-e)** | Bootstrap a Clean POM Playwright project in seconds | Node.js 18+ |
-| 🛡️ **[F. Set a team policy and enforce it in CI](#path-f)** | Configure quality gate profiles locally and in CI | Node.js 18+ & Python 3.10+ |
-| 🐍 **[G. Use the Python CLI](#path-g)** | Run `agent-qa` directly in Python without Node | Python 3.10+ & Git |
-
-<a name="path-a"></a>
-
-### A. 🌐 Explore without installing
-
-Open [Quick Lookup](https://teevee98.github.io/Synapse-Hub/#interactive-playground), choose **Live QA Linter**, and switch from the buggy Playwright preset to Clean POM to watch the findings change. No installation required; continue with path C for your own repository.
-
-<a name="path-b"></a>
-
-### B. 🤖 Connect your AI assistant
-
-Back up your project first. At its root, preview changes and run the second command once the scope looks right:
-
-```bash
-npx @teevee98/synapse-hub setup --target . --dry-run
-npx @teevee98/synapse-hub setup --target . --local-only --no-git-hook
-```
-
-- ✅ **Verify after setup:** Check `PROJECT_AI_GUIDE.md`, `synapse.config.json`, and `git status --short`.
-- ℹ️ **Note:** The preview may mention global memory even in default local mode. Review the [files for your assistant](#ai), then open a fresh session.
-
-<a name="path-c"></a>
-
-### C. 🔍 Inspect an existing suite
-
-From your project root (replace `./tests` with your actual test directory):
-
-```bash
-npx @teevee98/synapse-hub doctor
-npx @teevee98/synapse-hub lint ./tests
-```
-
-- ✅ **Verify:** Check the scanned file count and exclusion rules.
-- ⚠️ **Empty scan behavior:** A missing path or zero eligible files exits with `2` and emits `NO_ELIGIBLE_FILES` in JSON (older releases may return `0`). See path F to enforce team policy.
-
-<a name="path-d"></a>
-
-### D. 📊 Start a manual QA workbook
-
-In a writable directory (requires Python with `openpyxl` and a new filename):
-
-```bash
-npx @teevee98/synapse-hub export-excel -o cases.xlsx
-```
-
-Open `cases.xlsx` and inspect the 12-column structure (starts with zero cases). Use the [manual QA prompt](#flows) to draft test cases from requirements and verify each expected result.
-
-<a name="path-e"></a>
-
-### E. 🎭 Scaffold a Playwright project
-
-Start in a parent directory where `my-tests` does not exist:
-
-```bash
-npx @teevee98/synapse-hub new my-tests --template playwright --profile starter
-cd my-tests
-npx @teevee98/synapse-hub lint ./tests
-npx @teevee98/synapse-hub verify .
-```
-
-- ✅ **Expected on untouched scaffold:** Creates `pages/`, `tests/`, and `synapse.config.json`; `lint` scans 6 files and `verify` reports `3 PASS, 8 SKIPPED`.
-- ➡️ **Next step:** Run `npm install` inside `my-tests`, install Playwright browsers, and run `npm test`.
-
-<a name="path-f"></a>
-
-### F. 🛡️ Set a team policy and enforce it in CI
-
-At the project root, run the first line once if `.synapse.json` does not exist (review any existing file first). Run the second line locally and in CI after checkout and tool installation:
-
-```bash
-npx @teevee98/synapse-hub init --profile standard --ci none --yes
-npx @teevee98/synapse-hub verify . --config .synapse.json
-```
-
-- `--ci none` skips generating sample CI workflows.
-- Config resolution order: `--config` → `synapse.config.json` → `.synapse.json`. Pass `--config .synapse.json` explicitly for consistent behavior across versions.
-- Inspect the [executed checks](#evidence), retain reports alongside real test runs, and mark the CI job required before merging. See the [CI/CD guide](docs/CI_CD_INTEGRATION.en.md).
-
-<details>
-<summary><b>⚙️ Example GitHub Actions step after checkout</b></summary>
-
-Use once the [release tag](https://github.com/TeeVee98/Synapse-Hub/tags) below is published on GitHub (otherwise use the CLI commands above). Commit `.synapse.json` in your repository; this snippet keeps PR comments and SARIF uploads disabled.
-
-```yaml
-- uses: TeeVee98/Synapse-Hub@v5.8.2
-  with:
-    mode: target
-    config: .synapse.json
-    pr-comment: 'false'
-    upload-sarif: 'false'
-```
-
-</details>
-
-<a name="path-g"></a>
-
-### G. 🐍 Use the Python CLI
-
-In an active Python 3.10+ virtual environment with Git, run from the project root. Pin a reviewed revision in CI:
-
-```bash
-python -m pip install git+https://github.com/TeeVee98/Synapse-Hub.git
-agent-qa --version
-agent-qa doctor
-```
-
-Confirm the version and Python environment, then try `agent-qa lint ./tests`. These Python commands run without Node.
-
----
-
-<a name="install"></a>
-
-## 📦 Installation and scope
-
-| Channel | Command / Source | Scope & Prerequisites |
-| :--- | :--- | :--- |
-| ⚡ **npx** | `npx @teevee98/synapse-hub <command>` | Requires Node.js 18+ and npm (may cache the package). Basic JS/TS linting runs directly in Node; full workflows also need Python 3.10+ on `PATH` and Git. |
-| 📦 **npm** | `npm install -D @teevee98/synapse-hub`<br>`npm install -g @teevee98/synapse-hub` | `-D` adds the CLI as a project devDependency; `-g` exposes it on your npm `PATH`. Separate from running `setup`. |
-| 🐍 **Python** | Path G or [PyPI](https://pypi.org/project/synapse-hub/) | Installs the standalone Python `agent-qa` CLI. For Excel export, install `python -m pip install openpyxl` in the same Python environment. |
-| 🧩 **VS Code** | [VS Code Marketplace extension](https://marketplace.visualstudio.com/items?itemName=Teevee98.synapse-hub-vscode) | Adds editor UI controls. Installing the extension does not confirm an active MCP server or CI pipeline. |
-
----
-
-<a name="ai"></a>
-
-## 🤖 What changes for your AI assistant?
-
-The [support matrix](docs/CLIENT_SUPPORT_MATRIX.md) rates all six hosts **Configuration Only**. Path B deploys project settings; check these files in a fresh session:
-
-| AI Assistant | Project files deployed | Quick verification in a fresh session |
-| :--- | :--- | :--- |
-| 🔷 **OpenAI Codex** | `AGENTS.md`, `.agents/skills/`, `.codex/config.toml` | Look for `clean-pom-crafter` in the skills list (`core` profile); verify MCP separately. |
-| 🟠 **Claude Code** | `CLAUDE.md`, `.claude/commands/` | Inspect `CLAUDE.md` and look for `review` under `.claude/commands/`. |
-| ⚡ **Cursor** | `.cursor/rules/synapse-qa.mdc` | Check project rules and ask the assistant where selectors belong. |
-| 🌊 **Windsurf** | `.windsurfrules`, `.windsurf/workflows/` | Inspect `.windsurfrules` and look for `debug` under `.windsurf/workflows/`. |
-| 🐙 **GitHub Copilot** | `.github/copilot-instructions.md` | Check chat instruction references and state the target task explicitly. |
-| 🪐 **Antigravity** | `PROJECT_AI_GUIDE.md` | Supply as context. `setup --global` can register a plugin under `~/.gemini/config/plugins` and initialize shared memory (no `--ide antigravity` flag in this release). |
-
-🔎 **5-step verification chain:** `Files exist` → `Host lists the skill` → `Workflow is selectable` → `Transcript shows commands ran` → `You verify output against requirements`. Automatic triggering depends on the host and model; if a shortcut is missing, ask in plain language and reference the guide file.
-
-> [!IMPORTANT]
-> **🔌 MCP status:** The current npm package handles `tools/list` and `synapse_lint` over stdio (available tools depend on installed modules). The npm [v5.8.1](https://github.com/TeeVee98/Synapse-Hub/releases/tag/v5.8.1) package lacked `tools.api.api_fuzzer` — if you encounter that error, run `agent-qa mcp-serve` from Python using the [MCP guide](docs/MCP_SETUP.en.md).
-
----
-
-<a name="flows"></a>
-
-## 💬 Eight requests to try
-
-Copy and adapt these prompts to your repository (use the workflow name as a slash shortcut where your host supports it):
-
-**📋 1. Manual QA test design & requirement traceability**
-
-```text
-/manual Read the password reset story in story.md. Cover expired and reused links. Flag open questions.
-```
-
-↳ *Verify:* Trace requirement IDs, lint the generated cases, export to Excel, and inspect row counts and traceability.
-
-**🎭 2. Clean POM Playwright test authoring**
-
-```text
-Use clean-pom-crafter to test the dashboard in Playwright. Keep selectors in the Page Object.
-```
-
-↳ *Verify:* Run `lint`, Gate 3, and Playwright; compare against the [two sample files](#pom) and request the run log.
-
-<details>
-<summary><b>🧭 6 workflows from planning to release readiness (/super-plan → /ship)</b></summary>
-
-| Workflow | Example prompt | Verification & expected deliverable |
-| :--- | :--- | :--- |
-| 🗺️ `/super-plan` | `/super-plan Plan a date filter. Include empty and reversed ranges.` | Check dependencies and verification commands with `lint-plan`; expect a plan with acceptance criteria. |
-| 🎯 `/solo` | `/solo Implement the filter plan in order. Capture a failing test before the fix.` | Compare the same tests before and after; request the patch and evidence per milestone. |
-| 🐞 `/debug` | `/debug Reproduce the auth.spec.ts timeout from ci.log without increasing the timeout.` | Narrow logs with `distill`, rerun the test, and request root cause with reproduction steps. |
-| 🔎 `/review` | `/review Find tests that still pass when login fails. Identify the file and line.` | Compare `lint` findings against a controlled failed login in a test fixture; expect evidence-backed findings. |
-| 🤝 `/teamwork` | `/teamwork Split API and UI coverage into independent tasks. Stop if their file sets overlap.` | Use only with explicit approval and parallel-worker support; verify disjoint write sets and combined test results. |
-| 🚢 `/ship` | `/ship Check release readiness. List failed and skipped gates and missing evidence. Do not publish.` | Compare the `verify` report against team policy; a human makes the final release decision. |
-
-</details>
-
----
-
 <a name="pom"></a>
 
-## 🛠️ Fix the test and check the result
+### Step 3 · Refactor to Clean POM and verify with both `lint` and `verify`
 
-In the scratch project above, add `pages/DashboardPage.ts` and replace `tests/login.spec.ts` (loads in-memory HTML so it runs standalone; in a real app, navigate to the dashboard instead):
+Move locators and assertions into `pages/DashboardPage.ts` and keep `tests/login.spec.ts` declarative (uses in-memory HTML so it runs standalone; in a real app, replace `setContent` with page navigation):
 
-**📄 `pages/DashboardPage.ts`**
+**`pages/DashboardPage.ts`**
 
 ```ts
 import { expect, type Page } from '@playwright/test';
@@ -285,7 +91,7 @@ export class DashboardPage {
 }
 ```
 
-**🧪 `tests/login.spec.ts`**
+**`tests/login.spec.ts`**
 
 ```ts
 import { test } from '@playwright/test';
@@ -298,90 +104,244 @@ test('dashboard is ready', async ({ page }) => {
 });
 ```
 
-Run `npx @teevee98/synapse-hub lint .` to scan both files, then run the two commands in path F. With `@playwright/test` and its browser installed, run `npx playwright test tests/login.spec.ts`.
+Re-run the quality gates (and run `npx playwright test tests/login.spec.ts` once Playwright is installed to verify real browser behavior):
+
+```bash
+npx @teevee98/synapse-hub lint .
+npx @teevee98/synapse-hub init --profile standard --ci none --yes
+npx @teevee98/synapse-hub verify . --config .synapse.json
+```
 
 > [!TIP]
-> **💡 Why run both `lint` and `verify`?** Placing `page.locator('#dashboard')` directly inside the test still lets `lint` exit `0`, but **Gate 3** rejects the raw selector and `verify` exits `1`. With the separated files above, `lint`, Gate 3, and the Chrome Playwright test all pass (for the sample HTML).
+> **Why run both `lint` and `verify`?** Putting `page.locator('#dashboard')` directly inside the test still lets `lint` exit `0`, but **Gate 3** in `verify` catches the Clean POM violation and exits `1`. With the separated files above, both `lint` and `verify` (`6 PASS, 5 SKIPPED`) pass.
+
+---
+
+<a name="start"></a>
+
+## 🚀 Quick Start (3 Core Tracks)
+
+Choose the track that fits your workflow — review [installation prerequisites](#install) first and see [FAQ & recovery](#help) if you need help.
+
+| Track | Best when you want to... | Key commands |
+| :--- | :--- | :--- |
+| **[1. Test Automation & CI](#track-1)** | Audit an existing suite, scaffold Playwright, or enforce CI gates | `lint`, `new`, `init`, `verify` |
+| **[2. Connect Your AI Assistant](#track-2)** | Wire 51 QA skills & 7 workflows into Codex, Claude, Cursor, Windsurf... | `setup --target .` |
+| **[3. Manual QA/QC & Quick Lookup](#track-3)** | Export a 12-column Excel workbook or browse skills / test linter online | `export-excel` · [Quick Lookup](https://teevee98.github.io/Synapse-Hub/#interactive-playground) |
+
+<a name="track-1"></a>
+
+### 1. Test Automation & CI
+
+**Inspect an existing test suite** (replace `./tests` with your test directory):
+
+```bash
+npx @teevee98/synapse-hub doctor
+npx @teevee98/synapse-hub lint ./tests
+```
+
+A missing path or zero eligible files exits with `2` and emits `NO_ELIGIBLE_FILES` in JSON so empty scans never silently pass.
+
+**Or scaffold a Clean POM Playwright project:**
+
+```bash
+npx @teevee98/synapse-hub new my-tests --template playwright --profile starter
+cd my-tests
+npx @teevee98/synapse-hub lint ./tests
+npx @teevee98/synapse-hub verify .
+```
+
+This creates `pages/`, `tests/`, and `synapse.config.json`; on the untouched starter scaffold, `lint` scans 6 files and `verify` reports `3 PASS, 8 SKIPPED`. Next run `npm install`, install Playwright browsers, and run `npm test`.
+
+**Enforce team policy in CI:** run the `init` + `verify . --config .synapse.json` commands from Step 3 (see the [CI/CD guide](docs/CI_CD_INTEGRATION.en.md)).
+
+<details>
+<summary><b>Example GitHub Actions step (after checkout)</b></summary>
+
+Commit `.synapse.json` to your repository and add this step to your workflow:
+
+```yaml
+- uses: TeeVee98/Synapse-Hub@v5.8.2
+  with:
+    mode: target
+    config: .synapse.json
+    pr-comment: 'false'
+    upload-sarif: 'false'
+```
+
+</details>
+
+<a name="track-2"></a>
+
+### 2. Connect Your AI Assistant
+
+At the root of your Git repository, preview the planned files first, then apply locally:
+
+```bash
+npx @teevee98/synapse-hub setup --target . --dry-run
+npx @teevee98/synapse-hub setup --target . --local-only --no-git-hook
+```
+
+Inspect `PROJECT_AI_GUIDE.md`, `synapse.config.json`, and `git status --short`, check the [6-host AI table](#ai), and start a fresh chat session.
+
+<a name="track-3"></a>
+
+### 3. Manual QA/QC & Quick Lookup
+
+**Generate a 12-column Excel workbook** for manual testing (requires Python with `openpyxl`):
+
+```bash
+npx @teevee98/synapse-hub export-excel -o cases.xlsx
+```
+
+This creates a ready-to-use 12-column workbook (starting at 0 cases) designed to pair with the [`/manual` prompt](#flows) for generating traceable test cases from requirements.
+
+**Prefer zero installation?** Open [Quick Lookup](https://teevee98.github.io/Synapse-Hub/#interactive-playground) in your browser to browse skills, find the right CLI commands, and try the Live QA Linter (comparing buggy Playwright code against Clean POM).
+
+---
+
+<a name="install"></a>
+
+## 📦 Installation
+
+| Channel | Command / Source | Requirements & Notes |
+| :--- | :--- | :--- |
+| ⚡ **npx** | `npx @teevee98/synapse-hub <command>` | Node.js 18+ and npm. Basic JS/TS linting runs directly in Node; full workflows also need Python 3.10+ on `PATH` and Git. |
+| 📦 **npm** | `npm install -D @teevee98/synapse-hub`<br>`npm install -g @teevee98/synapse-hub` | Install locally as a devDependency (`-D`) or globally (`-g`). Separate from `setup` for AI IDEs. |
+| 🐍 **Python CLI** | `python -m pip install git+https://github.com/TeeVee98/Synapse-Hub.git` | Runs standalone without Node (`agent-qa --version`, `agent-qa doctor`, `agent-qa lint ./tests`). See [PyPI](https://pypi.org/project/synapse-hub/); install `openpyxl` for Excel export. |
+| 🧩 **VS Code** | [VS Code Marketplace extension](https://marketplace.visualstudio.com/items?itemName=Teevee98.synapse-hub-vscode) | Editor UI controls for running lint checks and viewing gate results. |
+
+---
+
+<a name="ai"></a>
+
+## 🤖 AI Assistant Integration & Workflows
+
+Per the [support matrix](docs/CLIENT_SUPPORT_MATRIX.md), all six hosts are integrated at the **Configuration Only** level (deploying rules, skills, and workflow commands directly into your project):
+
+| AI Assistant | Project files deployed | Quick check in a fresh session |
+| :--- | :--- | :--- |
+| 🔷 **OpenAI Codex** | `AGENTS.md`, `.agents/skills/`, `.codex/config.toml` | Look for `clean-pom-crafter` in the skills list (`core` profile); verify MCP separately. |
+| 🟠 **Claude Code** | `CLAUDE.md`, `.claude/commands/` | Inspect `CLAUDE.md` and look for `review` under `.claude/commands/`. |
+| ⚡ **Cursor** | `.cursor/rules/synapse-qa.mdc` | Check project rules and ask the assistant where selectors belong. |
+| 🌊 **Windsurf** | `.windsurfrules`, `.windsurf/workflows/` | Inspect `.windsurfrules` and look for `debug` under `.windsurf/workflows/`. |
+| 🐙 **GitHub Copilot** | `.github/copilot-instructions.md` | Check chat instruction sources and state the target task explicitly. |
+| 🪐 **Antigravity** | `PROJECT_AI_GUIDE.md` | Load as project context (`setup --global` also supports registering a plugin under `~/.gemini/config/plugins`). |
+
+> [!NOTE]
+> **MCP Server (stdio):** Serves `tools/list` and direct tool calls such as `synapse_lint` via the npm package or Python's `agent-qa mcp-serve`. See the [MCP guide](docs/MCP_SETUP.en.md) for full client setup.
+
+<a name="flows"></a>
+
+### 💬 Eight Prompts to Try
+
+Copy and adapt these prompts to your repository (use the workflow name as a slash shortcut where supported):
+
+**1. Manual QA test design & requirement traceability**
+
+```text
+/manual Read the password reset story in story.md. Cover expired and reused links. Flag open questions.
+```
+
+*Verify:* Trace requirement IDs, lint the generated cases, export to Excel, and inspect row counts and traceability.
+
+**2. Clean POM Playwright test authoring**
+
+```text
+Use clean-pom-crafter to test the dashboard in Playwright. Keep selectors in the Page Object.
+```
+
+*Verify:* Run `lint`, Gate 3, and Playwright; compare against the [two sample files](#pom) and check the run log.
+
+<details>
+<summary><b>6 lifecycle workflows from planning to release readiness (/super-plan → /ship)</b></summary>
+
+| Workflow | Example prompt | Deliverable & Verification |
+| :--- | :--- | :--- |
+| `/super-plan` | `/super-plan Plan a date filter. Include empty and reversed ranges.` | Spec plan with acceptance criteria; validate dependencies and verify commands via `lint-plan`. |
+| `/solo` | `/solo Implement the filter plan in order. Capture a failing test before the fix.` | Patch with Red → Green evidence on the same tests for every milestone. |
+| `/debug` | `/debug Reproduce the auth.spec.ts timeout from ci.log without increasing the timeout.` | Distill logs with `distill`, isolate root cause, and rerun tests to confirm. |
+| `/review` | `/review Find tests that still pass when login fails. Identify the file and line.` | Evidence-backed file/line findings cross-checked against a controlled failed login. |
+| `/teamwork` | `/teamwork Split API and UI coverage into independent tasks. Stop if their file sets overlap.` | Use only with explicit approval and parallel-worker support; verify disjoint write sets. |
+| `/ship` | `/ship Check release readiness. List failed and skipped gates and missing evidence. Do not publish.` | `verify` report mapped against team policy so a human makes the final release call. |
+
+</details>
 
 ---
 
 <a name="evidence"></a>
 
-## 📊 How to read the evidence
+## 📊 Reading Evidence & the 11 Quality Gates
 
-`lint` analyzes code quality, while `verify` evaluates project policy across up to **11 quality gates**.
+`lint` analyzes test source quality; `verify` evaluates project policy across up to **11 quality gates**.
 
-> [!WARNING]
-> **`SKIPPED` is not `PASS`.** Always distinguish enabled gates, executed gates, and individual verdicts. When a standard run finishes with skipped or heuristic checks, output is labeled `PARTIAL_VERIFICATION` and only direct passes count toward `summary.passed`.
+> [!IMPORTANT]
+> **`SKIPPED` is not `PASS`.** When a standard run finishes with skipped or heuristic checks, output is explicitly labeled `PARTIAL_VERIFICATION` and only direct passes count toward `summary.passed`.
 
-Results for the two sample files above when repeating path F in a fresh directory for each `--profile`:
+Observed `verify` outcomes on the two Clean POM sample files above across each `--profile`:
 
-| Profile | Sample result | Gates executed | Operational notes |
+| Profile | Sample result | Gates executed | Best fit |
 | :--- | :--- | :--- | :--- |
-| 🟢 `starter` | `3 PASS, 8 SKIPPED` | Gates 1, 6, 7 | Clean POM check is outside scope. |
-| 🔵 `standard` | `6 PASS, 5 SKIPPED` | Gates 1, 2, 3, 5, 6, 7 | Adds path portability, Clean POM, and temp-file hygiene. |
-| 🟣 `enterprise` | Exit code `1` (on minimal sample) | All 11 gates enabled | Gate 8 finds no mutable expressions in `tests/` and Gate 10 lacks performance data; inspect per-line output because Hub-only checks are skipped in client projects. |
+| 🟢 `starter` | `3 PASS, 8 SKIPPED` | Gates 1, 6, 7 | Getting started quickly (Clean POM check off). |
+| 🔵 `standard` | `6 PASS, 5 SKIPPED` | Gates 1, 2, 3, 5, 6, 7 | Automation teams enforcing Clean POM, path portability, and hygiene. |
+| 🟣 `enterprise` | All 11 gates enabled | Gates 1 → 11 | Full policy enforcement (requires mutable expressions for Gate 8 and real load data like `reports/perf/k6_summary.json` for Gate 10). |
 
-- ⚠️ **If `lint` passes but `verify` fails:** In an empty, unconfigured directory, `verify .` selects `target` mode and fails Gate 10. If your policy requires performance telemetry, run an approved load test, place real output (such as `reports/perf/k6_summary.json`) in the repo, and compare latency and error rates against thresholds.
-- 🧪 **Static Gate 8 & benchmark boundaries:** In static mode, Gate 8 estimates assertion sensitivity; live mutation testing requires rerunning tests against mutated code. The [synthetic evaluation](benchmarks/qa_eval/README.md) does not measure general AI reasoning or false-positive rates in your repository.
+In static mode, Gate 8 estimates assertion sensitivity — live mutation testing requires rerunning your suite against mutated code. See evaluation scope and boundaries in [benchmarks/qa_eval/README.md](benchmarks/qa_eval/README.md).
 
-### 🔗 How the pieces fit
+### How the Pieces Fit
 
 ```mermaid
 flowchart LR
-  subgraph AI["🤖 AI Assistant Layer"]
-    A["📝 User intent"] --> B["🤖 AI assistant"]
-    B --> C["🧩 QA skills & rules"]
-    C --> D["⚙️ Workflow execution"]
+  subgraph AI["AI Assistant Layer"]
+    A[User intent] --> B[AI assistant]
+    B --> C[QA skills & rules]
+    C --> D[Workflow execution]
   end
 
-  subgraph Verify["🛡️ Deterministic CLI & CI Layer"]
-    D --> E["🧪 CLI checks & test runs"]
-    F["👤 Human / CI"] --> E
-    E --> G["📊 Evidence & feedback"]
+  subgraph Verify["Deterministic CLI & CI Layer"]
+    D --> E[CLI checks & test runs]
+    F[Human / CI] --> E
+    E --> G[Evidence & feedback]
   end
 
-  G --> H["✅ Human review"]
+  G --> H[Human review]
 ```
 
-A prompt states the goal → skills supply reusable methods → a workflow orders actions → CLI checks apply rules to files and emit evidence. On failure, inspect the evidence, fix the issue, and rerun; a human tester still owns the business outcome.
+A prompt states the goal → skills supply reusable methods → workflows order execution → CLI checks enforce rules on files and emit evidence. On failure, inspect the evidence, fix the root cause, and rerun — humans always own the business decision.
 
 ---
 
 <a name="help"></a>
 
-## ❓ FAQ and recovery
+## ❓ FAQ & Recovery
 
 <details>
-<summary><b>💰 Cost, API keys, data and offline use</b></summary>
+<summary><b>Cost, API keys, and offline use</b></summary>
 
-- The CLI is open source under the MIT License; local checks require no API key or AI subscription.
-- Once installed with its dependencies, `lint` works offline (`npx` may contact a package registry when uncached).
-- AI hosts and CI providers may charge fees and transmit data under their own settings — review those settings and redact secrets before sharing logs.
+- The CLI is open source under MIT; local checks require no API key or AI subscription.
+- Once dependencies are installed, `lint` works offline. AI hosts and CI providers follow their own billing and data policies — always redact secrets before sharing logs.
 
 </details>
 
 <details>
-<summary><b>🎯 Lint only, selected skills or one project</b></summary>
+<summary><b>Scoping to one IDE, skill subset, or standalone CLI</b></summary>
 
-- Path C works standalone without AI integration.
-- In path B, add `--ide codex --profile core` to narrow the target host and skill set (this skill profile is separate from `init`'s quality gate `--profile`).
-- `setup` can update existing files, record state, and generate reports; without `--no-git-hook` in a Git repo, inspect `pre-push` and `post-merge`. Installing the CLI does not automatically start AI workflows.
+- `lint` and `verify` work standalone without AI integration.
+- With `setup`, pass `--ide codex --profile core` to narrow the target IDE and skill profile (separate from `init`'s quality gate `--profile`).
+- If you omit `--no-git-hook` inside a Git repo, inspect the installed `pre-push` and `post-merge` hooks.
 
 </details>
 
 <details>
-<summary><b>🔄 Update or remove safely</b></summary>
+<summary><b>Updating or uninstalling safely</b></summary>
 
-Update through your original channel (for example `npm update @teevee98/synapse-hub`), check the version, and rerun the path B preview. Before uninstalling, back up untracked files and Git hooks too:
+Update through your installation channel (e.g. `npm update @teevee98/synapse-hub`), then rerun `setup --target . --dry-run`. Before removing, back up custom config and preview first:
 
 ```bash
 npx @teevee98/synapse-hub setup --target . --uninstall --dry-run
 ```
 
-- Remove `--dry-run` only after reviewing the target list (removal may include `synapse.config.json` and state files).
-- Restore custom settings from backup and inspect `git status`.
-- Manage global plugins, the VS Code extension, and CLI packages separately (`npm uninstall @teevee98/synapse-hub` / `-g`, or `python -m pip uninstall synapse-hub`).
+Remove `--dry-run` only after reviewing the target list (may include `synapse.config.json` and state files), then uninstall the CLI separately via `npm uninstall @teevee98/synapse-hub` (or `python -m pip uninstall synapse-hub`).
 
 </details>
 
@@ -389,18 +349,20 @@ npx @teevee98/synapse-hub setup --target . --uninstall --dry-run
 
 <a name="docs"></a>
 
-## 📚 Documentation and contributing
+## 📚 Documentation & Contributing
 
-| Category | Guides & Links |
+| Category | Links |
 | :--- | :--- |
-| 🚀 **Quickstarts & Examples** | [QC quickstart](docs/QC_QUICKSTART.en.md) · [Playwright example](examples/playwright-crm-suite/) · [Pytest example](examples/pytest-api-suite/) |
-| 📘 **Technical Reference** | [CLI reference](docs/CLI_REFERENCE.en.md) · [Quality gates](docs/QUALITY_GATES.en.md) · [Architecture](docs/ARCHITECTURE.en.md) · [Docs site](https://teevee98.github.io/Synapse-Hub/) |
-| 🤝 **Community & Governance** | [Contribute](docs/CONTRIBUTING.en.md) · [File an issue](https://github.com/TeeVee98/Synapse-Hub/issues/new/choose) · [Security](SECURITY.md) · [Code of conduct](.github/CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md) |
+| **Quickstarts & Examples** | [QC quickstart](docs/QC_QUICKSTART.en.md) · [Playwright example](examples/playwright-crm-suite/) · [Pytest example](examples/pytest-api-suite/) |
+| **Technical Reference** | [CLI reference](docs/CLI_REFERENCE.en.md) · [Quality gates](docs/QUALITY_GATES.en.md) · [Architecture](docs/ARCHITECTURE.en.md) · [Docs site](https://teevee98.github.io/Synapse-Hub/) |
+| **Community & Governance** | [Contribute](docs/CONTRIBUTING.en.md) · [File an issue](https://github.com/TeeVee98/Synapse-Hub/issues/new/choose) · [Discussions](https://github.com/TeeVee98/Synapse-Hub/discussions) · [Security](SECURITY.md) · [Code of conduct](.github/CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md) |
 
 <details>
-<summary><b>🪵 Log distillation for bug reports</b></summary>
+<summary><b>Release inventory & log distillation for bug reports</b></summary>
 
-Include the version, command, exit code, and a minimal reproducer when filing an issue. For long CI logs, distill them first and redact sensitive data before sharing:
+> **Version:** `v5.8.2` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 173 CLI Commands (250 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
+
+Include the version, command, exit code, and a minimal reproducer when filing an issue. For long CI logs, distill them first and redact sensitive data:
 
 ```bash
 npx @teevee98/synapse-hub distill --file path/to/ci.log
@@ -410,12 +372,12 @@ npx @teevee98/synapse-hub distill --file path/to/ci.log
 
 ---
 
-## 🏆 Credits and license
+## 🏆 Credits & License
 
 Synapse Hub is built by **Thế Vị ([@TeeVee98](https://github.com/TeeVee98))** under the [MIT License](LICENSE), drawing ideas from open-source work across the AI engineering ecosystem.
 
 <details>
-<summary><b>🙏 Referenced open-source projects and authors (Credits)</b></summary>
+<summary><b>Referenced open-source projects and authors (Credits)</b></summary>
 
 - **Engineering principles & lean code:** [Andrej Karpathy](https://github.com/multica-ai/andrej-karpathy-skills) (Think Before Coding, Simplicity First), [Dietrich Gebert / Ponytail](https://github.com/DietrichGebert/ponytail) (7-Rung Reuse Ladder, Lazy Senior Review).
 - **Testing discipline & workflows:** [Jesse Vincent / Superpowers](https://github.com/obra/superpowers) (Iron Laws, TDD, Systematic Debugging, Worktree Isolation), [Ahmad Adi / Planning-with-Files](https://github.com/OthmanAdi/planning-with-files) (Durable 3-File Planning & Completion Gate).

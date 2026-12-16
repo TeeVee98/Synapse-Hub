@@ -113,7 +113,7 @@ export default defineConfig({
       lang: 'en-US',
       themeConfig: {
         nav: [
-          { text: 'Playground', link: '/#interactive-playground' },
+          { text: 'Quick Lookup', link: '/#interactive-playground' },
           { text: 'Skills', link: '/skills/' },
           { text: 'CLI', link: '/cli/' },
           { text: 'Guides', link: '/guide/quickstart' },
@@ -145,7 +145,7 @@ export default defineConfig({
       description: interpolateStats(viI18n.site?.description || 'Enterprise AI QA Intelligence Hub'),
       themeConfig: {
         nav: [
-          { text: viI18n.nav?.playground || 'Live Demo', link: '/vi/#interactive-playground' },
+          { text: viI18n.nav?.playground || 'Tra cứu nhanh', link: '/vi/#interactive-playground' },
           { text: viI18n.nav?.skills || 'Skills', link: '/vi/skills/' },
           { text: viI18n.nav?.cli || 'CLI', link: '/vi/cli/' },
           { text: viI18n.nav?.guides || 'Guides', link: '/vi/guide/quickstart' },

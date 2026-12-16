@@ -595,6 +595,8 @@ const sarifPreview = computed(() =>
   font-size: 13px;
   line-height: 1.5;
   margin: 12px 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--synapse-scroll-thumb) var(--synapse-scroll-track);
 }
 .pg-grid {
   display: grid;
@@ -602,8 +604,52 @@ const sarifPreview = computed(() =>
   gap: 12px;
   max-height: 488px;
   overflow-y: auto;
-  padding: 6px 6px 10px 2px;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--synapse-scroll-thumb) var(--synapse-scroll-track);
+  padding: 6px 8px 10px 2px;
   margin: -6px -2px 0;
+}
+.pg-grid::-webkit-scrollbar,
+.pg-textarea::-webkit-scrollbar,
+.pg-pre::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+.pg-grid::-webkit-scrollbar-track,
+.pg-textarea::-webkit-scrollbar-track,
+.pg-pre::-webkit-scrollbar-track {
+  background: var(--synapse-scroll-track);
+  border-radius: 999px;
+  margin: 4px 0;
+}
+.pg-grid::-webkit-scrollbar-thumb,
+.pg-textarea::-webkit-scrollbar-thumb,
+.pg-pre::-webkit-scrollbar-thumb {
+  background: var(--synapse-scroll-thumb);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  transition: background 0.18s ease;
+}
+.pg-grid::-webkit-scrollbar-thumb:hover,
+.pg-textarea::-webkit-scrollbar-thumb:hover,
+.pg-pre::-webkit-scrollbar-thumb:hover {
+  background: var(--synapse-scroll-thumb-hover);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.pg-grid::-webkit-scrollbar-thumb:active,
+.pg-textarea::-webkit-scrollbar-thumb:active,
+.pg-pre::-webkit-scrollbar-thumb:active {
+  background: var(--synapse-scroll-thumb-active);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.pg-grid::-webkit-scrollbar-corner,
+.pg-textarea::-webkit-scrollbar-corner,
+.pg-pre::-webkit-scrollbar-corner {
+  background: transparent;
 }
 .pg-card {
   border: 1px solid var(--vp-c-border);
@@ -676,6 +722,8 @@ const sarifPreview = computed(() =>
 .pg-pre {
   flex: 1;
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--synapse-scroll-thumb) var(--synapse-scroll-track);
   padding: 13px 14px;
   border-radius: 10px;
   background: var(--vp-c-bg-elv);
