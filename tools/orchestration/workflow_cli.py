@@ -20,7 +20,7 @@ import json
 import os
 import re
 import sys
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple, Union
 
 _SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 _TOOLS_ROOT = os.path.dirname(_SCRIPT_DIR)
@@ -247,15 +247,40 @@ def run_debug_workflow(
     return out_payload
 
 
-def _query_checklist_fields(fields_csv: str) -> Tuple[Dict[str, Any], List[str]]:
+def _query_checklist_surface(
+    fields_csv: str,
+    invariants_csv: str = "",
+) -> Tuple[Dict[str, Any], List[str], Dict[str, Any], List[str]]:
     from tools.manual.checklist_query import query_checklist
 
     raw_fields = [f.strip() for f in (fields_csv or "").split(",") if f.strip()]
-    if not raw_fields:
-        return {}, []
-    result = query_checklist(fields=raw_fields)
+    raw_invariants = [i.strip() for i in (invariants_csv or "").split(",") if i.strip()]
+    if not raw_fields and not raw_invariants:
+        return {}, [], {}, []
+    result = query_checklist(
+        fields=raw_fields or None,
+        invariants=raw_invariants or None,
+    )
     fields = {item["code"]: item for item in result["fields"]}
-    return fields, result["invalid_fields"]
+    invariants = {item["code"]: item for item in result["invariants"]}
+    return fields, result["invalid_fields"], invariants, result["invalid_invariants"]
+
+
+def _normalize_manual_targets(
+    target_path: Optional[Union[str, Sequence[str]]],
+) -> Tuple[str, ...]:
+    """Normalizes single string or multi-file sequence --target values into a clean tuple."""
+    if target_path is None:
+        return ()
+    if isinstance(target_path, str):
+        cleaned = target_path.strip()
+        return (cleaned,) if cleaned else ()
+    items: List[str] = []
+    for entry in target_path:
+        cleaned = str(entry or "").strip()
+        if cleaned:
+            items.append(cleaned)
+    return tuple(dict.fromkeys(items))
 
 
 _MANUAL_MODE_REQUIRED_INPUTS: Dict[str, Tuple[str, ...]] = {
@@ -283,16 +308,122 @@ def _collect_missing_manual_phases(norm_mode: str, missing_inputs: List[str]) ->
     return [phase_by_mode.get(norm_mode, "delivery_audit")]
 
 
+def _run_manual_openapi_reconcile(
+    abs_openapi: str,
+    abs_spec: str,
+) -> Tuple[bool, Dict[str, Any]]:
+    """Reconciles BRD/Story text (.md/.docx/.xlsx/.pdf) against an OpenAPI/Swagger schema."""
+    from tools.api.spec_reconciler import SpecReconciler
+    from tools.orchestration.goldfish_review import read_bounded_spec_document
+
+    spec_text, read_err, _ = read_bounded_spec_document(abs_spec)
+    if spec_text is None:
+        return False, {"error": read_err or f"Unable to read specification: {abs_spec}"}
+    try:
+        reconciler = SpecReconciler(abs_openapi, spec_text)
+        report = reconciler.reconcile()
+    except (OSError, ValueError, KeyError, json.JSONDecodeError) as exc:
+        return False, {"error": f"OpenAPI reconciliation failed: {exc}"}
+    discrepancies = list(report.get("discrepancies") or [])
+    return True, {
+        "openapi_path": abs_openapi,
+        "endpoint": report.get("path", "Unknown"),
+        "method": report.get("method", "POST"),
+        "schema_properties_count": int(report.get("schema_properties_count", 0) or 0),
+        "alignment_score": report.get("alignment_score", "0%"),
+        "discrepancies_count": len(discrepancies),
+        "discrepancies": discrepancies,
+    }
+
+
+def _export_manual_suites_to_xlsx(
+    abs_targets: Sequence[str],
+    output_path: str,
+    template_path: Optional[str] = None,
+    sheet_name: Optional[str] = None,
+) -> Tuple[bool, Dict[str, Any]]:
+    """Exports one or more Markdown manual suites to styled or template-cloned .xlsx."""
+    from tools.contrib.md_to_xlsx import create_styled_excel, parse_markdown_tables
+    from tools.contrib.template_excel_exporter import (
+        clone_and_export_template,
+        parse_testcases_from_markdown,
+    )
+
+    md_targets = [p for p in abs_targets if p.lower().endswith(".md")]
+    if not md_targets:
+        return False, {"passed": False, "error": "Excel export requires at least one Markdown (.md) --target suite."}
+
+    combined_parts: List[str] = []
+    for p in md_targets:
+        try:
+            with open(p, "r", encoding="utf-8") as fh:
+                combined_parts.append(fh.read())
+        except OSError as exc:
+            return False, {"passed": False, "error": f"Could not read Markdown target '{p}': {exc}"}
+    combined_md = "\n\n".join(combined_parts)
+
+    try:
+        if template_path:
+            if not os.path.isfile(template_path):
+                return False, {"passed": False, "error": f"Excel template workbook not found: {template_path}"}
+            rows = parse_testcases_from_markdown(combined_md)
+            case_count = sum(1 for r in rows if r.get("type") == "case")
+            if case_count == 0:
+                return False, {"passed": False, "error": "No test case rows found in Markdown target for template export."}
+            out_file = clone_and_export_template(
+                rows=rows,
+                output_path=output_path,
+                template_path=template_path,
+                target_sheet_name=sheet_name,
+            )
+            return True, {
+                "passed": True,
+                "output_path": os.path.abspath(out_file),
+                "case_count": case_count,
+                "used_template": True,
+                "template_path": os.path.abspath(template_path),
+            }
+
+        tables = parse_markdown_tables(combined_md)
+        if not tables:
+            return False, {"passed": False, "error": "No Markdown test case table found for Excel export."}
+        total = create_styled_excel(
+            tables,
+            output_path,
+            sheet_name=sheet_name or "Test Cases",
+            exclusive=True,
+        )
+        return True, {
+            "passed": True,
+            "output_path": os.path.abspath(output_path),
+            "case_count": total,
+            "used_template": False,
+        }
+    except (OSError, ValueError, RuntimeError) as exc:
+        return False, {"passed": False, "error": f"Excel export failed: {exc}"}
+
+
 def run_manual_workflow(
     repo_root: str = ".",
     spec_path: Optional[str] = None,
-    target_path: Optional[str] = None,
+    target_path: Optional[Union[str, Sequence[str]]] = None,
     fields_csv: str = "",
+    invariants_csv: str = "",
     mode: str = "audit",
     milestone_id: str = "M1",
     threshold: float = 80.0,
+    linter_profile: Optional[str] = None,
+    strict_semantic: bool = False,
+    plan_path: Optional[str] = None,
+    strict_solo: bool = False,
+    enforce_brd_score: bool = False,
+    openapi_path: Optional[str] = None,
+    export_xlsx_path: Optional[str] = None,
+    template_path: Optional[str] = None,
+    sheet_name: Optional[str] = None,
+    run_review: bool = False,
 ) -> Dict[str, Any]:
-    """Runs Manual QA BRD audit, 25-field checklist query, RTM audit, and spec mutation."""
+    """Runs Manual QA BRD audit, 25-field/invariant checklist query, OpenAPI reconciliation, RTM audit, spec mutation, XLSX export & manual review."""
     from tools.manual.manual_pipeline_adapter import (
         audit_manual_delivery,
         certify_manual_red_phase,
@@ -306,11 +437,22 @@ def run_manual_workflow(
     if norm_mode not in _MANUAL_MODE_REQUIRED_INPUTS:
         return {"workflow": "manual", "passed": False, "error": f"Unsupported manual mode: {mode}"}
 
-    checklist_fields, invalid_fields = _query_checklist_fields(fields_csv)
-    if norm_mode == "audit" and not spec_path and not target_path and (checklist_fields or invalid_fields):
+    target_files = _normalize_manual_targets(target_path)
+    (
+        checklist_fields,
+        invalid_fields,
+        checklist_invariants,
+        invalid_invariants,
+    ) = _query_checklist_surface(fields_csv, invariants_csv)
+    has_checklist_query = bool(
+        checklist_fields or invalid_fields or checklist_invariants or invalid_invariants
+    )
+    if norm_mode == "audit" and not spec_path and not target_files and has_checklist_query:
+        has_any_valid = bool(checklist_fields or checklist_invariants)
+        has_any_invalid = bool(invalid_fields or invalid_invariants)
         status = "CHECKLIST_LOOKUP_ONLY"
-        if invalid_fields:
-            status = "CHECKLIST_PARTIAL_MATCH" if checklist_fields else "CHECKLIST_NO_MATCH"
+        if has_any_invalid:
+            status = "CHECKLIST_PARTIAL_MATCH" if has_any_valid else "CHECKLIST_NO_MATCH"
         return {
             "workflow": "manual",
             "mode": norm_mode,
@@ -318,15 +460,17 @@ def run_manual_workflow(
             "repo_root": abs_root,
             "checklist_fields": checklist_fields,
             "invalid_fields": invalid_fields,
+            "checklist_invariants": checklist_invariants,
+            "invalid_invariants": invalid_invariants,
             "goldfish_brd": None,
-            "passed": not invalid_fields,
+            "passed": not has_any_invalid,
         }
 
     req_inputs = _MANUAL_MODE_REQUIRED_INPUTS[norm_mode]
     missing_inputs: List[str] = []
     if "spec" in req_inputs and not (spec_path and str(spec_path).strip()):
         missing_inputs.append("--spec")
-    if "target" in req_inputs and not (target_path and str(target_path).strip()):
+    if "target" in req_inputs and not target_files:
         missing_inputs.append("--target")
     if missing_inputs:
         missing_phases = _collect_missing_manual_phases(norm_mode, missing_inputs)
@@ -337,6 +481,8 @@ def run_manual_workflow(
             "repo_root": abs_root,
             "checklist_fields": checklist_fields,
             "invalid_fields": invalid_fields,
+            "checklist_invariants": checklist_invariants,
+            "invalid_invariants": invalid_invariants,
             "missing_inputs": missing_inputs,
             "missing_phases": missing_phases,
             "passed": False,
@@ -344,6 +490,7 @@ def run_manual_workflow(
         }
 
     goldfish_brd: Optional[Dict[str, Any]] = None
+    abs_spec = ""
     if spec_path:
         abs_spec = _resolve_repo_path(spec_path, abs_root)
         if not os.path.isfile(abs_spec):
@@ -353,13 +500,16 @@ def run_manual_workflow(
                 "mode": norm_mode,
                 "checklist_fields": checklist_fields,
                 "invalid_fields": invalid_fields,
+                "checklist_invariants": checklist_invariants,
+                "invalid_invariants": invalid_invariants,
                 "error": f"Spec file not found: {abs_spec}",
             }
         with redirect_stdout(io.StringIO()):
             goldfish_brd = review_file(abs_spec, mode="brd")
 
-    if target_path:
-        abs_target = _resolve_repo_path(target_path, abs_root)
+    abs_targets: List[str] = []
+    for target_entry in target_files:
+        abs_target = _resolve_repo_path(target_entry, abs_root)
         if not os.path.isfile(abs_target):
             return {
                 "workflow": "manual",
@@ -367,8 +517,26 @@ def run_manual_workflow(
                 "mode": norm_mode,
                 "checklist_fields": checklist_fields,
                 "invalid_fields": invalid_fields,
+                "checklist_invariants": checklist_invariants,
+                "invalid_invariants": invalid_invariants,
                 "goldfish_brd": goldfish_brd,
                 "error": f"Target manual suite not found: {abs_target}",
+            }
+        abs_targets.append(abs_target)
+
+    if openapi_path:
+        abs_openapi = _resolve_repo_path(openapi_path, abs_root)
+        if not os.path.isfile(abs_openapi):
+            return {
+                "workflow": "manual",
+                "passed": False,
+                "mode": norm_mode,
+                "checklist_fields": checklist_fields,
+                "invalid_fields": invalid_fields,
+                "checklist_invariants": checklist_invariants,
+                "invalid_invariants": invalid_invariants,
+                "goldfish_brd": goldfish_brd,
+                "error": f"OpenAPI schema file not found: {abs_openapi}",
             }
 
     payload: Dict[str, Any] = {
@@ -377,9 +545,23 @@ def run_manual_workflow(
         "repo_root": abs_root,
         "checklist_fields": checklist_fields,
         "invalid_fields": invalid_fields,
+        "checklist_invariants": checklist_invariants,
+        "invalid_invariants": invalid_invariants,
         "goldfish_brd": goldfish_brd,
     }
     overall_passed = True
+    if invalid_fields or invalid_invariants:
+        overall_passed = False
+    if enforce_brd_score and goldfish_brd is not None:
+        overall_passed = overall_passed and bool(goldfish_brd.get("passed", False))
+
+    if openapi_path and abs_spec:
+        abs_openapi = _resolve_repo_path(openapi_path, abs_root)
+        ok_api, api_res = _run_manual_openapi_reconcile(abs_openapi, abs_spec)
+        payload["openapi_reconciliation"] = api_res
+        if not ok_api:
+            payload["error"] = api_res.get("error", "OpenAPI reconciliation failed.")
+            overall_passed = False
 
     if norm_mode in ("red", "full") and spec_path:
         red_dto = certify_manual_red_phase(
@@ -391,21 +573,23 @@ def run_manual_workflow(
         payload["manual_red"] = red_res
         overall_passed = overall_passed and (red_dto.status == "CERTIFIED_RED")
 
-    if norm_mode in ("green", "full") and spec_path and target_path:
+    if norm_mode in ("green", "full") and spec_path and target_files:
         green_dto = verify_manual_green_phase(
             spec_path=spec_path,
-            tc_files=(target_path,),
+            tc_files=target_files,
             milestone_id=milestone_id,
             repo_root=abs_root,
+            linter_profile=linter_profile,
+            strict_semantic=strict_semantic,
         )
         green_res = asdict(green_dto)
         payload["manual_green"] = green_res
         overall_passed = overall_passed and bool(green_dto.passed)
 
-    if norm_mode in ("mutation", "full") and spec_path and target_path:
+    if norm_mode in ("mutation", "full") and spec_path and target_files:
         mut_dto = run_spec_mutation_audit(
             spec_path=spec_path,
-            tc_files=(target_path,),
+            tc_files=target_files,
             repo_root=abs_root,
             threshold=threshold,
             milestone_id=milestone_id,
@@ -414,22 +598,90 @@ def run_manual_workflow(
         payload["spec_mutation"] = mut_res
         overall_passed = overall_passed and bool(mut_dto.passed)
 
-    if norm_mode == "audit" and spec_path and target_path:
-        audit_dto = audit_manual_delivery(
+    cached_audit_dto = None
+    if norm_mode == "audit" and spec_path and target_files:
+        cached_audit_dto = audit_manual_delivery(
             repo_root=abs_root,
-            plan_path=None,
-            changed_files=(spec_path, target_path),
+            plan_path=plan_path,
+            changed_files=(spec_path, *target_files),
             spec_path=spec_path,
             milestone_id=milestone_id,
+            strict_solo=strict_solo,
+            linter_profile=linter_profile,
+            strict_semantic=strict_semantic,
+            threshold=threshold,
         )
-        payload["delivery_audit"] = asdict(audit_dto)
-        overall_passed = overall_passed and bool(audit_dto.passed)
+        payload["delivery_audit"] = asdict(cached_audit_dto)
+        overall_passed = overall_passed and bool(cached_audit_dto.passed)
 
     if norm_mode == "full":
         missing_full = [k for k in ("manual_red", "manual_green", "spec_mutation") if k not in payload]
         if missing_full:
             payload["missing_phases"] = missing_full
             overall_passed = False
+
+    if export_xlsx_path and abs_targets:
+        abs_out_xlsx = _resolve_repo_path(export_xlsx_path, abs_root)
+        abs_tpl = _resolve_repo_path(template_path, abs_root) if template_path else None
+        ok_xlsx, xlsx_res = _export_manual_suites_to_xlsx(
+            abs_targets=abs_targets,
+            output_path=abs_out_xlsx,
+            template_path=abs_tpl,
+            sheet_name=sheet_name,
+        )
+        payload["xlsx_export"] = xlsx_res
+        if not ok_xlsx:
+            payload["error"] = xlsx_res.get("error", "Excel export failed.")
+            overall_passed = False
+
+    if run_review and spec_path and target_files:
+        from tools.orchestration.plan_review_auditor import (
+            CallerCompatibilityDTO,
+            compute_review_verdict,
+            sign_and_write_review_receipt,
+        )
+
+        review_audit = cached_audit_dto or audit_manual_delivery(
+            repo_root=abs_root,
+            plan_path=plan_path,
+            changed_files=(spec_path, *target_files),
+            spec_path=spec_path,
+            milestone_id=milestone_id,
+            strict_solo=strict_solo,
+            linter_profile=linter_profile,
+            strict_semantic=strict_semantic,
+            threshold=threshold,
+        )
+        verdict, review_passed, _ = compute_review_verdict(list(review_audit.findings), strict=False)
+        must_cnt = sum(1 for f in review_audit.findings if f.get("severity") == "Must fix")
+        should_cnt = sum(1 for f in review_audit.findings if f.get("severity") == "Should fix")
+        nice_cnt = sum(1 for f in review_audit.findings if f.get("severity") == "Nice to have")
+        receipt_out = os.path.join(abs_root, "reports", "code_review_receipt.json")
+        signed = sign_and_write_review_receipt(
+            receipt_path=receipt_out,
+            repo_root=abs_root,
+            verdict=verdict,
+            passed=review_passed and bool(review_audit.passed),
+            target_scope="manual",
+            files_changed=len(target_files) + 1,
+            must_fix_count=must_cnt,
+            should_fix_count=should_cnt,
+            nice_to_have_count=nice_cnt,
+            plan_reconciliation=None,
+            solo_provenance=None,
+            caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
+        )
+        payload["manual_review"] = {
+            "profile": "manual",
+            "verdict": verdict,
+            "passed": bool(review_passed and review_audit.passed),
+            "must_fix_count": must_cnt,
+            "should_fix_count": should_cnt,
+            "findings_count": len(review_audit.findings),
+            "receipt_path": receipt_out,
+            "receipt_hmac": getattr(signed, "receipt_hmac", ""),
+        }
+        overall_passed = overall_passed and bool(review_passed and review_audit.passed)
 
     payload["passed"] = overall_passed
     return payload
@@ -978,14 +1230,95 @@ def run_teamwork_workflow(
     return payload
 
 
+def _print_manual_text_summary(payload: Dict[str, Any]) -> None:
+    """Emits an actionable human-readable summary for /manual when --json is omitted."""
+    gf = payload.get("goldfish_brd")
+    if isinstance(gf, dict):
+        print(f"  Goldfish BRD : {gf.get('score', 0)}/100 ({gf.get('status', 'UNKNOWN')})")
+    fields = payload.get("checklist_fields") or {}
+    invs = payload.get("checklist_invariants") or {}
+    if fields or invs:
+        print(f"  Checklist    : {len(fields)} field(s), {len(invs)} invariant(s)")
+    if payload.get("invalid_fields"):
+        print(f"  Invalid fields     : {', '.join(payload['invalid_fields'])}")
+    if payload.get("invalid_invariants"):
+        print(f"  Invalid invariants : {', '.join(payload['invalid_invariants'])}")
+    red = payload.get("manual_red")
+    if isinstance(red, dict):
+        print(f"  Manual Red   : {red.get('status')} ({len(red.get('requirement_ids') or [])} requirement(s))")
+    green = payload.get("manual_green")
+    if isinstance(green, dict):
+        cov = len(green.get("covered_req_ids") or [])
+        uncov = list(green.get("uncovered_req_ids") or [])
+        defects = list(green.get("linter_defects") or [])
+        print(
+            f"  Manual Green : {green.get('total_test_cases', 0)} TCs | "
+            f"RTM {cov}/{cov + len(uncov)} | {len(defects)} linter defect(s)"
+        )
+        if uncov:
+            print(f"  Uncovered    : {', '.join(uncov[:10])}")
+        for defect in defects[:5]:
+            print(f"    - Linter: {defect}")
+    mut = payload.get("spec_mutation")
+    if isinstance(mut, dict):
+        print(
+            f"  Spec-Mutation: {mut.get('kill_score', 0.0)}% "
+            f"(threshold {mut.get('threshold', 80.0)}%, "
+            f"{mut.get('killed_mutants', 0)}/{mut.get('total_mutants', 0)} killed)"
+        )
+        survived = list(mut.get("survived_mutants") or [])
+        if survived:
+            print(f"  Survived     : {', '.join(survived[:5])}")
+    audit = payload.get("delivery_audit")
+    if isinstance(audit, dict):
+        cov_dto = audit.get("coverage_audit") or {}
+        cov = len(cov_dto.get("covered_req_ids") or [])
+        uncov = list(cov_dto.get("uncovered_req_ids") or [])
+        print(
+            f"  RTM Audit    : {cov_dto.get('total_test_cases', 0)} TCs | "
+            f"{cov}/{cov + len(uncov)} covered | "
+            f"{len(cov_dto.get('orphan_tc_ids') or [])} orphan(s)"
+        )
+        if uncov:
+            print(f"  Uncovered    : {', '.join(uncov[:10])}")
+        audit_mut = audit.get("spec_mutation")
+        if isinstance(audit_mut, dict):
+            print(
+                f"  Spec-Mutation: {audit_mut.get('kill_score', 0.0)}% "
+                f"(threshold {audit_mut.get('threshold', 80.0)}%, "
+                f"{audit_mut.get('killed_mutants', 0)}/{audit_mut.get('total_mutants', 0)} killed)"
+            )
+            survived = list(audit_mut.get("survived_mutants") or [])
+            if survived:
+                print(f"  Survived     : {', '.join(survived[:5])}")
+        for finding in list(audit.get("findings") or [])[:8]:
+            print(f"  - [{finding.get('severity', 'Note')}] {finding.get('code', 'FINDING')}: {finding.get('title', '')}")
+    api_rec = payload.get("openapi_reconciliation")
+    if isinstance(api_rec, dict) and not api_rec.get("error"):
+        print(
+            f"  OpenAPI Sync : {api_rec.get('method', 'POST')} {api_rec.get('endpoint', 'Unknown')} | "
+            f"{api_rec.get('discrepancies_count', 0)} discrepancy(ies)"
+        )
+    xlsx_exp = payload.get("xlsx_export")
+    if isinstance(xlsx_exp, dict) and xlsx_exp.get("passed"):
+        print(f"  Excel Export : {xlsx_exp.get('case_count', 0)} case(s) -> {xlsx_exp.get('output_path', '')}")
+    mrev = payload.get("manual_review")
+    if isinstance(mrev, dict):
+        print(f"  Manual Review: {mrev.get('verdict', 'UNKNOWN')} ({mrev.get('findings_count', 0)} finding(s))")
+
+
 def _emit_output(payload: Dict[str, Any], as_json: bool) -> int:
     if as_json:
         print(json.dumps(payload, indent=2, ensure_ascii=False, default=str))
     else:
         status_label = "PASS" if payload.get("passed") else "FAIL"
-        print(f"[{status_label}] /{payload.get('workflow', 'workflow')} completed.")
+        wf_name = payload.get("workflow", "workflow")
+        mode_suffix = f" (mode={payload['mode']})" if payload.get("mode") else ""
+        print(f"[{status_label}] /{wf_name}{mode_suffix} completed.")
         if payload.get("error"):
             print(f"  Error: {payload['error']}")
+        if wf_name == "manual":
+            _print_manual_text_summary(payload)
     return 0 if payload.get("passed") else 1
 
 
@@ -1001,12 +1334,28 @@ def _add_debug_args(p: argparse.ArgumentParser) -> None:
 
 def _add_manual_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--repo-root", default=".", help="Repository root directory")
-    p.add_argument("--spec", default=None, help="BRD/Story specification Markdown file")
-    p.add_argument("--target", default=None, help="Manual QA suite (.md or .xlsx) file")
+    p.add_argument("--spec", default=None, help="BRD/Story specification file (.md, .feature, .docx, .xlsx, .pdf)")
+    p.add_argument("--target", nargs="+", default=None, help="One or more Manual QA suite (.md or .xlsx) files")
     p.add_argument("--fields", default="", help="Comma-separated 25-field types (e.g. email,otp)")
+    p.add_argument("--invariants", default="", help="Comma-separated resilience invariants (e.g. unicode-ime,payment-ui-latency)")
     p.add_argument("--mode", choices=["audit", "red", "green", "mutation", "full"], default="audit", help="Manual workflow stage")
     p.add_argument("--milestone", default="M1", help="Milestone Node ID")
     p.add_argument("--threshold", type=float, default=80.0, help="Spec-mutation threshold")
+    p.add_argument(
+        "--linter-profile",
+        choices=["default", "crud", "auth-payment", "api-integration", "ui-readonly"],
+        default=None,
+        help="Golden Ratio & semantic linter context profile",
+    )
+    p.add_argument("--strict-semantic", action="store_true", help="Enforce compound TC and S1-S3 semantic rules as blocking defects")
+    p.add_argument("--plan", default=None, help="Optional Super-Plan path for plan-coupled manual audit")
+    p.add_argument("--strict-solo", action="store_true", help="Require a verified HMAC Manual Red receipt in audit mode")
+    p.add_argument("--enforce-brd-score", action="store_true", help="Fail workflow when Goldfish BRD readiness score is below threshold")
+    p.add_argument("--openapi", default=None, help="Optional OpenAPI/Swagger schema path to cross-check against BRD")
+    p.add_argument("--export-xlsx", default=None, help="Optional output .xlsx path to export Markdown manual suite")
+    p.add_argument("--template", default=None, help="Optional corporate Excel template workbook for --export-xlsx")
+    p.add_argument("--sheet-name", default=None, help="Optional worksheet title for --export-xlsx")
+    p.add_argument("--run-review", action="store_true", help="Run zero-trust manual review and emit signed code_review_receipt.json")
     p.add_argument("--json", action="store_true", help="Output structured JSON")
 
 
@@ -1083,9 +1432,20 @@ def _dispatch_parsed(args: argparse.Namespace) -> int:
             spec_path=args.spec,
             target_path=args.target,
             fields_csv=args.fields,
+            invariants_csv=args.invariants,
             mode=args.mode,
             milestone_id=args.milestone,
             threshold=args.threshold,
+            linter_profile=args.linter_profile,
+            strict_semantic=args.strict_semantic,
+            plan_path=args.plan,
+            strict_solo=args.strict_solo,
+            enforce_brd_score=args.enforce_brd_score,
+            openapi_path=args.openapi,
+            export_xlsx_path=args.export_xlsx,
+            template_path=args.template,
+            sheet_name=args.sheet_name,
+            run_review=args.run_review,
         )
         return _emit_output(payload, bool(args.json))
     if cmd == "ship":

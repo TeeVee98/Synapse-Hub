@@ -4841,15 +4841,21 @@
           "help": "JSON file defining SOP stages, transitions, and evidence steps"
         },
         "--target": {
-          "type": "string",
+          "type": "array",
           "required": false,
-          "help": "Manual QA suite (.md or .xlsx) file"
+          "help": "One or more Manual QA suite (.md or .xlsx) files"
         },
         "--fields": {
           "type": "string",
           "default": "",
           "required": false,
           "help": "Comma-separated 25-field types (e.g. email,otp)"
+        },
+        "--invariants": {
+          "type": "string",
+          "default": "",
+          "required": false,
+          "help": "Comma-separated resilience invariants (e.g. unicode-ime,payment-ui-latency)"
         },
         "--mode": {
           "type": "string",
@@ -4874,10 +4880,66 @@
           "required": false,
           "help": "Spec-mutation threshold"
         },
+        "--linter-profile": {
+          "type": "string",
+          "choices": [
+            "default",
+            "crud",
+            "auth-payment",
+            "api-integration",
+            "ui-readonly"
+          ],
+          "required": false,
+          "help": "Golden Ratio & semantic linter context profile"
+        },
+        "--strict-semantic": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Enforce compound TC and S1-S3 semantic rules as blocking defects"
+        },
         "--plan": {
           "type": "string",
           "required": false,
           "help": "Teamwork Super-Plan path for disjoint write-set check"
+        },
+        "--strict-solo": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Require a verified HMAC Manual Red receipt in audit mode"
+        },
+        "--enforce-brd-score": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Fail workflow when Goldfish BRD readiness score is below threshold"
+        },
+        "--openapi": {
+          "type": "string",
+          "required": false,
+          "help": "Optional OpenAPI/Swagger schema path to cross-check against BRD"
+        },
+        "--export-xlsx": {
+          "type": "string",
+          "required": false,
+          "help": "Optional output .xlsx path to export Markdown manual suite"
+        },
+        "--template": {
+          "type": "string",
+          "required": false,
+          "help": "Optional corporate Excel template workbook for --export-xlsx"
+        },
+        "--sheet-name": {
+          "type": "string",
+          "required": false,
+          "help": "Optional worksheet title for --export-xlsx"
+        },
+        "--run-review": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Run zero-trust manual review and emit signed code_review_receipt.json"
         },
         "--review-receipt": {
           "type": "string",

@@ -20,7 +20,7 @@ policies:
 
 > **Core Objective:** Provide Manual QA engineers a single first-class `/manual` slash workflow that orchestrates BRD spec auditing, 25-field checklists, ISO 29119-3 test case authoring (`.md` / `.xlsx`), RTM traceability, and bilingual Spec-Mutation without memorizing `--profile manual` CLI flags.
 > **Unified CLI:** `agent-qa manual` (`python3 tools/orchestration/workflow_cli.py manual`)
-> **Canonical `.md` Standards Integrated:** `skills/02-test-design/rbt-manual-testing/SKILL.md` | `skills/02-test-design/manual-qa-and-rtm-bridge/SKILL.md` | `skills/02-test-design/review-spec/SKILL.md` | `testing/manual/manual_testing_rules.md`
+> **Canonical `.md` Standards Integrated:** `skills/02-test-design/rbt-manual-testing/SKILL.md` | `skills/02-test-design/manual-qa-and-rtm-bridge/SKILL.md` | `skills/02-test-design/review-spec/SKILL.md` | `playbooks/testing/manual/manual_testing_rules.md`
 
 ---
 
@@ -38,29 +38,29 @@ policies:
   - Do NOT use vague oracles (`works properly`, `as expected`) or skip boundary pairs (`N` vs `N+1`).
   - Do NOT apply Python/Playwright AST or POM code rules to non-code manual QA `.md`/`.xlsx` deliverables.
 - **Sibling Skill Boundaries:**
-  - `skills/02-test-design/rbt-manual-testing/SKILL.md` and `testing/manual/manual_testing_rules.md` define domain test design rules; `/manual` orchestrates the end-to-end `/super-plan` -> `/solo` -> `/review` manual profile pipeline automatically.
+  - `skills/02-test-design/rbt-manual-testing/SKILL.md` and `playbooks/testing/manual/manual_testing_rules.md` define domain test design rules; `/manual` orchestrates the end-to-end `/super-plan` -> `/solo` -> `/review` manual profile pipeline automatically.
 
 ---
 
 ## 3. Ordered Execution Workflow
 
 1. **Stage 1 — Spec Audit & 25-Field Surface Discovery:**
-   - Inspect the BRD/story via `tools/orchestration/goldfish_review.py` (`--mode brd --json`) and extract applicable field validation rules via `tools/manual/checklist_query.py`.
+   - Inspect the BRD/story via `tools/orchestration/goldfish_review.py` (`--mode brd --json`) and extract applicable field validation & resilience invariant rules via `agent-qa manual --fields <types> --invariants <invs> --json` (backed by `tools/manual/checklist_query.py`).
    - Plan milestones cleanly using `tools/design/super_plan_engine.py` (`--profile manual`) so every screen/AC is decomposed across happy, negative, boundary, RBAC/IDOR, and concurrency axes.
    <!-- classification: illustrative -->
    ```bash
    python3 tools/orchestration/goldfish_review.py <brd_spec.md> --mode brd --json
-   python3 tools/manual/checklist_query.py --fields email,otp,number --json
+   python3 tools/orchestration/workflow_cli.py manual --fields email,otp,number --invariants unicode-ime,payment-ui-latency --json
    python3 tools/design/super_plan_engine.py scaffold --profile manual --task "<manual_task>" --files <brd_spec.md> <tc_suite.md> --output auto --json
    ```
 2. **Stage 2 — Lock Spec Scope (Manual Red) & Author Atomic Test Suite (Manual Green):**
-   - Lock `spec_hash` and `AC-`/`REQ-`/`YC-` IDs via `tools/orchestration/solo_runner.py` (`--profile manual --red --spec <brd_spec.md> --milestone M1 --json`).
-   - Author atomic 13-column workflow output with `REQ ID` immediately after `TC ID`, so exports can filter on an explicit requirement. Follow the [shared RBT table contract](../../../skills/02-test-design/rbt-manual-testing/SKILL.md#standard-table-output-specification).
+   - Lock `spec_hash` and `AC-`/`REQ-`/`YC-` IDs via `agent-qa manual --mode red --spec <brd_spec.md> --milestone M1 --json` (or `solo_runner.py --profile manual --red`).
+   - Author atomic 13-column workflow output with `REQ ID` immediately after `TC ID`, so exports can filter on an explicit requirement. Follow the [shared RBT table contract](../../../skills/02-test-design/rbt-manual-testing/references/field-validation-25.md#5-standard-table-output-specification-1213-column-iso-29119-3).
    - For 12-column legacy intake, preserve the submitted table and extract requirement tags per TC. TC-045 tagged `@REQ-102` can carry `REQ-102` into the explicit column. Report TC-046 with no tag as missing REQ and repair that row before green certification. Convert the accepted cases to 13 columns when producing workflow output.
-   - Verify 100% RTM traceability and linter hygiene via `tools/lint/manual_tc_linter.py`, `tools/manual/requirement_trace.py`, and `solo_runner.py --profile manual --green`.
-3. **Stage 3 — Bilingual Spec-Mutation (`>= 80%`) & Zero-Trust Manual Review:**
-   - Run bilingual fault injection via `solo_runner.py --profile manual --mutation --spec <brd_spec.md> --target <tc_suite.md> --threshold 80.0 --json` (`tools/manual/manual_pipeline_adapter.py`).
-   - Close with `tools/orchestration/senior_code_review.py --profile manual --plan <plan_path> --strict-solo --json`.
+   - Verify 100% RTM traceability (including multi-file suites via `--target file1.md file2.md` and `.docx` requirement extraction via internal `tools/manual/requirement_trace.py`) and linter hygiene via `agent-qa manual --mode green --spec <brd_spec.md> --target <tc_suite.md> --linter-profile <profile> --strict-semantic --json` (`tools/lint/manual_tc_linter.py`).
+3. **Stage 3 — Bilingual CAO Spec-Mutation (`>= 80%`), OpenAPI Cross-Check, Excel Export & Zero-Trust Manual Review:**
+   - Run bilingual Condition-Action-Outcome fault injection, OpenAPI reconciliation (`--openapi`), dynamic Excel export (`--export-xlsx` with optional `--template`), and signed manual review (`--run-review`) in one command via `agent-qa manual --mode full --spec <brd_spec.md|.docx|.xlsx|.pdf> --target <tc_suite.md> --openapi <openapi.json> --export-xlsx <out.xlsx> --run-review --milestone M1 --threshold 80 --strict-semantic --json` (`tools/manual/manual_pipeline_adapter.py`).
+   - Or close separately with `tools/orchestration/senior_code_review.py --profile manual --plan <plan_path> --strict-solo --json`.
 
 ---
 

@@ -63,9 +63,22 @@ _MANUAL_PROFILE_HEADER_RE = re.compile(
 _NEG_BOUNDARY_TOKENS = (
     "negative", "boundary", "empty", "null", "invalid", "malformed", "reject",
     "400", "422", "min", "max", "length", "shorter", "exceed", "unicode", "ime", "sqli",
+    "validation fails", "validation error", "warning shown", "error message",
+    "blocking", "blocked", "prevented", "denied",
     "khong hop le", "sai dinh dang", "bo trong", "de trong", "vuot qua",
     "do dai", "toi thieu", "toi da", "tu choi", "bao loi", "nho hon", "lon hon",
     "bien duoi", "bien tren", "ky tu dac biet", "ngan hon",
+    "bi chan", "hien thi canh bao", "thong bao loi", "khong cho phep", "vo hieu hoa",
+)
+_NEGATED_FAULT_RE = re.compile(
+    r"\b(?:"
+    r"(?:without|no|zero|not|never)\s+(?:any\s+)?(?:[1-5]\d\d\s+)?"
+    r"(?:invalid\s+|malformed\s+|validation\s+|duplicate\s+|locked?\s+|forbidden\s+|unauthorized\s+)*"
+    r"(?:error|errors|warning|warnings|failure|failures|rejection|rejected|lockout|locked|message|crash|exception|blocked)"
+    r"|(?:no|without|zero)\s+(?:400|401|403|404|409|422|429|500)(?:\s+(?:invalid|error|forbidden|unauthorized|conflict|locked))*"
+    r"|khong\s+(?:co\s+|bi\s+|hien\s+thi\s+)?(?:bao\s+loi|loi|canh\s+bao|khoa|tu\s+choi|chan)"
+    r")\b",
+    re.IGNORECASE,
 )
 _RBAC_TOKENS = (
     "403", "forbidden", "rbac", "idor", "unauthorized", "permission", "role", "denied",
@@ -100,6 +113,8 @@ _MAX_LENGTH = re.compile(
     r"\s+(\d+)\s+(?:characters?|chars?|ky tu)\b"
 )
 _OBSERVED_LENGTH = re.compile(r"\b(\d+)(?:\s+|-)(?:characters?|chars?|ky tu)\b")
+_QUOTED_LITERAL_RE = re.compile(r'["\']([^"\']+)["\']')
+_BACKTICK_LITERAL_RE = re.compile(r"`([^`=\s]+)`")
 _RBAC_TRIGGERS = (
     "rbac", "idor", "403", "forbidden", "denied", "role", "permission",
     "khong co quyen", "cam truy cap", "trai phep", "phan quyen",
@@ -115,20 +130,31 @@ _RACE_TRIGGERS = (
     "nhan dup", "bam dup", "dong thoi", "trung lap", "gui trung",
 )
 _VI_FIELD_ALIASES: Dict[str, Tuple[str, ...]] = {
+    "text": ("ho ten", "ten day du", "van ban ngan"),
     "email": ("thu dien tu", "dia chi email"),
     "phone": ("so dien thoai", "dien thoai", "di dong"),
     "password": ("mat khau",),
     "number": ("so luong", "so tien", "don gia", "gia tien", "han muc"),
     "date": ("ngay sinh", "ngay giao dich", "thoi gian"),
     "date-range": ("khoang ngay", "tu ngay den ngay"),
+    "dropdown": ("danh sach tha xuong", "hop chon", "trinh don tha xuong"),
+    "multi-select": ("chon nhieu", "o chon nhieu", "danh sach chon nhieu"),
+    "checkbox-radio": ("o kiem", "nut chon", "hop kiem", "o chon"),
+    "textarea": ("mo ta chi tiet", "ghi chu", "noi dung chi tiet", "van ban dai"),
     "file-upload": ("tai tep", "tai len", "tep dinh kem", "dinh kem"),
     "otp": ("ma otp", "ma xac thuc", "ma pin"),
+    "slider": ("thanh truot", "thanh keo"),
+    "richtext": ("trinh soan thao", "soan thao van ban", "dinh dang van ban"),
     "geo": ("dia chi", "toa do"),
     "signature": ("chu ky",),
     "biometric": ("van tay", "khuon mat", "sinh trac hoc"),
     "camera-qr": ("ma qr", "quet ma"),
     "currency": ("ngoai te", "ty gia", "tien te"),
     "card-iban": ("so the", "the tin dung", "the thanh toan", "so tai khoan"),
+    "autocomplete": ("goi y tu dong", "tim kiem goi y", "tu dong dien"),
+    "cron": ("lich dinh ky", "lap lich", "chu ky lap"),
+    "json-code": ("ma json", "bieu thuc cong thuc", "cong thuc tinh"),
+    "data-grid": ("luoi du lieu", "bang du lieu", "sua truc tiep tren bang"),
 }
 
 
@@ -192,6 +218,7 @@ class SpecMutationResultDTO:
     survived_mutants: Tuple[str, ...]
     receipt_hmac: str
     kill_evidence: Dict[str, Tuple[str, ...]] = field(default_factory=dict)
+    rejected_false_positives: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -500,26 +527,48 @@ def verify_manual_green_phase(
 
     defects: List[str] = []
     compound_warnings: List[str] = []
-    linter_all_passed = bool(abs_tc_files)
+    suite_semantic_types = ("SEMANTIC_S1", "SEMANTIC_S2", "SEMANTIC_S3")
+    rule_enforced_counts: Dict[str, int] = {r: 0 for r in suite_semantic_types}
+    rule_missing_msgs: Dict[str, List[str]] = {r: [] for r in suite_semantic_types}
+    file_structure_ok = bool(abs_tc_files)
     for abs_f in abs_tc_files:
         if not os.path.isfile(abs_f):
-            linter_all_passed = False
+            file_structure_ok = False
             defects.append(f"Test case file missing: {_norm_rel(abs_f, effective_root)}")
             continue
         res = lint_test_case_file(abs_f, profile=linter_profile, strict_semantic=strict_semantic)
         if not res.get("has_test_cases", False):
-            linter_all_passed = False
+            file_structure_ok = False
             defects.append(f"No markdown test case table found in {_norm_rel(abs_f, effective_root)}")
             continue
+        active_prof = str(res.get("profile") or linter_profile or "default").lower()
+        if strict_semantic:
+            if active_prof == "auth-payment":
+                rule_enforced_counts["SEMANTIC_S1"] += 1
+                rule_enforced_counts["SEMANTIC_S2"] += 1
+                rule_enforced_counts["SEMANTIC_S3"] += 1
+            elif active_prof == "crud":
+                rule_enforced_counts["SEMANTIC_S3"] += 1
         for w in res.get("warnings") or []:
             if w.get("type") == "COMPOUND_TEST_CASE":
                 tc_tag = f"[{w['tc_id']}] " if w.get("tc_id") else ""
                 compound_warnings.append(f"L{w.get('line', 1)}: {tc_tag}{w.get('message', '')}")
         if not res.get("passed", False):
-            linter_all_passed = False
             for d in res.get("defects") or []:
                 tc_tag = f"[{d['tc_id']}] " if d.get("tc_id") else ""
-                defects.append(f"L{d.get('line', 1)}: {tc_tag}{d.get('message', '')}")
+                msg = f"L{d.get('line', 1)}: {tc_tag}{d.get('message', '')}"
+                d_type = str(d.get("type") or "")
+                if len(abs_tc_files) > 1 and d_type in rule_missing_msgs:
+                    rule_missing_msgs[d_type].append(msg)
+                else:
+                    defects.append(msg)
+    if len(abs_tc_files) > 1:
+        for rule_type in suite_semantic_types:
+            enforced_n = rule_enforced_counts[rule_type]
+            missing_list = rule_missing_msgs[rule_type]
+            if enforced_n > 0 and len(missing_list) >= enforced_n:
+                defects.append(missing_list[0])
+    linter_all_passed = file_structure_ok and len(defects) == 0
 
     rows = _extract_tc_rows(abs_tc_files)
     spec_req_set = set(inv.requirement_ids)
@@ -580,12 +629,30 @@ def verify_manual_green_phase(
 
 
 def _extract_req_lines(spec_text: str) -> Dict[str, str]:
+    """Maps each requirement ID to its declaration line plus indented continuation sub-bullets."""
     req_lines: Dict[str, str] = {}
+    active_ids: Tuple[str, ...] = ()
     for line in (spec_text or "").splitlines():
+        stripped = line.strip()
+        if not stripped or re.match(r"^-{3,}$", stripped):
+            active_ids = ()
+            continue
         ids = _extract_requirement_ids(line)
-        for rid in ids:
-            prev = req_lines.get(rid, "")
-            req_lines[rid] = f"{prev} {line}".strip()
+        if ids:
+            active_ids = ids
+            for rid in ids:
+                prev = req_lines.get(rid, "")
+                req_lines[rid] = f"{prev} {stripped}".strip()
+            continue
+        if stripped.startswith("#") or stripped.startswith("|"):
+            active_ids = ()
+            continue
+        if active_ids and line.startswith((" ", "\t")):
+            for rid in active_ids:
+                prev = req_lines.get(rid, "")
+                req_lines[rid] = f"{prev} {stripped}".strip()
+        else:
+            active_ids = ()
     return req_lines
 
 
@@ -625,8 +692,49 @@ def _length_boundary_inputs(rule: str) -> Set[int]:
 def _matches_length_boundary(row: Dict[str, str], candidates: Optional[Set[int]]) -> bool:
     if not candidates:
         return True
-    observed = {int(value) for value in _OBSERVED_LENGTH.findall(row.get("observed_input", ""))}
+    observed_input = row.get("observed_input", "")
+    observed = {int(value) for value in _OBSERVED_LENGTH.findall(observed_input)}
+    for literal in _QUOTED_LITERAL_RE.findall(observed_input):
+        observed.add(len(literal))
+    for token in _BACKTICK_LITERAL_RE.findall(observed_input):
+        observed.add(len(token))
     return bool(candidates.intersection(observed))
+
+
+def _sanitize_cao_oracle(oracle: str) -> str:
+    """Strips negated fault disclaimers ('without error', 'no 400 invalid', 'khong bao loi') from expected outcomes."""
+    cleaned = _NEGATED_FAULT_RE.sub(" ", oracle or "")
+    return " ".join(cleaned.split())
+
+
+def _evaluate_mutant_witness(
+    mutant_id: str,
+    req_id: str,
+    outcome_tokens: Tuple[str, ...],
+    length_inputs: Optional[Set[int]],
+    row: Dict[str, str],
+) -> Tuple[bool, Optional[str]]:
+    """Checks whether a single TC row legitimately kills a mutant or triggers a negated-oracle false positive."""
+    oracle = row.get("expected", "").strip()
+    if not oracle or any(vague in oracle for vague in _VAGUE_ORACLE_TOKENS):
+        return False, None
+    sanitized_oracle = _sanitize_cao_oracle(oracle)
+    if req_id:
+        if req_id not in _row_req_ids(row) or not _matches_length_boundary(row, length_inputs):
+            return False, None
+        if not outcome_tokens:
+            return len(oracle) >= 15 or bool(re.search(r"\b[1-5]\d\d\b", oracle)), None
+        raw_hit = any(token in oracle for token in outcome_tokens)
+        detected = any(token in sanitized_oracle for token in outcome_tokens)
+    else:
+        aliases = _field_aliases(outcome_tokens[0])
+        field_tokens = (*_NEG_BOUNDARY_TOKENS, *_LOCKOUT_TOKENS, *_RBAC_TOKENS)
+        has_field = any(alias.lower() in row["blob"] for alias in aliases if len(alias) >= 3)
+        raw_hit = has_field and any(token in oracle for token in field_tokens)
+        detected = has_field and any(token in sanitized_oracle for token in field_tokens)
+    if raw_hit and not detected:
+        return False, f"{mutant_id}::{row['tc_id']}:negated_fault_oracle"
+    return detected, None
 
 
 def _execute_spec_mutation_audit(
@@ -652,6 +760,7 @@ def _execute_spec_mutation_audit(
     total = len(mutants)
     survived: List[str] = []
     evidence: Dict[str, Tuple[str, ...]] = {}
+    rejected_fp: List[str] = []
 
     for mutant_id, req_id, required_tokens in mutants:
         is_boundary = mutant_id.startswith("M_BOUNDARY_INVERT")
@@ -660,24 +769,11 @@ def _execute_spec_mutation_audit(
             (*required_tokens, "429", "locked", "het han", "khoa tai khoan")
             if is_boundary else required_tokens
         )
-        witnesses = []
+        witnesses: List[str] = []
         for row in rows:
-            oracle = row.get("expected", "").strip()
-            if not oracle or any(vague in oracle for vague in _VAGUE_ORACLE_TOKENS):
-                continue
-            if req_id:
-                if req_id not in _row_req_ids(row) or not _matches_length_boundary(row, length_inputs):
-                    continue
-                detected = (
-                    any(token in oracle for token in outcome_tokens)
-                    if outcome_tokens else len(oracle) >= 15 or bool(re.search(r"\b[1-5]\d\d\b", oracle))
-                )
-            else:
-                aliases = _field_aliases(required_tokens[0])
-                detected = (
-                    any(alias.lower() in row["blob"] for alias in aliases if len(alias) >= 3)
-                    and any(token in oracle for token in (*_NEG_BOUNDARY_TOKENS, *_LOCKOUT_TOKENS, *_RBAC_TOKENS))
-                )
+            detected, fp_tag = _evaluate_mutant_witness(mutant_id, req_id, outcome_tokens, length_inputs, row)
+            if fp_tag:
+                rejected_fp.append(fp_tag)
             if detected:
                 witnesses.append(row["tc_id"])
         if witnesses:
@@ -688,6 +784,7 @@ def _execute_spec_mutation_audit(
     killed = len(evidence)
     kill_score = round((killed / total) * 100.0, 2) if total > 0 else 0.0
     passed = total > 0 and kill_score >= float(threshold)
+    unique_rejected_fp = tuple(dict.fromkeys(rejected_fp))
 
     receipt_payload: Dict[str, Any] = {
         "status": "SPEC_MUTATION_PASSED" if passed else "SPEC_MUTATION_FAILED",
@@ -700,6 +797,7 @@ def _execute_spec_mutation_audit(
         "survived": len(survived),
         "survived_mutants": survived,
         "kill_evidence": evidence,
+        "rejected_false_positives": list(unique_rejected_fp),
         "targets_evaluated": [inv.spec_path] if inv.spec_path else [],
     }
     if milestone_id:
@@ -730,6 +828,7 @@ def _execute_spec_mutation_audit(
         survived_mutants=tuple(survived),
         receipt_hmac=sig,
         kill_evidence=evidence,
+        rejected_false_positives=unique_rejected_fp,
     )
 
 
@@ -828,7 +927,11 @@ def _resolve_manual_artifacts(
 
     if plan_path and not spec_candidate:
         plan_text = _read_bounded_text(_resolve_path(plan_path, repo_root)) or ""
-        m_spec = re.search(r"Spec\s+Source[^\n:]*:[\s*`]*([A-Za-z0-9_.\-/\\]+\.(?:md|feature))", plan_text, re.IGNORECASE)
+        m_spec = re.search(
+            r"Spec\s+Source[^\n:]*:[\s*`]*([A-Za-z0-9_.\-/\\]+\.(?:md|feature|docx|xlsx|pdf))",
+            plan_text,
+            re.IGNORECASE,
+        )
         if m_spec:
             spec_candidate = m_spec.group(1)
 
@@ -887,6 +990,9 @@ def audit_manual_delivery(
     milestone_id: Optional[str] = None,
     strict_solo: bool = False,
     spec_path: Optional[str] = None,
+    linter_profile: Optional[str] = None,
+    strict_semantic: bool = False,
+    threshold: float = 80.0,
 ) -> ManualReviewReportDTO:
     """Zero-trust read-only Manual QA audit reconciling spec, test cases, HMAC receipts, and Spec-Mutation."""
     abs_root = os.path.abspath(repo_root or _REPO_ROOT)
@@ -901,11 +1007,13 @@ def audit_manual_delivery(
         tc_files=resolved_tcs,
         milestone_id=milestone_id or "M1",
         repo_root=abs_root,
+        linter_profile=linter_profile,
+        strict_semantic=strict_semantic,
     )
     spec_mut = _execute_spec_mutation_audit(
         spec_path=resolved_spec,
         tc_files=resolved_tcs,
-        threshold=80.0,
+        threshold=float(threshold),
         repo_root=abs_root,
         milestone_id=milestone_id,
         write_receipt=False,
@@ -1070,6 +1178,20 @@ def audit_manual_delivery(
                     if_skipped="Important negative and boundary regressions slip past manual QA.",
                 )
             )
+
+    if coverage.field_checklist_gaps:
+        findings.append(
+            _make_manual_finding(
+                severity="Should fix",
+                code="FIELD_CHECKLIST_GAPS",
+                title=f"Missing negative/boundary test coverage for detected field(s): {', '.join(coverage.field_checklist_gaps)}",
+                file_path=resolved_tcs[0] if resolved_tcs else (inv.spec_path or "docs/"),
+                what_is="Detected 25-field input surface lacks negative, boundary, lockout, or RBAC scenarios.",
+                problem="Field validation defects (format, length, Unicode/IME, or bounds) can escape manual QA.",
+                fix="Run agent-qa manual --fields <types> --invariants <invs> and add negative/boundary TCs for each listed field.",
+                if_skipped="Input-validation bugs reach production undetected.",
+            )
+        )
 
     if not spec_mut.passed:
         findings.append(

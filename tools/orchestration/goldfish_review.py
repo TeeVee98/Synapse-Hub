@@ -41,6 +41,7 @@ import sys
 import re
 import json
 import argparse
+import zlib
 from typing import Any, Optional
 
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -386,15 +387,211 @@ def _read_xlsx_spec_document(
                 pass
 
 
+def _decode_pdf_escape(raw: bytes, idx: int) -> tuple[Optional[int], int]:
+    """Decodes one backslash escape starting at raw[idx] == 92; returns (byte_or_None, next_idx)."""
+    n = len(raw)
+    nxt = raw[idx + 1]
+    esc_map = {ord("n"): 10, ord("r"): 13, ord("t"): 9, ord("b"): 8, ord("f"): 12}
+    if nxt in esc_map:
+        return esc_map[nxt], idx + 2
+    if nxt in (10, 13):
+        step = 3 if (nxt == 13 and idx + 2 < n and raw[idx + 2] == 10) else 2
+        return None, idx + step
+    if 48 <= nxt <= 55:
+        oct_digits = bytes([nxt])
+        j = idx + 2
+        while j < n and len(oct_digits) < 3 and 48 <= raw[j] <= 55:
+            oct_digits += bytes([raw[j]])
+            j += 1
+        return int(oct_digits, 8) & 0xFF, j
+    return nxt, idx + 2
+
+
+def _unescape_pdf_literal(raw: bytes) -> str:
+    """Decodes a PDF literal string inside (...) handling backslash escapes and octal sequences."""
+    out = bytearray()
+    i = 0
+    n = len(raw)
+    while i < n:
+        ch = raw[i]
+        if ch == 92 and i + 1 < n:
+            val, i = _decode_pdf_escape(raw, i)
+            if val is not None:
+                out.append(val)
+        else:
+            out.append(ch)
+            i += 1
+    try:
+        return out.decode("utf-8")
+    except UnicodeDecodeError:
+        return out.decode("latin-1", errors="replace")
+
+
+def _decode_pdf_hex_string(hex_bytes: bytes) -> str:
+    """Decodes a PDF hex string <...> supporting UTF-16BE BOM and Latin-1/UTF-8 fallback."""
+    cleaned = re.sub(rb"\s+", b"", hex_bytes)
+    if len(cleaned) % 2 == 1:
+        cleaned += b"0"
+    try:
+        raw = bytes.fromhex(cleaned.decode("ascii"))
+    except ValueError:
+        return ""
+    if raw.startswith(b"\xfe\xff"):
+        return raw[2:].decode("utf-16-be", errors="replace")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1", errors="replace")
+
+
+def _scan_pdf_literal_end(block: bytes, open_idx: int) -> int:
+    """Scans from '(' at open_idx to the index immediately after its matching ')'."""
+    depth = 1
+    i = open_idx + 1
+    n = len(block)
+    while i < n and depth > 0:
+        if block[i] == 92 and i + 1 < n:
+            i += 2
+            continue
+        depth += 1 if block[i] == 40 else (-1 if block[i] == 41 else 0)
+        i += 1
+    return i
+
+
+def _extract_pdf_bt_block_lines(block: bytes) -> list[str]:
+    """Extracts text lines from a single PDF BT...ET block."""
+    lines: list[str] = []
+    tokens: list[str] = []
+    i = 0
+    n = len(block)
+    while i < n:
+        ch = block[i]
+        if ch == 40:
+            end = _scan_pdf_literal_end(block, i)
+            lit = _unescape_pdf_literal(block[i + 1 : end - 1]).strip()
+            if lit:
+                tokens.append(lit)
+            i = end
+        elif ch == 60 and i + 1 < n and block[i + 1] != 60:
+            end = block.find(b">", i + 1)
+            if end == -1:
+                break
+            hex_txt = _decode_pdf_hex_string(block[i + 1 : end]).strip()
+            if hex_txt:
+                tokens.append(hex_txt)
+            i = end + 1
+        elif block[i : i + 2] in (b"T*", b"Td", b"TD") and tokens:
+            lines.append(" ".join(tokens))
+            tokens = []
+            i += 2
+        else:
+            i += 1
+    if tokens:
+        lines.append(" ".join(tokens))
+    return lines
+
+
+def _extract_pdf_text_from_stream(stream_bytes: bytes) -> list[str]:
+    """Extracts text lines from decoded PDF content stream BT...ET operators."""
+    lines: list[str] = []
+    for bt_match in re.finditer(rb"BT\b(.*?)\bET\b", stream_bytes, flags=re.DOTALL):
+        lines.extend(_extract_pdf_bt_block_lines(bt_match.group(1)))
+    return [ln.strip() for ln in lines if ln.strip()]
+
+
+def _read_pdf_spec_document(
+    filepath: str,
+    max_bytes: int,
+) -> tuple[Optional[str], Optional[str], list[tuple[str, str]]]:
+    """Reads a .pdf specification within max_bytes using optional pypdf/PyPDF2 or bounded stdlib stream parser."""
+    max_raw_pdf = max(8 * 1024 * 1024, max_bytes * 16)
+    try:
+        with open(filepath, "rb") as fh:
+            raw = fh.read(max_raw_pdf)
+    except OSError as exc:
+        return None, f"Could not read .pdf document: {exc}", []
+
+    if not raw.startswith(b"%PDF-"):
+        return None, f"Invalid or corrupted .pdf document (missing %PDF- header): {filepath}", []
+
+    page_lines: list[tuple[int, list[str]]] = []
+    # Tier 1: Optional pypdf / PyPDF2 for complex font/CID-encoded enterprise PDFs
+    pdf_reader_cls = None
+    for mod_name in ("pypdf", "PyPDF2"):
+        try:
+            mod = __import__(mod_name)
+            pdf_reader_cls = getattr(mod, "PdfReader", None)
+            if pdf_reader_cls is not None:
+                break
+        except ImportError:
+            continue
+
+    if pdf_reader_cls is not None:
+        try:
+            reader = pdf_reader_cls(io.BytesIO(raw))
+            for p_idx, page in enumerate(reader.pages, start=1):
+                txt = (page.extract_text() or "").strip()
+                if txt:
+                    page_lines.append((p_idx, [ln.strip() for ln in txt.splitlines() if ln.strip()]))
+        except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+            page_lines = []
+
+    # Tier 2: Pure-stdlib bounded FlateDecode/plain PDF content stream extractor
+    if not page_lines:
+        page_idx = 0
+        max_inflated = max_bytes * 2
+        for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", raw, flags=re.DOTALL):
+            chunk = m.group(1)
+            header_slice = raw[max(0, m.start() - 256) : m.start()]
+            if b"/FlateDecode" in header_slice:
+                try:
+                    decomp = zlib.decompressobj()
+                    decoded = decomp.decompress(chunk, max_inflated)
+                except zlib.error:
+                    continue
+            else:
+                decoded = chunk[:max_inflated]
+            extracted = _extract_pdf_text_from_stream(decoded)
+            if extracted:
+                page_idx += 1
+                page_lines.append((page_idx, extracted))
+
+    if not page_lines:
+        return (
+            None,
+            "PDF contains no extractable text layer (scanned image PDF requires OCR before /manual auditing).",
+            [],
+        )
+
+    lines: list[str] = []
+    sources: list[tuple[str, str]] = []
+    total_chars = 0
+    for p_idx, p_lines in page_lines:
+        for ln_idx, ln in enumerate(p_lines, start=1):
+            if total_chars + len(ln) + 1 > max_bytes:
+                remaining = max(0, max_bytes - total_chars)
+                if remaining > 0:
+                    clipped = ln[:remaining]
+                    lines.append(clipped)
+                    sources.append((f"page:{p_idx}:l:{ln_idx}", clipped))
+                return "\n".join(lines), None, sources
+            lines.append(ln)
+            sources.append((f"page:{p_idx}:l:{ln_idx}", ln))
+            total_chars += len(ln) + 1
+    return "\n".join(lines), None, sources
+
+
 def read_bounded_spec_document(
     filepath: str,
     max_bytes: int = 512 * 1024,
 ) -> tuple[Optional[str], Optional[str], list[tuple[str, str]]]:
-    """Reads .md, .feature, .docx, or .xlsx specification text within max_bytes with source tags."""
+    """Reads .md, .feature, .docx, .xlsx, or .pdf specification text within max_bytes with source tags."""
     if not filepath or not os.path.isfile(filepath):
         return None, f"File not found: {filepath}", []
 
     low = filepath.lower()
+    if low.endswith(".pdf"):
+        return _read_pdf_spec_document(filepath, max_bytes)
     if low.endswith(".xlsx"):
         return _read_xlsx_spec_document(filepath, max_bytes)
 

@@ -37,7 +37,7 @@ import json
 import datetime
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional, Sequence, Tuple
 
 
 @dataclass(frozen=True)
@@ -152,6 +152,236 @@ def parse_testcases_from_markdown(content: str) -> List[Dict[str, Any]]:
     return rows
 
 
+_DYNAMIC_HEADER_ALIASES: Dict[str, Tuple[str, ...]] = {
+    "case_id": ("testcase_id", "tc_id", "tc id", "case id", "case_id", "test case id", "id", "mã tc", "mã test case"),
+    "req_id": ("req id", "req_id", "requirement id", "requirement", "mã req", "mã yêu cầu"),
+    "module": ("module", "module / screen", "screen", "chức năng", "màn hình"),
+    "risk_level": ("risk level", "risk score", "risk tier", "rpn", "mức rủi ro"),
+    "title": ("tên testcase", "tên test case", "test title", "test title & objective", "title", "scenario", "tiêu đề"),
+    "precondition": ("tiền điều kiện", "pre-condition", "pre-conditions", "precondition", "preconditions", "điều kiện tiên quyết"),
+    "steps": ("các bước thực hiện", "test steps", "test steps (1-1)", "steps", "bước thực hiện"),
+    "data": ("data test", "test data", "data", "dữ liệu kiểm thử", "dữ liệu"),
+    "expected": ("kết quả mong đợi", "expected result", "expected", "kết quả kỳ vọng"),
+    "depends": ("phụ thuộc testcase_id", "phụ thuộc", "depends", "dependencies"),
+    "severity": ("mức độ nghiêm trọng lỗi", "mức độ", "severity"),
+    "priority": ("độ ưu tiên", "priority", "priority / severity", "mức độ ưu tiên"),
+    "automatable": ("automatable", "tự động hóa"),
+    "auto_type": ("auto type", "automatable / auto type", "loại tự động hóa"),
+    "tags": ("tags", "automation tags", "tag", "nhãn"),
+    "result": ("kết quả hiện tại", "kết quả", "result", "status", "lần 1"),
+    "notes": ("ghi chú", "notes", "note", "comment"),
+}
+
+_METADATA_LABEL_ALIASES: Dict[str, Tuple[str, ...]] = {
+    "module_code": ("module code", "mã module", "mã chức năng", "code"),
+    "module_name": ("module name", "tên module", "tên chức năng", "feature"),
+    "author": ("author", "người viết", "người tạo", "created by"),
+    "tester": ("tester", "người test", "người thực hiện", "executed by"),
+    "date": ("date", "ngày tạo", "ngày viết", "ngày thực hiện", "updated date"),
+}
+
+
+def detect_template_layout(
+    ws: Any,
+    header_row: Optional[int] = None,
+    start_row: Optional[int] = None,
+    column_aliases: Optional[Dict[str, Sequence[str]]] = None,
+) -> Dict[str, Any]:
+    """Detects header row, canonical column map, metadata value cells, and legacy vs dynamic layout."""
+    alias_source: Dict[str, Tuple[str, ...]] = {
+        role: tuple(aliases) for role, aliases in _DYNAMIC_HEADER_ALIASES.items()
+    }
+    if column_aliases:
+        for role, aliases in column_aliases.items():
+            alias_source[role] = tuple(aliases)
+
+    alias_to_role: Dict[str, str] = {}
+    for role, aliases in alias_source.items():
+        for alias in aliases:
+            alias_to_role[str(alias).strip().lower()] = role
+
+    max_scan = min(max(ws.max_row, 1), 25)
+    r_start = int(header_row) if header_row else 1
+    r_end = int(header_row) if header_row else max_scan
+
+    detected_header_row: Optional[int] = None
+    detected_cols: Dict[str, int] = {}
+    for r in range(r_start, r_end + 1):
+        row_map: Dict[str, int] = {}
+        for c in range(1, max(ws.max_column, 1) + 1):
+            raw_val = ws.cell(r, c).value
+            if isinstance(raw_val, str):
+                norm = " ".join(raw_val.strip().lower().rstrip(":").split())
+                role = alias_to_role.get(norm)
+                if role and role not in row_map:
+                    row_map[role] = c
+        if "case_id" in row_map and len(row_map) >= 2:
+            detected_header_row = r
+            detected_cols = row_map
+            break
+
+    if detected_header_row is None:
+        raise ValueError(
+            f"Could not detect test case header row containing TC ID / Case ID column in sheet '{ws.title}'."
+        )
+
+    is_legacy = (
+        detected_header_row == 9
+        and detected_cols.get("case_id") == 1
+        and detected_cols.get("title") == 2
+        and detected_cols.get("priority") == 9
+        and detected_cols.get("result") == 20
+    )
+
+    resolved_start_row = (
+        int(start_row)
+        if start_row is not None
+        else (11 if is_legacy else detected_header_row + 1)
+    )
+
+    meta_alias_to_key: Dict[str, str] = {}
+    for mkey, aliases in _METADATA_LABEL_ALIASES.items():
+        for alias in aliases:
+            meta_alias_to_key[alias.strip().lower()] = mkey
+
+    metadata_cells: Dict[str, str] = {}
+    for r in range(1, detected_header_row):
+        for c in range(1, max(ws.max_column, 1) + 1):
+            raw_val = ws.cell(r, c).value
+            if not isinstance(raw_val, str):
+                continue
+            norm = " ".join(raw_val.strip().lower().rstrip(":").split())
+            mkey = meta_alias_to_key.get(norm)
+            if mkey and mkey not in metadata_cells:
+                val_col = c + 1
+                metadata_cells[mkey] = f"{get_column_letter(val_col)}{r}"
+
+    return {
+        "is_legacy": is_legacy,
+        "header_row": detected_header_row,
+        "start_row": resolved_start_row,
+        "column_map": detected_cols,
+        "metadata_cells": metadata_cells,
+    }
+
+
+def _extract_case_role_value(item: Dict[str, Any], role: str) -> str:
+    """Extracts a normalized field value from a parsed Markdown case row for a canonical role."""
+    lookup: Dict[str, Tuple[str, ...]] = {
+        "case_id": ("testcase_id", "tc_id", "tc id", "case id", "id"),
+        "req_id": ("req id", "req_id", "requirement id", "requirement"),
+        "module": ("module", "module / screen", "screen", "chức năng"),
+        "risk_level": ("risk level", "risk score", "rpn", "mức rủi ro"),
+        "title": ("tên testcase", "tên test case", "test title", "title", "tiêu đề"),
+        "precondition": ("tiền điều kiện", "pre-condition", "precondition"),
+        "steps": ("các bước thực hiện", "test steps", "steps"),
+        "data": ("data test", "test data", "data"),
+        "expected": ("kết quả mong đợi", "expected result", "expected"),
+        "depends": ("phụ thuộc testcase_id", "phụ thuộc", "depends"),
+        "severity": ("mức độ nghiêm trọng lỗi", "mức độ", "severity"),
+        "priority": ("độ ưu tiên", "priority"),
+        "automatable": ("automatable",),
+        "auto_type": ("auto type", "automatable / auto type"),
+        "tags": ("tags", "automation tags", "tag"),
+        "result": ("lần 1", "kết quả hiện tại", "result", "status"),
+        "notes": ("ghi chú", "notes", "note"),
+    }
+    raw = ""
+    for key in lookup.get(role, (role,)):
+        val = item.get(key)
+        if val is not None and str(val).strip():
+            raw = str(val).strip()
+            break
+    if role in ("precondition", "steps", "expected"):
+        raw = re.sub(r"<br\s*/?>", "\n", raw, flags=re.IGNORECASE)
+    return raw
+
+
+def _export_dynamic_template_sheet(
+    wb: Any,
+    target_ws: Any,
+    new_sheet_name: str,
+    rows: List[Dict[str, Any]],
+    layout: Dict[str, Any],
+    output_path: str,
+    meta_values: Dict[str, str],
+    keep_other_sheets: bool,
+) -> str:
+    """Exports test cases into a dynamically detected custom template layout."""
+    dyn_start = int(layout["start_row"])
+    dyn_cols: Dict[str, int] = dict(layout["column_map"])
+    dyn_meta: Dict[str, str] = dict(layout["metadata_cells"])
+    max_col = max(target_ws.max_column, max(dyn_cols.values(), default=1))
+    template_max_r = target_ws.max_row
+
+    for mkey, coord in dyn_meta.items():
+        if mkey in meta_values and coord:
+            target_ws[coord] = meta_values[mkey]
+
+    for rng in [rng for rng in target_ws.merged_cells.ranges if rng.min_row >= dyn_start]:
+        target_ws.unmerge_cells(str(rng))
+
+    font_case = Font(name="Times New Roman", size=11, bold=False, color="000000")
+    font_sec = Font(name="Times New Roman", size=11, bold=True, color="000000")
+    fill_sec1 = PatternFill(start_color="C9DAF8", end_color="C9DAF8", fill_type="solid")
+    fill_sec2 = PatternFill(start_color="FCE5CD", end_color="FCE5CD", fill_type="solid")
+    fill_white = PatternFill(start_color="FFFFFF", end_color="FFFFFF", fill_type="solid")
+    align_top = Alignment(horizontal="left", vertical="top", wrap_text=True)
+    thin_border = Border(
+        left=Side(style="thin", color="000000"),
+        right=Side(style="thin", color="000000"),
+        top=Side(style="thin", color="000000"),
+        bottom=Side(style="thin", color="000000"),
+    )
+
+    for r in range(dyn_start, template_max_r + 1):
+        for c in range(1, max_col + 1):
+            cell = target_ws.cell(r, c)
+            cell.value = None
+            cell.fill = fill_white
+            cell.border = thin_border
+            cell.font = font_case
+            cell.alignment = align_top
+
+    cur_row = dyn_start
+    for item in rows:
+        itype = item.get("type", "case")
+        if itype in ("section", "subsection"):
+            sec_fill = fill_sec1 if itype == "section" else fill_sec2
+            for c in range(1, max_col + 1):
+                cell = target_ws.cell(cur_row, c)
+                cell.fill, cell.border, cell.font = sec_fill, thin_border, font_sec
+            label_col = dyn_cols.get("title") or dyn_cols.get("case_id") or 1
+            target_ws.cell(cur_row, label_col, item.get("text", "")).font = font_sec
+            cur_row += 1
+            continue
+        if itype != "case":
+            continue
+        for c in range(1, max_col + 1):
+            cell = target_ws.cell(cur_row, c)
+            cell.fill, cell.border, cell.font, cell.alignment = fill_white, thin_border, font_case, align_top
+        line_counts = [1]
+        for role, col_idx in dyn_cols.items():
+            val = _extract_case_role_value(item, role)
+            target_ws.cell(cur_row, col_idx, val)
+            line_counts.append(len(val.splitlines()) if val else 1)
+        target_ws.row_dimensions[cur_row].height = max(24, max(line_counts) * 18)
+        cur_row += 1
+
+    last_row = max(cur_row - 1, dyn_start)
+    if template_max_r > last_row:
+        target_ws.delete_rows(last_row + 1, template_max_r - last_row)
+
+    if not keep_other_sheets:
+        for sname in list(wb.sheetnames):
+            if sname != new_sheet_name:
+                del wb[sname]
+
+    os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+    wb.save(output_path)
+    return output_path
+
+
 def clone_and_export_template(
     rows: List[Dict[str, Any]],
     output_path: str,
@@ -162,11 +392,15 @@ def clone_and_export_template(
     module_name: str = "Test Module",
     author: str = "QA Engineer",
     tester: str = "QA Engineer",
-    keep_other_sheets: bool = True
+    keep_other_sheets: bool = True,
+    header_row: Optional[int] = None,
+    start_row: Optional[int] = None,
+    column_map: Optional[Dict[str, int]] = None,
+    metadata_cells: Optional[Dict[str, str]] = None,
 ) -> str:
     """
-    Clones the template workbook or sample worksheet, updates metadata and formulas,
-    populates test cases, and writes to output_path.
+    Clones the template workbook or sample worksheet, auto-detects legacy vs custom header/column
+    layout, updates metadata and formulas, populates test cases, and writes to output_path.
     """
     if not OPENPYXL_AVAILABLE:
         raise RuntimeError("openpyxl is required for template-driven Excel export. Run: pip install openpyxl")
@@ -177,7 +411,6 @@ def clone_and_export_template(
     wb = openpyxl.load_workbook(template_path, data_only=False)
 
     if not sample_sheet_name or sample_sheet_name not in wb.sheetnames:
-        # Fallback to first available sheet in the template
         sample_sheet_name = wb.sheetnames[0]
 
     src_sheet = wb[sample_sheet_name]
@@ -191,7 +424,52 @@ def clone_and_export_template(
         target_ws = wb.copy_worksheet(src_sheet)
         target_ws.title = new_sheet_name
 
-    # Unmerge stale merged cells from row 11 downwards only
+    try:
+        layout = detect_template_layout(target_ws, header_row=header_row, start_row=start_row)
+    except ValueError:
+        if column_map:
+            eff_hdr = int(header_row or 1)
+            layout = {
+                "is_legacy": False,
+                "header_row": eff_hdr,
+                "start_row": int(start_row or (eff_hdr + 1)),
+                "column_map": dict(column_map),
+                "metadata_cells": dict(metadata_cells or {}),
+            }
+        else:
+            layout = {
+                "is_legacy": True,
+                "header_row": 9,
+                "start_row": 11,
+                "column_map": {},
+                "metadata_cells": {},
+            }
+
+    if column_map:
+        layout["column_map"] = dict(column_map)
+        layout["is_legacy"] = False
+    if metadata_cells:
+        layout["metadata_cells"] = {**layout["metadata_cells"], **metadata_cells}
+
+    if not layout["is_legacy"]:
+        return _export_dynamic_template_sheet(
+            wb=wb,
+            target_ws=target_ws,
+            new_sheet_name=new_sheet_name,
+            rows=rows,
+            layout=layout,
+            output_path=output_path,
+            meta_values={
+                "module_code": module_code,
+                "module_name": module_name,
+                "author": author,
+                "tester": tester,
+                "date": datetime.datetime.now().strftime("%Y-%m-%d"),
+            },
+            keep_other_sheets=keep_other_sheets,
+        )
+
+    # Unmerge stale merged cells from row 11 downwards only (legacy 21-column corporate layout)
     merged_to_remove = [rng for rng in target_ws.merged_cells.ranges if rng.min_row >= 11]
     for rng in merged_to_remove:
         target_ws.unmerge_cells(str(rng))
