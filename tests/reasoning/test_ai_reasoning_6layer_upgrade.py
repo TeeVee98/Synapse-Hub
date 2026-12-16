@@ -150,7 +150,7 @@ class TestSixLayerPositive:
 
     def test_eval_runner_zero_loss_and_cove_precision(self) -> None:
         """TC-03: EvalRunner achieves native 10.0/10 on TextGrad and 100% PASS on CoVe without bare except pass."""
-        eval_runner_path = str(ROOT_DIR / "tools" / "core" / "eval_runner.py")
+        eval_runner_path = str(ROOT_DIR / "tools" / "hub" / "eval_runner.py")
         eval_src = Path(eval_runner_path).read_text(encoding="utf-8")
 
         # No time.time() duration drift or bare pass swallow in eval_runner.py
@@ -364,8 +364,8 @@ class TestSixLayerCLIFlags:
             [sys.executable, str(TOOLS_DIR / "reasoning" / "self_discover_engine.py"), "--task", "Audit verification pipeline architecture", "--json"],
             [sys.executable, str(TOOLS_DIR / "reasoning" / "semantic_entropy.py"), "--prompt", "Verify EvalRunner and verify_all.py", "--json"],
             [sys.executable, str(TOOLS_DIR / "reasoning" / "prover_verifier_games.py"), "--proposal", str(ROOT_DIR / "AGENTS.md"), "--rounds", "3", "--json"],
-            [sys.executable, str(TOOLS_DIR / "ai" / "cove_verifier.py"), "--draft-file", str(TOOLS_DIR / "core" / "eval_runner.py"), "--json"],
-            [sys.executable, str(TOOLS_DIR / "ai" / "textgrad_optimizer.py"), "--target", str(TOOLS_DIR / "core" / "eval_runner.py"), "--metric", "all", "--json"],
+            [sys.executable, str(TOOLS_DIR / "ai" / "cove_verifier.py"), "--draft-file", str(TOOLS_DIR / "hub" / "eval_runner.py"), "--json"],
+            [sys.executable, str(TOOLS_DIR / "ai" / "textgrad_optimizer.py"), "--target", str(TOOLS_DIR / "hub" / "eval_runner.py"), "--metric", "all", "--json"],
         ]
         for cmd in cmds:
             proc = subprocess.run(cmd, capture_output=True, text=True)

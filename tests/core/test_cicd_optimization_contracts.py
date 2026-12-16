@@ -230,7 +230,7 @@ def test_boundary_empty_suite_single_item_and_explicit_slow_marker(tmp_path: Pat
 
 
 def test_cli_pytest_tier_classifier_check_json_and_idempotency() -> None:
-    script = REPO_ROOT / "tools" / "core" / "pytest_tier_classifier.py"
+    script = REPO_ROOT / "tools" / "hub" / "pytest_tier_classifier.py"
     cmd = [sys.executable, str(script), "--check", "--json"]
     run1 = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=30)
     run2 = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=30)
@@ -439,13 +439,12 @@ def test_macos_runs_resource_sensitive_suites_once_before_xdist() -> None:
     script = next(step["run"] for step in steps if "XDIST_WORKERS" in step.get("env", {}))
     macos, parallel = script.split("\nfi\n", 1)
     assert 'if [[ "$RUNNER_OS" == "macOS" ]]' in macos
-    for suite in (
-        "ai_agent_eval_hardening",
-        "core_type_safety_and_win32_guards",
-        "real_world_fpr_runner",
-        "v5_ten_of_ten_hardening",
+    for path in (
+        "tests/core/test_ai_agent_eval_hardening.py",
+        "tests/core/test_core_type_safety_and_win32_guards.py",
+        "tests/general/test_real_world_fpr_runner.py",
+        "tests/lint/test_v5_ten_of_ten_hardening.py",
     ):
-        path = f"tests/test_{suite}.py"
         assert (REPO_ROOT / path).is_file()
         assert macos.count(path) == 1
     assert 'python -m pytest -n 0 -q "${serial_suites[@]}"' in macos

@@ -90,7 +90,7 @@ class TestReleaseEngineeringAndPackaging(unittest.TestCase):
             self.assertEqual(len(workflow_skills), 7, f"Expected 7 workflow skills in wheel, found {len(workflow_skills)}")
 
             # 3. 15 Core Rules
-            rules = [n for n in names if (n.startswith(".agents/rules/") or any(n.startswith(p) for p in ("standards/", "automation/", "testing/"))) and n.endswith(".md") and not n.endswith("/SKILL.md") and "/examples/" not in n and ("_rules.md" in n or any(r in n for r in ("author-integrity", "communication-style", "git-push", "context-engineering", "graphify", "lessons-learned", "skill-precedence", "stack-auto-router", "systematic-debugging", "mandatory-playwright")))]
+            rules = [n for n in names if (n.startswith(".agents/rules/") or any(n.startswith(p) for p in ("playbooks/standards/", "playbooks/automation/", "playbooks/testing/", "standards/", "automation/", "testing/"))) and n.endswith(".md") and not n.endswith("/SKILL.md") and "/examples/" not in n and ("_rules.md" in n or any(r in n for r in ("author-integrity", "communication-style", "git-push", "context-engineering", "graphify", "lessons-learned", "skill-precedence", "stack-auto-router", "systematic-debugging", "mandatory-playwright")))]
             self.assertEqual(len(rules), 15, f"Expected 15 rules in wheel, found {len(rules)}")
 
             # 4. 9 Subagent profiles
@@ -204,7 +204,7 @@ venv_site_packages = {repr(site_packages_hint)}
             self.assertEqual(len(workflow_skills), 7, f"Expected 7 workflow skills in sdist, found {len(workflow_skills)}")
 
             # 3. 15 Core Rules
-            rules = [n for n in stripped if (n.startswith(".agents/rules/") or any(n.startswith(p) for p in ("standards/", "automation/", "testing/"))) and n.endswith(".md") and not n.endswith("/SKILL.md") and "/examples/" not in n and ("_rules.md" in n or any(r in n for r in ("author-integrity", "communication-style", "git-push", "context-engineering", "graphify", "lessons-learned", "skill-precedence", "stack-auto-router", "systematic-debugging", "mandatory-playwright")))]
+            rules = [n for n in stripped if (n.startswith(".agents/rules/") or any(n.startswith(p) for p in ("playbooks/standards/", "playbooks/automation/", "playbooks/testing/", "standards/", "automation/", "testing/"))) and n.endswith(".md") and not n.endswith("/SKILL.md") and "/examples/" not in n and ("_rules.md" in n or any(r in n for r in ("author-integrity", "communication-style", "git-push", "context-engineering", "graphify", "lessons-learned", "skill-precedence", "stack-auto-router", "systematic-debugging", "mandatory-playwright")))]
             self.assertEqual(len(rules), 15, f"Expected 15 rules in sdist, found {len(rules)}")
 
             # 4. 9 Subagent profiles
@@ -356,7 +356,10 @@ venv_site_packages = {repr(site_packages_hint)}
 
             # 2. Verify skills & rules present
             has_legacy = os.path.isdir(os.path.join(pkg_root, ".agents", "skills"))
-            has_lifecycle = os.path.isdir(os.path.join(pkg_root, "testing")) and os.path.isdir(os.path.join(pkg_root, "standards"))
+            has_lifecycle = (
+                (os.path.isdir(os.path.join(pkg_root, "playbooks", "testing")) and os.path.isdir(os.path.join(pkg_root, "playbooks", "standards")))
+                or (os.path.isdir(os.path.join(pkg_root, "testing")) and os.path.isdir(os.path.join(pkg_root, "standards")))
+            )
             self.assertTrue(has_legacy or has_lifecycle, "skills/rules dirs missing from npm package")
 
             # 3. Verify zero teamwork scratch

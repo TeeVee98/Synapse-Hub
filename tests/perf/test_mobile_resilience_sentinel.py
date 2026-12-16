@@ -370,7 +370,12 @@ class TestMobileResilienceSentinel(unittest.TestCase):
         from tools.core.rules_router import STACK_RULE_MAPPINGS
 
         for rule_name in STACK_RULE_MAPPINGS["mobile"]:
-            matches = list(REPO_ROOT.glob(f"testing/**/{rule_name}")) + list(REPO_ROOT.glob(f"standards/**/{rule_name}"))
+            matches = (
+                list(REPO_ROOT.glob(f"playbooks/testing/**/{rule_name}"))
+                + list(REPO_ROOT.glob(f"playbooks/standards/**/{rule_name}"))
+                + list(REPO_ROOT.glob(f"testing/**/{rule_name}"))
+                + list(REPO_ROOT.glob(f"standards/**/{rule_name}"))
+            )
             self.assertTrue(matches, f"Routed mobile rule does not exist on disk: {rule_name}")
 
         proc_sample = subprocess.run(

@@ -13,7 +13,7 @@ import tempfile
 import pytest
 
 _TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
-_REPO_ROOT = os.path.dirname(_TESTS_DIR)
+_REPO_ROOT = os.path.dirname(os.path.dirname(_TESTS_DIR))
 _TOOLS_DIR = os.path.join(_REPO_ROOT, "tools")
 for _p in (_REPO_ROOT, _TOOLS_DIR):
     if _p not in sys.path:

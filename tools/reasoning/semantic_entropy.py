@@ -336,7 +336,7 @@ class SemanticEntropyEngine:
         ]
 
         # 1. Targeted file lookup (<= 5 candidate files, no recursive walk)
-        candidate_rel_dirs = ("", "tools/core", "tools/reasoning", "tools/ai", "tools/lint", "tools/orchestration", "tools/design")
+        candidate_rel_dirs = ("", "tools/core", "tools/hub", "tools/reasoning", "tools/ai", "tools/lint", "tools/orchestration", "tools/design")
         for fname in file_refs[:self._MAX_GROUNDING_FILES]:
             for rel_dir in candidate_rel_dirs:
                 cand = (root / rel_dir / fname) if rel_dir else (root / fname)
@@ -356,7 +356,7 @@ class SemanticEntropyEngine:
             # Add likely module paths for CamelCase symbols (e.g. EvalRunner -> eval_runner.py)
             for sym in symbol_refs[:2]:
                 snake = re.sub(r"(?<!^)(?=[A-Z])", "_", sym).lower()
-                for rel_dir in ("tools/core", "tools/reasoning", "tools/ai", "tools/lint", "tools/orchestration", "tools/design"):
+                for rel_dir in ("tools/core", "tools/hub", "tools/reasoning", "tools/ai", "tools/lint", "tools/orchestration", "tools/design"):
                     cand = root / rel_dir / f"{snake}.py"
                     if cand.is_file():
                         if cand not in manifest_paths:

@@ -52,7 +52,7 @@ def gate_4_ai_docs_lint(repo_root: str, mode: str = "AUTO") -> bool:
     effective_mode = detect_repo_mode(repo_root) if mode == "AUTO" else mode
     if effective_mode == "HUB":
         # Check for Schema-First Zero Drift (Hub mode)
-        schema_syncer = resolve_tool_path(repo_root, "sync_schemas.py", "core")
+        schema_syncer = resolve_tool_path(repo_root, "sync_schemas.py", "hub")
         if os.path.exists(schema_syncer):
             try:
                 s_res = subprocess.run(

@@ -212,6 +212,12 @@ def resolve_impact_test_files(repo_root: str, diff_files: list[Any], include_smo
                 if exact_cand:
                     tests_found.add(exact_cand)
                     matched = True
+                elif test_index and cand.startswith("tests/") and cand.count("/") == 1:
+                    cand_base_lower = os.path.basename(cand).lower()
+                    for k, v in sorted(test_index.items()):
+                        if os.path.basename(k) == cand_base_lower:
+                            tests_found.add(v)
+                            matched = True
 
             if "design/" in norm_f or "super_plan" in norm_f or "harvester" in norm_f:
                 exact_cand = _resolve_existing_test_path(repo_root, "tests/design/test_super_plan_and_harvester.py", test_index)

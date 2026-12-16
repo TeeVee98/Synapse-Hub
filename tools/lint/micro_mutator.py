@@ -140,8 +140,19 @@ def resolve_scoped_test_cmd(scoped_template: str, target_file: str, repo_root: O
                 if os.path.isfile(os.path.join(root, cand_rel)):
                     impacted.append(cand_rel)
             if not impacted:
-                for f in glob.glob(os.path.join(root, "tests", f"test_*{base_mod}*.py")):
-                    impacted.append(os.path.relpath(f, root).replace("\\", "/"))
+                for sub_pat in (
+                    os.path.join(root, "tests", "*", f"test_{base_mod}.py"),
+                    os.path.join(root, "tests", "*", f"{base_mod}_test.py"),
+                ):
+                    for f in sorted(glob.glob(sub_pat)):
+                        impacted.append(os.path.relpath(f, root).replace("\\", "/"))
+            if not impacted:
+                for wild_pat in (
+                    os.path.join(root, "tests", f"test_*{base_mod}*.py"),
+                    os.path.join(root, "tests", "*", f"test_*{base_mod}*.py"),
+                ):
+                    for f in sorted(glob.glob(wild_pat)):
+                        impacted.append(os.path.relpath(f, root).replace("\\", "/"))
 
     tests_str = " ".join(impacted) if impacted else ""
     if "{test_files}" in scoped_template:

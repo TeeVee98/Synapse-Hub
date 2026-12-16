@@ -370,7 +370,9 @@ def test_m4_audit_package_negations_positive_negative_boundary(tmp_path):
     pkg = json.loads((REPO_ROOT / "package.json").read_text(encoding="utf-8"))
     assert "!tools/core/repo_map.json" not in pkg["files"]
     assert "!tools/core/repo_map.txt" not in pkg["files"]
-    assert "!**/repo_map.*" in pkg["files"]
+    assert "!**/repo_map.*" not in pkg["files"]
+    assert "!**/repo_map.txt" in pkg["files"]
+    assert "!**/repo_map.json" in pkg["files"]
 
     # Negative: stale, duplicate, and core-profile-conflicting negations fail closed
     bad_root = tmp_path / "bad_pkg"

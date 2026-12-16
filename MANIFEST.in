@@ -13,16 +13,10 @@ include synapse.config.json
 recursive-include docs *
 recursive-include scripts *
 recursive-include templates *
-recursive-include schemas *
 recursive-include examples *
 recursive-include commands *
-recursive-include standards *
-recursive-include requirement *
-recursive-include test-design *
-recursive-include testing *
-recursive-include automation *
+recursive-include playbooks *
 recursive-include ai-agents *
-recursive-include integrations *
 recursive-include .agents *
 recursive-include tools *
 prune .agents/teamwork

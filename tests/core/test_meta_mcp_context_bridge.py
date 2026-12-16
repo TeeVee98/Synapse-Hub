@@ -47,7 +47,7 @@ class TestMetaMcpContextBridge(unittest.TestCase):
 
             # 0. Index via explicit file path + default label fallback
             sample_rel = os.path.relpath(
-                os.path.join(WORKTREE_ROOT, "tests", "test_meta_mcp_context_bridge.py"),
+                os.path.join(WORKTREE_ROOT, "tests", "core", "test_meta_mcp_context_bridge.py"),
                 WORKTREE_ROOT,
             )
             file_idx = engine.execute_tool("context_index", {"file": sample_rel, "session_id": "s-m3", "worktree": tmpdir})

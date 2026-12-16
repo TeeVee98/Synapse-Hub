@@ -1044,7 +1044,7 @@ class AgensiPackager:
 
         # Run SkillSpector on built package folder
         sp_proc = subprocess.run(
-            [sys.executable, str(self.repo_root / "tools" / "core" / "skillspector.py"), "--format", "json", str(pkg_dir)],
+            [sys.executable, str(self.repo_root / "tools" / "hub" / "skillspector.py"), "--format", "json", str(pkg_dir)],
             cwd=str(self.repo_root),
             capture_output=True,
             text=True,

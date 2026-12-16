@@ -115,12 +115,12 @@ def test_boundary_impact_tier_loadfile_and_publish_npm_workflow(tmp_path: Path) 
 
 
 def test_cli_hub_publisher_preflight_timeout_and_dry_run() -> None:
-    pub_source = (REPO_ROOT / "tools" / "core" / "hub_publisher.py").read_text(encoding="utf-8")
+    pub_source = (REPO_ROOT / "tools" / "hub" / "hub_publisher.py").read_text(encoding="utf-8")
     assert "timeout=960.0" in pub_source
 
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GITHUB_TOKEN": "dry-run-token"}
     proc = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "tools" / "core" / "hub_publisher.py"), "--dry-run", "--skip-verify"],
+        [sys.executable, str(REPO_ROOT / "tools" / "hub" / "hub_publisher.py"), "--dry-run", "--skip-verify"],
         cwd=str(REPO_ROOT),
         env=env,
         capture_output=True,

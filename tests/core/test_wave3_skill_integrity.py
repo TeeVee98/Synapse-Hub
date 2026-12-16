@@ -207,7 +207,7 @@ class TestWave3SkillIntegrity(unittest.TestCase):
         skill_text = (
             REPO_ROOT / "skills" / "10-agent-orchestration" / "qa-memory-os" / "SKILL.md"
         ).read_text(encoding="utf-8")
-        tool_text = (REPO_ROOT / "tools" / "core" / "test_memory_os.py").read_text(encoding="utf-8")
+        tool_text = (REPO_ROOT / "tools" / "hub" / "test_memory_os.py").read_text(encoding="utf-8")
 
         self.assertNotIn("init --db-path", skill_text)
         self.assertNotIn("init --db-path", tool_text)
@@ -219,7 +219,7 @@ class TestWave3SkillIntegrity(unittest.TestCase):
             proc = subprocess.run(
                 [
                     sys.executable,
-                    str(REPO_ROOT / "tools" / "core" / "test_memory_os.py"),
+                    str(REPO_ROOT / "tools" / "hub" / "test_memory_os.py"),
                     "--db-path",
                     db_path,
                     "init",
@@ -336,7 +336,7 @@ class TestWave3SkillIntegrity(unittest.TestCase):
 
     def test_negative_memory_os_db_isolation_and_invalid_flag_order(self):
         """Negative: DB B cannot read DB A records; misplaced `init --db-path` fails with exit 2."""
-        tool_py = str(REPO_ROOT / "tools" / "core" / "test_memory_os.py")
+        tool_py = str(REPO_ROOT / "tools" / "hub" / "test_memory_os.py")
         with tempfile.TemporaryDirectory() as tmpdir:
             db_a = os.path.join(tmpdir, "db_a.sqlite")
             db_b = os.path.join(tmpdir, "db_b.sqlite")
