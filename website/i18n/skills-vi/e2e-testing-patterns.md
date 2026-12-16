@@ -144,6 +144,11 @@ python3 tools/design/mechanical_ui_gate.py --help
 
 > **Chế độ Client (`SYNAPSE_MODE=client`):** Trên repo dự án khách hàng không có `./tools/`, hãy chạy runner gốc (`npx playwright test`, `pytest`) hoặc `npx @teevee98/synapse-hub verify`.
 
+#### Bổ sung chuẩn 2026 (Playwright 1.6x & WebDriver BiDi)
+- **Kiểm thử độc lập thứ tự (`--shuffle`):** Định kỳ chạy bộ E2E theo thứ tự ngẫu nhiên (`--shuffle`) để phát hiện sớm trạng thái ẩn rò rỉ giữa các test case.
+- **Retry trì hoãn & có điều kiện:** Ưu tiên `retryStrategy: 'deferred'` hoặc retry có lọc mã lỗi thay vì retry mù ngay lập tức để không che khuất lỗi hồi quy tất định.
+- **Kiểm chứng ARIA ngữ nghĩa & đồng hồ ảo:** Kết hợp `toMatchAriaSnapshot()` để kiểm tra cấu trúc UI bền vững với `page.clock` cho các luồng phụ thuộc thời gian song song với chuẩn đa trình duyệt W3C WebDriver BiDi.
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Kịch bản E2E bám sát hành trình nghiệp vụ quan trọng và có assertion rõ ràng.

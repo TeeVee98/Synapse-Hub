@@ -56,6 +56,9 @@ python3 tools/security/security_scanner.py --strict --json
 python3 tools/report/generate_sbom.py
 ```
 
+#### Chuẩn hóa 2026 (OWASP Top 10:2025 & ASVS 5.0)
+- Ánh xạ các phát hiện DAST theo **OWASP Top 10:2025** (Broken Access Control tiếp tục đứng #1 cùng các kiểm soát chuỗi cung ứng và sai cấu hình cloud-native hiện đại) và hệ thống yêu cầu kiểm định kỹ thuật đã đánh số lại của **OWASP ASVS 5.0**.
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Báo cáo passive-only ghi rõ phạm vi tài liệu đã soát, phát hiện và các hạng mục runtime chưa kiểm thử (kèm lý do).

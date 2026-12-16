@@ -78,6 +78,10 @@ report = run_agent_regression_case(
 assert report.passed, report.violations
 ```
 
+#### Chuẩn hóa QA cho AI 2026 (ISTQB CT-GenAI, ISO/IEC 29119-11 & OWASP LLM 2025)
+- **Kiểm toán `LLM08` Vector/Embedding & `LLM09` Misinformation:** Bổ sung dữ liệu gây nhiễu gần đúng (near-neighbor retrieval distractors) và xác minh cơ chế từ chối trả lời có trích dẫn căn cứ khi bằng chứng bị thiếu hoặc mâu thuẫn.
+- **Bảo vệ chi phí & tiêu thụ không giới hạn (`LLM10`):** Khẳng định trần token/số lượt gọi nghiêm ngặt và độ trễ có giới hạn trên mọi lần chạy khung đánh giá RAG theo **ISTQB CT-GenAI** và **ISO/IEC 29119-11** (Testing of AI-Based Systems).
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Báo cáo tách riêng lỗi truy xuất (retrieval) với lỗi tự bịa (faithfulness), truy rõ về mã đoạn văn bản thiếu hoặc mâu thuẫn.

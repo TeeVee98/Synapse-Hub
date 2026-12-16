@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
-name: Auto-Translate Vietnamese Docs (GitHub Models)
+name: Auto-Translate Vietnamese Docs (Multi-Model Gateway)
 
 on:
   push:
@@ -14,10 +14,10 @@ on:
   workflow_dispatch:
     inputs:
       model:
-        description: "GitHub Models ID (e.g. openai/gpt-4o-mini or openai/gpt-4o)"
+        description: "LLM model ID via Synapse Multi-Model Gateway (e.g. gemini-3.8-flash, gpt-6-luna, claude-haiku-5.5)"
         required: false
         type: string
-        default: "openai/gpt-4o-mini"
+        default: "gemini-3.8-flash"
       max_items:
         description: "Maximum stale skills/ADRs to translate in one run"
         required: false
@@ -38,10 +38,10 @@ permissions:
 
 jobs:
   # ==========================================================================
-  # JOB 1 (READ-ONLY + MODELS: READ): Translate stale EN -> VI & verify build
+  # JOB 1 (READ-ONLY): Translate stale EN -> VI via Multi-Model Gateway & verify
   # ==========================================================================
   translate-and-verify:
-    name: Translate Stale Skills/ADRs via GitHub Models & Verify
+    name: Translate Stale Skills/ADRs via Multi-Model Gateway & Verify
     runs-on: ubuntu-latest
     timeout-minutes: 15
     if: >
@@ -53,7 +53,6 @@ jobs:
       )
     permissions:
       contents: read
-      models: read
     outputs:
       has_changes: ${{ steps.bundle.outputs.has_changes }}
       patch_sha256: ${{ steps.bundle.outputs.patch_sha256 }}
@@ -69,11 +68,14 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Detect stale/missing Vietnamese translations and translate via GitHub Models
+      - name: Detect stale/missing Vietnamese translations and translate via Multi-Model Gateway
         id: translate
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          INPUT_MODEL: ${{ inputs.model || 'openai/gpt-4o-mini' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          INPUT_MODEL: ${{ inputs.model || 'gemini-3.8-flash' }}
           INPUT_MAX_ITEMS: ${{ inputs.max_items || '10' }}
         run: |
           set -euo pipefail
@@ -86,12 +88,24 @@ jobs:
             exit 0
           fi
 
+          if [ -z "${GEMINI_API_KEY:-}${OPENAI_API_KEY:-}${ANTHROPIC_API_KEY:-}${DEEPSEEK_API_KEY:-}" ]; then
+            echo "::error::No LLM provider API key secret configured (set GEMINI_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY, or DEEPSEEK_API_KEY)."
+            exit 1
+          fi
+
+          SYNC_EXIT=0
           python3 tools/report/sync_vi_i18n.py \
             --model "$INPUT_MODEL" \
             --max-items "$INPUT_MAX_ITEMS" \
-            --json > "$RUNNER_TEMP/vi_i18n/sync_report.json"
+            --json > "$RUNNER_TEMP/vi_i18n/sync_report.json" || SYNC_EXIT=$?
 
-          cat "$RUNNER_TEMP/vi_i18n/sync_report.json"
+          if [ -s "$RUNNER_TEMP/vi_i18n/sync_report.json" ]; then
+            cat "$RUNNER_TEMP/vi_i18n/sync_report.json"
+          fi
+          if [ "$SYNC_EXIT" -ne 0 ]; then
+            exit "$SYNC_EXIT"
+          fi
+
           TRANSLATED=$(python3 -c 'import json, os; print(json.load(open(os.environ["RUNNER_TEMP"] + "/vi_i18n/sync_report.json"))["translated_count"])')
           echo "translated_count=$TRANSLATED" >> "$GITHUB_OUTPUT"
 
@@ -127,7 +141,7 @@ jobs:
           report = json.loads((tmp / "sync_report.json").read_text(encoding="utf-8"))
           updated = report.get("updated_files", [])
           lines = [
-              "## Automated Vietnamese i18n Synchronization (GitHub Models)",
+              "## Automated Vietnamese i18n Synchronization (Multi-Model Gateway)",
               "",
               f"- **Model:** `{report.get('model')}`",
               f"- **Translated items:** `{report.get('translated_count')}` (remaining skipped: `{report.get('skipped_count')}`)",

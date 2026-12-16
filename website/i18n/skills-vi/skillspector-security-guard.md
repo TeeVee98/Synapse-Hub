@@ -48,6 +48,13 @@ python3 tools/hub/skillspector.py --scan-skills --format json
 python3 tools/hub/skillspector.py --scan-skills --format sarif --output reports/skillspector.sarif --strict
 ```
 
+#### Ánh xạ OWASP Top 10 cho ứng dụng LLM (Phiên bản 2025)
+Ánh xạ tường minh mọi phát hiện kiểm toán skill, prompt và công cụ MCP theo danh mục rủi ro OWASP GenAI 2025:
+- **`LLM01` Prompt Injection & `LLM04` Data/Model Poisoning:** Siết chặt dấu phân tách dữ liệu không tin cậy và từ chối ký tự Unicode ẩn zero-width trên mọi nguồn cấp bên ngoài và skill.
+- **`LLM02` Sensitive Information Disclosure & `LLM07` System Prompt Leakage:** Chặn đường rò rỉ bí mật/PII và chỉ thị trích xuất system prompt trái phép.
+- **`LLM03` Supply Chain & `LLM05` Improper Output Handling:** Bắt buộc ghim commit SHA cho GitHub Actions, allowlist nguồn HTTPS và kiểm tra schema fail-closed trước khi áp dụng bản vá sinh tự động.
+- **`LLM06` Excessive Agency, `LLM08` Vector/Embedding Weaknesses, `LLM09` Misinformation & `LLM10` Unbounded Consumption:** Thực thi chính sách công cụ quyền tối thiểu (`policies.network`/`shell`/`filesystem`), gắn trích dẫn có căn cứ và chốt trần lượt gọi/token LLM.
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Bộ quét thoát mã `0` (`recommendation: SAFE`, `total_findings: 0`) trên toàn bộ skill, agent và config MCP.

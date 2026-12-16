@@ -63,6 +63,10 @@ python3 tools/mcp/mcp_docx_server.py inspect fixtures/sample.docx
 python3 tools/contrib/openxml_guard.py --help
 ```
 
+#### Kiểm chứng MCP 2026 Stateless Core & Streamable HTTP
+- **Định tuyến header không trạng thái & danh sách có thể cache:** Xác minh server Streamable HTTP xử lý tốt định tuyến dựa trên header không trạng thái mà không phụ thuộc sticky session dễ vỡ, đồng thời tuân thủ cache header trên `tools/list` và `resources/list`.
+- **Gia cố phân quyền & phần mở rộng:** Kiểm chứng thực thi allowlist URI tường minh (`synapse://`), từ chối header origin/host không được phép và đảm bảo các protocol extension khai báo đều suy giảm fail-closed khi không được hỗ trợ.
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Mọi dòng `stdout` từ MCP server đều là JSON-RPC 2.0 hợp lệ, khớp `id`, 0 log lạc vào `stdout`.

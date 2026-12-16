@@ -61,6 +61,11 @@ agent-qa analyze-newman report.json --max-failures 0 --sla-avg 500 --markdown pr
 
 Có thể kết hợp `tools/api/pairwise_generator.py` để sinh tổ hợp tham số gọn, `tools/transpiler/traffic_session_converter.py` để chuyển HAR đã làm sạch thành case replay và `tools/api/e2e_flow_prober.py` để chạy smoke flow.
 
+#### Bổ sung ma trận hợp đồng OpenAPI 3.1 / 3.2
+- **Bao phủ phương thức `QUERY`:** Kiểm thử các endpoint `QUERY` an toàn, bất biến có kèm request body (khả năng cache, lỗi body không hợp lệ 400/422 và tính idempotent).
+- **Streaming & SSE (`itemSchema`):** Kiểm chứng schema từng chunk sự kiện, kết thúc luồng sạch và khôi phục lỗi giữa luồng cho các endpoint khai báo `itemSchema` của OpenAPI 3.2.
+- **Tag phân cấp & OAuth 2.0 Device Flow:** Tôn trọng nhóm tag lồng nhau khi khoanh vùng suite và bổ sung test biên thăm dò cấp quyền thiết bị (`authorization_pending`, `slow_down`, `expired_token`).
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Mọi endpoint và HTTP method đều có đủ kịch bản positive, boundary và negative.

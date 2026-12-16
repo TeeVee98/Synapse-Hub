@@ -287,7 +287,8 @@
     "ADR-0069-enterprise-governance": "ADR-0069: Kế thừa chính sách cố định phiên bản & cô lập bằng chứng CI cho doanh nghiệp",
     "ADR-0070-tools-runtime-profiles": "ADR-0070: Tách công cụ thành ba gói cài đặt",
     "ADR-packaged-qa-evidence": "Quyết định về đóng gói và bằng chứng kiểm thử",
-    "ADR-0071-three-phase-workspace-and-layout-consolidation": "ADR-0071: Chuẩn hóa vệ sinh workspace 3 giai đoạn, cô lập .synapse/runtime và hợp nhất bố cục"
+    "ADR-0071-three-phase-workspace-and-layout-consolidation": "ADR-0071: Chuẩn hóa vệ sinh workspace 3 giai đoạn, cô lập .synapse/runtime và hợp nhất bố cục",
+    "ADR-0072-continuous-qa-knowledge-freshness-pipeline": "ADR-0072: Đường ống cập nhật độ tươi tri thức QA toàn cầu liên tục"
   },
   "playground": {
     "tab_skills": "Khám phá kỹ năng",

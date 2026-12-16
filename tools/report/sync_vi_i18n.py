@@ -4,11 +4,13 @@
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
 """
-tools/report/sync_vi_i18n.py — Incremental Vietnamese i18n Auto-Translator via GitHub Models
+tools/report/sync_vi_i18n.py — Incremental Vietnamese i18n Auto-Translator (Multi-Provider)
 -------------------------------------------------------------------------------------------
-Detects added or modified English SKILL.md and ADR-*.md files using normalized SHA-256
-source hashes stored in `website/i18n/.translation-hashes.json`, translates ONLY stale
-entries into Vietnamese via GitHub Models (`models: read` with `GITHUB_TOKEN`), and updates:
+Detects added or modified English SKILL.md (body-only, frontmatter-exempt) and ADR-*.md files
+using normalized SHA-256 source hashes stored in `website/i18n/.translation-hashes.json`,
+translates ONLY stale entries into Vietnamese via stdlib HTTPS inference (defaulting to
+Google Gemini `gemini-3.8-flash` via `GEMINI_API_KEY`, with built-in support for OpenAI,
+Anthropic, DeepSeek, or custom HTTPS OpenAI-compatible `--endpoint`), and updates:
   - `website/i18n/skills-vi/<skill_id>.md`
   - `website/i18n/adrs-vi/<adr_stem>.md`
   - `website/i18n/vi.json` (`skill_summaries` and `adr_titles`)
@@ -18,7 +20,7 @@ Usage:
   python3 tools/report/sync_vi_i18n.py --check --json
   python3 tools/report/sync_vi_i18n.py --init-baseline --json
   python3 tools/report/sync_vi_i18n.py --dry-run --json
-  python3 tools/report/sync_vi_i18n.py --model openai/gpt-4o-mini --max-items 10 --json
+  python3 tools/report/sync_vi_i18n.py --model gemini-3.8-flash --max-items 10 --json
 """
 
 from __future__ import annotations
@@ -41,8 +43,13 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-DEFAULT_ENDPOINT = "https://models.github.ai/inference/chat/completions"
-DEFAULT_MODEL = "openai/gpt-4o-mini"
+DEFAULT_ENDPOINT = ""
+DEFAULT_MODEL = "gemini-3.8-flash"
+DEFAULT_MAX_TOKENS = 8192
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages"
+OPENAI_API_URL = "https://api.openai.com/v1/chat/completions"
+DEEPSEEK_API_URL = "https://api.deepseek.com/chat/completions"
 HASH_MANIFEST_REL = Path("website") / "i18n" / ".translation-hashes.json"
 VI_JSON_REL = Path("website") / "i18n" / "vi.json"
 BODY_SEPARATOR = "---BODY---"
@@ -109,6 +116,26 @@ def _strip_frontmatter_body(md_text: str) -> str:
         if lines[idx].strip() == "---":
             return "\n".join(lines[idx + 1 :]).lstrip("\n")
     return md_text
+
+
+def _canonical_source_text(kind: str, source_text: str) -> str:
+    """Returns the translatable canonical text hashed for staleness detection."""
+    if kind == "skill":
+        return _strip_frontmatter_body(source_text)
+    return source_text
+
+
+def resolve_provider_route(model: str) -> Tuple[str, str, str]:
+    """Resolves `(provider, auth_env_var, endpoint_url)` deterministically from a model ID."""
+    clean_model = (model or DEFAULT_MODEL).strip()
+    low = clean_model.lower()
+    if any(tok in low for tok in ("claude", "haiku", "sonnet", "opus")):
+        return ("anthropic", "ANTHROPIC_API_KEY", ANTHROPIC_API_URL)
+    if "deepseek" in low:
+        return ("deepseek", "DEEPSEEK_API_KEY", DEEPSEEK_API_URL)
+    if "gpt" in low or low.startswith(("o1", "o3", "o4")) or "codex" in low:
+        return ("openai", "OPENAI_API_KEY", OPENAI_API_URL)
+    return ("gemini", "GEMINI_API_KEY", f"{GEMINI_API_BASE}/{clean_model}:generateContent")
 
 
 def load_hash_manifest(repo_root: Path) -> Dict[str, str]:
@@ -204,7 +231,8 @@ def build_baseline_hashes(repo_root: Path) -> Dict[str, str]:
         meta_map = skill_summaries if kind == "skill" else adr_titles
         if not str(meta_map.get(item_id, "")).strip():
             continue
-        hashes[f"{kind}:{item_id}"] = _sha256_text(src.read_text(encoding="utf-8", errors="replace"))
+        raw_source = src.read_text(encoding="utf-8", errors="replace")
+        hashes[f"{kind}:{item_id}"] = _sha256_text(_canonical_source_text(kind, raw_source))
     return hashes
 
 
@@ -217,7 +245,8 @@ def detect_stale_translations(repo_root: Path) -> List[TranslationItemDTO]:
     stale: List[TranslationItemDTO] = []
 
     for kind, item_id, src, tgt in _iter_source_entries(repo_root):
-        src_sha = _sha256_text(src.read_text(encoding="utf-8", errors="replace"))
+        raw_source = src.read_text(encoding="utf-8", errors="replace")
+        src_sha = _sha256_text(_canonical_source_text(kind, raw_source))
         meta_map = skill_summaries if kind == "skill" else adr_titles
         has_target = tgt.is_file() and bool(tgt.read_text(encoding="utf-8", errors="replace").strip())
         has_meta = bool(str(meta_map.get(item_id, "")).strip())
@@ -272,21 +301,142 @@ def _parse_translation_response(raw_response: str) -> Tuple[str, str]:
     return summary, body + "\n"
 
 
-def call_github_models(
+def _post_json_https(
+    endpoint: str,
+    headers: Dict[str, str],
+    payload: Dict[str, Any],
+    *,
+    timeout: float = 90.0,
+) -> Dict[str, Any]:
+    """Sends a strict-HTTPS JSON POST request and validates a JSON object response."""
+    if not endpoint.startswith("https://"):
+        raise ValueError(f"Refusing non-HTTPS inference endpoint: {endpoint}")
+
+    req = urllib.request.Request(
+        endpoint,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
+            raw_text = resp.read().decode("utf-8", errors="replace")
+            status = getattr(resp, "status", 200)
+            resp_headers = getattr(resp, "headers", None)
+            content_type = (
+                resp_headers.get("Content-Type", "")
+                if resp_headers is not None and hasattr(resp_headers, "get")
+                else ""
+            )
+    except urllib.error.HTTPError as exc:
+        err_body = exc.read().decode("utf-8", errors="replace")[:400]
+        raise RuntimeError(f"Inference API HTTP {exc.code}: {err_body}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"Inference API network error: {exc}") from exc
+
+    try:
+        data = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        preview = raw_text.strip()[:120]
+        raise ValueError(
+            f"Inference endpoint returned non-JSON response (HTTP {status}, content-type={content_type!r}): {preview!r}"
+        ) from exc
+
+    if not isinstance(data, dict):
+        raise ValueError("Inference response payload must be a JSON object.")
+    return data
+
+
+def call_gemini_api(
+    prompt_system: str,
+    prompt_user: str,
+    api_key: str,
+    model: str = DEFAULT_MODEL,
+    timeout: float = 90.0,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+) -> str:
+    """Invokes Google Gemini `generateContent` REST API over HTTPS using `x-goog-api-key`."""
+    if not api_key.strip():
+        raise ValueError("Missing GEMINI_API_KEY for Gemini translation inference.")
+
+    endpoint = f"{GEMINI_API_BASE}/{model.strip()}:generateContent"
+    headers = {
+        "x-goog-api-key": api_key.strip(),
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "Synapse-Hub-i18n-Sync",
+    }
+    payload: Dict[str, Any] = {
+        "systemInstruction": {"parts": [{"text": prompt_system}]},
+        "contents": [{"role": "user", "parts": [{"text": prompt_user}]}],
+        "generationConfig": {"temperature": 0.2, "maxOutputTokens": max_tokens},
+    }
+    data = _post_json_https(endpoint, headers, payload, timeout=timeout)
+    candidates = data.get("candidates")
+    if not isinstance(candidates, list) or not candidates:
+        raise ValueError("Gemini response missing 'candidates'.")
+    first_cand = candidates[0] if isinstance(candidates[0], dict) else None
+    content_obj = first_cand.get("content") if isinstance(first_cand, dict) else None
+    parts = content_obj.get("parts") if isinstance(content_obj, dict) else None
+    if not isinstance(parts, list) or not parts:
+        raise ValueError("Gemini response missing 'content.parts'.")
+    text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
+    if not text.strip():
+        raise ValueError("Gemini response returned empty content.")
+    return text
+
+
+def call_anthropic_api(
+    prompt_system: str,
+    prompt_user: str,
+    api_key: str,
+    model: str,
+    timeout: float = 90.0,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+) -> str:
+    """Invokes Anthropic Messages API over HTTPS using `x-api-key`."""
+    if not api_key.strip():
+        raise ValueError("Missing ANTHROPIC_API_KEY for Anthropic translation inference.")
+
+    headers = {
+        "x-api-key": api_key.strip(),
+        "anthropic-version": "2023-06-01",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "Synapse-Hub-i18n-Sync",
+    }
+    payload: Dict[str, Any] = {
+        "model": model.strip(),
+        "max_tokens": max_tokens,
+        "temperature": 0.2,
+        "system": prompt_system,
+        "messages": [{"role": "user", "content": prompt_user}],
+    }
+    data = _post_json_https(ANTHROPIC_API_URL, headers, payload, timeout=timeout)
+    blocks = data.get("content")
+    if not isinstance(blocks, list) or not blocks:
+        raise ValueError("Anthropic response missing 'content' blocks.")
+    text = "".join(str(b.get("text", "")) for b in blocks if isinstance(b, dict))
+    if not text.strip():
+        raise ValueError("Anthropic response returned empty content.")
+    return text
+
+
+def call_openai_compatible(
     prompt_system: str,
     prompt_user: str,
     token: str,
     model: str = DEFAULT_MODEL,
-    endpoint: str = DEFAULT_ENDPOINT,
+    endpoint: str = OPENAI_API_URL,
     timeout: float = 90.0,
 ) -> str:
-    """Invokes GitHub Models OpenAI-compatible inference API using GITHUB_TOKEN (`models: read`)."""
+    """Invokes an explicit HTTPS OpenAI-compatible chat completions endpoint."""
     if not endpoint.startswith("https://"):
         raise ValueError(f"Refusing non-HTTPS inference endpoint: {endpoint}")
     if not token.strip():
-        raise ValueError("Missing GITHUB_TOKEN for GitHub Models inference.")
+        raise ValueError("Missing API token for OpenAI-compatible inference endpoint.")
 
-    payload = {
+    payload: Dict[str, Any] = {
         "model": model,
         "temperature": 0.2,
         "messages": [
@@ -294,34 +444,62 @@ def call_github_models(
             {"role": "user", "content": prompt_user},
         ],
     }
-    req = urllib.request.Request(
-        endpoint,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Authorization": f"Bearer {token.strip()}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "User-Agent": "Synapse-Hub-i18n-Sync",
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # validated scheme outbound HTTP client (owner:@TeeVee98 review:2027-06-30)  # nosec B310
-            data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        err_body = exc.read().decode("utf-8", errors="replace")[:400]
-        raise RuntimeError(f"GitHub Models API HTTP {exc.code}: {err_body}") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"GitHub Models API network error: {exc}") from exc
-
-    choices = data.get("choices") if isinstance(data, dict) else None
+    headers = {
+        "Authorization": f"Bearer {token.strip()}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "Synapse-Hub-i18n-Sync",
+    }
+    data = _post_json_https(endpoint, headers, payload, timeout=timeout)
+    choices = data.get("choices")
     if not isinstance(choices, list) or not choices:
-        raise ValueError("GitHub Models response missing 'choices'.")
+        raise ValueError("Inference response missing 'choices'.")
     message = choices[0].get("message") if isinstance(choices[0], dict) else None
     content = message.get("content") if isinstance(message, dict) else None
     if not isinstance(content, str) or not content.strip():
-        raise ValueError("GitHub Models response returned empty content.")
+        raise ValueError("Inference response returned empty content.")
     return content
+
+
+def call_llm_provider(
+    prompt_system: str,
+    prompt_user: str,
+    *,
+    model: str = DEFAULT_MODEL,
+    token: str = "",
+    endpoint: str = DEFAULT_ENDPOINT,
+    timeout: float = 90.0,
+    max_tokens: int = DEFAULT_MAX_TOKENS,
+) -> str:
+    """Routes translation inference to Gemini, Anthropic, OpenAI, DeepSeek, or a custom HTTPS endpoint."""
+    clean_endpoint = (endpoint or "").strip()
+    if clean_endpoint:
+        effective_token = token or os.environ.get("OPENAI_API_KEY") or ""
+        return call_openai_compatible(
+            prompt_system,
+            prompt_user,
+            token=effective_token,
+            model=model,
+            endpoint=clean_endpoint,
+            timeout=timeout,
+        )
+
+    provider, env_var, default_url = resolve_provider_route(model)
+    api_key = token or os.environ.get(env_var, "")
+    if not api_key.strip():
+        raise ValueError(f"Missing {env_var}: set {env_var} or pass --token for model '{model}'.")
+
+    if provider == "gemini":
+        return call_gemini_api(
+            prompt_system, prompt_user, api_key=api_key, model=model, timeout=timeout, max_tokens=max_tokens
+        )
+    if provider == "anthropic":
+        return call_anthropic_api(
+            prompt_system, prompt_user, api_key=api_key, model=model, timeout=timeout, max_tokens=max_tokens
+        )
+    return call_openai_compatible(
+        prompt_system, prompt_user, token=api_key, model=model, endpoint=default_url, timeout=timeout
+    )
 
 
 def _build_user_prompt(item: TranslationItemDTO, source_text: str) -> Tuple[str, str]:
@@ -382,13 +560,25 @@ def sync_translations(
             updated_files=(),
         )
 
-    effective_token = token or os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN") or ""
-    if translator is None and not effective_token.strip():
-        raise ValueError("Missing GITHUB_TOKEN: set GITHUB_TOKEN or pass --token to translate stale entries.")
+    clean_endpoint = (endpoint or "").strip()
+    if translator is not None:
+        call_fn = translator
+    elif clean_endpoint:
+        effective_token = token or os.environ.get("OPENAI_API_KEY") or ""
+        if not effective_token.strip():
+            raise ValueError("Missing API token: set OPENAI_API_KEY or pass --token for custom --endpoint.")
+        call_fn = lambda sys_p, usr_p: call_openai_compatible(
+            sys_p, usr_p, token=effective_token, model=model, endpoint=clean_endpoint
+        )
+    else:
+        _provider, env_var, _url = resolve_provider_route(model)
+        effective_key = token or os.environ.get(env_var, "")
+        if not effective_key.strip():
+            raise ValueError(
+                f"Missing {env_var}: set {env_var} or pass --token to translate stale entries with model '{model}'."
+            )
+        call_fn = lambda sys_p, usr_p: call_llm_provider(sys_p, usr_p, model=model, token=effective_key)
 
-    call_fn = translator or (
-        lambda sys_p, usr_p: call_github_models(sys_p, usr_p, token=effective_token, model=model, endpoint=endpoint)
-    )
     limit = max(1, int(max_items))
     batch = pending[:limit]
     skipped = max(0, len(pending) - len(batch))
@@ -442,16 +632,24 @@ def sync_translations(
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Incremental Vietnamese i18n Auto-Translator using GitHub Models (GITHUB_TOKEN)"
+        description="Incremental Vietnamese i18n Auto-Translator (Gemini / OpenAI / Anthropic / DeepSeek)"
     )
     parser.add_argument("--repo-root", default=_REPO_ROOT, help="Repository root directory")
     parser.add_argument("--check", action="store_true", help="Exit 1 if any skill/ADR translation is stale or missing")
     parser.add_argument("--init-baseline", action="store_true", help="Record baseline SHA-256 hashes for existing VI docs")
     parser.add_argument("--dry-run", action="store_true", help="Report stale items without calling API or writing files")
-    parser.add_argument("--model", default=os.environ.get("SYNAPSE_I18N_MODEL", DEFAULT_MODEL), help="GitHub Models model ID")
-    parser.add_argument("--endpoint", default=os.environ.get("SYNAPSE_I18N_ENDPOINT", DEFAULT_ENDPOINT), help="HTTPS inference URL")
+    parser.add_argument(
+        "--model",
+        default=os.environ.get("SYNAPSE_I18N_MODEL", DEFAULT_MODEL),
+        help="LLM model ID (default: gemini-3.8-flash)",
+    )
+    parser.add_argument(
+        "--endpoint",
+        default=os.environ.get("SYNAPSE_I18N_ENDPOINT", DEFAULT_ENDPOINT),
+        help="Optional custom HTTPS OpenAI-compatible inference URL",
+    )
     parser.add_argument("--max-items", type=int, default=10, help="Maximum items to translate per run (rate-limit cap)")
-    parser.add_argument("--token", default="", help="GitHub token (defaults to GITHUB_TOKEN env var)")
+    parser.add_argument("--token", default="", help="Optional API key/token override")
     parser.add_argument("--json", action="store_true", dest="as_json", help="Emit structured JSON output")
     args = parser.parse_args(argv)
 

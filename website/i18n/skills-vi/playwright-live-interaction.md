@@ -60,6 +60,11 @@ await expect(page.getByRole('status')).toContainText('Saved');
 2. **Thao tác dứt khoát từng bước:** Click, điền form hoặc gõ phím (có thể gộp thao tác theo lô qua `window.__qa.batch()` trong `tools/browser_helpers.js`).
 3. **Trích xuất để assert:** Đọc lại trạng thái thực tế từ trang và kiểm chứng giá trị trả về.
 
+#### Bổ sung chuẩn 2026 (Playwright 1.6x, ARIA Snapshots & Clock API)
+- **ARIA Snapshots (`toMatchAriaSnapshot`):** Ưu tiên assertion trên cây trợ năng YAML ngữ nghĩa thay vì snapshot DOM/CSS dễ vỡ để kiểm tra đồng thời role, tên và trạng thái trợ năng.
+- **Clock API tất định (`page.clock`):** Dùng `page.clock.install()` / `tick()` / `fastForward()` khi dò bộ đếm ngược, khoảng debounce hoặc hết hạn phiên thay vì chờ theo thời gian thực.
+- **Thanh tra phiên Agent:** Tận dụng `@playwright/mcp` và lớp phủ `page.screencast()` khi kiểm toán phiên trình duyệt AI trực tiếp.
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. **Selector duy nhất:** Mọi locator chốt vào Page Class đều khớp đúng `1` phần tử trên DOM/AOM.

@@ -47,6 +47,9 @@
 - **Client Mode (`SYNAPSE_MODE=client`):** Dùng `agent-qa checklist`, `agent-qa export-excel`, `agent-qa tmmi` hoặc `npx @teevee98/synapse-hub ...`.
 - **Hub Mode (`SYNAPSE_MODE=hub`):** Dùng trực tiếp `tools/manual/checklist_query.py`, `tools/lint/manual_tc_linter.py`, `tools/api/spec_reconciler.py`.
 
+#### Chuẩn hóa 2026 (ISTQB CT-GenAI & ISO/IEC 29119-11)
+- Khi đánh giá rủi ro cho tính năng có hỗ trợ AI hoặc AI tạo sinh, mở rộng chiều rủi ro RBT theo **ISTQB CT-GenAI** và **ISO/IEC 29119-11** để bao phủ ảo giác/từ chối trả lời (hallucination/abstention), tiêm prompt (prompt injection), rò rỉ dữ liệu riêng tư và độ biến thiên đầu ra không tất định.
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Mọi test case đều gắn `REQ-xxx` / `AC-xxx` trong bảng 12/13 cột và có điểm `RPN` rõ ràng.

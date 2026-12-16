@@ -4,22 +4,23 @@
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
 """
-tests/report/test_sync_vi_i18n.py — 4-Scenario TDD Suite for GitHub Models Vietnamese i18n Auto-Sync
-and .github/workflows/auto_translate_vi.yml security contract.
+tests/report/test_sync_vi_i18n.py — 4-Scenario TDD Suite for Multi-Provider Vietnamese i18n
+Auto-Sync and .github/workflows/auto_translate_vi.yml security contract.
 """
 
 from __future__ import annotations
 
 from dataclasses import FrozenInstanceError
 import json
-import re
-from tests.helpers.cli_harness import run_cli_inprocess
-import sys
 from pathlib import Path
-from typing import Any, List, Tuple
+import re
+import sys
+from typing import Any, Dict, List, Optional, Tuple
 from unittest.mock import patch
 
 import pytest
+
+from tests.helpers.cli_harness import run_cli_inprocess
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "auto_translate_vi.yml"
@@ -29,11 +30,29 @@ PINNED_SHA_RE = re.compile(r"^[^@\s]+@[0-9a-f]{40}$")
 USES_LINE_RE = re.compile(r"^\s*-?\s*uses:\s*([^\s#]+)")
 
 
+class _FakeHTTPResp:
+    """Minimal stdlib urllib response stub for deterministic provider tests."""
+
+    def __init__(self, raw_bytes: bytes, status: int = 200, content_type: Optional[str] = "application/json") -> None:
+        self._raw = raw_bytes
+        self.status = status
+        self.headers: Optional[Dict[str, str]] = {"Content-Type": content_type} if content_type is not None else None
+
+    def read(self) -> bytes:
+        return self._raw
+
+    def __enter__(self) -> "_FakeHTTPResp":
+        return self
+
+    def __exit__(self, *_args: Any) -> None:
+        return None
+
+
 def _make_mini_repo(root: Path) -> Path:
     """Creates a minimal synthetic Hub repo with 1 skill and 1 ADR."""
     (root / "skills" / "01-demo" / "alpha-skill").mkdir(parents=True)
     (root / "skills" / "01-demo" / "alpha-skill" / "SKILL.md").write_text(
-        "---\nname: alpha-skill\nversion: 1.0.0\n---\n# Alpha Skill\n\nRun `synapse verify`.\n",
+        '---\nname: alpha-skill\nversion: 1.0.0\nlast_verified: "2026-12-01"\n---\n# Alpha Skill\n\nRun `synapse verify`.\n',
         encoding="utf-8",
     )
     (root / "skills_index.json").write_text(
@@ -68,12 +87,14 @@ def _make_mini_repo(root: Path) -> Path:
 
 
 # ---------------------------------------------------------------------------
-# 1. POSITIVE: Stale Detection, Incremental Translation & Baseline Parity
+# 1. POSITIVE: Stale Detection, Frontmatter-Exempt Skill Hashing & Providers
 # ---------------------------------------------------------------------------
 
 
 def test_positive_detects_and_translates_new_and_modified_skills_and_adrs(tmp_path: Path) -> None:
     import tools.report.sync_vi_i18n as mod
+
+    assert mod.DEFAULT_MODEL == "gemini-3.8-flash"
 
     repo = _make_mini_repo(tmp_path / "repo")
 
@@ -94,7 +115,7 @@ def test_positive_detects_and_translates_new_and_modified_skills_and_adrs(tmp_pa
             return "SUMMARY: Kiểm thử luồng alpha\n---BODY---\n# Alpha Skill VI\n\nChạy `synapse verify`.\n"
         return "SUMMARY: ADR-0001: Quyết định demo\n---BODY---\n# ADR-0001: Quyết định demo\n\nGiữ mọi thứ gọn gàng.\n"
 
-    report = mod.sync_translations(str(repo), translator=fake_translator, model="openai/gpt-4o-mini")
+    report = mod.sync_translations(str(repo), translator=fake_translator, model="gemini-3.8-flash")
     with pytest.raises(FrozenInstanceError):
         report.translated_count = 99  # type: ignore[misc]
     assert report.pending_count == 2
@@ -121,16 +142,23 @@ def test_positive_detects_and_translates_new_and_modified_skills_and_adrs(tmp_pa
     assert vi_json["skill_summaries"]["alpha-skill"] == "Kiểm thử luồng alpha"
     assert vi_json["adr_titles"]["ADR-0001-demo"] == "ADR-0001: Quyết định demo"
 
-    # Re-running immediately detects ZERO stale items (0 API calls!)
+    # Re-running immediately detects ZERO stale items (0 API calls)
     assert mod.detect_stale_translations(repo) == []
     second_report = mod.sync_translations(str(repo), translator=fake_translator)
     assert second_report.pending_count == 0
     assert second_report.translated_count == 0
     assert len(calls) == 2
 
-    # Editing ONLY the English SKILL.md triggers re-translation for ONLY that skill (not the ADR)
+    # Updating ONLY YAML frontmatter (e.g. last_verified / freshness_ttl_days) must NOT trigger re-translation
     (repo / "skills" / "01-demo" / "alpha-skill" / "SKILL.md").write_text(
-        "---\nname: alpha-skill\nversion: 1.1.0\n---\n# Alpha Skill Updated\n\nNew step.\n",
+        '---\nname: alpha-skill\nversion: 1.0.0\nlast_verified: "2026-12-16"\nfreshness_ttl_days: 90\n---\n# Alpha Skill\n\nRun `synapse verify`.\n',
+        encoding="utf-8",
+    )
+    assert mod.detect_stale_translations(repo) == []
+
+    # Editing the English Markdown body DOES trigger re-translation for ONLY that skill (not the ADR)
+    (repo / "skills" / "01-demo" / "alpha-skill" / "SKILL.md").write_text(
+        '---\nname: alpha-skill\nversion: 1.1.0\nlast_verified: "2026-12-16"\n---\n# Alpha Skill Updated\n\nNew step.\n',
         encoding="utf-8",
     )
     stale_after_edit = mod.detect_stale_translations(repo)
@@ -142,6 +170,61 @@ def test_positive_detects_and_translates_new_and_modified_skills_and_adrs(tmp_pa
     assert len(calls) == 3
 
 
+def test_positive_provider_routing_and_gemini_anthropic_openai_payloads() -> None:
+    import tools.report.sync_vi_i18n as mod
+
+    assert mod.resolve_provider_route("gemini-3.8-flash") == (
+        "gemini",
+        "GEMINI_API_KEY",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+    )
+    assert mod.resolve_provider_route("claude-haiku-5.5") == (
+        "anthropic",
+        "ANTHROPIC_API_KEY",
+        "https://api.anthropic.com/v1/messages",
+    )
+    assert mod.resolve_provider_route("deepseek-v4.1-flash") == (
+        "deepseek",
+        "DEEPSEEK_API_KEY",
+        "https://api.deepseek.com/chat/completions",
+    )
+    assert mod.resolve_provider_route("gpt-6-luna") == (
+        "openai",
+        "OPENAI_API_KEY",
+        "https://api.openai.com/v1/chat/completions",
+    )
+
+    # Gemini call passes key strictly via x-goog-api-key header (never query string) and extracts candidates text
+    seen_reqs: List[Any] = []
+
+    def fake_gemini_open(req: Any, timeout: float = 90.0) -> _FakeHTTPResp:
+        seen_reqs.append((req, timeout))
+        body = {"candidates": [{"content": {"parts": [{"text": "SUMMARY: Tom tat\n---BODY---\n# Noi dung\n"}]}}]}
+        return _FakeHTTPResp(json.dumps(body).encode("utf-8"))
+
+    with patch("urllib.request.urlopen", side_effect=fake_gemini_open):
+        out = mod.call_llm_provider("sys prompt", "user doc", model="gemini-3.8-flash", token="gem-secret")
+
+    assert out.startswith("SUMMARY: Tom tat")
+    req_obj, _to = seen_reqs[0]
+    assert "gem-secret" not in req_obj.full_url
+    assert req_obj.get_header("X-goog-api-key") == "gem-secret"
+    sent_payload = json.loads(req_obj.data.decode("utf-8"))
+    assert sent_payload["generationConfig"]["maxOutputTokens"] == 8192
+
+    # Anthropic call extracts content text blocks
+    anth_payload = {"content": [{"type": "text", "text": "SUMMARY: Anth\n---BODY---\n# Anth\n"}]}
+    with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(json.dumps(anth_payload).encode("utf-8"))):
+        anth_out = mod.call_llm_provider("sys", "usr", model="claude-haiku-5.5", token="anth-secret")
+    assert anth_out.startswith("SUMMARY: Anth")
+
+    # OpenAI / DeepSeek routes through OpenAI-compatible choices extraction
+    oai_payload = {"choices": [{"message": {"content": "SUMMARY: OAI\n---BODY---\n# OAI\n"}}]}
+    with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(json.dumps(oai_payload).encode("utf-8"))):
+        oai_out = mod.call_llm_provider("sys", "usr", model="gpt-6-luna", token="oai-secret")
+    assert oai_out.startswith("SUMMARY: OAI")
+
+
 def test_positive_live_repo_baseline_hashes_and_workflow_security_contract() -> None:
     import tools.report.sync_vi_i18n as mod
 
@@ -150,13 +233,18 @@ def test_positive_live_repo_baseline_hashes_and_workflow_security_contract() -> 
     assert not BASELINE_HASHES_PATH.read_bytes().startswith(b"\xef\xbb\xbf")
     assert mod.detect_stale_translations(REPO_ROOT) == []
 
-    # Workflow exists, enforces least-privilege top-level permissions, models: read, SHA pinning, and strict allowlist
+    # Workflow exists, uses multi-provider secrets (Gemini default), removes retired GitHub Models,
+    # preserves least-privilege top-level permissions, SHA pinning, error-log visibility, and strict allowlist
     assert WORKFLOW_PATH.is_file(), "Missing .github/workflows/auto_translate_vi.yml"
     wf_text = WORKFLOW_PATH.read_text(encoding="utf-8")
     top_section = wf_text.split("jobs:", 1)[0]
     assert "contents: write" not in top_section
     assert "pull-requests: write" not in top_section
-    assert "models: read" in wf_text
+    assert "models: read" not in wf_text
+    assert "openai/gpt-4o-mini" not in wf_text
+    assert "GEMINI_API_KEY" in wf_text
+    assert "gemini-3.8-flash" in wf_text
+    assert "SYNC_EXIT" in wf_text
     assert "translate-and-verify:" in wf_text
     assert "publish-translation-pr:" in wf_text
     assert "needs: [translate-and-verify]" in wf_text
@@ -176,41 +264,101 @@ def test_positive_live_repo_baseline_hashes_and_workflow_security_contract() -> 
 
 
 # ---------------------------------------------------------------------------
-# 2. NEGATIVE: Missing Token, Non-HTTPS Endpoint, Malformed LLM Output Fail Closed
+# 2. NEGATIVE: Missing Credentials, Non-HTTPS Endpoint, Plain-Text / Malformed Output Fail Closed
 # ---------------------------------------------------------------------------
 
 
-def test_negative_missing_token_bad_endpoint_and_malformed_response_fail_closed(tmp_path: Path) -> None:
+def test_negative_missing_credentials_bad_endpoint_and_malformed_response_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import tools.report.sync_vi_i18n as mod
 
     repo = _make_mini_repo(tmp_path / "neg_repo")
 
-    # Missing token when stale items exist raises ValueError
-    with pytest.raises(ValueError, match="GITHUB_TOKEN"):
+    for key in ("GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY", "GITHUB_TOKEN", "GH_TOKEN"):
+        monkeypatch.delenv(key, raising=False)
+
+    # Missing provider credentials when stale items exist raises ValueError fail-closed
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
         mod.sync_translations(str(repo), token="")
 
-    # Non-HTTPS endpoint rejected fail-closed (SSRF defense)
-    with pytest.raises(ValueError, match="HTTPS"):
-        mod.call_github_models("sys", "user", token="tok", endpoint="http://127.0.0.1/v1")
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
+        mod.call_llm_provider("sys", "user", model="gemini-3.8-flash", token="")
 
-    # Malformed response (missing body or separator) raises ValueError and does not corrupt disk
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
+        mod.call_gemini_api("sys", "user", api_key="")
+
+    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
+        mod.call_anthropic_api("sys", "user", api_key="", model="claude-haiku-5.5")
+
+    # Custom endpoint without any API token fails closed; with explicit token routes to call_openai_compatible
+    with pytest.raises(ValueError, match="Missing API token"):
+        mod.sync_translations(str(repo), endpoint="https://api.example.com/v1/chat/completions", token="")
+
+    custom_calls: List[Tuple[str, str, str]] = []
+
+    def fake_openai(sys_p: str, usr_p: str, token: str, model: str = "", endpoint: str = "", timeout: float = 90.0) -> str:
+        custom_calls.append((token, model, endpoint))
+        return "SUMMARY: Custom VI\n---BODY---\n# Custom VI Body\n"
+
+    with patch.object(mod, "call_openai_compatible", side_effect=fake_openai):
+        custom_rep = mod.sync_translations(
+            str(repo),
+            token="explicit-tok",
+            model="custom-model",
+            endpoint="https://api.example.com/v1/chat/completions",
+            max_items=1,
+        )
+    assert custom_rep.translated_count == 1
+    assert custom_calls == [("explicit-tok", "custom-model", "https://api.example.com/v1/chat/completions")]
+
+    # Non-HTTPS custom endpoint rejected fail-closed (SSRF defense)
+    with pytest.raises(ValueError, match="HTTPS"):
+        mod.call_openai_compatible("sys", "user", token="tok", endpoint="http://127.0.0.1/v1")
+
+    with pytest.raises(ValueError, match="HTTPS"):
+        mod._post_json_https("http://127.0.0.1/v1", {}, {})
+
+    # Empty token on call_openai_compatible rejected
+    with pytest.raises(ValueError, match="Missing API token"):
+        mod.call_openai_compatible("sys", "user", token="", endpoint="https://api.openai.com/v1/chat/completions")
+
+    # Non-object JSON payload rejected fail-closed
+    with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(b'["not-an-object"]')):
+        with pytest.raises(ValueError, match="JSON object"):
+            mod._post_json_https("https://api.example.com/v1", {}, {})
+
+    # Malformed Gemini and Anthropic payloads fail closed
+    for bad_gem in ({"candidates": []}, {"candidates": [{}]}, {"candidates": [{"content": {"parts": [{"text": "  "}]}}]}):
+        with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(json.dumps(bad_gem).encode("utf-8"))):
+            with pytest.raises(ValueError):
+                mod.call_gemini_api("sys", "user", api_key="k")
+
+    for bad_anth in ({"content": []}, {"content": [{"text": "   "}]}):
+        with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(json.dumps(bad_anth).encode("utf-8"))):
+            with pytest.raises(ValueError):
+                mod.call_anthropic_api("sys", "user", api_key="k", model="claude-haiku-5.5")
+
+    # Malformed translation response (missing body or separator) raises ValueError and does not corrupt disk
     with pytest.raises(ValueError):
         mod._parse_translation_response("just plain text without marker")
     with pytest.raises(ValueError):
         mod._parse_translation_response("SUMMARY: only summary\n---BODY---\n   ")
 
     # Failing translator records item in failed_items and does NOT update its hash
+    repo2 = _make_mini_repo(tmp_path / "neg_repo_2")
+
     def broken_translator(_sys: str, _usr: str) -> str:
         return "broken output"
 
-    report = mod.sync_translations(str(repo), translator=broken_translator)
+    report = mod.sync_translations(str(repo2), translator=broken_translator)
     assert report.translated_count == 0
     assert len(report.failed_items) == 2
-    assert mod.load_hash_manifest(repo) == {}
+    assert mod.load_hash_manifest(repo2) == {}
 
 
 # ---------------------------------------------------------------------------
-# 3. BOUNDARY: CRLF Normalization, Max-Items Cap, Fenced Output & Corrupted Hash File
+# 3. BOUNDARY: CRLF Normalization, Max-Items Cap, Fenced Output & Non-JSON Endpoint Guard
 # ---------------------------------------------------------------------------
 
 
@@ -294,31 +442,44 @@ def test_boundary_crlf_hash_parity_max_items_cap_and_corrupted_hashes(tmp_path: 
     entries = mod._iter_source_entries(repo)
     assert [e[1] for e in entries if e[0] == "skill"] == ["alpha-skill"]
 
-    # GitHub Models HTTP response validation branches (valid, empty/non-list choices, empty/non-str content)
-    class _FakeResp:
-        def __init__(self, payload: Any) -> None:
-            self._raw = json.dumps(payload).encode("utf-8")
+    # OpenAI-compatible HTTP response validation branches (valid, non-JSON plain text like retired API, invalid payloads)
+    with patch(
+        "urllib.request.urlopen",
+        return_value=_FakeHTTPResp(json.dumps({"choices": [{"message": {"content": "OK"}}]}).encode("utf-8")),
+    ):
+        assert (
+            mod.call_openai_compatible("sys", "usr", token="tok", endpoint="https://api.openai.com/v1/chat/completions")
+            == "OK"
+        )
+        assert (
+            mod.call_llm_provider(
+                "sys", "usr", model="custom", token="tok", endpoint="https://api.openai.com/v1/chat/completions"
+            )
+            == "OK"
+        )
 
-        def read(self) -> bytes:
-            return self._raw
+    # Retired endpoints returning HTTP 200 text/plain "OK" raise clear ValueError including content-type
+    with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(b"OK", content_type="text/plain")):
+        with pytest.raises(ValueError, match=r"non-JSON.*text/plain"):
+            mod.call_openai_compatible("sys", "usr", token="tok", endpoint="https://example.invalid/v1/chat/completions")
 
-        def __enter__(self) -> "_FakeResp":
-            return self
+    # Non-JSON response with missing headers degrades safely without AttributeError
+    with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(b"OK", content_type=None)):
+        with pytest.raises(ValueError, match="non-JSON"):
+            mod.call_openai_compatible("sys", "usr", token="tok", endpoint="https://example.invalid/v1/chat/completions")
 
-        def __exit__(self, *_args: Any) -> None:
-            return None
-
-    with patch("urllib.request.urlopen", return_value=_FakeResp({"choices": [{"message": {"content": "OK"}}]})):
-        assert mod.call_github_models("sys", "usr", token="tok") == "OK"
-    for bad_payload in (
+    bad_payloads: Tuple[Dict[str, Any], ...] = (
         {"choices": []},
         {"choices": "not-a-list"},
         {"choices": [{"message": {"content": "   "}}]},
         {"choices": [{"message": {"content": 42}}]},
-    ):
-        with patch("urllib.request.urlopen", return_value=_FakeResp(bad_payload)):
+    )
+    for bad_payload in bad_payloads:
+        with patch("urllib.request.urlopen", return_value=_FakeHTTPResp(json.dumps(bad_payload).encode("utf-8"))):
             with pytest.raises(ValueError):
-                mod.call_github_models("sys", "usr", token="tok")
+                mod.call_openai_compatible(
+                    "sys", "usr", token="tok", endpoint="https://api.openai.com/v1/chat/completions"
+                )
 
 
 # ---------------------------------------------------------------------------

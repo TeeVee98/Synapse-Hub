@@ -95,6 +95,9 @@ agent-qa wcag-audit path/to/page.html
 agent-qa vpat --url https://staging.example.com --out-md docs/VPAT_REPORT.md
 ```
 
+#### Ghi chú ISO/IEC 40500:2025 (Tiêu chuẩn quốc tế WCAG 2.2)
+- **Đồng bộ ISO:** WCAG 2.2 đã được chuẩn hóa chính thức thành **ISO/IEC 40500:2025**; coi tiêu chí cũ `4.1.1 Parsing` là lỗi thời và chuyển sang kiểm chứng role/state ARIA ngữ nghĩa (`toMatchAriaSnapshot()` + `axe-core`).
+
 ### 4. Tiêu chí nghiệm thu (DoD)
 
 1. Quét tự động `axe-core` / Playwright đạt `0` vi phạm WCAG 2.2 Level A & AA.
