@@ -65,7 +65,7 @@ CURATED_DOCS: Tuple[Tuple[str, str, str, str], ...] = (
     ("quickstart", "QC Quickstart", "docs/QC_QUICKSTART.en.md", "docs/QC_QUICKSTART.md"),
     ("architecture", "Architecture Overview", "docs/ARCHITECTURE.en.md", "docs/ARCHITECTURE.md"),
     ("quality-gates", "11 DoD Quality Gates", "docs/QUALITY_GATES.en.md", "docs/QUALITY_GATES.md"),
-    ("ci-cd-integration", "CI/CD, SARIF & Homebrew", "docs/CI_CD_INTEGRATION.en.md", "docs/CI_CD_INTEGRATION.md"),
+    ("ci-cd-integration", "CI/CD & SARIF", "docs/CI_CD_INTEGRATION.en.md", "docs/CI_CD_INTEGRATION.md"),
     ("cli-reference", "CLI Reference", "docs/CLI_REFERENCE.en.md", "docs/CLI_REFERENCE.md"),
     ("mcp-setup", "MCP Server Setup", "docs/MCP_SETUP.en.md", "docs/MCP_SETUP.md"),
     ("contributing", "Contributing", "docs/CONTRIBUTING.en.md", "docs/CONTRIBUTING.md"),
@@ -81,6 +81,7 @@ SAFE_HTML_TAGS = frozenset({
 })
 
 TAG_TOKEN_RE = re.compile(r"<(/?)([A-Za-z][A-Za-z0-9._:-]*)([^>]*)>")
+AUTOLINK_RE = re.compile(r"<(https?://[^>\s]+)>")
 MD_LINK_RE = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
 SEMVER_MAJOR_RE = re.compile(r"^(\d+)\.\d+\.\d+")
 NUMBERED_GATE_RE = re.compile(r'\(\s*"gate_([1-9]\d*)_[a-z0-9_]+"')
@@ -176,6 +177,7 @@ def _sanitize_markdown_for_vitepress(raw_md: str) -> str:
         for idx in range(0, len(parts), 2):
             seg = parts[idx]
             seg = seg.replace("{{", "&#123;&#123;").replace("}}", "&#125;&#125;")
+            seg = AUTOLINK_RE.sub(r"[\1](\1)", seg)
             seg = TAG_TOKEN_RE.sub(_replace_non_html_tag, seg)
             parts[idx] = seg
         rebuilt: List[str] = []
@@ -256,6 +258,16 @@ def _extract_cli_catalog(repo_root: Path) -> List[Dict[str, Any]]:
         "roi": "Render QA ROI & token-efficiency analytics dashboard",
     }
 
+    default_flags: Dict[str, List[str]] = {
+        "lint": ["--dir", "--format", "--baseline", "--out", "--repo"],
+        "fix": ["--dir", "--repo", "--format"],
+        "verify": ["--mode", "--config", "--tier", "--sarif-out", "--format"],
+        "mutate": ["--test-cmd", "--min-score", "--dry-run", "--timeout"],
+        "distill": ["--file", "--max-lines", "--token-budget", "--save-raw"],
+        "analyze": ["--repo", "--path"],
+        "mcp-serve": ["--transport", "--host", "--port", "--tools"],
+    }
+
     core_names: List[str] = []
     raw_core = specs.get("core_commands")
     if isinstance(raw_core, list):
@@ -271,13 +283,14 @@ def _extract_cli_catalog(repo_root: Path) -> List[Dict[str, Any]]:
         spec = by_name.get(cmd_name, {})
         raw_help = spec.get("help", spec.get("description", ""))
         desc = str(raw_help.get("$en", "")).strip() if isinstance(raw_help, dict) else str(raw_help).strip()
+        extracted_flags = _extract_spec_flags(spec)
         catalog.append({
             "name": cmd_name,
             "tier": "core",
             "command": f"synapse {cmd_name}",
             "npx_command": f"npx @teevee98/synapse-hub {cmd_name}",
             "description": desc or default_descriptions.get(cmd_name, ""),
-            "flags": _extract_spec_flags(spec),
+            "flags": extracted_flags or list(default_flags.get(cmd_name, [])),
         })
     return catalog
 
@@ -361,12 +374,16 @@ def _rewrite_internal_doc_links(md_text: str, is_vi: bool) -> str:
         "INVARIANTS.md": f"{prefix}invariants",
         "CLIENT_SUPPORT_MATRIX.md": f"{prefix}client-matrix",
         "AGENT_ROLES.md": f"{prefix}agent-roles",
+        "adr/README.md": "/vi/adr/" if is_vi else "/adr/",
     }
     rewritten = md_text
     for fname, route in doc_map.items():
         rewritten = rewritten.replace(f"]({fname})", f"]({route})")
         rewritten = rewritten.replace(f"](docs/{fname})", f"]({route})")
         rewritten = rewritten.replace(f"](./{fname})", f"]({route})")
+    # Route root README links inside VitePress back to localized docs home
+    rewritten = rewritten.replace("](../README.md)", "](/vi/)" if is_vi else "](/)")
+    rewritten = rewritten.replace("](../README.en.md)", "](/)")
     # Convert unresolved relative repo links (`../...` or `standards/...`) to GitHub blob URLs
     rewritten = re.sub(
         r"\]\(\.\./([^)\s]+)\)",
@@ -418,6 +435,7 @@ def _build_vi_skills_index(
     skills: List[Dict[str, Any]],
     domains: Dict[str, List[Dict[str, Any]]],
     vi_i18n: Dict[str, Any],
+    available_vi_guides: Optional[set[str]] = None,
 ) -> str:
     """Renders the localized Vietnamese skills catalog index page."""
     catalogs = _i18n_section(vi_i18n, "catalogs")
@@ -434,7 +452,33 @@ def _build_vi_skills_index(
     col_trig = str(catalogs.get("skills_col_triggers") or "Triggers")
     col_sum = str(catalogs.get("skills_col_summary") or "Summary")
 
-    lines = [f"# {title}", "", intro, ""]
+    guides = available_vi_guides or set()
+    tip_title = str(catalogs.get("skills_tip_title") or "Instant Search & 7 End-to-End Workflows")
+    tip_lookup = str(catalogs.get("skills_tip_lookup") or "Filter & search instantly in Quick Lookup")
+    tip_roles = str(catalogs.get("skills_tip_roles") or "15 AI Agent Roles")
+    tip_mcp = str(catalogs.get("skills_tip_mcp") or "6 AI IDEs & MCP Setup")
+    tip_wf = str(
+        catalogs.get("skills_tip_workflows")
+        or "Skills pair with **7 structured workflows**: `/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`."
+    )
+    tip_links = [f"[{tip_lookup}](/vi/#interactive-playground)"]
+    if "agent-roles" in guides:
+        tip_links.append(f"[{tip_roles}](/vi/guide/agent-roles)")
+    if "mcp-setup" in guides:
+        tip_links.append(f"[{tip_mcp}](/vi/guide/mcp-setup)")
+
+    lines = [
+        f"# {title}",
+        "",
+        intro,
+        "",
+        f"::: tip {tip_title}",
+        " · ".join(tip_links),
+        "",
+        tip_wf,
+        ":::",
+        "",
+    ]
     for dom in sorted(domains.keys()):
         dom_heading = str(domain_labels.get(dom) or dom)
         lines.extend([
@@ -532,7 +576,7 @@ def _build_vi_cli_index(
     intro = _format_i18n_template(
         str(
             catalogs.get("cli_intro")
-            or "Install via `brew install teevee98/tap/synapse-hub`, `pip install synapse-hub`, or `npx @teevee98/synapse-hub`."
+            or "Run zero-install via `npx @teevee98/synapse-hub`, install locally with `npm install -D @teevee98/synapse-hub`, or install pure Python via `pip install git+https://github.com/TeeVee98/Synapse-Hub.git`."
         ),
         **fmt_vals,
     )
@@ -552,10 +596,25 @@ def _build_vi_cli_index(
     col_ns = str(catalogs.get("cli_col_ns") or "Namespace")
     col_scope = str(catalogs.get("cli_col_scope") or "Scope")
 
+    cli_tip_title = str(catalogs.get("cli_tip_title") or "Visual Command Builder & AI IDE Setup")
+    cli_tip_builder = str(
+        catalogs.get("cli_tip_builder")
+        or "Use the [Interactive Core CLI Builder in Quick Lookup](/vi/#interactive-playground) to compose flags and copy in 1 click."
+    )
+    cli_tip_setup = str(
+        catalogs.get("cli_tip_setup")
+        or "To wire 6 AI assistants (Codex, Claude Code, Cursor, Windsurf, Copilot, Antigravity), run `npx @teevee98/synapse-hub setup --target . --dry-run` (under `synapse admin`)."
+    )
+
     lines = [
         f"# {title}",
         "",
         intro,
+        "",
+        f"::: tip {cli_tip_title}",
+        f"- {cli_tip_builder}",
+        f"- {cli_tip_setup}",
+        ":::",
         "",
         f"## {core_heading}",
         "",
@@ -605,7 +664,12 @@ def _load_vi_adr_body(repo_root: Path, stem: str) -> Optional[str]:
     return text if text else None
 
 
-def _build_vi_adr_index(adr_rows: List[Tuple[str, str]], vi_i18n: Dict[str, Any]) -> str:
+def _build_vi_adr_index(
+    adr_rows: List[Tuple[str, str]],
+    vi_i18n: Dict[str, Any],
+    available_vi_guides: Optional[set[str]] = None,
+    gates_count: int = DEFAULT_QUALITY_GATES_COUNT,
+) -> str:
     """Renders the localized Vietnamese ADR catalog index page."""
     catalogs = _i18n_section(vi_i18n, "catalogs")
     adr_titles = _i18n_section(vi_i18n, "adr_titles")
@@ -638,7 +702,69 @@ def _build_vi_adr_index(adr_rows: List[Tuple[str, str]], vi_i18n: Dict[str, Any]
     for stem, heading in adr_rows:
         localized_heading = str(adr_titles.get(stem) or heading)
         lines.append(f"| [`{stem[:8]}`](/vi/adr/{stem}) | {localized_heading} |")
+    guides = available_vi_guides or set()
+    rel_links: List[str] = []
+    if "architecture" in guides:
+        rel_links.append(f"[{catalogs.get('adr_related_arch') or 'Architecture Overview'}](/vi/guide/architecture)")
+    if "quality-gates" in guides:
+        gates_lbl = _format_i18n_template(str(catalogs.get("adr_related_gates") or "{gates_count} DoD Quality Gates"), gates_count=gates_count)
+        rel_links.append(f"[{gates_lbl}](/vi/guide/quality-gates)")
+    if "invariants" in guides:
+        rel_links.append(f"[{catalogs.get('adr_related_inv') or 'Universal Invariants'}](/vi/guide/invariants)")
+    if rel_links:
+        rel_label = str(catalogs.get("adr_related_label") or "Related architecture docs")
+        lines.extend(["", "---", "", f"> **{rel_label}:** {' · '.join(rel_links)}"])
     return "\n".join(lines) + "\n"
+
+
+def _build_adr_sidebar_groups(
+    adr_rows: List[Tuple[str, str]],
+    prefix: str,
+    adr_titles: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """Groups ADRs by numeric milestone band for clean VitePress sidebar & Prev/Next navigation."""
+    bands: List[Tuple[str, int, int]] = [
+        ("ADR-0060+", 60, 9999),
+        ("ADR-0045 – 0059", 45, 59),
+        ("ADR-0030 – 0044", 30, 44),
+        ("ADR-0001 – 0029", 0, 29),
+    ]
+    grouped: Dict[str, List[Dict[str, str]]] = {label: [] for label, _, _ in bands}
+    for stem, heading in adr_rows:
+        m = re.match(r"ADR-(\d+)", stem)
+        num = int(m.group(1)) if m else 0
+        raw_title = str((adr_titles or {}).get(stem) or heading)
+        short = raw_title if len(raw_title) <= 52 else raw_title[:49].rstrip() + "..."
+        item = {"text": short, "link": f"{prefix}/adr/{stem}"}
+        for label, lo, hi in bands:
+            if lo <= num <= hi:
+                grouped[label].append(item)
+                break
+    out: List[Dict[str, Any]] = []
+    for idx, (label, _, _) in enumerate(bands):
+        items = grouped[label]
+        if items:
+            out.append({"text": f"{label} ({len(items)})", "collapsed": idx > 0, "items": items})
+    return out
+
+
+def _prepend_adr_nav_header(raw_md: str, nav_line: str) -> str:
+    """Inserts a compact back/language navigation bar immediately below the ADR H1 heading."""
+    lines = raw_md.splitlines()
+    in_comment = False
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if "<!--" in stripped:
+            if "-->" not in stripped:
+                in_comment = True
+            continue
+        if in_comment:
+            if "-->" in stripped:
+                in_comment = False
+            continue
+        if stripped.startswith("# "):
+            return "\n".join(lines[: idx + 1] + ["", nav_line] + lines[idx + 1 :]) + "\n"
+    return f"{nav_line}\n\n{raw_md}"
 
 
 def compile_docs_site(
@@ -682,7 +808,43 @@ def compile_docs_site(
             "/vi/adr",
         }
 
-        # 1. Skills JSON catalog + Overview + 51 detail pages
+        # 1. Curated bilingual guides (EN + VI) + local SVG diagrams (compiled first so catalog cross-links know valid guides)
+        diagrams_src = root / "docs" / "diagrams"
+        if diagrams_src.is_dir():
+            for rel_target in (gen_root / "guide" / "diagrams", gen_root / "vi" / "guide" / "diagrams"):
+                shutil.copytree(diagrams_src, rel_target, dirs_exist_ok=True)
+
+        docs_pages_count = 0
+        en_guide_sidebar: List[Dict[str, str]] = []
+        vi_guide_sidebar: List[Dict[str, str]] = []
+        available_en_guides: set[str] = set()
+        available_vi_guides: set[str] = set()
+        for slug, title, en_rel, vi_rel in CURATED_DOCS:
+            resolved_en_title = f"{quality_gates_count} DoD Quality Gates" if slug == "quality-gates" else title
+            en_src = root / en_rel
+            if en_src.is_file():
+                body = _rewrite_internal_doc_links(en_src.read_text(encoding="utf-8", errors="replace"), is_vi=False)
+                _write_text(gen_root / "guide" / f"{slug}.md", _sanitize_markdown_for_vitepress(body))
+                valid_routes.add(f"/guide/{slug}")
+                available_en_guides.add(slug)
+                en_guide_sidebar.append({"text": resolved_en_title, "link": f"/guide/{slug}"})
+                docs_pages_count += 1
+            vi_src = root / vi_rel
+            if not vi_src.is_file():
+                vi_src = en_src
+            if vi_src.is_file():
+                body_vi = _rewrite_internal_doc_links(vi_src.read_text(encoding="utf-8", errors="replace"), is_vi=True)
+                _write_text(gen_root / "vi" / "guide" / f"{slug}.md", _sanitize_markdown_for_vitepress(body_vi))
+                valid_routes.add(f"/vi/guide/{slug}")
+                available_vi_guides.add(slug)
+                vi_title = _format_i18n_template(
+                    str(vi_guides_i18n.get(slug) or resolved_en_title),
+                    gates_count=quality_gates_count,
+                )
+                vi_guide_sidebar.append({"text": vi_title, "link": f"/vi/guide/{slug}"})
+                docs_pages_count += 1
+
+        # 2. Skills JSON catalog + Overview + 51 detail pages
         skills_public = [{k: v for k, v in s.items() if k != "body"} for s in skills]
         _write_text(gen_root / "skills-catalog.json", json.dumps(skills_public, indent=2, ensure_ascii=False) + "\n")
 
@@ -690,12 +852,28 @@ def compile_docs_site(
         for sk in skills:
             domains.setdefault(sk["domain"], []).append(sk)
 
+        en_skill_tip_links = ["[🔎 Filter & search instantly in Quick Lookup](/#interactive-playground)"]
+        if "agent-roles" in available_en_guides:
+            en_skill_tip_links.append("[🤖 15 AI Agent Roles](/guide/agent-roles)")
+        if "mcp-setup" in available_en_guides:
+            en_skill_tip_links.append("[🔌 6 AI IDEs & MCP Setup](/guide/mcp-setup)")
+
         skills_index_lines = [
             f"# {len(skills)} Enterprise QA Skills Catalog",
             "",
             f"Synapse Hub ships **{len(skills)} modular AI QA skills** across **{len(domains)} domains**, auto-compiled from `skills_index.json`.",
             "",
+            "::: tip Instant Search & 7 End-to-End Workflows",
+            " · ".join(en_skill_tip_links),
+            "",
+            "Skills pair with **7 structured workflows**: `/manual`, `/super-plan`, `/solo`, `/debug`, `/review`, `/teamwork`, `/ship`.",
+            ":::",
+            "",
         ]
+        vi_catalogs_i18n = _i18n_section(vi_i18n, "catalogs")
+        view_vi_label = str(vi_catalogs_i18n.get("adr_view_vi") or "Vietnamese Edition")
+        view_en_adr_label = str(vi_catalogs_i18n.get("adr_view_en") or "English Edition")
+
         for dom in sorted(domains.keys()):
             skills_index_lines.extend([
                 f"## {dom}",
@@ -710,6 +888,7 @@ def compile_docs_site(
                 valid_routes.add(f"/vi/skills/{sk['id']}")
                 skill_md = (
                     f"# {sk['id']}\n\n"
+                    f"[Back to {len(skills)} Skills](/skills/) · [{view_vi_label}](/vi/skills/{sk['id']})\n\n"
                     f"- **Domain:** `{sk['domain']}`\n"
                     f"- **Version:** `{sk['version']}`\n"
                     f"- **Triggers:** {', '.join(f'`{t}`' for t in sk['stack_triggers'])}\n"
@@ -725,19 +904,28 @@ def compile_docs_site(
                 )
             skills_index_lines.append("")
         _write_text(gen_root / "skills" / "index.md", "\n".join(skills_index_lines))
-        _write_text(gen_root / "vi" / "skills" / "index.md", _build_vi_skills_index(skills, domains, vi_i18n))
+        _write_text(
+            gen_root / "vi" / "skills" / "index.md",
+            _build_vi_skills_index(skills, domains, vi_i18n, available_vi_guides=available_vi_guides),
+        )
 
-        # 2. Core CLI + Namespace Gateways catalog + page
+        # 3. Core CLI + Namespace Gateways catalog + page
         cli_bundle = {
             "core_commands": cli_catalog,
             "namespaces": [{"name": n, "description": d} for n, d in NAMESPACE_GATEWAYS],
         }
         _write_text(gen_root / "cli-catalog.json", json.dumps(cli_bundle, indent=2, ensure_ascii=False) + "\n")
 
+        en_cli_ref_suffix = " See the [full CLI Reference](/guide/cli-reference)." if "cli-reference" in available_en_guides else ""
         cli_lines = [
             f"# {len(cli_catalog)} Core CLI Commands & {len(NAMESPACE_GATEWAYS)} Namespace Gateways",
             "",
-            "Install once via `brew install teevee98/tap/synapse-hub`, `pip install synapse-hub`, or zero-install `npx @teevee98/synapse-hub`.",
+            f"Run zero-install via `npx @teevee98/synapse-hub`, install locally with `npm install -D @teevee98/synapse-hub`, or install pure Python via `python -m pip install git+https://github.com/TeeVee98/Synapse-Hub.git`.{en_cli_ref_suffix}",
+            "",
+            "::: tip Visual Command Builder & AI IDE Setup",
+            "- Use the [🔎 Interactive Core CLI Builder in Quick Lookup](/#interactive-playground) to compose flags and copy in 1 click.",
+            "- To wire 6 AI assistants (Codex, Claude Code, Cursor, Windsurf, Copilot, Antigravity), run `npx @teevee98/synapse-hub setup --target . --dry-run` (under `synapse admin`).",
+            ":::",
             "",
             f"## Core CLI ({len(cli_catalog)} Essential Commands)",
             "",
@@ -756,10 +944,7 @@ def compile_docs_site(
         ])
         for ns_name, ns_desc in NAMESPACE_GATEWAYS:
             cli_lines.append(f"| `synapse {ns_name} --list` | {ns_desc} |")
-        has_vi_cli_guide = (
-            (root / "docs" / "CLI_REFERENCE.md").is_file()
-            or (root / "docs" / "CLI_REFERENCE.en.md").is_file()
-        )
+        has_vi_cli_guide = "cli-reference" in available_vi_guides
         _write_text(gen_root / "cli" / "index.md", "\n".join(cli_lines) + "\n")
         _write_text(
             gen_root / "vi" / "cli" / "index.md",
@@ -770,38 +955,6 @@ def compile_docs_site(
                 include_cli_guide_link=has_vi_cli_guide,
             ),
         )
-
-        # 3. Curated bilingual guides (EN + VI) + local SVG diagrams
-        diagrams_src = root / "docs" / "diagrams"
-        if diagrams_src.is_dir():
-            for rel_target in (gen_root / "guide" / "diagrams", gen_root / "vi" / "guide" / "diagrams"):
-                shutil.copytree(diagrams_src, rel_target, dirs_exist_ok=True)
-
-        docs_pages_count = 0
-        en_guide_sidebar: List[Dict[str, str]] = []
-        vi_guide_sidebar: List[Dict[str, str]] = []
-        for slug, title, en_rel, vi_rel in CURATED_DOCS:
-            resolved_en_title = f"{quality_gates_count} DoD Quality Gates" if slug == "quality-gates" else title
-            en_src = root / en_rel
-            if en_src.is_file():
-                body = _rewrite_internal_doc_links(en_src.read_text(encoding="utf-8", errors="replace"), is_vi=False)
-                _write_text(gen_root / "guide" / f"{slug}.md", _sanitize_markdown_for_vitepress(body))
-                valid_routes.add(f"/guide/{slug}")
-                en_guide_sidebar.append({"text": resolved_en_title, "link": f"/guide/{slug}"})
-                docs_pages_count += 1
-            vi_src = root / vi_rel
-            if not vi_src.is_file():
-                vi_src = en_src
-            if vi_src.is_file():
-                body_vi = _rewrite_internal_doc_links(vi_src.read_text(encoding="utf-8", errors="replace"), is_vi=True)
-                _write_text(gen_root / "vi" / "guide" / f"{slug}.md", _sanitize_markdown_for_vitepress(body_vi))
-                valid_routes.add(f"/vi/guide/{slug}")
-                vi_title = _format_i18n_template(
-                    str(vi_guides_i18n.get(slug) or resolved_en_title),
-                    gates_count=quality_gates_count,
-                )
-                vi_guide_sidebar.append({"text": vi_title, "link": f"/vi/guide/{slug}"})
-                docs_pages_count += 1
 
         # 4. Architecture Decision Records (ADRs)
         adr_dir = root / "docs" / "adr"
@@ -823,12 +976,41 @@ def compile_docs_site(
             valid_routes.add(f"/vi/adr/{stem}")
             adr_rows.append((stem, heading))
             adr_lines.append(f"| [`{stem[:8]}`](/adr/{stem}) | {heading} |")
-            _write_text(gen_root / "adr" / f"{stem}.md", _sanitize_markdown_for_vitepress(raw_adr))
+            en_adr_nav = f"[Back to {len(adr_files)} ADRs](/adr/) · [{view_vi_label}](/vi/adr/{stem})"
+            vi_adr_back = _format_i18n_template(
+                str(vi_catalogs_i18n.get("adr_back_catalog") or "Back to {adr_count} ADRs"),
+                adr_count=len(adr_files),
+            )
+            vi_adr_nav = f"[{vi_adr_back}](/vi/adr/) · [{view_en_adr_label}](/adr/{stem})"
+            _write_text(
+                gen_root / "adr" / f"{stem}.md",
+                _sanitize_markdown_for_vitepress(_prepend_adr_nav_header(raw_adr, en_adr_nav)),
+            )
             vi_adr_body = _load_vi_adr_body(root, stem)
             vi_adr_raw = vi_adr_body if vi_adr_body is not None else raw_adr
-            _write_text(gen_root / "vi" / "adr" / f"{stem}.md", _sanitize_markdown_for_vitepress(vi_adr_raw))
+            _write_text(
+                gen_root / "vi" / "adr" / f"{stem}.md",
+                _sanitize_markdown_for_vitepress(_prepend_adr_nav_header(vi_adr_raw, vi_adr_nav)),
+            )
+        en_adr_related: List[str] = []
+        if "architecture" in available_en_guides:
+            en_adr_related.append("[Architecture Overview](/guide/architecture)")
+        if "quality-gates" in available_en_guides:
+            en_adr_related.append(f"[{quality_gates_count} DoD Quality Gates](/guide/quality-gates)")
+        if "invariants" in available_en_guides:
+            en_adr_related.append("[Universal Invariants](/guide/invariants)")
+        if en_adr_related:
+            adr_lines.extend(["", "---", "", f"> 📚 **Related architecture docs:** {' · '.join(en_adr_related)}"])
         _write_text(gen_root / "adr" / "index.md", "\n".join(adr_lines) + "\n")
-        _write_text(gen_root / "vi" / "adr" / "index.md", _build_vi_adr_index(adr_rows, vi_i18n))
+        _write_text(
+            gen_root / "vi" / "adr" / "index.md",
+            _build_vi_adr_index(
+                adr_rows,
+                vi_i18n,
+                available_vi_guides=available_vi_guides,
+                gates_count=quality_gates_count,
+            ),
+        )
 
         # 5. VitePress Sidebar manifest (EN + VI parity) + live site-stats.json SSOT
         vi_guides_heading = str(vi_sidebar_i18n.get("guides") or "Vietnamese Guides")
@@ -842,6 +1024,24 @@ def compile_docs_site(
         )
         vi_decisions_heading = str(vi_sidebar_i18n.get("decisions") or "Decisions")
         vi_all_adrs_tpl = str(vi_sidebar_i18n.get("all_adrs") or "All {count} ADRs")
+        vi_adr_titles = _i18n_section(vi_i18n, "adr_titles")
+
+        en_cli_items: List[Dict[str, str]] = [{"text": f"{len(cli_catalog)} Core CLI & Gateways", "link": "/cli/"}]
+        if "cli-reference" in available_en_guides:
+            en_cli_items.append({"text": "Full CLI Reference", "link": "/guide/cli-reference"})
+        if "quickstart" in available_en_guides:
+            en_cli_items.append({"text": "QC Quickstart", "link": "/guide/quickstart"})
+        en_cli_items.append({"text": "Interactive CLI Builder", "link": "/#interactive-playground"})
+
+        vi_cli_items: List[Dict[str, str]] = [{"text": vi_cli_gateways, "link": "/vi/cli/"}]
+        if has_vi_cli_guide:
+            vi_cli_items.append({"text": str(vi_guides_i18n.get("cli-reference") or "CLI Reference"), "link": "/vi/guide/cli-reference"})
+        if "quickstart" in available_vi_guides:
+            vi_cli_items.append({"text": str(vi_guides_i18n.get("quickstart") or "QC Quickstart"), "link": "/vi/guide/quickstart"})
+        vi_cli_items.append({
+            "text": str(vi_sidebar_i18n.get("cli_builder") or "Interactive CLI Builder"),
+            "link": "/vi/#interactive-playground",
+        })
 
         sidebar = {
             "/guide/": [{"text": "Guides", "items": en_guide_sidebar}],
@@ -871,26 +1071,18 @@ def compile_docs_site(
                     for dom in sorted(domains.keys())
                 ],
             ],
-            "/cli/": [{"text": "CLI Reference", "items": [{"text": f"{len(cli_catalog)} Core CLI & Gateways", "link": "/cli/"}]}],
-            "/vi/cli/": [
-                {
-                    "text": vi_cli_heading,
-                    "items": [
-                        {"text": vi_cli_gateways, "link": "/vi/cli/"},
-                        *(
-                            [{"text": str(vi_guides_i18n.get("cli-reference") or "CLI Reference"), "link": "/vi/guide/cli-reference"}]
-                            if has_vi_cli_guide
-                            else []
-                        ),
-                    ],
-                }
+            "/cli/": [{"text": "CLI Reference", "items": en_cli_items}],
+            "/vi/cli/": [{"text": vi_cli_heading, "items": vi_cli_items}],
+            "/adr/": [
+                {"text": "Decisions", "items": [{"text": f"All {len(adr_files)} ADRs", "link": "/adr/"}]},
+                *_build_adr_sidebar_groups(adr_rows, ""),
             ],
-            "/adr/": [{"text": "Decisions", "items": [{"text": f"All {len(adr_files)} ADRs", "link": "/adr/"}]}],
             "/vi/adr/": [
                 {
                     "text": vi_decisions_heading,
                     "items": [{"text": _format_i18n_template(vi_all_adrs_tpl, count=len(adr_files)), "link": "/vi/adr/"}],
-                }
+                },
+                *_build_adr_sidebar_groups(adr_rows, "/vi", adr_titles=vi_adr_titles),
             ],
         }
         _write_text(gen_root / "sidebar.json", json.dumps(sidebar, indent=2, ensure_ascii=False) + "\n")

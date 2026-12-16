@@ -14,25 +14,7 @@
 
 Kho lưu trữ `Synapse Hub` hoạt động theo mô hình **Hub & Spoke**: trong đó Hub là **bộ não trung tâm** chứa toàn bộ kỹ năng, quy tắc kiến trúc và công cụ cho AI, hoàn toàn tách biệt khỏi các repository dự án kiểm thử thực tế (**Spokes**).
 
-```mermaid
-flowchart TD
-    subgraph Hub["Synapse Hub (Bộ Não Trung Tâm)"]
-        Catalog["51 Standardized Skills (.agents/skills)"]
-        Rules["Bộ Quy Tắc Cốt Lõi (.agents/rules)"]
-        Tools["Bộ Công Cụ Python Zero-Token (tools/)"]
-        Swarm["9 Subagent Chuyên Biệt (.agents/agents)"]
-    end
-
-    subgraph Spokes["Dự Án Test Thực Tế (Spokes)"]
-        Repo1["Dự Án A (Playwright / TS)"]
-        Repo2["Dự Án B (Katalon / Groovy)"]
-        Repo3["Dự Án C (Python / Pytest)"]
-    end
-
-    Hub -->|Cung cấp kỹ năng & linter| Repo1
-    Hub -->|Cung cấp kỹ năng & linter| Repo2
-    Hub -->|Cung cấp kỹ năng & linter| Repo3
-```
+![Hub & Spoke QA Architecture](diagrams/hub_spoke.svg)
 
 ### Lợi Thế Thực Tế Của Kiến Trúc Này:
 1. **Không Làm Rác Repo Dự Án (Zero Context Contagion):** Repository của dự án test luôn tinh gọn, chỉ chứa test case và Page Object của nghiệp vụ. Toàn bộ prompt, rule và cấu hình AI cồng kềnh đều nằm riêng ở Hub.
@@ -46,12 +28,7 @@ flowchart TD
 51 kỹ năng QA trong Hub được phân chia thành 4 tầng rõ rệt:
 
 
-```mermaid
-flowchart LR
-    T1["Tầng 1: Tự Động Hóa Cốt Lõi<br/>Clean POM, Live DOM, Tự Sửa Locator"] --> T2["Tầng 2: Tiêu Chuẩn Doanh Nghiệp<br/>WCAG, Visual Test, Core Web Vitals"]
-    T2 --> T3["Tầng 3: Kỹ Nghệ Ngữ Cảnh AI<br/>Nén Token, Bản Đồ Code AST"]
-    T3 --> T4["Tầng 4: Kiến Trúc & CI/CD<br/>ADR, Chia Shard CI, GitHub Actions"]
-```
+![4-Tier QA Skill Stratification](diagrams/skill_tiers.svg)
 
 1. **Tầng 1 — Tự Động Hóa Cốt Lõi & Tự Sửa Lỗi (Core Automation & Self-Healing):**
    - Sinh script tự động chuẩn Clean POM (Flat Architecture), tương tác trực tiếp trên live DOM qua Playwright MCP và tự phục hồi locator khi giao diện thay đổi.
@@ -92,9 +69,9 @@ Trước khi commit code hoặc merge Pull Request, toàn bộ mã kiểm thử 
 | **Gate 5** | **Chặn File Rác Lọt Vào Git** | `verify_all.py` | Cấm commit file tạm, file dump bộ nhớ hay log rác (`*.tmp`, `.ruff_cache`, heap dump). |
 | **Gate 6** | **Bảo Mật Credential & Secret** | `verify_all.py` | Quét regex phát hiện và chặn đứng mật khẩu, API key, token nhạy cảm bị hardcode. |
 | **Gate 7** | **Bắt Lỗi Tĩnh & Test Pass Ảo** | `infer_linter.py` | Chặn test 0 câu assert, try-catch nuốt lỗi (`pass`), dùng sleep cố định hoặc thiếu `await`. |
-| **Gate 8** | **Đo Độ Nhạy Của Câu Lệnh Assert** | `micro_mutator.py` | Đột biến cú pháp AST; yêu cầu điểm diệt mutant $\ge 80\%$ (chống assert hời hợt). |
-| **Gate 9** | **Điều Phối Kỹ Năng Tránh Trùng Lặp** | `skill_collision_guard.py` | Đảm bảo mô tả của các kỹ năng không đè phạm vi của nhau (cosine similarity $< 0.75$). |
-| **Gate 10** | **Kiểm Soát Hiệu Năng & SLA Sentinel** | `verify_all.py` / `jtl_analyzer.py` | Đạt chuẩn SLA (P95 $\le$ 500ms, Error Rate $\le$ 1.0%); tự động SKIPPED/PASS khi không có test tải. |
+| **Gate 8** | **Đo Độ Nhạy Của Câu Lệnh Assert** | `micro_mutator.py` | Đột biến cú pháp AST; yêu cầu điểm diệt mutant ≥ 80% (chống assert hời hợt). |
+| **Gate 9** | **Điều Phối Kỹ Năng Tránh Trùng Lặp** | `skill_collision_guard.py` | Đảm bảo mô tả của các kỹ năng không đè phạm vi của nhau (cosine similarity < 0.75). |
+| **Gate 10** | **Kiểm Soát Hiệu Năng & SLA Sentinel** | `verify_all.py` / `jtl_analyzer.py` | Đạt chuẩn SLA (P95 ≤ 500ms, Error Rate ≤ 1.0%); tự động SKIPPED/PASS khi không có test tải. |
 | **Gate 11** | **Kiểm Soát Giảm Token 15 Tầng** | `gate_11_token_reduction.py` | Xác minh 15/15 tầng giảm token (KV-Cache Prefix, MCP, AST Slicer/TOON, CodeAct, Macro Cache, Neuro-Symbolic); tự động SKIPPED ở Target mode. |
 
 ---
@@ -124,7 +101,7 @@ Hệ thống điều phối 9 subagent FSM cốt lõi (cùng 6 specialist agents
 ### 5.1 Các Tiện Ích Dùng Trực Tiếp (Không Cần Phân Quyền Subagent)
 
 7 công cụ hạ tầng dưới đây có thể gọi trực tiếp từ dòng lệnh:
-- `cli.py`: Điểm điều phối lệnh trung tâm (`synapse` / `synapse-hub` / `agent-qa`, phân tầng 12 lệnh Core + `synapse lab`).
+- `cli.py`: Điểm điều phối lệnh trung tâm (`synapse` / `synapse-hub` / `agent-qa`, phân tầng 14 lệnh Core + 4 nhóm mở rộng).
 - `qa_lsp_server.py`: Universal QA Language Server (LSP 3.17 qua stdio JSON-RPC 2.0, hỗ trợ JetBrains, Neovim, Cursor, VS Code).
 - `pom_assertion_indexer.py`: Bộ lập chỉ mục hàm assertion xuyên tệp Page Object (độ sâu gọi <= 3, hỗ trợ tùy chọn `tree-sitter-language-pack`).
 - `alm_bridge.py` & `synapse_grid.py`: Bộ kết nối Enterprise TMS (`Jira`/`Xray`/`TestRail`/`Zephyr Scale`/`Qase.io`/`ReportPortal`) và cấu hình Cloud Grid (`BrowserStack`/`Sauce Labs`/`LambdaTest`).
@@ -152,27 +129,15 @@ Hệ thống điều phối 9 subagent FSM cốt lõi (cùng 6 specialist agents
 
 Không chỉ dừng lại ở các prompt tĩnh, Synapse Hub tích hợp 6 cơ chế hiện đại giúp AI tự học và cải thiện qua từng lần chạy:
 
-```mermaid
-flowchart TD
-    subgraph SelfEvolution["Cơ Chế Tự Học & Tiến Hóa Của Agent"]
-        Vault["<b>Voyager Lifelong Vault</b><br/>(skill_vault.py)<br/>• Lưu PageClass chuẩn vào SQLite<br/>• Không bắt AI phải suy đoán lại từ đầu"]
-        Reflexion["<b>Vòng Lặp Tự Phản Tư (Reflexion)</b><br/>(auto_heal_reflexion.py)<br/>• Thử nghiệm và rút kinh nghiệm K=3 lần<br/>• Tự sửa locator mà không làm bẩn git"]
-        DSPy["<b>Biên Dịch Signature (DSPy Pattern)</b><br/>(dspy_qa_signatures.py)<br/>• Định kiểu dữ liệu chặt chẽ cho prompt<br/>• Bỏ hẳn thói quen prompt engineering mò mẫm"]
-        TextGrad["<b>Tối Ưu Assert Bằng AST Loss</b><br/>(textgrad_mutation_optimizer.py)<br/>• Dùng mutant còn sống làm hàm mất mát<br/>• Tinh chỉnh câu lệnh assert đến khi đạt &ge; 80%"]
-        Reversible["<b>Sandbox Tự Thu Dọn Dữ Liệu (GoEx)</b><br/>(reversible_sandbox.py)<br/>• Ngăn xếp hoàn tác (rollback) dạng LIFO<br/>• Chạy test xong không để lại rác trong DB"]
-        Bench["<b>Đánh Giá Năng Lực Gọi Tool (Gorilla BFCL)</b><br/>(synapse_qa_bench.py)<br/>• Đo độ chính xác khi chọn và gọi tool<br/>• Ngăn AI bị suy giảm phong độ khi cập nhật"]
-    end
-
-    Vault --> DSPy --> TextGrad --> Reversible --> Reflexion --> Bench
-```
+![Agent Self-Evolution & Verification Loop](diagrams/self_evolution.svg)
 
 1. **Bộ Nhớ Tích Lũy Kỹ Năng (`skill_vault.py`):** Học theo dự án Voyager, lưu các hàm Page Object và mẫu tương tác chuẩn vào SQLite. AI càng chạy nhiều thì càng thông minh và ít phải hỏi lại.
-2. **Thử Nghiệm & Tự Rút Kinh Nghiệm (`auto_heal_reflexion.py`):** Áp dụng mô hình Reflexion của Noah Shinn, cho phép AI chạy thử nghiệm tối đa $K=3$ lần, đọc stacktrace lỗi và tự suy luận để đổi cách bắt locator chuẩn xác hơn.
+2. **Thử Nghiệm & Tự Rút Kinh Nghiệm (`auto_heal_reflexion.py`):** Áp dụng mô hình Reflexion của Noah Shinn, cho phép AI chạy thử nghiệm tối đa `K = 3` lần, đọc stacktrace lỗi và tự suy luận để đổi cách bắt locator chuẩn xác hơn.
 3. **Biên Dịch Signature Có Kiểu Dữ Liệu (`dspy_qa_signatures.py`):** Áp dụng nguyên lý Stanford DSPy, chuẩn hóa đầu vào và đầu ra của prompt theo cấu trúc có schema rõ ràng thay vì ghép nối chuỗi tự do.
-4. **Tối Ưu Hóa Assert Theo Hàm Loss (`textgrad_mutation_optimizer.py`):** Coi tỷ lệ đột biến cú pháp (mutant) chưa bị bắt như một hàm loss định lượng (TextGrad Pattern), lặp lại việc siết chặt assertion cho tới khi đạt điểm nhạy $\ge 80\%$.
+4. **Tối Ưu Hóa Assert Theo Hàm Loss (`textgrad_mutation_optimizer.py`):** Coi tỷ lệ đột biến cú pháp (mutant) chưa bị bắt như một hàm loss định lượng (TextGrad Pattern), lặp lại việc siết chặt assertion cho tới khi đạt điểm nhạy ≥ 80%.
 5. **Sandbox Tự Hoàn Tác Trạng Thái (`reversible_sandbox.py`):** Giống cơ chế GoEx, ghi nhận mọi thay đổi trên ổ đĩa và cơ sở dữ liệu để rollback sạch sẽ sau khi chạy test khám phá.
 6. **Đo Lường Độ Chuẩn Xác Khi Gọi Tool (`synapse_qa_bench.py`):** Áp dụng thang đo chuẩn Berkeley Function-Calling Leaderboard (BFCL) để đánh giá khả năng chọn đúng công cụ và thực thi chính xác của các subagent.
-7. **Thị Giác Dự Phòng Multimodal Set-of-Marks (Layer 3.5 SoM):** Khi cây DOM văn bản thất bại trên Canvas/Shadow DOM, tự động kích hoạt Set-of-Marks visual coordinate grounding để dispatch thao tác chuột vật lý `page.mouse.click(x, y)` với độ chính xác $\ge 92\%$.
+7. **Thị Giác Dự Phòng Multimodal Set-of-Marks (Layer 3.5 SoM):** Khi cây DOM văn bản thất bại trên Canvas/Shadow DOM, tự động kích hoạt Set-of-Marks visual coordinate grounding để dispatch thao tác chuột vật lý `page.mouse.click(x, y)` với độ chính xác ≥ 92%.
 8. **Kho Quản Lý Phiên Doanh Nghiệp (`tools.core.session_vault.SessionVault`):** Quản lý Playwright `storageState.json` và kiểm tra hạn dùng TTL/JWT, cho phép bypass các luồng đăng nhập SSO lặp lại trong dưới 5ms.
 
 > ℹ️ **Minh Bạch Kỹ Thuật (Scientific Disclosure — Production vs Offline Heuristic Simulation):**
@@ -249,7 +214,7 @@ Synapse Hub hiện thực hóa trực tiếp bộ tiêu chuẩn quốc tế ISO/
 ### 11.2 Chuẩn Mô Hình Chất Lượng Phần Mềm: ISO/IEC 25010:2023 (Hệ thống SQuaRE)
 Synapse Hub tích hợp trực tiếp đặc tính chất lượng **Hiệu Năng & Độ Hiệu Quả (Performance Efficiency)** của chuẩn ISO/IEC 25010 vào subagent `perf-engineer` và hệ thống cổng kiểm soát Gate 10:
 - **1. Hành vi thời gian (Time Behaviour):** Đo lường chi tiết thời gian phản hồi (Response Time), độ trễ phân vị đuôi (Tail Latency P50, P90, P95, P99), thời gian xử lý và thông lượng giao dịch (Throughput TPS/RPS) thông qua bộ máy phân tích nội suy tuyến tính `tools/perf/jtl_analyzer.py` và `tools/perf/benchmark_perf_runner.py`.
-- **2. Tận dụng tài nguyên (Resource Utilization):** Giám sát và đánh giá hệ số tương quan tuyến tính Pearson ($r \ge 0.7$) giữa độ trễ client với mức độ tiêu hao tài nguyên máy chủ: CPU Utilization (%), RAM/JVM GC Pauses (%), Database Connection Pool Saturation, Disk I/O và Network Throughput qua `tools/report/telemetry_correlator.py`.
+- **2. Tận dụng tài nguyên (Resource Utilization):** Giám sát và đánh giá hệ số tương quan tuyến tính Pearson (`r ≥ 0.7`) giữa độ trễ client với mức độ tiêu hao tài nguyên máy chủ: CPU Utilization (%), RAM/JVM GC Pauses (%), Database Connection Pool Saturation, Disk I/O và Network Throughput qua `tools/report/telemetry_correlator.py`.
 - **3. Giới hạn dung lượng (Capacity):** Đo lường giới hạn chịu tải cực đại của hệ thống thông qua các kịch bản Stress Testing (bước tải Step-up), xác định điểm sập (Degradation Cliff) và năng lực co giãn (Scalability Envelope) để đảm bảo không xảy ra hiện tượng tràn bộ nhớ JVM (OOM) hay rò rỉ kết nối cơ sở dữ liệu.
 
 ### 11.3 Chuẩn Năng Lực & Phương Pháp Luận Chuyên Sâu: ISTQB (CT-TAE & CT-PT)
@@ -275,7 +240,7 @@ Synapse Hub chuẩn hóa song hành theo cả hai phương pháp luận Test Aut
   - Triệt tiêu hoàn toàn báo cáo bằng thời gian trung bình (Average Masking). Bắt buộc thiết lập ngân sách độ trễ P90/P95/P99 và tỷ lệ lỗi tối đa cho phép (< 1.0%), tự động chặn triển khai mã nếu vi phạm ngưỡng cam kết dịch vụ.
 - **Chuẩn hiệu năng W3C Web Performance Standards:**
   - Áp dụng W3C Navigation Timing Level 2 (`performance.getEntriesByType('navigation')`) và Resource Timing API trong skill `web-vitals-and-performance-profiler`.
-  - Giám sát toàn diện Google Core Web Vitals: LCP ($\le 2.5\text{s}$), CLS ($\le 0.1$), INP ($\le 200\text{ms}$) và TTFB ($\le 800\text{ms}$) dưới các profile giả lập mạng/CPU (Fast 3G, 4x CPU slowdown).
+  - Giám sát toàn diện Google Core Web Vitals: LCP (≤ 2.5s), CLS (≤ 0.1), INP (≤ 200ms) và TTFB (≤ 800ms) dưới các profile giả lập mạng/CPU (Fast 3G, 4x CPU slowdown).
 - **Chuẩn giám sát APM & OpenTelemetry (OTel):**
   - Tích hợp chuẩn ngữ cảnh truy vết phân tán W3C Trace Context (`traceparent` header) vào các kịch bản JMeter/k6 được sinh bởi `tools/contrib/generate_jmx_plan.py` để liên kết thông suốt từ luồng bắn tải sang hạ tầng APM (Prometheus, InfluxDB, Grafana, Jaeger).
   - Xuất báo cáo chẩn đoán nguyên nhân gốc (RCA) tương thích cấu trúc OpenTelemetry.
@@ -301,15 +266,19 @@ Synapse Hub tích hợp đầy đủ 5 trụ cột tiêu chuẩn quốc tế dà
 - **2. Đo Lường Theo Phân Vị (Percentiles P50/P95/P99/P99.9):**
   - Nghiêm cấm dùng giá trị trung bình (Average) che giấu điểm nghẽn. Áp dụng chuẩn P50 (Median), P95 (SLA thương mại), P99 và P99.9 (Tail Latency - *Google Tail at Scale*) cho các giao dịch ngân hàng và thương mại điện tử.
 - **3. Khung Ngưỡng Phản Hồi API Chuẩn Ngành (Tiered Industry SLA Benchmarks):**
-  - *Tier 1 (Read-only / Cache):* P95 $< 100\text{ms}$, P99 $< 200\text{ms}$, Error $< 0.01\%$.
-  - *Tier 2 (Standard CRUD / Search có index):* P95 $< 500\text{ms}$, P99 $< 1,000\text{ms}$, Error $< 0.1\%$.
-  - *Tier 3 (Complex / Payment / Aggregation):* P95 $< 2,000\text{ms}$, P99 $< 3,000\text{ms}$, Error $< 0.1\%$.
-  - *Tier 4 (Async / Batch):* Trả về HTTP 202 Accepted trong $< 200\text{ms}$, P99 $< 500\text{ms}$, Error $< 0.01\%$.
+  - *Tier 1 (Read-only / Cache):* P95 < 100ms, P99 < 200ms, Error < 0.01%.
+  - *Tier 2 (Standard CRUD / Search có index):* P95 < 500ms, P99 < 1,000ms, Error < 0.1%.
+  - *Tier 3 (Complex / Payment / Aggregation):* P95 < 2,000ms, P99 < 3,000ms, Error < 0.1%.
+  - *Tier 4 (Async / Batch):* Trả về HTTP 202 Accepted trong < 200ms, P99 < 500ms, Error < 0.01%.
 - **4. Tiêu Chuẩn Giao Thức Kỹ Thuật (IETF, OpenAPI & CNCF gRPC):**
   - *RFC 9110 / 9112 / 9113:* Tối ưu Keep-Alive, HTTP Connection Pooling, nén dữ liệu (Gzip/Brotli) và kiểm soát TTFB.
   - *OpenAPI Specification (OAS 3.0 / 3.1):* Thẩm định hợp đồng API, kiểm soát kích thước payload chống Over-fetching và phát hiện Schema Drift.
-  - *gRPC / Protobuf (CNCF):* Đo lường hiệu năng giao tiếp nhị phân nội bộ (Microservices RPC) với kỳ vọng giảm độ trễ $5\times - 10\times$ so với REST/JSON (P99 $< 50\text{ms}$).
+  - *gRPC / Protobuf (CNCF):* Đo lường hiệu năng giao tiếp nhị phân nội bộ (Microservices RPC) với kỳ vọng giảm độ trễ 5×–10× so với REST/JSON (P99 < 50ms).
 - **5. Kiểm Thử Cơ Chế Bảo Vệ Kiến Trúc Phân Tán:**
   - *Rate Limiting & Throttling (RFC 6585):* Bắt buộc trả về đúng mã HTTP 429 Too Many Requests kèm header `Retry-After` khi quá tải thay vì sập 500/502 (được giả lập bởi `tools/api/network_mock_shield.py` và kiểm thử bởi `tools/api/api_fuzzer.py`).
-  - *Timeout & Circuit Breaker:* Thiết lập ngưỡng ngắt kết nối $3\text{s} - 5\text{s}$ và cơ chế ngắt mạch tự động chống cạn kiệt Thread Pool.
+  - *Timeout & Circuit Breaker:* Thiết lập ngưỡng ngắt kết nối 3s–5s và cơ chế ngắt mạch tự động chống cạn kiệt Thread Pool.
   - *Database Connection Pool Saturation:* Kiểm toán giới hạn kết nối mở tới CSDL (HikariCP / pgpool), chống rò rỉ kết nối (Connection Leak) khi lưu lượng đạt đỉnh.
+
+---
+
+> 📚 **Đọc tiếp:** [11 Cổng DoD](QUALITY_GATES.md) · [17 Nguyên tắc bất biến](INVARIANTS.md) · [Vai trò các AI Agent](AGENT_ROLES.md) · [Hồ sơ quyết định kiến trúc (ADRs)](adr/README.md) · [Hướng dẫn nhanh QC](QC_QUICKSTART.md)

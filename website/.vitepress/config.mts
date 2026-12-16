@@ -85,6 +85,68 @@ const versionNavItem = {
   link: `https://github.com/TeeVee98/Synapse-Hub/releases/tag/v${siteStats.version}`,
 }
 
+const skillsCatalogPath = path.resolve(__dirname, '../generated/skills-catalog.json')
+const skillsPathById: Record<string, string> = {}
+if (fs.existsSync(skillsCatalogPath)) {
+  const loadedSkills = JSON.parse(fs.readFileSync(skillsCatalogPath, 'utf-8')) as Array<{ id: string; path: string }>
+  for (const sk of loadedSkills) {
+    if (sk.id && sk.path) skillsPathById[sk.id] = sk.path
+  }
+}
+
+const GUIDE_SOURCE_MAP: Record<string, { en: string; vi: string }> = {
+  quickstart: { en: 'docs/QC_QUICKSTART.en.md', vi: 'docs/QC_QUICKSTART.md' },
+  architecture: { en: 'docs/ARCHITECTURE.en.md', vi: 'docs/ARCHITECTURE.md' },
+  'quality-gates': { en: 'docs/QUALITY_GATES.en.md', vi: 'docs/QUALITY_GATES.md' },
+  'ci-cd-integration': { en: 'docs/CI_CD_INTEGRATION.en.md', vi: 'docs/CI_CD_INTEGRATION.md' },
+  'cli-reference': { en: 'docs/CLI_REFERENCE.en.md', vi: 'docs/CLI_REFERENCE.md' },
+  'mcp-setup': { en: 'docs/MCP_SETUP.en.md', vi: 'docs/MCP_SETUP.md' },
+  contributing: { en: 'docs/CONTRIBUTING.en.md', vi: 'docs/CONTRIBUTING.md' },
+  invariants: { en: 'docs/INVARIANTS.md', vi: 'website/i18n/guides-vi/invariants.md' },
+  'client-matrix': { en: 'docs/CLIENT_SUPPORT_MATRIX.md', vi: 'website/i18n/guides-vi/client-matrix.md' },
+  'agent-roles': { en: 'docs/AGENT_ROLES.md', vi: 'website/i18n/guides-vi/agent-roles.md' },
+}
+
+function computeRepoSourcePath(filePath: string): string {
+  const norm = filePath.replace(/\\/g, '/').replace(/^generated\//, '')
+
+  if (norm === 'index.md' || norm === 'vi/index.md') {
+    return `website/${norm}`
+  }
+
+  const guideMatch = norm.match(/^(vi\/)?guide\/([^/]+)\.md$/)
+  if (guideMatch) {
+    const isVi = Boolean(guideMatch[1])
+    const slug = guideMatch[2]
+    const mapped = GUIDE_SOURCE_MAP[slug]
+    if (mapped) return isVi ? mapped.vi : mapped.en
+  }
+
+  const skillMatch = norm.match(/^(vi\/)?skills\/([^/]+)\.md$/)
+  if (skillMatch) {
+    const isVi = Boolean(skillMatch[1])
+    const id = skillMatch[2]
+    if (id === 'index') return 'skills_index.json'
+    if (isVi) return `website/i18n/skills-vi/${id}.md`
+    return skillsPathById[id] || `skills/${id}/SKILL.md`
+  }
+
+  const adrMatch = norm.match(/^(vi\/)?adr\/([^/]+)\.md$/)
+  if (adrMatch) {
+    const isVi = Boolean(adrMatch[1])
+    const stem = adrMatch[2]
+    if (stem === 'index') return 'docs/adr/README.md'
+    if (isVi) return `website/i18n/adrs-vi/${stem}.md`
+    return `docs/adr/${stem}.md`
+  }
+
+  if (norm === 'cli/index.md' || norm === 'vi/cli/index.md') {
+    return 'tools/core/cli_specs.json'
+  }
+
+  return `website/${norm}`
+}
+
 export default defineConfig({
   title: 'Synapse Hub',
   description: interpolateStats(
@@ -98,7 +160,10 @@ export default defineConfig({
   transformPageData(pageData) {
     if (pageData.frontmatter) {
       pageData.frontmatter = interpolateStats(pageData.frontmatter)
+    } else {
+      pageData.frontmatter = {}
     }
+    pageData.frontmatter._editPath = computeRepoSourcePath(pageData.filePath)
   },
   head: [
     ['link', { rel: 'icon', type: 'image/svg+xml', href: '/Synapse-Hub/logo.svg' }],
@@ -128,7 +193,8 @@ export default defineConfig({
           '/adr/': loadedSidebar['/adr/'] || [],
         },
         editLink: {
-          pattern: 'https://github.com/TeeVee98/Synapse-Hub/edit/main/docs/:path',
+          pattern: ({ filePath, frontmatter }) =>
+            `https://github.com/TeeVee98/Synapse-Hub/edit/main/${frontmatter?._editPath || filePath.replace(/^generated\//, '')}`,
           text: 'Edit on GitHub',
         },
         footer: {
@@ -149,7 +215,6 @@ export default defineConfig({
           { text: viI18n.nav?.skills || 'Skills', link: '/vi/skills/' },
           { text: viI18n.nav?.cli || 'CLI', link: '/vi/cli/' },
           { text: viI18n.nav?.guides || 'Guides', link: '/vi/guide/quickstart' },
-          { text: viI18n.nav?.architecture || 'Architecture', link: '/vi/guide/architecture' },
           { text: viI18n.nav?.adrs || 'ADRs', link: '/vi/adr/' },
           { text: viI18n.nav?.feedback || 'Feedback', link: 'https://github.com/TeeVee98/Synapse-Hub/discussions' },
           versionNavItem,
@@ -177,7 +242,8 @@ export default defineConfig({
           text: viI18n.ui?.last_updated || 'Last updated',
         },
         editLink: {
-          pattern: 'https://github.com/TeeVee98/Synapse-Hub/edit/main/docs/:path',
+          pattern: ({ filePath, frontmatter }) =>
+            `https://github.com/TeeVee98/Synapse-Hub/edit/main/${frontmatter?._editPath || filePath.replace(/^generated\//, '')}`,
           text: viI18n.ui?.edit_link || 'Edit on GitHub',
         },
         footer: {

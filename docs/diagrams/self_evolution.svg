@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 250" width="100%" height="250" style="background:#0b1120; border-radius:12px; font-family:-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+  <defs>
+    <marker id="se-arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 8 5 L 0 9 z" fill="#38bdf8"/>
+    </marker>
+  </defs>
+
+  <text x="450" y="34" text-anchor="middle" fill="#f8fafc" font-size="16" font-weight="bold">AGENT SELF-EVOLUTION &amp; VERIFICATION LOOP</text>
+
+  <!-- Row 1 -->
+  <g transform="translate(30, 56)">
+    <rect width="256" height="74" rx="8" fill="#131c31" stroke="#38bdf8" stroke-width="1.8"/>
+    <text x="128" y="26" text-anchor="middle" fill="#38bdf8" font-size="13" font-weight="bold">1. Voyager Skill Vault</text>
+    <text x="128" y="46" text-anchor="middle" fill="#cbd5e1" font-size="11.5">skill_vault.py · SQLite PageClass cache</text>
+    <text x="128" y="62" text-anchor="middle" fill="#94a3b8" font-size="11">Reuse verified patterns across runs</text>
+  </g>
+  <line x1="286" y1="93" x2="316" y2="93" stroke="#38bdf8" stroke-width="2" marker-end="url(#se-arrow)"/>
+
+  <g transform="translate(322, 56)">
+    <rect width="256" height="74" rx="8" fill="#131c31" stroke="#818cf8" stroke-width="1.8"/>
+    <text x="128" y="26" text-anchor="middle" fill="#a5b4fc" font-size="13" font-weight="bold">2. Typed Signatures (DSPy)</text>
+    <text x="128" y="46" text-anchor="middle" fill="#cbd5e1" font-size="11.5">dspy_qa_signatures.py · Schema I/O</text>
+    <text x="128" y="62" text-anchor="middle" fill="#94a3b8" font-size="11">Deterministic structured contracts</text>
+  </g>
+  <line x1="578" y1="93" x2="608" y2="93" stroke="#38bdf8" stroke-width="2" marker-end="url(#se-arrow)"/>
+
+  <g transform="translate(614, 56)">
+    <rect width="256" height="74" rx="8" fill="#131c31" stroke="#c084fc" stroke-width="1.8"/>
+    <text x="128" y="26" text-anchor="middle" fill="#d8b4fe" font-size="13" font-weight="bold">3. AST Mutation Loss (TextGrad)</text>
+    <text x="128" y="46" text-anchor="middle" fill="#cbd5e1" font-size="11.5">textgrad_mutation_optimizer.py</text>
+    <text x="128" y="62" text-anchor="middle" fill="#94a3b8" font-size="11">Tighten assertions to ≥ 80% kill score</text>
+  </g>
+
+  <!-- Vertical turn arrow -->
+  <line x1="742" y1="130" x2="742" y2="150" stroke="#38bdf8" stroke-width="2" marker-end="url(#se-arrow)"/>
+
+  <!-- Row 2 (Right to Left flow) -->
+  <g transform="translate(614, 156)">
+    <rect width="256" height="74" rx="8" fill="#131c31" stroke="#34d399" stroke-width="1.8"/>
+    <text x="128" y="26" text-anchor="middle" fill="#34d399" font-size="13" font-weight="bold">4. Reversible Sandbox (GoEx)</text>
+    <text x="128" y="46" text-anchor="middle" fill="#cbd5e1" font-size="11.5">reversible_sandbox.py · LIFO rollback</text>
+    <text x="128" y="62" text-anchor="middle" fill="#94a3b8" font-size="11">Zero residual DB or disk pollution</text>
+  </g>
+  <line x1="614" y1="193" x2="584" y2="193" stroke="#38bdf8" stroke-width="2" marker-end="url(#se-arrow)"/>
+
+  <g transform="translate(322, 156)">
+    <rect width="256" height="74" rx="8" fill="#131c31" stroke="#f59e0b" stroke-width="1.8"/>
+    <text x="128" y="26" text-anchor="middle" fill="#fbbf24" font-size="13" font-weight="bold">5. Reflexion Healing Loop</text>
+    <text x="128" y="46" text-anchor="middle" fill="#cbd5e1" font-size="11.5">auto_heal_reflexion.py · K = 3 tries</text>
+    <text x="128" y="62" text-anchor="middle" fill="#94a3b8" font-size="11">Self-heal broken locators safely</text>
+  </g>
+  <line x1="322" y1="193" x2="292" y2="193" stroke="#38bdf8" stroke-width="2" marker-end="url(#se-arrow)"/>
+
+  <g transform="translate(30, 156)">
+    <rect width="256" height="74" rx="8" fill="#131c31" stroke="#f472b6" stroke-width="1.8"/>
+    <text x="128" y="26" text-anchor="middle" fill="#f472b6" font-size="13" font-weight="bold">6. Tool-Call Benchmark (BFCL)</text>
+    <text x="128" y="46" text-anchor="middle" fill="#cbd5e1" font-size="11.5">synapse_qa_bench.py · Regression guard</text>
+    <text x="128" y="62" text-anchor="middle" fill="#94a3b8" font-size="11">Prevent routing &amp; tool-call drift</text>
+  </g>
+</svg>

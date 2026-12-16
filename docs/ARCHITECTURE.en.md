@@ -13,25 +13,7 @@
 
 The `Synapse-Hub` repository functions as a centralized **Intelligence Core (Hub)** decoupled from target test repositories (**Spokes**). 
 
-```mermaid
-flowchart TD
-    subgraph Hub["Synapse Hub (Intelligence Core)"]
-        Catalog["51 Standardized Skills (.agents/skills)"]
-        Rules["Core Architectural Rules (.agents/rules)"]
-        Tools["Zero-Token Python Engine (tools/)"]
-        Swarm["9 Specialized Subagents (.agents/agents)"]
-    end
-
-    subgraph Spokes["Target Repositories (Test Suites)"]
-        Repo1["Project A (Playwright / TS)"]
-        Repo2["Project B (Katalon / Groovy)"]
-        Repo3["Project C (Python / Pytest)"]
-    end
-
-    Hub -->|Mounted as Skill Provider| Repo1
-    Hub -->|Mounted as Skill Provider| Repo2
-    Hub -->|Mounted as Skill Provider| Repo3
-```
+![Hub & Spoke QA Architecture](diagrams/hub_spoke.svg)
 
 ### Architectural Benefits:
 1. **Zero Context Contagion:** Target project repositories stay clean and focused strictly on test cases and Page Classes, without polluting git trees with heavy AI agent instructions.
@@ -45,12 +27,7 @@ flowchart TD
 The 51 skills in the hub are structured into four progressive operational tiers:
 
 
-```mermaid
-flowchart LR
-    T1["Tier 1: Core Automation<br/>POM, Live Probing, Repair"] --> T2["Tier 2: Enterprise Quality<br/>WCAG, Visual, Vitals"]
-    T2 --> T3["Tier 3: Context & AI Performance<br/>Token Optimization, Graphify"]
-    T3 --> T4["Tier 4: Architecture & CI/CD<br/>ADR, Sharding, GitHub Actions"]
-```
+![4-Tier QA Skill Stratification](diagrams/skill_tiers.svg)
 
 1. **Tier 1 — Core Automation & Self-Healing:**
    - Script generation, Clean POM flat architecture, live DOM probing via Playwright MCP, and in-place locator healing.
@@ -91,9 +68,9 @@ All automated test code authored, modified, or refactored by AI agents must pass
 | **Gate 5** | **Temporary File Blacklist** | `verify_all.py` | Ensures zero build debris, memory dumps, or temporary sandbox databases leak into version control. |
 | **Gate 6** | **Credential Security** | `verify_all.py` | AST regex scan blocking hardcoded passwords, private keys, and secret tokens in code. |
 | **Gate 7** | **Static Defect & Fake-Pass Sentinel** | `infer_linter.py` | Detects 0-assertion tests, swallowed exception blocks (`except: pass`), hard sleeps, and unawaited promises. |
-| **Gate 8** | **Assertion Sensitivity Sentinel** | `micro_mutator.py` | Syntactic micro-mutations linked via variable dataflow; requires Sensitivity Score $\ge 80\%$. |
-| **Gate 9** | **Tier-2 Skill Routing & Collision Guard** | `skill_collision_guard.py` | Audits skill trigger descriptions and vectors; blocks ambiguous activation with semantic overlap $\ge 0.75$. |
-| **Gate 10** | **Performance & SLA Sentinel** | `verify_all.py` / `jtl_analyzer.py` | Enforces SLA limits (P95 $\le$ 500ms, Error Rate $\le$ 1.0%); automatically SKIPPED/PASS when no load tests exist. |
+| **Gate 8** | **Assertion Sensitivity Sentinel** | `micro_mutator.py` | Syntactic micro-mutations linked via variable dataflow; requires Sensitivity Score ≥ 80%. |
+| **Gate 9** | **Tier-2 Skill Routing & Collision Guard** | `skill_collision_guard.py` | Audits skill trigger descriptions and vectors; blocks ambiguous activation with semantic overlap ≥ 0.75. |
+| **Gate 10** | **Performance & SLA Sentinel** | `verify_all.py` / `jtl_analyzer.py` | Enforces SLA limits (P95 ≤ 500ms, Error Rate ≤ 1.0%); automatically SKIPPED/PASS when no load tests exist. |
 | **Gate 11** | **15-Tier Token Reduction Sentinel** | `gate_11_token_reduction.py` | Verifies all 15 token-reduction subsystems (KV-Cache Prefix, MCP, AST Slicer/TOON, CodeAct, Macro Cache, Neuro-Symbolic); auto-SKIPPED in `TARGET` mode. |
 
 ---
@@ -123,7 +100,7 @@ The Hub equips 9 core FSM subagents (plus 6 specialist agents in `agents_manifes
 ### 5.1 Standalone CLI Utilities & Hub Infrastructure Tools (Non-Persona Scoped)
 
 The remaining 7 tools serve as global repository entry points and offline infrastructure services, callable directly without subagent persona routing:
-- `cli.py`: Central Agent-QA / Synapse CLI command router and entrypoint (`synapse` / `synapse-hub` / `agent-qa`, tiered into 12 Core commands + `synapse lab`).
+- `cli.py`: Central Agent-QA / Synapse CLI command router and entrypoint (`synapse` / `synapse-hub` / `agent-qa`, tiered into 14 Core commands + 4 namespace gateways).
 - `qa_lsp_server.py`: Zero-dependency Universal QA Language Server (LSP 3.17 over stdio JSON-RPC 2.0 for JetBrains, Neovim, Cursor, and VS Code).
 - `pom_assertion_indexer.py`: Cross-file Page Object assertion symbol indexer (call depth <= 3, with optional `tree-sitter-language-pack` AST integration).
 - `alm_bridge.py` & `synapse_grid.py`: Enterprise TMS sync adapters (`Jira`, `Xray`, `TestRail`, `Zephyr Scale`, `Qase.io`, `ReportPortal`) and Cloud Grid profiles (`BrowserStack`, `Sauce Labs`, `LambdaTest`).
@@ -151,27 +128,15 @@ To ensure consistency across various distribution registries and developer inter
 
 To elevate AI testing beyond static prompt engineering, Synapse Hub incorporates modern agentic architectures, self-healing loops, and enterprise grounding mechanisms:
 
-```mermaid
-flowchart TD
-    subgraph SelfEvolution["Autonomous Agent Self-Evolution Subsystem"]
-        Vault["<b>Voyager Lifelong Vault</b><br/>(skill_vault.py)<br/>• Verified PageClass SQLite memory<br/>• Zero repetitive prompt re-synthesis"]
-        Reflexion["<b>Episodic Reflexion Loop</b><br/>(auto_heal_reflexion.py)<br/>• K=3 trial-feedback learning<br/>• Self-healing without git pollution"]
-        DSPy["<b>DSPy Declarative QA Engine</b><br/>(dspy_qa_signatures.py)<br/>• Typed QA signatures<br/>• Eliminates brittle prompt hacking"]
-        TextGrad["<b>AST-Directed Textual Loss</b><br/>(textgrad_mutation_optimizer.py)<br/>• AST mutants as loss function<br/>• Optimizes assertions to score &ge; 80%"]
-        Reversible["<b>GoEx Reversible Sandbox</b><br/>(reversible_sandbox.py)<br/>• LIFO undo execution stack<br/>• Zero leftover test debris"]
-        Bench["<b>Gorilla BFCL Benchmark</b><br/>(synapse_qa_bench.py)<br/>• Evaluates function calling fidelity<br/>• Prevents agent regression"]
-    end
-
-    Vault --> DSPy --> TextGrad --> Reversible --> Reflexion --> Bench
-```
+![Agent Self-Evolution & Verification Loop](diagrams/self_evolution.svg)
 
 1. **Lifelong Skill Memory (`skill_vault.py`):** Inspired by Voyager, stores verified POM methods and complex interaction patterns in permanent SQLite memory, growing the agent's capability with every run.
-2. **Episodic Trial-Feedback (`auto_heal_reflexion.py`):** Implements Noah Shinn's Reflexion framework, enabling agents to evaluate test failure traces across $K=3$ iterations, generating textual self-reflection to correct locator strategies.
+2. **Episodic Trial-Feedback (`auto_heal_reflexion.py`):** Implements Noah Shinn's Reflexion framework, enabling agents to evaluate test failure traces across `K = 3` iterations, generating textual self-reflection to correct locator strategies.
 3. **Declarative Signature Compilation (`dspy_qa_signatures.py`):** Adheres to Stanford DSPy principles, compiling prompt templates into structured, typed input-output signatures.
 4. **Mutant-Directed Loss Optimization (`textgrad_mutation_optimizer.py`):** Treats surviving AST mutants as a quantitative loss metric (TextGrad Pattern), iteratively refining assertion logic until all mutants are killed.
 5. **Reversible Execution Teardown (`reversible_sandbox.py`):** Implements GoEx-style reversible rollback stacks for filesystem and database mutations during automated exploratory runs.
 6. **Tool Function Calling Benchmark (`synapse_qa_bench.py`):** Implements Berkeley Function-Calling Leaderboard (BFCL) standards for enterprise QA tools, benchmarking tool selection precision and multi-turn execution accuracy.
-7. **Multimodal Set-of-Marks Grounding (Layer 3.5 SoM):** When text-based DOM trees fail on Canvas or Shadow DOM, triggers visual bounding box coordinate grounding to dispatch physical mouse actions `page.mouse.click(x, y)` with $\ge 92\%$ accuracy.
+7. **Multimodal Set-of-Marks Grounding (Layer 3.5 SoM):** When text-based DOM trees fail on Canvas or Shadow DOM, triggers visual bounding box coordinate grounding to dispatch physical mouse actions `page.mouse.click(x, y)` with ≥ 92% accuracy.
 8. **Enterprise Session State Vault (`tools.core.session_vault.SessionVault`):** Manages Playwright `storageState.json` with TTL and JWT expiration checks, enabling zero-second SSO login bypass in under 5ms.
 
 > ℹ️ **Scientific & Implementation Disclosure:** Mechanisms inspired by DSPy and TextGrad in Synapse Hub are engineered as **deterministic, offline AST scaffolds**. This guarantees sub-second execution (< 0.1s) and zero cloud token billing while providing plug-and-play compatibility with live `dspy-ai` or `textgrad` libraries when configured in the environment.
@@ -237,7 +202,7 @@ Synapse Hub directly operationalizes the ISO/IEC/IEEE 29119 series into autonomo
 ### 11.2 Software Product Quality Model: ISO/IEC 25010:2023 (SQuaRE System)
 Synapse Hub embeds the core quality characteristic **Performance Efficiency** into subagent `perf-engineer` and Gate 10 DoD verification:
 - **1. Time Behaviour:** Evaluates response times, turnaround times, and throughput via linear interpolation statistical calculations for P50, P90, P95, and P99 tail percentiles, alongside Throughput (TPS/RPS) in `tools/perf/jtl_analyzer.py` and `tools/perf/benchmark_perf_runner.py`.
-- **2. Resource Utilization:** Evaluates Pearson correlation coefficients ($r \ge 0.7$) linking client response latencies directly with server resource consumption: CPU Utilization (%), RAM/JVM GC Pauses (%), Database Connection Pool Saturation, and Disk/Network I/O via `tools/report/telemetry_correlator.py`.
+- **2. Resource Utilization:** Evaluates Pearson correlation coefficients (`r ≥ 0.7`) linking client response latencies directly with server resource consumption: CPU Utilization (%), RAM/JVM GC Pauses (%), Database Connection Pool Saturation, and Disk/Network I/O via `tools/report/telemetry_correlator.py`.
 - **3. Capacity:** Determines maximum throughput and concurrency limits through step-up stress workloads, identifying degradation cliffs and scalability limits to prevent out-of-memory errors (OOM) or database pool starvation.
 
 ### 11.3 Engineering Competency & Methodologies: ISTQB (CT-TAE & CT-PT)
@@ -263,7 +228,7 @@ Synapse Hub concurrently aligns with both Test Automation Engineering (CT-TAE) a
   - Completely eliminates misleading average response times (Average Masking). Enforces tail latency budgets (P90, P95, P99) and max error rates (< 1.0%), autonomously halting CI/CD delivery upon SLA breaches.
 - **W3C Web Performance Standards:**
   - Implements W3C Navigation Timing Level 2 (`performance.getEntriesByType('navigation')`) and Resource Timing API within `web-vitals-and-performance-profiler`.
-  - Profiles Core Web Vitals: LCP ($\le 2.5\text{s}$), CLS ($\le 0.1$), INP ($\le 200\text{ms}$), and TTFB ($\le 800\text{ms}$) under throttled network/CPU profiles (Fast 3G, 4x CPU slowdown).
+  - Profiles Core Web Vitals: LCP (≤ 2.5s), CLS (≤ 0.1), INP (≤ 200ms), and TTFB (≤ 800ms) under throttled network/CPU profiles (Fast 3G, 4x CPU slowdown).
 - **APM & OpenTelemetry (OTel) Distributed Tracing:**
   - Injects W3C Trace Context (`traceparent` header) in load generator requests (`tools/contrib/generate_jmx_plan.py`) to maintain trace continuity across microservice architectures and APM backends (Prometheus, InfluxDB, Grafana, Jaeger).
   - Produces structured markdown and JSON RCA reports conforming to OpenTelemetry semantic conventions.
@@ -289,15 +254,19 @@ Synapse Hub integrates 5 comprehensive international pillars dedicated to API pe
 - **2. Percentile Measurement (P50/P95/P99/P99.9):**
   - Strictly bans misleading Average response times. Adopts P50 (Median), P95 (Commercial SLA), and P99 / P99.9 (Tail Latency - *Google Tail at Scale*) for banking and high-concurrency e-commerce.
 - **3. Tiered Industry SLA Benchmarks:**
-  - *Tier 1 (Read-only / Cache):* P95 $< 100\text{ms}$, P99 $< 200\text{ms}$, Error $< 0.01\%$.
-  - *Tier 2 (Standard CRUD / Indexed Search):* P95 $< 500\text{ms}$, P99 $< 1,000\text{ms}$, Error $< 0.1\%$.
-  - *Tier 3 (Complex / Payment / Aggregation):* P95 $< 2,000\text{ms}$, P99 $< 3,000\text{ms}$, Error $< 0.1\%$.
-  - *Tier 4 (Async / Batch):* Returns HTTP 202 Accepted in $< 200\text{ms}$, P99 $< 500\text{ms}$, Error $< 0.01\%$.
+  - *Tier 1 (Read-only / Cache):* P95 < 100ms, P99 < 200ms, Error < 0.01%.
+  - *Tier 2 (Standard CRUD / Indexed Search):* P95 < 500ms, P99 < 1,000ms, Error < 0.1%.
+  - *Tier 3 (Complex / Payment / Aggregation):* P95 < 2,000ms, P99 < 3,000ms, Error < 0.1%.
+  - *Tier 4 (Async / Batch):* Returns HTTP 202 Accepted in < 200ms, P99 < 500ms, Error < 0.01%.
 - **4. Technical Protocols (IETF, OpenAPI & CNCF gRPC):**
   - *RFC 9110 / 9112 / 9113:* Optimizes Keep-Alive, connection pooling, compression (Gzip/Brotli), and TTFB budgets.
   - *OpenAPI OAS 3.0 / 3.1:* Validates API contracts, detects Schema Drift, and prevents over-fetching bandwidth waste.
-  - *gRPC / Protobuf (CNCF):* Benchmarks binary RPC communication with $5\times - 10\times$ lower latency expectations vs REST/JSON (P99 $< 50\text{ms}$).
+  - *gRPC / Protobuf (CNCF):* Benchmarks binary RPC communication with 5×–10× lower latency expectations vs REST/JSON (P99 < 50ms).
 - **5. Distributed Architectural Guardrails:**
   - *Rate Limiting & Throttling (RFC 6585):* Enforces HTTP 429 Too Many Requests with `Retry-After` header under surge load instead of crashing with 500/502 (mocked via `tools/api/network_mock_shield.py` and probed by `tools/api/api_fuzzer.py`).
-  - *Timeout & Circuit Breaker:* Mandates $3\text{s} - 5\text{s}$ connection cutoffs and circuit breakers to prevent thread pool starvation.
+  - *Timeout & Circuit Breaker:* Mandates 3s–5s connection cutoffs and circuit breakers to prevent thread pool starvation.
   - *Database Connection Pool Saturation:* Audits connection limits (HikariCP / pgpool) and detects connection leaks under peak traffic.
+
+---
+
+> 📚 **Next steps:** [11 DoD Quality Gates](QUALITY_GATES.en.md) · [Universal Invariants](INVARIANTS.md) · [Agent Roles](AGENT_ROLES.md) · [Architecture Decision Records (ADRs)](adr/README.md) · [QC Quickstart](QC_QUICKSTART.en.md)

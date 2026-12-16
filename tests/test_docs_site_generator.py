@@ -595,3 +595,48 @@ def test_docs_theme_motion_assets_and_reduced_motion_accessibility() -> None:
         guide_file = REPO_ROOT / "website" / "i18n" / "guides-vi" / f"{slug}.md"
         assert guide_file.is_file(), f"Missing Vietnamese guide translation: {guide_file}"
         assert "(EN)" not in vi_i18n["guides"][slug]
+
+
+def test_positive_cross_page_navigation_edit_links_cli_flags_and_svg_diagrams(tmp_path: Path) -> None:
+    """Ratchet: zero 404 editLinks, real CLI flags, clickable autolinks, ADR sidebar groups, and SVG diagrams."""
+    manifest = compile_docs_site(str(REPO_ROOT), str(tmp_path))
+    assert manifest.broken_links == ()
+    gen = tmp_path / "generated"
+
+    # 1. All 14 Core CLI commands expose real flags (zero bare --help-only entries) & no stale pip install
+    for rel in ("cli/index.md", "vi/cli/index.md"):
+        cli_md = (gen / rel).read_text(encoding="utf-8")
+        assert "| `--help` |" not in cli_md, f"Bare --help flag row in {rel}"
+        assert "pip install synapse-hub" not in cli_md
+
+    # 2. Skill autolinks render as clickable links rather than escaped &lt;https://...&gt;
+    vi_skill = (gen / "vi" / "skills" / "clean-pom-crafter.md").read_text(encoding="utf-8")
+    assert "&lt;https://github.com/TeeVee98/Synapse-Hub&gt;" not in vi_skill
+    assert "[https://github.com/TeeVee98/Synapse-Hub](https://github.com/TeeVee98/Synapse-Hub)" in vi_skill
+
+    # 3. Architecture guides use self-contained SVG diagrams & Unicode math (zero raw mermaid/LaTeX)
+    for rel in ("guide/architecture.md", "vi/guide/architecture.md"):
+        arch_md = (gen / rel).read_text(encoding="utf-8")
+        assert "```mermaid" not in arch_md
+        assert "$\\ge" not in arch_md and "$\\le" not in arch_md
+        for svg in ("hub_spoke.svg", "skill_tiers.svg", "self_evolution.svg"):
+            assert f"diagrams/{svg}" in arch_md
+            assert (gen / Path(rel).parent / "diagrams" / svg).is_file()
+
+    # 4. ADR detail pages include back-to-catalog + cross-locale nav and grouped sidebars
+    sidebar_data = json.loads((gen / "sidebar.json").read_text(encoding="utf-8"))
+    assert len(sidebar_data["/adr/"]) >= 3
+    assert len(sidebar_data["/vi/adr/"]) >= 3
+    assert len(sidebar_data["/cli/"][0]["items"]) >= 3
+    assert len(sidebar_data["/vi/cli/"][0]["items"]) >= 3
+    sample_adr = sorted((REPO_ROOT / "docs" / "adr").glob("ADR-*.md"))[-1].stem
+    vi_adr_md = (gen / "vi" / "adr" / f"{sample_adr}.md").read_text(encoding="utf-8")
+    assert "](/vi/adr/)" in vi_adr_md
+    assert f"](/adr/{sample_adr})" in vi_adr_md
+
+    # 5. VitePress config computes real repo edit paths in transformPageData (zero docs/:path 404s)
+    cfg = (REPO_ROOT / "website" / ".vitepress" / "config.mts").read_text(encoding="utf-8")
+    assert "computeRepoSourcePath" in cfg
+    assert "_editPath" in cfg
+    assert "edit/main/docs/:path" not in cfg
+
