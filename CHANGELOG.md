@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.8.2] - 2026-12-16
+
+### Fixed
+- Codex global sync now upgrades both original Synapse Hub `AGENTS.md` templates in place and removes the duplicate left by earlier upgrades. It preserves personal notes and leaves edited templates untouched.
+- Local MCP configuration now resolves a runnable Python interpreter for macOS desktop clients.
+
 ## [5.8.1] - 2026-12-14
 
 ### Added
