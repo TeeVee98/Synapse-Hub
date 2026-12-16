@@ -281,6 +281,8 @@ def _extract_readable_doc_text(raw_bytes: bytes) -> str:
     text = raw_bytes.decode("utf-8", errors="replace")
     text = re.sub(r"(?is)<(?:script|style|noscript)[^>]*>.*?</(?:script|style|noscript)>", " ", text)
     text = re.sub(r"(?s)<[^>]+>", " ", text)
+    # Strip benign browser/Docusaurus zero-width formatting artifacts from HTML pages
+    text = re.sub(r"[\u200b\u200c\u200d\u2060\ufeff]", "", text)
     collapsed = re.sub(r"\s+", " ", text).strip()
     return collapsed[:MAX_DEEP_DOC_CHARS]
 
@@ -393,9 +395,15 @@ def _parse_text_digest(payload: bytes, source: KnowledgeSourceDTO) -> Tuple[str,
     decoded = payload.decode("utf-8", errors="replace").strip()
     if not decoded:
         raise ValueError(f"Empty response payload for '{source.source_id}'")
-    digest = f"sha256:{hashlib.sha256(decoded.encode('utf-8')).hexdigest()[:16]}"
-    first_lines = " ".join(line.strip() for line in decoded.splitlines()[:5] if line.strip())
-    return digest, (source.live_docs_url or source.feed_url), "", _clean_excerpt(first_lines)
+    readable = _extract_readable_doc_text(payload)
+    digest_source = readable if (decoded.lstrip().startswith("<") and readable) else decoded
+    digest = f"sha256:{hashlib.sha256(digest_source.encode('utf-8')).hexdigest()[:16]}"
+    if decoded.lstrip().startswith("<"):
+        excerpt = _clean_excerpt(readable)
+    else:
+        first_lines = " ".join(line.strip() for line in decoded.splitlines()[:5] if line.strip())
+        excerpt = _clean_excerpt(first_lines)
+    return digest, (source.live_docs_url or source.feed_url), "", excerpt
 
 
 def _load_radar_state(state_path: Path) -> Dict[str, Any]:

@@ -600,12 +600,38 @@ def test_council_hard_llm_budget_cap_deep_doc_security_and_ide_brief(tmp_path: P
     )
     assert call_counter["count"] == 1
     assert batch["llm_calls_used"] == 1
+    assert batch["used_llm_count"] == 1
     assert batch["max_llm_calls"] == 1
     assert batch["llm_budget_exhausted"] is True
     assert batch["accepted_count"] == 2
     assert "Official deep documentation detail" in captured_prompts[0]
 
-    # 3. Zero-cost IDE Upgrade Brief contains deep doc context & editorial summary
+    # 3. Near-ceiling valid skill (~3180 tok <= 3200) spills advisory to L2 references/upstream_updates.md
+    near_ceiling_body = ("\n- Guidance item: verify deterministic assertions and boundary coverage." * 170)[:12100]
+    near_skill = _create_skill(tmp_path, skill_id="near-ceiling-skill", extra_body="\n" + near_ceiling_body)
+    near_delta = RadarDeltaEventDTO(
+        source_id="playwright-releases",
+        domain="01-web-automation",
+        previous_ref="v1.65.0",
+        latest_ref="v1.66.0",
+        release_url="https://github.com/microsoft/playwright/releases/tag/v1.66.0",
+        published_at="2026-12-16T00:00:00Z",
+        impacted_skills=("near-ceiling-skill",),
+        summary_excerpt="More control over retries via testConfig.retries and testProject.retries.",
+    )
+    res_spill = review_and_upgrade_delta(
+        delta=near_delta,
+        skill_path=near_skill,
+        allowlisted_hosts=["github.com"],
+        autonomy_mode="level_a",
+        use_llm=False,
+        verified_date="2026-12-16",
+    )
+    assert res_spill.accepted is True
+    assert res_spill.gate_4_non_bloat_passed is True
+    assert res_spill.spillover_to_references is True
+
+    # 4. Zero-cost IDE Upgrade Brief contains deep doc context & editorial summary
     brief = render_ide_upgrade_brief_markdown(radar_report, batch)
     assert "Weekly Zero-Cost IDE Upgrade Brief" in brief
     assert "skill-alpha" in brief

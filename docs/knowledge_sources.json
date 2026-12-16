@@ -80,8 +80,8 @@
     {
       "source_id": "google-testing-blog",
       "domain": "02-test-design",
-      "source_kind": "atom_rss",
-      "feed_url": "https://testing.googleblog.com/feeds/posts/default",
+      "source_kind": "spec_url",
+      "feed_url": "https://testing.googleblog.com/",
       "live_docs_url": "https://testing.googleblog.com/",
       "target_skills": [
         "architecture-decision-records",
@@ -187,8 +187,8 @@
     {
       "source_id": "pact-specification-releases",
       "domain": "03-api-and-contracts",
-      "source_kind": "github_release",
-      "feed_url": "https://api.github.com/repos/pact-foundation/pact-specification/releases/latest",
+      "source_kind": "atom_rss",
+      "feed_url": "https://github.com/pact-foundation/pact-specification/commits/version-4.atom",
       "live_docs_url": "https://docs.pact.io/",
       "target_skills": [
         "consumer-driven-contract-testing"
@@ -221,8 +221,8 @@
     {
       "source_id": "web-vitals-releases",
       "domain": "04-performance-and-load",
-      "source_kind": "github_release",
-      "feed_url": "https://api.github.com/repos/GoogleChrome/web-vitals/releases/latest",
+      "source_kind": "atom_rss",
+      "feed_url": "https://github.com/GoogleChrome/web-vitals/tags.atom",
       "live_docs_url": "https://web.dev/articles/vitals",
       "target_skills": [
         "web-vitals-and-performance-profiler"

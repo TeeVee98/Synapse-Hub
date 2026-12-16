@@ -23,6 +23,8 @@ import logging
 import os
 import re
 import sys
+import urllib.error
+import urllib.request
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
@@ -78,14 +80,26 @@ CRITIC_VETO_THRESHOLD = 0.65
 NOISE_SIGNALS: Tuple[str, ...] = (
     "chore(deps)",
     "bump internal",
+    "bump ws from",
+    "version bump",
     "devdependencies",
     "fix typo",
     "readme typo",
+    "trailing spaces",
+    "only bug fixes",
+    "no significant changes",
     "formatting",
     "whitespace",
     "lint fix",
     "internal refactor",
 )
+
+GEMINI_API_FALLBACK_MODELS: Tuple[str, ...] = (
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-2.0-flash",
+)
+_LAST_LLM_ERROR: Optional[str] = None
 
 HIGH_RISK_SIGNALS: Tuple[str, ...] = (
     "breaking change",
@@ -162,6 +176,7 @@ class EditorialUpgradeProposalDTO:
     autonomy_action: AutonomyAction
     accepted: bool
     blocked_reasons: Tuple[str, ...] = ()
+    spillover_to_references: bool = False
 
 
 def _estimate_tokens(text: str) -> int:
@@ -193,7 +208,70 @@ def _extract_json_object(raw_text: str) -> Optional[Dict[str, Any]]:
     return parsed if isinstance(parsed, dict) else None
 
 
+def _call_gemini_ai_studio_direct(
+    api_key: str,
+    model_id: str,
+    system_prompt: str,
+    user_prompt: str,
+) -> Optional[str]:
+    """Calls Google AI Studio Gemini REST API directly using real GA model IDs with 404 failover."""
+    global _LAST_LLM_ERROR
+    env_override = os.environ.get("SYNAPSE_GEMINI_API_MODEL", "").strip()
+    candidates: List[str] = []
+    for cand in (env_override, model_id, *GEMINI_API_FALLBACK_MODELS):
+        if cand and cand not in candidates and not cand.startswith("gemini-3.") and not cand.startswith("gemini-4"):
+            candidates.append(cand)
+    if not candidates:
+        candidates = list(GEMINI_API_FALLBACK_MODELS)
+
+    payload_bytes = json.dumps(
+        {
+            "systemInstruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {
+                "maxOutputTokens": 1536,
+                "responseMimeType": "application/json",
+            },
+        }
+    ).encode("utf-8")
+
+    for api_model in candidates:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{api_model}:generateContent"
+        req = urllib.request.Request(
+            url,
+            data=payload_bytes,
+            headers={
+                "Content-Type": "application/json",
+                "x-goog-api-key": api_key,
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=25.0) as resp:  # nosec B310
+                body = json.loads(resp.read(256 * 1024).decode("utf-8", errors="replace"))
+            parts = (
+                body.get("candidates", [{}])[0]
+                .get("content", {})
+                .get("parts", [])
+            )
+            text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict)).strip()
+            if text:
+                _LAST_LLM_ERROR = None
+                return text
+            _LAST_LLM_ERROR = f"gemini_empty_response:{api_model}"
+        except urllib.error.HTTPError as exc:
+            _LAST_LLM_ERROR = f"gemini_http_{exc.code}:{api_model}"
+            if exc.code == 404:
+                continue
+            return None
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            _LAST_LLM_ERROR = f"gemini_error:{api_model}:{type(exc).__name__}"
+            return None
+    return None
+
+
 def _default_gateway_llm_caller(model_id: str, system_prompt: str, user_prompt: str) -> Optional[str]:
+    global _LAST_LLM_ERROR
     from tools.orchestration.multi_model_gateway import (
         StdlibGatewayRequestDTO,
         execute_stdlib_gateway_call,
@@ -208,13 +286,22 @@ def _default_gateway_llm_caller(model_id: str, system_prompt: str, user_prompt: 
         network_opt_in=True,
     )
     resp = execute_stdlib_gateway_call(req)
-    if not resp.success or not resp.content.strip():
-        logger.info(
-            "Editorial council LLM unavailable (%s); falling back to deterministic critic.",
-            resp.error_code or f"http_{resp.http_status}",
-        )
-        return None
-    return resp.content
+    if resp.success and resp.content.strip():
+        _LAST_LLM_ERROR = None
+        return resp.content
+
+    _LAST_LLM_ERROR = str(resp.error_code or f"http_{resp.http_status}")
+    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if gemini_key and os.environ.get("SYNAPSE_GATEWAY_ENABLED", "").strip() == "1":
+        direct_text = _call_gemini_ai_studio_direct(gemini_key, model_id, system_prompt, user_prompt)
+        if direct_text:
+            return direct_text
+
+    logger.warning(
+        "Editorial council LLM unavailable (%s); falling back to deterministic critic.",
+        _LAST_LLM_ERROR,
+    )
+    return None
 
 
 def _build_editorial_user_prompt(
@@ -384,21 +471,28 @@ def _run_schema_and_bloat_gates(
     original_content: str,
     effective_date: str,
     rewritten: str,
-) -> Tuple[bool, bool, str, List[str]]:
+) -> Tuple[bool, bool, bool, str, List[str]]:
     reasons: List[str] = []
-    candidate = _update_frontmatter_last_verified(original_content, effective_date)
-    candidate = candidate.rstrip() + "\n\n" + rewritten.strip() + "\n"
+    updated_base = _update_frontmatter_last_verified(original_content, effective_date)
+    candidate_inline = updated_base.rstrip() + "\n\n" + rewritten.strip() + "\n"
 
-    skill_data, _, fm_errors = parse_yaml_frontmatter(candidate)
+    # If the original skill is already <= 3200 tokens, spill advisory to L2 references/ when inline would exceed ceiling
+    base_tokens = _estimate_tokens(updated_base)
+    inline_tokens = _estimate_tokens(candidate_inline)
+    spillover = base_tokens <= MAX_SKILL_EST_TOKENS and inline_tokens > MAX_SKILL_EST_TOKENS
+    candidate_for_skill = updated_base if spillover else candidate_inline
+
+    skill_data, _, fm_errors = parse_yaml_frontmatter(candidate_for_skill)
     if skill_data is None or fm_errors:
         reasons.append(f"Gate 2 Schema failed: frontmatter parse error {fm_errors}")
-        return False, False, path.parent.name, reasons
+        return False, False, spillover, path.parent.name, reasons
 
     skill_id = str(skill_data.get("name") or path.parent.name)
-    l1_ok, l1_errs = validate_upstream_schema(skill_data, file_content=candidate)
+    # Validate full text (including rewritten content) against Layer 1 & Layer 2 (catches unproven claims even on spillover)
+    l1_ok, l1_errs = validate_upstream_schema(skill_data, file_content=candidate_inline)
     l2_ok, l2_errs = validate_synapse_policy_extensions(
         skill_data,
-        file_content=candidate,
+        file_content=candidate_inline,
         file_path=str(path),
         check_links=False,
     )
@@ -406,13 +500,13 @@ def _run_schema_and_bloat_gates(
     if not gate2_ok:
         reasons.append(f"Gate 2 Schema failed: {l1_errs + l2_errs}")
 
-    est_tokens = _estimate_tokens(candidate)
+    est_tokens = _estimate_tokens(candidate_for_skill)
     gate4_ok = est_tokens <= MAX_SKILL_EST_TOKENS
     if not gate4_ok:
         reasons.append(
             f"Gate 4 Non-Bloat failed: estimated {est_tokens} tokens exceeds {MAX_SKILL_EST_TOKENS}-token ceiling"
         )
-    return gate2_ok, gate4_ok, skill_id, reasons
+    return gate2_ok, gate4_ok, spillover, skill_id, reasons
 
 
 def review_and_upgrade_delta(
@@ -487,12 +581,13 @@ def review_and_upgrade_delta(
     gate1_ok, risk_score, verdict, sec_reasons = _run_security_gate(path, raw_untrusted, rewritten)
     blocked_reasons.extend(sec_reasons)
 
-    # Gate 2 (Schema & Anti-Hallucination) + Gate 4 (Non-Bloat Token Ceiling)
+    # Gate 2 (Schema & Anti-Hallucination) + Gate 4 (Non-Bloat Token Ceiling with L2 spillover)
+    spillover = False
     if not path.is_file():
         gate2_ok, gate4_ok = False, False
         blocked_reasons.append(f"Gate 2 Schema failed: target skill file missing at {path}")
     else:
-        gate2_ok, gate4_ok, skill_id, schema_reasons = _run_schema_and_bloat_gates(
+        gate2_ok, gate4_ok, spillover, skill_id, schema_reasons = _run_schema_and_bloat_gates(
             path, original_content, effective_date, rewritten
         )
         blocked_reasons.extend(schema_reasons)
@@ -526,6 +621,7 @@ def review_and_upgrade_delta(
         autonomy_action=autonomy_action,
         accepted=accepted,
         blocked_reasons=tuple(blocked_reasons),
+        spillover_to_references=spillover,
     )
 
 
@@ -686,7 +782,18 @@ def run_editorial_council_batch(
             if apply_changes and proposal.accepted:
                 current = target_path.read_text(encoding="utf-8")
                 marker = f"({proposal.source_id} @ {delta.latest_ref})"
-                if marker not in current:
+                if proposal.spillover_to_references:
+                    updated_skill = _update_frontmatter_last_verified(current, proposal.updated_last_verified)
+                    target_path.write_text(updated_skill, encoding="utf-8")
+                    ref_path = target_path.parent / "references" / "upstream_updates.md"
+                    ref_path.parent.mkdir(parents=True, exist_ok=True)
+                    ref_existing = ref_path.read_text(encoding="utf-8") if ref_path.is_file() else "# Upstream Knowledge Advisories\n"
+                    if marker not in ref_existing:
+                        ref_path.write_text(
+                            ref_existing.rstrip() + "\n\n" + proposal.rewritten_markdown_section.strip() + "\n",
+                            encoding="utf-8",
+                        )
+                elif marker not in current:
                     updated = _update_frontmatter_last_verified(current, proposal.updated_last_verified)
                     updated = updated.rstrip() + "\n\n" + proposal.rewritten_markdown_section.strip() + "\n"
                     target_path.write_text(updated, encoding="utf-8")
@@ -694,6 +801,7 @@ def run_editorial_council_batch(
     accepted = [p for p in proposals if p.accepted]
     skipped_noise = [p for p in proposals if p.autonomy_action == "SKIPPED_NOISE"]
     rejected = [p for p in proposals if p.autonomy_action == "REJECTED_FAIL_CLOSED"]
+    used_llm_count = sum(1 for p in proposals if p.critique.used_llm)
 
     if not accepted:
         batch_verdict = "NO_ACTION"
@@ -714,6 +822,8 @@ def run_editorial_council_batch(
         "skipped_noise_count": len(skipped_noise),
         "rejected_count": len(rejected),
         "llm_calls_used": llm_calls_used,
+        "used_llm_count": used_llm_count,
+        "llm_last_error": _LAST_LLM_ERROR,
         "max_llm_calls": capped_limit,
         "llm_budget_exhausted": llm_budget_exhausted,
         "applied": bool(apply_changes),

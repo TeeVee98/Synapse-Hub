@@ -107,7 +107,7 @@ def test_radar_delta_positive_github_atom_and_llmstxt(tmp_path: Path) -> None:
     )
     (fixtures / "playwright-releases_doc.html").write_text(
         "<html><head><style>.nav{display:none}</style></head><body>"
-        "<h1>Playwright ARIA Snapshots</h1>"
+        "<h1>Playwright\u200b ARIA Snapshots</h1>"
         "<p>Use expect(locator).toMatchAriaSnapshot() for semantic accessibility assertions.</p>"
         "</body></html>",
         encoding="utf-8",
@@ -163,6 +163,7 @@ def test_radar_delta_positive_github_atom_and_llmstxt(tmp_path: Path) -> None:
     assert "playwright-live-interaction" in pw_delta.impacted_skills
     assert "aria snapshot" in pw_delta.summary_excerpt
     assert "toMatchAriaSnapshot" in pw_delta.deep_doc_excerpt
+    assert "\u200b" not in pw_delta.deep_doc_excerpt
 
     # Stale skill detection
     assert len(report.stale_skills) == 1

@@ -77,15 +77,22 @@ jobs:
           mkdir -p "$RUNNER_TEMP/qa_radar"
           python tools/hub/qa_radar.py \
             --registry docs/knowledge_sources.json \
-            --state .synapse/runtime/qa_radar_state.json \
+            --state docs/qa_radar_state.json \
             --skills-dir skills \
             --out "$RUNNER_TEMP/qa_radar/radar_report.json" \
             --json > /dev/null
           python - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os
+          import json, os, sys
           data = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "qa_radar", "radar_report.json"), encoding="utf-8"))
           print(f"deltas_count={len(data.get('deltas', []))}")
           print(f"stale_count={len(data.get('stale_skills', []))}")
+          print(
+              f"[QA Radar] sources={data.get('sources_checked', 0)} deltas={len(data.get('deltas', []))} "
+              f"stale={len(data.get('stale_skills', []))} errors={len(data.get('errors', []))}",
+              file=sys.stderr,
+          )
+          for err in data.get("errors", []):
+              print(f"  [Radar Error] {err}", file=sys.stderr)
           PY
 
       - name: Run AI Editorial Council (Read -> Critique -> Rewrite -> 4-Gate Exam)
@@ -117,11 +124,18 @@ jobs:
             --ide-brief-out "$RUNNER_TEMP/qa_radar/WEEKLY_UPGRADE_BRIEF.md" \
             --json > /dev/null
           python - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os
+          import json, os, sys
           data = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "qa_radar", "council_report.json"), encoding="utf-8"))
           print(f"accepted_count={int(data.get('accepted_count', 0))}")
           print(f"skipped_noise_count={int(data.get('skipped_noise_count', 0))}")
           print(f"batch_autonomy_verdict={data.get('batch_autonomy_verdict', 'OPEN_DRAFT_PR')}")
+          print(
+              f"[Editorial Council] evaluated={data.get('evaluated_total', 0)} "
+              f"accepted={data.get('accepted_count', 0)} skipped_noise={data.get('skipped_noise_count', 0)} "
+              f"rejected={data.get('rejected_count', 0)} llm_calls={data.get('llm_calls_used', 0)} "
+              f"used_llm={data.get('used_llm_count', 0)} llm_last_error={data.get('llm_last_error')}",
+              file=sys.stderr,
+          )
           PY
 
       - name: Enforce Anti-Poisoning, Schema, Collision, Lockfile & Monotonic Benchmark Ratchet Gates
@@ -140,7 +154,7 @@ jobs:
           set -euo pipefail
           BUNDLE_DIR="$RUNNER_TEMP/qa_radar/bundle"
           mkdir -p "$BUNDLE_DIR"
-          git diff -- skills/ skills-lock.json > "$BUNDLE_DIR/skills_update.patch"
+          git diff -- skills/ skills-lock.json docs/qa_radar_state.json > "$BUNDLE_DIR/skills_update.patch"
           cp "$RUNNER_TEMP/qa_radar/radar_report.json" "$BUNDLE_DIR/radar_report.json"
           cp "$RUNNER_TEMP/qa_radar/council_report.json" "$BUNDLE_DIR/council_report.json"
           cp "$RUNNER_TEMP/qa_radar/pr_body.md" "$BUNDLE_DIR/pr_body.md"
@@ -194,7 +208,7 @@ jobs:
           git checkout -B "$BRANCH"
           git apply --check /tmp/qa_radar_bundle/skills_update.patch
           git apply /tmp/qa_radar_bundle/skills_update.patch
-          git add skills/ skills-lock.json
+          git add skills/ skills-lock.json docs/qa_radar_state.json
           git commit -m "chore(knowledge): weekly AI editorial QA skill refresh"
           git push -u origin "$BRANCH" --force-with-lease
           if [ "$BATCH_VERDICT" = "AUTO_MERGE_SAFE" ]; then
