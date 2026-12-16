@@ -28,9 +28,9 @@ giúp bắt lỗi test "xanh giả", giữ sạch Clean POM và xuất bộ test
 
 <div align="center">
 
-![Minh họa phát hiện lỗi và sửa test](synapse/media/synapse-demo.vi.webp)
+![Minh họa hoạt ảnh phát hiện lỗi và sửa test](https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/main/docs/diagrams/synapse-demo.vi.webp)
 
-*Minh họa quy trình phát hiện lỗi từ pull request đến VS Code — [Xem toàn bộ hoạt ảnh trên GitHub](https://github.com/TeeVee98/Synapse-Hub/blob/main/docs/diagrams/synapse-demo.vi.webp)*
+*Minh họa quy trình phát hiện lỗi từ pull request đến VS Code — [Mở kích thước đầy đủ trên GitHub](https://github.com/TeeVee98/Synapse-Hub/blob/main/docs/diagrams/synapse-demo.vi.webp)*
 
 </div>
 

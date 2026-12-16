@@ -46,9 +46,10 @@ def test_positive_onboarding(name):
     for token in ("3 PASS", "8 SKIPPED", "6 PASS", "5 SKIPPED", "NO_ASSERTION_IN_TEST",
                   "EXCESSIVE_HARD_DELAY", "Configuration Only", "reports/perf/"):
         assert token in body
-    poster = "synapse-demo.vi.webp" if name == "README.md" else "synapse-demo.webp"
-    assert f"](synapse/media/{poster})" in body
-    assert f"/blob/main/docs/diagrams/{poster})" in body
+    demo = "synapse-demo.vi.webp" if name == "README.md" else "synapse-demo.webp"
+    assert f"](https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/main/docs/diagrams/{demo})" in body
+    assert f"/blob/main/docs/diagrams/{demo})" in body
+    assert b"ANIM" in (ROOT / "docs" / "diagrams" / demo).read_bytes()
     for term in ("NO_ELIGIBLE_FILES", "PARTIAL_VERIFICATION", "tools/list", "synapse_lint"):
         assert term in body
     examples = "".join(commands(body))

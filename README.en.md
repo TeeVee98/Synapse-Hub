@@ -28,9 +28,9 @@ catch fake-pass tests, enforce Clean POM, and export Manual QA workbooks to Exce
 
 <div align="center">
 
-![Illustration of finding and fixing a test](synapse/media/synapse-demo.webp)
+![Animated walkthrough of finding and fixing a test](https://raw.githubusercontent.com/TeeVee98/Synapse-Hub/main/docs/diagrams/synapse-demo.webp)
 
-*Illustrated workflow from pull request to VS Code — [Watch the full animation on GitHub](https://github.com/TeeVee98/Synapse-Hub/blob/main/docs/diagrams/synapse-demo.webp)*
+*Animated workflow from pull request to VS Code — [Open full-size on GitHub](https://github.com/TeeVee98/Synapse-Hub/blob/main/docs/diagrams/synapse-demo.webp)*
 
 </div>
 
