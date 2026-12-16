@@ -51,9 +51,21 @@ if isinstance(sys.stderr, io.TextIOWrapper):
     except Exception:
         pass
 
-from tools.hub.playbook_paths import resolve_playbook_path
+def _resolve_default_modules_path(repo_root: str) -> str:
+    """Resolve atomic reasoning modules path with lean-client fallback when tools.hub is unbundled."""
+    try:
+        from tools.hub.playbook_paths import resolve_playbook_path
 
-DEFAULT_MODULES_PATH = resolve_playbook_path(_REPO_ROOT, "standards", "reasoning/atomic_modules.json").resolved_path
+        return resolve_playbook_path(repo_root, "standards", "reasoning/atomic_modules.json").resolved_path
+    except ImportError:
+        consolidated = os.path.join(repo_root, "playbooks", "standards", "reasoning", "atomic_modules.json")
+        if os.path.exists(consolidated):
+            return consolidated
+        legacy = os.path.join(repo_root, "standards", "reasoning", "atomic_modules.json")
+        return legacy if os.path.exists(legacy) else consolidated
+
+
+DEFAULT_MODULES_PATH = _resolve_default_modules_path(_REPO_ROOT)
 
 
 class SelfDiscoverEngine:

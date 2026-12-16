@@ -179,7 +179,10 @@ def test_split_runtime_package_initializers_and_shorthand(tmp_path):
 
 def test_m5_pyproject_optional_deps_boundary_and_package_dist_exclusions(tmp_path):
     """M5 Phase 2B (Positive/Boundary): pyproject.toml defines dev/extras without phantom globs; empty dir packages cleanly."""
-    import tomllib
+    try:
+        import tomllib
+    except ModuleNotFoundError:  # Python 3.10 fallback
+        import tomli as tomllib  # type: ignore[no-redef]
     from pathlib import Path
     import scripts.package_dist as pkg_dist
     from tools.hub.package_release import collect_package_files
