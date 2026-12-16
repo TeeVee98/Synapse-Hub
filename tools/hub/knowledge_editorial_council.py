@@ -94,10 +94,11 @@ NOISE_SIGNALS: Tuple[str, ...] = (
     "internal refactor",
 )
 
+# Active December 2026 Gemini Developer API models (gemini-2.0-flash retired; gemini-2.5-* deprecated Dec 1, 2026)
 GEMINI_API_FALLBACK_MODELS: Tuple[str, ...] = (
-    "gemini-2.5-flash",
-    "gemini-2.5-flash-lite",
-    "gemini-2.0-flash",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-flash-latest",
 )
 _LAST_LLM_ERROR: Optional[str] = None
 
@@ -214,15 +215,13 @@ def _call_gemini_ai_studio_direct(
     system_prompt: str,
     user_prompt: str,
 ) -> Optional[str]:
-    """Calls Google AI Studio Gemini REST API directly using real GA model IDs with 404 failover."""
+    """Calls Google AI Studio Gemini REST API using active Dec 2026 model IDs with 404 failover."""
     global _LAST_LLM_ERROR
     env_override = os.environ.get("SYNAPSE_GEMINI_API_MODEL", "").strip()
     candidates: List[str] = []
     for cand in (env_override, model_id, *GEMINI_API_FALLBACK_MODELS):
-        if cand and cand not in candidates and not cand.startswith("gemini-3.") and not cand.startswith("gemini-4"):
+        if cand and cand not in candidates:
             candidates.append(cand)
-    if not candidates:
-        candidates = list(GEMINI_API_FALLBACK_MODELS)
 
     payload_bytes = json.dumps(
         {
@@ -260,8 +259,13 @@ def _call_gemini_ai_studio_direct(
                 return text
             _LAST_LLM_ERROR = f"gemini_empty_response:{api_model}"
         except urllib.error.HTTPError as exc:
-            _LAST_LLM_ERROR = f"gemini_http_{exc.code}:{api_model}"
-            if exc.code == 404:
+            err_snippet = ""
+            try:
+                err_snippet = exc.read(180).decode("utf-8", errors="replace").replace("\n", " ").strip()
+            except OSError:
+                err_snippet = str(exc.reason)
+            _LAST_LLM_ERROR = f"gemini_http_{exc.code}:{api_model}:{err_snippet}"
+            if exc.code in (404, 429):
                 continue
             return None
         except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
@@ -272,6 +276,16 @@ def _call_gemini_ai_studio_direct(
 
 def _default_gateway_llm_caller(model_id: str, system_prompt: str, user_prompt: str) -> Optional[str]:
     global _LAST_LLM_ERROR
+    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if (
+        gemini_key
+        and os.environ.get("SYNAPSE_GATEWAY_ENABLED", "").strip() == "1"
+        and model_id.strip().lower().startswith("gemini")
+    ):
+        direct_text = _call_gemini_ai_studio_direct(gemini_key, model_id, system_prompt, user_prompt)
+        if direct_text:
+            return direct_text
+
     from tools.orchestration.multi_model_gateway import (
         StdlibGatewayRequestDTO,
         execute_stdlib_gateway_call,
@@ -290,13 +304,8 @@ def _default_gateway_llm_caller(model_id: str, system_prompt: str, user_prompt: 
         _LAST_LLM_ERROR = None
         return resp.content
 
-    _LAST_LLM_ERROR = str(resp.error_code or f"http_{resp.http_status}")
-    gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if gemini_key and os.environ.get("SYNAPSE_GATEWAY_ENABLED", "").strip() == "1":
-        direct_text = _call_gemini_ai_studio_direct(gemini_key, model_id, system_prompt, user_prompt)
-        if direct_text:
-            return direct_text
-
+    if _LAST_LLM_ERROR is None:
+        _LAST_LLM_ERROR = str(resp.error_code or f"http_{resp.http_status}")
     logger.warning(
         "Editorial council LLM unavailable (%s); falling back to deterministic critic.",
         _LAST_LLM_ERROR,
