@@ -161,7 +161,7 @@ This creates `pages/`, `tests/`, and `synapse.config.json`; on the untouched sta
 Commit `.synapse.json` to your repository and add this step to your workflow:
 
 ```yaml
-- uses: TeeVee98/Synapse-Hub@v5.9.0
+- uses: TeeVee98/Synapse-Hub@v5.9.1
   with:
     mode: target
     config: .synapse.json
@@ -360,7 +360,7 @@ Remove `--dry-run` only after reviewing the target list (may include `synapse.co
 <details>
 <summary><b>Release inventory & log distillation for bug reports</b></summary>
 
-> **Version:** `v5.9.0` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 173 CLI Commands (250 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
+> **Version:** `v5.9.1` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 173 CLI Commands (250 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
 
 Include the version, command, exit code, and a minimal reproducer when filing an issue. For long CI logs, distill them first and redact sensitive data:
 

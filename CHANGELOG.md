@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.9.1] - 2026-12-16
+
+### Fixed
+- **Lean npm Tarball Compatibility for `/super-plan`:** Added a zero-dependency fallback in `tools/reasoning/self_discover_engine.py` when Hub-only `tools/hub/playbook_paths.py` is not bundled in the lean `@teevee98/synapse-hub` npm package, restoring full client-mode CLI parity across all 7 workflows.
+- **Python 3.10 Compatibility & Packaging Parity:** Added `tomli` fallback for `tomllib` in `tests/core/test_package_release.py` and finalized `v5.9.0` ADR-0071 packaging paths, `tools/hub/` split references, subpackage test roots, and Vietnamese i18n hashes across all release channels.
+
 ## [5.9.0] - 2026-12-16
 
 ### Added
