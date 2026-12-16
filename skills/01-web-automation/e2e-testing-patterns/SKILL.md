@@ -216,7 +216,7 @@ After collecting coverage from the application under test, run `tools/report/cov
 
 ### 2026 Baseline Additions (Playwright 1.6x & WebDriver BiDi)
 - **Order-Independence Testing (`--shuffle`):** Periodically run E2E suites with randomized test order (`--shuffle`) to expose hidden cross-test state coupling.
-- **Deferred & Conditional Retries:** Prefer `retryStrategy: 'deferred'` or error-filtered retries over blind immediate retries to avoid masking deterministic regressions.
+- **Deferred & Granular Retries (Playwright v1.66.0):** Prefer `retryStrategy: 'deferred'` and granular per-project/per-config retry controls (`testConfig.retries`, `testProject.retries`) over blind immediate retries to avoid masking deterministic regressions.
 - **Semantic ARIA & Clock Verification:** Combine `toMatchAriaSnapshot()` for resilient UI structure checks with `page.clock` for deterministic time-dependent journeys alongside W3C WebDriver BiDi cross-browser alignment.
 
 ## 4. Verification Points & DoD

@@ -129,6 +129,9 @@ See [examples/sample_flow.yaml](examples/sample_flow.yaml) and the full [Maestro
 
 ---
 
+### 2026 Mobile Security Alignment (OWASP MASTG v2.0.0)
+- Cross-check Maestro and Detox authentication/deep-link flows against the refactored **OWASP MASTG v2.0.0** mobile test cases to catch insecure token persistence and deep-link spoofing early.
+
 ## 4. Verification Points & DoD
 
 1. Maestro `.yaml` flows and Detox `.e2e.ts` specs pass syntax, linter, and headless simulator/emulator execution with JUnit artifacts.

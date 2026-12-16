@@ -156,6 +156,9 @@ Use `tools/heal/assertion_optimizer.py eval` to inspect a test assertion and `to
 ### Client-Mode Execution Parity (`test-driven-development`)
 - **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `06-healing-and-resilience` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/lint/infer_linter.py`.
 
+### 2026 Runner Compatibility Note (Pytest 9.2.0)
+- Audit legacy fixtures, deprecated hooks, and strict marker/config rules against **Pytest 9.2.0** removals and backward-incompatible changes so Red/Green suites remain warning-free on modern Python runners.
+
 ## 4. Verification Points & DoD
 
 1. Failing test authored first, proving absence or defect in capability (RED).

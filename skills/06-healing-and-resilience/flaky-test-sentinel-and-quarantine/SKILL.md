@@ -155,7 +155,7 @@ Use `tools/report/trend_analytics.py` to record a quality snapshot after each ru
 
 ### 2026 Flake-Detection & Isolation Baseline
 - **State-Leak Discovery (`--shuffle`):** Execute quarantine candidates under randomized order (`--shuffle`) to isolate order-dependent test pollution from timing races.
-- **Deferred Retry Strategy:** Prefer deferred retries (`retryStrategy: 'deferred'`) with error-pattern filters so transient infrastructure blips are separated cleanly from deterministic assertion failures.
+- **Deferred & Granular Retry Strategy (Playwright v1.66.0):** Prefer deferred retries (`retryStrategy: 'deferred'`) with granular `testConfig.retries` / `testProject.retries` controls and error-pattern filters so transient infrastructure blips are separated cleanly from deterministic assertion failures.
 - **Clock Determinism:** Replace real-time countdown/expiry waits with `page.clock` virtual time (`install`/`fastForward`) to eliminate clock-skew flakes.
 
 ## 4. Verification Points & DoD

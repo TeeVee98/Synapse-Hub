@@ -115,6 +115,9 @@ See the [worked case](examples/worked_case.md) and the complete [chaos drill & O
 
 ---
 
+### 2026 Telemetry Correlation Additions (Grafana k6 v2.4.0)
+- **End-to-End Load-to-Trace Correlation:** Export k6 v2.4.0 run/scenario/VU/iteration OpenTelemetry spans alongside application traces to pinpoint exact fault-injection windows and recovery latency.
+
 ## 4. Verification Points & DoD
 
 1. Observed recovery time `RTO = t_first_healthy - t_fault_end` is strictly `<= target_rto`, with explicit non-null timestamps for fault start, fault end, and recovery.

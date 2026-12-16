@@ -109,6 +109,9 @@ agent-qa ai-eval --query "..." --context "..." --answer "..." --gate-faithfulnes
 
 Apply the [RAG evaluation workflow](../ai-rag-and-llm-eval/SKILL.md) to held-out cases before promoting a tuned prompt.
 
+### 2026 Compiler Baseline (DSPy 3.5.0)
+- Leverage **DSPy 3.5.0** lighter LM adapters, graduated core modules, and native `History` + multimodal image support when compiling multi-turn or visual QA prompt assertions.
+
 ## 4. Verification Points & DoD
 
 1. Offline `compile-module` emits `heuristic_screening_score` with `mutation_status: "UNMEASURED"` and `certification: "SCREENED_ONLY"`.

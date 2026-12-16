@@ -94,6 +94,9 @@ See the [worked case](examples/worked_case.md) and the full [Protobuf wire-compa
 
 ---
 
+### 2026 Specification Alignment (GraphQL September 2026)
+- Verify schema validation, deprecation directives, null propagation, and incremental delivery behavior against the annual **GraphQL Specification (September 2026)** release cadence (`https://spec.graphql.org/September2026/`).
+
 ## 4. Verification Points & DoD
 
 1. GraphQL tests assert both `data` and `errors[].path` / `extensions.code` plus query-depth rejection (`--max-depth`).

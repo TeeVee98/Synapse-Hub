@@ -130,6 +130,9 @@ All mobile Screen classes **MUST** adhere to this 5-tier selector priority:
 
 Select an interruption from `tools/perf/mobile_resilience_sentinel.py --sample` and apply it during a screen transition. Verify the active screen, user input and pending submission after resume. Keep the observed device result with the Appium trace.
 
+### 2026 Mobile Security Alignment (OWASP MASTG v2.0.0)
+- Pair Appium SOM functional regressions with **OWASP MASTG v2.0.0** (completed 2026 modular refactor) verification checks for secure local storage, certificate pinning, and IPC/deep-link parameter tampering.
+
 ## 4. Verification Points & DoD
 
 1. Screen classes extend BaseScreen and encapsulate native mobile locators (AccessibilityID / UIAutomator).

@@ -131,6 +131,8 @@ See the [worked case](examples/worked_case.md) and the full [NIST AI RMF rubric 
 - **`LLM08` Vector/Embedding & `LLM09` Misinformation Audits:** Include adversarial near-neighbor retrieval distractors and verify grounded citation abstention when evidence is missing or contradictory.
 - **`LLM10` Unbounded Consumption & Cost Guard:** Assert strict token/call ceilings and bounded latency on every RAG evaluation harness run per **ISTQB CT-GenAI** and **ISO/IEC 29119-11** (Testing of AI-Based Systems).
 
+- **DSPy 3.5.0 Multimodal & Conversation History Evaluation:** Include multi-turn `History` consistency checks and multimodal image-grounded assertions when auditing agentic RAG pipelines.
+
 ## 4. Verification Points & DoD
 
 1. Every unsupported or contradicted claim is traced to its missing/conflicting passage ID; retrieval misses and faithfulness failures are reported separately.

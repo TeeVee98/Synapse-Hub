@@ -108,7 +108,7 @@ await expect(page.getByRole('status')).toContainText('Saved');
 ### 2026 Baseline Additions (Playwright 1.6x, ARIA Snapshots & Clock API)
 - **ARIA Snapshots (`toMatchAriaSnapshot`):** Prefer semantic YAML accessibility tree assertions over brittle DOM/CSS snapshots so selector audits validate accessible roles, names, and states simultaneously.
 - **Deterministic Clock API (`page.clock`):** Use `page.clock.install()` / `tick()` / `fastForward()` when probing countdowns, debounce windows, or session expiry timers instead of waiting in real time.
-- **Agentic Session Inspection:** Leverage `@playwright/mcp` and `page.screencast()` overlays when auditing live AI browser sessions.
+- **Agentic Session & File-Dialog Automation:** Leverage `@playwright/mcp`, `page.screencast()` overlays, and W3C WebDriver BiDi `browser.setFileDialogBehavior` when automating native upload/download dialogs deterministically.
 
 ## 4. Verification Points & DoD
 

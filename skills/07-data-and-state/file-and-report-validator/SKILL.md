@@ -159,6 +159,9 @@ def assert_pdf_contains_text(pdf_path: str, expected_keywords: list):
 
 ---
 
+### 2026 File Dialog & Transport Standards
+- **W3C WebDriver BiDi File Dialogs:** For cross-browser upload/export verification, prefer deterministic dialog interception (`browser.setFileDialogBehavior` in WebDriver BiDi / Playwright file-chooser listeners) over OS-level GUI automation.
+
 ## 4. Verification Points & DoD
 
 1. Downloaded file format, MIME type, and byte size verified.
