@@ -218,6 +218,7 @@ jobs:
               tests/test_ai_agent_eval_hardening.py
               tests/test_core_type_safety_and_win32_guards.py
               tests/test_real_world_fpr_runner.py
+              tests/test_v5_ten_of_ten_hardening.py
             )
             python -m pytest -n 0 -q "${serial_suites[@]}"
             for suite in "${serial_suites[@]}"; do

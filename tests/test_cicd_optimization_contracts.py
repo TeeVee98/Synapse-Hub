@@ -439,7 +439,12 @@ def test_macos_runs_resource_sensitive_suites_once_before_xdist() -> None:
     script = next(step["run"] for step in steps if "XDIST_WORKERS" in step.get("env", {}))
     macos, parallel = script.split("\nfi\n", 1)
     assert 'if [[ "$RUNNER_OS" == "macOS" ]]' in macos
-    for suite in ("ai_agent_eval_hardening", "core_type_safety_and_win32_guards", "real_world_fpr_runner"):
+    for suite in (
+        "ai_agent_eval_hardening",
+        "core_type_safety_and_win32_guards",
+        "real_world_fpr_runner",
+        "v5_ten_of_ten_hardening",
+    ):
         path = f"tests/test_{suite}.py"
         assert (REPO_ROOT / path).is_file()
         assert macos.count(path) == 1
