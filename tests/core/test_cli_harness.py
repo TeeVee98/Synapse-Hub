@@ -85,6 +85,14 @@ def test_boundary_empty_cmd_and_stdin_cwd_env_isolation(tmp_path: Path) -> None:
     assert os.getcwd() == orig_cwd
     assert os.environ.get("TEST_HARNESS_FLAG") == orig_flag
 
+    # Regression: even when env=None, child mutations to os.environ must never leak to parent worker
+    orig_offline = os.environ.get("AGENT_QA_OFFLINE")
+    leak_script = tmp_path / "env_mutator.py"
+    leak_script.write_text("import os\nos.environ['AGENT_QA_OFFLINE'] = '1'\nprint('mutated')\n", encoding="utf-8")
+    res_leak = run_cli_inprocess([sys.executable, str(leak_script)], capture_output=True, text=True)
+    assert res_leak.returncode == 0
+    assert os.environ.get("AGENT_QA_OFFLINE") == orig_offline
+
 
 def test_cli_bytes_mode_and_unhandled_exception_returns_nonzero(tmp_path: Path) -> None:
     """Resilience: supports default/text=False bytes output, empty stdin EOF, and rc=1 on crash."""

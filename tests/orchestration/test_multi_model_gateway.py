@@ -205,6 +205,8 @@ def _make_socket_spy():
 def test_gateway_negative_and_security(monkeypatch):
     """TC-03 Negative & Security: Fail-closed offline default, missing credentials, and API key redaction."""
     monkeypatch.delenv("SYNAPSE_GATEWAY_ENABLED", raising=False)
+    monkeypatch.delenv("AGENT_QA_OFFLINE", raising=False)
+    monkeypatch.delenv("SYNAPSE_OFFLINE", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
 
     spy_calls, _forbid_socket = _make_socket_spy()
@@ -304,6 +306,8 @@ def test_gateway_cli_json_dry_run_and_offline_guard():
     script = os.path.join(REPO_ROOT, "tools", "orchestration", "multi_model_gateway.py")
     child_env = dict(os.environ)
     child_env.pop("SYNAPSE_GATEWAY_ENABLED", None)
+    child_env.pop("AGENT_QA_OFFLINE", None)
+    child_env.pop("SYNAPSE_OFFLINE", None)
     child_env["DEEPSEEK_API_KEY"] = "ds-cli-secret-xyz"
 
     # 1. Offline CLI invocation without --enable-network refuses live socket cleanly

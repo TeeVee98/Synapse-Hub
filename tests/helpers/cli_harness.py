@@ -253,13 +253,12 @@ def run_cli_inprocess(
     orig_stderr = sys.stderr
     orig_stdin = sys.stdin
     orig_cwd = os.getcwd()
-    orig_env: Optional[Dict[str, str]] = None
+    orig_env: Dict[str, str] = dict(os.environ)
     rebound_handlers: List[Tuple[logging.StreamHandler[Any], Any]] = []
 
     rc = 0
     try:
         if env is not None:
-            orig_env = dict(os.environ)
             os.environ.clear()
             os.environ.update(env)
         if cwd is not None:
@@ -319,7 +318,7 @@ def run_cli_inprocess(
         sys.stderr = orig_stderr
         sys.stdin = orig_stdin
         os.chdir(orig_cwd)
-        if orig_env is not None:
+        if os.environ != orig_env:
             os.environ.clear()
             os.environ.update(orig_env)
 
