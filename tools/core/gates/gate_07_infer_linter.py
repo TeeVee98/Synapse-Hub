@@ -767,6 +767,7 @@ def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False,
             break
 
     if not has_tests or target_scan_dir is None:
+        LAST_GATE_METRICS["gate_7"] = {"status": "SKIPPED", "collected": 0, "passed": 0}
         print("[N/A] No test scripts (Groovy/TS/JS/Py) present in candidate test directories.")
         return True
 

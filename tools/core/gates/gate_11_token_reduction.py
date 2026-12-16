@@ -68,12 +68,12 @@ def gate_11_token_reduction(repo_root: str, mode: str = "AUTO", fast: bool = Fal
         not os.path.exists(os.path.join(repo_root, "AGENTS.md"))
         and not os.path.exists(os.path.join(repo_root, "tools"))
     ):
-        print("[PASS] Target project mode: Token Reduction subsystems not required in client repo (SKIPPED).")
+        print("[SKIPPED] Token reduction checks only apply to the Hub.")
         target_metrics = {
-            "passed": True,
-            "status": "PASS",
+            "passed": False,
+            "status": "SKIPPED",
             "duration": round(time.perf_counter() - start_time, 3),
-            "checks_passed": 15,
+            "checks_passed": 0,
             "total_checks": 15,
             "details": ["Target project mode: skipped"],
         }

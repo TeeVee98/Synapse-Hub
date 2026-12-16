@@ -49,6 +49,7 @@ where = ["."]
 include = ["tools*", "templates*", "synapse*"]
 
 [tool.setuptools.package-data]
+synapse = ["media/*.webp"]
 tools = [
     "*.json",
     "core/*.json",
@@ -184,4 +185,3 @@ exclude_dirs = [
     "claude-ecosystem-repos",
     "benchmarks",
 ]
-

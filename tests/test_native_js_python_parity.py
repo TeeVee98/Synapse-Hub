@@ -436,11 +436,12 @@ test('UTF-8 backtick template literals are lexically stripped', async ({ page })
     assert _extract_defect_pairs(js_data) == {("empty.spec.ts", "EMPTY_TEST_SCRIPT")}
     assert _extract_defect_pairs(js_data) == _extract_defect_pairs(py_data)
 
-    # Nonexistent path exits cleanly without crash
+    # A nonexistent path must return a structured input error.
     missing = _run_native_js(["lint", str(tmp_path / "does_not_exist"), "--engine", "native-js", "--json"])
-    assert missing.returncode == 0
+    assert missing.returncode == 2
     missing_data = json.loads(missing.stdout)
     assert missing_data["total_scripts"] == 0
+    assert missing_data["error"] == "NO_ELIGIBLE_FILES"
 
 
 # ---------------------------------------------------------------------------

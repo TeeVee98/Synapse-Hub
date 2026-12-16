@@ -11,6 +11,9 @@ Extracted from tools/mcp/mcp_server.py (facade-preserving decomposition).
 
 from __future__ import annotations
 
+import contextlib
+import io
+import importlib
 import json
 import logging
 import os
@@ -29,21 +32,16 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 HUB_ROOT = _REPO_ROOT
 logger = logging.getLogger("synapse.mcp_server")
 
-from tools.api import api_drift_sentinel, api_fuzzer
-from tools.contrib import tms_sync_bridge
+from tools.api import api_drift_sentinel
 from tools.core import (
     analyze_project,
     cache_resolver,
-    db_sandbox,
     distill_log,
     setup_project,
 )
 from tools.core.session_snapshot import is_home_or_system_root
-from tools.heal import auto_heal, heal_pr_automator, visual_som_helper
 from tools.lint import micro_mutator, update_sentinel
 from tools.orchestration import matrix_sharder
-from tools.security import safety_firewall
-from tools.transpiler import gherkin_suite, traffic_session_converter
 
 
 def _get_server_version() -> str:
@@ -164,30 +162,14 @@ def _handle_verify_all_gates(arguments: Dict[str, Any]) -> str:
     from tools.core import verify_all
 
     repo = _validate_safe_path(arguments.get("repo_path") or os.getcwd())
-    mode = verify_all.detect_repo_mode(repo)
-    if not verify_all.verify_engine_preflight(repo, mode=mode, silent=True):
-        return "[DoD BLOCKED] Pre-flight Engine Integrity Guard failed: Author Attribution / MIT License Violated."
-    passed = True
-    gates = [
-        ("Gate 1: UTF-8 No BOM", verify_all.gate_1_bom_check),
-        ("Gate 2: Path Portability", verify_all.gate_2_path_portability),
-        ("Gate 3: Clean POM", verify_all.gate_3_clean_pom),
-        ("Gate 4: AI Docs Linter", verify_all.gate_4_ai_docs_lint),
-        ("Gate 5: Temp Blacklist", verify_all.gate_5_cleanup_blacklist),
-        ("Gate 6: Credential Security", verify_all.gate_6_credential_security),
-        ("Gate 7: Infer Linter", verify_all.gate_7_infer_linter),
-        ("Gate 8: AST Mutation Sentinel", verify_all.gate_8_micro_mutator),
-        ("Gate 9: Skill Collision Guard", verify_all.gate_9_skill_collision),
-        ("Gate 10: Performance & SLA Sentinel", verify_all.gate_10_performance_sla),
-    ]
-    results = []
-    for g_name, g_fn in gates:
-        res = g_fn(repo, mode=mode)
-        results.append(f"{g_name}: {'PASS' if res else 'FAIL'}")
-        if not res:
-            passed = False
-    summary = "100% ALL 10 GATES PASSED" if passed else "VERIFICATION FAILED"
-    return f"[{summary}]\n" + "\n".join(results)
+    if not os.path.isdir(repo):
+        raise ValueError("Verification requires an existing project directory")
+    # Keep protocol stdout clean and return exactly the report persisted by the CLI.
+    with contextlib.redirect_stdout(io.StringIO()):
+        code, report = verify_all.run_all_gates_detailed(repo, output_format="json")
+    if code == 2:
+        raise ValueError(f"Invalid verification configuration: {report['error']}")
+    return json.dumps(report, ensure_ascii=False)
 
 
 def _handle_analyze_project(arguments: Dict[str, Any]) -> str:
@@ -213,6 +195,8 @@ def _handle_setup_project(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_auto_heal_failure(arguments: Dict[str, Any]) -> str:
+    auto_heal = _load_provider("auto_heal_failure")
+
     target = _validate_safe_path(arguments.get("target_dir") or os.getcwd())
     xml = _validate_safe_path(arguments["junit_xml_path"]) if arguments.get("junit_xml_path") else None
     plan = auto_heal.diagnose_and_plan_heal(target, xml)
@@ -220,6 +204,8 @@ def _handle_auto_heal_failure(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_check_action_safety(arguments: Dict[str, Any]) -> str:
+    safety_firewall = _load_provider("check_action_safety")
+
     auth = safety_firewall.inspect_and_authorize(
         action_type=arguments.get("action_type", "click"),
         text=arguments.get("element_text", ""),
@@ -274,6 +260,8 @@ def _handle_run_micro_mutation(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_plan_healing_pr(arguments: Dict[str, Any]) -> str:
+    heal_pr_automator = _load_provider("plan_healing_pr")
+
     page_file = _validate_safe_path(arguments["page_file"])
     conf = heal_pr_automator.calculate_healing_confidence(
         arguments.get("aom_score", 0.95),
@@ -293,12 +281,16 @@ def _handle_shard_test_matrix(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_pull_alm_story(arguments: Dict[str, Any]) -> str:
+    tms_sync_bridge = _load_provider("pull_alm_story")
+
     bridge = tms_sync_bridge.TMSBridge()
     story = bridge.pull_story_acceptance_criteria(arguments["issue_key"])
     return json.dumps(story, indent=2)
 
 
 def _handle_report_alm_defect(arguments: Dict[str, Any]) -> str:
+    tms_sync_bridge = _load_provider("report_alm_defect")
+
     bridge = tms_sync_bridge.TMSBridge()
     raw_screenshot = arguments.get("screenshot_path", "")
     safe_screenshot = _validate_safe_path(raw_screenshot) if raw_screenshot else ""
@@ -314,6 +306,8 @@ def _handle_report_alm_defect(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_manage_db_sandbox(arguments: Dict[str, Any]) -> str:
+    db_sandbox = _load_provider("manage_db_sandbox")
+
     action = arguments["action"]
     raw_db = arguments.get("db_path", "")
     safe_db = _validate_safe_path(raw_db) if raw_db else ""
@@ -341,8 +335,8 @@ def _handle_manage_db_sandbox(arguments: Dict[str, Any]) -> str:
                     f"Active restore operation on database '{safe_db or sandbox.db_path}' requires explicit consent. "
                     f"Pass consent=True to confirm state modification."
                 )
-            from pentest_scope_guard import create_consent_grant, ConsentGrant
-            grant = consent if isinstance(consent, (ConsentGrant, dict)) and not isinstance(consent, bool) else create_consent_grant(
+            scope = _load_scope_guard()
+            grant = consent if isinstance(consent, (scope.ConsentGrant, dict)) and not isinstance(consent, bool) else scope.create_consent_grant(
                 action="db:restore",
                 target=safe_db or sandbox.db_path,
                 caller_session=f"mcp_{os.getpid()}",
@@ -357,10 +351,10 @@ def _handle_manage_db_sandbox(arguments: Dict[str, Any]) -> str:
                 f"Active purge operation on database '{safe_db or sandbox.db_path}' requires explicit consent. "
                 f"Pass consent=True to confirm record deletion."
             )
-        from pentest_scope_guard import create_consent_grant, ConsentGrant
+        scope = _load_scope_guard()
         grant = None
         if not dry_run:
-            grant = consent if isinstance(consent, (ConsentGrant, dict)) and not isinstance(consent, bool) else create_consent_grant(
+            grant = consent if isinstance(consent, (scope.ConsentGrant, dict)) and not isinstance(consent, bool) else scope.create_consent_grant(
                 action="db:purge",
                 target=safe_db or sandbox.db_path,
                 caller_session=f"mcp_{os.getpid()}",
@@ -374,6 +368,8 @@ def _handle_manage_db_sandbox(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_convert_traffic_session(arguments: Dict[str, Any]) -> str:
+    traffic_session_converter = _load_provider("convert_traffic_session")
+
     input_file = _validate_safe_path(arguments["input_file"])
     test_name = arguments.get("test_name", "ProductionTrafficReplay")
     with open(input_file, "r", encoding="utf-8", errors="ignore") as f:
@@ -385,6 +381,8 @@ def _handle_convert_traffic_session(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_resolve_visual_som_coordinates(arguments: Dict[str, Any]) -> str:
+    visual_som_helper = _load_provider("resolve_visual_som_coordinates")
+
     helper = visual_som_helper.VisualSoMHelper()
     raw_img = arguments.get("image_path", "screenshot.png")
     img = _validate_safe_path(raw_img)
@@ -396,6 +394,8 @@ def _handle_resolve_visual_som_coordinates(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_compile_gherkin_suite(arguments: Dict[str, Any]) -> str:
+    gherkin_suite = _load_provider("compile_gherkin_suite")
+
     target = _validate_safe_path(arguments["target"])
     res = gherkin_suite.compile_feature(target) if os.path.isfile(target) else gherkin_suite.run(target)
     if isinstance(res, int):
@@ -411,14 +411,16 @@ def _handle_compile_gherkin_suite(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_fuzz_api(arguments: Dict[str, Any]) -> str:
+    api_fuzzer = _load_provider("fuzz_api")
+
     mode = arguments.get("mode", "passive")
     dry_run = bool(arguments.get("dry_run", True))
     consent = bool(arguments.get("consent", False)) or (os.environ.get("PENTEST_CONSENT_ACKNOWLEDGED", "").strip().lower() in ("1", "true", "yes"))
     spec_path = arguments.get("spec_path")
     base_url = arguments.get("base_url", "")
 
-    from pentest_scope_guard import PentestScopeGuard
-    guard = PentestScopeGuard(allow_internal=True)
+    scope = _load_scope_guard()
+    guard = scope.PentestScopeGuard(allow_internal=True)
     ok, reason = guard.validate_target(base_url, actor="mcp_server.fuzz_api")
     if not ok:
         raise PermissionError(f"[PENTEST SCOPE GUARD - REJECTED] Target base_url '{base_url}' blocked: {reason}")
@@ -437,8 +439,8 @@ def _handle_fuzz_api(arguments: Dict[str, Any]) -> str:
             raise PermissionError(
                 "Active API fuzzing (dry_run=False) requires explicit consent. Set consent=True or run with dry_run=True / mode=passive."
             )
-        from pentest_scope_guard import create_consent_grant, ConsentGrant
-        grant = consent if isinstance(consent, (ConsentGrant, dict)) and not isinstance(consent, bool) else create_consent_grant(
+        scope = _load_scope_guard()
+        grant = consent if isinstance(consent, (scope.ConsentGrant, dict)) and not isinstance(consent, bool) else scope.create_consent_grant(
             action="http:fuzz",
             target=base_url,
             caller_session=f"mcp_{os.getpid()}",
@@ -472,25 +474,42 @@ def _handle_fuzz_api(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_synapse_lint(arguments: Dict[str, Any]) -> str:
-    target = _validate_safe_path(arguments.get("target_path") or os.getcwd())
-    try:
-        from tools.lint.ast_engine import ASTAnalyzer
-        analyzer = ASTAnalyzer()
-        findings = analyzer.analyze_file(target) if os.path.isfile(target) else []
-        return json.dumps({
-            "target": target,
-            "total_findings": len(findings),
-            "findings": [f.to_dict() for f in findings],
-        }, indent=2, ensure_ascii=False)
-    except Exception as exc:
-        return f"[SYNAPSE_LINT ERROR] {exc}"
+    from tools.lint.ast_engine import ASTAnalyzer
+
+    extensions = {".py", ".js", ".ts", ".jsx", ".tsx", ".groovy", ".java"}
+    target = _validate_safe_path(arguments.get("target_path") or os.getcwd(), allowed_exts=extensions)
+    root = Path(target)
+    files = []
+    if root.is_file():
+        files.append(root)
+    elif root.is_dir():
+        for directory, dirs, names in os.walk(root):
+            dirs[:] = [d for d in dirs if not d.startswith(".") and d not in {"node_modules", "venv", "build", "dist"}]
+            for name in names:
+                path = Path(directory) / name
+                if path.suffix.lower() in extensions and not path.is_symlink() and path.is_file():
+                    files.append(Path(_validate_safe_path(str(path), allowed_root=target)))
+    if not files:
+        raise ValueError("No eligible source files found in the lint target")
+    analyzer = ASTAnalyzer()
+    findings = []
+    for path in sorted(files):
+        content = path.read_text(encoding="utf-8", errors="replace")
+        findings.extend(analyzer.analyze_file(str(path), content))
+    return json.dumps({
+        "target": target,
+        "total_scripts": len(files),
+        "total_findings": len(findings),
+        "findings": [f.to_dict() for f in findings],
+    }, indent=2, ensure_ascii=False)
 
 
 def _handle_synapse_security_scan(arguments: Dict[str, Any]) -> str:
     repo = _validate_safe_path(arguments.get("repo_path") or os.getcwd())
     strict = bool(arguments.get("strict", True))
     try:
-        from tools.security.security_scanner import audit_python_dependencies, audit_npm_dependencies
+        audit_python_dependencies = _load_provider("synapse_security_scan").audit_python_dependencies
+        audit_npm_dependencies = _load_provider("synapse_security_scan").audit_npm_dependencies
         py_ok, py_findings = audit_python_dependencies(repo, strict=strict)
         npm_ok, npm_findings = audit_npm_dependencies(repo, strict=strict)
         status = "PASS" if (py_ok and npm_ok) else "FAIL"
@@ -506,7 +525,7 @@ def _handle_synapse_security_scan(arguments: Dict[str, Any]) -> str:
 def _handle_synapse_lsp_health(arguments: Dict[str, Any]) -> str:
     repo = _validate_safe_path(arguments.get("repo_path") or os.getcwd())
     try:
-        from tools.mcp.qa_lsp_server import check_lsp_health
+        check_lsp_health = _load_provider("synapse_lsp_health").check_lsp_health
         return json.dumps(check_lsp_health(repo), indent=2, sort_keys=True)
     except Exception as exc:
         return f"[LSP_HEALTH ERROR] {exc}"
@@ -516,7 +535,7 @@ def _handle_symbol_overview(arguments: Dict[str, Any]) -> str:
     repo = _validate_safe_path(arguments.get("repo_path") or os.getcwd())
     target = _validate_safe_path(arguments["file_path"], allowed_root=repo)
     depth = int(arguments.get("depth", 2))
-    from tools.context.symbol_code_editor import SymbolCodeEditor
+    SymbolCodeEditor = _load_provider("symbol_overview").SymbolCodeEditor
     editor = SymbolCodeEditor(repo_root=repo)
     syms = editor.get_symbols_overview(target, depth=depth)
     return json.dumps({"status": "ok", "symbols": [s.to_dict() for s in syms]}, indent=2)
@@ -525,7 +544,7 @@ def _handle_symbol_overview(arguments: Dict[str, Any]) -> str:
 def _handle_find_symbol(arguments: Dict[str, Any]) -> str:
     repo = _validate_safe_path(arguments.get("repo_path") or os.getcwd())
     target = _validate_safe_path(arguments["file_path"], allowed_root=repo) if arguments.get("file_path") else None
-    from tools.context.symbol_code_editor import SymbolCodeEditor
+    SymbolCodeEditor = _load_provider("find_symbol").SymbolCodeEditor
     editor = SymbolCodeEditor(repo_root=repo)
     syms = editor.find_symbol(
         name_path=str(arguments["name_path"]),
@@ -538,7 +557,7 @@ def _handle_find_symbol(arguments: Dict[str, Any]) -> str:
 def _handle_find_referencing_symbols(arguments: Dict[str, Any]) -> str:
     repo = _validate_safe_path(arguments.get("repo_path") or os.getcwd())
     target = _validate_safe_path(arguments["file_path"], allowed_root=repo) if arguments.get("file_path") else None
-    from tools.context.symbol_code_editor import SymbolCodeEditor
+    SymbolCodeEditor = _load_provider("find_referencing_symbols").SymbolCodeEditor
     editor = SymbolCodeEditor(repo_root=repo)
     refs = editor.find_referencing_symbols(symbol_name=str(arguments["symbol_name"]), file_path=target)
     return json.dumps({"status": "ok", "references": refs}, indent=2)
@@ -547,7 +566,7 @@ def _handle_find_referencing_symbols(arguments: Dict[str, Any]) -> str:
 def _handle_replace_symbol_body(arguments: Dict[str, Any]) -> str:
     repo = _validate_safe_path(arguments.get("repo_path") or os.getcwd())
     target = _validate_safe_path(arguments["file_path"], allowed_root=repo)
-    from tools.context.symbol_code_editor import SymbolCodeEditor
+    SymbolCodeEditor = _load_provider("replace_symbol_body").SymbolCodeEditor
     editor = SymbolCodeEditor(repo_root=repo)
     rec = editor.replace_symbol_body(target, str(arguments["name_path"]), str(arguments["new_body"]))
     return json.dumps(rec.to_dict(), indent=2)
@@ -555,7 +574,7 @@ def _handle_replace_symbol_body(arguments: Dict[str, Any]) -> str:
 
 def _handle_temporal_graph_add_episode(arguments: Dict[str, Any]) -> str:
     db_path = _validate_safe_path(arguments.get("db_path") or os.path.join(os.getcwd(), ".synapse", "temporal_context_graph.db"))
-    from tools.reasoning.temporal_context_graph import TemporalContextGraph
+    TemporalContextGraph = _load_provider("temporal_graph_add_episode").TemporalContextGraph
     facts = [tuple(item) for item in (arguments.get("facts") or [])]
     with TemporalContextGraph(db_path=db_path) as graph:
         ep = graph.add_episode(
@@ -569,7 +588,7 @@ def _handle_temporal_graph_add_episode(arguments: Dict[str, Any]) -> str:
 
 def _handle_temporal_graph_query(arguments: Dict[str, Any]) -> str:
     db_path = _validate_safe_path(arguments.get("db_path") or os.path.join(os.getcwd(), ".synapse", "temporal_context_graph.db"))
-    from tools.reasoning.temporal_context_graph import TemporalContextGraph
+    TemporalContextGraph = _load_provider("temporal_graph_query").TemporalContextGraph
     with TemporalContextGraph(db_path=db_path) as graph:
         res = graph.query_as_of(
             query=str(arguments.get("query", "")),
@@ -581,7 +600,7 @@ def _handle_temporal_graph_query(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_sequential_think(arguments: Dict[str, Any]) -> str:
-    from tools.reasoning.sequential_thinking_engine import SequentialThinkingSession
+    SequentialThinkingSession = _load_provider("sequential_think").SequentialThinkingSession
 
     sess = SequentialThinkingSession(session_id=str(arguments.get("session_id") or "default"))
     step = sess.record_thought(
@@ -595,7 +614,7 @@ def _handle_sequential_think(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_challenge_assumption(arguments: Dict[str, Any]) -> str:
-    from tools.reasoning.structured_reasoning_engine import StructuredReasoningEngine
+    StructuredReasoningEngine = _load_provider("challenge_assumption").StructuredReasoningEngine
 
     eng = StructuredReasoningEngine()
     report = eng.challenge_claim(str(arguments.get("claim", "")))
@@ -603,7 +622,7 @@ def _handle_challenge_assumption(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_elicitation_pick(arguments: Dict[str, Any]) -> str:
-    from tools.reasoning.structured_reasoning_engine import StructuredReasoningEngine
+    StructuredReasoningEngine = _load_provider("elicitation_pick").StructuredReasoningEngine
 
     eng = StructuredReasoningEngine()
     methods = eng.pick_elicitation_methods(
@@ -626,7 +645,7 @@ def _handle_task_graph_ready(arguments: Dict[str, Any]) -> str:
 
 
 def _handle_memory_graph_query(arguments: Dict[str, Any]) -> str:
-    from tools.reasoning.associative_memory import AssociativeMemory
+    AssociativeMemory = _load_provider("memory_graph_query").AssociativeMemory
 
     query = str(arguments.get("query", "")).strip()
     limit = max(1, int(arguments.get("limit", 5)))
@@ -737,10 +756,67 @@ TOOL_DISPATCH_TABLE: Dict[str, Any] = {
 }
 
 
+# The npm distribution deliberately ships a subset of Python providers.
+# Resolve against this installation, never a second checkout on sys.path.
+_OPTIONAL_PROVIDERS = {
+    "a2a": "api/a2a_qa_server.py",
+    "auto_heal_failure": "heal/auto_heal.py",
+    "challenge_assumption": "reasoning/structured_reasoning_engine.py",
+    "check_action_safety": "security/safety_firewall.py",
+    "compile_gherkin_suite": "transpiler/gherkin_suite.py",
+    "convert_traffic_session": "transpiler/traffic_session_converter.py",
+    "elicitation_pick": "reasoning/structured_reasoning_engine.py",
+    "find_referencing_symbols": "context/symbol_code_editor.py",
+    "find_symbol": "context/symbol_code_editor.py",
+    "fuzz_api": "api/api_fuzzer.py",
+    "manage_db_sandbox": "core/db_sandbox.py",
+    "memory_graph_query": "reasoning/associative_memory.py",
+    "plan_healing_pr": "heal/heal_pr_automator.py",
+    "pull_alm_story": "contrib/tms_sync_bridge.py",
+    "replace_symbol_body": "context/symbol_code_editor.py",
+    "report_alm_defect": "contrib/tms_sync_bridge.py",
+    "resolve_visual_som_coordinates": "heal/visual_som_helper.py",
+    "sequential_think": "reasoning/sequential_thinking_engine.py",
+    "symbol_overview": "context/symbol_code_editor.py",
+    "synapse_lsp_health": "mcp/qa_lsp_server.py",
+    "synapse_security_scan": "security/security_scanner.py",
+    "temporal_graph_add_episode": "reasoning/temporal_context_graph.py",
+    "temporal_graph_query": "reasoning/temporal_context_graph.py",
+}
+
+
+_SCOPE_GUARD = "security/pentest_scope_guard.py"
+_GUARDED_PROVIDERS = {"fuzz_api", "manage_db_sandbox"}
+
+
+def _load_scope_guard() -> Any:
+    """Never expose a guarded provider without its consent and scope checks."""
+    return importlib.import_module("tools." + ".".join(Path(_SCOPE_GUARD).with_suffix("").parts))
+
+
+def _provider_installed(name: str) -> bool:
+    if name in _GUARDED_PROVIDERS and not (Path(_TOOLS_ROOT) / _SCOPE_GUARD).is_file():
+        return False
+    return (Path(_TOOLS_ROOT) / _OPTIONAL_PROVIDERS[name]).is_file()
+
+
+def _load_provider(name: str) -> Any:
+    """Use only the registry of optional providers shipped with this installation."""
+    if not _provider_installed(name):
+        raise ModuleNotFoundError(f"Optional MCP provider unavailable: {name}")
+    module = Path(_OPTIONAL_PROVIDERS[name]).with_suffix("")
+    return importlib.import_module("tools." + ".".join(module.parts))
+
+
+TOOL_DISPATCH_TABLE = {
+    name: handler for name, handler in TOOL_DISPATCH_TABLE.items()
+    if name not in _OPTIONAL_PROVIDERS or _provider_installed(name)
+}
+
+
 def handle_tool_call(name: str, arguments: Dict[str, Any]) -> str:
     """Executes the corresponding internal tool function via dispatch table."""
     handler = TOOL_DISPATCH_TABLE.get(name)
     if not handler:
         raise ValueError(f"Unknown MCP tool: {name}")
     return str(handler(arguments))
-

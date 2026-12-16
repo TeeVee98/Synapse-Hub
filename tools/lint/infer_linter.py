@@ -1332,7 +1332,8 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
 
     if target_dir:
         if os.path.isfile(target_dir):
-            script_files = [target_dir]
+            suffix = Path(target_dir).suffix.lower()
+            script_files = [target_dir] if "*" + suffix in EXTENSIONS else []
             scan_dir = os.path.dirname(target_dir)
         elif os.path.isdir(target_dir):
             scan_dir = target_dir
@@ -1366,6 +1367,13 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
             scan_dir = cand_path if is_hub else base_root
             if is_hub:
                 break
+
+    # An empty diff is valid only if the underlying scan scope exists.
+    empty_scope = not script_files
+    if empty_scope:
+        print(f"No eligible source files found in {scan_dir}. Check the target and exclusions.", file=sys.stderr)
+        if generate_baseline_path:
+            return 2
 
     if changed_only:
         changed_files = get_git_changed_files(base_root)
@@ -1481,6 +1489,10 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
         "all_defects": all_defects
     }
 
+    if empty_scope:
+        report_data["error"] = "NO_ELIGIBLE_FILES"
+    exit_code = 2 if empty_scope else int(critical_count > 0)
+
     # Handle specialized output formats
     if output_format == "sarif":
         sarif_out = format_sarif(report_data)
@@ -1491,7 +1503,7 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
             print(f"SARIF 2.1.0 report saved to: {output_path}")
         else:
             print(sarif_out)
-        return 1 if critical_count > 0 else 0
+        return exit_code
 
     if output_format == "junit":
         junit_out = format_junit(report_data)
@@ -1502,7 +1514,7 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
             print(f"JUnit XML report saved to: {output_path}")
         else:
             print(junit_out)
-        return 1 if critical_count > 0 else 0
+        return exit_code
 
     if output_format == "json":
         json_out = json.dumps(report_data, indent=2, ensure_ascii=False)
@@ -1513,7 +1525,7 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
             print(f"JSON report saved to: {output_path}")
         else:
             print(json_out)
-        return 1 if critical_count > 0 else 0
+        return exit_code
 
     if (html_report or output_format == "html") and generate_html_scorecard is not None:
         if isinstance(html_report, str) and html_report not in ("True", "true", "1"):
@@ -1525,7 +1537,7 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
         generate_html_scorecard(report_data, target_html)
         print(f"✨ Executive Quality Scorecard saved to: {target_html}")
         if output_format == "html":
-            return 1 if critical_count > 0 else 0
+            return exit_code
 
     # Default: Text output with ANSI banner
     print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
@@ -1566,6 +1578,8 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
         json.dump(report_data, f, indent=2, ensure_ascii=False)
     print(f"Detailed audit saved to: {dest_json}\n")
 
+    if empty_scope:
+        return exit_code
     if strict:
         anti_pattern_count = sum(1 for r in results for d in r["defects"] if d["type"] in (
             "FAKE_PASS_NO_ASSERTION", "NO_ASSERTION_IN_TEST", "DANGLING_ASSERTION_NO_MATCHER",

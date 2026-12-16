@@ -692,7 +692,9 @@ class TestInferLinter8Cases(unittest.TestCase):
         """Validates that infer_linter handles an empty directory without ZeroDivisionError."""
         with tempfile.TemporaryDirectory() as empty_dir:
             ret = infer_linter.run_infer_linter(target_dir=empty_dir)
-            self.assertEqual(ret, 0, "run_infer_linter on empty dir must return exit code 0")
+            self.assertEqual(ret, 2, "An empty scan cannot certify a clean suite")
+            with open(os.path.join(empty_dir, "reports", "infer_linter_report.json"), encoding="utf-8") as report:
+                self.assertEqual(json.load(report)["error"], "NO_ELIGIBLE_FILES")
 
     def test_infer_linter_no_false_positive_on_check_words(self):
         """ASSERTION_PATTERN must have \\b and not match checkbox or checkout."""
@@ -731,8 +733,9 @@ def test_client_lint_positive_negative_boundary_cli(tmp_path, monkeypatch):
         return infer_linter.main()
 
     report = client / "reports" / "infer_linter_report.json"
-    assert lint() == 0
+    assert lint() == 2
     assert report.is_file()
+    assert json.loads(report.read_text())["error"] == "NO_ELIGIBLE_FILES"
     assert json.loads(report.read_text())["total_scripts"] == 0
     suite = client / "tests"
     suite.mkdir()

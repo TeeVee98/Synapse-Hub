@@ -15,6 +15,7 @@ import sys
 
 from tools.core.gates.base import (
     BaseGate,
+    LAST_GATE_METRICS,
     resolve_tool_path,
     safe_print,
 )
@@ -32,7 +33,8 @@ def gate_9_skill_collision(repo_root: str, mode: str = "AUTO") -> bool:
     rules_dir = os.path.join(repo_root, ".agents", "rules")
     manifest_file = os.path.join(repo_root, "skills_manifest.json")
     if not os.path.exists(skills_dir) and not os.path.exists(manifest_file):
-        print("[PASS] Target project mode: skills not present (SKIPPED).")
+        LAST_GATE_METRICS["gate_9_skill_collision"] = {"status": "SKIPPED", "passed": False}
+        print("[SKIPPED] No skills or manifest found.")
         return True
 
     # 1. Skill Schema & Policy Validation

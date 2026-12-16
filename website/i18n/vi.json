@@ -269,7 +269,8 @@
     "ADR-0067-vs-code-real-time-qa-for-manual-testers-junior-engineers-and-qa-leads": "ADR-0067: Trải nghiệm QA real-time trên VS Code cho Manual QC, kỹ sư trẻ và QA Lead",
     "ADR-0068-pr-annotations-sarif-docs-site-and-homebrew-tap": "ADR-0068: Cảnh báo trên GitHub PR, quét SARIF, cổng tài liệu VitePress & Homebrew Tap",
     "ADR-0069-enterprise-governance": "ADR-0069: Kế thừa chính sách cố định phiên bản & cô lập bằng chứng CI cho doanh nghiệp",
-    "ADR-0070-tools-runtime-profiles": "ADR-0070: Tách công cụ thành ba gói cài đặt"
+    "ADR-0070-tools-runtime-profiles": "ADR-0070: Tách công cụ thành ba gói cài đặt",
+    "ADR-packaged-qa-evidence": "Quyết định về đóng gói và bằng chứng kiểm thử"
   },
   "playground": {
     "tab_skills": "Khám phá kỹ năng",

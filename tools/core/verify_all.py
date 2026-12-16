@@ -112,7 +112,8 @@ def format_gates_junit(gate_results: List[Tuple[str, bool, str]], repo_root: str
     """Formats 11 DoD Quality Gates result into JUnit XML testsuite."""
     metrics_map = gate_metrics if gate_metrics is not None else LAST_GATE_METRICS
     total, failures = len(gate_results), len([g for g in gate_results if not g[1]])
-    lines = ['<?xml version="1.0" encoding="utf-8"?>', f'<testsuite name="synapse-quality-gates" tests="{total}" failures="{failures}" errors="0">']
+    skipped = sum(reason.startswith("SKIPPED") for _, _, reason in gate_results)
+    lines = ['<?xml version="1.0" encoding="utf-8"?>', f'<testsuite name="synapse-quality-gates" tests="{total}" failures="{failures}" skipped="{skipped}" errors="0">']
     for name, success, reason in gate_results:
         cname, tname = "synapse.quality_gates", html_lib.escape(name.split(":")[0].strip().replace(" ", "_"), quote=True)
         g7 = metrics_map.get("gate_7", {}) if ("gate_7" in name.lower() or "static defect" in name.lower()) else None
@@ -120,7 +121,9 @@ def format_gates_junit(gate_results: List[Tuple[str, bool, str]], repo_root: str
         g10 = metrics_map.get("gate_10", {}) if ("gate_10" in name.lower() or "performance" in name.lower() or "sla" in name.lower()) else None
         time_attr = f' time="{g7["duration_seconds"]:.2f}"' if (g7 and g7.get("duration_seconds")) else ""
         lines.append(f'  <testcase classname="{cname}" name="{tname}"{time_attr}>')
-        if g7:
+        if reason.startswith("SKIPPED"):
+            lines.append(f'    <skipped message="{html_lib.escape(reason, quote=True)}"/>')
+        elif g7:
             lines.append("    <properties>")
             for k in ("status", "execution_mode", "collected", "passed", "skipped", "failed", "xfailed", "commit", "uncollected", "parent_test", "note"):
                 if k in g7 and g7[k] is not None:
@@ -242,10 +245,10 @@ def _evaluate_single_gate(
         tag = name.split(":")[0].upper()
         if effective_mode.lower() == "hub":
             if not quiet:
-                print(f"\n[{tag}] Disabled via synapse.config.json (FAIL: Disabling quality gates in Hub mode violates Invariant 11)")
+                print(f"\n[{tag}] Disabled by configuration (FAIL: Disabling quality gates in Hub mode violates Invariant 11)")
             return False, "FAIL_SKIPPED_BY_CONFIG"
         if not quiet:
-            print(f"\n[{tag}] Disabled via synapse.config.json (SKIPPED)")
+            print(f"\n[{tag}] Disabled by configuration (SKIPPED)")
         return True, "SKIPPED_BY_CONFIG"
 
     if parallel and g_key in parallel_outputs:
@@ -274,11 +277,9 @@ def _evaluate_single_gate(
 def _emit_nonfast_dod_artifacts(
     repo_root: str,
     effective_mode: str,
-    config_skipped_cnt: int,
     strict_passed_cnt: int,
     heuristic_cnt: int,
     skipped_cnt: int,
-    passed_cnt: int,
     summary_dict: Dict[str, int],
 ) -> None:
     """Updates project_state and emits DoD receipt after full non-fast verification."""
@@ -295,7 +296,7 @@ def _emit_nonfast_dod_artifacts(
     except Exception as sync_err:
         logger.debug("Automatic dual-state synchronization bypassed: %s", sync_err)
 
-    if effective_mode != "HUB" or config_skipped_cnt != 0:
+    if effective_mode != "HUB" or skipped_cnt or heuristic_cnt:
         return
     try:
         from tools.core.dod_receipt import create_receipt
@@ -306,7 +307,7 @@ def _emit_nonfast_dod_artifacts(
                 repo_root=repo_root,
                 commit_sha=commit_sha,
                 tests_passed=test_cnt,
-                gates_passed=passed_cnt,
+                gates_passed=strict_passed_cnt,
                 mode=effective_mode,
                 summary=summary_dict,
             )
@@ -332,17 +333,31 @@ def _emit_sarif(res_doc: Dict[str, Any], repo_root: str, sarif_out: Optional[str
 def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "", scoped_test_cmd: str = "", changed_only: bool = False, output_format: str = "text", config_path: Optional[str] = None, fast: bool = False, parallel: bool = False, live_sample: bool = False, tier: Optional[str] = None, report_path: Optional[str] = None, sarif_out: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
     """Programmatic entrypoint returning (exit_code, result_dict) in memory for all 11 DoD Quality Gates."""
     clear_gate_findings()
+    LAST_GATE_METRICS.clear()
     root = Path(repo_root).resolve()
     selected = Path(config_path).absolute() if config_path else root / "synapse.config.json"
+    if not config_path and not selected.exists() and (root / ".synapse.json").exists():
+        selected = root / ".synapse.json"
     try:
         governed = selected_policy(root, selected)
-        cfg = governed[0] if governed else load_synapse_config(repo_root, config_path=config_path)
+        if governed:
+            cfg = governed[0]
+        elif config_path or selected.exists():
+            cfg = json.loads(selected.read_text(encoding="utf-8"))
+            config_path = str(selected)
+        else:
+            cfg = {}
+        if not isinstance(cfg, dict) or not isinstance(cfg.get("quality_gates", {}), dict):
+            raise ValueError("Configuration and quality_gates must be JSON objects")
+        toggles = cfg.get("quality_gates", {}).get("gates", {})
+        if not isinstance(toggles, dict) or any(not isinstance(v, bool) for v in toggles.values()):
+            raise ValueError("quality_gates.gates must map gate names to booleans")
         token = ACTIVE_CONFIG.set((str(root), cfg))
         try:
             effective_mode = detect_repo_mode(repo_root) if mode.upper() == "AUTO" else mode.upper()
         finally:
             ACTIVE_CONFIG.reset(token)
-    except ValueError as exc:
+    except (ValueError, OSError, RecursionError) as exc:
         error: Dict[str, Any] = {
             "error": str(exc), "gates": [], "all_passed": False, "return_code": 2,
             "summary": {"total": 11, "failed": 1, "passed": 0, "skipped": 0},
@@ -496,28 +511,31 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
         if old_stdout:
             sys.stdout = old_stdout
 
-    passed_cnt = sum(1 for _, p, s in gate_results if p and s != "SKIPPED_BY_CONFIG")
     strict_passed_cnt = sum(1 for _, p, s in gate_results if p and s == "PASS")
     heuristic_cnt = sum(1 for _, p, s in gate_results if p and s == "HEURISTIC_PASS")
     skipped_cnt = sum(1 for _, _, s in gate_results if s in ("SKIPPED_BY_CONFIG", "SKIPPED", "SKIPPED_NO_LOAD_ARTIFACT"))
-    config_skipped_cnt = sum(1 for _, _, s in gate_results if s == "SKIPPED_BY_CONFIG")
     failed_cnt = sum(1 for _, p, s in gate_results if not p or s.startswith("FAIL"))
 
-    gates_json: List[Dict[str, Any]] = [{"name": g[0], "passed": g[1], "status": g[2]} for g in gate_results]
-    for gj in gates_json:
-        for gk, key in (("gate_7", "gate_7"), ("gate_8", "gate_8"), ("gate_10", "gate_10"), ("gate_11", "gate_11")):
-            if gk in str(gj["name"]).lower() and key in LAST_GATE_METRICS:
-                gj["metrics"] = LAST_GATE_METRICS[key]
+    gates_json: List[Dict[str, Any]] = []
+    for index, (name, _, status) in enumerate(gate_results, 1):
+        gate: Dict[str, Any] = {"name": name, "passed": status == "PASS", "status": status}
+        metrics = LAST_GATE_METRICS.get(f"gate_{index}")
+        if metrics and status != "SKIPPED_BY_CONFIG":
+            gate["metrics"] = metrics
+        gates_json.append(gate)
     overall_ok = all_passed and failed_cnt == 0
     exit_code = 0 if overall_ok else 1
-    verification_completeness = (
-        "FAILED"
-        if not overall_ok
-        else ("PARTIAL_FAST_TIER" if fast else "FULL_DOD")
-    )
+    if not overall_ok:
+        verification_completeness = "FAILED"
+    elif fast:
+        verification_completeness = "PARTIAL_FAST_TIER"
+    elif skipped_cnt or heuristic_cnt:
+        verification_completeness = "PARTIAL_VERIFICATION"
+    else:
+        verification_completeness = "FULL_DOD"
     summary_dict: Dict[str, Any] = {
         "total": len(gates),
-        "passed": passed_cnt,
+        "passed": strict_passed_cnt,
         "strict_passed": strict_passed_cnt,
         "heuristic": heuristic_cnt,
         "skipped": skipped_cnt,
@@ -561,8 +579,8 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
     if overall_ok:
         if not fast:
             _emit_nonfast_dod_artifacts(
-                repo_root, effective_mode, config_skipped_cnt,
-                strict_passed_cnt, heuristic_cnt, skipped_cnt, passed_cnt, summary_dict,
+                repo_root, effective_mode,
+                strict_passed_cnt, heuristic_cnt, skipped_cnt, summary_dict,
             )
 
         detail_parts = [f"{strict_passed_cnt} PASS"]
@@ -575,8 +593,7 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
             print(f"[PARTIAL PASS - FAST TIER: {breakdown_str} | Regression Suite Not Run]")
             print("   Fast static feedback succeeded. Run full 'verify_all.py --mode hub' before CI/CD release.\n" + "=" * 70 + "\n")
         else:
-            print(f"[ALL {len(gates)} QUALITY GATES VERIFIED ({breakdown_str}) - 100% DoD COMPLIANT]")
-            print("   Repository is verified, secure, and ready for execution/CI/CD.\n" + "=" * 70 + "\n")
+            print(f"[{verification_completeness}] {breakdown_str}")
         return 0, res_doc
 
     # Invalidate any cached receipt on gate failure
@@ -586,6 +603,7 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
     except Exception as inv_err:
         logger.debug("DoD receipt invalidation error: %s", inv_err)
 
+    print(f"{strict_passed_cnt} PASS, {heuristic_cnt} HEURISTIC, {skipped_cnt} SKIPPED")
     print(f"[DoD BLOCKED] {failed_cnt} OF {len(gates)} QUALITY GATES FAILED.\n" + "=" * 70 + "\n")
     return 1, res_doc
 

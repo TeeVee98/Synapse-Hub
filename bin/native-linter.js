@@ -121,7 +121,8 @@ function resolveScanTargets(targetArg) {
     }
     const st = fs.statSync(resolved);
     if (st.isFile()) {
-      return { scanDir: path.dirname(resolved), files: [resolved] };
+      const supported = getLexerMod().SUPPORTED_EXTS.has(path.extname(resolved).toLowerCase());
+      return { scanDir: path.dirname(resolved), files: supported ? [resolved] : [] };
     }
     return { scanDir: resolved, files: getPomMod().discoverFiles(resolved) };
   }
@@ -254,6 +255,12 @@ function runLint(argv, defaultFix = false) {
     all_defects: allDefects
   };
 
+  if (!totalScripts) {
+    reportData.error = 'NO_ELIGIBLE_FILES';
+    console.error(`No eligible source files found in ${scanDir}. Check the target and exclusions.`);
+  }
+  const exitCode = totalScripts ? Number(criticalCount > 0) : 2;
+
   if (opts.format === 'sarif') {
     const out = getUpdateMod().formatSarif(reportData);
     if (opts.outputPath) {
@@ -262,7 +269,7 @@ function runLint(argv, defaultFix = false) {
     } else {
       console.log(out);
     }
-    return criticalCount > 0 ? 1 : 0;
+    return exitCode;
   }
 
   if (opts.format === 'json') {
@@ -273,8 +280,10 @@ function runLint(argv, defaultFix = false) {
     } else {
       console.log(out);
     }
-    return criticalCount > 0 ? 1 : 0;
+    return exitCode;
   }
+
+  if (!totalScripts) return exitCode;
 
   // Text report
   console.log(`\n[Synapse Native-JS Linter] Scanned ${totalScripts} file(s) | Clean: ${cleanCount}/${totalScripts} | Critical: ${criticalCount} | Warnings: ${warningCount} | Health: ${healthScore.toFixed(1)}%`);

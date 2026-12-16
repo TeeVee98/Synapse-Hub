@@ -235,9 +235,9 @@ class TestGate11All15Tiers(unittest.TestCase):
         passed = gate_11_token_reduction(self.repo_root, mode="TARGET")
         self.assertTrue(passed)
         metrics = LAST_GATE_METRICS.get("gate_11_token_reduction", {})
-        self.assertIs(metrics.get("passed"), True)
-        self.assertEqual(metrics.get("status"), "PASS")
-        self.assertEqual(metrics.get("checks_passed"), 15)
+        self.assertIs(metrics.get("passed"), False)
+        self.assertEqual(metrics.get("status"), "SKIPPED")
+        self.assertEqual(metrics.get("checks_passed"), 0)
         self.assertEqual(metrics.get("total_checks"), 15)
         self.assertGreaterEqual(metrics.get("duration", -1), 0.0)
         self.assertLess(metrics.get("duration", 999.0), 1.0)
@@ -245,7 +245,13 @@ class TestGate11All15Tiers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             auto_passed = gate_11_token_reduction(tmpdir, mode="AUTO")
             self.assertTrue(auto_passed)
-            self.assertEqual(LAST_GATE_METRICS.get("gate_11_token_reduction", {}).get("status"), "PASS")
+            self.assertEqual(LAST_GATE_METRICS.get("gate_11_token_reduction", {}).get("status"), "SKIPPED")
+
+            from tools.core.gates.gate_09_collisions import gate_9_skill_collision
+
+            self.assertTrue(gate_9_skill_collision(tmpdir, mode="TARGET"))
+            self.assertEqual(LAST_GATE_METRICS["gate_9_skill_collision"]["status"], "SKIPPED")
+            self.assertIs(LAST_GATE_METRICS["gate_9_skill_collision"]["passed"], False)
 
     def test_gate_11_schema_compression_missing_or_empty_boundary(self) -> None:
         orig_isfile = os.path.isfile

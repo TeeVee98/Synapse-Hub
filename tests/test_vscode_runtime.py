@@ -42,7 +42,8 @@ def test_boundary_empty_project_and_cli_resilience(tmp_path):
     assert invoke("mcp/qa_lsp_server.py", "--check-health", "--json")["status"] == "HEALTHY"
     assert not invoke("contrib/roi_history_analyzer.py", ".", "--json", code=1)["is_git_repo"]
     assert invoke("core/init_config.py", ".", "--non-interactive", "--dry-run", "--json")["dry_run"]
-    assert invoke("lint/infer_linter.py", "--repo", ".", "--format", "json")["total_scripts"] == 0
+    empty = invoke("lint/infer_linter.py", "--repo", ".", "--format", "json", code=2)
+    assert empty["total_scripts"] == 0 and empty["error"] == "NO_ELIGIBLE_FILES"
     assert not list(root.iterdir())
 
 

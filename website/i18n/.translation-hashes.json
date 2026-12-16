@@ -60,6 +60,7 @@
   "adr:ADR-0068-pr-annotations-sarif-docs-site-and-homebrew-tap": "6449f357f8a3dfad55be4821f9b524fb3ce8f35c84408373c2342834a6de3ab9",
   "adr:ADR-0069-enterprise-governance": "668b8280718d493bfb684e92e71c57a1c1972c119e8a8cbc35634a150ee43f4a",
   "adr:ADR-0070-tools-runtime-profiles": "d10692fb894dafc401f28843c3ece1ed58e4e5e4f288c24bd6327d7c6720e9c1",
+  "adr:ADR-packaged-qa-evidence": "f451ab5403f9f1afd064ff51be06004cf3d1355536f1360db0680f3ad231e01e",
   "skill:actor-qa-swarm": "00fb069c07bfbcf3fa18823ead5cd849745abaca6a612b6f009fb4d4c2490f4a",
   "skill:agent-orchestration-multi-agent-optimize": "8f9b93184dc9a70c10101b705045aa8c7bc11fbc302deb66c086b9331e5c362b",
   "skill:ai-rag-and-llm-eval": "572f4c8c47fbfc67c2e6699c8fc6acf26b59c23f1931d75953652a521037100d",

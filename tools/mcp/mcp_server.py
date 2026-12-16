@@ -208,20 +208,11 @@ from tools.core import verify_all  # noqa: F401
 from tools.core import analyze_project  # noqa: F401
 from tools.core import setup_project  # noqa: F401
 from tools.lint import update_sentinel  # noqa: F401
-from tools.heal import auto_heal  # noqa: F401
-from tools.security import safety_firewall  # noqa: F401
 from tools.api import api_drift_sentinel  # noqa: F401
 from tools.core import cache_resolver  # noqa: F401
 from tools.core import distill_log  # noqa: F401
 from tools.lint import micro_mutator  # noqa: F401
-from tools.heal import heal_pr_automator  # noqa: F401
 from tools.orchestration import matrix_sharder  # noqa: F401
-from tools.contrib import tms_sync_bridge  # noqa: F401
-from tools.core import db_sandbox  # noqa: F401
-from tools.transpiler import traffic_session_converter  # noqa: F401
-from tools.heal import visual_som_helper  # noqa: F401
-from tools.transpiler import gherkin_suite  # noqa: F401
-from tools.api import api_fuzzer  # noqa: F401
 
 SERVER_NAME = "enterprise-agent-qa"
 SERVER_VERSION = "5.8.2"
@@ -681,6 +672,8 @@ MCP_TOOLS = [
 
 from tools.mcp.mcp_tool_handlers import (  # noqa: E402, F401
     TOOL_DISPATCH_TABLE,
+    _load_provider,
+    _provider_installed,
     _handle_analyze_project,
     _handle_assess_idea_gate,
     _handle_auto_heal_failure,
@@ -721,6 +714,8 @@ from tools.mcp.mcp_tool_handlers import (  # noqa: E402, F401
 
 
 from tools.core.state_machine import McpStartupState, StateMachine
+
+MCP_TOOLS = [tool for tool in MCP_TOOLS if tool["name"] in TOOL_DISPATCH_TABLE]
 
 MCP_STARTUP_TRANSITIONS: Dict[McpStartupState, Tuple[McpStartupState, ...]] = {
     McpStartupState.UNINITIALIZED: (McpStartupState.INITIALIZED,),
@@ -1221,9 +1216,9 @@ def process_message(
         return {"jsonrpc": "2.0", "id": msg_id, "result": {}}
 
     if isinstance(method, str) and (method.startswith("a2a.") or method.startswith("a2a/")):
-        from tools.api.a2a_qa_server import A2AQAServer
-
-        a2a_srv = A2AQAServer()
+        if not _provider_installed("a2a"):
+            return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32601, "message": "A2A unavailable"}}
+        a2a_srv = _load_provider("a2a").A2AQAServer()
         normalized_method = method.replace("/", ".")
         normalized_msg = {
             "jsonrpc": msg.get("jsonrpc", "2.0"),
@@ -1285,9 +1280,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Unified CLI entrypoint supporting stdio (default) and MCP 2025 Streamable HTTP (--transport http)."""
     args = list(sys.argv[1:] if argv is None else argv)
     if "--a2a-handshake" in args:
-        from tools.api.a2a_qa_server import A2AQAServer
-
-        print(json.dumps(A2AQAServer().handle_handshake({}), indent=2))
+        if not _provider_installed("a2a"):
+            print("A2A requires the optional API provider.", file=sys.stderr)
+            return 2
+        print(json.dumps(_load_provider("a2a").A2AQAServer().handle_handshake({}), indent=2))
         return 0
     if any(arg in args for arg in ("--help", "-h", "-v", "--version")):
         print("Synapse Hub Enterprise Model Context Protocol (MCP 2025/2026) Server.")

@@ -1,328 +1,336 @@
-<div align="center">
+[Tiếng Việt](README.md) · [English](README.en.md)
 
-<img src="docs/diagrams/hero-banner.vi.svg" alt="Synapse Hub — Nền tảng QA Agentic, 51 kỹ năng kiểm thử và 11 cổng DoD" width="100%" />
+# Synapse Hub
 
-<br />
+**Từ yêu cầu đến ca kiểm thử có bằng chứng.**
 
-**[Tiếng Việt](README.md)** · [English](README.en.md) · [Thử ngay trên web (Playground)](https://teevee98.github.io/Synapse-Hub/vi/#interactive-playground) · [Góp ý & Báo lỗi](https://github.com/TeeVee98/Synapse-Hub/discussions)
+Synapse Hub kết hợp hướng dẫn cho trợ lý AI với công cụ kiểm tra chất lượng trong terminal và CI. Bạn có thể xuất test case ra Excel, phát hiện bài test không có bước xác nhận và xem chính xác cổng chất lượng nào đã chạy. Các lệnh kiểm tra cục bộ dùng được cả khi không có AI.
 
-[![Docs Website](https://img.shields.io/badge/Docs-GitHub%20Pages-06b6d4.svg?style=flat-square)](https://teevee98.github.io/Synapse-Hub/vi/)
-[![npm version](docs/badges/npm-version.svg)](https://www.npmjs.com/package/@teevee98/synapse-hub)
-[![PyPI version](docs/badges/pypi-version.svg)](https://pypi.org/project/synapse-hub/)
-[![CI Quality Gates](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml/badge.svg)](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml)
-[![Quality Gates](https://img.shields.io/badge/Quality%20Gates-11%2F11%20DoD%20PASS-success.svg?style=flat-square)](docs/QUALITY_GATES.md)
-[![node version](https://img.shields.io/badge/node-%3E%3D18.0.0-brightgreen.svg?style=flat-square)](https://nodejs.org)
-[![python version](https://img.shields.io/badge/python-%3E%3D3.10-blue.svg?style=flat-square)](https://python.org)
-[![VS Code Marketplace](docs/badges/vscode-marketplace.svg)](https://marketplace.visualstudio.com/items?itemName=Teevee98.synapse-hub-vscode)
-[![license](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](LICENSE)
-[![Ecosystem](https://img.shields.io/badge/AI%20Ecosystem-Antigravity%20%7C%20Cursor%20%7C%20Claude%20%7C%20Copilot%20%7C%20Windsurf-orange.svg?style=flat-square)](docs/CLIENT_SUPPORT_MATRIX.md)
+[![CI](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml/badge.svg)](https://github.com/TeeVee98/Synapse-Hub/actions/workflows/ci_quality_gates.yml)
+[![npm](https://img.shields.io/npm/v/%40teevee98%2Fsynapse-hub)](https://www.npmjs.com/package/@teevee98/synapse-hub)
+[![PyPI](https://img.shields.io/pypi/v/synapse-hub)](https://pypi.org/project/synapse-hub/)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
+[![MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[Vấn đề giải quyết](#vấn-đề-giải-quyết) · [Bắt đầu nhanh](#bắt-đầu-nhanh-trong-3-phút) · [Lệnh CLI](#các-lệnh-cli-hay-dùng) · [Đội ngũ Agent](#đội-ngũ-ai-agent--quy-trình-15-vai-trò--7-workflows) · [11 cổng kiểm định](#11-cổng-kiểm-định-chất-lượng-dod-gates) · [CI/CD & Hook](#tích-hợp-cicd-và-pre-commit) · [Tài liệu](#tài-liệu-tham-khảo)
+**[Thử trên Playground](https://teevee98.github.io/Synapse-Hub/vi/#interactive-playground)** · [Bắt đầu nhanh](#start) · [Cài đặt](#install) · [Tích hợp AI](#ai) · [Tài liệu](#docs) · [Góp ý](https://github.com/TeeVee98/Synapse-Hub/discussions)
 
-</div>
+## Khi test báo đạt dù chưa kiểm tra gì
 
----
+Lưu đoạn sau vào `tests/login.spec.ts` trong thư mục thử nghiệm trống. Bài test đợi 5 giây rồi kết thúc, kể cả khi trang tổng quan chưa từng xuất hiện.
 
-Synapse Hub là **nền tảng kiểm thử QA và điều phối AI Agent** (lõi thực thi chạy độc lập không cần dependency ngoài), kết hợp **51 kỹ năng QA chuyên môn** (Manual RBT, Playwright E2E, API, Mobile Appium, Security DAST/ASVS, Load, WCAG), **7 quy trình agent** (`/super-plan`, `/solo`, `/review`, `/debug`, `/manual`, `/teamwork`, `/ship`), **MCP Server / VS Code Extension**, và **11 cổng kiểm định DoD** (trong đó bộ linter bắt test pass ảo & sleep cứng là chốt chặn ở Gate 7).
-
-| 11 cổng DoD | 51 kỹ năng QA | Dùng thử ngay trên web | VS Code & CI/CD |
-| :---: | :---: | :---: | :---: |
-| Chặn test pass ảo & sleep cứng | 15 vai trò & 7 quy trình agent | [Interactive Playground](https://teevee98.github.io/Synapse-Hub/vi/#interactive-playground) | Quick Fix 1 chạm & SARIF PR |
-
-> [!NOTE]
-> **Tác giả:** Thế Vị ([@TeeVee98](https://github.com/TeeVee98)) | **Giấy phép:** [MIT License](LICENSE)  
-> **Phiên bản:** `v5.8.2` | **Quy mô:** 51 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 173 Lệnh CLI (250 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.\
-> **Yêu cầu:** `Python >= 3.10` (bắt buộc cho lõi thực thi), `Node.js >= 18.0.0` (khi chạy qua `npx` / `npm`), và `Git`. Kiểm tra nhanh: `npx @teevee98/synapse-hub doctor`.  
-> **Gói npm chuẩn:** Luôn dùng tên có scope **`@teevee98/synapse-hub`** (gói không scope `synapse-hub@3.0.1` là gói legacy khác trên npm).
-
-<div align="center">
-
-<img src="docs/diagrams/synapse-demo.vi.webp" alt="Demo 22 giây Synapse Hub: PR chặn test pass ảo do AI sinh, sửa 1 chạm bằng Quick Fix trên VS Code và đạt 11/11 cổng DoD" width="92%" />
-
-<sub><i>Demo 22 giây (60 FPS): GitHub PR chặn test pass ảo & sleep cứng do AI sinh → mở VS Code sửa 1 chạm bằng Quick Fix → đẩy commit fix & đạt 11/11 cổng DoD.</i></sub>
-
-</div>
-
----
-
-## Vấn đề giải quyết
-
-Khi dùng Cursor, Copilot, Claude Code hay Antigravity để sinh test tự động, bộ test rất hay dính 4 lỗi sau:
-
-| Khi chưa có chốt chặn | Khi chạy qua Synapse Hub |
-| :--- | :--- |
-| ✗ **Test pass ảo:** Chạy xanh nhưng có 0 lệnh assert, hoặc điều kiện luôn đúng. | ✓ **Phân tích AST tĩnh:** Báo lỗi test rỗng, yêu cầu assertion cụ thể. |
-| ✗ **Sleep cứng:** Chèn `sleep(5000)` / `waitForTimeout` làm test chậm và flaky trên CI. | ✓ **Cảnh báo hard delay:** Bắt sleep cứng và gợi ý đổi sang chờ động (smart wait). |
-| ✗ **Log CI tràn context:** Log lỗi dài hàng chục nghìn dòng khiến AI đọc tốn token. | ✓ **Rút gọn log (`distill`):** Lọc giữ lại nguyên nhân lỗi và mã thoát của runner. |
-| ✗ **Lộ mật khẩu / token:** AI vô tình đưa chuỗi secret dạng plaintext vào file test. | ✓ **Chốt chặn Gate 6:** Quét và chặn chuỗi nhạy cảm trước khi commit. |
-
-```mermaid
-flowchart LR
-    Raw["Test scripts<br/>Playwright · Pytest · Cypress · Katalon"]
-    --> Linter["AST Linter<br/>0-assert · Hard sleep · Try-catch"]
-    --> POM["Clean POM<br/>Tách locator vào Page Object"]
-    --> Mut["Mutation & Security<br/>Kill >= 80% · Zero secrets"]
-
-    Mut ==>|Đạt 11/11 cổng| Pass["Đủ điều kiện merge PR"]
-    Mut -.->|CI lỗi| Distill["Rút gọn log lỗi (distill)"]
-    Mut -.->|Vi phạm| Reject["Chặn merge & gợi ý sửa"]
-
-    classDef passClass fill:#1b4725,stroke:#2ea043,stroke-width:2px,color:#ffffff;
-    classDef rejectClass fill:#4c1d1d,stroke:#da3633,stroke-width:2px,color:#ffffff;
-    classDef distillClass fill:#7a5310,stroke:#d29922,stroke-width:2px,color:#ffffff;
-    class Pass passClass;
-    class Reject rejectClass;
-    class Distill distillClass;
+```ts
+import { test } from '@playwright/test';
+test('dashboard', async ({ page }) => {
+  await page.waitForTimeout(5000);
+});
 ```
 
-Kết quả chạy thật khi quét `tests/login.spec.ts` chứa `waitForTimeout(5000)` và không có `expect()`:
-
-```diff
-$ npx @teevee98/synapse-hub lint ./tests
-  Target Scope : 1 Test Scripts in tests/ (Polyglot)
-  Critical : 1 | Warnings : 1 | Health Score : 0.0%
-
-! [CRITICAL] EXCESSIVE_HARD_DELAY — tests/login.spec.ts:3
-- await page.waitForTimeout(5000);
-+ await page.waitForLoadState('domcontentloaded'); // or expect(locator).toBeVisible()
-
-! [WARNING] FAKE_PASS_NO_ASSERTION — tests/login.spec.ts:1
-+ await expect(page.locator('#dashboard')).toBeVisible();
-```
-
----
-
-## Bắt đầu nhanh trong 3 phút
-
-Bạn không cần đọc hết 51 kỹ năng để dùng được ngay. Chỉ cần chạy 3 lệnh sau trên repo hiện có:
+Từ thư mục chứa `tests/`, với Node.js 18+ và npm, chạy lệnh sau.
 
 ```bash
-npx @teevee98/synapse-hub doctor        # 1. Kiểm tra Python, Node.js và Git
-npx @teevee98/synapse-hub lint ./tests  # 2. Quét test pass ảo và sleep cứng
-npx @teevee98/synapse-hub verify .      # 3. Chạy kiểm định 11 cổng DoD
+npx @teevee98/synapse-hub lint ./tests
 ```
 
-> [!TIP]
-> Cần bản tóm tắt 1 trang để chia sẻ cho đội QC? Xem ngay **[Hướng dẫn nhanh 1 trang cho đội QC](docs/QC_QUICKSTART.md)** hoặc mở lộ trình theo vai trò bên dưới.
+**Kết quả đã kiểm tra** trên [v5.8.1](https://github.com/TeeVee98/Synapse-Hub/releases/tag/v5.8.1), Windows, Node 24 và Python 3.12. Trình kiểm tra JS và CLI Python đều trả mã `1`, báo `EXCESSIVE_HARD_DELAY` ở dòng 3 và cảnh báo `NO_ASSERTION_IN_TEST` ở dòng 2. Đây là phân tích mã nguồn. Muốn biết giao diện có hoạt động, bạn vẫn cần chạy Playwright. [Xem cách sửa](#pom).
 
 <details>
-<summary><b>Dành cho Manual QA / QC (không cần viết code — VS Code Extension & Excel 12 cột)</b></summary>
+<summary>Xem minh họa quy trình từ pull request đến VS Code</summary>
 
-1. Cài [VS Code Extension](https://marketplace.visualstudio.com/items?itemName=Teevee98.synapse-hub-vscode) (hoặc file `.vsix` offline tại [GitHub Releases](https://github.com/TeeVee98/Synapse-Hub/releases/latest)), hoặc mở giao diện web cục bộ bằng `npx @teevee98/synapse-hub ui`.
-2. Mở **QA Sentinel Toolkit** trên Activity Bar của VS Code rồi chọn **Export Excel Template** để lấy mẫu 12 cột.
-3. Chuyển test case Markdown thủ công sang Playwright theo cấu trúc Clean POM:
-   ```bash
-   npx @teevee98/synapse-hub scaffold-tc testcase.md --out .
-   ```
+Đây là mô phỏng. Các con số và thao tác sửa nhanh trong video minh họa một kịch bản, không phản ánh trạng thái CI hiện tại. Hãy kiểm tra lại cả Page Object sau khi sửa.
+
+[Xem toàn bộ hoạt ảnh trên GitHub](https://github.com/TeeVee98/Synapse-Hub/blob/main/docs/diagrams/synapse-demo.vi.webp)
+
+![Minh họa phát hiện lỗi và sửa test](synapse/media/synapse-demo.vi.webp)
 
 </details>
 
-<details>
-<summary><b>Dành cho Junior Automation (khởi tạo dự án mẫu Playwright / Pytest)</b></summary>
+<a name="start"></a>
+
+## Bắt đầu theo mục tiêu
+
+Các kết quả bên dưới được ghi nhận trên v5.8.1. Chọn một lộ trình. Ngoài Playground, hãy xem [điều kiện cài đặt](#install) trước khi chạy. Nếu kết quả khác dự kiến, xem [cách xử lý](#help).
+
+### A. Thử ngay trên trình duyệt
+
+Mở [Playground](https://teevee98.github.io/Synapse-Hub/vi/#interactive-playground), chọn mục kiểm tra mã trực tiếp rồi so sánh mẫu Playwright có lỗi với mẫu Clean POM. Quan sát danh sách lỗi thay đổi. Bạn chỉ cần trình duyệt, không cần thư mục dự án hay lệnh cài đặt. Thử tiếp với mã của bạn ở mục C.
+
+### B. Kết nối trợ lý AI
+
+Tại thư mục gốc dự án đã sao lưu, xem trước rồi chạy dòng thứ hai nếu đồng ý với phạm vi thay đổi.
 
 ```bash
-npx @teevee98/synapse-hub new my-tests --template playwright --profile starter
-cd my-tests && npx @teevee98/synapse-hub lint ./tests
-npx @teevee98/synapse-hub fix ./tests --dry-run
-npx @teevee98/synapse-hub ui   # hoặc xuất báo cáo HTML: npx @teevee98/synapse-hub lint ./tests --html
+npx @teevee98/synapse-hub setup --target . --dry-run
+npx @teevee98/synapse-hub setup --target . --local-only --no-git-hook
 ```
 
-</details>
+Kiểm tra `PROJECT_AI_GUIDE.md`, `synapse.config.json` và `git status --short`. Bản xem trước có thể liệt kê cả bộ nhớ toàn cục dù mặc định chỉ cài cho dự án. Đối chiếu [tệp của từng trợ lý](#ai) rồi mở phiên mới.
 
-<details>
-<summary><b>Dành cho Tech Lead / CI (gắn vào dự án sẵn có và cài pre-push hook)</b></summary>
+### C. Kiểm tra bộ test hiện có
+
+Từ gốc dự án có test, thay `./tests` bằng thư mục thực tế.
 
 ```bash
 npx @teevee98/synapse-hub doctor
-npx @teevee98/synapse-hub init --profile standard
-npx @teevee98/synapse-hub setup --target .
+npx @teevee98/synapse-hub lint ./tests
+```
+
+Xem số tệp đã quét. Với bản dựng từ nhánh này, khi đường dẫn sai hoặc không có tệp phù hợp, lint trả mã `2` và ghi `NO_ELIGIBLE_FILES` trong JSON. Bản cũ có thể trả `0` dù chưa quét tệp nào. Hãy kiểm tra đường dẫn và danh sách loại trừ. Xem mục F để áp dụng quy tắc của nhóm.
+
+### D. Tạo mẫu Excel cho Manual QA/QC
+
+Trong thư mục có quyền ghi, dùng Python có `openpyxl` và chọn tên tệp chưa tồn tại.
+
+```bash
+npx @teevee98/synapse-hub export-excel -o cases.xlsx
+```
+
+Mở `cases.xlsx` và kiểm tra 12 cột. Mẫu ban đầu có 0 ca kiểm thử. Để điền từ yêu cầu, dùng [ví dụ Manual QA](#flows) và rà soát từng kết quả mong đợi.
+
+### E. Tạo dự án Playwright
+
+Trong thư mục cha chưa có `my-tests`, chạy lần lượt các lệnh sau.
+
+```bash
+npx @teevee98/synapse-hub new my-tests --template playwright --profile starter
+cd my-tests
+npx @teevee98/synapse-hub lint ./tests
 npx @teevee98/synapse-hub verify .
 ```
 
-</details>
+Kiểm tra `pages/`, `tests/` và `synapse.config.json`. Trên mẫu gốc, lint quét 6 tệp và `verify` báo `3 PASS, 8 SKIPPED`. Tiếp theo, chạy `npm install` trong dự án mới, cài trình duyệt cho Playwright và chạy `npm test`.
 
-**Kênh cài đặt:**
-- **Node.js / NPX (khuyên dùng):** `npx @teevee98/synapse-hub` hoặc `npm install -g @teevee98/synapse-hub` — đi kèm đủ 51 kỹ năng, thư mục `examples/` và cầu nối AI IDE (gọi lõi Python 3.10+ qua `bin/agent-qa.js` với 250 tên lệnh tính cả bí danh).
-- **Python CLI & SDK:** `pip install git+https://github.com/TeeVee98/Synapse-Hub.git` (hỗ trợ nhóm tùy chọn `[excel,vision,treesitter,ai-optimizer,all]`, không cần Node.js). Các bản đóng gói khác có sẵn trên [PyPI](https://pypi.org/project/synapse-hub/), **Homebrew** (`brew install teevee98/tap/synapse-hub` cho macOS/Linux), [GitHub Releases](https://github.com/TeeVee98/Synapse-Hub/releases/latest) (binary độc lập & `.vsix`), và Docker GHCR.
-- **Dự án mẫu Clean POM (`examples/`):** [Playwright TS](examples/playwright-crm-suite) · [Cypress](examples/cypress-ecommerce-suite) · [Pytest API](examples/pytest-api-suite) · [Katalon](examples/katalon-suite) · [Selenium Java](examples/selenium-suite) · [Mobile Appium](examples/mobile-crm-suite) · [Perf k6/Locust](examples/perf-backend-suite).
+### F. Áp dụng quy tắc cho nhóm và CI
 
----
-
-## Các lệnh CLI hay dùng
-
-| Lệnh | Công dụng |
-| :--- | :--- |
-| `synapse-hub lint ./tests` | Bắt test pass ảo, sleep cứng, try-catch nuốt lỗi (TS/JS, Python, Groovy) |
-| `synapse-hub verify .` | Chạy toàn bộ 11 cổng kiểm định DoD |
-| `synapse-hub analyze` | Tổng hợp tình trạng bộ test ra file `PROJECT_HEALTH_REPORT.md` |
-| `synapse-hub distill --file path/to/ci.log` | Rút gọn log CI (thêm `--exit-code` nếu có mã thoát từ runner) |
-| `synapse-hub export-excel` | Tạo workbook test case trống 12 cột (cần `openpyxl`) |
-| `synapse-hub mutate ./tests` | Kiểm tra độ nhạy của assertion (thêm `--test-cmd` để chạy đột biến thực) |
-| `synapse-hub lint-docs` · `synapse-hub skillspector` · `synapse-hub mcp-serve` | Quét lệch tài liệu/link, kiểm tra bảo mật skill/ASVS, khởi chạy MCP Server |
-
-Nếu đã có bảng test case dạng Markdown, chạy `synapse-hub export-excel testcases.md -o cases.xlsx` để xuất trực tiếp ra Excel (file mẫu trống có sẵn cột xác suất và mức tác động rủi ro). Xem phạm vi hỗ trợ từng hệ điều hành và IDE tại [Ma trận hỗ trợ](docs/CLIENT_SUPPORT_MATRIX.md).
-
----
-
-## Đội ngũ AI Agent & quy trình (15 vai trò · 7 workflows)
-
-### `/solo` — Vòng lặp kiểm chứng mặc định (Single-Agent Verification Loop)
-
-Trong hầu hết tác vụ hằng ngày, Synapse Hub chạy qua **`/solo`** (kết hợp lập kế hoạch DAG bằng **`/super-plan`**) trên một phiên duy nhất để tránh chi phí và rủi ro xung đột của đa tác nhân. Mọi thay đổi đều phải đi qua **4 pha bắt buộc có biên lai ký HMAC** (`tools/orchestration/solo_runner.py`):
-
-1. **Red QA (`--red`):** Viết test fail trước (đủ 4 kịch bản Positive, Negative, Boundary, Resilience) và đóng dấu biên lai fail thực tế.
-2. **Blue Dev (`--green`):** Cài đặt tối thiểu để test chuyển xanh, không nới lỏng assertion.
-3. **Live Mutation (`--mutation`):** Bơm đột biến AST vào code mới và bắt buộc kill score **`>= 80%`**.
-4. **Purple Auditor (`--purple`):** Tự kiểm toán đối kháng trên diff, dò lỗi biên/null/tautology, kiểm tra downstream callers (`call_graph_indexer.py`) và chốt 11 cổng DoD.
+Tại gốc dự án chưa có `.synapse.json`, chạy dòng đầu một lần. Nếu đã có tệp, hãy đọc cấu hình trước. Chạy dòng thứ hai ở máy cá nhân và trong CI sau khi lấy mã nguồn và cài công cụ.
 
 ```bash
-# Chạy /solo theo từng pha hoặc đọc trực tiếp từ kế hoạch /super-plan:
-python3 tools/orchestration/solo_runner.py --red --test-cmd "pytest tests/test_target.py -q"
-python3 tools/orchestration/solo_runner.py --green --mutation --purple --test-cmd "pytest tests/test_target.py -q"
+npx @teevee98/synapse-hub init --profile standard --ci none --yes
+npx @teevee98/synapse-hub verify . --config .synapse.json
 ```
 
-### 7 quy trình & đội ngũ 15 AI Agent (mở rộng khi cần)
-
-| Chế độ | Khi nào dùng | Cơ chế thực thi & kiểm soát |
-| :--- | :--- | :--- |
-| **`/super-plan` -> `/solo`** *(mặc định)* | Hầu hết các tác vụ code, sửa bug, viết test tự động | Lập kế hoạch DAG theo spec (`super_plan_engine.py`), chạy tuần tự `Red -> Blue -> Mutation >= 80% -> Purple` với biên lai HMAC (`solo_runner.py`). |
-| **`/manual` · `/debug` · `/review` · `/ship`** | Test thủ công, truy gốc lỗi, review đối kháng & đóng gói | Audit BRD & xuất bảng RBT chuẩn ISO 29119-3 (`/manual`), debug 4 pha (`/debug`), đối chiếu diff + call-graph (`senior_code_review.py`) và thu hoạch ADR (`/ship`). |
-| **`/teamwork`** *(đa tác nhân, opt-in)* | Chỉ bật khi dự án lớn có các module tách biệt vùng ghi (`[PARALLEL_OK]`) | Chia tải LPT (`matrix_sharder.py`), cấp **git worktree cô lập** (`worktree_manager.py`), điều phối qua **Actor QA message broker** (`autogen_qa_broker.py`), rồi hợp nhất qua `/review`. |
+`--ci none` bỏ qua bước tạo workflow mẫu. Bản dựng từ nhánh này ưu tiên `--config`, sau đó là `synapse.config.json`, cuối cùng là `.synapse.json` do `init` tạo. Chỉ định tệp như trên để dùng cùng cấu hình trên các phiên bản. Kiểm tra [các cổng đã chạy](#evidence), lưu báo cáo cùng kết quả test thật và đặt bước CI bắt buộc nếu muốn chặn hợp nhất khi lỗi. [Hướng dẫn CI/CD](docs/CI_CD_INTEGRATION.md).
 
 <details>
-<summary><b>Kiến trúc 15 vai trò AI Agent (<code>ai-agents/personas/</code> & <code>ai-agents/specialists/</code>)</b></summary>
+<summary>Ví dụ GitHub Actions sau bước checkout</summary>
 
-Khai báo tại [agents_manifest.json](agents_manifest.json), đi qua cổng vào [`orchestrator`](ai-agents/personas/orchestrator.md) theo 5 pha FSM và 4 tầng năng lực model (`fast_explorer`, `code_workhorse`, `deep_architect`, `adversarial_auditor`):
-
-| Pha FSM | Persona (`ai-agents/personas/`) | Nhiệm vụ chính |
-| :--- | :--- | :--- |
-| **Front-Door** | [`orchestrator`](ai-agents/personas/orchestrator.md) | Phân tích ý định, định tuyến kỹ năng và điều phối các agent chuyên biệt |
-| **1. Discovery** | [`live-explorer`](ai-agents/personas/live-explorer.md) · [`test-designer`](ai-agents/personas/test-designer.md) | Quét DOM/AOM bằng Playwright, ánh xạ selector, thiết kế ma trận RBT & Excel |
-| **2. Synthesis** | [`pom-crafter`](ai-agents/personas/pom-crafter.md) · [`api-engineer`](ai-agents/personas/api-engineer.md) | Sinh Clean POM (Flat Architecture), test web/mobile và bộ test API / contract |
-| **3. Execution** | [`test-runner`](ai-agents/personas/test-runner.md) · [`perf-engineer`](ai-agents/personas/perf-engineer.md) · [`api-engineer`](ai-agents/personas/api-engineer.md) | Chạy headless CLI, thu JUnit XML, đo hiệu năng JMeter / k6 / Locust & Web Vitals |
-| **4. Autopsy & Heal** | [`failure-analyst`](ai-agents/personas/failure-analyst.md) | Truy gốc lỗi từ JUnit XML/log/screenshot và tự sửa selector lỗi (closed-loop) |
-| **5. Acceptance DoD** | [`quality-gatekeeper`](ai-agents/personas/quality-gatekeeper.md) | Chốt 11 cổng DoD, mutation score `>= 80%` và kiểm toán đối kháng trước bàn giao |
-
-**6 chuyên gia gọi theo tình huống (`ai-agents/specialists/`):** [`silent-failure-hunter`](ai-agents/specialists/silent-failure-hunter.md) (săn pass ảo & nuốt ngoại lệ) · [`pr-test-analyzer`](ai-agents/specialists/pr-test-analyzer.md) (coverage delta & blast radius) · [`spec-miner`](ai-agents/specialists/spec-miner.md) (trích tiêu chí từ BRD/OpenAPI) · [`code-simplifier`](ai-agents/specialists/code-simplifier.md) (tinh gọn code) · [`database-reviewer`](ai-agents/specialists/database-reviewer.md) (migration & fixture DB) · [`build-error-resolver`](ai-agents/specialists/build-error-resolver.md) (gỡ lỗi build & dependency).
-
-</details>
-
-<details>
-<summary><b>Chạy nhanh <code>/teamwork</code> (đa tác nhân song song trên worktree cô lập)</b></summary>
-
-```bash
-# 1. Lập kế hoạch DAG và kiểm tra các milestone [PARALLEL_OK] tách biệt vùng ghi:
-python3 tools/design/super_plan_engine.py scaffold --execution-mode teamwork --task "<mo-ta-tac-vu>" --files <files...> --output auto --json
-
-# 2. Kiểm tra sức khỏe Actor message broker (0 deadlock) trước khi chạy song song:
-python3 tools/orchestration/autogen_qa_broker.py check-health
-
-# 3. Khởi chạy điều phối /teamwork hoặc đối soát diff sau khi merge các worktree:
-python3 tools/orchestration/workflow_cli.py teamwork
-python3 tools/orchestration/senior_code_review.py --strict --json
-```
-
-*Nguyên tắc an toàn: `/teamwork` chỉ kích hoạt khi người dùng yêu cầu tường minh; mọi worker bị khóa trong git worktree riêng với vùng ghi không giao nhau và bắt buộc qua `/review` trước khi `/ship` dọn worktree.*
-
-</details>
-
----
-
-## 11 cổng kiểm định chất lượng (DoD Gates)
-
-Mọi thay đổi trong bộ test đều được kiểm qua 11 cổng trước khi merge (xem chi tiết mã lỗi và cách xử lý tại [docs/QUALITY_GATES.md](docs/QUALITY_GATES.md)):
-
-| Cổng | Phạm vi kiểm tra | Điều kiện đạt |
-| :--- | :--- | :--- |
-| **Gate 1** | Chuẩn mã hóa UTF-8 No BOM | Không chứa byte BOM |
-| **Gate 2** | Tính di động của đường dẫn | Không hardcode đường dẫn tuyệt đối theo máy cá nhân |
-| **Gate 3** | Cấu trúc Clean POM (Flat) | Không để raw locator XPath/CSS trong file test |
-| **Gate 4** | Đồng bộ tài liệu AI & link | Không nhắc PageClass không tồn tại, không có link tương đối hỏng |
-| **Gate 5** | File tạm và file rác | Không commit `.tmp`, log tạm hay heap dump |
-| **Gate 6** | Bảo mật credential | Không chứa mật khẩu hoặc API token dạng plaintext |
-| **Gate 7** | Lỗi tĩnh & test pass ảo | Không có test 0-assert, không dùng sleep cố định |
-| **Gate 8** | Kiểm thử đột biến assertion | Phân tích tĩnh ghi `HEURISTIC_PASS`; chạy thực với `--test-cmd` cần kill score `>= 80%` |
-| **Gate 9** | Xung đột trigger giữa các skill | Độ tương đồng trigger `< 0.75` |
-| **Gate 10** | Dữ liệu đo hiệu năng / tải | Chế độ Hub ghi `SKIPPED_NO_LOAD_ARTIFACT` khi thiếu file đo; chế độ dự án yêu cầu số đo thực |
-| **Gate 11** | Tối ưu token 15 tầng | Kiểm tra 9 tầng chạy thực tế và báo cáo 6 tầng mô phỏng |
-
-<details>
-<summary><b>Phân loại mức đảm bảo (Assurance Tiers) & kiểm tra bản quyền</b></summary>
-
-| Mức đảm bảo | Phạm vi áp dụng | Cách xác minh |
-| :--- | :--- | :--- |
-| **Kiểm tra tất định (`DETERMINISTIC`)** | Gates 1–7, Gate 9, kiểm tra đồng bộ phiên bản (`check_version_sync.py`), ranh giới quyền CI và đối chiếu CLI Node/Python. | Mã thoát `0` khi chạy local hoặc CI trên chính commit đó. |
-| **Heuristic / chạy đột biến thực (`HEURISTIC_OR_LIVE`)** | Gate 8 (`micro_mutator.py`: chế độ tĩnh ghi `HEURISTIC_PASS`; chế độ thực cần `--test-cmd`) và 6/15 tầng `INFO / SIMULATION` của Gate 11. | Chỉ tính là kiểm chứng thực tế khi chạy với `--test-cmd` và đạt kill rate `>= 80%`. |
-| **Phụ thuộc artifact thực (`ARTIFACT_DEPENDENT`)** | Gate 10 (`.jtl` / `perf_metrics.json`), Dashboard telemetry (`serve_dashboard.py` đánh dấu `UNVERIFIED` nếu thiếu dữ liệu), và lane `rc-evidence-lane` (staging secrets fail-closed). | Artifact có timestamp, commit SHA và mã thoát `0`; không lấy số mặc định thay thế. |
-| **Ngưỡng cấu hình và kết quả CI (`SCOPED_FLOOR`)** | Ngưỡng coverage toàn cục `fail_under = 80` (CI đạt `80.26%`), `mypy` `strict = true` cho toàn bộ **380/380** module `tools/` với **0 waiver**, và `requirements.lock` pin SHA-256 đa nền tảng. | Cấu hình khóa mức tối thiểu; số liệu thực tế lấy từ kết quả CI của commit hiện tại. |
-
-*Synapse Hub tích hợp sẵn bước Pre-flight Integrity Guard để bảo toàn thông tin tác giả Thế Vị (@TeeVee98) và giấy phép MIT.*
-
-</details>
-
----
-
-## Tích hợp CI/CD và Pre-commit
+Chỉ dùng khi [thẻ phát hành](https://github.com/TeeVee98/Synapse-Hub/tags) bên dưới đã có trên GitHub. Nếu chưa có, dùng lệnh CLI ở trên với bản đã kiểm tra. Tệp `.synapse.json` phải có trong kho. Ví dụ này không đăng bình luận hay tải SARIF lên.
 
 ```yaml
-# GitHub Actions (.github/workflows/verify.yml):
-- name: Run Synapse Hub Quality Gates
-  uses: TeeVee98/Synapse-Hub@v5.8.2
+- uses: TeeVee98/Synapse-Hub@v5.8.2
   with:
-    mode: 'target'
-
-# Hoặc chạy trực tiếp trên CI khác (GitLab, Bitbucket, Jenkins):
-- name: Run Synapse Hub Quality Gates
-  run: npx @teevee98/synapse-hub verify .
+    mode: target
+    config: .synapse.json
+    pr-comment: 'false'
+    upload-sarif: 'false'
 ```
-
-```yaml
-# Pre-commit hook (.pre-commit-config.yaml):
-repos:
-  - repo: https://github.com/TeeVee98/Synapse-Hub
-    rev: <tag-or-commit-containing-these-hooks>
-    hooks:
-      - id: synapse-lint
-      - id: synapse-verify
-```
-
-<details>
-<summary><b>Chỉ báo lỗi lint mới phát sinh trong Pull Request (<code>--base-dir</code>)</b></summary>
-
-Chế độ này chỉ báo các cảnh báo mới phát sinh trong PR, bỏ qua lỗi cũ đã có sẵn trên nhánh đích (ví dụ `main`):
-
-- **Chạy local:** Đứng ở thư mục gốc nhánh PR, chuẩn bị bản checkout nhánh đích tại `../base`, rồi chạy:
-  ```bash
-  python tools/core/cli.py lint tests --base-dir ../base/tests
-  ```
-  *(Thêm `--format json` nếu cần đọc danh sách `all_defects` từ script).*
-- **Chạy trên CI:** Job `New test findings` (`pr-lint`) tải cả `base` và `head` của PR, chạy linter từ nhánh đích trên `tests/` và chỉ in file, số dòng cùng mô tả cho các lỗi mới.
-- **Quy tắc đối chiếu:** Lỗi cũ bị dời dòng vẫn được khớp theo nội dung nên không bị báo lại; file đổi tên được tính như file mới; thiếu thư mục `--base-dir` thì CLI thoát với mã lỗi `2`.
 
 </details>
 
----
+### G. Dùng CLI Python
 
-## Xử lý sự cố thường gặp
+Trong môi trường ảo Python 3.10+ đang hoạt động, có Git, chạy từ gốc dự án. Lệnh cài lấy nhánh mặc định. Khi dùng trong CI, hãy cố định bản đã đánh giá.
 
-- **Thiếu Python >= 3.10 hoặc sai PATH khi chạy `npx`:** Chạy `npx @teevee98/synapse-hub doctor` để kiểm tra đường dẫn Python, Node.js, Git và trình duyệt.
-- **Lỗi Gate 1 (UTF-8 BOM) hoặc lỗi encoding trên Windows:** Chạy `synapse-hub fix` hoặc chỉnh trình soạn thảo lưu UTF-8 không BOM (`PYTHONIOENCODING=utf-8`).
-- **Gate 4 báo lệch tài liệu hoặc link hỏng:** Chạy `synapse-hub lint-docs` để xem chính xác file Markdown và dòng bị lệch.
+```bash
+python -m pip install git+https://github.com/TeeVee98/Synapse-Hub.git
+agent-qa --version
+agent-qa doctor
+```
 
----
+Xác nhận phiên bản và đường dẫn Python rồi thử `agent-qa lint ./tests`. Các lệnh Python này không cần Node.
 
-## Tài liệu tham khảo
+<a name="install"></a>
 
-| Nhóm | Tài liệu | Nội dung |
-| :--- | :--- | :--- |
-| **Trang tài liệu web** | [Docs Website & Playground (VI)](https://teevee98.github.io/Synapse-Hub/vi/) · [English Docs](https://teevee98.github.io/Synapse-Hub/) | Tra cứu tương tác 51 kỹ năng, 14 Core CLI và chạy thử Playground trực tiếp trên trình duyệt |
-| **Hướng dẫn tích hợp** | [Tích hợp CI/CD](docs/CI_CD_INTEGRATION.md) · [Cài đặt MCP Server](docs/MCP_SETUP.md) | Cấu hình GitHub Actions/GitLab CI (kèm PR SARIF Annotations) và kết nối MCP với Cursor, Claude, Antigravity |
-| **Tra cứu kỹ thuật** | [Cẩm nang CLI](docs/CLI_REFERENCE.md) · [11 cổng DoD](docs/QUALITY_GATES.md) · [Ma trận hỗ trợ Client](docs/CLIENT_SUPPORT_MATRIX.md) | Tra cứu 173 lệnh CLI, mã lỗi Gate 1–11 và mức độ hỗ trợ từng IDE |
-| **Kiến trúc & thay đổi** | [Kiến trúc hệ thống](docs/ARCHITECTURE.md) · [Lịch sử phiên bản](CHANGELOG.md) | Thiết kế Clean POM, cấu trúc bên trong và ghi chú phát hành |
-| **Quản trị dự án** | [Hướng dẫn đóng góp](docs/CONTRIBUTING.md) · [Chính sách bảo mật](SECURITY.md) · [Quy tắc ứng xử](.github/CODE_OF_CONDUCT.md) | Quy trình gửi PR, báo cáo lỗ hổng bảo mật và quy chuẩn cộng đồng |
-| **Góp ý & báo lỗi** | [Báo bug](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=bug_report.yml) · [Góp ý tưởng / Skill](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=feature_request.yml) · [Góp ý tài liệu](https://github.com/TeeVee98/Synapse-Hub/issues/new?template=docs_and_feedback.yml) · [Discussions](https://github.com/TeeVee98/Synapse-Hub/discussions) | Báo lỗi, đề xuất ý tưởng hoặc hỏi đáp bằng tiếng Việt/tiếng Anh (không cần viết code) |
+## Cài đặt và phạm vi thay đổi
 
----
+- **npx** dùng Node.js 18+ và npm, có thể tải gói vào bộ nhớ đệm. Khi chỉ quét JS/TS với tùy chọn cơ bản, lint có thể chạy trực tiếp bằng Node. Chuẩn bị Python 3.10+ trên `PATH` và Git cho toàn bộ lộ trình.
+- **npm** · `npm install -D @teevee98/synapse-hub` lưu CLI vào dự án. `npm install -g @teevee98/synapse-hub` đưa lệnh lên `PATH` của môi trường npm. Cả hai đều tách biệt với `setup`.
+- **Python** · Dùng mục G hoặc xem [PyPI](https://pypi.org/project/synapse-hub/). Nếu thiếu thư viện Excel, chạy `python -m pip install openpyxl` trong môi trường mà CLI sử dụng.
+- **VS Code** · [Tiện ích](https://marketplace.visualstudio.com/items?itemName=Teevee98.synapse-hub-vscode) cung cấp giao diện riêng. Cài tiện ích không xác nhận MCP đã kết nối hay CI đang chạy.
+
+<a name="ai"></a>
+
+## Trợ lý AI nhận được gì?
+
+[Ma trận hỗ trợ](docs/CLIENT_SUPPORT_MATRIX.md) xếp cả sáu môi trường ở mức **Configuration Only**. Mục B triển khai cấu hình theo dự án. Kiểm tra các tệp dưới đây trong phiên mới.
+
+- **OpenAI Codex** · `AGENTS.md`, `.agents/skills/`, `.codex/config.toml`. Tìm `clean-pom-crafter` trong danh sách kỹ năng khi dùng hồ sơ `core`. Kiểm tra MCP riêng.
+- **Claude Code** · Kiểm tra `CLAUDE.md` và tìm `review` trong danh sách lệnh từ `.claude/commands/`.
+- **Cursor** · Kiểm tra `.cursor/rules/synapse-qa.mdc` trong danh sách quy tắc của dự án. Yêu cầu trợ lý nêu nơi đặt locator.
+- **Windsurf** · Kiểm tra `.windsurfrules` và tìm `debug` trong các quy trình từ `.windsurf/workflows/`.
+- **GitHub Copilot** · Kiểm tra `.github/copilot-instructions.md` trong nguồn chỉ dẫn của cuộc trò chuyện. Nêu rõ nhiệm vụ cần làm.
+- **Antigravity** · Dùng `PROJECT_AI_GUIDE.md` làm ngữ cảnh. `setup --global` có thể ghi plugin vào `~/.gemini/config/plugins` và khởi tạo bộ nhớ chung. Kiểm tra plugin trong IDE. Không có lựa chọn `--ide antigravity` ở bản này.
+
+**Cách xác nhận** · Tệp tồn tại → trợ lý liệt kê được kỹ năng → có thể chọn quy trình → nhật ký cho thấy đã chạy lệnh → bạn đối chiếu kết quả với yêu cầu. Việc tự kích hoạt phụ thuộc ứng dụng và mô hình. Nếu thiếu lệnh tắt, hãy yêu cầu bằng lời và chỉ rõ tệp hướng dẫn.
+
+> **MCP** · Gói npm dựng từ nhánh này đã chạy qua stdio, trả danh sách bằng `tools/list` và xử lý lời gọi `synapse_lint`. Danh sách phụ thuộc vào các mô-đun đã cài. Gói npm [v5.8.1](https://github.com/TeeVee98/Synapse-Hub/releases/tag/v5.8.1) từng thiếu `tools.api.api_fuzzer`. Nếu gặp lỗi này, dùng `agent-qa mcp-serve` trong môi trường Python theo [hướng dẫn MCP](docs/MCP_SETUP.md).
+
+<a name="flows"></a>
+
+## Tám yêu cầu có thể thử
+
+Đây là ví dụ để sao chép và điều chỉnh. Mỗi mục nêu cách kiểm tra và đầu ra mong đợi. Dùng tên quy trình làm lệnh tắt nếu ứng dụng hỗ trợ.
+
+> /manual Đọc yêu cầu đặt lại mật khẩu trong story.md. Tạo test case cho liên kết hết hạn và liên kết đã dùng. Đánh dấu yêu cầu chưa rõ.
+
+Đối chiếu mã yêu cầu, chạy kiểm tra test case và xuất Excel. Mở lại tệp, kiểm tra số dòng và bảng truy vết.
+
+> Dùng clean-pom-crafter viết test Playwright cho trang tổng quan. Đặt locator trong Page Object.
+
+Chạy lint, Gate 3 và Playwright. Xem [hai tệp mẫu](#pom) và yêu cầu nhật ký chạy.
+
+<details>
+<summary>Từ lập kế hoạch đến rà soát phát hành</summary>
+
+> /super-plan Lập kế hoạch thêm bộ lọc ngày. Xét ngày trống và khoảng ngày đảo ngược.
+
+Kiểm tra phụ thuộc và lệnh xác minh bằng `lint-plan`. Nhận kế hoạch có tiêu chí nghiệm thu.
+
+> /solo Thực hiện lần lượt các mốc trong kế hoạch bộ lọc. Ghi lại test lỗi trước khi sửa.
+
+Đối chiếu kết quả trước và sau trên cùng bộ test. Yêu cầu bản sửa và bằng chứng từng mốc.
+
+> /debug Tái hiện lỗi hết thời gian trong auth.spec.ts từ ci.log. Không tăng thời gian chờ.
+
+Rút gọn log bằng `distill`, chạy lại test và yêu cầu nguyên nhân kèm bước tái hiện.
+
+> /review Tìm test vẫn xanh khi đăng nhập thất bại. Chỉ ra tệp và dòng cần sửa.
+
+Đối chiếu lint với một lần chạy có lỗi đăng nhập chủ đích trong môi trường thử. Nhận danh sách phát hiện kèm bằng chứng.
+
+> /teamwork Tách kiểm thử API và giao diện thành hai phần độc lập. Dừng nếu cùng sửa một tệp.
+
+Chỉ dùng khi có hỗ trợ chạy song song và đã cho phép. Kiểm tra phạm vi ghi và chạy lại bộ test sau khi ghép.
+
+> /ship Kiểm tra điều kiện phát hành. Báo cổng lỗi, cổng bỏ qua và bằng chứng còn thiếu. Không phát hành.
+
+Đối chiếu kết quả `verify` với chính sách của nhóm. Người phụ trách quyết định phát hành.
+
+</details>
+
+<a name="pom"></a>
+
+## Sửa bài test và kiểm chứng
+
+Trong thư mục thử nghiệm ở đầu trang, thêm `pages/DashboardPage.ts` và thay nội dung `tests/login.spec.ts`. Ví dụ tự tạo HTML trong bộ nhớ để chạy độc lập. Trong ứng dụng thật, thay `setContent` bằng thao tác mở trang.
+
+**`pages/DashboardPage.ts`**
+
+```ts
+import { expect, type Page } from '@playwright/test';
+
+export class DashboardPage {
+  constructor(private readonly page: Page) {}
+
+  async open() {
+    await this.page.setContent('<h1>Dashboard</h1>');
+  }
+
+  async expectReady() {
+    await expect(this.page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+  }
+}
+```
+
+**`tests/login.spec.ts`**
+
+```ts
+import { test } from '@playwright/test';
+import { DashboardPage } from '../pages/DashboardPage';
+
+test('dashboard is ready', async ({ page }) => {
+  const dashboard = new DashboardPage(page);
+  await dashboard.open();
+  await dashboard.expectReady();
+});
+```
+
+Chạy `npx @teevee98/synapse-hub lint .` để quét cả hai tệp, rồi dùng hai lệnh ở mục F. Với `@playwright/test` và trình duyệt đã cài, chạy `npx playwright test tests/login.spec.ts`.
+
+**Vì sao phải kiểm tra cả hai?** Khi dùng trực tiếp `page.locator('#dashboard')` trong bài test, lint trả `0` nhưng Gate 3 báo vi phạm Clean POM và `verify` trả `1`. Với hai tệp trên, lint và Gate 3 đều đạt. Playwright chạy thành công một test trên Chrome. Kết quả chỉ áp dụng cho HTML mẫu.
+
+<a name="evidence"></a>
+
+## Đọc kết quả đúng cách
+
+`lint` phân tích mã. `verify` đánh giá chính sách của dự án. Bộ công cụ có 11 cổng. Hãy phân biệt cổng được bật, cổng thực sự chạy và kết quả từng cổng. `SKIPPED` không phải `PASS`. Bản dựng từ nhánh này ghi `PARTIAL_VERIFICATION` khi lệnh hoàn tất với cổng bị bỏ qua hoặc chỉ đánh giá bằng ước lượng. Chỉ cổng đạt trực tiếp được tính vào `summary.passed`.
+
+Kết quả chạy lại với hai tệp mẫu với cấu hình tạo bằng mục F, lần lượt thay giá trị `--profile` trong thư mục mới.
+
+- `starter` · `3 PASS, 8 SKIPPED`. Chạy cổng 1, 6, 7. Không kiểm tra Clean POM.
+- `standard` · `6 PASS, 5 SKIPPED`. Chạy thêm cổng 2, 3, 5.
+- `enterprise` · Bật 11 cổng. Cổng 8 không tìm thấy biểu thức có thể đột biến trong `tests/` và cổng 10 thiếu dữ liệu hiệu năng. Mã thoát `1`. Xem từng dòng vì có kiểm tra riêng cho Hub bị bỏ qua ở dự án khách.
+
+**Nếu lint đạt nhưng verify lỗi** · Ở thư mục trống chưa cấu hình, `verify .` chạy ở chế độ `target` và lỗi tại Gate 10. Nếu chính sách yêu cầu dữ liệu hiệu năng, hãy chạy kiểm thử tải đã được phê duyệt, đặt kết quả thật như `reports/perf/k6_summary.json` vào dự án rồi đối chiếu độ trễ và tỷ lệ lỗi với ngưỡng đã đặt.
+
+Gate 8 ở chế độ phân tích tĩnh chỉ ước lượng độ nhạy của test. Muốn đo bằng thực nghiệm, cần chạy lại test trên mã đã tạo đột biến. [Bộ đánh giá mô phỏng](benchmarks/qa_eval/README.md) không đo khả năng suy luận chung của AI hay tỷ lệ báo sai trong dự án của bạn.
+
+### Cách các thành phần phối hợp
+
+```mermaid
+flowchart TD
+  A[Yêu cầu] --> B[Trợ lý AI]
+  B --> C[Kỹ năng và quy tắc QA]
+  C --> D[Quy trình thực hiện]
+  D --> E[Kiểm tra bằng CLI và test]
+  F[Người dùng hoặc CI] --> E
+  E --> G[Bằng chứng và phản hồi]
+  G --> H[Người phụ trách rà soát]
+```
+
+Câu lệnh mô tả mục tiêu. Kỹ năng cung cấp cách làm có thể dùng lại. Trợ lý thực hiện từng bước theo quy trình. CLI áp dụng quy tắc trên tệp và báo cáo. Khi có lỗi, xem lại bằng chứng, sửa và chạy lại. Người kiểm thử vẫn phải xác định kết quả nghiệp vụ đúng.
+
+<a name="help"></a>
+
+## Câu hỏi thường gặp và khôi phục
+
+<details>
+<summary>Chi phí, API key, dữ liệu và chế độ ngoại tuyến</summary>
+
+CLI mã nguồn mở theo MIT. Kiểm tra mã cục bộ không yêu cầu khóa API hay thuê bao AI. Khi đã có công cụ và thư viện, có thể chạy lint ngoại tuyến. `npx` có thể truy cập kho gói. Trợ lý AI và dịch vụ CI có thể tính phí và gửi dữ liệu theo cấu hình riêng. Xem lại cấu hình và loại bỏ bí mật trước khi chia sẻ log.
+
+</details>
+
+<details>
+<summary>Chỉ dùng lint, chọn kỹ năng hoặc giới hạn trong một dự án</summary>
+
+Mục C dùng độc lập. Với mục B, thêm `--ide codex --profile core` để giới hạn tích hợp và nhóm kỹ năng. Đây là hồ sơ kỹ năng, khác với hồ sơ kiểm tra của `init`. `setup` có thể cập nhật tệp sẵn có, ghi trạng thái và tạo báo cáo. Nếu bỏ `--no-git-hook` trong kho Git, hãy kiểm tra `pre-push` và `post-merge`. Hook chạy theo sự kiện Git. Cài CLI không tự chạy quy trình AI.
+
+</details>
+
+<details>
+<summary>Cập nhật hoặc gỡ bỏ an toàn</summary>
+
+Cập nhật theo kênh đã dùng, ví dụ `npm update @teevee98/synapse-hub` cho bản cục bộ. Kiểm tra phiên bản, xem thay đổi rồi chạy lại bản xem trước ở mục B. Trước khi gỡ, sao lưu cả tệp chưa được Git theo dõi và hook.
+
+```bash
+npx @teevee98/synapse-hub setup --target . --uninstall --dry-run
+```
+
+Chỉ bỏ `--dry-run` sau khi xem danh sách. Thao tác có thể xóa cả `synapse.config.json` và tệp trạng thái. Khôi phục phần cấu hình riêng từ bản sao lưu, kiểm tra `git status` và các tệp còn lại. Quản lý plugin toàn cục và tiện ích VS Code riêng. Gỡ CLI bằng `npm uninstall @teevee98/synapse-hub` (thêm `-g` nếu đã cài toàn cục) hoặc `python -m pip uninstall synapse-hub` trong môi trường tương ứng.
+
+</details>
+
+<a name="docs"></a>
+
+## Tài liệu và đóng góp
+
+- [Hướng dẫn QC](docs/QC_QUICKSTART.md) · [Ví dụ Playwright](examples/playwright-crm-suite/) · [Ví dụ Pytest](examples/pytest-api-suite/)
+- [Tra cứu CLI](docs/CLI_REFERENCE.md) · [Cổng chất lượng](docs/QUALITY_GATES.md) · [Kiến trúc](docs/ARCHITECTURE.md) · [Tài liệu trực tuyến](https://teevee98.github.io/Synapse-Hub/vi/)
+- [Đóng góp](docs/CONTRIBUTING.md) · [Báo lỗi](https://github.com/TeeVee98/Synapse-Hub/issues/new/choose) · [Bảo mật](SECURITY.md) · [Quy tắc ứng xử](.github/CODE_OF_CONDUCT.md) · [Thay đổi](CHANGELOG.md)
+
+<details>
+<summary>Danh mục theo phiên bản và cách báo lỗi</summary>
+
+> **Phiên bản:** `v5.8.2` | **Quy mô:** 51 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 173 Lệnh CLI (250 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.
+
+Khi báo lỗi, gửi phiên bản, lệnh, mã thoát và ví dụ tối thiểu. Với log dài, thay đường dẫn bên dưới bằng tệp của bạn rồi kiểm tra nội dung trước khi gửi.
+
+```bash
+npx @teevee98/synapse-hub distill --file path/to/ci.log
+```
+
+</details>
+
 
 ## Ghi nhận và bản quyền
 
