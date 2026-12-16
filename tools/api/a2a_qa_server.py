@@ -148,7 +148,11 @@ class A2AQAServer:
                 }
 
         if tool_name == "run_qa_sop":
-            sop_path = str(tool_args.get("sop_path", "standards/sop/smoke_test_sop.yaml"))
+            repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+            default_sop = "playbooks/standards/sop/smoke_test_sop.yaml"
+            if not os.path.isfile(os.path.join(repo_root, default_sop)):
+                default_sop = "standards/sop/smoke_test_sop.yaml"
+            sop_path = str(tool_args.get("sop_path", default_sop))
             spec_cfg = self._load_sop_spec(tool_args, sop_path)
             if spec_cfg is not None:
                 return self._execute_qa_sop_spec(tool_name, sop_path, spec_cfg)

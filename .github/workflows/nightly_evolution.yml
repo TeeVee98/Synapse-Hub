@@ -37,10 +37,10 @@ jobs:
           pip install -r requirements.lock || pip install pytest ruff
 
       - name: Run Baseline Assessment (The Exam)
-        run: python tools/core/eval_runner.py --tier fast
+        run: python tools/hub/eval_runner.py --tier fast
 
       - name: Execute Autonomous Tournament (3 Rounds)
-        run: python tools/core/self_evolving_loop.py --rounds 3 --tier fast
+        run: python tools/hub/self_evolving_loop.py --rounds 3 --tier fast
 
       - name: Enforce Monotonic Benchmark Regression Ratchet
         run: python tools/orchestration/workflow_cli.py improve --eval-benchmark --baseline-rate 90.0 --json
@@ -87,7 +87,7 @@ jobs:
           PR_OPENED: ${{ steps.evolution_pr.outputs.pr_opened }}
         run: |
           if [ "$JOB_STATUS" = "failure" ]; then
-            python tools/core/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "Nightly Evolution" --failed-jobs "nightly-evolution"
+            python tools/hub/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "Nightly Evolution" --failed-jobs "nightly-evolution"
           elif [ "$PR_OPENED" = "true" ]; then
-            python tools/core/telegram_bot.py --ci-notify --ci-status success --notify-policy failures-only --workflow "Nightly Evolution" --has-changes --silent --summary "Đã mở/cập nhật PR dọn nợ kỹ thuật tự động."
+            python tools/hub/telegram_bot.py --ci-notify --ci-status success --notify-policy failures-only --workflow "Nightly Evolution" --has-changes --silent --summary "Đã mở/cập nhật PR dọn nợ kỹ thuật tự động."
           fi

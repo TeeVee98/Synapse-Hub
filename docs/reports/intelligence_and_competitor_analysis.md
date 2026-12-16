@@ -111,7 +111,7 @@ Each architectural dimension is evaluated against a structured rubric with expli
 #### Empirical Verification Evidence
 ```powershell
 # Executed verification of self-healing and reversible sandbox suites
-python -m pytest tests/test_auto_heal_pipeline.py tests/test_auto_heal_reflexion.py tests/test_agentless_patcher.py tests/test_reversible_sandbox.py tests/test_reversible_sandbox_wal.py
+python -m pytest tests/core/test_auto_heal_pipeline.py tests/heal/test_auto_heal_reflexion.py tests/general/test_agentless_patcher.py tests/heal/test_reversible_sandbox.py tests/heal/test_reversible_sandbox_wal.py
 # Result: 30 passed in 2.84s (Exit Code: 0)
 ```
 
@@ -165,16 +165,16 @@ python -m pytest tests/test_auto_heal_pipeline.py tests/test_auto_heal_reflexion
      - Cursor IDE: `.cursorrules`, `.cursor/rules/synapse-qa.mdc`, and `templates/ai_bridges/cursor_synapse_qa.mdc`
      - Codeium Windsurf: `.windsurfrules` and `templates/ai_bridges/windsurfrules`
      - GitHub Copilot: `.github/copilot-instructions.md`, `.github/instructions/clean-pom.instructions.md`, etc.
-   - Empirical validation via `python tools/core/validate_host_interop.py` confirms 7/7 hosts passed.
+   - Empirical validation via `python tools/hub/validate_host_interop.py` confirms 7/7 hosts passed.
 
-4. **Static Security Sentinel (`tools/core/skillspector.py`, 1545 lines):**
+4. **Static Security Sentinel (`tools/hub/skillspector.py`, 1545 lines):**
    - Adapted from NVIDIA SkillSpector. Implements AST static analysis detecting 71 vulnerability patterns across 17 categories (Prompt Injection, Data Exfiltration, Privilege Escalation, Agent Snooping, MCP Poisoning, Behavioral AST Sinks, SSRF, Bidi Overrides).
    - Features a Defensive Language Guard eliminating false positives in security policy files and outputs SARIF 2.1.0 and JSON reports.
 
 #### Empirical Verification Evidence
 ```powershell
 # Executed host interoperability validation and skill manifest check
-python tools/core/validate_host_interop.py
+python tools/hub/validate_host_interop.py
 # Result: 100% ALL HOSTS VERIFIED (7/7 Passed: Google Antigravity, Claude Code, Cursor IDE, GitHub Copilot, Windsurf, Node.js, Python CLI)
 
 python tools/core/sync_agent_rules.py --check
@@ -225,7 +225,7 @@ python tools/core/sync_agent_rules.py --check
    - Injects atomic syntactic mutations: boolean inversion (`true` $\leftrightarrow$ `false`), relational flipping (`>` $\leftrightarrow$ `<=`, `==` $\leftrightarrow$ `!=`), arithmetic mutations, and boundary alterations.
    - Evaluates test assertion efficacy and enforces a strict $\ge 80.0\%$ kill score.
 
-4. **Fact-Forcing Gate Sentinel (`tools/core/fact_forcing_gate.py`):**
+4. **Fact-Forcing Gate Sentinel (`tools/hub/fact_forcing_gate.py`):**
    - Mechanically blocks deep inheritance hierarchies:
      ```python
      # lines 81-84: Fact-forcing Clean POM Flat Architecture
@@ -245,10 +245,10 @@ python tools/core/sync_agent_rules.py --check
 #### Empirical Verification Evidence
 ```powershell
 # Executed infer_linter and fact_forcing_gate test suites
-python tools/lint/infer_linter.py tests/test_cli_smoke.py
+python tools/lint/infer_linter.py tests/core/test_cli_smoke.py
 # Result: 0 Critical Defects, Clean Scripts: 1/1 (100.0%), Codebase Health Score: 100.0%
 
-python -m pytest tests/test_fact_forcing_gate.py tests/test_git_pre_commit_guard.py
+python -m pytest tests/core/test_fact_forcing_gate.py tests/core/test_git_pre_commit_guard.py
 # Result: 20 passed in 1.15s (Exit Code: 0)
 ```
 
@@ -312,7 +312,7 @@ python -m pytest tests/test_fact_forcing_gate.py tests/test_git_pre_commit_guard
 python tools/context/benchmark_swarm_context.py --json
 # Result: [PASS] Empirical token reduction verified: 82.35% >= 40.0% threshold. (Exit Code: 0)
 
-pytest tests/test_bm25_retriever.py tests/test_distill_log.py
+pytest tests/core/test_bm25_retriever.py tests/core/test_distill_log.py
 # Result: 12 passed in 1.10s (Exit Code: 0)
 ```
 
@@ -336,7 +336,7 @@ pytest tests/test_bm25_retriever.py tests/test_distill_log.py
 
 #### Technical Subsystem Deep Dive & Code Citations
 
-1. **Subprocess Management & Process Group Supervision (`tools/core/process_supervisor.py`):**
+1. **Subprocess Management & Process Group Supervision (`tools/hub/process_supervisor.py`):**
    - `kill_process_tree` (lines 63–140): Eradicates zombie browser and runner processes (`chromium`, `node`, `java`, `chromedriver`).
    - Employs process group isolation (`start_new_session=True` on POSIX, `CREATE_NEW_PROCESS_GROUP` on Windows).
    - Two-stage cascading reap: Graceful termination (`SIGTERM` / `SIGBREAK`), followed by forceful eradication (`taskkill /F /T /PID` on Windows or `pgrep -P` / `os.killpg` on POSIX).
@@ -359,12 +359,12 @@ pytest tests/test_bm25_retriever.py tests/test_distill_log.py
 
 5. **Test Health & Suite Coverage:**
    - Command `python -m pytest --collect-only -q` collected **1,417 test cases** in 3.03s across `tests/`.
-   - Behavioral verification in Node.js: `tests/test_tools.py` executes real Node.js processes (`node -c` and mocked browser window DOM evaluation for `browser_helpers.js`).
+   - Behavioral verification in Node.js: `tests/contrib/test_tools.py` executes real Node.js processes (`node -c` and mocked browser window DOM evaluation for `browser_helpers.js`).
 
 #### Empirical Verification Evidence
 ```powershell
 # Executed file locking and process supervision tests
-python -m pytest tests/test_file_lock.py
+python -m pytest tests/core/test_file_lock.py
 # Result: 10 passed in 1.45s (Exit Code: 0)
 
 # Full repository test collection
@@ -542,7 +542,7 @@ Synapse Hub was benchmarked against two distinct categories of state-of-the-art 
 #### Phase 1: Near-Term / Core Stabilization (P0 / Months 0–3)
 - **Objective:** Consolidate local runtime determinism, eliminate architectural technical debt, and unify agent memory.
 - **Concrete Milestones:**
-  1. **`SynapseFlow` State Graph Core (`tools/core/synapse_flow.py`):** Construct a lightweight, zero-dependency Python state graph runtime implementing cyclic execution, checkpoint persistence, and deterministic stage transition gates.
+  1. **`SynapseFlow` State Graph Core (`tools/hub/synapse_flow.py`):** Construct a lightweight, zero-dependency Python state graph runtime implementing cyclic execution, checkpoint persistence, and deterministic stage transition gates.
   2. **Unified 3-Tier QA Memory OS (`tools/core/qa_memory_os.py`):** Merge `qa_instinct_vault.py`, `cache_resolver.py`, and `skill_vault.py` into a unified memory engine. Implement GitHub Actions / GitLab CI cache adapters to synchronize the SQLite WAL database across remote pipeline jobs.
   3. **Compiler-Grade Polyglot Tree-Sitter Integration (`tools/lint/infer_linter.py`):** Bundle pre-built Tree-Sitter grammars for TypeScript, Groovy, and Java into `infer_linter.py` to eliminate regex fallbacks and guarantee 100% AST parsing accuracy.
   4. **Declarative Agent Manifest (`agents_manifest.json`):** Decouple `STAGE_ACTORS` from `fsm_enforcer.py` into a declarative JSON schema mirroring `skills_manifest.json`.
@@ -578,7 +578,7 @@ To independently reproduce, verify, and validate all observations, scoring metri
 
 2. **Verify Static Defect & Fake-Pass Sentinel:**
    ```powershell
-   python tools/lint/infer_linter.py tests/test_cli_smoke.py
+   python tools/lint/infer_linter.py tests/core/test_cli_smoke.py
    ```
    *Expected Result:* Analyzes test script AST; reports 0 Critical Defects and 100% Codebase Health Score.
 
@@ -590,7 +590,7 @@ To independently reproduce, verify, and validate all observations, scoring metri
 
 4. **Verify Multi-Host Interoperability:**
    ```powershell
-   python tools/core/validate_host_interop.py
+   python tools/hub/validate_host_interop.py
    ```
    *Expected Result:* Reports `100% ALL HOSTS VERIFIED (7/7 Passed)`.
 
@@ -602,19 +602,19 @@ To independently reproduce, verify, and validate all observations, scoring metri
 
 6. **Verify Self-Healing Pipeline & Reflexion Tests:**
    ```powershell
-   python -m pytest tests/test_auto_heal_pipeline.py tests/test_auto_heal_reflexion.py tests/test_agentless_patcher.py
+   python -m pytest tests/core/test_auto_heal_pipeline.py tests/heal/test_auto_heal_reflexion.py tests/general/test_agentless_patcher.py
    ```
    *Expected Result:* All tests pass, validating AOM pruning $< 500$ tokens, Clean POM locator diagnosis, and instinct vault reinforcement.
 
 7. **Verify Reversible Sandbox WAL & Signal Teardown:**
    ```powershell
-   python -m pytest tests/test_reversible_sandbox.py tests/test_reversible_sandbox_wal.py
+   python -m pytest tests/heal/test_reversible_sandbox.py tests/heal/test_reversible_sandbox_wal.py
    ```
    *Expected Result:* All tests pass, validating LIFO undo stack, disk WAL journaling, and containment path checks.
 
 8. **Verify Concurrency & Cross-Platform File Locking:**
    ```powershell
-   python -m pytest tests/test_file_lock.py
+   python -m pytest tests/core/test_file_lock.py
    ```
    *Expected Result:* 10 passed, validating Win32 LockFileEx, POSIX flock, non-blocking timeouts, and atomic replacement.
 

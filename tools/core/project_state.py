@@ -32,6 +32,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional, Tuple
 
 from tools.core.state_machine import build_state_envelope
+from tools.core.workspace_hygiene import resolve_runtime_artifact_path
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +84,20 @@ HUB_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 TEMPLATES_DIR = os.path.join(HUB_ROOT, "templates")
 
 
-def resolve_state_file(target_dir: Any) -> Any:
+def _is_runtime_state_contained() -> bool:
+    return os.environ.get("SYNAPSE_RUNTIME_STATE", "").strip().lower() in ("1", "true", "yes")
+
+
+def resolve_state_file(target_dir: Any, for_read: bool = False) -> Any:
+    if _is_runtime_state_contained():
+        return str(
+            resolve_runtime_artifact_path(
+                str(target_dir),
+                "PROJECT_STATE.md",
+                legacy_relpath="PROJECT_STATE.md",
+                for_read=for_read,
+            )
+        )
     return os.path.join(target_dir, "PROJECT_STATE.md")
 
 
@@ -448,7 +462,7 @@ def _sync_memory_os_state(
 
 def _load_or_migrate_state(target_dir: str, default_goal: str = "Active Task") -> Dict[str, Any]:
     json_file = resolve_state_json(target_dir)
-    state_md = resolve_state_file(target_dir)
+    state_md = resolve_state_file(target_dir, for_read=True)
     if os.path.isfile(json_file):
         try:
             with open(json_file, "r", encoding="utf-8") as fh:
@@ -573,7 +587,7 @@ def record_decision(target_dir: Any, decision: Any, why: str="", cost_if_wrong: 
 
 def read_state(target_dir: Any) -> Any:
     """Reads state file if exists, returning condensed text."""
-    state_file = resolve_state_file(target_dir)
+    state_file = resolve_state_file(target_dir, for_read=True)
     if not os.path.exists(state_file):
         return None
     with open(state_file, "r", encoding="utf-8") as f:
@@ -583,7 +597,7 @@ def read_state(target_dir: Any) -> Any:
 def read_state_json(target_dir: Any) -> Any:
     """Reads structured state JSON SOT, migrating legacy PROJECT_STATE.md once if needed."""
     json_file = resolve_state_json(target_dir)
-    state_md = resolve_state_file(target_dir)
+    state_md = resolve_state_file(target_dir, for_read=True)
     if not os.path.isfile(json_file) and os.path.isfile(state_md):
         return _load_or_migrate_state(target_dir)
     if not os.path.isfile(json_file):

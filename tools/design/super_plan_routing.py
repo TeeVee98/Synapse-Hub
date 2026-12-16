@@ -853,10 +853,11 @@ def _collect_local_research_chunks(
         for p in sorted(docs_dir.glob("*.md"))[:20]:
             _add_candidate(p)
 
-    standards_dir = root_path / "standards"
-    if standards_dir.is_dir():
-        for p in sorted(standards_dir.rglob("*.md"))[:20]:
-            _add_candidate(p)
+    for standards_dir in (root_path / "playbooks" / "standards", root_path / "standards"):
+        if standards_dir.is_dir():
+            for p in sorted(standards_dir.rglob("*.md"))[:20]:
+                _add_candidate(p)
+            break
 
     task_tokens = tokenize_text(task)
     scored_chunks: List[Tuple[int, str, EvidenceChunk]] = []

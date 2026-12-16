@@ -12,7 +12,7 @@ Three domain skills overlapped existing owners. The published catalog, release c
 
 ## Decision
 
-- Move the surgical patch example to `lean-code-ladder`, the sprint completion checks to `verification-before-completion`, and the benchmark reference to `docs/BENCHMARK_GAIN.md` with the `/synapse-gain` command.
+- Move the surgical patch example to `lean-code-ladder`, the sprint completion checks to `verification-before-completion`, and the benchmark reference to `docs/audits/BENCHMARK_GAIN.md` with the `/synapse-gain` command.
 - Register four domain skills covering observability and chaos, RAG evaluation, localization, and GraphQL and gRPC testing. Verify the 58 domain IDs against their indexed paths and SHA-256 content hashes. Verify the seven workflow routes alongside the domain routes.
 - Keep bilingual intent classification stateless across requests. Allow SkillSpector to recognize links to shipped workflows while continuing to detect unauthorized reads of peer skills.
 - Exercise the release contract from freshly built packages. Preserve the full profile wildcard so installed clients resolve all 58 domain skills.

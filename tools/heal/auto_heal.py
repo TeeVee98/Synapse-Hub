@@ -51,7 +51,7 @@ import cache_resolver
 import project_state
 import heuristic_locator_matcher
 import auto_heal_reflexion
-from tools.core.macro_cache import MacroCacheEngine
+from tools.hub.macro_cache import MacroCacheEngine
 from tools.reasoning.entropy_pruning import EntropyPruner
 from tools.reasoning.associative_memory import AssociativeMemory
 from typing import Optional, Dict, Any, List, Tuple

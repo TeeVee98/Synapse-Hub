@@ -8,7 +8,7 @@ skills:
 tools:
   - tools/context/context_slicer.py
   - tools/context/trace_data_flow.py
-  - tools/core/db_sandbox.py
+  - tools/hub/db_sandbox.py
 ---
 
 # Database Reviewer Specialist Agent

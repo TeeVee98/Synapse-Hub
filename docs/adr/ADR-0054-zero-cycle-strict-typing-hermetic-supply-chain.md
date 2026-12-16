@@ -25,8 +25,8 @@ Following ADR-0053 (maintainability `6.1 -> 9.2/10`, `0 failed` across 4,251 tes
 
 ### 2.1 Zero-Cycle Leaf Dependency Inversion & Tarjan SCC Ratchet
 - Extracted zero-dependency leaf `tools/mcp/mcp_schema_utils.py` (`enforce_mcp_inline_cap`, `sanitize_schema_to_minimal_subset`) shared by `tools/mcp/synapse_meta_mcp.py` and re-exported by `tools/mcp/mcp_server.py`, severing `SCC 1`.
-- Extracted zero-dependency leaf `tools/core/frontmatter_parser.py` (`parse_yaml_frontmatter`) shared by `tools/core/sync_skills_manifest.py` and re-exported by `tools/lint/validate_skills_schema.py`, severing `SCC 2`.
-- Embedded `audit_import_cycles()` (Tarjan SCC) into `tools/lint/arch_boundary_guard.py` and locked `cycles_count == 0` permanently in `tests/test_arch_boundaries.py` and `tests/test_maintainability_governance.py`.
+- Extracted zero-dependency leaf `tools/core/frontmatter_parser.py` (`parse_yaml_frontmatter`) shared by `tools/hub/sync_skills_manifest.py` and re-exported by `tools/lint/validate_skills_schema.py`, severing `SCC 2`.
+- Embedded `audit_import_cycles()` (Tarjan SCC) into `tools/lint/arch_boundary_guard.py` and locked `cycles_count == 0` permanently in `tests/lint/test_arch_boundaries.py` and `tests/lint/test_maintainability_governance.py`.
 
 ### 2.2 Cross-Platform `--hash=sha256` Lockfile & Multi-Arch Bookworm Apt Pins
 - Built pure-stdlib `tools/lint/lockfile_hash_auditor.py` (`--check --dockerfile Dockerfile --json` offline verifier + `--generate` PyPI JSON API cross-platform wheel/sdist SHA-256 resolver) registered in `tools/tools_schema.json`.
@@ -39,7 +39,7 @@ Following ADR-0053 (maintainability `6.1 -> 9.2/10`, `0 failed` across 4,251 tes
 
 ### 2.4 Modular `bin/native-linter.js` & Coverage Floor Ratchet (`70% -> 75%`)
 - Decomposed `bin/native-linter.js` (`2,021 -> 340` LOC) into 4 pure Node stdlib modules under `bin/lib/` (`lexer-and-roles.js`, `pom-indexer.js`, `rule-scanner-fixer.js`, `update-manager.js`) with 100% `module.exports` parity, explicit `!/bin/lib/` `.gitignore` unignore, `npm pack` verification, and `tests/test_native_linter_units.mjs` (`node --test`) wired into `publish_npm.yml`.
-- Lifted `tools/security/` coverage (`67.18% -> ~85%`, with `asvs_auditor` `95.07%`, `cvss_calculator` `94.42%`, `regulatory_compliance` `94.67%`, `security_scanner` `87.50%`, `safety_firewall` `85.11%`) and `tools/core/fact_forcing_gate.py` (`38.42% -> 87.01%`), ratcheting `[tool.coverage.report] fail_under` from `70` to `75` (verified at `75.60%` across `4,154` main + `108` `aut_api` + `4` Node tests, `0` failed).
+- Lifted `tools/security/` coverage (`67.18% -> ~85%`, with `asvs_auditor` `95.07%`, `cvss_calculator` `94.42%`, `regulatory_compliance` `94.67%`, `security_scanner` `87.50%`, `safety_firewall` `85.11%`) and `tools/hub/fact_forcing_gate.py` (`38.42% -> 87.01%`), ratcheting `[tool.coverage.report] fail_under` from `70` to `75` (verified at `75.60%` across `4,154` main + `108` `aut_api` + `4` Node tests, `0` failed).
 
 ## 3. Consequences & Tradeoffs
 

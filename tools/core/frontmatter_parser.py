@@ -6,7 +6,7 @@
 
 """tools/core/frontmatter_parser.py — Leaf YAML Frontmatter Parser.
 
-Zero-cycle leaf module shared by `tools/core/sync_skills_manifest.py` and
+Zero-cycle leaf module shared by `tools/hub/sync_skills_manifest.py` and
 `tools/lint/validate_skills_schema.py`.
 """
 

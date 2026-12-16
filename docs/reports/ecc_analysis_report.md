@@ -562,17 +562,17 @@ Transitions are governed by an executable Finite State Machine with HMAC-SHA256 
 
 #### 2.6.3 Advanced Self-Evolution & Memory Subsystems
 Synapse Hub integrates established architectural paradigms from computer science literature:
-- **MemGPT/Letta 3-Tier Memory OS** (`tools/core/test_memory_os.py`): Core Memory (active environment context), Recall Memory (recent event log), and Archival Memory (long-term searchable locator mutations).
+- **MemGPT/Letta 3-Tier Memory OS** (`tools/hub/test_memory_os.py`): Core Memory (active environment context), Recall Memory (recent event log), and Archival Memory (long-term searchable locator mutations).
 - **Noah Shinn Reflexion Loop** (`tools/heal/auto_heal_reflexion.py`): Multi-trial trial loop ($K=3$) with AOM subtree pruning ($< 500$ tokens) and verbal self-diagnosis.
 - **OpenHands Immutable Event Stream** (`tools/orchestration/qa_event_stream.py`): Sequential JSONL event log chained via SHA-256 cryptographic hashes from a genesis block.
-- **Voyager Lifelong Skill Library** (`tools/core/skill_vault.py`): SQLite-backed skill store with domain synonym ontology.
+- **Voyager Lifelong Skill Library** (`tools/hub/skill_vault.py`): SQLite-backed skill store with domain synonym ontology.
 - **Gorilla/GoEx Reversible Execution Sandbox** (`tools/heal/reversible_sandbox.py`): LIFO rollback stack with Write-Ahead Logging (`undo_wal.jsonl`) to ensure transactional idempotency.
 
 ---
 
 ### 2.7 AI Security & Guardrails (SkillSpector & Skill Collision Guard)
 
-#### 2.7.1 AI Agent Skill & MCP Security Scanner (`tools/core/skillspector.py` — 1,369 lines)
+#### 2.7.1 AI Agent Skill & MCP Security Scanner (`tools/hub/skillspector.py` — 1,369 lines)
 Synthesized from NVIDIA/SkillSpector (Apache 2.0), this static scanner detects 71 vulnerability patterns across 17 categories:
 - **Prompt Injection**: Override, hidden text, data exfiltration, delimiter attacks, whitespace padding.
 - **Data Exfiltration**: HTTP sinks, environment variable harvesting, credential search, cloud uploads.
@@ -670,7 +670,7 @@ This section provides a side-by-side comparative analysis of Everything Claude C
 | **Fact-Forcing Question Bank**| Dynamic question bank based on target classification (`code`, `test`, `instruction`, `config`, `prose`). | Pre-flight reasoning checklist (<thought> invariant) demanding Intent/Domain, Skill Read, and Micro-Context slice. |
 | **Static Defect Sentinel** | `scripts/hooks/block-no-verify.js`, format/typecheck hooks. | **Meta Infer-Style Static Defect Sentinel** (`tools/lint/infer_linter.py`): AST scan for fake passes, unawaited expects, swallowed errors. |
 | **Test Quality / Mutation** | None (relies on external test execution). | **Syntactic Micro-Mutation Sentinel** (`tools/lint/micro_mutator.py`, Gate 8): Mandates Mutation Score $\ge 80\%$ to kill tautologies. |
-| **Vulnerability & Threat Scanner**| **AgentShield Enterprise Scanner**: Scans against CVE-2025-59536, CVE-2026-21852, OWASP MCP Top 10, ToxicSkills. Emits SARIF v2.1.0. | **Gate 6 Credential Security** (`verify_all.py`) + **SkillSpector** (`tools/core/skillspector.py`, audits 71 vulnerability patterns). |
+| **Vulnerability & Threat Scanner**| **AgentShield Enterprise Scanner**: Scans against CVE-2025-59536, CVE-2026-21852, OWASP MCP Top 10, ToxicSkills. Emits SARIF v2.1.0. | **Gate 6 Credential Security** (`verify_all.py`) + **SkillSpector** (`tools/hub/skillspector.py`, audits 71 vulnerability patterns). |
 | **Encoding & Portability** | Generic `.gitattributes` and eslint. | **Gate 1 UTF-8 No BOM** (12 extensions) + **Gate 2 Path Portability** (bans absolute machine paths across all sources). |
 
 #### Verifiable Code Evidence — Dimension 3:
@@ -874,11 +874,11 @@ gantt
   7. `docker-patterns`: Hardened container isolation for test sandboxes.
   8. `search-first`: Research-before-coding workflow preventing duplicate implementations.
 
-#### P0.1: Implement QA Fact-Forcing Gate (`tools/core/fact_forcing_gate.py`)
+#### P0.1: Implement QA Fact-Forcing Gate (`tools/hub/fact_forcing_gate.py`)
 - **Objective**: Mechanically block AI agents from generating Page Classes or editing test scripts without prior verification evidence (active DOM inspection or AST exploration).
 - **ECC Source**: `claude-ecosystem-repos/ecc/scripts/hooks/gateguard-fact-force.js` (lines 2585–2627) and `scripts/lib/gateguard-target-class.js`.
 - **Synapse Hub Implementation Specification**:
-  - Implement `tools/core/fact_forcing_gate.py` (Python stdlib, zero dependencies).
+  - Implement `tools/hub/fact_forcing_gate.py` (Python stdlib, zero dependencies).
   - Categorizes targets into: `page-class`, `test-script`, `fixture-data`, `config`.
   - Enforces mandatory verification checks:
     - If target is `page-class`: Demands caller test scripts, selector live-probing evidence, and verifies inheritance strictly extends `BasePage` (max 1 level).
@@ -949,11 +949,11 @@ gantt
   - Implements automated sweep (`--prune`) to clean up orphaned worktrees.
 - **Impact**: Unlocks true parallel multi-agent swarming on large test suites without requiring a Rust compiler.
 
-#### P1.3: SkillSpector AgentShield Threat Guard (`tools/core/skillspector.py`)
+#### P1.3: SkillSpector AgentShield Threat Guard (`tools/hub/skillspector.py`)
 - **Objective**: Upgrade Synapse Hub's skill and fixture security audits against agent-specific threat models.
 - **ECC Source**: `claude-ecosystem-repos/ecc/docs/architecture/agentshield-enterprise-research-roadmap.md` and `the-security-guide.md`.
 - **Synapse Hub Implementation Specification**:
-  - Extend `tools/core/skillspector.py` with AST scanning rules detecting:
+  - Extend `tools/hub/skillspector.py` with AST scanning rules detecting:
     1. Hardcoded mock credentials or bearer tokens inside test fixtures (`*.json`, `*.ts`, `*.py`).
     2. Lethal Trifecta patterns: Untrusted network payloads forwarded directly to browser evaluation (`page.evaluate(...)`).
     3. Wildcard tool authorizations or insecure MCP config bindings.

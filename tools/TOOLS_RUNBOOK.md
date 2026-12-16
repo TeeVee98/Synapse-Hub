@@ -8,13 +8,13 @@ The [generated catalog](../docs/TOOL_CATALOG.md) lists the scripts behind those 
 - Search by task with `synapse-hub help --search flaky` or browse `synapse-hub help --all`.
 - Use `hub` for governance, `admin` for workspace operations, `eval` for benchmarks and `lab` for specialist QA tools.
 - Check `synapse-hub help --legacy` before migrating an alias. Existing aliases remain available.
-- For editor setup, see the [VS Code guide](../editors/vscode/README.md). For SARIF reports, see the [CI guide](../docs/CI_CD_INTEGRATION.en.md).
+- For editor setup, see the [VS Code guide](../editors/vscode/README.md). For SARIF reports, see the [CI guide](../docs/guides/CI_CD_INTEGRATION.en.md).
 
 ## Maintaining the catalog
 
 Edit [the priority profile](TOOL_CORE_PROFILE.json) to update the CLI examples and integrations.
 Keep new specialist tools in their domain. Use `superseded_by` only when an existing command covers the workflow.
-Regenerate the catalog with `python3 tools/report/generate_tool_catalog.py` and check it with `python3 -m pytest tests/test_tool_catalog.py`.
+Regenerate the catalog with `python3 tools/report/generate_tool_catalog.py` and check it with `python3 -m pytest tests/runtime/test_tool_catalog.py`.
 The npm package includes the runtime for the priority commands. The full checkout also includes the requirement and BDD workflow guides.
 
 ## Examples from the full checkout
@@ -219,26 +219,26 @@ agent-qa update
 
 ---
 
-### 13. `tools/core/db_sandbox.py`
+### 13. `tools/hub/db_sandbox.py`
 - **Purpose:** Zero-Pollution Database Sandbox and Ephemeral Teardown Engine. Takes pristine database baseline snapshots, instantly restores clean states (< 0.1s), runs tests inside transactional savepoints (automatic rollback), and safely audits/purges orphan test data junk with literal prefix matching (escaped SQL wildcards) and dry-run preview.
 - **CLI Syntax:**
   ```bash
   # Snapshot database before suite execution
-  python tools/core/db_sandbox.py snapshot --id baseline
+  python tools/hub/db_sandbox.py snapshot --id baseline
 
   # Restore pristine clean database after suite execution
-  python tools/core/db_sandbox.py restore --id baseline
+  python tools/hub/db_sandbox.py restore --id baseline
 
   # Preview orphan test junk without deleting (Dry-Run)
-  python tools/core/db_sandbox.py audit --dry-run
+  python tools/hub/db_sandbox.py audit --dry-run
 
   # Purge orphan test records matching literal prefixes (AUTO_, TEST_, TEMP_)
-  python tools/core/db_sandbox.py audit
+  python tools/hub/db_sandbox.py audit
   ```
-  python tools/core/db_sandbox.py rollback-test
+  python tools/hub/db_sandbox.py rollback-test
 
   # Audit database for orphan test junk and purge
-  python tools/core/db_sandbox.py audit
+  python tools/hub/db_sandbox.py audit
   ```
 
 
@@ -429,25 +429,25 @@ synapse-hub export-excel -o blank.xlsx
 
 ---
 
-### 27. `tools/core/count_tokens.py` (Cross-Platform Token & Cost Auditor)
+### 27. `tools/hub/count_tokens.py` (Cross-Platform Token & Cost Auditor)
 - **Purpose:** Audits and calculates token usage (Uncached Input, KV Cache Read, and Output/Thinking tokens) and estimated API costs across **Google Antigravity, Cursor Agent, and Claude Code**. Supports turn-by-turn breakdown, per-prompt profiling, multi-client session discovery, and cache hit rate tracking.
 - **Trigger Condition:** On-demand after completing a task, turn, or test run to monitor context efficiency, detect token bloat, or calculate LLM cost across any supported AI client.
 - **CLI Syntax:**
   ```bash
   # 1. Audit active Antigravity session
   agent-qa tokens
-  python3 tools/core/count_tokens.py
+  python3 tools/hub/count_tokens.py
 
   # 2. Audit Cursor Agent sessions (parses ~/.cursor/projects/*/agent-transcripts/*/*.jsonl)
-  python3 tools/core/count_tokens.py --platform cursor
-  python3 tools/core/count_tokens.py --platform cursor --last-task
-  python3 tools/core/count_tokens.py --platform cursor --turns
+  python3 tools/hub/count_tokens.py --platform cursor
+  python3 tools/hub/count_tokens.py --platform cursor --last-task
+  python3 tools/hub/count_tokens.py --platform cursor --turns
 
   # 3. List recent sessions across all platforms (Antigravity, Cursor, Claude)
-  python3 tools/core/count_tokens.py --platform all --list
+  python3 tools/hub/count_tokens.py --platform all --list
 
   # 4. Direct audit of any transcript file with auto-format detection
-  python3 tools/core/count_tokens.py --file /path/to/transcript.jsonl
+  python3 tools/hub/count_tokens.py --file /path/to/transcript.jsonl
 
   # 5. Audit current active session (Antigravity)
   agent-qa tokens --current
@@ -485,14 +485,14 @@ synapse-hub export-excel -o blank.xlsx
 
 ---
 
-### 29. `tools/core/watch_mode.py` (Real-Time Incremental Watch Mode Sentinel)
+### 29. `tools/hub/watch_mode.py` (Real-Time Incremental Watch Mode Sentinel)
 - **Purpose:** Continuously monitors repository files for code changes and triggers near-instant (< 100ms) incremental verification (UTF-8 No BOM, absolute machine paths, AST Meta Infer-style fake-pass checks) with an interactive terminal Heads-Up Display (HUD).
 - **Trigger Condition:** During active test development or refactoring sessions to get immediate feedback without manually running commands.
 - **CLI Syntax:**
   ```bash
   # 1. Start real-time watch mode on current directory
   agent-qa watch
-  python3 tools/core/watch_mode.py
+  python3 tools/hub/watch_mode.py
 
   # 2. Watch with custom debounce interval
   agent-qa watch --debounce 0.5
@@ -586,19 +586,19 @@ synapse-hub export-excel -o blank.xlsx
 
 ---
 
-### 35. `tools/core/skill_vault.py` (Voyager Lifelong Page Class SQLite Vault)
+### 35. `tools/hub/skill_vault.py` (Voyager Lifelong Page Class SQLite Vault)
 - **Purpose:** Persists, indexes, and retrieves verified Clean POM Page Class methods, custom locators, and resilient interaction primitives in a permanent SQLite repository (`~/.agent_memory/skill_vault.db`). Prevents re-inventing known solutions across sessions.
 - **Trigger Condition:** When authoring new Page Classes, searching for proven element interactions, or archiving new successful POM patterns.
 - **CLI Syntax:**
   ```bash
   # 1. Query verified Page Class primitives by keyword
-  python3 tools/core/skill_vault.py --query "table_pagination"
+  python3 tools/hub/skill_vault.py --query "table_pagination"
 
   # 2. List all indexed primitives in the lifelong vault
-  python3 tools/core/skill_vault.py --list
+  python3 tools/hub/skill_vault.py --list
 
   # 3. Seed initial baseline POM primitives
-  python3 tools/core/skill_vault.py --seed-samples
+  python3 tools/hub/skill_vault.py --seed-samples
   ```
 
 ---
@@ -804,14 +804,14 @@ synapse-hub export-excel -o blank.xlsx
 
 ---
 
-### 49. `tools/core/bump_version.py` (Atomic Universal Version Bumper)
+### 49. `tools/hub/bump_version.py` (Atomic Universal Version Bumper)
 - **Purpose:** Atomically bumps semantic versions across all 20 manifest and code targets (package.json, pyproject.toml, plugin.json, READMEs, config, docs).
-- **Trigger Condition:** Pre-release version updates before running `tools/core/hub_publisher.py`.
+- **Trigger Condition:** Pre-release version updates before running `tools/hub/hub_publisher.py`.
 - **CLI Syntax:**
   ```bash
-  python tools/core/bump_version.py patch
-  python tools/core/bump_version.py minor
-  python tools/core/bump_version.py major
+  python tools/hub/bump_version.py patch
+  python tools/hub/bump_version.py minor
+  python tools/hub/bump_version.py major
   ```
 
 ---
@@ -922,12 +922,12 @@ synapse-hub export-excel -o blank.xlsx
 
 ---
 
-### 60. `tools/core/hub_publisher.py` (Autonomous 1-Click 5-Step Hub Release Pipeline)
+### 60. `tools/hub/hub_publisher.py` (Autonomous 1-Click 5-Step Hub Release Pipeline)
 - **Purpose:** Executes the end-to-end Hub release: 1. Push main -> 2. Push tag vX.Y.Z -> 3. Create GitHub Release via API -> 4. Build GitHub Package -> 5. Publish & verify NPM registry.
 - **Trigger Condition:** User requests "push hub" or "publish hub" after SemVer bump.
 - **CLI Syntax:**
   ```bash
-  python tools/core/hub_publisher.py [--yes] [--dry-run]
+  python tools/hub/hub_publisher.py [--yes] [--dry-run]
   ```
 
 ---
@@ -1005,12 +1005,12 @@ synapse-hub export-excel -o blank.xlsx
 
 ---
 
-### 68. `tools/core/package_release.py` (Enterprise Release Packager & Provenance Generator)
+### 68. `tools/hub/package_release.py` (Enterprise Release Packager & Provenance Generator)
 - **Purpose:** Packages distribution archives (zip, tar.gz), creates SHA-256 checksum manifests, and verifies release file cleanliness.
 - **Trigger Condition:** Building release distribution bundles during CI/CD.
 - **CLI Syntax:**
   ```bash
-  python tools/core/package_release.py --version 3.7.2 --output-dir dist/
+  python tools/hub/package_release.py --version 3.7.2 --output-dir dist/
   ```
 
 ---
@@ -1078,13 +1078,13 @@ synapse-hub export-excel -o blank.xlsx
 
 ---
 
-### 75. `tools/core/test_memory_os.py` (Hierarchical QA Test Memory OS)
+### 75. `tools/hub/test_memory_os.py` (Hierarchical QA Test Memory OS)
 - **Purpose:** Implements a 3-tier memory operating system (Core memory, Recall step logs, Archival semantic store) scoped by AUT version to prevent context rot (Letta / MemGPT pattern).
 - **Trigger Condition:** Long-running test campaigns, multi-suite session management, and persistent auth token reuse.
 - **CLI Syntax:**
   ```bash
-  python tools/core/test_memory_os.py core-get --key "auth_token"
-  python tools/core/test_memory_os.py recall-search "login failure"
+  python tools/hub/test_memory_os.py core-get --key "auth_token"
+  python tools/hub/test_memory_os.py recall-search "login failure"
   ```
 
 ---
@@ -1163,12 +1163,12 @@ synapse-hub export-excel -o blank.xlsx
 
 ---
 
-### 83. `tools/core/check_version_sync.py` (Universal Version Synchronization Sentinel)
+### 83. `tools/hub/check_version_sync.py` (Universal Version Synchronization Sentinel)
 - **Purpose:** Audits and enforces 100% version synchronization across all 20 repository manifest targets (`package.json`, `pyproject.toml`, `README.md`, `agentskills.json`, `tools/perf/__init__.py`, etc.).
 - **Trigger Condition:** Pre-release verification, gate checking, and automated version bump audits.
 - **CLI Syntax:**
   ```bash
-  python tools/core/check_version_sync.py [--fix]
+  python tools/hub/check_version_sync.py [--fix]
   ```
 
 ---
@@ -1185,12 +1185,12 @@ synapse-hub export-excel -o blank.xlsx
 
 ---
 
-### 85. `tools/core/config_decoupler.py` (Environment & Secret Decoupling Engine)
+### 85. `tools/hub/config_decoupler.py` (Environment & Secret Decoupling Engine)
 - **Purpose:** Scans test suites for hardcoded credentials, IP addresses, and URLs, automatically extracting them into decoupled `.env` files and environment-agnostic configuration templates.
 - **Trigger Condition:** Legacy test refactoring, open-source sanitization, or multi-environment pipeline migration.
 - **CLI Syntax:**
   ```bash
-  python tools/core/config_decoupler.py --source <test_dir> --env-file .env
+  python tools/hub/config_decoupler.py --source <test_dir> --env-file .env
   ```
 
 ---
@@ -1371,12 +1371,12 @@ The old module imports remain available after importing `tools`. Direct invocati
 
 ---
 
-### 103. `tools/core/skillspector.py` (Enterprise SkillSpector AI Agent & MCP Security Scanner)
+### 103. `tools/hub/skillspector.py` (Enterprise SkillSpector AI Agent & MCP Security Scanner)
 - **Purpose:** Security scanner inspecting agent skill markdown files, prompts, and MCP configurations against 71 vulnerability vectors (prompt injection, obfuscation, dangerous commands).
 - **Trigger Condition:** Gate 9 pre-flight, skill auditing, hub publishing verification.
 - **CLI Syntax:**
   ```bash
-  python tools/core/skillspector.py <skills_dir_or_file>
+  python tools/hub/skillspector.py <skills_dir_or_file>
   # or via CLI
   agent-qa skillspector [path]
   ```
@@ -1729,13 +1729,13 @@ The old module imports remain available after importing `tools`. Direct invocati
 
 ---
 
-### 126. `tools/core/macro_cache.py` (Tier 10 Macro Cache & Zero-Token Cross-Session Repair)
+### 126. `tools/hub/macro_cache.py` (Tier 10 Macro Cache & Zero-Token Cross-Session Repair)
 - **Purpose:** Stores and executes parameterized repair macros in local SQLite WAL mode matching AST error signatures and context hashes. Automatically resolves recurring syntax errors, schema drift, and type mismatches with 0 LLM API tokens.
 - **Trigger Condition:** Encountering repetitive test execution errors, syntax slips, or known schema drifts across sessions.
 - **CLI Syntax:**
   ```bash
   # 1. Repair syntax error with local macro
-  python tools/core/macro_cache.py --error-type syntax --error-msg "SyntaxError: expected ':'" --context "def foo()" --repair --json
+  python tools/hub/macro_cache.py --error-type syntax --error-msg "SyntaxError: expected ':'" --context "def foo()" --repair --json
   ```
 
 ---

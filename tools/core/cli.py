@@ -1016,7 +1016,7 @@ def cmd_ui(args: Any) -> None:
 
 def cmd_knowledge_lake(args: Any) -> None:
     """Queries Federated Knowledge Lake patterns cleanly with bounded SQLite lifecycle."""
-    from tools.core.federated_knowledge_lake import FederatedKnowledgeLake
+    from tools.hub.federated_knowledge_lake import FederatedKnowledgeLake
     db_path = getattr(args, "db_path", None)
     query_text = getattr(args, "query", "") or ""
     with FederatedKnowledgeLake(db_path=db_path) as lake:
@@ -1086,7 +1086,7 @@ def cmd_schedule(args: Any) -> None:
 
 def cmd_flow(args: Any) -> None:
     """Compiles and dry-runs a deterministic Synapse Flow StateGraph."""
-    from tools.core.synapse_flow import END, StateGraph
+    from tools.hub.synapse_flow import END, StateGraph
     graph = StateGraph()
     graph.add_node("verify", lambda state: {**state, "verified": True})
     graph.set_entry_point("verify")
@@ -1102,13 +1102,13 @@ def cmd_flow(args: Any) -> None:
 
 def _hub_version() -> str:
     manifest_path = _resolve_manifest_path()
-    version = "5.8.2"
+    version = "5.9.0"
     if manifest_path and os.path.exists(manifest_path):
         try:
             with open(manifest_path, "r", encoding="utf-8") as f:
                 version = json.load(f).get("version", version)
         except (OSError, json.JSONDecodeError):
-            version = "5.8.2"
+            version = "5.9.0"
     return version
 
 

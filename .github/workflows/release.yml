@@ -227,14 +227,14 @@ jobs:
 
       - name: Package Release Archives and Provenance Checksums
         run: |
-          python tools/core/package_release.py --output-dir dist --format both --with-checksum
+          python tools/hub/package_release.py --output-dir dist --format both --with-checksum
 
       - name: Generate Binary SHA256SUMS and Homebrew Formula
         env:
           RELEASE_VERSION: ${{ github.ref_name }}
           RELEASE_REPO: ${{ github.repository }}
         run: |
-          python3 tools/core/generate_homebrew_formula.py \
+          python3 tools/hub/generate_homebrew_formula.py \
             --version "$RELEASE_VERSION" \
             --repo "$RELEASE_REPO" \
             --bin-dir dist/bin \

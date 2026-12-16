@@ -129,7 +129,7 @@ class CIHealingHook:
         # 3. Publish healed pattern into FederatedKnowledgeLake
         lake = None
         try:
-            from tools.core.federated_knowledge_lake import FederatedKnowledgeLake
+            from tools.hub.federated_knowledge_lake import FederatedKnowledgeLake
 
             lake = FederatedKnowledgeLake(db_path=resolved_lake_db)
             project_id = os.path.basename(resolved_project_dir) or "default_project"

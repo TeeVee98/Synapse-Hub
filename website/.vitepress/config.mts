@@ -95,16 +95,16 @@ if (fs.existsSync(skillsCatalogPath)) {
 }
 
 const GUIDE_SOURCE_MAP: Record<string, { en: string; vi: string }> = {
-  quickstart: { en: 'docs/QC_QUICKSTART.en.md', vi: 'docs/QC_QUICKSTART.md' },
+  quickstart: { en: 'docs/guides/QC_QUICKSTART.en.md', vi: 'docs/guides/QC_QUICKSTART.md' },
   architecture: { en: 'docs/ARCHITECTURE.en.md', vi: 'docs/ARCHITECTURE.md' },
-  'quality-gates': { en: 'docs/QUALITY_GATES.en.md', vi: 'docs/QUALITY_GATES.md' },
-  'ci-cd-integration': { en: 'docs/CI_CD_INTEGRATION.en.md', vi: 'docs/CI_CD_INTEGRATION.md' },
+  'quality-gates': { en: 'docs/reference/QUALITY_GATES.en.md', vi: 'docs/reference/QUALITY_GATES.md' },
+  'ci-cd-integration': { en: 'docs/guides/CI_CD_INTEGRATION.en.md', vi: 'docs/guides/CI_CD_INTEGRATION.md' },
   'cli-reference': { en: 'docs/CLI_REFERENCE.en.md', vi: 'docs/CLI_REFERENCE.md' },
-  'mcp-setup': { en: 'docs/MCP_SETUP.en.md', vi: 'docs/MCP_SETUP.md' },
+  'mcp-setup': { en: 'docs/guides/MCP_SETUP.en.md', vi: 'docs/guides/MCP_SETUP.md' },
   contributing: { en: 'docs/CONTRIBUTING.en.md', vi: 'docs/CONTRIBUTING.md' },
   invariants: { en: 'docs/INVARIANTS.md', vi: 'website/i18n/guides-vi/invariants.md' },
   'client-matrix': { en: 'docs/CLIENT_SUPPORT_MATRIX.md', vi: 'website/i18n/guides-vi/client-matrix.md' },
-  'agent-roles': { en: 'docs/AGENT_ROLES.md', vi: 'website/i18n/guides-vi/agent-roles.md' },
+  'agent-roles': { en: 'docs/reference/AGENT_ROLES.md', vi: 'website/i18n/guides-vi/agent-roles.md' },
 }
 
 function computeRepoSourcePath(filePath: string): string {

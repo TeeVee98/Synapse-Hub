@@ -42,30 +42,30 @@ Use `synapse-hub help --search <term>` to find specialist commands. Deprecated e
 | `python tools/design/break_ui_generator.py` | **Spec-Driven Design & UI** | `orchestrator` | 🟢 Stable | `read_only` | tools/design/break_ui_generator.py — Edge-Case UI Stress Testing Data Generator |
 | `python tools/orchestration/browsergym_eval.py` | **Orchestration** | `orchestrator` | 🟢 Stable | `read_only` | BrowserGym Web Agent Benchmark Harness (BrowserGym / WebArena Pattern) |
 | `python tools/report/bug_reporter.py` | **Reporting & Analytics** | `orchestrator` | 🟢 Stable | `read_only` | Auto-Bug Reporter & Root Cause Analysis (RCA) Ticket Generator |
-| `python tools/core/bump_version.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `modifying` | tools/core/bump_version.py — Atomic Universal Version Bumper for Synapse Hub |
+| `python tools/hub/bump_version.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `modifying` | tools/hub/bump_version.py — Atomic Universal Version Bumper for Synapse Hub |
 | `python tools/core/cache_resolver.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Universal Local Semantic Memory Cache & Self-Healing Resolver |
 | `python tools/perf/chaos_resilience_probe.py` | **Performance Testing** | `orchestrator` | 🟢 Stable | `read_only` | tools/perf/chaos_resilience_probe.py — Enterprise Chaos Engineering & Reliability Sentinel |
 | `python tools/core/check_env.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Enterprise Automation - Environment & Onboarding Diagnostic Tool |
-| `python tools/core/check_version_sync.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `modifying` | tools/core/check_version_sync.py — Version Synchronization Sentinel for Synapse Hub |
+| `python tools/hub/check_version_sync.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `modifying` | tools/hub/check_version_sync.py — Version Synchronization Sentinel for Synapse Hub |
 | `python tools/heal/ci_healing_hook.py` | **Failure Autopsy & Healing** | `orchestrator` | 🟢 Stable | `read_only` | CI/CD Silent Self-Healing Pipeline Hook |
 | `python tools/report/ci_summary_generator.py` | **Reporting & Analytics** | `orchestrator` | 🟢 Stable | `modifying` | Summarize required test suites and release evidence for CI. |
 | `python tools/core/circuit_breaker.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Synapse Hub — In-Flight Token Circuit Breaker & Model Cascade Engine |
 | `python tools/contrib/cldr_l10n_verifier.py` | **Enterprise Extensions** | `orchestrator` | 🟢 Stable | `read_only` | tools/contrib/cldr_l10n_verifier.py — Enterprise Unicode CLDR & L10n/I18n Verification Engine |
 | `python tools/core/cli.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Enterprise Agent-QA CLI Entrypoint |
 | `python tools/core/cli_runtime.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Shared CLI Runtime Utilities for Synapse-Hub Tools |
-| `python tools/core/config_decoupler.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Environment & Secret Decoupling Engine |
+| `python tools/hub/config_decoupler.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Environment & Secret Decoupling Engine |
 | `python tools/context/content_store.py` | **Context & AST Intelligence** | `orchestrator` | 🟢 Stable | `read_only` | tools/context/content_store.py — Dual-Index SQLite FTS5 Content Store. |
 | `python tools/context/context_slicer.py` | **Context & AST Intelligence** | `orchestrator` | 🟢 Stable | `read_only` | tools/context/context_slicer.py — Tier 3 AST-Aware Micro-Context & Skeleton Slicer |
 | `python tools/api/contract_validator.py` | **API & Contract Testing** | `orchestrator` | 🟢 Stable | `read_only` | Swarm Data Contract Validator (Single Front-Door Integrity Guard) |
-| `python tools/core/count_tokens.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Cross-Platform Token & Cost Auditor (Synapse-Hub) |
+| `python tools/hub/count_tokens.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Cross-Platform Token & Cost Auditor (Synapse-Hub) |
 | `python tools/report/coverage_reporter.py` | **Reporting & Analytics** | `orchestrator` | 🟢 Stable | `read_only` | tools/report/coverage_reporter.py — Standardized Coverage Metrics & Roadmap Evaluator |
 | `python tools/security/cvss_calculator.py` | **Security** | `orchestrator` | 🟢 Stable | `read_only` | tools/security/cvss_calculator.py — Enterprise Common Vulnerability Scoring System Engine |
 | `python tools/contrib/dashboard_generator.py` | **Enterprise Extensions** | `orchestrator` | 🟢 Stable | `read_only` | tools/contrib/dashboard_generator.py — Standalone One-Page Enterprise QA HTML Dashboard |
-| `python tools/core/db_sandbox.py` | **Sandboxing & Isolation** | `failure-analyst` | 🟢 Stable | `modifying` | Database state isolation sentinel with granular consent-governed snapshot and purge capabilities. |
+| `python tools/hub/db_sandbox.py` | **Sandboxing & Isolation** | `failure-analyst` | 🟢 Stable | `modifying` | Database state isolation sentinel with granular consent-governed snapshot and purge capabilities. |
 | `python tools/core/debt_harvester.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/core/debt_harvester.py — Technical Debt & Shortcut Harvester |
 | `python tools/contrib/diagram_architect.py` | **Enterprise Extensions** | `orchestrator` | 🟢 Stable | `read_only` | tools/contrib/diagram_architect.py — Standalone Self-Contained SVG & HTML Diagram Builder |
 | `python tools/core/distill_log.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/core/distill_log.py — Enterprise Multi-Framework Log Distiller (Token & Failure Sentinel) |
-| `python tools/core/distill_skill.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/core/distill_skill.py — Dual-Skill Distillation Engine |
+| `python tools/hub/distill_skill.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/hub/distill_skill.py — Dual-Skill Distillation Engine |
 | `python tools/api/e2e_flow_prober.py` | **API & Contract Testing** | `orchestrator` | 🟢 Stable | `read_only` | Enterprise E2E Flow Prober & XPath Crawler Dispatcher (Cross-Platform) |
 | `python tools/contrib/etl_data_reconciler.py` | **Enterprise Extensions** | `orchestrator` | 🟢 Stable | `read_only` | tools/contrib/etl_data_reconciler.py — Enterprise Data Quality & ETL Reconciliation Engine |
 | `python tools/contrib/export_postman_collection.py` | **API & Contract Testing** | `api-engineer` | 🟢 Stable | `read_only` | Exports API test matrices into runnable Postman Collections with pre-request scripts. |
@@ -88,7 +88,7 @@ Use `synapse-hub help --search <term>` to find specialist commands. Deprecated e
 | `python tools/heal/heal_pr_automator.py` | **Failure Autopsy & Healing** | `orchestrator` | 🟢 Stable | `modifying` | Enterprise Self-Healing Confidence Scorer & PR Automator |
 | `python tools/perf/heap_leak_analyzer.py` | **Performance Testing** | `orchestrator` | 🟢 Stable | `read_only` | tools/perf/heap_leak_analyzer.py — Client-Side Memory Leak Sentinel & Heap Analyzer |
 | `python tools/heal/heuristic_locator_matcher.py` | **Failure Autopsy & Healing** | `orchestrator` | 🟢 Stable | `read_only` | 3-Layer Heuristic Locator Matcher (0-Token Autonomous Recovery) |
-| `python tools/core/hub_publisher.py` | **CI/CD & Packaging** | `orchestrator` | 🟢 Stable | `modifying` | Autonomous 1-click 5-step release pipeline for Synapse Hub. |
+| `python tools/hub/hub_publisher.py` | **CI/CD & Packaging** | `orchestrator` | 🟢 Stable | `modifying` | Autonomous 1-click 5-step release pipeline for Synapse Hub. |
 | `python tools/lint/humanize_linter.py` | **Quality Gates & Linters** | `orchestrator` | 🟢 Stable | `read_only` | Humanize & Anti-AI Slop Linter (Enterprise QA Hub) |
 | `python tools/core/i18n.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Synapse Hub — Bilingual Internationalization Engine (tools.core.i18n) |
 | `python tools/lint/infer_linter.py` | **Quality Gates & Linters** | `orchestrator` | 🟢 Stable | `read_only` | Universal QA Static Defect & Assertion Sentinel (Inspired by facebook/infer) |
@@ -105,7 +105,7 @@ Use `synapse-hub help --search <term>` to find specialist commands. Deprecated e
 | `python tools/mcp/mcp_server.py` | **MCP Servers** | `orchestrator` | 🟢 Stable | `read_only` | Enterprise Model Context Protocol (MCP) Standard Server |
 | `python tools/contrib/md_to_xlsx.py` | **Enterprise Extensions** | `orchestrator` | Deprecated. Use `tools/contrib/template_excel_exporter.py` | `read_only` | Markdown to Excel (.xlsx) Enterprise Converter |
 | `python tools/design/mechanical_ui_gate.py` | **Spec-Driven Design & UI** | `orchestrator` | 🟢 Stable | `read_only` | tools/design/mechanical_ui_gate.py — Headless Chrome Mechanical Layout & Contrast Gate |
-| `python tools/core/memory_bus.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/core/memory_bus.py — Unified QA Memory Bus Architecture |
+| `python tools/hub/memory_bus.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/hub/memory_bus.py — Unified QA Memory Bus Architecture |
 | `python tools/lint/micro_mutator.py` | **Quality Gates** | `quality-gatekeeper` | 🟢 Stable | `read_only` | Syntactic micro-mutation sentinel eliminating tautological tests and measuring assertion sensitivity. |
 | `python tools/lint/mipro_assertion_tuner.py` | **Quality Gates & Linters** | `orchestrator` | 🟢 Stable | `read_only` | MIPROv2 Prompt Assertion Tuner (Bayesian Instruction & TPE Pattern) |
 | `python tools/perf/mobile_resilience_sentinel.py` | **Performance Testing** | `orchestrator` | 🟢 Stable | `read_only` | tools/perf/mobile_resilience_sentinel.py — Mobile Resilience, OWASP MASVS v2.1 & Vitals/MetricKit Sentinel |
@@ -117,21 +117,21 @@ Use `synapse-hub help --search <term>` to find specialist commands. Deprecated e
 | `python tools/transpiler/omni_transpiler.py` | **Code Generation & AST** | `pom-crafter` | 🟢 Stable | `modifying` | Instant 0-token transpiler between Playwright, Selenium, and Katalon. |
 | `python tools/contrib/openxml_guard.py` | **Enterprise Extensions** | `orchestrator` | 🟢 Stable | `read_only` | OpenXML Security & Protocol Defense Guard |
 | `python tools/context/output_offloader.py` | **Context & AST Intelligence** | `orchestrator` | 🟢 Stable | `read_only` | Output Offloader Engine (tools/context/output_offloader.py). |
-| `python tools/core/package_release.py` | **CI/CD & Packaging** | `orchestrator` | 🟢 Stable | `modifying` | Enterprise release packager preserving .github/workflows and generating SHA-256 provenance. |
+| `python tools/hub/package_release.py` | **CI/CD & Packaging** | `orchestrator` | 🟢 Stable | `modifying` | Enterprise release packager preserving .github/workflows and generating SHA-256 provenance. |
 | `python tools/api/pairwise_generator.py` | **API & Contract Testing** | `orchestrator` | 🟢 Stable | `read_only` | tools/api/pairwise_generator.py — Pairwise (2-Way) Combinatorial Test Case Generator |
 | `python tools/contrib/payment_interop_simulator.py` | **Enterprise Extensions** | `orchestrator` | 🟢 Stable | `read_only` | tools/contrib/payment_interop_simulator.py — ISO 8583 & Financial Gateway Interoperability Sentinel |
 | `python tools/security/pentest_scope_guard.py` | **Security** | `orchestrator` | 🟢 Stable | `read_only` | tools/security/pentest_scope_guard.py — Enterprise Pentest Scope & DAST Runtime Guard |
 | `python tools/report/pinpoint_failure.py` | **Failure Autopsy & Healing** | `failure-analyst` | 🟢 Stable | `read_only` | Sub-0.1s JUnit XML autopsy parser diagnosing test crashes without LLM token waste. |
 | `python tools/lint/pre_bash_guard.py` | **Quality Gates & Linters** | `orchestrator` | 🟢 Stable | `read_only` | tools/lint/pre_bash_guard.py — Active Defense-in-Depth Pre-Tool Shell Interceptor |
 | `python tools/lint/pre_push_guard.py` | **Quality Gates & Linters** | `orchestrator` | 🟢 Stable | `modifying` | Pre-Push Quality & Anti-Hallucination Guard (Multi-Session Audit) |
-| `python tools/core/process_supervisor.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `modifying` | Reusable Process Group Supervisor & Zombie Process Reaper (tools.core.process_supervisor) |
+| `python tools/hub/process_supervisor.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `modifying` | Reusable Process Group Supervisor & Zombie Process Reaper (tools.hub.process_supervisor) |
 | `python tools/core/project_state.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Enterprise Project State Machine & Token-Capped Memory Anchor |
 | `python tools/core/provider_usage_adapter.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/core/provider_usage_adapter.py — Standardized Provider Usage Ingestion & Context Splitter |
 | `python tools/orchestration/qa_event_stream.py` | **Orchestration** | `orchestrator` | 🟢 Stable | `read_only` | Immutable QA Event Stream Engine (OpenHands EventStream Pattern) |
 | `python tools/security/regulatory_compliance.py` | **Security** | `orchestrator` | 🟢 Stable | `read_only` | tools/security/regulatory_compliance.py — Enterprise Regulatory & Compliance Audit Sentinel |
 | `python tools/core/repo_map.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Enterprise Repository Map Compressor (Inspired by Aider-AI/aider) |
 | `python tools/heal/reversible_sandbox.py` | **Sandboxing & Isolation** | `failure-analyst` | 🟢 Stable | `modifying` | Two-phase commit write-ahead logging (WAL) execution sandbox providing crash-resilient rollback guarantees. |
-| `python tools/core/rule_harvester.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/core/rule_harvester.py — Dynamic Rule & Episodic Learning Harvester (Level 4 Adaptive Hub) |
+| `python tools/hub/rule_harvester.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/hub/rule_harvester.py — Dynamic Rule & Episodic Learning Harvester (Level 4 Adaptive Hub) |
 | `python tools/core/rules_router.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/core/rules_router.py — Progressive Rules Router & Context Optimizer (Boost B2) |
 | `python tools/security/safety_firewall.py` | **Security** | `quality-gatekeeper` | 🟢 Stable | `read_only` | Non-bypassable safety firewall blocking destructive operations (drop database, git push force, rm -rf). |
 | `python tools/report/sarif_exporter.py` | **Reporting & Analytics** | `orchestrator` | 🟢 Stable | `modifying` | Export verification findings for GitHub Code Scanning. |
@@ -139,11 +139,11 @@ Use `synapse-hub help --search <term>` to find specialist commands. Deprecated e
 | `python tools/security/security_scanner.py` | **Security** | `quality-gatekeeper` | 🟢 Stable | `read_only` | Comprehensive enterprise security sentinel auditing Python & NPM dependencies and threat-model defense. |
 | `python tools/orchestration/senior_code_review.py` | **Orchestration** | `orchestrator` | 🟢 Stable | `read_only` | tools/orchestration/senior_code_review.py — Senior Developer Quality & Lean Diff Reviewer |
 | `python tools/core/setup_project.py` | **Setup & Onboarding** | `orchestrator` | 🟢 Stable | `modifying` | Zero-command automated project bootstrap tailoring AI agent rules to the target stack. |
-| `python tools/core/skill_canonical_digest.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/core/skill_canonical_digest.py — Single Source of Truth for Skill Canonical Digest & Lockfile Integrity |
+| `python tools/hub/skill_canonical_digest.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/hub/skill_canonical_digest.py — Single Source of Truth for Skill Canonical Digest & Lockfile Integrity |
 | `python tools/lint/skill_collision_guard.py` | **Quality Gates & Linters** | `orchestrator` | 🟢 Stable | `read_only` | Tier-2 Skill Routing & Collision Guard (Addy Osmani Pattern) |
 | `python tools/core/skill_profiles.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/core/skill_profiles.py — Skill Catalog Capability Profile Manager |
-| `python tools/core/skill_vault.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | SkillVault Lifelong Page Object Model & Interaction Library (MineDojo / Voyager Pattern) |
-| `python tools/core/skillspector.py` | **Security** | `quality-gatekeeper` | 🟢 Stable | `read_only` | Security scanner detecting prompt injection, Unicode obfuscation, and dangerous CLI tools. |
+| `python tools/hub/skill_vault.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | SkillVault Lifelong Page Object Model & Interaction Library (MineDojo / Voyager Pattern) |
+| `python tools/hub/skillspector.py` | **Security** | `quality-gatekeeper` | 🟢 Stable | `read_only` | Security scanner detecting prompt injection, Unicode obfuscation, and dangerous CLI tools. |
 | `python tools/contrib/slide_deck_exporter.py` | **Enterprise Extensions** | `orchestrator` | 🟢 Stable | `read_only` | tools/contrib/slide_deck_exporter.py — Pure HTML/CSS 16:9 Vector Slide Deck Exporter |
 | `python tools/perf/slow_test_profiler.py` | **Performance Testing** | `orchestrator` | 🟢 Stable | `read_only` | tools/perf/slow_test_profiler.py — Slowest Test Execution Profiler (JUnit XML) |
 | `python tools/design/smart_visual_masker.py` | **Spec-Driven Design & UI** | `orchestrator` | 🟢 Stable | `read_only` | Smart Visual Masker & Anti-Flake Visual Engine |
@@ -152,13 +152,13 @@ Use `synapse-hub help --search <term>` to find specialist commands. Deprecated e
 | `python tools/orchestration/synapse_observer.py` | **Orchestration** | `orchestrator` | 🟢 Stable | `read_only` | Synapse Cognitive Observer & Tradeoff Sentinel |
 | `python tools/orchestration/synapse_qa_bench.py` | **Orchestration** | `orchestrator` | 🟢 Stable | `read_only` | Synapse-QA-Bench: Tool Function Calling Benchmark (Gorilla BFCL Pattern) |
 | `python tools/core/sync_agent_rules.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `modifying` | tools/core/sync_agent_rules.py — Synchronizes AGENTS.md single-source rules to all AI bridges |
-| `python tools/core/sync_skills_manifest.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `modifying` | tools/core/sync_skills_manifest.py — Synchronize Skill Policies & Frontmatter into Manifest |
-| `python tools/core/task_memory_manager.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/core/task_memory_manager.py — Compaction-Resilient Working Memory Manager |
+| `python tools/hub/sync_skills_manifest.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `modifying` | tools/hub/sync_skills_manifest.py — Synchronize Skill Policies & Frontmatter into Manifest |
+| `python tools/hub/task_memory_manager.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/hub/task_memory_manager.py — Compaction-Resilient Working Memory Manager |
 | `python tools/core/telemetry.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Synapse Hub — Structured Observability & OpenTelemetry W3C Trace Context |
 | `python tools/report/telemetry_correlator.py` | **Performance Testing** | `perf-engineer` | 🟢 Stable | `read_only` | Full-stack APM & server telemetry performance correlator linking client latencies with server hardware. |
 | `python tools/contrib/template_excel_exporter.py` | **Manual Testing & Design** | `test-designer` | 🟢 Stable | `modifying` | Enterprise template-driven Excel test case exporter with dropdown Data Validation. |
 | `python tools/core/test_impact.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Universal Test Impact Analyzer (Graphify AST-Powered) |
-| `python tools/core/test_memory_os.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Hierarchical QA Test Memory OS (Letta / MemGPT Pattern) — Canonical CLI & Facade |
+| `python tools/hub/test_memory_os.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | Hierarchical QA Test Memory OS (Letta / MemGPT Pattern) — Canonical CLI & Facade |
 | `python -m tools.design.auto_sanity_engine` | **Spec-Driven Design & UI** | `orchestrator` | 🟢 Stable | `modifying` | Check manual steps against HTML or a live Playwright page. |
 | `python tools/contrib/tmmi_auditor.py` | **Enterprise Extensions** | `orchestrator` | 🟢 Stable | `read_only` | tools/contrib/tmmi_auditor.py — Enterprise TMMi (Test Maturity Model integration) Assessment Sentinel |
 | `python tools/contrib/tms_export_core.py` | **Enterprise Extensions** | `orchestrator` | 🟢 Stable | `modifying` | Export Markdown test cases to TestRail CSV/XML and Jira Xray CSV/JSON. |
@@ -175,14 +175,14 @@ Use `synapse-hub help --search <term>` to find specialist commands. Deprecated e
 | `python tools/transpiler/universal_ir.py` | **Code Generation & AST** | `pom-crafter` | 🟢 Stable | `read_only` | Language-agnostic and framework-agnostic AST data model for automated test suites. |
 | `python tools/lint/update_sentinel.py` | **Quality Gates & Linters** | `orchestrator` | 🟢 Stable | `read_only` | Enterprise Synapse-Hub Auto-Update & Version Drift Sentinel |
 | `python tools/lint/validate_groovy_scripts.py` | **Quality Gates & Linters** | `orchestrator` | 🟢 Stable | `read_only` | Pre-check validator for Groovy scripts and POM keywords in enterprise test suites. |
-| `python tools/core/validate_host_interop.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/core/validate_host_interop.py — Multi-Host AI Agent Interoperability Sentinel |
+| `python tools/hub/validate_host_interop.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/hub/validate_host_interop.py — Multi-Host AI Agent Interoperability Sentinel |
 | `python tools/lint/validate_skills_schema.py` | **Quality Gates & Linters** | `orchestrator` | 🟢 Stable | `read_only` | tools/lint/validate_skills_schema.py — Standalone Skill Schema & Policy Validator |
 | `python tools/api/vcr_cassette_guard.py` | **API & Contract Testing** | `orchestrator` | 🟢 Stable | `read_only` | tools/api/vcr_cassette_guard.py — Deterministic Network VCR Shield & Cassette Linter |
 | `python tools/core/verify_all.py` | **Quality Gates** | `quality-gatekeeper` | 🟢 Stable | `read_only` | Run all 11 Definition of Done quality gates before merging a change. |
 | `python tools/design/visual_diff_canvas.py` | **Spec-Driven Design & UI** | `orchestrator` | 🟢 Stable | `read_only` | Enterprise Canvas Visual Diff & Regression Checker |
 | `python tools/heal/visual_som_helper.py` | **Failure Autopsy & Healing** | `orchestrator` | 🟢 Stable | `read_only` | Enterprise Vision-Grounded Fallback & Set-of-Marks (SoM) Engine |
 | `python tools/contrib/vpat_exporter.py` | **Enterprise Extensions** | `orchestrator` | 🟢 Stable | `read_only` | tools/contrib/vpat_exporter.py — Enterprise Section 508 & EN 301 549 VPAT Report Generator |
-| `python tools/core/watch_mode.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/core/watch_mode.py — Incremental Watch Mode & Real-Time Test Engineering HUD |
+| `python tools/hub/watch_mode.py` | **Core Orchestration & Platform** | `orchestrator` | 🟢 Stable | `read_only` | tools/hub/watch_mode.py — Incremental Watch Mode & Real-Time Test Engineering HUD |
 | `python tools/contrib/wcag_audit.py` | **Enterprise Extensions** | `orchestrator` | 🟢 Stable | `read_only` | tools/contrib/wcag_audit.py - Automated Accessibility (WCAG 2.2) Linter & Auditor |
 | `python tools/contrib/welcome_page.py` | **Enterprise Extensions** | `orchestrator` | 🟢 Stable | `read_only` | tools/contrib/welcome_page.py — Interactive Visual Landing Page for Synapse Hub |
 | `python tools/orchestration/worktree_manager.py` | **Orchestration** | `orchestrator` | 🟢 Stable | `read_only` | tools/orchestration/worktree_manager.py — Multi-Agent Git Worktree Orchestration Harness |

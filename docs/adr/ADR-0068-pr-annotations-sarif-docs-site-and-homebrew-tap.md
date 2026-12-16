@@ -30,7 +30,7 @@ Synapse Hub previously shipped a minimal 55-line `action.yml`, a 5-rule unwired 
    - Isolated VitePress 1.x inside `website/` (`website/package.json`, `website/package-lock.json`, `website/.vitepress/config.mts`, `InteractivePlayground.vue`) with local MiniSearch, EN/VI locales, 3 client-side Playground tabs (51-Skill Explorer, 14-Core-CLI Builder, Live QA Linter + PR/SARIF preview), zero root npm tarball impact (`npm_package_budget_sentinel` P1 compliant), and privilege-separated GitHub Pages CI/CD (`.github/workflows/deploy_docs.yml`).
 4. **Multi-Arch Standalone Binaries & Automated Homebrew Tap:**
    - Expanded `.github/workflows/build_binaries.yml` to 5 targets by adding `synapse-macos-x64` (`macos-15-intel`) and `synapse-linux-arm64` (`ubuntu-24.04-arm`), all SLSA v1 attested.
-   - Created fail-closed `tools/core/generate_homebrew_formula.py` generating `Formula/synapse-hub.rb` with strict 64-hex SHA-256 validation, Ruby syntax verification (`ruby -c`), and `synapse`/`synapse-hub`/`agent-qa` symlinks.
+   - Created fail-closed `tools/hub/generate_homebrew_formula.py` generating `Formula/synapse-hub.rb` with strict 64-hex SHA-256 validation, Ruby syntax verification (`ruby -c`), and `synapse`/`synapse-hub`/`agent-qa` symlinks.
    - Integrated `dist/bin/SHA256SUMS.txt` SLSA attestation and fail-safe `publish-homebrew` tap sync (`TeeVee98/homebrew-tap` gated by `secrets.HOMEBREW_TAP_TOKEN`) into `.github/workflows/release.yml`.
 
 ## Consequences
@@ -41,9 +41,9 @@ Synapse Hub previously shipped a minimal 55-line `action.yml`, a 5-rule unwired 
 
 ## Verification
 
-- `python3 -m pytest tests/test_sarif_and_pr_annotations.py tests/test_github_pr_annotator.py tests/test_action_sarif_contract.py tests/test_docs_site_generator.py tests/test_docs_workflow_contract.py tests/test_homebrew_formula.py -q`
+- `python3 -m pytest tests/core/test_sarif_and_pr_annotations.py tests/core/test_github_pr_annotator.py tests/report/test_action_sarif_contract.py tests/report/test_docs_site_generator.py tests/api/test_docs_workflow_contract.py tests/core/test_homebrew_formula.py -q`
 - `python3 tools/report/generate_docs_site.py --output website --json && npm --prefix website run docs:build`
-- `python3 tools/orchestration/solo_runner.py --mutation --target tools/report/github_pr_annotator.py --test-cmd "python3 -m pytest tests/test_github_pr_annotator.py" --threshold 80.0 --json`
-- `python3 tools/orchestration/solo_runner.py --mutation --target tools/core/generate_homebrew_formula.py --test-cmd "python3 -m pytest tests/test_homebrew_formula.py" --threshold 80.0 --json`
+- `python3 tools/orchestration/solo_runner.py --mutation --target tools/report/github_pr_annotator.py --test-cmd "python3 -m pytest tests/core/test_github_pr_annotator.py" --threshold 80.0 --json`
+- `python3 tools/orchestration/solo_runner.py --mutation --target tools/hub/generate_homebrew_formula.py --test-cmd "python3 -m pytest tests/core/test_homebrew_formula.py" --threshold 80.0 --json`
 - `python3 tools/lint/npm_package_budget_sentinel.py --profile p1 --json`
 - `python3 tools/core/verify_all.py --mode hub --tier impact`

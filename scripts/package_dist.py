@@ -64,6 +64,9 @@ EXCLUDE_DIRS = {
     ".synapse",
     "graphify-out",
     "claude-ecosystem-repos",
+    "reference_repos",
+    "scratch",
+    ".cache",
     ".sandbox_snapshots",
     ".zcode",
 }
@@ -74,6 +77,7 @@ EXCLUDE_EXTS = {
     ".pyd",
     ".log",
     ".tmp",
+    ".bak",
     ".zip",
     ".db",
     ".sqlite",
@@ -87,6 +91,8 @@ EXCLUDE_FILES = {
     "desktop.ini",
     "repo_map.txt",
     "repo_map.json",
+    "decisions.tsv",
+    "PROJECT_STATE.md",
 }
 
 MANDATORY_CHECKS = [
@@ -120,7 +126,7 @@ MANDATORY_CHECKS = [
     ("tools/heal/heal_pr_automator.py", "tools/heal_pr_automator.py"),
     ("tools/orchestration/matrix_sharder.py", "tools/matrix_sharder.py"),
     "tools/browser_helpers.js",
-    ("tools/core/config_decoupler.py", "tools/config_decoupler.py"),
+    ("tools/hub/config_decoupler.py", "tools/config_decoupler.py"),
     ("tools/transpiler/omni_emitter.py", "tools/omni_emitter.py"),
     ("tools/transpiler/omni_parser.py", "tools/omni_parser.py"),
     ("tools/transpiler/omni_transpiler.py", "tools/omni_transpiler.py"),
@@ -364,7 +370,7 @@ def _runtime_entries() -> set[str]:
     paths = {cmd.split()[1] for cmd in profile["categories"]["cli"]}
     paths.update({
         "tools/core/cli.py", "tools/core/debug_crumbs.py", "tools/core/session_snapshot.py",
-        "tools/core/sync_schemas.py", "tools/design/mechanical_ui_gate.py", "tools/lint/lint_ai_docs.py",
+        "tools/hub/sync_schemas.py", "tools/design/mechanical_ui_gate.py", "tools/lint/lint_ai_docs.py",
         "tools/lint/skill_collision_guard.py", "tools/lint/validate_skills_schema.py",
         "tools/report/github_pr_annotator.py", "tools/report/sarif_exporter.py", "tools/security/cvss_calculator.py",
     })

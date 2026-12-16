@@ -30,7 +30,7 @@
 
 ## 2. Bằng chứng thực nghiệm tại checkout hiện tại
 
-Tất cả số liệu trong báo cáo được đo trực tiếp trên đĩa tại commit `0ae394d` (kèm thay đổi cục bộ đang mở ở `skill_router.py`, `bilingual_intent_normalizer.py`, `tests/test_skill_router_precision.py`):
+Tất cả số liệu trong báo cáo được đo trực tiếp trên đĩa tại commit `0ae394d` (kèm thay đổi cục bộ đang mở ở `skill_router.py`, `bilingual_intent_normalizer.py`, `tests/core/test_skill_router_precision.py`):
 
 | Hạng mục kiểm chứng | Lệnh / Công cụ đã chạy | Kết quả thực nghiệm |
 |---|---|---|
@@ -38,11 +38,11 @@ Tất cả số liệu trong báo cáo được đo trực tiếp trên đĩa t�
 | Schema & Policy Lint | `python3 tools/lint/validate_skills_schema.py --json` | **PASS** — `57/57` hợp lệ, `0` lỗi, `0` UTF-8 BOM |
 | Va chạm mô tả (Description Collision) | `python3 tools/lint/skill_collision_guard.py --json` | **PASS** — `0` cảnh báo ở ngưỡng `0.50` / `0.75` |
 | Anti-Drift Docs Linter | `python3 tools/lint/lint_ai_docs.py skills` | **PASS** — các tool/method kiểm tra được tồn tại trên đĩa |
-| Security Scanner | `python3 tools/core/skillspector.py --scan-skills --format json` | **CAUTION (risk_score=20, HIGH)** — `1` finding `AS3 (Agent Snooping)` tại `skills/10-agent-orchestration/agent-orchestration-multi-agent-optimize/SKILL.md:81` (do chuỗi `../../../.agent/skills/teamwork/SKILL.md` chứa `skills/teamwork/SKILL.md`) |
+| Security Scanner | `python3 tools/hub/skillspector.py --scan-skills --format json` | **CAUTION (risk_score=20, HIGH)** — `1` finding `AS3 (Agent Snooping)` tại `skills/10-agent-orchestration/agent-orchestration-multi-agent-optimize/SKILL.md:81` (do chuỗi `../../../.agent/skills/teamwork/SKILL.md` chứa `skills/teamwork/SKILL.md`) |
 | Liên kết nội bộ `.md` & script | Script kiểm tra toàn bộ 111 file `.md` | `46/46` tài liệu phụ đã được liên kết từ `SKILL.md` cha; phát hiện **1 link Markdown gãy** (`katalon_pom.md`), **1 script không tồn tại** (`scripts/triage_failures.sh`), **1 link bị SkillSpector gắn cờ** |
 | CLI `agent-qa <cmd>` | Đối chiếu với `tools/core/cli_specs.json` (143 registry / 166 commands) | `1` lệnh sai trong example (`agent-qa audit` ở `sample_audit_walkthrough.md:8`) |
-| Pytest Router Precision | `python3 -m pytest -q tests/test_skill_router_precision.py tests/test_audit_skills_and_kv_sentinel.py` | **36 passed** in `5.22s` |
-| Pytest Vietnamese Router Eval | `python3 -m pytest -q tests/test_skill_router_vi_eval.py` | **1 failed, 5 passed** — `test_vi_adjacent_tasks_keep_their_specific_routes` fail khi chạy cả suite (`'Thu thập chú thích shortcut vào sổ nợ kỹ thuật'` -> `None`), nhưng **PASS** (`0.46s`) khi chạy đơn lẻ `-k` (dấu hiệu ô nhiễm trạng thái giữa các test) |
+| Pytest Router Precision | `python3 -m pytest -q tests/core/test_skill_router_precision.py tests/core/test_audit_skills_and_kv_sentinel.py` | **36 passed** in `5.22s` |
+| Pytest Vietnamese Router Eval | `python3 -m pytest -q tests/core/test_skill_router_vi_eval.py` | **1 failed, 5 passed** — `test_vi_adjacent_tasks_keep_their_specific_routes` fail khi chạy cả suite (`'Thu thập chú thích shortcut vào sổ nợ kỹ thuật'` -> `None`), nhưng **PASS** (`0.46s`) khi chạy đơn lẻ `-k` (dấu hiệu ô nhiễm trạng thái giữa các test) |
 | Benchmark Router 64 Routes | `evaluate_skill_first_trigger()` trên `SKILL_ROUTE_SPECS` | Slash `/<id>`: **64/64 (100%)** · Tiếng Việt (utterance 1): **62/64 (96.9%)** · Tiếng Anh (utterance 1): **47/64 (73.4%)**, `1` sai (`senior-code-review -> review`), `16` bị bỏ sót (`INQUIRY`) |
 
 ---
@@ -56,7 +56,7 @@ Dù `skills_index.json`, `skills_manifest.json` (13 profile), và `skill_utteran
   - EN: `"review pull request diff across logic security concurrency edge cases and test coverage"` (utterance của `senior-code-review`) bị route sang `review` (`.agent/skills/review/SKILL.md`).
   - VI: `"đánh giá mã nguồn pull request về logic bảo mật..."` (utterance của `senior-code-review`) bị route nhầm sang `security-dast-sentinel` (do từ khóa `bảo mật`).
   - VI: `"tái cấu trúc mã nguồn loại bỏ nợ kỹ thuật..."` (`code-refactoring-refactor-clean`) bị rớt thành `INQUIRY`.
-- **Ô nhiễm trạng thái trong router:** `test_vi_adjacent_tasks_keep_their_specific_routes` trong `tests/test_skill_router_vi_eval.py` pass khi chạy cô lập nhưng fail khi chạy sau `test_vi_eval_positive_all_64_slash_routes` trong cùng tiến trình Python.
+- **Ô nhiễm trạng thái trong router:** `test_vi_adjacent_tasks_keep_their_specific_routes` trong `tests/core/test_skill_router_vi_eval.py` pass khi chạy cô lập nhưng fail khi chạy sau `test_vi_eval_positive_all_64_slash_routes` trong cùng tiến trình Python.
 
 ### 3.2. Tận dụng kho công cụ của Hub (`tools/TOOL_CATALOG.json`)
 Trong **166 công cụ** đã khai báo ở `tools/TOOL_CATALOG.json` (và đều có trong `tools/core/cli_specs.json`), có tới **108 công cụ (`65.1%`) chưa từng được nhắc đến trong bất kỳ skill `.md` nào**. Ngay cả khi loại trừ nhóm hạ tầng lõi `tools/core/` (`file_lock.py`, `cli_runtime.py`, `bump_version.py`, v.v.), vẫn còn **>35 công cụ QA chuyên ngành** bị cô lập khỏi hệ thống skill:
@@ -105,11 +105,11 @@ Dù `skill_collision_guard.py` (chỉ kiểm tra trường `description` ở fro
 1. **Link Markdown gãy:** `skills/01-web-automation/clean-pom-crafter/references/katalon_pom.md` trỏ tới `../../../katalon/katalon-cli-runner/SKILL.md` (đường dẫn cấu trúc 1 cấp cũ) -> **không tồn tại** (đúng phải là `../../katalon-cli-runner/SKILL.md`).
 2. **Script không tồn tại:** `skills/06-healing-and-resilience/failure-autopsy-and-healing/SKILL.md:94` hướng dẫn chạy `scripts/triage_failures.sh` -> **file không tồn tại** trên repo.
 3. **Lệnh CLI không tồn tại trong ví dụ:** `skills/08-code-quality/repo-quality-audit/examples/sample_audit_walkthrough.md:8` ghi `agent-qa audit . --output REPO_QUALITY_AUDIT.md`, nhưng `audit` **không có trong `tools/core/cli_specs.json`** (lệnh đúng là `agent-qa analyze` / `python3 tools/core/analyze_project.py`).
-4. **Cảnh báo bảo mật SkillSpector AS3:** `skills/10-agent-orchestration/agent-orchestration-multi-agent-optimize/SKILL.md:81` chứa link `../../../.agent/skills/teamwork/SKILL.md`, kích hoạt quy tắc `AS3 (Agent Snooping, HIGH, risk_score=20)` trong `tools/core/skillspector.py` vì khớp chuỗi con `skills/teamwork/SKILL.md`.
+4. **Cảnh báo bảo mật SkillSpector AS3:** `skills/10-agent-orchestration/agent-orchestration-multi-agent-optimize/SKILL.md:81` chứa link `../../../.agent/skills/teamwork/SKILL.md`, kích hoạt quy tắc `AS3 (Agent Snooping, HIGH, risk_score=20)` trong `tools/hub/skillspector.py` vì khớp chuỗi con `skills/teamwork/SKILL.md`.
 5. **Mâu thuẫn chính sách đóng việc giữa `/solo` và `/review`/`/ship`:** `.agent/skills/solo/SKILL.md:145` cho phép bàn giao khi `/review` trả `APPROVED_WITH_NOTES` (với `must_fix == 0`), trong khi `.agent/skills/review/SKILL.md:83,88` và `.agent/skills/ship/SKILL.md:56` quy định `APPROVED_WITH_NOTES` có `Ship eligible? = No`.
 6. **Sai số lượng Quality Gates:** `skills/08-code-quality/repo-quality-audit/SKILL.md:98` và `skills/10-agent-orchestration/persistent-planning-files/examples/task_plan_example.md:35` ghi *"10 Quality Gates"*, trong khi `tools/core/gates/` thực tế có **11 gate** (`gate_01_utf8.py` .. `gate_11_token_reduction.py`).
 7. **Tên file ADR không nhất quán:** `skills/02-test-design/architecture-decision-records/SKILL.md` dùng 3 mẫu khác nhau trong cùng một file: `docs/adr/ADR-XXXX-<title>.md` (dòng 64), `docs/adr/NNNN-*.md` (dòng 109), và `docs/adr/ADR-xxxx-*.md` (dòng 111), trong khi `docs/adr/` thực tế dùng `ADR-00XX-<slug>.md`.
-8. **Vai trò `Next Subagent` không đồng bộ với `docs/AGENT_ROLES.md`:** `AGENT_ROLES.md` chỉ định nghĩa 6 vai trò (`orchestrator`, `live-explorer`, `pom-crafter`, `test-runner`, `failure-analyst`, `quality-gatekeeper`), nhưng nhiều skill chuyên môn tự đặt role ngoài danh sách như `api-engineer`, `perf-engineer`, `test-designer`, hoặc viết thành câu văn dài thay vì mã role. (Bản thân `AGENT_ROLES.md` cũng đang cũ: ghi `14 Universal Invariants` và `Circuit Breaker after 3 consecutive failures` thay vì 17 Invariants / 2 lần theo `AGENTS.md`).
+8. **Vai trò `Next Subagent` không đồng bộ với `docs/reference/AGENT_ROLES.md`:** `AGENT_ROLES.md` chỉ định nghĩa 6 vai trò (`orchestrator`, `live-explorer`, `pom-crafter`, `test-runner`, `failure-analyst`, `quality-gatekeeper`), nhưng nhiều skill chuyên môn tự đặt role ngoài danh sách như `api-engineer`, `perf-engineer`, `test-designer`, hoặc viết thành câu văn dài thay vì mã role. (Bản thân `AGENT_ROLES.md` cũng đang cũ: ghi `14 Universal Invariants` và `Circuit Breaker after 3 consecutive failures` thay vì 17 Invariants / 2 lần theo `AGENTS.md`).
 9. **Không đồng nhất schema trong `.agent/skills/`:** `review/SKILL.md`, `solo/SKILL.md`, và `super-plan/SKILL.md` không theo chuẩn 5 mục `## 1..5` (khác với `debug`, `manual`, `ship`, `teamwork`) và chứa các block code không gắn `<!-- classification: illustrative -->` (`solo` có 9 block).
 10. **Metadata phiên bản & CLI fallback cũ:** `tools/core/cli.py:145,156` in fallback `56 Standardized Skills | 9 Subagent Swarm Profiles` (thực tế: `57` skills, `13` profiles, `6` roles); `SKILL.md` trong `skills/` dùng lẫn lộn `version` `1.0.0` (32 skill), `1.1.0` (3), `2.0.0` (25), `2.1.0` (3), `3.2.0` (1) mà không phản ánh cùng chuẩn schema hiện hành.
 
@@ -197,7 +197,7 @@ Dù `skill_collision_guard.py` (chỉ kiểm tra trường `description` ở fro
 | [lean-impact-scoreboard](../../skills/08-code-quality/lean-impact-scoreboard/SKILL.md) | 88 / 713 | Có (`agent-qa`) | 0.5 / 1.5 / 2.0 / 1.5 | **5.5** | **Xoá / Chuyển về `docs/`** | Trùng `commands/synapse-gain.toml` (`/synapse-gain`, vốn chưa được đóng gói trong `package.json`); chỉ hiển thị số liệu benchmark 39-task tĩnh. |
 | [repo-quality-audit](../../skills/08-code-quality/repo-quality-audit/SKILL.md) | 121 / 791 | Có (3) | 2.5 / 2.5 / 2.0 / 1.0 | **8.0** | **Sửa** | Nối `analyze_project.py`, `verify_all.py`, `debt_harvester.py`; **2 lỗi cần sửa:** dòng 98 ghi `10 Quality Gates` (thực tế 11) và `examples/sample_audit_walkthrough.md:8` dùng lệnh sai **`agent-qa audit`**. |
 | [senior-code-review](../../skills/08-code-quality/senior-code-review/SKILL.md) | 165 / 1275 | Có (2) | 2.0 / 2.5 / 2.5 / 2.0 | **9.0** | **Cập nhật** | Kết hợp 6-pillar, 4-Angle `simplify`, HumanizeLinter, 5-Section Onboarding Brief & 4-Tier Lead Verdict; cần sửa xung đột routing với `/review` và `security-dast-sentinel`. |
-| [surgical-coding-principles](../../skills/08-code-quality/surgical-coding-principles/SKILL.md) | 64 / 483 | Có (2) | 0.5 / 1.0 / 1.5 / 1.5 | **4.5** | **Xoá (sau 1 chu kỳ)** | Vỏ redirect 64 dòng toàn bộ sang `lean-code-ladder`. Cần chuyển test hash trong `tests/test_audit_skills_and_kv_sentinel.py` trước khi gỡ hẳn. |
+| [surgical-coding-principles](../../skills/08-code-quality/surgical-coding-principles/SKILL.md) | 64 / 483 | Có (2) | 0.5 / 1.0 / 1.5 / 1.5 | **4.5** | **Xoá (sau 1 chu kỳ)** | Vỏ redirect 64 dòng toàn bộ sang `lean-code-ladder`. Cần chuyển test hash trong `tests/core/test_audit_skills_and_kv_sentinel.py` trước khi gỡ hẳn. |
 | [technical-debt-harvester](../../skills/08-code-quality/technical-debt-harvester/SKILL.md) | 120 / 628 | Có (1) | 2.0 / 2.5 / 2.0 / 2.0 | **8.5** | **Giữ** | Gắn `debt_harvester.py`; có 2 ví dụ ledger đầu ra cụ thể. |
 
 ### 6.7. Nhóm `09-ci-and-devops`, `10-agent-orchestration`, `11-ai-and-prompting` (12 skills — Trung bình: 8.6 / 10)
@@ -242,13 +242,13 @@ Dù `skill_collision_guard.py` (chỉ kiểm tra trường `description` ở fro
 2. **Thống nhất hợp đồng đóng việc & số đếm hệ thống:**
    - Đồng bộ [`solo/SKILL.md`](../../.agent/skills/solo/SKILL.md#L145) theo bảng của `/review` và `/ship` (`APPROVED_WITH_NOTES` chỉ để ghi nhận tư vấn, **không** đủ điều kiện bàn giao cuối nếu cần `/ship` hoặc `--strict`).
    - Sửa `"10 Quality Gates"` -> `"11 Quality Gates"` ở `repo-quality-audit/SKILL.md:98` và `task_plan_example.md:35`; chuẩn hóa pattern tên ADR `docs/adr/ADR-00XX-<slug>.md` trong `architecture-decision-records/SKILL.md`.
-   - Cập nhật `docs/AGENT_ROLES.md` (17 Invariants, Circuit Breaker = 2 lần, 11 Quality Gates) và chuẩn hóa mọi `Next Subagent` về đúng 6 role (hoặc thêm chính thức `test-designer`, `api-engineer`, `perf-engineer` nếu muốn giữ).
+   - Cập nhật `docs/reference/AGENT_ROLES.md` (17 Invariants, Circuit Breaker = 2 lần, 11 Quality Gates) và chuẩn hóa mọi `Next Subagent` về đúng 6 role (hoặc thêm chính thức `test-designer`, `api-engineer`, `perf-engineer` nếu muốn giữ).
    - Cập nhật fallback trong `tools/core/cli.py:145,156` (`57 Standardized Skills | 13 Profiles`).
-3. **Xử lý cảnh báo SkillSpector AS3:** Cập nhật `tools/core/skillspector.py` để hiểu liên kết nội bộ hợp lệ `../../../.agent/skills/...` (hoặc bỏ liên kết chéo trực tiếp sang `.agent/skills/teamwork/SKILL.md` trong `agent-orchestration-multi-agent-optimize/SKILL.md:81` để `skillspector --scan-skills --strict` đạt **0 findings / PASS**).
+3. **Xử lý cảnh báo SkillSpector AS3:** Cập nhật `tools/hub/skillspector.py` để hiểu liên kết nội bộ hợp lệ `../../../.agent/skills/...` (hoặc bỏ liên kết chéo trực tiếp sang `.agent/skills/teamwork/SKILL.md` trong `agent-orchestration-multi-agent-optimize/SKILL.md:81` để `skillspector --scan-skills --strict` đạt **0 findings / PASS**).
 4. **Sửa 3 lỗi của `skill_router.py` để mở khóa sử dụng tự nhiên:**
    - Bổ sung nhóm động từ QA (`transform`, `benchmark`, `compile`, `stress-test`, `intercept`, `stub`, `inject`, `orchestrate`, `enforce`, `apply`, `display`, `harvest`, `record`, `persist`) vào `ACTION_PATTERNS` để khắc phục **16/64 câu EN bị rớt `INQUIRY`**.
    - Tách ngữ cảnh `senior-code-review` (PR diff / onboarding explainer) khỏi `/review` (strict-solo plan reconciliation) và `security-dast-sentinel` (live DAST/OWASP endpoint).
-   - Cô lập trạng thái giữa các lần gọi `evaluate_skill_first_trigger()` để `pytest tests/test_skill_router_vi_eval.py` pass **6/6** khi chạy toàn suite.
+   - Cô lập trạng thái giữa các lần gọi `evaluate_skill_first_trigger()` để `pytest tests/core/test_skill_router_vi_eval.py` pass **6/6** khi chạy toàn suite.
 
 ### 7.2. CẬP NHẬT (Ưu tiên P1 — Nâng tỷ lệ tận dụng công cụ Hub lên >90%)
 1. **Nối ~30 tool chuyên ngành đang bỏ quên vào đúng `SKILL.md`:**
@@ -267,9 +267,9 @@ Dù `skill_collision_guard.py` (chỉ kiểm tra trường `description` ở fro
 
 ### 7.3. XOÁ / GỘP (Ưu tiên P2 — Giảm nhiễu điều phối & bảo trì)
 1. **Xoá sau 1 chu kỳ deprecate (3 skill thừa):**
-   - `surgical-coding-principles` -> đã hợp nhất toàn bộ vào `lean-code-ladder` (dời test phụ thuộc ở `tests/test_audit_skills_and_kv_sentinel.py` trước khi xóa).
+   - `surgical-coding-principles` -> đã hợp nhất toàn bộ vào `lean-code-ladder` (dời test phụ thuộc ở `tests/core/test_audit_skills_and_kv_sentinel.py` trước khi xóa).
    - `antigravity-test-sentinel` -> gộp block định dạng `SENTINEL STATUS:` vào `verification-before-completion` (giữ alias redirect trong 1 bản phát hành).
-   - `lean-impact-scoreboard` -> chuyển nội dung tham chiếu benchmark 39-task sang `docs/BENCHMARK_GAIN.md` và giữ lệnh hiển thị tại `/synapse-gain`.
+   - `lean-impact-scoreboard` -> chuyển nội dung tham chiếu benchmark 39-task sang `docs/audits/BENCHMARK_GAIN.md` và giữ lệnh hiển thị tại `/synapse-gain`.
 2. **Cân nhắc hợp nhất hoặc làm dày (3 skill mỏng):**
    - `lam-script-generator` (66 dòng): hoặc nối `tools/contrib/generate_tc_from_story.py` + `tools/transpiler/omni_emitter.py`, hoặc sáp nhập vào `clean-pom-crafter`.
    - `playwright-webapp-testing` (67 dòng): hoặc nối `tools/core/agent_runner.py` + `tools/design/mechanical_ui_gate.py`, hoặc gộp vào `e2e-testing-patterns`.
@@ -286,7 +286,7 @@ Hub đã xây sẵn nhiều engine trong `tools/` nhưng chưa có `SKILL.md` đ
 
 ## 8. Điều kiện nghiệm thu nếu triển khai theo lộ trình trên
 
-1. `python3 tools/core/skillspector.py --scan-skills --strict --format json` trả về `0` findings (`PASS`).
-2. `python3 -m pytest -q tests/test_skill_router_vi_eval.py tests/test_skill_router_precision.py tests/test_audit_skills_and_kv_sentinel.py` đạt **100% pass** không phụ thuộc thứ tự chạy test; tỷ lệ nhận diện câu EN đầu tiên trong `SKILL_ROUTE_SPECS` tăng từ **47/64 (73.4%)** lên **>= 60/64**.
+1. `python3 tools/hub/skillspector.py --scan-skills --strict --format json` trả về `0` findings (`PASS`).
+2. `python3 -m pytest -q tests/core/test_skill_router_vi_eval.py tests/core/test_skill_router_precision.py tests/core/test_audit_skills_and_kv_sentinel.py` đạt **100% pass** không phụ thuộc thứ tự chạy test; tỷ lệ nhận diện câu EN đầu tiên trong `SKILL_ROUTE_SPECS` tăng từ **47/64 (73.4%)** lên **>= 60/64**.
 3. `python3 tools/lint/validate_skills_schema.py --json`, `python3 tools/lint/lint_ai_docs.py skills`, và trình kiểm tra link/command tự động đạt **0 broken links**, **0 invalid `agent-qa` subcommands**, **0 missing scripts**.
 4. Tỷ lệ công cụ QA chuyên ngành trong `tools/TOOL_CATALOG.json` (ngoài `tools/core/`) được dẫn chiếu từ `SKILL.md` tăng từ mức hiện tại lên **>= 85%**.

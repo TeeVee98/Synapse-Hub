@@ -58,7 +58,7 @@ Empirical auditing across Synapse Hub's AI Cognitive Engines (`8.8/10`), Skill R
 | Verification Metric | Before Upgrade | After Upgrade | Evidence Sensor |
 |---|---|---|---|
 | **BFCL Overall Score (`synapse_qa_bench.py --json`)** | `95.0%` (`90.0%` selection; TC-BENCH-07 mismatch) | **`100.0%` (`100.0%` selection, `100.0%` AST args, `100.0%` irrelevance)** | `python3 tools/orchestration/synapse_qa_bench.py --json` |
-| **False `destructive` Tags on `*skill*.py`** | `> 0` (`s-kill` substring bug) | **`0` across 166 cataloged tools** | `tests/test_tool_catalog_and_bfcl_precision.py` |
+| **False `destructive` Tags on `*skill*.py`** | `> 0` (`s-kill` substring bug) | **`0` across 166 cataloged tools** | `tests/orchestration/test_tool_catalog_and_bfcl_precision.py` |
 | **MetaToolEngine Tool Coverage** | `81` schema tools | **`>= 166` unified tools + 59 skills (`.agent/skills/*` included)** | `MetaToolEngine._tools_catalog` & `_skills_catalog` |
 | **Live Dynamic Mutation Score (`bilingual_intent_normalizer.py`)** | N/A (new module) | **`94.1%` (16/17 killed >= 80.0%)** | `solo_runner.py --mutation` (`CERTIFIED_MUTATION`) |
 | **Live Dynamic Mutation Score (`synapse_qa_bench.py`)** | Baseline | **`100.0%` (20/20 killed >= 80.0%)** | `solo_runner.py --mutation` (`CERTIFIED_MUTATION`) |

@@ -410,7 +410,7 @@ class RawXPathInScriptVector(MutationVector):
 
     def inject_and_test(self) -> Any:
         start = time.time()
-        from tools.core.fact_forcing_gate import evaluate_content
+        from tools.hub.fact_forcing_gate import evaluate_content
 
         detected = False
         healed = False

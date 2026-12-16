@@ -47,14 +47,14 @@ Khảo sát thực nghiệm các phiên chạy GitHub Actions trên bản `v5.5.
    - Các workflow cũ `publish_npm.yml`, `publish_pypi.yml` và `publish_vscode.yml` được giữ lại dưới dạng workflow khôi phục thủ công chỉ chạy qua `workflow_dispatch`, với một lượt xác minh duy nhất và gọi rõ `pytest -n auto --dist loadfile` (`uses_xdist=True`).
 
 2. **Phân tầng kiểm thử nhanh/chậm bằng AST tất định và chia shard không phụ thuộc ngoài:**
-   - Bổ sung `tools/core/pytest_tier_classifier.py` (bộ phân loại AST chỉ đọc + bộ chia shard gom nhóm theo file theo thuật toán LPT) và móc nối vào `tests/conftest.py` (tự động gắn marker `tryfirst=True` + plugin lọc hậu kỳ `--shard-index`/`--shard-total` với `trylast=True`).
+   - Bổ sung `tools/hub/pytest_tier_classifier.py` (bộ phân loại AST chỉ đọc + bộ chia shard gom nhóm theo file theo thuật toán LPT) và móc nối vào `tests/conftest.py` (tự động gắn marker `tryfirst=True` + plugin lọc hậu kỳ `--shard-index`/`--shard-total` với `trylast=True`).
    - Đã xác minh phân hoạch rời nhau 100% trên toàn bộ bộ test Hub (`191` file nhanh / `1.797` bài unit test thuần chạy trong `16.68s` + `197` file chậm / `2.468` bài subprocess/đóng gói/E2E chia đều `1.234 / 1.234` = `4.265/4.265`).
    - Mở rộng `tools/core/gates/gate_07_infer_linter.py` với các biến môi trường trong danh sách cho phép `SYNAPSE_GATE7_MARKER` và `SYNAPSE_GATE7_SHARD` (mặc định đóng lỗi nghiêm ngặt chạy 100% toàn bộ bộ test khi không thiết lập).
    - Chia `windows-latest` thành 2 nhánh song song trong `validate_skills.yml` và sắp xếp chạy Fast Unit trước Slow trên runner chính.
 
 3. **Tăng tốc Playwright E2E và khả năng quan sát CI/phát hành:**
    - Tăng `max-parallel` của `e2e-crm-suite` trong `ci_quality_gates.yml` từ `2` lên `4`, bổ sung `actions/cache` ghim theo mã băm SHA cho `~/.cache/ms-playwright`, và thêm lối đi nhanh `docs_only` chỉ áp dụng cho PR (trong khi vẫn giữ 100% thực thi đầy đủ trên `main`, `workflow_dispatch` và nhánh RC).
-   - Cập nhật `tools/core/hub_publisher.py` để theo dõi `release.yml` với cơ chế tự động dự phòng về `publish_npm.yml`.
+   - Cập nhật `tools/hub/hub_publisher.py` để theo dõi `release.yml` với cơ chế tự động dự phòng về `publish_npm.yml`.
    - Bổ sung `classify_workflow_run_outcomes` và `render_release_slo_markdown` trong `tools/report/ci_summary_generator.py` nhằm tách bạch trạng thái `cancelled_by_superseding_commit` khỏi lỗi thật.
 
 ---

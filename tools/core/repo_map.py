@@ -35,10 +35,12 @@ import copy
 from datetime import datetime
 from typing import List, Tuple
 
+from tools.core.workspace_hygiene import resolve_runtime_artifact_path
+
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 HUB_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
-OUTPUT_TXT = os.path.join(HUB_ROOT, "tools", "repo_map.txt")
-OUTPUT_JSON = os.path.join(HUB_ROOT, "tools", "repo_map.json")
+OUTPUT_TXT = str(resolve_runtime_artifact_path(HUB_ROOT, "repo_map.txt"))
+OUTPUT_JSON = str(resolve_runtime_artifact_path(HUB_ROOT, "repo_map.json"))
 
 # Regex patterns for Groovy/Java/TS/JS classes and methods
 CLASS_DECL_PATTERN = re.compile(
@@ -540,38 +542,40 @@ def build_repo_map(target_repo: Any=None, output_txt: Any=None, output_json: Any
 
     if is_hub_target:
         try:
+            os.makedirs(os.path.dirname(os.path.abspath(txt_dest)), exist_ok=True)
+            os.makedirs(os.path.dirname(os.path.abspath(json_dest)), exist_ok=True)
             locked_write(txt_dest, rendered_text)
             locked_json_write(json_dest, json_payload)
-            # Sync to core domain directory for module-relative access
-            core_txt = os.path.join(SCRIPT_DIR, "repo_map.txt")
-            core_json = os.path.join(SCRIPT_DIR, "repo_map.json")
-            if os.path.abspath(txt_dest) != os.path.abspath(core_txt):
-                locked_write(core_txt, rendered_text)
-                locked_json_write(core_json, json_payload)
+            legacy_hub_txt = os.path.join(HUB_ROOT, "tools", "repo_map.txt")
+            if os.path.abspath(txt_dest) != os.path.abspath(legacy_hub_txt):
+                locked_write(legacy_hub_txt, rendered_text)
         except OSError as err:
             sys.stderr.write(f"Notice: Hub repo_map write skipped (read-only environment): {err}\n")
+        output_dest = output_txt if output_txt else txt_dest
     else:
-        # Spoke project target: strictly isolate from Hub directory
+        # Spoke project target: contain default outputs inside <repo>/.synapse/runtime/
+        default_spoke_txt = str(resolve_runtime_artifact_path(repo, "repo_map.txt"))
+        default_spoke_json = str(resolve_runtime_artifact_path(repo, "repo_map.json"))
         if output_txt:
             try:
+                os.makedirs(os.path.dirname(os.path.abspath(output_txt)), exist_ok=True)
                 locked_write(output_txt, rendered_text)
             except OSError as err:
                 sys.stderr.write(f"Notice: Could not write custom repo_map txt: {err}\n")
         if output_json:
             try:
+                os.makedirs(os.path.dirname(os.path.abspath(output_json)), exist_ok=True)
                 locked_json_write(output_json, json_payload)
             except OSError as err:
                 sys.stderr.write(f"Notice: Could not write custom repo_map json: {err}\n")
         if not output_txt and not output_json:
             try:
-                target_txt = os.path.join(repo, "repo_map.txt")
-                locked_write(target_txt, rendered_text)
-                target_json = os.path.join(repo, "repo_map.json")
-                locked_json_write(target_json, json_payload)
+                os.makedirs(os.path.dirname(os.path.abspath(default_spoke_txt)), exist_ok=True)
+                locked_write(default_spoke_txt, rendered_text)
+                locked_json_write(default_spoke_json, json_payload)
             except OSError as err:
                 sys.stderr.write(f"Notice: Could not write target repo_map: {err}\n")
-
-    output_dest = output_txt if output_txt else (txt_dest if is_hub_target else os.path.join(repo, "repo_map.txt"))
+        output_dest = output_txt if output_txt else default_spoke_txt
 
     return {
         "target_repo": repo,

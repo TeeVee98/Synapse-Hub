@@ -1,0 +1,239 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+"""
+4-Scenario & Golden UX Contract Suite for Milestone 8 (DX 10/10 Gates):
+  - 14 Core CLI commands + 4 Namespaces (hub, admin, eval, lab)
+  - Canonical-only --help --all (isolating 77 aliases to --legacy & per-command Also accepted)
+  - Task search (`help --search`, `help --group`) & bilingual VI/EN parity
+  - Zero hardcoded "~180" count drift & 100% auto-generated CLI_REFERENCE parity
+  - 100% legacy top-level alias backward compatibility & Node fast-path sync
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+CLI_PY = REPO_ROOT / "tools" / "core" / "cli.py"
+AGENT_QA_JS = REPO_ROOT / "bin" / "agent-qa.js"
+SENTINEL_PY = REPO_ROOT / "tools" / "lint" / "cli_schema_sentinel.py"
+CLI_SPECS_JSON = REPO_ROOT / "tools" / "core" / "cli_specs.json"
+
+
+def _run_py_cli(args: list[str], lang: str = "en") -> subprocess.CompletedProcess[str]:
+    env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1", NO_COLOR="1", SYNAPSE_QUIET="1", SYNAPSE_LANG=lang)
+    return subprocess.run(
+        [sys.executable, str(CLI_PY), *args],
+        cwd=str(REPO_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=20,
+    )
+
+
+def test_namespaces_and_search_positive() -> None:
+    """Positive: Default help shows 14 Core CLI + 4 Namespaces; search/group/namespace routers return exact metadata."""
+    res_help_en = _run_py_cli(["--lang", "en", "--help"], lang="en")
+    assert res_help_en.returncode == 0, res_help_en.stderr
+    assert "~180" not in res_help_en.stdout
+    for core_cmd in ("lint", "fix", "verify", "mutate", "init", "roi", "doctor", "new"):
+        assert core_cmd in res_help_en.stdout
+    for ns in ("hub", "admin", "eval", "lab"):
+        assert ns in res_help_en.stdout
+    assert "I want to..." in res_help_en.stdout
+
+    res_help_vi = _run_py_cli(["--lang", "vi", "--help"], lang="vi")
+    assert res_help_vi.returncode == 0, res_help_vi.stderr
+    assert "~180" not in res_help_vi.stdout
+    assert "roi" in res_help_vi.stdout
+    assert "Tôi muốn..." in res_help_vi.stdout
+    assert "Quick Workflows:" not in res_help_vi.stdout
+    assert "Show legacy/compatibility aliases" not in res_help_vi.stdout
+    assert "Discover commands by task/domain" not in res_help_vi.stdout
+    assert "Start the JSON-RPC" not in res_help_vi.stdout
+    assert "Execute or list specialized" not in res_help_vi.stdout
+
+    # Namespace routers: hub, admin, eval, lab --list --json
+    for ns in ("hub", "admin", "eval"):
+        res_ns = _run_py_cli([ns, "--list", "--json"])
+        assert res_ns.returncode == 0, res_ns.stderr
+        payload = json.loads(res_ns.stdout)
+        assert payload["namespace"] == ns
+        assert payload["commands_count"] >= 10
+        assert payload["legacy_aliases_preserved"] is True
+
+    res_lab_sec = _run_py_cli(["lab", "--list", "--group", "security", "--json"])
+    assert res_lab_sec.returncode == 0, res_lab_sec.stderr
+    lab_payload = json.loads(res_lab_sec.stdout)
+    assert lab_payload["namespace"] == "lab"
+    assert "security" in lab_payload["domain_groups"]
+    assert "skillspector" in lab_payload["domain_groups"]["security"]
+
+    # Task discovery: help --search & help --group
+    res_search = _run_py_cli(["help", "--search", "flaky", "--json"])
+    assert res_search.returncode == 0, res_search.stderr
+    search_items = json.loads(res_search.stdout)
+    assert any(item["name"] == "flaky" for item in search_items)
+
+    res_grp = _run_py_cli(["help", "--group", "eval", "--json"])
+    assert res_grp.returncode == 0, res_grp.stderr
+    grp_items = json.loads(res_grp.stdout)
+    assert any(item["name"] == "fpr-bench" for item in grp_items)
+
+
+def test_canonical_all_and_legacy_alias_isolation_positive() -> None:
+    """Positive: --help --all displays canonical grouped catalog; --legacy lists 1:1 alias map; subcmd shows Also accepted."""
+    res_all = _run_py_cli(["--lang", "en", "--help", "--all"], lang="en")
+    assert res_all.returncode == 0, res_all.stderr
+    assert "[CORE]" in res_all.stdout
+    assert "[HUB]" in res_all.stdout
+    assert "[ADMIN]" in res_all.stdout
+    assert "[EVAL]" in res_all.stdout
+    assert "[LAB]" in res_all.stdout
+    assert "agent-qa help --legacy" in res_all.stdout
+
+    res_legacy = _run_py_cli(["help", "--legacy", "--json"])
+    assert res_legacy.returncode == 0, res_legacy.stderr
+    legacy_rows = json.loads(res_legacy.stdout)
+    assert len(legacy_rows) == 77
+    assert any(r["alias"] == "init-config" and r["canonical"] == "init" for r in legacy_rows)
+    assert any(r["alias"] == "jira" and r["canonical"] == "sync-jira" for r in legacy_rows)
+
+    res_init_help = _run_py_cli(["--lang", "en", "init", "--help"], lang="en")
+    assert res_init_help.returncode == 0, res_init_help.stderr
+    assert "Also accepted: init-config" in res_init_help.stdout
+
+
+def test_namespaces_negative_unknown_command_and_typo_hint() -> None:
+    """Negative: Unknown namespace command exits 2 with clear hint; top-level typo prints Did-You-Mean."""
+    for ns in ("hub", "admin", "eval", "lab"):
+        bad = _run_py_cli([ns, "totally_nonexistent_cmd_xyz"])
+        assert bad.returncode == 2
+        assert "Unknown" in bad.stderr
+
+    typo = _run_py_cli(["lintt"])
+    assert typo.returncode == 2
+    assert "lint" in typo.stderr
+
+
+def test_help_search_boundary_no_match() -> None:
+    """Boundary: Search for non-matching token returns empty JSON list cleanly with exit 0."""
+    res = _run_py_cli(["help", "--search", "zzz_no_such_command_999", "--json"])
+    assert res.returncode == 0, res.stderr
+    assert json.loads(res.stdout) == []
+
+
+def test_docs_parity_metadata_sentinel_and_node_fast_help_resilience() -> None:
+    """Resilience / Contract: Metadata + bilingual CLI_REFERENCE stay 100% synced, Node fast-help lists namespaces."""
+    sentinel_res = subprocess.run(
+        [sys.executable, str(SENTINEL_PY), "--check-cli-docs", "--json"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert sentinel_res.returncode == 0, sentinel_res.stderr
+    report = json.loads(sentinel_res.stdout)
+    assert report["passed"] is True
+    assert report["docs_in_sync"] is True
+    assert report["missing_metadata_commands"] == []
+    assert report["conflicting_aliases"] == []
+
+    # Verify legacy top-level alias `init-config --help` still dispatches cleanly
+    legacy_proc = _run_py_cli(["init-config", "--help"])
+    assert legacy_proc.returncode == 0, legacy_proc.stderr
+
+    # Verify Node fast-path help mirrors Core CLI & 4 namespaces
+    node_bin = shutil.which("node")
+    if node_bin:
+        node_help = subprocess.run(
+            [node_bin, str(AGENT_QA_JS), "--help"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert node_help.returncode == 0, node_help.stderr
+        for token in ("init", "roi", "hub <cmd>", "admin <cmd>", "eval <cmd>", "lab <cmd>"):
+            assert token in node_help.stdout
+
+
+def test_p4_usability_20_task_discoverability_benchmark_ge_95pct() -> None:
+    """P4 Usability Gate: >= 95% of 20 real EN/VI user tasks resolve the exact canonical command in <= 2 steps."""
+    from tools.core import cli
+
+    tasks: list[tuple[str, str]] = [
+        # 10 English tasks
+        ("fake pass", "lint"),
+        ("hard sleep", "fix"),
+        ("mutation", "mutate"),
+        ("flaky test", "flaky"),
+        ("ci workflow", "init"),
+        ("executive roi", "roi"),
+        ("accessibility", "wcag-audit"),
+        ("fuzz api", "fuzz-api"),
+        ("sync rules", "sync-rules"),
+        ("prompt injection", "skillspector"),
+        # 10 Vietnamese tasks
+        ("test pass ảo", "lint"),
+        ("sleep cứng", "fix"),
+        ("xuất excel", "export-excel"),
+        ("lịch sử commit", "roi"),
+        ("workflow ci", "init"),
+        ("đột biến", "mutate"),
+        ("chập chờn", "flaky"),
+        ("đồng bộ quy tắc", "sync-rules"),
+        ("lọc log", "distill"),
+        ("giả lập", "mock-shield"),
+    ]
+    hits = 0
+    misses: list[tuple[str, str, list[str]]] = []
+    for query, expected_cmd in tasks:
+        matches = cli.resolve_namespace_commands(search_term=query)
+        top_names = [str(m["name"]) for m in matches[:5]]
+        if expected_cmd in top_names:
+            hits += 1
+        else:
+            misses.append((query, expected_cmd, top_names))
+    recall = hits / len(tasks)
+    assert recall >= 0.95, f"Discoverability recall {recall:.1%} < 95%; misses={misses}"
+
+
+def test_legacy_compat_alias_soft_hint_and_json_silence(capsys: object) -> None:
+    """P2 Alias Policy: legacy_compat aliases emit a non-breaking stderr hint in text mode and stay silent in --json."""
+    from tools.core import cli
+
+    # Emits hint in text mode when SYNAPSE_QUIET is unset
+    old_q = os.environ.pop("SYNAPSE_QUIET", None)
+    old_no = os.environ.pop("SYNAPSE_NO_ALIAS_HINT", None)
+    try:
+        cli._emit_legacy_alias_hint_if_needed("jira", [], quiet=False)
+        captured = capsys.readouterr()  # type: ignore[attr-defined]
+        assert "sync-jira" in captured.err
+        assert "[HINT]" in captured.err
+
+        # Silent when --json is passed
+        cli._emit_legacy_alias_hint_if_needed("jira", ["--json"], quiet=False)
+        captured_json = capsys.readouterr()  # type: ignore[attr-defined]
+        assert captured_json.err == ""
+
+        # Silent for canonical commands
+        cli._emit_legacy_alias_hint_if_needed("lint", [], quiet=False)
+        captured_canon = capsys.readouterr()  # type: ignore[attr-defined]
+        assert captured_canon.err == ""
+    finally:
+        if old_q is not None:
+            os.environ["SYNAPSE_QUIET"] = old_q
+        if old_no is not None:
+            os.environ["SYNAPSE_NO_ALIAS_HINT"] = old_no
+

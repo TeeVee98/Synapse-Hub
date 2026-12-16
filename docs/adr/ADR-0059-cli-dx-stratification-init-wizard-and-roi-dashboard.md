@@ -52,7 +52,7 @@ At the same time, two strict existing architectural budgets constrained the solu
 
 | Verification Gate | Target / Command | Measured Empirical Result |
 | :--- | :--- | :--- |
-| **CLI DX, Parity, i18n, Init & ROI Suites** | `pytest tests/test_cli_dx_namespaces.py tests/test_cli_contracts.py tests/test_cli_smoke.py tests/test_cli_catalog_roles.py tests/test_cli_startup_latency.py tests/test_native_js_python_parity.py tests/test_init_wizard_ci.py tests/test_roi_dashboard.py tests/test_i18n.py` | **PASSED — `110/110` tests passing** |
+| **CLI DX, Parity, i18n, Init & ROI Suites** | `pytest tests/core/test_cli_dx_namespaces.py tests/core/test_cli_contracts.py tests/core/test_cli_smoke.py tests/core/test_cli_catalog_roles.py tests/core/test_cli_startup_latency.py tests/lint/test_native_js_python_parity.py tests/core/test_init_wizard_ci.py tests/contrib/test_roi_dashboard.py tests/core/test_i18n.py` | **PASSED — `110/110` tests passing** |
 | **Live Dynamic Mutation Sentinel (M6)** | `solo_runner.py --mutation --target tools/contrib/roi_history_analyzer.py` | **CERTIFIED_MUTATION — `95.0%` kill score (`19/20` killed, threshold `>= 80.0%`)** |
 | **CLI Metadata, Schema & Bilingual Docs Drift** | `cli_schema_sentinel.py --check --json` & `--check-cli-docs --json` | **PASSED — `110` tools checked (`0` drift), `172` canonical / `77` aliases (`249` accepted), `docs_in_sync=True`** |
 | **ADR-0057 NPM Footprint Budget** | `npm pack --dry-run --json` | **PASSED — `500/500` packed files (`+0` files), `1.617 MB` tarball (`<= 2.0 MB`), `6.26 MB` unpacked (`<= 8.0 MB`)** |

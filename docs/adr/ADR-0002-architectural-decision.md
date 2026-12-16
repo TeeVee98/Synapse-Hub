@@ -18,14 +18,14 @@
 | File Path | Trạng thái | Line Anchors | Trách nhiệm kiến trúc & Blast Radius |
 |---|---|---|---|
 | `tools/context/output_offloader.py` | `[CREATE]` | `(New)` | Cơ chế tự động offload output log/kết quả test lớn (> 2KB) ra file tạm, trả về ref pointer chống tràn context LLM. |
-| `tests/test_output_offloader.py` | `[CREATE]` | `(New)` | Unit test kiểm định ngưỡng kích thước, định dạng metadata và khả năng khôi phục slice log. |
+| `tests/context/test_output_offloader.py` | `[CREATE]` | `(New)` | Unit test kiểm định ngưỡng kích thước, định dạng metadata và khả năng khôi phục slice log. |
 | `tools/runtime/ast_command_guard.py` | `[CREATE]` | `(New)` | AST command parser & security guard: chặn lệnh phá hoại, kiểm tra timeout trước khi `agent_runner` thực thi. |
-| `tests/test_ast_command_guard.py` | `[CREATE]` | `(New)` | Unit test kiểm tra nhận diện các mẫu lệnh độc hại, flag cấm và whitelist an toàn. |
+| `tests/runtime/test_ast_command_guard.py` | `[CREATE]` | `(New)` | Unit test kiểm tra nhận diện các mẫu lệnh độc hại, flag cấm và whitelist an toàn. |
 | `tools/core/sop_schema.py` | `[CREATE]` | `(New)` | Schema validation và định nghĩa kiểu dữ liệu cho Declarative QA Standard Operating Procedures. |
 | `standards/sop/smoke_test_sop.yaml` | `[CREATE]` | `(New)` | File mẫu SOP chuẩn hóa cho quy trình chạy Smoke Test tự động. |
-| `tests/test_sop_enforcer.py` | `[CREATE]` | `(New)` | Unit test kiểm tra nạp SOP, chuyển trạng thái và xác thực chứng chỉ cryptographic HMAC token. |
+| `tests/core/test_sop_enforcer.py` | `[CREATE]` | `(New)` | Unit test kiểm tra nạp SOP, chuyển trạng thái và xác thực chứng chỉ cryptographic HMAC token. |
 | `tools/api/a2a_qa_server.py` | `[CREATE]` | `(New)` | Server chuẩn giao thức A2A 1.0 (JSON-RPC/SSE) tiếp nhận yêu cầu QA từ agent bên ngoài (Devin, Cursor, Claude Code). |
-| `tests/test_a2a_qa_server.py` | `[CREATE]` | `(New)` | Unit test xác thực luồng bắt tay A2A, định dạng JSON-RPC 2.0 và streaming SSE event. |
+| `tests/api/test_a2a_qa_server.py` | `[CREATE]` | `(New)` | Unit test xác thực luồng bắt tay A2A, định dạng JSON-RPC 2.0 và streaming SSE event. |
 | `tools/core/agent_runner.py` | `[MODIFY]` | `(L60-L160)` | Tích hợp hook kiểm tra lệnh qua AST Command Guard và tự động offload output lớn qua Output Offloader. |
 | `tools/core/fsm_enforcer.py` | `[MODIFY]` | `(L145-L230)` | Mở rộng FSM Enforcer để nạp và thực thi các QA SOP declarative bên cạnh 5 stage mặc định. |
 
@@ -146,5 +146,5 @@ class A2AQAServer:
 ## Plan Calibration & Drift Analysis
 - **Plan Accuracy Score:** 73.3%
 - **Plan Drift Ratio:** 0.267
-- **Unplanned Files (4):** `project_state.json`, `tests/test_agent_runner.py`, `tools/tools_schema.json`, `standards/sop/`
+- **Unplanned Files (4):** `project_state.json`, `tests/core/test_agent_runner.py`, `tools/tools_schema.json`, `standards/sop/`
 

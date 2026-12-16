@@ -6,7 +6,7 @@ SPDX-License-Identifier: MIT -->
 - **Trạng thái:** Đã phê duyệt cho thí điểm (Accepted for pilot)
 - **Ngày:** 2026-12-13
 
-Mở rộng từ `ADR-0037`, `ADR-0051` và `ADR-0065`. Xem thêm tài liệu hướng dẫn vận hành (`docs/enterprise-governance.md`) để biết lộ trình triển khai theo từng chặng, yêu cầu bằng chứng và quy trình hoàn tác.
+Mở rộng từ `ADR-0037`, `ADR-0051` và `ADR-0065`. Xem thêm tài liệu hướng dẫn vận hành (`docs/reference/enterprise-governance.md`) để biết lộ trình triển khai theo từng chặng, yêu cầu bằng chứng và quy trình hoàn tác.
 
 Trưởng nhóm QA xuất bản các gói chính sách JSON bất biến. Một job được bảo vệ sẽ cung cấp mã băm chuỗi (chain digest) một cách độc lập. Cả nhánh Python lẫn Node gốc đều phân giải cùng một tập đầu vào có giới hạn ở chế độ offline và từ chối mọi quy tắc cấp con yếu hơn chính sách cha. Các client chạy độc lập vẫn giữ nguyên ngữ nghĩa cấu hình hiện có.
 

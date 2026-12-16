@@ -34,9 +34,9 @@ from tools.core.gates.base import (
 
 
 IMPACT_SMOKE_FALLBACKS = (
-    "tests/test_verify_all.py",
-    "tests/test_cli_schema_sentinel.py",
-    "tests/test_dod_receipt.py",
+    "tests/core/test_verify_all.py",
+    "tests/lint/test_cli_schema_sentinel.py",
+    "tests/core/test_dod_receipt.py",
 )
 
 
@@ -214,12 +214,12 @@ def resolve_impact_test_files(repo_root: str, diff_files: list[Any], include_smo
                     matched = True
 
             if "design/" in norm_f or "super_plan" in norm_f or "harvester" in norm_f:
-                exact_cand = _resolve_existing_test_path(repo_root, "tests/test_super_plan_and_harvester.py", test_index)
+                exact_cand = _resolve_existing_test_path(repo_root, "tests/design/test_super_plan_and_harvester.py", test_index)
                 if exact_cand:
                     tests_found.add(exact_cand)
                     matched = True
             if "gates/" in norm_f or "verify_all" in norm_f:
-                for cand in ("tests/test_verify_all.py", "tests/test_dod_receipt.py"):
+                for cand in ("tests/core/test_verify_all.py", "tests/core/test_dod_receipt.py"):
                     exact_cand = _resolve_existing_test_path(repo_root, cand, test_index)
                     if exact_cand:
                         tests_found.add(exact_cand)
@@ -233,35 +233,35 @@ def resolve_impact_test_files(repo_root: str, diff_files: list[Any], include_smo
             if not matched:
                 has_unmapped_tool = True
 
-        # 3. Standards / skills modified
-        elif norm_f.startswith("standards/") or "skills" in norm_f:
-            for cand in ("tests/test_skills_schema.py", "tests/test_skills_frontmatter.py"):
+        # 3. Standards / playbooks / skills modified
+        elif norm_f.startswith(("standards/", "playbooks/")) or "skills" in norm_f:
+            for cand in ("tests/general/test_skills_schema.py", "tests/test_skills_frontmatter.py"):
                 exact_cand = _resolve_existing_test_path(repo_root, cand, test_index)
                 if exact_cand:
                     tests_found.add(exact_cand)
 
         # 4. Reference suites, templates, or CLI JS launcher modified
         elif norm_f.startswith("examples/"):
-            for cand in ("tests/test_e2e_three_stacks.py", "tests/test_infer_linter.py"):
+            for cand in ("tests/general/test_e2e_three_stacks.py", "tests/lint/test_infer_linter.py"):
                 exact_cand = _resolve_existing_test_path(repo_root, cand, test_index)
                 if exact_cand:
                     tests_found.add(exact_cand)
 
         elif norm_f.startswith("templates/"):
-            for cand in ("tests/test_scaffold.py", "tests/test_lint_ai_docs.py"):
+            for cand in ("tests/core/test_scaffold.py", "tests/core/test_lint_ai_docs.py"):
                 exact_cand = _resolve_existing_test_path(repo_root, cand, test_index)
                 if exact_cand:
                     tests_found.add(exact_cand)
 
         elif norm_f.startswith("bin/"):
-            for cand in ("tests/test_cli_contracts.py", "tests/test_docker_integration.py"):
+            for cand in ("tests/core/test_cli_contracts.py", "tests/general/test_docker_integration.py"):
                 exact_cand = _resolve_existing_test_path(repo_root, cand, test_index)
                 if exact_cand:
                     tests_found.add(exact_cand)
 
         # 5. Packaging, manifests, version files
         elif norm_f in ("package.json", "pyproject.toml", "plugin.json", "skills_manifest.json") or "bump_version" in norm_f:
-            for cand in ("tests/test_synapse_package.py", "tests/test_release_engineering_and_packaging.py"):
+            for cand in ("tests/core/test_synapse_package.py", "tests/core/test_release_engineering_and_packaging.py"):
                 exact_cand = _resolve_existing_test_path(repo_root, cand, test_index)
                 if exact_cand:
                     tests_found.add(exact_cand)
@@ -419,7 +419,7 @@ def resolve_gate7_marker_and_shard(
     raw_shard = env.get("SYNAPSE_GATE7_SHARD", "").strip()
     shard: Optional[Tuple[int, int]] = None
     if raw_shard:
-        from tools.core.pytest_tier_classifier import parse_shard_spec
+        from tools.hub.pytest_tier_classifier import parse_shard_spec
 
         shard = parse_shard_spec(raw_shard)
 

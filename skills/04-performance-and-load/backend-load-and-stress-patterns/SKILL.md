@@ -35,7 +35,7 @@ policies:
 ## 3. Ordered Execution Workflow
 
 > **Target:** Model concurrent Virtual User (VU) and arrival-rate traffic, execute stress/soak test profiles, and enforce automated SLA gates (P95/P99 latency, error rate < 1.0%) to detect bottlenecks before production.  
-> **Mandatory Rule:** Adhere strictly to [performance_testing_rules.md](../../../testing/performance/performance_testing_rules.md) for safety approvals, hard caps, and truth-anchor reporting.
+> **Mandatory Rule:** Adhere strictly to [performance_testing_rules.md](../../../playbooks/testing/performance/performance_testing_rules.md) for safety approvals, hard caps, and truth-anchor reporting.
 
 ---
 
@@ -96,7 +96,7 @@ python3 tools/perf/k6_analyzer.py summary.json --sla-p95 500 --sla-p99 1000 --ma
 ### Best Practices & Safety Invariants
 
 - **Isolated Test Data:** Always use dynamic runtime identifiers (`PERF_AUTO_${Date.now()}`) to eliminate primary key collisions.
-- **TearDown Hygiene:** Complement POST/creation load tests with automated teardown or ephemeral DB snapshots (`tools/core/db_sandbox.py`).
+- **TearDown Hygiene:** Complement POST/creation load tests with automated teardown or ephemeral DB snapshots (`tools/hub/db_sandbox.py`).
 - **Telemetry Correlation:** Pair JTL/k6 metrics with server CPU/Memory traces via `tools/report/telemetry_correlator.py`.
 - **Truth Anchor:** Never loosen thresholds to manufacture a false pass. A failing threshold indicates a system capacity limit to be investigated.
 

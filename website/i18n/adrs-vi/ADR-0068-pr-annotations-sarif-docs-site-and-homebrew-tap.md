@@ -30,7 +30,7 @@ Trước đây Synapse Hub chỉ cung cấp một tệp `action.yml` tối giả
    - Cô lập VitePress 1.x bên trong `website/` (`website/package.json`, `website/package-lock.json`, `website/.vitepress/config.mts`, `InteractivePlayground.vue`) tích hợp tìm kiếm cục bộ MiniSearch, giao diện song ngữ EN/VI, 3 tab Playground chạy hoàn toàn phía client (Trình khám phá 51 kỹ năng, Trình dựng lệnh 14 CLI cốt lõi, Live QA Linter + xem trước PR/SARIF), không làm tăng dung lượng gói npm gốc (đạt chuẩn `npm_package_budget_sentinel` P1) và pipeline CI/CD GitHub Pages phân tách đặc quyền (`.github/workflows/deploy_docs.yml`).
 4. **Binary độc lập đa kiến trúc và tự động hóa Homebrew Tap:**
    - Mở rộng `.github/workflows/build_binaries.yml` lên 5 mục tiêu khi bổ sung `synapse-macos-x64` (`macos-15-intel`) và `synapse-linux-arm64` (`ubuntu-24.04-arm`), tất cả đều có chứng thực SLSA v1.
-   - Tạo công cụ fail-closed `tools/core/generate_homebrew_formula.py` sinh tệp `Formula/synapse-hub.rb` với kiểm tra nghiêm ngặt SHA-256 64 ký tự hex, kiểm tra cú pháp Ruby (`ruby -c`) và các liên kết lệnh `synapse`/`synapse-hub`/`agent-qa`.
+   - Tạo công cụ fail-closed `tools/hub/generate_homebrew_formula.py` sinh tệp `Formula/synapse-hub.rb` với kiểm tra nghiêm ngặt SHA-256 64 ký tự hex, kiểm tra cú pháp Ruby (`ruby -c`) và các liên kết lệnh `synapse`/`synapse-hub`/`agent-qa`.
    - Tích hợp chứng thực SLSA cho `dist/bin/SHA256SUMS.txt` và bước đồng bộ `publish-homebrew` an toàn (`TeeVee98/homebrew-tap` bảo vệ bởi `secrets.HOMEBREW_TAP_TOKEN`) vào `.github/workflows/release.yml`.
 
 ## Hệ quả
@@ -44,6 +44,6 @@ Trước đây Synapse Hub chỉ cung cấp một tệp `action.yml` tối giả
 - `python3 -m pytest tests/test_sarif_and_pr_annotations.py tests/test_github_pr_annotator.py tests/test_action_sarif_contract.py tests/test_docs_site_generator.py tests/test_docs_workflow_contract.py tests/test_homebrew_formula.py -q`
 - `python3 tools/report/generate_docs_site.py --output website --json && npm --prefix website run docs:build`
 - `python3 tools/orchestration/solo_runner.py --mutation --target tools/report/github_pr_annotator.py --test-cmd "python3 -m pytest tests/test_github_pr_annotator.py" --threshold 80.0 --json`
-- `python3 tools/orchestration/solo_runner.py --mutation --target tools/core/generate_homebrew_formula.py --test-cmd "python3 -m pytest tests/test_homebrew_formula.py" --threshold 80.0 --json`
+- `python3 tools/orchestration/solo_runner.py --mutation --target tools/hub/generate_homebrew_formula.py --test-cmd "python3 -m pytest tests/test_homebrew_formula.py" --threshold 80.0 --json`
 - `python3 tools/lint/npm_package_budget_sentinel.py --profile p1 --json`
 - `python3 tools/core/verify_all.py --mode hub --tier impact`

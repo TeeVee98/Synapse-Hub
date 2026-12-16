@@ -23,7 +23,7 @@
 | `[MODIFY]` | `tools/design/super_plan_engine.py` (L113-L243) | Support `--tournament` scaffolding with 3 orthogonal branches & Rollback matrix |
 | `[MODIFY]` | `templates/test-plan/spec-driven-plan-template.md` (L70-L126) | Incorporate Compute Tier tags, Rollback matrix, and Surgical Patch Changelog header |
 | `[MODIFY]` | `standards/qa-process/plan-protocol.md` (L90-L125) | Institutionalize 6 advanced techniques and surgical patch rules |
-| `[MODIFY]` | `tests/test_super_plan_and_harvester.py` (L50-L180) | Extend test coverage across 4 scenarios for all 6 new capabilities |
+| `[MODIFY]` | `tests/design/test_super_plan_and_harvester.py` (L50-L180) | Extend test coverage across 4 scenarios for all 6 new capabilities |
 
 ### Blast Radius & Downstream Dependencies
 - **Direct Callers:** `/super-plan` workflow, `/plan` workflow, `verify_all.py` (Gate 4 & Gate 9).
@@ -118,5 +118,5 @@ def scaffold_orthogonal_tournament(task: str, branches: List[str]) -> str:
 ## Plan Calibration & Drift Analysis
 - **Plan Accuracy Score:** 46.7%
 - **Plan Drift Ratio:** 0.533
-- **Unplanned Files (8):** `AGENTS.md`, `project_state.json`, `tests/test_telegram_bot.py`, `tools/core/telegram_bot.py`, `tools/tools_schema.json`, `.agent/`, `.agents/workflows/`, `ai-agents/workflows/super-plan.md`
+- **Unplanned Files (8):** `AGENTS.md`, `project_state.json`, `tests/general/test_telegram_bot.py`, `tools/hub/telegram_bot.py`, `tools/tools_schema.json`, `.agent/`, `.agents/workflows/`, `ai-agents/workflows/super-plan.md`
 

@@ -26,7 +26,7 @@ Synapse Hub's offline pre-plan research pipeline (`tools/context/deep_research_e
 2. **Conflict-Aware STORM Synthesis (`tools/design/storm_knowledge_synthesizer.py`):** Added `SourceConflictDTO`, `detect_source_conflicts`, `build_top_line_summary`, and opt-in `include_executive_summary` / `remaining_gaps` rendering `## Executive Summary` and `## Unresolved` while keeping legacy `to_report()` and `node_count == 6` intact.
 3. **Model-Aware Pre-Plan Wiring (`tools/design/super_plan_engine.py`):** Extended `WorkflowResearchCueDTO` with trailing defaults, consulted `ModelRegistry.supports_thinking` to cap broad research fan-out on thinking models, and surfaced governance and unresolved metrics in `_format_pre_plan_research_block`.
 4. **Mechanical UI Critique (`tools/design/mechanical_ui_gate.py`):** Added `UiCritiqueFindingDTO` and 4 `WARN`-only CSS/typography rules (`transition-all-antipattern`, `missing-reduced-motion`, `excessive-font-families`, `tiny-font-size`) with zero regressions on clean HTML.
-5. **Multi-IDE Plugin Manifests & Atomic Version Sync (`.agents/plugins/marketplace.json`, `.codex-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `tools/core/check_version_sync.py`, `tools/core/bump_version.py`):** Added MIT-licensed manifests attributing `Thế Vị (@TeeVee98)`, `PluginManifestSyncResultDTO`, `check_multi_ide_plugin_manifests`, and `update_marketplace_manifest_version` with `ORIGINAL_SNAPSHOTS` atomic rollback protection.
+5. **Multi-IDE Plugin Manifests & Atomic Version Sync (`.agents/plugins/marketplace.json`, `.codex-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `tools/hub/check_version_sync.py`, `tools/hub/bump_version.py`):** Added MIT-licensed manifests attributing `Thế Vị (@TeeVee98)`, `PluginManifestSyncResultDTO`, `check_multi_ide_plugin_manifests`, and `update_marketplace_manifest_version` with `ORIGINAL_SNAPSHOTS` atomic rollback protection.
 
 ## Invariants Preserved
 
@@ -39,4 +39,4 @@ Synapse Hub's offline pre-plan research pipeline (`tools/context/deep_research_e
 
 - Milestone TDD Red -> Green HMAC receipts certified sequentially across `M1..M7`.
 - Live dynamic mutation testing `>= 80.0%` via `tools/orchestration/solo_runner.py --mutation`.
-- Full Hub Impact DoD (`python3 tools/core/verify_all.py --mode hub --tier impact`), 30/30 version sync targets (`python3 tools/core/check_version_sync.py`), and 51/51 skill schema/parity suites verified green.
+- Full Hub Impact DoD (`python3 tools/core/verify_all.py --mode hub --tier impact`), 30/30 version sync targets (`python3 tools/hub/check_version_sync.py`), and 51/51 skill schema/parity suites verified green.

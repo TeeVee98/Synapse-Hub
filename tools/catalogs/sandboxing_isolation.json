@@ -3,8 +3,8 @@
   "total_tools": 2,
   "tools": [
     {
-      "file": "tools/core/db_sandbox.py",
-      "command": "python tools/core/db_sandbox.py",
+      "file": "tools/hub/db_sandbox.py",
+      "command": "python tools/hub/db_sandbox.py",
       "category": "Sandboxing & Isolation",
       "owner_role": "failure-analyst",
       "status": "stable",

@@ -207,7 +207,7 @@ TOOL_REGISTRY_METADATA: Dict[str, Dict[str, Any]] = {
         "outputs": ["Console report", "Exit code 0/1", "reports/PROJECT_HEALTH_REPORT.md"],
         "description": "Run all 11 Definition of Done quality gates before merging a change."
     },
-    "tools/core/hub_publisher.py": {
+    "tools/hub/hub_publisher.py": {
         "category": "CI/CD & Packaging",
         "owner_role": "orchestrator",
         "status": "stable",
@@ -216,7 +216,7 @@ TOOL_REGISTRY_METADATA: Dict[str, Dict[str, Any]] = {
         "outputs": ["Git main push", "Git tag", "GitHub Release", "NPM publication"],
         "description": "Autonomous 1-click 5-step release pipeline for Synapse Hub."
     },
-    "tools/core/package_release.py": {
+    "tools/hub/package_release.py": {
         "category": "CI/CD & Packaging",
         "owner_role": "orchestrator",
         "status": "stable",
@@ -225,7 +225,7 @@ TOOL_REGISTRY_METADATA: Dict[str, Dict[str, Any]] = {
         "outputs": ["dist/synapse-hub-vX.Y.Z.zip", "dist/*-checksums.sha256"],
         "description": "Enterprise release packager preserving .github/workflows and generating SHA-256 provenance."
     },
-    "tools/core/db_sandbox.py": {
+    "tools/hub/db_sandbox.py": {
         "category": "Sandboxing & Isolation",
         "owner_role": "failure-analyst",
         "status": "stable",
@@ -351,7 +351,7 @@ TOOL_REGISTRY_METADATA: Dict[str, Dict[str, Any]] = {
         "outputs": ["Authorization verdict PASS/BLOCKED"],
         "description": "Non-bypassable safety firewall blocking destructive operations (drop database, git push force, rm -rf)."
     },
-    "tools/core/skillspector.py": {
+    "tools/hub/skillspector.py": {
         "category": "Security",
         "owner_role": "quality-gatekeeper",
         "status": "stable",
@@ -533,40 +533,40 @@ CANONICAL_TOOL_FILES = set(TOOL_REGISTRY_METADATA) | {
     "tools/core/adapters.py",
     "tools/core/author_integrity.py",
     "tools/core/bm25_retriever.py",
-    "tools/core/bump_version.py",
+    "tools/hub/bump_version.py",
     "tools/core/cache_resolver.py",
     "tools/core/check_env.py",
-    "tools/core/check_version_sync.py",
+    "tools/hub/check_version_sync.py",
     "tools/core/circuit_breaker.py",
     "tools/core/cli.py",
     "tools/core/cli_runtime.py",
-    "tools/core/config_decoupler.py",
-    "tools/core/count_tokens.py",
+    "tools/hub/config_decoupler.py",
+    "tools/hub/count_tokens.py",
     "tools/core/debt_harvester.py",
     "tools/core/distill_log.py",
-    "tools/core/distill_skill.py",
+    "tools/hub/distill_skill.py",
     "tools/core/file_lock.py",
     "tools/core/i18n.py",
     "tools/core/init_config.py",
-    "tools/core/memory_bus.py",
-    "tools/core/process_supervisor.py",
+    "tools/hub/memory_bus.py",
+    "tools/hub/process_supervisor.py",
     "tools/core/project_state.py",
     "tools/core/provider_usage_adapter.py",
     "tools/core/repo_map.py",
-    "tools/core/rule_harvester.py",
+    "tools/hub/rule_harvester.py",
     "tools/core/rules_router.py",
-    "tools/core/skill_canonical_digest.py",
+    "tools/hub/skill_canonical_digest.py",
     "tools/core/skill_profiles.py",
-    "tools/core/skill_vault.py",
+    "tools/hub/skill_vault.py",
     "tools/core/sync_agent_rules.py",
-    "tools/core/sync_skills_manifest.py",
-    "tools/core/task_memory_manager.py",
+    "tools/hub/sync_skills_manifest.py",
+    "tools/hub/task_memory_manager.py",
     "tools/core/telemetry.py",
     "tools/core/test_impact.py",
-    "tools/core/test_memory_os.py",
+    "tools/hub/test_memory_os.py",
     "tools/core/token_estimator.py",
-    "tools/core/validate_host_interop.py",
-    "tools/core/watch_mode.py",
+    "tools/hub/validate_host_interop.py",
+    "tools/hub/watch_mode.py",
     "tools/design/break_ui_generator.py",
     "tools/design/mechanical_ui_gate.py",
     "tools/design/smart_visual_masker.py",
@@ -783,7 +783,7 @@ def sync_minified_schema(repo_root: str = REPO_ROOT) -> Dict[str, Any]:
         }
 
     try:
-        from tools.core.schema_minifier import SchemaMinifier
+        from tools.hub.schema_minifier import SchemaMinifier
 
         minified_tools, original_size, _ = SchemaMinifier.minify_schema_file(schema_path)
         payload_text = json.dumps({"tools": minified_tools}, separators=(",", ":"), ensure_ascii=False)

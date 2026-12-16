@@ -20,14 +20,14 @@ Một đợt tự xác minh 6 tầng trên các bộ máy suy luận tất đị
 3. **Semantic Entropy thiếu kiểm chứng thực địa và nhiễu thương hiệu:** `tools/reasoning/semantic_entropy.py` mặc định đưa các truy vấn kho mã chưa khớp về trạng thái phân kỳ entropy cao (`SE = 1.0`) mà không kiểm tra tệp/biểu tượng vật lý trong kho mã, đồng thời đưa cả từ khóa thương hiệu `Synapse`/`Hub` vào mục tiêu tìm kiếm nhận thức.
 4. **Phản biện đa vòng lặp nội dung y hệt nhau:** `tools/reasoning/prover_verifier_games.py` sinh ra cùng một chuỗi kiểm thử sức chịu đựng dự phòng qua cả 5 vòng `1..5` khi đánh giá các đặc tả quản trị như `AGENTS.md`.
 5. **Báo động giả theo chuỗi con trong CoVe và điểm mù chỉ quét một lớp:** `tools/ai/cove_verifier.py` khớp theo chuỗi con (`post`, `add`, `timeout`), chỉ kiểm tra lớp đầu tiên `classes[0]` trong `INHERITANCE_INVARIANT`, và thiếu quy tắc AST kiểm tra `EXCEPTION_HYGIENE`.
-6. **Cờ `--metric` bị bỏ qua trong TextGrad và vệ sinh ngoại lệ/đồng hồ của EvalRunner:** `tools/ai/textgrad_optimizer.py` phớt lờ cờ CLI `--metric`, phạt cả các đánh dấu `# synapse-ignore`, và có nguy cơ chèn `raise RuntimeError` vào các khối khởi tạo `except ImportError`; trong khi đó `tools/core/eval_runner.py` vẫn giữ các khối `except ...: pass` trần và đo thời lượng bằng đồng hồ hệ thống `time.time()`.
+6. **Cờ `--metric` bị bỏ qua trong TextGrad và vệ sinh ngoại lệ/đồng hồ của EvalRunner:** `tools/ai/textgrad_optimizer.py` phớt lờ cờ CLI `--metric`, phạt cả các đánh dấu `# synapse-ignore`, và có nguy cơ chèn `raise RuntimeError` vào các khối khởi tạo `except ImportError`; trong khi đó `tools/hub/eval_runner.py` vẫn giữ các khối `except ...: pass` trần và đo thời lượng bằng đồng hồ hệ thống `time.time()`.
 
 ## 2. Các phương án đã cân nhắc và phán quyết
 
 Lựa chọn **Nhánh B: Kiến trúc sạch (Clean Architecture)** (giữ nguyên hợp đồng mặc định tương thích ngược trên cả 7 bộ máy) thay vì Nhánh A (chỉ vá cục bộ `eval_runner.py`) hay Nhánh C (lập chỉ mục bằng daemon bất đồng bộ):
 
 1. **Phán quyết 1 — Gia cố đồng bộ EvalRunner và TextGrad:**
-   - Gỡ bỏ các khối `pass` trần và đánh dấu `# synapse-ignore` trong `tools/core/eval_runner.py`, thu hẹp phạm vi bắt lỗi khi cấu hình lại UTF-8 stdio về `(AttributeError, OSError, ValueError)` kèm log `logger.debug` rõ ràng, chuyển `duration_sec` sang dùng `time.monotonic()`, và bổ sung `resilience_metadata` (`clock_source`, `subprocess_timeout_sec`).
+   - Gỡ bỏ các khối `pass` trần và đánh dấu `# synapse-ignore` trong `tools/hub/eval_runner.py`, thu hẹp phạm vi bắt lỗi khi cấu hình lại UTF-8 stdio về `(AttributeError, OSError, ValueError)` kèm log `logger.debug` rõ ràng, chuyển `duration_sec` sang dùng `time.monotonic()`, và bổ sung `resilience_metadata` (`clock_source`, `subprocess_timeout_sec`).
    - Kết nối cờ `--metric` (`all | clean-pom | resilience`) vào `TextGradOptimizer` và `evaluate_loss()`, tôn trọng đánh dấu `# synapse-ignore` mà không tính lỗi nghiêm trọng giả, sửa lỗi kiểm tra triệt tiêu giả `isinstance(stmt, ast.Assign)`, và bảo toàn cú pháp Python hợp lệ không gây crash trong `apply_textual_update()` đối với các khối bảo vệ `except ImportError`.
 2. **Phán quyết 2 — Thăm dò AST kho mã có căn cứ trong Semantic Entropy:**
    - Bổ sung `_probe_repo_grounding()` thuần thư viện chuẩn vào `SemanticEntropyEngine`, giới hạn chặt trong các tệp manifest nhẹ (`tools/tools_schema.json`, `skills_index.json`, `AGENTS.md`) và tối đa `<= 5` tệp đích (trần đọc `< 64 KB`, không duyệt đệ quy toàn kho mã), giúp các prompt bám sát kho mã hội tụ ở mức `SE <= 0.50` trong khi vẫn khóa chặt các prompt mơ hồ ở `SE > 0.50` và giữ nguyên toàn bộ bộ kích hoạt cũ.
@@ -38,7 +38,7 @@ Lựa chọn **Nhánh B: Kiến trúc sạch (Clean Architecture)** (giữ nguy�
 ## 3. Xác minh thực nghiệm và ma trận kiểm thử đột biến
 
 - **Bộ kiểm thử hồi quy:** `tests/test_ai_reasoning_6layer_upgrade.py` (từ TC-01 đến TC-06 phủ đủ 4 nhóm kịch bản Tích cực, Tiêu cực, Biên và Cờ CLI) cùng toàn bộ 9 bộ kiểm thử suy luận/AI/EvalRunner hiện có đều vượt qua (`100%` pass rate, không bỏ qua hay nới lỏng bất kỳ assertion nào).
-- **Chất lượng gốc của EvalRunner:** `tools/core/eval_runner.py` đạt `100.0%` (`PASS`) trên `cove_verifier.py` và `10.0/10` (`loss == 0.0`) trên `textgrad_optimizer.py --metric all`.
+- **Chất lượng gốc của EvalRunner:** `tools/hub/eval_runner.py` đạt `100.0%` (`PASS`) trên `cove_verifier.py` và `10.0/10` (`loss == 0.0`) trên `textgrad_optimizer.py --metric all`.
 - **Điểm tiêu diệt đột biến động theo phạm vi diff (`solo_runner.py --mutation --threshold 80.0`):**
   - `tools/reasoning/step_back_engine.py`: `100.0%` (`4/4` bị tiêu diệt)
   - `tools/reasoning/self_discover_engine.py`: `100.0%` (`7/7` bị tiêu diệt)
@@ -46,7 +46,7 @@ Lựa chọn **Nhánh B: Kiến trúc sạch (Clean Architecture)** (giữ nguy�
   - `tools/reasoning/prover_verifier_games.py`: `100.0%` (`14/14` bị tiêu diệt)
   - `tools/ai/cove_verifier.py`: `95.0%` (`19/20` bị tiêu diệt)
   - `tools/ai/textgrad_optimizer.py`: `85.0%` (`17/20` bị tiêu diệt)
-  - `tools/core/eval_runner.py`: `80.0%` (`16/20` bị tiêu diệt)
+  - `tools/hub/eval_runner.py`: `80.0%` (`16/20` bị tiêu diệt)
 
 ## 4. Hệ quả
 

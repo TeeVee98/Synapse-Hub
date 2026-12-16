@@ -182,11 +182,11 @@ def verify_quality_gates(repo_root: Optional[str] = None) -> Tuple[bool, List[st
 def run_regression_tests(repo_root: Optional[str] = None) -> Tuple[bool, str]:
     """Execute pytest regression test suite."""
     root = repo_root or os.getcwd()
-    cmd = [sys.executable, "-m", "pytest", "tests/test_cvss_calculator.py",
-           "tests/test_asvs_auditor.py", "tests/test_vpat_exporter.py",
-           "tests/test_regulatory_compliance.py", "tests/test_cldr_l10n_verifier.py",
-           "tests/test_ai_eval_sentinel.py", "tests/test_etl_data_reconciler.py",
-           "tests/test_tmmi_auditor.py", "tests/test_pre_push_guard.py", "-q"]
+    cmd = [sys.executable, "-m", "pytest", "tests/security/test_cvss_calculator.py",
+           "tests/security/test_asvs_auditor.py", "tests/contrib/test_vpat_exporter.py",
+           "tests/security/test_regulatory_compliance.py", "tests/contrib/test_cldr_l10n_verifier.py",
+           "tests/lint/test_ai_eval_sentinel.py", "tests/contrib/test_etl_data_reconciler.py",
+           "tests/contrib/test_tmmi_auditor.py", "tests/lint/test_pre_push_guard.py", "-q"]
     try:
         proc = subprocess.run(
             cmd,

@@ -33,7 +33,7 @@ Following `ADR-0060`, an inventory audit across all 51 skills revealed uneven op
 ## Empirical Verification
 
 - `python3 tools/lint/validate_skills_schema.py --check-portability --check-depth --json`: `51/51` PASS (`min=1,546`, `max=3,115` tokens).
-- `python3 tools/core/skillspector.py --scan-skills --format json`: `SAFE` (`0` findings across `152` scanned files).
+- `python3 tools/hub/skillspector.py --scan-skills --format json`: `SAFE` (`0` findings across `152` scanned files).
 - `python3 tools/lint/skill_collision_guard.py --json`: `PASS` (`0` collisions).
 - `python3 benchmarks/qa_eval/skill_agent_real_eval.py --gate --json`: `9.98 / 10` (`PASS`).
 - `python3 tools/core/verify_all.py --mode hub --tier impact`: All 11 Quality Gates verified.

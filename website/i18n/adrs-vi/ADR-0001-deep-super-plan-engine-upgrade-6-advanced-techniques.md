@@ -124,4 +124,4 @@ def scaffold_orthogonal_tournament(task: str, branches: List[str]) -> str:
 
 - **Điểm chính xác kế hoạch (Plan Accuracy Score):** 46.7%
 - **Tỷ lệ trôi kế hoạch (Plan Drift Ratio):** 0.533
-- **Các tệp ngoài kế hoạch (8):** `AGENTS.md`, `project_state.json`, `tests/test_telegram_bot.py`, `tools/core/telegram_bot.py`, `tools/tools_schema.json`, `.agent/`, `.agents/workflows/`, `ai-agents/workflows/super-plan.md`
+- **Các tệp ngoài kế hoạch (8):** `AGENTS.md`, `project_state.json`, `tests/test_telegram_bot.py`, `tools/hub/telegram_bot.py`, `tools/tools_schema.json`, `.agent/`, `.agents/workflows/`, `ai-agents/workflows/super-plan.md`

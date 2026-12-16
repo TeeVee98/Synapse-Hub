@@ -112,7 +112,7 @@ post {
 
 For a Synapse Hub checkout, add a required CI verification job/stage running:
 1. `python3 tools/core/verify_all.py --mode hub --tier impact`
-2. `python3 tools/core/skillspector.py --scan-skills --strict --format json`
+2. `python3 tools/hub/skillspector.py --scan-skills --strict --format json`
 
 Preserve non-zero exit codes and publish generated reports as workflow artifacts (`when: always()` / `if: always()`) before any release stage.
 
@@ -120,7 +120,7 @@ Preserve non-zero exit codes and publish generated reports as workflow artifacts
 
 
 ### Client-Mode Execution Parity (`ci-cd-pipeline-templates`)
-- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `09-ci-and-devops` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/core/skillspector.py`.
+- **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `09-ci-and-devops` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/hub/skillspector.py`.
 
 ## 4. Verification Points & DoD
 

@@ -1013,7 +1013,7 @@ Adapts Voyager's `SkillManager` into a persistent SQLite/Chroma store (`.synapse
 
 #### B. Component Interface & Data Contract
 ```python
-# tools/core/skill_vault.py
+# tools/hub/skill_vault.py
 from dataclasses import dataclass
 from typing import List, Optional
 import sqlite3
@@ -1311,7 +1311,7 @@ sequenceDiagram
 #### Phase P2: Autonomous Self-Evolution & Tool Benchmarking (Weeks 6–8)
 - **Objective**: Deploy lifelong skill libraries, textual gradient optimization, and standardized benchmarks.
 - **Deliverables**:
-  1. *SkillVault Lifelong POM Library*: Deploy `.synapse/skill_vault.db` and `tools/core/skill_vault.py` for indexing verified Page Class methods and interaction primitives.
+  1. *SkillVault Lifelong POM Library*: Deploy `.synapse/skill_vault.db` and `tools/hub/skill_vault.py` for indexing verified Page Class methods and interaction primitives.
   2. *TextGrad Mutation-Loss Optimizer*: Create `tools/heal/textgrad_mutation_optimizer.py` to optimize test generation prompts using surviving mutant loss reports.
   3. *Synapse-QA-Bench (BFCL-Style Benchmark)*: Expand `tools/lint/agent_canary.py` to benchmark all 90 tools on AST argument matching and irrelevance detection.
   4. *Modern Skill Packaging*: Add `agentskills.io` metadata and multi-host adapters to support `npx skills add TeeVee98/Synapse-Hub`.

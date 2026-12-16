@@ -13,7 +13,7 @@ skills:
   - mipro-prompt-compiler
   - qa-aci-interface
 tools:
-  - tools/core/fact_forcing_gate.py
+  - tools/hub/fact_forcing_gate.py
   - tools/context/context_slicer.py
   - tools/contrib/generate_tc_from_story.py
   - tools/context/lookup_tc.py
@@ -24,7 +24,7 @@ tools:
   - tools/transpiler/universal_ir.py
   - tools/core/cache_resolver.py
   - tools/lint/micro_mutator.py
-  - tools/core/skill_vault.py
+  - tools/hub/skill_vault.py
   - tools/mcp/mcp_excel_server.py
   - tools/transpiler/gherkin_suite.py
   - tools/orchestration/swe_qa_aci.py
@@ -44,7 +44,7 @@ tools:
 - Query Episodic Reflexion Memory via `python tools/core/cache_resolver.py get-lessons --context "<page>"` before authoring code to avoid repeating past bugs.
 - Transpile test scripts and page objects bidirectionally across frameworks with 0 tokens via `tools/transpiler/omni_transpiler.py`.
 - Encapsulate 100% of DOM locators, form inputs, dynamic waits, and assertions inside Page Classes.
-- **Fact-Forcing Gate Pre-Flight:** Run `python tools/core/fact_forcing_gate.py` before editing or synthesizing Page Classes/Test Scripts to verify callers and live-probing evidence.
+- **Fact-Forcing Gate Pre-Flight:** Run `python tools/hub/fact_forcing_gate.py` before editing or synthesizing Page Classes/Test Scripts to verify callers and live-probing evidence.
 - **Lean 7-Rung Ladder & YAGNI (Adapted from code-simplifier):**
   1. Need to exist? (YAGNI): Does the test strictly require this helper or method right now?
   2. In codebase already?: Reuse existing BasePage methods or utilities before creating new ones.
@@ -100,7 +100,7 @@ tools:
 - `tools/transpiler/omni_emitter.py`: Generates idiomatically correct Clean POM code for the requested target framework.
 - `tools/context/lookup_tc.py`: Fast query of test case specifications and acceptance criteria.
 - `tools/core/repo_map.py`: Verifies method signature reusability across existing Page Classes.
-- `tools/core/skill_vault.py`: Query and register verified Page Class methods into lifelong SkillVault.
+- `tools/hub/skill_vault.py`: Query and register verified Page Class methods into lifelong SkillVault.
 - `tools/mcp/mcp_excel_server.py`: Model Context Protocol server for reading/writing Excel test datasets.
 
 ## 🛑 Anti-Rationalization & Red Flag Guard (Addy Osmani Pattern)

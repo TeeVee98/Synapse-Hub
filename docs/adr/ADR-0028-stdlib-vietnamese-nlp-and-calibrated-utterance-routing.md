@@ -76,4 +76,4 @@ Source-code inspection of eight open-source repositories guided our pure-stdlib 
 ## Consequences & Quality Gates
 
 - **Positive:** Zero external dependencies, sub-5ms p95 routing latency, flattened AST control flow (`<= 3`), high-precision bilingual utterance routing across all 60 skills, and monotonic benchmark/mutation gates (`>= 80%` live mutation kill score across all core modules).
-- **Constraints:** New skills added to `skills_index.json` or `.agent/skills/` should receive a matching `SkillRouteSpec` entry in `tools/core/skill_utterances_registry.py` (mechanically verified by `tests/test_vietnamese_nlp_and_hybrid_router.py`).
+- **Constraints:** New skills added to `skills_index.json` or `.agent/skills/` should receive a matching `SkillRouteSpec` entry in `tools/core/skill_utterances_registry.py` (mechanically verified by `tests/core/test_vietnamese_nlp_and_hybrid_router.py`).

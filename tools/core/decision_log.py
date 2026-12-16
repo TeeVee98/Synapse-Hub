@@ -29,6 +29,7 @@ if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
 from tools.core.file_lock import FileLock
+from tools.core.workspace_hygiene import resolve_runtime_artifact_path
 
 if isinstance(sys.stdout, io.TextIOWrapper):
     try:
@@ -63,6 +64,18 @@ def sanitize_tsv_cell(value: str) -> str:
     if cleaned and cleaned[0] in _FORMULA_PREFIXES:
         cleaned = f"'{cleaned}"
     return cleaned
+
+
+def resolve_default_decision_log_path(repo_root: str = _REPO_ROOT, for_read: bool = False) -> str:
+    """Resolve canonical `.synapse/runtime/decisions.tsv` with legacy root fallback on reads."""
+    return str(
+        resolve_runtime_artifact_path(
+            repo_root=repo_root,
+            artifact_name="decisions.tsv",
+            legacy_relpath="decisions.tsv",
+            for_read=for_read,
+        )
+    )
 
 
 def append_decision_row(log_path: str, row: DecisionRowDTO) -> bool:

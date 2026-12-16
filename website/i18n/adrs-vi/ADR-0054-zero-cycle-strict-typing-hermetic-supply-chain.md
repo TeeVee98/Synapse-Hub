@@ -25,7 +25,7 @@ Sau ADR-0053 (điểm bảo trì tăng từ `6.1 -> 9.2/10`, `0 failed` trên 4,
 
 ### 2.1 Đảo ngược phụ thuộc tầng lá không vòng lặp và chốt chặn Tarjan SCC
 - Tách mô-đun lá không phụ thuộc `tools/mcp/mcp_schema_utils.py` (`enforce_mcp_inline_cap`, `sanitize_schema_to_minimal_subset`) dùng chung cho `tools/mcp/synapse_meta_mcp.py` và re-export lại bởi `tools/mcp/mcp_server.py`, cắt đứt hoàn toàn `SCC 1`.
-- Tách mô-đun lá không phụ thuộc `tools/core/frontmatter_parser.py` (`parse_yaml_frontmatter`) dùng chung cho `tools/core/sync_skills_manifest.py` và re-export lại bởi `tools/lint/validate_skills_schema.py`, cắt đứt hoàn toàn `SCC 2`.
+- Tách mô-đun lá không phụ thuộc `tools/core/frontmatter_parser.py` (`parse_yaml_frontmatter`) dùng chung cho `tools/hub/sync_skills_manifest.py` và re-export lại bởi `tools/lint/validate_skills_schema.py`, cắt đứt hoàn toàn `SCC 2`.
 - Nhúng `audit_import_cycles()` (Tarjan SCC) vào `tools/lint/arch_boundary_guard.py` và khóa cứng `cycles_count == 0` vĩnh viễn trong `tests/test_arch_boundaries.py` và `tests/test_maintainability_governance.py`.
 
 ### 2.2 Lockfile có `--hash=sha256` đa nền tảng và ghim gói Apt Bookworm đa kiến trúc
@@ -39,7 +39,7 @@ Sau ADR-0053 (điểm bảo trì tăng từ `6.1 -> 9.2/10`, `0 failed` trên 4,
 
 ### 2.4 Mô-đun hóa `bin/native-linter.js` và nâng ngưỡng sàn độ phủ (`70% -> 75%`)
 - Phân rã `bin/native-linter.js` (`2,021 -> 340` LOC) thành 4 mô-đun thuần thư viện chuẩn Node dưới `bin/lib/` (`lexer-and-roles.js`, `pom-indexer.js`, `rule-scanner-fixer.js`, `update-manager.js`) bảo toàn 100% `module.exports`, thêm ngoại lệ `!/bin/lib/` tường minh trong `.gitignore`, xác minh qua `npm pack`, và đấu nối `tests/test_native_linter_units.mjs` (`node --test`) vào `publish_npm.yml`.
-- Nâng độ phủ của `tools/security/` (`67.18% -> ~85%`, với `asvs_auditor` `95.07%`, `cvss_calculator` `94.42%`, `regulatory_compliance` `94.67%`, `security_scanner` `87.50%`, `safety_firewall` `85.11%`) và `tools/core/fact_forcing_gate.py` (`38.42% -> 87.01%`), qua đó đẩy ngưỡng sàn `[tool.coverage.report] fail_under` từ `70` lên `75` (xác minh thực tế đạt `75.60%` trên `4,154` bài test chính + `108` bài `aut_api` + `4` bài Node test, `0` lỗi).
+- Nâng độ phủ của `tools/security/` (`67.18% -> ~85%`, với `asvs_auditor` `95.07%`, `cvss_calculator` `94.42%`, `regulatory_compliance` `94.67%`, `security_scanner` `87.50%`, `safety_firewall` `85.11%`) và `tools/hub/fact_forcing_gate.py` (`38.42% -> 87.01%`), qua đó đẩy ngưỡng sàn `[tool.coverage.report] fail_under` từ `70` lên `75` (xác minh thực tế đạt `75.60%` trên `4,154` bài test chính + `108` bài `aut_api` + `4` bài Node test, `0` lỗi).
 
 ## 3. Hệ quả và đánh đổi
 

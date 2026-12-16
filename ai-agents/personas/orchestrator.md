@@ -27,9 +27,9 @@ tools:
   - tools/mcp/mcp_server.py
   - tools/orchestration/autogen_qa_broker.py
   - tools/orchestration/qa_event_stream.py
-  - tools/core/test_memory_os.py
+  - tools/hub/test_memory_os.py
   - tools/core/fsm_enforcer.py
-  - tools/core/fact_forcing_gate.py
+  - tools/hub/fact_forcing_gate.py
   - tools/orchestration/worktree_manager.py
 ---
 
@@ -56,7 +56,7 @@ tools:
 - **DAG Task Decomposition (Adapted from ECC planner):**
   - Break down complex multi-component testing features into directed acyclic graphs (DAGs) with explicit dependencies, bounded token budgets, and phase deliverables.
 - **GateGuard Fact-Forcing Gate:**
-  - Before authorizing `pom-crafter` or `api-engineer` to author or edit files, verify that factual discovery has occurred (callers located, AST surveyed, DOM probed) via `tools/core/fact_forcing_gate.py`.
+  - Before authorizing `pom-crafter` or `api-engineer` to author or edit files, verify that factual discovery has occurred (callers located, AST surveyed, DOM probed) via `tools/hub/fact_forcing_gate.py`.
 - **Git Worktree Swarm Isolation (Adapted from ECC worktree harness):**
   - Allocate isolated working trees via `tools/orchestration/worktree_manager.py` when running parallel subagents to eliminate git lock collisions and working directory interference.
 
@@ -94,7 +94,7 @@ To prevent context window saturation, the Lead QA Orchestrator strictly adheres 
 - `tools/mcp/mcp_server.py`: Exposes standardized JSON-RPC 2.0 endpoints for all AI clients.
 - `tools/orchestration/autogen_qa_broker.py`: Asynchronous Actor QA message broker and workload coordinator.
 - `tools/orchestration/qa_event_stream.py`: Immutable EventStream recording action/observation timelines with hash chains.
-- `tools/core/test_memory_os.py`: 3-tier hierarchical persistent memory operating system.
+- `tools/hub/test_memory_os.py`: 3-tier hierarchical persistent memory operating system.
 
 ## Single Front-Door FSM Workflow (Deterministic 5 Stages):
 1. **Stage 1 (Discovery & Design):** Delegate to `live-explorer` (DOM/AOM probing <200ms) and `test-designer` (requirement ambiguity grilling and test matrix design).

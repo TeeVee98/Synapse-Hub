@@ -63,7 +63,7 @@
 
 ### Phạm vi ảnh hưởng và phụ thuộc hạ nguồn
 
-- **Bên gọi trực tiếp:** `bin/agent-qa.js`, `tools/core/verify_all.py`, `tools/core/check_version_sync.py` (kiểm tra schema của `TOOL_CATALOG.json`), `tools/runtime/meta_tool_engine.py`, `tools/core/skill_router.py` (`total fan-in: 92`, `transitive_fan_in: 244`).
+- **Bên gọi trực tiếp:** `bin/agent-qa.js`, `tools/core/verify_all.py`, `tools/hub/check_version_sync.py` (kiểm tra schema của `TOOL_CATALOG.json`), `tools/runtime/meta_tool_engine.py`, `tools/core/skill_router.py` (`total fan-in: 92`, `transitive_fan_in: 244`).
 - **Lớp bảo vệ tương thích ngược:** Bảo toàn nguyên vẹn toàn bộ các khóa cấp đỉnh hiện có của `tools/TOOL_CATALOG.json` (`schema_version`, `updated_at`, `total_tools`, `stable_count`, `experimental_count`, `tools`) cũng như các đầu ra hiện hành của `sync_all()` (`CLAUDE.md`, `.cursorrules`, `.windsurfrules`).
 - **Rủi ro hồi quy:** Cao (`risk_score=0.7`) — được kiểm soát bằng việc chỉ bổ sung các trường tùy chọn (additive), giữ nghiêm giới hạn `<= 3` tệp mỗi milestone, và áp dụng cổng pytest 4 kịch bản tại từng nút.
 
@@ -178,7 +178,7 @@ def build_cleanup_pr_payload(repo_root: str, max_items: int = 10, date_slug: str
    - *Rủi ro:* Agent truyền vào URL metadata nội bộ (`169.254.169.254`) hoặc một endpoint Prometheus không thể truy cập làm đình trệ khâu xác minh.
    - *Biện pháp giảm thiểu:* Cưỡng chế danh sách giao thức cho phép (`http`/`https`), chặn IP mạng riêng và địa chỉ metadata trừ khi bật `allow_private_net=True` (dành riêng cho phát triển cục bộ tường minh), cùng giới hạn timeout cứng `5.0s`.
 3. **Lỗ hổng 3 (Phạm vi ảnh hưởng / Các bên tiêu thụ schema `TOOL_CATALOG.json`):**
-   - *Rủi ro:* `tools/core/check_version_sync.py`, `tools/runtime/meta_tool_engine.py`, và `tools/core/skill_router.py` (`total fan-in: 92`) đọc trực tiếp `TOOL_CATALOG.json`. Thay đổi cấu trúc có thể làm vỡ các mô-đun hạ nguồn.
+   - *Rủi ro:* `tools/hub/check_version_sync.py`, `tools/runtime/meta_tool_engine.py`, và `tools/core/skill_router.py` (`total fan-in: 92`) đọc trực tiếp `TOOL_CATALOG.json`. Thay đổi cấu trúc có thể làm vỡ các mô-đun hạ nguồn.
    - *Biện pháp giảm thiểu:* Giữ nguyên toàn bộ khóa hiện có trong `TOOL_CATALOG.json`; chỉ thêm `surface_tier`, `canonical_group`, và `superseded_by` dưới dạng trường tùy chọn bổ sung và xuất các tập con phân tầng riêng trong `tools/TOOL_INDEX.json`.
 
 ---

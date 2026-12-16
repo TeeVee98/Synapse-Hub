@@ -28,7 +28,7 @@ tools:
   - tools/core/debt_harvester.py
   - tools/lint/skill_collision_guard.py
   - tools/orchestration/synapse_qa_bench.py
-  - tools/core/skillspector.py
+  - tools/hub/skillspector.py
   - tools/core/author_integrity.py
   - tools/orchestration/browsergym_eval.py
 ---

@@ -29,9 +29,9 @@ jobs:
         run: |
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG_VER="${GITHUB_REF#refs/tags/v}"
-            python3 tools/core/check_version_sync.py --expected-version "$TAG_VER"
+            python3 tools/hub/check_version_sync.py --expected-version "$TAG_VER"
           else
-            python3 tools/core/check_version_sync.py
+            python3 tools/hub/check_version_sync.py
           fi
 
       - name: Setup Node.js

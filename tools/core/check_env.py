@@ -411,12 +411,17 @@ class DiagnosticRunner:
         # 1. QA Hub Repository Check
         if category == "qa_hub":
             has_legacy = (self.target_dir / ".agents" / "skills").exists() and (self.target_dir / ".agents" / "rules").exists()
-            has_v5 = (self.target_dir / "skills").exists() and (self.target_dir / "standards").exists()
-            has_lifecycle = (self.target_dir / "standards").exists() and (self.target_dir / "testing").exists() and (self.target_dir / "automation").exists()
+            has_v5 = (self.target_dir / "skills").exists() and (
+                (self.target_dir / "playbooks" / "standards").exists() or (self.target_dir / "standards").exists()
+            )
+            has_lifecycle = (
+                ((self.target_dir / "playbooks" / "standards").exists() and (self.target_dir / "playbooks" / "testing").exists() and (self.target_dir / "playbooks" / "automation").exists())
+                or ((self.target_dir / "standards").exists() and (self.target_dir / "testing").exists() and (self.target_dir / "automation").exists())
+            )
             required_dirs = ["tools", "tests"]
             missing = [rd for rd in required_dirs if not (self.target_dir / rd).exists()]
             if not has_v5 and not has_legacy and not has_lifecycle:
-                missing.extend(["skills", "standards"])
+                missing.extend(["skills", "playbooks/standards"])
             if not missing:
                 if (self.target_dir / "skills_manifest.json").exists():
                     try:

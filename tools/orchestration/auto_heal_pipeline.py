@@ -8,7 +8,7 @@ tools/orchestration/auto_heal_pipeline.py — Closed-Loop QA Flakiness Auto-Heal
 ------------------------------------------------------------------------------------------
 Synthesizes:
   1. Failure Diagnosis via tools/report/pinpoint_failure.py
-  2. Fact-Forcing Gate verification via tools/core/fact_forcing_gate.py
+  2. Fact-Forcing Gate verification via tools/hub/fact_forcing_gate.py
   3. Continuous Instinct Learning & Auto-Promotion via tools/orchestration/qa_instinct_vault.py
 
 Usage:
@@ -35,7 +35,7 @@ if isinstance(sys.stderr, io.TextIOWrapper):
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from tools.core.fact_forcing_gate import evaluate_content
+from tools.hub.fact_forcing_gate import evaluate_content
 from tools.orchestration.qa_instinct_vault import QAInstinctVault
 
 

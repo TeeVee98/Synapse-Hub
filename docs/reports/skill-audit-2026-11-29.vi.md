@@ -701,7 +701,7 @@ P và F trong bảng lần lượt là lượt đạt và lượt lỗi. Các k�
 - **Phần tốt.** `Never store raw plaintext JWTs` — Memory chỉ cần role, hạn và dấu tham chiếu. Điều này giữ giá trị chẩn đoán mà giảm nguy cơ lưu nhầm dữ liệu nhạy cảm. [SKILL.md, dòng 61](../../skills/10-agent-orchestration/qa-memory-os/SKILL.md#L61)
 - **Vấn đề.** `init --db-path` — Lệnh init mẫu đặt cờ DB sau subcommand. Chạy bằng DB tạm nhận exit 2, unrecognized arguments. Parser khai báo cờ ở cấp lệnh chính. Người theo ví dụ chưa tạo được DB chỉ định. [SKILL.md, dòng 80](../../skills/10-agent-orchestration/qa-memory-os/SKILL.md#L80)
 - **Đối chiếu với auth-session-and-cookie-manager.** Auth quản vòng đời token và file phiên. Memory chỉ nên lưu metadata đã lọc và đường dẫn logic, không hứa thay auth thu hồi token. [auth-session-and-cookie-manager, dòng 53](../../skills/01-web-automation/auth-session-and-cookie-manager/SKILL.md#L53)
-- **Sửa và nghiệm thu.** Sửa cú pháp thành python3 tools/core/test_memory_os.py --db-path <db> init. Dùng lại cùng cờ cho các lệnh ghi/đọc và chứng minh truy vấn ở DB khác không thấy bản ghi.
+- **Sửa và nghiệm thu.** Sửa cú pháp thành python3 tools/hub/test_memory_os.py --db-path <db> init. Dùng lại cùng cờ cho các lệnh ghi/đọc và chứng minh truy vấn ở DB khác không thấy bản ghi.
 
 ### Prompt và context · Đối chiếu nguồn
 
@@ -854,7 +854,7 @@ Trong 46 tệp Markdown phụ, có **26 ví dụ, 16 tài liệu tham chiếu v�
 | `python3 tools/design/super_plan_engine.py route` với tác vụ audit và mục tiêu `skills_index.json` | FAST_TRACK, risk score 0.108 cho phạm vi tạo báo cáo. |
 | `python3 tools/lint/validate_skills_schema.py --skills-dir skills --check-links --json`, lặp lại với `.agent/skills` | 57/57 và 7/7 hợp lệ, 0 lỗi. |
 | `python3 tools/lint/skill_collision_guard.py --dir skills --json` và `python3 tools/lint/lint_ai_docs.py` | 57 mô tả được quét, findings rỗng. Linter tài liệu PASS. Các phép kiểm tra này vẫn bỏ lọt sai lệch trong ví dụ nêu trên. |
-| `python3 -m pytest -q tests/test_skill_router_precision.py tests/test_skills_examples_completeness.py tests/test_skills_schema.py` | 27 passed. Test completeness kiểm thư mục examples có tệp. |
+| `python3 -m pytest -q tests/core/test_skill_router_precision.py tests/general/test_skills_examples_completeness.py tests/general/test_skills_schema.py` | 27 passed. Test completeness kiểm thư mục examples có tệp. |
 | `npm pack --dry-run --ignore-scripts --json` | Danh sách gói có đủ 103 Markdown domain, 7 workflow và SKILL.md của plugin mẫu. |
 | Kiểm tra dương, âm, biên và CLI của router | 64/64 slash đúng. Chuỗi rỗng, câu “What is a test?” và slash lạ đều trả ID rỗng. CLI `python3 tools/core/skill_router.py --prompt '/ship' --json` trả skill và đường dẫn tương ứng. |
 

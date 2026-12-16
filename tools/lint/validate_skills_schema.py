@@ -1031,7 +1031,7 @@ def main() -> int:
     if args.sync_manifest:
         sync_manifest_fn: Any
         try:
-            from tools.core.sync_skills_manifest import sync_manifest as _sync_manifest
+            from tools.hub.sync_skills_manifest import sync_manifest as _sync_manifest
             sync_manifest_fn = _sync_manifest
         except ImportError:
             sync_manifest_fn = None

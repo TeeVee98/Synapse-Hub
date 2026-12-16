@@ -18,12 +18,12 @@
 | File Path | Trạng thái | Line Anchors | Trách nhiệm kiến trúc & Blast Radius |
 |---|---|---|---|
 | `tools/runtime/docker_sandbox_runner.py` | `[CREATE]` | `(New)` | Driver quản lý container Docker: kiểm tra daemon, ánh xạ workspace, cô lập thực thi và fallback tự động về Local Subprocess. |
-| `tests/test_docker_sandbox_runner.py` | `[CREATE]` | `(New)` | Unit test kiểm tra phát hiện docker daemon, sinh lệnh `docker run` cách ly, fallback an toàn và timeout handling. |
+| `tests/orchestration/test_docker_sandbox_runner.py` | `[CREATE]` | `(New)` | Unit test kiểm tra phát hiện docker daemon, sinh lệnh `docker run` cách ly, fallback an toàn và timeout handling. |
 | `tools/reasoning/qa_model_router.py` | `[CREATE]` | `(New)` | Bộ định tuyến Model Router theo độ phức tạp tác vụ: phân loại log/lint sang Flash model, debug POM/RCA sang Reasoning/Pro model. |
-| `tests/test_qa_model_router.py` | `[CREATE]` | `(New)` | Unit test xác thực thuật toán heuristic phân loại task, ước tính chi phí token và fallback model khi lỗi. |
+| `tests/reasoning/test_qa_model_router.py` | `[CREATE]` | `(New)` | Unit test xác thực thuật toán heuristic phân loại task, ước tính chi phí token và fallback model khi lỗi. |
 | `tools/orchestration/qa_task_scheduler.py` | `[CREATE]` | `(New)` | Trình lập lịch tác vụ nền (Background Task Scheduler): quản lý hàng đợi chạy test dài (JMeter/Regression), dispatch Webhook thông báo. |
-| `tests/test_qa_task_scheduler.py` | `[CREATE]` | `(New)` | Unit test kiểm tra cơ chế lập lịch cron/interval, chạy ngầm không block luồng chính, và payload gửi webhook. |
-| `tests/test_dashboard_chat.py` | `[CREATE]` | `(New)` | Unit test xác thực endpoint `/api/chat` và luồng SSE streaming trong `serve_dashboard.py`. |
+| `tests/orchestration/test_qa_task_scheduler.py` | `[CREATE]` | `(New)` | Unit test kiểm tra cơ chế lập lịch cron/interval, chạy ngầm không block luồng chính, và payload gửi webhook. |
+| `tests/contrib/test_dashboard_chat.py` | `[CREATE]` | `(New)` | Unit test xác thực endpoint `/api/chat` và luồng SSE streaming trong `serve_dashboard.py`. |
 | `tools/core/agent_runner.py` | `[MODIFY]` | `(L120-L180)` | Bổ sung cờ `--sandbox {local,docker}` và hook chuyển hướng thực thi qua module Docker Sandbox Runner. |
 | `tools/dashboard/serve_dashboard.py` | `[MODIFY]` | `(L300-L500)` | Tích hợp giao diện tab "Interactive QA Chat & Swarm Console", handler nhận câu hỏi và stream phản hồi thời gian thực qua SSE. |
 
@@ -141,5 +141,5 @@ class QATaskScheduler:
 ## Plan Calibration & Drift Analysis
 - **Plan Accuracy Score:** 38.5%
 - **Plan Drift Ratio:** 0.615
-- **Unplanned Files (16):** `AGENTS.md`, `project_state.json`, `standards/qa-process/plan-protocol.md`, `tests/test_agent_runner.py`, `tools/core/fsm_enforcer.py`, `tools/tools_schema.json`, `standards/qa-process/solo-swarm-protocol.md`, `standards/sop/`, `tests/test_a2a_qa_server.py`, `tests/test_ast_command_guard.py`, `tests/test_output_offloader.py`, `tests/test_sop_enforcer.py`, `tools/api/a2a_qa_server.py`, `tools/context/output_offloader.py`, `tools/core/sop_schema.py`, `tools/runtime/ast_command_guard.py`
+- **Unplanned Files (16):** `AGENTS.md`, `project_state.json`, `standards/qa-process/plan-protocol.md`, `tests/core/test_agent_runner.py`, `tools/core/fsm_enforcer.py`, `tools/tools_schema.json`, `standards/qa-process/solo-swarm-protocol.md`, `standards/sop/`, `tests/api/test_a2a_qa_server.py`, `tests/runtime/test_ast_command_guard.py`, `tests/context/test_output_offloader.py`, `tests/core/test_sop_enforcer.py`, `tools/api/a2a_qa_server.py`, `tools/context/output_offloader.py`, `tools/core/sop_schema.py`, `tools/runtime/ast_command_guard.py`
 

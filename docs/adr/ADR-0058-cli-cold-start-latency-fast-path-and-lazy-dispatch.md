@@ -38,7 +38,7 @@ An empirical CLI startup benchmark against `@teevee98/synapse-hub@5.5.1` (`HEAD 
 ## 2. Architectural Decisions
 
 1. **P0 — Zero-Python Fast-Path & Lazy Manifest in `bin/agent-qa.js` + Lazy Submodules in `bin/native-linter.js`:**
-   - Replaced eager top-level `loadAllowlistSubcommands()` with a memoized `getAllowlistSubcommands()` exposed via an enumerable `Object.defineProperty` getter for `ALLOWLIST_SUBCOMMANDS` (preserving 100% `tests/test_cli_contracts.py` parity with `0` `cli_specs.json` reads on fast-path commands).
+   - Replaced eager top-level `loadAllowlistSubcommands()` with a memoized `getAllowlistSubcommands()` exposed via an enumerable `Object.defineProperty` getter for `ALLOWLIST_SUBCOMMANDS` (preserving 100% `tests/core/test_cli_contracts.py` parity with `0` `cli_specs.json` reads on fast-path commands).
    - Preserved all security gates (absolute path blocking, unauthorized top-level flag blocking such as `--py`, and `--engine` validation) strictly before fast-path dispatch.
    - Added `classifyNativeFastPath()` and `isPureJsTsLintTarget()` in `bin/agent-qa.js`:
      - `--version`/`-v`/`-V` (1-line parity) and `version` (4-line Skills + Profiles + MIT attribution parity) execute directly in Node using `fs`/`path` with zero Python probes and zero `native-linter.js` requires.
@@ -56,7 +56,7 @@ An empirical CLI startup benchmark against `@teevee98/synapse-hub@5.5.1` (`HEAD 
 3. **P2 & P3 — Output-Verified CI Startup SLO Gates & 4-Scenario Parity Regression Suite:**
    - Extended `scripts/benchmark_npx_latency.py` with `StartupLatencyBudgets`, `StartupLaneSummary`, `StartupSloEvaluationResult`, and `evaluate_startup_slo()`, measuring output-verified `local_version`, `local_help`, `local_js_lint`, `python_version`, `warm_npx_native`, and `cold_install` lanes with enforceable p50/p90 ceilings and `> 15%` baseline p90 regression detection.
    - Updated `.github/workflows/npm_footprint_benchmark.yml` to run 15 iterations with `--check-slo` alongside the ADR-0057 P2 package footprint gate (`<= 2MB / <= 8MB / <= 500 files`).
-   - Added 4-scenario poisoned-Python zero-spawn parity tests in `tests/test_native_js_python_parity.py` and dedicated import-ceiling, deferred-scan, and SLO tests in `tests/test_cli_startup_latency.py`.
+   - Added 4-scenario poisoned-Python zero-spawn parity tests in `tests/lint/test_native_js_python_parity.py` and dedicated import-ceiling, deferred-scan, and SLO tests in `tests/core/test_cli_startup_latency.py`.
 
 ---
 

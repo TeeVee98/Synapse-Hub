@@ -45,7 +45,7 @@ At the same time, Synapse Hub enforces strict zero-dependency core packaging (`p
 
 ## Empirical Verification
 
-- `python3 -m pytest tests/test_mcp_resources.py tests/test_mcp_prompts.py tests/test_mcp_http_transport.py tests/test_mcp_unified_server.py tests/test_mcp_inline_cap_and_compat.py tests/test_gepa_and_mcp_reasoning.py tests/test_mcp_scope_consent.py tests/test_domain_packages.py -q`: All passing.
+- `python3 -m pytest tests/mcp/test_mcp_resources.py tests/mcp/test_mcp_prompts.py tests/mcp/test_mcp_http_transport.py tests/mcp/test_mcp_unified_server.py tests/mcp/test_mcp_inline_cap_and_compat.py tests/lint/test_gepa_and_mcp_reasoning.py tests/mcp/test_mcp_scope_consent.py tests/core/test_domain_packages.py -q`: All passing.
 - Dynamic mutation testing (`tools/orchestration/solo_runner.py --mutation`): `mcp_resources.py` `100.0%`, `mcp_prompts.py` `80.0%`, `mcp_http_transport.py` `95.0%`, `mcp_server.py` (diff-scoped) `100.0%`.
 - `python3 -m mypy tools/mcp/mcp_resources.py tools/mcp/mcp_prompts.py tools/mcp/mcp_http_transport.py tools/mcp/mcp_server.py tools/mcp/__init__.py`: Strict mode `0` issues.
 - `python3 tools/lint/cli_schema_sentinel.py --check --json`, `python3 tools/lint/infer_linter.py tools/mcp/`, `python3 tools/orchestration/solo_runner.py --purple --json`, and `python3 tools/core/verify_all.py --mode hub --tier impact`: Verified green.

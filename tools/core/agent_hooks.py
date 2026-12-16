@@ -451,7 +451,7 @@ def _is_exempt_read_path(file_path: str) -> bool:
     base = os.path.basename(norm)
     if base in ("skill.md", "agents.md"):
         return True
-    return "/standards/" in norm or "/.agent/" in norm
+    return "/standards/" in norm or "/playbooks/" in norm or "/.agent/" in norm
 
 
 def drain_spool(repo_root: str = "", db_path: Optional[str] = None) -> int:

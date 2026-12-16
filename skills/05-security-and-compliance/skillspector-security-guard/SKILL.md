@@ -55,7 +55,7 @@ policies:
 
 ### Step-by-Step Audit Protocol
 
-1. **Run Full Static Scan:** Execute `agent-qa skillspector --scan-skills --strict` (Client-Mode) or `python3 tools/core/skillspector.py --scan-skills --format json --strict` (Hub-Mode).
+1. **Run Full Static Scan:** Execute `agent-qa skillspector --scan-skills --strict` (Client-Mode) or `python3 tools/hub/skillspector.py --scan-skills --format json --strict` (Hub-Mode).
 2. **Inspect Context-Aware Prohibition Guard:** Verify whether any flagged line is a legitimate negative safety rule (e.g., preceded by `never`, `do not`, `forbidden`, or inside a `> [!CAUTION]` block) before classifying as a false positive.
 3. **Audit Frontmatter Policy Triad:** Confirm every skill and MCP manifest declares least-privilege `network`, `shell`, and `filesystem` bounds matching the table above.
 4. **Export CI Gate Artifact (SARIF / JSON):** Emit machine-readable SARIF (`--format sarif --output reports/skillspector.sarif`) for pull-request security blocking and document `.skillspectorignore` entries with owner + rationale.
@@ -69,8 +69,8 @@ agent-qa skillspector path/to/SKILL.md
 agent-qa skillspector --scan-skills --strict
 
 # Hub-Internal Mode (SYNAPSE_MODE=hub) — Canonical Scanner + SARIF Export:
-python3 tools/core/skillspector.py --scan-skills --format json
-python3 tools/core/skillspector.py --scan-skills --format sarif --output reports/skillspector.sarif --strict
+python3 tools/hub/skillspector.py --scan-skills --format json
+python3 tools/hub/skillspector.py --scan-skills --format sarif --output reports/skillspector.sarif --strict
 ```
 
 <!-- classification: illustrative -->

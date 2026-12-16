@@ -50,7 +50,7 @@ python3 tools/core/verify_all.py --mode hub
 
 # 4. Kiểm tra đồng bộ tài liệu, liên kết và phiên bản
 python3 tools/lint/lint_ai_docs.py
-python3 tools/core/check_version_sync.py
+python3 tools/hub/check_version_sync.py
 ```
 
 *Nếu có thay đổi gói phụ thuộc Python, cập nhật `requirements.lock` kèm đầy đủ `--hash=sha256:` đa nền tảng và kiểm tra bằng `python3 tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile`.*

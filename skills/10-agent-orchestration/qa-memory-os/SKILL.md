@@ -72,38 +72,38 @@ flowchart TD
 
 ### CLI Tool Usage
 
-Autonomous commands via `tools/core/test_memory_os.py` (**`--db-path <db>` is a top-level option and MUST precede the subcommand**):
+Autonomous commands via `tools/hub/test_memory_os.py` (**`--db-path <db>` is a top-level option and MUST precede the subcommand**):
 
 <!-- classification: illustrative -->
 ```bash
 # 1. Initialize an isolated memory OS database
-python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db init
+python3 tools/hub/test_memory_os.py --db-path .agent_memory/qa_memory.db init
 
 # 2. Update active session metadata in Core Memory (scrubbed references only)
-python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db update-core \
+python3 tools/hub/test_memory_os.py --db-path .agent_memory/qa_memory.db update-core \
   --block auth_state \
   --data '{"token_expiry": "2026-11-05T00:00:00Z", "storage_state": "storage_state.json"}'
 
 # 3. Read back Core Memory block from the same DB
-python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db get-core \
+python3 tools/hub/test_memory_os.py --db-path .agent_memory/qa_memory.db get-core \
   --block auth_state
 
 # 4. Store locator mutation in Archival Memory scoped by AUT version
-python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db archival-insert \
+python3 tools/hub/test_memory_os.py --db-path .agent_memory/qa_memory.db archival-insert \
   --key LOCATOR_MUTATION \
   --payload '{"page": "CheckoutPage", "old": "#submit-btn", "new": "button[data-testid=submit]"}' \
   --aut-version "v2.1" \
   --tags "checkout,submit,button"
 
 # 5. Search archival memory with semantic token matching (isolated to the specified DB)
-python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db archival-search \
+python3 tools/hub/test_memory_os.py --db-path .agent_memory/qa_memory.db archival-search \
   --query "Checkout submit button locator history" \
   --aut-version "v2.1" \
   --top-k 3 \
   --json
 
 # 6. Run garbage collection and secret scrubbing on the target DB
-python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db gc \
+python3 tools/hub/test_memory_os.py --db-path .agent_memory/qa_memory.db gc \
   --scrub-secrets --max-age-days 30
 ```
 
@@ -129,15 +129,15 @@ flowchart LR
 ### Strict Operating Invariants
 
 - **Zero Plaintext Secrets:** Automatic regex masking for passwords, bearer tokens, and private keys (`[MASKED_SECRET]`). Only non-sensitive metadata (hash reference, expiry timestamp, role) may be persisted.
-- **Session Cleanup Protocol:** Expired memory blocks and local session metadata must be purged during teardown via GC daemon (`python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db gc --scrub-secrets`). Server-side token revocation is handled by `auth-session-and-cookie-manager`.
+- **Session Cleanup Protocol:** Expired memory blocks and local session metadata must be purged during teardown via GC daemon (`python3 tools/hub/test_memory_os.py --db-path .agent_memory/qa_memory.db gc --scrub-secrets`). Server-side token revocation is handled by `auth-session-and-cookie-manager`.
 - **Memory File Ceiling:** DB size strictly maintained under **50MB**.
 - **Version Isolation:** Never apply archival locator patches across different incompatible AUT major versions.
 
 ### Markdown Brain Vault & Reflect/Meditate Loop
 
-Alongside SQLite episodic memory, teams can maintain a human-browsable Markdown knowledge vault (`brain/`) indexed by `tools/core/brain_indexer.py` (`agent-qa brain-index`):
+Alongside SQLite episodic memory, teams can maintain a human-browsable Markdown knowledge vault (`brain/`) indexed by `tools/hub/brain_indexer.py` (`agent-qa brain-index`):
 - **Reflect (Session Capture -> Structural Enforcement First):** Before writing a prose note to `brain/`, check whether the lesson can be encoded as a lint rule, script, or metadata check. Only non-mechanizable codebase gotchas, principles, and design rationales go into `brain/` (`[[wikilinks]]`, one topic per file).
-- **Index & Validate:** Run `python3 tools/core/brain_indexer.py --dir brain --strict --json` (or `agent-qa brain-index --dir brain --strict --json`) to rebuild `brain/index.md` and fail on broken or ambiguous `[[wikilinks]]` (fenced code blocks are ignored).
+- **Index & Validate:** Run `python3 tools/hub/brain_indexer.py --dir brain --strict --json` (or `agent-qa brain-index --dir brain --strict --json`) to rebuild `brain/index.md` and fail on broken or ambiguous `[[wikilinks]]` (fenced code blocks are ignored).
 - **Meditate (Periodic Pruning):** Periodically audit `brain/` to delete stale notes, merge duplicates, and distill recurring patterns (2+ independent evidences) into principles.
 
 ### Attribution

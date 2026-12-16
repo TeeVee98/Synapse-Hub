@@ -16,7 +16,7 @@ Verifies that all 15 token-reduction and neuro-symbolic subsystems are fully ope
   - Tier 7: CodeAct / Programmatic Tool Calling Engine (tools/runtime/codeact_engine.py)
   - Tier 8: Reversible AST Symbol Aliasing & Minification (tools/context/ast_symbol_minifier.py)
   - Tier 9: Hard Stop-Sequences & Dynamic Thinking Budget (tools/reasoning/dynamic_budget_engine.py)
-  - Tier 10: Macro Cache & Zero-Token Cross-Session Repair (tools/core/macro_cache.py)
+  - Tier 10: Macro Cache & Zero-Token Cross-Session Repair (tools/hub/macro_cache.py)
   - Tier 11: Repo Speculative Decoding & Prompt Lookup (tools/runtime/suffix_speculative_decoder.py)
   - Tier 12: Kolmogorov-Minimal Symbolic Micro-DSL (tools/context/symbolic_micro_dsl.py)
   - Tier 13: Logprob-Triggered Prefix Branching (tools/reasoning/logprob_branching_engine.py)
@@ -317,7 +317,7 @@ def gate_11_token_reduction(repo_root: str, mode: str = "AUTO", fast: bool = Fal
 
         # 10. Tier 10 (Core Production): Macro Cache & Zero-Token Cross-Session Repair
         try:
-            from tools.core.macro_cache import MacroCacheEngine
+            from tools.hub.macro_cache import MacroCacheEngine
 
             macro_engine = MacroCacheEngine(db_path=os.path.join(shared_tmpdir.name, "macro.db"))
             repair_res = macro_engine.execute_zero_token_repair(

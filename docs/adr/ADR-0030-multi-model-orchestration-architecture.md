@@ -25,4 +25,4 @@ Adopt a three-part Multi-Model Orchestration architecture:
 ### Consequences
 - **Positive:** Eliminates single-vendor lock-in across IDE hosts and CI runners, enforces cross-family verification independence, supports opt-in read-only multi-CLI auditing & SSE streaming with zero external SDK dependencies, and unifies token cost tables.
 - **Negative:** Introduces `models_manifest.json` as an additional root manifest whose schema and pricing entries must remain synchronized during major model refreshes; cross-family pairing requires at least two configured providers to avoid single-family fallback mode.
-- **Compliance:** Enforced via `tests/test_model_registry.py`, `tests/test_ide_cli_bridge.py`, `tests/test_multi_model_orchestration.py`, `tests/test_multi_model_gateway.py`, and `tools/core/verify_all.py --mode hub --tier impact`.
+- **Compliance:** Enforced via `tests/core/test_model_registry.py`, `tests/core/test_ide_cli_bridge.py`, `tests/orchestration/test_multi_model_orchestration.py`, `tests/orchestration/test_multi_model_gateway.py`, and `tools/core/verify_all.py --mode hub --tier impact`.

@@ -64,6 +64,6 @@ Verify before emitting any token in final response across 3 Cognitive Pillars:
 
 ## 3. SYNAPSE-HUB-ONLY — Repository-Specific Automation
 - Validate Quality Gates before completing any task in Hub: `python tools/core/verify_all.py --mode hub` (Fast: `--tier fast`, Impact: `--tier impact`).
-- Autonomous Hub Release & Push: couple python tools/core/bump_version.py patch with python tools/core/hub_publisher.py -y for active commands only (never raw git push; triage on failure queries).
+- Autonomous Hub Release & Push: couple python tools/hub/bump_version.py patch with python tools/hub/hub_publisher.py -y for active commands only (never raw git push; triage on failure queries).
 - Circuit Breaker: `python tools/core/circuit_breaker.py --status` | `--reset`
 - Target client projects must use native test runners (`npm test`, `pytest`, `mvn test`).

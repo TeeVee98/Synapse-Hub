@@ -50,7 +50,7 @@ python3 tools/core/verify_all.py --mode hub
 
 # 4. Verify docs, links, and version sync
 python3 tools/lint/lint_ai_docs.py
-python3 tools/core/check_version_sync.py
+python3 tools/hub/check_version_sync.py
 ```
 
 *If Python dependencies change, update `requirements.lock` with full multi-platform `--hash=sha256:` digests and verify with `python3 tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile`.*

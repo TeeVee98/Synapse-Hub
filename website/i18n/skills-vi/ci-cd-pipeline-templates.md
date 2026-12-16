@@ -82,7 +82,7 @@ post {
 
 Trên checkout của Synapse Hub, thêm stage kiểm định bắt buộc chạy:
 1. `python3 tools/core/verify_all.py --mode hub --tier impact`
-2. `python3 tools/core/skillspector.py --scan-skills --strict --format json`
+2. `python3 tools/hub/skillspector.py --scan-skills --strict --format json`
 
 > **Chế độ Client (`SYNAPSE_MODE=client`):** Trên repo dự án khách hàng, dùng `npx @teevee98/synapse-hub verify` hoặc GitHub Action `TeeVee98/Synapse-Hub@v5` thay cho `./tools/`.
 

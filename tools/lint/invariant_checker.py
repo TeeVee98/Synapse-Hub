@@ -167,7 +167,7 @@ def check_rule_5_credentials(repo_root: str) -> List[Dict[str, Any]]:
     scanner_exemptions = {
         "tools/lint/invariant_checker.py",
         "tools/lint/git_pre_commit_guard.py",
-        "tests/test_git_pre_commit_guard.py",
+        "tests/core/test_git_pre_commit_guard.py",
         "tools/core/author_integrity.py",
     }
     for root, files in _walk_checkout(repo_root, ignored_dirs):
@@ -288,7 +288,7 @@ def check_rule_16_english_codebase(repo_root: str) -> List[Dict[str, Any]]:
                 if rf.endswith(exts) and not rf.endswith(".vi.md"):
                     rule_files.append(os.path.join(rules_dir, rf))
 
-    for tree_dir in ("standards", "testing", os.path.join(".agents", "policies")):
+    for tree_dir in (os.path.join("playbooks", "standards"), os.path.join("playbooks", "testing"), "standards", "testing", os.path.join(".agents", "policies")):
         abs_tree = os.path.join(repo_root, tree_dir)
         if os.path.isdir(abs_tree):
             for r_root, r_dirs, r_files in os.walk(abs_tree):

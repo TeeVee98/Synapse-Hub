@@ -181,7 +181,9 @@ class SkillCollisionGuard:
         rules: Dict[Any, Any] = {}
         effective_rules = rules_dir
         if not os.path.exists(effective_rules) and effective_rules == ".agents/rules":
-            if os.path.exists("standards"):
+            if os.path.exists(os.path.join("playbooks", "standards")):
+                effective_rules = os.path.join("playbooks", "standards")
+            elif os.path.exists("standards"):
                 effective_rules = "standards"
         if not os.path.exists(effective_rules):
             return rules

@@ -19,7 +19,7 @@ on:
       - 'docker-compose.yml'
       - '.github/workflows/docker.yml'
       - 'requirements.lock'
-      - 'tests/test_docker_integration.py'
+      - 'tests/general/test_docker_integration.py'
 
 permissions:
   contents: read

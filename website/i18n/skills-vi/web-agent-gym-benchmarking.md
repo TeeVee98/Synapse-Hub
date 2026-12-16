@@ -13,7 +13,7 @@
   - Không chạy benchmark Web Agent trên môi trường production thật khi chưa có sandbox an toàn.
   - Không báo cáo chỉ số giả lập (simulated) như thể kết quả chạy thật; luôn ghi rõ nguồn gốc lượt chạy và chế độ thực thi.
   - Không sửa baseline điểm chuẩn nếu không có dữ liệu chạy thực tế.
-- **Phân tách với kỹ năng lân cận:** Xem `/synapse-gain` (`docs/BENCHMARK_GAIN.md`) cho báo cáo benchmark đã công bố; kỹ năng này chạy trực tiếp bộ đo điều hướng thực tế.
+- **Phân tách với kỹ năng lân cận:** Xem `/synapse-gain` (`docs/audits/BENCHMARK_GAIN.md`) cho báo cáo benchmark đã công bố; kỹ năng này chạy trực tiếp bộ đo điều hướng thực tế.
 
 ### 3. Quy trình thực thi
 

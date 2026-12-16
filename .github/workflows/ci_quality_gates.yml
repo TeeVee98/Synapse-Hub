@@ -76,14 +76,14 @@ jobs:
       - name: Exercise workflow contracts and the source CLI
         env:
           SYNAPSE_WORKFLOW_EVIDENCE_DIR: reports/workflow-evidence/source
-        run: python -m pytest -q tests/test_workflow_release_acceptance.py tests/test_autogen_qa_broker.py tests/test_super_plan_solo_review_hardening.py tests/gates/test_gate_02_portability.py tests/gates/test_gate_10_perf_sla.py --junitxml=reports/workflow-release-source.xml
+        run: python -m pytest -q tests/design/test_workflow_release_acceptance.py tests/orchestration/test_autogen_qa_broker.py tests/orchestration/test_super_plan_solo_review_hardening.py tests/gates/test_gate_02_portability.py tests/gates/test_gate_10_perf_sla.py --junitxml=reports/workflow-release-source.xml
       - name: Install the current candidate
         run: python -m pip install --no-deps .
       - name: Exercise the installed client CLI
         env:
           SYNAPSE_ACCEPTANCE_CLIENT: "1"
           SYNAPSE_WORKFLOW_EVIDENCE_DIR: reports/workflow-evidence/client
-        run: python -m pytest -q tests/test_workflow_release_acceptance.py --junitxml=reports/workflow-release-client.xml
+        run: python -m pytest -q tests/design/test_workflow_release_acceptance.py --junitxml=reports/workflow-release-client.xml
       - name: Upload measured acceptance results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -404,7 +404,7 @@ jobs:
       - name: Run P0/P1/P2 Ratchet Verification Suites
         run: |
           mkdir -p reports
-          pytest tests/test_cli_schema_sentinel.py tests/test_gate_11_all_15_tiers.py tests/test_token_estimator.py tests/test_task_memory_manager.py tests/test_token_engineering_and_benchmark.py tests/test_level4_adaptive.py -v --junitxml=reports/ratchet_junit.xml
+          pytest tests/lint/test_cli_schema_sentinel.py tests/core/test_gate_11_all_15_tiers.py tests/core/test_token_estimator.py tests/core/test_task_memory_manager.py tests/core/test_token_engineering_and_benchmark.py tests/general/test_level4_adaptive.py -v --junitxml=reports/ratchet_junit.xml
           python tools/lint/cli_schema_sentinel.py --check --fail-unregistered --json > reports/cli_schema_drift.json
           python tools/lint/invariant_checker.py --json > reports/invariant_check.json
           python tools/core/verify_all.py --mode hub --fast --format json > reports/verify_all_ratchet.json
@@ -642,4 +642,4 @@ jobs:
           NEEDS_RESULTS_JSON: ${{ toJSON(needs) }}
         run: |
           FAILED_JOBS=$(python -c 'import json, os; d = json.loads(os.environ.get("NEEDS_RESULTS_JSON", "{}")); print(",".join(sorted(k for k, v in d.items() if isinstance(v, dict) and v.get("result") == "failure")))')
-          python tools/core/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "Quality Gates CI" --failed-jobs "$FAILED_JOBS"
+          python tools/hub/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "Quality Gates CI" --failed-jobs "$FAILED_JOBS"

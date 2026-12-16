@@ -3,7 +3,7 @@
 [🇻🇳 Tiếng Việt](ARCHITECTURE.md) | [🇬🇧 English Edition](ARCHITECTURE.en.md)
 
 > **Scope:** Enterprise Multi-Agent QA Hub  
-> **Version:** `5.8.2` | **Status:** Active / Production Standard
+> **Version:** `5.9.0` | **Status:** Active / Production Standard
 
 ---
 
@@ -210,7 +210,7 @@ Synapse Hub concurrently aligns with both Test Automation Engineering (CT-TAE) a
 - **TAA 4-Layer Architecture (Test Automation Architecture - CT-TAE):**
   1. *Test Generation Layer:* Subagent `test-designer`, `tools/api/pairwise_generator.py`, `tools/contrib/generate_tc_from_story.py`, and `synthetic-test-data-generator` applying formal ISTQB techniques (EP, BVA, Decision Table, State Transition, Pairwise).
   2. *Test Definition Layer:* Subagent `pom-crafter`, `clean-pom-crafter`, and `lam-script-generator` structuring business-only workflows on Page Classes.
-  3. *Test Execution Layer:* Subagent `test-runner`, `tools/core/verify_all.py`, parallel sharding via `tools/orchestration/matrix_sharder.py`, and sandbox isolation via `tools/heal/reversible_sandbox.py` and `tools/core/db_sandbox.py`.
+  3. *Test Execution Layer:* Subagent `test-runner`, `tools/core/verify_all.py`, parallel sharding via `tools/orchestration/matrix_sharder.py`, and sandbox isolation via `tools/heal/reversible_sandbox.py` and `tools/hub/db_sandbox.py`.
   4. *Test Adaptation Layer:* Skill `playwright-live-interaction` communicating via CDP/BiDi, `mobile-appium-som` driving mobile devices, and `consumer-driven-contract-testing` (Pact) enforcing API contracts.
 - **Performance Testing Methodology (CT-PT):**
   - *Standardized 6 Workload Archetypes:* Smoke Test (1-5 VUs), Average Load Test (50-200 VUs), Stress Test (200-2,000 VUs), Spike Test (10 -> 1,000 VUs), Soak/Endurance Test (2-12h memory leak detection), and Scalability Test (evaluating linear scale-up/out elasticity).
@@ -269,4 +269,4 @@ Synapse Hub integrates 5 comprehensive international pillars dedicated to API pe
 
 ---
 
-> 📚 **Next steps:** [11 DoD Quality Gates](QUALITY_GATES.en.md) · [Universal Invariants](INVARIANTS.md) · [Agent Roles](AGENT_ROLES.md) · [Architecture Decision Records (ADRs)](adr/README.md) · [QC Quickstart](QC_QUICKSTART.en.md)
+> 📚 **Next steps:** [11 DoD Quality Gates](reference/QUALITY_GATES.en.md) · [Universal Invariants](INVARIANTS.md) · [Agent Roles](reference/AGENT_ROLES.md) · [Architecture Decision Records (ADRs)](adr/README.md) · [QC Quickstart](guides/QC_QUICKSTART.en.md)

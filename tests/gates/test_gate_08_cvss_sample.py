@@ -14,7 +14,7 @@ from tools.core.gates import gate_08_mutation as gate
 
 @pytest.fixture
 def sample(tmp_path):
-    for name in ("tools/security/cvss_calculator.py", "tests/test_cvss_calculator.py",
+    for name in ("tools/security/cvss_calculator.py", "tests/security/test_cvss_calculator.py",
                  "tools/lint/micro_mutator.py"):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -35,7 +35,7 @@ def test_positive_cli_runs_tests_against_calculator(sample):
     args = run.call_args.args[0]
     assert Path(args[2]) == sample / "tools/security/cvss_calculator.py"
     assert (sample / "reports").is_dir()
-    assert str(sample / "tests/test_cvss_calculator.py") in args[args.index("--test-cmd") + 1]
+    assert str(sample / "tests/security/test_cvss_calculator.py") in args[args.index("--test-cmd") + 1]
 
 
 @pytest.mark.parametrize("payload", [{}, report(0, 0), report(3, 5)])
@@ -45,7 +45,7 @@ def test_negative_and_boundary_require_measured_passing_score(sample, payload):
         assert not gate.gate_8_micro_mutator(str(sample), mode="HUB", live_sample=True)
 
 
-@pytest.mark.parametrize("missing", ["tests/test_cvss_calculator.py", "tools/security/cvss_calculator.py"])
+@pytest.mark.parametrize("missing", ["tests/security/test_cvss_calculator.py", "tools/security/cvss_calculator.py"])
 def test_missing_sample_fails_before_launch(sample, missing):
     (sample / missing).unlink()
     with patch.object(gate.subprocess, "run") as run:

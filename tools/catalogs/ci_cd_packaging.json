@@ -3,8 +3,8 @@
   "total_tools": 2,
   "tools": [
     {
-      "file": "tools/core/hub_publisher.py",
-      "command": "python tools/core/hub_publisher.py",
+      "file": "tools/hub/hub_publisher.py",
+      "command": "python tools/hub/hub_publisher.py",
       "category": "CI/CD & Packaging",
       "owner_role": "orchestrator",
       "status": "stable",
@@ -28,8 +28,8 @@
       "superseded_by": null
     },
     {
-      "file": "tools/core/package_release.py",
-      "command": "python tools/core/package_release.py",
+      "file": "tools/hub/package_release.py",
+      "command": "python tools/hub/package_release.py",
       "category": "CI/CD & Packaging",
       "owner_role": "orchestrator",
       "status": "stable",

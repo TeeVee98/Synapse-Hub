@@ -21,7 +21,7 @@ tools:
   - tools/report/generate_test_reports.py
   - tools/contrib/tms_sync_bridge.py
   - tools/orchestration/worktree_manager.py
-  - tools/core/db_sandbox.py
+  - tools/hub/db_sandbox.py
 ---
 
 # Test Execution Runner Agent

@@ -62,16 +62,16 @@ NAMESPACE_GATEWAYS: Tuple[Tuple[str, str], ...] = (
 )
 
 CURATED_DOCS: Tuple[Tuple[str, str, str, str], ...] = (
-    ("quickstart", "QC Quickstart", "docs/QC_QUICKSTART.en.md", "docs/QC_QUICKSTART.md"),
+    ("quickstart", "QC Quickstart", "docs/guides/QC_QUICKSTART.en.md", "docs/guides/QC_QUICKSTART.md"),
     ("architecture", "Architecture Overview", "docs/ARCHITECTURE.en.md", "docs/ARCHITECTURE.md"),
-    ("quality-gates", "11 DoD Quality Gates", "docs/QUALITY_GATES.en.md", "docs/QUALITY_GATES.md"),
-    ("ci-cd-integration", "CI/CD & SARIF", "docs/CI_CD_INTEGRATION.en.md", "docs/CI_CD_INTEGRATION.md"),
+    ("quality-gates", "11 DoD Quality Gates", "docs/reference/QUALITY_GATES.en.md", "docs/reference/QUALITY_GATES.md"),
+    ("ci-cd-integration", "CI/CD & SARIF", "docs/guides/CI_CD_INTEGRATION.en.md", "docs/guides/CI_CD_INTEGRATION.md"),
     ("cli-reference", "CLI Reference", "docs/CLI_REFERENCE.en.md", "docs/CLI_REFERENCE.md"),
-    ("mcp-setup", "MCP Server Setup", "docs/MCP_SETUP.en.md", "docs/MCP_SETUP.md"),
+    ("mcp-setup", "MCP Server Setup", "docs/guides/MCP_SETUP.en.md", "docs/guides/MCP_SETUP.md"),
     ("contributing", "Contributing", "docs/CONTRIBUTING.en.md", "docs/CONTRIBUTING.md"),
     ("invariants", "Universal Invariants", "docs/INVARIANTS.md", "website/i18n/guides-vi/invariants.md"),
     ("client-matrix", "Client Support Matrix", "docs/CLIENT_SUPPORT_MATRIX.md", "website/i18n/guides-vi/client-matrix.md"),
-    ("agent-roles", "Agent Roles", "docs/AGENT_ROLES.md", "website/i18n/guides-vi/agent-roles.md"),
+    ("agent-roles", "Agent Roles", "docs/reference/AGENT_ROLES.md", "website/i18n/guides-vi/agent-roles.md"),
 )
 
 SAFE_HTML_TAGS = frozenset({

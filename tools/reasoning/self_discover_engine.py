@@ -51,7 +51,9 @@ if isinstance(sys.stderr, io.TextIOWrapper):
     except Exception:
         pass
 
-DEFAULT_MODULES_PATH = os.path.join(_REPO_ROOT, "standards", "reasoning", "atomic_modules.json")
+from tools.hub.playbook_paths import resolve_playbook_path
+
+DEFAULT_MODULES_PATH = resolve_playbook_path(_REPO_ROOT, "standards", "reasoning/atomic_modules.json").resolved_path
 
 
 class SelfDiscoverEngine:

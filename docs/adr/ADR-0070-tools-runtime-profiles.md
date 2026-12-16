@@ -22,4 +22,4 @@ Extract `optional.zip` over the same directory for specialist integrations. This
 
 ## Verification
 
-Run `python3 -m pytest -q tests/test_npm_package_budget_sentinel.py tests/test_domain_packages.py tests/test_package_release.py`. Every Python file under `tools/` belongs to exactly one archive. The core budget counts physical Python lines, including comments and blanks, and allows up to 70% of the current tree. Report source deletions separately from files omitted during installation.
+Run `python3 -m pytest -q tests/lint/test_npm_package_budget_sentinel.py tests/core/test_domain_packages.py tests/core/test_package_release.py`. Every Python file under `tools/` belongs to exactly one archive. The core budget counts physical Python lines, including comments and blanks, and allows up to 70% of the current tree. Report source deletions separately from files omitted during installation.

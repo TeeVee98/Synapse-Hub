@@ -58,16 +58,16 @@ class TestGate07InferLinter(unittest.TestCase):
     def test_resolve_impact_maps_examples_templates_and_smoke_fallback(self):
         repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         ex_tests = resolve_impact_test_files(repo_root, ["examples/playwright-python-suite/tests/test_login.py"])
-        self.assertIn("tests/test_e2e_three_stacks.py", ex_tests)
-        self.assertIn("tests/test_infer_linter.py", ex_tests)
+        self.assertIn("tests/general/test_e2e_three_stacks.py", ex_tests)
+        self.assertIn("tests/lint/test_infer_linter.py", ex_tests)
 
         tpl_tests = resolve_impact_test_files(repo_root, ["templates/PROJECT_AI_GUIDE_TEMPLATE.md"])
-        self.assertIn("tests/test_scaffold.py", tpl_tests)
-        self.assertIn("tests/test_lint_ai_docs.py", tpl_tests)
+        self.assertIn("tests/core/test_scaffold.py", tpl_tests)
+        self.assertIn("tests/core/test_lint_ai_docs.py", tpl_tests)
 
         bin_tests = resolve_impact_test_files(repo_root, ["bin/agent-qa.js"])
-        self.assertIn("tests/test_cli_contracts.py", bin_tests)
-        self.assertIn("tests/test_docker_integration.py", bin_tests)
+        self.assertIn("tests/core/test_cli_contracts.py", bin_tests)
+        self.assertIn("tests/general/test_docker_integration.py", bin_tests)
 
         # Unmapped non-empty diff must still fall back to core smoke tests
         unmapped_tests = resolve_impact_test_files(repo_root, ["README.md"])
@@ -113,7 +113,7 @@ class TestGate07InferLinter(unittest.TestCase):
             self.assertTrue(len(pytest_calls) >= 1, "SYNAPSE_IMPACT_SMOKE=1 must invoke minimal smoke pytest even when git diff is empty")
 
         # When diff ALREADY matches a test, SYNAPSE_IMPACT_SMOKE=1 must preserve the matched test rather than replacing it
-        mock_git_changed = MagicMock(returncode=0, stdout="tests/test_infer_linter.py\n", stderr="")
+        mock_git_changed = MagicMock(returncode=0, stdout="tests/lint/test_infer_linter.py\n", stderr="")
         with patch.dict(os.environ, {**clean_ci_env, "SYNAPSE_VERIFY_TIER": "impact", "SYNAPSE_IMPACT_SMOKE": "1"}, clear=False), \
              patch("tools.core.gates.gate_07_infer_linter.subprocess.run") as mock_run:
             mock_run.side_effect = lambda cmd, *a, **kw: mock_git_changed if (cmd and cmd[0] == "git") else mock_pytest
@@ -128,8 +128,8 @@ class TestGate07InferLinter(unittest.TestCase):
                     os.environ["SYNAPSE_GATE7_TESTING"] = orig_g7_env
             self.assertTrue(ok)
             pytest_calls = [c[0][0] for c in mock_run.call_args_list if c[0][0] and "-m" in c[0][0] and "pytest" in c[0][0]]
-            self.assertTrue(any("tests/test_infer_linter.py" in call for call in pytest_calls))
-            self.assertFalse(any("tests/test_dod_receipt.py" in call for call in pytest_calls))
+            self.assertTrue(any("tests/lint/test_infer_linter.py" in call for call in pytest_calls))
+            self.assertFalse(any("tests/core/test_dod_receipt.py" in call for call in pytest_calls))
 
         # Clean tree without SYNAPSE_IMPACT_SMOKE prints skip banner and reports passed=0 honestly
         with patch.dict(os.environ, {**clean_ci_env, "SYNAPSE_VERIFY_TIER": "impact", "SYNAPSE_IMPACT_SMOKE": "0"}, clear=False), \
@@ -154,10 +154,10 @@ class TestGate07InferLinter(unittest.TestCase):
         many_git = MagicMock(
             returncode=0,
             stdout="\n".join([
-                "tests/test_infer_linter.py",
-                "tests/test_cli_contracts.py",
-                "tests/test_scaffold.py",
-                "tests/test_skills_schema.py",
+                "tests/lint/test_infer_linter.py",
+                "tests/core/test_cli_contracts.py",
+                "tests/core/test_scaffold.py",
+                "tests/general/test_skills_schema.py",
             ]),
             stderr="",
         )

@@ -153,7 +153,7 @@ npx @teevee98/synapse-hub verify .
 
 Khung dự án gồm `pages/`, `tests/`, `synapse.config.json`; trên mẫu gốc `lint` quét 6 tệp và `verify` báo `3 PASS, 8 SKIPPED`. Tiếp theo chạy `npm install`, cài trình duyệt Playwright và chạy `npm test`.
 
-**Áp dụng chính sách cho nhóm & CI:** dùng cặp lệnh `init` + `verify . --config .synapse.json` ở Bước 3 (xem thêm [Hướng dẫn CI/CD](docs/CI_CD_INTEGRATION.md)).
+**Áp dụng chính sách cho nhóm & CI:** dùng cặp lệnh `init` + `verify . --config .synapse.json` ở Bước 3 (xem thêm [Hướng dẫn CI/CD](docs/guides/CI_CD_INTEGRATION.md)).
 
 <details>
 <summary><b>Ví dụ tích hợp GitHub Actions (sau bước checkout)</b></summary>
@@ -161,7 +161,7 @@ Khung dự án gồm `pages/`, `tests/`, `synapse.config.json`; trên mẫu gố
 Commit tệp `.synapse.json` vào kho mã nguồn và thêm bước sau vào workflow:
 
 ```yaml
-- uses: TeeVee98/Synapse-Hub@v5.8.2
+- uses: TeeVee98/Synapse-Hub@v5.9.0
   with:
     mode: target
     config: .synapse.json
@@ -229,7 +229,7 @@ Theo [ma trận hỗ trợ](docs/CLIENT_SUPPORT_MATRIX.md), cả sáu môi trư�
 | 🪐 **Antigravity** | `PROJECT_AI_GUIDE.md` | Nạp làm ngữ cảnh dự án (`setup --global` hỗ trợ đăng ký plugin tại `~/.gemini/config/plugins`). |
 
 > [!NOTE]
-> **MCP Server (stdio):** Hỗ trợ `tools/list` và gọi công cụ trực tiếp như `synapse_lint` qua gói npm hoặc `agent-qa mcp-serve` trong Python. Xem chi tiết cấu hình tại [Hướng dẫn MCP](docs/MCP_SETUP.md).
+> **MCP Server (stdio):** Hỗ trợ `tools/list` và gọi công cụ trực tiếp như `synapse_lint` qua gói npm hoặc `agent-qa mcp-serve` trong Python. Xem chi tiết cấu hình tại [Hướng dẫn MCP](docs/guides/MCP_SETUP.md).
 
 <a name="flows"></a>
 
@@ -353,14 +353,14 @@ Chỉ bỏ `--dry-run` sau khi kiểm tra danh sách tệp sẽ gỡ (có thể 
 
 | Nhóm | Liên kết |
 | :--- | :--- |
-| **Bắt đầu & Ví dụ** | [Hướng dẫn QC](docs/QC_QUICKSTART.md) · [Ví dụ Playwright](examples/playwright-crm-suite/) · [Ví dụ Pytest](examples/pytest-api-suite/) |
-| **Tài liệu kỹ thuật** | [Tra cứu CLI](docs/CLI_REFERENCE.md) · [Cổng chất lượng](docs/QUALITY_GATES.md) · [Kiến trúc](docs/ARCHITECTURE.md) · [Trang tài liệu](https://teevee98.github.io/Synapse-Hub/vi/) |
+| **Bắt đầu & Ví dụ** | [Hướng dẫn QC](docs/guides/QC_QUICKSTART.md) · [Ví dụ Playwright](examples/playwright-crm-suite/) · [Ví dụ Pytest](examples/pytest-api-suite/) |
+| **Tài liệu kỹ thuật** | [Tra cứu CLI](docs/CLI_REFERENCE.md) · [Cổng chất lượng](docs/reference/QUALITY_GATES.md) · [Kiến trúc](docs/ARCHITECTURE.md) · [Trang tài liệu](https://teevee98.github.io/Synapse-Hub/vi/) |
 | **Cộng đồng & Quy chuẩn** | [Đóng góp](docs/CONTRIBUTING.md) · [Báo lỗi](https://github.com/TeeVee98/Synapse-Hub/issues/new/choose) · [Thảo luận](https://github.com/TeeVee98/Synapse-Hub/discussions) · [Bảo mật](SECURITY.md) · [Quy tắc ứng xử](.github/CODE_OF_CONDUCT.md) · [Thay đổi](CHANGELOG.md) |
 
 <details>
 <summary><b>Thông số phiên bản & Hướng dẫn rút gọn log báo lỗi</b></summary>
 
-> **Phiên bản:** `v5.8.2` | **Quy mô:** 51 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 173 Lệnh CLI (250 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.
+> **Phiên bản:** `v5.9.0` | **Quy mô:** 51 Kỹ năng QA, 15 Vai trò AI Agent (9 Personas + 6 Specialists), 11 Cổng kiểm định DoD, 173 Lệnh CLI (250 tên gồm bí danh), 166 Công cụ trong danh mục, 7 Quy trình agent.
 
 Khi gửi báo lỗi, đính kèm phiên bản, lệnh, mã thoát và ví dụ tối thiểu. Với log CI dài, rút gọn trước bằng lệnh sau và xóa thông tin nhạy cảm:
 
@@ -387,6 +387,6 @@ Synapse Hub do **Thế Vị ([@TeeVee98](https://github.com/TeeVee98))** phát t
 - **Kiểm thử trực quan & thiết kế:** [NextLevelBuilder / UI-UX-Pro-Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (BM25 Design Intelligence), [Leonxlnx / Taste-Skill](https://github.com/Leonxlnx/taste-skill) (Mechanical Finish Gate), [Hassan El Mghari / Hallmark](https://github.com/Nutlope/hallmark) (Anti-Slop Linting), [Cathryn Lavery / Diagram-Design](https://github.com/cathrynlavery/diagram-design) (Self-contained Diagram Architecture).
 - **Nền tảng & chuẩn giao tiếp:** [Anthropic](https://github.com/anthropics/skills) (Agent Skills Standard & Webapp Testing), [Microsoft Playwright](https://github.com/microsoft/playwright-mcp) (Playwright MCP Contract), [GitHub](https://github.com/github/github-mcp-server) (GitHub MCP Server), [Firecrawl](https://github.com/firecrawl/firecrawl) (Web Data Extraction API), [NVIDIA SkillSpector](https://github.com/NVIDIA/SkillSpector) (Security Taxonomy).
 
-*Chi tiết trích dẫn bản quyền và giấy phép xem tại [NOTICE](NOTICE) và [docs/adopted-ecosystem-tools.md](docs/adopted-ecosystem-tools.md).*
+*Chi tiết trích dẫn bản quyền và giấy phép xem tại [NOTICE](NOTICE) và [docs/reference/adopted-ecosystem-tools.md](docs/reference/adopted-ecosystem-tools.md).*
 
 </details>

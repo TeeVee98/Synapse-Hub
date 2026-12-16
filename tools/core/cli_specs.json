@@ -101,7 +101,7 @@
       "contrib"
     ],
     "cmd_brain_index": [
-      "tools.core.brain_indexer",
+      "tools.hub.brain_indexer",
       "main",
       "core"
     ],
@@ -131,7 +131,7 @@
       "contrib"
     ],
     "cmd_check_version": [
-      "tools.core.check_version_sync",
+      "tools.hub.check_version_sync",
       "main",
       "contrib"
     ],
@@ -186,7 +186,7 @@
       "contrib"
     ],
     "cmd_db_sandbox": [
-      "tools.core.db_sandbox",
+      "tools.hub.db_sandbox",
       "main",
       "contrib"
     ],
@@ -216,7 +216,7 @@
       "core"
     ],
     "cmd_decouple_config": [
-      "tools.core.config_decoupler",
+      "tools.hub.config_decoupler",
       "main",
       "contrib"
     ],
@@ -231,7 +231,7 @@
       "contrib"
     ],
     "cmd_distill_skill": [
-      "tools.core.distill_skill",
+      "tools.hub.distill_skill",
       "main",
       "contrib"
     ],
@@ -306,7 +306,7 @@
       "contrib"
     ],
     "cmd_harvest": [
-      "tools.core.rule_harvester",
+      "tools.hub.rule_harvester",
       "main",
       "contrib"
     ],
@@ -326,12 +326,12 @@
       "contrib"
     ],
     "cmd_host_interop": [
-      "tools.core.validate_host_interop",
+      "tools.hub.validate_host_interop",
       "main",
       "contrib"
     ],
     "cmd_hub_publish": [
-      "tools.core.hub_publisher",
+      "tools.hub.hub_publisher",
       "main",
       "contrib"
     ],
@@ -401,7 +401,7 @@
       "contrib"
     ],
     "cmd_memory_os": [
-      "tools.core.test_memory_os",
+      "tools.hub.test_memory_os",
       "main",
       "contrib"
     ],
@@ -566,7 +566,7 @@
       "contrib"
     ],
     "cmd_skill_vault": [
-      "tools.core.skill_vault",
+      "tools.hub.skill_vault",
       "main",
       "contrib"
     ],
@@ -576,7 +576,7 @@
       "contrib"
     ],
     "cmd_skillspector": [
-      "tools.core.skillspector",
+      "tools.hub.skillspector",
       "main",
       "contrib"
     ],
@@ -626,12 +626,12 @@
       "core"
     ],
     "cmd_sync_schemas": [
-      "tools.core.sync_schemas",
+      "tools.hub.sync_schemas",
       "main",
       "core"
     ],
     "cmd_task_memory": [
-      "tools.core.task_memory_manager",
+      "tools.hub.task_memory_manager",
       "main",
       "contrib"
     ],
@@ -646,7 +646,7 @@
       "contrib"
     ],
     "cmd_tokens": [
-      "tools.core.count_tokens",
+      "tools.hub.count_tokens",
       "main",
       "core"
     ],
@@ -711,7 +711,7 @@
       "contrib"
     ],
     "cmd_watch": [
-      "tools.core.watch_mode",
+      "tools.hub.watch_mode",
       "main",
       "core"
     ],

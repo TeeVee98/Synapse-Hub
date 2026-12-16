@@ -14,7 +14,7 @@ contrib, manual, reasoning, runtime, alm, ai, dashboard, catalogs) without
 requiring a stale hardcoded tool map.
 """
 
-__version__ = "5.8.2"
+__version__ = "5.9.0"
 __author__ = "Thế Vị (@TeeVee98)"
 
 import os
@@ -32,7 +32,7 @@ _TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # Priority-ordered domain packages (all 20 subpackages discovered dynamically)
 _PREFERRED_DOMAIN_ORDER = [
-    "core", "lint", "heal", "context", "security", "api", "perf", "design",
+    "core", "hub", "lint", "heal", "context", "security", "api", "perf", "design",
     "report", "transpiler", "orchestration", "mcp", "contrib", "manual",
     "reasoning", "runtime", "alm", "ai", "dashboard", "catalogs",
 ]

@@ -19,7 +19,7 @@
 | Action | File Path & Structural Anchor | Scope & Responsibility |
 |---|---|---|
 | `[MODIFY]` | `tools/orchestration/workflow_cli.py` (AST: run_ship_workflow) | Workflow contract |
-| `[MODIFY]` | `tests/test_workflow_cli_commands.py` (AST: test_m14_ship_distinguishes_partial_dod_from_signed_proof) | Workflow contract |
+| `[MODIFY]` | `tests/orchestration/test_workflow_cli_commands.py` (AST: test_m14_ship_distinguishes_partial_dod_from_signed_proof) | Workflow contract |
 | `[MODIFY]` | `tools/heal/auto_heal.py` (AST: diagnose_and_plan_heal) | Workflow contract |
 | `[MODIFY]` | `tools/core/sync_agent_rules.py` (AST: generate_slash_workflow_markdown) | Workflow contract |
 | `[MODIFY]` | `.windsurf/workflows/review.md` | Generated command or release configuration |
@@ -36,25 +36,25 @@
 | `[MODIFY]` | `.claude/commands/manual.md` | Generated command or release configuration |
 | `[MODIFY]` | `.windsurf/workflows/teamwork.md` | Generated command or release configuration |
 | `[MODIFY]` | `.claude/commands/teamwork.md` | Generated command or release configuration |
-| `[MODIFY]` | `tests/test_workflow_release_acceptance.py` (AST: test_release_positive_public_cli_help) | Workflow contract |
+| `[MODIFY]` | `tests/design/test_workflow_release_acceptance.py` (AST: test_release_positive_public_cli_help) | Workflow contract |
 | `[MODIFY]` | `tools/core/cli_specs.json` | Public review CLI flag registration and help |
 | `[MODIFY]` | `.github/workflows/ci_quality_gates.yml` | Generated command or release configuration |
 
-| `[MODIFY]` | `tests/test_debug_diagnosis_contract.py` | Isolated diagnosis regression coverage |
-| `[MODIFY]` | `tests/test_workflow_runbook_contracts.py` | Renderer and published runbook acceptance |
+| `[MODIFY]` | `tests/heal/test_debug_diagnosis_contract.py` | Isolated diagnosis regression coverage |
+| `[MODIFY]` | `tests/core/test_workflow_runbook_contracts.py` | Renderer and published runbook acceptance |
 
 | `[MODIFY]` | `tools/core/gates/gate_07_infer_linter.py` | Isolate Windows regression processes |
 | `[MODIFY]` | `tests/conftest.py` | Isolate Windows regression processes |
 | `[MODIFY]` | `tests/gates/test_gate_07_infer_linter.py` | Isolate Windows regression processes |
-| `[MODIFY]` | `tests/test_history_processor_pipeline.py` | Exercise directory and file aliases on Windows |
-| `[MODIFY]` | `tests/test_super_plan_reasoning_upgrades.py` | Exercise directory and file aliases on Windows |
-| `[MODIFY]` | `tests/test_symbol_code_editor.py` | Exercise directory and file aliases on Windows |
+| `[MODIFY]` | `tests/core/test_history_processor_pipeline.py` | Exercise directory and file aliases on Windows |
+| `[MODIFY]` | `tests/design/test_super_plan_reasoning_upgrades.py` | Exercise directory and file aliases on Windows |
+| `[MODIFY]` | `tests/context/test_symbol_code_editor.py` | Exercise directory and file aliases on Windows |
 | `[MODIFY]` | `tools/core/gates/gate_08_mutation.py` | Certify live CVSS mutation |
 | `[CREATE]` | `tests/gates/test_gate_08_cvss_sample.py` (Overwrite) | New coverage created during the authorized extension |
-| `[MODIFY]` | `tests/test_cvss_calculator.py` | Certify live CVSS mutation |
+| `[MODIFY]` | `tests/security/test_cvss_calculator.py` | Certify live CVSS mutation |
 
-| `[MODIFY]` | `tests/test_release_engineering_and_packaging.py` | Coordinate distribution test cleanup with builders |
-| `[CREATE]` | `tests/test_wheel_cleanup_contract.py` (Overwrite) | Cover concurrent ownership and failed builds |
+| `[MODIFY]` | `tests/core/test_release_engineering_and_packaging.py` | Coordinate distribution test cleanup with builders |
+| `[CREATE]` | `tests/api/test_wheel_cleanup_contract.py` (Overwrite) | Cover concurrent ownership and failed builds |
 
 ### Blast Radius & Downstream Dependencies
 Public Python and installed CLI clients, both generated IDE surfaces, review receipt consumers and CI fixtures. Maintain CLI flags and document tightened production exit semantics.

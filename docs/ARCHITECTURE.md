@@ -3,7 +3,7 @@
 [🇻🇳 Tiếng Việt](ARCHITECTURE.md) | [🇬🇧 English Edition](ARCHITECTURE.en.md)
 
 > **Phạm vi:** Enterprise Multi-Agent QA Hub  
-> **Version:** `5.8.2` | **Trạng thái:** Hoạt động / Tiêu chuẩn Sản xuất
+> **Version:** `5.9.0` | **Trạng thái:** Hoạt động / Tiêu chuẩn Sản xuất
 > **Tác giả:** Thế Vị (@TeeVee98) | **Giấy phép:** MIT License
 
 ---
@@ -222,7 +222,7 @@ Synapse Hub chuẩn hóa song hành theo cả hai phương pháp luận Test Aut
 - **Kiến trúc TAA 4 Phân Tầng (Test Automation Architecture - CT-TAE):**
   1. *Test Generation Layer:* Subagent `test-designer`, tool `tools/api/pairwise_generator.py`, `tools/contrib/generate_tc_from_story.py`, skill `synthetic-test-data-generator` áp dụng các kỹ thuật ISTQB chính quy (EP, BVA, Decision Table, State Transition, Pairwise).
   2. *Test Definition Layer:* Subagent `pom-crafter`, skill `clean-pom-crafter`, `lam-script-generator` xây dựng kịch bản thuần logic nghiệp vụ trên Page Class.
-  3. *Test Execution Layer:* Subagent `test-runner`, tool `tools/core/verify_all.py`, phân mảnh song song qua `tools/orchestration/matrix_sharder.py`, kiểm soát trạng thái sandbox qua `tools/heal/reversible_sandbox.py` và `tools/core/db_sandbox.py`.
+  3. *Test Execution Layer:* Subagent `test-runner`, tool `tools/core/verify_all.py`, phân mảnh song song qua `tools/orchestration/matrix_sharder.py`, kiểm soát trạng thái sandbox qua `tools/heal/reversible_sandbox.py` và `tools/hub/db_sandbox.py`.
   4. *Test Adaptation Layer:* Skill `playwright-live-interaction` giao tiếp CDP/BiDi với trình duyệt, `mobile-appium-som` điều khiển thiết bị di động, và `consumer-driven-contract-testing` (Pact) chặn kiểm thử hợp đồng API.
 - **Phương pháp luận kiểm thử hiệu năng thực chiến (CT-PT):**
   - *Chuẩn hóa 6 Archetypes kiểm thử tải:* Smoke Test (1-5 VUs), Average Load Test (50-200 VUs), Stress Test (200-2,000 VUs), Spike Test (10 -> 1,000 VUs đột biến), Soak/Endurance Test (2-12h phát hiện rò rỉ bộ nhớ), và Scalability Test (đo lường tính co giãn tuyến tính Scale-Up & Scale-Out).
@@ -281,4 +281,4 @@ Synapse Hub tích hợp đầy đủ 5 trụ cột tiêu chuẩn quốc tế dà
 
 ---
 
-> 📚 **Đọc tiếp:** [11 Cổng DoD](QUALITY_GATES.md) · [17 Nguyên tắc bất biến](INVARIANTS.md) · [Vai trò các AI Agent](AGENT_ROLES.md) · [Hồ sơ quyết định kiến trúc (ADRs)](adr/README.md) · [Hướng dẫn nhanh QC](QC_QUICKSTART.md)
+> 📚 **Đọc tiếp:** [11 Cổng DoD](reference/QUALITY_GATES.md) · [17 Nguyên tắc bất biến](INVARIANTS.md) · [Vai trò các AI Agent](reference/AGENT_ROLES.md) · [Hồ sơ quyết định kiến trúc (ADRs)](adr/README.md) · [Hướng dẫn nhanh QC](guides/QC_QUICKSTART.md)

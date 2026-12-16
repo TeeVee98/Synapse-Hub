@@ -79,7 +79,7 @@ Verify before emitting any token in final response across 3 Cognitive Pillars:
 
 1. **POM & Lean:** `BasePage` workflows (<=1 inheritance), no raw selectors *(Manual QA exempt)*; reuse-first ladder (`Need->Repo->Stdlib->Native->Dep->Min`).
 2. **Reply Style & Ceremonies:** Reply naturally in user's language with complete sentences—avoid clipped/terse replies or raw English jargon mixing (English for code/IDs/CLI/commits; `*.en.md` preferred). Use `Ruling: <decision> — <rationale> — <cost>`.
-3. **Hygiene & Context:** Purge dead fixtures; sync `project_state.json`; `/compact` >50k; `scratch/` exempt. Prefer `context_search`/`offset` over >16 KB reads; `OutputOffloader` indexes large logs.
+3. **Hygiene & Context:** Purge dead fixtures; contain runtime artifacts in `.synapse/runtime/` (`workspace_hygiene.py`, ADR-0071); sync `project_state.json`; `/compact` >50k; `scratch/` exempt. Prefer `context_search`/`offset` over >16 KB reads; `OutputOffloader` indexes large logs.
 
 ## 3. SYNAPSE-HUB-ONLY
 

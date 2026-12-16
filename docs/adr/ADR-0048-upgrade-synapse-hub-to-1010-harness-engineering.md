@@ -21,19 +21,19 @@
 |---|---|---|
 | `[CREATE]` | `tools/core/agent_hooks.py` (AST: `run_post_edit_hook`) | Cross-IDE `PostToolUse` / post-edit UTF-8 + single-file `infer_linter` runner + `.claude/settings.json` hook payload builder |
 | `[MODIFY]` | `tools/core/sync_agent_rules.py` (AST: `sync_all`) | Sync `.claude/settings.json` `PreToolUse` (`pre_bash_guard.py --json`) & `PostToolUse` (`agent_hooks.py --post-edit --json`) |
-| `[CREATE]` | `tests/test_agent_hooks.py` (AST: `test_agent_hooks_positive`) | 4-scenario verification for lifecycle hooks & `.claude/settings.json` sync |
+| `[CREATE]` | `tests/core/test_agent_hooks.py` (AST: `test_agent_hooks_positive`) | 4-scenario verification for lifecycle hooks & `.claude/settings.json` sync |
 | `[MODIFY]` | `tools/report/generate_tool_catalog.py` (AST: `infer_tool_risk_and_cli_metadata`) | Add `surface_tier` (`core_front_door` vs `internal_specialist`), `canonical_group`, `superseded_by` + emit tiered `tools/TOOL_INDEX.json` |
 | `[MODIFY]` | `tools/lint/cli_schema_sentinel.py` (AST: `main`) | Add `--check-overlap` flag detecting overlapping tool descriptions/entrypoints in `tools/TOOL_CATALOG.json` |
-| `[CREATE]` | `tests/test_tool_overlap_governance.py` (AST: `test_tool_overlap_positive`) | 4-scenario verification for tiered catalog index & overlap sentinel |
+| `[CREATE]` | `tests/lint/test_tool_overlap_governance.py` (AST: `test_tool_overlap_positive`) | 4-scenario verification for tiered catalog index & overlap sentinel |
 | `[CREATE]` | `tools/core/observability_query.py` (AST: `execute_observability_query`) | Read-only PromQL / LogQL / local JSONL log query adapter with SSRF/URL guard & bounded output |
 | `[MODIFY]` | `tools/core/telemetry.py` (AST: `main`) | Add `query-runtime` CLI subcommand delegating to `observability_query.py` |
-| `[CREATE]` | `tests/test_observability_query.py` (AST: `test_observability_query_positive`) | 4-scenario verification (mocked Loki/Prometheus HTTP + local JSONL fallback + SSRF block) |
+| `[CREATE]` | `tests/core/test_observability_query.py` (AST: `test_observability_query_positive`) | 4-scenario verification (mocked Loki/Prometheus HTTP + local JSONL fallback + SSRF block) |
 | `[CREATE]` | `tools/lint/arch_boundary_guard.py` (AST: `audit_layer_boundaries`) | AST import-layer structural verifier enforcing acyclic `tools/` boundaries with remediation hints |
 | `[MODIFY]` | `tools/lint/invariant_checker.py` (AST: `evaluate_invariants`) | Wire architectural boundary rule check into `evaluate_invariants` / `CHECKERS` |
-| `[CREATE]` | `tests/test_arch_boundaries.py` (AST: `test_arch_boundaries_positive`) | 4-scenario verification for acyclic layer rules & real codebase compliance |
+| `[CREATE]` | `tests/lint/test_arch_boundaries.py` (AST: `test_arch_boundaries_positive`) | 4-scenario verification for acyclic layer rules & real codebase compliance |
 | `[MODIFY]` | `tools/core/debt_harvester.py` (AST: `ShortcutEntry`) | Add `build_cleanup_pr_payload` & `--format pr-body` generating bounded PR summary for `shortcut:` debt |
 | `[MODIFY]` | `.github/workflows/nightly_evolution.yml` (AST: `jobs.nightly-evolution`) | Replace direct `main` push with scoped branch + automated PR creation (`gh pr create`) for evolution & debt cleanup |
-| `[CREATE]` | `tests/test_debt_pr_pipeline.py` (AST: `test_debt_pr_pipeline_positive`) | 4-scenario verification for debt PR payload builder & workflow YAML contract |
+| `[CREATE]` | `tests/core/test_debt_pr_pipeline.py` (AST: `test_debt_pr_pipeline_positive`) | 4-scenario verification for debt PR payload builder & workflow YAML contract |
 | `[CREATE]` | `.claude/settings.json` | Generated `PreToolUse`/`PostToolUse` hook config synced by `sync_agent_rules.py` |
 | `[MODIFY]` | `tools/tools_schema.json` | Generated CLI schema parity & internal helper registry updated by `cli_schema_sentinel.py` |
 | `[MODIFY]` | `tools/tools_schema.min.json` | Generated minified schema updated by `generate_tool_catalog.py` |
@@ -60,7 +60,7 @@
 | `[MODIFY]` | `tools/catalogs/spec_driven_design_ui.json` | Generated category shard updated by `generate_tool_catalog.py` |
 
 ### Blast Radius & Downstream Dependencies
-- **Direct Callers:** `bin/agent-qa.js`, `tools/core/verify_all.py`, `tools/core/check_version_sync.py` (checks `TOOL_CATALOG.json` schema), `tools/runtime/meta_tool_engine.py`, `tools/core/skill_router.py` (`total fan-in: 92`, `transitive_fan_in: 244`).
+- **Direct Callers:** `bin/agent-qa.js`, `tools/core/verify_all.py`, `tools/hub/check_version_sync.py` (checks `TOOL_CATALOG.json` schema), `tools/runtime/meta_tool_engine.py`, `tools/core/skill_router.py` (`total fan-in: 92`, `transitive_fan_in: 244`).
 - **Backward Compatibility Guard:** Preserve existing `tools/TOOL_CATALOG.json` top-level keys (`schema_version`, `updated_at`, `total_tools`, `stable_count`, `experimental_count`, `tools`) and existing `sync_all()` outputs (`CLAUDE.md`, `.cursorrules`, `.windsurfrules`).
 - **Regression Risk:** High (`risk_score=0.7`) — Mitigated by additive optional fields, strict `<= 3` files per milestone, and 4-scenario pytest gates at every node.
 
@@ -176,7 +176,7 @@ def build_cleanup_pr_payload(repo_root: str, max_items: int = 10, date_slug: str
    - *Risk:* Agent passing an internal metadata URL (`169.254.169.254`) or an unreachable Prometheus endpoint stalls verification.
    - *Mitigation:* Enforce scheme allowlist (`http`/`https`), private-IP/metadata blocking unless `allow_private_net=True` (explicit local dev), and a hard `5.0s` timeout.
 3. **Vulnerability 3 (Blast Radius / `TOOL_CATALOG.json` Schema Consumers):**
-   - *Risk:* `tools/core/check_version_sync.py`, `tools/runtime/meta_tool_engine.py`, and `tools/core/skill_router.py` (`total fan-in: 92`) parse `TOOL_CATALOG.json`. Changing structure could break downstream consumers.
+   - *Risk:* `tools/hub/check_version_sync.py`, `tools/runtime/meta_tool_engine.py`, and `tools/core/skill_router.py` (`total fan-in: 92`) parse `TOOL_CATALOG.json`. Changing structure could break downstream consumers.
    - *Mitigation:* Keep all existing `TOOL_CATALOG.json` keys intact; add `surface_tier`, `canonical_group`, and `superseded_by` purely as additive optional fields and publish tiered subsets in `tools/TOOL_INDEX.json`.
 
 ---

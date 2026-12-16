@@ -36,7 +36,7 @@
 
 1. **P0 — Vệ sinh Git và artifact đóng gói:**
    - Gỡ theo dõi toàn bộ 77 tệp vendored thuộc `examples/playwright-crm-suite/node_modules/` (`2.59 MB`) và `playwright-report/` (`645 KB`) khỏi chỉ mục Git.
-   - Khóa chặt quy tắc loại trừ đồng bộ trên `.gitignore`, `.npmignore`, `MANIFEST.in`, `tools/core/package_release.py::EXCLUDE_DIRS`, `tools/core/package_release.py::verify_archive_integrity` và `tools/lint/git_pre_commit_guard.py::find_hub_polluting_files` (chặn `node_modules/`, `playwright-report/`, `test-results/`, `allure-results/`, `allure-report/` ngay cả bên trong `examples/`).
+   - Khóa chặt quy tắc loại trừ đồng bộ trên `.gitignore`, `.npmignore`, `MANIFEST.in`, `tools/hub/package_release.py::EXCLUDE_DIRS`, `tools/hub/package_release.py::verify_archive_integrity` và `tools/lint/git_pre_commit_guard.py::find_hub_polluting_files` (chặn `node_modules/`, `playwright-report/`, `test-results/`, `allure-results/`, `allure-report/` ngay cả bên trong `examples/`).
    - Trì hoãn việc viết lại lịch sử Git mang tính phá hủy (`git filter-repo` + force-push): `npx` tải npm tarball chứ không tải `.git`, blob lịch sử lớn nhất chỉ `1.10 MiB` và toàn bộ gói `.git` chỉ `13.77 MiB`.
 
 2. **P1 — Tài nguyên runtime tinh gọn và bộ phân giải scaffold bền vững:**

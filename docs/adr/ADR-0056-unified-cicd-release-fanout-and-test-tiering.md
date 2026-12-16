@@ -47,14 +47,14 @@ Empirical inspection of GitHub Actions runs on `v5.5.1` (`accb3a0`) and `main` (
    - Existing `publish_npm.yml`, `publish_pypi.yml`, and `publish_vscode.yml` are retained as `workflow_dispatch`-only manual recovery workflows with single-pass verification and explicit `pytest -n auto --dist loadfile` (`uses_xdist=True`).
 
 2. **Deterministic AST Fast/Slow Test Tiering & Zero-Dependency Sharding:**
-   - Added `tools/core/pytest_tier_classifier.py` (read-only AST classifier + LPT file-grouped sharder) and hooked `tests/conftest.py` (`tryfirst=True` auto-marking + `trylast=True` post-filter `--shard-index`/`--shard-total` plugin).
+   - Added `tools/hub/pytest_tier_classifier.py` (read-only AST classifier + LPT file-grouped sharder) and hooked `tests/conftest.py` (`tryfirst=True` auto-marking + `trylast=True` post-filter `--shard-index`/`--shard-total` plugin).
    - Verified 100% disjoint partition across the Hub suite (`191` fast files / `1,797` pure unit tests executing in `16.68s` + `197` slow files / `2,468` subprocess/packaging/E2E tests sharded evenly `1,234 / 1,234` = `4,265/4,265`).
    - Extended `tools/core/gates/gate_07_infer_linter.py` with allowlisted `SYNAPSE_GATE7_MARKER` and `SYNAPSE_GATE7_SHARD` env vars (defaulting fail-closed to 100% full suite when unset).
    - Sharded `windows-latest` across 2 parallel legs in `validate_skills.yml` and ordered Fast Unit before Slow on the primary runner.
 
 3. **Playwright E2E Speedup & Release/CI Observability:**
    - Raised `ci_quality_gates.yml` `e2e-crm-suite` `max-parallel` from `2` to `4`, added SHA-pinned `actions/cache` for `~/.cache/ms-playwright`, and added a PR-only `docs_only` fast-path (while keeping 100% full execution on `main`, `workflow_dispatch`, and the RC lane).
-   - Updated `tools/core/hub_publisher.py` to monitor `release.yml` with automatic fallback to `publish_npm.yml`.
+   - Updated `tools/hub/hub_publisher.py` to monitor `release.yml` with automatic fallback to `publish_npm.yml`.
    - Added `classify_workflow_run_outcomes` and `render_release_slo_markdown` in `tools/report/ci_summary_generator.py` to separate `cancelled_by_superseding_commit` from real failures.
 
 ---

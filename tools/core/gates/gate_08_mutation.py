@@ -30,7 +30,9 @@ logger = logging.getLogger("synapse.gates.mutation")
 
 def _run_cvss_sample(repo_root: str, mutator: str, test_cmd: str, threshold: float) -> bool:
     target = os.path.abspath(os.path.join(repo_root, "tools", "security", "cvss_calculator.py"))
-    suite = os.path.abspath(os.path.join(repo_root, "tests", "test_cvss_calculator.py"))
+    suite = os.path.abspath(os.path.join(repo_root, "tests", "security", "test_cvss_calculator.py"))
+    if not os.path.isfile(suite):
+        suite = os.path.abspath(os.path.join(repo_root, "tests", "test_cvss_calculator.py"))
     if not os.path.isfile(target) or not os.path.isfile(suite):
         print("[FAIL] The live CVSS sample requires the calculator and its test suite.")
         return False

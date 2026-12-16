@@ -158,7 +158,7 @@ def get_package_specs() -> List[AgensiPackageSpec]:
             ),
             compatibility="Designed for AI coding agents with Python 3.10+ (stdlib-first; optional pathspec).",
             source_skill_dirs=["skills/05-security-and-compliance/skillspector-security-guard"],
-            entry_scripts=["tools/core/skillspector.py"],
+            entry_scripts=["tools/hub/skillspector.py"],
             vendored_modules=[],
             extra_references={
                 "references/audit_threat_vectors_report.json": "skills/05-security-and-compliance/skillspector-security-guard/examples/audit_threat_vectors_report.json",
@@ -195,7 +195,7 @@ def get_package_specs() -> List[AgensiPackageSpec]:
             vendored_modules=["tools/contrib/md_to_xlsx.py"],
             extra_references={
                 "references/field_validation_checklist.md": "skills/02-test-design/rbt-manual-testing/references/field_validation_checklist.md",
-                "references/manual_testing_rules.md": "testing/manual/manual_testing_rules.md",
+                "references/manual_testing_rules.md": "playbooks/testing/manual/manual_testing_rules.md",
                 "references/checkout_rbt_manual_suite.md": "skills/02-test-design/rbt-manual-testing/examples/checkout_rbt_manual_suite.md",
                 "references/checkout_rbt_manual_testcases.md": "skills/02-test-design/rbt-manual-testing/examples/checkout_rbt_manual_testcases.md",
             },

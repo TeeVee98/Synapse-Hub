@@ -21,7 +21,7 @@ Lauren Tan (`@poteto`, Grok Bot core team) published open-source agentic enginee
    - `show-me-your-work` -> `tools/core/decision_log.py` + `persistent-planning-files` (append-only `decisions.tsv` with formula-injection escaping and audit).
    - `create-verification-skill` / `verify-atlas` -> `templates/verification/FEATURE_MAP_TEMPLATE.md` + `playwright-webapp-testing` (`Doctor` preflight, User-POV Feature Map, evidence-preserving `Cleanup`).
    - `benchmark-checklist` -> `web-vitals-and-performance-profiler` & `backend-load-and-stress-patterns` (7-question empirical vetting gate).
-   - `brainmaxxing` -> `tools/core/brain_indexer.py` + `qa-memory-os` (Markdown vault `[[wikilinks]]` + `/reflect` structural-first routing & `/meditate` pruning).
+   - `brainmaxxing` -> `tools/hub/brain_indexer.py` + `qa-memory-os` (Markdown vault `[[wikilinks]]` + `/reflect` structural-first routing & `/meditate` pruning).
    - `poteto/how` -> `senior-code-review` (5-section onboarding `Explain` mode & 4-tier Lead Verdict: `Act on / Consider / Noted / Dismissed`).
    - `in-your-own-words` & `arena` Context-Dump -> `surgical-coding-principles` (Pre-Execution 3-Line Contract) & `meta-prompt-crafter` (4-Part Context-Dump Kickoff Template + `sharpen` & `reframe` modes).
    - `pstack/blast-radius` -> `graphify-impact-analyzer` (Phase 5: One Safety Fact + 5-Level Empirical Proof Ladder beyond AST grep).

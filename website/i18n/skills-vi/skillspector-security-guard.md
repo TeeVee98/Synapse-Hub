@@ -44,8 +44,8 @@ agent-qa skillspector path/to/SKILL.md
 agent-qa skillspector --scan-skills --strict
 
 # Chế độ Hub (xuất JSON / SARIF chặn PR):
-python3 tools/core/skillspector.py --scan-skills --format json
-python3 tools/core/skillspector.py --scan-skills --format sarif --output reports/skillspector.sarif --strict
+python3 tools/hub/skillspector.py --scan-skills --format json
+python3 tools/hub/skillspector.py --scan-skills --format sarif --output reports/skillspector.sarif --strict
 ```
 
 ### 4. Tiêu chí nghiệm thu (DoD)

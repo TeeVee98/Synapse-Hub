@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.9.0] - 2026-12-16
+
+### Added
+- **Workspace Hygiene & `.synapse/runtime/` Containment (`ADR-0071`):** Added `tools/core/workspace_hygiene.py` (allowlisted, git-tracked-safe cleaner with path-traversal protection and `--dry-run`/`--apply`/`--json` CLI), `tools/hub/playbook_paths.py` (dual-mode consolidated/legacy path resolver), and `tools/hub/test_layout_migrator.py` (AST-safe domain test classifier).
+- **Hub-Internal Domain Package (`tools/hub/`):** Split 35 Hub-only maintenance, release, and governance modules out of `tools/core/` into `tools/hub/` with PEP 562 backward-compatible `_LAZY_ALIASES` in `tools/core/__init__.py`.
+
+### Changed
+- **Top-Level Playbook, Schema & CI Consolidation:** Consolidated `standards/`, `testing/`, `automation/`, `test-design/`, and `requirement/` into `playbooks/*`, merged `schemas/universal_ir.schema.json` into `docs/schemas/`, moved CI templates from `integrations/ci-cd/ci/` to `templates/ci/`, and organized 22 standalone docs (including `TEST_INFRA.md`) into `docs/{guides,reference,audits}/`.
+- **19-Domain `tests/` Layout:** Migrated all 425 flat `tests/test_*.py` suites into 19 domain subpackages matching `tools/` (`tests/core/`, `tests/lint/`, `tests/orchestration/`, `tests/mcp/`, etc.) with a session-scoped `repo_root` fixture in `tests/conftest.py`.
+- **Packaging & Root Hygiene:** Removed 35 manual `!tools/core/*.py` exclusion lines from `package.json`, consolidated `requirements-extras.txt` into `pyproject.toml::[project.optional-dependencies]`, removed tracked temporary cache file `tools/test_cache_tmp.*.json`, and expanded `.vscode/settings.json` explorer nesting and exclusions.
+
 ## [5.8.2] - 2026-12-16
 
 ### Fixed
@@ -83,18 +94,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [5.5.3] - 2026-12-13
 
 ### Performance
-- **Weighted LPT 6-Way Slow Sharding:** Added deterministic static execution weights (`compute_file_shard_weight`) in `tools/core/pytest_tier_classifier.py` and `tests/conftest.py` and scaled `_reusable_verify_suite.yml` slow packaging/subprocess verification from 4 shards to 6 balanced parallel shards (preserving merged `>= 80%` coverage enforcement).
+- **Weighted LPT 6-Way Slow Sharding:** Added deterministic static execution weights (`compute_file_shard_weight`) in `tools/hub/pytest_tier_classifier.py` and `tests/conftest.py` and scaled `_reusable_verify_suite.yml` slow packaging/subprocess verification from 4 shards to 6 balanced parallel shards (preserving merged `>= 80%` coverage enforcement).
 - **Zero-Overhead Docker Release Fast-Path:** Skipped redundant runner provisioning and pip install in `docker.yml::verify` when `inputs.verified_by_release == true` (fail-closed on PR/manual runs) and removed unused QEMU emulation for native `linux/amd64` GHCR builds.
 
 ## [5.5.2] - 2026-12-13
 
 ### Performance
 - **Unified Single-Verification Release Orchestrator (ADR-0056):** Added `.github/workflows/_reusable_verify_suite.yml` and `.github/workflows/release.yml` so each `v*` tag verifies 11 Quality Gates and 100% of tests (`>= 80%` merged coverage) once before fanning out in parallel to inlined OIDC publish jobs (NPM, GitHub Packages, PyPI PEP 740, VS Code Marketplace) and reusable Docker/Binaries workflows.
-- **Fast/Slow Test Tiering & Deterministic Sharding (ADR-0056):** Added `tools/core/pytest_tier_classifier.py` and zero-dependency `tests/conftest.py` hooks separating Fast Unit (`1,795` tests in `16.68s`) from Slow Packaging/Subprocess (`2,468` tests sharded evenly `1,234 / 1,234`), sharded `windows-latest` 2-way in `validate_skills.yml`, and enabled explicit `pytest-xdist` in `publish_pypi.yml`.
+- **Fast/Slow Test Tiering & Deterministic Sharding (ADR-0056):** Added `tools/hub/pytest_tier_classifier.py` and zero-dependency `tests/conftest.py` hooks separating Fast Unit (`1,795` tests in `16.68s`) from Slow Packaging/Subprocess (`2,468` tests sharded evenly `1,234 / 1,234`), sharded `windows-latest` 2-way in `validate_skills.yml`, and enabled explicit `pytest-xdist` in `publish_pypi.yml`.
 - **Playwright E2E Parallelism & Caching:** Increased `ci_quality_gates.yml` `e2e-crm-suite` `max-parallel` from `2` to `4`, added SHA-pinned `actions/cache` for `~/.cache/ms-playwright`, and added a PR-only docs fast-path.
 
 ### Changed
-- **Release Monitoring & CI SLO Observability:** Updated `tools/core/hub_publisher.py` to monitor `release.yml` (with `publish_npm.yml` fallback) and added `classify_workflow_run_outcomes` / `render_release_slo_markdown` in `tools/report/ci_summary_generator.py`.
+- **Release Monitoring & CI SLO Observability:** Updated `tools/hub/hub_publisher.py` to monitor `release.yml` (with `publish_npm.yml` fallback) and added `classify_workflow_run_outcomes` / `render_release_slo_markdown` in `tools/report/ci_summary_generator.py`.
 
 ## [5.5.1] - 2026-12-12
 
@@ -119,7 +130,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Facade-Preserving Monolith Decomposition & Complexity Cleanup (ADR-0053 & Simplify):** Decomposed 5 legacy monoliths with 100% export parity and flattened all 27 senior code review `Should fix` findings (`senior_code_review.py --strict`: `APPROVED`, `0` findings).
 
 ### Fixed
-- **Latent Production Bugs Caught by Strict Verification:** Fixed mismatched `record_failed_fix` kwargs in `tools/heal/auto_heal_reflexion.py`, fixed `NoneType.__format__` crash on missing mutation score in `tools/core/telegram_bot.py:_cmd_verify`, and restored standalone CLI `sys.path` bootstrap across 6 scripts.
+- **Latent Production Bugs Caught by Strict Verification:** Fixed mismatched `record_failed_fix` kwargs in `tools/heal/auto_heal_reflexion.py`, fixed `NoneType.__format__` crash on missing mutation score in `tools/hub/telegram_bot.py:_cmd_verify`, and restored standalone CLI `sys.path` bootstrap across 6 scripts.
 
 ## [5.4.2] - 2026-12-11
 

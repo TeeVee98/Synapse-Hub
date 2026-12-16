@@ -21,7 +21,7 @@ Mọi tuyên bố hỗ trợ IDE hoặc runtime trong bảng dưới đây đề
 | **Cursor IDE** | **Chỉ cấu hình** | `5.8.0` | `2026-11-28` | `tools/core/sync_agent_rules.py` | Đã sinh `.cursorrules` và `.cursor/rules/synapse-qa.mdc`; chờ xác nhận phiên Composer thực tế |
 | **GitHub Copilot** | **Chỉ cấu hình** | `5.8.0` | `2026-11-28` | `tools/core/sync_agent_rules.py` | Đã sinh `.github/copilot-instructions.md` và `.github/instructions/*.instructions.md`; chờ kiểm thử trực tiếp trên IDE |
 | **Windsurf** | **Chỉ cấu hình** | `5.8.0` | `2026-11-28` | `tools/core/sync_agent_rules.py` | Đã sinh `.windsurfrules`; chờ kiểm thử phiên Cascade thực tế |
-| **Trình đọc màn hình (Accessibility / Screen Reader)** | **Đang chờ** | `5.8.0` | `2026-11-28` | `docs/accessibility-pilot.md`, `examples/playwright-crm-suite/tests/accessibility.spec.ts` | Luồng điều hướng bàn phím tự động trên Chromium đã pass; chờ biên lai kiểm tra thực tế bằng VoiceOver / NVDA |
+| **Trình đọc màn hình (Accessibility / Screen Reader)** | **Đang chờ** | `5.8.0` | `2026-11-28` | `docs/audits/accessibility-pilot.md`, `examples/playwright-crm-suite/tests/accessibility.spec.ts` | Luồng điều hướng bàn phím tự động trên Chromium đã pass; chờ biên lai kiểm tra thực tế bằng VoiceOver / NVDA |
 | **OpenCode / Goose / Devin / Cline** | **Thử nghiệm** | `N/A` | `2026-11-27` | `N/A` | Chạy dự phòng qua cơ chế đọc `AGENTS.md` chung của workspace; chưa kiểm thử chuyên sâu |
 
 ---

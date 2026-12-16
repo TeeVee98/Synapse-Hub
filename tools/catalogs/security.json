@@ -185,8 +185,8 @@
       "superseded_by": null
     },
     {
-      "file": "tools/core/skillspector.py",
-      "command": "python tools/core/skillspector.py",
+      "file": "tools/hub/skillspector.py",
+      "command": "python tools/hub/skillspector.py",
       "category": "Security",
       "owner_role": "quality-gatekeeper",
       "status": "stable",

@@ -17,7 +17,7 @@
 A comprehensive static and runtime maintainability audit of Synapse-Hub (`6.1/10` baseline at `ed658b26`) identified four structural bottlenecks slowing safe changes:
 
 1. **CI & Dependency Lock Drift:** `requirements.lock` pinned `PyYAML==6.0.3`, `ruff==0.17.3`, `build==1.2.2.post1`, and `wheel==0.45.1` below `requirements-dev.txt` floors, while `requirements-dev.txt` pulled optional heavy ML packages (`dspy-ai`, `textgrad`) via `requirements-extras.txt`. Release and Docker workflows (`publish_npm.yml`, `publish_pypi.yml`, `docker.yml`) installed `requirements-dev.txt` instead of `requirements.lock`, `.gitlab-ci.yml` installed unpinned packages, and `validate_skills.yml` ran `pip-audit` against `requirements-dev.txt` with 6 transitive CVE ignores.
-2. **Quality-Gate & Metadata Drift:** `tools/core/verify_all.py` enforces 11 DoD Quality Gates, yet `action.yml`, `docs/MCP_SETUP.md`, `docs/MCP_SETUP.en.md`, `validate_skills.yml`, `docker.yml`, `docker-compose.yml`, and `docs/reports/PROJECT_HEALTH_REPORT.md` still contained stale `10 Quality Gates` labels; `pyproject.toml` carried a `60.00%` comment conflicting with `fail_under = 70`; and `models_manifest.json` remained at `5.0.0` vs Hub `5.4.2`.
+2. **Quality-Gate & Metadata Drift:** `tools/core/verify_all.py` enforces 11 DoD Quality Gates, yet `action.yml`, `docs/guides/MCP_SETUP.md`, `docs/guides/MCP_SETUP.en.md`, `validate_skills.yml`, `docker.yml`, `docker-compose.yml`, and `docs/reports/PROJECT_HEALTH_REPORT.md` still contained stale `10 Quality Gates` labels; `pyproject.toml` carried a `60.00%` comment conflicting with `fail_under = 70`; and `models_manifest.json` remained at `5.0.0` vs Hub `5.4.2`.
 3. **High Change Cost in >3,000 LOC Monoliths & Eager Facade:** Three core orchestration/planning modules exceeded 3,000 LOC (`super_plan_engine.py`: 3,425; `solo_runner.py`: 3,155; `plan_review_auditor.py`: 3,107, with no dedicated unit test file), and `synapse/__init__.py` eagerly imported all 13 `tools.*` subpackages at module import time.
 4. **Security & Container Hygiene Gaps:** `validate_skills.yml` globally skipped Bandit `B307,B102` beyond `pyproject.toml`, `Dockerfile` set `chmod 777 /workspace`, `docker-compose.yml` pinned `:latest` across all 5 services, and `SECURITY.md` documented only 1 outbound module while 23 modules in `tools/` import network clients.
 
@@ -35,7 +35,7 @@ A comprehensive static and runtime maintainability audit of Synapse-Hub (`6.1/10
    - Extract cohesive, acyclic domain slices behind 100% backward-compatible facades (verified via `verify_facade_export_parity()` and `arch_boundary_guard.py`) and enroll extracted modules into strict `[[tool.mypy.overrides]]`:
      - `tools/design/super_plan_engine.py` (3,425 -> 2,122 LOC) -> `tools/design/super_plan_routing.py`
      - `tools/orchestration/solo_runner.py` (3,155 -> 2,158 LOC) -> `tools/orchestration/solo_phase_certifier.py`
-     - `tools/orchestration/plan_review_auditor.py` (3,107 -> 2,099 LOC) -> `tools/orchestration/plan_reconciliation_core.py` + dedicated `tests/test_plan_review_reconciliation.py`
+     - `tools/orchestration/plan_review_auditor.py` (3,107 -> 2,099 LOC) -> `tools/orchestration/plan_reconciliation_core.py` + dedicated `tests/orchestration/test_plan_review_reconciliation.py`
 4. **Security Transparency & Container Hardening:**
    - Align Bandit CLI skips in `validate_skills.yml` 1:1 with `pyproject.toml` (removing obsolete `B307,B102`) and audit `requirements.lock` directly with `pip-audit`.
    - Replace `chmod 777 /workspace` with `chmod 755 /workspace` in `Dockerfile`, pin `docker-compose.yml` to `${SYNAPSE_IMAGE_TAG:-5.4.2}`, and inventory all 23 outbound-capable modules by category (opt-out periodic vs explicit opt-in vs localhost stdio) in `SECURITY.md`.
@@ -61,11 +61,11 @@ A comprehensive static and runtime maintainability audit of Synapse-Hub (`6.1/10
 
 1. **Centralized XXE-Safe XML Parser (`tools/core/safe_xml.py`):**
    - Replaced 16 scattered raw `xml.etree.ElementTree.parse` / `fromstring` `# nosec B314` call sites across `tools/` with centralized `safe_parse()` / `safe_fromstring()` using `defusedxml` when available plus fail-closed `<!DOCTYPE` / `<!ENTITY` rejection in zero-dependency air-gapped fallback mode.
-   - Dedicated 4-scenario test coverage in `tests/test_safe_xml.py`; enrolled `tools.core.safe_xml` into strict mypy.
+   - Dedicated 4-scenario test coverage in `tests/core/test_safe_xml.py`; enrolled `tools.core.safe_xml` into strict mypy.
 2. **Decomposed `tools/orchestration/solo_contracts.py` (`2,223 -> 1,356` LOC):**
    - Extracted `tools/orchestration/solo_tautology_and_context.py` (`922` LOC) behind a 100% backward-compatible facade; expanded strict mypy cohort to **20 modules** (`+67%` vs baseline `12`).
 3. **Full-Suite Zero-Failure Convergence:**
-   - Updated `tests/test_stream_admission_pool.py` to unpack the ADR-0052 9-tuple returned by `multi_model_gateway._invoke_single_candidate`.
+   - Updated `tests/orchestration/test_stream_admission_pool.py` to unpack the ADR-0052 9-tuple returned by `multi_model_gateway._invoke_single_candidate`.
    - Verified `tiktoken` + `defusedxml` + `twine` parity between `requirements-dev.txt` and `requirements.lock` and aligned `[build-system]` lower bound to `setuptools>=75.8.0`.
 
 ## 5. Consequences & Remaining Long-Term Backlog

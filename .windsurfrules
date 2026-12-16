@@ -65,6 +65,6 @@ Verify before emitting any token in final response across 3 Cognitive Pillars:
 
 ## 3. SYNAPSE-HUB-ONLY — Repository-Specific Automation
 - Run Definition of Done verification: python tools/core/verify_all.py --mode hub (Fast: --tier fast, Impact: --tier impact)
-- For active push commands in Hub, couple version bump and publisher: python tools/core/bump_version.py patch && python tools/core/hub_publisher.py -y (never raw git push; triage on failure queries).
+- For active push commands in Hub, couple version bump and publisher: python tools/hub/bump_version.py patch && python tools/hub/hub_publisher.py -y (never raw git push; triage on failure queries).
 - Circuit Breaker: python tools/core/circuit_breaker.py --status | --reset
 - External target repos must use native runners (npm test, pytest, mvn test).

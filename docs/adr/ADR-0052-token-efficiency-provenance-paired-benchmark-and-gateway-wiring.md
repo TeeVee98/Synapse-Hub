@@ -20,7 +20,7 @@ An independent technical evaluation of Synapse Hub's token-efficiency stack (`58
 3. Cache-read economics, eliminated input tokens, avoided output/thinking tokens, avoided disk I/O bytes, and offline estimates lacked a formal non-summable taxonomy.
 4. `tools/orchestration/multi_model_gateway.py` parsed and discarded `_usage_rec`, and did not expose opt-in wiring for `ContextCachingProxy`, `DynamicBudgetEngine`, or `TrajectoryCompressor`.
 5. `tools/core/distill_log.py` silently dropped failure blocks beyond index 5 without disclosing omitted block counts, and lacked a versioned multi-framework recall/precision benchmark corpus to replace unqualified "95% log noise" claims.
-6. Rule prompt ceilings drifted between `tools/lint/lint_cache_prefix.py` (`5,000`) and `tests/test_codex_reply_style_bridge.py` (`3,350` exact / `3,550` heuristic).
+6. Rule prompt ceilings drifted between `tools/lint/lint_cache_prefix.py` (`5,000`) and `tests/core/test_codex_reply_style_bridge.py` (`3,350` exact / `3,550` heuristic).
 
 ## 2. Decisions
 

@@ -24,7 +24,7 @@ After ADR-0054 achieved a 0-cycle dependency DAG (`359/359` modules), 100% hashe
 
 ## Decision
 
-We execute a monotonic, zero-compromise closure of all three gaps and lock each invariant permanently into `tests/test_maintainability_governance.py`:
+We execute a monotonic, zero-compromise closure of all three gaps and lock each invariant permanently into `tests/lint/test_maintainability_governance.py`:
 
 1. **Zero-Waiver Global Strict Mypy (`359/359` modules = 100.0%):**
    - Eliminated all `660` strict mypy errors across all 156 legacy waiver modules (explicit PEP-484 `as X` re-exports in facade modules, typed container annotations, type narrowing, removal of dual-import `no-redef` conflicts while preserving `_REPO_ROOT` `sys.path` bootstrap for standalone CLI scripts).
@@ -32,10 +32,10 @@ We execute a monotonic, zero-compromise closure of all three gaps and lock each 
    - Deleted the entire `tools.*` `[[tool.mypy.overrides]]` waiver block from `pyproject.toml` and added a governance test asserting zero `tools.*` mypy waivers and zero `disable_error_code` entries.
 2. **Global Compound Control-Flow Nesting Ceiling (`<= 9` across every function & method in all 359 modules):**
    - Extracted `_scan_file_for_static_sleeps(...)` in `tools/lint/invariant_checker.py` and `_scan_file_for_credentials(...)` in `tools/core/gates/gate_06_credentials.py` (deduplicating fast/full scan loops).
-   - Locked a full-AST compound nesting ratchet (`If`, `For`, `AsyncFor`, `While`, `With`, `AsyncWith`, `Try`, `Match`, excluding flat `elif` chains) in `tests/test_maintainability_governance.py` enforcing `0` functions/methods with depth `>= 10` across all `tools/**/*.py`.
+   - Locked a full-AST compound nesting ratchet (`If`, `For`, `AsyncFor`, `While`, `With`, `AsyncWith`, `Try`, `Match`, excluding flat `elif` chains) in `tests/lint/test_maintainability_governance.py` enforcing `0` functions/methods with depth `>= 10` across all `tools/**/*.py`.
 3. **80% Global Coverage Ratchet (`75.60% -> >= 80.2%`, `fail_under = 80`):**
-   - Added 9 focused, fast, deterministic unit & CLI test suites (`tests/test_wave1_coverage_uplift.py` through `tests/test_wave9_final_80pct_uplift.py`) covering core CLIs, MCP servers, security ledgers, transpilers, performance analyzers, and 0%–65% utility modules with zero fake passes, zero static sleeps, and zero network dependencies.
-   - Ratcheted `[tool.coverage.report] fail_under` in `pyproject.toml` from `75` to `80` (`65 -> 70 -> 75 -> 80`) and enforced `fail_under >= 80` in `tests/test_maintainability_governance.py`.
+   - Added 9 focused, fast, deterministic unit & CLI test suites (`tests/contrib/test_wave1_coverage_uplift.py` through `tests/core/test_wave9_final_80pct_uplift.py`) covering core CLIs, MCP servers, security ledgers, transpilers, performance analyzers, and 0%–65% utility modules with zero fake passes, zero static sleeps, and zero network dependencies.
+   - Ratcheted `[tool.coverage.report] fail_under` in `pyproject.toml` from `75` to `80` (`65 -> 70 -> 75 -> 80`) and enforced `fail_under >= 80` in `tests/lint/test_maintainability_governance.py`.
 
 ## Consequences
 

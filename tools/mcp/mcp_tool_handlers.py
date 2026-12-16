@@ -769,7 +769,7 @@ _OPTIONAL_PROVIDERS = {
     "find_referencing_symbols": "context/symbol_code_editor.py",
     "find_symbol": "context/symbol_code_editor.py",
     "fuzz_api": "api/api_fuzzer.py",
-    "manage_db_sandbox": "core/db_sandbox.py",
+    "manage_db_sandbox": "hub/db_sandbox.py",
     "memory_graph_query": "reasoning/associative_memory.py",
     "plan_healing_pr": "heal/heal_pr_automator.py",
     "pull_alm_story": "contrib/tms_sync_bridge.py",

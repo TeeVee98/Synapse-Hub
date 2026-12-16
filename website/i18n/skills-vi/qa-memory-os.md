@@ -27,30 +27,30 @@
 
 ```bash
 # 1. Khởi tạo DB bộ nhớ cô lập
-python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db init
+python3 tools/hub/test_memory_os.py --db-path .agent_memory/qa_memory.db init
 
 # 2. Cập nhật và đọc lại khối Core Memory (chỉ lưu metadata an toàn)
-python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db update-core \
+python3 tools/hub/test_memory_os.py --db-path .agent_memory/qa_memory.db update-core \
   --block auth_state \
   --data '{"token_expiry": "2026-11-05T00:00:00Z", "storage_state": "storage_state.json"}'
-python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db get-core --block auth_state
+python3 tools/hub/test_memory_os.py --db-path .agent_memory/qa_memory.db get-core --block auth_state
 
 # 3. Lưu & tìm kiếm lịch sử sửa locator theo đúng phiên bản ứng dụng
-python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db archival-insert \
+python3 tools/hub/test_memory_os.py --db-path .agent_memory/qa_memory.db archival-insert \
   --key LOCATOR_MUTATION \
   --payload '{"page": "CheckoutPage", "old": "#submit-btn", "new": "button[data-testid=submit]"}' \
   --aut-version "v2.1" --tags "checkout,submit,button"
 
-python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db archival-search \
+python3 tools/hub/test_memory_os.py --db-path .agent_memory/qa_memory.db archival-search \
   --query "Checkout submit button locator history" --aut-version "v2.1" --top-k 3 --json
 
 # 4. Dọn rác & quét che secret định kỳ
-python3 tools/core/test_memory_os.py --db-path .agent_memory/qa_memory.db gc --scrub-secrets --max-age-days 30
+python3 tools/hub/test_memory_os.py --db-path .agent_memory/qa_memory.db gc --scrub-secrets --max-age-days 30
 ```
 
 #### Kho tri thức Markdown (`brain/`) & vòng lặp Reflect / Meditate
 - **Reflect:** Trước khi viết ghi chú vào `brain/`, ưu tiên kiểm tra xem bài học đó có biến thành rule lint hoặc script kiểm tra tự động được không; chỉ ghi vào `brain/` những nguyên tắc hoặc bẫy kiến trúc không tự động hóa được.
-- **Lập chỉ mục & kiểm tra link:** Chạy `python3 tools/core/brain_indexer.py --dir brain --strict --json` (hoặc `agent-qa brain-index --dir brain --strict --json`) để cập nhật `brain/index.md` và bắt mọi `[[wikilink]]` gãy.
+- **Lập chỉ mục & kiểm tra link:** Chạy `python3 tools/hub/brain_indexer.py --dir brain --strict --json` (hoặc `agent-qa brain-index --dir brain --strict --json`) để cập nhật `brain/index.md` và bắt mọi `[[wikilink]]` gãy.
 - **Meditate:** Định kỳ dọn ghi chú lỗi thời, gộp trùng lặp và đúc kết mẫu lặp lại (>= 2 bằng chứng độc lập) thành nguyên tắc.
 
 ### 4. Tiêu chí nghiệm thu (DoD)

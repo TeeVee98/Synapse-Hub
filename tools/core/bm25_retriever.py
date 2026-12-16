@@ -579,8 +579,11 @@ def main() -> None:
     args = parser.parse_args()
 
     search_dir = args.dir
-    if not os.path.exists(search_dir) and search_dir == "standards" and os.path.exists(".agents/rules"):
-        search_dir = ".agents/rules"
+    if not os.path.exists(search_dir) and search_dir == "standards":
+        if os.path.exists(os.path.join("playbooks", "standards")):
+            search_dir = os.path.join("playbooks", "standards")
+        elif os.path.exists(".agents/rules"):
+            search_dir = ".agents/rules"
     index = index_directory(search_dir)
     if args.hybrid:
         results = index.hybrid_search(args.query, top_k=args.top_k)

@@ -36,10 +36,17 @@ import json
 from dataclasses import dataclass
 from typing import Any, Dict
 
+from tools.hub.playbook_paths import resolve_playbook_relpath
+
 tools._configure_utf8()
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
+
+
+def resolve_bridge_playbook_ref(logical_key: str, subpath: str = "", repo_root: str = REPO_ROOT) -> str:
+    """Resolve dual-mode repo-relative playbook path for compiled IDE rule bridges."""
+    return resolve_playbook_relpath(repo_root=repo_root, logical_key=logical_key, subpath=subpath)
 
 
 @dataclass(frozen=True)
@@ -413,7 +420,7 @@ def generate_cursorrules() -> Any:
 
 ## 3. SYNAPSE-HUB-ONLY — Repository-Specific Automation
 - Before completing code changes in Synapse-Hub, run: python tools/core/verify_all.py --mode hub (Fast: --tier fast, Impact: --tier impact)
-- For active push commands in Hub, couple version bump and publisher: python tools/core/bump_version.py patch && python tools/core/hub_publisher.py -y (never raw git push; triage on failure queries).
+- For active push commands in Hub, couple version bump and publisher: python tools/hub/bump_version.py patch && python tools/hub/hub_publisher.py -y (never raw git push; triage on failure queries).
 - Circuit Breaker: python tools/core/circuit_breaker.py --status | --reset
 - External target repos lacking tools/ must use native test runners (npm test, pytest).
 """
@@ -429,7 +436,7 @@ def generate_windsurfrules(is_template: bool=False) -> Any:
     hub_section = "" if is_template else """
 ## 3. SYNAPSE-HUB-ONLY — Repository-Specific Automation
 - Run Definition of Done verification: python tools/core/verify_all.py --mode hub (Fast: --tier fast, Impact: --tier impact)
-- For active push commands in Hub, couple version bump and publisher: python tools/core/bump_version.py patch && python tools/core/hub_publisher.py -y (never raw git push; triage on failure queries).
+- For active push commands in Hub, couple version bump and publisher: python tools/hub/bump_version.py patch && python tools/hub/hub_publisher.py -y (never raw git push; triage on failure queries).
 - Circuit Breaker: python tools/core/circuit_breaker.py --status | --reset
 - External target repos must use native runners (npm test, pytest, mvn test)."""
 
@@ -478,7 +485,7 @@ def generate_cursor_mdc(is_template: bool=False) -> Any:
     hub_section = "" if is_template else """
 ## 3. SYNAPSE-HUB-ONLY — Repository-Specific Automation
 - Quality Gates DoD verification: `python tools/core/verify_all.py --mode hub` (Fast: `--tier fast`, Impact: `--tier impact`).
-- Autonomous Hub Release & Push: couple python tools/core/bump_version.py patch with python tools/core/hub_publisher.py -y for active commands only (never raw git push; triage on failure queries).
+- Autonomous Hub Release & Push: couple python tools/hub/bump_version.py patch with python tools/hub/hub_publisher.py -y for active commands only (never raw git push; triage on failure queries).
 - Circuit Breaker: `python tools/core/circuit_breaker.py --status` | `--reset`
 - External target projects must use native runners (`npm test`, `pytest`, `mvn test`)."""
 
@@ -532,7 +539,7 @@ def generate_copilot_instructions(is_template: bool=False) -> Any:
     hub_section = "" if is_template else """
 ## 3. SYNAPSE-HUB-ONLY — Repository-Specific Automation
 - Validate Quality Gates before completing any task in Hub: `python tools/core/verify_all.py --mode hub` (Fast: `--tier fast`, Impact: `--tier impact`).
-- Autonomous Hub Release & Push: couple python tools/core/bump_version.py patch with python tools/core/hub_publisher.py -y for active commands only (never raw git push; triage on failure queries).
+- Autonomous Hub Release & Push: couple python tools/hub/bump_version.py patch with python tools/hub/hub_publisher.py -y for active commands only (never raw git push; triage on failure queries).
 - Circuit Breaker: `python tools/core/circuit_breaker.py --status` | `--reset`
 - Target client projects must use native test runners (`npm test`, `pytest`, `mvn test`)."""
 
@@ -1021,7 +1028,7 @@ def sync_project_state(repo_root: str = REPO_ROOT) -> None:
     import json
     from datetime import datetime, timezone
     from tools.core.cache_prefix_enforcer import CachePrefixEnforcer
-    from tools.core.kv_cache_sentinel import evaluate_cache_hit_rate, load_telemetry_config
+    from tools.hub.kv_cache_sentinel import evaluate_cache_hit_rate, load_telemetry_config
 
     state_path = os.path.join(repo_root, "project_state.json")
     if not os.path.isfile(state_path):

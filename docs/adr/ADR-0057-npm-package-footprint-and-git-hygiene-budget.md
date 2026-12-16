@@ -36,7 +36,7 @@ An empirical package engineering audit of `@teevee98/synapse-hub@5.5.1` (`HEAD` 
 
 1. **P0 — Git & Archive Artifact Hygiene:**
    - Untracked all 77 vendored `examples/playwright-crm-suite/node_modules/` (`2.59 MB`) and `playwright-report/` (`645 KB`) files from Git index.
-   - Locked exclusions across `.gitignore`, `.npmignore`, `MANIFEST.in`, `tools/core/package_release.py::EXCLUDE_DIRS`, `tools/core/package_release.py::verify_archive_integrity`, and `tools/lint/git_pre_commit_guard.py::find_hub_polluting_files` (blocking `node_modules/`, `playwright-report/`, `test-results/`, `allure-results/`, `allure-report/` even under `examples/`).
+   - Locked exclusions across `.gitignore`, `.npmignore`, `MANIFEST.in`, `tools/hub/package_release.py::EXCLUDE_DIRS`, `tools/hub/package_release.py::verify_archive_integrity`, and `tools/lint/git_pre_commit_guard.py::find_hub_polluting_files` (blocking `node_modules/`, `playwright-report/`, `test-results/`, `allure-results/`, `allure-report/` even under `examples/`).
    - Deferred destructive Git history rewriting (`git filter-repo` + force-push): `npx` downloads npm tarballs rather than `.git`, the largest historical blob is `1.10 MiB`, and full `.git` pack is `13.77 MiB`.
 
 2. **P1 — Lean Runtime Assets & Resilient Scaffold Resolver:**

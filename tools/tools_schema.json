@@ -106,8 +106,8 @@
       ]
     },
     "eval_runner": {
-      "path": "tools/core/eval_runner.py",
-      "command": "python3 tools/core/eval_runner.py",
+      "path": "tools/hub/eval_runner.py",
+      "command": "python3 tools/hub/eval_runner.py",
       "summary": "Enterprise Harness Evaluation & Scoring Engine ('The Exam' / Algorithm 1)",
       "args": {
         "target": {
@@ -162,14 +162,14 @@
         }
       },
       "examples": [
-        "python3 tools/core/eval_runner.py --tier fast",
-        "python3 tools/core/eval_runner.py --tier fast --save-baseline",
-        "python3 tools/core/eval_runner.py --tier full --json"
+        "python3 tools/hub/eval_runner.py --tier fast",
+        "python3 tools/hub/eval_runner.py --tier fast --save-baseline",
+        "python3 tools/hub/eval_runner.py --tier full --json"
       ]
     },
     "self_evolving_loop": {
-      "path": "tools/core/self_evolving_loop.py",
-      "command": "python3 tools/core/self_evolving_loop.py",
+      "path": "tools/hub/self_evolving_loop.py",
+      "command": "python3 tools/hub/self_evolving_loop.py",
       "summary": "Recursive Self-Evolving Harness Tournament Loop (Algorithm 1 / RSI Engine)",
       "args": {
         "--rounds": {
@@ -204,14 +204,14 @@
         }
       },
       "examples": [
-        "python3 tools/core/self_evolving_loop.py",
-        "python3 tools/core/self_evolving_loop.py --rounds 3",
-        "python3 tools/core/self_evolving_loop.py --dry-run"
+        "python3 tools/hub/self_evolving_loop.py",
+        "python3 tools/hub/self_evolving_loop.py --rounds 3",
+        "python3 tools/hub/self_evolving_loop.py --dry-run"
       ]
     },
     "telegram_bot": {
-      "path": "tools/core/telegram_bot.py",
-      "command": "python3 tools/core/telegram_bot.py",
+      "path": "tools/hub/telegram_bot.py",
+      "command": "python3 tools/hub/telegram_bot.py",
       "summary": "Remote Mobile Command, Control & Notification Adapter for Telegram",
       "args": {
         "--poll": {
@@ -304,9 +304,9 @@
         }
       },
       "examples": [
-        "python3 tools/core/telegram_bot.py --simulate \"/exam\"",
-        "python3 tools/core/telegram_bot.py --simulate \"/status\"",
-        "python3 tools/core/telegram_bot.py --poll"
+        "python3 tools/hub/telegram_bot.py --simulate \"/exam\"",
+        "python3 tools/hub/telegram_bot.py --simulate \"/status\"",
+        "python3 tools/hub/telegram_bot.py --poll"
       ]
     },
     "host_sync": {
@@ -386,8 +386,8 @@
       ]
     },
     "check_version_sync": {
-      "path": "tools/core/check_version_sync.py",
-      "command": "python3 tools/core/check_version_sync.py",
+      "path": "tools/hub/check_version_sync.py",
+      "command": "python3 tools/hub/check_version_sync.py",
       "summary": "Universal Version & Skill Lockfile Synchronization Auditor",
       "args": {
         "--expected-version": {
@@ -408,7 +408,7 @@
         }
       },
       "examples": [
-        "python3 tools/core/check_version_sync.py"
+        "python3 tools/hub/check_version_sync.py"
       ]
     },
     "infer_linter": {
@@ -551,8 +551,8 @@
       ]
     },
     "skillspector": {
-      "path": "tools/core/skillspector.py",
-      "command": "python3 tools/core/skillspector.py",
+      "path": "tools/hub/skillspector.py",
+      "command": "python3 tools/hub/skillspector.py",
       "summary": "Security AST Scanner Auditing AI Skills & Behavioral Risks",
       "args": {
         "path": {
@@ -592,7 +592,7 @@
         }
       },
       "examples": [
-        "python3 tools/core/skillspector.py --scan-skills --strict"
+        "python3 tools/hub/skillspector.py --scan-skills --strict"
       ]
     },
     "micro_mutator": {
@@ -1354,8 +1354,8 @@
       ]
     },
     "bump_version": {
-      "path": "tools/core/bump_version.py",
-      "command": "python3 tools/core/bump_version.py",
+      "path": "tools/hub/bump_version.py",
+      "command": "python3 tools/hub/bump_version.py",
       "summary": "Atomic Universal Semantic Version Bumper",
       "args": {
         "action": {
@@ -1396,12 +1396,12 @@
         }
       },
       "examples": [
-        "python3 tools/core/bump_version.py patch --dry-run"
+        "python3 tools/hub/bump_version.py patch --dry-run"
       ]
     },
     "hub_publisher": {
-      "path": "tools/core/hub_publisher.py",
-      "command": "python3 tools/core/hub_publisher.py",
+      "path": "tools/hub/hub_publisher.py",
+      "command": "python3 tools/hub/hub_publisher.py",
       "summary": "Autonomous 1-Click 5-Step Release Pipeline",
       "args": {
         "--message": {
@@ -1459,7 +1459,7 @@
         }
       },
       "examples": [
-        "python3 tools/core/hub_publisher.py --dry-run"
+        "python3 tools/hub/hub_publisher.py --dry-run"
       ]
     },
     "agent_runner": {
@@ -1531,8 +1531,8 @@
         }
       },
       "examples": [
-        "python3 tools/core/agent_runner.py -- pytest tests/test_agent_runner.py",
-        "python3 tools/core/agent_runner.py --json -- pytest tests/test_agent_runner.py"
+        "python3 tools/core/agent_runner.py -- pytest tests/core/test_agent_runner.py",
+        "python3 tools/core/agent_runner.py --json -- pytest tests/core/test_agent_runner.py"
       ]
     },
     "ratchet_sentinel": {
@@ -1980,8 +1980,8 @@
       ]
     },
     "macro_cache": {
-      "path": "tools/core/macro_cache.py",
-      "command": "python3 tools/core/macro_cache.py",
+      "path": "tools/hub/macro_cache.py",
+      "command": "python3 tools/hub/macro_cache.py",
       "summary": "Tier 10 Macro Cache Engine: Zero-token cross-session repair of recurring syntax errors, schema drifts, and type mismatches via parameterized macros",
       "args": {
         "--error-type": {
@@ -2021,7 +2021,7 @@
         }
       },
       "examples": [
-        "python3 tools/core/macro_cache.py --error-type syntax --error-msg 'SyntaxError: expected :' --context 'def foo()' --repair --json"
+        "python3 tools/hub/macro_cache.py --error-type syntax --error-msg 'SyntaxError: expected :' --context 'def foo()' --repair --json"
       ]
     },
     "suffix_speculative_decoder": {
@@ -2940,7 +2940,7 @@
         "python3 tools/orchestration/solo_runner.py --proposal \"Implement rate limiting\" --rounds 3 --json",
         "python3 tools/orchestration/solo_runner.py --red --test-cmd \"pytest tests/test_target.py\"",
         "python3 tools/orchestration/solo_runner.py --green --test-cmd \"pytest tests/test_target.py\"",
-        "python3 tools/orchestration/solo_runner.py --mutation --target tools/core/agent_runner.py --test-cmd \"pytest tests/test_agent_runner.py\""
+        "python3 tools/orchestration/solo_runner.py --mutation --target tools/core/agent_runner.py --test-cmd \"pytest tests/core/test_agent_runner.py\""
       ]
     },
     "super_plan_engine": {
@@ -6369,42 +6369,6 @@
     }
   },
   "excluded_internal_tools": {
-    "tools/lint/lint_rules.py": {
-      "category": "lint",
-      "classification": "internal_helper"
-    },
-    "tools/core/policy_pack.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/lint/flaky_events.py": {
-      "category": "lint",
-      "classification": "internal_helper"
-    },
-    "tools/core/flaky_history.py": {
-      "category": "core",
-      "classification": "internal_helper"
-    },
-    "tools/lint/flaky_governance.py": {
-      "category": "lint",
-      "classification": "internal_helper"
-    },
-    "tools/lint/quarantine_manifest.py": {
-      "category": "lint",
-      "classification": "internal_helper"
-    },
-    "tools/report/flaky_outbox.py": {
-      "category": "report",
-      "classification": "internal_helper"
-    },
-    "tools/contrib/flaky_trackers.py": {
-      "category": "contrib",
-      "classification": "internal_helper"
-    },
-    "tools/lint/flaky_ci.py": {
-      "category": "lint",
-      "classification": "internal_helper"
-    },
     "tools/ai/cove_verifier.py": {
       "category": "ai",
       "classification": "internal_helper"
@@ -6471,6 +6435,10 @@
       "category": "contrib",
       "classification": "internal_helper"
     },
+    "tools/contrib/flaky_trackers.py": {
+      "category": "contrib",
+      "classification": "internal_helper"
+    },
     "tools/contrib/generate_jmx_plan.py": {
       "category": "contrib",
       "classification": "internal_helper"
@@ -6503,11 +6471,11 @@
       "category": "contrib",
       "classification": "internal_helper"
     },
-    "tools/contrib/tms_export_core.py": {
+    "tools/contrib/tmmi_auditor.py": {
       "category": "contrib",
       "classification": "internal_helper"
     },
-    "tools/contrib/tmmi_auditor.py": {
+    "tools/contrib/tms_export_core.py": {
       "category": "contrib",
       "classification": "internal_helper"
     },
@@ -6547,7 +6515,7 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/brain_indexer.py": {
+    "tools/hub/brain_indexer.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -6567,15 +6535,15 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/config_decoupler.py": {
+    "tools/hub/config_decoupler.py": {
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/count_tokens.py": {
+    "tools/hub/count_tokens.py": {
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/db_sandbox.py": {
+    "tools/hub/db_sandbox.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -6591,11 +6559,15 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/distill_skill.py": {
+    "tools/hub/distill_skill.py": {
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/fact_forcing_gate.py": {
+    "tools/hub/fact_forcing_gate.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/core/flaky_history.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -6603,8 +6575,8 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/generate_homebrew_formula.py": "Hub-internal release pipeline Homebrew Formula generator invoked by release.yml.",
-    "tools/core/harness_sentinel.py": {
+    "tools/hub/generate_homebrew_formula.py": "Hub-internal release pipeline Homebrew Formula generator invoked by release.yml.",
+    "tools/hub/harness_sentinel.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -6612,7 +6584,7 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/kv_cache_sentinel.py": {
+    "tools/hub/kv_cache_sentinel.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -6624,7 +6596,11 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/package_release.py": {
+    "tools/hub/package_release.py": {
+      "category": "core",
+      "classification": "internal_helper"
+    },
+    "tools/core/policy_pack.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -6636,7 +6612,7 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/rule_harvester.py": {
+    "tools/hub/rule_harvester.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -6648,7 +6624,7 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/schema_minifier.py": {
+    "tools/hub/schema_minifier.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -6664,7 +6640,7 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/skill_vault.py": {
+    "tools/hub/skill_vault.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -6672,15 +6648,15 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/sync_schemas.py": {
+    "tools/hub/sync_schemas.py": {
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/sync_skills_manifest.py": {
+    "tools/hub/sync_skills_manifest.py": {
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/task_memory_manager.py": {
+    "tools/hub/task_memory_manager.py": {
       "category": "core",
       "classification": "internal_helper"
     },
@@ -6692,18 +6668,20 @@
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/test_memory_os.py": {
+    "tools/hub/test_layout_migrator.py": "Internal Hub AST test-domain layout migration helper (ADR-0071)",
+    "tools/hub/test_memory_os.py": {
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/validate_host_interop.py": {
+    "tools/hub/validate_host_interop.py": {
       "category": "core",
       "classification": "internal_helper"
     },
-    "tools/core/watch_mode.py": {
+    "tools/hub/watch_mode.py": {
       "category": "core",
       "classification": "internal_helper"
     },
+    "tools/core/workspace_hygiene.py": "Internal Hub workspace hygiene cleaner & .synapse/runtime/ path resolver (ADR-0071)",
     "tools/design/break_ui_generator.py": {
       "category": "design",
       "classification": "internal_helper"
@@ -6736,7 +6714,19 @@
       "category": "lint",
       "classification": "internal_helper"
     },
+    "tools/lint/flaky_ci.py": {
+      "category": "lint",
+      "classification": "internal_helper"
+    },
     "tools/lint/flaky_detector.py": {
+      "category": "lint",
+      "classification": "internal_helper"
+    },
+    "tools/lint/flaky_events.py": {
+      "category": "lint",
+      "classification": "internal_helper"
+    },
+    "tools/lint/flaky_governance.py": {
       "category": "lint",
       "classification": "internal_helper"
     },
@@ -6749,6 +6739,10 @@
       "classification": "internal_helper"
     },
     "tools/lint/lint_cache_prefix.py": {
+      "category": "lint",
+      "classification": "internal_helper"
+    },
+    "tools/lint/lint_rules.py": {
       "category": "lint",
       "classification": "internal_helper"
     },
@@ -6765,6 +6759,10 @@
       "classification": "internal_helper"
     },
     "tools/lint/pre_push_guard.py": {
+      "category": "lint",
+      "classification": "internal_helper"
+    },
+    "tools/lint/quarantine_manifest.py": {
       "category": "lint",
       "classification": "internal_helper"
     },
@@ -6905,6 +6903,10 @@
       "classification": "internal_helper"
     },
     "tools/report/coverage_reporter.py": {
+      "category": "report",
+      "classification": "internal_helper"
+    },
+    "tools/report/flaky_outbox.py": {
       "category": "report",
       "classification": "internal_helper"
     },

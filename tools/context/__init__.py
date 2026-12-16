@@ -27,10 +27,10 @@ __all__ = [
 ]
 
 _LAZY_ALIASES = {
-    'count_tokens': 'tools.core.count_tokens',
+    'count_tokens': 'tools.hub.count_tokens',
     'distill_log': 'tools.core.distill_log',
     'repo_map': 'tools.core.repo_map',
-    'rule_harvester': 'tools.core.rule_harvester',
+    'rule_harvester': 'tools.hub.rule_harvester',
 }
 
 __getattr__, __dir__ = _lazy_domain(globals())

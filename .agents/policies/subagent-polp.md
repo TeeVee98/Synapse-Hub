@@ -183,7 +183,7 @@ and routes healed scripts back to Stage 2 for re-synthesis.
 
 The FSM enforcer (`tools/core/fsm_enforcer.py`) validates stage transitions and
 calls `tools/lint/infer_linter.py` to detect PoLP violations in test scripts.
-The fact-forcing gate (`tools/core/fact_forcing_gate.py`) classifies every target
+The fact-forcing gate (`tools/hub/fact_forcing_gate.py`) classifies every target
 artifact before any edit, blocking forbidden mutation patterns at the tool level.
 
 ## Anti-Pattern Examples (Strictly Forbidden)

@@ -79,18 +79,18 @@ def assert_cache_invalidated(cache_key: str):
         r.close()
 ```
 
-#### DB Sandbox chống ô nhiễm dữ liệu (`tools/core/db_sandbox.py`)
+#### DB Sandbox chống ô nhiễm dữ liệu (`tools/hub/db_sandbox.py`)
 ```bash
 # Chạy trong transaction savepoint tự rollback
-python tools/core/db_sandbox.py rollback-test --db-path "path/to/db.sqlite"
+python tools/hub/db_sandbox.py rollback-test --db-path "path/to/db.sqlite"
 
 # Chụp & khôi phục snapshot (CHỈ dùng trên sandbox cô lập, yêu cầu --confirm)
-python tools/core/db_sandbox.py snapshot --id pristine_baseline
-python tools/core/db_sandbox.py restore --id pristine_baseline --confirm
+python tools/hub/db_sandbox.py snapshot --id pristine_baseline
+python tools/hub/db_sandbox.py restore --id pristine_baseline --confirm
 
 # Rà soát dữ liệu rác mang tiền tố AUTO_ / TEST_ (mặc định dry-run an toàn)
-python tools/core/db_sandbox.py audit
-python tools/core/db_sandbox.py audit --apply
+python tools/hub/db_sandbox.py audit
+python tools/hub/db_sandbox.py audit --apply
 ```
 
 > **Chế độ Client (`SYNAPSE_MODE=client`):** Dùng fixture DB gốc của dự án hoặc `npx @teevee98/synapse-hub verify` thay cho `./tools/`.

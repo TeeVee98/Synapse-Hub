@@ -16,7 +16,7 @@ Chúng tôi theo dõi và phát hành bản vá bảo mật cho các nhánh phi�
 
 | Phiên bản | Hỗ trợ | Tình trạng bảo trì |
 | :--- | :---: | :--- |
-| `5.8.x` | ✅ | Bản ổn định hiện tại (bảo trì chủ động & vá lỗ hổng Zero-day) |
+| `5.9.x` | ✅ | Bản ổn định hiện tại (bảo trì chủ động & vá lỗ hổng Zero-day) |
 | `< 5.5.0` | ❌ | Ngừng hỗ trợ (vui lòng nâng cấp lên `5.5.x`) |
 
 ### 2. Mô hình đe dọa & kiến trúc phòng vệ
@@ -40,7 +40,7 @@ flowchart TD
 
 | Vector tấn công | Nguy cơ tiềm ẩn | Lớp phòng vệ tích hợp |
 | :--- | :--- | :--- |
-| **Tiêm lệnh ngầm (Prompt Injection)** | AI bị chiếm quyền điều khiển qua trang web độc hại hoặc tài liệu giả mạo. | **`tools/core/skillspector.py` & `skillspector-security-guard`:** Quét 71 mẫu lỗ hổng theo chuẩn NVIDIA SkillSpector để phát hiện tiêm lệnh, jailbreak và thao túng ngữ cảnh. |
+| **Tiêm lệnh ngầm (Prompt Injection)** | AI bị chiếm quyền điều khiển qua trang web độc hại hoặc tài liệu giả mạo. | **`tools/hub/skillspector.py` & `skillspector-security-guard`:** Quét 71 mẫu lỗ hổng theo chuẩn NVIDIA SkillSpector để phát hiện tiêm lệnh, jailbreak và thao túng ngữ cảnh. |
 | **Lệnh trình duyệt & CLI phá hoại** | AI vô tình chạy thao tác không thể hoàn tác (`rm -rf`, `DROP TABLE`, xóa hàng loạt). | **`tools/security/safety_firewall.py`:** Chặn lệnh xóa thiếu `WHERE` và các lệnh OS phá hoại trước khi thực thi. |
 | **Ghi đè dữ liệu production** | Fuzzing API hoặc tạo dữ liệu test nhắm nhầm vào server production. | **Allowlist môi trường:** Tích hợp trong `tools/api/api_fuzzer.py` và `tools/context/trace_data_flow.py`; chặn mọi domain ngoài localhost/staging trừ khi có cờ tường minh `SYNAPSE_ALLOW_PROD_FUZZ=1`. |
 | **Rò rỉ credential & secret** | Vô tình commit token, private key hoặc mật khẩu dạng plaintext lên Git. | **Gate 6 (`tools/core/verify_all.py`):** Quét regex phát hiện JWT, khóa AWS, SSH key và mật khẩu plaintext ở pre-commit và CI. |
@@ -69,9 +69,9 @@ Lõi phân tích tĩnh, AST linter và 11 cổng DoD vận hành theo nguyên l�
 | Nhóm kết nối | Module liên quan | Mục đích | Cơ chế cách ly & kiểm soát |
 | :--- | :--- | :--- | :--- |
 | **Kiểm tra phiên bản (Opt-Out)** | `tools/lint/update_sentinel.py` | Kiểm tra phiên bản mới từ NPM Registry / GitHub Raw. | Cache cục bộ 24h; **tự động tắt** trên CI (`CI=true` / `GITHUB_ACTIONS=true`); tắt thủ công qua `--offline`, `AGENT_QA_OFFLINE=1` hoặc `SYNAPSE_OFFLINE=1`. |
-| **Tích hợp ALM, Jira, TMS & cảnh báo (Opt-In)** | `tools/contrib/jira_sync.py`, `tools/contrib/tms_sync_bridge.py`, `tools/alm/alm_bridge.py`, `tools/core/telegram_bot.py`, `tools/core/observability_query.py` | Đồng bộ defect/test case lên Jira, TestRail/Xray/ALM, truy vấn telemetry hoặc gửi thông báo Telegram. | Chỉ chạy khi người dùng chủ động gọi lệnh và cung cấp endpoint + token qua biến môi trường. |
-| **Phát hành & đồng bộ model (Opt-In)** | `tools/core/hub_publisher.py`, `tools/core/model_registry.py`, `tools/orchestration/multi_model_gateway.py`, `tools/orchestration/qa_task_scheduler.py` | Phát hành gói, đồng bộ danh mục model hoặc gọi LLM/Ollama theo cấu hình người dùng. | Không chạy trong luồng lint/verify mặc định; cần cờ tường minh và khóa API do người dùng cung cấp. |
-| **Kiểm thử AUT, bảo mật & WCAG (Opt-In)** | `tools/core/check_env.py`, `tools/core/db_sandbox.py`, `tools/core/skillspector.py`, `tools/security/asvs_auditor.py`, `tools/security/pentest_scope_guard.py`, `tools/security/ssrf_connection_guard.py`, `tools/contrib/wcag_audit.py`, `tools/contrib/vpat_exporter.py` | Kiểm tra `BASE_URL`, kiểm toán ASVS/WCAG/VPAT hoặc kiểm tra scope SSRF/pentest trên URL staging. | Chặn mặc định domain production (`Environment Allowlist Guard` & `SSRFConnectionGuard`); hỗ trợ `SYNAPSE_API_OFFLINE=1`. |
+| **Tích hợp ALM, Jira, TMS & cảnh báo (Opt-In)** | `tools/contrib/jira_sync.py`, `tools/contrib/tms_sync_bridge.py`, `tools/alm/alm_bridge.py`, `tools/hub/telegram_bot.py`, `tools/core/observability_query.py` | Đồng bộ defect/test case lên Jira, TestRail/Xray/ALM, truy vấn telemetry hoặc gửi thông báo Telegram. | Chỉ chạy khi người dùng chủ động gọi lệnh và cung cấp endpoint + token qua biến môi trường. |
+| **Phát hành & đồng bộ model (Opt-In)** | `tools/hub/hub_publisher.py`, `tools/core/model_registry.py`, `tools/orchestration/multi_model_gateway.py`, `tools/orchestration/qa_task_scheduler.py` | Phát hành gói, đồng bộ danh mục model hoặc gọi LLM/Ollama theo cấu hình người dùng. | Không chạy trong luồng lint/verify mặc định; cần cờ tường minh và khóa API do người dùng cung cấp. |
+| **Kiểm thử AUT, bảo mật & WCAG (Opt-In)** | `tools/core/check_env.py`, `tools/hub/db_sandbox.py`, `tools/hub/skillspector.py`, `tools/security/asvs_auditor.py`, `tools/security/pentest_scope_guard.py`, `tools/security/ssrf_connection_guard.py`, `tools/contrib/wcag_audit.py`, `tools/contrib/vpat_exporter.py` | Kiểm tra `BASE_URL`, kiểm toán ASVS/WCAG/VPAT hoặc kiểm tra scope SSRF/pentest trên URL staging. | Chặn mặc định domain production (`Environment Allowlist Guard` & `SSRFConnectionGuard`); hỗ trợ `SYNAPSE_API_OFFLINE=1`. |
 | **Giao thức cục bộ (Loopback / Stdio)** | `tools/mcp/mcp_server.py`, `tools/mcp/qa_lsp_server.py` | Máy chủ MCP/LSP cục bộ giao tiếp với IDE trên cùng máy. | Chỉ giao tiếp qua `stdio` / loopback nội bộ, không phát sinh egress ra Internet. |
 
 ---
@@ -88,7 +88,7 @@ We actively maintain and release security fixes for the following release line:
 
 | Version | Supported | Security maintenance status |
 | :--- | :---: | :--- |
-| `5.8.x` | ✅ | Current stable release (active maintenance & zero-day patching) |
+| `5.9.x` | ✅ | Current stable release (active maintenance & zero-day patching) |
 | `< 5.5.0` | ❌ | End of life (please upgrade to `5.5.x`) |
 
 ### 2. Threat model & defense-in-depth architecture
@@ -112,7 +112,7 @@ flowchart TD
 
 | Threat vector | Potential impact | Built-in defensive layer |
 | :--- | :--- | :--- |
-| **Prompt Injection & Indirect Jailbreaks** | LLM hijacking via poisoned web pages or untrusted specs. | **`tools/core/skillspector.py` + `skillspector-security-guard`:** 71 detection rules modeled after NVIDIA SkillSpector for prompt injection, jailbreaks, and instruction manipulation. |
+| **Prompt Injection & Indirect Jailbreaks** | LLM hijacking via poisoned web pages or untrusted specs. | **`tools/hub/skillspector.py` + `skillspector-security-guard`:** 71 detection rules modeled after NVIDIA SkillSpector for prompt injection, jailbreaks, and instruction manipulation. |
 | **Destructive Browser & CLI Commands** | Agent executing irreversible operations (`rm -rf`, `DROP TABLE`, bulk deletes). | **`tools/security/safety_firewall.py`:** Intercepts browser actions and CLI calls; blocks destructive OS commands and `DELETE`/`DROP` queries without `WHERE`. |
 | **Accidental Production Mutation** | Fuzzing or test seeding targeting live production systems. | **Environment Allowlist Guard:** Built into `tools/api/api_fuzzer.py` and `tools/context/trace_data_flow.py`; blocks non-localhost/non-staging domains unless explicitly enabled via `SYNAPSE_ALLOW_PROD_FUZZ=1`. |
 | **Credential & Secret Leakage** | Committing bearer tokens, private keys, or plaintext passwords. | **DoD Gate 6 (`tools/core/verify_all.py`):** Pre-commit and CI regex scans catch JWTs, AWS keys, SSH private keys, and plaintext passwords. |
@@ -145,7 +145,7 @@ Synapse Hub's core static analysis, AST linters, and 11 Quality Gates follow an 
 | Outbound category | Modules | Purpose | Air-gapped isolation & controls |
 | :--- | :--- | :--- | :--- |
 | **Periodic Version Check (Opt-Out)** | `tools/lint/update_sentinel.py` | Non-intrusive release version check against NPM Registry / GitHub Raw. | 24-hour local cache; **automatically bypassed** in CI (`CI=true` / `GITHUB_ACTIONS=true`); manually disabled via `--offline`, `AGENT_QA_OFFLINE=1`, or `SYNAPSE_OFFLINE=1`. |
-| **ALM, Issue Tracker & Alert Bridges (Opt-In)** | `tools/contrib/jira_sync.py`, `tools/contrib/tms_sync_bridge.py`, `tools/alm/alm_bridge.py`, `tools/core/telegram_bot.py`, `tools/core/observability_query.py` | Sync defects/test suites to Jira/TMS/ALM, query observability backends, or dispatch Telegram alerts. | Invoked only on explicit user subcommands with operator-supplied endpoints and environment credentials. |
-| **Release Publishing & LLM Gateway (Opt-In)** | `tools/core/hub_publisher.py`, `tools/core/model_registry.py`, `tools/orchestration/multi_model_gateway.py`, `tools/orchestration/qa_task_scheduler.py` | Package release publishing, live model-catalog sync, or operator-configured LLM / local Ollama requests. | Never invoked by default lint/verify runs; requires explicit CLI invocation and operator credentials or `SYNAPSE_LOCAL_LLM_URL`. |
-| **AUT Probing, Security & Accessibility Audits (Opt-In)** | `tools/core/check_env.py`, `tools/core/db_sandbox.py`, `tools/core/skillspector.py`, `tools/security/asvs_auditor.py`, `tools/security/pentest_scope_guard.py`, `tools/security/ssrf_connection_guard.py`, `tools/contrib/wcag_audit.py`, `tools/contrib/vpat_exporter.py` | Probe user-configured `BASE_URL`, run ASVS/WCAG/VPAT checks, or validate pentest/SSRF scope against staging URLs. | Enforced fail-closed by `PentestScopeGuard` & `SSRFConnectionGuard`; respects `SYNAPSE_API_OFFLINE=1`. |
+| **ALM, Issue Tracker & Alert Bridges (Opt-In)** | `tools/contrib/jira_sync.py`, `tools/contrib/tms_sync_bridge.py`, `tools/alm/alm_bridge.py`, `tools/hub/telegram_bot.py`, `tools/core/observability_query.py` | Sync defects/test suites to Jira/TMS/ALM, query observability backends, or dispatch Telegram alerts. | Invoked only on explicit user subcommands with operator-supplied endpoints and environment credentials. |
+| **Release Publishing & LLM Gateway (Opt-In)** | `tools/hub/hub_publisher.py`, `tools/core/model_registry.py`, `tools/orchestration/multi_model_gateway.py`, `tools/orchestration/qa_task_scheduler.py` | Package release publishing, live model-catalog sync, or operator-configured LLM / local Ollama requests. | Never invoked by default lint/verify runs; requires explicit CLI invocation and operator credentials or `SYNAPSE_LOCAL_LLM_URL`. |
+| **AUT Probing, Security & Accessibility Audits (Opt-In)** | `tools/core/check_env.py`, `tools/hub/db_sandbox.py`, `tools/hub/skillspector.py`, `tools/security/asvs_auditor.py`, `tools/security/pentest_scope_guard.py`, `tools/security/ssrf_connection_guard.py`, `tools/contrib/wcag_audit.py`, `tools/contrib/vpat_exporter.py` | Probe user-configured `BASE_URL`, run ASVS/WCAG/VPAT checks, or validate pentest/SSRF scope against staging URLs. | Enforced fail-closed by `PentestScopeGuard` & `SSRFConnectionGuard`; respects `SYNAPSE_API_OFFLINE=1`. |
 | **Local IDE Protocol Servers (Loopback / Stdio Only)** | `tools/mcp/mcp_server.py`, `tools/mcp/qa_lsp_server.py` | Local MCP JSON-RPC 2.0 and LSP bridges for host IDEs. | Local `stdio`/loopback IPC only; zero external internet egress. |

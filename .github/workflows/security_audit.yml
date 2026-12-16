@@ -90,4 +90,4 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          python tools/core/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "Security & Supply Chain Audit" --failed-jobs "security-audit" --summary "Phát hiện lỗi bảo mật hoặc vi phạm kiểm định chuỗi cung ứng / SBOM."
+          python tools/hub/telegram_bot.py --ci-notify --ci-status failure --notify-policy failures-only --workflow "Security & Supply Chain Audit" --failed-jobs "security-audit" --summary "Phát hiện lỗi bảo mật hoặc vi phạm kiểm định chuỗi cung ứng / SBOM."

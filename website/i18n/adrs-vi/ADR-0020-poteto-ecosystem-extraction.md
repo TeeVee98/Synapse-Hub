@@ -21,7 +21,7 @@ Lauren Tan (`@poteto`, nhóm lõi Grok Bot) đã công bố các quy trình kỹ
    - `show-me-your-work` -> `tools/core/decision_log.py` + `persistent-planning-files` (tệp `decisions.tsv` chỉ ghi nối tiếp có thoát ký tự chống tiêm công thức và chế độ kiểm toán).
    - `create-verification-skill` / `verify-atlas` -> `templates/verification/FEATURE_MAP_TEMPLATE.md` + `playwright-webapp-testing` (kiểm tra tiền điều kiện `Doctor`, bản đồ tính năng theo góc nhìn người dùng `Feature Map`, và bước dọn dẹp `Cleanup` bảo toàn bằng chứng).
    - `benchmark-checklist` -> `web-vitals-and-performance-profiler` và `backend-load-and-stress-patterns` (cổng thẩm định thực nghiệm 7 câu hỏi).
-   - `brainmaxxing` -> `tools/core/brain_indexer.py` + `qa-memory-os` (kho tri thức Markdown dùng `[[wikilinks]]` cùng định tuyến ưu tiên cấu trúc `/reflect` và tỉa gọn `/meditate`).
+   - `brainmaxxing` -> `tools/hub/brain_indexer.py` + `qa-memory-os` (kho tri thức Markdown dùng `[[wikilinks]]` cùng định tuyến ưu tiên cấu trúc `/reflect` và tỉa gọn `/meditate`).
    - `poteto/how` -> `senior-code-review` (chế độ `Explain` 5 phần phục vụ onboarding và phán quyết 4 cấp của Lead: `Act on / Consider / Noted / Dismissed`).
    - `in-your-own-words` và Context-Dump của `arena` -> `surgical-coding-principles` (hợp đồng 3 dòng tiền thực thi) và `meta-prompt-crafter` (mẫu khởi động Context-Dump 4 phần cùng chế độ `sharpen` và `reframe`).
    - `pstack/blast-radius` -> `graphify-impact-analyzer` (Pha 5: Một sự thật an toàn + Thang chứng minh thực nghiệm 5 cấp vượt ra ngoài phạm vi AST grep).

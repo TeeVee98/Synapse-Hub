@@ -69,7 +69,7 @@ def _run_cmd_supervised(cmd: List[str], timeout: float, error_label: str) -> int
     """Runs a command with process group supervision, guaranteeing descendant reaping on timeout."""
     proc_sup_cls: Optional[Any]
     try:
-        from tools.core.process_supervisor import ProcessSupervisor as _ProcessSupervisor
+        from tools.hub.process_supervisor import ProcessSupervisor as _ProcessSupervisor
         proc_sup_cls = _ProcessSupervisor
     except ImportError:
         proc_sup_cls = None

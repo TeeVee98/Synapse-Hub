@@ -2,8 +2,8 @@
   "explorer.fileNesting.enabled": true,
   "explorer.fileNesting.expand": false,
   "explorer.fileNesting.patterns": {
-    "package.json": "package-lock.json, pyproject.toml, requirements*.txt, requirements.lock, plugin.json, agentskills.json, synapse.config.json, skills_manifest.json, skills-lock.json, .skill-lock.json, MANIFEST.in, .npmignore, .pre-commit-hooks.yaml, .skillspectorignore",
-    "README.md": "README.en.md, CHANGELOG.md, LICENSE, NOTICE, SECURITY.md, AUDIT_REPORT.md, PROJECT_HEALTH_REPORT.md, PROJECT_STATE.md, TECHNICAL_DEBT_LEDGER.md",
+    "package.json": "package-lock.json, pyproject.toml, requirements*.txt, requirements.lock, plugin.json, agentskills.json, agents_manifest.json, models_manifest.json, skills_index.json, synapse.config.json, skills_manifest.json, skills-lock.json, .skill-lock.json, MANIFEST.in, .npmignore, .pre-commit-hooks.yaml, .skillspectorignore, .release-please-config.json, .release-please-manifest.json",
+    "README.md": "README.en.md, CHANGELOG.md, LICENSE, NOTICE, SECURITY.md, TEST_INFRA.md, AUDIT_REPORT.md, PROJECT_HEALTH_REPORT.md, PROJECT_STATE.md, TECHNICAL_DEBT_LEDGER.md",
     "AGENTS.md": "CLAUDE.md, .cursorrules, .windsurfrules",
     "Dockerfile": "docker-compose.yml, .dockerignore",
     ".gitignore": ".gitattributes, .env.example"
@@ -15,13 +15,20 @@
     "**/CVS": true,
     "**/.DS_Store": true,
     "**/Thumbs.db": true,
+    "**/__pycache__": true,
+    "**/*.lock": true,
     "build": true,
     "dist": true,
+    "synapse_hub.egg-info": true,
+    "synapse_hub-*": true,
+    ".cache": true,
     ".mypy_cache": true,
     ".pytest_cache": true,
     ".ruff_cache": true,
     ".sandbox_snapshots": true,
     ".agent_memory": true,
-    ".synapse": true
+    ".synapse": true,
+    "reference_repos": true,
+    "scratch": true
   }
 }

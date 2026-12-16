@@ -22,7 +22,7 @@ Following Wave 1 (`ADR-0036`), the repository skill audit (`docs/reports/skill-a
 2. **Concrete Verification & Contract Defects Across 13 Skills and Workflows:**
    - Weak acceptance checks (`count() > 0` in `playwright-live-interaction`, unexempted `< 24px` target-size failures and incomplete focus-trap wrap checks in `wcag-audit-patterns`, header-only CSV false passes in `file-and-report-validator`).
    - Incomplete classification and conflicting policy thresholds (6/32 unclassified `N=5` sequences in `flaky-test-sentinel-and-quarantine`, 3-attempt vs. Hub 2-attempt circuit breaker conflict in `systematic-debugging` and `persistent-planning-files`, `0.02` vs. `0.1%` visual ratio conflict in `visual-regression-sentinel`).
-   - Broken runnable examples (unclosed DB connections on failed assertions in `db-state-verifier-and-seeder`, non-JSON `"A".repeat(255)` inside a `json` fence in `synthetic-test-data-generator`, unpinned `:latest` Katalon image and missing per-shard JUnit assertions across GitLab/Jenkins/GitHub Actions templates, and misplaced `init --db-path` CLI syntax in `qa-memory-os` and `tools/core/test_memory_os.py`).
+   - Broken runnable examples (unclosed DB connections on failed assertions in `db-state-verifier-and-seeder`, non-JSON `"A".repeat(255)` inside a `json` fence in `synthetic-test-data-generator`, unpinned `:latest` Katalon image and missing per-shard JUnit assertions across GitLab/Jenkins/GitHub Actions templates, and misplaced `init --db-path` CLI syntax in `qa-memory-os` and `tools/hub/test_memory_os.py`).
    - Producer-consumer receipt mismatch across `/ship`, `/review`, and `/solo` where `0 Must fix` could bypass a `--strict` `CHANGES_REQUESTED` verdict or reuse a stale-commit receipt.
 
 ---
@@ -32,8 +32,8 @@ Following Wave 1 (`ADR-0036`), the repository skill audit (`docs/reports/skill-a
 We adopt **Canonical Ownership with Backward-Compatible Alias Retention** (Branch B) and mechanical integrity regression guards:
 
 1. **Preserve All 57 Skill IDs & Full Attribution:** Consolidate normative rules into single canonical owners (`lean-code-ladder`, `verification-before-completion`, and `commands/synapse-gain.toml` + `sample_scoreboard.md`) while keeping legacy IDs (`surgical-coding-principles`, `antigravity-test-sentinel`, `lean-impact-scoreboard`) as concise redirect/adapter docs preserving Thế Vị (`@TeeVee98`) and upstream MIT notices (`andrej-karpathy-skills`, `ponytail`, `superpowers`, `@poteto`).
-2. **Enforce Machine-Verifiable Skill Contracts (`tests/test_wave3_skill_integrity.py`):** Lock in automated checks for all 32 `N=5` flaky sequences + `N<5` `INSUFFICIENT_DATA`, strict RFC-8259 JSON parseability (`0, 1, 255, 1024` boundary lengths), `--db-path <tmp> init` CLI parity and cross-DB isolation, header-only CSV `expected_count` validation, canonical link resolution with 0 SkillSpector findings, and producer-consumer receipt alignment across `/ship`, `/review`, and `/solo`.
-3. **Synchronize Canonical Lockfile Digests:** Recalculate all 57/57 SHA-256 skill folder hashes in `skills-lock.json` via `tools/core/check_version_sync.py --update-hashes`.
+2. **Enforce Machine-Verifiable Skill Contracts (`tests/core/test_wave3_skill_integrity.py`):** Lock in automated checks for all 32 `N=5` flaky sequences + `N<5` `INSUFFICIENT_DATA`, strict RFC-8259 JSON parseability (`0, 1, 255, 1024` boundary lengths), `--db-path <tmp> init` CLI parity and cross-DB isolation, header-only CSV `expected_count` validation, canonical link resolution with 0 SkillSpector findings, and producer-consumer receipt alignment across `/ship`, `/review`, and `/solo`.
+3. **Synchronize Canonical Lockfile Digests:** Recalculate all 57/57 SHA-256 skill folder hashes in `skills-lock.json` via `tools/hub/check_version_sync.py --update-hashes`.
 
 ---
 

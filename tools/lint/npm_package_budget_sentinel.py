@@ -77,6 +77,15 @@ class RuntimeBoundaryAuditReport:
     estimated_p2_unpacked_bytes: int
 
 
+@dataclass(frozen=True)
+class PackageNegationAuditReport:
+    total_negations: int
+    stale_negations: Tuple[str, ...]
+    duplicate_negations: Tuple[str, ...]
+    core_profile_conflicts: Tuple[str, ...]
+    passed: bool
+
+
 DEFAULT_FORBIDDEN_SUBSTRINGS: Tuple[str, ...] = (
     "node_modules/",
     "playwright-report/",
@@ -374,6 +383,55 @@ def audit_runtime_boundary(
         non_core_tool_modules=non_core_modules,
         non_core_bytes=non_core_bytes,
         estimated_p2_unpacked_bytes=estimated_p2_unpacked_bytes,
+    )
+
+
+def audit_package_negations(repo_root: Path) -> PackageNegationAuditReport:
+    """Audits package.json `files` negations for stale targets, duplicates, and core-profile conflicts."""
+    root = repo_root.resolve()
+    pkg_path = root / "package.json"
+    if not pkg_path.is_file():
+        raise FileNotFoundError(f"package.json not found at {pkg_path}")
+
+    pkg_data = json.loads(pkg_path.read_text(encoding="utf-8"))
+    raw_files = pkg_data.get("files", [])
+    if not isinstance(raw_files, list):
+        raise ValueError("package.json 'files' must be a list.")
+
+    negations = [entry for entry in raw_files if isinstance(entry, str) and entry.startswith("!")]
+    seen: Set[str] = set()
+    duplicates: List[str] = []
+    stale: List[str] = []
+
+    for entry in negations:
+        if entry in seen and entry not in duplicates:
+            duplicates.append(entry)
+        seen.add(entry)
+        rel_target = entry[1:]
+        if "*" not in rel_target and not (root / rel_target).exists():
+            stale.append(rel_target)
+
+    core_targets: Set[str] = set()
+    profile_path = root / "tools" / "TOOL_CORE_PROFILE.json"
+    if profile_path.is_file():
+        profile_data = json.loads(profile_path.read_text(encoding="utf-8"))
+        cli_cmds = profile_data.get("categories", {}).get("cli", [])
+        if isinstance(cli_cmds, list):
+            for cmd in cli_cmds:
+                parts = str(cmd).split()
+                if len(parts) >= 2 and parts[1].endswith(".py"):
+                    core_targets.add(parts[1].replace("\\", "/"))
+
+    negated_exact = {entry[1:].replace("\\", "/") for entry in negations if "*" not in entry}
+    conflicts = sorted(core_targets.intersection(negated_exact))
+
+    passed = not stale and not duplicates and not conflicts
+    return PackageNegationAuditReport(
+        total_negations=len(negations),
+        stale_negations=tuple(sorted(stale)),
+        duplicate_negations=tuple(sorted(duplicates)),
+        core_profile_conflicts=tuple(conflicts),
+        passed=passed,
     )
 
 

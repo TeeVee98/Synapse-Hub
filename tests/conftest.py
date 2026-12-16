@@ -24,7 +24,7 @@ os.environ.setdefault("SYNAPSE_LANG", "en")
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _TOOLS_DIR = os.path.join(_REPO_ROOT, "tools")
 _DOMAINS = [
-    "core", "lint", "heal", "context", "security", "api", "perf",
+    "core", "hub", "lint", "heal", "context", "security", "api", "perf",
     "design", "report", "transpiler", "orchestration", "mcp", "contrib"
 ]
 for _d in _DOMAINS:
@@ -37,8 +37,15 @@ if _TOOLS_DIR not in sys.path:
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
+_TESTS_DIR = os.path.join(_REPO_ROOT, "tests")
+if os.path.isdir(_TESTS_DIR):
+    for _td in sorted(os.listdir(_TESTS_DIR)):
+        _td_path = os.path.join(_TESTS_DIR, _td)
+        if os.path.isdir(_td_path) and _td not in ("__pycache__", "fixtures") and _td_path not in sys.path:
+            sys.path.append(_td_path)
+
 try:
-    from tools.core.pytest_tier_classifier import (
+    from tools.hub.pytest_tier_classifier import (
         classify_test_file,
         compute_file_shard_weight,
         partition_shard_indices,
@@ -80,7 +87,7 @@ class _SynapseShardPlugin:
         if shard_index is None or shard_total is None:
             raise pytest.UsageError("Both --shard-index and --shard-total must be specified together.")
         if partition_shard_indices is None:
-            raise pytest.UsageError("Sharding requires tools.core.pytest_tier_classifier on sys.path.")
+            raise pytest.UsageError("Sharding requires tools.hub.pytest_tier_classifier on sys.path.")
         file_weights = None
         if compute_file_shard_weight is not None:
             file_counts: dict[str, int] = {}
@@ -164,3 +171,10 @@ def linked_path():
         return link if source.is_dir() else link / source.name
 
     return create
+
+
+@pytest.fixture(scope="session")
+def repo_root() -> Path:
+    """Canonical repository root fixture insulating nested domain test suites from parents[N] drift."""
+    return Path(_REPO_ROOT).resolve()
+

@@ -378,6 +378,16 @@ def calculate_hydration_payload(
         p = os.path.join(rules_dir, r)
         if not os.path.isfile(p):
             for sub in [
+                os.path.join("playbooks", "standards", "coding-standards"),
+                os.path.join("playbooks", "standards", "qa-process"),
+                os.path.join("playbooks", "standards", "quality-gates"),
+                os.path.join("playbooks", "standards", "context-ai"),
+                os.path.join("playbooks", "automation", "cypress"),
+                os.path.join("playbooks", "automation", "mobile"),
+                os.path.join("playbooks", "automation", "playwright"),
+                os.path.join("playbooks", "testing", "performance"),
+                os.path.join("playbooks", "testing", "security-a11y"),
+                os.path.join("playbooks", "testing", "api-contracts"),
                 os.path.join("standards", "coding-standards"),
                 os.path.join("standards", "qa-process"),
                 os.path.join("standards", "quality-gates"),
@@ -498,7 +508,14 @@ def get_full_unrouted_baseline(repo_root: str) -> Dict[str, Any]:
             os.path.join("testing", "api-contracts", "api_testing_rules.md"),
             os.path.join("testing", "manual", "manual_testing_rules.md"),
         ]
-        all_rule_paths = [os.path.join(repo_root, p) for p in rule_candidates if os.path.isfile(os.path.join(repo_root, p))]
+        all_rule_paths = []
+        for p in rule_candidates:
+            pb_path = os.path.join(repo_root, "playbooks", p)
+            leg_path = os.path.join(repo_root, p)
+            if os.path.isfile(pb_path):
+                all_rule_paths.append(pb_path)
+            elif os.path.isfile(leg_path):
+                all_rule_paths.append(leg_path)
         all_rule_files = [os.path.basename(p) for p in all_rule_paths]
         total_rule_tokens = sum(count_file_tokens(p) for p in all_rule_paths)
         total_rule_bytes = sum(os.path.getsize(p) for p in all_rule_paths)

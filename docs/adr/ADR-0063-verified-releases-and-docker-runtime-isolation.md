@@ -52,7 +52,7 @@ fit the staging budget or run on a separately provisioned runner.
 
 ## Verification
 
-Run `python -m pytest tests/test_release_tool_pins.py tests/test_docker_integration.py tests/test_docker_sandbox_runner.py tests/test_agent_runner.py`
+Run `python -m pytest tests/general/test_release_tool_pins.py tests/general/test_docker_integration.py tests/orchestration/test_docker_sandbox_runner.py tests/core/test_agent_runner.py`
 with a Docker daemon for the live cases. Registry fixtures check the signed
 success path. A real release still requires the registry and identity checks
 in [the release workflow](../../.github/workflows/release.yml).

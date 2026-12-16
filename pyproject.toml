@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "synapse-hub"
-version = "5.8.2"
+version = "5.9.0"
 description = "Enterprise AI Agent Quality Engineering & Test Automation Hub"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -36,6 +36,27 @@ excel = ["openpyxl>=3.1.0"]
 vision = ["Pillow>=10.0.0"]
 treesitter = ["tree-sitter>=0.23.0", "tree-sitter-language-pack>=0.6.0"]
 ai-optimizer = ["dspy-ai>=2.5.0", "textgrad>=0.1.0"]
+extras = ["openpyxl>=3.1.0", "Pillow>=10.0.0", "dspy-ai>=2.5.0", "textgrad>=0.1.0"]
+dev = [
+    "setuptools>=75.8.0",
+    "build>=1.6.1",
+    "wheel>=0.48.0",
+    "pytest>=8.0.0",
+    "pytest-xdist>=3.5.0",
+    "pytest-cov>=7.1.0",
+    "coverage>=7.16.2",
+    "ruff>=0.17.6",
+    "mypy>=2.4.1",
+    "bandit>=1.9.4",
+    "defusedxml>=0.7.1",
+    "pip-audit>=2.10.1",
+    "PyYAML>=6.0.4",
+    "requests>=2.34.2",
+    "tiktoken>=0.14.0",
+    "twine>=7.0.0",
+    "openpyxl>=3.1.0",
+    "Pillow>=10.0.0",
+]
 all = ["openpyxl>=3.1.0", "Pillow>=10.0.0", "pytest>=8.0.0", "pytest-xdist>=3.5.0", "tree-sitter>=0.23.0", "tree-sitter-language-pack>=0.6.0", "dspy-ai>=2.5.0", "textgrad>=0.1.0"]
 
 [project.scripts]
@@ -71,21 +92,15 @@ tools = [
     "../CLAUDE.md",
     "../commands/**/*",
     "../skills/**/*",
-    "../standards/**/*",
-    "../requirement/**/*",
-    "../test-design/**/*",
-    "../testing/**/*",
-    "../automation/**/*",
+    "../playbooks/**/*",
     "../ai-agents/**/*",
-    "../integrations/**/*",
+    "../docs/schemas/**/*",
+    "../templates/ci/**/*",
     "../.agent/skills/**/*",
     "../.claude/commands/*",
     "../.windsurf/workflows/*",
-    "../.agents/rules/*",
-    "../.agents/skills/**/*",
-    "../.agents/agents/*",
-    "../.agents/templates/*",
-    "../.agents/workflows/*",
+    "../.agents/policies/*",
+    "../.agents/plugins/*",
     "*.db",
     "*.js",
     "*.ps1",

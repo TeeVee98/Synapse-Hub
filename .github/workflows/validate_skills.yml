@@ -54,12 +54,12 @@ jobs:
         shell: bash
         run: |
           python tools/lint/validate_skills_schema.py --layer all
-          python tools/core/skillspector.py --scan-skills --strict
+          python tools/hub/skillspector.py --scan-skills --strict
 
       - name: Verify Universal Version Synchronization
         shell: bash
         run: |
-          python tools/core/check_version_sync.py
+          python tools/hub/check_version_sync.py
 
       - name: Run Code Health & Type Quality Audits
         shell: bash
@@ -187,7 +187,7 @@ jobs:
 
       - name: Run Cross-Platform CLI Tools Smoke Test Matrix
         run: |
-          python tests/test_cli_smoke.py
+          python tests/core/test_cli_smoke.py
 
       - name: Check Linux Docker readiness before sandbox tests
         if: runner.os == 'Linux'
@@ -215,10 +215,10 @@ jobs:
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             # Keep nested repository scans, cold mypy and latency probes off competing Intel workers.
             serial_suites=(
-              tests/test_ai_agent_eval_hardening.py
-              tests/test_core_type_safety_and_win32_guards.py
-              tests/test_real_world_fpr_runner.py
-              tests/test_v5_ten_of_ten_hardening.py
+              tests/core/test_ai_agent_eval_hardening.py
+              tests/core/test_core_type_safety_and_win32_guards.py
+              tests/general/test_real_world_fpr_runner.py
+              tests/lint/test_v5_ten_of_ten_hardening.py
             )
             python -m pytest -n 0 -q "${serial_suites[@]}"
             for suite in "${serial_suites[@]}"; do
@@ -230,7 +230,7 @@ jobs:
       - name: Run Fast Cross-Platform Portability & Packaging Suite (PR Secondary Runners)
         if: matrix.primary == false && github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-matrix')
         run: |
-          python -m pytest -n auto --dist loadgroup -q tests/gates/test_gate_02_portability.py tests/test_workflow_release_acceptance.py tests/test_release_engineering_and_packaging.py tests/test_packaging_parity.py tests/test_tools.py
+          python -m pytest -n auto --dist loadgroup -q tests/gates/test_gate_02_portability.py tests/design/test_workflow_release_acceptance.py tests/core/test_release_engineering_and_packaging.py tests/core/test_packaging_parity.py tests/contrib/test_tools.py
 
   validate-skills:
     if: ${{ always() }}

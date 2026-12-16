@@ -122,7 +122,7 @@ Synapse Hub solves context window bloat and speculative prompt inflation through
 3. **Adversarial Truth Anchor**:
    - When executed against an unclassified directory (e.g. `/tmp` or an empty workspace), `tools/core/rules_router.py` returns `status: UNCLASSIFIED_WORKSPACE`, `confidence_score: 0.0`, `tokens_saved: 0`, and `reduction_percentage: 0.0%`.
    - Unlike naive AI agents that report simulated 80% savings on empty directories, Synapse Hub refuses to claim token reductions when no workload specialization is detected.
-4. **Byte-for-Byte Benchmark Drift Sentinel (`tests/test_benchmark_context.py`)**:
+4. **Byte-for-Byte Benchmark Drift Sentinel (`tests/context/test_benchmark_context.py`)**:
    - The test suite executes `tools/context/benchmark_swarm_context.py` and performs byte-for-byte matching against `benchmarks/CONTEXT_TOKEN_BENCHMARK.md`. Any undocumented modification to token metrics breaks CI/CD automatically.
 
 ---
@@ -229,14 +229,14 @@ Test automation and automated self-healing scripts frequently mutate files, inse
 ### 2.5 Polyglot Universal Version Synchronizer & Autonomous OIDC Hub Publisher
 Maintaining semantic version synchronization across polyglot ecosystems (Node.js, Python, VS Code, documentation, manifests) is a notorious source of release drift. Synapse Hub features an automated release orchestrator.
 
-1. **Polyglot Synchronization Engine (`tools/core/bump_version.py`)**:
+1. **Polyglot Synchronization Engine (`tools/hub/bump_version.py`)**:
    - Synchronizes semantic version strings across **20 distinct project targets** in a single atomic pass:
      - Package manifests: `package.json`, `plugin.json`, `editors/vscode/package.json`, `pyproject.toml`, `agentskills.json`.
      - Configuration & catalogs: `skills_manifest.json`, `synapse.config.json`.
      - Code & CLI headers: `tools/core/cli.py`, `tools/mcp/mcp_server.py`, `tools/browser_helpers.js`, `tools/mcp/mcp_excel_server.py`, `tools/mcp/mcp_docx_server.py`, `tools/__init__.py`, `tools/contrib/ui_server.py`, `tools/contrib/welcome_page.py`, `tools/contrib/dashboard_generator.py`, `tools/lint/update_sentinel.py`.
      - Documentation: `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE.en.md`, `README.md`, `README.en.md`, `SECURITY.md`, `CHANGELOG.md`.
    - Includes dry-run simulation (`--dry-run`) and automatic rollback on verification failure.
-2. **Autonomous 5-Step Release Pipeline (`tools/core/hub_publisher.py`)**:
+2. **Autonomous 5-Step Release Pipeline (`tools/hub/hub_publisher.py`)**:
    - Step 1: Git push to `origin/main`.
    - Step 2: Creates and pushes annotated Git tag `vX.Y.Z`.
    - Step 3: Invokes GitHub REST API to generate release notes and publish release.
@@ -254,7 +254,7 @@ The adversarial audit identified 13 total findings: 0 P0 (Critical), 6 P1 (High)
 
 | Finding ID | Severity | Pillar | Component | Summary of Finding | Exact Location Citation |
 |---|:---:|:---:|---|---|---|
-| **SEC-01** | **P1** | Pillar 5 | `tools/core/verify_all.py` Gate 2 | `\b/Users/` and `\b/home/` regex boundary flaw misses quoted/spaced paths; 7 tracked machine paths bypassed Gate 2. | `tools/core/verify_all.py:93-94`, `docs/PERFORMANCE_AUDIT_REPORT.md:6, 552` |
+| **SEC-01** | **P1** | Pillar 5 | `tools/core/verify_all.py` Gate 2 | `\b/Users/` and `\b/home/` regex boundary flaw misses quoted/spaced paths; 7 tracked machine paths bypassed Gate 2. | `tools/core/verify_all.py:93-94`, `docs/audits/PERFORMANCE_AUDIT_REPORT.md:6, 552` |
 | **SEC-02** | **P1** | Pillar 5 | `tools/lint/git_pre_commit_guard.py` | `check_forbidden_paths` skips all `.py` files, completely blinding pre-commit hooks to paths in Python code. | `tools/lint/git_pre_commit_guard.py:99` |
 | **QG-01** | **P1** | Pillar 6 | `tools/lint/infer_linter.py` Gate 7 | Baseline suppression operates at whole-file scope `(f_path, d_type)`, granting carte blanche immunity to new defects. | `tools/lint/infer_linter.py:258, 730` |
 | **QG-02** | **P1** | Pillar 6 | `tools/` Internal Codebase | 78 occurrences of dummy bypass assignments (`_ = err`, `_ = False`) masking potential errors in tools and tests. | `tools/core/verify_all.py:73, 78`, `tools/lint/infer_linter.py:226`, 27 other files |
@@ -293,9 +293,9 @@ The adversarial audit identified 13 total findings: 0 P0 (Critical), 6 P1 (High)
 - **Enterprise Risk**: 
   In Python regex syntax, `\b` asserts a word boundary between a word character (`\w`: `[a-zA-Z0-9_]`) and a non-word character (`\W`). Because the forward slash `/` is a non-word character, `\b/Users/` requires that `/` be immediately preceded by an alphanumeric word character. When `/Users/` or `/home/` is preceded by quotation marks (`"`), single quotes (`'`), parentheses (`(`), backticks (`` ` ``), or whitespace, the regex **fails to match**.
   As a result, Gate 2 emitted a false pass while **7 hardcoded absolute developer paths** (`<repo-root>/...`) remained in committed repository files:
-  1. `docs/PERFORMANCE_AUDIT_REPORT.md:6`: `**Target Repository:** Synapse Enterprise QA Hub (<repo-root>)`
-  2. `docs/PERFORMANCE_AUDIT_REPORT.md:552`: `... in <repo-root>/.gemini/config/plugins/...`
-  3. `tests/test_p0_p1_audit_fixes.py:242, 244, 245`: Stack trace mock strings with developer machine paths.
+  1. `docs/audits/PERFORMANCE_AUDIT_REPORT.md:6`: `**Target Repository:** Synapse Enterprise QA Hub (<repo-root>)`
+  2. `docs/audits/PERFORMANCE_AUDIT_REPORT.md:552`: `... in <repo-root>/.gemini/config/plugins/...`
+  3. `tests/contrib/test_p0_p1_audit_fixes.py:242, 244, 245`: Stack trace mock strings with developer machine paths.
 - **Reproduction Steps**:
   ```bash
   python3 -c "
@@ -318,7 +318,7 @@ The adversarial audit identified 13 total findings: 0 P0 (Critical), 6 P1 (High)
   # AFTER:
   (re.compile(r'(?:^|[\s"\'`\(\[\{<])/(?:Users|home)/[a-zA-Z0-9_\-]+/', re.IGNORECASE), "User home directory path (/Users/ or /home/)"),
   ```
-  Sanitize the 7 leaked instances in `docs/PERFORMANCE_AUDIT_REPORT.md` and `tests/test_p0_p1_audit_fixes.py` with generic placeholders (`/path/to/repo`).
+  Sanitize the 7 leaked instances in `docs/audits/PERFORMANCE_AUDIT_REPORT.md` and `tests/contrib/test_p0_p1_audit_fixes.py` with generic placeholders (`/path/to/repo`).
 
 ---
 
@@ -395,14 +395,14 @@ The adversarial audit identified 13 total findings: 0 P0 (Critical), 6 P1 (High)
   ```
 - **Enterprise Risk**:
   `load_baseline` records two tuples for each baselined item: `(f_path, d_type)` (file-wide) and `(f_path, d_type, d_line)` (line-specific). During verification, if `(norm_rel, d_type) in baseline_set`, the defect is skipped.
-  Because 29 core files are listed in `tools/.infer_baseline.json` with `SWALLOWED_EXCEPTION`, **any newly introduced swallowed exception at any line in any of these 29 files is completely suppressed**. An engineer or AI agent could introduce 50 new swallowed exceptions in `tools/core/process_supervisor.py` or `tools/orchestration/autogen_qa_broker.py`, and Gate 7 will emit a false pass.
+  Because 29 core files are listed in `tools/.infer_baseline.json` with `SWALLOWED_EXCEPTION`, **any newly introduced swallowed exception at any line in any of these 29 files is completely suppressed**. An engineer or AI agent could introduce 50 new swallowed exceptions in `tools/hub/process_supervisor.py` or `tools/orchestration/autogen_qa_broker.py`, and Gate 7 will emit a false pass.
 - **Reproduction Steps**:
   ```bash
   python3 -c "
   from tools.infer_linter import load_baseline
   baseline = load_baseline('tools/.infer_baseline.json')
-  file_wide = ('tools/core/process_supervisor.py', 'SWALLOWED_EXCEPTION') in baseline
-  line_fake = ('tools/core/process_supervisor.py', 'SWALLOWED_EXCEPTION', 888888) in baseline or file_wide
+  file_wide = ('tools/hub/process_supervisor.py', 'SWALLOWED_EXCEPTION') in baseline
+  line_fake = ('tools/hub/process_supervisor.py', 'SWALLOWED_EXCEPTION', 888888) in baseline or file_wide
   print('Line 888888 suppressed by baseline:', line_fake)
   assert line_fake, 'Bypass confirmed: File-wide carte blanche suppression active'
   "
@@ -881,13 +881,13 @@ Execute these commands in the repository root to verify the passing behavior of 
 python3 tools/core/verify_all.py
 
 # 2. Verify Pillar 1 & 4 Test Suite (71 Tests: Benchmark, Token Estimator, Rules Router, Self-Healing, WAL, Mutator)
-python3 -m pytest tests/test_benchmark_context.py tests/test_token_estimator.py tests/test_rules_router.py tests/test_distill_log.py tests/test_auto_heal_reflexion.py tests/test_reversible_sandbox.py tests/test_reversible_sandbox_wal.py tests/test_reversible_sandbox_fault_injection.py tests/test_micro_mutator.py -q
+python3 -m pytest tests/context/test_benchmark_context.py tests/core/test_token_estimator.py tests/core/test_rules_router.py tests/core/test_distill_log.py tests/heal/test_auto_heal_reflexion.py tests/heal/test_reversible_sandbox.py tests/heal/test_reversible_sandbox_wal.py tests/heal/test_reversible_sandbox_fault_injection.py tests/lint/test_micro_mutator.py -q
 
 # 3. Verify Pillar 2, 3 & 7 Test Suite (49 Tests: FSM Enforcer, Middleware, POM Linter, Bump Version, Hub Publisher)
-python3 -m pytest tests/test_fsm_enforcer.py tests/test_fsm_middleware.py tests/test_pom_adversarial_linter.py tests/test_bump_version.py tests/test_hub_publisher.py -q
+python3 -m pytest tests/general/test_fsm_enforcer.py tests/core/test_fsm_middleware.py tests/lint/test_pom_adversarial_linter.py tests/core/test_bump_version.py tests/general/test_hub_publisher.py -q
 
 # 4. Verify 100% Polyglot Version Synchronization Across 20 Targets (Pillar 7)
-python3 tools/core/check_version_sync.py
+python3 tools/hub/check_version_sync.py
 
 # 5. Verify Subagent Trigger & Skill Collision Guard (Pillar 3)
 python3 tools/lint/skill_collision_guard.py --dir .agents/skills --threshold 0.75 --scan-rules --rules-dir .agents/rules
@@ -937,7 +937,7 @@ assert len(violations) == 0, 'Bypass verified: .py files skipped'
 python3 -c "
 from tools.infer_linter import load_baseline
 b = load_baseline('tools/.infer_baseline.json')
-suppressed = ('tools/core/process_supervisor.py', 'SWALLOWED_EXCEPTION') in b
+suppressed = ('tools/hub/process_supervisor.py', 'SWALLOWED_EXCEPTION') in b
 print('QG-01: File-wide carte blanche tuple present:', suppressed)
 assert suppressed, 'Flaw verified: Baseline grants whole-file exception immunity'
 "
@@ -1029,7 +1029,7 @@ with tempfile.TemporaryDirectory() as td:
 
 ### 5.3 Audit Invalidation Conditions
 This audit's conclusions and ratings would be invalidated if:
-1. `tests/test_benchmark_context.py` fails when run against `benchmarks/CONTEXT_TOKEN_BENCHMARK.md`.
+1. `tests/context/test_benchmark_context.py` fails when run against `benchmarks/CONTEXT_TOKEN_BENCHMARK.md`.
 2. `tools/core/rules_router.py` returns non-zero token savings when executed against an empty directory or `/tmp`.
 3. `tools/core/distill_log.py` emits `ALL TESTS PASSED` when passed a non-zero exit code or fails to raise `ValueError` on negative token budgets.
 4. `tools/lint/micro_mutator.py` fails to restore pristine code after dynamic test execution or allows tautological tests (`assert True`) to achieve a passing score.

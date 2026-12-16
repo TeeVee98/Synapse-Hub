@@ -147,7 +147,7 @@ def gate_6_credential_security(repo_root: str, mode: str = "AUTO", fast: bool = 
     exempt_files = {
         "tools/verify_all.py", "tools/core/verify_all.py",
         "tools/core/gates/gate_06_credentials.py", "tools/core/gates/base.py",
-        "tests/test_tools.py", "tests/test_git_pre_commit_guard.py",
+        "tests/contrib/test_tools.py", "tests/core/test_git_pre_commit_guard.py",
         "docs/AUDIT_REMEDIATION_PLAN.md", "AUDIT_REMEDIATION_PLAN.md",
     }
 

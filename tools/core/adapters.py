@@ -8,7 +8,7 @@ tools/core/adapters.py — Unified Memory Bus Bridges & Adapters
 --------------------------------------------------------------
 Provides bidirectional adapter bridges connecting specialized QA operating tools
 (autogen_qa_broker, qa_event_stream, test_memory_os) directly to the unified SQLite
-WAL-backed engine in tools/core/memory_bus.py:
+WAL-backed engine in tools/hub/memory_bus.py:
 
   1. BrokerMemoryBusAdapter:
      Adapts ActorQaBroker messaging & pub/sub to Partition 2 (actor_mailbox) & Partition 1 (blocks).

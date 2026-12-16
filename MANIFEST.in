@@ -5,7 +5,6 @@ include AGENTS.md
 include plugin.json
 include requirements.txt
 include requirements-dev.txt
-include requirements-extras.txt
 include requirements.lock
 include skills_manifest.json
 include skills_index.json

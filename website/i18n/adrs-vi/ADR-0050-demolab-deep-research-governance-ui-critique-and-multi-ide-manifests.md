@@ -26,7 +26,7 @@ Pipeline nghiên cứu tiền kế hoạch ngoại tuyến của Synapse Hub (`t
 2. **Tổng hợp STORM nhận diện xung đột (`tools/design/storm_knowledge_synthesizer.py`):** Bổ sung `SourceConflictDTO`, `detect_source_conflicts`, `build_top_line_summary`, cùng các tham số tùy chọn `include_executive_summary` / `remaining_gaps` để kết xuất `## Executive Summary` và `## Unresolved`, đồng thời giữ nguyên `to_report()` cũ và `node_count == 6`.
 3. **Đấu nối tiền kế hoạch nhận biết mô hình (`tools/design/super_plan_engine.py`):** Mở rộng `WorkflowResearchCueDTO` bằng các tham số mặc định ở cuối, tra cứu `ModelRegistry.supports_thinking` để giới hạn độ mở nhánh nghiên cứu rộng trên mô hình suy luận sâu, và hiển thị chỉ số quản trị cùng tồn đọng chưa giải quyết trong `_format_pre_plan_research_block`.
 4. **Đánh giá UI cơ học (`tools/design/mechanical_ui_gate.py`):** Bổ sung `UiCritiqueFindingDTO` và 4 quy tắc CSS/typography chỉ ở mức `WARN` (`transition-all-antipattern`, `missing-reduced-motion`, `excessive-font-families`, `tiny-font-size`) không gây bất kỳ hồi quy nào trên HTML sạch.
-5. **Manifest plugin đa IDE & đồng bộ phiên bản nguyên tử (`.agents/plugins/marketplace.json`, `.codex-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `tools/core/check_version_sync.py`, `tools/core/bump_version.py`):** Bổ sung các manifest giấy phép MIT ghi nhận tác giả `Thế Vị (@TeeVee98)`, `PluginManifestSyncResultDTO`, `check_multi_ide_plugin_manifests` và `update_marketplace_manifest_version` được bảo vệ rollback nguyên tử bằng `ORIGINAL_SNAPSHOTS`.
+5. **Manifest plugin đa IDE & đồng bộ phiên bản nguyên tử (`.agents/plugins/marketplace.json`, `.codex-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `tools/hub/check_version_sync.py`, `tools/hub/bump_version.py`):** Bổ sung các manifest giấy phép MIT ghi nhận tác giả `Thế Vị (@TeeVee98)`, `PluginManifestSyncResultDTO`, `check_multi_ide_plugin_manifests` và `update_marketplace_manifest_version` được bảo vệ rollback nguyên tử bằng `ORIGINAL_SNAPSHOTS`.
 
 ## Các nguyên tắc bất biến được bảo toàn
 
@@ -39,4 +39,4 @@ Pipeline nghiên cứu tiền kế hoạch ngoại tuyến của Synapse Hub (`t
 
 - Các biên lai TDD Red -> Green ký HMAC theo mốc đã được chứng nhận tuần tự xuyên suốt từ `M1..M7`.
 - Kiểm thử đột biến động trực tiếp đạt `>= 80.0%` qua `tools/orchestration/solo_runner.py --mutation`.
-- Cổng Hub Impact DoD đầy đủ (`python3 tools/core/verify_all.py --mode hub --tier impact`), 30/30 mục tiêu đồng bộ phiên bản (`python3 tools/core/check_version_sync.py`), và bộ kiểm tra schema/đối xứng cho 51/51 skill đều đã xác minh đạt xanh.
+- Cổng Hub Impact DoD đầy đủ (`python3 tools/core/verify_all.py --mode hub --tier impact`), 30/30 mục tiêu đồng bộ phiên bản (`python3 tools/hub/check_version_sync.py`), và bộ kiểm tra schema/đối xứng cho 51/51 skill đều đã xác minh đạt xanh.

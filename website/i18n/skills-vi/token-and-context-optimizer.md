@@ -32,7 +32,7 @@
    python tools/context/context_slicer.py <file>
    python tools/context/context_slicer.py --diff
    agent-qa slice <file>
-   python tools/core/count_tokens.py --current --json
+   python tools/hub/count_tokens.py --current --json
    python tools/context/token_telemetry.py --report --json
    ```
 

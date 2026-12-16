@@ -21,26 +21,26 @@
 |---|---|---|
 | `[CREATE]` | `tools/context/history_processor_pipeline.py` (`HistoryProcessorPipeline`) | SWE-agent composable history compression (`LastNObservationsProcessor`, `ClosedWindowElisionProcessor`, `CacheControlBreakpointProcessor`, `RegexNoiseFilterProcessor`) + `TrajectoryChooser` retry/best-attempt preselector |
 | `[MODIFY]` | `tools/orchestration/swe_qa_aci.py` (`SweQaAci`) | Additive `review_on_submit()` pre-submission diff/AST/Clean-POM guard and `compress_history()` bridge preserving 100% existing `view_window`/`surgical_edit`/`run_distilled` contracts |
-| `[CREATE]` | `tests/test_history_processor_pipeline.py` | 4-scenario battery (Positive observation elision/KV breakpoints/chooser, Negative invalid regex/broken submit syntax, Boundary empty/single-turn history, CLI `--json`) |
+| `[CREATE]` | `tests/core/test_history_processor_pipeline.py` | 4-scenario battery (Positive observation elision/KV breakpoints/chooser, Negative invalid regex/broken submit syntax, Boundary empty/single-turn history, CLI `--json`) |
 | `[CREATE]` | `tools/reasoning/rlvr_trace_grader.py` (`RLVRTraceGrader`) | Open-R1 + `reasoning-from-scratch` deterministic trace grader (`format_reward`, `tag_count_reward`, `reasoning_steps_reward`, `cosine_scaled_length_reward`, `ngram_repetition_penalty`, `soft_overlong_penalty`, `compute_grpo_advantages`) + `InferenceScalingController` (`extract_last_boxed`, `self_consistency_vote`, bounded `self_refinement_loop`) |
 | `[MODIFY]` | `tools/reasoning/dynamic_budget_engine.py` (`DynamicBudgetEngine`) | Additive DeepSeek-R1 reasoning-model profile guard (`resolve_reasoning_model_profile`: temp `[0.5, 0.7]`, `avoid_system_prompt`, `<think>\n` enforcement) + nanoGPT analytical `estimate_kv_cache_and_flops()` sizing telemetry |
-| `[CREATE]` | `tests/test_rlvr_trace_grader.py` | 4-scenario battery (Positive RLVR rewards/GRPO/self-consistency/self-refinement, Negative repetition loop & thinking-bypass detection, Boundary zero-variance group & empty trace, CLI `--json`) |
+| `[CREATE]` | `tests/reasoning/test_rlvr_trace_grader.py` | 4-scenario battery (Positive RLVR rewards/GRPO/self-consistency/self-refinement, Negative repetition loop & thinking-bypass detection, Boundary zero-variance group & empty trace, CLI `--json`) |
 | `[CREATE]` | `tools/lint/benchmark_decontaminator.py` (`BenchmarkDecontaminator`) | Open-R1 n-gram benchmark contamination detector (`normalize_string`, `word_ngrams`, `detect_contamination`) + GPT-Researcher `MetricPerturbationSuite` verifying monotonic metric degradation under controlled report corruption |
 | `[MODIFY]` | `tools/lint/ai_eval_sentinel.py` (`evaluate_rag_triplet`) | Additive `Prompt-Engineering-Guide` adversarial risk probes (prompt leaking, delimiter-escape jailbreak, roleplay obfuscation, sycophancy/bias markers) + citation grounding check preserving existing RAG score schema |
-| `[CREATE]` | `tests/test_benchmark_decontaminator.py` | 4-scenario battery (Positive n-gram leak detection & monotonic perturbation proof, Negative ungrounded/injected prompt rejection, Boundary short `< n` text & empty corpus, CLI `--json`) |
+| `[CREATE]` | `tests/lint/test_benchmark_decontaminator.py` | 4-scenario battery (Positive n-gram leak detection & monotonic perturbation proof, Negative ungrounded/injected prompt rejection, Boundary short `< n` text & empty corpus, CLI `--json`) |
 | `[CREATE]` | `tools/context/deep_research_engine.py` (`DeepResearchTree`) | GPT-Researcher recursive `breadth x depth` research planner/executor with `MAX_CONTEXT_WORDS` budget cap, resilient JSON block extractor, Jev-inspired 4-level `UsefulnessRubricFilter` (levels 0 through 3 deterministic offline lexical/evidence scorer + opt-in gateway), and `SourceCurator` credibility ranker |
-| `[CREATE]` | `tests/test_deep_research_engine.py` | 4-scenario battery (Positive recursive tree/rubric filter/curator, Negative malformed JSON recovery & untrusted source down-ranking, Boundary depth=0/empty chunks/budget cap, CLI `--json`) |
+| `[CREATE]` | `tests/general/test_deep_research_engine.py` | 4-scenario battery (Positive recursive tree/rubric filter/curator, Negative malformed JSON recovery & untrusted source down-ranking, Boundary depth=0/empty chunks/budget cap, CLI `--json`) |
 | `[CREATE]` | `tools/design/storm_knowledge_synthesizer.py` (`StormKnowledgeSynthesizer`) | STORM multi-perspective `PersonaGenerator` + `ConversationTurn` `[n]` citation tracker + Co-STORM hierarchical `KnowledgeBase` (`KnowledgeNode` tree: `insert_from_outline_string`, `insert_information`, `trim_empty_leaf_nodes`, `merge_single_child_nodes`, `reorganize`, citation-verified `to_report`) |
-| `[CREATE]` | `tests/test_storm_knowledge_synthesizer.py` | 4-scenario battery (Positive persona interview/mindmap/cited report, Negative orphan citation & duplicate node rejection, Boundary empty outline/single-child collapse, CLI `--json`) |
+| `[CREATE]` | `tests/context/test_storm_knowledge_synthesizer.py` | 4-scenario battery (Positive persona interview/mindmap/cited report, Negative orphan citation & duplicate node rejection, Boundary empty outline/single-child collapse, CLI `--json`) |
 | `[CREATE]` | `tools/orchestration/peer_review_calibrator.py` (`CalibratedPeerReviewer`) | AI-Scientist 10-dimension ICLR structured review rubric with conservative bias calibration, N-reviewer `synthesize_meta_review` ensemble, `NoveltyCheckedIdeaGenerator` deduplicating against `docs/adr/`, and bounded `ExperimentRepairLoop` (`max_runs`, stderr capture, metric ratchet) |
 | `[CREATE]` | `tools/catalogs/prompt_patterns_catalog.json` | Curated `Prompt-Engineering-Guide` catalog of 18 prompting techniques, Context Engineering checklist, and adversarial risk-to-mitigation lookup table |
-| `[CREATE]` | `tests/test_peer_review_calibrator.py` | 4-scenario battery (Positive 10-dim review/meta-review/novelty check/experiment repair, Negative duplicate idea rejection & max_runs escalation, Boundary score clamping/empty archive, CLI `--json`) |
+| `[CREATE]` | `tests/orchestration/test_peer_review_calibrator.py` | 4-scenario battery (Positive 10-dim review/meta-review/novelty check/experiment repair, Negative duplicate idea rejection & max_runs escalation, Boundary score clamping/empty archive, CLI `--json`) |
 | [MODIFY] | `tools/lint/agent_canary.py` | Approved prerequisite cache isolation and seeded fallback for the M3 canary regression |
-| [MODIFY] | `tests/test_ai_agent_eval_hardening.py` | Regression assertions for worktree-local cache selection and unreadable database fallback |
+| [MODIFY] | `tests/core/test_ai_agent_eval_hardening.py` | Regression assertions for worktree-local cache selection and unreadable database fallback |
 
 ### Blast Radius & Downstream Dependencies
-- **Direct Callers:** `tests/test_cli_smoke.py`, `tests/test_swe_qa_aci.py`, `tests/test_token_reduction_engine.py`, `tests/test_multi_model_gateway.py`, `tests/test_multi_model_orchestration.py`, `tests/test_ai_eval_sentinel.py`, `tests/test_ai_agent_eval_hardening.py`, `tests/test_ai_eval_p0_p2.py`, `tools/core/gates/gate_11_token_reduction.py`, `tools/design/super_plan_engine.py`, `tools/orchestration/multi_model_gateway.py`, `tools/orchestration/__init__.py` (total `fan_in`: 12; `transitive_fan_in`: 14; `blast_radius`: 19).
-- **Downstream Tests:** 6 new dedicated regression suites (`tests/test_history_processor_pipeline.py`, `tests/test_rlvr_trace_grader.py`, `tests/test_benchmark_decontaminator.py`, `tests/test_deep_research_engine.py`, `tests/test_storm_knowledge_synthesizer.py`, `tests/test_peer_review_calibrator.py`) plus existing `tests/test_swe_qa_aci.py`, `tests/test_token_reduction_engine.py`, `tests/test_multi_model_gateway.py`, `tests/test_ai_eval_sentinel.py`, `tests/test_ai_agent_eval_hardening.py`, `tests/test_ai_eval_p0_p2.py`.
+- **Direct Callers:** `tests/core/test_cli_smoke.py`, `tests/orchestration/test_swe_qa_aci.py`, `tests/core/test_token_reduction_engine.py`, `tests/orchestration/test_multi_model_gateway.py`, `tests/orchestration/test_multi_model_orchestration.py`, `tests/lint/test_ai_eval_sentinel.py`, `tests/core/test_ai_agent_eval_hardening.py`, `tests/orchestration/test_ai_eval_p0_p2.py`, `tools/core/gates/gate_11_token_reduction.py`, `tools/design/super_plan_engine.py`, `tools/orchestration/multi_model_gateway.py`, `tools/orchestration/__init__.py` (total `fan_in`: 12; `transitive_fan_in`: 14; `blast_radius`: 19).
+- **Downstream Tests:** 6 new dedicated regression suites (`tests/core/test_history_processor_pipeline.py`, `tests/reasoning/test_rlvr_trace_grader.py`, `tests/lint/test_benchmark_decontaminator.py`, `tests/general/test_deep_research_engine.py`, `tests/context/test_storm_knowledge_synthesizer.py`, `tests/orchestration/test_peer_review_calibrator.py`) plus existing `tests/orchestration/test_swe_qa_aci.py`, `tests/core/test_token_reduction_engine.py`, `tests/orchestration/test_multi_model_gateway.py`, `tests/lint/test_ai_eval_sentinel.py`, `tests/core/test_ai_agent_eval_hardening.py`, `tests/orchestration/test_ai_eval_p0_p2.py`.
 - **Regression Risk:** Low-Moderate (`fan_in=12`, `cross_boundary=False`) — strictly mitigated by additive-only methods with backward-compatible defaults on the 3 modified existing modules (`swe_qa_aci.py`, `dynamic_budget_engine.py`, `ai_eval_sentinel.py`) and isolated git worktree execution.
 
 ---
@@ -234,8 +234,8 @@ flowchart LR
 ### Milestone 1: SWE-Agent ACI History Compression, KV-Cache Breakpoints & Pre-Submit Review (`SWE-agent`)
 - **Node ID:** `M1` | **depends_on:** `[]`
 - **Compute Tier:** `[Model: Pro | Thinking: High | Temp: 0.1]`
-- **Files Modified (Max 3):** `tools/context/history_processor_pipeline.py`, `tools/orchestration/swe_qa_aci.py`, `tests/test_history_processor_pipeline.py`
-- **Write Set:** `['tools/context/history_processor_pipeline.py', 'tools/orchestration/swe_qa_aci.py', 'tests/test_history_processor_pipeline.py']`
+- **Files Modified (Max 3):** `tools/context/history_processor_pipeline.py`, `tools/orchestration/swe_qa_aci.py`, `tests/core/test_history_processor_pipeline.py`
+- **Write Set:** `['tools/context/history_processor_pipeline.py', 'tools/orchestration/swe_qa_aci.py', 'tests/core/test_history_processor_pipeline.py']`
 - **Typed Interface Manifest:**
   - **consumes:** `[]`
   - **produces:** `[{"contract": "HistoryCompressionContract", "fields": {"elided_observations": "int", "cache_breakpoints_placed": "int", "approved": "bool"}}]`
@@ -243,13 +243,13 @@ flowchart LR
 - **Goal:** Implement `HistoryProcessorPipeline` composing `LastNObservationsProcessor` (replacing older observations with `"Old environment output: (n lines omitted)"`), `ClosedWindowElisionProcessor` (eliding stale file-window views once a file is reopened/edited), `CacheControlBreakpointProcessor` (placing deterministic ephemeral KV-cache checkpoints), `RegexNoiseFilterProcessor` (stripping ANSI/log chatter), and `TrajectoryChooser` (preselecting top candidates and picking the highest-scoring repair trajectory). Add strictly additive `review_on_submit()` and `compress_history()` methods on `tools/orchestration/swe_qa_aci.py::SweQaAci` without altering existing `view_window`, `surgical_edit`, or `run_distilled` signatures.
 - **Circuit Breaker:** Max Fix Attempts: 2 | Scope Guard: Halt if out-of-scope files touched | Rollback: `git checkout -- tools/orchestration/swe_qa_aci.py`
 - **Rollback Hook:** `git checkout -- tools/orchestration/swe_qa_aci.py`
-- **Pass Gate:** `python3 -m pytest tests/test_history_processor_pipeline.py tests/test_swe_qa_aci.py -q`
+- **Pass Gate:** `python3 -m pytest tests/core/test_history_processor_pipeline.py tests/orchestration/test_swe_qa_aci.py -q`
 
 ### Milestone 2: RLVR Trace Grader, GRPO Advantage, Inference-Time Scaling & DeepSeek-R1 Profile (`open-r1` + `LLMs-from-scratch` + `DeepSeek-R1` + `nanoGPT`)
 - **Node ID:** `M2` | **depends_on:** `[M1]`
 - **Compute Tier:** `[Model: Pro | Thinking: High | Temp: 0.1]`
-- **Files Modified (Max 3):** `tools/reasoning/rlvr_trace_grader.py`, `tools/reasoning/dynamic_budget_engine.py`, `tests/test_rlvr_trace_grader.py`
-- **Write Set:** `['tools/reasoning/rlvr_trace_grader.py', 'tools/reasoning/dynamic_budget_engine.py', 'tests/test_rlvr_trace_grader.py']`
+- **Files Modified (Max 3):** `tools/reasoning/rlvr_trace_grader.py`, `tools/reasoning/dynamic_budget_engine.py`, `tests/reasoning/test_rlvr_trace_grader.py`
+- **Write Set:** `['tools/reasoning/rlvr_trace_grader.py', 'tools/reasoning/dynamic_budget_engine.py', 'tests/reasoning/test_rlvr_trace_grader.py']`
 - **Typed Interface Manifest:**
   - **consumes:** `[{"contract": "HistoryCompressionContract"}]`
   - **produces:** `[{"contract": "RLVRAndScalingContract", "fields": {"composite_reward": "float", "consensus_ratio": "float", "enforce_think_prefix": "str"}}]`
@@ -257,13 +257,13 @@ flowchart LR
 - **Goal:** Implement `RLVRTraceGrader` with pure-Python deterministic reward functions harvested from `open-r1/src/open_r1/rewards.py` (`format_reward`, `tag_count_reward`, `reasoning_steps_reward`, `cosine_scaled_length_reward`, `ngram_repetition_penalty`, `soft_overlong_penalty`, and GRPO group-relative `compute_grpo_advantages`) plus `InferenceScalingController` from `reasoning-from-scratch` (`extract_last_boxed`, `self_consistency_vote`, bounded `self_refinement_loop` halting early when score gain `<= 0`). Add additive `resolve_reasoning_model_profile()` (DeepSeek-R1 temp `[0.5, 0.7]`, `avoid_system_prompt`, `<think>\n` prefix guard) and `estimate_kv_cache_and_flops()` (nanoGPT analytical sizing telemetry) to `DynamicBudgetEngine`.
 - **Circuit Breaker:** Max Fix Attempts: 2 | Scope Guard: Halt if out-of-scope files touched | Rollback: `git checkout -- tools/reasoning/dynamic_budget_engine.py`
 - **Rollback Hook:** `git checkout -- tools/reasoning/dynamic_budget_engine.py`
-- **Pass Gate:** `python3 -m pytest tests/test_rlvr_trace_grader.py tests/test_token_reduction_engine.py tests/test_multi_model_gateway.py -q`
+- **Pass Gate:** `python3 -m pytest tests/reasoning/test_rlvr_trace_grader.py tests/core/test_token_reduction_engine.py tests/orchestration/test_multi_model_gateway.py -q`
 
 ### Milestone 3: Benchmark Decontamination Guard, Metric Perturbation Suite & Adversarial Risk Expansion (`open-r1` + `gpt-researcher` + `Prompt-Engineering-Guide`)
 - **Node ID:** `M3` | **depends_on:** `[M2]`
 - **Compute Tier:** `[Model: Pro | Thinking: High | Temp: 0.1]`
-- **Files Modified (Max 3):** `tools/lint/benchmark_decontaminator.py`, `tools/lint/ai_eval_sentinel.py`, `tests/test_benchmark_decontaminator.py`
-- **Write Set:** `['tools/lint/benchmark_decontaminator.py', 'tools/lint/ai_eval_sentinel.py', 'tests/test_benchmark_decontaminator.py']`
+- **Files Modified (Max 3):** `tools/lint/benchmark_decontaminator.py`, `tools/lint/ai_eval_sentinel.py`, `tests/lint/test_benchmark_decontaminator.py`
+- **Write Set:** `['tools/lint/benchmark_decontaminator.py', 'tools/lint/ai_eval_sentinel.py', 'tests/lint/test_benchmark_decontaminator.py']`
 - **Typed Interface Manifest:**
   - **consumes:** `[{"contract": "RLVRAndScalingContract"}]`
   - **produces:** `[{"contract": "DecontaminationAndPerturbationContract", "fields": {"contaminated_count": "int", "is_monotonically_non_increasing": "bool", "risk_categories_flagged": "int"}}]`
@@ -271,49 +271,49 @@ flowchart LR
 - **Goal:** Implement `BenchmarkDecontaminator` (8-gram normalized overlap index modeled on `open-r1/scripts/decontaminate.py` to detect benchmark/prompt/fixture leakage across Hub corpora) and `MetricPerturbationSuite` (modeled on `gpt-researcher/evals/quality_eval/perturbation.py`, deliberately degrading reports across 4 perturbation axes — `strip_citations`, `drop_sources`, `inject_contradiction`, `truncate_context` — and verifying monotonic score decline to catch broken evaluator implementations). Extend `tools/lint/ai_eval_sentinel.py` additively with `Prompt-Engineering-Guide` risk taxonomy detectors (prompt leaking, delimiter-escape jailbreak, roleplay obfuscation, sycophancy/bias flags) while preserving 100% existing `evaluate_rag_triplet` output keys and thresholds.
 - **Circuit Breaker:** Max Fix Attempts: 2 | Scope Guard: Halt if out-of-scope files touched | Rollback: `git checkout -- tools/lint/ai_eval_sentinel.py`
 - **Rollback Hook:** `git checkout -- tools/lint/ai_eval_sentinel.py`
-- **Pass Gate:** `python3 -m pytest tests/test_benchmark_decontaminator.py tests/test_ai_eval_sentinel.py tests/test_ai_agent_eval_hardening.py tests/test_ai_eval_p0_p2.py -q`
+- **Pass Gate:** `python3 -m pytest tests/lint/test_benchmark_decontaminator.py tests/lint/test_ai_eval_sentinel.py tests/core/test_ai_agent_eval_hardening.py tests/orchestration/test_ai_eval_p0_p2.py -q`
 
 ### Milestone 4: Recursive Deep Research Tree, 4-Level Usefulness Rubric Filter & Source Curator (`gpt-researcher`)
 - **Node ID:** `M4` | **depends_on:** `[M3]`
 - **Compute Tier:** `[Model: Pro | Thinking: High | Temp: 0.1]`
-- **Files Modified (Max 3):** `tools/context/deep_research_engine.py`, `tests/test_deep_research_engine.py`
-- **Write Set:** `['tools/context/deep_research_engine.py', 'tests/test_deep_research_engine.py']`
+- **Files Modified (Max 3):** `tools/context/deep_research_engine.py`, `tests/general/test_deep_research_engine.py`
+- **Write Set:** `['tools/context/deep_research_engine.py', 'tests/general/test_deep_research_engine.py']`
 - **Typed Interface Manifest:**
   - **consumes:** `[{"contract": "DecontaminationAndPerturbationContract"}]`
   - **produces:** `[{"contract": "DeepResearchEngineContract", "fields": {"learnings_count": "int", "kept_chunks": "int", "words_used": "int"}}]`
   - **invariants:** `["recursive_depth_and_breadth_hard_capped", "max_context_words_never_exceeded", "four_level_usefulness_rubric_beats_topical_filler"]`
 - **Goal:** Implement `DeepResearchTree` (`breadth x depth` recursive query expansion, resilient JSON/markdown payload extraction, `MAX_CONTEXT_WORDS` budget cap, and `[citation]` learning accumulation), `UsefulnessRubricFilter` (Jev-inspired 4-level usefulness scorer `0=Unrelated`, `1=Topical filler`, `2=Supporting facts`, `3=Direct factual answer` with deterministic offline lexical/evidence density scoring plus optional opt-in gateway scorer), and `SourceCurator` (ranking sources by domain credibility, recency, and evidence density).
-- **Circuit Breaker:** Max Fix Attempts: 2 | Scope Guard: Halt if out-of-scope files touched | Rollback: `git checkout -- tools/context/deep_research_engine.py tests/test_deep_research_engine.py`
-- **Rollback Hook:** `git checkout -- tools/context/deep_research_engine.py tests/test_deep_research_engine.py`
-- **Pass Gate:** `python3 -m pytest tests/test_deep_research_engine.py -q`
+- **Circuit Breaker:** Max Fix Attempts: 2 | Scope Guard: Halt if out-of-scope files touched | Rollback: `git checkout -- tools/context/deep_research_engine.py tests/general/test_deep_research_engine.py`
+- **Rollback Hook:** `git checkout -- tools/context/deep_research_engine.py tests/general/test_deep_research_engine.py`
+- **Pass Gate:** `python3 -m pytest tests/general/test_deep_research_engine.py -q`
 
 ### Milestone 5: Multi-Perspective Persona Synthesizer & Co-STORM Hierarchical KnowledgeBase (`stanford-oval/storm`)
 - **Node ID:** `M5` | **depends_on:** `[M4]`
 - **Compute Tier:** `[Model: Pro | Thinking: High | Temp: 0.1]`
-- **Files Modified (Max 3):** `tools/design/storm_knowledge_synthesizer.py`, `tests/test_storm_knowledge_synthesizer.py`
-- **Write Set:** `['tools/design/storm_knowledge_synthesizer.py', 'tests/test_storm_knowledge_synthesizer.py']`
+- **Files Modified (Max 3):** `tools/design/storm_knowledge_synthesizer.py`, `tests/context/test_storm_knowledge_synthesizer.py`
+- **Write Set:** `['tools/design/storm_knowledge_synthesizer.py', 'tests/context/test_storm_knowledge_synthesizer.py']`
 - **Typed Interface Manifest:**
   - **consumes:** `[{"contract": "DeepResearchEngineContract"}]`
   - **produces:** `[{"contract": "StormKnowledgeContract", "fields": {"persona_count": "int", "node_count": "int", "verified_citations": "int"}}]`
   - **invariants:** `["every_inline_citation_maps_to_registered_source", "tree_reorganization_trims_empty_and_merges_single_child", "deterministic_outline_to_report_rendering"]`
 - **Goal:** Implement `StormKnowledgeSynthesizer` combining: (a) STORM `PersonaGenerator` deriving orthogonal QA/engineering perspectives (`Security Auditor`, `State/DB Architect`, `Boundary QA`, `Reliability SRE`, `End-User Advocate`) and `SimulatedExpertInterview` recording `ConversationTurn` Q&A with `[n]` inline citations, and (b) Co-STORM hierarchical `KnowledgeBase` (`KnowledgeNode` tree supporting `insert_from_outline_string`, `insert_information`, `trim_empty_leaf_nodes`, `merge_single_child_nodes`, `reorganize()`, and citation-verified `to_report()` failing closed on dangling `[n]` references).
-- **Circuit Breaker:** Max Fix Attempts: 2 | Scope Guard: Halt if out-of-scope files touched | Rollback: `git checkout -- tools/design/storm_knowledge_synthesizer.py tests/test_storm_knowledge_synthesizer.py`
-- **Rollback Hook:** `git checkout -- tools/design/storm_knowledge_synthesizer.py tests/test_storm_knowledge_synthesizer.py`
-- **Pass Gate:** `python3 -m pytest tests/test_storm_knowledge_synthesizer.py -q`
+- **Circuit Breaker:** Max Fix Attempts: 2 | Scope Guard: Halt if out-of-scope files touched | Rollback: `git checkout -- tools/design/storm_knowledge_synthesizer.py tests/context/test_storm_knowledge_synthesizer.py`
+- **Rollback Hook:** `git checkout -- tools/design/storm_knowledge_synthesizer.py tests/context/test_storm_knowledge_synthesizer.py`
+- **Pass Gate:** `python3 -m pytest tests/context/test_storm_knowledge_synthesizer.py -q`
 
 ### Milestone 6: Calibrated 10-Dimension Peer Review, Novelty-Checked Idea Evolution & Prompt Pattern Catalog (`AI-Scientist` + `Prompt-Engineering-Guide`)
 - **Node ID:** `M6` | **depends_on:** `[M2, M5]`
 - **Compute Tier:** `[Model: Pro | Thinking: High | Temp: 0.1]`
-- **Files Modified (Max 3):** `tools/orchestration/peer_review_calibrator.py`, `tools/catalogs/prompt_patterns_catalog.json`, `tests/test_peer_review_calibrator.py`
-- **Write Set:** `['tools/orchestration/peer_review_calibrator.py', 'tools/catalogs/prompt_patterns_catalog.json', 'tests/test_peer_review_calibrator.py']`
+- **Files Modified (Max 3):** `tools/orchestration/peer_review_calibrator.py`, `tools/catalogs/prompt_patterns_catalog.json`, `tests/orchestration/test_peer_review_calibrator.py`
+- **Write Set:** `['tools/orchestration/peer_review_calibrator.py', 'tools/catalogs/prompt_patterns_catalog.json', 'tests/orchestration/test_peer_review_calibrator.py']`
 - **Typed Interface Manifest:**
   - **consumes:** `[{"contract": "RLVRAndScalingContract"}, {"contract": "StormKnowledgeContract"}]`
   - **produces:** `[{"contract": "PeerReviewAndCatalogContract", "fields": {"calibrated_decision": "str", "is_novel": "bool", "pattern_count": "int"}}]`
   - **invariants:** `["iclr_ten_dimensions_strictly_range_bounded", "conservative_calibration_rejects_below_threshold", "novelty_check_flags_existing_adr_duplicates", "experiment_loop_bounded_by_max_runs"]`
 - **Goal:** Implement `CalibratedPeerReviewer` modeled on `AI-Scientist/ai_scientist/perform_review.py` enforcing the 10-dimension ICLR rubric (`1..4` sub-scores, `1..10` overall, `1..5` confidence, binary `Accept/Reject`) with conservative threshold calibration, confidence-weighted N-reviewer `synthesize_meta_review()`, and dissent flagging; add `NoveltyCheckedIdeaGenerator` comparing candidate proposals via n-gram/Jaccard similarity against existing `docs/adr/` titles and summaries; add bounded `ExperimentRepairLoop` (`max_runs`, stderr capture, metric progression ledger); and author `tools/catalogs/prompt_patterns_catalog.json` indexing all 18 `Prompt-Engineering-Guide` techniques, Context Engineering principles, and adversarial risk mitigations.
-- **Circuit Breaker:** Max Fix Attempts: 2 | Scope Guard: Halt if out-of-scope files touched | Rollback: `git checkout -- tools/orchestration/peer_review_calibrator.py tools/catalogs/prompt_patterns_catalog.json tests/test_peer_review_calibrator.py`
-- **Rollback Hook:** `git checkout -- tools/orchestration/peer_review_calibrator.py tools/catalogs/prompt_patterns_catalog.json tests/test_peer_review_calibrator.py`
-- **Pass Gate:** `python3 -m pytest tests/test_peer_review_calibrator.py -q`
+- **Circuit Breaker:** Max Fix Attempts: 2 | Scope Guard: Halt if out-of-scope files touched | Rollback: `git checkout -- tools/orchestration/peer_review_calibrator.py tools/catalogs/prompt_patterns_catalog.json tests/orchestration/test_peer_review_calibrator.py`
+- **Rollback Hook:** `git checkout -- tools/orchestration/peer_review_calibrator.py tools/catalogs/prompt_patterns_catalog.json tests/orchestration/test_peer_review_calibrator.py`
+- **Pass Gate:** `python3 -m pytest tests/orchestration/test_peer_review_calibrator.py -q`
 
 ---
 
@@ -321,12 +321,12 @@ flowchart LR
 
 | ID | Test Scenario | Input / Precondition | Expected Output / Assertion | Verification Command |
 |---|---|---|---|---|
-| **TC-01** | Positive + Negative (History Elision, KV Breakpoints & `review_on_submit`) | 10-turn agent history with 2 superseded file windows; invalid-syntax patch vs clean patch | Older observations elided to omitted placeholder; stale windows collapsed; KV breakpoints set; invalid syntax rejected by `review_on_submit(approved=False)` | `python3 -m pytest tests/test_history_processor_pipeline.py -k "test_history_compression_and_submit_review"` |
-| **TC-02** | Positive + Boundary (RLVR Rewards, GRPO Advantages & DeepSeek-R1 Profile) | Valid `<think>...</think><answer>...</answer>` trace vs repetitive loop trace; `temperature=0.95` on R1 model | Valid trace scores `format_score=1.0`, loop trace incurs `repetition_penalty < 0`; GRPO advantages sum to `~0.0`; R1 profile clamps temp to `0.7` & enforces `<think>\n` | `python3 -m pytest tests/test_rlvr_trace_grader.py -k "test_rlvr_rewards_grpo_and_r1_profile"` |
-| **TC-03** | Positive + Perturbation + Security (8-Gram Decontamination & Monotonic Metric Proof) | Eval corpus sharing an 8-gram with train set; clean RAG report degraded via 4 perturbation steps; delimiter-escape injection | Decontaminator flags exact `ContaminationMatchDTO`; perturbation audit asserts `is_monotonically_non_increasing=True`; `ai_eval_sentinel` flags `delimiter_jailbreak` | `python3 -m pytest tests/test_benchmark_decontaminator.py -k "test_decontamination_perturbation_and_risks"` |
-| **TC-04** | Positive + Boundary (Deep Research Tree, 4-Level Usefulness Rubric & Budget Cap) | `breadth=2, depth=2`, `max_context_words=200`, mix of topical filler vs factual direct-answer chunks | Direct factual chunks score `usefulness_level=3` above topical filler (`1`); total retained words `<= 200`; malformed JSON blocks repaired deterministically | `python3 -m pytest tests/test_deep_research_engine.py -k "test_deep_research_rubric_and_budget"` |
-| **TC-05** | Positive + Negative (STORM Persona Synthesis, MindMap Reorg & Citation Audit) | Spec topic + 4 evidence sources + outline containing empty leaf, single-child chain, and dangling `[99]` citation | `reorganize()` trims empty leaf and merges single-child node; valid report renders `[1]..[4]`; dangling `[99]` raises/flags citation integrity error | `python3 -m pytest tests/test_storm_knowledge_synthesizer.py -k "test_storm_mindmap_and_citation_integrity"` |
-| **TC-06** | Positive + Negative + CLI (`--json`) (ICLR Meta-Review, ADR Novelty & Prompt Catalog) | 3 reviewer rubrics (1 dissenting), duplicate ADR proposal vs novel proposal, catalog schema check | `synthesize_meta_review` computes confidence-weighted overall & flags `dissent_detected=True`; duplicate ADR marked `is_novel=False`; catalog loads 18 techniques; CLI `--json` exits 0 | `python3 -m pytest tests/test_peer_review_calibrator.py -k "test_peer_review_novelty_and_catalog"` |
+| **TC-01** | Positive + Negative (History Elision, KV Breakpoints & `review_on_submit`) | 10-turn agent history with 2 superseded file windows; invalid-syntax patch vs clean patch | Older observations elided to omitted placeholder; stale windows collapsed; KV breakpoints set; invalid syntax rejected by `review_on_submit(approved=False)` | `python3 -m pytest tests/core/test_history_processor_pipeline.py -k "test_history_compression_and_submit_review"` |
+| **TC-02** | Positive + Boundary (RLVR Rewards, GRPO Advantages & DeepSeek-R1 Profile) | Valid `<think>...</think><answer>...</answer>` trace vs repetitive loop trace; `temperature=0.95` on R1 model | Valid trace scores `format_score=1.0`, loop trace incurs `repetition_penalty < 0`; GRPO advantages sum to `~0.0`; R1 profile clamps temp to `0.7` & enforces `<think>\n` | `python3 -m pytest tests/reasoning/test_rlvr_trace_grader.py -k "test_rlvr_rewards_grpo_and_r1_profile"` |
+| **TC-03** | Positive + Perturbation + Security (8-Gram Decontamination & Monotonic Metric Proof) | Eval corpus sharing an 8-gram with train set; clean RAG report degraded via 4 perturbation steps; delimiter-escape injection | Decontaminator flags exact `ContaminationMatchDTO`; perturbation audit asserts `is_monotonically_non_increasing=True`; `ai_eval_sentinel` flags `delimiter_jailbreak` | `python3 -m pytest tests/lint/test_benchmark_decontaminator.py -k "test_decontamination_perturbation_and_risks"` |
+| **TC-04** | Positive + Boundary (Deep Research Tree, 4-Level Usefulness Rubric & Budget Cap) | `breadth=2, depth=2`, `max_context_words=200`, mix of topical filler vs factual direct-answer chunks | Direct factual chunks score `usefulness_level=3` above topical filler (`1`); total retained words `<= 200`; malformed JSON blocks repaired deterministically | `python3 -m pytest tests/general/test_deep_research_engine.py -k "test_deep_research_rubric_and_budget"` |
+| **TC-05** | Positive + Negative (STORM Persona Synthesis, MindMap Reorg & Citation Audit) | Spec topic + 4 evidence sources + outline containing empty leaf, single-child chain, and dangling `[99]` citation | `reorganize()` trims empty leaf and merges single-child node; valid report renders `[1]..[4]`; dangling `[99]` raises/flags citation integrity error | `python3 -m pytest tests/context/test_storm_knowledge_synthesizer.py -k "test_storm_mindmap_and_citation_integrity"` |
+| **TC-06** | Positive + Negative + CLI (`--json`) (ICLR Meta-Review, ADR Novelty & Prompt Catalog) | 3 reviewer rubrics (1 dissenting), duplicate ADR proposal vs novel proposal, catalog schema check | `synthesize_meta_review` computes confidence-weighted overall & flags `dissent_detected=True`; duplicate ADR marked `is_novel=False`; catalog loads 18 techniques; CLI `--json` exits 0 | `python3 -m pytest tests/orchestration/test_peer_review_calibrator.py -k "test_peer_review_novelty_and_catalog"` |
 
 ---
 

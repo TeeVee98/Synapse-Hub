@@ -33,7 +33,7 @@ Sau `ADR-0060`, đợt kiểm kê toàn bộ 51 kỹ năng cho thấy độ sâu
 ## Kiểm chứng thực nghiệm
 
 - `python3 tools/lint/validate_skills_schema.py --check-portability --check-depth --json`: `51/51` PASS (`min=1,546`, `max=3,115` token).
-- `python3 tools/core/skillspector.py --scan-skills --format json`: `SAFE` (`0` cảnh báo trên `152` tệp đã quét).
+- `python3 tools/hub/skillspector.py --scan-skills --format json`: `SAFE` (`0` cảnh báo trên `152` tệp đã quét).
 - `python3 tools/lint/skill_collision_guard.py --json`: `PASS` (`0` va chạm).
 - `python3 benchmarks/qa_eval/skill_agent_real_eval.py --gate --json`: `9.98 / 10` (`PASS`).
 - `python3 tools/core/verify_all.py --mode hub --tier impact`: Toàn bộ 11 Cổng chất lượng đều được xác minh đạt.

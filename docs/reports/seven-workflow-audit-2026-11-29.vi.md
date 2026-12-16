@@ -61,8 +61,8 @@ Các vị trí đối chiếu trong mã gồm [scaffold](../../tools/design/supe
 Hai lệnh tái chạy bộ kiểm thử, từ thư mục gốc của checkout cô lập:
 
 ```sh
-SYNAPSE_OFFLINE=1 python3 -m pytest -q tests/test_workflow_cli_commands.py tests/test_workflow_lifecycle_commands.py tests/test_review_plan_solo_reconciliation.py tests/test_super_plan_solo_review_hardening.py tests/test_plan_dag_solo_bridge.py tests/test_manual_pipeline_adapter.py
-SYNAPSE_OFFLINE=1 python3 -m pytest -q tests/test_senior_code_review.py tests/test_super_plan_and_harvester.py
+SYNAPSE_OFFLINE=1 python3 -m pytest -q tests/orchestration/test_workflow_cli_commands.py tests/core/test_workflow_lifecycle_commands.py tests/orchestration/test_review_plan_solo_reconciliation.py tests/orchestration/test_super_plan_solo_review_hardening.py tests/orchestration/test_plan_dag_solo_bridge.py tests/manual/test_manual_pipeline_adapter.py
+SYNAPSE_OFFLINE=1 python3 -m pytest -q tests/orchestration/test_senior_code_review.py tests/design/test_super_plan_and_harvester.py
 ```
 
 ## Thứ tự thực hiện

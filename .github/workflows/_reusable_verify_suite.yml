@@ -64,11 +64,11 @@ jobs:
         run: |
           python tools/core/author_integrity.py
           if [[ "${EXPECTED_TAG}" == v* ]]; then
-            python tools/core/check_version_sync.py --expected-version "${EXPECTED_TAG#v}"
+            python tools/hub/check_version_sync.py --expected-version "${EXPECTED_TAG#v}"
           elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            python tools/core/check_version_sync.py --expected-version "${GITHUB_REF#refs/tags/v}"
+            python tools/hub/check_version_sync.py --expected-version "${GITHUB_REF#refs/tags/v}"
           else
-            python tools/core/check_version_sync.py
+            python tools/hub/check_version_sync.py
           fi
 
       - name: Verify Root NPM Zero-Dependency Policy & Native Node Unit Tests
@@ -80,7 +80,7 @@ jobs:
         run: python tools/core/verify_all.py --mode hub --fast
 
       - name: Verify Fast/Slow Test Tier Partition Integrity
-        run: python tools/core/pytest_tier_classifier.py --check
+        run: python tools/hub/pytest_tier_classifier.py --check
 
       - name: Run Fast Unit Test Suite with Coverage
         run: |

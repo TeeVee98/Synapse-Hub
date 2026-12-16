@@ -34,7 +34,7 @@ Quy trình tự động hóa kiểm thử trong Synapse-Hub được kiểm soá
 
 ### 1.2 Nhận diện 10 Công nghệ Đã tích hợp và Nguyên tắc Loại trừ
 Để đảm bảo nghiên cứu không lặp lại các thành phần đã có, nhóm khảo sát đã kiểm toán toàn bộ codebase của Synapse-Hub và xác định 10 công nghệ/mô hình nền tảng đã được tích hợp trước đó:
-1. **Voyager (MineDojo/Voyager):** Cơ chế lưu trữ kỹ năng trọn đời SkillVault dựa trên SQLite (`tools/core/skill_vault.py`).
+1. **Voyager (MineDojo/Voyager):** Cơ chế lưu trữ kỹ năng trọn đời SkillVault dựa trên SQLite (`tools/hub/skill_vault.py`).
 2. **Reflexion (Noah Shinn):** Vòng lặp phản tư đa thử nghiệm $K=3$ để tự chữa lành kịch bản kiểm thử (`tools/heal/auto_heal_reflexion.py`).
 3. **DSPy v1 (Stanford NLP):** Các chữ ký kiểm thử khai báo tĩnh và bộ biên dịch ngoại tuyến (`tools/orchestration/dspy_qa_signatures.py`).
 4. **TextGrad (Stanford/Nature):** Tối ưu hóa hàm mất mát văn bản định hướng bởi các đột biến AST (`tools/heal/textgrad_mutation_optimizer.py`).
@@ -42,7 +42,7 @@ Quy trình tự động hóa kiểm thử trong Synapse-Hub được kiểm soá
 6. **Gorilla BFCL (Berkeley):** Bộ benchmark kiểm tra độ chính xác khi gọi hàm và công cụ CLI (`tools/orchestration/synapse_qa_bench.py`).
 7. **Addy Osmani (agent-skills):** Bộ lọc xung đột ngữ nghĩa kỹ năng Tầng 2 dựa trên TF-IDF (`tools/lint/skill_collision_guard.py`).
 8. **Matt Pocock (skills):** Nguyên lý phỏng vấn làm rõ yêu cầu 3 ngã rẽ (`tools/contrib/interview_story.py`).
-9. **NVIDIA SkillSpector:** Bộ quét bảo mật lỗ hổng tiêm chỉ thị (prompt injection) và cấu hình MCP (`tools/core/skillspector.py`).
+9. **NVIDIA SkillSpector:** Bộ quét bảo mật lỗ hổng tiêm chỉ thị (prompt injection) và cấu hình MCP (`tools/hub/skillspector.py`).
 10. **VoltAgent / Intertwine:** Mô hình tổ chức danh mục kỹ năng chuẩn hóa.
 
 *Nguyên tắc loại trừ:* Toàn bộ 10 công nghệ trên **bị loại trừ nghiêm ngặt** khỏi danh sách ứng viên mới để tập trung 100% nguồn lực khảo sát vào các đột phá công nghệ mới chưa từng xuất hiện trong Synapse-Hub.
@@ -346,7 +346,7 @@ flowchart TD
 
 ### 3.1 Gap A: Thiếu Bộ Nhớ Phân Tầng Dài Hạn & Cơ Chế Chống Trôi Dạt Phiên Bản AUT
 - **Hiện trạng mã nguồn:**
-  - `tools/core/cache_resolver.py` (dòng 298–360) và `tools/core/skill_vault.py` (dòng 124–136) lưu trữ tri thức vào các bảng SQLite phẳng (`healing_cache`, `page_primitives`, `lessons_learned`).
+  - `tools/core/cache_resolver.py` (dòng 298–360) và `tools/hub/skill_vault.py` (dòng 124–136) lưu trữ tri thức vào các bảng SQLite phẳng (`healing_cache`, `page_primitives`, `lessons_learned`).
   - Việc tìm kiếm tri thức chủ yếu dùng khớp chuỗi chính xác hoặc so khớp tỉ lệ ký tự `difflib.SequenceMatcher`.
 - **Khoảng trống & Rủi ro QA:**
   1. *Thiếu phân tầng bộ nhớ:* Không có sự phân định rõ ràng giữa Bộ nhớ Làm việc (Core Memory - chứa cấu hình môi trường test, feature flags hiện tại), Bộ nhớ Gợi nhớ (Recall Memory - lịch sử log bước chạy vừa thực hiện) và Bộ nhớ Lưu trữ (Archival Memory - tri thức tự sửa locator qua hàng trăm phiên chạy).
@@ -503,7 +503,7 @@ flowchart TD
     end
 
     subgraph MemoryPersistence["PHÂN HỆ A: LƯU TRỮ TRẠNG THÁI & BỘ NHỚ PHÂN TẦNG"]
-        MemOS["<b>Hierarchical Memory OS</b><br/>tools/core/test_memory_os.py<br/><i>(Lấy cảm hứng từ Letta / MemGPT)</i>"]
+        MemOS["<b>Hierarchical Memory OS</b><br/>tools/hub/test_memory_os.py<br/><i>(Lấy cảm hứng từ Letta / MemGPT)</i>"]
         EventStream["<b>Immutable Event Stream</b><br/>tools/orchestration/qa_event_stream.py<br/><i>(Lấy cảm hứng từ OpenHands)</i>"]
         RevSandbox["<b>Reversible Sandbox</b><br/>tools/heal/reversible_sandbox.py<br/><i>(GoEx LIFO Undo Stack)</i>"]
     end
@@ -552,7 +552,7 @@ Dưới đây là đặc tả kỹ thuật chi tiết cho 8 công cụ độc l�
 
 ---
 
-#### 5.3.1 Bộ ba 1: Quản Trị Bộ Nhớ Phân Tầng QA (`tools/core/test_memory_os.py` + Gate 10)
+#### 5.3.1 Bộ ba 1: Quản Trị Bộ Nhớ Phân Tầng QA (`tools/hub/test_memory_os.py` + Gate 10)
 - **Nguồn cảm hứng:** Letta (MemGPT) & MemFS.
 - **Kỹ năng Tác nhân:** `.agents/skills/qa-memory-os/SKILL.md`.
 - **Mô tả chức năng:**
@@ -568,27 +568,27 @@ Dưới đây là đặc tả kỹ thuật chi tiết cho 8 công cụ độc l�
 - **Giao diện dòng lệnh (CLI Contract):**
 ```bash
 # Khởi tạo vùng nhớ cho dự án kiểm thử
-python tools/core/test_memory_os.py init --project-dir <path> --db-path .agent_memory/qa_memory.db
+python tools/hub/test_memory_os.py init --project-dir <path> --db-path .agent_memory/qa_memory.db
 
 # Lưu trữ tri thức vào Archival Memory
-python tools/core/test_memory_os.py archival-insert \
+python tools/hub/test_memory_os.py archival-insert \
   --key "LOCATOR_MUTATION" \
   --payload '{"page":"CheckoutPage","old_selector":"#submit-order","new_selector":"button[data-testid=submit]","aut_version":"v2.1"}'
 
 # Tìm kiếm ngữ nghĩa trong Archival Memory
-python tools/core/test_memory_os.py archival-search \
+python tools/hub/test_memory_os.py archival-search \
   --query "Checkout submit button locator history" \
   --aut-version "v2.1" \
   --top-k 3 \
   --json
 
 # Cập nhật khối Core Memory
-python tools/core/test_memory_os.py update-core \
+python tools/hub/test_memory_os.py update-core \
   --block "auth_state" \
   --data '{"token_expiry":"2026-11-05T00:00:00Z","storage_state":"storage_state.json"}'
 
 # Dọn dẹp rác và tẩy rửa thông tin nhạy cảm
-python tools/core/test_memory_os.py gc --scrub-secrets --max-age-days 30
+python tools/hub/test_memory_os.py gc --scrub-secrets --max-age-days 30
 ```
 - **Lược đồ dữ liệu JSON Output (`archival-search`):**
 ```json
@@ -923,7 +923,7 @@ sequenceDiagram
     participant ToT as tools/orchestration/tot_exploratory_tester.py
     participant Explorer as live-explorer (Headless)
     participant PomCrafter as pom-crafter
-    participant Vault as tools/core/skill_vault.py
+    participant Vault as tools/hub/skill_vault.py
 
     Orchestrator->>ToT: expand-story(US_CHECKOUT.md, depth=3, beam=3)
     Note over ToT: Rẽ nhánh 3 trạng thái tư duy trung gian
@@ -951,7 +951,7 @@ Bản thiết kế tích hợp được xây dựng dựa trên sự tôn trọn
 - **Quy tắc bất biến:** Tương tác web phục vụ khám phá và sửa lỗi bắt buộc phải chạy ở chế độ thuần Headless, không chiếm quyền điều khiển màn hình người dùng, độ trễ thao tác dưới 200ms, và tái sử dụng phiên đăng nhập thông qua `session.json` hoặc lưu trữ trạng thái.
 - **Cơ chế tương hỗ:** 
   - `tools/orchestration/browsergym_eval.py` được cấu hình mặc định ở chế độ headless Playwright, đo lường trực tiếp thời gian phản hồi của từng hành động để bảo đảm tiêu chuẩn tốc độ.
-  - `tools/core/test_memory_os.py` lưu trữ token đăng nhập và cookie vào khối Core Memory, cho phép khôi phục phiên làm việc chỉ trong vòng 50ms (Zero-Second Auth) mà không bao giờ phải điền lại biểu mẫu đăng nhập nhiều lần.
+  - `tools/hub/test_memory_os.py` lưu trữ token đăng nhập và cookie vào khối Core Memory, cho phép khôi phục phiên làm việc chỉ trong vòng 50ms (Zero-Second Auth) mà không bao giờ phải điền lại biểu mẫu đăng nhập nhiều lần.
 
 ### 6.3 Tinh Thần Lean Senior Developer (Thang 7 Bậc & YAGNI)
 - **Quy tắc bất biến:** "Mã nguồn tốt nhất là mã không cần viết. Giải quyết toàn bộ vấn đề với lượng mã mới ít nhất."
@@ -961,7 +961,7 @@ Bản thiết kế tích hợp được xây dựng dựa trên sự tôn trọn
 
 ### 6.4 Chuẩn Mực Kỹ Thuật 100% UTF-8 No BOM
 - **Quy tắc bất biến:** Không để lọt các byte Byte Order Mark (`0xEF, 0xBB, 0xBF`) vào bất kỳ tệp mã nguồn, tệp cấu hình hay báo cáo Markdown nào trong toàn bộ kho lưu trữ.
-- **Cơ chế tương hỗ:** Mọi công cụ ghi đĩa (`tools/orchestration/swe_qa_aci.py`, `tools/core/test_memory_os.py`, `tools/heal/agentless_patcher.py`) đều sử dụng cờ mở tệp tường minh `encoding='utf-8'` và tự động quét kiểm tra ký tự BOM trước khi lưu, bảo đảm không bao giờ vi phạm Cổng Chất lượng Gate 1 của `tools/core/verify_all.py`.
+- **Cơ chế tương hỗ:** Mọi công cụ ghi đĩa (`tools/orchestration/swe_qa_aci.py`, `tools/hub/test_memory_os.py`, `tools/heal/agentless_patcher.py`) đều sử dụng cờ mở tệp tường minh `encoding='utf-8'` và tự động quét kiểm tra ký tự BOM trước khi lưu, bảo đảm không bao giờ vi phạm Cổng Chất lượng Gate 1 của `tools/core/verify_all.py`.
 
 ---
 
@@ -975,7 +975,7 @@ Mỗi sự nâng cấp kiến trúc đều đi kèm với các chi phí đánh �
 |---|---|---|---|---|
 | **Agentless Patcher** (`tools/heal/agentless_patcher.py`) | **Giảm 60% – 80%** token so với vòng lặp tác nhân | Cực nhanh (Hoàn tất dưới 10 giây) | Rất cao (+25% tỷ lệ sửa locator thành công ngay lần đầu) | **Lợi ích vượt trội, không có nhược điểm.** Triển khai ngay. |
 | **SWE-agent ACI** (`tools/orchestration/swe_qa_aci.py`) | **Giảm 40%** token (nhờ hiển thị cửa sổ 50 dòng) | Không đáng kể (Dưới 1 giây phân tích AST) | Rất cao (Loại bỏ 100% lỗi cú pháp và lệch dòng) | **Lợi ích thuần túy về công thái học.** Triển khai ngay. |
-| **Letta QA Memory OS** (`tools/core/test_memory_os.py`) | **Giảm 35%** token (nhờ truy vấn ngữ nghĩa thay vì dump log) | Rất thấp (Truy vấn SQLite nội bộ dưới 50ms) | Rất cao (Chấm dứt lỗi chập chờn lặp lại qua các phiên CI) | **Cần quản lý tốt kích thước DB** để tránh phình dung lượng. |
+| **Letta QA Memory OS** (`tools/hub/test_memory_os.py`) | **Giảm 35%** token (nhờ truy vấn ngữ nghĩa thay vì dump log) | Rất thấp (Truy vấn SQLite nội bộ dưới 50ms) | Rất cao (Chấm dứt lỗi chập chờn lặp lại qua các phiên CI) | **Cần quản lý tốt kích thước DB** để tránh phình dung lượng. |
 | **BrowserGym Eval** (`tools/orchestration/browsergym_eval.py`) | Trung tính (Chỉ chạy khi đo benchmark) | Trung bình (Chạy các bài test web giả lập) | Cực kỳ quan trọng (+30% độ chuẩn xác khi tương tác web) | **Chỉ kích hoạt trong quy trình CI/CD định kỳ.** |
 | **OpenHands Event Stream** (`tools/orchestration/qa_event_stream.py`) | Trung tính (Chỉ ghi tệp JSONL cục bộ) | Rất thấp (Dưới 10ms cho mỗi thao tác ghi tệp) | Cao (Tua lại 100% hành vi phục vụ điều tra lỗi) | **Cần cơ chế xoay vòng nhật ký (log rotation)** để dọn dẹp ổ đĩa. |
 | **Tree-of-Thoughts** (`tools/orchestration/tot_exploratory_tester.py`) | **Tăng 25% – 40%** token cho ca kiểm thử thăm dò | Trung bình (Phải đánh giá nhiều nhánh suy nghĩ) | Rất cao (Tìm ra các lỗi biên ẩn sâu trong nghiệp vụ phức tạp) | **Chỉ áp dụng cho các User Story rủi ro cao (P0 Flows).** |
@@ -995,7 +995,7 @@ gantt
     section Giai đoạn P0: Ngay Lập Tức (ROI Cao Nhất)
     Agentless 3-Stage Patcher (tools/heal/agentless_patcher.py)   :milestone, p0_1, 2026-11-10, 0d
     SWE-agent ACI Interface (tools/orchestration/swe_qa_aci.py)          :milestone, p0_2, 2026-11-17, 0d
-    Hierarchical Memory OS (tools/core/test_memory_os.py)        :milestone, p0_3, 2026-11-24, 0d
+    Hierarchical Memory OS (tools/hub/test_memory_os.py)        :milestone, p0_3, 2026-11-24, 0d
     section Giai đoạn P1: Trung Hạn (Nâng Cấp Hạ Tầng)
     OpenHands Event Stream (tools/orchestration/qa_event_stream.py)       :active, p1_1, 2026-12-01, 21d
     BrowserGym QA Benchmark (tools/orchestration/browsergym_eval.py)       :active, p1_2, 2026-12-15, 21d
@@ -1013,7 +1013,7 @@ gantt
 2. **`tools/orchestration/swe_qa_aci.py` + Gate 11:**
    - *Lý do:* Chấm dứt hiện tượng nổ cửa sổ ngữ cảnh khi đọc tệp lớn và bảo đảm an toàn cú pháp tuyệt đối khi tác nhân sửa mã.
    - *Điều kiện tiên quyết:* Thư viện phân tích cú pháp Python `ast`.
-3. **`tools/core/test_memory_os.py` + Gate 10:**
+3. **`tools/hub/test_memory_os.py` + Gate 10:**
    - *Lý do:* Thiết lập bộ nhớ phân tầng SQLite cục bộ, chấm dứt tình trạng mất trí nhớ giữa các phiên chạy kiểm thử và hỗ trợ Zero-Second Auth.
    - *Điều kiện tiên quyết:* Thư viện SQLite3 chuẩn của Python.
 

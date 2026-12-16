@@ -18,7 +18,7 @@ tools:
   - tools/api/network_mock_shield.py
   - tools/contrib/export_postman_collection.py
   - tools/transpiler/traffic_session_converter.py
-  - tools/core/db_sandbox.py
+  - tools/hub/db_sandbox.py
   - tools/context/trace_data_flow.py
   - tools/api/fuzz_payloads.py
   - tools/api/_openapi_parser.py
@@ -59,7 +59,7 @@ tools:
   - Inject unique runtime timestamps and prefixes (`API_AUTO_*`) into request bodies via `synthetic-test-data-generator` to eliminate primary key and email uniqueness conflicts.
 - **Database State Isolation & Query Audit (Adapted from ECC database-reviewer):**
   - **N+1 Query Detection:** Inspect endpoint query patterns and ORM fetch strategies (`select_related`, `prefetch_related`, `JOIN FETCH`) to prevent query multiplication under load.
-  - **Transaction Rollback Testing:** Verify that test endpoints creating persistent entities roll back transactions automatically or execute inside isolated sandboxes (`tools/core/db_sandbox.py`).
+  - **Transaction Rollback Testing:** Verify that test endpoints creating persistent entities roll back transactions automatically or execute inside isolated sandboxes (`tools/hub/db_sandbox.py`).
   - **Migration Reversibility:** When testing API migrations, verify forward-only execution and clean, non-blocking rollback scripts.
 - **RESTful Contract Semantics (Adapted from ECC api-design):**
   - Enforce strict HTTP method idempotency: GET (safe/read-only), PUT (idempotent replacement), PATCH (partial mutation), DELETE (idempotent removal).

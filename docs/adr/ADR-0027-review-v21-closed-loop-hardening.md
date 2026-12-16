@@ -53,5 +53,5 @@ Following ADR-0026 (`/review` v2.0), a deep audit of the closed-loop reviewer re
 
 ## Verification & Guarantees
 
-- `tests/test_senior_code_review.py`, `tests/test_review_plan_solo_reconciliation.py`, `tests/test_plan_dag_solo_bridge.py`, and `tests/test_solo_runner.py` verify positive, negative, boundary, and CLI/resilience scenarios.
+- `tests/orchestration/test_senior_code_review.py`, `tests/orchestration/test_review_plan_solo_reconciliation.py`, `tests/orchestration/test_plan_dag_solo_bridge.py`, and `tests/orchestration/test_solo_runner.py` verify positive, negative, boundary, and CLI/resilience scenarios.
 - Live dynamic mutation testing achieves `>= 80.0%` across `senior_code_review.py`, `plan_review_auditor.py`, and `plan_dag_bridge.py`.

@@ -885,7 +885,8 @@ def main() -> Any:
     if args.audit_all or not raw_files:
         target_dirs = [
             os.path.join(_REPO_ROOT, "examples", "practices", "testcases"),
-            os.path.join(_REPO_ROOT, "test-design")
+            os.path.join(_REPO_ROOT, "playbooks", "test-design"),
+            os.path.join(_REPO_ROOT, "test-design"),
         ]
         for td in target_dirs:
             if os.path.isdir(td):

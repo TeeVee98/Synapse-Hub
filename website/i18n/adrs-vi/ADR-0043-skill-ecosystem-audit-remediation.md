@@ -12,7 +12,7 @@ Ba skill miền bị chồng lấn với các chủ sở hữu hiện có. Danh 
 
 ## Quyết định
 
-- Chuyển ví dụ vá mã phẫu thuật sang `lean-code-ladder`, các bước kiểm tra hoàn thành sprint sang `verification-before-completion`, và tài liệu tham chiếu benchmark sang `docs/BENCHMARK_GAIN.md` đi kèm lệnh `/synapse-gain`.
+- Chuyển ví dụ vá mã phẫu thuật sang `lean-code-ladder`, các bước kiểm tra hoàn thành sprint sang `verification-before-completion`, và tài liệu tham chiếu benchmark sang `docs/audits/BENCHMARK_GAIN.md` đi kèm lệnh `/synapse-gain`.
 - Đăng ký bốn skill miền mới bao phủ observability và chaos, đánh giá RAG, bản địa hóa (localization), cùng kiểm thử GraphQL và gRPC. Xác minh toàn bộ 58 ID miền đối chiếu với đường dẫn trong chỉ mục và mã băm nội dung SHA-256. Xác minh bảy tuyến quy trình song hành cùng các tuyến miền.
 - Giữ phân loại ý định song ngữ ở trạng thái không lưu trạng thái (stateless) giữa các yêu cầu. Cho phép SkillSpector nhận diện liên kết tới các quy trình được phân phối sẵn trong khi vẫn phát hiện các thao tác đọc trái phép sang skill ngang hàng.
 - Kiểm chứng hợp đồng phát hành từ các gói mới đóng gói thực tế. Giữ nguyên ký tự đại diện của hồ sơ đầy đủ (`full`) để các client sau khi cài đặt phân giải đủ toàn bộ 58 skill miền.

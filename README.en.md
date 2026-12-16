@@ -153,7 +153,7 @@ npx @teevee98/synapse-hub verify .
 
 This creates `pages/`, `tests/`, and `synapse.config.json`; on the untouched starter scaffold, `lint` scans 6 files and `verify` reports `3 PASS, 8 SKIPPED`. Next run `npm install`, install Playwright browsers, and run `npm test`.
 
-**Enforce team policy in CI:** run the `init` + `verify . --config .synapse.json` commands from Step 3 (see the [CI/CD guide](docs/CI_CD_INTEGRATION.en.md)).
+**Enforce team policy in CI:** run the `init` + `verify . --config .synapse.json` commands from Step 3 (see the [CI/CD guide](docs/guides/CI_CD_INTEGRATION.en.md)).
 
 <details>
 <summary><b>Example GitHub Actions step (after checkout)</b></summary>
@@ -161,7 +161,7 @@ This creates `pages/`, `tests/`, and `synapse.config.json`; on the untouched sta
 Commit `.synapse.json` to your repository and add this step to your workflow:
 
 ```yaml
-- uses: TeeVee98/Synapse-Hub@v5.8.2
+- uses: TeeVee98/Synapse-Hub@v5.9.0
   with:
     mode: target
     config: .synapse.json
@@ -229,7 +229,7 @@ Per the [support matrix](docs/CLIENT_SUPPORT_MATRIX.md), all six hosts are integ
 | 🪐 **Antigravity** | `PROJECT_AI_GUIDE.md` | Load as project context (`setup --global` also supports registering a plugin under `~/.gemini/config/plugins`). |
 
 > [!NOTE]
-> **MCP Server (stdio):** Serves `tools/list` and direct tool calls such as `synapse_lint` via the npm package or Python's `agent-qa mcp-serve`. See the [MCP guide](docs/MCP_SETUP.en.md) for full client setup.
+> **MCP Server (stdio):** Serves `tools/list` and direct tool calls such as `synapse_lint` via the npm package or Python's `agent-qa mcp-serve`. See the [MCP guide](docs/guides/MCP_SETUP.en.md) for full client setup.
 
 <a name="flows"></a>
 
@@ -353,14 +353,14 @@ Remove `--dry-run` only after reviewing the target list (may include `synapse.co
 
 | Category | Links |
 | :--- | :--- |
-| **Quickstarts & Examples** | [QC quickstart](docs/QC_QUICKSTART.en.md) · [Playwright example](examples/playwright-crm-suite/) · [Pytest example](examples/pytest-api-suite/) |
-| **Technical Reference** | [CLI reference](docs/CLI_REFERENCE.en.md) · [Quality gates](docs/QUALITY_GATES.en.md) · [Architecture](docs/ARCHITECTURE.en.md) · [Docs site](https://teevee98.github.io/Synapse-Hub/) |
+| **Quickstarts & Examples** | [QC quickstart](docs/guides/QC_QUICKSTART.en.md) · [Playwright example](examples/playwright-crm-suite/) · [Pytest example](examples/pytest-api-suite/) |
+| **Technical Reference** | [CLI reference](docs/CLI_REFERENCE.en.md) · [Quality gates](docs/reference/QUALITY_GATES.en.md) · [Architecture](docs/ARCHITECTURE.en.md) · [Docs site](https://teevee98.github.io/Synapse-Hub/) |
 | **Community & Governance** | [Contribute](docs/CONTRIBUTING.en.md) · [File an issue](https://github.com/TeeVee98/Synapse-Hub/issues/new/choose) · [Discussions](https://github.com/TeeVee98/Synapse-Hub/discussions) · [Security](SECURITY.md) · [Code of conduct](.github/CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md) |
 
 <details>
 <summary><b>Release inventory & log distillation for bug reports</b></summary>
 
-> **Version:** `v5.8.2` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 173 CLI Commands (250 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
+> **Version:** `v5.9.0` | **Scale:** 51 Standardized QA Skills, 15 AI Agent Roles (9 Personas + 6 Specialists), 11 DoD Quality Gates, 173 CLI Commands (250 names including aliases), 166 Catalog Tools, 7 Agent Workflows.
 
 Include the version, command, exit code, and a minimal reproducer when filing an issue. For long CI logs, distill them first and redact sensitive data:
 
@@ -387,6 +387,6 @@ Synapse Hub is built by **Thế Vị ([@TeeVee98](https://github.com/TeeVee98))*
 - **Visual testing & design checks:** [NextLevelBuilder / UI-UX-Pro-Max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) (BM25 Design Intelligence), [Leonxlnx / Taste-Skill](https://github.com/Leonxlnx/taste-skill) (Mechanical Finish Gate), [Hassan El Mghari / Hallmark](https://github.com/Nutlope/hallmark) (Anti-Slop Linting), [Cathryn Lavery / Diagram-Design](https://github.com/cathrynlavery/diagram-design) (Self-contained Diagram Architecture).
 - **Platforms & standards:** [Anthropic](https://github.com/anthropics/skills) (Agent Skills Standard & Webapp Testing), [Microsoft Playwright](https://github.com/microsoft/playwright-mcp) (Playwright MCP Contract), [GitHub](https://github.com/github/github-mcp-server) (GitHub MCP Server), [Firecrawl](https://github.com/firecrawl/firecrawl) (Web Data Extraction API), [NVIDIA SkillSpector](https://github.com/NVIDIA/SkillSpector) (Security Taxonomy).
 
-*Full attribution notices and licenses are maintained in [NOTICE](NOTICE) and [docs/adopted-ecosystem-tools.md](docs/adopted-ecosystem-tools.md).*
+*Full attribution notices and licenses are maintained in [NOTICE](NOTICE) and [docs/reference/adopted-ecosystem-tools.md](docs/reference/adopted-ecosystem-tools.md).*
 
 </details>
