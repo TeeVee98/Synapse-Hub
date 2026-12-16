@@ -7,6 +7,12 @@ policies:
   network: localhost-only
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "Appium 2.x / W3C WebDriver Mobile (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 90
+upstream_refs:
+  - "https://appium.io/docs/en/latest/"
+  - "https://mas.owasp.org/MASTG/"
 ---
 # Mobile Appium Screen Object Model (SOM) — Enterprise Architecture Standards
 

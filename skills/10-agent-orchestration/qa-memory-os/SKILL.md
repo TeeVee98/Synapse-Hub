@@ -7,6 +7,11 @@ policies:
   network: none
   shell: read-only
   filesystem: workspace-sandbox
+baseline_version: "MCP 2026 Stateless Core & Streamable HTTP"
+last_verified: "2026-12-16"
+freshness_ttl_days: 60
+upstream_refs:
+  - "https://modelcontextprotocol.io/llms.txt"
 ---
 # QA Test Memory OS Skill — Hierarchical Persistent Memory
 

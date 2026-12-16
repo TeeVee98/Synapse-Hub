@@ -7,6 +7,11 @@ policies:
   network: localhost-only
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "Playwright 1.6x / W3C WebDriver BiDi (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 90
+upstream_refs:
+  - "https://playwright.dev/docs/intro"
 ---
 # Auth Session & Cookie Manager Skill
 

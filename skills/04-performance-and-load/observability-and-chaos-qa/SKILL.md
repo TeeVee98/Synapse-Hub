@@ -7,6 +7,11 @@ policies:
   network: none
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "Grafana k6 / Core Web Vitals INP-LCP-CLS (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 90
+upstream_refs:
+  - "https://grafana.com/docs/k6/latest/"
 ---
 # Observability & Chaos Engineering QA (Telemetry Correlation, Fault Windows & RTO/RPO)
 

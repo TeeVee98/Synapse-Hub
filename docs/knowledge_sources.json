@@ -1,0 +1,405 @@
+{
+  "schema_version": "1.0.0",
+  "maintainer": "Thế Vị (@TeeVee98)",
+  "description": "Allowlisted global QC/QA upstream knowledge sources mapped to Synapse Hub's 11 skill domains.",
+  "sources": [
+    {
+      "source_id": "playwright-releases",
+      "domain": "01-web-automation",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/microsoft/playwright/releases/latest",
+      "live_docs_url": "https://playwright.dev/docs/intro",
+      "target_skills": [
+        "auth-session-and-cookie-manager",
+        "clean-pom-crafter",
+        "e2e-testing-patterns",
+        "playwright-live-interaction",
+        "web-agent-gym-benchmarking"
+      ],
+      "check_cadence_days": 7
+    },
+    {
+      "source_id": "cypress-releases",
+      "domain": "01-web-automation",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/cypress-io/cypress/releases/latest",
+      "live_docs_url": "https://docs.cypress.io/",
+      "target_skills": [
+        "clean-pom-crafter",
+        "e2e-testing-patterns"
+      ],
+      "check_cadence_days": 7
+    },
+    {
+      "source_id": "appium-releases",
+      "domain": "01-web-automation",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/appium/appium/releases/latest",
+      "live_docs_url": "https://appium.io/docs/en/latest/",
+      "target_skills": [
+        "mobile-appium-som"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "maestro-releases",
+      "domain": "01-web-automation",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/mobile-dev-inc/maestro/releases/latest",
+      "live_docs_url": "https://maestro.mobile.dev/",
+      "target_skills": [
+        "mobile-maestro-detox-patterns"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "w3c-webdriver-bidi",
+      "domain": "01-web-automation",
+      "source_kind": "atom_rss",
+      "feed_url": "https://github.com/w3c/webdriver-bidi/commits/main.atom",
+      "live_docs_url": "https://w3c.github.io/webdriver-bidi/",
+      "target_skills": [
+        "e2e-testing-patterns",
+        "playwright-live-interaction",
+        "katalon-cli-runner"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "cucumber-gherkin-releases",
+      "domain": "02-test-design",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/cucumber/gherkin/releases/latest",
+      "live_docs_url": "https://cucumber.io/docs/gherkin/",
+      "target_skills": [
+        "gherkin-to-suite",
+        "review-spec"
+      ],
+      "check_cadence_days": 30
+    },
+    {
+      "source_id": "google-testing-blog",
+      "domain": "02-test-design",
+      "source_kind": "atom_rss",
+      "feed_url": "https://testing.googleblog.com/feeds/posts/default",
+      "live_docs_url": "https://testing.googleblog.com/",
+      "target_skills": [
+        "architecture-decision-records",
+        "manual-qa-and-rtm-bridge",
+        "rbt-manual-testing",
+        "tot-exploratory-testing"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "iso-29119-testing-standard",
+      "domain": "02-test-design",
+      "source_kind": "spec_url",
+      "feed_url": "https://softwaretestingstandard.org/",
+      "live_docs_url": "https://softwaretestingstandard.org/",
+      "target_skills": [
+        "manual-qa-and-rtm-bridge",
+        "rbt-manual-testing",
+        "review-spec"
+      ],
+      "check_cadence_days": 30
+    },
+    {
+      "source_id": "istqb-syllabi-and-glossary",
+      "domain": "02-test-design",
+      "source_kind": "spec_url",
+      "feed_url": "https://glossary.istqb.org/",
+      "live_docs_url": "https://www.istqb.org/certifications/",
+      "target_skills": [
+        "manual-qa-and-rtm-bridge",
+        "rbt-manual-testing",
+        "review-spec",
+        "tot-exploratory-testing"
+      ],
+      "check_cadence_days": 30
+    },
+    {
+      "source_id": "iso-25010-quality-model",
+      "domain": "02-test-design",
+      "source_kind": "spec_url",
+      "feed_url": "https://iso25000.com/index.php/en/iso-25000-standards/iso-25010",
+      "live_docs_url": "https://iso25000.com/index.php/en/iso-25000-standards/iso-25010",
+      "target_skills": [
+        "manual-qa-and-rtm-bridge",
+        "rbt-manual-testing",
+        "architecture-decision-records"
+      ],
+      "check_cadence_days": 30
+    },
+    {
+      "source_id": "rapid-software-testing-blog",
+      "domain": "02-test-design",
+      "source_kind": "atom_rss",
+      "feed_url": "https://www.satisfice.com/feed",
+      "live_docs_url": "https://rapid-software-testing.com/",
+      "target_skills": [
+        "tot-exploratory-testing",
+        "rbt-manual-testing",
+        "manual-qa-and-rtm-bridge"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "nngroup-usability-heuristics",
+      "domain": "02-test-design",
+      "source_kind": "atom_rss",
+      "feed_url": "https://www.nngroup.com/feed/rss/",
+      "live_docs_url": "https://www.nngroup.com/articles/ten-usability-heuristics/",
+      "target_skills": [
+        "rbt-manual-testing",
+        "tot-exploratory-testing",
+        "wcag-audit-patterns"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "ministry-of-testing-hub",
+      "domain": "02-test-design",
+      "source_kind": "spec_url",
+      "feed_url": "https://www.ministryoftesting.com/articles",
+      "live_docs_url": "https://www.ministryoftesting.com/articles",
+      "target_skills": [
+        "manual-qa-and-rtm-bridge",
+        "rbt-manual-testing",
+        "tot-exploratory-testing",
+        "review-spec"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "openapi-spec-releases",
+      "domain": "03-api-and-contracts",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/OAI/OpenAPI-Specification/releases/latest",
+      "live_docs_url": "https://spec.openapis.org/oas/latest.html",
+      "target_skills": [
+        "api-spec-to-e2e-matrix",
+        "api-network-mocking-interception",
+        "concurrency-and-payment-interop-qa"
+      ],
+      "check_cadence_days": 30
+    },
+    {
+      "source_id": "pact-specification-releases",
+      "domain": "03-api-and-contracts",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/pact-foundation/pact-specification/releases/latest",
+      "live_docs_url": "https://docs.pact.io/",
+      "target_skills": [
+        "consumer-driven-contract-testing"
+      ],
+      "check_cadence_days": 30
+    },
+    {
+      "source_id": "graphql-spec-releases",
+      "domain": "03-api-and-contracts",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/graphql/graphql-spec/releases/latest",
+      "live_docs_url": "https://spec.graphql.org/",
+      "target_skills": [
+        "graphql-and-grpc-testing"
+      ],
+      "check_cadence_days": 30
+    },
+    {
+      "source_id": "grafana-k6-releases",
+      "domain": "04-performance-and-load",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/grafana/k6/releases/latest",
+      "live_docs_url": "https://grafana.com/docs/k6/latest/",
+      "target_skills": [
+        "backend-load-and-stress-patterns",
+        "observability-and-chaos-qa"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "web-vitals-releases",
+      "domain": "04-performance-and-load",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/GoogleChrome/web-vitals/releases/latest",
+      "live_docs_url": "https://web.dev/articles/vitals",
+      "target_skills": [
+        "web-vitals-and-performance-profiler"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "owasp-top10-updates",
+      "domain": "05-security-and-compliance",
+      "source_kind": "atom_rss",
+      "feed_url": "https://github.com/OWASP/Top10/commits/master.atom",
+      "live_docs_url": "https://owasp.org/www-project-top-ten/",
+      "target_skills": [
+        "security-dast-sentinel"
+      ],
+      "check_cadence_days": 30
+    },
+    {
+      "source_id": "owasp-wstg-manual-web-guide",
+      "domain": "05-security-and-compliance",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/OWASP/wstg/releases/latest",
+      "live_docs_url": "https://owasp.org/www-project-web-security-testing-guide/latest/",
+      "target_skills": [
+        "security-dast-sentinel",
+        "rbt-manual-testing",
+        "manual-qa-and-rtm-bridge"
+      ],
+      "check_cadence_days": 30
+    },
+    {
+      "source_id": "owasp-mastg-manual-mobile-guide",
+      "domain": "05-security-and-compliance",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/OWASP/mastg/releases/latest",
+      "live_docs_url": "https://mas.owasp.org/MASTG/",
+      "target_skills": [
+        "security-dast-sentinel",
+        "mobile-appium-som",
+        "mobile-maestro-detox-patterns",
+        "rbt-manual-testing"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "owasp-asvs-verification-checklist",
+      "domain": "05-security-and-compliance",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/OWASP/ASVS/releases/latest",
+      "live_docs_url": "https://owasp.org/www-project-application-security-verification-standard/",
+      "target_skills": [
+        "security-dast-sentinel",
+        "review-spec",
+        "manual-qa-and-rtm-bridge",
+        "rbt-manual-testing"
+      ],
+      "check_cadence_days": 30
+    },
+    {
+      "source_id": "owasp-genai-llm-top10",
+      "domain": "05-security-and-compliance",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/OWASP/www-project-top-10-for-large-language-model-applications/releases/latest",
+      "live_docs_url": "https://genai.owasp.org/",
+      "target_skills": [
+        "skillspector-security-guard",
+        "security-dast-sentinel"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "w3c-wcag-updates",
+      "domain": "05-security-and-compliance",
+      "source_kind": "atom_rss",
+      "feed_url": "https://github.com/w3c/wcag/commits/main.atom",
+      "live_docs_url": "https://www.w3.org/WAI/standards-guidelines/wcag/",
+      "target_skills": [
+        "wcag-audit-patterns"
+      ],
+      "check_cadence_days": 30
+    },
+    {
+      "source_id": "axe-core-releases",
+      "domain": "05-security-and-compliance",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/dequelabs/axe-core/releases/latest",
+      "live_docs_url": "https://github.com/dequelabs/axe-core",
+      "target_skills": [
+        "wcag-audit-patterns"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "pytest-releases",
+      "domain": "06-healing-and-resilience",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/pytest-dev/pytest/releases/latest",
+      "live_docs_url": "https://docs.pytest.org/en/stable/",
+      "target_skills": [
+        "failure-autopsy-and-healing",
+        "flaky-test-sentinel-and-quarantine",
+        "systematic-debugging",
+        "test-driven-development",
+        "verification-before-completion",
+        "visual-regression-sentinel"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "unicode-cldr-releases",
+      "domain": "07-data-and-state",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/unicode-org/cldr/releases/latest",
+      "live_docs_url": "https://cldr.unicode.org/",
+      "target_skills": [
+        "localization-and-i18n-qa",
+        "db-state-verifier-and-seeder",
+        "file-and-report-validator",
+        "synthetic-test-data-generator"
+      ],
+      "check_cadence_days": 30
+    },
+    {
+      "source_id": "ruff-linter-releases",
+      "domain": "08-code-quality",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/astral-sh/ruff/releases/latest",
+      "live_docs_url": "https://docs.astral.sh/ruff/",
+      "target_skills": [
+        "graphify-impact-analyzer",
+        "lean-code-ladder",
+        "repo-quality-audit",
+        "senior-code-review"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "github-actions-runner-releases",
+      "domain": "09-ci-and-devops",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/actions/runner/releases/latest",
+      "live_docs_url": "https://docs.github.com/en/actions",
+      "target_skills": [
+        "ci-cd-pipeline-templates"
+      ],
+      "check_cadence_days": 14
+    },
+    {
+      "source_id": "modelcontextprotocol-spec-releases",
+      "domain": "10-agent-orchestration",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/modelcontextprotocol/modelcontextprotocol/releases/latest",
+      "live_docs_url": "https://modelcontextprotocol.io/llms.txt",
+      "target_skills": [
+        "actor-qa-swarm",
+        "agent-orchestration-multi-agent-optimize",
+        "event-stream-qa-orchestrator",
+        "mcp-server-and-bridge-qa",
+        "persistent-planning-files",
+        "qa-memory-os"
+      ],
+      "check_cadence_days": 7
+    },
+    {
+      "source_id": "dspy-mipro-releases",
+      "domain": "11-ai-and-prompting",
+      "source_kind": "github_release",
+      "feed_url": "https://api.github.com/repos/stanfordnlp/dspy/releases/latest",
+      "live_docs_url": "https://dspy.ai/",
+      "target_skills": [
+        "ai-rag-and-llm-eval",
+        "meta-prompt-crafter",
+        "mipro-prompt-compiler",
+        "qa-aci-interface",
+        "token-and-context-optimizer"
+      ],
+      "check_cadence_days": 14
+    }
+  ]
+}

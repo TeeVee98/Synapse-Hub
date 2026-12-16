@@ -213,6 +213,18 @@ def _build_all_resources(hub_root: Path) -> List[McpResourceDTO]:
             description="100% local git-history Executive ROI metrics combined with skill telemetry summary.",
             mime_type="application/json",
         ),
+        McpResourceDTO(
+            uri="synapse://knowledge/freshness",
+            name="QA Knowledge Freshness & Radar Status",
+            description="Live JSON summary of skill freshness TTLs and latest Global QA Radar delta state.",
+            mime_type="application/json",
+        ),
+        McpResourceDTO(
+            uri="synapse://knowledge/sources",
+            name="Allowlisted Global QA Knowledge Sources & Live Docs",
+            description="Machine-readable catalog of allowlisted upstream QA sources and live_docs_url / llms.txt pointers.",
+            mime_type="application/json",
+        ),
     ]
 
     for skill in _load_skills_entries(hub_root):
@@ -358,6 +370,86 @@ def complete_resource_argument(
     }
 
 
+def _read_knowledge_sources(
+    uri: str,
+    hub_root: Path,
+    max_bytes: int,
+) -> McpResourceContentDTO:
+    """Reads bounded JSON catalog of allowlisted upstream QA sources and live_docs_url pointers."""
+    sources_path = hub_root / "docs" / "knowledge_sources.json"
+    if not sources_path.is_file():
+        payload = json.dumps({"schema_version": "1.0.0", "sources": []}, indent=2)
+        text, truncated = _truncate_utf8(payload, max_bytes)
+        return McpResourceContentDTO(uri=uri, mime_type="application/json", text=text, truncated=truncated)
+    text, truncated = _read_bounded_text(sources_path, hub_root, max_bytes)
+    return McpResourceContentDTO(uri=uri, mime_type="application/json", text=text, truncated=truncated)
+
+
+def _read_knowledge_freshness(
+    uri: str,
+    hub_root: Path,
+    workspace_root: Path,
+    max_bytes: int,
+) -> McpResourceContentDTO:
+    """Reads bounded JSON freshness report combining radar state and skill TTL summary."""
+    from tools.lint.validate_skills_schema import validate_skills_freshness
+
+    radar_state: Optional[Dict[str, Any]] = None
+    radar_state_available = False
+    for base_dir in (workspace_root, hub_root):
+        cand = base_dir / ".synapse" / "runtime" / "qa_radar_state.json"
+        if not cand.is_file():
+            continue
+        try:
+            _ensure_within_root(cand, base_dir)
+            loaded = json.loads(cand.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                radar_state = loaded
+                radar_state_available = True
+                break
+        except (McpResourceError, OSError, json.JSONDecodeError):
+            radar_state = None
+            radar_state_available = False
+            break
+
+    skills_dir = hub_root / "skills"
+    if skills_dir.is_dir():
+        full_freshness = validate_skills_freshness(skills_dir)
+        skills_freshness: Dict[str, Any] = {
+            "checked_skills": full_freshness["checked_skills"],
+            "fresh_count": full_freshness["fresh_count"],
+            "stale_count": full_freshness["stale_count"],
+            "untracked_count": full_freshness["untracked_count"],
+            "invalid_count": full_freshness["invalid_count"],
+            "passed": full_freshness["passed"],
+            "stale_skills": [
+                r for r in full_freshness["reports"] if r.get("status") in ("stale", "invalid")
+            ],
+        }
+    else:
+        skills_freshness = {
+            "checked_skills": 0,
+            "fresh_count": 0,
+            "stale_count": 0,
+            "untracked_count": 0,
+            "invalid_count": 0,
+            "passed": True,
+            "stale_skills": [],
+        }
+
+    payload = json.dumps(
+        {
+            "radar_state_available": radar_state_available,
+            "radar_state": radar_state,
+            "skills_freshness": skills_freshness,
+        },
+        indent=2,
+        ensure_ascii=False,
+    )
+    text, truncated = _truncate_utf8(payload, max_bytes)
+    return McpResourceContentDTO(uri=uri, mime_type="application/json", text=text, truncated=truncated)
+
+
 def read_resource(
     uri: str,
     hub_root: str,
@@ -399,5 +491,12 @@ def read_resource(
 
     if section == "telemetry" and item_id == "roi":
         return _read_roi_telemetry(uri, ws_path, max_bytes)
+
+    if section == "knowledge":
+        if item_id == "freshness":
+            return _read_knowledge_freshness(uri, hub_path, ws_path, max_bytes)
+        if item_id == "sources":
+            return _read_knowledge_sources(uri, hub_path, max_bytes)
+        raise McpResourceNotFoundError(uri)
 
     raise McpResourceNotFoundError(uri)

@@ -7,6 +7,11 @@ policies:
   network: none
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "MCP 2026 Stateless Core & Streamable HTTP"
+last_verified: "2026-12-16"
+freshness_ttl_days: 60
+upstream_refs:
+  - "https://modelcontextprotocol.io/llms.txt"
 ---
 # MCP Server & Document Bridge QA (JSON-RPC 2.0 Framing, Sandboxing & OpenXML Guards)
 
@@ -105,6 +110,10 @@ def test_mcp_unknown_method_fails_closed():
 See the [worked case](examples/worked_case.md) and the full [MCP JSON-RPC & OpenXML adversarial matrix](references/mcp-jsonrpc-security-matrix.md).
 
 ---
+
+### MCP 2026 Stateless Core & Streamable HTTP Verification
+- **Stateless Header Routing & Cacheable Lists:** Verify Streamable HTTP servers handle stateless header-based routing without brittle sticky session assumptions and honor cache headers on `tools/list` and `resources/list`.
+- **Authorization Hardening & Extensions:** Validate explicit allowlist URI enforcement (`synapse://`), reject unauthorized origin/host headers, and verify declared protocol extensions degrade fail-closed when unsupported.
 
 ## 4. Verification Points & DoD
 

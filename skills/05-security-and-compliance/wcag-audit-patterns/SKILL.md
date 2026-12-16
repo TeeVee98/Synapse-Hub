@@ -7,6 +7,12 @@ policies:
   network: localhost-only
   shell: read-only
   filesystem: workspace-sandbox
+baseline_version: "W3C WCAG 2.2 / ISO/IEC 40500:2025 / axe-core"
+last_verified: "2026-12-16"
+freshness_ttl_days: 90
+upstream_refs:
+  - "https://www.nngroup.com/articles/ten-usability-heuristics/"
+  - "https://www.w3.org/WAI/standards-guidelines/wcag/"
 ---
 # WCAG 2.2 Accessibility Audit Patterns
 
@@ -221,6 +227,9 @@ agent-qa vpat --url https://staging.example.com --out-md docs/VPAT_REPORT.md
 ```
 
 ---
+
+### ISO/IEC 40500:2025 (WCAG 2.2 International Standard) Notes
+- **ISO Alignment:** WCAG 2.2 is formally codified as **ISO/IEC 40500:2025**; treat obsolete `4.1.1 Parsing` as deprecated in favor of semantic ARIA role/state validation (`toMatchAriaSnapshot()` + axe-core).
 
 ## 4. Verification Points & DoD
 

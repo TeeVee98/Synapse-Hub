@@ -7,6 +7,12 @@ policies:
   network: localhost-only
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "Playwright 1.6x / W3C WebDriver BiDi (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 90
+upstream_refs:
+  - "https://playwright.dev/docs/intro"
+  - "https://w3c.github.io/webdriver-bidi/"
 ---
 # Playwright Live Interaction & Fast Debugging Handbook (Enterprise Web & Clean POM)
 
@@ -98,6 +104,11 @@ await expect(page.getByRole('status')).toContainText('Saved');
 - [**Swarm Orchestration (Project Case Study)**](references/swarm_orchestration.md): Historical project-specific case study (259-test migration); for general Hub multi-agent coordination, use `/teamwork` instead.
 
 ---
+
+### 2026 Baseline Additions (Playwright 1.6x, ARIA Snapshots & Clock API)
+- **ARIA Snapshots (`toMatchAriaSnapshot`):** Prefer semantic YAML accessibility tree assertions over brittle DOM/CSS snapshots so selector audits validate accessible roles, names, and states simultaneously.
+- **Deterministic Clock API (`page.clock`):** Use `page.clock.install()` / `tick()` / `fastForward()` when probing countdowns, debounce windows, or session expiry timers instead of waiting in real time.
+- **Agentic Session Inspection:** Leverage `@playwright/mcp` and `page.screencast()` overlays when auditing live AI browser sessions.
 
 ## 4. Verification Points & DoD
 

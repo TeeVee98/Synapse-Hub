@@ -7,6 +7,11 @@ policies:
   network: none
   shell: read-only
   filesystem: read-only
+baseline_version: "ISTQB CT-GenAI / OWASP LLM Top 10:2025 / DSPy MIPROv2"
+last_verified: "2026-12-16"
+freshness_ttl_days: 60
+upstream_refs:
+  - "https://dspy.ai/"
 ---
 # Token & Context Optimizer — Antigravity Engineering Standard
 

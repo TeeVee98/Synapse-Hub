@@ -7,6 +7,11 @@ policies:
   network: none
   shell: read-only
   filesystem: read-only
+baseline_version: "Unicode CLDR / Deterministic Test Data Hygiene (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 120
+upstream_refs:
+  - "https://cldr.unicode.org/"
 ---
 # File & Report Validator Skill
 

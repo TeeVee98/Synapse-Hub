@@ -7,6 +7,12 @@ policies:
   network: none
   shell: none
   filesystem: workspace-sandbox
+baseline_version: "ISO/IEC/IEEE 29119-11 & ISTQB CT-GenAI / CTAL-TAE v2.0"
+last_verified: "2026-12-16"
+freshness_ttl_days: 120
+upstream_refs:
+  - "https://testing.googleblog.com/"
+  - "https://iso25000.com/index.php/en/iso-25000-standards/iso-25010"
 ---
 # Architecture Decision Records (ADR Lifecycle, Trade-off Rulings & Governance)
 

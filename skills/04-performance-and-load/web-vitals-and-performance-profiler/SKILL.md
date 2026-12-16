@@ -7,6 +7,11 @@ policies:
   network: localhost-only
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "Grafana k6 / Core Web Vitals INP-LCP-CLS (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 90
+upstream_refs:
+  - "https://web.dev/articles/vitals"
 ---
 # Web Vitals & Performance Profiler Skill
 

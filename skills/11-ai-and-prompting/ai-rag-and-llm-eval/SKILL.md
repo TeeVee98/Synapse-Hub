@@ -7,6 +7,11 @@ policies:
   network: none
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "ISTQB CT-GenAI / OWASP LLM Top 10:2025 / DSPy MIPROv2"
+last_verified: "2026-12-16"
+freshness_ttl_days: 60
+upstream_refs:
+  - "https://dspy.ai/"
 ---
 # AI RAG & Multi-Turn LLM Agent Evaluation (Faithfulness, Abstention & Trajectory Cassettes)
 
@@ -121,6 +126,10 @@ assert report.passed, report.violations
 See the [worked case](examples/worked_case.md) and the full [NIST AI RMF rubric & cassette template](references/rag-agent-eval-rubric.md).
 
 ---
+
+### 2026 AI QA Standards Alignment (ISTQB CT-GenAI, ISO/IEC 29119-11 & OWASP LLM 2025)
+- **`LLM08` Vector/Embedding & `LLM09` Misinformation Audits:** Include adversarial near-neighbor retrieval distractors and verify grounded citation abstention when evidence is missing or contradictory.
+- **`LLM10` Unbounded Consumption & Cost Guard:** Assert strict token/call ceilings and bounded latency on every RAG evaluation harness run per **ISTQB CT-GenAI** and **ISO/IEC 29119-11** (Testing of AI-Based Systems).
 
 ## 4. Verification Points & DoD
 

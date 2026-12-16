@@ -1,0 +1,229 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+name: Weekly Global QA Knowledge Radar, AI Editorial Council & Upgrade Digest
+
+on:
+  schedule:
+    # Runs every Monday at 02:00 UTC (09:00 AM VN)
+    - cron: '0 2 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Run radar scan and AI editorial council without opening or merging a PR"
+        required: false
+        type: boolean
+        default: false
+      autonomy_mode:
+        description: "Autonomy mode: level_a (Draft PR 1-click approval) or level_b (Autopilot for LOW_RISK only)"
+        required: false
+        type: choice
+        options:
+          - level_a
+          - level_b
+        default: level_a
+
+concurrency:
+  group: weekly-qa-radar-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # ==========================================================================
+  # JOB 1 (READ-ONLY): Scan allowlisted QA sources, run AI Editorial Council
+  # (Read -> Critique/Noise Filter -> Rewrite -> 4-Gate Exam), and enforce
+  # SkillSpector, schema validator, collision guard, and benchmark ratchet.
+  # ==========================================================================
+  scan-and-verify:
+    name: "QA Radar, AI Editorial Council & Quality Gates (Read-Only)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      has_updates: ${{ steps.bundle.outputs.has_updates }}
+      accepted_count: ${{ steps.council.outputs.accepted_count }}
+      skipped_noise_count: ${{ steps.council.outputs.skipped_noise_count }}
+      batch_autonomy_verdict: ${{ steps.council.outputs.batch_autonomy_verdict }}
+      deltas_count: ${{ steps.radar.outputs.deltas_count }}
+      stale_count: ${{ steps.radar.outputs.stale_count }}
+    steps:
+      - name: Checkout repository (read-only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install verification dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install -r requirements.lock || pip install pytest pyyaml
+
+      - name: Run Zero-Token Global QA Radar
+        id: radar
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/qa_radar"
+          python tools/hub/qa_radar.py \
+            --registry docs/knowledge_sources.json \
+            --state .synapse/runtime/qa_radar_state.json \
+            --skills-dir skills \
+            --out "$RUNNER_TEMP/qa_radar/radar_report.json" \
+            --json > /dev/null
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          data = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "qa_radar", "radar_report.json"), encoding="utf-8"))
+          print(f"deltas_count={len(data.get('deltas', []))}")
+          print(f"stale_count={len(data.get('stale_skills', []))}")
+          PY
+
+      - name: Run AI Editorial Council (Read -> Critique -> Rewrite -> 4-Gate Exam)
+        id: council
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          AUTONOMY_MODE: ${{ inputs.autonomy_mode || vars.SYNAPSE_RADAR_AUTONOMY_MODE || 'level_a' }}
+        run: |
+          set -euo pipefail
+          LLM_FLAG=""
+          if [ -n "${GEMINI_API_KEY:-}" ] || [ -n "${ANTHROPIC_API_KEY:-}" ] || [ -n "${DEEPSEEK_API_KEY:-}" ] || [ -n "${OPENAI_API_KEY:-}" ]; then
+            export SYNAPSE_GATEWAY_ENABLED=1
+            LLM_FLAG="--use-llm"
+          fi
+          python tools/hub/knowledge_editorial_council.py \
+            --radar-report "$RUNNER_TEMP/qa_radar/radar_report.json" \
+            --registry docs/knowledge_sources.json \
+            --skills-dir skills \
+            --autonomy-mode "$AUTONOMY_MODE" \
+            --model-id gemini-3.8-flash \
+            --max-llm-calls 10 \
+            $LLM_FLAG \
+            --apply \
+            --out "$RUNNER_TEMP/qa_radar/council_report.json" \
+            --pr-body-out "$RUNNER_TEMP/qa_radar/pr_body.md" \
+            --ide-brief-out "$RUNNER_TEMP/qa_radar/WEEKLY_UPGRADE_BRIEF.md" \
+            --json > /dev/null
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          data = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "qa_radar", "council_report.json"), encoding="utf-8"))
+          print(f"accepted_count={int(data.get('accepted_count', 0))}")
+          print(f"skipped_noise_count={int(data.get('skipped_noise_count', 0))}")
+          print(f"batch_autonomy_verdict={data.get('batch_autonomy_verdict', 'OPEN_DRAFT_PR')}")
+          PY
+
+      - name: Enforce Anti-Poisoning, Schema, Collision, Lockfile & Monotonic Benchmark Ratchet Gates
+        run: |
+          set -euo pipefail
+          python tools/hub/check_version_sync.py --update-hashes
+          python tools/hub/skillspector.py --scan-skills --format json > "$RUNNER_TEMP/qa_radar/skillspector.json"
+          python tools/lint/validate_skills_schema.py --skills-dir skills --check-freshness --json > "$RUNNER_TEMP/qa_radar/schema.json"
+          python tools/lint/skill_collision_guard.py --json > "$RUNNER_TEMP/qa_radar/collision.json"
+          python tools/hub/eval_runner.py --tier fast
+          python tools/orchestration/workflow_cli.py improve --eval-benchmark --baseline-rate 90.0 --json > "$RUNNER_TEMP/qa_radar/ratchet.json"
+
+      - name: Package Verified Patch Bundle
+        id: bundle
+        run: |
+          set -euo pipefail
+          BUNDLE_DIR="$RUNNER_TEMP/qa_radar/bundle"
+          mkdir -p "$BUNDLE_DIR"
+          git diff -- skills/ skills-lock.json > "$BUNDLE_DIR/skills_update.patch"
+          cp "$RUNNER_TEMP/qa_radar/radar_report.json" "$BUNDLE_DIR/radar_report.json"
+          cp "$RUNNER_TEMP/qa_radar/council_report.json" "$BUNDLE_DIR/council_report.json"
+          cp "$RUNNER_TEMP/qa_radar/pr_body.md" "$BUNDLE_DIR/pr_body.md"
+          cp "$RUNNER_TEMP/qa_radar/WEEKLY_UPGRADE_BRIEF.md" "$BUNDLE_DIR/WEEKLY_UPGRADE_BRIEF.md"
+          if [ ! -s "$BUNDLE_DIR/skills_update.patch" ]; then
+            echo "has_updates=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_updates=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload Verified Radar Bundle Artifact
+        if: steps.bundle.outputs.has_updates == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qa-radar-verified-bundle
+          path: ${{ runner.temp }}/qa_radar/bundle
+          retention-days: 7
+
+  # ==========================================================================
+  # JOB 2 (WRITE PR): Open Draft PR (Level A / HIGH_RISK) or Autopilot PR
+  # (Level B strictly when ALL accepted changes are LOW_RISK & passed all gates)
+  # ==========================================================================
+  publish-upgrade-pr:
+    name: "Publish AI Editorial Knowledge Upgrade PR & Notify Telegram"
+    needs: scan-and-verify
+    if: needs.scan-and-verify.outputs.has_updates == 'true' && inputs.dry_run != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download Verified Radar Bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: qa-radar-verified-bundle
+          path: /tmp/qa_radar_bundle
+
+      - name: Apply Verified Skills Patch & Route Level A (Draft) vs Level B (Safe Autopilot)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BATCH_VERDICT: ${{ needs.scan-and-verify.outputs.batch_autonomy_verdict }}
+        run: |
+          set -euo pipefail
+          git config --global user.name "synapse-bot[bot]"
+          git config --global user.email "synapse-bot@users.noreply.github.com"
+          BRANCH="chore/qa-knowledge-radar-weekly"
+          git checkout -B "$BRANCH"
+          git apply --check /tmp/qa_radar_bundle/skills_update.patch
+          git apply /tmp/qa_radar_bundle/skills_update.patch
+          git add skills/ skills-lock.json
+          git commit -m "chore(knowledge): weekly AI editorial QA skill refresh"
+          git push -u origin "$BRANCH" --force-with-lease
+          if [ "$BATCH_VERDICT" = "AUTO_MERGE_SAFE" ]; then
+            PR_URL=$(gh pr create \
+              --title "chore(knowledge): weekly AI editorial QA refresh [low-risk autopilot]" \
+              --body-file /tmp/qa_radar_bundle/pr_body.md \
+              --base main \
+              --head "$BRANCH" || gh pr view "$BRANCH" --json url -q .url)
+            gh pr merge "$PR_URL" --auto --squash || echo "Auto-merge skipped; PR remains open for review"
+          else
+            gh pr create --draft \
+              --title "chore(knowledge): weekly AI editorial QA digest [review required]" \
+              --body-file /tmp/qa_radar_bundle/pr_body.md \
+              --base main \
+              --head "$BRANCH" || echo "Draft PR already exists and updated in place"
+          fi
+
+      - name: Send Telegram Editorial Digest Notification
+        if: always()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          JOB_STATUS: ${{ job.status }}
+          BATCH_VERDICT: ${{ needs.scan-and-verify.outputs.batch_autonomy_verdict }}
+          ACCEPTED: ${{ needs.scan-and-verify.outputs.accepted_count }}
+          SKIPPED: ${{ needs.scan-and-verify.outputs.skipped_noise_count }}
+        run: |
+          if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
+            python tools/hub/telegram_bot.py --ci-notify --ci-status "$JOB_STATUS" --notify-policy failures-only --workflow "Weekly QA Editorial Council" --has-changes --silent --summary "AI QA Council [$BATCH_VERDICT]: $ACCEPTED upgrades verified ($SKIPPED noisy updates auto-skipped)."
+          else
+            echo "Telegram secrets not configured; skipping notification."
+          fi

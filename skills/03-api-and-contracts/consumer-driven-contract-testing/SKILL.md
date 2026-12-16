@@ -7,6 +7,11 @@ policies:
   network: localhost-only
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "Pact v4 & OpenAPI Bidirectional Contracts"
+last_verified: "2026-12-16"
+freshness_ttl_days: 120
+upstream_refs:
+  - "https://docs.pact.io/"
 ---
 # Consumer-Driven Contract (CDC) Testing — Schema Drift & Integration Sentinel
 

@@ -7,6 +7,11 @@ policies:
   network: none
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "Ruff / AST Impact & Clean Code Ratchet (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 120
+upstream_refs:
+  - "https://docs.astral.sh/ruff/"
 ---
 # Graphify Impact Analyzer — AST Knowledge Graph Navigation & Impact Analysis
 

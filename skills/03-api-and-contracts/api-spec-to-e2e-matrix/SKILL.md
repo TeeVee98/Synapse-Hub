@@ -7,6 +7,11 @@ policies:
   network: none
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "OpenAPI 3.1 / 3.2 Specification"
+last_verified: "2026-12-16"
+freshness_ttl_days: 120
+upstream_refs:
+  - "https://spec.openapis.org/oas/latest.html"
 ---
 # API Spec to E2E Matrix — Contract-Based Test Generator
 
@@ -129,6 +134,11 @@ agent-qa analyze-newman report.json --max-failures 0 --sla-avg 500 --markdown pr
 ---
 
 Generate pairwise combinations of valid parameter partitions with `tools/api/pairwise_generator.py`. Convert a sanitized HAR fixture into replay cases with `tools/transpiler/traffic_session_converter.py`. Run the configured business-flow smoke suite through `tools/api/e2e_flow_prober.py` and record which matrix cases the suite actually exercises.
+
+### OpenAPI 3.1 / 3.2 Contract Matrix Additions
+- **`QUERY` Method Coverage:** Test safe, idempotent `QUERY` endpoints carrying request bodies (cacheability, invalid body 400/422, and idempotency guarantees).
+- **Streaming & SSE (`itemSchema`):** Validate per-event chunk schemas, clean stream termination, and mid-stream error recovery for endpoints declaring OpenAPI 3.2 `itemSchema`.
+- **Hierarchical Tags & OAuth 2.0 Device Flow:** Respect nested tag groupings during suite scoping and include device-authorization polling boundary tests (`authorization_pending`, `slow_down`, `expired_token`).
 
 ## 4. Verification Points & DoD
 

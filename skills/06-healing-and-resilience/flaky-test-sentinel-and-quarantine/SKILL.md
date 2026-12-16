@@ -7,6 +7,11 @@ policies:
   network: none
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "Pytest 9.x / Playwright 1.6x Deferred Retry & Clock API (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 90
+upstream_refs:
+  - "https://docs.pytest.org/en/stable/"
 ---
 # Flaky Test Sentinel & Quarantine Protocol
 
@@ -147,6 +152,11 @@ Reference quarantine registry schema (see `examples/quarantine_registry.json` an
 ---
 
 Use `tools/report/trend_analytics.py` to record a quality snapshot after each run. Compare its summary across runs before changing a quarantine decision; retain the failing attempts as evidence.
+
+### 2026 Flake-Detection & Isolation Baseline
+- **State-Leak Discovery (`--shuffle`):** Execute quarantine candidates under randomized order (`--shuffle`) to isolate order-dependent test pollution from timing races.
+- **Deferred Retry Strategy:** Prefer deferred retries (`retryStrategy: 'deferred'`) with error-pattern filters so transient infrastructure blips are separated cleanly from deterministic assertion failures.
+- **Clock Determinism:** Replace real-time countdown/expiry waits with `page.clock` virtual time (`install`/`fastForward`) to eliminate clock-skew flakes.
 
 ## 4. Verification Points & DoD
 

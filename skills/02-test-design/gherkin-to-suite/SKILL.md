@@ -8,6 +8,11 @@ policies:
   network: none
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "Cucumber Gherkin & ISO/IEC/IEEE 29119-3"
+last_verified: "2026-12-16"
+freshness_ttl_days: 120
+upstream_refs:
+  - "https://cucumber.io/docs/gherkin/"
 ---
 # Gherkin to Suite Compiler — Natural-Language Test Ingestion (0-Token)
 

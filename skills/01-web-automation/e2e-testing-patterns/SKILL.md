@@ -7,6 +7,12 @@ policies:
   network: none
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "Playwright 1.6x / W3C WebDriver BiDi (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 90
+upstream_refs:
+  - "https://playwright.dev/docs/intro"
+  - "https://docs.cypress.io/"
 ---
 # E2E Testing Architectural Patterns
 
@@ -207,6 +213,11 @@ After collecting coverage from the application under test, run `tools/report/cov
 
 ### Client-Mode Execution Parity (`e2e-testing-patterns`)
 - **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `01-web-automation` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/core/agent_runner.py`.
+
+### 2026 Baseline Additions (Playwright 1.6x & WebDriver BiDi)
+- **Order-Independence Testing (`--shuffle`):** Periodically run E2E suites with randomized test order (`--shuffle`) to expose hidden cross-test state coupling.
+- **Deferred & Conditional Retries:** Prefer `retryStrategy: 'deferred'` or error-filtered retries over blind immediate retries to avoid masking deterministic regressions.
+- **Semantic ARIA & Clock Verification:** Combine `toMatchAriaSnapshot()` for resilient UI structure checks with `page.clock` for deterministic time-dependent journeys alongside W3C WebDriver BiDi cross-browser alignment.
 
 ## 4. Verification Points & DoD
 

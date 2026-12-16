@@ -7,6 +7,11 @@ policies:
   network: none
   shell: read-only
   filesystem: workspace-sandbox
+baseline_version: "GitHub Actions SHA-Pinned Supply Chain & Playwright Sharding (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 90
+upstream_refs:
+  - "https://docs.github.com/en/actions"
 ---
 # CI/CD Pipeline Templates for Test Automation (GitHub Actions, GitLab CI, Jenkins)
 

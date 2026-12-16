@@ -7,6 +7,11 @@ policies:
   network: localhost-only
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "GraphQL Spec & Protobuf/gRPC Compatibility (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 120
+upstream_refs:
+  - "https://spec.graphql.org/"
 ---
 # GraphQL & gRPC Contract Verification (Null Bubbling, Protobuf Wire Diff & Deadlines)
 

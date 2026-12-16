@@ -7,6 +7,11 @@ policies:
   network: none
   shell: read-only
   filesystem: read-only
+baseline_version: "OWASP LLM Top 10:2025 (LLM01-LLM10) & SkillSpector 71-Vector"
+last_verified: "2026-12-16"
+freshness_ttl_days: 60
+upstream_refs:
+  - "https://genai.owasp.org/"
 ---
 # SkillSpector Security Guard — AI Agent Skill & MCP Static Security Sentinel
 
@@ -98,6 +103,13 @@ python3 tools/hub/skillspector.py --scan-skills --format sarif --output reports/
 See [examples/audit_threat_vectors_report.json](examples/audit_threat_vectors_report.json), [examples/safe_mcp_config.json](examples/safe_mcp_config.json), and the complete [17-category threat taxonomy](references/threat-taxonomy-17-categories.md).
 
 ---
+
+### OWASP Top 10 for LLM Applications (2025 Edition) Alignment
+Map every skill, prompt, and MCP tool audit finding explicitly to the 2025 OWASP GenAI risk taxonomy:
+- **`LLM01` Prompt Injection & `LLM04` Data/Model Poisoning:** Enforce strict untrusted-data delimiters and zero-width Unicode steganography rejection on all external feeds and skills.
+- **`LLM02` Sensitive Information Disclosure & `LLM07` System Prompt Leakage:** Block secret/PII exfiltration paths and unauthorized prompt extraction directives.
+- **`LLM03` Supply Chain & `LLM05` Improper Output Handling:** Require SHA-pinned actions, allowlisted HTTPS origins, and fail-closed schema validation before applying generated patches.
+- **`LLM06` Excessive Agency, `LLM08` Vector/Embedding Weaknesses, `LLM09` Misinformation & `LLM10` Unbounded Consumption:** Enforce least-privilege tool policies (`policies.network`/`shell`/`filesystem`), citation grounding, and hard LLM call/token budgets.
 
 ## 4. Verification Points & DoD
 

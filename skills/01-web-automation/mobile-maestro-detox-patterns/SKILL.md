@@ -7,6 +7,12 @@ policies:
   network: localhost-only
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "Maestro / Detox Mobile E2E (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 90
+upstream_refs:
+  - "https://maestro.mobile.dev/"
+  - "https://mas.owasp.org/MASTG/"
 ---
 # Mobile Maestro & Detox Testing Patterns (Declarative YAML & React Native Gray-Box E2E)
 

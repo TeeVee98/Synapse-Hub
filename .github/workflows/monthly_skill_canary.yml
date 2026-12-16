@@ -1,0 +1,99 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+name: Monthly Skill Freshness & Runnable Snippet Canary
+
+on:
+  schedule:
+    # Runs on the 1st day of every month at 04:00 UTC
+    - cron: '0 4 1 * *'
+  workflow_dispatch:
+
+concurrency:
+  group: monthly-skill-canary-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  skill-canary-audit:
+    name: "Monthly Skill Freshness TTL & Canary Verification"
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository (read-only)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install Latest Verification Tooling (Canary)
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install --upgrade pytest pyyaml
+
+      - name: Run Freshness TTL, Skill Schema & Anti-Poisoning Canary
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/canary"
+          python tools/lint/validate_skills_schema.py \
+            --skills-dir skills \
+            --check-freshness \
+            --json > "$RUNNER_TEMP/canary/freshness_report.json"
+          python tools/hub/qa_radar.py \
+            --check-stale \
+            --skills-dir skills \
+            --out "$RUNNER_TEMP/canary/stale_skills.json" \
+            --json > /dev/null
+          python tools/hub/skillspector.py \
+            --scan-skills \
+            --format json > "$RUNNER_TEMP/canary/skillspector_report.json"
+
+      - name: Verify Continuous Knowledge Freshness & Runnable Canary Suites
+        run: |
+          set -euo pipefail
+          python -m pytest \
+            tests/test_skill_freshness_schema.py \
+            tests/test_qa_radar.py \
+            tests/test_knowledge_synthesizer.py \
+            tests/test_knowledge_editorial_council.py \
+            tests/test_mcp_knowledge_resources.py \
+            tests/test_knowledge_promoter.py \
+            -q
+
+      - name: Summarize Canary Drift Report
+        if: always()
+        run: |
+          python - <<'PY' > "$RUNNER_TEMP/canary/CANARY_SUMMARY.md"
+          import json, os
+          cdir = os.path.join(os.environ["RUNNER_TEMP"], "canary")
+          fresh_path = os.path.join(cdir, "freshness_report.json")
+          print("# Monthly Skill Freshness & Canary Summary\n")
+          if os.path.isfile(fresh_path):
+              data = json.load(open(fresh_path, encoding="utf-8"))
+              f = data.get("freshness", {})
+              print(f"- **Checked skills:** {f.get('checked_skills', 0)}")
+              print(f"- **Fresh:** {f.get('fresh_count', 0)}")
+              print(f"- **Stale (> TTL):** {f.get('stale_count', 0)}")
+              print(f"- **Untracked:** {f.get('untracked_count', 0)}")
+              print(f"- **Invalid metadata:** {f.get('invalid_count', 0)}")
+          PY
+          cat "$RUNNER_TEMP/canary/CANARY_SUMMARY.md"
+
+      - name: Upload Monthly Canary Artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: monthly-skill-canary-report
+          path: ${{ runner.temp }}/canary
+          retention-days: 30

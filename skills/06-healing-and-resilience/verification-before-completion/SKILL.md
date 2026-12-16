@@ -7,6 +7,11 @@ policies:
   network: none
   shell: read-only
   filesystem: read-only
+baseline_version: "Pytest 9.x / Playwright 1.6x Deferred Retry & Clock API (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 90
+upstream_refs:
+  - "https://docs.pytest.org/en/stable/"
 ---
 # Verification Before Completion — Enterprise Evidence Protocol
 

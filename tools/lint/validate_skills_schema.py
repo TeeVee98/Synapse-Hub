@@ -29,8 +29,9 @@ import re
 import json
 import argparse
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
-from typing import Dict, Any, List, Tuple, Optional
+from typing import Dict, Any, List, Literal, Tuple, Optional
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -77,6 +78,171 @@ REQUIRED_SECTION_PATTERNS = [
 
 # Backtick reference path pattern: matches backtick paths like `dir/file.ext` or `reports/file.json`
 BACKTICK_PATH_REGEX = re.compile(r"`([a-zA-Z0-9_.-]+/[a-zA-Z0-9_./-]+\.[a-zA-Z0-9_-]+)`")
+ISO_DATE_REGEX = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+DEFAULT_FRESHNESS_TTL_DAYS = 90
+
+FreshnessStatus = Literal["fresh", "stale", "untracked", "invalid"]
+
+
+@dataclass(frozen=True)
+class SkillFreshnessReportDTO:
+    skill_id: str
+    skill_path: str
+    baseline_version: Optional[str]
+    last_verified: Optional[str]
+    freshness_ttl_days: Optional[int]
+    days_since_verified: Optional[int]
+    status: FreshnessStatus
+    errors: Tuple[str, ...] = ()
+
+
+def _parse_freshness_ttl_days(raw_ttl: Any) -> Tuple[Optional[int], Optional[str]]:
+    if raw_ttl is None:
+        return None, None
+    if isinstance(raw_ttl, bool):
+        return None, "Invalid 'freshness_ttl_days': boolean values are not permitted"
+    if isinstance(raw_ttl, int):
+        if raw_ttl <= 0:
+            return None, f"Invalid 'freshness_ttl_days': must be a positive integer > 0, got {raw_ttl}"
+        return raw_ttl, None
+    if isinstance(raw_ttl, str) and raw_ttl.strip().isdigit():
+        parsed_ttl = int(raw_ttl.strip())
+        if parsed_ttl <= 0:
+            return None, f"Invalid 'freshness_ttl_days': must be a positive integer > 0, got {parsed_ttl}"
+        return parsed_ttl, None
+    return None, f"Invalid 'freshness_ttl_days': expected positive integer, got {raw_ttl!r}"
+
+
+def _parse_last_verified_date(raw_verified: Any, ref_day: date) -> Tuple[Optional[str], Optional[int], Optional[str]]:
+    if raw_verified is None:
+        return None, None, None
+    parsed_verified: Optional[date] = None
+    last_verified_str: Optional[str] = None
+    if isinstance(raw_verified, date):
+        parsed_verified = raw_verified
+        last_verified_str = raw_verified.isoformat()
+    elif isinstance(raw_verified, str):
+        cleaned_date = raw_verified.strip().strip("\"'")
+        if not ISO_DATE_REGEX.match(cleaned_date):
+            return None, None, f"Invalid 'last_verified' date '{raw_verified}': expected YYYY-MM-DD"
+        try:
+            parsed_verified = date.fromisoformat(cleaned_date)
+            last_verified_str = cleaned_date
+        except ValueError:
+            return None, None, f"Invalid 'last_verified' calendar date '{raw_verified}'"
+    else:
+        return None, None, f"Invalid 'last_verified' type: expected YYYY-MM-DD string, got {type(raw_verified).__name__}"
+
+    delta_days = (ref_day - parsed_verified).days
+    if delta_days < 0:
+        return (
+            last_verified_str,
+            None,
+            f"Invalid 'last_verified' date '{last_verified_str}': cannot be in the future relative to {ref_day.isoformat()}",
+        )
+    return last_verified_str, delta_days, None
+
+
+def validate_skill_freshness_metadata(
+    skill_data: Dict[str, Any],
+    skill_path: str,
+    reference_date: Optional[str] = None,
+) -> SkillFreshnessReportDTO:
+    """Validates optional skill freshness frontmatter and computes TTL staleness.
+
+    Optional frontmatter keys:
+      - ``baseline_version``: non-empty string identifying the upstream baseline
+      - ``last_verified``: ISO-8601 date ``YYYY-MM-DD`` (must not be in the future)
+      - ``freshness_ttl_days``: positive integer > 0 (defaults to 90 if ``last_verified`` is set)
+      - ``upstream_refs``: list of HTTPS URLs backing this skill
+
+    Skills omitting all freshness keys return ``status='untracked'`` with zero errors.
+    """
+    skill_id = str(skill_data.get("name") or Path(skill_path).parent.name)
+    freshness_keys = ("baseline_version", "last_verified", "freshness_ttl_days", "upstream_refs")
+    if not any(k in skill_data and skill_data.get(k) is not None for k in freshness_keys):
+        return SkillFreshnessReportDTO(
+            skill_id=skill_id,
+            skill_path=str(skill_path),
+            baseline_version=None,
+            last_verified=None,
+            freshness_ttl_days=None,
+            days_since_verified=None,
+            status="untracked",
+            errors=(),
+        )
+
+    errors: List[str] = []
+    if reference_date is not None:
+        if not isinstance(reference_date, str) or not ISO_DATE_REGEX.match(reference_date.strip()):
+            raise ValueError(f"Invalid reference_date '{reference_date}'. Expected YYYY-MM-DD.")
+        ref_day = date.fromisoformat(reference_date.strip())
+    else:
+        ref_day = date.today()
+
+    baseline_raw = skill_data.get("baseline_version")
+    baseline_version: Optional[str] = None
+    if baseline_raw is not None:
+        if not isinstance(baseline_raw, str) or not baseline_raw.strip():
+            errors.append("Invalid 'baseline_version': must be a non-empty string")
+        else:
+            baseline_version = baseline_raw.strip()
+
+    raw_refs = skill_data.get("upstream_refs")
+    if raw_refs is not None and not isinstance(raw_refs, list):
+        errors.append(f"Invalid 'upstream_refs': expected list of HTTPS URLs, got {type(raw_refs).__name__}")
+    elif isinstance(raw_refs, list):
+        for ref in raw_refs:
+            if not isinstance(ref, str) or not ref.strip().startswith("https://"):
+                errors.append(f"Invalid 'upstream_refs' entry '{ref}': must start with 'https://'")
+
+    ttl_days, ttl_err = _parse_freshness_ttl_days(skill_data.get("freshness_ttl_days"))
+    if ttl_err:
+        errors.append(ttl_err)
+
+    last_verified_str, days_since_verified, verified_err = _parse_last_verified_date(
+        skill_data.get("last_verified"),
+        ref_day,
+    )
+    if verified_err:
+        errors.append(verified_err)
+
+    if errors:
+        return SkillFreshnessReportDTO(
+            skill_id=skill_id,
+            skill_path=str(skill_path),
+            baseline_version=baseline_version,
+            last_verified=last_verified_str,
+            freshness_ttl_days=ttl_days,
+            days_since_verified=days_since_verified,
+            status="invalid",
+            errors=tuple(errors),
+        )
+
+    if days_since_verified is None:
+        return SkillFreshnessReportDTO(
+            skill_id=skill_id,
+            skill_path=str(skill_path),
+            baseline_version=baseline_version,
+            last_verified=None,
+            freshness_ttl_days=ttl_days,
+            days_since_verified=None,
+            status="untracked",
+            errors=(),
+        )
+
+    effective_ttl = ttl_days if ttl_days is not None else DEFAULT_FRESHNESS_TTL_DAYS
+    status: FreshnessStatus = "stale" if days_since_verified > effective_ttl else "fresh"
+    return SkillFreshnessReportDTO(
+        skill_id=skill_id,
+        skill_path=str(skill_path),
+        baseline_version=baseline_version,
+        last_verified=last_verified_str,
+        freshness_ttl_days=effective_ttl,
+        days_since_verified=days_since_verified,
+        status=status,
+        errors=(),
+    )
 
 
 @dataclass
@@ -233,6 +399,81 @@ except ImportError:
                 if isinstance(section_map, dict):
                     section_map[ckey] = cval
         return data, body, errors
+
+
+def validate_skills_freshness(
+    skills_dir: Path,
+    reference_date: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Scans all domain SKILL.md files under ``skills_dir`` and summarizes TTL freshness."""
+    root = Path(skills_dir).resolve()
+    skill_files = sorted(p for p in root.rglob("SKILL.md") if p.is_file())
+    reports: List[SkillFreshnessReportDTO] = []
+    for skill_md in skill_files:
+        try:
+            content = skill_md.read_text(encoding="utf-8")
+        except OSError as exc:
+            reports.append(
+                SkillFreshnessReportDTO(
+                    skill_id=skill_md.parent.name,
+                    skill_path=str(skill_md),
+                    baseline_version=None,
+                    last_verified=None,
+                    freshness_ttl_days=None,
+                    days_since_verified=None,
+                    status="invalid",
+                    errors=(f"Unable to read skill file: {exc}",),
+                )
+            )
+            continue
+        skill_data, _, fm_errors = parse_yaml_frontmatter(content)
+        if skill_data is None or fm_errors:
+            reports.append(
+                SkillFreshnessReportDTO(
+                    skill_id=skill_md.parent.name,
+                    skill_path=str(skill_md),
+                    baseline_version=None,
+                    last_verified=None,
+                    freshness_ttl_days=None,
+                    days_since_verified=None,
+                    status="invalid",
+                    errors=tuple(fm_errors or ["Missing frontmatter"]),
+                )
+            )
+            continue
+        reports.append(
+            validate_skill_freshness_metadata(
+                skill_data=skill_data,
+                skill_path=str(skill_md),
+                reference_date=reference_date,
+            )
+        )
+
+    fresh_count = sum(1 for r in reports if r.status == "fresh")
+    stale_count = sum(1 for r in reports if r.status == "stale")
+    untracked_count = sum(1 for r in reports if r.status == "untracked")
+    invalid_count = sum(1 for r in reports if r.status == "invalid")
+    return {
+        "checked_skills": len(reports),
+        "fresh_count": fresh_count,
+        "stale_count": stale_count,
+        "untracked_count": untracked_count,
+        "invalid_count": invalid_count,
+        "passed": invalid_count == 0,
+        "reports": [
+            {
+                "skill_id": r.skill_id,
+                "skill_path": r.skill_path,
+                "baseline_version": r.baseline_version,
+                "last_verified": r.last_verified,
+                "freshness_ttl_days": r.freshness_ttl_days,
+                "days_since_verified": r.days_since_verified,
+                "status": r.status,
+                "errors": list(r.errors),
+            }
+            for r in reports
+        ],
+    }
 
 
 def validate_upstream_schema(skill_data: Dict[str, Any], file_content: Optional[str] = None) -> Tuple[bool, List[str]]:
@@ -401,6 +642,11 @@ def validate_synapse_policy_extensions(
     # 9. Link and Backtick Reference Resolution
     if check_links:
         errors.extend(_validate_domain_skill_links(skill_dir, repo_root, file_content))
+
+    # 10. Optional Knowledge Freshness Metadata Validation (backward compatible)
+    freshness_report = validate_skill_freshness_metadata(skill_data, str(skill_file))
+    if freshness_report.status == "invalid":
+        errors.extend(freshness_report.errors)
 
     return (len(errors) == 0, errors)
 
@@ -999,6 +1245,11 @@ def main() -> int:
         action="store_true",
         help="Also enforce uniform skill depth parity (1500..3200 est. tokens + structured artifacts)",
     )
+    parser.add_argument(
+        "--check-freshness",
+        action="store_true",
+        help="Also evaluate optional skill knowledge freshness TTL metadata (last_verified / freshness_ttl_days)",
+    )
 
     args = parser.parse_args()
     skills_path = Path(args.skills_dir).resolve()
@@ -1099,6 +1350,16 @@ def main() -> int:
             detailed["failures"]["_depth_parity"] = [
                 f"{f.skill_id}: tokens={f.est_tokens}, code={f.code_block_count}, tables={f.table_count}, refs={f.reference_count}"
                 for f in depth_report.findings
+            ]
+    if args.check_freshness:
+        freshness_summary = validate_skills_freshness(skills_path)
+        detailed["freshness"] = freshness_summary
+        if not freshness_summary["passed"]:
+            detailed["passed"] = False
+            detailed["failures"]["_freshness"] = [
+                f"{r['skill_id']}: {'; '.join(r['errors'])}"
+                for r in freshness_summary["reports"]
+                if r["status"] == "invalid"
             ]
     total_scanned = detailed["total_skills"]
     failures = detailed["failures"]

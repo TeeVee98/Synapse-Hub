@@ -7,6 +7,11 @@ policies:
   network: localhost-only
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "Katalon KRE / W3C WebDriver BiDi (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 120
+upstream_refs:
+  - "https://w3c.github.io/webdriver-bidi/"
 ---
 # Katalon CLI & Enterprise Runner — Dual-Mode Execution Management
 

@@ -7,6 +7,12 @@ policies:
   network: sandbox-only
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "OWASP Top 10:2025 & OWASP ASVS 5.0"
+last_verified: "2026-12-16"
+freshness_ttl_days: 90
+upstream_refs:
+  - "https://owasp.org/www-project-top-ten/"
+  - "https://owasp.org/www-project-web-security-testing-guide/latest/"
 ---
 # Security DAST Sentinel & Enterprise Security Audit Harness
 
@@ -174,6 +180,9 @@ Use this format when the requested scope is document review or when active autho
 | Findings | Documented inconsistencies with evidence references and proposed remediations. |
 | Untested checks | Runtime access controls, redirect behavior, and other checks requiring interaction. Mark them untested and record the scope or authorization reason. |
 | Verdict | Passive review complete for the listed artifacts. Record missing evidence as a coverage gap. |
+
+### 2026 Baseline Alignment (OWASP Top 10:2025 & ASVS 5.0)
+- Map DAST findings to **OWASP Top 10:2025** (Broken Access Control remains #1 alongside modernized supply-chain and cloud-native misconfiguration controls) and renumbered **OWASP ASVS 5.0** technical verification requirements.
 
 ## 4. Verification Points & DoD
 

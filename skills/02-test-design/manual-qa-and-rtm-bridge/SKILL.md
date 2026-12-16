@@ -10,6 +10,12 @@ policies:
   network: none
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "ISO/IEC/IEEE 29119-11 & ISTQB CT-GenAI / CTAL-TAE v2.0"
+last_verified: "2026-12-16"
+freshness_ttl_days: 120
+upstream_refs:
+  - "https://testing.googleblog.com/"
+  - "https://softwaretestingstandard.org/"
 ---
 
 # Manual QA Execution, RTM Bridge & Release Gate

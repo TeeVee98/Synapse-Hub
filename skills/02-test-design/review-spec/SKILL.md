@@ -8,6 +8,12 @@ policies:
   network: none
   shell: read-only
   filesystem: read-only
+baseline_version: "ISO/IEC/IEEE 29119-11 & ISTQB CT-GenAI / CTAL-TAE v2.0"
+last_verified: "2026-12-16"
+freshness_ttl_days: 120
+upstream_refs:
+  - "https://cucumber.io/docs/gherkin/"
+  - "https://softwaretestingstandard.org/"
 ---
 # Review Spec — Zero-Context Specification Stress-Tester
 

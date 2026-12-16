@@ -7,6 +7,11 @@ policies:
   network: localhost-only
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "OpenAPI 3.2 / Pact v4 / GraphQL Spec (2026)"
+last_verified: "2026-12-16"
+freshness_ttl_days: 120
+upstream_refs:
+  - "https://spec.openapis.org/oas/latest.html"
 ---
 # Concurrency, Idempotency & Payment Gateway Interoperability QA
 

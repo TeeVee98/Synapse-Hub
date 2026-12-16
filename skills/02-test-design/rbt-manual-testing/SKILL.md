@@ -8,6 +8,12 @@ policies:
   network: none
   shell: workspace-sandbox
   filesystem: workspace-sandbox
+baseline_version: "ISO/IEC/IEEE 29119-11 & ISTQB CT-GenAI / CTAL-TAE v2.0"
+last_verified: "2026-12-16"
+freshness_ttl_days: 120
+upstream_refs:
+  - "https://testing.googleblog.com/"
+  - "https://softwaretestingstandard.org/"
 ---
 # RBT Manual Testing (AI-Driven Risk-Based Testing Engine)
 
@@ -75,6 +81,9 @@ policies:
 - **Hub-Internal Mode (`SYNAPSE_MODE=hub`):** Run canonical subpackage scripts (`python3 tools/manual/checklist_query.py`, `python3 tools/lint/manual_tc_linter.py`, `python3 tools/api/spec_reconciler.py`).
 
 ---
+
+### 2026 Standards Alignment (ISTQB CT-GenAI & ISO/IEC 29119-11)
+- When assessing risk on AI-assisted or generative features, extend RBT risk dimensions per **ISTQB CT-GenAI** and **ISO/IEC 29119-11** to cover hallucination/abstention, prompt injection, data privacy leakage, and non-deterministic output variance.
 
 ## 4. Verification Points & DoD
 
