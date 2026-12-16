@@ -34,14 +34,6 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
     pass
 
 from tools.lint.equivalent_mutant_filter import EquivalentMutantDetector
-from tools.lint.scan_cache import (
-    ScanCache,
-    compute_bytes_sha256,
-    compute_context_fingerprint,
-    compute_file_sha256,
-    is_cache_disabled,
-    resolve_cache_file,
-)
 
 
 import ast
@@ -60,6 +52,17 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Dict, Any, Tuple, Optional, Set
+try:
+    from tools.lint.infer_linter import (
+        _il_cache_disabled as _mm_cache_disabled, _il_file_sha as _mm_file_sha256,
+        _il_load_cache as _mm_load_cache, _il_save_cache as _mm_save_cache, _il_sha as _mm_sha256,
+    )
+except ImportError:  # Standalone minimal bundles without infer_linter.py
+    def _mm_cache_disabled(use_cache: bool) -> bool: return True
+    def _mm_sha256(data: bytes) -> str: return ""
+    def _mm_file_sha256(path: Any) -> str: return ""
+    def _mm_load_cache(cache_path: Path, ctx: str) -> Dict[str, Dict[str, Any]]: return {}
+    def _mm_save_cache(cache_path: Path, ctx: str, entries: Dict[str, Dict[str, Any]]) -> bool: return False
 generate_vi_routing_mutants: Any
 try:
     from tools.lint.vi_routing_mutants import generate_vi_routing_mutants as _gen_vi_mut
@@ -1625,19 +1628,18 @@ def evaluate_target(
             except (OSError, subprocess.SubprocessError):
                 scoped_abs_files = None
         file_scores = {}
-        static_cache: Optional[ScanCache] = None
-        if exec_mode == "STATIC" and not is_cache_disabled(not use_cache):
+        cache_path: Optional[Path] = None
+        cache_ctx = ""
+        cache_entries: Dict[str, Dict[str, Any]] = {}
+        cache_dirty = False
+        if exec_mode == "STATIC" and not _mm_cache_disabled(use_cache):
             cache_root = _resolve_static_cache_root(target, eff_root)
-            target_id = compute_bytes_sha256(os.path.abspath(target).encode("utf-8"))[:12]
-            tool_sha = compute_file_sha256(__file__)
-            ctx_fp = compute_context_fingerprint(_STATIC_MUTATOR_CACHE_SCHEMA, tool_sha, os.path.abspath(target))
-            static_cache = ScanCache.load(
-                resolve_cache_file(cache_root, f"micro_mutator_static_{target_id}.json"),
-                schema_version=_STATIC_MUTATOR_CACHE_SCHEMA,
-                context_fingerprint=ctx_fp,
-            )
+            target_id = _mm_sha256(os.path.abspath(target).encode("utf-8"))[:12]
+            cache_ctx = _mm_sha256(f"{_STATIC_MUTATOR_CACHE_SCHEMA}|{_mm_file_sha256(__file__)}|{os.path.abspath(target)}".encode("utf-8"))
+            cache_path = Path(cache_root) / ".synapse" / "runtime" / "cache" / f"micro_mutator_static_{target_id}.json"
+            cache_entries = _mm_load_cache(cache_path, cache_ctx)
 
-        seen_cache_keys: List[str] = []
+        seen_cache_keys: Set[str] = set()
         for root, dirs, files in os.walk(target):
             dirs[:] = [d for d in dirs if d not in pruned_walk_dirs]
             for filename in sorted(files):
@@ -1649,15 +1651,15 @@ def evaluate_target(
                         raw_bytes = Path(file_full).read_bytes()
                         rel_path = os.path.relpath(file_full, target)
                         rel_key = rel_path.replace("\\", "/")
-                        seen_cache_keys.append(rel_key)
-                        file_sha = compute_bytes_sha256(raw_bytes) if static_cache is not None else ""
-                        if static_cache is not None:
-                            cached_entry = static_cache.get(rel_key, file_sha)
-                            if cached_entry is not None:
-                                cached_mutants = cached_entry.get("mutants", [])
+                        seen_cache_keys.add(rel_key)
+                        file_sha = _mm_sha256(raw_bytes) if cache_path is not None else ""
+                        if cache_path is not None:
+                            cached_entry = cache_entries.get(rel_key)
+                            if isinstance(cached_entry, dict) and cached_entry.get("s") == file_sha:
+                                cached_mutants = cached_entry.get("m", [])
                                 if cached_mutants:
-                                    all_mutants.extend(cached_mutants)
-                                    file_scores[rel_path] = float(cached_entry.get("score", 0.0))
+                                    all_mutants.extend(copy.deepcopy(cached_mutants))
+                                    file_scores[rel_path] = float(cached_entry.get("sc", 0.0))
                                 continue
 
                         code = raw_bytes.decode("utf-8", errors="ignore")
@@ -1684,16 +1686,23 @@ def evaluate_target(
                                 eval_m = _strip_static_mutated_code(eval_m)
                             all_mutants.extend(eval_m)
                             file_scores[rel_path] = f_score
-                            if static_cache is not None:
-                                static_cache.put(rel_key, file_sha, {"mutants": eval_m, "score": f_score})
-                        elif static_cache is not None:
-                            static_cache.put(rel_key, file_sha, {"mutants": [], "score": 0.0})
+                            if cache_path is not None:
+                                cache_entries[rel_key] = {"s": file_sha, "m": eval_m, "sc": f_score}
+                                cache_dirty = True
+                        elif cache_path is not None:
+                            cache_entries[rel_key] = {"s": file_sha, "m": [], "sc": 0.0}
+                            cache_dirty = True
                     except (OSError, UnicodeDecodeError):
                         code = ""
 
-        if static_cache is not None:
-            static_cache.prune_missing(seen_cache_keys)
-            static_cache.save()
+        if cache_path is not None:
+            stale = [k for k in list(cache_entries.keys()) if k not in seen_cache_keys]
+            if stale:
+                for k in stale:
+                    cache_entries.pop(k, None)
+                cache_dirty = True
+            if cache_dirty or not cache_path.is_file():
+                _mm_save_cache(cache_path, cache_ctx, cache_entries)
 
         killed_count = sum(1 for m in all_mutants if m["status"] == "KILLED")
         if "DYNAMIC" in exec_mode:

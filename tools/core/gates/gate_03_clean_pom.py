@@ -257,7 +257,7 @@ def gate_3_clean_pom(repo_root: str, mode: str = "AUTO", fast: bool = False) -> 
                 )
             )
         return False
-    print("[PASS] 100% Clean POM & Flat Architecture compliance (all locators encapsulated in Page Classes).")
+    print("[PASS] 100% Clean POM compliance & Flat Architecture (all locators encapsulated in Page Classes).")
     return True
 
 

@@ -12,7 +12,16 @@ and processes JSON-RPC 2.0 messages correctly.
 
 import json
 import unittest
+import pytest
 from tools.mcp.mcp_server import process_message, TOOL_DISPATCH_TABLE, SERVER_VERSION
+
+
+@pytest.fixture(autouse=True)
+def _isolate_global_host_sync(monkeypatch):
+    """Prevent MCP unit tests from mutating real user $HOME AI host directories on version bumps."""
+    from tools.core import host_sync
+
+    monkeypatch.setattr(host_sync, "auto_sync_global_hosts_if_stale", lambda *_a, **_kw: None)
 
 
 class TestMCPUnifiedServer(unittest.TestCase):

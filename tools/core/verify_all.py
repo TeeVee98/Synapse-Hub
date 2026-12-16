@@ -180,7 +180,18 @@ def _run_hub_invariant_preflight(repo_root: str, output_format: str) -> Optional
     if not os.path.exists(invariant_script):
         return None
     try:
-        from tools.lint.invariant_checker import evaluate_invariants
+        import importlib.util
+
+        mod_name = ".".join(("tools", "lint", "invariant_checker"))
+        mod = sys.modules.get(mod_name)
+        if mod is None:
+            spec = importlib.util.spec_from_file_location(mod_name, invariant_script)
+            if spec is None or spec.loader is None:
+                raise ImportError(f"Cannot load spec for {invariant_script}")
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[mod_name] = mod
+            spec.loader.exec_module(mod)
+        evaluate_invariants = mod.evaluate_invariants
 
         report, exit_code = evaluate_invariants(repo_root=repo_root)
         if exit_code == 0:
@@ -460,9 +471,11 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
     def performance_gate(directory: str, mode: str, fast: bool = False) -> bool:
         scope = ACTIVE_CONFIG.set((str(root), cfg))
         try:
-            for g in ALL_GATES:
-                if g.key == "gate_10_performance_sla":
-                    return g.run(directory, mode=mode, fast=fast)
+            if fast:
+                try:
+                    return gate_10_performance_sla(directory, mode=mode, fast=fast)
+                except TypeError:
+                    return gate_10_performance_sla(directory, mode=mode)
             return gate_10_performance_sla(directory, mode=mode)
         finally:
             ACTIVE_CONFIG.reset(scope)

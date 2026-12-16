@@ -56,15 +56,8 @@ if isinstance(sys.stderr, io.TextIOWrapper):
     except Exception:
         pass
 
-from tools.lint.scan_cache import (
-    ScanCache,
-    compute_bytes_sha256,
-    compute_context_fingerprint,
-    compute_file_sha256,
-    compute_tree_fingerprint,
-    is_cache_disabled,
-    resolve_cache_file,
-)
+import copy
+import hashlib
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
@@ -1263,116 +1256,105 @@ def _scan_project_root(target_dir: Any, repo_root: Any) -> Any:
 
 
 _INFER_CACHE_SCHEMA = "1"
-_ASSERTION_MAP_CACHE_SCHEMA = "1"
+_NO_CACHE_FLAGS = frozenset({"1", "true", "yes", "on"})
 
 
-def _serialize_assertion_map(assertion_map: Any) -> Dict[str, Any]:
+def _il_cache_disabled(use_cache: bool) -> bool:
+    return (not use_cache) or os.environ.get("SYNAPSE_NO_LINT_CACHE", "").strip().lower() in _NO_CACHE_FLAGS
+
+
+def _il_sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _il_file_sha(path: Any) -> str:
+    try:
+        return _il_sha(Path(path).read_bytes())
+    except OSError:
+        return ""
+
+
+def _il_load_cache(cache_path: Path, ctx: str) -> Dict[str, Dict[str, Any]]:
+    try:
+        if cache_path.is_file():
+            raw = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and raw.get("v") == _INFER_CACHE_SCHEMA and raw.get("ctx") == ctx and isinstance(raw.get("e"), dict):
+                return {k: v for k, v in raw["e"].items() if isinstance(k, str) and isinstance(v, dict)}
+    except (OSError, ValueError, TypeError):
+        return {}
+    return {}
+
+
+def _il_save_cache(cache_path: Path, ctx: str, entries: Dict[str, Dict[str, Any]]) -> bool:
+    tmp_path: Any = None
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        fd, raw_tmp = tempfile.mkstemp(dir=str(cache_path.parent), prefix=f".{cache_path.name}.", suffix=".tmp")
+        tmp_path = Path(raw_tmp)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump({"v": _INFER_CACHE_SCHEMA, "ctx": ctx, "e": entries}, fh, separators=(",", ":"))
+        os.replace(str(tmp_path), str(cache_path))
+        return True
+    except OSError:
+        if tmp_path is not None and tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                return False
+        return False
+
+
+def _amap_to_dict(amap: Any) -> Dict[str, Any]:
     return {
-        "repo_root": str(getattr(assertion_map, "repo_root", "")),
-        "indexed_files_count": int(getattr(assertion_map, "indexed_files_count", 0)),
-        "assertion_methods": sorted(getattr(assertion_map, "assertion_methods", set())),
-        "qualified_class_methods": {
-            str(k): sorted(v) for k, v in sorted(getattr(assertion_map, "qualified_class_methods", {}).items())
-        },
-        "max_call_depth": int(getattr(assertion_map, "max_call_depth", 3)),
-        "used_tree_sitter": bool(getattr(assertion_map, "used_tree_sitter", False)),
-        "unqualified_assertion_methods": sorted(getattr(assertion_map, "unqualified_assertion_methods", set())),
-        "fixture_class_bindings": {
-            str(k): str(v) for k, v in sorted(getattr(assertion_map, "fixture_class_bindings", {}).items())
-        },
-        "class_parents": {
-            str(k): list(v) for k, v in sorted(getattr(assertion_map, "class_parents", {}).items())
-        },
-        "barrel_aliases": {
-            str(k): str(v) for k, v in sorted(getattr(assertion_map, "barrel_aliases", {}).items())
-        },
+        "r": str(getattr(amap, "repo_root", "")), "n": int(getattr(amap, "indexed_files_count", 0)),
+        "a": sorted(getattr(amap, "assertion_methods", set())), "d": int(getattr(amap, "max_call_depth", 3)),
+        "q": {str(k): sorted(v) for k, v in sorted(getattr(amap, "qualified_class_methods", {}).items())},
+        "t": bool(getattr(amap, "used_tree_sitter", False)), "u": sorted(getattr(amap, "unqualified_assertion_methods", set())),
+        "f": {str(k): str(v) for k, v in sorted(getattr(amap, "fixture_class_bindings", {}).items())},
+        "p": {str(k): list(v) for k, v in sorted(getattr(amap, "class_parents", {}).items())},
+        "b": {str(k): str(v) for k, v in sorted(getattr(amap, "barrel_aliases", {}).items())},
     }
 
 
-def _deserialize_assertion_map(payload: Dict[str, Any]) -> Any:
-    from tools.context.pom_assertion_indexer import CrossFileAssertionMapDTO
-
-    return CrossFileAssertionMapDTO(
-        repo_root=str(payload.get("repo_root", "")),
-        indexed_files_count=int(payload.get("indexed_files_count", 0)),
-        assertion_methods=set(payload.get("assertion_methods", [])),
-        qualified_class_methods={
-            str(k): set(v) for k, v in (payload.get("qualified_class_methods") or {}).items()
-        },
-        max_call_depth=int(payload.get("max_call_depth", 3)),
-        used_tree_sitter=bool(payload.get("used_tree_sitter", False)),
-        unqualified_assertion_methods=set(payload.get("unqualified_assertion_methods", [])),
-        fixture_class_bindings={
-            str(k): str(v) for k, v in (payload.get("fixture_class_bindings") or {}).items()
-        },
-        class_parents={
-            str(k): tuple(v) for k, v in (payload.get("class_parents") or {}).items()
-        },
-        barrel_aliases={
-            str(k): str(v) for k, v in (payload.get("barrel_aliases") or {}).items()
-        },
-    )
-
-
-def _assertion_map_digest(assertion_map: Any) -> str:
-    if assertion_map is None:
-        return "none"
-    raw = json.dumps(_serialize_assertion_map(assertion_map), sort_keys=True, separators=(",", ":"))
-    return compute_bytes_sha256(raw.encode("utf-8"))
-
-
-def _resolve_assertion_index_root(scan_dir: Any) -> str:
+def _scan_assertion_map(scan_dir: Any, cache_root: Any = None, use_cache: bool = True) -> Any:
+    if build_pom_assertion_index is None or not os.path.isdir(scan_dir):
+        return None
     index_root = str(scan_dir)
     if os.path.basename(os.path.abspath(index_root)).lower() in ("tests", "test", "e2e", "specs", "spec", "cypress", "scripts"):
         parent_dir = os.path.dirname(os.path.abspath(index_root))
         if parent_dir and parent_dir != os.path.dirname(parent_dir) and parent_dir != REPO_ROOT:
             index_root = parent_dir
-    return index_root
-
-
-def _collect_index_root_files(index_root: str) -> List[str]:
+    if not cache_root or _il_cache_disabled(use_cache):
+        return build_pom_assertion_index(index_root, max_depth=3)
+    abs_idx = os.path.abspath(index_root)
+    ctx = _il_sha(f"{_INFER_CACHE_SCHEMA}|{_il_file_sha(os.path.join(REPO_ROOT, 'tools', 'context', 'pom_assertion_indexer.py'))}|{abs_idx}".encode())
+    cpath = Path(cache_root) / ".synapse" / "runtime" / "cache" / f"amap_{_il_sha(abs_idx.encode())[:12]}.json"
+    entries, h = _il_load_cache(cpath, ctx), hashlib.sha256()
+    skip = {".git", ".venv", "venv", "node_modules", "__pycache__", ".synapse", ".pytest_cache", "dist", "build", "reports", "Reports"}
     exts = (".py", ".ts", ".tsx", ".js", ".jsx", ".groovy", ".java", ".cs")
-    skip_dirs = {".git", ".venv", "venv", "node_modules", "__pycache__", ".synapse", ".pytest_cache", "dist", "build", "reports", "Reports"}
-    collected: List[str] = []
-    for walk_root, dirs, files in os.walk(index_root):
-        dirs[:] = [d for d in dirs if d not in skip_dirs]
-        for fname in files:
-            if fname.endswith(exts):
-                collected.append(os.path.join(walk_root, fname))
-    return collected
-
-
-def _scan_assertion_map(scan_dir: Any, cache_root: Any = None, use_cache: bool = True) -> Any:
-    assertion_map = None
-    if build_pom_assertion_index is not None and os.path.isdir(scan_dir):
-        index_root = _resolve_assertion_index_root(scan_dir)
-        if cache_root and not is_cache_disabled(not use_cache):
-            root_id = compute_bytes_sha256(os.path.abspath(index_root).encode("utf-8"))[:12]
-            indexer_file = os.path.join(REPO_ROOT, "tools", "context", "pom_assertion_indexer.py")
-            ctx_fp = compute_context_fingerprint(
-                _ASSERTION_MAP_CACHE_SCHEMA,
-                compute_file_sha256(indexer_file),
-                os.path.abspath(index_root),
+    for wr, dirs, files in os.walk(index_root):
+        dirs[:] = sorted(d for d in dirs if d not in skip)
+        for fn in sorted(files):
+            if fn.endswith(exts):
+                fp = os.path.join(wr, fn)
+                h.update(f"{os.path.relpath(fp, index_root)}:{_il_file_sha(fp)}\n".encode())
+    tfp, hit = h.hexdigest(), entries.get("m")
+    if isinstance(hit, dict) and hit.get("s") == tfp and isinstance(hit.get("p"), dict):
+        try:
+            from tools.context.pom_assertion_indexer import CrossFileAssertionMapDTO
+            d = hit["p"]
+            return CrossFileAssertionMapDTO(
+                repo_root=d["r"], indexed_files_count=d["n"], assertion_methods=set(d["a"]),
+                qualified_class_methods={k: set(v) for k, v in d["q"].items()}, max_call_depth=d["d"],
+                used_tree_sitter=d["t"], unqualified_assertion_methods=set(d["u"]),
+                fixture_class_bindings=d["f"], class_parents={k: tuple(v) for k, v in d["p"].items()}, barrel_aliases=d["b"],
             )
-            amap_cache = ScanCache.load(
-                resolve_cache_file(cache_root, f"assertion_map_{root_id}.json"),
-                schema_version=_ASSERTION_MAP_CACHE_SCHEMA,
-                context_fingerprint=ctx_fp,
-            )
-            tree_fp = compute_tree_fingerprint(_collect_index_root_files(index_root), base_dir=index_root)
-            cached_payload = amap_cache.get("assertion_map", tree_fp)
-            if cached_payload is not None:
-                try:
-                    return _deserialize_assertion_map(cached_payload)
-                except (TypeError, ValueError, KeyError) as exc:
-                    logging.getLogger("infer_linter").debug("Assertion map cache decode skipped: %s", exc)
-            assertion_map = build_pom_assertion_index(index_root, max_depth=3)
-            if assertion_map is not None:
-                amap_cache.put("assertion_map", tree_fp, _serialize_assertion_map(assertion_map))
-                amap_cache.save()
-            return assertion_map
-        assertion_map = build_pom_assertion_index(index_root, max_depth=3)
-    return assertion_map
+        except (ImportError, KeyError, TypeError, ValueError) as exc:
+            logging.getLogger("infer_linter").debug("Assertion map cache decode skipped: %s", exc)
+    amap = build_pom_assertion_index(index_root, max_depth=3)
+    if amap is not None:
+        _il_save_cache(cpath, ctx, {"m": {"s": tfp, "p": _amap_to_dict(amap)}})
+    return amap
 
 
 def _filter_base_findings(result: Any, current: Any, previous: Any, base_map: Any, disabled_rules: Any, policy: FilePolicy = FilePolicy()) -> None:
@@ -1529,29 +1511,22 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
         print(f"{GREEN}✨ {mode_str} {total_fixes_count} fix(es) across {fixed_files_count} file(s).{RESET}\n")
 
     # Build cross-file POM assertion map only when at least one scanned file is a test script (cached by tree SHA-256)
-    cache_enabled = bool(use_cache) and not fix and not dry_run and not base_dir and not is_cache_disabled(False)
+    cache_enabled = (not fix) and (not dry_run) and (not base_dir) and (not _il_cache_disabled(use_cache))
     has_test_scripts = any(classify_file_role(s) == "TEST_SCRIPT" for s in ordered_files)
     assertion_map = _scan_assertion_map(scan_dir, cache_root=base_root, use_cache=cache_enabled) if (script_files and has_test_scripts) else None
     if base_dir:
         base_map = _scan_assertion_map(base_dir, use_cache=False) if has_test_scripts else None
 
-    infer_cache: Any = None
+    infer_entries: Any = None
+    infer_cpath: Any = None
+    infer_ctx = ""
+    infer_dirty = False
     if cache_enabled and ordered_files:
-        scan_id = compute_bytes_sha256(os.path.abspath(scan_dir).encode("utf-8"))[:12]
-        ctx_fp = compute_context_fingerprint(
-            _INFER_CACHE_SCHEMA,
-            compute_file_sha256(__file__),
-            os.path.abspath(base_root),
-            os.path.abspath(scan_dir),
-            json.dumps(sorted(disabled_rules)),
-            json.dumps(sorted(baseline_set)),
-            _assertion_map_digest(assertion_map),
-        )
-        infer_cache = ScanCache.load(
-            resolve_cache_file(base_root, f"infer_linter_{scan_id}.json"),
-            schema_version=_INFER_CACHE_SCHEMA,
-            context_fingerprint=ctx_fp,
-        )
+        abs_scan = os.path.abspath(scan_dir)
+        amap_sig = "none" if assertion_map is None else _il_sha(json.dumps(_amap_to_dict(assertion_map), sort_keys=True, separators=(",", ":")).encode())
+        infer_ctx = _il_sha(f"{_INFER_CACHE_SCHEMA}|{_il_file_sha(__file__)}|{os.path.abspath(base_root)}|{abs_scan}|{sorted(disabled_rules)}|{sorted(baseline_set)}|{amap_sig}".encode())
+        infer_cpath = Path(base_root) / ".synapse" / "runtime" / "cache" / f"infer_{_il_sha(abs_scan.encode())[:12]}.json"
+        infer_entries = _il_load_cache(infer_cpath, infer_ctx)
 
     results = []
     critical_count = 0
@@ -1559,23 +1534,26 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
     clean_count = 0
     total_cross_file_resolved = 0
     all_defects = []
-    seen_infer_keys: List[str] = []
+    seen_infer_keys = set()
 
     for s in ordered_files:
         res: Any = None
         cache_key = ""
         file_sha = ""
-        if infer_cache is not None:
+        if infer_entries is not None:
             cache_key = os.path.abspath(s).replace("\\", "/")
-            seen_infer_keys.append(cache_key)
-            raw_sha = compute_file_sha256(s)
+            seen_infer_keys.add(cache_key)
+            raw_sha = _il_file_sha(s)
             if raw_sha:
-                file_sha = compute_context_fingerprint(raw_sha, repr(policies[s]))
-                res = infer_cache.get(cache_key, file_sha)
+                file_sha = _il_sha(f"{raw_sha}|{policies[s]!r}".encode())
+                hit = infer_entries.get(cache_key)
+                if isinstance(hit, dict) and hit.get("s") == file_sha and isinstance(hit.get("r"), dict):
+                    res = copy.deepcopy(hit["r"])
         if res is None:
             res = analyze_script(s, baseline_set=baseline_set, disabled_rules=disabled_rules, assertion_map=assertion_map, repo_root=base_root, policy=policies[s])
-            if infer_cache is not None and file_sha:
-                infer_cache.put(cache_key, file_sha, res)
+            if infer_entries is not None and file_sha:
+                infer_entries[cache_key] = {"s": file_sha, "r": res}
+                infer_dirty = True
         if base_dir:
             previous = Path(base_dir) / os.path.relpath(s, target_dir)
             try:
@@ -1601,10 +1579,13 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
                 "message": d["message"]
             })
 
-    if infer_cache is not None:
+    if infer_entries is not None and infer_cpath is not None:
         if not changed_only:
-            infer_cache.prune_missing(seen_infer_keys)
-        infer_cache.save()
+            for stale_k in [k for k in infer_entries if k not in seen_infer_keys]:
+                del infer_entries[stale_k]
+                infer_dirty = True
+        if infer_dirty or not infer_cpath.is_file():
+            _il_save_cache(infer_cpath, infer_ctx, infer_entries)
 
     # If requested to generate a baseline file, save and exit
     if generate_baseline_path:

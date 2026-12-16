@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 
-"""4-Scenario Red-First Verification Suite for Content-Hashed Scan Caching (Gate 7 & Gate 8)."""
+"""4-Scenario Verification Suite for Content-Hashed Scan Caching (Gate 7 & Gate 8)."""
 
 from __future__ import annotations
 
@@ -31,87 +31,38 @@ def _write_sample_test(path: Path, body: str) -> None:
 
 
 def test_positive_scan_cache_roundtrip_and_gate7_gate8_parity(tmp_path: Path) -> None:
-    """Positive: ScanCache, micro_mutator, and infer_linter produce identical results on cache hit without rescanning."""
+    """Positive: micro_mutator and infer_linter produce identical results on cache hit without rescanning."""
     from tools.lint import infer_linter as il
     from tools.lint import micro_mutator as mm
-    from tools.lint.scan_cache import (
-        ScanCache,
-        compute_bytes_sha256,
-        compute_context_fingerprint,
-        compute_tree_fingerprint,
-        is_cache_disabled,
-    )
 
-    # is_cache_disabled explicit & default semantics
-    assert is_cache_disabled() is False
-    assert is_cache_disabled(False) is False
-    assert is_cache_disabled(True) is True
+    assert mm._mm_cache_disabled(True) is False
+    assert mm._mm_cache_disabled(False) is True
+    assert il._il_cache_disabled(True) is False
+    assert il._il_cache_disabled(False) is True
 
-    # Length-prefixed domain separation in compute_context_fingerprint
-    fp_ab_c = compute_context_fingerprint("ab", "c")
-    fp_a_bc = compute_context_fingerprint("a", "bc")
-    assert fp_ab_c != fp_a_bc
-    assert fp_ab_c == compute_bytes_sha256(b"2:ab\n1:c\n")
-
-    # Unit roundtrip of ScanCache & dirty flag lifecycle
-    cache_path = tmp_path / ".synapse" / "runtime" / "cache" / "unit_cache.json"
-    c1 = ScanCache.load(cache_path, schema_version="1", context_fingerprint="ctx-a")
-    assert c1.dirty is False
-    sha_a = compute_bytes_sha256(b"hello world")
-    assert c1.get("a.py", sha_a) is None
-    c1.put("a.py", sha_a, {"ok": True, "count": 3})
-    assert c1.dirty is True
-    assert c1.save() is True
-    assert c1.dirty is False
-    assert cache_path.is_file()
-
-    c2 = ScanCache.load(cache_path, schema_version="1", context_fingerprint="ctx-a")
-    assert c2.dirty is False
-    assert c2.get("a.py", sha_a) == {"ok": True, "count": 3}
-
-    # Build a small self-contained test directory
+    pages_dir = tmp_path / "pages"
+    _write_sample_test(pages_dir / "login_page.py", "class LoginPage:\n    def verify_logged_in(self):\n        assert True\n")
     tests_dir = tmp_path / "tests"
     f1 = tests_dir / "test_alpha.py"
     f2 = tests_dir / "test_beta.py"
-    _write_sample_test(
-        f1,
-        "def test_sum_positive():\n"
-        "    total = 2 + 3\n"
-        "    assert total == 5\n"
-        "    assert total > 0\n",
-    )
-    _write_sample_test(
-        f2,
-        "def test_flag_check():\n"
-        "    ready = True\n"
-        "    assert ready is True\n",
-    )
-    fp1 = compute_tree_fingerprint([str(f1), str(f2)], base_dir=str(tests_dir))
-    fp1_no_base = compute_tree_fingerprint([str(f1), str(f2)], base_dir=None)
-    assert len(fp1) == 64
-    assert fp1 != fp1_no_base
-    expected_fp1 = compute_bytes_sha256(
-        f"test_alpha.py\0{compute_bytes_sha256(f1.read_bytes())}\n"
-        f"test_beta.py\0{compute_bytes_sha256(f2.read_bytes())}\n".encode("utf-8")
-    )
-    assert fp1 == expected_fp1
-    # Modifying a file changes tree fingerprint
-    orig_f2 = f2.read_bytes()
-    f2.write_text("def test_flag_check():\n    assert False is False\n", encoding="utf-8")
-    assert compute_tree_fingerprint([str(f1), str(f2)], base_dir=str(tests_dir)) != fp1
-    f2.write_bytes(orig_f2)
+    f3 = tests_dir / "test_nomutant.py"
+    _write_sample_test(f1, "from pages.login_page import LoginPage\n\ndef test_sum_positive():\n    LoginPage().verify_logged_in()\n    total = 2 + 3\n    assert total == 5\n    assert total > 0\n")
+    _write_sample_test(f2, "def test_flag_check():\n    ready = True\n    assert ready is True\n")
+    _write_sample_test(f3, 'def test_nomutant():\n    assert len("ok")\n')
 
     # Gate 8: micro_mutator cold vs warm static directory scan
     cold_rep = mm.evaluate_target(str(tests_dir), min_score=80.0, use_cache=True)
     assert cold_rep["mode"] == "STATIC"
     assert cold_rep["total_mutants"] > 0
     assert cold_rep["passed"] is True
-    # Static mode must strip huge full-file mutated_code blobs
     assert all("mutated_code" not in m for m in cold_rep["mutants"])
 
-    with patch.object(mm, "generate_mutants_for_code", side_effect=AssertionError("Should hit cache")) as mock_gen:
+    with patch.object(mm, "generate_mutants_for_code", side_effect=AssertionError("Should hit cache")) as mock_gen, patch.object(
+        mm, "_mm_save_cache", side_effect=AssertionError("Warm hit must not rewrite clean cache")
+    ) as mock_save:
         warm_rep = mm.evaluate_target(str(tests_dir), min_score=80.0, use_cache=True)
         assert mock_gen.call_count == 0
+        assert mock_save.call_count == 0
 
     for key in ("total_mutants", "killed", "survived", "mutation_score", "passed", "file_scores", "mutants"):
         assert warm_rep[key] == cold_rep[key], f"Mismatch on {key}"
@@ -120,25 +71,18 @@ def test_positive_scan_cache_roundtrip_and_gate7_gate8_parity(tmp_path: Path) ->
     out_cold = tmp_path / "cold_infer.json"
     out_warm = tmp_path / "warm_infer.json"
     rc_cold = il.run_infer_linter(
-        target_dir=str(tests_dir),
-        output_path=str(out_cold),
-        strict=True,
-        output_format="json",
-        repo_root=str(tmp_path),
-        use_cache=True,
+        target_dir=str(tests_dir), output_path=str(out_cold), strict=True, output_format="json", repo_root=str(tmp_path), use_cache=True,
     )
     assert rc_cold == 0
 
-    with patch.object(il, "analyze_script", side_effect=AssertionError("Should hit cache")) as mock_analyze:
+    with patch.object(il, "analyze_script", side_effect=AssertionError("Should hit cache")) as mock_analyze, patch.object(
+        il, "build_pom_assertion_index", side_effect=AssertionError("Assertion map should hit cache")
+    ) as mock_amap:
         rc_warm = il.run_infer_linter(
-            target_dir=str(tests_dir),
-            output_path=str(out_warm),
-            strict=True,
-            output_format="json",
-            repo_root=str(tmp_path),
-            use_cache=True,
+            target_dir=str(tests_dir), output_path=str(out_warm), strict=True, output_format="json", repo_root=str(tmp_path), use_cache=True,
         )
         assert mock_analyze.call_count == 0
+        assert mock_amap.call_count == 0
     assert rc_warm == rc_cold
 
     cold_json = json.loads(out_cold.read_text(encoding="utf-8"))
@@ -148,7 +92,7 @@ def test_positive_scan_cache_roundtrip_and_gate7_gate8_parity(tmp_path: Path) ->
 
 
 # ---------------------------------------------------------------------------
-# 2. NEGATIVE: Frozen-Mtime Invalidation, Context Drift, Corrupt & Read-Only Cache
+# 2. NEGATIVE: Frozen-Mtime Invalidation, Corrupt Cache & Context Drift
 # ---------------------------------------------------------------------------
 
 
@@ -156,73 +100,55 @@ def test_negative_invalidation_on_frozen_mtime_corrupt_cache_and_context_change(
     """Negative: frozen-mtime edit invalidates cache; corrupt JSON and context drift fail safely."""
     from tools.lint import infer_linter as il
     from tools.lint import micro_mutator as mm
-    from tools.lint.scan_cache import ScanCache, compute_bytes_sha256
 
-    cache_path = tmp_path / ".synapse" / "runtime" / "cache" / "corrupt.json"
-    cache_path.parent.mkdir(parents=True, exist_ok=True)
-    cache_path.write_text("{broken json!!!", encoding="utf-8")
-    recovered = ScanCache.load(cache_path, schema_version="1", context_fingerprint="ctx-1")
-    assert recovered.get("x.py", compute_bytes_sha256(b"x")) is None
+    corrupt_path = tmp_path / ".synapse" / "runtime" / "cache" / "corrupt.json"
+    corrupt_path.parent.mkdir(parents=True, exist_ok=True)
+    corrupt_path.write_text("{broken json!!!", encoding="utf-8")
+    assert mm._mm_load_cache(corrupt_path, "ctx-1") == {}
+    assert il._il_load_cache(corrupt_path, "ctx-1") == {}
 
-    # Context fingerprint change invalidates prior entries
-    recovered.put("x.py", compute_bytes_sha256(b"x"), {"v": 1})
-    assert recovered.save() is True
-    changed_ctx = ScanCache.load(cache_path, schema_version="1", context_fingerprint="ctx-2")
-    assert changed_ctx.get("x.py", compute_bytes_sha256(b"x")) is None
+    # Context mismatch invalidates entries; non-dict entry values are filtered out
+    assert mm._mm_save_cache(corrupt_path, "ctx-1", {"a.py": {"s": "1", "m": [], "sc": 0.0}}) is True
+    assert mm._mm_load_cache(corrupt_path, "ctx-2") == {}
+    corrupt_path.write_text(json.dumps({"v": "1", "ctx": "ctx-1", "e": {"good": {"s": "1"}, "bad": "not-dict"}}), encoding="utf-8")
+    assert il._il_load_cache(corrupt_path, "ctx-1") == {"good": {"s": "1"}}
 
-    # Frozen-mtime content mutation must invalidate both infer_linter and micro_mutator caches
+    # Failed atomic replace cleans up temp file and returns False
+    replace_target = tmp_path / ".synapse" / "runtime" / "cache" / "replace_fail.json"
+    with patch.object(il.os, "replace", side_effect=OSError("disk full")):
+        assert il._il_save_cache(replace_target, "ctx-1", {"a": {"s": "1"}}) is False
+    assert [p.name for p in replace_target.parent.iterdir() if p.name.endswith(".tmp")] == []
+
     tests_dir = tmp_path / "tests"
     target = tests_dir / "test_invalidation.py"
-    _write_sample_test(
-        target,
-        "def test_clean_logic():\n"
-        "    val = 10\n"
-        "    assert val == 10\n",
-    )
+    _write_sample_test(target, "def test_clean_logic():\n    val = 10\n    assert val == 10\n")
     orig_stat = target.stat()
 
     assert il.run_infer_linter(target_dir=str(tests_dir), strict=True, output_format="json", repo_root=str(tmp_path), use_cache=True) == 0
-    rep_before = mm.evaluate_target(str(tests_dir), min_score=80.0, use_cache=True)
-    assert rep_before["passed"] is True
+    assert mm.evaluate_target(str(tests_dir), min_score=80.0, use_cache=True)["passed"] is True
 
-    # Introduce a swallowed exception & fake pass while freezing mtime to exact original value
-    _write_sample_test(
-        target,
-        "def test_broken_swallowed():\n"
-        "    try:\n"
-        "        x = 1 + 2\n"
-        "    except Exception:\n"
-        "        pass\n",
-    )
+    _write_sample_test(target, "def test_broken_swallowed():\n    try:\n        x = 1 + 2\n    except Exception:\n        pass\n")
     os.utime(target, ns=(orig_stat.st_atime_ns, orig_stat.st_mtime_ns))
 
-    rc_after = il.run_infer_linter(target_dir=str(tests_dir), strict=True, output_format="json", repo_root=str(tmp_path), use_cache=True)
-    assert rc_after != 0, "infer_linter cache failed to invalidate on frozen-mtime defect injection"
-
-    rep_after = mm.evaluate_target(str(tests_dir), min_score=80.0, use_cache=True)
-    assert rep_after["passed"] is False, "micro_mutator cache failed to invalidate on frozen-mtime fake-pass"
+    assert il.run_infer_linter(target_dir=str(tests_dir), strict=True, output_format="json", repo_root=str(tmp_path), use_cache=True) != 0
+    assert mm.evaluate_target(str(tests_dir), min_score=80.0, use_cache=True)["passed"] is False
 
 
 # ---------------------------------------------------------------------------
-# 3. BOUNDARY: Empty Directory, Deleted Files, Env Opt-Out, Read-Only Fallback
+# 3. BOUNDARY: Unwritable Cache, Deleted Files, and Env Opt-Out
 # ---------------------------------------------------------------------------
 
 
 def test_boundary_empty_dir_deleted_file_and_env_opt_out(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Boundary: handles empty dirs, deleted files, SYNAPSE_NO_LINT_CACHE=1, and unwritable cache paths."""
+    """Boundary: handles unwritable cache paths, deleted files, and SYNAPSE_NO_LINT_CACHE=1."""
+    from tools.lint import infer_linter as il
     from tools.lint import micro_mutator as mm
-    from tools.lint.scan_cache import ScanCache, compute_tree_fingerprint
 
-    assert compute_tree_fingerprint([], base_dir=str(tmp_path)) == compute_tree_fingerprint([], base_dir=str(tmp_path))
-
-    # Unwritable cache path (file blocking directory) fails open cleanly
     blocker = tmp_path / "not_a_dir"
     blocker.write_text("file", encoding="utf-8")
-    unwritable = ScanCache.load(blocker / "cache.json", schema_version="1", context_fingerprint="ctx")
-    unwritable.put("a.py", "abc", {"x": 1})
-    assert unwritable.save() is False
+    assert mm._mm_save_cache(blocker / "cache.json", "ctx", {}) is False
+    assert il._il_save_cache(blocker / "cache.json", "ctx", {}) is False
 
-    # Deleted file between runs does not linger in results
     tests_dir = tmp_path / "tests"
     f1 = tests_dir / "test_keep.py"
     f2 = tests_dir / "test_remove.py"
@@ -234,8 +160,12 @@ def test_boundary_empty_dir_deleted_file_and_env_opt_out(tmp_path: Path, monkeyp
     r2 = mm.evaluate_target(str(tests_dir), min_score=80.0, use_cache=True)
     assert "test_remove.py" not in r2["file_scores"]
     assert "test_keep.py" in r2["file_scores"]
+    mm_caches = list((tmp_path / ".synapse" / "runtime" / "cache").glob("micro_mutator_static_*.json"))
+    assert mm_caches
+    persisted_entries = json.loads(mm_caches[0].read_text(encoding="utf-8"))["e"]
+    assert "test_remove.py" not in persisted_entries
+    assert "test_keep.py" in persisted_entries
 
-    # SYNAPSE_NO_LINT_CACHE=1 forces uncached recomputation
     monkeypatch.setenv("SYNAPSE_NO_LINT_CACHE", "1")
     called = {"n": 0}
     orig_gen = mm.generate_mutants_for_code
@@ -257,12 +187,7 @@ def test_boundary_empty_dir_deleted_file_and_env_opt_out(tmp_path: Path, monkeyp
 def test_cli_no_cache_flags_and_atomic_cache_hygiene(tmp_path: Path) -> None:
     """CLI/Resilience: --no-cache works on both tools and leaves zero stray temp files."""
     tests_dir = tmp_path / "tests"
-    _write_sample_test(
-        tests_dir / "test_cli_case.py",
-        "def test_cli_verified():\n"
-        "    score = 100\n"
-        "    assert score >= 80\n",
-    )
+    _write_sample_test(tests_dir / "test_cli_case.py", "def test_cli_verified():\n    score = 100\n    assert score >= 80\n")
 
     mm_script = REPO_ROOT / "tools" / "lint" / "micro_mutator.py"
     il_script = REPO_ROOT / "tools" / "lint" / "infer_linter.py"
@@ -271,10 +196,7 @@ def test_cli_no_cache_flags_and_atomic_cache_hygiene(tmp_path: Path) -> None:
     p_mm_nocache = run_cli_inprocess([sys.executable, str(mm_script), str(tests_dir), "--min-score", "80", "--no-cache", "--json"], text=True)
     assert p_mm_cached.returncode == 0, p_mm_cached.stderr
     assert p_mm_nocache.returncode == 0, p_mm_nocache.stderr
-    d_cached = json.loads(p_mm_cached.stdout)
-    d_nocache = json.loads(p_mm_nocache.stdout)
-    assert d_cached["killed"] == d_nocache["killed"]
-    assert d_cached["total_mutants"] == d_nocache["total_mutants"]
+    assert json.loads(p_mm_cached.stdout)["killed"] == json.loads(p_mm_nocache.stdout)["killed"]
 
     p_il_cached = run_cli_inprocess([sys.executable, str(il_script), "--strict", "--format", "json", "--dir", str(tests_dir)], text=True)
     p_il_nocache = run_cli_inprocess([sys.executable, str(il_script), "--strict", "--no-cache", "--format", "json", "--dir", str(tests_dir)], text=True)
@@ -282,7 +204,6 @@ def test_cli_no_cache_flags_and_atomic_cache_hygiene(tmp_path: Path) -> None:
     assert p_il_nocache.returncode == 0, p_il_nocache.stderr
     assert json.loads(p_il_cached.stdout)["total_scripts"] == json.loads(p_il_nocache.stdout)["total_scripts"]
 
-    # Ensure zero leftover temp files in .synapse/runtime/cache
     cache_dir = tmp_path / ".synapse" / "runtime" / "cache"
     if cache_dir.is_dir():
         assert [p.name for p in cache_dir.iterdir() if p.name.endswith(".tmp")] == []

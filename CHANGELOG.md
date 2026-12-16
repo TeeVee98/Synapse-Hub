@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.9.3] - 2026-12-16
+
+### Performance & Quality Engineering
+- **In-Process CLI Test Harness (`tests/helpers/cli_harness.py`):** Migrated 124 pure-Python CLI test suites from subprocess spawning to hermetic in-process execution, cutting `slow`-tier files by 53.6% (`233 -> 108`), raising fast-tier throughput by ~57%, and lifting measured `tools/` coverage from ~80.2% to **83.26%**.
+- **Test Suite Consolidation & Parametrization:** Consolidated 30 fragmented wave/audit/gate/sibling test files into cohesive domain suites and parametrized repetitive BVA/profile blocks with zero assertion loss.
+- **Content-Hashed Incremental Scan Cache (Gate 7 & Gate 8):** Added pure SHA-256 ADR-0071 runtime caching (`--no-cache` / `SYNAPSE_NO_LINT_CACHE=1`) across `tools/lint/infer_linter.py` (including cross-file POM assertion map) and `tools/lint/micro_mutator.py`, shrinking static mutation artifacts from `110 MB` to `<1 MB` and cutting `verify_all.py --mode hub --fast` from `~22s` to **`~3.7s`**.
+- **CI/CD Rebalancing & Quality Gate Hardening:** Right-sized `_reusable_verify_suite.yml` slow shards from 6 to 3 with `--dist loadgroup`, aligned `nightly-mutation.yml` to the accelerated fast tier with locked hash installs, and hardened all 11 Quality Gates (`GateExecutionContext`, `NON_STRICT_PASS_STATUSES`, and fast-mode stale perf handling).
+
 ## [5.9.2] - 2026-12-16
 
 ### Fixed

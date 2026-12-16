@@ -5,7 +5,7 @@
 """
 tests/core/test_synapse_package.py — Unit tests for PEP 517 synapse package
 ---------------------------------------------------------------------
-Verifies that `synapse` namespace imports cleanly, matches version 5.9.2,
+Verifies that `synapse` namespace imports cleanly, matches version 5.9.3,
 and exposes core SDK modules and classes without broken references.
 """
 

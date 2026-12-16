@@ -123,7 +123,7 @@ def _extract_hub_version(repo_root: Path) -> Tuple[str, str]:
 
 
 def _count_quality_gates(repo_root: Path) -> int:
-    """Dynamically counts numbered DoD Quality Gates (gate_1..gate_N) in tools/core/verify_all.py."""
+    """Dynamically counts numbered DoD Quality Gates (gate_1..gate_N) in verify_all.py and tools/core/gates/."""
     verify_path = repo_root / "tools" / "core" / "verify_all.py"
     if not verify_path.is_file():
         return DEFAULT_QUALITY_GATES_COUNT
@@ -132,6 +132,15 @@ def _count_quality_gates(repo_root: Path) -> int:
     except OSError:
         return DEFAULT_QUALITY_GATES_COUNT
     gate_ids = set(NUMBERED_GATE_RE.findall(source))
+    if len(gate_ids) <= 1:
+        gates_dir = repo_root / "tools" / "core" / "gates"
+        if gates_dir.is_dir():
+            gate_key_re = re.compile(r'key\s*=\s*["\']gate_([1-9]\d*)_[a-z0-9_]+["\']')
+            for gfile in sorted(gates_dir.glob("gate_*.py")):
+                try:
+                    gate_ids.update(gate_key_re.findall(gfile.read_text(encoding="utf-8", errors="replace")))
+                except OSError:
+                    continue
     return len(gate_ids) if gate_ids else DEFAULT_QUALITY_GATES_COUNT
 
 
