@@ -116,7 +116,8 @@ jobs:
             --skills-dir skills \
             --autonomy-mode "$AUTONOMY_MODE" \
             --model-id gemini-3.8-flash \
-            --max-llm-calls 10 \
+            --max-llm-calls 8 \
+            --batch-size 8 \
             $LLM_FLAG \
             --apply \
             --out "$RUNNER_TEMP/qa_radar/council_report.json" \

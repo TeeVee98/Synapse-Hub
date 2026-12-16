@@ -631,7 +631,59 @@ def test_council_hard_llm_budget_cap_deep_doc_security_and_ide_brief(tmp_path: P
     assert res_spill.gate_4_non_bloat_passed is True
     assert res_spill.spillover_to_references is True
 
-    # 4. Zero-cost IDE Upgrade Brief contains deep doc context & editorial summary
+    # 4. Multi-skill batching evaluates 2 skills in ONE single LLM request (saves RPD)
+    batch_calls = {"count": 0}
+
+    def multi_batch_llm(_model: str, _sys: str, _usr: str) -> Optional[str]:
+        batch_calls["count"] += 1
+        return json.dumps(
+            {
+                "items": [
+                    {
+                        "item_key": "0:playwright-releases:skill-alpha",
+                        "decision": "UPGRADE_LOW_RISK",
+                        "significance_score": 0.90,
+                        "cohesion_score": 0.90,
+                        "gap_analysis": "Alpha missing ARIA snapshots.",
+                        "rationale_summary": "Add concise ARIA snapshot note.",
+                        "rewritten_section_markdown": (
+                            "### Upstream Knowledge Upgrade (playwright-releases @ v1.54.0)\n"
+                            "- **Verified Date:** `2026-12-16`\n"
+                            "- **Source Citation:** [playwright-releases v1.54.0](https://github.com/microsoft/playwright/releases/tag/v1.54.0)\n"
+                            "- **Guidance:** Use ARIA snapshots for alpha.\n"
+                        ),
+                    },
+                    {
+                        "item_key": "0:playwright-releases:skill-beta",
+                        "decision": "SKIP_NOISE",
+                        "significance_score": 0.15,
+                        "cohesion_score": 0.95,
+                        "gap_analysis": "Beta already up to date.",
+                        "rationale_summary": "Skip redundant update.",
+                        "rewritten_section_markdown": "",
+                    },
+                ]
+            }
+        )
+
+    packed = run_editorial_council_batch(
+        radar_report=radar_report,
+        registry_path=registry_json,
+        skills_dir=skill_a.parent.parent.parent,
+        autonomy_mode="level_a",
+        use_llm=True,
+        max_llm_calls=5,
+        batch_size=8,
+        verified_date="2026-12-16",
+        llm_caller=multi_batch_llm,
+    )
+    assert batch_calls["count"] == 1
+    assert packed["llm_calls_used"] == 1
+    assert packed["used_llm_count"] == 2
+    assert packed["accepted_count"] == 1
+    assert packed["skipped_noise_count"] == 1
+
+    # 5. Zero-cost IDE Upgrade Brief contains deep doc context & editorial summary
     brief = render_ide_upgrade_brief_markdown(radar_report, batch)
     assert "Weekly Zero-Cost IDE Upgrade Brief" in brief
     assert "skill-alpha" in brief
