@@ -156,7 +156,7 @@ Before claiming a throughput/latency improvement or regression from `k6`, `JMete
 
 ### 2026 Baseline Additions (Grafana k6 v2.4.0)
 - **Native OpenTelemetry Tracing:** Enable k6 v2.4.0 experimental tracing for test runs, scenarios, VUs, and iterations so p95/p99 load regressions correlate directly with backend distributed traces.
-- **Cryptographic Artifact & Payload Signing:** Validate Ed25519 signature verification flows natively inside k6 scripts when load-testing signed webhooks or zero-trust API gateways.
+- **Cryptographic Artifact & Payload Signing:** Validate Ed25519 signature verification flows natively inside k6 scripts when load-testing signed webhooks or zero-trust API gateways. See deep reference [k6_v24_tracing_and_crypto.md](references/k6_v24_tracing_and_crypto.md) and runnable script [k6_v24_ed25519_signed_load.js](examples/k6_v24_ed25519_signed_load.js).
 
 ## 4. Verification Points & DoD
 

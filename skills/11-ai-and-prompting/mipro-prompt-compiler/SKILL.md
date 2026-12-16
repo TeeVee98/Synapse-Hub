@@ -110,7 +110,7 @@ agent-qa ai-eval --query "..." --context "..." --answer "..." --gate-faithfulnes
 Apply the [RAG evaluation workflow](../ai-rag-and-llm-eval/SKILL.md) to held-out cases before promoting a tuned prompt.
 
 ### 2026 Compiler Baseline (DSPy 3.5.0)
-- Leverage **DSPy 3.5.0** lighter LM adapters, graduated core modules, and native `History` + multimodal image support when compiling multi-turn or visual QA prompt assertions.
+- Leverage **DSPy 3.5.0** lighter LM adapters, graduated core modules (`dspy.RLM`, `dspy.Flex`, `dspy.GEPA`, `dspy.ReAct`), and native `History` + multimodal image support. Upgrade guide: [dspy_3_5_upgrade_guide.md](references/dspy_3_5_upgrade_guide.md) | example: [dspy_35_multimodal_history_eval.py](examples/dspy_35_multimodal_history_eval.py).
 
 ## 4. Verification Points & DoD
 

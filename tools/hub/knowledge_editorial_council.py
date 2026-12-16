@@ -116,7 +116,8 @@ EDITORIAL_BATCH_SYSTEM_PROMPT = (
     "a list of objects, each containing: item_key (exact string from input), "
     "decision ('SKIP_NOISE'|'UPGRADE_LOW_RISK'|'UPGRADE_HIGH_RISK'), "
     "significance_score (0..1), cohesion_score (0..1), gap_analysis (concise string), "
-    "rationale_summary (concise string), rewritten_section_markdown (concise Markdown containing exact source citation URL; empty if SKIP_NOISE). "
+    "rationale_summary (concise string), rewritten_section_markdown (actionable Markdown containing exact source citation URL, "
+    "concrete verified API/config syntax or test matrix criteria, and at least one anti-pattern/gotcha guard; empty if SKIP_NOISE). "
     "Skip minor dependency bumps, typo fixes, or generic overview pages as SKIP_NOISE. Never invent unproven metrics."
 )
 
@@ -159,6 +160,8 @@ EDITORIAL_SYSTEM_PROMPT = (
     "Return ONLY valid JSON with keys: decision ('SKIP_NOISE'|'UPGRADE_LOW_RISK'|'UPGRADE_HIGH_RISK'), "
     "significance_score (0..1), cohesion_score (0..1), gap_analysis (string), "
     "rationale_summary (string), rewritten_section_markdown (string containing exact source citation URL). "
+    "QUALITY BAR: Never write vague 1-line awareness summaries; every accepted rewritten_section_markdown "
+    "MUST include concrete verified API/config syntax or test matrix criteria plus at least one failure/anti-pattern guard. "
     "Skip minor dependency bumps or typo patches as SKIP_NOISE. Never invent unproven metrics."
 )
 

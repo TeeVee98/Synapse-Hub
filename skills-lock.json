@@ -71,7 +71,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/04-performance-and-load/backend-load-and-stress-patterns/SKILL.md",
       "skillPath": "skills/04-performance-and-load/backend-load-and-stress-patterns/SKILL.md",
-      "skillFolderHash": "7dd215a9faf9265ed68790e9416d53a6834a2f01ab237dbe69f84e220dfb31dd",
+      "skillFolderHash": "15747ba40bb169d8d9ef8be3dd2ac3ff25b6b8719e0297a07616331fee3a2fb0",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -122,7 +122,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/01-web-automation/e2e-testing-patterns/SKILL.md",
       "skillPath": "skills/01-web-automation/e2e-testing-patterns/SKILL.md",
-      "skillFolderHash": "3837c5cd4749bcc01b42b0b6a20e29c88d35c20ff07406e63de8d1aea3a83032",
+      "skillFolderHash": "acdb4b9b1508476469bc204f4874794ae250f2176eea5c4b454bb370784b1029",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -245,7 +245,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/11-ai-and-prompting/mipro-prompt-compiler/SKILL.md",
       "skillPath": "skills/11-ai-and-prompting/mipro-prompt-compiler/SKILL.md",
-      "skillFolderHash": "4560328d3eadcbfc90a8d938e1c5178a583a695835653e6216b96541b672e6e8",
+      "skillFolderHash": "43631282d3b77d5fae7f63991c184eaa5e2e0a0848dbc1facda9a88d1b2c5b0f",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -254,7 +254,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/01-web-automation/mobile-appium-som/SKILL.md",
       "skillPath": "skills/01-web-automation/mobile-appium-som/SKILL.md",
-      "skillFolderHash": "cdaf6159a557563bcb19b283cf97e1a0122f068acd43dc59c6b6c121270c194c",
+      "skillFolderHash": "644b2f1d504188f34953a7f73a7a5a9bd4217e294e2be4ae0e67949e1d1aba48",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -344,7 +344,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/05-security-and-compliance/security-dast-sentinel/SKILL.md",
       "skillPath": "skills/05-security-and-compliance/security-dast-sentinel/SKILL.md",
-      "skillFolderHash": "7658bba06ab1b871e73dbb2215b2aecbb5dfa0d6c59e27b7fcb12729882f9b1b",
+      "skillFolderHash": "b7668eb77350ea8c12b748b6a0d38b286eb25a3b219db72fcce0516c0468cb08",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },
@@ -389,7 +389,7 @@
       "sourceType": "github",
       "sourceUrl": "https://github.com/TeeVee98/Synapse-Hub/tree/main/skills/06-healing-and-resilience/test-driven-development/SKILL.md",
       "skillPath": "skills/06-healing-and-resilience/test-driven-development/SKILL.md",
-      "skillFolderHash": "f3a578e1a090495c62db2ff998f8ed8e8e076d81200fe0d88aa906d843462ebc",
+      "skillFolderHash": "9c99960811e7f15ed69b363a6015461eb21ec7bda811aa64b595011e3f397b15",
       "installedAt": "2026-11-13T08:00:00Z",
       "updatedAt": "2026-11-13T08:20:00Z"
     },

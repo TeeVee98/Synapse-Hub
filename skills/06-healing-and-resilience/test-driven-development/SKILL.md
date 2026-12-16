@@ -157,7 +157,7 @@ Use `tools/heal/assertion_optimizer.py eval` to inspect a test assertion and `to
 - **Client-Project Mode (`SYNAPSE_MODE=client`):** Target client repositories in `06-healing-and-resilience` do not bundle `./tools/`; run native project test runners or `npx @teevee98/synapse-hub` / `agent-qa verify` instead of `tools/lint/infer_linter.py`.
 
 ### 2026 Runner Compatibility Note (Pytest 9.2.0)
-- Audit legacy fixtures, deprecated hooks, and strict marker/config rules against **Pytest 9.2.0** removals and backward-incompatible changes so Red/Green suites remain warning-free on modern Python runners.
+- Audit legacy fixtures, deprecated hooks, and strict marker/config rules against **Pytest 9.2.0** removals and backward-incompatible changes (`parametrize` keyword-only options, `-c` validation, exit codes `3`/`4`). Migration checklist: [pytest_9_2_migration.md](references/pytest_9_2_migration.md).
 
 ## 4. Verification Points & DoD
 

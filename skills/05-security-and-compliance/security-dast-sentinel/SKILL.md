@@ -181,8 +181,8 @@ Use this format when the requested scope is document review or when active autho
 | Untested checks | Runtime access controls, redirect behavior, and other checks requiring interaction. Mark them untested and record the scope or authorization reason. |
 | Verdict | Passive review complete for the listed artifacts. Record missing evidence as a coverage gap. |
 
-### 2026 Baseline Alignment (OWASP Top 10:2025 & ASVS 5.0)
-- Map DAST findings to **OWASP Top 10:2025** (Broken Access Control remains #1 alongside modernized supply-chain and cloud-native misconfiguration controls) and renumbered **OWASP ASVS 5.0** technical verification requirements.
+### 2026 Baseline Alignment (OWASP Top 10:2025, ASVS 5.0 & WSTG v4.2)
+- Map DAST findings to **OWASP Top 10:2025**, **ASVS 5.0**, and **WSTG v4.2** (`WSTG-APIT-01` GraphQL). Deep matrix: [upstream_updates.md](references/upstream_updates.md) | probe: [wstg_v42_graphql_dast_probe.py](examples/wstg_v42_graphql_dast_probe.py).
 
 ## 4. Verification Points & DoD
 
