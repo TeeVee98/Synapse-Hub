@@ -42,6 +42,60 @@ def _load_host_sync():
         return None
 
 
+class TestCodexBridgeUpgrade(unittest.TestCase):
+    def setUp(self):
+        self.hs = _load_host_sync()
+        self.assertIsNotNone(self.hs)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "AGENTS.md"
+        self.legacy = (REPO_ROOT / "templates/ai_bridges/AGENTS.md").read_text(encoding="utf-8").rstrip("\n")
+        self.start = "<!-- SYNAPSE-HUB:BRIDGE:START -->"
+        self.end = "<!-- SYNAPSE-HUB:BRIDGE:END -->"
+        self.block = f"{self.start}\n{self.legacy}\n{self.end}\n"
+
+    def test_positive_adopts_unmarked_template_once(self):
+        self.path.write_bytes(self.legacy.encode())
+        sync = self.hs.upsert_managed_markdown
+        self.assertTrue(sync(self.path, self.legacy)[0])
+        self.assertEqual(self.path.read_bytes(), self.block.encode())
+        self.assertEqual(sync(self.path, self.legacy), (False, "unchanged"))
+
+    def test_boundary_repairs_duplicate_on_template_change_with_crlf_notes(self):
+        old = f"# Personal rules\n\n{self.legacy}\n\n{self.block}\n# My footer\n"
+        self.path.write_bytes(old.replace("\n", "\r\n").encode())
+        self.hs.upsert_managed_markdown(self.path, "# Updated rules")
+        expected = f"# Personal rules\n\n{self.start}\n# Updated rules\n{self.end}\n\n# My footer\n"
+        self.assertEqual(self.path.read_bytes(), expected.replace("\n", "\r\n").encode())
+        self.assertEqual(self.hs.upsert_managed_markdown(self.path, "# Updated rules"), (False, "unchanged"))
+
+    def test_negative_preserves_modified_template_and_other_hosts(self):
+        edited = self.legacy.replace("Python 3.10+", "Python 3.12+")
+        self.assertNotEqual(edited, self.legacy)
+        for name, text in (("AGENTS.md", edited), ("CLAUDE.md", self.legacy)):
+            with self.subTest(name=name):
+                path = self.path.with_name(name)
+                path.write_bytes(text.encode())
+                self.hs.upsert_managed_markdown(path, self.legacy)
+                self.assertEqual(path.read_bytes(), f"{text}\n\n{self.block}".encode())
+
+    def test_preserves_notes_between_legacy_and_managed_copies(self):
+        notes = "# Personal workflow\nKeep the local test command.\n\n"
+        self.path.write_bytes(f"{self.legacy}\n{notes}{self.block}".encode())
+        self.hs.upsert_managed_markdown(self.path, self.legacy)
+        self.assertEqual(self.path.read_bytes(), (notes + self.block).encode())
+
+    def test_resilience_dry_run_reports_stale_duplicate_without_writing(self):
+        original = f"{self.legacy}\n\n{self.block}".encode()
+        self.path.write_bytes(original)
+        sync = self.hs.upsert_managed_markdown
+        self.assertTrue(sync(self.path, self.legacy, dry_run=True)[0])
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertTrue(sync(self.path, self.legacy)[0])
+        self.assertEqual(self.path.read_bytes(), self.block.encode())
+        self.assertFalse(sync(self.path, self.legacy, dry_run=True)[0])
+
+
 class TestHostSyncPositive(unittest.TestCase):
     """Positive scenario tests: detection, multi-host sync, idempotency, uninstall."""
 
@@ -227,6 +281,24 @@ class TestHostSyncNegativeAndBoundary(unittest.TestCase):
 
 class TestHostSyncCliAndIntegration(unittest.TestCase):
     """CLI flag contracts and JSON output verification."""
+
+    def test_cli_upgrades_legacy_codex_rules_with_notes(self):
+        hs = _load_host_sync()
+        self.assertIsNotNone(hs)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / ".codex" / "AGENTS.md"
+            path.parent.mkdir()
+            template = (REPO_ROOT / "templates/ai_bridges/AGENTS.md").read_text(encoding="utf-8").strip()
+            path.write_bytes(f"# Local\n\n{template}\n\n# Keep this\n".encode())
+            args = ["host_sync.py", "--home", tmp, "--hosts", "codex", "--quiet"]
+            with patch.object(sys, "argv", args):
+                self.assertEqual(hs.main(), 0)
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual(text.count(template), 1)
+            self.assertTrue(text.startswith("# Local\n\n<!-- SYNAPSE-HUB:BRIDGE:START -->"))
+            self.assertTrue(text.endswith("<!-- SYNAPSE-HUB:BRIDGE:END -->\n\n# Keep this\n"))
+            with patch.object(sys, "argv", args + ["--check"]):
+                self.assertEqual(hs.main(), 0)
 
     def test_cli_check_dry_run_and_json_flags(self):
         hs = _load_host_sync()

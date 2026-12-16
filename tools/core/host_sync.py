@@ -184,6 +184,31 @@ def compute_global_sync_digest(hub_root: Optional[Path] = None) -> str:
     return hasher.hexdigest()
 
 
+# Unmarked Codex templates shipped before sync-hosts (line count, SHA-256 of LF text
+# without the final newline). Never adopt a user's edits based on a heading alone.
+_LEGACY_CODEX_TEMPLATES = {
+    94: "6e6d688525e37cac9b8e20978fb4561ec55f9ab3eba21b7407c66a2bbd7a7118",  # 7eb72082
+    95: "b43102769f3d80f4ab3ecc2cbb2cc47a47b4ba14ad7dc433ef1bc041d0905243",  # 6379090c
+}
+
+
+def _migrate_codex_prefix(prefix: str, replacement: str) -> str:
+    """Wrap a stock legacy template in place, or drop it if a managed copy follows."""
+    lines = prefix.splitlines(keepends=True)
+    for index, line in enumerate(lines):
+        if not line.startswith("# AGENTS.md "):
+            continue
+        for count, digest in _LEGACY_CODEX_TEMPLATES.items():
+            candidate = "".join(lines[index : index + count]).replace("\r\n", "\n").removesuffix("\n")
+            if hashlib.sha256(candidate.encode("utf-8")).hexdigest() == digest:
+                suffix = "".join(lines[index + count :])
+                if not replacement and suffix in ("\r\n", "\n"):
+                    # The old appender inserted a blank line before the managed copy.
+                    suffix = ""
+                return "".join(lines[:index]) + replacement + suffix
+    return prefix
+
+
 def upsert_managed_markdown(
     path: Path,
     template_text: str,
@@ -202,26 +227,33 @@ def upsert_managed_markdown(
             setup_project._replace_bytes(path, block.encode("utf-8"))
         return True, "created"
 
-    existing = path.read_text(encoding="utf-8")
+    is_codex = path.name == "AGENTS.md"
+    existing = path.read_bytes().decode("utf-8") if is_codex else path.read_text(encoding="utf-8")
     eol = "\r\n" if "\r\n" in existing else "\n"
     block_eol = block.replace("\n", eol)
 
+    action = "updated"
     if start_marker in existing and end_marker in existing:
         before, rest = existing.split(start_marker, 1)
         _, after = rest.split(end_marker, 1)
-        after_clean = after.lstrip("\r\n")
-        updated = f"{before}{block_eol}{after_clean}"
+        if is_codex:
+            before = _migrate_codex_prefix(before, "")
+            after = after.removeprefix(eol)
+        else:
+            after = after.lstrip("\r\n")
+        updated = before + block_eol + after
+    else:
+        updated = _migrate_codex_prefix(existing, block_eol) if is_codex else existing
         if updated == existing:
-            return False, "unchanged"
-        if not dry_run:
-            setup_project._replace_bytes(path, updated.encode("utf-8"))
-        return True, "updated"
+            prefix = existing.rstrip("\r\n")
+            updated = f"{prefix}{eol}{eol}{block_eol}" if prefix else block_eol
+            action = "appended"
 
-    prefix = existing.rstrip("\r\n")
-    updated = f"{prefix}{eol}{eol}{block_eol}" if prefix else block_eol
+    if updated == existing:
+        return False, "unchanged"
     if not dry_run:
         setup_project._replace_bytes(path, updated.encode("utf-8"))
-    return True, "appended"
+    return True, action
 
 
 def remove_managed_markdown(path: Path, *, dry_run: bool = False) -> Tuple[bool, str]:
