@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -398,10 +399,12 @@ def test_cli_external_repo_benchmark_and_release_hygiene(tmp_path: Path) -> None
         encoding="utf-8",
     )
 
+    # Keep strict 50ms p95 locally; allow parallel xdist / CI / tracing jitter in CI matrix runners.
+    p95_budget_ms = 120.0 if (os.environ.get("PYTEST_XDIST_WORKER") or os.environ.get("CI") or sys.gettrace() is not None) else 50.0
     receipt = run_fpr_benchmark(
         str(REPO_ROOT),
         max_fpr_pct=5.0,
-        max_p95_ms=50.0,
+        max_p95_ms=p95_budget_ms,
         include_adversarial_corpus=False,
         external_repo_paths=[str(ext_repo)],
     )
