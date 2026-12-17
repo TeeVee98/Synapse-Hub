@@ -75,12 +75,15 @@ def test_cli_parity():
     assert commands(vi) == commands(en)
     assert re.findall(r'<a name="([^"]+)"', vi) == re.findall(r'<a name="([^"]+)"', en)
 
-    def destinations(body: str) -> list[str]:
+    wiki = "https://github.com/TeeVee98/Synapse-Hub/wiki"
+
+    def destinations(body: str, expected_wiki: str) -> list[str]:
         links = re.findall(r"\]\(([^)]*)\)", body)
-        return [url.replace(".en.md", ".md").replace(".vi.webp", ".webp")
+        assert [url for url in links if url.startswith(wiki)] == [expected_wiki] * 2
+        return [wiki if url == expected_wiki else url.replace(".en.md", ".md").replace(".vi.webp", ".webp")
                 .replace("Synapse-Hub/vi/", "Synapse-Hub/") for url in links]
 
-    assert destinations(vi) == destinations(en)
+    assert destinations(vi, wiki) == destinations(en, wiki + "/Home-EN")
     for body in (vi, en):
         assert body.count("<details>") == body.count("</details>")
         assert body.count("```") % 2 == 0

@@ -39,12 +39,11 @@ class TestUiServer(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.port = find_free_port(9850)
-        cls.server = ThreadingHTTPServer(("127.0.0.1", cls.port), SynapseUiHandler)
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), SynapseUiHandler)
+        cls.port = cls.server.server_port
         cls.server_thread = Thread(target=cls.server.serve_forever, daemon=True)
         cls.server_thread.start()
         cls.base_url = f"http://127.0.0.1:{cls.port}"
-        time.sleep(0.3)  # Allow server to bind
 
     @classmethod
     def tearDownClass(cls):
