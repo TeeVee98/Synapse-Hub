@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.9.4] - 2026-12-17
+
+### Changed
+- **VS Code Marketplace README (`editors/vscode/README.md`):** Overhauled extension documentation for VS Code & Cursor Marketplace with Marketplace install instructions, animated walkthrough, 3-group QA Sentinel Toolkit table, default keyboard shortcuts, full 7-setting configuration reference, truthful LSP/Workspace Trust bounds, and fixed pytest paths.
+- **Documentation & Issue Forms:** Linked the 13-page GitHub QA Wiki handbook from `README.md`, `README.en.md`, `docs/CONTRIBUTING.md`, `docs/CONTRIBUTING.en.md`, and `.github/ISSUE_TEMPLATE/config.yml`, and refreshed issue form placeholders.
+
 ## [5.9.3] - 2026-12-16
 
 ### Performance & Quality Engineering
