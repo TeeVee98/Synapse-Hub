@@ -3225,7 +3225,9 @@ def test_solo_launcher_cli_preserves_direct_scripts_and_explicit_targets(tmp_pat
     explicit = tmp_path / "tests" / "python"
     explicit.parent.mkdir()
     explicit.write_bytes(b"explicit test")
-    assert extract_test_files_from_cmd("pytest tests/python", str(tmp_path)) == [str(explicit)]
+    extracted = extract_test_files_from_cmd("pytest tests/python", str(tmp_path))
+    assert extracted == [os.path.join(str(tmp_path), "tests/python")]
+    assert explicit.samefile(extracted[0])
     nested = explicit.parent / "test_nested.py"
     nested.write_text("assert max(1, 2) == 2\n", encoding="utf-8")
     assert extract_test_files_from_cmd("pytest tests", str(tmp_path)) == [str(nested)]
