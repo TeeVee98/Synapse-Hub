@@ -1541,3 +1541,190 @@ def test_strict_archive_direct_red_green_and_mutation_read_namespaced_parents(tm
     assert measured["passed"] and measured["sample"]["killed"]==1,measured
     assert solo_contracts.verify_phase_receipt(json.loads(Path(measured["receipt_file"]).read_bytes()),repo_root=str(root))
 
+
+
+
+def _rag_plan(tmp_path):
+    from pathlib import Path
+
+    fixture = TestPlanDagSoloBridge()
+    fixture.temp_dir = str(tmp_path)
+    repo, filename = fixture._create_two_milestone_repo()
+    plan = Path(filename)
+    plan.write_text(plan.read_text(encoding="utf-8").replace("Core Math Module", "Audit citations"), encoding="utf-8")
+    cases = Path(repo) / "tests/eval/cases.json"
+    cases.parent.mkdir(parents=True, exist_ok=True)
+    cases.write_text('[{"query":"How long?","context":"30 days","answer":"30 days [9]",'
+                     '"citation_policy":{"registered_source_ids":[9]}}]', encoding="utf-8")
+    return repo, plan, cases
+
+
+def test_solo_rag_positive_plan_and_signed_resume(tmp_path):
+    from pathlib import Path
+    import pytest
+    from tools.orchestration.plan_dag_bridge import execute_plan_via_solo
+    from tools.orchestration.solo_runner import certify_red_phase
+
+    repo, plan, cases = _rag_plan(tmp_path)
+    source = Path(repo) / "mod_a.py"
+    saved = source.read_bytes()
+    source.write_text("def add_positive(x, y):\n    return 0\n", encoding="utf-8")
+    red = certify_red_phase(f"{sys.executable} -m pytest tests/test_mod_a.py -q", cwd=repo,
+                            milestone_id="M1", require_four_scenarios=True)
+    assert red["status"] == "CERTIFIED_RED"
+    source.write_bytes(saved)
+    options = dict(repo_root=repo, sandbox_mode="host", strict_red=True, enforce_scope_guard=False,
+                   run_mutation=False, auto_review=False)
+    first = execute_plan_via_solo(str(plan), milestone_filter="M1", **options)
+    assert first.passed
+    result = first.milestone_results[0]["phases"]["purple"]["domain_tool_evidence"]
+    assert result["executed_count"] == 1 and result["rag"]["passed"]
+    next_run = execute_plan_via_solo(str(plan), milestone_filter="M1", **options)
+    assert next_run.milestone_results[0]["phases"]["resume"]["status"] == "RESUMED_VERIFIED"
+    cases.write_text(cases.read_text(encoding="utf-8").replace(":[9]", ":[3]"), encoding="utf-8")
+    with pytest.raises(ValueError, match="prerequisite.*M1"):
+        execute_plan_via_solo(str(plan), milestone_filter="M2", **options)
+    failed = execute_plan_via_solo(str(plan), milestone_filter="M1", **options)
+    assert not failed.passed and failed.halted_at_node == "M1"
+    assert not failed.milestone_results[0]["phases"]["purple"]["domain_tool_evidence"]["rag"]["passed"]
+
+
+def test_solo_rag_negative_blocked_even_without_findings(tmp_path):
+    from tools.orchestration.plan_dag_bridge import execute_plan_via_solo
+
+    repo, plan, cases = _rag_plan(tmp_path)
+    cases.rename(cases.with_suffix(".saved"))
+    result = execute_plan_via_solo(str(plan), repo_root=repo, milestone_filter="M1", sandbox_mode="host",
+                                   run_mutation=False, run_purple=False, auto_review=False, enforce_scope_guard=False)
+    assert not result.passed and result.halted_at_node == "M1"
+    assert "cases.json" in str(result.milestone_results[0]["phases"]["rag"])
+    assert "resume" not in result.milestone_results[0]["phases"]
+
+
+def test_solo_rag_boundary_direct_missing_input(tmp_path):
+    import inspect
+    import json
+    from tools.orchestration.solo_purple_engine import certify_purple_phase
+
+    assert "task_context" in inspect.signature(certify_purple_phase).parameters
+    repo, _, cases = _rag_plan(tmp_path)
+    cases.write_text('[{"query":"private","context":"sample","answer":"text"}]', encoding="utf-8")
+    receipt = tmp_path / "purple.json"
+    result = certify_purple_phase(repo_root=repo, target_file="mod_a.py", receipt_path=str(receipt),
+                                  task_context="audit citations", check_neuro_symbolic=False)
+    assert not result["passed"]
+    assert any(row["severity"] == "Must fix" for row in result["findings"])
+    stored = json.loads(receipt.read_bytes())
+    assert stored["domain_tool_evidence"]["rag"]["status"] == "needs_input"
+    assert "private" not in receipt.read_text(encoding="utf-8")
+
+
+def test_solo_rag_cli_strict_publication(tmp_path, monkeypatch):
+    from tools.orchestration import solo_purple_engine as engine, solo_contracts
+
+    parent = {"target_paths": [], "identity": {"parent_digests": ["green"], "snapshot_digest": "sha"},
+              "policy": {"purple_required": ["behavior"]}}
+    green = {"payload_digest": "green", "outcomes": {"test": {}}}
+    monkeypatch.setattr(engine, "_current_parent", lambda *args: green if args[-1] == "green" else parent)
+    monkeypatch.setattr(engine, "_publish_child", lambda *args: {"signed_body": args[-1]})
+    monkeypatch.setattr(solo_contracts, "purple_check_manifest", lambda *a, **kw: {"passed": True})
+    rag = {"passed": True, "status": "passed", "digest": "abc"}
+    raw = {"targets_audited": [], "passed": True, "oracle_review": None, "domain_tool_evidence": {"rag": rag}}
+    result = engine._publish_purple_checks(str(tmp_path), "M1", "plan", parent, raw)
+    assert result["signed_body"]["rag"] == rag
+    rag["passed"] = False
+    blocked = engine._publish_purple_checks(str(tmp_path), "M1", "plan", parent, raw)
+    assert not blocked["passed"] and "signed_body" not in blocked
+
+
+def test_solo_rag_boundary_nodes_and_context(tmp_path):
+    import inspect
+    from pathlib import Path
+    from tools.orchestration import plan_dag_bridge as bridge
+
+    assert "task_context" in inspect.signature(bridge.execute_plan_via_solo).parameters
+    repo, plan, cases = _rag_plan(tmp_path)
+    text = plan.read_text(encoding="utf-8")
+    specs = bridge.compile_plan_to_solo_specs(str(plan), repo_root=repo)
+    args = (repo, text, specs)
+    contexts, digests = bridge._rag_bindings(*args, "root", "", ())
+    assert set(contexts) == {"M1"}
+    assert contexts["M1"]["rag_inputs"] == ("tests/eval/cases.json",)
+    assert digests["M1"] != digests["M2"] and "root" not in digests.values()
+    cases.rename(cases.with_suffix(".old"))
+    changed, invalidated = bridge._rag_bindings(*args, "root", "", ())
+    assert changed["M1"]["rag_inputs"] == ()
+    assert all(invalidated[key] != digests[key] for key in digests)
+    plain = text.replace("Audit citations", "Core Math")
+    Path(plan).write_text(plain, encoding="utf-8")
+    neutral = bridge.compile_plan_to_solo_specs(str(plan), repo_root=repo)
+    assert bridge._rag_bindings(repo, plain, neutral, "root", "", ()) == ({}, {"M1": "root", "M2": "root"})
+    goal = plain.replace("### Milestone 2: Wrapper Integration",
+                         "### Milestone 2: Wrapper Integration\n- **Goal:** Check embeddings")
+    scoped, fingerprints = bridge._rag_bindings(repo, goal, neutral, "root", "", ())
+    assert set(scoped) == {"M2"} and fingerprints["M1"] == "root"
+    direct, _ = bridge._rag_bindings(repo, plain, neutral[:1], "root", "audit citations", ("absent.json",))
+    assert direct["M1"]["rag_inputs"] == ("absent.json",)
+
+
+def test_solo_rag_negative_api_only_findings(tmp_path, monkeypatch):
+    from tools.orchestration import solo_purple_engine as engine
+
+    repo, _, _ = _rag_plan(tmp_path)
+    api = {"passed": False, "executed_adapters": [{"passed": False, "tool": "api", "exit_code": 1}]}
+    monkeypatch.setattr(engine, "run_domain_verification_adapters", lambda *a, **kw: api)
+    result = engine.certify_purple_phase(repo_root=repo, receipt_path=str(tmp_path / "audit.json"),
+                                         target_file="mod_a.py", check_neuro_symbolic=False)
+    assert not result["passed"]
+    assert len([f for f in result["findings"] if "Domain validator" in f.get("message", "")]) == 1
+    assert "Offline RAG" not in str(result["findings"])
+
+
+def test_solo_rag_cli_legacy_replay_and_unrelated_node(tmp_path):
+    from tools.orchestration.plan_dag_bridge import execute_plan_via_solo
+
+    repo, plan, _ = _rag_plan(tmp_path)
+    options = dict(repo_root=repo, sandbox_mode="host", strict_red=False, run_mutation=False,
+                   auto_review=False, enforce_scope_guard=False)
+    m2 = execute_plan_via_solo(str(plan), milestone_filter="M2", **options)
+    assert m2.passed
+    assert "rag" not in m2.milestone_results[0]["phases"]["purple"]["domain_tool_evidence"]
+    assert "resume" not in m2.milestone_results[0]["phases"]
+    disabled = execute_plan_via_solo(str(plan), run_purple=False, **options)
+    assert not disabled.passed and disabled.halted_at_node == "M1"
+    assert disabled.milestone_results[0]["phases"]["rag"]["passed"] is False
+
+
+def test_solo_rag_boundary_disabled_log_and_goal_identity(tmp_path):
+    from pathlib import Path
+    import inspect
+    from tools.orchestration import plan_dag_bridge as bridge
+
+    assert "task_context" in inspect.signature(bridge.execute_plan_via_solo).parameters
+    repo, plan, cases = _rag_plan(tmp_path)
+    text = plan.read_text(encoding="utf-8").replace("Audit citations", "Core math\n- **Goal:** Verify chatbot answers")
+    plan.write_text(text, encoding="utf-8")
+    specs = bridge.compile_plan_to_solo_specs(str(plan), repo_root=repo)
+    contexts, _ = bridge._rag_bindings(repo, text, specs, "seed", "", ())
+    assert "Verify chatbot answers" in contexts["M1"]["task_context"]
+    assert "**Goal:**" not in contexts["M1"]["task_context"]
+    cases.rename(cases.with_suffix(".unused"))
+    result = bridge.execute_plan_via_solo(str(plan), repo_root=repo, run_purple=False, run_mutation=False,
+                                          auto_review=False, enforce_scope_guard=False)
+    assert not result.passed and result.milestones_passed == 0
+    assert result.milestone_results[0]["passed"] is False
+    assert "Blocked required RAG verification" in (Path(repo) / "decisions.tsv").read_text(encoding="utf-8")
+
+
+def test_solo_rag_negative_replay_never_reuses_strict_pass(tmp_path, monkeypatch):
+    from tools.orchestration import plan_dag_bridge as bridge
+
+    repo, plan, _ = _rag_plan(tmp_path)
+    def unexpected_resume(*args):
+        raise AssertionError("Replay must not consume a strict resume certificate")
+
+    monkeypatch.setattr(bridge, "_can_resume_certificate", unexpected_resume)
+    result = bridge.execute_plan_via_solo(str(plan), repo_root=repo, milestone_filter="M1", run_purple=False,
+                                          run_mutation=False, strict_red=False, auto_review=False,
+                                          enforce_scope_guard=False)
+    assert not result.passed

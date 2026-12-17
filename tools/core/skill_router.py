@@ -575,6 +575,12 @@ _CONTEXT_DOMAIN_CURATION: Tuple[Tuple[str, Tuple[re.Pattern[str], ...], Tuple[re
         ("tools/contrib/template_excel_exporter.py", "tools/transpiler/gherkin_suite.py", "tools/orchestration/tot_exploratory_tester.py"),
     ),
     (
+        "11-ai-and-prompting",
+        (), (),
+        ("ai-rag-and-llm-eval",),
+        ("tools/lint/ai_eval_sentinel.py", "tools/ai/agent_aut_harness.py"),
+    ),
+    (
         "06-healing-and-resilience",
         (
             re.compile(r"^(?:tools/heal/|tests/resilience/)", re.IGNORECASE),
@@ -612,6 +618,11 @@ def _rank_context_domains(
         total = path_hits * 3 + diff_hits * 2 + task_hits * 2
         if total == 0 and signal_text and any(pat.search(signal_text) for pat in content_pats):
             total = 2
+        if domain_id == "11-ai-and-prompting":
+            from tools.ai.solo_rag_context import classify_solo_rag
+
+            if classify_solo_rag(task or "", tuple(norm_files), ()).checks:
+                total = 2
         if total > 0:
             scored.append((total, -idx, domain_id))
     scored.sort(reverse=True)

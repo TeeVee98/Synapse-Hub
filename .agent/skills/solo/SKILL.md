@@ -42,6 +42,17 @@ policies:
 When `/solo` is invoked for a task or a validated Super-Plan (`.synapse/plans/<slug>.md` or legacy `implementation_plan.md`), execute these steps sequentially:
 - **Concurrent Session Isolation:** If another active plan or uncommitted diff from another task exists in the current workspace, isolate into a dedicated git worktree first (`agent-qa worktree create --agent-id <slug>`) before editing files.
 
+### Route offline RAG requests before Red
+
+The user types `/solo` as usual. The host handles the arguments below. Keep manual QA and unrelated work on their normal paths.
+
+1. Summarize the current request in the user's language. Preserve exclusions. Remove secrets, quoted content and raw observations. Pass the summary as one literal `--task-context` argument and each confirmed project-relative fixture as a separate `--rag-input`. Use an argument list from the client root, never shell interpolation. In a plan, scope evidence to the active milestone. Never infer expectations from example text or answers.
+2. For evaluation alone, run `agent-qa solo --task-context <summary> --json` with any selected inputs. This evaluates ready cases offline without code certificates. For changes, pass the same context and references to the existing `--red` command for discovery and to `--purple` or `--from-plan` for verification. Keep the test command intact. A ready preflight is insufficient to claim success.
+3. Inspect `rag.status`, `missing`, `conflicts` and check results. For `not_applicable`, continue without RAG questions. For `needs_input`, first use trusted project evidence and facts already confirmed in the same session. Group remaining required gaps or ambiguous bundle choices into one question in the user's language. Ask only once per unchanged gap. Continue independent checks while waiting. In unattended runs, report the gaps and stay blocked. Never choose a default on timeout.
+4. Apply confirmed values only to the named case in a private temporary copy inside the client root. Pass its path explicitly, include any companion fixtures and reuse this selection for verification. Recheck after changes. Remove private copies after the task. Never change original fixtures or carry decisions to a new task. For invalid input, failed checks or execution errors, report the affected row or turn and corrective action. Keep raw values private. Never downgrade a failed policy to a legacy run.
+
+For relevant cases see [offline examples and troubleshooting](https://github.com/TeeVee98/Synapse-Hub/blob/main/docs/guides/RAG_EVALUATION_MIGRATION.en.md) in the Hub checkout.
+
 ### 🎯 Pre-Execution 3-Line Contract (In Your Own Words)
 Before creating Red tests or editing files, state in 3 concise lines:
 - **Goal:** What is being built/fixed and the smallest complete change.

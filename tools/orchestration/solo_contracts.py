@@ -739,6 +739,7 @@ def run_domain_verification_adapters(
     repo_root: str,
     task: str = "",
     diff_text: str = "",
+    *, rag_inputs: tuple[str, ...] = (),
 ) -> Dict[str, Any]:
     """Runs read-only local domain verification adapters whose required inputs exist; keeps mutating/network/missing-input tools suggested only."""
     from tools.core.skill_router import resolve_context_skills_and_tools
@@ -753,7 +754,10 @@ def run_domain_verification_adapters(
     )
     matched_domains = ctx.get("matched_domains") or []
     recommended_tools = ctx.get("recommended_tools") or []
-    if not matched_domains:
+    from tools.ai.solo_rag_checks import rag_evidence, select_rag
+
+    selection = select_rag(root, task, tuple(target_files), rag_inputs)
+    if not matched_domains and selection is None:
         return {
             "passed": True,
             "context_routing": ctx,
@@ -831,6 +835,12 @@ def run_domain_verification_adapters(
                 }
             )
 
+    extra: Dict[str, Any] = {}
+    if selection is not None:
+        summary, rag_runs = rag_evidence(root, *selection)
+        extra["rag"] = summary
+        executed.extend(rag_runs)
+
     executed_files = {item["tool"] for item in executed}
     for tool_meta in recommended_tools:
         t_file = str(tool_meta.get("file", ""))
@@ -847,7 +857,8 @@ def run_domain_verification_adapters(
 
     overall_passed = all(bool(item.get("passed")) for item in executed)
     return {
-        "passed": overall_passed,
+        **extra,
+        "passed": overall_passed and (not extra or extra["rag"]["passed"]),
         "context_routing": ctx,
         "executed_adapters": executed,
         "suggested_tools": suggested,

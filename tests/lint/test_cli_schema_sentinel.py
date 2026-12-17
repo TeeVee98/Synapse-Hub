@@ -512,3 +512,22 @@ def extra_main():
     schema.write_text(json.dumps({"tools": tools}), encoding="utf-8")
     report, code = validate_schema_drift(str(schema), tool_scope="extra")
     assert code == 1 and "missing_main" in report["drifts"][0]["error"]
+
+
+def test_solo_rag_cli_schema_parity():
+    """Only the host supplies these optional inputs. Preserve repetition in the compact schema."""
+    from pathlib import Path
+    from tools.orchestration.solo_runner import build_parser
+
+    full, compact = [
+        json.loads((Path(ROOT_DIR) / "tools" / name).read_text(encoding="utf-8"))["tools"]["solo_runner"]["args"]
+        for name in ("tools_schema.json", "tools_schema.min.json")
+    ]
+    for flag, kind in (("--task-context", "string"), ("--rag-input", "array")):
+        assert flag in full and flag in compact
+        assert full[flag]["type"] == compact[flag]["type"] == kind
+        assert full[flag]["required"] is False and not compact[flag].get("required")
+    parser = build_parser()
+    assert not parser.parse_args([]).rag_input
+    args = parser.parse_args(["--task-context", "audit citations", "--rag-input", "one.json", "--rag-input", "two.json"])
+    assert args.rag_input == ["one.json", "two.json"] and args.task_context == "audit citations"

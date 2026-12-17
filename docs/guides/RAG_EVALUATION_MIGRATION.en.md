@@ -141,3 +141,20 @@ All three commands should exit 0. The harness writes the same passing JSON to st
 To roll back only P2, remove `trajectory.retrieval_scope` and each row's `embedding_policy`. Keep the P1 answer and registry intact. The changed filter now passes the legacy policy. Changing the P1 registry to `[1]` must still fail with `FAIL_CITATION` and unregistered ID 9. Restore the saved fixtures after the controls. Keep mandatory evaluation jobs blocked if rollback disables required checks.
 
 Run `python3 -m pytest -q tests/ai/test_rag_migration_guide.py` for [automated replay](../../tests/ai/test_rag_migration_guide.py). See the [trajectory tests](../../tests/ai/test_agent_aut_harness.py), [benchmark tests](../../tests/lint/test_ai_eval_sentinel.py) and [tools runbook](../../tools/TOOLS_RUNBOOK.md) for further evidence.
+
+## Using the same fixtures with /solo
+
+Use a runner and host skill that both support task context. From a Hub checkout, check `node bin/agent-qa.js solo --help` for `--task-context` and `--rag-input`. An older installed CLI or cached skill may need updating separately. Use the explicit replay commands above if the installed runner lacks these options.
+
+Place a single trusted case set under `tests/eval/` or `tests/fixtures/rag/` in the client project. Use the filenames above for the four active inputs. Keep alternative examples outside those directories. The host supplies CLI arguments for these chat requests.
+
+| Request | Expected behavior |
+|---|---|
+| `/solo test login` | Continue login testing without RAG checks or questions, even if chatbot cases exist. |
+| `/solo evaluate chatbot` | With only the legacy row saved as `cases.json`, check safety and answer quality. No vector or store details are needed. |
+| `/solo evaluate RAG` | With the combined cases, cassette, transcript and policy, run one benchmark and one trajectory replay. Quality, citations, embeddings and scope should pass without questions. |
+| `/solo audit citations` | With the P1 example missing only its registry, ask once which source IDs are approved for row 1. Use the owner's answer for that row only. Never copy an ID from the answer being tested. |
+
+The CLI reads local data and never prompts on stdin. Exit 0 covers passing checks and unrelated work. Inspect `rag.status` and `executed_count` to distinguish them. Exit 1 means verification failed or was blocked. For `needs_input`, select a bundle or supply only the listed missing facts. For `invalid`, correct the fixture. For `failed`, inspect the rule and row or turn. For `error`, check the evaluator and its output. Exit 2 indicates invalid CLI usage.
+
+A code task still requires its normal test and review evidence. For evaluation alone the host can run the checks without a code change. Replay the host and CLI contracts with `python3 -m pytest -q tests/ai/test_solo_rag_workflow.py`.

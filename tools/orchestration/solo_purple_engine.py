@@ -482,6 +482,11 @@ def _publish_purple_checks(root: Any, milestone: Any, plan_slug: Any, parent: An
         passed = raw["passed"] and summary["passed"]
         status = "CERTIFIED_PURPLE" if passed else "INCOMPLETE_PURPLE"
         body = dict(summary, status=status, passed=passed)
+        rag = raw.get("domain_tool_evidence", {}).get("rag")
+        if rag is not None:
+            body["rag"] = rag
+            if not rag.get("passed"):
+                return dict(body, status="INCOMPLETE_PURPLE", passed=False)
         if passed:
             return dict(body, **_publish_child(root, milestone, plan_slug, "purple", parent, body.copy()))
         return body
@@ -501,6 +506,10 @@ def certify_purple_phase(
     cross_llm: bool = False,
     milestone_id: Optional[str] = None,
     plan_slug: Optional[str] = None,
+    *,
+    task_context: str = "",
+    rag_inputs: tuple[str, ...] = (),
+    rag_targets: tuple[str, ...] = (),
 ) -> Dict[str, Any]:
     """
     Weapon 2 Phase 3: Purple Team (Senior Tech Lead Auditor & Goldfish Review).
@@ -708,11 +717,16 @@ def certify_purple_phase(
         }
 
     domain_tool_evidence = run_domain_verification_adapters(
-        targets_to_audit,
+        list(dict.fromkeys([*targets_to_audit, *rag_targets])),
         repo_root=root,
+        task=task_context,
+        rag_inputs=rag_inputs,
         diff_text=diff_text,
     )
     if not domain_tool_evidence.get("passed", True):
+        rag = domain_tool_evidence.get("rag", {})
+        if rag and not rag.get("passed"):
+            findings.append({"severity": "Must fix", "message": f"Offline RAG checks: {rag['status']}"})
         for adp in domain_tool_evidence.get("executed_adapters", []):
             if not adp.get("passed", True):
                 findings.append({

@@ -1119,8 +1119,36 @@ def _can_resume_certificate(root: Any, resume_digest: Any, spec: Any, policies: 
     return None
 
 
+def _rag_bindings(
+    root: str, text: str, specs: Sequence[MilestoneExecutionSpecDTO], seed: str,
+    task: str, references: tuple[str, ...],
+) -> tuple[dict[str, dict[str, Any]], dict[str, str]]:
+    """Bind only the current node and its prerequisites to the selected fixture snapshot."""
+    from tools.ai.solo_rag_checks import select_rag
+
+    contexts: dict[str, dict[str, Any]] = {}
+    digests: dict[str, str] = {}
+    goals: dict[str, str] = {}
+    for block in re.split(r"(?im)^#{2,3}\s+(?:Milestone\s*\d+|Node\s+\w+)", text)[1:]:
+        node = re.search(r"Node\s*ID[\s*:\x60]*([\w-]+)", block, re.I)
+        goal = re.search(r"(?im)^-\s*\*\*Goal:\*\*\s*([^\n.]+)", block)
+        if node and goal and re.match(r"(?i)(check|audit|verify|test|evaluate|validate|kiem|ki\u1ec3m)\b", goal[1]):
+            goals[node[1]] = goal[1]
+    for spec in specs:
+        key = spec.node_id
+        prompt = " ".join((spec.title, goals.get(key, ""), task)).strip()
+        selection = select_rag(root, prompt, spec.write_set, references)
+        parts = [digests[d] for d in spec.depends_on if digests[d] != seed]
+        if selection is not None:
+            _, inputs = selection
+            contexts[key] = dict(task_context=prompt, rag_inputs=inputs.paths, rag_targets=spec.write_set)
+            parts.append(inputs.digest)
+        digests[key] = hashlib.sha256(json.dumps([seed, key, parts]).encode()).hexdigest() if parts else seed
+    return contexts, digests
+
+
 def _certify_plan_node(root: Any, plan: Any, slug: Any, spec: Any, policy: Any, callbacks: Any, sandbox_mode: Any, diff_only: Any, strict: Any,
-                       do_mutation: Any, do_purple: Any, do_review: Any, log: Any, result: Any, receipts: Any) -> None:
+                       do_mutation: Any, do_purple: Any, do_review: Any, log: Any, result: Any, receipts: Any, **rag_options: Any) -> None:
     from tools.orchestration.plan_review_auditor import certificate_archive_dir
     from tools.orchestration.senior_code_review import evaluate_review
     from tools.core.file_lock import FileLock
@@ -1148,7 +1176,7 @@ def _certify_plan_node(root: Any, plan: Any, slug: Any, spec: Any, policy: Any, 
             test_cmd=spec.test_cmd,repo_root=root,sandbox_mode=sandbox_mode,diff_only=diff_only,
             threshold=spec.mutation_threshold,allow_full_fallback=False,**args)
     if all(item["passed"] for item in phases.values() if "passed" in item) and do_purple and do_mutation:
-        phases["purple"] = callbacks.certify_purple_phase(repo_root=root,target_files=list(spec.target_source_files),**args)
+        phases["purple"] = callbacks.certify_purple_phase(repo_root=root,target_files=list(spec.target_source_files),**args, **rag_options)
     result["passed"] = all(item["passed"] for item in phases.values() if "passed" in item)
     for name in ("green","mutation","purple"):
         if phases.get(name,{}).get("receipt_file"):
@@ -1191,6 +1219,9 @@ def execute_plan_via_solo(
     profile: str = "auto",
     workspace_baseline: Optional[WorkspaceBaseline] = None,
     session_owned_paths: Optional[Iterable[str]] = None,
+    *,
+    task_context: str = "",
+    rag_inputs: tuple[str, ...] = (),
 ) -> PlanExecutionSummaryDTO:
     """Executes compiled plan milestones sequentially through Red/Green/Mutation/Purple/ScopeGuard/DecisionLog and auto-/review."""
     from tools.manual.manual_pipeline_adapter import detect_plan_profile
@@ -1231,6 +1262,10 @@ def execute_plan_via_solo(
     if policies:
         bindings = [(node, p["run_id"],p["attempt"]) for node,p in sorted(policies.items())]
         resume_digest = hashlib.sha256(json.dumps([resume_digest,bindings,complete_profile]).encode()).hexdigest()
+    rag_contexts: dict[str, dict[str, Any]] = {}
+    digests = {spec.node_id: resume_digest for spec in all_specs}
+    if effective_profile != "manual":
+        rag_contexts, digests = _rag_bindings(repo_root, plan_text, all_specs, resume_digest, task_context, rag_inputs)
     completed_write_set: Set[str] = set()
     if milestone_filter and milestone_filter.strip():
         filt = milestone_filter.strip()
@@ -1238,7 +1273,7 @@ def execute_plan_via_solo(
         if not specs:
             raise ValueError(f"Milestone '{filt}' not found in plan '{plan_path}'.")
         for ancestor in _ancestor_specs(filt, spec_by_id):
-            if strict_red and _can_resume_certificate(resume_root, resume_digest, ancestor, policies, derived_plan_slug) is None:
+            if strict_red and _can_resume_certificate(resume_root, digests[ancestor.node_id], ancestor, policies, derived_plan_slug) is None:
                 raise ValueError(f"Cannot resume {filt}: prerequisite {ancestor.node_id} lacks current verification.")
             completed_write_set.update(ancestor.write_set)
 
@@ -1263,7 +1298,9 @@ def execute_plan_via_solo(
     ]
 
     for spec in specs:
-        recovered = _can_resume_certificate(resume_root, resume_digest, spec, policies, derived_plan_slug) if strict_red and not recertify_red else None
+        node_digest = digests[spec.node_id]
+        rag_options = rag_contexts.get(spec.node_id, {})
+        recovered = _can_resume_certificate(resume_root, node_digest, spec, policies, derived_plan_slug) if strict_red and not recertify_red else None
         first_receipt = len(receipt_paths)
         node_result: Dict[str, Any] = {
             "node_id": spec.node_id,
@@ -1338,6 +1375,21 @@ def execute_plan_via_solo(
             continue
 
         # 2. Milestone-Scoped Red / Green / Mutation / Purple Verification
+        if rag_options and not run_purple:
+            from tools.ai.solo_rag_checks import select_rag
+
+            selection = select_rag(repo_root, rag_options["task_context"], spec.write_set, rag_options["rag_inputs"])
+            node_result["phases"]["rag"] = {"passed": False, "status": "purple_required",
+                                             "missing": list(selection[1].missing) if selection else []}
+            node_result["passed"] = False
+            milestone_results.append(node_result)
+            halted_at = spec.node_id
+            append_decision_row(resolved_log, DecisionRowDTO(
+                ts=datetime.now(timezone.utc).isoformat(), phase=spec.node_id,
+                decision="Blocked required RAG verification", why="Purple checks are disabled",
+                evidence=plan_path, result="FAIL",
+            ))
+            break
         if spec.node_id in policies:
             if spec.write_set:
                 submit = _run_milestone_submit_review(spec, repo_root)
@@ -1346,7 +1398,7 @@ def execute_plan_via_solo(
             if node_result["passed"]:
                 _certify_plan_node(repo_root, resolved_plan_path, derived_plan_slug, spec, policies[spec.node_id],
                     resolved_cb,sandbox_mode,diff_only_mutation,strict_red,run_mutation,run_purple,auto_review,
-                    resolved_log,node_result,receipt_paths)
+                    resolved_log,node_result,receipt_paths,**rag_options)
         elif effective_profile == "manual":
             _execute_manual_milestone(
                 spec=spec,
@@ -1401,6 +1453,7 @@ def execute_plan_via_solo(
                     target_files=list(spec.target_source_files) or None,
                     receipt_path=purple_receipt,
                     repo_root=repo_root,
+                    **rag_options,
                 )
                 must_fix = [
                     f for f in p_res.get("findings", [])
@@ -1411,6 +1464,11 @@ def execute_plan_via_solo(
                 receipt_paths.extend(path for path in (purple_receipt,) if os.path.isfile(path))
                 node_result["passed"] = purple_ok
 
+        if rag_options:
+            purple = node_result["phases"].get("purple", {})
+            rag = purple.get("rag") or purple.get("domain_tool_evidence", {}).get("rag", {})
+            if not rag.get("passed"):
+                node_result["passed"] = False
         # 5. Append Decision Log Audit Trail Row
         status_label = "PASS" if node_result["passed"] else "FAIL"
         append_decision_row(
@@ -1438,7 +1496,7 @@ def execute_plan_via_solo(
         observation_turns.append({"role": "tool", "content": obs_summary})
         if node_result["passed"]:
             if strict_red and (not policies or complete_profile):
-                _resume_evidence(resume_root, resume_digest, spec, receipt_paths[first_receipt:])
+                _resume_evidence(resume_root, node_digest, spec, receipt_paths[first_receipt:])
             milestones_passed += 1
             completed_write_set.update(spec.write_set)
             _record_newly_owned_paths(owned_paths, workspace_baseline, spec.write_set)
@@ -1518,6 +1576,11 @@ def execute_plan_via_solo(
                 ),
             )
 
+    if overall_passed and rag_contexts:
+        _, latest = _rag_bindings(repo_root, plan_text, all_specs, resume_digest, task_context, rag_inputs)
+        if any(latest[s.node_id] != digests[s.node_id] for s in specs):
+            overall_passed = False
+            halted_at = "RAG_INPUTS_CHANGED"
     if policies and not complete_profile:
         partial = {"status":"PARTIAL","passed":overall_passed,"plan_digest":plan_digest,
                    "milestones":milestone_results,"run_options":{"strict_red":strict_red,"auto_review":auto_review}}

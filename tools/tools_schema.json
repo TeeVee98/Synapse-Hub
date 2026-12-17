@@ -2641,6 +2641,16 @@
       "command": "python3 tools/orchestration/solo_runner.py",
       "summary": "Automated Solo 4-Weapon Orchestrator (Debate, Red-First Receipt, Green Verification, Live Mutation)",
       "args": {
+        "--task-context": {
+          "type": "string",
+          "required": false,
+          "help": "Solo task summary for local evaluation or phase routing"
+        },
+        "--rag-input": {
+          "type": "array",
+          "required": false,
+          "help": "Trusted client fixture path (repeatable)"
+        },
         "--proposal": {
           "type": "string",
           "required": false,

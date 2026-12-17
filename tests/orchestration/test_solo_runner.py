@@ -3030,3 +3030,154 @@ def test_solo_phase_certifier_resilience_acyclic_and_size_reduction():
 
 
 
+
+
+
+def _rag_cli(tmp_path, monkeypatch, capsys, *arguments):
+    import json
+    from tools.orchestration import solo_runner, solo_cli
+
+    monkeypatch.chdir(tmp_path)
+    assert "--task-context" in solo_runner.build_parser().format_help()
+    code = solo_cli.run_cli_main(solo_runner, [*arguments, "--json"])
+    return code, json.loads(capsys.readouterr().out)
+
+
+def test_solo_rag_positive(tmp_path, monkeypatch, capsys):
+    import json
+
+    file = tmp_path / "custom set.json"
+    row = dict(query="Period?", context="30 days", answer="30 days [9].",
+               citation_policy={"registered_source_ids": [9]})
+    file.write_text(json.dumps([row]), encoding="utf-8")
+    code, body = _rag_cli(tmp_path, monkeypatch, capsys, "--task-context", "check citations",
+                          "--rag-input", file.name)
+    assert code == 0 and set(body) == {"rag"}
+    assert body["rag"]["passed"] and body["rag"]["status"] == "passed"
+    assert body["rag"]["executed_count"] == 1
+    assert "30 days" not in json.dumps(body)
+    assert not (tmp_path / "reports").exists()
+    code, neutral = _rag_cli(tmp_path, monkeypatch, capsys, "--task-context", "test login")
+    assert code == 0 and neutral["rag"]["status"] == "not_applicable"
+    assert neutral["rag"]["executed_count"] == 0
+
+
+def test_solo_rag_negative_gaps_and_preflight(tmp_path, monkeypatch, capsys):
+    from tools.orchestration import solo_runner
+    from unittest.mock import Mock
+
+    red = Mock(return_value={"passed": True})
+    monkeypatch.setattr(solo_runner, "certify_red_phase", red)
+    for mode in ([], ["--red", "--test-cmd", "python3 -m pytest"]):
+        code, body = _rag_cli(tmp_path, monkeypatch, capsys, "--task-context", "audit citations", *mode)
+        assert code == 1
+        assert body["rag"]["missing"] == ["cases.json"] and body["rag"]["status"] == "needs_input"
+    red.assert_not_called()
+    code, payload = _rag_cli(tmp_path, monkeypatch, capsys, "--rag-input", "../cases.json")
+    assert code == 1 and payload["rag"]["status"] == "invalid"
+    assert payload["rag"]["conflicts"] == ["invalid:path"]
+    assert "questions" not in payload["rag"]
+    (tmp_path / "cases.json").write_text('[{"query":"Q","answer":"A","context":"A"}]', encoding="utf-8")
+    code, body = _rag_cli(tmp_path, monkeypatch, capsys, "--task-context", "check citations and embedding",
+                          "--rag-input", "cases.json")
+    assert code == 1 and body["rag"]["missing"] == [
+        "row[1].citation_policy.registered_source_ids", "row[1].embedding_policy.index", "row[1].embedding_policy.query"]
+
+
+def test_solo_rag_boundary_parser_and_passthrough(tmp_path, monkeypatch, capsys):
+    import pytest
+    from tools.orchestration import solo_runner, solo_cli
+
+    parser = solo_runner.build_parser()
+    assert "--rag-input" in parser.format_help()
+    for text in ("", "   ", "x" * 2049, "a\nb"):
+        with pytest.raises(SystemExit) as exc:
+            parser.parse_args(["--task-context", text])
+        assert exc.value.code == 2
+    args = parser.parse_args(["--task-context", "x" * 2048, "--rag-input", "a.json", "--rag-input", "b.json"])
+    assert len(args.task_context) == 2048 and args.rag_input == ["a.json", "b.json"]
+    assert solo_cli.run_cli_main(solo_runner, []) == 0
+    assert "--task-context" in capsys.readouterr().out
+    seen = {}
+    def fake_phase(**kwargs):
+        seen.update(kwargs)
+        return {"passed": True, "status": "CERTIFIED_PURPLE"}
+    monkeypatch.setattr(solo_runner, "certify_purple_phase", fake_phase)
+    code, body = _rag_cli(tmp_path, monkeypatch, capsys, "--task-context", "  audit citations ", "--purple",
+                          "--rag-input", "custom.json", "--no-review")
+    assert code == 0 and "purple_phase" in body
+    assert seen["task_context"] == "audit citations" and seen["rag_inputs"] == ("custom.json",)
+    assert seen["repo_root"] == str(tmp_path.resolve())
+    seen.clear()
+    _rag_cli(tmp_path, monkeypatch, capsys, "--purple", "--no-review")
+    assert "task_context" not in seen and "rag_inputs" not in seen
+
+
+def test_solo_rag_cli_client_and_plan(tmp_path, monkeypatch, capsys):
+    import json
+    import subprocess
+    from pathlib import Path
+    from types import SimpleNamespace
+    from tools.orchestration import plan_dag_bridge, solo_runner
+
+    assert "--task-context" in solo_runner.build_parser().format_help()
+    root = tmp_path / "client project"
+    folder = root / "tests/eval"
+    folder.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+    (folder / "cases.json").write_text('[{"query":"Q","context":"30 days","answer":"30 days [1]",'
+                                       '"citation_policy":{"registered_source_ids":[9]}}]', encoding="utf-8")
+    launcher = Path(__file__).resolve().parents[2] / "bin/agent-qa.js"
+    proc = subprocess.run(["node", str(launcher), "solo", "--task-context", "audit citations", "--json"],
+                          cwd=folder, text=True, capture_output=True, timeout=20, stdin=subprocess.DEVNULL)
+    assert proc.returncode == 1, proc.stderr
+    assert json.loads(proc.stdout)["rag"]["status"] == "failed"
+    seen = {}
+    def capture(**kwargs):
+        seen.update(kwargs)
+        return SimpleNamespace(passed=True, to_dict=lambda: {"passed": True})
+    monkeypatch.setattr(plan_dag_bridge, "execute_plan_via_solo", capture)
+    code, result = _rag_cli(folder, monkeypatch, capsys, "--from-plan", "plan.md", "--task-context",
+                            "audit citations", "--rag-input", "tests/eval/cases.json")
+    assert code == 0 and result["plan_execution"]["passed"]
+    assert seen["task_context"] == "audit citations" and seen["rag_inputs"] == ("tests/eval/cases.json",)
+    assert seen["repo_root"] == str(root.resolve())
+
+
+def test_solo_rag_optional_arguments_for_legacy_callers():
+    from types import SimpleNamespace
+    from tools.orchestration.solo_cli import _rag_options
+
+    assert _rag_options(SimpleNamespace()) == {}
+    assert _rag_options(SimpleNamespace(task_context=None, rag_input=None)) == {}
+    assert _rag_options(SimpleNamespace(task_context="audit citations")) == {
+        "task_context": "audit citations", "rag_inputs": (),
+    }
+    assert _rag_options(SimpleNamespace(rag_input=["a.json"])) == {
+        "task_context": "", "rag_inputs": ("a.json",),
+    }
+    assert _rag_options(SimpleNamespace(profile="manual", task_context="audit citations")) == {}
+
+
+def test_solo_rag_cli_display_and_preflight(tmp_path, monkeypatch, capsys):
+    from tools.orchestration import solo_cli, solo_runner
+
+    assert "--task-context" in solo_runner.build_parser().format_help()
+    monkeypatch.chdir(tmp_path)
+    rc = solo_cli.run_cli_main(solo_runner, ["--task-context", "check citations"])
+    assert rc == 1 and "cases.json" in capsys.readouterr().out
+    assert solo_cli.run_cli_main(solo_runner, ["--task-context", "login"]) == 0
+    assert "not_applicable" in capsys.readouterr().out
+    cases = tmp_path / "cases.json"
+    cases.write_text('[{"query":"Q","context":"30 days","answer":"30 days [9]",'
+                     '"citation_policy":{"registered_source_ids":[9]}}]', encoding="utf-8")
+    seen = []
+    def red(**kwargs):
+        seen.append(kwargs["test_cmd"])
+        return {"passed": True, "status": "CERTIFIED_RED"}
+    monkeypatch.setattr(solo_runner, "certify_red_phase", red)
+    code, data = _rag_cli(tmp_path, monkeypatch, capsys, "--task-context", "audit citations", "--red",
+                          "--test-cmd", "python3 -m pytest", "--rag-input", "cases.json")
+    assert code == 0 and seen == ["python3 -m pytest"]
+    assert data["rag"]["status"] == "ready" and data["rag"]["executed_count"] == 0
+    assert data["red_phase"]["status"] == "CERTIFIED_RED"

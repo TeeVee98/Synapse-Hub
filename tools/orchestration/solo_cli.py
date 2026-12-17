@@ -20,6 +20,42 @@ from typing import Any, Dict, List, Optional, Tuple
 from tools.orchestration.solo_contracts import DEFAULT_RECEIPT_PATH
 
 
+def _rag_options(args: Any) -> dict[str, Any]:
+    context = getattr(args, "task_context", None) or ""
+    inputs = getattr(args, "rag_input", None) or ()
+    if getattr(args, "profile", None) == "manual" or not (context or inputs):
+        return {}
+    return dict(task_context=context, rag_inputs=tuple(inputs))
+
+
+def _check_context(root: str, args: Any) -> dict[str, Any]:
+    """Inspect before Red or run fixture-only evaluation without creating code certificates."""
+    from tools.ai.solo_rag_checks import rag_evidence, select_rag
+
+    targets = (args.target,) if args.target else ()
+    selection = select_rag(root, args.task_context or "", targets, tuple(args.rag_input))
+    if selection is None:
+        return dict(status="not_applicable", passed=True, executed_count=0)
+    if args.red:
+        _, inputs = selection
+        status = "ready"
+        if inputs.missing or inputs.conflicts:
+            status = "invalid" if any(c.startswith("invalid:") for c in inputs.conflicts) else "needs_input"
+        return dict(status=status, passed=status == "ready", executed_count=0,
+                    missing=list(inputs.missing), conflicts=list(inputs.conflicts), digest=inputs.digest)
+    summary, runs = rag_evidence(root, *selection)
+    return dict(summary, executed_count=len(runs))
+
+
+def _show_context(summary: dict[str, Any]) -> None:
+    print(f"Offline RAG checks | {summary['status']} | runs={summary['executed_count']}")
+    for field in ("missing", "conflicts"):
+        if summary.get(field):
+            print(f"  {field} | {', '.join(summary[field])}")
+    for row in summary.get("results", ()):
+        print(f"  {row['check']} | {row['status']} | {row['reason']}")
+
+
 def run_from_plan_cli(
     runner: Any,
     args: Any,
@@ -64,6 +100,7 @@ def run_from_plan_cli(
             repair_callback=eff_repair_hook,
             profile="manual" if manual_profile else "auto",
             workspace_baseline=ws_baseline,
+            **_rag_options(args),
             phase_callbacks=SoloPhaseCallbacks(
                 certify_red_phase=runner.certify_red_phase,
                 certify_green_phase=runner.certify_green_phase,
@@ -100,7 +137,7 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
     parser = runner.build_parser()
     args = parser.parse_args(argv)
 
-    if not (
+    has_action = bool(
         args.proposal
         or args.red
         or args.green
@@ -118,7 +155,9 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
         or args.lock_tests is not None
         or args.unlock_tests is not None
         or getattr(args, "property_evidence", "")
-    ):
+    )
+    options = _rag_options(args)
+    if not has_action and not options:
         parser.print_help()
         return 0
 
@@ -251,7 +290,18 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
         )
     cwd_abs = os.path.abspath(os.getcwd())
     active_repo_root = client_root or (cwd_abs if os.path.exists(os.path.join(cwd_abs, ".git")) else runner._REPO_ROOT)
+    if options:
+        active_repo_root = client_root or cwd_abs
     manual_root = active_repo_root
+    if options and (args.red or not has_action):
+        summary = _check_context(active_repo_root, args)
+        results["rag"] = summary
+        if not args.json:
+            _show_context(summary)
+        if not has_action or not summary["passed"]:
+            if args.json:
+                print(json.dumps(results, indent=2))
+            return 0 if summary["passed"] else 1
 
     if args.red:
         if manual_profile:
@@ -450,6 +500,7 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
             print("======================================================================\n")
 
     if args.purple:
+        purple_res: Dict[str, Any]
         if manual_profile:
             from tools.manual.manual_pipeline_adapter import audit_manual_delivery
 
@@ -486,6 +537,7 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
                 event_stream_path=args.event_stream or None,
                 oracle_cmd=args.oracle_cmd,
                 cross_llm=bool(getattr(args, "cross_llm", False)),
+                **options,
             )
         results["purple_phase"] = purple_res
         if not purple_res.get("passed", False):
@@ -502,7 +554,10 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
             print(f"  Message       : {purple_res.get('message')}")
             print("======================================================================\n")
 
-        if not args.from_plan and not getattr(args, "no_review", False):
+        rag = purple_res.get("rag") or purple_res.get("domain_tool_evidence", {}).get("rag")
+        if rag and not args.json:
+            _show_context(dict(rag, executed_count=purple_res.get("domain_tool_evidence", {}).get("executed_count", 0)))
+        if not args.from_plan and not getattr(args, "no_review", False) and (not rag or rag["passed"]):
             from tools.orchestration.senior_code_review import evaluate_review
 
             ms_raw = getattr(args, "milestone", "")

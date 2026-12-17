@@ -638,12 +638,22 @@ def execute_state_flushing_batch(
     return batch_summary
 
 
+def _task_summary(value: str) -> str:
+    """Accept one concise line, never an entire transcript."""
+    summary = value.strip()
+    if not summary or len(summary) > 2048 or not summary.isprintable():
+        raise argparse.ArgumentTypeError("Provide one short task summary (1 to 2048 printable characters).")
+    return summary
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="solo_runner.py",
         description="Solo 4-Pillar Verification Orchestrator: Automated Test-First, Cognitive Shift, Mutation & Debate Runner.",
     )
     group = parser.add_argument_group("Solo Action Modes")
+    parser.add_argument("--task-context", type=_task_summary, help="Solo task summary for local evaluation or phase routing")
+    parser.add_argument("--rag-input", action="append", default=[], help="Trusted client fixture path (repeatable)")
     group.add_argument("--proposal", type=str, help="Pillar 4: Run Prover-Verifier debate on architectural/test proposal")
     group.add_argument("--red", action="store_true", help="Pillar 1: Verify and certify Red Phase (test must fail)")
     group.add_argument("--green", action="store_true", help="Pillar 2: Verify and certify Green Phase (test must pass)")
