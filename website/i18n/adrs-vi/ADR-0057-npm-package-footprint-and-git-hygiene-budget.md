@@ -59,3 +59,10 @@
 
 - **Tích cực:** Đạt mức giảm `-64.3%` kích thước tarball (`4.45 MB -> 1.59 MB`), `-62.2%` kích thước giải nén (`16.13 MB -> 6.09 MB`), `-49.3%` số lượng tệp (`987 -> 500`) mà vẫn bảo toàn 100% toàn vẹn skill L3 và toàn bộ 7 quy trình vận hành ổn định trên bản cài npm ngoại tuyến sạch; thời gian khởi động CLI Python đạt `96ms` / Native JS đạt `35ms`, p50 cài tarball lạnh `0.51s` / ấm `0.47s`, cùng lớp bảo vệ chống hồi quy tự động trên CI.
 - **Đánh đổi:** Người dùng gọi các công cụ xuất dữ liệu doanh nghiệp tùy chọn (`export-postman`, `generate-jmx`, `sync-jira`, v.v.) từ `npx @teevee98/synapse-hub` sẽ nhận thông báo sạch với mã thoát `2` hướng dẫn chuyển sang `pip install synapse-hub` hoặc kho mã nguồn đầy đủ.
+
+---
+
+## 4. Bổ sung điều chỉnh (2026-12-17): Ngân sách NPM đầy đủ tính năng (`<= 800` tệp / `<= 3.5 MB` / `<= 12 MB`)
+
+- **Bối cảnh:** Giữ npm tarball ở mức cứng `500/500` tệp đòi hỏi `110` dòng loại trừ thủ công trong `package.json`, phải cắt bớt 7 ví dụ skill, 15 tệp playbook và 3 mẫu CI/UI, đồng thời bỏ qua nhiều công cụ runtime hướng người dùng (`dashboard`, `heal`, `perf`, `security`, `transpiler`, `alm`, `export-postman`).
+- **Quyết định:** Nâng trần ngân sách P2 npm trong `tools/lint/npm_package_budget_sentinel.py` lên `<= 800` tệp (`<= 3.5 MB` tarball, `<= 12.0 MB` giải nén; P1 đồng bộ ở `<= 850` tệp để giữ tính đơn điệu `p0 >= p1 >= p2`), đóng gói toàn bộ miền `tools/*` hướng người dùng (ngoài Hub) cùng trọn vẹn `skills/`, `playbooks/` và `templates/` (`693` tệp / `2.62 MB` tarball / `10.04 MB` giải nén), cưỡng chế loại trừ nghiêm ngặt `tools/hub/`, `tools/catalogs/` và artifact vendored, đồng thời tách riêng cơ chế chia 3 gói zip ADR-0070 của `scripts/package_dist.py` khỏi allowlist đầy đủ tính năng của npm để `core.zip` luôn dưới trần `70%` số dòng (`66.6%`).

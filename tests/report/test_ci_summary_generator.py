@@ -612,3 +612,50 @@ def test_contradictory_and_duplicate_static_artifacts(tmp_path):
     (tmp_path / "verify_all_ratchet.json").write_text(json.dumps({"all_passed": False}), encoding="utf-8")
     summary, _ = generate_markdown_summary(str(tmp_path))
     assert "FAIL" in next(line for line in summary.splitlines() if "Tier 1:" in line)
+
+
+@pytest.mark.parametrize("platform_result", ["abandoned", "timed_out"])
+def test_cli_accepts_abandoned_and_timed_out_platform_results_fail_closed(tmp_path: Path, platform_result: str) -> None:
+    """Regression: GitHub Actions runner queue abandonment must write summary and exit 1, not argparse exit 2."""
+    out_full = tmp_path / f"full_{platform_result}.md"
+    proc_full = run_cli_inprocess(
+        [
+            sys.executable,
+            "tools/report/ci_summary_generator.py",
+            "--platform-result",
+            platform_result,
+            "--artifacts-dir",
+            str(tmp_path),
+            "--output",
+            str(out_full),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc_full.returncode == 1, proc_full.stderr
+    full_md = out_full.read_text(encoding="utf-8")
+    assert f"Cross-platform acceptance: {platform_result}" in full_md
+    assert "Platform evidence is incomplete." in full_md
+    assert "QUALITY GATES FAILED" in full_md
+
+    out_docs = tmp_path / f"docs_{platform_result}.md"
+    proc_docs = run_cli_inprocess(
+        [
+            sys.executable,
+            "tools/report/ci_summary_generator.py",
+            "--docs-only",
+            "--platform-result",
+            platform_result,
+            "--output",
+            str(out_docs),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc_docs.returncode == 1, proc_docs.stderr
+    docs_md = out_docs.read_text(encoding="utf-8")
+    assert "Incomplete" in docs_md
+    assert f"Cross-platform acceptance: {platform_result}" in docs_md
+    assert "Platform evidence is incomplete." in docs_md

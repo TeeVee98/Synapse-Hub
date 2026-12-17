@@ -296,6 +296,11 @@ def test_positive_live_repo_baseline_hashes_and_workflow_security_contract() -> 
     assert "persist-credentials: false" in wf_text
     assert "skills/**/SKILL.md" in wf_text
     assert "docs/adr/ADR-*.md" in wf_text
+    # Job 2 must stage downloaded patch bundle under runner.temp so actions/checkout cannot wipe it
+    publish_section = wf_text.split("publish-translation-pr:", 1)[1]
+    assert "${{ runner.temp }}/incoming_bundle" in publish_section
+    assert "$RUNNER_TEMP/incoming_bundle/vi_i18n.patch" in publish_section
+    assert "path: incoming_bundle/" not in publish_section
 
     unpinned: List[str] = []
     for line_no, line in enumerate(wf_text.splitlines(), 1):

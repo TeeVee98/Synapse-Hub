@@ -612,7 +612,10 @@ def main() -> int:
     parser.add_argument("--output", default=None, help="Path to write output markdown (e.g. $GITHUB_STEP_SUMMARY)")
     parser.add_argument("--expected-shards", default=None, help="Comma-separated expected shard identifiers")
     parser.add_argument("--release-pilot", default=None, help="Optional release pilot manifest JSON path to evaluate via release_pilot")
-    parser.add_argument("--platform-result", choices=["success", "failure", "cancelled", "skipped"])
+    parser.add_argument(
+        "--platform-result",
+        choices=["success", "failure", "cancelled", "skipped", "abandoned", "timed_out"],
+    )
     parser.add_argument("--docs-only", action="store_true", help="Report an intentional documentation-only run")
     args = parser.parse_args()
 
@@ -634,7 +637,7 @@ def main() -> int:
         if args.platform_result != "success":
             summary_md += (
                 "Platform evidence is incomplete. Check runner availability and cancellation annotations."
-                if args.platform_result in ("cancelled", "skipped")
+                if args.platform_result in ("cancelled", "skipped", "abandoned", "timed_out")
                 else "Review the failed platform job and its test logs."
             )
             summary_md += " Use Actions > Re-run failed jobs or re-run all jobs for a cancelled matrix.\n"

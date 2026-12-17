@@ -2,7 +2,7 @@
 SPDX-License-Identifier: MIT -->
 # Quyết định về đóng gói và bằng chứng kiểm thử
 
-Gói npm có giới hạn 500 tệp, 2 MB khi nén và 8 MB khi giải nén. MCP cần hoạt động ngoài kho nguồn với Python tiêu chuẩn. Gói này chứa máy chủ, mã kiểm tra đường dẫn và trình phân tích mã. Máy chủ chỉ liệt kê các công cụ có mô-đun tương ứng. Giữ cấu hình kết nối Cursor, các hook và skill. Bảy quy tắc Cursor dành cho kho nguồn và năm tài liệu quy trình cũ vẫn có trên Git.
+Gói npm có giới hạn 800 tệp, 3.5 MB khi nén và 12 MB khi giải nén. MCP cần hoạt động ngoài kho nguồn với Python tiêu chuẩn. Gói này chứa máy chủ, mã kiểm tra đường dẫn và trình phân tích mã. Máy chủ chỉ liệt kê các công cụ có mô-đun tương ứng. Giữ cấu hình kết nối Cursor, các hook và skill. Bảy quy tắc Cursor dành cho kho nguồn và năm tài liệu quy trình cũ vẫn có trên Git.
 
 Hai bản phân phối đều chứa ảnh xem trước bằng tiếng Việt và tiếng Anh tại `synapse/media/`. Khi thay đổi hoạt ảnh trong `docs/diagrams/`, hãy cập nhật cả ảnh xem trước lấy từ khung hình đầu tiên. README dẫn tới hoạt ảnh đầy đủ trên GitHub.
 
