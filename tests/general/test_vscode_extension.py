@@ -68,6 +68,29 @@ class TestVSCodeExtension(unittest.TestCase):
         containers = pkg.get("contributes", {}).get("viewsContainers", {}).get("activitybar", [])
         self.assertTrue(any(c.get("id") == "synapse-qa" for c in containers), "Missing synapse-qa viewsContainer")
 
+        # Verify Marketplace polish contracts (no duplicate category prefix, CHANGELOG, branding, SEO, walkthroughs)
+        for cmd_obj in pkg.get("contributes", {}).get("commands", []):
+            if cmd_obj.get("category") == "Synapse Hub":
+                self.assertFalse(
+                    str(cmd_obj.get("title", "")).startswith("Synapse Hub:"),
+                    f"Duplicate category prefix in command title: {cmd_obj}",
+                )
+        self.assertTrue(os.path.isfile(os.path.join(EXT_DIR, "CHANGELOG.md")), "Missing editors/vscode/CHANGELOG.md")
+        self.assertIsInstance(pkg.get("galleryBanner"), dict, "Missing galleryBanner in package.json")
+        self.assertTrue(str(pkg.get("qna", "")).startswith("https://"), "Missing qna URL in package.json")
+        self.assertLessEqual(len(pkg.get("keywords", [])), 5, "Marketplace indexes at most 5 keywords")
+        self.assertNotIn("Other", pkg.get("categories", []), "Remove redundant 'Other' category")
+        walkthroughs = pkg.get("contributes", {}).get("walkthroughs", [])
+        self.assertTrue(len(walkthroughs) >= 1, "Missing contributes.walkthroughs onboarding")
+        for wt in walkthroughs:
+            for step in wt.get("steps", []):
+                md_rel = step.get("media", {}).get("markdown")
+                if md_rel:
+                    self.assertTrue(
+                        os.path.isfile(os.path.join(EXT_DIR, md_rel)),
+                        f"Missing walkthrough media file: {md_rel}",
+                    )
+
     def test_linter_detects_anti_patterns_via_node(self):
         """Executes src/linter.js in Node.js to verify diagnostics detection."""
         test_script = """

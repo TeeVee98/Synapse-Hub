@@ -59,6 +59,15 @@ def test_positive_hub_regression_uses_900s_default_and_loadfile(tmp_path: Path, 
     monkeypatch.setenv("SYNAPSE_GATE7_TIMEOUT", "1200")
     assert gate._resolve_hub_regression_timeout() == 1200.0
 
+    # Configurable infer_linter timeout defaults to 180s and falls back safely
+    monkeypatch.delenv("SYNAPSE_GATE7_LINT_TIMEOUT", raising=False)
+    assert gate._resolve_infer_linter_timeout() == 180.0
+    monkeypatch.setenv("SYNAPSE_GATE7_LINT_TIMEOUT", "240")
+    assert gate._resolve_infer_linter_timeout() == 240.0
+    for bad_val in ("abc", "0", "-10", "nan", "inf", ""):
+        monkeypatch.setenv("SYNAPSE_GATE7_LINT_TIMEOUT", bad_val)
+        assert gate._resolve_infer_linter_timeout() == 180.0
+
 
 # ---------------------------------------------------------------------------
 # 2. NEGATIVE: Invalid / non-positive / NaN env values fall back & timeout reports value

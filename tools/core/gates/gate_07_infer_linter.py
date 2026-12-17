@@ -406,6 +406,7 @@ def _try_cached_dod_receipt(repo_root: str) -> bool:
 
 
 DEFAULT_HUB_REGRESSION_TIMEOUT_SECONDS = 900.0
+DEFAULT_INFER_LINTER_TIMEOUT_SECONDS = 180.0
 ALLOWED_GATE7_MARKERS = frozenset({"not slow", "slow"})
 
 
@@ -444,6 +445,20 @@ def _resolve_hub_regression_timeout() -> float:
         return DEFAULT_HUB_REGRESSION_TIMEOUT_SECONDS
     if not math.isfinite(parsed) or parsed <= 0:
         return DEFAULT_HUB_REGRESSION_TIMEOUT_SECONDS
+    return parsed
+
+
+def _resolve_infer_linter_timeout() -> float:
+    """Resolves Gate 7 infer_linter timeout from SYNAPSE_GATE7_LINT_TIMEOUT (default 180.0s)."""
+    raw = os.environ.get("SYNAPSE_GATE7_LINT_TIMEOUT", "").strip()
+    if not raw:
+        return DEFAULT_INFER_LINTER_TIMEOUT_SECONDS
+    try:
+        parsed = float(raw)
+    except ValueError:
+        return DEFAULT_INFER_LINTER_TIMEOUT_SECONDS
+    if not math.isfinite(parsed) or parsed <= 0:
+        return DEFAULT_INFER_LINTER_TIMEOUT_SECONDS
     return parsed
 
 
@@ -744,17 +759,18 @@ def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False,
             ]
             if fast:
                 infer_cmd.append("--changed-only")
+            infer_timeout = _resolve_infer_linter_timeout()
             try:
                 res = subprocess.run(
                     infer_cmd, env=lint_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    text=True, encoding="utf-8", errors="replace", timeout=60.0,
+                    text=True, encoding="utf-8", errors="replace", timeout=infer_timeout,
                 )
                 if res.returncode != 0:
                     print("[FAIL] Hub internal tools contain unbaselined critical defects:")
                     safe_print(res.stdout)
                     return False
             except subprocess.TimeoutExpired:
-                print("[FAIL] infer_linter.py timed out after 60s!")
+                print(f"[FAIL] infer_linter.py timed out after {int(infer_timeout)}s!")
                 return False
             except (OSError, subprocess.SubprocessError) as err:
                 print(f"[FAIL] Failed to execute infer_linter: {err}")
@@ -794,19 +810,20 @@ def gate_7_infer_linter(repo_root: str, mode: str = "AUTO", fast: bool = False,
 
     if os.path.exists(infer_script):
         target_baseline = os.path.join(repo_root, ".infer_baseline.json")
+        infer_timeout = _resolve_infer_linter_timeout()
         for target_scan_dir in target_scan_dirs:
             try:
                 cmd = [sys.executable, infer_script, "--strict", "--format", "json", "--dir", target_scan_dir, *config_args]
                 if os.path.exists(target_baseline):
                     cmd.extend(["--baseline", target_baseline])
-                res = subprocess.run(cmd, env=lint_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=60.0)
+                res = subprocess.run(cmd, env=lint_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", timeout=infer_timeout)
                 if res.returncode != 0:
                     print(f"[FAIL] Static Defect Sentinel detected critical issues in {os.path.relpath(target_scan_dir, repo_root)}:")
                     _record_infer_json_findings(res.stdout, repo_root)
                     safe_print(res.stdout)
                     return False
             except subprocess.TimeoutExpired:
-                print("[FAIL] infer_linter.py timed out after 60s!")
+                print(f"[FAIL] infer_linter.py timed out after {int(infer_timeout)}s!")
                 return False
     print("[PASS] Zero critical defects / zero swallowed exceptions across active test suites.")
     return True

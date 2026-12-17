@@ -219,6 +219,74 @@ class TestNpmPackageBudgetSentinel:
             with pytest.raises(RuntimeError):
                 inspect_npm_pack_payload(tmp_path)
 
+    def test_budget_p2_full_feature_800_ceiling_and_hub_isolation(self):
+        p0 = BUDGET_PROFILES["p0"]
+        p1 = BUDGET_PROFILES["p1"]
+        p2 = BUDGET_PROFILES["p2"]
+
+        # Positive: monotonic ratchet order and 800-file full-feature P2 ceilings
+        assert p2.max_file_count == 800
+        assert p2.max_tarball_bytes == 3_500_000
+        assert p2.max_unpacked_bytes == 12_000_000
+        assert p0.max_file_count >= p1.max_file_count >= p2.max_file_count
+        assert p0.max_tarball_bytes >= p1.max_tarball_bytes >= p2.max_tarball_bytes
+        assert p0.max_unpacked_bytes >= p1.max_unpacked_bytes >= p2.max_unpacked_bytes
+        assert "tools/hub/" in p2.forbidden_substrings
+        assert "tools/transpiler/" not in p2.forbidden_substrings
+        assert "tools/alm/" not in p2.forbidden_substrings
+
+        # Positive: user-facing feature modules pass P2
+        feature_entries = _sample_clean_entries() + [
+            TarballFileEntry("tools/transpiler/omni_transpiler.py", 12_000),
+            TarballFileEntry("tools/alm/alm_bridge.py", 8_000),
+            TarballFileEntry("tools/dashboard/serve_dashboard.py", 20_000),
+        ]
+        ok_report = evaluate_package_budget(
+            package_name="@teevee98/synapse-hub",
+            version="5.9.5",
+            tarball_bytes=3_500_000,
+            unpacked_bytes=12_000_000,
+            entries=feature_entries,
+            budget=p2,
+        )
+        assert ok_report.passed is True
+
+        # Negative: Hub-only scripts are blocked from npm P2 tarball
+        hub_entries = feature_entries + [TarballFileEntry("tools/hub/hub_publisher.py", 15_000)]
+        hub_report = evaluate_package_budget(
+            package_name="@teevee98/synapse-hub",
+            version="5.9.5",
+            tarball_bytes=2_500_000,
+            unpacked_bytes=9_000_000,
+            entries=hub_entries,
+            budget=p2,
+        )
+        assert hub_report.passed is False
+        assert "tools/hub/hub_publisher.py" in hub_report.forbidden_matches
+
+        # Boundary: 800 files passes, 801 files fails closed
+        base = _sample_clean_entries()
+        pad_exact = [TarballFileEntry(f"tools/mod_{i}.py", 100) for i in range(800 - len(base))]
+        exact_report = evaluate_package_budget(
+            package_name="@teevee98/synapse-hub",
+            version="5.9.5",
+            tarball_bytes=3_500_000,
+            unpacked_bytes=12_000_000,
+            entries=base + pad_exact,
+            budget=p2,
+        )
+        assert exact_report.passed is True
+        over_report = evaluate_package_budget(
+            package_name="@teevee98/synapse-hub",
+            version="5.9.5",
+            tarball_bytes=3_500_000,
+            unpacked_bytes=12_000_000,
+            entries=base + pad_exact + [TarballFileEntry("tools/mod_overflow.py", 100)],
+            budget=p2,
+        )
+        assert over_report.passed is False
+        assert any("file_count" in v for v in over_report.violations)
+
     def test_budget_cli_resilience_live_repo_check_and_boundary_audit(self, capsys):
         # Live dry-run check against worktree package.json under p1 profile
         rc = main(["--check", "--profile", "p1", "--audit-runtime-boundary", "--repo-root", str(REPO_ROOT), "--json"])

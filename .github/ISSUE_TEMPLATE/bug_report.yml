@@ -49,7 +49,7 @@ body:
     attributes:
       label: Synapse Hub Version
       description: Output of `npx @teevee98/synapse-hub --version` or VS Code extension version.
-      placeholder: "e.g. 5.9.4"
+      placeholder: "e.g. 5.9.5"
     validations:
       required: false
 

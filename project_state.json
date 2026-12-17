@@ -2,7 +2,7 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-12-17 14:55:08",
+  "last_sync": "2026-12-17 15:58:16",
   "overall_status": "BLOCKED",
   "active_goal": "Initial Autonomous Setup",
   "tasks": [
@@ -32,7 +32,7 @@
     }
   ],
   "watchpoints": [
-    "Focus: test_vi_mutator_replays_historical_fault[bilingual_intent_normalizer-VI:cay tro nang-VI-WEB-09] -> tests\\lint\\test_micro_mutator.py:44"
+    "Focus: test_positive_detects_and_syncs_all_five_hosts_idempotently -> tests\\core\\test_host_sync.py:174"
   ],
   "decisions": [
     "ADR-0051: Unified Typed StateMachine Kernel, Additive StateEnvelopeDTO, and 3-Wave Implicit FSM Convergence"

@@ -2,11 +2,16 @@
   "name": "synapse-hub-vscode",
   "displayName": "Synapse Hub - Enterprise AI QA Sentinel",
   "description": "Real-time QA Linter, Anti-Fake-Pass Sentinel, Smart Wait Quick Fixes, and 1-Click DoD Runner for VS Code and Cursor.",
-  "version": "5.9.4",
+  "version": "5.9.5",
   "publisher": "teevee98",
   "author": "Thế Vị (@TeeVee98)",
   "license": "MIT",
   "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#0F172A",
+    "theme": "dark"
+  },
+  "qna": "https://github.com/TeeVee98/Synapse-Hub/discussions",
   "repository": {
     "type": "git",
     "url": "https://github.com/TeeVee98/Synapse-Hub.git",
@@ -22,18 +27,14 @@
   "categories": [
     "Linters",
     "Testing",
-    "Programming Languages",
-    "Other"
+    "Programming Languages"
   ],
   "keywords": [
-    "synapse",
-    "qa",
-    "automation",
-    "testing",
     "playwright",
-    "clean-pom",
+    "qa",
+    "testing",
     "linter",
-    "fake-pass"
+    "clean-pom"
   ],
   "main": "./src/extension.js",
   "scripts": {
@@ -71,13 +72,13 @@
     "commands": [
       {
         "command": "synapse.runVerify",
-        "title": "Synapse Hub: Run 11 Quality Gates DoD Verification",
+        "title": "Run 11 Quality Gates DoD Verification",
         "category": "Synapse Hub",
         "icon": "$(shield)"
       },
       {
         "command": "synapse.runLint",
-        "title": "Synapse Hub: Run Meta Infer AST Linter (Fake-Pass Scan)",
+        "title": "Run Meta Infer AST Linter (Fake-Pass Scan)",
         "category": "Synapse Hub",
         "icon": "$(search)"
       },
@@ -89,37 +90,37 @@
       },
       {
         "command": "synapse.runAnalyze",
-        "title": "Synapse Hub: Run 5-in-1 Repository Health Audit",
+        "title": "Run 5-in-1 Repository Health Audit",
         "category": "Synapse Hub",
         "icon": "$(graph)"
       },
       {
         "command": "synapse.runMutate",
-        "title": "Synapse Hub: Run Syntactic Micro-Mutation Sentinel",
+        "title": "Run Syntactic Micro-Mutation Sentinel",
         "category": "Synapse Hub",
         "icon": "$(flame)"
       },
       {
         "command": "synapse.runDoctor",
-        "title": "Synapse Hub: Run Environment Doctor & Diagnostics",
+        "title": "Run Environment Doctor & Diagnostics",
         "category": "Synapse Hub",
         "icon": "$(heart)"
       },
       {
         "command": "synapse.openDashboard",
-        "title": "Synapse Hub: Open Executive HTML Project Dashboard",
+        "title": "Open Executive HTML Project Dashboard",
         "category": "Synapse Hub",
         "icon": "$(dashboard)"
       },
       {
         "command": "synapse.openScorecard",
-        "title": "Synapse Hub: Open Executive HTML Quality Scorecard",
+        "title": "Open Executive HTML Quality Scorecard",
         "category": "Synapse Hub",
         "icon": "$(pie-chart)"
       },
       {
         "command": "synapse.openWelcome",
-        "title": "Synapse Hub: Open Interactive Welcome & Onboarding Guide",
+        "title": "Open Interactive Welcome & Onboarding Guide",
         "category": "Synapse Hub",
         "icon": "$(book)"
       },
@@ -143,37 +144,37 @@
       },
       {
         "command": "synapse.runHeal",
-        "title": "Synapse Hub: Run Self-Healing Locator Sentinel",
+        "title": "Run Self-Healing Locator Sentinel",
         "category": "Synapse Hub",
         "icon": "$(flame)"
       },
       {
         "command": "synapse.syncRules",
-        "title": "Synapse Hub: Synchronize AI Agent Rules & IDE Bridges",
+        "title": "Synchronize AI Agent Rules & IDE Bridges",
         "category": "Synapse Hub",
         "icon": "$(sync)"
       },
       {
         "command": "synapse.runKatalonLint",
-        "title": "Synapse Hub: Run Katalon Studio & Groovy Linter",
+        "title": "Run Katalon Studio & Groovy Linter",
         "category": "Synapse Hub",
         "icon": "$(file-code)"
       },
       {
         "command": "synapse.queryChecklist",
-        "title": "Synapse Hub: Query Manual QA & Standards Checklist",
+        "title": "Query Manual QA & Standards Checklist",
         "category": "Synapse Hub",
         "icon": "$(checklist)"
       },
       {
         "command": "synapse.runFileImpact",
-        "title": "Synapse Hub: Run AST Impact Analysis for Symbol / File",
+        "title": "Run AST Impact Analysis for Symbol / File",
         "category": "Synapse Hub",
         "icon": "$(shield)"
       },
       {
         "command": "synapse.mutateSymbol",
-        "title": "Synapse Hub: Run Live Mutation Sentinel for Symbol / File",
+        "title": "Run Live Mutation Sentinel for Symbol / File",
         "category": "Synapse Hub",
         "icon": "$(flame)"
       },
@@ -288,6 +289,39 @@
         }
       ]
     },
+    "walkthroughs": [
+      {
+        "id": "synapse.getStarted",
+        "title": "Get Started with Synapse Hub",
+        "description": "Catch fake-pass tests, enforce Clean POM, and track Suite Health & Executive ROI in three quick steps.",
+        "steps": [
+          {
+            "id": "synapse.step.doctor",
+            "title": "Check Environment & Trust Workspace",
+            "description": "Verify Python 3.10+ and Git availability for the bundled QA language server and local ROI history.\n[Run Environment Doctor](command:synapse.runDoctor)",
+            "media": {
+              "markdown": "media/walkthrough-doctor.md"
+            }
+          },
+          {
+            "id": "synapse.step.lint",
+            "title": "Catch Fake-Pass Tests & Apply Quick Fixes",
+            "description": "Open any Playwright, Cypress, Pytest, Selenium, or Katalon test to inspect live diagnostics, then press Ctrl+. (Cmd+. on macOS) for safe Quick Fixes.\n[Run Fake-Pass Scan](command:synapse.runLint)",
+            "media": {
+              "markdown": "media/walkthrough-lint.md"
+            }
+          },
+          {
+            "id": "synapse.step.roi",
+            "title": "Review Suite Health, ROI & CI Setup",
+            "description": "Open the Synapse Hub Activity Bar to track Suite Health & Executive ROI or initialize `.synapse.json` for GitHub Actions and GitLab CI.\n[Open Suite Health & ROI](command:synapse.roi)\n[Set Up Project and CI](command:synapse.initConfig)",
+            "media": {
+              "markdown": "media/walkthrough-roi.md"
+            }
+          }
+        ]
+      }
+    ],
     "configuration": {
       "title": "Synapse Hub",
       "properties": {

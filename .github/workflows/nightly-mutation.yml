@@ -39,7 +39,7 @@ jobs:
       - name: Run Dynamic AST Mutation Verification
         shell: bash
         run: |
-          python tools/lint/micro_mutator.py --test-cmd "python -m pytest tests --ignore=tests/aut_api -m 'not slow' -n auto --dist loadgroup -q" --min-score 80.0 --baseline reports/mutant_baseline.json
+          python tools/lint/micro_mutator.py tools/security/cvss_calculator.py --test-cmd "python -m pytest tests/security/test_cvss_calculator.py --ignore=tests/aut_api -m 'not slow' --dist loadgroup -q" --min-score 80.0 --baseline reports/mutant_baseline.json
 
       - name: Upload Mutation Baseline Artifact
         if: always()

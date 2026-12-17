@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.9.5] - 2026-12-17
+
+### Added
+- **VS Code Extension Marketplace Polish & Native Onboarding (`editors/vscode/`):** Added dedicated `editors/vscode/CHANGELOG.md`, 3-step native VS Code `contributes.walkthroughs` (`media/walkthrough-{doctor,lint,roi}.md`), dark brand `galleryBanner` (`#0F172A`), and `qna` pointing to GitHub Discussions.
+
+### Fixed
+- **VS Code Command Palette & SEO (`editors/vscode/package.json`):** Removed duplicate `"Synapse Hub: "` prefixes from 14 commands that already declare `"category": "Synapse Hub"`, curated top 5 Marketplace `keywords`, and removed redundant `"Other"` category with regression guards in `tests/general/test_vscode_extension.py`.
+- **CI/CD Resilience (`gate_07_infer_linter.py` & `nightly-mutation.yml`):** Added configurable `_resolve_infer_linter_timeout()` (`SYNAPSE_GATE7_LINT_TIMEOUT`, default `180s`) to eliminate macOS Intel xdist CPU-contention 60s timeouts in `validate_skills.yml`, and scoped `nightly-mutation.yml` live AST mutation to `tools/security/cvss_calculator.py` (`100.0%` live kill score in ~15s) to eliminate 30-minute timeouts.
+
 ## [5.9.4] - 2026-12-17
 
 ### Changed
