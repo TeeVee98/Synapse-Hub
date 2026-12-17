@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 SKILLS_INDEX_PATH = REPO_ROOT / "skills_index.json"
 PROMOTER_SCRIPT = REPO_ROOT / "tools" / "hub" / "knowledge_promoter.py"
 

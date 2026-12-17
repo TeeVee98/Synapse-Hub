@@ -212,9 +212,9 @@ def detect_template_layout(
             raw_val = ws.cell(r, c).value
             if isinstance(raw_val, str):
                 norm = " ".join(raw_val.strip().lower().rstrip(":").split())
-                role = alias_to_role.get(norm)
-                if role and role not in row_map:
-                    row_map[role] = c
+                matched_role = alias_to_role.get(norm)
+                if matched_role and matched_role not in row_map:
+                    row_map[matched_role] = c
         if "case_id" in row_map and len(row_map) >= 2:
             detected_header_row = r
             detected_cols = row_map
@@ -251,10 +251,10 @@ def detect_template_layout(
             if not isinstance(raw_val, str):
                 continue
             norm = " ".join(raw_val.strip().lower().rstrip(":").split())
-            mkey = meta_alias_to_key.get(norm)
-            if mkey and mkey not in metadata_cells:
+            matched_mkey = meta_alias_to_key.get(norm)
+            if matched_mkey and matched_mkey not in metadata_cells:
                 val_col = c + 1
-                metadata_cells[mkey] = f"{get_column_letter(val_col)}{r}"
+                metadata_cells[matched_mkey] = f"{get_column_letter(val_col)}{r}"
 
     return {
         "is_legacy": is_legacy,

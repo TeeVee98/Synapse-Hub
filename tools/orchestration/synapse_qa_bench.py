@@ -283,7 +283,7 @@ def score_action_aligned_tool_candidates(
         recall = sum(idf[t] for t in matched) / total_q_idf
         # Require at least 2 distinct matched domain tokens and minimum raw query coverage
         raw_coverage = len(matched) / max(1, len(q_tokens))
-        if len(q_tokens) >= 4 and (len(matched) < 2 or raw_coverage < 0.28):
+        if len(q_tokens) >= 4 and (len(matched) < 2 or raw_coverage < 0.33):
             continue
         stem = (tool_name[:-3] if tool_name.endswith(".py") else tool_name).lower()
         stem_space = stem.replace("_", " ")

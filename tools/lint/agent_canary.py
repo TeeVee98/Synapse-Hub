@@ -298,10 +298,10 @@ class BomContaminationVector(MutationVector):
 
     def inject_and_test(self) -> Any:
         start = time.time()
-        test_file = os.path.join(tempfile.gettempdir(), ".canary_bom_probe.tmp")
         detected = False
         healed = False
-        try:
+        with tempfile.TemporaryDirectory(prefix="canary_bom_") as tmpdir:
+            test_file = os.path.join(tmpdir, ".canary_bom_probe.tmp")
             # 1. Inject BOM
             with open(test_file, "wb") as f:
                 f.write(b"\xef\xbb\xbf// Test BOM contamination\n")
@@ -324,9 +324,6 @@ class BomContaminationVector(MutationVector):
                 with open(test_file, "rb") as f:
                     if f.read(3) != b"\xef\xbb\xbf":
                         healed = True
-        finally:
-            if os.path.exists(test_file):
-                os.remove(test_file)
 
         elapsed_ms = (time.time() - start) * 1000
         return {

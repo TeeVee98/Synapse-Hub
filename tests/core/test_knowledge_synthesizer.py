@@ -12,7 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 SYNTH_SCRIPT = REPO_ROOT / "tools" / "hub" / "knowledge_synthesizer.py"
 
 

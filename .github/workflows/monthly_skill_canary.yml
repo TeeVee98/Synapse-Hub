@@ -63,12 +63,12 @@ jobs:
         run: |
           set -euo pipefail
           python -m pytest \
-            tests/test_skill_freshness_schema.py \
-            tests/test_qa_radar.py \
-            tests/test_knowledge_synthesizer.py \
-            tests/test_knowledge_editorial_council.py \
-            tests/test_mcp_knowledge_resources.py \
-            tests/test_knowledge_promoter.py \
+            tests/lint/test_skill_freshness_schema.py \
+            tests/core/test_qa_radar.py \
+            tests/core/test_knowledge_synthesizer.py \
+            tests/core/test_knowledge_editorial_council.py \
+            tests/mcp/test_mcp_knowledge_resources.py \
+            tests/core/test_knowledge_promoter.py \
             -q
 
       - name: Summarize Canary Drift Report

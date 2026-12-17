@@ -16,7 +16,7 @@ from typing import Optional
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 COUNCIL_SCRIPT = REPO_ROOT / "tools" / "hub" / "knowledge_editorial_council.py"
 
 

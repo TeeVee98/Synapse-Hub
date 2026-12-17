@@ -190,7 +190,7 @@ TASK_TYPE_CONFIGS: Dict[str, Dict[str, Any]] = {
         "rules": ["systematic-debugging.md"],
         "primary_skills": ["failure-autopsy-and-healing", "systematic-debugging"],
         "secondary_skills": [],
-        "default_token_cap": 7000,
+        "default_token_cap": 7500,
     },
     "api": {
         "rules": ["systematic-debugging.md"],
@@ -202,13 +202,13 @@ TASK_TYPE_CONFIGS: Dict[str, Dict[str, Any]] = {
         "rules": ["performance_testing_rules.md"],
         "primary_skills": ["backend-load-and-stress-patterns", "web-vitals-and-performance-profiler"],
         "secondary_skills": [],
-        "default_token_cap": 9000,
+        "default_token_cap": 9500,
     },
     "security": {
         "rules": ["security_testing_rules.md"],
         "primary_skills": ["security-dast-sentinel", "skillspector-security-guard"],
         "secondary_skills": [],
-        "default_token_cap": 8000,
+        "default_token_cap": 8500,
     },
     "manual": {
         "rules": ["manual_testing_rules.md"],

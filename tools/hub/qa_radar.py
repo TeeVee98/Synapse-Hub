@@ -190,7 +190,7 @@ def _sleep_backoff(seconds: float) -> None:
 class _SafeHttpsRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Enforces HTTPS + public-host validation on every redirect hop."""
 
-    def redirect_request(  # type: ignore[override]
+    def redirect_request(
         self,
         req: urllib.request.Request,
         fp: Any,

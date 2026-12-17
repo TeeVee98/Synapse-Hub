@@ -16,7 +16,7 @@ from typing import Any, Dict
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 RADAR_SCRIPT = REPO_ROOT / "tools" / "hub" / "qa_radar.py"
 
 

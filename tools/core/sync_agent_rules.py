@@ -849,6 +849,7 @@ Write atomic test cases with RTM links. In QUICK include happy, negative and bou
 ```sh
 agent-qa manual --mode audit --spec brd.md --target suite.md --fields email,otp --invariants unicode-ime --milestone M1 --strict-solo --json
 agent-qa manual --mode green --spec brd.md --target suite.md --milestone M1 --linter-profile auth-payment --strict-semantic --json
+agent-qa manual --mode mutation --spec brd.md --target suite.md --milestone M1 --threshold 80 --json
 agent-qa manual --mode full --spec brd.pdf --target suite.md --openapi openapi.json --export-xlsx out.xlsx --run-review --milestone M1 --threshold 80 --json
 ```
 A fields/invariants-only lookup is a checklist. On MISSING_REQUIRED_INPUTS supply the reported paths; for spec drift relock the revised BRD. Require passing audit, full requirement coverage, deterministic oracles and a measured spec-mutation score of at least 80%. Retain JSON and receipts and request strict manual review for the same plan and milestone.

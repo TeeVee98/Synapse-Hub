@@ -516,15 +516,16 @@ def _read_pdf_spec_document(
 
     page_lines: list[tuple[int, list[str]]] = []
     # Tier 1: Optional pypdf / PyPDF2 for complex font/CID-encoded enterprise PDFs
-    pdf_reader_cls = None
-    for mod_name in ("pypdf", "PyPDF2"):
+    pdf_reader_cls: Any = None
+    try:
+        import pypdf
+        pdf_reader_cls = getattr(pypdf, "PdfReader", None)
+    except ImportError:
         try:
-            mod = __import__(mod_name)
-            pdf_reader_cls = getattr(mod, "PdfReader", None)
-            if pdf_reader_cls is not None:
-                break
+            import PyPDF2
+            pdf_reader_cls = getattr(PyPDF2, "PdfReader", None)
         except ImportError:
-            continue
+            pdf_reader_cls = None
 
     if pdf_reader_cls is not None:
         try:

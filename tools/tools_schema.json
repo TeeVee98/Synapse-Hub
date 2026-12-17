@@ -6658,6 +6658,9 @@
       "category": "core",
       "classification": "internal_helper"
     },
+    "tools/hub/knowledge_editorial_council.py": "Hub-internal QA knowledge freshness editorial council (ADR-0072).",
+    "tools/hub/knowledge_promoter.py": "Hub-internal bottom-up federated knowledge promoter and redactor (ADR-0072).",
+    "tools/hub/knowledge_synthesizer.py": "Hub-internal anti-poisoning skill patch synthesizer (ADR-0072).",
     "tools/hub/kv_cache_sentinel.py": {
       "category": "core",
       "classification": "internal_helper"
@@ -6682,6 +6685,7 @@
       "category": "core",
       "classification": "internal_helper"
     },
+    "tools/hub/qa_radar.py": "Hub-internal zero-token global QA radar scanner (ADR-0072).",
     "tools/core/repo_map.py": {
       "category": "core",
       "classification": "internal_helper"
