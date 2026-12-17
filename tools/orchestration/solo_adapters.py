@@ -251,7 +251,7 @@ def extract_test_files_from_cmd(test_cmd: str, working_dir: Optional[str] = None
     found_files: List[str] = []
     test_exts: Tuple[str, ...] = (".py", ".ts", ".js", ".jsx", ".tsx", ".groovy", ".java")
 
-    for tok in raw_tokens:
+    for index, tok in enumerate(raw_tokens):
         if tok.startswith("-"):
             continue
         clean_tok = tok.strip("'\"").split("::")[0]
@@ -259,6 +259,11 @@ def extract_test_files_from_cmd(test_cmd: str, working_dir: Optional[str] = None
             continue
         resolved = clean_tok if os.path.isabs(clean_tok) else os.path.join(root, clean_tok)
         if os.path.isfile(resolved):
+            # A launcher under a path such as testenv/bin is not a test input.
+            if index == 0 and (clean_tok == sys.executable or re.fullmatch(
+                r"(?:python(?:3(?:\.\d+)?)?|py\.?test)(?:\.exe)?", os.path.basename(clean_tok), re.I
+            )):
+                continue
             found_files.append(resolved)
         elif os.path.isdir(resolved):
             found_files.extend(_walk_test_directory(resolved, test_exts))

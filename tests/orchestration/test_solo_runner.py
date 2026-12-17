@@ -3181,3 +3181,51 @@ def test_solo_rag_cli_display_and_preflight(tmp_path, monkeypatch, capsys):
     assert code == 0 and seen == ["python3 -m pytest"]
     assert data["rag"]["status"] == "ready" and data["rag"]["executed_count"] == 0
     assert data["red_phase"]["status"] == "CERTIFIED_RED"
+
+
+@pytest.mark.parametrize("binary", ["python", "python3", "python3.12", "Python.EXE", "python3.12.exe", "pytest", "pytest.exe"])
+def test_solo_launcher_positive_quoted_executable(tmp_path, binary):
+    launcher = tmp_path / "testenv with spaces" / binary
+    launcher.parent.mkdir()
+    launcher.write_bytes(b"launcher")
+    target = tmp_path / "spec.py"
+    target.write_text("def test_valid(): assert 2 + 2 == 4\n", encoding="utf-8")
+    module = "" if binary.startswith("pytest") else " -m pytest"
+    command = f'"{launcher.as_posix()}"{module} spec.py::test_valid -q'
+    assert extract_test_files_from_cmd(command, str(tmp_path)) == [str(target)]
+
+
+def test_solo_launcher_negative_real_test_changes_still_detected(tmp_path):
+    launcher = tmp_path / "testenv" / "python"
+    launcher.parent.mkdir()
+    launcher.write_bytes(b"first")
+    target = tmp_path / "test_total.py"
+    target.write_text("assert sum([1, 2]) == 3\n", encoding="utf-8")
+    command = "testenv/python -m pytest test_total.py"
+    before = compute_test_files_snapshot(command, str(tmp_path))
+    assert set(before["files"]) == {"test_total.py"}
+    launcher.write_bytes(b"second")
+    assert compute_test_files_snapshot(command, str(tmp_path)) == before
+    target.write_text("assert sum([1, 2]) == 4\n", encoding="utf-8")
+    assert compute_test_files_snapshot(command, str(tmp_path))["tree_hash"] != before["tree_hash"]
+
+
+def test_solo_launcher_boundary_no_test_arguments(tmp_path):
+    launcher = tmp_path / "pytest"
+    launcher.write_bytes(b"entry point")
+    assert extract_test_files_from_cmd("./pytest -q", str(tmp_path)) == []
+    assert extract_test_files_from_cmd("", str(tmp_path)) == []
+
+
+def test_solo_launcher_cli_preserves_direct_scripts_and_explicit_targets(tmp_path):
+    direct = tmp_path / "test_python.py"
+    direct.write_text("assert len('x') == 1\n", encoding="utf-8")
+    direct_path = os.path.join(str(tmp_path), "./test_python.py")
+    assert extract_test_files_from_cmd("./test_python.py", str(tmp_path)) == [direct_path]
+    explicit = tmp_path / "tests" / "python"
+    explicit.parent.mkdir()
+    explicit.write_bytes(b"explicit test")
+    assert extract_test_files_from_cmd("pytest tests/python", str(tmp_path)) == [str(explicit)]
+    nested = explicit.parent / "test_nested.py"
+    nested.write_text("assert max(1, 2) == 2\n", encoding="utf-8")
+    assert extract_test_files_from_cmd("pytest tests", str(tmp_path)) == [str(nested)]
