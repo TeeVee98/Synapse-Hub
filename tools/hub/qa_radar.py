@@ -25,7 +25,6 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,6 +37,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
         sys.path.insert(0, _p)
 
 import tools
+from tools.core.safe_xml import safe_fromstring
 from tools.lint.validate_skills_schema import SkillFreshnessReportDTO, validate_skills_freshness
 
 tools._configure_utf8()
@@ -343,9 +343,7 @@ def _parse_github_release(payload: bytes, source: KnowledgeSourceDTO) -> Tuple[s
 
 def _parse_atom_or_rss(payload: bytes, source: KnowledgeSourceDTO) -> Tuple[str, str, str, str]:
     text = payload.decode("utf-8", errors="replace")
-    if "<!DOCTYPE" in text.upper() or "<!ENTITY" in text.upper():
-        raise ValueError(f"XML DOCTYPE/ENTITY declarations rejected for '{source.source_id}'")
-    root = ET.fromstring(text)
+    root = safe_fromstring(text)
 
     # Atom entry support
     atom_entries = root.findall("{http://www.w3.org/2005/Atom}entry") or root.findall("entry")

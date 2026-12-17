@@ -294,7 +294,14 @@ def test_radar_security_and_negative_ssrf_and_network_errors(
 # ---------------------------------------------------------------------------
 # 3. BOUNDARY SCENARIOS
 # ---------------------------------------------------------------------------
-def test_radar_boundary_empty_feed_and_corrupt_state_recovery(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("feed", "expected_error"), [
+    ('<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>', "Empty Atom/RSS"),
+    ("<!DOCTYPE rss><rss/>", "DOCTYPE/ENTITY"),
+    ("<! ENTITY sample 'value'><rss/>", "DOCTYPE/ENTITY"),
+])
+def test_radar_boundary_empty_feed_and_corrupt_state_recovery(
+    tmp_path: Path, feed: str, expected_error: str
+) -> None:
     from tools.hub.qa_radar import scan_knowledge_sources
 
     registry = _write_registry(
@@ -313,10 +320,7 @@ def test_radar_boundary_empty_feed_and_corrupt_state_recovery(tmp_path: Path) ->
     )
     fixtures = tmp_path / "fixtures"
     fixtures.mkdir()
-    (fixtures / "empty-atom.xml").write_text(
-        '<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"></feed>',
-        encoding="utf-8",
-    )
+    (fixtures / "empty-atom.xml").write_text(feed, encoding="utf-8")
 
     # Corrupt prior state file must recover cleanly without crashing
     state_path = tmp_path / "corrupt_state.json"
@@ -333,6 +337,8 @@ def test_radar_boundary_empty_feed_and_corrupt_state_recovery(tmp_path: Path) ->
     assert report.deltas == ()
     assert len(report.errors) == 1
     assert "empty-atom" in report.errors[0]
+    assert expected_error in report.errors[0]
+    assert "empty-atom" not in json.loads(state_path.read_text(encoding="utf-8"))["sources"]
 
 
 # ---------------------------------------------------------------------------

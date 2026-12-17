@@ -47,7 +47,7 @@ jobs:
         shell: bash
         run: |
           python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
-          pip install --require-hashes -r requirements.lock
+          python -m pip install --require-hashes -r requirements.lock
 
       - name: Validate SKILL.md Schema and Synapse Policies
         shell: bash
@@ -187,7 +187,7 @@ jobs:
         shell: bash
         run: |
           python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
-          pip install --require-hashes -r requirements.lock
+          python -m pip install --require-hashes -r requirements.lock
 
       - name: Run Cross-Platform CLI Tools Smoke Test Matrix
         run: |

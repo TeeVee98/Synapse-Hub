@@ -126,8 +126,10 @@ def test_positive_fast_slow_partition_and_deterministic_sharding(tmp_path: Path)
 def test_negative_invalid_shards_and_missing_file_fail_closed(tmp_path: Path) -> None:
     from tools.core import pytest_tier_classifier as ptc
 
-    with pytest.raises(FileNotFoundError):
-        ptc.classify_test_file(tmp_path / "does_not_exist.py")
+    missing = tmp_path / "does_not_exist.py"
+    with pytest.raises(FileNotFoundError) as exc:
+        ptc.classify_test_file(missing)
+    assert str(missing) in str(exc.value)
 
     items = ["tests/test_a.py::test_1", "tests/test_b.py::test_2"]
     for bad_idx, bad_total in ((0, 2), (3, 2), (1, 0), (-1, 2), (1, -3)):
@@ -429,6 +431,22 @@ def test_linux_docker_ready_before_sandbox_tests(file: str, job: str, command: s
     assert probe["shell"] == "bash"
     assert probe["run"].strip() == "docker info --format '{{.OSType}}' | grep -Fx linux"
     assert not probe.get("continue-on-error")
+
+
+@pytest.mark.parametrize("job", ["static-checks", "skills-matrix"])
+def test_validation_installs_locked_pip_via_selected_python(job: str) -> None:
+    """Windows cannot replace a running pip.exe when the lock pins pip itself."""
+    import yaml
+
+    workflow = REPO_ROOT / ".github/workflows/validate_skills.yml"
+    steps = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"][job]["steps"]
+    installs = [
+        line.strip()
+        for step in steps
+        for line in step.get("run", "").splitlines()
+        if "pip install" in line and "requirements.lock" in line
+    ]
+    assert installs == ["python -m pip install --require-hashes -r requirements.lock"]
 
 
 def test_macos_runs_resource_sensitive_suites_once_before_xdist() -> None:
