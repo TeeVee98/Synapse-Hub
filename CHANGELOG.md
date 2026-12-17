@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.10.0] - 2026-12-17
+
+### Added
+
+- `/solo` selects offline checks for chatbot and document search tasks from English or Vietnamese requests. It reports missing evidence together, runs independent checks when possible and leaves unrelated tasks alone.
+- Use `agent-qa solo --task-context "evaluate chatbot" --json` for an offline evaluation. Repeat `--rag-input` to select specific project fixtures. The same inputs work with plan verification.
+- RAG benchmarks can validate numeric citations against approved source IDs and compare index and query embedding models, dimensions and normalization. Reports identify the original failing row and preserve safety verdicts.
+- Recorded retrieval calls can be checked for filter and store continuity across follow-up turns. The [migration guide](https://github.com/TeeVee98/Synapse-Hub/blob/v5.10.0/docs/guides/RAG_EVALUATION_MIGRATION.en.md) includes offline examples, failure cases and rollback steps.
+
+### Fixed
+
+- Skill frontmatter validation handles supported catalog fields consistently when PyYAML is unavailable.
+- Existing callers can omit the new Solo arguments. Existing evaluation fixtures keep their behavior when the new policies are omitted.
+
 ## [5.9.5] - 2026-12-17
 
 ### Added
