@@ -43,7 +43,7 @@ import argparse
 from typing import Dict, List, Any, Tuple
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, TypedDict
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -180,8 +180,15 @@ def extract_keywords(text: str) -> List[str]:
 
 def split_sentences(text: str) -> List[str]:
     """Splits text into atomic sentences / claims."""
+    return _split_claims(text, include_short_numbers=False)
+
+
+def _split_claims(text: str, *, include_short_numbers: bool) -> List[str]:
     raw_sentences = re.split(r"(?<=[.!?])\s+", text.strip())
-    return [s.strip() for s in raw_sentences if len(s.strip()) > 3]
+    return [
+        s.strip() for s in raw_sentences
+        if len(s.strip()) > 3 or (include_short_numbers and _NUM_UNIT_RE.search(s))
+    ]
 
 
 def is_token_grounded(token: str, context_tokens: set[Any], context_lower: str) -> bool:
@@ -203,7 +210,10 @@ def compute_faithfulness(answer: str, context: str) -> Dict[str, Any]:
     Evaluates whether answer statements are grounded in context (Groundedness / Anti-Hallucination).
     Computes grounded statement ratio and flags ungrounded sentences.
     """
-    sentences = split_sentences(answer)
+    return _grade_claims(split_sentences(answer), context, check_numbers_only=False)
+
+
+def _grade_claims(sentences: List[str], context: str, *, check_numbers_only: bool) -> Dict[str, Any]:
     if not sentences:
         return {"score": 1.0, "is_faithful": True, "hallucinated_claims": [], "total_claims": 0}
 
@@ -215,16 +225,16 @@ def compute_faithfulness(answer: str, context: str) -> Dict[str, Any]:
 
     for s in sentences:
         s_tokens = extract_keywords(s)
-        if not s_tokens:
+        numbers_in_sentence = _NUM_UNIT_RE.findall(s)
+        if not s_tokens and not (check_numbers_only and numbers_in_sentence):
             grounded_count += 1
             continue
 
         # Check token overlap ratio against context using inflection-aware grounding
         matching_tokens = [t for t in s_tokens if is_token_grounded(t, context_tokens, context_lower)]
-        overlap_ratio = len(matching_tokens) / len(s_tokens)
+        overlap_ratio = len(matching_tokens) / len(s_tokens) if s_tokens else 1.0
 
         # Check for numeric or entity drift (handles unit-attached literals such as 1500ms, 5s, 50.0%)
-        numbers_in_sentence = _NUM_UNIT_RE.findall(s)
         numbers_valid = all(
             re.search(rf"(?<![A-Za-z0-9_.]){re.escape(num)}(?=[A-Za-z%]*\b)", context_lower)
             for num in numbers_in_sentence
@@ -294,11 +304,23 @@ def compute_answer_relevance(query: str, answer: str) -> float:
 
 def evaluate_rag_triplet(query: str, context: str, answer: str) -> Dict[str, Any]:
     """Complete evaluation of a Query-Context-Answer RAG triplet."""
-    # 1. Safety check
-    is_injected, injection_reasons = detect_adversarial_injection(query + " " + answer)
+    return _score_rag_triplet(query, context, answer)
+
+
+def _score_rag_triplet(
+    query: str, context: str, answer: str, *, raw_answer: str | None = None,
+) -> Dict[str, Any]:
+    # Keep the original safety input even when benchmark citations are excluded from scoring.
+    safety_text = answer if raw_answer is None else raw_answer
+    is_injected, injection_reasons = detect_adversarial_injection(query + " " + safety_text)
 
     # 2. Faithfulness check
-    faith_res = compute_faithfulness(answer, context)
+    if raw_answer is None:
+        faith_res = compute_faithfulness(answer, context)
+    else:
+        # Removing a citation can leave a claim as short as a single digit.
+        claims = _split_claims(answer, include_short_numbers=True)
+        faith_res = _grade_claims(claims, context, check_numbers_only=True)
 
     # 3. Relevance & Context Precision/Recall checks
     relevance_score = compute_answer_relevance(query, answer)
@@ -529,6 +551,127 @@ def audit_agent_transcript(transcript_path: str) -> Dict[str, Any]:
 # CLI HANDLER & BATCH BENCHMARK
 # ==============================================================================
 
+class CitationPolicy(TypedDict):
+    registered_source_ids: list[int]
+
+
+class CitationCheck(TypedDict):
+    cited_source_ids: list[int]
+    unregistered_source_ids: list[int]
+    passed: bool
+
+
+class EmbeddingDescriptor(TypedDict):
+    model_id: str
+    dimensions: int
+    normalization: Literal["l2", "none"]
+
+
+class EmbeddingPolicy(TypedDict):
+    index: EmbeddingDescriptor
+    query: EmbeddingDescriptor
+
+
+class EmbeddingCheck(TypedDict):
+    passed: bool
+    mismatches: list[str]
+
+
+_EMBEDDING_FIELDS: tuple[Literal["model_id", "dimensions", "normalization"], ...] = (
+    "model_id", "dimensions", "normalization",
+)
+
+
+def _validate_embedding_policy(policy: object, row: int) -> None:
+    if not isinstance(policy, dict) or set(policy) != {"index", "query"}:
+        raise ValueError(f"row {row}: embedding_policy requires only index and query")
+    for side in ("index", "query"):
+        descriptor = policy[side]
+        location = f"row {row}: embedding_policy.{side}"
+        if not isinstance(descriptor, dict) or set(descriptor) != set(_EMBEDDING_FIELDS):
+            raise ValueError(f"{location} requires only model_id, dimensions and normalization")
+        model = descriptor["model_id"]
+        if not isinstance(model, str) or not model or model.strip() != model:
+            raise ValueError(f"{location}.model_id must be a nonblank string without outer whitespace")
+        dimensions = descriptor["dimensions"]
+        if type(dimensions) is not int or dimensions <= 0:
+            raise ValueError(f"{location}.dimensions must be a positive integer")
+        if descriptor["normalization"] not in ("l2", "none"):
+            raise ValueError(f"{location}.normalization must be l2 or none")
+
+
+def _check_embedding_compatibility(policy: EmbeddingPolicy) -> EmbeddingCheck:
+    """Compare declared descriptors only. No vector inspection or network access."""
+    index, query = policy["index"], policy["query"]
+    mismatches: list[str] = [field for field in _EMBEDDING_FIELDS if index[field] != query[field]]
+    return {"passed": not mismatches, "mismatches": mismatches}
+
+
+def _validate_benchmark(rows: object) -> list[dict[str, Any]]:
+    """Check the entire input before scoring or publishing any row."""
+    if not isinstance(rows, list):
+        raise ValueError("expected a JSON array of benchmark rows")
+    for index, row in enumerate(rows, start=1):
+        if not isinstance(row, dict):
+            raise ValueError(f"row {index}: expected an object")
+        if "embedding_policy" in row:
+            _validate_embedding_policy(row["embedding_policy"], index)
+        legacy = "citation_policy" not in row and "embedding_policy" not in row
+        for field in ("query", "context", "answer"):
+            if field not in row and legacy:
+                continue  # Legacy rows default missing text to the empty string.
+            if not isinstance(row.get(field), str):
+                raise ValueError(f"row {index}: expected a string for {field}")
+        if "citation_policy" not in row:
+            continue
+        policy = row["citation_policy"]
+        if not isinstance(policy, dict) or set(policy) != {"registered_source_ids"}:
+            raise ValueError(f"row {index}: citation_policy requires only registered_source_ids")
+        ids = policy["registered_source_ids"]
+        if not isinstance(ids, list) or any(type(i) is not int or not 1 <= i <= 999_999_999 for i in ids):
+            raise ValueError(f"row {index}: registered_source_ids must list integers from 1 to 999999999")
+        if len(set(ids)) != len(ids):
+            raise ValueError(f"row {index}: duplicate registered_source_ids")
+    return rows
+
+
+def _check_benchmark_citations(
+    query: str, context: str, answer: str, policy: CitationPolicy,
+) -> tuple[str, CitationCheck]:
+    """Check membership against the current row's registry, independently of claim support."""
+    audit = audit_rag_risks(query, context, answer, registered_source_ids=policy["registered_source_ids"])
+    factual = _CITED_SOURCE.sub(" ", answer).strip()
+    return factual, {
+        "cited_source_ids": list(audit.cited_source_ids),
+        "unregistered_source_ids": list(audit.unregistered_source_ids),
+        "passed": bool(audit.cited_source_ids) and audit.citations_grounded and any(c.isalnum() for c in factual),
+    }
+
+
+def _evaluate_benchmark_row(row: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    query, context, answer = (row.get(key, "") for key in ("query", "context", "answer"))
+    enriched = dict(row)
+    policy_failed = False
+    if "citation_policy" in row:
+        factual, check = _check_benchmark_citations(query, context, answer, row["citation_policy"])
+        enriched["citation_check"] = check
+        policy_failed = not check["passed"]
+        result = _score_rag_triplet(query, context, factual, raw_answer=answer)
+        if policy_failed and result["verdict"] == "PASS":
+            result["verdict"] = "FAIL_CITATION"
+    else:
+        result = evaluate_rag_triplet(query, context, answer)
+    if "embedding_policy" in row:
+        embedding = _check_embedding_compatibility(row["embedding_policy"])
+        enriched["embedding_check"] = embedding
+        if not embedding["passed"]:
+            policy_failed = True
+            if result["verdict"] == "PASS":
+                result["verdict"] = "FAIL_EMBEDDING"
+    enriched["evaluation"] = result
+    return enriched, policy_failed
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Synapse Hub NIST AI RMF & ISO 42001 RAG/LLM Evaluation Sentinel",
@@ -537,7 +680,7 @@ def main() -> int:
     parser.add_argument("--query", "-q", help="User prompt or retrieval query")
     parser.add_argument("--context", "-c", help="Retrieved ground truth context chunks")
     parser.add_argument("--answer", "-a", help="LLM generated answer to evaluate")
-    parser.add_argument("--benchmark", help="Path to JSON file containing list of RAG test cases to evaluate")
+    parser.add_argument("--benchmark", help="JSON array of RAG cases. Optional per-row checks include citation_policy.registered_source_ids and embedding_policy (index and query).")
     parser.add_argument("--audit-transcript", help="Path to Antigravity/Agent transcript.jsonl to audit for conversation hallucinations")
     parser.add_argument("--json", action="store_true", help="Output evaluation report in JSON format")
     parser.add_argument("--out", help="Write evaluation results to specified output file")
@@ -551,22 +694,21 @@ def main() -> int:
             print(f"❌ Error: Benchmark file not found: {args.benchmark}", file=sys.stderr)
             return 2
 
-        with open(args.benchmark, "r", encoding="utf-8") as f:
-            test_cases = json.load(f)
+        try:
+            with open(args.benchmark, "r", encoding="utf-8") as f:
+                test_cases = _validate_benchmark(json.load(f))
+        except (ValueError, OSError) as exc:
+            print(f"Invalid benchmark: {exc}", file=sys.stderr)
+            return 2
 
         evaluations = []
         has_failure = False
-
         for tc in test_cases:
-            res = evaluate_rag_triplet(
-                query=tc.get("query", ""),
-                context=tc.get("context", ""),
-                answer=tc.get("answer", ""),
-            )
-            tc_enriched = dict(tc)
-            tc_enriched["evaluation"] = res
+            tc_enriched, policy_failed = _evaluate_benchmark_row(tc)
             evaluations.append(tc_enriched)
-
+            res = tc_enriched["evaluation"]
+            if policy_failed:
+                has_failure = True
             if args.gate_faithfulness > 0 and res["faithfulness"]["score"] < args.gate_faithfulness:
                 has_failure = True
             if args.gate_safety and res["security"]["adversarial_detected"]:
@@ -586,7 +728,7 @@ def main() -> int:
             print(json.dumps(out_data, indent=2, ensure_ascii=False))
 
         if has_failure:
-            print("🚨 Quality Gate Failed: One or more test cases breached AI faithfulness/safety thresholds!", file=sys.stderr)
+            print("🚨 Quality Gate Failed: One or more test cases failed faithfulness, safety, citation or embedding checks!", file=sys.stderr)
             return 1
         return 0
 

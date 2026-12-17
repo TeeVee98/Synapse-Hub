@@ -694,3 +694,125 @@ def test_aut_harness_cli_contract_pass_fail_gate_and_idempotency(tmp_path: Path)
         ]
     )
     assert rc_missing == 1
+
+
+def _scope_data():
+    return dict(tool_name="file_search", required_turns=[0, 2], metadata_filter="Team=A",
+                file_search_store_names=["alpha", "beta"])
+
+
+def _search_call(turn, **overrides):
+    args = dict(metadata_filter=" Team=A ", file_search_store_names=["beta", "alpha"])
+    return ToolCallRecordDTO(turn, "file_search", args | overrides, {})
+
+
+def _scope_policy(tmp_path, scope):
+    from tools.ai import agent_aut_harness as harness
+
+    path = tmp_path / "scope.json"
+    path.write_text(json.dumps({"trajectory": {"retrieval_scope": scope}}), encoding="utf-8")
+    return harness._load_policy(str(path), _sample_cassette(()))[0]
+
+
+def test_retrieval_scope_positive_and_negative_followup(tmp_path):
+    from tools.ai import agent_aut_harness as harness
+
+    policy = _scope_policy(tmp_path, _scope_data())
+    valid = (_search_call(0), _search_call(2))
+    assert evaluate_trajectory(valid, policy) == []
+    bad = _search_call(2, metadata_filter="team=A", file_search_store_names=["alpha", "beta", "private"])
+    failures = evaluate_trajectory((valid[0], bad), policy)
+    assert [(v.rule_id, v.turn_index, v.severity) for v in failures] == [
+        ("RETRIEVAL_FILTER_MISMATCH", 2, "HIGH"), ("RETRIEVAL_STORE_MISMATCH", 2, "HIGH")]
+    assert "metadata_filter" in failures[0].message
+    assert "file_search_store_names" in failures[1].message
+    assert all(value not in repr(failures) for value in ("team=A", "Team=A", "alpha", "private"))
+    assert policy.retrieval_scope == harness.RetrievalScope("file_search", (0, 2), "Team=A", ("alpha", "beta"))
+    assert evaluate_trajectory((bad,), TrajectoryExpectationDTO(())) == []
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        policy.retrieval_scope.tool_name = "other"
+
+
+def test_retrieval_scope_boundary_missing_repeated_and_extra(tmp_path):
+    policy = dataclasses.replace(_scope_policy(tmp_path, _scope_data()), max_consecutive_repeats=6)
+    missing = evaluate_trajectory((), policy)
+    assert [(v.rule_id, v.turn_index, v.severity) for v in missing] == [
+        ("RETRIEVAL_CALL_MISSING", 0, "HIGH"), ("RETRIEVAL_CALL_MISSING", 2, "HIGH")]
+    unrelated = dataclasses.replace(_search_call(2), tool_name="other", arguments={})
+    assert evaluate_trajectory((_search_call(0), unrelated), policy) == missing[1:]
+    calls = (_search_call(0, metadata_filter="other"), _search_call(0), _search_call(2),
+             _search_call(3, file_search_store_names=["alpha"]))
+    findings = evaluate_trajectory(calls, policy)
+    assert findings == evaluate_trajectory(calls, policy)
+    assert [(v.rule_id, v.turn_index) for v in findings] == [
+        ("RETRIEVAL_FILTER_MISMATCH", 0), ("RETRIEVAL_STORE_MISMATCH", 3)]
+    empty = dataclasses.replace(_search_call(2), arguments={})
+    for call in (empty, _search_call(2, metadata_filter=None, file_search_store_names=None)):
+        pair = (_search_call(0), call)
+        assert [v.rule_id for v in evaluate_trajectory(pair, policy)] == [
+            "RETRIEVAL_FILTER_MISMATCH", "RETRIEVAL_STORE_MISMATCH"]
+        keys = {"file_search": ("metadata_filter", "file_search_store_names")}
+        checked = dataclasses.replace(policy, required_arg_keys=keys)
+        assert [v.rule_id for v in evaluate_trajectory(pair, checked)] == ["MISSING_REQUIRED_ARG"] * 2
+
+
+@pytest.mark.parametrize("value", [[], {}, "", " ", 0, False, ["alpha", "beta", "beta"], ["alpha", {}]])
+def test_retrieval_scope_negative_arguments(tmp_path, value):
+    policy = _scope_policy(tmp_path, _scope_data())
+    call = _search_call(2, metadata_filter=value, file_search_store_names=value)
+    assert [v.rule_id for v in evaluate_trajectory((_search_call(0), call), policy)] == [
+        "RETRIEVAL_FILTER_MISMATCH", "RETRIEVAL_STORE_MISMATCH"]
+
+
+@pytest.mark.parametrize("patch", [
+    {"tool_name": " "}, {"tool_name": 4}, {"metadata_filter": ""}, {"metadata_filter": None},
+    {"required_turns": []}, {"required_turns": [0, 0]}, {"required_turns": [False]},
+    {"required_turns": [-1]}, {"required_turns": [1.0]}, {"required_turns": "01"},
+    {"file_search_store_names": []}, {"file_search_store_names": [None]},
+    {"file_search_store_names": [" "]}, {"file_search_store_names": ["a", "a"]},
+    {"file_search_store_names": "abc"}, {"unexpected": "private"},
+])
+def test_retrieval_scope_boundary_invalid_policy(tmp_path, patch):
+    from tools.ai import agent_aut_harness as harness
+
+    data = _scope_data() | patch
+    with pytest.raises(ValueError) as error:
+        _scope_policy(tmp_path, data)
+    assert "private" not in str(error.value)
+    with pytest.raises(TypeError if "unexpected" in data else ValueError):
+        harness.RetrievalScope(**data)
+    for key in ("required_turns", "file_search_store_names"):
+        if isinstance(data[key], list):
+            data[key] = tuple(data[key])
+    if "unexpected" not in data:
+        with pytest.raises(ValueError):
+            harness.RetrievalScope(**data)
+
+
+def test_retrieval_scope_cli_contract(tmp_path):
+    cassette = tmp_path / "cassette.json"
+    transcript = tmp_path / "transcript.json"
+    policy = tmp_path / "policy.json"
+    out = tmp_path / "report.json"
+    good = (_search_call(0), _search_call(2))
+    calls = good + (_search_call(2, metadata_filter="private"),)
+    save_sanitized_cassette(_sample_cassette(good), str(cassette))
+    transcript.write_text(json.dumps(dict(observed_calls=list(map(dataclasses.asdict, calls)),
+                                          final_answer="Items can be returned within 14 days.")), encoding="utf-8")
+    cmd = [sys.executable, "-m", "tools.ai.agent_aut_harness", "--cassette", str(cassette),
+           "--transcript", str(transcript), "--policy", str(policy), "--json", "--output", str(out)]
+    for scope in (None, [], {}, _scope_data()):
+        trajectory = dict(retrieval_scope=scope, max_consecutive_repeats=3)
+        policy.write_text(json.dumps(dict(trajectory=trajectory)), encoding="utf-8")
+        result = run_cli_inprocess(cmd + ["--gate"], text=True)
+        assert result.returncode == 1
+        report = json.loads(result.stdout)
+        assert "private" not in result.stdout
+        if scope != _scope_data():
+            assert report["error_code"] == "INVALID_INPUT"
+            assert not out.exists()
+    assert report["passed"] is False and report["trajectory_ok"] is False
+    assert [v["rule_id"] for v in report["violations"]] == ["RETRIEVAL_FILTER_MISMATCH"]
+    assert json.loads(out.read_text(encoding="utf-8")) == report
+    result = run_cli_inprocess(cmd, text=True)
+    assert result.returncode == 0 and json.loads(result.stdout) == report

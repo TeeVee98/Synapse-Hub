@@ -1556,6 +1556,7 @@ The old module imports remain available after importing `tools`. Direct invocati
 ### 115. `tools/lint/ai_eval_sentinel.py` (RAG & LLM Evaluation Sentinel - NIST AI RMF & ISO 42001)
 - **Purpose:** Implements evaluation metrics aligned with NIST AI Risk Management Framework (AI RMF 1.0) and ISO/IEC 42001 / ISO/IEC TR 29119-11. Computes Faithfulness/Groundedness (hallucination detection comparing LLM claims to retrieved context), Answer Relevance, Context Precision, and Adversarial Prompt Injection detection.
 - **Trigger Condition:** Evaluating RAG pipelines, benchmarking LLM test suites, verifying AI safety and truthfulness, or running `agent-qa ai-eval`.
+- [Migrate RAG fixtures and replay the CLI examples](../docs/guides/RAG_EVALUATION_MIGRATION.en.md) to check follow-up retrieval scope, registered citations and embedding compatibility offline.
 - **CLI Syntax:**
   ```bash
   # 1. Evaluate single Query-Context-Answer RAG triplet

@@ -8,9 +8,12 @@
 from __future__ import annotations
 
 import sys
+import importlib
 import json
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from tests.helpers.cli_harness import run_cli_inprocess
 from pathlib import Path
 import tools
@@ -65,6 +68,115 @@ class TestSkillsSchema(unittest.TestCase):
             self.assertIn(policies.get("network"), validate_skills_schema.ALLOWED_POLICIES["network"])
             self.assertIn(policies.get("shell"), validate_skills_schema.ALLOWED_POLICIES["shell"])
             self.assertIn(policies.get("filesystem"), validate_skills_schema.ALLOWED_POLICIES["filesystem"])
+
+    def test_frontmatter_portability(self):
+        """Positive catalog parity, malformed input, empty boundary and isolated CLI."""
+        sample = (
+            "---\n# metadata\n"
+            'description: "Use when testing: #1" # note\n'
+            "version: '1.0.0'\nfreshness_ttl_days: 60\n"
+            "policies: # permissions\n  network: none\n  shell: 'read-only'\n"
+            "upstream_refs:\n  - https://example.org:8443/a#part # keep fragment\n"
+            '  - "https://example.org/b?a=1&b=2"\n'
+            "profiles: [a, b]\nstandards: []\n"
+            "name: 'it''s valid' # note\n"
+            'baseline_version: "A: B"\n---\n# Body\n'
+        )
+        expected = {
+            "description": "Use when testing: #1", "version": "1.0.0", "freshness_ttl_days": 60,
+            "policies": {"network": "none", "shell": "read-only"},
+            "upstream_refs": ["https://example.org:8443/a#part", "https://example.org/b?a=1&b=2"],
+            "profiles": ["a", "b"], "standards": [],
+            "name": "it's valid", "baseline_version": "A: B",
+        }
+        bad_headers = [
+            "description: Use when testing: QA", "description: 'unclosed",
+            'description: "unclosed', 'description: "ok" extra',
+            "upstream_refs:\n  - https://example.org\n  name: mixed",
+            "policies:\n  network: none\n  - mixed",
+            "upstream_refs:\n  -", "policies:\n  missing-separator",
+            "policies:\n  shell: ok\n   network: none", "name: ok\nname: other",
+            "policies:\n  : invalid", "policies:\n  shell: a\n  shell: b",
+            "description: ok\n  stray: value", "name: ok\nbroken",
+        ]
+        invalid = [f"---\n{header}\n---\n# Bad\n" for header in bad_headers]
+        files = sorted(_get_skill_files())
+        workflows = sorted((REPO_ROOT / ".agent/skills").glob("*/SKILL.md"))
+        self.assertEqual((len(files), len(workflows)), (51, 7))
+        catalog = [path.read_text(encoding="utf-8") for path in files + workflows]
+        cases = [sample, *invalid, "", "---\nname: missing-end\n", *catalog]
+        validator = TOOLS_DIR / "lint/validate_skills_schema.py"
+        # A fresh interpreter prevents an already imported tools package from masking the copy.
+        probe = (
+            "import json, runpy, sys\n"
+            "parse = runpy.run_path(sys.argv[1])['parse_yaml_frontmatter']\n"
+            "print(json.dumps([parse(text) for text in json.load(sys.stdin)]))"
+        )
+        reference = [validate_skills_schema.parse_yaml_frontmatter(text) for text in catalog]
+        # Check both import routes directly, including hosts without the shared module.
+        from tools.core import frontmatter_parser
+
+        import tools.lint
+
+        with patch.object(tools.lint, "validate_skills_schema", create=True), patch.dict(
+            sys.modules, {"tools.core.frontmatter_parser": None},
+        ):
+            sys.modules.pop("tools.lint.validate_skills_schema", None)
+            standalone = importlib.import_module("tools.lint.validate_skills_schema")
+        for parse in (frontmatter_parser.parse_yaml_frontmatter, standalone.parse_yaml_frontmatter):
+            with self.subTest(parser=parse.__module__), patch("importlib.util.find_spec", return_value=None):
+                self.assertEqual(parse(sample), (expected, "# Body\n", []))
+                self.assertEqual(parse(sample), parse(sample.replace("profiles: [a, b]", "profiles: ['a', 'b']")))
+                one_space = "---\npolicies:\n shell: safe\nfreshness_ttl_days: '60'\n---\ntext"
+                self.assertEqual(parse(one_space), ({"policies": {"shell": "safe"}, "freshness_ttl_days": "60"}, "text", []))
+                for text in invalid:
+                    metadata, _, errors = parse(text)
+                    self.assertIsNone(metadata, text)
+                    self.assertRegex(errors[0], r"Line \d+")
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp) / validator.name
+            copy.write_bytes(validator.read_bytes())
+            for script in (validator, copy):
+                with self.subTest(script=str(script)):
+                    result = subprocess.run(
+                        [sys.executable, "-I", "-S", "-c", probe, str(script)],
+                        cwd=tmp, input=json.dumps(cases), capture_output=True, text=True, timeout=20, check=True,
+                    )
+                    parsed = json.loads(result.stdout)
+                    self.assertEqual(parsed[0], [expected, "# Body\n", []])
+                    for header, (metadata, _, errors) in zip(bad_headers, parsed[1:1 + len(invalid)], strict=True):
+                        self.assertIsNone(metadata, header)
+                        self.assertRegex(errors[0], r"Line \d+")
+                        self.assertIn(header.split(":")[0] if "\nbroken" not in header else "broken", errors[0])
+                    for metadata, _, errors in parsed[1 + len(invalid):3 + len(invalid)]:
+                        self.assertIsNone(metadata)
+                        self.assertTrue(errors)
+                    self._assert_catalog_parity(files + workflows, parsed[-len(catalog):], reference)
+                with self.subTest(cli=str(script)):
+                    cli = subprocess.run(
+                        [sys.executable, "-I", "-S", str(script), "--skills-dir", str(SKILLS_DIR),
+                         "--check-freshness", "--json"], cwd=tmp, capture_output=True, text=True, timeout=20,
+                    )
+                    data = json.loads(cli.stdout)
+                    self.assertEqual(cli.returncode, 0, str(data["failures"])[:300])
+                    self.assertEqual(data["valid_skills"], 51)
+                    self.assertEqual(data["freshness"]["invalid_count"], 0)
+                    self.assertEqual(data["freshness"], validate_skills_schema.validate_skills_freshness(SKILLS_DIR))
+
+    def _assert_catalog_parity(self, paths, parsed, reference):
+        for path, actual, normal in zip(paths, parsed, reference, strict=True):
+            self.assertEqual(actual[2], [], path)
+            self.assertEqual(actual, list(normal), path)
+            self.assertEqual(actual[0]["name"], path.parent.name)
+            if SKILLS_DIR in path.parents:
+                self.assertIsInstance(actual[0]["upstream_refs"], list)
+                report = validate_skills_schema.validate_skill_freshness_metadata(
+                    actual[0], str(path), reference_date="2026-12-17",
+                )
+                self.assertIn(report.status, ("fresh", "stale"), path)
+                self.assertEqual(report, validate_skills_schema.validate_skill_freshness_metadata(
+                    normal[0], str(path), reference_date="2026-12-17",
+                ))
 
     def test_frontmatter_matches_skills_manifest(self):
         """Verifies name, category, and version match skills_manifest.json (non-vacuous loop)."""

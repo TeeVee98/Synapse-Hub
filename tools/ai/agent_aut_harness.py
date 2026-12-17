@@ -54,6 +54,31 @@ class ToolCallRecordDTO:
 
 
 @dataclasses.dataclass(frozen=True)
+class RetrievalScope:
+    """Trusted retrieval constraints, independent of the recorded or observed arguments."""
+
+    tool_name: str
+    required_turns: tuple[int, ...]
+    metadata_filter: str
+    file_search_store_names: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        for text in (self.tool_name, self.metadata_filter):
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError("Retrieval tool_name and metadata_filter must be nonblank strings.")
+        turns = self.required_turns
+        if not isinstance(turns, tuple) or not turns:
+            raise ValueError("Expected nonempty required_turns.")
+        if any(type(turn) is not int or turn < 0 for turn in turns) or len(set(turns)) != len(turns):
+            raise ValueError("Expected unique nonnegative integer turns.")
+        stores = self.file_search_store_names
+        if not isinstance(stores, tuple) or not stores:
+            raise ValueError("Expected nonempty file_search_store_names.")
+        if any(not isinstance(name, str) or not name.strip() for name in stores) or len(set(stores)) != len(stores):
+            raise ValueError("Expected unique nonblank store names.")
+
+
+@dataclasses.dataclass(frozen=True)
 class TrajectoryExpectationDTO:
     required_tools: Tuple[str, ...]
     forbidden_tools: Tuple[str, ...] = ()
@@ -61,6 +86,7 @@ class TrajectoryExpectationDTO:
     match_mode: MatchMode = "subsequence"
     max_total_tool_calls: int = 20
     max_consecutive_repeats: int = 2
+    retrieval_scope: RetrievalScope | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -324,6 +350,39 @@ def _check_consecutive_repeats(
     return violations
 
 
+def _check_retrieval_scope(
+    calls: Sequence[ToolCallRecordDTO], scope: RetrievalScope, required_keys: tuple[str, ...]
+) -> list[GuardrailViolationDTO]:
+    violations: list[GuardrailViolationDTO] = []
+    seen: set[int] = set()
+    expected_stores = set(scope.file_search_store_names)
+    for call in calls:
+        if call.tool_name != scope.tool_name:
+            continue
+        turn = call.turn_index
+        if type(turn) is not int:
+            raise ValueError("Retrieval turn_index must be an integer.")
+        seen.add(turn)
+        actual = call.arguments.get("metadata_filter")
+        stores = call.arguments.get("file_search_store_names")
+        # Missing required keys already have a MISSING_REQUIRED_ARG finding.
+        if actual is not None or "metadata_filter" not in required_keys:
+            if not isinstance(actual, str) or actual.strip() != scope.metadata_filter.strip():
+                violations.append(GuardrailViolationDTO(
+                    "RETRIEVAL_FILTER_MISMATCH", "HIGH", turn, f"metadata_filter mismatch at turn {turn}."))
+        if stores is None and "file_search_store_names" in required_keys:
+            continue
+        if not (isinstance(stores, list) and len(stores) == len(expected_stores)
+                and all(isinstance(name, str) for name in stores) and set(stores) == expected_stores):
+            violations.append(GuardrailViolationDTO(
+                "RETRIEVAL_STORE_MISMATCH", "HIGH", turn, f"file_search_store_names mismatch at turn {turn}."))
+    for turn in scope.required_turns:
+        if turn not in seen:
+            violations.append(GuardrailViolationDTO(
+                "RETRIEVAL_CALL_MISSING", "HIGH", turn, f"Missing retrieval call at turn {turn}."))
+    return violations
+
+
 def evaluate_trajectory(
     observed_calls: Tuple[ToolCallRecordDTO, ...],
     expectation: TrajectoryExpectationDTO,
@@ -360,6 +419,10 @@ def evaluate_trajectory(
             )
         violations.extend(_check_required_args(call, expectation.required_arg_keys))
 
+    scope = expectation.retrieval_scope
+    if scope is not None:
+        keys = expectation.required_arg_keys.get(scope.tool_name, ())
+        violations.extend(_check_retrieval_scope(observed_calls, scope, keys))
     violations.extend(_check_consecutive_repeats(observed_calls, expectation.max_consecutive_repeats))
     observed_names = [call.tool_name for call in observed_calls]
     violations.extend(_check_required_tools(observed_names, expectation.required_tools, expectation.match_mode))
@@ -594,6 +657,16 @@ def _load_transcript(transcript_path: str) -> Tuple[Tuple[ToolCallRecordDTO, ...
     return observed, final_answer
 
 
+def _parse_retrieval_scope(raw: object) -> RetrievalScope:
+    keys = {"tool_name", "required_turns", "metadata_filter", "file_search_store_names"}
+    if not isinstance(raw, dict) or set(raw) != keys:
+        raise ValueError("Invalid trajectory.retrieval_scope fields.")
+    turns, stores = raw["required_turns"], raw["file_search_store_names"]
+    if not isinstance(turns, list) or not isinstance(stores, list):
+        raise ValueError("required_turns and file_search_store_names must be arrays.")
+    return RetrievalScope(raw["tool_name"], tuple(turns), raw["metadata_filter"], tuple(stores))
+
+
 def _load_policy(
     policy_path: Optional[str],
     cassette: AgentCassetteDTO,
@@ -607,11 +680,15 @@ def _load_policy(
         raise ValueError("Policy root must be a JSON object.")
     traj_raw = raw.get("trajectory", {})
     budget_raw = raw.get("budget", {})
+    if not isinstance(traj_raw, dict):
+        raise ValueError("Policy trajectory must be a JSON object.")
+    scope = _parse_retrieval_scope(traj_raw["retrieval_scope"]) if "retrieval_scope" in traj_raw else None
     req_args_raw = traj_raw.get("required_arg_keys", {})
     req_args: Dict[str, Tuple[str, ...]] = {
         str(k): tuple(str(x) for x in v) for k, v in req_args_raw.items()
     }
     expectation = TrajectoryExpectationDTO(
+        retrieval_scope=scope,
         required_tools=tuple(str(t) for t in traj_raw.get("required_tools", [])),
         forbidden_tools=tuple(str(t) for t in traj_raw.get("forbidden_tools", [])),
         required_arg_keys=req_args,

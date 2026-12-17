@@ -13,8 +13,107 @@ Zero-cycle leaf module shared by `tools/hub/sync_skills_manifest.py` and
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
+
+
+def _scalar(value: str) -> str:
+    """Read a single catalog scalar, retaining URL fragments and quoted comments."""
+    if value.startswith('"'):
+        match = re.fullmatch(r'("(?:[^"\\]|\\.)*")(?:\s+#.*)?', value)
+        if not match:
+            raise ValueError("invalid double-quoted scalar")
+        return str(json.loads(match.group(1)))
+    if value.startswith("'"):
+        match = re.fullmatch(r"'((?:[^']|'')*)'(?:\s+#.*)?", value)
+        if not match:
+            raise ValueError("invalid single-quoted scalar")
+        return match.group(1).replace("''", "'")
+    comment = re.search(r"\s+#", value)
+    plain = value[:comment.start()] if comment else value
+    if not plain or plain.startswith("#") or re.search(r":(?:\s|$)", plain):
+        raise ValueError("expected a scalar, quote text containing ': '")
+    return plain
+
+
+def _catalog_value(key: str, value: str) -> object:
+    if value.startswith("["):
+        match = re.fullmatch(r"\[(.*)\](?:\s+#.*)?", value)
+        if not match:
+            raise ValueError("invalid inline list")
+        items = match.group(1).strip()
+        result = []
+        while items:
+            token = re.match(r"""("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^'",][^,]*)\s*(?:,|$)""", items)
+            if not token:
+                raise ValueError("invalid inline list item")
+            result.append(_scalar(token.group(1).strip()))
+            items = items[token.end():].lstrip()
+        return result
+    scalar = _scalar(value)
+    if key == "freshness_ttl_days" and value.isdecimal():
+        return int(scalar)
+    return scalar
+
+
+def _parse_catalog(text: str) -> Dict[str, Any]:
+    """Support top-level scalars, flat maps and ordered scalar lists only."""
+    data: Dict[str, Any] = {}
+    key = ""
+    section = ""
+    indent = None
+    for number, raw in enumerate(text.splitlines(), start=2):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        try:
+            if not raw[0].isspace():
+                indent = None
+                key, sep, value = line.partition(":")
+                key, value = key.strip(), value.strip()
+                if not sep or not key:
+                    raise ValueError("expected a field and ':'")
+                if key in data:
+                    raise ValueError("duplicate field")
+                if not value or value.startswith("#"):
+                    section = key
+                    data[key] = None
+                else:
+                    section = ""
+                    data[key] = _catalog_value(key, value)
+                continue
+
+            if not section:
+                raise ValueError("unexpected indentation")
+            prefix = raw[:len(raw) - len(raw.lstrip())]
+            if indent is None:
+                indent = prefix
+            if prefix != indent:
+                raise ValueError("inconsistent indentation")
+            block = data[section]
+            if line.startswith("- "):
+                if block is None:
+                    block = data[section] = []
+                if not isinstance(block, list):
+                    raise ValueError("mixed list and mapping")
+                block.append(_scalar(line[2:].strip()))
+            else:
+                child, sep, value = line.partition(":")
+                if not sep or not child:
+                    raise ValueError("expected a mapping entry or list item")
+                if block is None:
+                    block = data[section] = {}
+                if not isinstance(block, dict):
+                    raise ValueError("mixed list and mapping")
+                if child.strip() in block:
+                    raise ValueError("duplicate mapping entry")
+                block[child.strip()] = _scalar(value.strip())
+        except ValueError as exc:
+            raise ValueError(f"Line {number} ({key}): {exc}") from exc
+    if not data:
+        raise ValueError("Expected a frontmatter mapping")
+    return data
 
 
 def parse_yaml_frontmatter(content: str) -> Tuple[Optional[Dict[str, Any]], str, List[str]]:
@@ -47,41 +146,10 @@ def parse_yaml_frontmatter(content: str) -> Tuple[Optional[Dict[str, Any]], str,
             errors.append(f"PyYAML syntax error: {y_err}")
             return None, "", errors
 
-    # Pure Python stdlib parser for frontmatter
-    data: Dict[str, Any] = {}
-    current_section: Optional[str] = None
-
-    for line_no, raw_line in enumerate(fm_text.splitlines(), 1):
-        line = raw_line.rstrip()
-        if not line or line.strip().startswith("#"):
-            continue
-
-        indent = len(line) - len(line.lstrip())
-        stripped = line.strip()
-
-        if indent == 0:
-            if ":" not in stripped:
-                errors.append(f"Line {line_no}: Invalid YAML key-value syntax: '{stripped}'")
-                continue
-            key, val = stripped.split(":", 1)
-            key, val = key.strip(), val.strip()
-            if not val:
-                current_section = key
-                data[current_section] = {}
-            else:
-                current_section = None
-                data[key] = val.strip("\"'")
-        elif indent >= 2 and current_section:
-            if ":" not in stripped:
-                errors.append(f"Line {line_no}: Invalid child YAML syntax in '{current_section}': '{stripped}'")
-                continue
-            ckey, cval = stripped.split(":", 1)
-            ckey, cval = ckey.strip(), cval.strip().strip("\"'")
-            section_map = data.get(current_section)
-            if isinstance(section_map, dict):
-                section_map[ckey] = cval
-
-    return data, body, errors
+    try:
+        return _parse_catalog(fm_text), body, []
+    except ValueError as exc:
+        return None, "", [str(exc)]
 
 
 __all__ = ["parse_yaml_frontmatter"]
