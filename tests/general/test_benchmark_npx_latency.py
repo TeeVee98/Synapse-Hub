@@ -103,11 +103,11 @@ class TestNpxLatencyBenchmark:
             evaluate_slo("@teevee98/synapse-hub", 1000, [1.0], [0.5], [0.1], [0.2], warm_p50_budget_sec=-1.0)
 
     def test_benchmark_cli_resilience_deterministic_slo_and_live_json(self, capsys, tmp_path, monkeypatch):
-        # 1. Live single-run benchmark verifies real tarball size <= 2.0 MB and valid telemetry JSON
+        # 1. Live single-run benchmark verifies real tarball size <= 3.5 MB and valid telemetry JSON
         rc = main(["--repo-root", str(REPO_ROOT), "--runs", "1", "--json"])
         payload = json.loads(capsys.readouterr().out)
         assert rc == 0, f"Single-run benchmark failed: {payload}"
-        assert payload["tarball_bytes"] <= 2_000_000
+        assert payload["tarball_bytes"] <= 3_500_000
         assert payload["runs"] == 1
         assert payload["cold_install"]["p50_sec"] > 0.0
         assert payload["warm_install"]["p50_sec"] > 0.0

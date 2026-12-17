@@ -160,10 +160,13 @@ class TestNpmPackageBudgetSentinel:
             evaluate_package_budget("@teevee98/synapse-hub", "5.5.1", 100, 100, entries, bad_budget)
 
     def test_dataclasses_are_frozen_immutable(self):
+        from tools.lint.npm_package_budget_sentinel import PackageNegationAuditReport
+
         budget = BUDGET_PROFILES["p1"]
         entry = TarballFileEntry("bin/agent-qa.js", 100)
         report = evaluate_package_budget("@teevee98/synapse-hub", "5.5.1", 1000, 2000, _sample_clean_entries(), budget)
         audit = audit_runtime_boundary(REPO_ROOT)
+        neg_report = PackageNegationAuditReport(0, (), (), (), True)
 
         with pytest.raises(dataclasses.FrozenInstanceError):
             budget.profile = "mutated"  # type: ignore[misc]
@@ -173,6 +176,8 @@ class TestNpmPackageBudgetSentinel:
             report.passed = False  # type: ignore[misc]
         with pytest.raises(dataclasses.FrozenInstanceError):
             audit.non_core_bytes = 0  # type: ignore[misc]
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            neg_report.passed = False  # type: ignore[misc]
 
     def test_inspect_npm_pack_payload_error_and_schema_branches(self, tmp_path, monkeypatch):
         captured_kwargs: dict[str, object] = {}
@@ -198,8 +203,12 @@ class TestNpmPackageBudgetSentinel:
                 stderr="",
             )
 
+        import shutil as _shutil
+
+        monkeypatch.setattr(_shutil, "which", lambda name: "C:/npm/npm.cmd" if name == "npm.cmd" else None)
         monkeypatch.setattr(subprocess, "run", _fake_run)
         name, ver, tar_sz, unp_sz, entries = inspect_npm_pack_payload(tmp_path)
+        assert captured_kwargs["capture_output"] is True
         assert captured_kwargs["text"] is True
         assert captured_kwargs["check"] is False
         assert name == "@teevee98/synapse-hub"

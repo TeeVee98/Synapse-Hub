@@ -26,8 +26,8 @@ def package(tmp_path_factory):
                              "--json", "--ignore-scripts", "--pack-destination", str(folder)],
                             cwd=ROOT, capture_output=True, encoding="utf-8", timeout=90, check=True)
     record = json.loads(result.stdout)[0]
-    assert record["entryCount"] <= 500 and record["size"] <= 2_000_000
-    assert record["unpackedSize"] <= 8_000_000
+    assert record["entryCount"] <= 800 and record["size"] <= 3_500_000
+    assert record["unpackedSize"] <= 12_000_000
     with tarfile.open(folder / record["filename"]) as archive:
         for member in archive.getmembers():
             assert member.isfile() and (folder / member.name).resolve().is_relative_to(folder)
@@ -46,7 +46,7 @@ def test_positive_npm_stdio(package, tmp_path, monkeypatch):
     help_result = subprocess.run([*command, "mcp-serve", "--help"], cwd=tmp_path, timeout=30,
                                  capture_output=True, text=True, encoding="utf-8")
     assert help_result.returncode == 0 and "--transport" in help_result.stdout
-    exercise_stdio([*command, "mcp"], tmp_path)
+    exercise_stdio([*command, "mcp"], tmp_path, expect_optional_present=True)
 
 
 def test_media_in_npm(package):

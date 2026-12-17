@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def exercise_stdio(command, workspace):
+def exercise_stdio(command, workspace, *, expect_optional_present: bool = False):
     target = workspace / "test_sample.py"
     target.write_text("def test_sample():\n    assert 2 + 2 == 4\n", encoding="utf-8")
     requests = [
@@ -38,7 +38,11 @@ def exercise_stdio(command, workspace):
     assert replies[0]["result"]["serverInfo"]["name"] == "enterprise-agent-qa"
     names = {item["name"] for item in replies[1]["result"]["tools"]}
     assert {"synapse_lint", "synapse_verify", "analyze_project"} <= names
-    assert names.isdisjoint({"compile_gherkin_suite", "convert_traffic_session", "fuzz_api"})
+    optional_tools = {"compile_gherkin_suite", "convert_traffic_session", "fuzz_api"}
+    if expect_optional_present:
+        assert optional_tools <= names
+    else:
+        assert names.isdisjoint(optional_tools)
     assert json.loads(replies[2]["result"]["content"][0]["text"])["total_findings"] == 0
     assert replies[3]["error"]["code"] == -32601
     assert replies[4]["result"]["isError"] is True

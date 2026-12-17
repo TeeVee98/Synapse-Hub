@@ -1228,14 +1228,14 @@ def test_npm_tarball_footprint_budget_zero_vendored_leaks_and_clean_scaffold():
     with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir, tempfile.TemporaryDirectory() as scaffold_dir:
         tarball = _pack_npm_tarball(pack_dir)
         tarball_size = os.path.getsize(tarball)
-        assert tarball_size <= 2_000_000, f"Packed npm tarball exceeded 2.0 MB P2 ceiling: {tarball_size}"
+        assert tarball_size <= 3_500_000, f"Packed npm tarball exceeded 3.5 MB P2 ceiling: {tarball_size}"
 
         with tarfile.open(tarball, "r:gz") as tf:
             members = [m for m in tf.getmembers() if m.isfile()]
             names = [m.name for m in members]
             unpacked_size = sum(m.size for m in members)
-        assert unpacked_size <= 8_000_000, f"Unpacked npm tarball exceeded 8.0 MB P2 ceiling: {unpacked_size}"
-        assert len(names) <= 500, f"Packed npm tarball exceeded 500-file P2 ceiling: {len(names)}"
+        assert unpacked_size <= 12_000_000, f"Unpacked npm tarball exceeded 12.0 MB P2 ceiling: {unpacked_size}"
+        assert len(names) <= 800, f"Packed npm tarball exceeded 800-file P2 ceiling: {len(names)}"
         profile = json.loads((Path(REPO_ROOT) / "tools/TOOL_CORE_PROFILE.json").read_text(encoding="utf-8"))
         required = {"package/" + cmd.removeprefix("python ") for cmd in profile["categories"]["cli"]}
         required.add("package/tools/contrib/md_to_xlsx.py")
@@ -1243,7 +1243,7 @@ def test_npm_tarball_footprint_budget_zero_vendored_leaks_and_clean_scaffold():
         for skill in CATALOG_SKILLS:
             prefix = f"package/{Path(skill['path']).parent.as_posix()}/examples/"
             assert any(name.startswith(prefix) for name in names), f"No packaged examples for {skill['id']}"
-        for forbidden in ("node_modules/", "playwright-report/", "test-results/", "/docs/", "/examples/practices/", "TOOLS_RUNBOOK.md", ".DS_Store", "tools/catalogs/", "tools/transpiler/"):
+        for forbidden in ("node_modules/", "playwright-report/", "test-results/", "/docs/", "/examples/practices/", "TOOLS_RUNBOOK.md", ".DS_Store", "tools/catalogs/", "tools/hub/"):
             leaks = [n for n in names if forbidden in n]
             assert not leaks, f"Forbidden artifact '{forbidden}' leaked into npm tarball: {leaks[:5]}"
 
@@ -1292,10 +1292,23 @@ def test_npm_tarball_footprint_budget_zero_vendored_leaks_and_clean_scaffold():
             assert json.loads(exported.stdout)["columns"] == 12
             assert zipfile.is_zipfile(workbook)
 
-        # Optional extras subcommand exits gracefully with code 2 and actionable hint (no traceback)
-        extras_res = subprocess.run(
-            [agent_qa_bin, "export-postman"],
+        # Full-feature user tool (`export-postman`) works directly from npm tarball
+        postman_help = subprocess.run(
+            [agent_qa_bin, "export-postman", "--help"],
             cwd=scaffold_dir,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert postman_help.returncode == 0, postman_help.stderr
+
+        # Hub-only subcommand exits gracefully with code 2 and actionable hint (no traceback),
+        # running without site-packages (-S) so a developer editable install cannot mask tarball isolation.
+        installed_cli = Path(client_dir) / "node_modules" / "@teevee98" / "synapse-hub" / "tools" / "core" / "cli.py"
+        extras_res = subprocess.run(
+            [sys.executable, "-S", str(installed_cli), "flow"],
+            cwd=scaffold_dir,
+            env={**os.environ, "PYTHONPATH": ""},
             capture_output=True,
             text=True,
             timeout=30,

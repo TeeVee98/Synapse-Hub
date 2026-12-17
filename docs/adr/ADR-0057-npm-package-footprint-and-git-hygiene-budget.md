@@ -59,3 +59,10 @@ An empirical package engineering audit of `@teevee98/synapse-hub@5.5.1` (`HEAD` 
 
 - **Positive:** Achieved `-64.3%` tarball reduction (`4.45 MB -> 1.59 MB`), `-62.2%` unpacked reduction (`16.13 MB -> 6.09 MB`), `-49.3%` file-count reduction (`987 -> 500`) with 100% L3 skill integrity and all 7 workflows operational on clean offline npm installs, `96ms` Python CLI startup / `35ms` Native JS startup, `0.51s` cold / `0.47s` warm tarball install p50, and automated CI regression protection.
 - **Trade-offs:** Users invoking optional enterprise exporters (`export-postman`, `generate-jmx`, `sync-jira`, etc.) from `npx @teevee98/synapse-hub` receive a clean exit-code-2 prompt directing them to `pip install synapse-hub` or the full repository.
+
+---
+
+## 4. Amendment (2026-12-17): Full-Feature NPM Budget (`<= 800` Files / `<= 3.5 MB` / `<= 12 MB`)
+
+- **Context:** Keeping the npm tarball pinned at `500/500` files required `110` manual negation entries in `package.json`, trimmed 7 skill examples, 15 playbook files, and 3 CI/UI templates, and omitted user-facing runtime tools (`dashboard`, `heal`, `perf`, `security`, `transpiler`, `alm`, `export-postman`).
+- **Decision:** Raised the P2 npm budget ceiling in `tools/lint/npm_package_budget_sentinel.py` to `<= 800` files (`<= 3.5 MB` tarball, `<= 12.0 MB` unpacked; P1 aligned at `<= 850` files to preserve monotonic `p0 >= p1 >= p2`), bundled all user-facing non-Hub `tools/*` domains plus complete `skills/`, `playbooks/`, and `templates/` (`693` files / `2.62 MB` tarball / `10.04 MB` unpacked), enforced strict `tools/hub/` + `tools/catalogs/` + vendored-artifact exclusion, and decoupled `scripts/package_dist.py`'s ADR-0070 3-tier zip split from npm's full-feature allowlist so `core.zip` stays under the `70%` line cap (`66.6%`).

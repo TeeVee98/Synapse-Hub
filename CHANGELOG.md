@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **VS Code Extension Marketplace Polish & Native Onboarding (`editors/vscode/`):** Added dedicated `editors/vscode/CHANGELOG.md`, 3-step native VS Code `contributes.walkthroughs` (`media/walkthrough-{doctor,lint,roi}.md`), dark brand `galleryBanner` (`#0F172A`), and `qna` pointing to GitHub Discussions.
+- **Full-Feature P2 npm Package Budget & Distribution Alignment (ADR-0057):** Updated P2 npm package budget ceilings (`800` files, `3.5 MB` tarball, `12 MB` unpacked) with Hub-isolation guards across `npm_package_budget_sentinel.py`, `package.json`, `scripts/package_dist.py`, and packaging parity suites.
 
 ### Fixed
 - **VS Code Command Palette & SEO (`editors/vscode/package.json`):** Removed duplicate `"Synapse Hub: "` prefixes from 14 commands that already declare `"category": "Synapse Hub"`, curated top 5 Marketplace `keywords`, and removed redundant `"Other"` category with regression guards in `tests/general/test_vscode_extension.py`.

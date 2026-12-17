@@ -2,7 +2,7 @@
 
 Accepted for the current source tree. MIT © Thế Vị (@TeeVee98).
 
-The npm archive must stay within 500 files, 2 MB compressed and 8 MB
+The npm archive must stay within 800 files, 3.5 MB compressed and 12 MB
 unpacked. Its MCP entry point needs to work outside the checkout with a
 standard Python installation. Include the server, path checks and lint
 runtime. Load optional providers on demand and omit unavailable tools from

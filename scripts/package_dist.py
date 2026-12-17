@@ -388,7 +388,11 @@ def _tool_bundles() -> dict[str, set[str]]:
     if str(REPO_ROOT) not in sys.path:
         sys.path.insert(0, str(REPO_ROOT))
     from tools import _MERGED_IMPORTS
-    from tools.lint.npm_package_budget_sentinel import audit_runtime_boundary, inspect_npm_pack_payload
+    from tools.lint.npm_package_budget_sentinel import (
+        CORE_ENTRYPOINT_FILES,
+        audit_runtime_boundary,
+        inspect_npm_pack_payload,
+    )
 
     tracked = subprocess.check_output(
         ["git", "ls-files", "-z"],
@@ -400,15 +404,16 @@ def _tool_bundles() -> dict[str, set[str]]:
     untracked_assets = npm.difference(tracked)
     if untracked_assets:
         raise ValueError(f"Review untracked npm files before packaging: {sorted(untracked_assets)}")
-    seeds = _runtime_entries() | {p for p in modules if p in npm or p.endswith("/__init__.py")}
+    seeds = _runtime_entries() | set(CORE_ENTRYPOINT_FILES) | {p for p in modules if p.endswith("/__init__.py")}
     # Dynamic SDK aliases and legacy module commands have no ordinary import edge.
     seeds.update(name.replace(".", "/") + ".py" for name in _MERGED_IMPORTS.values())
+    seeds &= modules
     audit = audit_runtime_boundary(REPO_ROOT, entrypoints=sorted(seeds))
     untracked = (set(audit.core_tool_modules) | set(audit.non_core_tool_modules)) - modules
     if untracked:
         raise ValueError(f"Review untracked Python sources before packaging: {sorted(untracked)}")
     assets = {p for p in files if p.startswith(("editors/vscode/", "synapse/", "tools/catalogs/"))}
-    core = set(audit.core_tool_modules) | npm | assets | {
+    core = set(audit.core_tool_modules) | (npm - modules) | assets | {
         "action.yml", "tools/TOOL_INDEX.json", "tools/tools_schema.min.json", "skills-lock.json",
     }
     extras = modules - core
