@@ -1060,9 +1060,23 @@ def cmd_harvest_journey(args: Any) -> None:
         print(f"JourneyHarvester: ingested {ingested} events into {len(journeys)} journey(s).")
     sys.exit(0)
 
+def _optional_command_module(module: str, args: Any) -> Any:
+    import importlib
+
+    try:
+        return importlib.import_module(module)
+    except ImportError as exc:
+        message = f"Cannot load {module}. Install the full suite with pip install synapse-hub. Details: {exc}"
+        if getattr(args, "json", False):
+            print(json.dumps({"status": "UNAVAILABLE", "error": message}))
+        else:
+            print(f"[OPTIONAL EXTRAS] {message}", file=sys.stderr)
+        sys.exit(2)
+
+
 def cmd_grid(args: Any) -> None:
     """Inspects SynapseGrid distributed execution readiness without blocking."""
-    from tools.orchestration.synapse_grid import SynapseGrid
+    SynapseGrid = _optional_command_module("tools.orchestration.synapse_grid", args).SynapseGrid
     workers = max(1, int(getattr(args, "workers", 2) or 2))
     grid = SynapseGrid(worker_count=workers)
     payload = {"status": "READY", "max_workers": grid.worker_count, "queued_tasks": len(grid.tasks)}
@@ -1074,7 +1088,7 @@ def cmd_grid(args: Any) -> None:
 
 def cmd_schedule(args: Any) -> None:
     """Inspects QATaskScheduler tasks without starting background daemon loops."""
-    from tools.orchestration.qa_task_scheduler import QATaskScheduler
+    QATaskScheduler = _optional_command_module("tools.orchestration.qa_task_scheduler", args).QATaskScheduler
     scheduler = QATaskScheduler()
     tasks = scheduler.list_tasks()
     payload = {"status": "READY", "task_count": len(tasks), "tasks": tasks}
@@ -1086,11 +1100,11 @@ def cmd_schedule(args: Any) -> None:
 
 def cmd_flow(args: Any) -> None:
     """Compiles and dry-runs a deterministic Synapse Flow StateGraph."""
-    from tools.hub.synapse_flow import END, StateGraph
-    graph = StateGraph()
+    flow = _optional_command_module("tools.hub.synapse_flow", args)
+    graph = flow.StateGraph()
     graph.add_node("verify", lambda state: {**state, "verified": True})
     graph.set_entry_point("verify")
-    graph.add_edge("verify", END)
+    graph.add_edge("verify", flow.END)
     with graph.compile() as compiled:
         final_state = compiled.invoke({})
     payload = {"status": "OK", "state": final_state}

@@ -86,6 +86,17 @@ class TestLintAiDocsRelativeLinks(unittest.TestCase):
             lint_errors, _ = lint_ai_docs.lint_docs(tmpdir)
             self.assertEqual(lint_errors, [])
 
+    def test_invariant_guide_moved_link(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            guide = Path(tmpdir, "docs", "INVARIANTS.md")
+            guide.parent.mkdir()
+            guide.write_text("[`Guide`](../moved.md)\n~~~\n[Sample](example.md)\n~~~\n", encoding="utf-8")
+            errors = lint_ai_docs.check_markdown_relative_links(tmpdir, lint_ai_docs.ENTRY_DOC_PATHS)
+            self.assertEqual(len(errors), 1)
+            self.assertIn("../moved.md", errors[0])
+            Path(tmpdir, "moved.md").write_text("# Guide", encoding="utf-8")
+            self.assertEqual(lint_ai_docs.check_markdown_relative_links(tmpdir, lint_ai_docs.ENTRY_DOC_PATHS), [])
+
     def test_broken_relative_links_detected_with_line_and_target(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)

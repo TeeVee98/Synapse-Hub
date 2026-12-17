@@ -380,10 +380,35 @@ def _evaluate_k6_artifact(k6_path: str) -> Tuple[bool, str, str]:
     return perf_pass, status_perf, details
 
 
+def _static_result(data: Dict[str, Any], verify: bool) -> Tuple[bool, str]:
+    """Require explicit, typed evidence from the verifier or either lint engine."""
+    if not isinstance(data, dict):
+        return False, "Invalid static report"
+    if verify:
+        ok = data.get("all_passed") is True
+        summary = data.get("summary", {})
+        if "summary" not in data:
+            return ok, "Verification passed" if ok else "Verification failed"
+        if not isinstance(summary, dict):
+            return False, "Invalid verification summary"
+        total, passed = summary.get("total"), summary.get("strict_passed", summary.get("passed"))
+        if type(total) is not int or type(passed) is not int or not 0 <= passed <= total or not total:
+            return False, "Invalid gate counts"
+        skipped, heuristic, failed = (summary.get(k, 0) for k in ("skipped", "heuristic", "failed"))
+        valid = all(type(n) is int and n >= 0 for n in (skipped, heuristic, failed))
+        consistent = valid and not failed and passed + skipped + heuristic == total and summary.get("passed", passed) == passed
+        return ok and consistent, f"{passed}/{total} strict passes"
+    counts = [data[k] for k in ("critical_defects", "critical_defects_count") if k in data]
+    if not counts or any(type(n) is not int or n < 0 or n != counts[0] for n in counts):
+        return False, "Missing, invalid or conflicting critical defect counts"
+    return counts[0] == 0, f"Critical Defects: {counts[0]}"
+
+
 def generate_markdown_summary(
     artifacts_dir: str = "artifacts",
     candidate_build: Optional[str] = None,
     expected_shards: Optional[Sequence[str]] = None,
+    platform_result: str = "success",
 ) -> Tuple[str, bool]:
     """Generates the full GFM executive quality gate summary and returns (markdown, all_passed)."""
     now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -401,27 +426,20 @@ def generate_markdown_summary(
         verify_reports += glob.glob("reports/*verify_all*.json")
         linter_reports += glob.glob("reports/*infer_linter*.json")
 
-    if verify_reports and os.path.exists(verify_reports[0]):
+    reports = sorted(set(verify_reports or linter_reports))
+    details = []
+    for report in reports:
         try:
-            with open(verify_reports[0], "r", encoding="utf-8") as f:
-                vdata = json.load(f)
-            static_pass = bool(vdata.get("all_passed", False))
-            static_artifact_name = os.path.basename(verify_reports[0])
-            static_details = f"Gates 1-10: {'10/10 PASS' if static_pass else 'FAILED'}"
-        except Exception:
+            with open(report, encoding="utf-8") as stream:
+                valid, detail = _static_result(json.load(stream), verify=bool(verify_reports))
+            static_pass = static_pass and valid
+            details.append(detail)
+        except (OSError, ValueError):
             static_pass = False
-            static_details = "Error parsing verify_all_report.json"
-    elif linter_reports and os.path.exists(linter_reports[0]):
-        try:
-            with open(linter_reports[0], "r", encoding="utf-8") as f:
-                ldata = json.load(f)
-            crit = ldata.get("critical_defects_count", 0)
-            static_pass = crit == 0
-            static_artifact_name = os.path.basename(linter_reports[0])
-            static_details = f"Critical Defects: {crit}, Health Score: {ldata.get('codebase_health_score_pct', 100)}%"
-        except Exception:
-            static_pass = False
-            static_details = "Error parsing infer_linter_report.json"
+            details.append(f"Cannot read {os.path.basename(report)}")
+    if reports:
+        static_artifact_name = ", ".join(os.path.basename(path) for path in reports)
+        static_details = " / ".join(details)
     else:
         static_pass = False
         static_details = "Missing static gate artifacts (verify_all_report.json / infer_linter_report.json)"
@@ -535,7 +553,7 @@ def generate_markdown_summary(
             build_ok = False
             build_note = f"Missing candidate_manifest.json for build `{target_build}`"
 
-    all_passed = bool(static_pass and api_pass and web_pass and perf_pass and mob_pass and shard_ok and build_ok)
+    all_passed = bool(platform_result == "success" and static_pass and api_pass and web_pass and perf_pass and mob_pass and shard_ok and build_ok)
     verdict = "### 🏆 DEFINITION OF DONE (DoD) CERTIFIED — 100% PASS" if all_passed else "### ❌ QUALITY GATES FAILED"
     total_executed = api_exec + web_exec + mob_exec
     total_tests = api_total + web_total + mob_total
@@ -545,7 +563,7 @@ def generate_markdown_summary(
         shard_note = "All expected shards present"
     else:
         shard_note = f"Missing shard(s): {', '.join(missing_shards)}"
-    if static_pass and static_artifact_name:
+    if static_pass and static_artifact_name and verify_reports:
         pom_note = f"Verified via `{static_artifact_name}` (Page/Screen Object separation gates passed)."
         cred_note = f"Verified via `{static_artifact_name}` (credential hygiene gates passed)."
         waits_note = f"Verified via `{static_artifact_name}` (dynamic smart-wait gates passed)."
@@ -568,7 +586,7 @@ def generate_markdown_summary(
 
 | Automation Tier | Target Suite / Engine | Total Tests | Status | Execution Details & SLA Metrics |
 | :--- | :--- | :---: | :---: | :--- |
-| **Tier 1: Static Sentinel** | Quality Gates 1, 2, 3, 6, 7 & Ruff | 10 Gates | {status_static} | {static_details} |
+| **Tier 1: Static Sentinel** | Quality Gates 1, 2, 3, 6, 7 & Ruff | Static report | {status_static} | {static_details} |
 | **Tier 2: REST API (Sprint 1)** | Pytest & Pydantic (Book & User AUT) | {api_total} TCs | {status_api} | {api_details} |
 | **Tier 3: Web UI CRM (Sprint 2 & 3)** | Playwright Clean POM & DAST Probes | {web_total} TCs | {status_web} | {web_details} |
 | **Tier 4: Performance (Sprint 4)** | k6 / JMeter / Locust SLA Gate | Multi-Archetype | {status_perf} | {perf_details} |
@@ -594,6 +612,8 @@ def main() -> int:
     parser.add_argument("--output", default=None, help="Path to write output markdown (e.g. $GITHUB_STEP_SUMMARY)")
     parser.add_argument("--expected-shards", default=None, help="Comma-separated expected shard identifiers")
     parser.add_argument("--release-pilot", default=None, help="Optional release pilot manifest JSON path to evaluate via release_pilot")
+    parser.add_argument("--platform-result", choices=["success", "failure", "cancelled", "skipped"])
+    parser.add_argument("--docs-only", action="store_true", help="Report an intentional documentation-only run")
     args = parser.parse_args()
 
     cli_shards = (
@@ -601,7 +621,23 @@ def main() -> int:
         if args.expected_shards
         else None
     )
-    summary_md, all_passed = generate_markdown_summary(args.artifacts_dir, expected_shards=cli_shards)
+    if args.docs_only:
+        all_passed = args.platform_result == "success"
+        summary_md = "# Docs-Only PR Fast-Path " + ("Verified" if all_passed else "Incomplete")
+        summary_md += "\n\nWeb and mobile intentionally skipped for documentation changes.\n"
+    else:
+        summary_md, all_passed = generate_markdown_summary(
+            args.artifacts_dir, expected_shards=cli_shards, platform_result=args.platform_result or "success"
+        )
+    if args.platform_result:
+        summary_md += f"\n\nCross-platform acceptance: {args.platform_result}\n"
+        if args.platform_result != "success":
+            summary_md += (
+                "Platform evidence is incomplete. Check runner availability and cancellation annotations."
+                if args.platform_result in ("cancelled", "skipped")
+                else "Review the failed platform job and its test logs."
+            )
+            summary_md += " Use Actions > Re-run failed jobs or re-run all jobs for a cancelled matrix.\n"
 
     if args.release_pilot:
         from tools.report.release_pilot import evaluate_pilot_manifest

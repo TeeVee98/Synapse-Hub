@@ -189,7 +189,12 @@ def scan_directory(target_dir: str, keyword: Optional[str] = None) -> List[Short
             re.IGNORECASE
         )
 
-    for root, dirs, files in os.walk(target_dir):
+    def raise_walk_error(error: OSError) -> None:
+        raise error
+
+    if not os.path.isdir(target_dir):
+        raise NotADirectoryError(f"Invalid scan directory: {target_dir}")
+    for root, dirs, files in os.walk(target_dir, onerror=raise_walk_error):
         # Exclude ignored directories in-place
         dirs[:] = [d for d in dirs if d not in IGNORED_DIRS and not d.startswith('.')]
 
@@ -204,19 +209,22 @@ def scan_directory(target_dir: str, keyword: Optional[str] = None) -> List[Short
             file_path = os.path.join(root, f)
             rel_path = os.path.relpath(file_path, target_dir)
 
-            try:
-                with open(file_path, "r", encoding="utf-8", errors="ignore") as fh:
-                    for line_idx, line in enumerate(fh, start=1):
-                        match = pattern.search(line)
-                        if match:
-                            comment_body = match.group(1).strip()
-                            # Filter false positives like documentation describing the marker itself
-                            if "shortcut: <" in comment_body or "shortcut: (" in comment_body:
-                                continue
-                            results.append(ShortcutEntry(rel_path, line_idx, comment_body))
-            except Exception:
-                continue
+            results.extend(_scan_file(file_path, rel_path, pattern))
 
+    return results
+
+
+def _scan_file(file_path: str, rel_path: str, pattern: re.Pattern[str]) -> List[ShortcutEntry]:
+    results = []
+    with open(file_path, "r", encoding="utf-8", errors="ignore") as fh:
+        for line_idx, line in enumerate(fh, start=1):
+            match = pattern.search(line)
+            if not match:
+                continue
+            comment_body = match.group(1).strip()
+            if "shortcut: <" in comment_body or "shortcut: (" in comment_body:
+                continue
+            results.append(ShortcutEntry(rel_path, line_idx, comment_body))
     return results
 
 
@@ -316,15 +324,22 @@ def run_cli(argv: Optional[List[str]] = None) -> int:
     parser.add_argument("--json", action="store_true", help="Output results in JSON format")
 
     args = parser.parse_args(argv)
-    if args.format == "pr-body":
-        payload = build_cleanup_pr_payload(args.target, max_items=args.max_items)
+    try:
+        if args.format == "pr-body":
+            payload = build_cleanup_pr_payload(args.target, max_items=args.max_items)
+            if args.json:
+                print(json.dumps(payload.to_dict(), indent=2, ensure_ascii=False))
+            else:
+                print(payload.pr_body)
+            return 0
+        res = run_debt_harvest(args.target, args.keyword, args.output, args.json)
+        return int(res) if isinstance(res, int) else 0
+    except OSError as exc:
         if args.json:
-            print(json.dumps(payload.to_dict(), indent=2, ensure_ascii=False))
+            print(json.dumps({"status": "INCOMPLETE", "target": args.target, "error": str(exc)}))
         else:
-            print(payload.pr_body)
-        return 0
-    res = run_debt_harvest(args.target, args.keyword, args.output, args.json)
-    return int(res) if isinstance(res, int) else 0
+            print(f"Debt scan incomplete: {exc}", file=sys.stderr)
+        return 2
 
 
 def main() -> None:

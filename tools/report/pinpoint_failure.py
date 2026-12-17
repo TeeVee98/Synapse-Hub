@@ -126,24 +126,27 @@ def _is_framework_frame(path_str: str) -> bool:
     return any(p in normalized for p in ("node_modules/", "site-packages/", "/_pytest/", "internal/modules/", "virtual_documents/"))
 
 
-def parse_failures(xml_path: str) -> List[Dict[str, Any]]:
-    if not os.path.exists(xml_path):
-        print(f"Error: {xml_path} does not exist.")
-        return []
+def _failure_location(failed_locs: List[str]) -> tuple[str, str]:
+    if not failed_locs:
+        return "UnknownFile", "?"
+    location = next((loc for loc in failed_locs if not _is_framework_frame(loc)), failed_locs[0])
+    path, separator, line = location.rpartition(":")
+    return (path, line) if separator else ("UnknownFile", "?")
 
-    try:
-        from tools.core.safe_xml import safe_parse
-        tree = safe_parse(xml_path)
-        root = tree.getroot()
-    except (ET.ParseError, OSError) as e:
-        print(f"Error parsing JUnit XML '{xml_path}': {e}")
-        return []
 
+def _inspect_report(xml_path: str) -> tuple[List[Dict[str, Any]], int]:
+    from tools.core.safe_xml import safe_parse
+
+    root = safe_parse(xml_path).getroot()
+    if root.tag not in ("testsuite", "testsuites"):
+        raise ValueError("Expected a JUnit testsuite or testsuites root")
     failures = []
-    suites = [root] if root.tag == "testsuite" else root.findall("testsuite")
-
-    for suite in suites:
+    executed = 0
+    for suite in root.iter("testsuite"):
         for tc in suite.findall("testcase"):
+            if tc.find("skipped") is not None:
+                continue
+            executed += 1
             tc_name = tc.get("name", "Unknown")
             tc_time = tc.get("time", "0")
             fail = tc.find("failure")
@@ -165,15 +168,7 @@ def parse_failures(xml_path: str) -> List[Dict[str, Any]]:
 
                 # Multi-language stack trace extraction (Python, TS/JS, Groovy)
                 failed_locs = extract_failed_locations(combined)
-                f_file = "UnknownFile"
-                f_line = "?"
-                if failed_locs:
-                    # Prefer project/test code frame over external runtime/framework frame
-                    chosen_loc = next((loc for loc in failed_locs if not _is_framework_frame(loc)), failed_locs[0])
-                    if ":" in chosen_loc:
-                        p_file, p_line = chosen_loc.rsplit(":", 1)
-                        f_file = p_file
-                        f_line = p_line
+                f_file, f_line = _failure_location(failed_locs)
 
                 # Resilient time parsing
                 clean_time = re.sub(r"[^\d.]", "", str(tc_time or "0"))
@@ -194,7 +189,16 @@ def parse_failures(xml_path: str) -> List[Dict[str, Any]]:
                     "fingerprint": fp,
                 })
 
-    return failures
+    return failures, executed
+
+
+def parse_failures(xml_path: str) -> List[Dict[str, Any]]:
+    """Preserve the list interface used by batch failure analysis."""
+    try:
+        return _inspect_report(xml_path)[0]
+    except (ET.ParseError, OSError, ValueError) as exc:
+        print(f"Error parsing JUnit XML '{xml_path}': {exc}", file=sys.stderr)
+        return []
 
 
 parse_junit_xml = parse_failures
@@ -213,10 +217,15 @@ def main() -> None:
     xml_path = args.report_file or find_latest_report()
     if not xml_path:
         print("No JUnit XML report found in Reports/, test-results/, or reports/.")
-        sys.exit(0)
+        sys.exit(2)
 
     print(f"=== Report: {xml_path} ===")
-    failures = parse_failures(xml_path)
+    try:
+        failures, executed = _inspect_report(xml_path)
+    except (ET.ParseError, OSError, ValueError) as exc:
+        parser.error(f"Invalid JUnit report: {exc}")
+    if not executed:
+        parser.error("No executed test cases in JUnit report")
     if not failures:
         print("✅ 100% PASSED: Zero failures found in report.")
         sys.exit(0)

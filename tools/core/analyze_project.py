@@ -13,7 +13,7 @@ Executes in sequence:
   2. Page Class & AST Repository Mapping (tools/repo_map.py)
   3. Static Defect & Fake-Pass Sentinel (tools/infer_linter.py)
   4. Data Flow Lifecycle & Teardown Audit (tools/trace_data_flow.py)
-  5. Definition of Done 10 Quality Gates (tools/verify_all.py)
+  5. Definition of Done Quality Gates (tools/verify_all.py)
 
 Generates & Updates In-Place inside the Target Project:
   - PROJECT_HEALTH_REPORT.md (Root & reports/ of target project)
@@ -169,8 +169,8 @@ def run_full_analysis(target_repo: str) -> Any:
         except Exception as e:
             print(f"   ⚠️ trace_data_flow error: {e}")
 
-    # Step 5: 10 Quality Gates DoD Verification
-    print(f"\n{BOLD}[5/5] Verifying 10 Quality Gates DoD (verify_all)...{RESET}")
+    total = len(verify_all.ALL_GATES)
+    print(f"\n{BOLD}[5/5] Verifying {total} Quality Gates DoD (verify_all)...{RESET}")
     if not verify_all.verify_engine_preflight(target_repo, mode=mode, silent=True):
         print("   ⚠️ Pre-flight Engine Integrity Guard failed: Author Attribution / MIT License Violated.")
         summary["gates_status"] = "PREFLIGHT_TAMPER_DETECTED"
@@ -179,18 +179,9 @@ def run_full_analysis(target_repo: str) -> Any:
     cfg = verify_all.load_synapse_config(target_repo)
     gate_toggles = cfg.get("quality_gates", {}).get("gates", {})
     gates_passed = True
-    gates = [
-        ("gate_1_bom_check", "Gate 1: UTF-8 No BOM", verify_all.gate_1_bom_check),
-        ("gate_2_path_portability", "Gate 2: Path Portability", verify_all.gate_2_path_portability),
-        ("gate_3_clean_pom", "Gate 3: Clean POM & Flat Architecture", verify_all.gate_3_clean_pom),
-        ("gate_4_ai_docs_lint", "Gate 4: AI Documentation Linter", verify_all.gate_4_ai_docs_lint),
-        ("gate_5_cleanup_blacklist", "Gate 5: Temporary Files Blacklist", verify_all.gate_5_cleanup_blacklist),
-        ("gate_6_credential_security", "Gate 6: Credential Security", verify_all.gate_6_credential_security),
-        ("gate_7_infer_linter", "Gate 7: Static Defect Sentinel", verify_all.gate_7_infer_linter),
-        ("gate_8_micro_mutator", "Gate 8: Assertion Sensitivity & Mutation Score", verify_all.gate_8_micro_mutator),
-        ("gate_9_skill_collision", "Gate 9: Skill Routing & Collision Guard", verify_all.gate_9_skill_collision),
-        ("gate_10_performance_sla", "Gate 10: Performance & SLA Sentinel", verify_all.gate_10_performance_sla),
-    ]
+    verify_all.LAST_GATE_METRICS.clear()
+    gates = [(gate.key, gate.name, getattr(verify_all, gate.key)) for gate in verify_all.ALL_GATES]
+    strict = 0
     for g_key, name, gate_fn in gates:
         if gate_toggles.get(g_key) is False:
             if str(mode).lower() == "hub":
@@ -199,12 +190,16 @@ def run_full_analysis(target_repo: str) -> Any:
             else:
                 print(f"\n[{name.split(':')[0].upper()}] Disabled via synapse.config.json (SKIPPED)")
             continue
-        if not gate_fn(target_repo, mode=mode):
+        success, status = verify_all._evaluate_single_gate(
+            g_key, name, gate_fn, target_repo, mode, gate_toggles, False, {}, False
+        )
+        if not success:
             gates_passed = False
+        elif status == "PASS":
+            strict += 1
 
-    summary["gates_status"] = "100%_PASS" if gates_passed else "FAILURES_DETECTED"
-
-    # Generate Markdown Executive Report
+    verdict = "FAILED" if not gates_passed else ("PASS" if strict == total else "PARTIAL")
+    summary["gates_status"] = f"{strict}/{total} {verdict}"
     elapsed = (datetime.now() - start_time).total_seconds()
     reports_dir = os.path.join(target_repo, "reports") if mode == "TARGET" else os.path.join(HUB_ROOT, "reports")
     os.makedirs(reports_dir, exist_ok=True)
@@ -227,7 +222,7 @@ def run_full_analysis(target_repo: str) -> Any:
 | **Page Classes & Helpers** | `{summary['repo_map'].get('classes_count', 0)}` classes (`{summary['repo_map'].get('methods_count', 0)}` methods) | ✅ INDEXED |
 | **Static Defect Sentinel** | `infer_linter` exit `{summary['infer_linter'].get('exit_code', 0)}` | {'✅ CLEAN' if summary['infer_linter'].get('exit_code', 0) == 0 else '❌ CRITICAL'} |
 | **Lifecycle & Teardown** | `trace_data_flow` exit `{summary['data_flow'].get('exit_code', 0)}` | ✅ AUDITED |
-| **10 Quality Gates DoD** | `{summary['gates_status']}` | {'✅ 100% PASS' if gates_passed else '❌ BLOCKED'} |
+| **{total} Quality Gates DoD** | `{summary['gates_status']}` | {verdict} |
 
 ---
 
@@ -266,7 +261,7 @@ def run_full_analysis(target_repo: str) -> Any:
     print(f"{BOLD}{CYAN}======================================================================{RESET}")
     print(f"  Elapsed Time            : {elapsed:.2f}s")
     print(f"  Page Classes Indexed    : {summary['repo_map'].get('classes_count', 0)} classes")
-    print(f"  10 Quality Gates DoD    : {GREEN + '100% PASS' if gates_passed else RED + 'FAILED'}{RESET}")
+    print(f"  {total} Quality Gates DoD    : {summary['gates_status']}{RESET}")
     print(f"  In-Project Report Path  : {report_in_root if os.path.abspath(target_repo).lower() != os.path.abspath(HUB_ROOT).lower() else report_in_reports}")
     if os.path.abspath(target_repo).lower() != os.path.abspath(HUB_ROOT).lower():
         print(f"  {YELLOW}💡 Post-Analysis Action: Push updated files to Git:{RESET}")

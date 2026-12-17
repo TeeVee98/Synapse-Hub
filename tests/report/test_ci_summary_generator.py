@@ -601,3 +601,14 @@ def test_shard_relative_directory_matching_cli_flag_and_unverified_empty_invaria
         )
         assert proc_drop.returncode == 1
         assert "playwright-e2e-report-2" in proc_drop.stdout
+
+
+def test_contradictory_and_duplicate_static_artifacts(tmp_path):
+    report = tmp_path / "verify_all_report.json"
+    report.write_text(json.dumps({"all_passed": True, "summary": {"passed": 2, "total": 3}}), encoding="utf-8")
+    summary, _ = generate_markdown_summary(str(tmp_path))
+    assert "FAIL" in next(line for line in summary.splitlines() if "Tier 1:" in line)
+    report.write_text(json.dumps({"all_passed": True}), encoding="utf-8")
+    (tmp_path / "verify_all_ratchet.json").write_text(json.dumps({"all_passed": False}), encoding="utf-8")
+    summary, _ = generate_markdown_summary(str(tmp_path))
+    assert "FAIL" in next(line for line in summary.splitlines() if "Tier 1:" in line)

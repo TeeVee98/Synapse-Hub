@@ -10,7 +10,7 @@
 > *"Principles that only live in prose do not survive agent throughput. Every row here names a check."*  
 > — Inspired by UNICEF ADT-Studio (`docs/INVARIANTS.md`), PostHog Quality Ratchets, and Twenty CRM Architecture.
 
-This document serves as the formal architectural invariant registry for Synapse-Hub. Every universal invariant declared in [`AGENTS.md`](AGENTS.md) is mechanically mapped to an automated sensor, linter, test suite, or gate.
+This registry lists the architectural invariants of Synapse Hub. Every universal invariant declared in [`AGENTS.md`](../AGENTS.md) is mechanically mapped to an automated sensor, linter, test suite, or gate.
 
 ---
 
@@ -63,7 +63,7 @@ Inspired by UNICEF ADT-Studio SDD protocol:
 
 ### 3.1 Spec-Driven Planning Protocol (/plan)
 
-Whenever entering planning mode (`/plan`), authoring `implementation_plan.md`, or designing multi-file changes, agents must adhere to the 4 Planning Pillars ([AGENTS.md §5](../AGENTS.md), [standards/qa-process/plan-protocol.md](../standards/qa-process/plan-protocol.md)):
+Whenever entering planning mode (`/plan`), authoring `implementation_plan.md`, or designing multi-file changes, agents must adhere to the 4 Planning Pillars ([AGENTS.md §5](../AGENTS.md), [standards/qa-process/plan-protocol.md](../playbooks/standards/qa-process/plan-protocol.md)):
 - **Strict Grounding:** Zero uninspected file modifications.
 - **Mandatory Template:** Affected Files, Data Flow / Signatures, Atomic Milestones (<= 3 files), Verification Matrix.
 - **Invocation Formula:** `Context (@file) + Invariants + Edge Cases + Done When`.

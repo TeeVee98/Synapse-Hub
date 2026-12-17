@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Tuple, Set
 
 ENTRY_DOC_PATHS = [
+    "docs/INVARIANTS.md",
     "README.md",
     "README.en.md",
     "SECURITY.md",
@@ -865,7 +866,8 @@ def check_markdown_relative_links(repo_root: str, doc_paths: Optional[List[str]]
             if in_fence:
                 continue
 
-            cleaned = inline_code_pattern.sub("", line)
+            # Preserve code-formatted labels but ignore inline examples containing entire links.
+            cleaned = inline_code_pattern.sub(lambda m: "" if "](" in m[0] else m[0], line)
             for match in link_pattern.finditer(cleaned):
                 label = match.group(1).strip()
                 raw_target = match.group(2).strip()

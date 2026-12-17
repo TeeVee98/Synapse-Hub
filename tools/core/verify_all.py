@@ -323,7 +323,7 @@ def _emit_nonfast_dod_artifacts(
 ) -> None:
     """Updates project_state and emits DoD receipt after full non-fast verification."""
     g7 = LAST_GATE_METRICS.get("gate_7", {})
-    test_cnt = g7.get("passed", 0)
+    test_cnt = g7.get("passed")
     try:
         from tools.core.project_state import sync_project_state_dod
 

@@ -26,6 +26,7 @@ except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
 import os
 import sys
 import json
+import re
 import logging
 from datetime import datetime
 from enum import Enum
@@ -229,7 +230,7 @@ def render_project_state_markdown(payload: Dict[str, Any]) -> str:
     raw_qv = payload.get("quality_verification")
     qv: Dict[str, Any] = raw_qv if isinstance(raw_qv, dict) else {}
     gate_status = str(qv.get("ten_quality_gates", "READY"))
-    pom_status = str(qv.get("clean_pom_integrity", "VERIFIED"))
+    pom_status = str(qv.get("clean_pom_integrity", "UNVERIFIED"))
 
     if tasks:
         tasks_block = "\n".join(
@@ -261,15 +262,24 @@ def render_project_state_markdown(payload: Dict[str, Any]) -> str:
 
 
 def _load_existing_json_extras(json_file: str) -> Dict[str, Any]:
-    if not os.path.isfile(json_file):
-        return {}
     try:
         with open(json_file, "r", encoding="utf-8") as fh:
             loaded = json.load(fh)
-        return loaded if isinstance(loaded, dict) else {}
-    except (OSError, json.JSONDecodeError) as exc:
-        logger.debug("Could not load prior project_state.json for extra-key preservation: %s", exc)
+    except FileNotFoundError:
         return {}
+    except OSError as exc:
+        logger.warning("Failed to persist project state file '%s': cannot read existing state: %s", json_file, exc)
+        raise
+    if not isinstance(loaded, dict):
+        raise ValueError("Expected a JSON object for project state")
+    return loaded
+
+
+def _full_gate_run(status: str) -> bool:
+    return isinstance(status, str) and bool(re.fullmatch(
+        r"(?:11/11 PASS(?: \(100% DoD(?: COMPLIANT)?\))?|11 PASS / 0 HEURISTIC / 0 SKIPPED|ALL 11 GATES PASSED)",
+        status,
+    ))
 
 
 def _sync_state_json(target_dir: Any, project_name: Any, timestamp: Any, overall_status: Any, goal: Any, tasks: Any, watchpoints: Any, gate_status: Any, decisions: Any=None) -> Any:
@@ -291,7 +301,7 @@ def _sync_state_json(target_dir: Any, project_name: Any, timestamp: Any, overall
         "decisions": decisions if decisions is not None else existing.get("decisions", []),
         "quality_verification": {
             "ten_quality_gates": gate_status,
-            "clean_pom_integrity": "VERIFIED",
+            "clean_pom_integrity": "VERIFIED" if _full_gate_run(gate_status) else "UNVERIFIED",
         },
         "shift_change_metadata": {
             "state_anchor_version": "1.1.0",
@@ -390,7 +400,10 @@ def init_state(target_dir: Any, goal: str="Initial Autonomous Setup") -> Any:
     """Initializes project_state.json (SOT) and deterministic PROJECT_STATE.md (< 50 lines)."""
     state_file = resolve_state_file(target_dir)
     json_file = resolve_state_json(target_dir)
-    if os.path.isfile(json_file) and os.path.isfile(state_file):
+    if os.path.isfile(json_file):
+        existing = _load_existing_json_extras(json_file)
+        if not os.path.isfile(state_file):
+            _write_text_strict(state_file, render_project_state_markdown(existing))
         return state_file
 
     project_name = os.path.basename(os.path.abspath(target_dir))
@@ -464,13 +477,7 @@ def _load_or_migrate_state(target_dir: str, default_goal: str = "Active Task") -
     json_file = resolve_state_json(target_dir)
     state_md = resolve_state_file(target_dir, for_read=True)
     if os.path.isfile(json_file):
-        try:
-            with open(json_file, "r", encoding="utf-8") as fh:
-                loaded = json.load(fh)
-            if isinstance(loaded, dict):
-                return loaded
-        except (OSError, json.JSONDecodeError) as exc:
-            logger.warning("Could not parse project_state.json; falling back to migration/init: %s", exc)
+        return _load_existing_json_extras(json_file)
     if os.path.isfile(state_md):
         migrated = _parse_legacy_markdown(state_md)
         project_name = os.path.basename(os.path.abspath(target_dir))
@@ -602,12 +609,7 @@ def read_state_json(target_dir: Any) -> Any:
         return _load_or_migrate_state(target_dir)
     if not os.path.isfile(json_file):
         return None
-    try:
-        with open(json_file, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, json.JSONDecodeError) as exc:
-        logger.warning("Failed to read project_state.json: %s", exc)
-        return None
+    return _load_existing_json_extras(json_file)
 
 
 def get_next_task(target_dir: Any) -> Any:
@@ -664,7 +666,7 @@ def add_task(target_dir: Any, title: Any) -> Any:
     return update_state(target_dir, pending_task=title)
 
 
-def sync_project_state_dod(target_dir: Any, gate_status: str="11/11 PASS (100% DoD COMPLIANT)", test_passed: Any=None) -> Any:
+def sync_project_state_dod(target_dir: Any, gate_status: str="UNKNOWN", test_passed: Any=None) -> Any:
     """Synchronizes canonical project_state.json SOT and renders PROJECT_STATE.md with verified DoD metrics."""
     current_data = _load_or_migrate_state(target_dir)
     project_name = os.path.basename(os.path.abspath(target_dir))
@@ -672,42 +674,27 @@ def sync_project_state_dod(target_dir: Any, gate_status: str="11/11 PASS (100% D
     current_goal = str(current_data.get("active_goal") or "Continue autonomous QA workflow")
     existing_tasks = _cap_structured_tasks(list(current_data.get("tasks", [])))
 
-    dod_task_title = "Full health audit and 11 Quality Gates DoD verified (100% PASS)"
-    test_task_prefix = "Codebase regression test suite verified"
-    updated_tasks: List[Dict[str, Any]] = []
-    has_dod = False
-    has_test = False
-
-    for t in existing_tasks:
-        title = t["title"]
-        if "10 Quality Gates" in title or "11 Quality Gates" in title or "health audit" in title:
-            updated_tasks.append({"title": dod_task_title, "completed": True, "status": "COMPLETED"})
-            has_dod = True
-        elif test_task_prefix in title:
-            new_title = (
-                f"{test_task_prefix} ({test_passed:,} passed tests)"
-                if (test_passed is not None and test_passed > 10)
-                else title
-            )
-            updated_tasks.append({"title": new_title, "completed": True, "status": "COMPLETED"})
-            has_test = True
-        else:
-            updated_tasks.append(t)
-
-    if not has_dod:
-        updated_tasks.append({"title": dod_task_title, "completed": True, "status": "COMPLETED"})
-    if not has_test:
-        default_count_str = f" ({test_passed:,} passed tests)" if (test_passed and test_passed > 10) else " (1,768 passed tests)"
-        updated_tasks.append({"title": f"{test_task_prefix}{default_count_str}", "completed": True, "status": "COMPLETED"})
-
+    full = _full_gate_run(gate_status)
+    valid_count = type(test_passed) is int and test_passed >= 0
+    verified = full and valid_count and test_passed > 0
+    count = f"{test_passed:,} passed tests" if valid_count else "test count unavailable"
+    prefixes = ("Full health audit and ", "Quality gate result:", "Codebase regression test suite ")
+    tasks = [task for task in existing_tasks if not task["title"].startswith(prefixes)]
+    tasks.extend([
+        {"title": f"Quality gate result: {gate_status}", "completed": full},
+        {"title": f"Codebase regression test suite ({count})", "completed": verified},
+    ])
+    # Preserve the legacy 10-gate readiness label without certifying an 11-gate run.
+    legacy = re.fullmatch(r"10/10 PASS(?: \(100% DoD(?: COMPLIANT)?\))?", str(gate_status))
+    ready = verified or (legacy is not None and valid_count and test_passed > 0)
     return _write_sot_and_render(
         target_dir=target_dir,
         project_name=project_name,
         timestamp=timestamp,
-        overall_status=ProjectOverallStatus.READY.value,
+        overall_status=ProjectOverallStatus.READY.value if ready else ProjectOverallStatus.BLOCKED.value,
         goal=current_goal,
-        tasks=_cap_structured_tasks(updated_tasks),
-        watchpoints=[],
+        tasks=tasks,
+        watchpoints=[] if verified else list(current_data.get("watchpoints", [])),
         gate_status=gate_status,
         decisions=list(current_data.get("decisions", [])),
     )
@@ -773,22 +760,23 @@ def main(argv: Any=None) -> int:
         target = clean_argv[1] if len(clean_argv) > 1 else os.getcwd()
         print(export_stateless_working_block(target))
         return 0
-    elif arg1 == "status":
+    if arg1 == "status":
         target = clean_argv[1] if len(clean_argv) > 1 else os.getcwd()
-        if json_mode:
-            state_data = read_state_json(target)
-            if state_data is None:
+        try:
+            data = read_state_json(target)
+            if data is None:
                 init_state(target)
-                state_data = read_state_json(target)
-            print(json.dumps(state_data, indent=2, ensure_ascii=False))
-            return 0
-        state = read_state(target)
-        if state is None:
-            init_state(target)
-            state = read_state(target)
-        print(state)
+                data = read_state_json(target)
+        except (OSError, ValueError) as exc:
+            message = f"Cannot read project_state.json. Back up and repair the original before retrying: {exc}"
+            if json_mode:
+                print(json.dumps({"error": message}))
+            else:
+                print(message, file=sys.stderr)
+            return 2
+        print(json.dumps(data, indent=2, ensure_ascii=False) if json_mode else render_project_state_markdown(data))
         return 0
-    elif arg1 == "next-task":
+    if arg1 == "next-task":
         target = clean_argv[1] if len(clean_argv) > 1 else os.getcwd()
         next_t = get_next_task(target)
         if next_t is None:
@@ -796,7 +784,7 @@ def main(argv: Any=None) -> int:
         else:
             print(json.dumps(next_t, indent=2, ensure_ascii=False))
         return 0
-    elif arg1 == "complete-task":
+    if arg1 == "complete-task":
         if len(clean_argv) < 2:
             print("❌ Error: complete-task requires a task ID (e.g. task-1) or title keyword.")
             return 1
@@ -808,7 +796,7 @@ def main(argv: Any=None) -> int:
         else:
             print(f"⚠️ Task '{ident}' not found or already completed.")
             return 1
-    elif arg1 == "add-task":
+    if arg1 == "add-task":
         if len(clean_argv) < 2:
             print("❌ Error: add-task requires a task title.")
             return 1
@@ -817,7 +805,7 @@ def main(argv: Any=None) -> int:
         sf = add_task(target, task_title)
         print(f"✅ Added task '{task_title}' to project state ({sf}).")
         return 0
-    elif arg1 == "record-decision":
+    if arg1 == "record-decision":
         if len(clean_argv) < 2:
             print("❌ Error: record-decision requires a decision string.")
             return 1
@@ -836,7 +824,7 @@ def main(argv: Any=None) -> int:
         entry = record_decision(target, dec, why=why, cost_if_wrong=cost)
         print(f"✅ Recorded Architectural Decision ({entry['id']}): {entry['ruling']}")
         return 0
-    elif arg1 == "query-decisions":
+    if arg1 == "query-decisions":
         query_str = clean_argv[1] if len(clean_argv) > 1 else None
         target = os.getcwd()
         try:
@@ -852,12 +840,12 @@ def main(argv: Any=None) -> int:
         except Exception as e:
             print(f"Error querying decisions: {e}")
             return 1
-    elif arg1 == "init":
+    if arg1 == "init":
         target = clean_argv[1] if len(clean_argv) > 1 else os.getcwd()
         sf = init_state(target)
         print(f"Project dual-state anchor initialized at: {sf} and {resolve_state_json(target)}")
         return 0
-    elif arg1 == "update":
+    if arg1 == "update":
         target = clean_argv[1] if len(clean_argv) > 1 else os.getcwd()
         sf = update_state(target)
         print(f"Project dual-state anchor updated at: {sf} and {resolve_state_json(target)}")

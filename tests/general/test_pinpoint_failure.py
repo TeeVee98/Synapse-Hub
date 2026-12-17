@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 # Add tools directory to sys.path
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -25,6 +26,22 @@ class TestPinpointFailure(unittest.TestCase):
 
     def tearDown(self):
         self.temp_dir.cleanup()
+
+    def test_junit_missing_report_exits_before_parsing(self):
+        with patch.object(sys, "argv", ["pinpoint"]), patch.object(
+            pinpoint_failure, "find_latest_report", return_value=None
+        ), patch.object(pinpoint_failure, "_inspect_report") as inspect:
+            with self.assertRaises(SystemExit) as result:
+                pinpoint_failure.main()
+        self.assertEqual(result.exception.code, 2)
+        inspect.assert_not_called()
+
+    def test_junit_nested_failure_list(self):
+        report = os.path.join(self.root, "nested.xml")
+        with open(report, "w", encoding="utf-8") as stream:
+            stream.write('<testsuite><testsuite><testcase name="nested"><error/></testcase></testsuite></testsuite>')
+        failures = pinpoint_failure.parse_failures(report)
+        self.assertEqual([item["tc"] for item in failures], ["nested"])
 
     def test_find_latest_report_multi_directory(self):
         """Verifies report discovery across test-results, reports, and legacy Reports."""
