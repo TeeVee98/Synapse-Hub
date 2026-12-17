@@ -16,7 +16,7 @@ catch fake-pass tests, enforce Clean POM, and export Manual QA workbooks to Exce
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-🔎 **[Quick Lookup](https://teevee98.github.io/Synapse-Hub/#interactive-playground)** · ⚡ [60-Second Demo](#demo) · 🚀 [Quick Start](#start) · 🤖 [AI Setup](#ai) · 📊 [Quality Gates](#evidence) · 📚 [Docs](#docs)
+🔎 **[Quick Lookup](https://teevee98.github.io/Synapse-Hub/#interactive-playground)** · 📖 **[QA Wiki](https://github.com/TeeVee98/Synapse-Hub/wiki/Home-EN)** · ⚡ [60-Second Demo](#demo) · 🚀 [Quick Start](#start) · 🤖 [AI Setup](#ai) · 📊 [Quality Gates](#evidence) · 📚 [Docs](#docs)
 
 </div>
 
@@ -353,7 +353,7 @@ Remove `--dry-run` only after reviewing the target list (may include `synapse.co
 
 | Category | Links |
 | :--- | :--- |
-| **Quickstarts & Examples** | [QC quickstart](docs/guides/QC_QUICKSTART.en.md) · [Playwright example](examples/playwright-crm-suite/) · [Pytest example](examples/pytest-api-suite/) |
+| **Quickstarts & Examples** | [QA Wiki](https://github.com/TeeVee98/Synapse-Hub/wiki/Home-EN) · [QC quickstart](docs/guides/QC_QUICKSTART.en.md) · [Playwright example](examples/playwright-crm-suite/) · [Pytest example](examples/pytest-api-suite/) |
 | **Technical Reference** | [CLI reference](docs/CLI_REFERENCE.en.md) · [Quality gates](docs/reference/QUALITY_GATES.en.md) · [Architecture](docs/ARCHITECTURE.en.md) · [Docs site](https://teevee98.github.io/Synapse-Hub/) |
 | **Community & Governance** | [Contribute](docs/CONTRIBUTING.en.md) · [File an issue](https://github.com/TeeVee98/Synapse-Hub/issues/new/choose) · [Discussions](https://github.com/TeeVee98/Synapse-Hub/discussions) · [Security](SECURITY.md) · [Code of conduct](.github/CODE_OF_CONDUCT.md) · [Changelog](CHANGELOG.md) |
 

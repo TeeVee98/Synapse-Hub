@@ -16,7 +16,7 @@ giúp bắt lỗi test "xanh giả", giữ sạch Clean POM và xuất bộ test
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://www.python.org/)
 [![MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-🔎 **[Tra cứu nhanh](https://teevee98.github.io/Synapse-Hub/vi/#interactive-playground)** · ⚡ [Ví dụ 60 giây](#demo) · 🚀 [Bắt đầu nhanh](#start) · 🤖 [Tích hợp AI](#ai) · 📊 [Cổng chất lượng](#evidence) · 📚 [Tài liệu](#docs)
+🔎 **[Tra cứu nhanh](https://teevee98.github.io/Synapse-Hub/vi/#interactive-playground)** · 📖 **[Sổ tay Wiki](https://github.com/TeeVee98/Synapse-Hub/wiki)** · ⚡ [Ví dụ 60 giây](#demo) · 🚀 [Bắt đầu nhanh](#start) · 🤖 [Tích hợp AI](#ai) · 📊 [Cổng chất lượng](#evidence) · 📚 [Tài liệu](#docs)
 
 </div>
 
@@ -353,7 +353,7 @@ Chỉ bỏ `--dry-run` sau khi kiểm tra danh sách tệp sẽ gỡ (có thể 
 
 | Nhóm | Liên kết |
 | :--- | :--- |
-| **Bắt đầu & Ví dụ** | [Hướng dẫn QC](docs/guides/QC_QUICKSTART.md) · [Ví dụ Playwright](examples/playwright-crm-suite/) · [Ví dụ Pytest](examples/pytest-api-suite/) |
+| **Bắt đầu & Ví dụ** | [Sổ tay Wiki](https://github.com/TeeVee98/Synapse-Hub/wiki) · [Hướng dẫn QC](docs/guides/QC_QUICKSTART.md) · [Ví dụ Playwright](examples/playwright-crm-suite/) · [Ví dụ Pytest](examples/pytest-api-suite/) |
 | **Tài liệu kỹ thuật** | [Tra cứu CLI](docs/CLI_REFERENCE.md) · [Cổng chất lượng](docs/reference/QUALITY_GATES.md) · [Kiến trúc](docs/ARCHITECTURE.md) · [Trang tài liệu](https://teevee98.github.io/Synapse-Hub/vi/) |
 | **Cộng đồng & Quy chuẩn** | [Đóng góp](docs/CONTRIBUTING.md) · [Báo lỗi](https://github.com/TeeVee98/Synapse-Hub/issues/new/choose) · [Thảo luận](https://github.com/TeeVee98/Synapse-Hub/discussions) · [Bảo mật](SECURITY.md) · [Quy tắc ứng xử](.github/CODE_OF_CONDUCT.md) · [Thay đổi](CHANGELOG.md) |
 

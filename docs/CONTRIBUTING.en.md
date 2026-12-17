@@ -55,6 +55,8 @@ python3 tools/hub/check_version_sync.py
 
 *If Python dependencies change, update `requirements.lock` with full multi-platform `--hash=sha256:` digests and verify with `python3 tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile`.*
 
+*On new releases, keep the [GitHub Wiki](https://github.com/TeeVee98/Synapse-Hub/wiki/Home-EN) in sync: update the pinned Action tag in `CI.md`, keep internal Wiki links relative, verify external links, and enforce UTF-8 No BOM with LF endings.*
+
 ---
 
 ## 3. Tool development guidelines (`tools/`)

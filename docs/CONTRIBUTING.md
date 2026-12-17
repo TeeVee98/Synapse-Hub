@@ -55,6 +55,8 @@ python3 tools/hub/check_version_sync.py
 
 *Nếu có thay đổi gói phụ thuộc Python, cập nhật `requirements.lock` kèm đầy đủ `--hash=sha256:` đa nền tảng và kiểm tra bằng `python3 tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile`.*
 
+*Khi phát hành phiên bản mới, đồng bộ [GitHub Wiki](https://github.com/TeeVee98/Synapse-Hub/wiki): cập nhật tag Action trong `CI.md`, giữ toàn bộ liên kết nội bộ dạng tương đối, kiểm tra link sống và đảm bảo UTF-8 không BOM (LF).*
+
 ---
 
 ## 3. Quy ước phát triển công cụ trong `tools/`
