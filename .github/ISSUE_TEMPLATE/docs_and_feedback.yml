@@ -13,7 +13,7 @@ body:
     attributes:
       label: Page, File, or Command
       description: Which doc page, README section, skill, or CLI help message does this refer to?
-      placeholder: "e.g. README.md, Docs Website Quickstart, or `synapse-hub init`"
+      placeholder: "e.g. README.md, GitHub Wiki, Docs Website, or `synapse-hub init`"
     validations:
       required: false
 

@@ -9,3 +9,6 @@ contact_links:
   - name: "Documentation & Interactive Playground"
     url: https://teevee98.github.io/Synapse-Hub/
     about: Browse all 51 QA skills, CLI references, and test the browser playground before opening an issue.
+  - name: "QA Handbook & Troubleshooting (GitHub Wiki)"
+    url: https://github.com/TeeVee98/Synapse-Hub/wiki
+    about: Step-by-step guides for Manual QA, Automation, 11 Quality Gates, AI IDEs, CI, and common Windows/PATH fixes (Vietnamese + English Overview).
