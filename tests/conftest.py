@@ -178,3 +178,19 @@ def repo_root() -> Path:
     """Canonical repository root fixture insulating nested domain test suites from parents[N] drift."""
     return Path(_REPO_ROOT).resolve()
 
+
+@pytest.fixture
+def isolated_update_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Keep native subprocesses and in-process update checks in the same per-test home."""
+    from tools.lint import update_sentinel
+
+    # Keep home separate from scanned projects so project configuration stays local.
+    home = tmp_path_factory.mktemp("update-home")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    # The Python sentinel resolves these paths at import time, before fixtures run.
+    memory = home / ".agent_memory"
+    monkeypatch.setattr(update_sentinel, "GLOBAL_DIR", str(memory))
+    monkeypatch.setattr(update_sentinel, "CACHE_FILE", str(memory / "update_cache.json"))
+    return home
+

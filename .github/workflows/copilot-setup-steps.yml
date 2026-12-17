@@ -1,0 +1,57 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+name: Copilot Setup Steps
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/copilot-setup-steps.yml"
+  pull_request:
+    paths:
+      - ".github/workflows/copilot-setup-steps.yml"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # Job ID must remain `copilot-setup-steps` so GitHub Copilot Coding Agent
+  # discovers and runs this hermetic toolchain pre-flight automatically.
+  copilot-setup-steps:
+    name: "Prepare Hermetic Python QA Environment for Copilot Agent"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SYNAPSE_OFFLINE: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python 3.12 with pip cache
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: "requirements.lock"
+
+      - name: Install hermetic test and lint dependencies
+        run: |
+          python -m pip install --prefer-binary --require-hashes -r requirements.lock
+
+      - name: Smoke-check QA toolchain
+        run: |
+          python --version
+          python -m pytest --version
+          ruff --version

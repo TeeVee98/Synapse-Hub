@@ -21,6 +21,8 @@ from typing import Dict, List, Set, Tuple
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("isolated_update_home")
+
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 AGENT_QA_JS = REPO_ROOT / "bin" / "agent-qa.js"
 NATIVE_LINTER_JS = REPO_ROOT / "bin" / "native-linter.js"
@@ -499,7 +501,7 @@ def test_m5_native_js_update_positive_and_doctor_listing(tmp_path: Path) -> None
     assert "install" in parsed["calls"][0][1]
 
 
-def test_m5_native_js_update_fails_closed_negative() -> None:
+def test_m5_native_js_update_fails_closed_negative(isolated_update_home: Path) -> None:
     """Negative: Native update returns non-zero when npm upgrade throws or --check detects newer version."""
     node_bin = _require_node()
     fail_script = (
@@ -522,6 +524,11 @@ def test_m5_native_js_update_fails_closed_negative() -> None:
     res_newer = subprocess.run([node_bin, "-e", newer_script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
     assert res_newer.returncode == 1
     assert '"update_available": true' in res_newer.stdout
+    caches = list((isolated_update_home / ".agent_memory").glob("update_cache.*.json"))
+    assert len(caches) == 1
+    record = json.loads(caches[0].read_text(encoding="utf-8"))
+    assert record["latest_remote_version"] == "99.0.0"
+    assert not record.get("known_tag_commits")
 
 
 def test_m5_native_js_compare_semver_boundary() -> None:

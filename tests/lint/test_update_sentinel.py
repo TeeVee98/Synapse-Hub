@@ -21,6 +21,8 @@ import sys
 from pathlib import Path
 import pytest
 
+pytestmark = pytest.mark.usefixtures("isolated_update_home")
+
 
 # === Consolidated from tests/lint/test_update_sentinel_deep.py ===
 
@@ -696,7 +698,7 @@ def test_m7_boundary_require_checksums_fail_closed_vs_optional_absent(
 # ---------------------------------------------------------------------------
 
 
-def test_m7_cli_contract_verify_integrity_json_flag(tmp_path: Path) -> None:
+def test_m7_cli_contract_verify_integrity_json_flag(tmp_path: Path, isolated_update_home: Path) -> None:
     f = tmp_path / "payload.txt"
     ok_bytes = b"synapse-ok\n"
     f.write_bytes(ok_bytes)
@@ -726,3 +728,7 @@ def test_m7_cli_contract_verify_integrity_json_flag(tmp_path: Path) -> None:
     data = json.loads(proc.stdout)
     assert data["passed"] is True
     assert data["checksums_verified"] == 1
+    assert us._cache_path().parent == isolated_update_home / ".agent_memory"
+    record = us.read_update_cache()
+    assert record["known_tag_commits"] == {"v5.3.9": "e" * 40}
+    assert "latest_remote_version" not in record
