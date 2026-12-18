@@ -42,7 +42,7 @@ from tools.manual.requirement_trace import _REQ_ID_RE
 
 LSP_PROTOCOL_VERSION: str = "3.17"
 SERVER_NAME: str = "synapse-qa-lsp"
-SERVER_VERSION: str = "5.10.0"
+SERVER_VERSION: str = "5.11.0"
 MAX_LSP_BODY_BYTES: int = 5 * 1024 * 1024  # 5 MB safety cap against OOM
 
 JSONRPC_PARSE_ERROR: int = -32700

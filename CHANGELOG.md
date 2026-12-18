@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [5.11.0] - 2026-12-18
+
+### Added
+- **Cross-Platform Hardened Local CLI Daemon (`tools/core/cli_daemon.py`, `bin/agent-qa.js`):** Added `synapse-hub daemon start|stop|status|restart|batch` (`--idle-timeout`, `--foreground`, `--no-wait`, `--state-file`, `--continue-on-error`, `--json`) to keep the Python runtime warm across repeated CLI invocations (~68–70ms warm lint, ~3.25s `verify --tier fast`). Hardened for Windows, macOS, and Linux with OS-private runtime directories, atomic `0600`/`O_NOFOLLOW` state files, symlink/UID/mode fail-closed guards, 256-bit HMAC loopback authentication, `$HOME`/root `cwd` blocking, Windows `CREATE_NO_WINDOW` subprocess protection (zero flashing console windows), automatic version-mismatch recycle, CI auto-disable, corporate policy controls in `synapse.config.schema.json` (`daemon.enabled`, `daemon.auto_start`, `daemon.idle_timeout_sec`), and post-setup/update hooks.
+- **Shell Autocompletion & CLI UX Standards (`tools/core/cli_completion.py`, `tools/core/ansi.py`):** Added `synapse-hub completion bash|zsh|fish|powershell`, centralized `NO_COLOR`/TTY-aware ANSI styling across 35 CLI tools, POSIX `stderr` diagnostics with exit code `2`, Damerau-Levenshtein typo suggestions in `bin/agent-qa.js`, canonical `synapse-hub` branding, concise summaries (<= 82 chars), and synchronized `docs/CLI_REFERENCE*.md` & `tools/TOOL_CATALOG.json` (`175` canonical commands).
+
+### Changed
+- **CI/CD Pipeline Acceleration (`.github/workflows/ci_quality_gates.yml`, `.github/workflows/_reusable_verify_suite.yml`, `tools/core/init_config.py`):** Split a lightweight `scope` job to fan out `static-gates`, `api-suite`, 4-shard `e2e-crm-suite`, `perf-sla-sentinel`, `mobile-som-suite`, and `audit-ratchet-verification` in parallel; migrated `e2e-crm-suite` to the pre-baked `mcr.microsoft.com/playwright:v1.65.1-noble` container image; added SHA-pinned `actions/cache` for `.synapse/runtime/cache`, `.ruff_cache`, and `.mypy_cache` keyed on `requirements.lock`; switched Python dependency installation to `uv` with `pip` fallback; enabled shallow `fetch-depth: 1` checkouts and `--parallel` gate runs; removed redundant gate reruns in `audit-ratchet-verification`; and updated `init_config.py` GitHub/GitLab CI templates with cache blocks.
+- **CLI & Quality Gate Execution Speedups:** Implemented single-pass Python AST extraction with lazy POM indexing in `tools/context/pom_assertion_indexer.py` & `tools/lint/infer_linter.py`, SHA-256 disk caching in `bin/native-linter.js`, lazy `tomllib` loading in `tools/context/polyglot_ast_parser.py`, fast pre-filters in `arch_boundary_guard.py`, `invariant_checker.py`, `gate_02_portability.py`, and `gate_06_credentials.py`, in-process `debug_crumbs` checks in `gate_05_blacklist.py`, `ScopedGitFilesCache` in `tools/core/gates/base.py`, and parallel static gate execution for `verify_all.py --tier fast`.
+- **Code Maintainability Refactors:** Flattened deep nesting in `tools/core/verify_all.py` (`run_all_gates_detailed`), `tools/lint/invariant_checker.py` (`check_rule_5_credentials`), and `tools/security/cvss_calculator.py` (`main`).
+
+### Fixed
+- **JS/Python POM Lexer & ReDoS Bottlenecks (`bin/lib/lexer-and-roles.js`, `bin/lib/pom-indexer.js`, `tools/context/pom_assertion_indexer.py`):** Fixed multiline regex-literal tokenization in the JS lexer and eliminated catastrophic backtracking in `methodRe` (~20.5x faster indexing on `bin/`).
+
 ## [5.10.0] - 2026-12-17
 
 ### Added

@@ -40,7 +40,7 @@ from tools.core.file_lock import FileLock
 _WHEEL_LOCK = os.path.join(tempfile.gettempdir(), "synapse_wheel_build.lock")
 
 with open(os.path.join(REPO_ROOT, "package.json"), "r", encoding="utf-8") as f:
-    CURRENT_VERSION = json.load(f).get("version", "5.10.0")
+    CURRENT_VERSION = json.load(f).get("version", "5.11.0")
 with open(os.path.join(REPO_ROOT, "skills_index.json"), encoding="utf-8") as f:
     CATALOG_SKILLS = json.load(f)["skills"]
 
@@ -381,7 +381,7 @@ venv_site_packages = {repr(site_packages_hint)}
 
         for cmd in commands:
             self.assertTrue(cmd["name"], "Command name must be non-empty")
-            self.assertTrue(cmd["prog"].startswith("agent-qa "), f"Invalid prog: {cmd['prog']}")
+            self.assertTrue(cmd["prog"].startswith("synapse-hub "), f"Invalid prog: {cmd['prog']}")
 
         # Test CLI help --json
         res_json = subprocess.run([sys.executable, "tools/core/cli.py", "help", "--json"], cwd=REPO_ROOT, capture_output=True, text=True)
