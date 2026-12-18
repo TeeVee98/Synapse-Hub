@@ -485,7 +485,7 @@ def _prepare_manual_inputs(
 
 
 def _execute_manual_phases(
-    payload: Dict[str, Any], norm_mode: str, spec_path: Optional[str], target_files: Sequence[str],
+    payload: Dict[str, Any], norm_mode: str, spec_path: Optional[str], target_files: Tuple[str, ...],
     abs_root: str, milestone_id: str, linter_profile: Optional[str], strict_semantic: bool,
     threshold: float,
 ) -> bool:
@@ -699,12 +699,12 @@ def run_manual_workflow(
     )
     overall_passed = overall_passed and phases_passed
 
-    def audit_delivery() -> Any:
+    def audit_delivery(verified_spec: str) -> Any:
         return audit_manual_delivery(
             repo_root=abs_root,
             plan_path=plan_path,
-            changed_files=(spec_path, *target_files),
-            spec_path=spec_path,
+            changed_files=(verified_spec, *target_files),
+            spec_path=verified_spec,
             milestone_id=milestone_id,
             strict_solo=strict_solo,
             linter_profile=linter_profile,
@@ -714,7 +714,7 @@ def run_manual_workflow(
 
     cached_audit_dto = None
     if norm_mode == "audit" and spec_path and target_files:
-        cached_audit_dto = audit_delivery()
+        cached_audit_dto = audit_delivery(spec_path)
         payload["delivery_audit"] = asdict(cached_audit_dto)
         overall_passed = overall_passed and bool(cached_audit_dto.passed)
 
@@ -723,7 +723,7 @@ def run_manual_workflow(
         overall_passed = overall_passed and exported
 
     if run_review and spec_path and target_files:
-        payload["manual_review"] = _record_manual_review(cached_audit_dto or audit_delivery(), abs_root, target_files)
+        payload["manual_review"] = _record_manual_review(cached_audit_dto or audit_delivery(spec_path), abs_root, target_files)
         overall_passed = overall_passed and payload["manual_review"]["passed"]
 
     payload["passed"] = overall_passed

@@ -1074,7 +1074,7 @@ class _ReviewSession:
     files: List[Dict[str, Any]]
     findings: List[Finding]
     diff_audit: Dict[str, Any]
-    bloat_violations: List[str]
+    bloat_violations: List[Dict[str, Any]]
     diff_findings: List[Finding]
     lines_cuttable: int
     plan_dto: Optional[PlanReconciliationDTO]

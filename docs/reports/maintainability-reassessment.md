@@ -34,11 +34,11 @@ The baseline column is a lower bound of 25 points for demonstrated conditions un
 | Metric | Baseline | Candidate |
 |---|---:|---:|
 | Python files | 385 | 389 |
-| Physical lines | 198830 | 200159 |
-| Functions including nested definitions | 5110 | 5270 |
+| Physical lines | 198830 | 200183 |
+| Functions including nested definitions | 5110 | 5271 |
 | Functions over 100 lines | 220 | 199 |
 | Files over 1000 lines | 48 | 48 |
-| Branch decisions | 30428 | 30526 |
+| Branch decisions | 30428 | 30531 |
 | Duplicate groups | 4 | 4 |
 | Longest function (lines) | 827 | 400 |
 
@@ -52,7 +52,7 @@ The baseline column is a lower bound of 25 points for demonstrated conditions un
 | senior_code_review | 94 | 40 |
 | plan_dag_bridge | 87 | 28 |
 
-The biggest functions became simpler while total decisions rose by 98. Physical lines include embedded templates. The comparison includes new modules. All seven peak reductions exceed 25%.
+The biggest functions became simpler while total decisions rose by 103. Physical lines include embedded templates. The comparison includes new modules. All seven peak reductions exceed 25%.
 
 ## Adversarial Code Audit Receipt
 
@@ -62,13 +62,13 @@ The four nesting findings were resolved. The AST analyzer measured one level in 
 
 ## Verification
 
-Local logs are under `.synapse/runtime/maintainability/`. See `comparison-final.json`, `M21-initial-suite.log`, `M21-suite.log` and milestone review JSON files. See the branch workflow runs for native CI results. Release and publishing are outside this assessment.
+Local logs are under `.synapse/runtime/maintainability/`. See `comparison-delivery.json`, `M21-initial-suite.log`, `M21-suite.log` and milestone review JSON files. See the branch workflow runs for native CI results. Release and publishing are outside this assessment.
 
 The first strict Windows run had 5,412 passes, 25 failures and four teardown errors. The failures exposed locale-dependent reads, stale packaging and translation inventories, and five type errors. The fixes preserve strict decoding and assertions. The 25 failed cases passed together with UTF-8 mode off and thread warnings treated as errors (143.81 seconds, `failed-probes.log`). The earlier Windows sharing error during npm cleanup did not recur in this probe. Its cause remains unconfirmed.
 
 ## Milestone evidence
 
-The live tests killed 381 of 403 valid generated mutants across the selected diffs. Each slice passed separately. The aggregate includes repeat sampling of M9 and M10 in follow-up slices and counts executions, not unique defects. Sampling is bounded by the mutator. A high score on a small diff does not prove project-wide fault detection. M6 excluded one invalid mutant. M2 used plain pytest assertions for the subprocess probe to avoid rewriting the shadow module. The complete CLI suite also ran under normal assertion rewriting.
+The live tests killed 387 of 409 valid generated mutants across the selected diffs. Each slice passed separately. The aggregate includes repeat sampling of M9 and M10 in follow-up slices and counts executions, not unique defects. Sampling is bounded by the mutator. A high score on a small diff does not prove project-wide fault detection. M6 excluded one invalid mutant. M2 used plain pytest assertions for the subprocess probe to avoid rewriting the shadow module. The complete CLI suite also ran under normal assertion rewriting.
 
 | Milestone | Change | Killed / valid | Score |
 |---|---|---:|---:|
@@ -100,9 +100,10 @@ The live tests killed 381 of 403 valid generated mutants across the selected dif
 | M9c | Plugin enumeration and managed skill validation | 11/12 | 91.7% |
 | M10b | Directory selection and cache assertions | 16/17 | 94.1% |
 | M10c | Git selection and cache reuse | 16/19 | 84.2% |
+| M2c | Chromium accessibility tree and cleanup | 6/6 | 100% |
 | M22 | Documentation, scorecard and path assertions | n/a | n/a |
 
-Use `M<n>-{red,green,mutation,purple,review}.json` under the local evidence directory. For M1 use `M1-reopened-*` and `M1-review.json`. For M5 and M16 the multi-target mutation payload is at the JSON root. For M2b, M9b, M9c, M10b, M10c and M20b the review verdict is embedded in the Purple receipt. M2b covers the separately authorized Windows benchmark change. Its first Green check correctly rejected an intervening test edit. Red was certified again before implementation. M8b is the separately authorized HTTP addition. These are local per-step results. The review baseline excluded already verified predecessor files. No single end-to-end signed plan execution is claimed.
+Use `M<n>-{red,green,mutation,purple,review}.json` under the local evidence directory. For M1 use `M1-reopened-*` and `M1-review.json`. For M5 and M16 the multi-target mutation payload is at the JSON root. For M2b, M2c, M9b, M9c, M10b, M10c and M20b the review verdict is embedded in the Purple receipt. M2b covers the separately authorized Windows benchmark change. Its first Green check correctly rejected an intervening test edit. Red was certified again before implementation. M8b is the separately authorized HTTP addition. These are local per-step results. The review baseline excluded already verified predecessor files. No single end-to-end signed plan execution is claimed.
 
 ## Churn and ownership
 
@@ -131,8 +132,10 @@ Commit `70aac95b` includes both kinds of changes. Preserve the public CLI facade
 - Full Hub verification used `python tools/core/verify_all.py --mode hub --parallel` with strict thread warnings. A first attempt forced cache invalidation inside a cache test and recorded a slow timeout probe. Both passed independently. With the override removed and the cache confirmed invalid, the regression suite passed 5,337 tests with 18 skips in 363.96 seconds. The Hub runner excludes tests/aut_api, which the separate native run includes.
 - The initial successful Hub command returned zero with partial verification. Nine gates passed, Gate 8 estimated 93.01% through static analysis, and the load gate skipped because there was no real HTTP load artifact. See `full-gates-final.log`. The distinct per-milestone live mutation scores above control the 80% requirement.
 
-## Acceptance tracking
+## Follow-up verification
 
-1. The standalone impact run has passed with default ordering. Across 41 files, 950 tests passed, one was skipped and 13 subtests passed in 224.59 seconds against a 300-second limit. See `wave4-impact-final.log` and `wave4-default.xml`.
-2. Collect native CI results on the candidate, including Linux and macOS, and exercise the real HTTP load lane in an approved environment.
-3. Have an independent newcomer use the map to run the host and CLI tests within 30 minutes. Portability and onboarding each have five unearned points.
+- The standalone impact run passed with default ordering. Across 41 files, 950 tests passed, one was skipped and 13 subtests passed in 224.59 seconds against a 300-second limit. See `wave4-impact-final.log` and `wave4-default.xml`.
+- The Windows run on da7d71e3 passed 5,451 tests plus 130 subtests with 18 skips and four expected failures. The first [acceptance matrix](https://github.com/TeeVee98/Synapse-Hub/actions/runs/50238075571) passed the seven-workflow jobs on Windows, Ubuntu and macOS. On the same commit 200 local k6 health checks passed with p95 of 7.7 ms. For another 200 requests the Hub measured p95 of 218 ms with zero errors. These are loopback MCP health measurements only.
+- The [first skills matrix](https://github.com/TeeVee98/Synapse-Hub/actions/runs/50238079975) exposed four type mismatches and a macOS Intel sample of 55.417 ms against the 50 ms p95 limit. The optional local Playwright installation also exposed a removed API. The corrected CLI passes the verified specification into the audit callback. The review session stores structured violations. Full mypy now checks all 389 files with zero errors. The local scan took 13.182 ms at p95. The focused suite passed 110 tests.
+- Chromium accessibility capture uses a CDP session. Browser errors close the browser. Duplicate or cyclic references fail closed. An initial mutation run scored 77.8%. The new traversal consumes node IDs as it visits them and the final tests cover repeated children and session failures. The browser probe verified button state, field names and downstream pruning.
+- For sign-off use the latest runs on [the candidate branch](https://github.com/TeeVee98/Synapse-Hub/actions?query=branch%3Acodex%2Fmaintainability-9) matching the delivered SHA. The score above reflects local evidence before assigning native CI points. Independent newcomer evidence remains unavailable. A maintainer who has not worked on this change must locate both owners and run the host and CLI checks without help in 30 minutes for the final onboarding credit.
