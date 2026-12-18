@@ -149,7 +149,16 @@ def classify_alarm_severity(alarm: str) -> str:
             return severity
     return "INFO"
 
-from tools.core.ansi import GREEN, RED, YELLOW, CYAN, BOLD, RESET
+try:
+    from tools.core.ansi import GREEN, RED, YELLOW, CYAN, BOLD, RESET
+except ImportError:
+    _no_color = bool(os.environ.get("NO_COLOR")) or os.environ.get("TERM") == "dumb" or not sys.stdout.isatty()
+    GREEN = "" if _no_color else "\033[92m"
+    RED = "" if _no_color else "\033[91m"
+    YELLOW = "" if _no_color else "\033[93m"
+    CYAN = "" if _no_color else "\033[96m"
+    BOLD = "" if _no_color else "\033[1m"
+    RESET = "" if _no_color else "\033[0m"
 
 
 class ApiFuzzer:

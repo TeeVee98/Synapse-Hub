@@ -1791,6 +1791,36 @@ def _install_project_assets(target_repo: str, stack_info: dict[str, Any], profil
         register_session_hook(Path(target_repo) / ".claude/settings.local.json", "claude")
 
 
+def _finalize_setup_hooks(
+    target_repo: str, stack_info: dict[str, Any], no_browser: bool, open_browser: bool
+) -> str:
+    """Generate visual welcome page and warm local CLI daemon on developer workstations."""
+    welcome_url = ""
+    try:
+        from tools.contrib.welcome_page import generate_welcome_page
+        should_open = (
+            (not no_browser) and open_browser and (not os.environ.get("CI"))
+            and (not os.environ.get("HEADLESS")) and ("unittest" not in sys.modules)
+            and ("pytest" not in sys.modules)
+        )
+        welcome_file = generate_welcome_page(
+            target_repo=target_repo,
+            stack_info=stack_info,
+            open_browser=should_open,
+        )
+        welcome_url = f"file://{welcome_file}"
+    except (ImportError, OSError, ValueError):
+        welcome_url = ""
+
+    try:
+        from tools.core.cli_daemon import refresh_daemon_if_local
+
+        refresh_daemon_if_local()
+    except ImportError as daemon_err:
+        print(f"Notice: Local CLI daemon refresh unavailable: {daemon_err}", file=sys.stderr)
+    return welcome_url
+
+
 def run_setup(
     target_repo: str,
     dry_run: bool = False,
@@ -1859,27 +1889,8 @@ def run_setup(
     print(f"\n{BOLD}[5/5] Executing Initial Health Audit & AST Mapping...{RESET}")
     analysis_code = analyze_project.run_full_analysis(target_repo)
 
-    # 7. Generate & Launch Interactive Visual Landing Page (Silent by default unless --open)
-    welcome_url = None
-    try:
-        from tools.contrib.welcome_page import generate_welcome_page
-        should_open = (not no_browser) and open_browser and (not os.environ.get("CI")) and (not os.environ.get("HEADLESS")) and ("unittest" not in sys.modules) and ("pytest" not in sys.modules)
-        welcome_file = generate_welcome_page(
-            target_repo=target_repo,
-            stack_info=stack_info,
-            open_browser=should_open
-        )
-        welcome_url = f"file://{welcome_file}"
-    except (ImportError, OSError, ValueError):
-        welcome_url = ""
-
-    # 7b. Warm/refresh local CLI daemon on non-CI developer workstations
-    try:
-        from tools.core.cli_daemon import refresh_daemon_if_local
-
-        refresh_daemon_if_local()
-    except ImportError as daemon_err:
-        print(f"Notice: Local CLI daemon refresh unavailable: {daemon_err}", file=sys.stderr)
+    # 7. Generate visual landing page & warm local CLI daemon on non-CI developer workstations
+    welcome_url = _finalize_setup_hooks(target_repo, stack_info, no_browser, open_browser)
 
     print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
     print(f"{BOLD}{CYAN}            🎉 PROJECT IS NOW 100% AI-READY (LEVEL 5 SETUP)           {RESET}")

@@ -37,8 +37,18 @@ UNAWAITED_EXPECT_PATTERN = re.compile(
     re.MULTILINE
 )
 
-# Colors for terminal diffs
-from tools.core.ansi import GREEN, RED, CYAN, RESET
+# Colors for terminal diffs (with standalone/isolated fallback)
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+try:
+    from tools.core.ansi import GREEN, RED, CYAN, RESET
+except ImportError:
+    _no_color = bool(os.environ.get("NO_COLOR")) or os.environ.get("TERM") == "dumb" or not sys.stdout.isatty()
+    GREEN = "" if _no_color else "\033[92m"
+    RED = "" if _no_color else "\033[91m"
+    CYAN = "" if _no_color else "\033[96m"
+    RESET = "" if _no_color else "\033[0m"
 
 
 def colorize_diff(diff_lines: List[str]) -> str:

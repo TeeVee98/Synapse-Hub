@@ -193,6 +193,8 @@ def test_boundary_daemon_idle_shutdown_and_stale_state_cleanup(tmp_path: Path) -
         json.dumps({"pid": 999999, "host": "127.0.0.1", "port": unused_port, "token": "a" * 64}),
         encoding="utf-8",
     )
+    if os.name != "nt":
+        os.chmod(stale_file, 0o600)
     st = daemon_status(state_file=str(stale_file))
     assert st["running"] is False
     assert not stale_file.exists(), "daemon_status must purge unreachable stale state file"
