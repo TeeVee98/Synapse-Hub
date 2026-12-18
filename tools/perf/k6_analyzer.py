@@ -54,12 +54,7 @@ def _fmt_ms(value: Optional[float]) -> str:
 
 tools._configure_utf8()
 
-GREEN = "\033[92m"
-RED = "\033[91m"
-YELLOW = "\033[93m"
-CYAN = "\033[96m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
+from tools.core.ansi import GREEN, RED, BOLD, RESET
 
 
 def parse_k6_summary(file_path: str) -> Dict[str, Any]:

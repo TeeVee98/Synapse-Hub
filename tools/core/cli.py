@@ -91,9 +91,9 @@ def cmd_set_lang(args: Any) -> None:
     if not target_lang:
         cur = resolve_language()
         if cur == "vi":
-            print("Ngôn ngữ giao diện hiện tại: Tiếng Việt (vi). Cú pháp: agent-qa set-lang <en|vi>")
+            print("Ngôn ngữ giao diện hiện tại: Tiếng Việt (vi). Cú pháp: synapse-hub set-lang <en|vi>")
         else:
-            print("Current interface language: English (en). Usage: agent-qa set-lang <en|vi>")
+            print("Current interface language: English (en). Usage: synapse-hub set-lang <en|vi>")
         sys.exit(0)
     target_lang = str(target_lang).strip().lower()
     if target_lang not in ("en", "vi"):
@@ -175,7 +175,7 @@ def cmd_version(args: Any) -> None:
         count = len(skills)
     profiles = catalog.get("profiles")
     profile_count = len(profiles) if isinstance(profiles, dict) else "unknown"
-    print(f"Agent-QA Hub CLI v{version}")
+    print(f"Synapse Hub CLI v{version}")
     print(f"Catalog: {count} Standardized Skills | {profile_count} Profiles")
     print("Created by: Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>")
     print("License   : MIT (Attribution Required)")
@@ -214,6 +214,14 @@ def _strip_interface_lang_flags(args: list[Any]) -> list[Any]:
         filtered.append(a)
     return filtered
 
+def _forwarded_prog_name(raw_prog: str, subcmd: Optional[str]) -> str:
+    """Normalizes forwarded sys.argv[0] so subcommand --help shows 'synapse-hub <cmd>' instead of 'cli.py'."""
+    base = os.path.basename(raw_prog) if raw_prog else ""
+    if not raw_prog or base in ("cli.py", "__main__.py"):
+        return f"synapse-hub {subcmd}" if subcmd else "synapse-hub"
+    return raw_prog
+
+
 def _forward_subcommand_args(args_or_name: Any=None) -> list[Any]:
     """Safely extracts and forwards arguments intended for the underlying subcommand tool."""
     subcmd = args_or_name if isinstance(args_or_name, str) else getattr(args_or_name, "subcommand", None)
@@ -222,7 +230,8 @@ def _forward_subcommand_args(args_or_name: Any=None) -> list[Any]:
     else:
         raw_args = sys.argv[2:] if len(sys.argv) > 2 else []
 
-    return [sys.argv[0]] + _strip_interface_lang_flags(raw_args)
+    prog = _forwarded_prog_name(sys.argv[0] if sys.argv else "", subcmd)
+    return [prog] + _strip_interface_lang_flags(raw_args)
 
 # Declarative Lazy-Import Subcommand Registry (replaces 121 repetitive cmd_* wrappers)
 
@@ -461,31 +470,31 @@ NAMESPACE_GATEWAYS: tuple[str, ...] = ("hub", "admin", "eval", "lab")
 _CLI_FALLBACK_HELP = {
     "cmd_lsp": {
         "en": "Start the JSON-RPC 2.0 stdio Universal QA Language Server (JetBrains/Neovim/VS Code)",
-        "vi": "Khoi dong Universal QA Language Server (LSP 3.17 stdio cho JetBrains/Neovim/VS Code)",
+        "vi": "Khởi động Universal QA Language Server (LSP 3.17 stdio cho JetBrains/Neovim/VS Code)",
     },
     "cmd_hub": {
         "en": "Hub-internal governance, rules/catalog sync, skill validation & release (`synapse-hub hub --list`)",
-        "vi": "Nhom lenh noi bo Hub: dong bo rules/catalog, kiem dinh skill & phat hanh (`synapse-hub hub --list`)",
+        "vi": "Nhóm lệnh nội bộ Hub: đồng bộ quy tắc/catalog, kiểm định skill & phát hành (`synapse-hub hub --list`)",
     },
     "cmd_admin": {
         "en": "Workspace setup, git hooks, worktrees, caches, memory & security ops (`synapse-hub admin --list`)",
-        "vi": "Nhom lenh quan tri workspace: setup, git hooks, worktree, bo nho & bao mat (`synapse-hub admin --list`)",
+        "vi": "Nhóm lệnh quản trị workspace: cài đặt, git hooks, worktree, bộ nhớ & bảo mật (`synapse-hub admin --list`)",
     },
     "cmd_eval": {
         "en": "Empirical benchmarks, FPR, LLM/RAG evaluation & AUT harness (`synapse-hub eval --list`)",
-        "vi": "Nhom lenh danh gia: benchmark, FPR, danh gia LLM/RAG & AUT harness (`synapse-hub eval --list`)",
+        "vi": "Nhóm lệnh đánh giá: benchmark, FPR, đánh giá LLM/RAG & AUT harness (`synapse-hub eval --list`)",
     },
     "cmd_lab": {
         "en": "Domain-grouped QA specialist commands (`synapse-hub lab --list --group <domain>`)",
-        "vi": "Nhom lenh QA chuyen sau theo linh vuc (`synapse-hub lab --list --group <domain>`)",
+        "vi": "Nhóm lệnh QA chuyên sâu theo lĩnh vực (`synapse-hub lab --list --group <domain>`)",
     },
     "cmd_roi": {
         "en": "100% local Executive ROI Dashboard from git commit history (fake passes, sleeps, secrets)",
-        "vi": "Executive ROI Dashboard 100% local tu lich su commit git (fake pass, sleep cung, secret leak)",
+        "vi": "Executive ROI Dashboard 100% cục bộ từ lịch sử commit git (fake pass, sleep cứng, rò rỉ bí mật)",
     },
     "cmd_fpr_bench": {
         "en": "Run empirical real-world False-Positive Rate (FPR <= 5.0%) & latency benchmark",
-        "vi": "Chay benchmark ty le canh bao gia (FPR <= 5.0%) va do tre thuc te",
+        "vi": "Chạy benchmark tỷ lệ cảnh báo giả (FPR <= 5.0%) và độ trễ thực tế",
     },
 }
 
@@ -858,7 +867,7 @@ def get_registered_commands(parser: Optional[argparse.ArgumentParser] = None, la
             "name": name,
             "aliases": aliases,
             "help": help_text,
-            "prog": getattr(subp, "prog", f"agent-qa {name}"),
+            "prog": getattr(subp, "prog", f"synapse-hub {name}"),
             "namespace": meta.get("namespace", "lab"),
             "domain_group": meta.get("domain_group", meta.get("namespace", "lab")),
             "tier": meta.get("tier", "specialist"),
@@ -956,7 +965,7 @@ def cmd_help(args: Any) -> None:
     if parser:
         parser.print_help()
         sys.exit(0)
-    print("Run 'agent-qa --help' to view command-line usage.")
+    print("Run 'synapse-hub --help' to view command-line usage.")
     sys.exit(0)
 
 def cmd_update(args: Any) -> None:
@@ -1305,17 +1314,13 @@ def _execute_direct_dispatch_plan(plan: PythonFastDispatchPlan) -> int:
     _ensure_tools_imported()
     if plan.cli_lang:
         os.environ["SYNAPSE_LANG"] = plan.cli_lang
-        try:
-            persist_language_preference(plan.cli_lang)
-        except Exception as _err:
-            import logging
-            logging.getLogger("cli").debug("Failed to persist language preference: %s", _err)
 
     protocol_commands = {"mcp", "mcp-serve", "mcp-excel", "mcp-docx", "lsp"}
     machine_output = any(
         flag in ("--json", "--sarif", "--format") or flag.startswith("--format=")
         for flag in plan.forwarded_args
     )
+    is_help_flag = any(tok in ("-h", "--help") for tok in plan.forwarded_args)
     if plan.offline:
         os.environ["AGENT_QA_OFFLINE"] = "1"
         active_lang = plan.cli_lang or os.environ.get("SYNAPSE_LANG", "en")
@@ -1332,7 +1337,7 @@ def _execute_direct_dispatch_plan(plan: PythonFastDispatchPlan) -> int:
         os.environ["SYNAPSE_QUIET"] = "1"
     else:
         _emit_legacy_alias_hint_if_needed(plan.subcommand, plan.forwarded_args, quiet=plan.quiet)
-        if plan.subcommand not in protocol_commands | {"update", "version", "help"} and not machine_output:
+        if plan.subcommand not in protocol_commands | {"update", "version", "help", "completion", "daemon"} and not machine_output and not is_help_flag:
             try:
                 import update_sentinel
                 update_sentinel.check_for_updates(force=False, notify=True)
@@ -1356,7 +1361,8 @@ def _execute_direct_dispatch_plan(plan: PythonFastDispatchPlan) -> int:
                 file=sys.stderr,
             )
             return 2
-        sys.argv = [saved_argv[0] if saved_argv else "agent-qa"] + list(plan.forwarded_args)
+        prog = _forwarded_prog_name(saved_argv[0] if saved_argv else "", plan.subcommand)
+        sys.argv = [prog] + list(plan.forwarded_args)
         res = fn()
         return res if isinstance(res, int) else 0
     finally:
@@ -1368,14 +1374,14 @@ def build_parser(active_lang: str) -> Any:
     hp = _ensure_help_parser_synced()
     from tools.core.cli_help_parser import SynapseArgumentParser as _SynapseArgumentParser
     parser = _SynapseArgumentParser(
-        prog="agent-qa",
+        prog="synapse-hub",
         description=t("hub_cli_description", lang=active_lang),
         lang=active_lang
     )
     parser.add_argument(
         "--version",
         action="version",
-        version=f"Agent-QA Hub CLI v{_hub_version()}",
+        version=f"Synapse Hub CLI v{_hub_version()}",
         help=t("opt_version", lang=parser.lang)
     )
     parser.add_argument(
@@ -1431,7 +1437,7 @@ def build_parser(active_lang: str) -> Any:
 def main() -> Any:
     fast_plan = resolve_python_fast_dispatch(sys.argv[1:])
     if fast_plan.mode == "fast_version_flag":
-        print(f"Agent-QA Hub CLI v{_hub_version()}")
+        print(f"Synapse Hub CLI v{_hub_version()}")
         sys.exit(0)
     if fast_plan.mode == "fast_version_subcommand":
         if fast_plan.offline:
@@ -1448,12 +1454,6 @@ def main() -> Any:
 
     hp = _ensure_help_parser_synced()
     cli_lang = hp._extract_cli_lang()
-    if cli_lang:
-        try:
-            persist_language_preference(cli_lang)
-        except Exception as _err:
-            import logging
-            logging.getLogger("cli").debug("Failed to persist language preference: %s", _err)
     active_lang = resolve_language(cli_lang)
     parser = build_parser(active_lang)
     args, unknown = parser.parse_known_args()
@@ -1461,6 +1461,7 @@ def main() -> Any:
         parser.error("Choose one supported update action")
     machine_output = any(flag in ("--json", "--sarif", "--format") or flag.startswith("--format=")
                          for flag in sys.argv[1:])
+    is_help_flag = any(tok in ("-h", "--help") for tok in sys.argv[1:])
     protocol_commands = {"mcp", "mcp-serve", "mcp-excel", "mcp-docx", "lsp"}
     if getattr(args, "offline", False):
         os.environ["AGENT_QA_OFFLINE"] = "1"
@@ -1473,7 +1474,7 @@ def main() -> Any:
         parser.print_help()
         print(f"\n💡 {t('tip_welcome', lang=parser.lang)}")
         return
-    if cli_lang and not args.subcommand and not unknown:
+    if cli_lang and not args.subcommand and not unknown and not is_help_flag:
         cfg_path = persist_language_preference(cli_lang)
         lang_names = {
             "en": "English" if cli_lang == "en" else "Tiếng Anh",
@@ -1495,7 +1496,7 @@ def main() -> Any:
 
     if getattr(args, "quiet", False):
         os.environ["SYNAPSE_QUIET"] = "1"
-    elif args.subcommand not in protocol_commands | {"update", "version", "help"} and not machine_output:
+    elif args.subcommand not in protocol_commands | {"update", "version", "help", "completion", "daemon"} and not machine_output and not is_help_flag:
         try:
             import update_sentinel
             update_sentinel.check_for_updates(force=False, notify=True)

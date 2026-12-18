@@ -71,6 +71,44 @@ function readFastHubMeta() {
 // CLI Subcommands: lint, fix, version, help & unified dispatcher
 // ---------------------------------------------------------------------------
 
+const _NATIVE_CACHE_SCHEMA = 'native-lint-v1';
+
+function _sha256(buf) {
+  return require('crypto').createHash('sha256').update(buf).digest('hex');
+}
+
+function _fileSha256(filePath) {
+  try {
+    return _sha256(fs.readFileSync(filePath));
+  } catch {
+    return '';
+  }
+}
+
+function _loadNativeCache(cachePath, expectedCtx) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
+    if (parsed && parsed.ctx === expectedCtx && parsed.entries && typeof parsed.entries === 'object') {
+      return parsed.entries;
+    }
+  } catch {
+    return {};
+  }
+  return {};
+}
+
+function _saveNativeCache(cachePath, ctx, entries) {
+  try {
+    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+    const tmpPath = `${cachePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify({ ctx, entries }), 'utf-8');
+    fs.renameSync(tmpPath, cachePath);
+  } catch {
+    // Non-fatal on read-only filesystems or concurrent cache writes.
+    return;
+  }
+}
+
 function parseLintFlags(argv, defaultFix = false) {
   const opts = {
     target: null,
@@ -78,7 +116,8 @@ function parseLintFlags(argv, defaultFix = false) {
     format: 'text',
     strict: true,
     fix: defaultFix,
-    dryRun: false
+    dryRun: false,
+    noCache: false
   };
   for (let i = 0; i < argv.length; i++) {
     const tok = argv[i];
@@ -106,6 +145,8 @@ function parseLintFlags(argv, defaultFix = false) {
       opts.strict = true;
     } else if (tok === '--no-strict' || tok === '--lenient') {
       opts.strict = false;
+    } else if (tok === '--no-cache') {
+      opts.noCache = true;
     } else if (!tok.startsWith('-') && !opts.target) {
       opts.target = tok;
     }
@@ -187,9 +228,18 @@ function runLint(argv, defaultFix = false) {
     }
   }
 
-  // Build cross-file POM assertion map
+  // Build cross-file POM assertion map only when at least one target file is a test script
+  const { classifyFileRole } = getLexerMod();
+  const hasTestScripts = files.some((f) => {
+    try {
+      const role = classifyFileRole(f, fs.readFileSync(f, 'utf-8'));
+      return role === 'TEST_SCRIPT';
+    } catch {
+      return true;
+    }
+  });
   let assertionMap = null;
-  if (files.length > 0 && fs.existsSync(scanDir)) {
+  if (files.length > 0 && hasTestScripts && fs.existsSync(scanDir)) {
     let indexRoot = scanDir;
     const baseLower = path.basename(scanDir).toLowerCase();
     if (['tests', 'test', 'e2e', 'specs', 'spec', 'cypress', 'scripts'].includes(baseLower)) {
@@ -201,6 +251,29 @@ function runLint(argv, defaultFix = false) {
     assertionMap = getPomMod().buildPomAssertionIndex(indexRoot, 3, 2000);
   }
 
+  const cacheEnabled = !opts.fix && !opts.dryRun && !opts.noCache && process.env.SYNAPSE_NO_CACHE !== '1' && files.length > 0;
+  let cacheEntries = null;
+  let cachePath = null;
+  let cacheCtx = '';
+  let cacheDirty = false;
+  if (cacheEnabled) {
+    const absScan = path.resolve(scanDir);
+    const scannerSha = _fileSha256(path.join(__dirname, 'lib', 'rule-scanner-fixer.js'));
+    const amapSig = assertionMap
+      ? _sha256(JSON.stringify({
+        a: [...(assertionMap.assertion_methods || [])].sort(),
+        q: Object.fromEntries(
+          Object.entries(assertionMap.qualified_class_methods || {}).sort().map(([k, v]) => [k, [...v].sort()])
+        ),
+        f: assertionMap.fixture_class_bindings || {},
+        p: assertionMap.class_parents || {}
+      }))
+      : 'none';
+    cacheCtx = _sha256(`${_NATIVE_CACHE_SCHEMA}|${scannerSha}|${path.resolve(root)}|${absScan}|${amapSig}`);
+    cachePath = path.join(root, '.synapse', 'runtime', 'cache', `native_lint_${_sha256(absScan).slice(0, 12)}.json`);
+    cacheEntries = _loadNativeCache(cachePath, cacheCtx);
+  }
+
   const { analyzeScript } = getScannerMod();
   const results = [];
   const allDefects = [];
@@ -210,7 +283,32 @@ function runLint(argv, defaultFix = false) {
   let totalCrossFileResolved = 0;
 
   for (const f of files) {
-    const res = analyzeScript(f, { baseRoot: root, assertionMap, policy: policies.get(f) });
+    let res = null;
+    let cacheKey = '';
+    let fileSig = '';
+    if (cacheEntries !== null) {
+      cacheKey = path.resolve(f).replace(/\\/g, '/');
+      const rawSha = _fileSha256(f);
+      if (rawSha) {
+        const pol = policies.get(f);
+        const polSig = pol ? JSON.stringify({
+          i: [...(pol.ignored || [])].sort(),
+          p: [...(pol.patterns || [])].sort()
+        }) : '';
+        fileSig = _sha256(`${rawSha}|${polSig}`);
+        const hit = cacheEntries[cacheKey];
+        if (hit && hit.s === fileSig && hit.r && typeof hit.r === 'object') {
+          res = hit.r;
+        }
+      }
+    }
+    if (!res) {
+      res = analyzeScript(f, { baseRoot: root, assertionMap, policy: policies.get(f) });
+      if (cacheEntries !== null && fileSig) {
+        cacheEntries[cacheKey] = { s: fileSig, r: res };
+        cacheDirty = true;
+      }
+    }
     results.push(res);
     totalCrossFileResolved += res.cross_file_assertions_resolved;
     let fileCrit = 0;
@@ -230,6 +328,10 @@ function runLint(argv, defaultFix = false) {
     criticalCount += fileCrit;
     warningCount += fileWarn;
     if (res.is_clean) cleanCount++;
+  }
+
+  if (cacheEntries !== null && cachePath && (cacheDirty || !fs.existsSync(cachePath))) {
+    _saveNativeCache(cachePath, cacheCtx, cacheEntries);
   }
 
   const totalScripts = files.length;
@@ -308,7 +410,7 @@ function runLint(argv, defaultFix = false) {
 
 function runVersion() {
   const { version, totalSkills, totalProfiles } = readFastHubMeta();
-  console.log(`Agent-QA Hub CLI v${version} (Native Node.js Engine)`);
+  console.log(`Synapse Hub CLI v${version} (Native Node.js Engine)`);
   console.log(`Catalog: ${totalSkills} Standardized Skills | ${totalProfiles} Profiles | Zero-Python Native Active`);
   console.log('Created by: Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>');
   console.log('License   : MIT (Attribution Required)');
@@ -317,12 +419,13 @@ function runVersion() {
 
 function runHelp() {
   const { version } = readFastHubMeta();
-  console.log(`Synapse Hub CLI v${version} (Zero-Python Native Node.js Engine)`);
+  console.log(`Synapse Hub CLI v${version} (Native Node.js Engine) — Enterprise AI Quality Engineering Hub`);
   console.log('');
-  console.log('Usage: npx @teevee98/synapse-hub <command> [options] [--engine auto|python|native-js]');
-  console.log('Package: @teevee98/synapse-hub (always use scoped @teevee98/synapse-hub; unscoped synapse-hub@3.0.1 is a legacy package)');
+  console.log('Usage:');
+  console.log('  synapse-hub <command> [options] [--engine auto|python|native-js]');
+  console.log('  Package: @teevee98/synapse-hub (aliases: synapse, agent-qa)');
   console.log('');
-  console.log('Zero-Python Native Node.js Commands (always available without Python):');
+  console.log('Zero-Python Native JS/TS commands:');
   console.log('  lint [target] [--json|--sarif] [--fix] [--dry-run]   Static QA defect & Clean POM linter');
   console.log('  fix [target] [--dry-run]                             Auto-fix hard sleeps, unawaited expects & empty catches');
   console.log('  doctor [--json]                                      Environment & runtime diagnostics');
@@ -330,8 +433,14 @@ function runHelp() {
   console.log('  version                                              Display hub version & MIT attribution');
   console.log('  help                                                 Show this help summary');
   console.log('');
-  console.log('Full Enterprise Commands (require Python 3.10+):');
-  console.log('  verify, mutate, lsp, mcp, review, onboard, grid, sync-rules, ...');
+  console.log('Command namespaces (Python 3.10+):');
+  console.log('  hub <cmd>      Hub governance, rules sync & releases');
+  console.log('  admin <cmd>    Workspace setup, git hooks, caches & security ops');
+  console.log('  eval <cmd>     Benchmarks, FPR, LLM/RAG evaluation & AUT harness');
+  console.log('  lab <cmd>      Domain-grouped QA specialist tools');
+  console.log('');
+  console.log('Discovery:');
+  console.log('  synapse-hub help --search <term> | --group <group> | --all | --legacy');
   return 0;
 }
 

@@ -69,7 +69,7 @@ print(json.dumps({{"rc": rc, "stdout": buf.getvalue(), "loaded_forbidden": loade
     assert res.returncode == 0, res.stderr
     payload = json.loads(res.stdout.strip().splitlines()[-1])
     assert payload["rc"] == 0
-    assert payload["stdout"].strip().startswith("Agent-QA Hub CLI v")
+    assert payload["stdout"].strip().startswith("Synapse Hub CLI v")
     assert payload["loaded_forbidden"] == [], f"Heavy modules eagerly imported on --version: {payload['loaded_forbidden']}"
 
     # Verify version subcommand also avoids heavy parser/shutil/difflib imports
@@ -192,7 +192,7 @@ def test_m2_cli_fast_dispatch_resilience_help_json_md_and_version_parity() -> No
 
     ver_flag = subprocess.run([sys.executable, str(CLI_PY), "--version"], cwd=str(REPO_ROOT), capture_output=True, text=True, env=env, timeout=15)
     assert ver_flag.returncode == 0, ver_flag.stderr
-    assert ver_flag.stdout.strip().startswith("Agent-QA Hub CLI v")
+    assert ver_flag.stdout.strip().startswith("Synapse Hub CLI v")
     assert len(ver_flag.stdout.strip().splitlines()) == 1
 
     ver_cmd = subprocess.run([sys.executable, str(CLI_PY), "version"], cwd=str(REPO_ROOT), capture_output=True, text=True, env=env, timeout=15)

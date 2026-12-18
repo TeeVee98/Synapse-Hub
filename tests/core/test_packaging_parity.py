@@ -117,7 +117,7 @@ def test_wheel_smoke_in_isolated_environment():
                 f"Isolated CLI version execution failed (exit code {run_res.returncode}):\n"
                 f"stdout: {run_res.stdout}\nstderr: {run_res.stderr}"
             )
-            assert "Agent-QA Hub CLI v" in run_res.stdout
+            assert "Synapse Hub CLI v" in run_res.stdout
             assert f"Catalog: {len(CATALOG_SKILLS)} Standardized Skills" in run_res.stdout
             assert "Thế Vị (@TeeVee98)" in run_res.stdout
 

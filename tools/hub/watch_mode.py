@@ -80,16 +80,7 @@ FORBIDDEN_PATH_PATTERNS = [
 ]
 
 # ANSI colors
-RESET = "\033[0m"
-BOLD = "\033[1m"
-GREEN = "\033[92m"
-RED = "\033[91m"
-YELLOW = "\033[93m"
-CYAN = "\033[96m"
-MAGENTA = "\033[95m"
-DIM = "\033[2m"
-BG_BLUE = "\033[44m"
-BG_DARK = "\033[100m"
+from tools.core.ansi import RESET, BOLD, GREEN, RED, YELLOW, CYAN, DIM
 
 
 def check_inactivity(last_activity_time: float, threshold_sec: float) -> Tuple[bool, float]:

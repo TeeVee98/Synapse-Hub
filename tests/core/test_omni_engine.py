@@ -566,7 +566,7 @@ public class TransferPage extends BasePage {
         self.assertEqual(res.returncode, 0)
         self.assertIn("OFFLINE MODE", res.stdout)
         self.assertIn("Air-Gapped Deterministic Mode Active", res.stdout)
-        self.assertIn("Agent-QA Hub CLI", res.stdout)
+        self.assertIn("Synapse Hub CLI", res.stdout)
 
 
 if __name__ == "__main__":

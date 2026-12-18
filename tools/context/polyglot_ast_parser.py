@@ -31,15 +31,14 @@ import re
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
-try:
-    import tomllib
-except ImportError:
-    tomllib = None
 
-try:
-    import yaml
-except ImportError:
-    yaml = None
+def _load_tomllib() -> Any:
+    """Lazily imports stdlib tomllib only when parsing TOML files."""
+    try:
+        import tomllib as _tomllib
+        return _tomllib
+    except ImportError:
+        return None
 
 
 def detect_language(filepath: str) -> str:
@@ -807,9 +806,10 @@ def parse_toml_structural_anchors(source: str, filepath: str) -> List[Dict[str, 
     symbols: List[Dict[str, Any]] = []
     lines = source.splitlines()
 
-    if tomllib is not None:
+    tomllib_mod = _load_tomllib()
+    if tomllib_mod is not None:
         try:
-            data = tomllib.loads(source)
+            data = tomllib_mod.loads(source)
 
             def traverse_toml(obj: Any, parent: str) -> None:
                 if isinstance(obj, dict):

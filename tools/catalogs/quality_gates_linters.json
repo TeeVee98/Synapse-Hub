@@ -136,7 +136,8 @@
         "--lenient",
         "--fix",
         "--dry-run",
-        "--changed-only"
+        "--changed-only",
+        "--no-cache"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -319,7 +320,8 @@
         "--sync-manifest",
         "--manifest",
         "--check-portability",
-        "--check-depth"
+        "--check-depth",
+        "--check-freshness"
       ],
       "outputs": [
         "Artifacts / Telemetry"

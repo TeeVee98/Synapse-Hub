@@ -428,7 +428,7 @@ def run_benchmark(
                 [str(installed_bin), "version"],
                 cwd=tdp,
                 env=base_env,
-                expected_substrings=("Agent-QA Hub CLI v", "Thế Vị (@TeeVee98)"),
+                expected_substrings=("Synapse Hub CLI v", "Thế Vị (@TeeVee98)"),
             )
             native_samples.append(t_ver)
             local_version_ms.append(t_ver * 1000.0)
@@ -438,7 +438,7 @@ def run_benchmark(
                 [str(installed_bin), "--help"],
                 cwd=tdp,
                 env=base_env,
-                expected_substrings=("agent-qa", "lint"),
+                expected_substrings=("synapse-hub", "lint"),
             )
             local_help_ms.append(t_help * 1000.0)
             lane_verified["local_help"] = lane_verified["local_help"] and ok_help
@@ -456,7 +456,7 @@ def run_benchmark(
                 [sys.executable, str(installed_cli_py), "--version"],
                 cwd=tdp,
                 env=base_env,
-                expected_substrings=("Agent-QA Hub CLI v",),
+                expected_substrings=("Synapse Hub CLI v",),
             )
             python_samples.append(t_py)
             python_version_ms.append(t_py * 1000.0)
@@ -466,7 +466,7 @@ def run_benchmark(
                 [npm_bin, "exec", "--yes", "--offline", "--prefix", str(warm_seed_prefix), "--", "agent-qa", "version"],
                 cwd=warm_seed_prefix,
                 env=base_env,
-                expected_substrings=("Agent-QA Hub CLI v",),
+                expected_substrings=("Synapse Hub CLI v",),
             )
             warm_npx_native_ms.append(t_npx * 1000.0)
             lane_verified["warm_npx_native"] = lane_verified["warm_npx_native"] and ok_npx

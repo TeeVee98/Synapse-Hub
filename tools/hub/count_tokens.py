@@ -1070,12 +1070,14 @@ def get_preflight_block_lines(platform: str = "antigravity", model_key: str = DE
 
 def print_rolling_quota(rolling: Dict[str, Any], model_key: str = DEFAULT_MODEL) -> None:
     """Outputs a rich terminal card for 5h and 7d rolling window quota."""
-    CYAN = "\033[96m"
-    GREEN = "\033[92m"
-    YELLOW = "\033[93m"
-    BOLD = "\033[1m"
-    DIM = "\033[2m"
-    RESET = "\033[0m"
+    from tools.core.ansi import palette as _ansi_palette
+    _c = _ansi_palette()
+    CYAN = _c["CYAN"]
+    GREEN = _c["GREEN"]
+    YELLOW = _c["YELLOW"]
+    BOLD = _c["BOLD"]
+    DIM = _c["DIM"]
+    RESET = _c["RESET"]
 
     w5 = rolling["window_5h"]
     w7 = rolling["window_7d"]
@@ -1103,13 +1105,15 @@ def print_rolling_quota(rolling: Dict[str, Any], model_key: str = DEFAULT_MODEL)
 
 def print_savings_card(savings: Dict[str, Any]) -> None:
     """Outputs a rich comparison card: With Synapse-Hub vs. Without Hub."""
-    CYAN = "\033[96m"
-    GREEN = "\033[92m"
-    RED = "\033[91m"
-    MAGENTA = "\033[95m"
-    BOLD = "\033[1m"
-    DIM = "\033[2m"
-    RESET = "\033[0m"
+    from tools.core.ansi import palette as _ansi_palette
+    _c = _ansi_palette()
+    CYAN = _c["CYAN"]
+    GREEN = _c["GREEN"]
+    RED = _c["RED"]
+    MAGENTA = _c["MAGENTA"]
+    BOLD = _c["BOLD"]
+    DIM = _c["DIM"]
+    RESET = _c["RESET"]
 
     print(f"\n{BOLD}{CYAN}{'='*75}{RESET}")
     print(f"{BOLD}{CYAN}  💡 SYNAPSE-HUB CONTEXT OPTIMIZATION & SAVINGS BENCHMARK{RESET}")
@@ -1137,13 +1141,15 @@ def format_table(parsed_data: Dict[str, Any], title: str, model_key: str = DEFAU
         model_key,
     )
 
-    CYAN = "\033[96m"
-    GREEN = "\033[92m"
-    YELLOW = "\033[93m"
-    MAGENTA = "\033[95m"
-    BOLD = "\033[1m"
-    DIM = "\033[2m"
-    RESET = "\033[0m"
+    from tools.core.ansi import palette as _ansi_palette
+    _c = _ansi_palette()
+    CYAN = _c["CYAN"]
+    GREEN = _c["GREEN"]
+    YELLOW = _c["YELLOW"]
+    MAGENTA = _c["MAGENTA"]
+    BOLD = _c["BOLD"]
+    DIM = _c["DIM"]
+    RESET = _c["RESET"]
 
     platform_tag = parsed_data.get("platform", "generic").upper()
 
@@ -1289,9 +1295,11 @@ def export_opentelemetry_genai_spans(parsed: Dict[str, Any], session_id: str = "
 
 def list_sessions(conversations: List[Dict[str, Any]], limit: int = 15) -> None:
     """Lists recent conversations across platforms."""
-    CYAN = "\033[96m"
-    BOLD = "\033[1m"
-    RESET = "\033[0m"
+    from tools.core.ansi import palette as _ansi_palette
+    _c = _ansi_palette()
+    CYAN = _c["CYAN"]
+    BOLD = _c["BOLD"]
+    RESET = _c["RESET"]
 
     print(f"\n{BOLD}{CYAN}{'='*80}{RESET}")
     print(f"{BOLD}{CYAN}  📂 RECENT SESSIONS (CROSS-PLATFORM AUDIT){RESET}")

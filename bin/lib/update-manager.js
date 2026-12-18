@@ -377,11 +377,20 @@ function runRefreshWorker(ownerDir = REPO_ROOT, context = {}) {
 function notifyReleaseHint(rootDir = REPO_ROOT, emitStderr = false, options = {}) {
   const status = readStatus(rootDir);
   scheduleRefresh(rootDir, options);
-  if (emitStderr && status.state === 'available' && status.observed_version) {
+  if (emitStderr && status.state === 'available') {
     const channelInfo = detectInstallChannel(rootDir);
-    process.stderr.write(
-      `[Synapse-Hub] Update v${status.observed_version} available (installed v${status.local_version}). Run '${channelInfo.manual_command}'.\n`
+    const hasNewerSemver = Boolean(
+      status.observed_version && compareSemver(status.observed_version, status.local_version) > 0
     );
+    if (hasNewerSemver) {
+      process.stderr.write(
+        `[Synapse-Hub] Update v${status.observed_version} available (installed v${status.local_version}). Run '${channelInfo.manual_command}'.\n`
+      );
+    } else if (status.git_relation === 'behind') {
+      process.stderr.write(
+        `[Synapse-Hub] Local checkout v${status.local_version} is behind upstream main. Run 'synapse-hub update'.\n`
+      );
+    }
   }
   return status;
 }

@@ -458,11 +458,13 @@ def print_eval_dashboard(result: Dict[str, Any]) -> None:
     delta = retention.get("delta_score", 0.0)
 
     # ANSI colors
-    GREEN = "\033[92m"
-    RED = "\033[91m"
-    CYAN = "\033[96m"
-    BOLD = "\033[1m"
-    RESET = "\033[0m"
+    from tools.core.ansi import palette as _ansi_palette
+    _c = _ansi_palette()
+    GREEN = _c["GREEN"]
+    RED = _c["RED"]
+    CYAN = _c["CYAN"]
+    BOLD = _c["BOLD"]
+    RESET = _c["RESET"]
 
     color = GREEN if "ACCEPTED" in decision else RED
 

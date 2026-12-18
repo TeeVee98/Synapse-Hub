@@ -134,7 +134,7 @@ class TestToolsIntegrityAndBehavior(unittest.TestCase):
         if shutil.which("node"):
             res = subprocess.run(["node", bin_path, "version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO_ROOT)
             self.assertEqual(res.returncode, 0, f"Node bin launcher failed: {res.stderr}")
-            self.assertIn(f"Agent-QA Hub CLI v{current_version}", res.stdout)
+            self.assertIn(f"Synapse Hub CLI v{current_version}", res.stdout)
 
     def test_cache_resolver_cosine_similarity(self):
         """Validates compute_cosine_similarity calculation in cache_resolver."""
@@ -404,7 +404,7 @@ class TestToolsIntegrityAndBehavior(unittest.TestCase):
             pkg_path = os.path.join(REPO_ROOT, "package.json")
             with open(pkg_path, "r", encoding="utf-8") as pf:
                 cur_ver = json.load(pf).get("version")
-            self.assertIn(f"Agent-QA Hub CLI v{cur_ver}", output)
+            self.assertIn(f"Synapse Hub CLI v{cur_ver}", output)
             self.assertIn("Standardized Skills", output)
         finally:
             sys.stdout = old_stdout

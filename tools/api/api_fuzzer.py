@@ -149,12 +149,7 @@ def classify_alarm_severity(alarm: str) -> str:
             return severity
     return "INFO"
 
-GREEN = "\033[92m"
-RED = "\033[91m"
-YELLOW = "\033[93m"
-CYAN = "\033[96m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
+from tools.core.ansi import GREEN, RED, YELLOW, CYAN, BOLD, RESET
 
 
 class ApiFuzzer:

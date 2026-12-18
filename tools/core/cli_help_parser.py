@@ -149,7 +149,7 @@ def _render_canonical_all_help(lang: str, parser: Optional[argparse.ArgumentPars
 
     lines = [
         f"\n{BOLD}{CYAN}Synapse Hub CLI — Canonical Command Catalog ({len(spec_list)} canonical commands){RESET}",
-        "Usage: agent-qa <command> [options]  |  synapse-hub <hub|admin|eval|lab> <command> [options]\n",
+        "Usage: synapse-hub <command> [options]  |  synapse-hub <hub|admin|eval|lab> <command> [options]\n",
         f"{pos_title}:",
         f"  {t('subcommands_help', lang=lang)}\n",
     ]
@@ -183,7 +183,7 @@ def _render_canonical_all_help(lang: str, parser: Optional[argparse.ArgumentPars
     iso_tip = _docs_ui_text(
         lang,
         "alias_isolated_tip",
-        "Run `agent-qa help --legacy` for the 1:1 alias index, or `agent-qa help --search <term>` to find a tool.",
+        "Run `synapse-hub help --legacy` for the 1:1 alias index, or `synapse-hub help --search <term>` to find a tool.",
     )
     lines.extend([
         f"{opt_title}:",
@@ -221,9 +221,7 @@ def _render_tiered_cli_help(lang: str) -> str:
     spec_map = _spec_lookup_map()
     ns_counts = _namespace_member_counts()
     lines = [
-        f"\n{BOLD}{CYAN}======================================================================{RESET}",
-        f"{BOLD}{CYAN}  🧠 {t('banner_title', lang=lang)}    {RESET}",
-        f"{BOLD}{CYAN}======================================================================{RESET}",
+        f"\n{BOLD}{CYAN}{t('banner_title', lang=lang)}{RESET}",
         f"{t('version_info', lang=lang, version=_hub_version())}\n",
         f"{BOLD}{t('usage_title', lang=lang)}{RESET}",
         f"{t('usage_syntax', lang=lang)}\n",
@@ -237,7 +235,6 @@ def _render_tiered_cli_help(lang: str) -> str:
             desc = t(msg_key, lang=lang)
             if desc == msg_key and msg_key in _CLI_FALLBACK_HELP:
                 desc = _CLI_FALLBACK_HELP[msg_key].get(lang, _CLI_FALLBACK_HELP[msg_key]["en"])
-        desc = desc.replace("10 Quality Gates", "11 Quality Gates").replace("10 Cổng Chất Lượng", "11 Cổng Chất Lượng")
         lines.append(f"  {BOLD}{GREEN}{cmd:<14}{RESET} {desc}")
 
     cmds_unit = _docs_ui_text(lang, "cmds_unit", "cmds")
@@ -258,13 +255,13 @@ def _render_tiered_cli_help(lang: str) -> str:
         header = _docs_ui_text(lang, "workflows_title", "I want to... (Quick Workflows):")
         lines.append(f"\n{BOLD}{header}{RESET}")
         for r_title, r_cmd in recipes[:4]:
-            lines.append(f"  • {r_title}: {GREEN}{r_cmd}{RESET}")
+            lines.append(f"  - {r_title}: {GREEN}{r_cmd}{RESET}")
 
     opt_legacy = _docs_ui_text(lang, "opt_legacy", "Show legacy/compatibility aliases mapped 1:1 to canonical commands")
     tip_discover = _docs_ui_text(
         lang,
         "tip_discover",
-        "👉 Discover commands by task/domain: agent-qa help --search <term> | agent-qa help --group <group>",
+        "Discover commands by task/domain: synapse-hub help --search <term> | synapse-hub help --group <group>",
     )
     lines.append(f"\n{BOLD}{t('general_options_title', lang=lang)}{RESET}")
     lines.append(f"  {BOLD}-a, --all{RESET}      {t('opt_all', lang=lang)}")
@@ -293,7 +290,7 @@ class SynapseArgumentParser(argparse.ArgumentParser):
     def _localize_argparse_groups(self) -> None:
         """Applies active language localization to built-in argparse section titles and help."""
         if self.lang == "vi":
-            if self.prog == "agent-qa":
+            if self.prog in ("synapse-hub", "agent-qa"):
                 self._positionals.title = "Tham số và lệnh khả dụng"
                 self._optionals.title = "Tùy chọn chung"
             else:
@@ -303,7 +300,7 @@ class SynapseArgumentParser(argparse.ArgumentParser):
                 if a.dest == "help":
                     a.help = "Hiển thị hướng dẫn sử dụng và thoát"
         else:
-            if self.prog == "agent-qa":
+            if self.prog in ("synapse-hub", "agent-qa"):
                 self._positionals.title = "positional arguments"
                 self._optionals.title = "general options"
             else:
@@ -361,8 +358,8 @@ class SynapseArgumentParser(argparse.ArgumentParser):
     def format_help(self) -> Any:
         self._localize_argparse_groups()
 
-        # If this is a subcommand parser (e.g. agent-qa mutate --help)
-        if self.prog != "agent-qa":
+        # If this is a subcommand parser (e.g. synapse-hub mutate --help)
+        if self.prog not in ("synapse-hub", "agent-qa"):
             self._delegate_subcommand_help()
             base_help = super().format_help()
             subcmd = self.prog.split()[-1] if " " in self.prog else self.prog
@@ -461,32 +458,29 @@ def _handle_interactive_wizard(parser: Any, args: Any) -> Any:
     """Offers a friendly quick-start menu if running in an interactive terminal."""
     is_interactive = hasattr(sys.stdin, "isatty") and sys.stdin.isatty() and not os.environ.get("CI") and not os.environ.get("SYNAPSE_NON_INTERACTIVE")
     if is_interactive:
-        print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
-        print(f"{BOLD}{CYAN}    🧠 SYNAPSE HUB — INTERACTIVE TERMINAL WIZARD                      {RESET}")
-        print(f"{BOLD}{CYAN}======================================================================{RESET}")
         if parser.lang == "vi":
-            print("Chào bạn! Hãy chọn nhanh một tác vụ để bắt đầu (hoặc nhấn Enter để xem Trợ Giúp):")
-            print(f"  {BOLD}1.{RESET} 🩺 {BOLD}Doctor{RESET}       - Kiểm tra chẩn đoán môi trường (Node, Python, Chrome, Git)")
-            print(f"  {BOLD}2.{RESET} 🚀 {BOLD}Setup{RESET}        - Thiết lập bảo vệ 1-click cho dự án kiểm thử mục tiêu")
-            print(f"  {BOLD}3.{RESET} ⚙️  {BOLD}Init-Config{RESET}  - Khởi tạo file cấu hình .synapse.json chuẩn hóa cho dự án Spoke")
-            print(f"  {BOLD}4.{RESET} 🔍 {BOLD}Lint{RESET}         - Quét phát hiện test pass ảo, 0 assert, sleep cứng")
-            print(f"  {BOLD}5.{RESET} 🛡️  {BOLD}Verify{RESET}       - Chạy kiểm tra 11 Cổng Chất Lượng DoD")
-            print(f"  {BOLD}6.{RESET} 📊 {BOLD}Export-Excel{RESET} - Xuất test cases Markdown sang file Excel (.xlsx)")
-            print(f"  {BOLD}7.{RESET} 🌐 {BOLD}Welcome{RESET}      - Mở trang Landing Page trực quan")
-            print(f"  {BOLD}8.{RESET} ❓ {BOLD}Help{RESET}         - Xem danh sách đầy đủ tất cả các lệnh CLI")
-            print(f"{BOLD}{CYAN}======================================================================{RESET}")
+            print(f"\n{BOLD}{CYAN}SYNAPSE HUB — TRÌNH KHỞI TẠO TƯƠNG TÁC{RESET}")
+            print("Chọn nhanh một tác vụ để bắt đầu (nhấn Enter để xem Trợ Giúp):\n")
+            print(f"  {BOLD}1.{RESET} {BOLD}Doctor{RESET}       - Kiểm tra chẩn đoán môi trường (Node, Python, Chrome, Git)")
+            print(f"  {BOLD}2.{RESET} {BOLD}Setup{RESET}        - Thiết lập bảo vệ 1-click cho dự án kiểm thử mục tiêu")
+            print(f"  {BOLD}3.{RESET} {BOLD}Init-Config{RESET}  - Khởi tạo file cấu hình .synapse.json chuẩn hóa cho dự án Spoke")
+            print(f"  {BOLD}4.{RESET} {BOLD}Lint{RESET}         - Quét phát hiện test pass ảo, 0 assert, sleep cứng")
+            print(f"  {BOLD}5.{RESET} {BOLD}Verify{RESET}       - Chạy kiểm tra 11 Cổng Chất Lượng DoD")
+            print(f"  {BOLD}6.{RESET} {BOLD}Export-Excel{RESET} - Xuất test cases Markdown sang file Excel (.xlsx)")
+            print(f"  {BOLD}7.{RESET} {BOLD}Welcome{RESET}      - Mở trang Landing Page trực quan")
+            print(f"  {BOLD}8.{RESET} {BOLD}Help{RESET}         - Xem danh sách đầy đủ tất cả các lệnh CLI\n")
             prompt = f"Nhập lựa chọn {BOLD}[1-8]{RESET} (mặc định: 8): "
         else:
-            print("Welcome! Select a quick workflow to begin (or press Enter to view Help):")
-            print(f"  {BOLD}1.{RESET} 🩺 {BOLD}Doctor{RESET}       - Diagnostic environment check (Node, Python, Chrome, Git)")
-            print(f"  {BOLD}2.{RESET} 🚀 {BOLD}Setup{RESET}        - 1-click bootstrap & protection for target test project")
-            print(f"  {BOLD}3.{RESET} ⚙️  {BOLD}Init-Config{RESET}  - Initialize standardized .synapse.json config for Spoke project")
-            print(f"  {BOLD}4.{RESET} 🔍 {BOLD}Lint{RESET}         - AST scan catching fake-passes, 0 asserts, hard sleeps")
-            print(f"  {BOLD}5.{RESET} 🛡️  {BOLD}Verify{RESET}       - Execute 11 Quality Gates Definition of Done (DoD)")
-            print(f"  {BOLD}6.{RESET} 📊 {BOLD}Export-Excel{RESET} - Export Markdown test cases to enterprise Excel (.xlsx)")
-            print(f"  {BOLD}7.{RESET} 🌐 {BOLD}Welcome{RESET}      - Launch interactive visual landing page")
-            print(f"  {BOLD}8.{RESET} ❓ {BOLD}Help{RESET}         - Display full list of CLI commands")
-            print(f"{BOLD}{CYAN}======================================================================{RESET}")
+            print(f"\n{BOLD}{CYAN}SYNAPSE HUB — INTERACTIVE TERMINAL WIZARD{RESET}")
+            print("Select a quick workflow to begin (press Enter to view Help):\n")
+            print(f"  {BOLD}1.{RESET} {BOLD}Doctor{RESET}       - Diagnostic environment check (Node, Python, Chrome, Git)")
+            print(f"  {BOLD}2.{RESET} {BOLD}Setup{RESET}        - 1-click bootstrap & protection for target test project")
+            print(f"  {BOLD}3.{RESET} {BOLD}Init-Config{RESET}  - Initialize standardized .synapse.json config for Spoke project")
+            print(f"  {BOLD}4.{RESET} {BOLD}Lint{RESET}         - AST scan catching fake-passes, 0 asserts, hard sleeps")
+            print(f"  {BOLD}5.{RESET} {BOLD}Verify{RESET}       - Execute 11 Quality Gates Definition of Done (DoD)")
+            print(f"  {BOLD}6.{RESET} {BOLD}Export-Excel{RESET} - Export Markdown test cases to enterprise Excel (.xlsx)")
+            print(f"  {BOLD}7.{RESET} {BOLD}Welcome{RESET}      - Launch interactive visual landing page")
+            print(f"  {BOLD}8.{RESET} {BOLD}Help{RESET}         - Display full list of CLI commands\n")
             prompt = f"Enter choice {BOLD}[1-8]{RESET} (default: 8): "
         try:
             choice = input(prompt).strip()

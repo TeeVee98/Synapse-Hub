@@ -531,3 +531,37 @@ def test_solo_rag_cli_schema_parity():
     assert not parser.parse_args([]).rag_input
     args = parser.parse_args(["--task-context", "audit citations", "--rag-input", "one.json", "--rag-input", "two.json"])
     assert args.rag_input == ["one.json", "two.json"] and args.task_context == "audit citations"
+
+
+def test_cli_metadata_ratchet_rejects_unaccented_vi_and_stale_gates(tmp_path):
+    """Ratchet: validate_cli_metadata_and_docs rejects unaccented VI summaries, 10-gate drift, and core --help examples."""
+    from tools.lint.cli_schema_sentinel import validate_cli_metadata_and_docs
+
+    bad_specs = {
+        "registry": {"cmd_demo": ["tools.core.cli", "main", "core"]},
+        "core_commands": [["demo", "cmd_demo"]],
+        "advanced_highlights": [],
+        "allowed_subcommands": ["demo"],
+        "commands": [
+            {
+                "name": "demo",
+                "namespace": "core",
+                "domain_group": "core",
+                "tier": "core",
+                "audience": "daily",
+                "alias_policy": "canonical",
+                "summary_en": "Run 10 Quality Gates verification",
+                "summary_vi": "Chay kiem tra khong dau",
+                "examples": ["synapse-hub demo --help"],
+                "engine": "python",
+            }
+        ],
+    }
+    specs_file = tmp_path / "cli_specs.json"
+    specs_file.write_text(json.dumps(bad_specs), encoding="utf-8")
+    report = validate_cli_metadata_and_docs(str(specs_file))
+    assert report.passed is False
+    joined = " ".join(report.missing_metadata_commands)
+    assert "summary_vi_missing_localization_or_diacritics" in joined
+    assert "stale_10_quality_gates_text" in joined
+    assert "core_placeholder_help_example" in joined

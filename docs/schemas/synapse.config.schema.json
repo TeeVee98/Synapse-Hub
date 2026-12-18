@@ -183,6 +183,16 @@
         "auto_cross_llm_on_critical_path": { "type": "boolean", "default": false },
         "ship_require_approved_receipt": { "type": "boolean", "default": true }
       }
+    },
+    "daemon": {
+      "type": "object",
+      "description": "Enterprise policy controls for the local persistent CLI daemon",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "auto_start": { "type": "boolean", "default": true },
+        "idle_timeout_sec": { "type": "number", "minimum": 1, "default": 1800 }
+      }
     }
   },
   "required": ["version"],

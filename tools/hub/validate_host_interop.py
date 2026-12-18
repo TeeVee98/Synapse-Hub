@@ -507,7 +507,7 @@ def verify_nodejs_runtime(repo_root: str) -> Dict[str, Any]:
         }
 
     cmd_res = _run_cmd([node_bin, "bin/agent-qa.js", "version"], cwd=repo_root)
-    if not cmd_res["success"] or "Agent-QA Hub CLI" not in cmd_res["stdout"]:
+    if not cmd_res["success"] or "Synapse Hub CLI" not in cmd_res["stdout"]:
         issues.append(f"node bin/agent-qa.js version returned unexpected output: {cmd_res['stderr']}")
 
     passed = len(issues) == 0 and cmd_res["success"]
@@ -533,7 +533,7 @@ def verify_python_runtime(repo_root: str) -> Dict[str, Any]:
     issues = []
     cli_script = tools.resolve_tool_path("cli.py") if hasattr(tools, "resolve_tool_path") else os.path.join(repo_root, "tools", "core", "cli.py")
     cmd_res = _run_cmd([sys.executable, cli_script, "--version"], cwd=repo_root)
-    if not cmd_res["success"] or "Agent-QA Hub CLI" not in cmd_res["stdout"]:
+    if not cmd_res["success"] or "Synapse Hub CLI" not in cmd_res["stdout"]:
         issues.append(f"python tools/core/cli.py --version returned unexpected output: {cmd_res['stderr']}")
 
     passed = len(issues) == 0 and cmd_res["success"]

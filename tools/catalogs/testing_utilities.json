@@ -1,0 +1,24 @@
+{
+  "category": "Testing & Utilities",
+  "total_tools": 1,
+  "tools": [
+    {
+      "file": "tools/hub/test_memory_os.py",
+      "command": "python tools/hub/test_memory_os.py",
+      "category": "Testing & Utilities",
+      "owner_role": "orchestrator",
+      "status": "stable",
+      "risk_level": "read_only",
+      "inputs": [
+        "CLI options"
+      ],
+      "outputs": [
+        "Artifacts / Telemetry"
+      ],
+      "description": "Hierarchical QA Test Memory OS (Letta / MemGPT Pattern) — Canonical CLI & Facade",
+      "surface_tier": "internal_specialist",
+      "canonical_group": "testing_utilities",
+      "superseded_by": null
+    }
+  ]
+}

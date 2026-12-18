@@ -196,12 +196,12 @@ _EXTEND_FACTORY_PROP_RE = re.compile(
 _FIXTURE_PROP_TYPE_RE = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\??\s*:\s*([A-Z][A-Za-z0-9_]*)\b")
 _IGNORED_PY_BASES: Set[str] = {"object", "ABC", "Generic", "Protocol", "Exception", "BaseException"}
 _BRACE_METHOD_RE = re.compile(
-    r"(?m)(?:^|(?<=[{;]))[ \t]*(?:(?:export|public|private|protected|static|async|override|final|synchronized|abstract|default)\s+)*"
-    r"(?:(?:function|def|void|[A-Za-z_][A-Za-z0-9_<>\[\],\s\?]*?)\s+)?"
-    r"([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>{};]*>)?\s*\([^)]*\)\s*(?::\s*[^{;=]+?)?\s*\{"
+    r"(?m)(?:^|(?<=[{;]))[ \t]*(?:(?:export|public|private|protected|static|async|override|final|synchronized|abstract|default)[ \t]+)*"
+    r"(?:(?:function|def|void|[A-Za-z_][A-Za-z0-9_<>\[\], \t\?]{0,80}?)[ \t]+)?"
+    r"([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?:<[^>{};\r\n]*>)?[ \t]*\([^)]*\)[ \t]*(?::[ \t]*[^{;=\r\n]+?)?[ \t]*\{"
 )
 _ARROW_FUNC_RE = re.compile(
-    r"(?m)^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:async\s*)?\([^)]*\)\s*(?::\s*[^=]+?)?\s*=>\s*\{"
+    r"(?m)^[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(?:async[ \t]*)?\([^)]*\)[ \t]*(?::[ \t]*[^=\r\n]+?)?[ \t]*=>[ \t]*\{"
 )
 
 
@@ -466,15 +466,49 @@ def _extract_calls_from_body(clean_body: str, self_name: str) -> Tuple[str, ...]
     return tuple(found)
 
 
-def _extract_python_nodes(file_path: str, content: str) -> List[MethodAssertionNode]:
-    """Extracts class methods and top-level helper functions from Python via stdlib ast."""
+def _extract_class_bases(stmt: ast.ClassDef) -> Tuple[str, ...]:
+    """Returns normalized parent class names for a Python ClassDef node."""
+    bases: List[str] = []
+    for base in stmt.bases:
+        bname = base.id if isinstance(base, ast.Name) else (base.attr if isinstance(base, ast.Attribute) else "")
+        if bname and bname not in _IGNORED_PY_BASES and bname not in bases:
+            bases.append(bname)
+    return tuple(bases)
+
+
+def _extract_python_class_parents_from_tree(tree: ast.AST) -> Dict[str, Tuple[str, ...]]:
+    """Extracts Python `class Child(ParentA, ParentB):` inheritance edges without full expression ast.walk."""
+    parents: Dict[str, Tuple[str, ...]] = {}
+    stack: List[ast.AST] = list(getattr(tree, "body", ()))
+    while stack:
+        stmt = stack.pop()
+        if isinstance(stmt, ast.ClassDef):
+            bases = _extract_class_bases(stmt)
+            if bases:
+                parents[stmt.name] = bases
+            stack.extend(stmt.body)
+            continue
+        for attr in ("body", "orelse", "finalbody"):
+            children = getattr(stmt, attr, None)
+            if children:
+                stack.extend(children)
+        for handler in getattr(stmt, "handlers", ()) or ():
+            if getattr(handler, "body", None):
+                stack.extend(handler.body)
+    return parents
+
+
+def _extract_python_nodes_and_parents(
+    file_path: str, content: str
+) -> Tuple[List[MethodAssertionNode], Dict[str, Tuple[str, ...]]]:
+    """Single-pass Python AST extractor returning both method assertion nodes and class inheritance edges."""
     try:
         try:
             tree = ast.parse(content)
         except IndentationError:
             tree = ast.parse(textwrap.dedent(content))
     except (SyntaxError, ValueError):
-        return []
+        return [], {}
 
     nodes: List[MethodAssertionNode] = []
 
@@ -535,6 +569,12 @@ def _extract_python_nodes(file_path: str, content: str) -> List[MethodAssertionN
         elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
             _analyze_func(stmt, None)
 
+    return nodes, _extract_python_class_parents_from_tree(tree)
+
+
+def _extract_python_nodes(file_path: str, content: str) -> List[MethodAssertionNode]:
+    """Extracts class methods and top-level helper functions from Python via stdlib ast."""
+    nodes, _ = _extract_python_nodes_and_parents(file_path, content)
     return nodes
 
 
@@ -902,21 +942,7 @@ def _extract_python_class_parents(content: str) -> Dict[str, Tuple[str, ...]]:
     except (SyntaxError, ValueError):
         return {}
 
-    parents: Dict[str, Tuple[str, ...]] = {}
-    for stmt in ast.walk(tree):
-        if isinstance(stmt, ast.ClassDef):
-            bases: List[str] = []
-            for base in stmt.bases:
-                bname = ""
-                if isinstance(base, ast.Name):
-                    bname = base.id
-                elif isinstance(base, ast.Attribute):
-                    bname = base.attr
-                if bname and bname not in _IGNORED_PY_BASES and bname not in bases:
-                    bases.append(bname)
-            if bases:
-                parents[stmt.name] = tuple(bases)
-    return parents
+    return _extract_python_class_parents_from_tree(tree)
 
 
 def _extract_brace_class_parents(clean_code: str) -> Dict[str, Tuple[str, ...]]:
@@ -1090,8 +1116,9 @@ def build_pom_assertion_index(
             continue
         lang = detect_language(fpath)
         if lang == "python":
-            all_nodes.extend(_extract_python_nodes(fpath, content))
-            _merge_parents(raw_class_parents, _extract_python_class_parents(content))
+            py_nodes, py_parents = _extract_python_nodes_and_parents(fpath, content)
+            all_nodes.extend(py_nodes)
+            _merge_parents(raw_class_parents, py_parents)
         elif lang in ("typescript", "javascript", "java", "groovy", "c_sharp"):
             clean = strip_comments_and_strings(content, lang)
             file_nodes, used_ts = _extract_brace_lang_nodes(

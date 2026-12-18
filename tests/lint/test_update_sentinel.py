@@ -124,14 +124,25 @@ class TestUpdateSentinelDeep(unittest.TestCase):
 
     def test_print_update_banner_output(self):
         import io
-        from contextlib import redirect_stdout
-        buf = io.StringIO()
-        with redirect_stdout(buf):
-            us.print_update_banner("3.2.0", "4.0.0")
-        rendered = buf.getvalue()
+        from contextlib import redirect_stderr, redirect_stdout
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
+        with patch.dict(os.environ, {"NO_COLOR": "1"}):
+            with redirect_stdout(out_buf), redirect_stderr(err_buf):
+                us.print_update_banner("3.2.0", "4.0.0")
+        self.assertEqual(out_buf.getvalue(), "")
+        rendered = err_buf.getvalue()
         self.assertIn("3.2.0", rendered)
         self.assertIn("4.0.0", rendered)
-        self.assertIn("agent-qa update", rendered)
+        self.assertIn("synapse-hub update", rendered)
+        self.assertNotIn("\033[", rendered)
+
+        # Same semver behind upstream main should not print '5.10.0 -> v5.10.0'
+        err_behind = io.StringIO()
+        with redirect_stderr(err_behind):
+            us.print_update_banner("5.10.0", "upstream main")
+        self.assertIn("behind upstream main", err_behind.getvalue())
+        self.assertNotIn("v5.10.0 -> v5.10.0", err_behind.getvalue())
 
     def test_trusted_remote_verification(self):
         with patch("subprocess.run") as mock_run:

@@ -158,9 +158,10 @@ def main() -> int:
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
     else:
+        from tools.core.ansi import ansi as _ansi, style as _ansi_style
         lvl = res["certified_maturity_level"]
-        color = "\033[92m" if lvl >= 3 else "\033[93m"
-        reset = "\033[0m"
+        color = _ansi("GREEN") if lvl >= 3 else _ansi("YELLOW")
+        reset = _ansi("RESET")
 
         print("=" * 72)
         print("  SYNAPSE HUB — TMMi MATURITY ASSESSMENT SCORECARD")
@@ -169,7 +170,7 @@ def main() -> int:
         print("-" * 72)
 
         for l_key, l_data in res["maturity_summary"].items():
-            st = "\033[92m[ACHIEVED]\033[0m" if l_data["is_achieved"] else "\033[93m[IN PROGRESS]\033[0m"
+            st = _ansi_style("[ACHIEVED]", "GREEN") if l_data["is_achieved"] else _ansi_style("[IN PROGRESS]", "YELLOW")
             print(f"  {st} {l_data['title']:<20} : {l_data['compliance_pct']}% ({l_data['passed_checks']}/{l_data['total_checks']} goals met)")
             for chk in l_data["checks"]:
                 c_st = "✅" if chk["status"] == "PASS" else "❌"

@@ -109,12 +109,15 @@ def scan_file_for_crumbs(file_path: str) -> List[Dict[str, Any]]:
 
     try:
         with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-            lines = f.readlines()
-    except Exception:
+            raw = f.read()
+    except OSError:
+        return crumbs
+
+    if "crumb" not in raw.lower():
         return crumbs
 
     in_region = False
-    for line_idx, line in enumerate(lines, start=1):
+    for line_idx, line in enumerate(raw.splitlines(), start=1):
         stripped = line.strip()
         if _RE_REGION_START.search(stripped):
             in_region = True

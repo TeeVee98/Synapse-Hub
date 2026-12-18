@@ -97,6 +97,13 @@ def _parse_command_metadata(raw_cmd: Dict[str, Any]) -> CommandMetadataDTO:
     )
 
 
+_VI_DIACRITICS_RE = re.compile(
+    r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ"
+    r"ÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ]"
+)
+_STALE_GATES_RE = re.compile(r"\b10\s+(?:Quality\s+Gates|Cổng(?:\s+Chất\s+Lượng|\s+DoD)?)\b", re.IGNORECASE)
+
+
 def render_cli_reference_markdown(specs: Dict[str, Any], lang: str = "en") -> str:
     """Renders deterministic complete bilingual CLI reference markdown from cli_specs.json."""
     active_lang = "vi" if lang == "vi" else "en"
@@ -125,7 +132,7 @@ def render_cli_reference_markdown(specs: Dict[str, Any], lang: str = "en") -> st
         sample = cmd.examples[0] if cmd.examples else f"synapse-hub {cmd.name} --help"
         return f"`{sample}`"
 
-    title = str(loc.get("title", "# Synapse-Hub CLI Reference"))
+    title = str(loc.get("title", "# Synapse Hub CLI Reference"))
     lang_switch = str(loc.get("lang_switch", ""))
     intro = str(loc.get("intro", ""))
     col_cmd = str(loc.get("col_cmd", "Command"))
@@ -133,6 +140,9 @@ def render_cli_reference_markdown(specs: Dict[str, Any], lang: str = "en") -> st
     col_engine = str(loc.get("col_engine", "Engine"))
     col_desc = str(loc.get("col_desc", "Summary"))
     col_example = str(loc.get("col_example", "Example"))
+    cmd_word = str(loc.get("cmd_word", "commands"))
+    ns_label = str(loc.get("namespaces_label", "Namespaces"))
+    via_label = str(loc.get("via_label", "via"))
 
     lines: List[str] = [
         "<!-- AUTO-GENERATED FROM tools/core/cli_specs.json via cli_schema_sentinel.py --sync-cli-docs -->",
@@ -148,10 +158,10 @@ def render_cli_reference_markdown(specs: Dict[str, Any], lang: str = "en") -> st
         "",
         f"### Command Inventory ({len(commands)} Canonical Commands, {len(allowed)} Names Including Aliases via `synapse-hub --help --all`)"
         if active_lang == "en"
-        else f"### {loc.get('inventory_title', 'Command Inventory')} ({len(commands)} {loc.get('canonical_label', 'Canonical Commands')}, {len(allowed)} {loc.get('accepted_label', 'Names Including Aliases')} via `synapse-hub --help --all`)",
+        else f"### {loc.get('inventory_title', 'Danh Mục Lệnh')} ({len(commands)} {loc.get('canonical_label', 'Lệnh Chuẩn')}, {len(allowed)} {loc.get('accepted_label', 'Tên Khả Dụng')} {via_label} `synapse-hub --help --all`)",
         "",
-        f"- **Core CLI**: `{len(core_names)}` commands (`{', '.join(core_names)}`)",
-        f"- **Namespaces**: `hub` (`{ns_counts.get('hub', 0)}`), `admin` (`{ns_counts.get('admin', 0)}`), `eval` (`{ns_counts.get('eval', 0)}`), `lab` (`{ns_counts.get('lab', 0)}`)",
+        f"- **Core CLI**: `{len(core_names)}` {cmd_word} (`{', '.join(core_names)}`)",
+        f"- **{ns_label}**: `hub` (`{ns_counts.get('hub', 0)}`), `admin` (`{ns_counts.get('admin', 0)}`), `eval` (`{ns_counts.get('eval', 0)}`), `lab` (`{ns_counts.get('lab', 0)}`)",
         "",
         "---",
         "",
@@ -205,6 +215,37 @@ def render_cli_reference_markdown(specs: Dict[str, Any], lang: str = "en") -> st
     ])
     for al, canonical, ns_val, policy in alias_rows:
         lines.append(f"| `{al}` | `{canonical}` | `{ns_val}` | `{policy}` |")
+
+    exit_rows = loc.get("exit_codes_rows") or []
+    if exit_rows:
+        ec_cols = loc.get("exit_codes_cols") or ["Exit Code", "Meaning", "Typical Scenarios"]
+        lines.extend([
+            "",
+            "---",
+            "",
+            str(loc.get("exit_codes_heading", "## 6. Standard Exit Codes")),
+            "",
+            f"| {ec_cols[0]} | {ec_cols[1]} | {ec_cols[2]} |",
+            "| :--- | :--- | :--- |",
+        ])
+        for row in exit_rows:
+            lines.append(f"| {row[0]} | {row[1]} | {row[2]} |")
+
+    env_rows = loc.get("env_vars_rows") or []
+    if env_rows:
+        ev_cols = loc.get("env_vars_cols") or ["Variable", "Values", "Behavior"]
+        lines.extend([
+            "",
+            "---",
+            "",
+            str(loc.get("env_vars_heading", "## 7. Environment Variables")),
+            "",
+            f"| {ev_cols[0]} | {ev_cols[1]} | {ev_cols[2]} |",
+            "| :--- | :--- | :--- |",
+        ])
+        for row in env_rows:
+            lines.append(f"| {row[0]} | {row[1]} | {row[2]} |")
+
     lines.append("")
     return "\n".join(lines)
 
@@ -244,6 +285,16 @@ def validate_cli_metadata_and_docs(
             bad_keys.append("invalid_namespace")
         if raw.get("alias_policy") not in _VALID_ALIAS_POLICIES:
             bad_keys.append("invalid_alias_policy")
+        sen = str(raw.get("summary_en", "")).strip()
+        svi = str(raw.get("summary_vi", "")).strip()
+        if svi and (svi == sen or not _VI_DIACRITICS_RE.search(svi)):
+            bad_keys.append("summary_vi_missing_localization_or_diacritics")
+        if _STALE_GATES_RE.search(sen) or _STALE_GATES_RE.search(svi):
+            bad_keys.append("stale_10_quality_gates_text")
+        if raw.get("namespace") == "core":
+            exs = [str(e).strip() for e in (raw.get("examples") or []) if str(e).strip()]
+            if not exs or all(e.endswith("--help") for e in exs):
+                bad_keys.append("core_placeholder_help_example")
         if bad_keys:
             missing_meta.append(f"{name}({','.join(bad_keys)})")
 

@@ -86,13 +86,7 @@ def _ensure_cache_db(target_db: str = "") -> Tuple[str, Optional[str]]:
         return db_path, None
 
 # ANSI Color codes
-GREEN = "\033[92m"
-RED = "\033[91m"
-YELLOW = "\033[93m"
-CYAN = "\033[96m"
-MAGENTA = "\033[95m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
+from tools.core.ansi import GREEN, RED, YELLOW, CYAN, MAGENTA, BOLD, RESET
 
 
 class MutationVector:

@@ -397,15 +397,16 @@ def main() -> int:
         print(f"  Target URL     : {report['target_url']}")
         print(f"  Target Level   : Level {report['level']} (ASVS 4.0.3)")
         print(f"  Total Checks   : {report['summary']['total_requirements']}")
-        print(f"  Passed Checks  : \033[92m{report['summary']['passed']}\033[0m")
-        print(f"  Failed Checks  : \033[91m{report['summary']['failed']}\033[0m")
-        print(f"  Manual Review  : \033[93m{report['summary']['manual_required']}\033[0m")
-        print(f"  Compliance Rate: \033[1m{report['compliance_score_pct']}%\033[0m (Automated probes)")
+        from tools.core.ansi import style as _ansi_style
+        print(f"  Passed Checks  : {_ansi_style(str(report['summary']['passed']), 'GREEN')}")
+        print(f"  Failed Checks  : {_ansi_style(str(report['summary']['failed']), 'RED')}")
+        print(f"  Manual Review  : {_ansi_style(str(report['summary']['manual_required']), 'YELLOW')}")
+        print(f"  Compliance Rate: {_ansi_style(str(report['compliance_score_pct']) + '%', 'BOLD')} (Automated probes)")
         print("-" * 70)
 
         for r in report["requirements"]:
             if r["status"] in ("PASS", "FAIL"):
-                st_color = "\033[92m[PASS]\033[0m" if r["status"] == "PASS" else "\033[91m[FAIL]\033[0m"
+                st_color = _ansi_style("[PASS]", "GREEN") if r["status"] == "PASS" else _ansi_style("[FAIL]", "RED")
                 print(f"  {st_color} {r['id']:<8} L{r['level']} | {r['desc'][:45]:<45} -> {r['evidence']}")
         print("=" * 70)
 

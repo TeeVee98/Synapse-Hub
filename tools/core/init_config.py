@@ -51,12 +51,7 @@ if isinstance(sys.stderr, io.TextIOWrapper):
         _ = _err
 
 # ANSI Color formatting
-CYAN = "\033[96m"
-GREEN = "\033[92m"
-YELLOW = "\033[93m"
-RED = "\033[91m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
+from tools.core.ansi import CYAN, GREEN, YELLOW, RED, BOLD, RESET
 
 HUB_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -275,6 +270,13 @@ def build_ci_workflow_content(
             "      - name: Checkout\n"
             "        uses: actions/checkout@v4\n"
             f"{setup_runtime}"
+            "      - name: Cache Synapse Static Analysis Cache\n"
+            "        uses: actions/cache@v4\n"
+            "        with:\n"
+            "          path: .synapse/runtime/cache\n"
+            "          key: synapse-cache-${{ runner.os }}-${{ github.sha }}\n"
+            "          restore-keys: |\n"
+            "            synapse-cache-${{ runner.os }}-\n"
             "      - name: Synapse Hub Static QA Gate\n"
             f"        run: {lint_cmd}\n"
             f"{install_step}"
@@ -292,6 +294,10 @@ def build_ci_workflow_content(
         "synapse_lint:\n"
         "  stage: qa-gates\n"
         "  image: node:20-bullseye\n"
+        "  cache:\n"
+        "    key: synapse-qa-cache\n"
+        "    paths:\n"
+        "      - .synapse/runtime/cache\n"
         "  script:\n"
         f"    - {lint_cmd}\n\n"
         f"{stack.framework}_suite:\n"

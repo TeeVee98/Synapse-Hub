@@ -74,7 +74,7 @@ class TestUiServer(unittest.TestCase):
         self.assertEqual(final_info["exit_code"], 0)
         self.assertTrue(len(final_info["logs"]) > 0)
         log_text = "".join(final_info["logs"])
-        self.assertIn("Agent-QA Hub CLI", log_text)
+        self.assertIn("Synapse Hub CLI", log_text)
 
     def test_job_manager_rejects_disallowed_command(self):
         """Ensures JobManager strictly rejects arbitrary unauthorized commands."""

@@ -542,6 +542,24 @@ MOJIBAKE_INDICATORS = (
 )
 
 
+_SCOPED_GIT_CACHE_LOCK = threading.Lock()
+_SCOPED_GIT_CACHE_STACK: List[Dict[Tuple[str, bool, bool], Optional[List[str]]]] = []
+
+
+class ScopedGitFilesCache:
+    """Context manager sharing git-scoped file lookups across parallel gates within one verify_all run."""
+
+    def __enter__(self) -> "ScopedGitFilesCache":
+        with _SCOPED_GIT_CACHE_LOCK:
+            _SCOPED_GIT_CACHE_STACK.append({})
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        with _SCOPED_GIT_CACHE_LOCK:
+            if _SCOPED_GIT_CACHE_STACK:
+                _SCOPED_GIT_CACHE_STACK.pop()
+
+
 def get_scoped_git_files(
     repo_root: str,
     staged_only: bool = True,
@@ -558,43 +576,57 @@ def get_scoped_git_files(
       - Merges newly created untracked non-ignored files via 'git ls-files --others --exclude-standard'.
     Returns None if git is unavailable or repo is not a git workspace.
     """
+    cache_key = (os.path.abspath(repo_root), bool(staged_only), bool(include_untracked))
+    with _SCOPED_GIT_CACHE_LOCK:
+        active_cache = _SCOPED_GIT_CACHE_STACK[-1] if _SCOPED_GIT_CACHE_STACK else None
+        if active_cache is not None and cache_key in active_cache:
+            cached_val = active_cache[cache_key]
+            return list(cached_val) if cached_val is not None else None
+
+    result: Optional[List[str]] = None
     try:
         inside = subprocess.run(
             ["git", "-C", repo_root, "rev-parse", "--is-inside-work-tree"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
         )
         if inside.returncode != 0 or inside.stdout.strip().lower() != "true":
-            return None
+            result = None
+        else:
+            tracked: List[str] = []
+            if staged_only:
+                res = subprocess.run(
+                    ["git", "-C", repo_root, "diff", "--cached", "--name-only"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
+                )
+                if res.returncode == 0:
+                    tracked = [line.strip().replace("\\", "/") for line in res.stdout.splitlines() if line.strip()]
 
-        tracked: List[str] = []
-        if staged_only:
-            res = subprocess.run(
-                ["git", "-C", repo_root, "diff", "--cached", "--name-only"],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
-            )
-            if res.returncode == 0:
-                tracked = [line.strip().replace("\\", "/") for line in res.stdout.splitlines() if line.strip()]
+            if not tracked:
+                res_head = subprocess.run(
+                    ["git", "-C", repo_root, "diff", "HEAD", "--name-only"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
+                )
+                if res_head.returncode == 0:
+                    tracked = [line.strip().replace("\\", "/") for line in res_head.stdout.splitlines() if line.strip()]
 
-        if not tracked:
-            res_head = subprocess.run(
-                ["git", "-C", repo_root, "diff", "HEAD", "--name-only"],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
-            )
-            if res_head.returncode == 0:
-                tracked = [line.strip().replace("\\", "/") for line in res_head.stdout.splitlines() if line.strip()]
+            untracked: List[str] = []
+            if include_untracked:
+                res_untracked = subprocess.run(
+                    ["git", "-C", repo_root, "ls-files", "--others", "--exclude-standard"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
+                )
+                if res_untracked.returncode == 0:
+                    untracked = [line.strip().replace("\\", "/") for line in res_untracked.stdout.splitlines() if line.strip()]
 
-        untracked: List[str] = []
-        if include_untracked:
-            res_untracked = subprocess.run(
-                ["git", "-C", repo_root, "ls-files", "--others", "--exclude-standard"],
-                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
-            )
-            if res_untracked.returncode == 0:
-                untracked = [line.strip().replace("\\", "/") for line in res_untracked.stdout.splitlines() if line.strip()]
-
-        return sorted(set(tracked) | set(untracked))
+            result = sorted(set(tracked) | set(untracked))
     except (OSError, subprocess.SubprocessError):
-        return None
+        result = None
+
+    with _SCOPED_GIT_CACHE_LOCK:
+        active_cache = _SCOPED_GIT_CACHE_STACK[-1] if _SCOPED_GIT_CACHE_STACK else None
+        if active_cache is not None:
+            active_cache[cache_key] = list(result) if result is not None else None
+    return list(result) if result is not None else None
 
 
 def resolve_tool_path(repo_root: str, script_name: str, domain: str = "") -> str:

@@ -886,9 +886,11 @@ def main() -> int:
         sim_id = adapter.allowed_chat_id or "simulated_owner"
         adapter.allowed_chat_id = sim_id
         reply = adapter.handle_command(args.simulate, sender_id=sim_id)
-        clean_text = reply.replace("<b>", "\033[1m").replace("</b>", "\033[0m")
-        clean_text = clean_text.replace("<code>", "\033[96m").replace("</code>", "\033[0m")
-        clean_text = clean_text.replace("<i>", "\033[3m").replace("</i>", "\033[0m")
+        from tools.core.ansi import palette as _ansi_palette
+        _c = _ansi_palette()
+        clean_text = reply.replace("<b>", _c["BOLD"]).replace("</b>", _c["RESET"])
+        clean_text = clean_text.replace("<code>", _c["CYAN"]).replace("</code>", _c["RESET"])
+        clean_text = clean_text.replace("<i>", _c["ITALIC"]).replace("</i>", _c["RESET"])
         print("\n" + "=" * 60)
         print("  📱 TELEGRAM MESSAGE PREVIEW (SIMULATED)")
         print("=" * 60)

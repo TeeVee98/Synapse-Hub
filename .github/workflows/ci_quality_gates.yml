@@ -31,6 +31,43 @@ permissions:
   pull-requests: write
 
 jobs:
+  scope:
+    name: "PR Change Scope (Fast ~3s)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.change-scope.outputs.docs_only }}
+    steps:
+      - name: Checkout Source Code
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify PR Change Scope (Docs-Only Fast Path)
+        id: change-scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ] || [ -z "$BASE_SHA" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" || true)
+          if [ -z "$CHANGED" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          NON_DOC=$(echo "$CHANGED" | grep -Ev '\.md$' || true)
+          if [ -z "$NON_DOC" ]; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
   pr-lint:
     name: New test findings
     if: github.event_name == 'pull_request'
@@ -68,20 +105,31 @@ jobs:
         if: matrix.os == 'macos-latest'
         run: '[[ "$RUNNER_ARCH" == ARM64 && "$(uname -m)" == arm64 ]]'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: "requirements.lock"
       - name: Install test tooling
-        run: python -m pip install -r requirements.lock
+        shell: bash
+        run: |
+          if command -v uv >/dev/null 2>&1; then
+            uv pip install --system -r requirements.lock
+          else
+            python -m pip install -r requirements.lock
+          fi
       - name: Exercise workflow contracts and the source CLI
         env:
           SYNAPSE_WORKFLOW_EVIDENCE_DIR: reports/workflow-evidence/source
-        run: python -m pytest -q tests/design/test_workflow_release_acceptance.py tests/orchestration/test_autogen_qa_broker.py tests/orchestration/test_super_plan_solo_review_hardening.py tests/gates/test_gate_02_portability.py tests/gates/test_gate_10_perf_sla.py --junitxml=reports/workflow-release-source.xml
+        run: python -m pytest -n auto -q tests/design/test_workflow_release_acceptance.py tests/orchestration/test_autogen_qa_broker.py tests/orchestration/test_super_plan_solo_review_hardening.py tests/gates/test_gate_02_portability.py tests/gates/test_gate_10_perf_sla.py --junitxml=reports/workflow-release-source.xml
       - name: Install the current candidate
-        run: python -m pip install --no-deps .
+        shell: bash
+        run: |
+          if command -v uv >/dev/null 2>&1; then
+            uv pip install --system --no-deps .
+          else
+            python -m pip install --no-deps .
+          fi
       - name: Exercise the installed client CLI
         env:
           SYNAPSE_ACCEPTANCE_CLIENT: "1"
@@ -101,10 +149,11 @@ jobs:
   # ==========================================================================
   static-gates:
     name: "Gate 1-7: Static Defect & Security Sentinel"
+    needs: [scope]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      docs_only: ${{ steps.change-scope.outputs.docs_only }}
+      docs_only: ${{ needs.scope.outputs.docs_only }}
 
     steps:
       - name: Checkout Source Code
@@ -112,38 +161,32 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Classify PR Change Scope (Docs-Only Fast Path)
-        id: change-scope
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          if [ "$EVENT_NAME" != "pull_request" ] || [ -z "$BASE_SHA" ]; then
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          CHANGED=$(git diff --name-only "$BASE_SHA" "$HEAD_SHA" || true)
-          if [ -z "$CHANGED" ]; then
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          NON_DOC=$(echo "$CHANGED" | grep -Ev '\.md$' || true)
-          if [ -z "$NON_DOC" ]; then
-            echo "docs_only=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: "pip"
+          cache-dependency-path: "requirements.lock"
+
+      - name: Cache Synapse Static Analysis & Linter Artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .synapse/runtime/cache
+            .ruff_cache
+            .mypy_cache
+          key: synapse-static-${{ runner.os }}-${{ hashFiles('requirements.lock', 'synapse.config.json') }}-${{ github.sha }}
+          restore-keys: |
+            synapse-static-${{ runner.os }}-${{ hashFiles('requirements.lock', 'synapse.config.json') }}-
+            synapse-static-${{ runner.os }}-
 
       - name: Install Dependencies (Hermetic Lockfile)
         run: |
-          pip install -r requirements.lock
+          if command -v uv >/dev/null 2>&1; then
+            uv pip install --system -r requirements.lock
+          else
+            pip install -r requirements.lock
+          fi
 
       - name: Author Attribution & Cryptographic Provenance Sentinel
         run: python tools/core/author_integrity.py
@@ -158,7 +201,7 @@ jobs:
         env:
           SYNAPSE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           SYNAPSE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: python tools/core/verify_all.py --mode hub --tier impact
+        run: python tools/core/verify_all.py --mode hub --tier impact --parallel
 
       - name: Strict Typed-Core Mypy Ratchet
         run: >
@@ -197,25 +240,29 @@ jobs:
   # ==========================================================================
   api-suite:
     name: "API Suite: 112 REST TCs (Book & User AUT)"
-    needs: [static-gates]
+    needs: [scope]
+    if: github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
 
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: "pip"
+          cache-dependency-path: "requirements.lock"
 
       - name: Install API Dependencies
         run: |
-          pip install requests pydantic pytest
+          if command -v uv >/dev/null 2>&1; then
+            uv pip install --system requests pydantic pytest
+          else
+            pip install requests pydantic pytest
+          fi
 
       - name: Run 112 REST API Tests
         env:
@@ -238,9 +285,11 @@ jobs:
   # ==========================================================================
   e2e-crm-suite:
     name: "Web E2E: 74 Playwright TCs (CRM Auth, Customers & DAST) (Shard ${{ matrix.shard }})"
-    needs: [static-gates]
-    if: github.event_name != 'pull_request' || needs.static-gates.outputs.docs_only != 'true'
+    needs: [scope]
+    if: github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -263,32 +312,18 @@ jobs:
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
 
-      - name: Set up Node.js 20
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 20
-          cache: "npm"
-          cache-dependency-path: "examples/playwright-crm-suite/package-lock.json"
-
-      - name: Cache Playwright Browsers
-        id: playwright-cache
+      - name: Cache NPM Dependencies
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ matrix.browser }}-${{ hashFiles('examples/playwright-crm-suite/package-lock.json') }}
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-playwright-${{ hashFiles('examples/playwright-crm-suite/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-npm-playwright-
 
-      - name: Install Playwright Dependencies & Browser (${{ matrix.browser }})
+      - name: Install Suite NPM Dependencies (Browsers & OS Deps Pre-Baked in Container)
         working-directory: examples/playwright-crm-suite
-        run: |
-          npm ci
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
-            npx playwright install --with-deps ${{ matrix.browser }}
-          else
-            npx playwright install-deps ${{ matrix.browser }}
-          fi
+        run: npm ci
 
       - name: Execute Playwright Test Shard
         working-directory: examples/playwright-crm-suite
@@ -313,24 +348,29 @@ jobs:
   # ==========================================================================
   perf-sla-sentinel:
     name: "Perf Sentinel: Gate 10 SLA & JTL Analysis"
-    needs: [static-gates]
+    needs: [scope]
+    if: github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
 
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: "pip"
+          cache-dependency-path: "requirements.lock"
 
       - name: Install Perf Dependencies
-        run: pip install requests
+        run: |
+          if command -v uv >/dev/null 2>&1; then
+            uv pip install --system requests
+          else
+            pip install requests
+          fi
 
       - name: Run Headless Performance Benchmark
         run: |
@@ -355,25 +395,29 @@ jobs:
   # ==========================================================================
   mobile-som-suite:
     name: "Mobile SOM: 18 Appium TCs & Resilience"
-    needs: [static-gates]
-    if: github.event_name != 'pull_request' || needs.static-gates.outputs.docs_only != 'true'
+    needs: [scope]
+    if: github.event_name != 'pull_request' || needs.scope.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
 
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: "pip"
+          cache-dependency-path: "requirements.lock"
 
       - name: Install Mobile Test Dependencies
-        run: pip install pytest
+        run: |
+          if command -v uv >/dev/null 2>&1; then
+            uv pip install --system pytest
+          else
+            pip install pytest
+          fi
 
       - name: Run 18 Mobile Screen Object Model Tests
         run: |
@@ -393,33 +437,34 @@ jobs:
   # ==========================================================================
   audit-ratchet-verification:
     name: "Audit Ratchet: P0/P1/P2 Enforcement & Telemetry"
-    needs: [static-gates]
+    needs: [scope]
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
 
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: "pip"
+          cache-dependency-path: "requirements.lock"
 
       - name: Install Dependencies (Hermetic Lockfile)
         run: |
-          pip install -r requirements.lock
+          if command -v uv >/dev/null 2>&1; then
+            uv pip install --system -r requirements.lock
+          else
+            pip install -r requirements.lock
+          fi
 
       - name: Run P0/P1/P2 Ratchet Verification Suites
         run: |
           mkdir -p reports
-          pytest tests/lint/test_cli_schema_sentinel.py tests/core/test_gate_11_all_15_tiers.py tests/core/test_token_estimator.py tests/core/test_task_memory_manager.py tests/core/test_token_engineering_and_benchmark.py tests/general/test_level4_adaptive.py -v --junitxml=reports/ratchet_junit.xml
+          pytest -n auto tests/lint/test_cli_schema_sentinel.py tests/core/test_gate_11_all_15_tiers.py tests/core/test_token_estimator.py tests/core/test_task_memory_manager.py tests/core/test_token_engineering_and_benchmark.py tests/general/test_level4_adaptive.py -v --junitxml=reports/ratchet_junit.xml
           python tools/lint/cli_schema_sentinel.py --check --fail-unregistered --json > reports/cli_schema_drift.json
-          python tools/lint/invariant_checker.py --json > reports/invariant_check.json
-          python tools/core/verify_all.py --mode hub --fast --format json > reports/verify_all_ratchet.json
 
       - name: Upload Audit Ratchet Artifacts
         if: always()
@@ -429,8 +474,6 @@ jobs:
           path: |
             reports/ratchet_junit.xml
             reports/cli_schema_drift.json
-            reports/invariant_check.json
-            reports/verify_all_ratchet.json
           retention-days: 14
           if-no-files-found: ignore
 
@@ -447,14 +490,13 @@ jobs:
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
 
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: "pip"
+          cache-dependency-path: "requirements.lock"
 
       - name: Set up Node.js 20
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -480,7 +522,11 @@ jobs:
 
       - name: Install Python Test Dependencies (RC Lane)
         run: |
-          pip install requests pydantic pytest
+          if command -v uv >/dev/null 2>&1; then
+            uv pip install --system requests pydantic pytest
+          else
+            pip install requests pydantic pytest
+          fi
 
       - name: Install Playwright Browsers (Chromium, Firefox, WebKit)
         working-directory: examples/playwright-crm-suite
@@ -608,7 +654,7 @@ jobs:
       actions: read
       checks: read
     name: "Final DoD: Quality Gatekeeper Acceptance"
-    needs: [workflow-release-acceptance, static-gates, api-suite, e2e-crm-suite, perf-sla-sentinel, mobile-som-suite, audit-ratchet-verification, rc-evidence-lane]
+    needs: [scope, workflow-release-acceptance, static-gates, api-suite, e2e-crm-suite, perf-sla-sentinel, mobile-som-suite, audit-ratchet-verification, rc-evidence-lane]
     runs-on: ubuntu-latest
     if: always()
     timeout-minutes: 10
@@ -616,8 +662,6 @@ jobs:
     steps:
       - name: Checkout Source Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
 
       - name: Set up Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -652,7 +696,7 @@ jobs:
           path: artifacts/
 
       - name: Generate Executive DoD Job Summary
-        if: "!(github.event_name == 'pull_request' && needs.static-gates.outputs.docs_only == 'true')"
+        if: "!(github.event_name == 'pull_request' && needs.scope.outputs.docs_only == 'true')"
         env:
           SYNAPSE_CANDIDATE_BUILD: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_candidate == true) && github.sha || '' }}
           SYNAPSE_RUN_ID: ${{ (github.event_name == 'workflow_dispatch' && inputs.release_candidate == true) && github.run_id || '' }}
@@ -660,14 +704,14 @@ jobs:
         run: python tools/report/ci_summary_generator.py --platform-result "${{ needs.workflow-release-acceptance.result }}" --artifacts-dir artifacts/ --expected-shards playwright-e2e-report-0,playwright-e2e-report-1,playwright-e2e-report-2,playwright-e2e-report-3 --output "$GITHUB_STEP_SUMMARY"
 
       - name: Generate Docs-Only PR Summary
-        if: github.event_name == 'pull_request' && needs.static-gates.outputs.docs_only == 'true'
+        if: github.event_name == 'pull_request' && needs.scope.outputs.docs_only == 'true'
         run: python tools/report/ci_summary_generator.py --docs-only --platform-result "${{ needs.workflow-release-acceptance.result }}" --output "$GITHUB_STEP_SUMMARY"
 
       - name: Send Telegram CI Failure Alert
         if: >-
           always() &&
           contains(needs.*.result, 'failure') &&
-          !(github.event_name == 'pull_request' && needs.static-gates.outputs.docs_only == 'true') &&
+          !(github.event_name == 'pull_request' && needs.scope.outputs.docs_only == 'true') &&
           !(github.event_name == 'pull_request' && endsWith(github.actor, '[bot]'))
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

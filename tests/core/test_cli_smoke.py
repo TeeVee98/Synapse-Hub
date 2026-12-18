@@ -102,7 +102,7 @@ class TestCLISmokeMatrix(unittest.TestCase):
         stdout = res.stdout or ""
         stderr = res.stderr or ""
         self.assertEqual(res.returncode, 0, f"tools/cli.py failed: {stderr}")
-        self.assertIn("agent-qa", (stdout + stderr).lower())
+        self.assertIn("synapse-hub", (stdout + stderr).lower())
 
     def test_all_core_cli_scripts_help(self):
         """Verifies that all primary CLI tools exit 0 on --help."""
@@ -321,7 +321,7 @@ class TestCLISmokeMatrix(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, f"-m tools.core.cli version failed: {res.stderr}")
         self.assertNotIn("RuntimeWarning", res.stderr)
-        self.assertIn("Agent-QA Hub CLI", res.stdout)
+        self.assertIn("Synapse Hub CLI", res.stdout)
 
 
 if __name__ == "__main__":

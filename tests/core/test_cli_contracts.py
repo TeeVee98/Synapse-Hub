@@ -373,8 +373,8 @@ def test_negative_node_launcher_rejects_unauthorized_subcommand_and_corrupt_mani
         timeout=10,
         check=False,
     )
-    assert proc.returncode != 0
-    assert "unauthorized subcommand" in proc.stderr.lower()
+    assert proc.returncode == 2
+    assert "unknown command" in proc.stderr.lower()
 
     bad_manifest = tmp_path / "bad_specs.json"
     bad_manifest.write_text("{invalid", encoding="utf-8")

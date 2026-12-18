@@ -296,7 +296,7 @@ def _extract_cli_catalog(repo_root: Path) -> List[Dict[str, Any]]:
         catalog.append({
             "name": cmd_name,
             "tier": "core",
-            "command": f"synapse {cmd_name}",
+            "command": f"synapse-hub {cmd_name}",
             "npx_command": f"npx @teevee98/synapse-hub {cmd_name}",
             "description": desc or default_descriptions.get(cmd_name, ""),
             "flags": extracted_flags or list(default_flags.get(cmd_name, [])),
@@ -642,7 +642,7 @@ def _build_vi_cli_index(
         "| :--- | :--- |",
     ])
     for ns_name, ns_desc in NAMESPACE_GATEWAYS:
-        lines.append(f"| `synapse {ns_name} --list` | {str(ns_map.get(ns_name) or ns_desc)} |")
+        lines.append(f"| `synapse-hub {ns_name} --list` | {str(ns_map.get(ns_name) or ns_desc)} |")
     return "\n".join(lines) + "\n"
 
 
@@ -952,7 +952,7 @@ def compile_docs_site(
             "| :--- | :--- |",
         ])
         for ns_name, ns_desc in NAMESPACE_GATEWAYS:
-            cli_lines.append(f"| `synapse {ns_name} --list` | {ns_desc} |")
+            cli_lines.append(f"| `synapse-hub {ns_name} --list` | {ns_desc} |")
         has_vi_cli_guide = "cli-reference" in available_vi_guides
         _write_text(gen_root / "cli" / "index.md", "\n".join(cli_lines) + "\n")
         _write_text(

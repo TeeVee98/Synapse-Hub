@@ -309,15 +309,16 @@ def main() -> int:
         print("=" * 72)
         print("  SYNAPSE HUB — REGULATORY & COMPLIANCE AUDIT SCORECARD")
         print("=" * 72)
+        from tools.core.ansi import style as _ansi_style
         if "gdpr_audit" in results:
             g = results["gdpr_audit"]
-            st = "\033[92m[COMPLIANT]\033[0m" if g["is_compliant"] else "\033[91m[NON-COMPLIANT]\033[0m"
+            st = _ansi_style("[COMPLIANT]", "GREEN") if g["is_compliant"] else _ansi_style("[NON-COMPLIANT]", "RED")
             print(f"  GDPR Art. 17 Status: {st}")
             print(f"  Residual PII Records: {g['lingering_pii_count']}")
         else:
             print(f"  PCI-DSS v4.0 Scan Findings: {len(results['violations'])}")
             for v in results["violations"]:
-                print(f"  \033[91m[{v['severity']}]\033[0m {v['standard']} | {v['type']} -> {v['message']}")
+                print(f"  {_ansi_style('[' + str(v['severity']) + ']', 'RED')} {v['standard']} | {v['type']} -> {v['message']}")
                 if "masked_suggestion" in v:
                     print(f"     Masked suggestion: {v['masked_suggestion']}")
         print("=" * 72)

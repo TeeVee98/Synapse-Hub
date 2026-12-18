@@ -70,13 +70,36 @@ GLOBAL_PLUGIN_DIR = os.path.expanduser("~/.gemini/config/plugins/synapse-hub")
 
 CHECK_INTERVAL_SECONDS = 86400  # 24 Hours
 
-# ANSI Formatting
-CYAN = "\033[96m"
-GREEN = "\033[92m"
-YELLOW = "\033[93m"
-RED = "\033[91m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
+def _is_color_allowed(stream: Any = None) -> bool:
+    if os.environ.get("NO_COLOR") is not None or os.environ.get("TERM") == "dumb":
+        return False
+    if os.environ.get("FORCE_COLOR") in ("1", "true", "TRUE"):
+        return True
+    target = stream if stream is not None else sys.stdout
+    return bool(hasattr(target, "isatty") and target.isatty())
+
+
+def _colors_for(stream: Any = None) -> Dict[str, str]:
+    if not _is_color_allowed(stream):
+        return {"CYAN": "", "GREEN": "", "YELLOW": "", "RED": "", "BOLD": "", "RESET": ""}
+    return {
+        "CYAN": "\033[96m",
+        "GREEN": "\033[92m",
+        "YELLOW": "\033[93m",
+        "RED": "\033[91m",
+        "BOLD": "\033[1m",
+        "RESET": "\033[0m",
+    }
+
+
+# ANSI Formatting (stdout-gated; helpers above evaluate dynamically per-stream)
+_use_color = _is_color_allowed(sys.stdout)
+CYAN = "\033[96m" if _use_color else ""
+GREEN = "\033[92m" if _use_color else ""
+YELLOW = "\033[93m" if _use_color else ""
+RED = "\033[91m" if _use_color else ""
+BOLD = "\033[1m" if _use_color else ""
+RESET = "\033[0m" if _use_color else ""
 
 
 VALID_INSTALL_CHANNELS = ("git_clone", "npm_global", "npx_cache", "pip", "pipx", "uv", "local", "plugin")
@@ -773,25 +796,38 @@ def check_for_updates(force: bool=False, notify: bool=True) -> Any:
     remote = record.get("latest_remote_version")
     if not _valid_version(remote):
         remote = None
-    available = bool(remote and is_newer_version(remote, local)) or record.get("git_relation") == "behind"
+    newer_semver = bool(remote and is_newer_version(remote, local))
+    git_behind = record.get("git_relation") == "behind"
+    available = newer_semver or git_behind
     if available and notify:
-        print_update_banner(local, remote or "upstream main")
+        banner_target = remote if newer_semver else "upstream main"
+        print_update_banner(local, banner_target)
     return available, local, remote
 
 
 def print_update_banner(local_ver: Any, remote_ver: Any) -> None:
-    """Prints a clean ASCII alert banner when an update is available."""
-    banner = f"""
-{CYAN}┌────────────────────────────────────────────────────────────────────────┐
-│  {BOLD}🚀 Synapse-Hub Update Available: {YELLOW}{local_ver}{RESET}{CYAN} → {GREEN}{BOLD}v{remote_ver}{RESET}{CYAN}                               │
-│                                                                        │
-│  To upgrade your local hub, run:                                       │
-│    👉 {BOLD}agent-qa update{RESET}{CYAN}  or  {BOLD}npx @teevee98/synapse-hub update{RESET}{CYAN}                │
-│                                                                        │
-│  Repository: {BOLD}https://github.com/TeeVee98/Synapse-Hub{RESET}{CYAN}                     │
-└────────────────────────────────────────────────────────────────────────┘{RESET}
-"""
-    print(banner)
+    """Prints a clean, NO_COLOR-aware update notice to stderr without box-width drift."""
+    c = _colors_for(sys.stderr)
+    local_clean = str(local_ver).lstrip("v")
+    remote_str = str(remote_ver).strip()
+    if remote_str == "upstream main" or not _valid_version(remote_str):
+        headline = (
+            f"{c['CYAN']}[UPDATE]{c['RESET']} {c['BOLD']}Synapse Hub v{local_clean}{c['RESET']} "
+            f"(local git checkout is behind upstream main)"
+        )
+    else:
+        remote_clean = remote_str.lstrip("v")
+        headline = (
+            f"{c['CYAN']}[UPDATE]{c['RESET']} {c['BOLD']}Synapse Hub update available:{c['RESET']} "
+            f"{c['YELLOW']}v{local_clean}{c['RESET']} -> {c['GREEN']}{c['BOLD']}v{remote_clean}{c['RESET']}"
+        )
+    banner = (
+        f"\n{headline}\n"
+        f"  Upgrade : {c['BOLD']}synapse-hub update{c['RESET']}  |  "
+        f"{c['BOLD']}npx @teevee98/synapse-hub update{c['RESET']}\n"
+        f"  Release : https://github.com/TeeVee98/Synapse-Hub\n"
+    )
+    print(banner, file=sys.stderr)
 
 
 def _is_trusted_remote(cwd: Any) -> Any:
@@ -1239,19 +1275,26 @@ def main() -> None:
         print(f"Current Hub Version : v{cur}")
         print(f"Latest Upstream     : v{rem if rem else 'Unknown'}")
         if has_update:
-            print(f"{YELLOW}⚠️ An update is available! Run 'agent-qa update' to upgrade.{RESET}")
+            print(f"{YELLOW}An update is available. Run 'synapse-hub update' to upgrade.{RESET}")
             sys.exit(1)
         ch = detect_install_channel(HUB_ROOT)
         if ch.channel == "git_clone":
             drifted, local_sha, remote_sha = check_git_upstream_drift(HUB_ROOT)
             if drifted:
-                print(f"{YELLOW}⚠️ Upstream git commits detected on main ({(local_sha or '')[:8]} -> {(remote_sha or '')[:8]}). Run 'agent-qa update' to pull.{RESET}")
+                print(f"{YELLOW}Upstream git commits detected on main ({(local_sha or '')[:8]} -> {(remote_sha or '')[:8]}). Run 'synapse-hub update' to pull.{RESET}")
                 sys.exit(1)
         print(f"{GREEN}✅ Synapse-Hub is up to date.{RESET}")
         sys.exit(0)
 
     if args.update or not (args.check or args.force or args.auto):
         ok = perform_update()
+        if ok:
+            try:
+                from tools.core.cli_daemon import refresh_daemon_if_local
+
+                refresh_daemon_if_local()
+            except ImportError as daemon_err:
+                print(f"Notice: Local CLI daemon refresh unavailable: {daemon_err}", file=sys.stderr)
         sys.exit(0 if ok else 1)
 
 

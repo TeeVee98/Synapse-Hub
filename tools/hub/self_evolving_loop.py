@@ -547,12 +547,14 @@ class SelfEvolvingLoop:
 
 def print_tournament_dashboard(result: Dict[str, Any]) -> None:
     """Renders human-friendly console scoreboard for Algorithm 1."""
-    GREEN = "\033[92m"
-    RED = "\033[91m"
-    YELLOW = "\033[93m"
-    CYAN = "\033[96m"
-    BOLD = "\033[1m"
-    RESET = "\033[0m"
+    from tools.core.ansi import palette as _ansi_palette
+    _c = _ansi_palette()
+    GREEN = _c["GREEN"]
+    RED = _c["RED"]
+    YELLOW = _c["YELLOW"]
+    CYAN = _c["CYAN"]
+    BOLD = _c["BOLD"]
+    RESET = _c["RESET"]
 
     r_num = result["round"]
     b_score = result["baseline_score"]

@@ -464,8 +464,8 @@ def check_docs_as_code(repo_root: str) -> Tuple[bool, List[str]]:
         r"Agent Workflows|Quy trình agent": workflow_count,
     }
     reference_claims = {
-        r"Canonical Commands|Lệnh Chính": cli_count,
-        r"Names Including Aliases|Tên Tính Cả Bí Danh": aliases_count,
+        r"Canonical Commands|Lệnh Chính|Lệnh Chuẩn": cli_count,
+        r"Names Including Aliases|Tên Tính Cả Bí Danh|Tên Khả Dụng": aliases_count,
     }
     for name in ("README.md", "README.en.md", "docs/CLI_REFERENCE.md", "docs/CLI_REFERENCE.en.md"):
         path = root / name

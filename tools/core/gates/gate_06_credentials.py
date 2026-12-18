@@ -121,6 +121,14 @@ CREDENTIAL_FALLBACK_PATTERNS: List[Tuple[re.Pattern[str], str]] = [
     (re.compile(r'(?:vars\.get|System\.getenv)\s*\(\s*[\'"][A-Za-z0-9_]*(?:PASS|SECRET|PWD|AUTH_TOKEN|API_KEY|PRIVATE_KEY)[A-Za-z0-9_]*[\'"]\s*\)\s*\?:\s*[\'"][^\'"]{4,}[\'"]', re.IGNORECASE), "JVM/Groovy Fallback Credential behind Env Query"),
 ]
 
+# Single-pass pre-filters mathematically equivalent to scanning default pattern tuples individually.
+_TOKEN_PREFILTER_RE = re.compile(
+    "|".join(f"(?:{pat.pattern})" for pat, _ in CREDENTIAL_TOKEN_PATTERNS)
+)
+_FALLBACK_HINT_TOKENS = ("process.env.", "os.getenv", "os.environ.get", "vars.get", "system.getenv")
+_PASSWORD_HINT_TOKENS = ("password", "passwd", "pwd", "admin", "root", "default")
+_ENTROPY_HINT_TOKENS = ("key", "secret", "token")
+
 
 def scan_lines_for_credentials(
     lines: Sequence[str],
@@ -132,24 +140,37 @@ def scan_lines_for_credentials(
 ) -> List[Tuple[str, int, str]]:
     """Scans in-memory text lines using Gate 6 canonical patterns without returning raw secret substrings."""
     found: List[Tuple[str, int, str]] = []
+    use_default_tokens = token_patterns is CREDENTIAL_TOKEN_PATTERNS
+    use_default_fallbacks = polyglot_fallback_patterns is CREDENTIAL_FALLBACK_PATTERNS
+    use_default_passwords = password_patterns is CREDENTIAL_PASSWORD_PATTERNS
+
     for line_no, line in enumerate(lines, 1):
         if "# gate6-allowlist" in line or "# pragma: allowlist secret" in line:
             continue
-        for pat, desc in token_patterns:
-            if pat.search(line):
-                found.append((rel_path, line_no, desc))
-        if _has_db_uri_credentials(line):
+        if not use_default_tokens or _TOKEN_PREFILTER_RE.search(line):
+            for pat, desc in token_patterns:
+                if pat.search(line):
+                    found.append((rel_path, line_no, desc))
+        if "://" in line and "@" in line and _has_db_uri_credentials(line):
             found.append((rel_path, line_no, "Database Connection URI with Plaintext Credentials"))
-        for pat, desc in polyglot_fallback_patterns:
-            if pat.search(line):
-                found.append((rel_path, line_no, desc))
+        line_lower = line.lower()
+        if not use_default_fallbacks or any(tok in line_lower for tok in _FALLBACK_HINT_TOKENS):
+            for pat, desc in polyglot_fallback_patterns:
+                if pat.search(line):
+                    found.append((rel_path, line_no, desc))
+        has_quote = '"' in line or "'" in line
+        may_have_entropy = has_quote and ("=" in line or ":" in line) and any(tok in line_lower for tok in _ENTROPY_HINT_TOKENS)
+        may_have_password = (not use_default_passwords) or any(tok in line_lower for tok in _PASSWORD_HINT_TOKENS)
+        if not may_have_entropy and not may_have_password:
+            continue
         if any(ind in line for ind in password_allowlist_indicators):
             continue
-        if _has_high_entropy_secret(line):
+        if may_have_entropy and _has_high_entropy_secret(line):
             found.append((rel_path, line_no, "High-Entropy Secret Assignment"))
-        for pat, desc in password_patterns:
-            if pat.search(line):
-                found.append((rel_path, line_no, desc))
+        if may_have_password:
+            for pat, desc in password_patterns:
+                if pat.search(line):
+                    found.append((rel_path, line_no, desc))
     return found
 
 

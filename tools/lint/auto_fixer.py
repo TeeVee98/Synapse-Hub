@@ -38,11 +38,7 @@ UNAWAITED_EXPECT_PATTERN = re.compile(
 )
 
 # Colors for terminal diffs
-GREEN = "\033[92m"
-RED = "\033[91m"
-CYAN = "\033[96m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
+from tools.core.ansi import GREEN, RED, CYAN, RESET
 
 
 def colorize_diff(diff_lines: List[str]) -> str:

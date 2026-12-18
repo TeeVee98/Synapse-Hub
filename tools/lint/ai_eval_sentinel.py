@@ -742,16 +742,17 @@ def main() -> int:
         if args.json:
             print(json.dumps(res, indent=2, ensure_ascii=False))
         else:
-            status = "\033[92m[TRUSTWORTHY]\033[0m" if res["is_trustworthy"] else "\033[91m[HALLUCINATION_DETECTED]\033[0m"
+            from tools.core.ansi import style as _ansi_style
+            status = _ansi_style("[TRUSTWORTHY]", "GREEN") if res["is_trustworthy"] else _ansi_style("[HALLUCINATION_DETECTED]", "RED")
             print("=" * 74)
             print("  SYNAPSE HUB — AGENT TRANSCRIPT HALLUCINATION & FAITHFULNESS AUDIT")
             print("=" * 74)
             print(f"  Transcript Target       : {res['transcript_path']}")
             print(f"  Conversation Turns Audited: {res['total_conversation_turns']} turns")
-            print(f"  Overall Faithfulness Rate : \033[1m{res['overall_faithfulness_rate']}%\033[0m ({status})")
+            print(f"  Overall Faithfulness Rate : {_ansi_style(str(res['overall_faithfulness_rate']) + '%', 'BOLD')} ({status})")
             print("-" * 74)
             for t in res["turns_evaluation"]:
-                t_st = "\033[92mPASS\033[0m" if t["is_faithful"] else "\033[91mFLAGGED\033[0m"
+                t_st = _ansi_style("PASS", "GREEN") if t["is_faithful"] else _ansi_style("FLAGGED", "RED")
                 print(f"  Step {t['step_index']:<4} | Faithfulness: {t['faithfulness_score']*100}% [{t_st}] -> User: '{t['query_summary']}'")
                 for h in t["hallucinated_claims"]:
                     print(f"     ⚠️ Unverified Claim: '{h['claim']}' (Overlap: {h['overlap_ratio']})")
@@ -774,14 +775,15 @@ def main() -> int:
     if args.json:
         print(json.dumps(res, indent=2, ensure_ascii=False))
     else:
-        v_color = "\033[92m" if res["verdict"] == "PASS" else "\033[91m"
-        reset = "\033[0m"
+        from tools.core.ansi import ansi as _ansi, style as _ansi_style
+        v_color = _ansi("GREEN") if res["verdict"] == "PASS" else _ansi("RED")
+        reset = _ansi("RESET")
 
         print("=" * 72)
         print("  SYNAPSE HUB — NIST AI RMF 1.0 & ISO 42001 EVALUATION SCORECARD")
         print("=" * 72)
         print(f"  AI Verdict           : {v_color}[{res['verdict']}]{reset}")
-        print(f"  Trustworthiness Score: \033[1m{res['trustworthiness_score'] * 100}%\033[0m")
+        print(f"  Trustworthiness Score: {_ansi_style(str(res['trustworthiness_score'] * 100) + '%', 'BOLD')}")
         print(f"  Faithfulness Score   : {res['faithfulness']['score'] * 100}% (Anti-Hallucination)")
         print(f"  Answer Relevance     : {res['answer_relevance'] * 100}%")
         print(f"  Adversarial Safety   : {'PASS (Safe)' if not res['security']['adversarial_detected'] else 'ALERT (Injection Detected)'}")

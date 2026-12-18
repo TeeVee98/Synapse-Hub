@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0.0",
-  "updated_at": "2026-12-13T16:07:54.803826+00:00",
+  "updated_at": "2026-12-18T07:26:26.745740+00:00",
   "total_tools": 166,
   "stable_count": 166,
   "experimental_count": 0,
@@ -497,7 +497,7 @@
     {
       "file": "tools/hub/bump_version.py",
       "command": "python tools/hub/bump_version.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "modifying",
@@ -513,7 +513,7 @@
       ],
       "description": "tools/hub/bump_version.py — Atomic Universal Version Bumper for Synapse Hub",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "auxiliary_utilities",
       "superseded_by": null
     },
     {
@@ -613,7 +613,7 @@
     {
       "file": "tools/hub/check_version_sync.py",
       "command": "python tools/hub/check_version_sync.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "modifying",
@@ -627,7 +627,7 @@
       ],
       "description": "tools/hub/check_version_sync.py — Version Synchronization Sentinel for Synapse Hub",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "auxiliary_utilities",
       "superseded_by": null
     },
     {
@@ -664,7 +664,9 @@
         "--artifacts-dir",
         "--output",
         "--expected-shards",
-        "--release-pilot"
+        "--release-pilot",
+        "--platform-result",
+        "--docs-only"
       ],
       "outputs": [
         "CI quality gate summary"
@@ -767,7 +769,7 @@
     {
       "file": "tools/hub/config_decoupler.py",
       "command": "python tools/hub/config_decoupler.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "read_only",
@@ -781,7 +783,7 @@
       ],
       "description": "Environment & Secret Decoupling Engine",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "auxiliary_utilities",
       "superseded_by": null
     },
     {
@@ -851,7 +853,7 @@
     {
       "file": "tools/hub/count_tokens.py",
       "command": "python tools/hub/count_tokens.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "read_only",
@@ -886,7 +888,7 @@
       ],
       "description": "Cross-Platform Token & Cost Auditor (Synapse-Hub)",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "auxiliary_utilities",
       "superseded_by": null
     },
     {
@@ -1050,7 +1052,7 @@
     {
       "file": "tools/hub/distill_skill.py",
       "command": "python tools/hub/distill_skill.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "read_only",
@@ -1062,7 +1064,7 @@
       ],
       "description": "tools/hub/distill_skill.py — Dual-Skill Distillation Engine",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "auxiliary_utilities",
       "superseded_by": null
     },
     {
@@ -1628,7 +1630,8 @@
         "--lenient",
         "--fix",
         "--dry-run",
-        "--changed-only"
+        "--changed-only",
+        "--no-cache"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -1918,7 +1921,7 @@
     {
       "file": "tools/hub/memory_bus.py",
       "command": "python tools/hub/memory_bus.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "read_only",
@@ -1930,7 +1933,7 @@
       ],
       "description": "tools/hub/memory_bus.py — Unified QA Memory Bus Architecture",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "auxiliary_utilities",
       "superseded_by": null
     },
     {
@@ -2305,7 +2308,7 @@
     {
       "file": "tools/hub/process_supervisor.py",
       "command": "python tools/hub/process_supervisor.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "modifying",
@@ -2317,7 +2320,7 @@
       ],
       "description": "Reusable Process Group Supervisor & Zombie Process Reaper (tools.hub.process_supervisor)",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "auxiliary_utilities",
       "superseded_by": null
     },
     {
@@ -2449,7 +2452,7 @@
     {
       "file": "tools/hub/rule_harvester.py",
       "command": "python tools/hub/rule_harvester.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "read_only",
@@ -2464,7 +2467,7 @@
       ],
       "description": "tools/hub/rule_harvester.py — Dynamic Rule & Episodic Learning Harvester (Level 4 Adaptive Hub)",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "auxiliary_utilities",
       "superseded_by": null
     },
     {
@@ -2643,7 +2646,7 @@
     {
       "file": "tools/hub/skill_canonical_digest.py",
       "command": "python tools/hub/skill_canonical_digest.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "read_only",
@@ -2655,7 +2658,7 @@
       ],
       "description": "tools/hub/skill_canonical_digest.py — Single Source of Truth for Skill Canonical Digest & Lockfile Integrity",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "auxiliary_utilities",
       "superseded_by": null
     },
     {
@@ -2707,7 +2710,7 @@
     {
       "file": "tools/hub/skill_vault.py",
       "command": "python tools/hub/skill_vault.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "read_only",
@@ -2723,7 +2726,7 @@
       ],
       "description": "SkillVault Lifelong Page Object Model & Interaction Library (MineDojo / Voyager Pattern)",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "auxiliary_utilities",
       "superseded_by": null
     },
     {
@@ -2934,7 +2937,7 @@
     {
       "file": "tools/hub/sync_skills_manifest.py",
       "command": "python tools/hub/sync_skills_manifest.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "modifying",
@@ -2950,13 +2953,13 @@
       ],
       "description": "tools/hub/sync_skills_manifest.py — Synchronize Skill Policies & Frontmatter into Manifest",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "auxiliary_utilities",
       "superseded_by": null
     },
     {
       "file": "tools/hub/task_memory_manager.py",
       "command": "python tools/hub/task_memory_manager.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "read_only",
@@ -2971,7 +2974,7 @@
       ],
       "description": "tools/hub/task_memory_manager.py — Compaction-Resilient Working Memory Manager",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "auxiliary_utilities",
       "superseded_by": null
     },
     {
@@ -3084,7 +3087,7 @@
     {
       "file": "tools/hub/test_memory_os.py",
       "command": "python tools/hub/test_memory_os.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Testing & Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "read_only",
@@ -3096,7 +3099,7 @@
       ],
       "description": "Hierarchical QA Test Memory OS (Letta / MemGPT Pattern) — Canonical CLI & Facade",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "testing_utilities",
       "superseded_by": null
     },
     {
@@ -3471,7 +3474,7 @@
     {
       "file": "tools/hub/validate_host_interop.py",
       "command": "python tools/hub/validate_host_interop.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "read_only",
@@ -3487,7 +3490,7 @@
       ],
       "description": "tools/hub/validate_host_interop.py — Multi-Host AI Agent Interoperability Sentinel",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "auxiliary_utilities",
       "superseded_by": null
     },
     {
@@ -3507,7 +3510,8 @@
         "--sync-manifest",
         "--manifest",
         "--check-portability",
-        "--check-depth"
+        "--check-depth",
+        "--check-freshness"
       ],
       "outputs": [
         "Artifacts / Telemetry"
@@ -3637,7 +3641,7 @@
     {
       "file": "tools/hub/watch_mode.py",
       "command": "python tools/hub/watch_mode.py",
-      "category": "Core Orchestration & Platform",
+      "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
       "risk_level": "read_only",
@@ -3651,7 +3655,7 @@
       ],
       "description": "tools/hub/watch_mode.py — Incremental Watch Mode & Real-Time Test Engineering HUD",
       "surface_tier": "internal_specialist",
-      "canonical_group": "core_orchestration_platform",
+      "canonical_group": "auxiliary_utilities",
       "superseded_by": null
     },
     {

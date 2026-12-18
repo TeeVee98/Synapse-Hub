@@ -71,12 +71,7 @@ sys.path.insert(0, SCRIPT_DIR)
 import analyze_project  # noqa: E402
 import project_state  # noqa: E402
 
-GREEN = "\033[92m"
-RED = "\033[91m"
-YELLOW = "\033[93m"
-CYAN = "\033[96m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
+from tools.core.ansi import GREEN, RED, YELLOW, CYAN, BOLD, RESET
 
 
 def resolve_target_repo(cli_target: Any=None, cli_repo: Any=None) -> Any:
@@ -1818,6 +1813,14 @@ def run_setup(
         welcome_url = f"file://{welcome_file}"
     except (ImportError, OSError, ValueError):
         welcome_url = ""
+
+    # 7b. Warm/refresh local CLI daemon on non-CI developer workstations
+    try:
+        from tools.core.cli_daemon import refresh_daemon_if_local
+
+        refresh_daemon_if_local()
+    except ImportError as daemon_err:
+        print(f"Notice: Local CLI daemon refresh unavailable: {daemon_err}", file=sys.stderr)
 
     print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
     print(f"{BOLD}{CYAN}            🎉 PROJECT IS NOW 100% AI-READY (LEVEL 5 SETUP)           {RESET}")

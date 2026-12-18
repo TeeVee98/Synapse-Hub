@@ -156,8 +156,8 @@ function buildPomAssertionIndex(rootDir, maxDepth = 3, maxFiles = 2000) {
   const fixtureClassBindings = {};
 
   const classDeclRe = /\b(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(?:public\s+|private\s+|protected\s+)?class\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*<[^>]*>)?(?:\s+extends\s+([A-Za-z_][A-Za-z0-9_]*))?/g;
-  const methodRe = /^[ \t]*(?:(?:export|public|private|protected|static|async|override|final|synchronized|abstract|default)\s+)*(?:(?:function|def|void|[A-Za-z_][A-Za-z0-9_<>\[\],\s\?]*?)\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^>{};]*>)?\s*\([^)]*\)\s*(?::\s*[^{;=]+?)?\s*\{/gm;
-  const arrowRe = /^[ \t]*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:async\s*)?\([^)]*\)\s*(?::\s*[^=]+?)?\s*=>\s*\{/gm;
+  const methodRe = /^[ \t]*(?:(?:export|public|private|protected|static|async|override|final|synchronized|abstract|default)[ \t]+)*(?:(?:function|def|void|[A-Za-z_][A-Za-z0-9_<>\[\], \t\?]{0,80}?)[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?:<[^>{};\r\n]*>)?[ \t]*\([^)]*\)[ \t]*(?::[ \t]*[^{;=\r\n]+?)?[ \t]*\{/gm;
+  const arrowRe = /^[ \t]*(?:export[ \t]+)?(?:const|let|var)[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(?:async[ \t]*)?\([^)]*\)[ \t]*(?::[ \t]*[^=\r\n]+?)?[ \t]*=>[ \t]*\{/gm;
 
   for (const fpath of files) {
     let content;

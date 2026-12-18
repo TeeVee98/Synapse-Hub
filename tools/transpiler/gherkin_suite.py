@@ -85,12 +85,7 @@ REPORTS_DIR = os.path.join(REPO_ROOT, "reports")
 OUTPUT_JSON = os.path.join(REPORTS_DIR, "gherkin_suite_report.json")
 
 # ANSI Color codes
-GREEN = "\033[92m"
-RED = "\033[91m"
-YELLOW = "\033[93m"
-CYAN = "\033[96m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
+from tools.core.ansi import GREEN, RED, YELLOW, CYAN, BOLD, RESET
 
 CONCRETE_STEP_KEYWORDS = ("Given", "When", "Then")
 STEP_ROLES = {"Given": "arrange", "When": "act", "Then": "assert"}

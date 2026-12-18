@@ -729,6 +729,16 @@
       "tools.orchestration.worktree_manager",
       "main",
       "contrib"
+    ],
+    "cmd_completion": [
+      "tools.core.cli_completion",
+      "main",
+      "admin"
+    ],
+    "cmd_daemon": [
+      "tools.core.cli_daemon",
+      "main",
+      "admin"
     ]
   },
   "core_commands": [
@@ -894,7 +904,8 @@
       "summary_en": "Display CLI help and command search reference",
       "summary_vi": "Hiển thị hướng dẫn tra cứu lệnh CLI của Synapse Hub",
       "examples": [
-        "synapse-hub help --help"
+        "synapse-hub help --search flaky",
+        "synapse-hub help --group security"
       ],
       "engine": "native-js"
     },
@@ -942,7 +953,8 @@
       "summary_en": "Set and persist CLI interface language (en: English, vi: Vietnamese)",
       "summary_vi": "Thiết lập và ghi nhớ ngôn ngữ giao diện CLI (en: Tiếng Anh, vi: Tiếng Việt)",
       "examples": [
-        "synapse-hub set-lang --help"
+        "synapse-hub set-lang en",
+        "synapse-hub set-lang vi --local"
       ],
       "engine": "python"
     },
@@ -1149,7 +1161,7 @@
       "tier": "core",
       "audience": "daily",
       "alias_policy": "convenience",
-      "summary_en": "Interactive setup wizard: auto-detects Playwright/Pytest/Cypress/Katalon, suggests profile & generates CI workflow",
+      "summary_en": "Detect test framework, pick a QA profile, and generate a CI workflow",
       "summary_vi": "Wizard khởi tạo tương tác: tự nhận diện Playwright/Pytest/Cypress/Katalon, gợi ý profile & tạo sẵn workflow CI",
       "examples": [
         "synapse-hub init",
@@ -1249,7 +1261,7 @@
       "summary_en": "Show Hub version and catalog metadata",
       "summary_vi": "Hiển thị phiên bản Hub và danh mục kỹ năng (metadata)",
       "examples": [
-        "synapse-hub version --help"
+        "synapse-hub version"
       ],
       "engine": "native-js"
     },
@@ -1266,10 +1278,10 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "Autonomous 1-click bootstrap of target project (AI guide, Git hook, AST map)",
+      "summary_en": "Bootstrap target project in 1 click (AI guide, Git hook, AST map)",
       "summary_vi": "Thiết lập bảo vệ 1-click cho dự án mục tiêu (AI rules, Git hook, AST map)",
       "examples": [
-        "synapse-hub admin setup --help"
+        "synapse-hub admin setup --target . --dry-run"
       ],
       "engine": "python"
     },
@@ -1287,8 +1299,8 @@
       "tier": "core",
       "audience": "daily",
       "alias_policy": "canonical",
-      "summary_en": "Auto-detect and synchronize global rules, skills, and MCP config across installed AI hosts (Codex, Antigravity, Claude, Cursor, Windsurf)",
-      "summary_vi": "Tự động nhận diện và đồng bộ rules, skills và MCP toàn cục cho các AI IDE đã cài (Codex, Antigravity, Claude, Cursor, Windsurf)",
+      "summary_en": "Auto-detect and sync global rules, skills, and MCP config across AI IDEs",
+      "summary_vi": "Tự động nhận diện và đồng bộ rules, skills và MCP toàn cục cho các AI IDE đã cài",
       "examples": [
         "synapse-hub sync-hosts",
         "synapse-hub sync-hosts --check",
@@ -1392,7 +1404,7 @@
       "summary_en": "Revert and remove files installed by setup in target project",
       "summary_vi": "Gỡ bỏ các file cấu hình và hook do lệnh setup cài đặt",
       "examples": [
-        "synapse-hub admin uninstall --help"
+        "synapse-hub admin uninstall --target . --dry-run"
       ],
       "engine": "python"
     },
@@ -1483,7 +1495,7 @@
       "summary_en": "Launch interactive visual landing page introducing Synapse Hub",
       "summary_vi": "Khởi chạy Landing Page trực quan giới thiệu các trụ cột của Synapse Hub",
       "examples": [
-        "synapse-hub admin welcome --help"
+        "synapse-hub admin welcome --no-browser"
       ],
       "engine": "python"
     },
@@ -1558,7 +1570,7 @@
       "summary_en": "Run guided interactive onboarding wizard tailored to your testing role",
       "summary_vi": "Trình hướng dẫn thiết lập & chọn vai trò onboarding tương tác",
       "examples": [
-        "synapse-hub admin onboard --help"
+        "synapse-hub admin onboard --role sdet --non-interactive --json"
       ],
       "engine": "python"
     },
@@ -1634,7 +1646,7 @@
       "summary_en": "Launch real-time Interactive Mission Control Web UI dashboard",
       "summary_vi": "Khởi chạy Web UI Mission Control tương tác thời gian thực (Live Dashboard)",
       "examples": [
-        "synapse-hub admin ui --help"
+        "synapse-hub admin ui --port 8765 --no-browser"
       ],
       "engine": "python"
     },
@@ -1725,7 +1737,7 @@
       "summary_en": "Generate standalone executive HTML project health dashboard",
       "summary_vi": "Tạo dashboard HTML báo cáo sức khỏe và tiến độ kiểm thử dự án",
       "examples": [
-        "synapse-hub lab dashboard --help"
+        "synapse-hub lab dashboard . --output reports/DASHBOARD.html"
       ],
       "engine": "python"
     },
@@ -1745,7 +1757,7 @@
       "summary_en": "Clean build artifacts, __pycache__, and bytecode",
       "summary_vi": "Dọn dẹp tệp build thừa, __pycache__ và bytecode rác",
       "examples": [
-        "synapse-hub admin clean --help"
+        "synapse-hub admin clean"
       ],
       "engine": "python"
     },
@@ -1783,10 +1795,10 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "1-Click update Synapse-Hub to latest version from GitHub/NPM",
-      "summary_vi": "Cập nhật 1-click Synapse-Hub lên phiên bản mới nhất từ GitHub/NPM",
+      "summary_en": "Update Synapse Hub to the latest version from GitHub or NPM in 1 click",
+      "summary_vi": "Cập nhật 1-click Synapse Hub lên phiên bản mới nhất từ GitHub/NPM",
       "examples": [
-        "synapse-hub admin update --help"
+        "synapse-hub admin update --check --json"
       ],
       "engine": "native-js"
     },
@@ -1818,7 +1830,7 @@
       "summary_en": "Verify universal version synchronization across all files",
       "summary_vi": "Kiểm tra tính đồng nhất của phiên bản trên toàn bộ tệp dự án",
       "examples": [
-        "synapse-hub hub check-version --help"
+        "synapse-hub hub check-version"
       ],
       "engine": "python"
     },
@@ -1849,7 +1861,7 @@
       "summary_en": "Synchronize AGENTS.md single source of truth across all AI IDE bridges",
       "summary_vi": "Đồng bộ tệp quy tắc AGENTS.md sang tất cả cấu hình cầu nối AI IDE",
       "examples": [
-        "synapse-hub hub sync-rules --help"
+        "synapse-hub hub sync-rules --check --json"
       ],
       "engine": "python"
     },
@@ -1880,7 +1892,7 @@
       "summary_en": "Synchronize JSON schemas into Python dataclasses and TypeScript definitions",
       "summary_vi": "Đồng bộ hóa JSON schema sang models Python và TypeScript (chống schema drift)",
       "examples": [
-        "synapse-hub hub sync-schemas --help"
+        "synapse-hub hub sync-schemas --check"
       ],
       "engine": "python"
     },
@@ -1962,7 +1974,7 @@
       "summary_en": "Execute Triple-Filter linter on manual test cases (ISO 29119-3 & Golden Ratio)",
       "summary_vi": "Chạy bộ linter Triple-Filter kiểm tra test case thủ công (ISO 29119-3 & Tỷ lệ vàng)",
       "examples": [
-        "synapse-hub lab verify-manual --help"
+        "synapse-hub lab verify-manual --audit-all"
       ],
       "engine": "python"
     },
@@ -2035,7 +2047,7 @@
       "summary_en": "Query 25-field validation checklist & resilience invariants on demand",
       "summary_vi": "Truy vấn checklist 25 loại trường và các bất biến phi chức năng",
       "examples": [
-        "synapse-hub lab checklist --help"
+        "synapse-hub lab checklist --list"
       ],
       "engine": "python"
     },
@@ -2139,7 +2151,7 @@
       "summary_en": "Autonomous test self-healing (Reflexion K=3) using AOM contextual diff",
       "summary_vi": "Tự sửa test hỏng (Reflexion K=3) — AI tự soi chiếu vết lỗi và đề xuất bản vá",
       "examples": [
-        "synapse-hub lab auto-heal --help"
+        "synapse-hub lab auto-heal ./tests --aom"
       ],
       "engine": "python"
     },
@@ -2159,7 +2171,7 @@
       "summary_en": "Calculate self-healing confidence and generate Git PR draft",
       "summary_vi": "Tính điểm tin cậy tự phục hồi và tạo bản nháp Git PR tự động",
       "examples": [
-        "synapse-hub lab heal-pr --help"
+        "synapse-hub lab heal-pr --json"
       ],
       "engine": "python"
     },
@@ -2179,7 +2191,7 @@
       "summary_en": "Query, learn, or record-failed into semantic memory cache",
       "summary_vi": "Tra cứu, học hoặc ghi nhận lỗi kiểm thử vào bộ nhớ ngữ nghĩa",
       "examples": [
-        "synapse-hub lab heal --help"
+        "synapse-hub lab heal stats"
       ],
       "engine": "python"
     },
@@ -2220,7 +2232,7 @@
       "summary_en": "Balance parallel CI/CD test execution using duration-balanced bin-packing",
       "summary_vi": "Phân bổ tải kiểm thử CI/CD song song cân bằng theo thời lượng",
       "examples": [
-        "synapse-hub lab shard --help"
+        "synapse-hub lab shard ./tests --shards 4 --json"
       ],
       "engine": "python"
     },
@@ -2244,7 +2256,7 @@
       "summary_en": "Bidirectional sync with Jira / Xray / Zephyr (pull stories, push tests, create bugs)",
       "summary_vi": "Đồng bộ 2 chiều với Jira / Xray / Zephyr (pull story, push tests, tạo bug tự động)",
       "examples": [
-        "synapse-hub lab sync-jira --help"
+        "synapse-hub lab sync-jira test-conn --dry-run"
       ],
       "engine": "python"
     },
@@ -2265,10 +2277,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Historical Quality Trend & Flakiness Analytics Engine",
+      "summary_en": "Analyze historical quality trends and flakiness analytics",
       "summary_vi": "Phân tích xu hướng chất lượng và độ ổn định kiểm thử theo thời gian",
       "examples": [
-        "synapse-hub eval trend --help"
+        "synapse-hub eval trend --summary"
       ],
       "engine": "python"
     },
@@ -2288,7 +2300,7 @@
       "summary_en": "Detect flaky tests and manage quarantine lifecycle",
       "summary_vi": "Phát hiện kiểm thử chập chờn (flaky) và quản lý vòng đời cách ly",
       "examples": [
-        "synapse-hub lab flaky --help"
+        "synapse-hub lab flaky --reports reports/junit.xml --json"
       ],
       "engine": "python"
     },
@@ -2308,7 +2320,7 @@
       "summary_en": "Run autonomous canary resilience benchmark",
       "summary_vi": "Chạy đánh giá chuẩn độ bền vững canary tự động",
       "examples": [
-        "synapse-hub eval canary --help"
+        "synapse-hub eval canary --list"
       ],
       "engine": "python"
     },
@@ -2372,7 +2384,7 @@
       "summary_en": "Real-Time incremental watch mode & test engineering HUD (< 100ms feedback)",
       "summary_vi": "Chế độ giám sát thay đổi thời gian thực & giao diện HUD (< 100ms)",
       "examples": [
-        "synapse-hub lab watch --help"
+        "synapse-hub lab watch ./tests --once"
       ],
       "engine": "python"
     },
@@ -2404,7 +2416,7 @@
       "summary_en": "Parse JUnit XML and locate exact failing line in 0.1s",
       "summary_vi": "Phân tích JUnit XML và định vị chính xác dòng lỗi trong 0.1s",
       "examples": [
-        "synapse-hub lab pinpoint-failure --help"
+        "synapse-hub lab pinpoint-failure reports/junit.xml"
       ],
       "engine": "python"
     },
@@ -2424,7 +2436,7 @@
       "summary_en": "CI/CD Silent Self-Healing Pipeline Hook & Automated PR Generator",
       "summary_vi": "Hook tự động phục hồi trong CI/CD & tự động tạo PR sửa lỗi",
       "examples": [
-        "synapse-hub lab ci-hook --help"
+        "synapse-hub lab ci-hook --file tests/login.spec.ts --confidence 0.92"
       ],
       "engine": "python"
     },
@@ -2502,7 +2514,7 @@
       "summary_en": "Analyze test execution times and profile bottlenecks from JUnit XML",
       "summary_vi": "Phân tích thời gian chạy test và phát hiện nghẽn hiệu năng từ JUnit XML",
       "examples": [
-        "synapse-hub lab slow-tests --help"
+        "synapse-hub lab slow-tests --report reports/junit.xml --top 10 --json"
       ],
       "engine": "python"
     },
@@ -2588,7 +2600,7 @@
       "summary_en": "Detect client-side JS heap growth leaks and detached DOM nodes",
       "summary_vi": "Phát hiện rò rỉ bộ nhớ JS Heap và node DOM bị tách rời",
       "examples": [
-        "synapse-hub lab heap-leak --help"
+        "synapse-hub lab heap-leak --t0 snap0.heapsnapshot --t1 snap1.heapsnapshot --json"
       ],
       "engine": "python"
     },
@@ -2675,7 +2687,7 @@
       "summary_en": "Harvest shortcut: comments into a tracked technical debt ledger",
       "summary_vi": "Thu hoạch các chú thích shortcut: vào sổ cái nợ kỹ thuật cần xử lý",
       "examples": [
-        "synapse-hub lab debt --help"
+        "synapse-hub lab debt . --json"
       ],
       "engine": "python"
     },
@@ -2731,7 +2743,7 @@
       "summary_en": "Harvest telemetry and synthesize Level 4 adaptive rule suggestions",
       "summary_vi": "Thu hoạch telemetry và đề xuất quy tắc thích ứng Level 4",
       "examples": [
-        "synapse-hub hub harvest --help"
+        "synapse-hub hub harvest --suggest --json"
       ],
       "engine": "python"
     },
@@ -2777,7 +2789,7 @@
       "summary_en": "Slice AST-aware micro-context (<100 tokens) for a file or git diff",
       "summary_vi": "Cắt gọt micro-context theo AST (<100 tokens) cho tệp hoặc git diff",
       "examples": [
-        "synapse-hub lab slice --help"
+        "synapse-hub lab slice tools/core/cli.py --skeleton-only"
       ],
       "engine": "python"
     },
@@ -2923,7 +2935,7 @@
       "summary_en": "Senior developer quality & lean diff review (bugs, security, scale, tests, bloat)",
       "summary_vi": "Đánh giá chất lượng code chuẩn Senior Dev (lỗi, bảo mật, tải, test, code thừa)",
       "examples": [
-        "synapse-hub lab review --help"
+        "synapse-hub lab review . --staged --json"
       ],
       "engine": "python"
     },
@@ -2940,10 +2952,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "canonical",
-      "summary_en": "Action Safety Firewall & Blast Radius Containment",
-      "summary_vi": "Tường lửa an toàn thao tác & khoanh vùng bán kính ảnh hưởng",
+      "summary_en": "Validate action safety firewall and blast radius containment",
+      "summary_vi": "Kiểm tra tường lửa an toàn thao tác & khoanh vùng bán kính ảnh hưởng",
       "examples": [
-        "synapse-hub lab safety-check --help"
+        "synapse-hub lab safety-check --history"
       ],
       "engine": "python"
     },
@@ -2963,7 +2975,7 @@
       "summary_en": "Detect breaking API changes across OpenAPI / Swagger specs",
       "summary_vi": "Phát hiện sai lệch và vi phạm tương thích ngược trong OpenAPI/Swagger",
       "examples": [
-        "synapse-hub lab contract-drift --help"
+        "synapse-hub lab contract-drift --old v1.yaml --new v2.yaml --json"
       ],
       "engine": "python"
     },
@@ -3035,10 +3047,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "canonical",
-      "summary_en": "AI Agent Skill & MCP Security Sentinel (71 prompt injection vectors, NVIDIA SkillSpector spec)",
+      "summary_en": "Audit AI skills & MCP configs against 71 prompt injection vectors",
       "summary_vi": "Rà soát bảo mật AI Agent Skill & MCP chống prompt injection (71 vector chuẩn NVIDIA SkillSpector)",
       "examples": [
-        "synapse-hub lab skillspector --help"
+        "synapse-hub lab skillspector --scan-skills --format json"
       ],
       "engine": "python"
     },
@@ -3118,7 +3130,7 @@
       "summary_en": "List, filter, and inspect AI agent skills and 4 core capability profiles",
       "summary_vi": "Liệt kê, lọc và kiểm tra các kỹ năng AI Agent và 4 gói năng lực cốt lõi",
       "examples": [
-        "synapse-hub hub skills --help"
+        "synapse-hub hub skills --list-profiles"
       ],
       "engine": "python"
     },
@@ -3138,7 +3150,7 @@
       "summary_en": "Verify author attribution, provenance, and anti-tamper integrity",
       "summary_vi": "Xác minh tác quyền tác giả, nguồn gốc và tính toàn vẹn chống chỉnh sửa",
       "examples": [
-        "synapse-hub hub verify-author --help"
+        "synapse-hub hub verify-author"
       ],
       "engine": "python"
     },
@@ -3170,7 +3182,7 @@
       "summary_en": "Audit WCAG 2.2 accessibility conformance and contrast ratios",
       "summary_vi": "Kiểm toán độ tương phản và tuân thủ tiêu chuẩn tiếp cận WCAG 2.2",
       "examples": [
-        "synapse-hub lab wcag-audit --help"
+        "synapse-hub lab wcag-audit ./dist"
       ],
       "engine": "python"
     },
@@ -3223,10 +3235,10 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "legacy_compat",
-      "summary_en": "Progressive Rules Router & Token Optimizer",
-      "summary_vi": "Định tuyến quy tắc thông minh & tối ưu token",
+      "summary_en": "Route progressive project rules within strict token budgets",
+      "summary_vi": "Định tuyến quy tắc thông minh & tối ưu ngân sách token",
       "examples": [
-        "synapse-hub hub rules-router --help"
+        "synapse-hub hub rules-router . --summary --json"
       ],
       "engine": "python"
     },
@@ -3246,7 +3258,7 @@
       "summary_en": "Analyze code change impact using AST Knowledge Graph",
       "summary_vi": "Phân tích phạm vi ảnh hưởng thay đổi mã nguồn qua đồ thị tri thức AST",
       "examples": [
-        "synapse-hub lab impact --help"
+        "synapse-hub lab impact --git-diff --json"
       ],
       "engine": "python"
     },
@@ -3320,10 +3332,10 @@
       "tier": "specialist",
       "audience": "daily",
       "alias_policy": "canonical",
-      "summary_en": "Zero-context stress-test for specifications and user stories (Elephant-Goldfish Model)",
+      "summary_en": "Stress-test specifications and user stories with zero-context checks",
       "summary_vi": "Đánh giá chất lượng tài liệu đặc tả & user story theo mô hình Elephant-Goldfish",
       "examples": [
-        "synapse-hub lab review-spec --help"
+        "synapse-hub lab review-spec docs/SPEC.md --json"
       ],
       "engine": "python"
     },
@@ -3384,7 +3396,7 @@
       "summary_en": "Spec-to-Code Drift Sentinel checking Deficit & Scope Drift",
       "summary_vi": "Giám sát độ lệch giữa đặc tả và mã kiểm thử thực tế (Deficit & Scope Drift)",
       "examples": [
-        "synapse-hub hub drift-check --help"
+        "synapse-hub hub drift-check --spec docs/SPEC.md --code tests/ --json"
       ],
       "engine": "python"
     },
@@ -3416,7 +3428,7 @@
       "summary_en": "Trace test data lifecycles to detect DB leaks and missing teardowns",
       "summary_vi": "Theo dõi vòng đời dữ liệu test để phát hiện rò rỉ DB và thiếu sót teardown",
       "examples": [
-        "synapse-hub lab trace-data-flow --help"
+        "synapse-hub lab trace-data-flow ./tests"
       ],
       "engine": "python"
     },
@@ -3454,10 +3466,10 @@
       "tier": "specialist",
       "audience": "daily",
       "alias_policy": "canonical",
-      "summary_en": "Compile Gherkin .feature files into test matrix, Universal IR and coverage-gap report (0-token)",
+      "summary_en": "Compile Gherkin .feature files into test matrix, IR & coverage gaps",
       "summary_vi": "Biên dịch file Gherkin .feature thành ma trận kiểm thử, Universal IR và báo cáo thiếu phủ (0-token)",
       "examples": [
-        "synapse-hub lab gherkin --help"
+        "synapse-hub lab gherkin ./features --json"
       ],
       "engine": "python"
     },
@@ -3514,7 +3526,7 @@
       "summary_en": "Zero-token polyglot test transpilation across Playwright, Cypress, Selenium",
       "summary_vi": "Chuyển đổi ngôn ngữ test giữa Playwright, Cypress, Selenium, Katalon",
       "examples": [
-        "synapse-hub lab transpile --help"
+        "synapse-hub lab transpile tests/login.cy.js --to playwright-ts --out pages/"
       ],
       "engine": "python"
     },
@@ -3556,7 +3568,7 @@
       "summary_en": "Scan repository and build polyglot test inventory (0-token)",
       "summary_vi": "Quét toàn bộ dự án và thống kê danh mục kiểm thử đa ngôn ngữ (0-token)",
       "examples": [
-        "synapse-hub lab omni-scan --help"
+        "synapse-hub lab omni-scan . --json"
       ],
       "engine": "python"
     },
@@ -3576,7 +3588,7 @@
       "summary_en": "Auto-generate enterprise Jira/Markdown Bug Ticket with RCA",
       "summary_vi": "Tự động tạo phiếu báo lỗi Jira/Markdown chuyên nghiệp kèm phân tích nguyên nhân gốc",
       "examples": [
-        "synapse-hub lab report-bug --help"
+        "synapse-hub lab report-bug --test-id TC-001 --title \"Login timeout\" --format markdown"
       ],
       "engine": "python"
     },
@@ -3596,7 +3608,7 @@
       "summary_en": "Auto-generate Playwright network route mocks and stubs from OpenAPI specs",
       "summary_vi": "Tự động sinh mã giả lập route mạng (mock/stub) cho Playwright từ đặc tả OpenAPI",
       "examples": [
-        "synapse-hub lab mock-shield --help"
+        "synapse-hub lab mock-shield --list-presets"
       ],
       "engine": "python"
     },
@@ -3613,10 +3625,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "canonical",
-      "summary_en": "Smart Visual Masking & Anti-Flake Animation Blocker",
-      "summary_vi": "Mặt nạ thị giác thông minh & chặn hoạt ảnh chống chập chờn giao diện",
+      "summary_en": "Generate visual masking and anti-flake animation blockers",
+      "summary_vi": "Tạo mặt nạ thị giác thông minh & chặn hoạt ảnh chống chập chờn giao diện",
       "examples": [
-        "synapse-hub lab visual-mask --help"
+        "synapse-hub lab visual-mask --playwright-snippet"
       ],
       "engine": "python"
     },
@@ -3670,10 +3682,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "canonical",
-      "summary_en": "Autonomous suite migration from legacy (Katalon/Cypress) to modern Playwright",
-      "summary_vi": "Tự động chuyển đổi toàn diện bộ test cũ (Katalon/Cypress) sang Playwright hiện đại",
+      "summary_en": "Migrate legacy test suites (Katalon/Cypress) to modern Playwright",
+      "summary_vi": "Chuyển đổi toàn diện bộ test cũ (Katalon/Cypress) sang Playwright hiện đại",
       "examples": [
-        "synapse-hub lab migrate --help"
+        "synapse-hub lab migrate --src ./cypress --dest ./playwright-tests --target playwright-ts"
       ],
       "engine": "python"
     },
@@ -3725,7 +3737,7 @@
       "summary_en": "Decouple hardcoded URLs, credentials, and secrets into env profiles",
       "summary_vi": "Tách biệt URL, tài khoản và bí mật cứng vào các cấu hình môi trường chuẩn",
       "examples": [
-        "synapse-hub admin decouple-config --help"
+        "synapse-hub admin decouple-config ./tests --json"
       ],
       "engine": "python"
     },
@@ -3745,7 +3757,7 @@
       "summary_en": "Autonomous API fuzzing & chaos fault injection breaker",
       "summary_vi": "API Chaos Fuzzing — bắn payload đột biến bắt lỗi 500 và rò rỉ dữ liệu",
       "examples": [
-        "synapse-hub lab fuzz-api --help"
+        "synapse-hub lab fuzz-api --spec openapi.yaml --dry-run --json"
       ],
       "engine": "python"
     },
@@ -3765,7 +3777,7 @@
       "summary_en": "Visual Set-of-Marks grounding on Canvas/GIS elements without DOM",
       "summary_vi": "Gắn nhãn thị giác (Set-of-Marks) — đánh số trực quan trên Canvas/GIS để click chính xác",
       "examples": [
-        "synapse-hub lab som --help"
+        "synapse-hub lab som --image screen.png --detect-only --json"
       ],
       "engine": "python"
     },
@@ -3785,7 +3797,7 @@
       "summary_en": "Export OpenAPI / Swagger / HAR to Postman Collection v2.1.0 with auto-asserts",
       "summary_vi": "Xuất OpenAPI / Swagger / HAR sang Postman Collection v2.1.0 kèm assert tự động",
       "examples": [
-        "synapse-hub lab export-postman --help"
+        "synapse-hub lab export-postman --sample --output collection.json"
       ],
       "engine": "python"
     },
@@ -3802,10 +3814,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "canonical",
-      "summary_en": "Generate Apache JMeter 5.x Test Plan XML (.jmx) with JMeter 360 Enterprise Capabilities",
+      "summary_en": "Generate Apache JMeter 5.x load test plans (.jmx) from API specs",
       "summary_vi": "Tạo kịch bản Apache JMeter 5.x (.jmx) chuyên sâu với đầy đủ tính năng tải doanh nghiệp",
       "examples": [
-        "synapse-hub lab generate-jmx --help"
+        "synapse-hub lab generate-jmx --spec openapi.yaml --vus 20 --duration 60 --output load.jmx"
       ],
       "engine": "python"
     },
@@ -3825,7 +3837,7 @@
       "summary_en": "Analyze JMeter .jtl results, evaluate P90/P95/P99 SLA, and enforce CI/CD Quality Gate",
       "summary_vi": "Phân tích kết quả JMeter .jtl, đánh giá SLA P90/P95/P99 và chốt cổng CI/CD",
       "examples": [
-        "synapse-hub lab analyze-jtl --help"
+        "synapse-hub lab analyze-jtl --sample --json"
       ],
       "engine": "python"
     },
@@ -3946,7 +3958,7 @@
       "summary_en": "Export Markdown test cases to enterprise 12-column Excel (.xlsx)",
       "summary_vi": "Xuất test cases Markdown sang file Excel (.xlsx) chuẩn doanh nghiệp",
       "examples": [
-        "synapse-hub export-excel"
+        "synapse-hub export-excel docs/TEST_CASES.md -o reports/test_cases.xlsx"
       ],
       "engine": "python"
     },
@@ -3966,7 +3978,7 @@
       "summary_en": "Correlate Client-Side JMeter latency with Server-Side APM CPU/RAM/DB telemetry",
       "summary_vi": "Đối chiếu độ trễ client JMeter với chỉ số CPU/RAM/DB máy chủ (APM Telemetry)",
       "examples": [
-        "synapse-hub lab correlate-telemetry --help"
+        "synapse-hub lab correlate-telemetry --sample --json"
       ],
       "engine": "python"
     },
@@ -3983,10 +3995,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "canonical",
-      "summary_en": "Analyze Postman / Newman test results, triage failed assertions, and enforce CI/CD Quality Gate",
+      "summary_en": "Analyze Postman/Newman results, triage failures & enforce CI gates",
       "summary_vi": "Phân tích kết quả Newman/Postman, sàng lọc assert lỗi và chốt cổng kiểm soát CI/CD",
       "examples": [
-        "synapse-hub lab analyze-newman --help"
+        "synapse-hub lab analyze-newman --sample --json"
       ],
       "engine": "python"
     },
@@ -4173,7 +4185,7 @@
       "summary_en": "Audit token usage and estimated API cost across Antigravity, Cursor, and Claude Code",
       "summary_vi": "Kiểm toán lượng token tiêu thụ và chi phí ước tính trên Antigravity, Cursor, Claude Code",
       "examples": [
-        "synapse-hub eval tokens --help"
+        "synapse-hub eval tokens --current"
       ],
       "engine": "python"
     },
@@ -4205,7 +4217,7 @@
       "summary_en": "Search test cases by ID, tag, priority, or flow",
       "summary_vi": "Tra cứu ca kiểm thử theo mã ID, nhãn tag, độ ưu tiên hoặc luồng nghiệp vụ",
       "examples": [
-        "synapse-hub lab lookup-tc --help"
+        "synapse-hub lab lookup-tc login"
       ],
       "engine": "python"
     },
@@ -4237,7 +4249,7 @@
       "summary_en": "Query cached resilient XPath & AOM locators",
       "summary_vi": "Tra cứu bộ định vị phần tử XPath và AOM bền vững đã ghi nhớ",
       "examples": [
-        "synapse-hub lab lookup-xpath --help"
+        "synapse-hub lab lookup-xpath submit"
       ],
       "engine": "python"
     },
@@ -4269,7 +4281,7 @@
       "summary_en": "Compile natural language user stories into Clean POM test cases",
       "summary_vi": "Biên dịch tài liệu yêu cầu / user story tự nhiên thành kịch bản Clean POM chuẩn hóa",
       "examples": [
-        "synapse-hub lab generate-tc --help"
+        "synapse-hub lab generate-tc --story docs/STORY.md --out tests/"
       ],
       "engine": "python"
     },
@@ -4335,7 +4347,7 @@
       "summary_en": "Generate Positive, Boundary, and Negative test matrix from OpenAPI/Swagger",
       "summary_vi": "Tạo ma trận kiểm thử Positive, Boundary và Negative từ tài liệu OpenAPI/Swagger",
       "examples": [
-        "synapse-hub lab api-matrix --help"
+        "synapse-hub lab api-matrix --sample --format json"
       ],
       "engine": "python"
     },
@@ -4366,7 +4378,7 @@
       "summary_en": "HTML5 Canvas visual regression diffing & blank check",
       "summary_vi": "So sánh khác biệt giao diện đồ họa Canvas HTML5 & kiểm tra lỗi canvas trống",
       "examples": [
-        "synapse-hub lab canvas-diff --help"
+        "synapse-hub lab canvas-diff check-blank current.png"
       ],
       "engine": "python"
     },
@@ -4408,7 +4420,7 @@
       "summary_en": "Pre-check Groovy scripts & keywords syntax balance",
       "summary_vi": "Kiểm tra trước cú pháp đóng mở ngoặc và tính hợp lệ kịch bản Groovy",
       "examples": [
-        "synapse-hub lab validate-groovy --help"
+        "synapse-hub lab validate-groovy ./Scripts"
       ],
       "engine": "python"
     },
@@ -4448,7 +4460,7 @@
       "summary_en": "Start the JSON-RPC 2.0 stdio Model Context Protocol (MCP) server",
       "summary_vi": "Khởi chạy máy chủ giao thức Model Context Protocol (MCP) chuẩn JSON-RPC 2.0",
       "examples": [
-        "synapse-hub lab mcp --help"
+        "synapse-hub lab mcp"
       ],
       "engine": "python"
     },
@@ -4468,7 +4480,7 @@
       "summary_en": "Start the JSON-RPC 2.0 stdio MCP Excel server",
       "summary_vi": "Khởi chạy máy chủ MCP Excel chuyên dụng qua luồng stdio",
       "examples": [
-        "synapse-hub lab mcp-excel --help"
+        "synapse-hub lab mcp-excel"
       ],
       "engine": "python"
     },
@@ -4488,7 +4500,7 @@
       "summary_en": "Start the JSON-RPC 2.0 stdio MCP Word (.docx) server",
       "summary_vi": "Khởi chạy máy chủ MCP Word (.docx) chuyên dụng qua luồng stdio",
       "examples": [
-        "synapse-hub lab mcp-docx --help"
+        "synapse-hub lab mcp-docx --index docs/"
       ],
       "engine": "python"
     },
@@ -4549,10 +4561,10 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "canonical",
-      "summary_en": "1-Click atomic release: bump version across all targets, verify DoD gates, git tag & push for NPM",
-      "summary_vi": "Phát hành 1-click: nâng số phiên bản, kiểm tra 10 Cổng DoD, gắn tag git và xuất bản NPM",
+      "summary_en": "Run 1-click atomic release: bump version, verify 11 DoD gates, tag & push for NPM",
+      "summary_vi": "Phát hành 1-click: nâng số phiên bản, kiểm tra 11 Cổng DoD, gắn tag git và xuất bản NPM",
       "examples": [
-        "synapse-hub hub release --help"
+        "synapse-hub hub release patch --no-push"
       ],
       "engine": "python"
     },
@@ -4625,10 +4637,10 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "legacy_compat",
-      "summary_en": "1-Click end-to-end publish pipeline: push main, git tag, create release, GitHub package & NPM publish",
+      "summary_en": "Run 1-click end-to-end publish pipeline (push main, tag, GitHub & NPM release)",
       "summary_vi": "Quy trình phát hành trọn gói 1-click: đẩy nhánh main, tạo tag git, phát hành GitHub Release & NPM",
       "examples": [
-        "synapse-hub hub publish --help"
+        "synapse-hub hub publish --dry-run"
       ],
       "engine": "python"
     },
@@ -4708,7 +4720,7 @@
       "summary_en": "Calculate CVSS v3.1/v4.0 vulnerability scores and severity ratings",
       "summary_vi": "Tính điểm và xếp hạng mức độ nghiêm trọng lỗ hổng bảo mật theo CVSS v3.1/v4.0",
       "examples": [
-        "synapse-hub lab cvss --help"
+        "synapse-hub lab cvss \"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H\" --json"
       ],
       "engine": "python"
     },
@@ -4789,10 +4801,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "canonical",
-      "summary_en": "OWASP ASVS 4.0.3 security verification engine & checklist suite",
-      "summary_vi": "Bộ công cụ thẩm tra bảo mật và checklist OWASP ASVS 4.0.3",
+      "summary_en": "Verify security controls against OWASP ASVS 4.0.3 checklist suite",
+      "summary_vi": "Thẩm tra bảo mật theo bộ tiêu chuẩn và checklist OWASP ASVS 4.0.3",
       "examples": [
-        "synapse-hub lab asvs --help"
+        "synapse-hub lab asvs --level 2 --json"
       ],
       "engine": "python"
     },
@@ -4904,7 +4916,7 @@
       "summary_en": "Generate Section 508 & EN 301 549 VPAT accessibility conformance reports",
       "summary_vi": "Tạo báo cáo tuân thủ khả năng tiếp cận chuẩn VPAT Section 508 & EN 301 549",
       "examples": [
-        "synapse-hub lab vpat --help"
+        "synapse-hub lab vpat --input audit.html --format md"
       ],
       "engine": "python"
     },
@@ -4983,7 +4995,7 @@
       "summary_en": "Audit GDPR, PCI-DSS v4.0 PAN/CVV leaks, and ISO 15489 records retention",
       "summary_vi": "Kiểm toán tuân thủ GDPR, rò rỉ thẻ PCI-DSS và thời hạn hồ sơ ISO 15489",
       "examples": [
-        "synapse-hub lab compliance --help"
+        "synapse-hub lab compliance --scan-file ./tests/fixtures.ts --json"
       ],
       "engine": "python"
     },
@@ -5072,7 +5084,7 @@
       "summary_en": "Verify Unicode CLDR formatting and generate pseudo-localization strings",
       "summary_vi": "Xác thực định dạng Unicode CLDR và tạo chuỗi giả lập ngôn ngữ pseudo-localization",
       "examples": [
-        "synapse-hub lab cldr --help"
+        "synapse-hub lab cldr --pseudo \"Save changes\" --json"
       ],
       "engine": "python"
     },
@@ -5170,10 +5182,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "[Offline Heuristic] Evaluate RAG & LLMs for hallucinations, relevance, and safety (NIST AI RMF)",
-      "summary_vi": "[Offline Heuristic] Đánh giá ảo giác, độ phù hợp và an toàn của LLM/RAG theo NIST AI RMF",
+      "summary_en": "Evaluate RAG & LLM faithfulness, relevance & safety (offline heuristic)",
+      "summary_vi": "Đánh giá ảo giác, độ phù hợp và an toàn của LLM/RAG theo NIST AI RMF (offline heuristic)",
       "examples": [
-        "synapse-hub eval ai-eval --help"
+        "synapse-hub eval ai-eval --benchmark --json"
       ],
       "engine": "python"
     },
@@ -5194,10 +5206,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Deterministic AI Agent-Under-Test (AUT) regression harness (trajectory, injection guardrails, budgets)",
-      "summary_vi": "Bộ kiểm thử hồi quy xác định cho AI Agent-Under-Test (quỹ đạo gọi công cụ, chống injection, ngân sách)",
+      "summary_en": "Run deterministic AI agent regression harness (trajectory & guardrails)",
+      "summary_vi": "Chạy bộ kiểm thử hồi quy xác định cho AI Agent (quỹ đạo công cụ, chống injection, ngân sách)",
       "examples": [
-        "synapse-hub eval aut-harness --help"
+        "synapse-hub eval aut-harness --cassette tests/aut_cassette.json --json"
       ],
       "engine": "python"
     },
@@ -5295,7 +5307,7 @@
       "summary_en": "Audit data quality (ISO 25012) and reconcile ETL migrations (DAMA-DMBOK)",
       "summary_vi": "Kiểm toán chất lượng dữ liệu ISO 25012 và đối soát di chuyển dữ liệu ETL theo DAMA-DMBOK",
       "examples": [
-        "synapse-hub lab etl --help"
+        "synapse-hub lab etl --quality-audit --source data.csv --json"
       ],
       "engine": "python"
     },
@@ -5353,7 +5365,7 @@
       "summary_en": "Audit test process maturity against TMMi Level 1 to 5 framework",
       "summary_vi": "Đánh giá mức độ trưởng thành quy trình kiểm thử theo khung TMMi từ Level 1 đến 5",
       "examples": [
-        "synapse-hub eval tmmi --help"
+        "synapse-hub eval tmmi --root . --json"
       ],
       "engine": "python"
     },
@@ -5420,7 +5432,7 @@
       "summary_en": "Multi-session audit & pre-push Quality Gate verifier",
       "summary_vi": "Thẩm định đa phiên chat và kiểm soát cổng chất lượng tiền push",
       "examples": [
-        "synapse-hub admin pre-push --help"
+        "synapse-hub admin pre-push --sessions 3 --strict"
       ],
       "engine": "python"
     },
@@ -5445,7 +5457,7 @@
       "summary_en": "Pentest scope validation & dynamic firewall guard",
       "summary_vi": "Kiểm soát phạm vi an ninh và tường lửa thực thi kiểm thử",
       "examples": [
-        "synapse-hub lab pentest-guard --help"
+        "synapse-hub lab pentest-guard --validate-url https://staging.example.com --json"
       ],
       "engine": "python"
     },
@@ -5469,7 +5481,7 @@
       "summary_en": "Ephemeral DB test container & transaction sandbox manager",
       "summary_vi": "Quản lý sandbox cơ sở dữ liệu tạm thời cho kiểm thử",
       "examples": [
-        "synapse-hub admin db-sandbox --help"
+        "synapse-hub admin db-sandbox audit --db-path test.db --json"
       ],
       "engine": "python"
     },
@@ -5493,7 +5505,7 @@
       "summary_en": "Bi-directional Test Management System (TMS) sync bridge",
       "summary_vi": "Cầu nối đồng bộ 2 chiều với hệ thống quản lý kiểm thử TMS",
       "examples": [
-        "synapse-hub lab tms-sync --help"
+        "synapse-hub lab tms-sync export --plan-key QA-101 --json"
       ],
       "engine": "python"
     },
@@ -5514,10 +5526,10 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "CSO Security Coverage Ledger & DAST/SAST audit tracker",
-      "summary_vi": "Sổ cái kiểm toán an ninh và theo dõi độ phủ DAST/SAST",
+      "summary_en": "Manage CSO Security Coverage Ledger and DAST/SAST audit tracking",
+      "summary_vi": "Quản lý sổ cái kiểm toán an ninh CSO và theo dõi độ phủ DAST/SAST",
       "examples": [
-        "synapse-hub admin security-ledger --help"
+        "synapse-hub admin security-ledger summary --file docs/security_ledger.json"
       ],
       "engine": "python"
     },
@@ -5538,10 +5550,10 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Skill Vault & local agent capabilities manager",
+      "summary_en": "Manage local Skill Vault and reusable agent capabilities",
       "summary_vi": "Quản lý kho lưu trữ kỹ năng và năng lực agent cục bộ",
       "examples": [
-        "synapse-hub admin skill-vault --help"
+        "synapse-hub admin skill-vault --list"
       ],
       "engine": "python"
     },
@@ -5562,10 +5574,10 @@
       "tier": "specialist",
       "audience": "daily",
       "alias_policy": "legacy_compat",
-      "summary_en": "Slide Deck executive briefing & HTML presentation exporter",
+      "summary_en": "Export executive briefing slide decks and HTML presentations",
       "summary_vi": "Xuất slide báo cáo điều hành và trình chiếu HTML",
       "examples": [
-        "synapse-hub lab slides --help"
+        "synapse-hub lab slides --input reports/summary.md --output reports/deck.html"
       ],
       "engine": "python"
     },
@@ -5577,7 +5589,7 @@
         "cov-report"
       ],
       "help": {
-        "$en": "Consolidated test coverage aggregator and visual reporter",
+        "$en": "Unified test coverage aggregator and visual reporter",
         "$vi": "Tổng hợp độ phủ kiểm thử và trực quan hóa báo cáo"
       },
       "handler": "cmd_coverage",
@@ -5586,10 +5598,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Consolidated test coverage aggregator and visual reporter",
-      "summary_vi": "Tổng hợp độ phủ kiểm thử và trực quan hóa báo cáo",
+      "summary_en": "Aggregate unified test coverage and enforce line/branch floors",
+      "summary_vi": "Tổng hợp độ phủ kiểm thử và kiểm soát ngưỡng tối thiểu line/branch",
       "examples": [
-        "synapse-hub eval coverage --help"
+        "synapse-hub eval coverage --check --json"
       ],
       "engine": "python"
     },
@@ -5610,10 +5622,10 @@
       "tier": "specialist",
       "audience": "daily",
       "alias_policy": "legacy_compat",
-      "summary_en": "Combinatorial pairwise test matrix generator",
-      "summary_vi": "Bộ sinh ma trận ca kiểm thử tổ hợp pairwise (All-Pairs)",
+      "summary_en": "Generate combinatorial pairwise (All-Pairs) test matrices",
+      "summary_vi": "Sinh ma trận ca kiểm thử tổ hợp pairwise (All-Pairs)",
       "examples": [
-        "synapse-hub lab pairwise --help"
+        "synapse-hub lab pairwise --params '{\"browser\":[\"chrome\",\"firefox\"],\"os\":[\"win\",\"mac\"]}' --json"
       ],
       "engine": "python"
     },
@@ -5634,10 +5646,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Linter for conversational natural tone and jargon reduction",
-      "summary_vi": "Kiểm tra phong cách hội thoại tự nhiên và giảm thuật ngữ",
+      "summary_en": "Audit conversational natural tone and reduce technical jargon",
+      "summary_vi": "Kiểm tra phong cách hội thoại tự nhiên và giảm thuật ngữ dư thừa",
       "examples": [
-        "synapse-hub lab humanize --help"
+        "synapse-hub lab humanize --file README.md --json"
       ],
       "engine": "python"
     },
@@ -5658,10 +5670,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Finite State Machine execution governor for agent swarms",
-      "summary_vi": "Giám sát và kiểm soát máy trạng thái FSM cho đàn agent",
+      "summary_en": "Enforce Finite State Machine execution governance for agent swarms",
+      "summary_vi": "Giám sát và kiểm soát máy trạng thái FSM cho hệ đa tác tử (swarm)",
       "examples": [
-        "synapse-hub lab fsm --help"
+        "synapse-hub lab fsm status"
       ],
       "engine": "python"
     },
@@ -5682,10 +5694,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "legacy_compat",
-      "summary_en": "HTTP traffic recording & session playback converter (VCR)",
+      "summary_en": "Record and replay HTTP traffic cassettes for deterministic offline tests",
       "summary_vi": "Ghi và phát lại lưu lượng HTTP cho kiểm thử không cần mạng",
       "examples": [
-        "synapse-hub lab vcr --help"
+        "synapse-hub lab vcr list"
       ],
       "engine": "python"
     },
@@ -5706,10 +5718,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "[Offline Heuristic] Unified assertion tuning & optimization engine (AST Mutation / Typed Signatures)",
-      "summary_vi": "[Offline Heuristic] Tối ưu hóa và tinh chỉnh assertion kiểm thử (AST Mutation / Typed Signatures)",
+      "summary_en": "Tune test assertions via AST mutation & signatures (offline heuristic)",
+      "summary_vi": "Tối ưu hóa và tinh chỉnh assertion kiểm thử qua AST Mutation & Typed Signatures (offline heuristic)",
       "examples": [
-        "synapse-hub eval assertion-optimizer --help"
+        "synapse-hub eval assertion-optimizer signatures --json"
       ],
       "engine": "python"
     },
@@ -5730,10 +5742,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "legacy_compat",
-      "summary_en": "Multi-layer dependency and secret security scanner",
+      "summary_en": "Scan dependencies and codebase for CVEs and secret leaks",
       "summary_vi": "Quét lỗ hổng bảo mật phụ thuộc và rò rỉ mã bí mật",
       "examples": [
-        "synapse-hub lab security-scan --help"
+        "synapse-hub lab security-scan --json"
       ],
       "engine": "python"
     },
@@ -5754,10 +5766,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "legacy_compat",
-      "summary_en": "CycloneDX / SPDX Software Bill of Materials (SBOM) generator",
-      "summary_vi": "Tạo tài liệu danh mục linh kiện phần mềm SBOM",
+      "summary_en": "Generate CycloneDX / SPDX Software Bill of Materials (SBOM)",
+      "summary_vi": "Tạo tài liệu danh mục linh kiện phần mềm SBOM (CycloneDX / SPDX)",
       "examples": [
-        "synapse-hub lab sbom --help"
+        "synapse-hub lab sbom --repo-root . --output reports/sbom.json"
       ],
       "engine": "python"
     },
@@ -5778,10 +5790,10 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Cross-session task memory persistence and resumption manager",
-      "summary_vi": "Quản lý lưu trữ và khôi phục ngữ cảnh tác vụ đa phiên",
+      "summary_en": "Persist and resume cross-session task memory and findings",
+      "summary_vi": "Lưu trữ và khôi phục ngữ cảnh tác vụ đa phiên",
       "examples": [
-        "synapse-hub admin task-memory --help"
+        "synapse-hub admin task-memory verify --dir ."
       ],
       "engine": "python"
     },
@@ -5802,10 +5814,10 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Hierarchical persistent memory OS (Core, Recall, Archival SQLite)",
-      "summary_vi": "Hệ điều hành bộ nhớ lưu trữ phân tầng cho kiểm thử QA",
+      "summary_en": "Manage hierarchical persistent memory OS (Core, Recall, Archival SQLite)",
+      "summary_vi": "Quản lý hệ điều hành bộ nhớ lưu trữ phân tầng cho kiểm thử QA",
       "examples": [
-        "synapse-hub admin memory-os --help"
+        "synapse-hub admin memory-os"
       ],
       "engine": "python"
     },
@@ -5826,10 +5838,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Adversarial UI chaos generator creating boundary and race condition tests",
+      "summary_en": "Generate adversarial UI chaos tests for boundary and race conditions",
       "summary_vi": "Tạo bài kiểm thử giao diện đối kháng kiểm tra biên và xung đột",
       "examples": [
-        "synapse-hub lab break-ui --help"
+        "synapse-hub lab break-ui --category boundary --limit 5 --json"
       ],
       "engine": "python"
     },
@@ -5850,10 +5862,10 @@
       "tier": "specialist",
       "audience": "daily",
       "alias_policy": "legacy_compat",
-      "summary_en": "[Offline Heuristic] Tree-of-Thoughts exploratory test charter and hypothesis generator",
-      "summary_vi": "[Offline Heuristic] Sinh giả thuyết và kế hoạch kiểm thử khám phá Tree-of-Thoughts",
+      "summary_en": "Generate Tree-of-Thoughts exploratory test charters (offline heuristic)",
+      "summary_vi": "Sinh giả thuyết và kế hoạch kiểm thử khám phá Tree-of-Thoughts (offline heuristic)",
       "examples": [
-        "synapse-hub lab tot-test --help"
+        "synapse-hub lab tot-test expand-story --story-file docs/STORY.md"
       ],
       "engine": "python"
     },
@@ -5877,7 +5889,7 @@
       "summary_en": "Generate Mermaid/SVG test architecture and workflow diagrams",
       "summary_vi": "Tạo sơ đồ kiến trúc kiểm thử và quy trình Mermaid/SVG",
       "examples": [
-        "synapse-hub lab diagram --help"
+        "synapse-hub lab diagram --type architecture --output docs/arch.mmd"
       ],
       "engine": "python"
     },
@@ -5889,7 +5901,7 @@
         "generate-allure"
       ],
       "help": {
-        "$en": "Consolidated Allure HTML test execution report generator",
+        "$en": "Unified Allure HTML test execution report generator",
         "$vi": "Tạo báo cáo thực thi kiểm thử Allure HTML tổng hợp"
       },
       "handler": "cmd_allure",
@@ -5898,10 +5910,10 @@
       "tier": "specialist",
       "audience": "daily",
       "alias_policy": "legacy_compat",
-      "summary_en": "Consolidated Allure HTML test execution report generator",
+      "summary_en": "Generate unified Allure HTML test execution reports",
       "summary_vi": "Tạo báo cáo thực thi kiểm thử Allure HTML tổng hợp",
       "examples": [
-        "synapse-hub lab allure --help"
+        "synapse-hub lab allure --results-dir allure-results --report-dir allure-report"
       ],
       "engine": "python"
     },
@@ -5925,7 +5937,7 @@
       "summary_en": "Aggregate multi-suite test execution results into executive summaries",
       "summary_vi": "Tổng hợp kết quả chạy kiểm thử đa bộ thành báo cáo tóm tắt điều hành",
       "examples": [
-        "synapse-hub lab report-summary --help"
+        "synapse-hub lab report-summary reports/junit.xml --project-name Synapse"
       ],
       "engine": "python"
     },
@@ -5949,7 +5961,7 @@
       "summary_en": "Cross-host IDE interoperability verifier (Antigravity, Cursor, Claude Code)",
       "summary_vi": "Xác thực tính tương thích chéo giữa các môi trường IDE AI",
       "examples": [
-        "synapse-hub hub host-interop --help"
+        "synapse-hub hub host-interop --json"
       ],
       "engine": "python"
     },
@@ -5970,10 +5982,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Asynchronous Actor Model message broker and work sharding coordinator",
-      "summary_vi": "Điều phối thông điệp mô hình Actor và phân tải cho đàn agent",
+      "summary_en": "Coordinate asynchronous Actor Model messaging and work sharding for agent swarms",
+      "summary_vi": "Điều phối thông điệp mô hình Actor và phân tải cho hệ đa tác tử (swarm)",
       "examples": [
-        "synapse-hub lab swarm-broker --help"
+        "synapse-hub lab swarm-broker check-health"
       ],
       "engine": "python"
     },
@@ -5997,7 +6009,7 @@
       "summary_en": "Replay engine recording action/observation timelines with SHA-256 hash chains",
       "summary_vi": "Ghi và phát lại dòng sự kiện hành động/quan sát với chuỗi băm SHA-256",
       "examples": [
-        "synapse-hub lab event-stream --help"
+        "synapse-hub lab event-stream verify-stream --stream .synapse/runtime/events.jsonl"
       ],
       "engine": "python"
     },
@@ -6018,10 +6030,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Cognitive observer logging tradeoff insights and learning records",
-      "summary_vi": "Quan sát viên ghi nhận phân tích đánh đổi và bài học kinh nghiệm",
+      "summary_en": "Log cognitive tradeoff insights and engineering learning records",
+      "summary_vi": "Ghi nhận phân tích đánh đổi kỹ thuật và bài học kinh nghiệm",
       "examples": [
-        "synapse-hub lab observer --help"
+        "synapse-hub lab observer --diff --staged"
       ],
       "engine": "python"
     },
@@ -6045,7 +6057,7 @@
       "summary_en": "Evaluate autonomous tool calling accuracy and parameter conformance",
       "summary_vi": "Đánh giá độ chính xác gọi tool và tuân thủ tham số của agent",
       "examples": [
-        "synapse-hub eval qa-bench --help"
+        "synapse-hub eval qa-bench --json"
       ],
       "engine": "python"
     },
@@ -6066,10 +6078,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Deterministic 3-stage patch generator for localized test defects",
+      "summary_en": "Generate deterministic 3-stage patches for localized test defects",
       "summary_vi": "Tạo bản vá lỗi kiểm thử tự động 3 giai đoạn xác định",
       "examples": [
-        "synapse-hub lab agentless-patch --help"
+        "synapse-hub lab agentless-patch localize-error --error-log err.log"
       ],
       "engine": "python"
     },
@@ -6090,10 +6102,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Multi-trial episodic reflexion engine for complex test failures",
-      "summary_vi": "Công cụ phản tư tự sửa lỗi nhiều vòng cho các ca kiểm thử phức tạp",
+      "summary_en": "Run multi-trial episodic reflexion engine for complex test failures",
+      "summary_vi": "Chạy công cụ phản tư tự sửa lỗi nhiều vòng cho các ca kiểm thử phức tạp",
       "examples": [
-        "synapse-hub lab reflexion --help"
+        "synapse-hub lab reflexion --test tests/login.spec.ts --max-trials 3"
       ],
       "engine": "python"
     },
@@ -6114,10 +6126,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Web-agent benchmark evaluator measuring DOM interaction success rates",
+      "summary_en": "Evaluate web-agent DOM interaction success rates against benchmark suites",
       "summary_vi": "Đánh giá tỷ lệ thành công tương tác DOM của web agent",
       "examples": [
-        "synapse-hub eval gym-eval --help"
+        "synapse-hub eval gym-eval run-suite --headless"
       ],
       "engine": "python"
     },
@@ -6138,10 +6150,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "legacy_compat",
-      "summary_en": "Fault injection probe testing UI/API resilience against network and DOM delays",
+      "summary_en": "Inject network and DOM faults to test UI/API resilience SLAs",
       "summary_vi": "Bơm lỗi hỗn loạn kiểm tra độ bền UI/API trước nghẽn mạng và trễ DOM",
       "examples": [
-        "synapse-hub lab chaos-probe --help"
+        "synapse-hub lab chaos-probe --sample"
       ],
       "engine": "python"
     },
@@ -6162,10 +6174,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "legacy_compat",
-      "summary_en": "Swarm data contract and schema validation engine",
+      "summary_en": "Validate swarm data contracts and inter-agent payload schemas",
       "summary_vi": "Kiểm tra hợp đồng dữ liệu và schema truyền nhận giữa các agent",
       "examples": [
-        "synapse-hub lab contract-check --help"
+        "synapse-hub lab contract-check contracts/swarm.json"
       ],
       "engine": "python"
     },
@@ -6186,10 +6198,10 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "legacy_compat",
-      "summary_en": "Dual-model skill distillation compressing verbose instructions",
+      "summary_en": "Compress verbose skill instructions via dual-model distillation",
       "summary_vi": "Chưng cất kỹ năng nén ngắn hướng dẫn dài tiết kiệm token",
       "examples": [
-        "synapse-hub hub distill-skill --help"
+        "synapse-hub hub distill-skill skills/e2e-testing-patterns/SKILL.md"
       ],
       "engine": "python"
     },
@@ -6213,7 +6225,7 @@
       "summary_en": "Probe end-to-end user journeys and identify unreachable DOM branches",
       "summary_vi": "Dò quét luồng trải nghiệm người dùng và phát hiện nhánh DOM không tới được",
       "examples": [
-        "synapse-hub lab probe-flow --help"
+        "synapse-hub lab probe-flow --mode fast"
       ],
       "engine": "python"
     },
@@ -6234,10 +6246,10 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Pre-commit architectural guard enforcing BOM, secrets, and test naming",
+      "summary_en": "Enforce pre-commit architectural guard for BOM, secrets, and test naming",
       "summary_vi": "Kiểm soát tiền commit bảo vệ chuẩn mã nguồn, chống lộ secret và BOM",
       "examples": [
-        "synapse-hub admin pre-commit --help"
+        "synapse-hub admin pre-commit"
       ],
       "engine": "python"
     },
@@ -6258,10 +6270,10 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Isolated Git worktree manager for concurrent subagent test runs",
+      "summary_en": "Manage isolated Git worktrees for concurrent subagent test runs",
       "summary_vi": "Quản lý worktree Git cô lập cho các tiến trình chạy song song",
       "examples": [
-        "synapse-hub admin worktree --help"
+        "synapse-hub admin worktree list --json"
       ],
       "engine": "python"
     },
@@ -6282,10 +6294,10 @@
       "tier": "specialist",
       "audience": "daily",
       "alias_policy": "legacy_compat",
-      "summary_en": "Pocock Grilling ambiguity detector for user stories and acceptance criteria",
+      "summary_en": "Detect ambiguity in user stories and acceptance criteria via Pocock Grilling",
       "summary_vi": "Phỏng vấn xoáy sâu phát hiện mơ hồ trong user story và tiêu chí chấp nhận",
       "examples": [
-        "synapse-hub lab interview-story --help"
+        "synapse-hub lab interview-story --story \"As a user, I want fast login\" --json"
       ],
       "engine": "python"
     },
@@ -6306,8 +6318,8 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "legacy_compat",
-      "summary_en": "Mobile QA sentinel for OWASP MASVS v2.1 security audits, Android Vitals / iOS MetricKit performance SLA, and HIG/Material tap targets",
-      "summary_vi": "Cảm biến QA di động kiểm tra bảo mật OWASP MASVS v2.1, hiệu năng Android Vitals / iOS MetricKit và vùng chạm HIG/Material",
+      "summary_en": "Audit mobile apps for OWASP MASVS v2.1 security, Vitals/MetricKit SLA & tap targets",
+      "summary_vi": "Kiểm tra QA di động về bảo mật OWASP MASVS v2.1, hiệu năng Android Vitals/iOS MetricKit và vùng chạm",
       "examples": [
         "synapse-hub lab mobile-guard --sample --json",
         "synapse-hub lab mobile-guard --audit-manifest AndroidManifest.xml --audit-network-config network_security_config.xml --audit-perf-report gfxinfo.txt --gate --json"
@@ -6331,10 +6343,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "legacy_compat",
-      "summary_en": "OpenTelemetry and distributed trace assertion harness for API transactions",
+      "summary_en": "Verify OpenTelemetry distributed traces and service signals for APIs",
       "summary_vi": "Kiểm thử khẳng định trace phân tán và đo lường OpenTelemetry cho API",
       "examples": [
-        "synapse-hub lab observability --help"
+        "synapse-hub lab observability --sample"
       ],
       "engine": "python"
     },
@@ -6355,10 +6367,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "legacy_compat",
-      "summary_en": "Mock payment gateway simulator (Stripe, PayPal, VNPay) with 3DS challenge",
+      "summary_en": "Simulate payment gateways (Stripe, PayPal, VNPay) with 3DS challenges",
       "summary_vi": "Giả lập cổng thanh toán Stripe/PayPal/VNPay với thử thách xác thực 3DS",
       "examples": [
-        "synapse-hub lab payment-sim --help"
+        "synapse-hub lab payment-sim --sample"
       ],
       "engine": "python"
     },
@@ -6379,10 +6391,10 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "legacy_compat",
-      "summary_en": "Generates compact AST knowledge graphs of repository dependencies",
+      "summary_en": "Generate compact AST knowledge graphs of repository dependencies",
       "summary_vi": "Sinh bản đồ tri thức AST cô đọng về phụ thuộc trong repository",
       "examples": [
-        "synapse-hub hub repo-map --help"
+        "synapse-hub hub repo-map . --print"
       ],
       "engine": "python"
     },
@@ -6403,10 +6415,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "legacy_compat",
-      "summary_en": "Tier-2 skill routing and semantic collision detection engine",
+      "summary_en": "Detect Tier-2 skill routing collisions and semantic overlaps",
       "summary_vi": "Phát hiện xung đột ngữ nghĩa và định tuyến kỹ năng tầng 2",
       "examples": [
-        "synapse-hub lab skill-guard --help"
+        "synapse-hub lab skill-guard --dir skills --json"
       ],
       "engine": "python"
     },
@@ -6427,10 +6439,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Agent-Computer Interface providing 40-50 line code windows and AST linting",
-      "summary_vi": "Giao diện Agent-Computer với cửa sổ mã nguồn hẹp và linter AST",
+      "summary_en": "Inspect 40-50 line code windows and run surgical AST edits via ACI",
+      "summary_vi": "Mở giao diện Agent-Computer với cửa sổ mã nguồn hẹp và sửa đổi AST an toàn",
       "examples": [
-        "synapse-hub lab aci --help"
+        "synapse-hub lab aci view-window --file tools/core/cli.py --start-line 1 --window-size 40 --json"
       ],
       "engine": "python"
     },
@@ -6451,10 +6463,10 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "legacy_compat",
-      "summary_en": "Validates SKILL.md frontmatter, schema constraints, and triggers",
+      "summary_en": "Validate SKILL.md frontmatter, schema constraints, and triggers",
       "summary_vi": "Xác thực cú pháp frontmatter, ràng buộc schema và trigger của SKILL.md",
       "examples": [
-        "synapse-hub hub validate-skills --help"
+        "synapse-hub hub validate-skills --skills-dir skills --json"
       ],
       "engine": "python"
     },
@@ -6475,10 +6487,10 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "legacy_compat",
-      "summary_en": "Enforces structural conventions, prompt hygiene, and no-BOM across documentation",
+      "summary_en": "Enforce structural conventions, prompt hygiene, and no-BOM across documentation",
       "summary_vi": "Kiểm tra quy ước cấu trúc, vệ sinh prompt và no-BOM trong tài liệu",
       "examples": [
-        "synapse-hub hub lint-docs --help"
+        "synapse-hub hub lint-docs ."
       ],
       "engine": "python"
     },
@@ -6499,10 +6511,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Profiles token consumption, context rot, and latency across multi-agent swarms",
+      "summary_en": "Profile token consumption, context rot, and latency across multi-agent swarms",
       "summary_vi": "Đo lường mức tiêu thụ token, suy giảm context và độ trễ trên swarm đa agent",
       "examples": [
-        "synapse-hub eval benchmark-swarm --help"
+        "synapse-hub eval benchmark-swarm --no-write --json"
       ],
       "engine": "python"
     },
@@ -6523,10 +6535,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Headless execution runner for performance benchmark suites",
-      "summary_vi": "Bộ chạy benchmark hiệu năng headless",
+      "summary_en": "Run headless performance benchmark suites against latency SLAs",
+      "summary_vi": "Chạy bộ benchmark hiệu năng headless theo ngưỡng SLA độ trễ",
       "examples": [
-        "synapse-hub eval benchmark-runner --help"
+        "synapse-hub eval benchmark-runner --iterations 10 --json"
       ],
       "engine": "python"
     },
@@ -6547,10 +6559,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "legacy_compat",
-      "summary_en": "Converts Playwright trace (.zip) or DevTools Recorder JSON into sanitized Clean POM suites",
+      "summary_en": "Convert Playwright traces or DevTools recordings to Clean POM suites",
       "summary_vi": "Chuyển đổi Playwright trace (.zip) hoặc DevTools Recorder JSON thành bộ Clean POM đã làm sạch PII",
       "examples": [
-        "synapse-hub lab trace2pom --help"
+        "synapse-hub lab trace2pom --input trace.zip --target playwright-ts --json"
       ],
       "engine": "python"
     },
@@ -6571,10 +6583,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "legacy_compat",
-      "summary_en": "Converts HAR network recordings into reproducible k6 load scenarios",
+      "summary_en": "Convert HAR network recordings into reproducible k6 load scenarios",
       "summary_vi": "Chuyển đổi bản ghi mạng HAR thành kịch bản tải k6 tái lập được",
       "examples": [
-        "synapse-hub lab traffic-convert --help"
+        "synapse-hub lab traffic-convert list"
       ],
       "engine": "python"
     },
@@ -6596,10 +6608,10 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "legacy_compat",
-      "summary_en": "Generates machine-readable tools/TOOL_CATALOG.json and tool indexes",
+      "summary_en": "Generate machine-readable tools/TOOL_CATALOG.json and tool indexes",
       "summary_vi": "Tạo danh mục công cụ máy đọc được tools/TOOL_CATALOG.json và index",
       "examples": [
-        "synapse-hub hub catalog --help"
+        "synapse-hub hub catalog"
       ],
       "engine": "python"
     },
@@ -6620,10 +6632,10 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "legacy_compat",
-      "summary_en": "Evaluates repository maturity and quality health across 5 lifecycle stages",
+      "summary_en": "Evaluate repository maturity and quality health across 5 lifecycle stages",
       "summary_vi": "Đánh giá mức độ hoàn thiện và sức khỏe chất lượng dự án qua 5 giai đoạn",
       "examples": [
-        "synapse-hub hub project-state --help"
+        "synapse-hub hub project-state"
       ],
       "engine": "python"
     },
@@ -6644,10 +6656,10 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Reversible execution sandbox with automatic filesystem checkpointing and rollbacks",
-      "summary_vi": "Sandbox thực thi có thể đảo ngược với checkpoint và rollback tự động",
+      "summary_en": "Run reversible execution sandbox with filesystem checkpoints and rollbacks",
+      "summary_vi": "Chạy sandbox thực thi có thể đảo ngược với checkpoint và rollback tự động",
       "examples": [
-        "synapse-hub admin sandbox --help"
+        "synapse-hub admin sandbox --status"
       ],
       "engine": "python"
     },
@@ -6668,10 +6680,10 @@
       "tier": "specialist",
       "audience": "sdet",
       "alias_policy": "legacy_compat",
-      "summary_en": "Generates edge-case fuzzing payloads for API and UI boundary testing",
+      "summary_en": "Generate edge-case fuzzing payloads for API and UI boundary testing",
       "summary_vi": "Sinh dữ liệu fuzzing biên cho kiểm thử API và UI",
       "examples": [
-        "synapse-hub lab fuzz-payloads --help"
+        "synapse-hub lab fuzz-payloads --category sqli --json"
       ],
       "engine": "python"
     },
@@ -6692,10 +6704,10 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "legacy_compat",
-      "summary_en": "Manages and inspects AST dataflow cache for static analysis",
+      "summary_en": "Manage and inspects AST dataflow cache for static analysis",
       "summary_vi": "Quản lý và kiểm tra cache luồng dữ liệu AST cho phân tích tĩnh",
       "examples": [
-        "synapse-hub admin ast-cache --help"
+        "synapse-hub admin ast-cache --stats"
       ],
       "engine": "python"
     },
@@ -6713,10 +6725,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "[Offline Heuristic] Runs Chain-of-Verification (CoVe) factual audit on a markdown draft",
-      "summary_vi": "[Offline Heuristic] Chạy kiểm chứng thực tế Chain-of-Verification (CoVe) trên bản nháp",
+      "summary_en": "Run Chain-of-Verification factual audit on Markdown (offline heuristic)",
+      "summary_vi": "Chạy kiểm chứng thực tế Chain-of-Verification (CoVe) trên bản nháp Markdown (offline heuristic)",
       "examples": [
-        "synapse-hub eval cove --help"
+        "synapse-hub eval cove --draft-file docs/SPEC.md --json"
       ],
       "engine": "python"
     },
@@ -6734,10 +6746,10 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "canonical",
-      "summary_en": "Calibrates implementation plans and harvests architectural decisions",
+      "summary_en": "Calibrate implementation plans and harvests architectural decisions",
       "summary_vi": "Hiệu chuẩn kế hoạch triển khai và trích xuất quyết định kiến trúc",
       "examples": [
-        "synapse-hub hub harvest-plan --help"
+        "synapse-hub hub harvest-plan --status --json"
       ],
       "engine": "python"
     },
@@ -6755,10 +6767,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "Parses and executes self-healing milestone DAG plans",
+      "summary_en": "Parse and executes self-healing milestone DAG plans",
       "summary_vi": "Phân tích và thực thi đồ thị DAG kế hoạch tự phục hồi",
       "examples": [
-        "synapse-hub lab dag-heal --help"
+        "synapse-hub lab dag-heal --simulate-failure --json"
       ],
       "engine": "python"
     },
@@ -6767,7 +6779,7 @@
       "group": "platform_and_tools",
       "args": [],
       "help": {
-        "$en": "Assembles KV-cache optimized prompt payloads across AI providers",
+        "$en": "Assembles KV-cache tuned prompt payloads across AI providers",
         "$vi": "Đóng gói prompt tối ưu KV-cache cho các nhà cung cấp AI"
       },
       "handler": "cmd_cache_proxy",
@@ -6776,10 +6788,10 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "Assembles KV-cache optimized prompt payloads across AI providers",
+      "summary_en": "Assemble KV-cache tuned prompt payloads across AI providers",
       "summary_vi": "Đóng gói prompt tối ưu KV-cache cho các nhà cung cấp AI",
       "examples": [
-        "synapse-hub admin cache-proxy --help"
+        "synapse-hub admin cache-proxy --verify-prefix --json"
       ],
       "engine": "python"
     },
@@ -6820,10 +6832,10 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "Queries and inspects Federated Knowledge Lake cross-project patterns",
+      "summary_en": "Query and inspects Federated Knowledge Lake cross-project patterns",
       "summary_vi": "Truy vấn và kiểm tra kho tri thức liên kết đa dự án",
       "examples": [
-        "synapse-hub admin knowledge-lake --help"
+        "synapse-hub admin knowledge-lake --query login --json"
       ],
       "engine": "python"
     },
@@ -6863,10 +6875,10 @@
       "tier": "specialist",
       "audience": "daily",
       "alias_policy": "canonical",
-      "summary_en": "Clusters production telemetry events into Clean POM journey suites",
+      "summary_en": "Cluster production telemetry events into Clean POM journey suites",
       "summary_vi": "Gom cụm telemetry thành bộ kịch bản Clean POM",
       "examples": [
-        "synapse-hub lab harvest-journey --help"
+        "synapse-hub lab harvest-journey --events-file events.json --json"
       ],
       "engine": "python"
     },
@@ -6900,10 +6912,10 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "Inspects and configures Synapse Grid distributed test runner",
+      "summary_en": "Inspect and configures Synapse Grid distributed test runner",
       "summary_vi": "Kiểm tra và cấu hình trình chạy phân tán Synapse Grid",
       "examples": [
-        "synapse-hub admin grid --help"
+        "synapse-hub admin grid --workers 4 --json"
       ],
       "engine": "python"
     },
@@ -6929,10 +6941,10 @@
       "tier": "internal",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "Inspects scheduled QA tasks without launching background daemon loops",
+      "summary_en": "Inspect scheduled QA tasks without launching background daemon loops",
       "summary_vi": "Kiểm tra danh sách tác vụ QA định kỳ không chạy vòng lặp nền",
       "examples": [
-        "synapse-hub admin schedule --help"
+        "synapse-hub admin schedule --json"
       ],
       "engine": "python"
     },
@@ -6958,10 +6970,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "Compiles and dry-runs deterministic Synapse Flow state graphs",
+      "summary_en": "Compile and dry-runs deterministic Synapse Flow state graphs",
       "summary_vi": "Biên dịch và chạy thử đồ thị trạng thái Synapse Flow",
       "examples": [
-        "synapse-hub lab flow --help"
+        "synapse-hub lab flow --json"
       ],
       "engine": "python"
     },
@@ -6979,10 +6991,10 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "canonical",
-      "summary_en": "Indexes a Markdown brain vault and validates [[wikilinks]] integrity",
+      "summary_en": "Index a Markdown brain vault and validates [[wikilinks]] integrity",
       "summary_vi": "Đánh chỉ mục kho tri thức Markdown brain và kiểm tra liên kết [[wikilinks]]",
       "examples": [
-        "synapse-hub hub brain-index --help"
+        "synapse-hub hub brain-index --dir docs --dry-run --json"
       ],
       "engine": "python"
     },
@@ -7000,10 +7012,10 @@
       "tier": "internal",
       "audience": "hub_maintainer",
       "alias_policy": "canonical",
-      "summary_en": "Appends to or audits per-run append-only decisions.tsv evidence trails",
+      "summary_en": "Append to or audits per-run append-only decisions.tsv evidence trails",
       "summary_vi": "Ghi hoặc kiểm tra nhật ký quyết định append-only decisions.tsv theo phiên",
       "examples": [
-        "synapse-hub hub decision-log --help"
+        "synapse-hub hub decision-log --audit --json"
       ],
       "engine": "python"
     },
@@ -7043,7 +7055,7 @@
       "tier": "core",
       "audience": "daily",
       "alias_policy": "canonical",
-      "summary_en": "Start the JSON-RPC 2.0 stdio Universal QA Language Server (JetBrains, Neovim, VS Code)",
+      "summary_en": "Start Universal QA Language Server (LSP 3.17 stdio for major IDEs)",
       "summary_vi": "Khởi động Universal QA Language Server (LSP 3.17 stdio cho JetBrains, Neovim, VS Code)",
       "examples": [
         "synapse-hub lsp --check-health --json"
@@ -7120,8 +7132,8 @@
       "tier": "namespace",
       "audience": "daily",
       "alias_policy": "canonical",
-      "summary_en": "Domain-grouped QA specialist commands (`lab --list --group <qa|test|api|perf|security|agent|report|integrations>`)",
-      "summary_vi": "Nhóm lệnh QA chuyên sâu theo lĩnh vực (`lab --list --group <qa|test|api|perf|security|agent|report|integrations>`)",
+      "summary_en": "Run domain-grouped QA specialist tools (`lab --list --group <domain>`)",
+      "summary_vi": "Nhóm lệnh QA chuyên sâu theo lĩnh vực (`lab --list --group <domain>`)",
       "examples": [
         "synapse-hub lab --list --group security",
         "synapse-hub lab --search flaky"
@@ -7175,9 +7187,9 @@
       "audience": "architect",
       "alias_policy": "canonical",
       "summary_en": "Run empirical real-world False-Positive Rate (FPR <= 5.0%) & latency benchmark",
-      "summary_vi": "Run empirical real-world False-Positive Rate (FPR <= 5.0%) & latency benchmark",
+      "summary_vi": "Chạy benchmark tỷ lệ cảnh báo giả (FPR <= 5.0%) và độ trễ thực tế",
       "examples": [
-        "synapse-hub eval fpr-bench --help"
+        "synapse-hub eval fpr-bench --json"
       ],
       "engine": "python"
     },
@@ -7195,10 +7207,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "Run the Spec-Driven Super-Plan pipeline (route, ambiguity-check, scaffold, validate, mutate, calibrate, run-pipeline)",
-      "summary_vi": "Chay pipeline Spec-Driven Super-Plan (route, ambiguity-check, scaffold, validate, mutate, calibrate, run-pipeline)",
+      "summary_en": "Run Spec-Driven Super-Plan pipeline (route, scaffold, validate, mutate)",
+      "summary_vi": "Chạy pipeline lập kế hoạch Spec-Driven Super-Plan (route, ambiguity-check, scaffold, validate, mutate, calibrate)",
       "examples": [
-        "synapse-hub lab super-plan --help"
+        "synapse-hub lab super-plan route --task \"Harden login flow\" --json"
       ],
       "engine": "python"
     },
@@ -7216,10 +7228,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "Run Single-Agent /solo 4-pillar verification (--red, --green, --mutation, --purple, --from-plan)",
-      "summary_vi": "Chay xac minh don tac tu /solo 4 tru cot (--red, --green, --mutation, --purple, --from-plan)",
+      "summary_en": "Run single-agent /solo 4-pillar verification (red, green, mutation, purple)",
+      "summary_vi": "Chạy xác minh đơn tác tử /solo 4 trụ cột (--red, --green, --mutation, --purple, --from-plan)",
       "examples": [
-        "synapse-hub lab solo --help"
+        "synapse-hub lab solo --status"
       ],
       "engine": "python"
     },
@@ -7237,10 +7249,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "Validate Markdown implementation plans against Spec-Driven Planning pillars & AST anchors",
-      "summary_vi": "Kiem tra ke hoach trien khai Markdown theo chuan Spec-Driven Planning & AST anchors",
+      "summary_en": "Validate Markdown implementation plans against Spec-Driven AST anchors",
+      "summary_vi": "Kiểm tra kế hoạch triển khai Markdown theo chuẩn Spec-Driven Planning & AST anchors",
       "examples": [
-        "synapse-hub lab lint-plan --help"
+        "synapse-hub lab lint-plan --file .synapse/plans/sample.md --json"
       ],
       "engine": "python"
     },
@@ -7258,10 +7270,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "Execute the 12-mutant mechanical plan mutation audit (Stage 4 Red-Teaming Sensor)",
-      "summary_vi": "Chay kiem thu dot bien ke hoach 12-mutant (Cam bien Red-Teaming Giai doan 4)",
+      "summary_en": "Run the 12-mutant mechanical plan mutation audit (Stage 4 Red-Teaming Sensor)",
+      "summary_vi": "Chạy kiểm thử đột biến kế hoạch 12-mutant (Cảm biến Red-Teaming Giai đoạn 4)",
       "examples": [
-        "synapse-hub lab plan-mutate --help"
+        "synapse-hub lab plan-mutate --self-test --json"
       ],
       "engine": "python"
     },
@@ -7279,10 +7291,10 @@
       "tier": "specialist",
       "audience": "architect",
       "alias_policy": "canonical",
-      "summary_en": "Run /debug root-cause triage across pinpoint_failure, cache_resolver, flaky_detector & auto_heal",
-      "summary_vi": "Chay quy trinh truy vet nguyen nhan goc /debug (pinpoint, cache, flaky, auto_heal)",
+      "summary_en": "Run /debug root-cause triage (pinpoint, cache, flaky & auto-heal)",
+      "summary_vi": "Chạy quy trình truy vết nguyên nhân gốc /debug (pinpoint_failure, cache_resolver, flaky_detector, auto_heal)",
       "examples": [
-        "synapse-hub lab debug --help"
+        "synapse-hub lab debug --target-dir ./tests --json"
       ],
       "engine": "python"
     },
@@ -7301,9 +7313,9 @@
       "audience": "daily",
       "alias_policy": "canonical",
       "summary_en": "Run /manual BRD audit, 25-field checklist query, RTM check & bilingual spec mutation",
-      "summary_vi": "Chay quy trinh Manual QA /manual (BRD audit, 25-field checklist, RTM, spec mutation)",
+      "summary_vi": "Chạy quy trình Manual QA /manual (kiểm tra BRD, checklist 25 trường, RTM & đột biến đặc tả)",
       "examples": [
-        "synapse-hub lab manual --help"
+        "synapse-hub lab manual --checklist --fields email"
       ],
       "engine": "python"
     },
@@ -7322,9 +7334,9 @@
       "audience": "architect",
       "alias_policy": "canonical",
       "summary_en": "Run /ship post-review DoD verification, debt/plan harvesting & safe ephemeral cleanup",
-      "summary_vi": "Chay quy trinh dong goi /ship (kiem tra APPROVED receipt, verify_all, harvest & don dep)",
+      "summary_vi": "Chạy quy trình đóng gói /ship (xác minh DoD sau review, thu hoạch nợ kỹ thuật & dọn dẹp an toàn)",
       "examples": [
-        "synapse-hub lab ship --help"
+        "synapse-hub lab ship --dry-run"
       ],
       "engine": "python"
     },
@@ -7343,9 +7355,9 @@
       "audience": "architect",
       "alias_policy": "canonical",
       "summary_en": "Run /teamwork disjoint DAG validation, worktree setup & ActorQaBroker health check",
-      "summary_vi": "Chay quy trinh da tac tu /teamwork (kiem tra DAG doc lap, worktree & ActorQaBroker)",
+      "summary_vi": "Chạy quy trình đa tác tử /teamwork (kiểm tra DAG độc lập, worktree & sức khỏe ActorQaBroker)",
       "examples": [
-        "synapse-hub lab teamwork --help"
+        "synapse-hub lab teamwork --check-health"
       ],
       "engine": "python"
     },
@@ -7432,7 +7444,7 @@
       "tier": "namespace",
       "audience": "daily",
       "alias_policy": "canonical",
-      "summary_en": "Hub-internal governance, rules/catalog sync, skill validation & release commands",
+      "summary_en": "Run Hub-internal governance, rules/catalog sync, skill validation & release tools",
       "summary_vi": "Nhóm lệnh nội bộ Hub: đồng bộ quy tắc/catalog, kiểm định skill & phát hành",
       "examples": [
         "synapse-hub hub --list",
@@ -7523,7 +7535,7 @@
       "tier": "namespace",
       "audience": "daily",
       "alias_policy": "canonical",
-      "summary_en": "Workspace setup, git hooks, worktrees, caches, memory & security ledger ops",
+      "summary_en": "Manage workspace setup, git hooks, worktrees, caches, memory & security ops",
       "summary_vi": "Nhóm lệnh quản trị: cài đặt dự án, git hooks, worktree, bộ nhớ & bảo mật",
       "examples": [
         "synapse-hub admin --list",
@@ -7614,7 +7626,7 @@
       "tier": "namespace",
       "audience": "daily",
       "alias_policy": "canonical",
-      "summary_en": "Empirical benchmarks, FPR, LLM/RAG evaluation, AUT harness & scoring",
+      "summary_en": "Run empirical benchmarks, FPR, LLM/RAG evaluation & AUT scoring harnesses",
       "summary_vi": "Nhóm lệnh đánh giá: benchmark, FPR, đánh giá LLM/RAG, AUT harness & chấm điểm",
       "examples": [
         "synapse-hub eval --list",
@@ -7703,13 +7715,170 @@
       "tier": "core",
       "audience": "daily",
       "alias_policy": "canonical",
-      "summary_en": "100% local Executive ROI Dashboard: fake passes blocked, hard sleeps removed & secret leaks prevented from git history",
-      "summary_vi": "Executive ROI Dashboard 100% local: thống kê từ lịch sử commit số test pass ảo bị chặn, sleep cứng đã gỡ & secret leak đã ngăn",
+      "summary_en": "Generate local Executive ROI Dashboard from git history (fake passes, sleeps)",
+      "summary_vi": "Tạo Executive ROI Dashboard 100% cục bộ từ lịch sử commit git (fake pass, sleep cứng, secret leak)",
       "examples": [
         "synapse-hub roi . --json",
         "synapse-hub roi . --out reports/ROI_DASHBOARD.html"
       ],
       "engine": "python"
+    },
+    {
+      "name": "completion",
+      "group": "core_and_setup",
+      "help": {
+        "$t": "cmd_completion"
+      },
+      "handler": "cmd_completion",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Generate shell autocompletion scripts (bash, zsh, fish, powershell)",
+      "summary_vi": "Sinh script tự động hoàn thành lệnh shell (bash, zsh, fish, powershell)",
+      "examples": [
+        "synapse-hub admin completion bash",
+        "synapse-hub admin completion powershell"
+      ],
+      "engine": "python",
+      "args": [
+        {
+          "flags": [
+            "shell"
+          ],
+          "choices": [
+            "bash",
+            "zsh",
+            "fish",
+            "powershell"
+          ],
+          "help": {
+            "$en": "Target shell (bash, zsh, fish, powershell)",
+            "$vi": "Shell mục tiêu (bash, zsh, fish, powershell)"
+          }
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "action": "store_true",
+          "help": {
+            "$en": "Emit structured JSON payload containing the completion script",
+            "$vi": "Xuất JSON có cấu trúc chứa script hoàn thành lệnh"
+          }
+        }
+      ]
+    },
+    {
+      "name": "daemon",
+      "group": "core_and_setup",
+      "help": {
+        "$t": "cmd_daemon"
+      },
+      "handler": "cmd_daemon",
+      "namespace": "admin",
+      "domain_group": "admin",
+      "tier": "specialist",
+      "audience": "daily",
+      "alias_policy": "canonical",
+      "summary_en": "Manage local CLI daemon or run CI batch commands in one warm process",
+      "summary_vi": "Quản lý daemon CLI cục bộ hoặc chạy lô lệnh CI trong 1 tiến trình ấm",
+      "examples": [
+        "synapse-hub admin daemon start",
+        "synapse-hub admin daemon status --json",
+        "synapse-hub admin daemon batch \"lint tests/\" \"tokens --json\"",
+        "synapse-hub admin daemon stop"
+      ],
+      "engine": "python",
+      "args": [
+        {
+          "flags": [
+            "action"
+          ],
+          "choices": [
+            "start",
+            "stop",
+            "status",
+            "restart",
+            "batch"
+          ],
+          "help": {
+            "$en": "Daemon lifecycle action (start, stop, status, restart, batch)",
+            "$vi": "Hành động daemon (start, stop, status, restart, batch)"
+          }
+        },
+        {
+          "flags": [
+            "batch_commands"
+          ],
+          "nargs": "*",
+          "help": {
+            "$en": "Commands to execute in-process when action is 'batch'",
+            "$vi": "Danh sách lệnh chạy gộp trong cùng tiến trình khi action là 'batch'"
+          }
+        },
+        {
+          "flags": [
+            "--continue-on-error"
+          ],
+          "action": "store_true",
+          "help": {
+            "$en": "Continue executing remaining batch commands after a failure",
+            "$vi": "Tiếp tục chạy các lệnh còn lại trong batch kể cả khi có lệnh lỗi"
+          }
+        },
+        {
+          "flags": [
+            "--idle-timeout"
+          ],
+          "default": 1800.0,
+          "help": {
+            "$en": "Auto-shutdown idle timeout in seconds (default: 1800)",
+            "$vi": "Thời gian chờ nhàn rỗi tự tắt tính bằng giây (mặc định: 1800)"
+          }
+        },
+        {
+          "flags": [
+            "--foreground"
+          ],
+          "action": "store_true",
+          "help": {
+            "$en": "Run daemon in foreground instead of detaching",
+            "$vi": "Chạy daemon trực tiếp thay vì tách tiến trình nền"
+          }
+        },
+        {
+          "flags": [
+            "--no-wait"
+          ],
+          "action": "store_true",
+          "help": {
+            "$en": "Return immediately after spawning the background daemon",
+            "$vi": "Trả về ngay sau khi khởi chạy tiến trình nền mà không chờ"
+          }
+        },
+        {
+          "flags": [
+            "--state-file"
+          ],
+          "default": null,
+          "help": {
+            "$en": "Override daemon state file path",
+            "$vi": "Ghi đè đường dẫn tệp trạng thái daemon"
+          }
+        },
+        {
+          "flags": [
+            "--json"
+          ],
+          "action": "store_true",
+          "help": {
+            "$en": "Output daemon status as structured JSON",
+            "$vi": "Xuất trạng thái daemon dưới dạng JSON có cấu trúc"
+          }
+        }
+      ]
     }
   ],
   "allowed_subcommands": [
@@ -7758,6 +7927,7 @@
     "code-review",
     "collision-guard",
     "commit-guard",
+    "completion",
     "compliance",
     "context-slice",
     "contract-check",
@@ -7769,6 +7939,7 @@
     "cso-ledger",
     "cvss",
     "cyclonedx",
+    "daemon",
     "dag-heal",
     "dashboard",
     "db-sandbox",
@@ -7966,9 +8137,9 @@
   ],
   "docs_i18n": {
     "en": {
-      "title": "# Synapse-Hub CLI Reference & Cookbook",
+      "title": "# Synapse Hub CLI Reference & Cookbook",
       "lang_switch": "[🇻🇳 Tiếng Việt](CLI_REFERENCE.md) | [🇬🇧 English Edition](CLI_REFERENCE.en.md)",
-      "intro": "Auto-generated directly from `tools/core/cli_specs.json` (Single Source of Truth). Install via `npm install -g @teevee98/synapse-hub` or `pip install synapse-hub`.",
+      "intro": "Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). Install via `npm install -g @teevee98/synapse-hub` or `pip install synapse-hub`.",
       "summary_heading": "## 1. Surface Overview",
       "core_heading": "## 2. Core CLI (Daily Workflows)",
       "ns_heading": "## 3. Namespaces (`hub`, `admin`, `eval`, `lab`)",
@@ -7991,8 +8162,8 @@
       },
       "recipes": [
         [
-          "Lint and auto-fix test defects",
-          "synapse-hub lint ./tests && synapse-hub fix ./tests --dry-run"
+          "Lint test suites for fake passes and hard sleeps",
+          "synapse-hub lint ./tests"
         ],
         [
           "Initialize a project with stack detection & CI workflow",
@@ -8004,7 +8175,7 @@
         ],
         [
           "Discover specialist commands by domain or keyword",
-          "synapse-hub help --search flaky && synapse-hub lab --list --group security"
+          "synapse-hub help --search flaky"
         ]
       ],
       "canonical_label": "Canonical Commands",
@@ -8012,19 +8183,95 @@
       "inventory_title": "Command Inventory",
       "workflows_title": "I want to... (Quick Workflows):",
       "opt_legacy": "Show legacy/compatibility aliases mapped 1:1 to canonical commands",
-      "tip_discover": "👉 Discover commands by task/domain: agent-qa help --search <term> | agent-qa help --group <group>",
+      "tip_discover": "Discover commands by task/domain: synapse-hub help --search <term> | synapse-hub help --group <group>",
       "also_accepted": "Also accepted",
       "cmds_unit": "cmds",
       "alias_isolated_note": "Compatibility aliases ({count}) are isolated from canonical --all output.",
-      "alias_isolated_tip": "Run `agent-qa help --legacy` for the 1:1 alias index, or `agent-qa help --search <term>` to find a tool."
+      "alias_isolated_tip": "Run `synapse-hub help --legacy` for the 1:1 alias index, or `synapse-hub help --search <term>` to find a tool.",
+      "exit_codes_heading": "## 6. Standard Exit Codes",
+      "exit_codes_cols": [
+        "Exit Code",
+        "Meaning",
+        "Typical Scenarios"
+      ],
+      "exit_codes_rows": [
+        [
+          "`0`",
+          "Success",
+          "Command completed cleanly; all quality gates or checks passed."
+        ],
+        [
+          "`1`",
+          "Quality / Runtime Failure",
+          "Critical lint/gate defects found, mutation score below threshold, or execution failed."
+        ],
+        [
+          "`2`",
+          "Usage / Configuration Error",
+          "Unknown command or invalid flag, missing target files (`NO_ELIGIBLE_FILES`), invalid config, or missing optional Python extras."
+        ]
+      ],
+      "env_vars_heading": "## 7. Environment Variables",
+      "env_vars_cols": [
+        "Variable",
+        "Values",
+        "Behavior"
+      ],
+      "env_vars_rows": [
+        [
+          "`SYNAPSE_LANG`",
+          "`en` \\| `vi`",
+          "Override CLI interface language for the current session."
+        ],
+        [
+          "`SYNAPSE_OFFLINE` / `AGENT_QA_OFFLINE`",
+          "`1` \\| `true`",
+          "Force 100% air-gapped offline mode (disable network update checks and external LLM calls)."
+        ],
+        [
+          "`SYNAPSE_QUIET`",
+          "`1`",
+          "Suppress non-essential banners and alias migration hints."
+        ],
+        [
+          "`SYNAPSE_NON_INTERACTIVE`",
+          "`1`",
+          "Disable interactive terminal prompts and wizards (recommended in CI)."
+        ],
+        [
+          "`SYNAPSE_NO_ALIAS_HINT`",
+          "`1`",
+          "Silence stderr migration hints when invoking `legacy_compat` aliases."
+        ],
+        [
+          "`SYNAPSE_CONFIG_PATH`",
+          "`<path>`",
+          "Override path used to persist or read CLI language configuration."
+        ],
+        [
+          "`NO_COLOR`",
+          "any",
+          "Disable ANSI color escape sequences across stdout and stderr (per no-color.org)."
+        ],
+        [
+          "`FORCE_COLOR`",
+          "`1` \\| `true`",
+          "Force ANSI color output even when stdout/stderr is not a TTY."
+        ],
+        [
+          "`NO_UPDATE_NOTIFIER`",
+          "`1` \\| `true`",
+          "Disable background update checks and update notices."
+        ]
+      ]
     },
     "vi": {
-      "title": "# Cẩm Nang Tra Cứu Lệnh CLI & Cookbook Synapse-Hub",
+      "title": "# Cẩm Nang Tra Cứu Lệnh CLI & Cookbook Synapse Hub",
       "lang_switch": "[🇻🇳 Tiếng Việt](CLI_REFERENCE.md) | [🇬🇧 English Edition](CLI_REFERENCE.en.md)",
       "intro": "Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `tools/core/cli_specs.json`. Cài đặt qua `npm install -g @teevee98/synapse-hub` hoặc `pip install synapse-hub`.",
       "summary_heading": "## 1. Tổng Quan Bề Mặt CLI",
-      "core_heading": "## 2. Core CLI (Lệnh Dùng Hằng Ngày)",
-      "ns_heading": "## 3. Nhóm Namespace (`hub`, `admin`, `eval`, `lab`)",
+      "core_heading": "## 2. Lệnh Cốt Lõi (Core CLI — Dùng Hằng Ngày)",
+      "ns_heading": "## 3. Nhóm Lệnh Theo Miền (`hub`, `admin`, `eval`, `lab`)",
       "cookbook_heading": "## 4. Công Thức Thực Chiến Nhanh (Cookbook)",
       "alias_heading": "## 5. Chỉ Mục Bí Danh Tương Thích (Ánh Xạ 1:1)",
       "col_cmd": "Lệnh",
@@ -8044,32 +8291,111 @@
       },
       "recipes": [
         [
-          "Quét lỗi tĩnh và tự động sửa sleep cứng / fake pass",
-          "synapse-hub lint ./tests && synapse-hub fix ./tests --dry-run"
+          "Quét lỗi tĩnh tìm test pass ảo và sleep cứng",
+          "synapse-hub lint ./tests"
         ],
         [
           "Khởi tạo dự án tự nhận diện framework và tạo sẵn CI workflow",
           "synapse-hub init --ci github"
         ],
         [
-          "Xem báo cáo Executive ROI từ lịch sử git commit (100% local)",
+          "Xem báo cáo Executive ROI từ lịch sử git commit (100% cục bộ)",
           "synapse-hub roi . --out reports/ROI_DASHBOARD.html"
         ],
         [
           "Tìm lệnh chuyên sâu theo từ khóa hoặc lĩnh vực",
-          "synapse-hub help --search flaky && synapse-hub lab --list --group security"
+          "synapse-hub help --search flaky"
         ]
       ],
-      "canonical_label": "Lệnh Chính",
-      "accepted_label": "Tên Tính Cả Bí Danh",
-      "inventory_title": "Danh Mục Lệnh Cốt Lõi",
+      "canonical_label": "Lệnh Chuẩn",
+      "accepted_label": "Tên Khả Dụng (Gồm Bí Danh)",
+      "inventory_title": "Danh Mục Lệnh",
       "workflows_title": "Tôi muốn... (Luồng Thao Tác Nhanh):",
       "opt_legacy": "Hiển thị danh sách bí danh tương thích ánh xạ 1:1 tới lệnh chuẩn",
-      "tip_discover": "👉 Tìm lệnh theo tác vụ/lĩnh vực: agent-qa help --search <từ_khóa> | agent-qa help --group <nhóm>",
+      "tip_discover": "Tìm lệnh theo tác vụ/lĩnh vực: synapse-hub help --search <từ_khóa> | synapse-hub help --group <nhóm>",
       "also_accepted": "Bí danh cũng được chấp nhận",
       "cmds_unit": "lệnh",
       "alias_isolated_note": "Đã tách {count} bí danh tương thích khỏi danh sách lệnh chuẩn --all để giảm nhiễu.",
-      "alias_isolated_tip": "Chạy `agent-qa help --legacy` để xem bảng ánh xạ 1:1, hoặc `agent-qa help --search <từ_khóa>` để tìm công cụ."
+      "alias_isolated_tip": "Chạy `synapse-hub help --legacy` để xem bảng ánh xạ 1:1, hoặc `synapse-hub help --search <từ_khóa>` để tìm công cụ.",
+      "cmd_word": "lệnh",
+      "namespaces_label": "Nhóm lệnh",
+      "via_label": "xem qua",
+      "exit_codes_heading": "## 6. Bảng Mã Thoát Chuẩn (Exit Codes)",
+      "exit_codes_cols": [
+        "Mã Thoát",
+        "Ý Nghĩa",
+        "Tình Huống Điển Hình"
+      ],
+      "exit_codes_rows": [
+        [
+          "`0`",
+          "Thành công",
+          "Lệnh chạy hoàn tất; toàn bộ cổng chất lượng hoặc kiểm tra đều đạt."
+        ],
+        [
+          "`1`",
+          "Không đạt chất lượng / Lỗi thực thi",
+          "Phát hiện lỗi nghiêm trọng từ linter/gate, điểm mutation dưới ngưỡng hoặc quá trình chạy thất bại."
+        ],
+        [
+          "`2`",
+          "Lỗi cú pháp / Cấu hình",
+          "Sai tên lệnh hoặc cờ tham số, không tìm thấy tệp mục tiêu (`NO_ELIGIBLE_FILES`), cấu hình không hợp lệ hoặc thiếu gói Python mở rộng."
+        ]
+      ],
+      "env_vars_heading": "## 7. Biến Môi Trường (Environment Variables)",
+      "env_vars_cols": [
+        "Biến",
+        "Giá Trị",
+        "Hành Vi"
+      ],
+      "env_vars_rows": [
+        [
+          "`SYNAPSE_LANG`",
+          "`en` \\| `vi`",
+          "Ghi đè ngôn ngữ giao diện CLI cho phiên chạy hiện tại."
+        ],
+        [
+          "`SYNAPSE_OFFLINE` / `AGENT_QA_OFFLINE`",
+          "`1` \\| `true`",
+          "Bật chế độ 100% offline air-gapped (tắt kiểm tra cập nhật mạng và gọi LLM ngoài)."
+        ],
+        [
+          "`SYNAPSE_QUIET`",
+          "`1`",
+          "Ẩn banner không thiết yếu và gợi ý chuyển đổi bí danh."
+        ],
+        [
+          "`SYNAPSE_NON_INTERACTIVE`",
+          "`1`",
+          "Tắt toàn bộ hộp thoại/wizard tương tác (khuyên dùng trong CI)."
+        ],
+        [
+          "`SYNAPSE_NO_ALIAS_HINT`",
+          "`1`",
+          "Tắt thông báo gợi ý trên stderr khi chạy bí danh `legacy_compat`."
+        ],
+        [
+          "`SYNAPSE_CONFIG_PATH`",
+          "`<path>`",
+          "Chỉ định đường dẫn tệp cấu hình lưu ngôn ngữ CLI."
+        ],
+        [
+          "`NO_COLOR`",
+          "bất kỳ",
+          "Tắt mã màu ANSI trên cả stdout và stderr (theo chuẩn no-color.org)."
+        ],
+        [
+          "`FORCE_COLOR`",
+          "`1` \\| `true`",
+          "Ép xuất mã màu ANSI ngay cả khi không chạy trên TTY."
+        ],
+        [
+          "`NO_UPDATE_NOTIFIER`",
+          "`1` \\| `true`",
+          "Tắt kiểm tra cập nhật nền và thông báo phiên bản mới."
+        ]
+      ]
     }
   }
 }

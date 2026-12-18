@@ -74,12 +74,7 @@ except ImportError:
     record_test_telemetry = None
     get_flaky_telemetry = None
 
-GREEN = "\033[92m"
-RED = "\033[91m"
-YELLOW = "\033[93m"
-CYAN = "\033[96m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
+from tools.core.ansi import GREEN, RED, CYAN, BOLD, RESET
 
 
 class QuarantineLifecycleState(str, Enum):

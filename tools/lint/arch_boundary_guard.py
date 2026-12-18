@@ -119,13 +119,41 @@ def _extract_target_layer(module_name: str) -> Optional[str]:
 
 def _iter_imported_modules(tree: ast.AST, top_level_only: bool) -> List[Tuple[str, int]]:
     items: List[Tuple[str, int]] = []
-    nodes = getattr(tree, "body", []) if top_level_only else list(ast.walk(tree))
-    for node in nodes:
+    if top_level_only:
+        for node in getattr(tree, "body", ()):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    items.append((alias.name, getattr(node, "lineno", 1)))
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                items.append((node.module, getattr(node, "lineno", 1)))
+        return items
+
+    # Statement-block traversal: Python imports are strictly statements (never expressions),
+    # so descending only statement containers finds 100% of imports while skipping expression AST nodes.
+    stack: List[ast.AST] = list(getattr(tree, "body", ()))
+    while stack:
+        node = stack.pop()
         if isinstance(node, ast.Import):
             for alias in node.names:
                 items.append((alias.name, getattr(node, "lineno", 1)))
-        elif isinstance(node, ast.ImportFrom) and node.module:
+            continue
+        if isinstance(node, ast.ImportFrom) and node.module:
             items.append((node.module, getattr(node, "lineno", 1)))
+            continue
+        for attr in ("body", "orelse", "finalbody"):
+            children = getattr(node, attr, None)
+            if children:
+                stack.extend(children)
+        handlers = getattr(node, "handlers", None)
+        if handlers:
+            for handler in handlers:
+                if getattr(handler, "body", None):
+                    stack.extend(handler.body)
+        cases = getattr(node, "cases", None)
+        if cases:
+            for case in cases:
+                if getattr(case, "body", None):
+                    stack.extend(case.body)
     return items
 
 
@@ -149,8 +177,16 @@ def audit_layer_boundaries(tools_root: str) -> List[ArchBoundaryViolationDTO]:
             forbidden = _FORBIDDEN_TARGETS.get(source_layer, frozenset())
             try:
                 with open(full_path, "r", encoding="utf-8", errors="replace") as fh:
-                    tree = ast.parse(fh.read(), filename=full_path)
-            except (OSError, SyntaxError):
+                    source_text = fh.read()
+            except OSError:
+                continue
+
+            if not forbidden or not any(f"tools.{layer}" in source_text for layer in forbidden):
+                continue
+
+            try:
+                tree = ast.parse(source_text, filename=full_path)
+            except SyntaxError:
                 continue
 
             top_level_only = f"tools/{rel_path}" in _LAZY_ROUTER_ALLOWLIST

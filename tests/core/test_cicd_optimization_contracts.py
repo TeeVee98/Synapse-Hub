@@ -491,7 +491,7 @@ def test_positive_m6_playwright_parallel_cache_and_release_observability() -> No
 
     qg_text = (REPO_ROOT / ".github" / "workflows" / "ci_quality_gates.yml").read_text(encoding="utf-8")
     assert "max-parallel: 4" in qg_text
-    assert "~/.cache/ms-playwright" in qg_text
+    assert ("~/.cache/ms-playwright" in qg_text or "mcr.microsoft.com/playwright:" in qg_text)
     assert "actions/cache@" in qg_text
     assert "docs_only" in qg_text
     _assert_all_external_uses_sha_pinned(qg_text, "ci_quality_gates.yml")

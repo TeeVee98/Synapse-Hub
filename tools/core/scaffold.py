@@ -31,12 +31,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 
 from tools.core.init_config import build_default_config, format_config_json
 
-GREEN = "\033[92m"
-CYAN = "\033[96m"
-YELLOW = "\033[93m"
-RED = "\033[91m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
+from tools.core.ansi import GREEN, CYAN, YELLOW, RED, BOLD, RESET
 
 TEMPLATE_MAP = {
     "playwright": "playwright-crm-suite",

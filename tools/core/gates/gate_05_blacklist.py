@@ -116,16 +116,23 @@ def gate_5_cleanup_blacklist(repo_root: str, mode: str = "AUTO") -> bool:
     debug_crumbs_script = os.path.join(repo_root, "tools", "core", "debug_crumbs.py")
     if os.path.isfile(debug_crumbs_script):
         try:
-            res_crumbs = subprocess.run(
-                [sys.executable, debug_crumbs_script, "--check", "--json"],
-                cwd=repo_root,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=60.0,
-            )
-            if res_crumbs.returncode != 0:
+            hub_crumbs_path = os.path.join(_REPO_ROOT, "tools", "core", "debug_crumbs.py")
+            if os.path.abspath(debug_crumbs_script) == os.path.abspath(hub_crumbs_path):
+                from tools.core.debug_crumbs import process_crumbs
+
+                _, crumbs_rc = process_crumbs(target_path=repo_root, check=True)
+            else:
+                res_crumbs = subprocess.run(
+                    [sys.executable, debug_crumbs_script, "--check", "--json"],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=60.0,
+                )
+                crumbs_rc = res_crumbs.returncode
+            if crumbs_rc != 0:
                 print("[FAIL] Ephemeral debug breadcrumbs (@crumbs) detected in source code!")
                 print("   Run 'python3 tools/core/debug_crumbs.py --strip' to clean them before committing.")
                 record_gate_finding(

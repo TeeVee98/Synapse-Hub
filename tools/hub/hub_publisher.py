@@ -61,12 +61,7 @@ if isinstance(sys.stderr, io.TextIOWrapper):
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 # Terminal ANSI styling
-CYAN = "\033[96m"
-GREEN = "\033[92m"
-YELLOW = "\033[93m"
-RED = "\033[91m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
+from tools.core.ansi import CYAN, GREEN, YELLOW, RED, BOLD, RESET
 
 
 def log_step(step_num: int, title: str) -> None:

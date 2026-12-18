@@ -37,7 +37,11 @@ def _is_binary_file(full_path: str) -> bool:
 def _path_violations(rel_path: str, lines: Iterable[str]) -> List[Tuple[str, int, str]]:
     found: List[Tuple[str, int, str]] = []
     for number, line in enumerate(lines, 1):
-        sanitized = _HTTP_URL_RE.sub("", line)
+        if "/" not in line and "\\" not in line:
+            continue
+        sanitized = _HTTP_URL_RE.sub("", line) if "://" in line else line
+        if "/" not in sanitized and "\\" not in sanitized:
+            continue
         for pattern, description in FORBIDDEN_PATH_PATTERNS:
             if description == "User home directory path":
                 if _POSIX_HOME_CASE_SENSITIVE_RE.search(sanitized):

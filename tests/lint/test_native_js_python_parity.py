@@ -882,14 +882,14 @@ def test_m1_fast_path_positive_zero_python_for_version_help_and_pure_js_ts_lint(
     # 1. --version (1-line parity, zero Python)
     vflag = _run_native_js(["--version"], env=poison_env)
     assert vflag.returncode == 0, vflag.stderr
-    assert vflag.stdout.strip().startswith("Agent-QA Hub CLI v")
+    assert vflag.stdout.strip().startswith("Synapse Hub CLI v")
     assert len(vflag.stdout.strip().splitlines()) == 1
     assert not marker.exists(), "Python must NOT be probed or spawned for --version"
 
     # 2. version (4-line catalog + Profiles + MIT attribution, zero Python)
     vsub = _run_native_js(["version"], env=poison_env)
     assert vsub.returncode == 0, vsub.stderr
-    assert "Agent-QA Hub CLI v" in vsub.stdout
+    assert "Synapse Hub CLI v" in vsub.stdout
     assert "Standardized Skills" in vsub.stdout
     assert "Profiles" in vsub.stdout
     assert "Thế Vị (@TeeVee98)" in vsub.stdout
@@ -930,14 +930,14 @@ def test_m1_fast_path_negative_python_fallback_and_security_guards(tmp_path: Pat
     py_forced = _run_native_js(["--engine", "python", "--version"], env=poison_env)
     assert py_forced.returncode != 0
     assert "Python 3.10+ is required" in py_forced.stderr
-    assert "Agent-QA Hub CLI v" not in py_forced.stdout
+    assert "Synapse Hub CLI v" not in py_forced.stdout
     if os.name != "nt":
         assert marker.exists(), "--engine python must attempt Python resolution"
 
     # 2. Real Python env: --engine python version succeeds
     py_ok = _run_native_js(["--engine", "python", "--version"])
     assert py_ok.returncode == 0, py_ok.stderr
-    assert py_ok.stdout.strip().startswith("Agent-QA Hub CLI v")
+    assert py_ok.stdout.strip().startswith("Synapse Hub CLI v")
 
     # 3. Mixed JS + Python directory MUST NOT route to native-js in auto mode
     mixed_dir = tmp_path / "mixed_proj"
@@ -1027,7 +1027,7 @@ def test_m1_fast_path_resilience_vi_lang_and_repeated_idempotency(tmp_path: Path
     vi_env["SYNAPSE_LANG"] = "vi"
     vi_help = _run_native_js(["--help"], env=vi_env)
     assert vi_help.returncode == 0, vi_help.stderr
-    assert "agent-qa" in vi_help.stdout.lower()
+    assert "synapse-hub" in vi_help.stdout.lower()
 
     poison_env, marker = _make_poisoned_python_env(tmp_path)
     outputs = []

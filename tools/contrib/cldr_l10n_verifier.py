@@ -266,14 +266,16 @@ def main() -> int:
         return 0
 
     if args.verify_date:
+        from tools.core.ansi import style as _ansi_style
         valid, msg = verify_date_format(args.verify_date, args.locale)
-        status = "\033[92m[PASS]\033[0m" if valid else "\033[91m[FAIL]\033[0m"
+        status = _ansi_style("[PASS]", "GREEN") if valid else _ansi_style("[FAIL]", "RED")
         print(f"{status} {msg}")
         return 0 if valid else 1
 
     if args.verify_currency:
+        from tools.core.ansi import style as _ansi_style
         valid, msg = verify_currency_format(args.verify_currency, args.locale)
-        status = "\033[92m[PASS]\033[0m" if valid else "\033[91m[FAIL]\033[0m"
+        status = _ansi_style("[PASS]", "GREEN") if valid else _ansi_style("[FAIL]", "RED")
         print(f"{status} {msg}")
         return 0 if valid else 1
 
@@ -298,8 +300,9 @@ def main() -> int:
             print("=" * 70)
             print(f"  Target File : {args.scan_html}")
             print(f"  Total Found : {len(auditor.hardcoded_strings)}")
+            from tools.core.ansi import style as _ansi_style
             for item in auditor.hardcoded_strings[:10]:
-                print(f"  \033[93m[UNTRANSLATED]\033[0m <{item['tag']}>: '{item['text']}'")
+                print(f"  {_ansi_style('[UNTRANSLATED]', 'YELLOW')} <{item['tag']}>: '{item['text']}'")
             print("=" * 70)
         return 0
 

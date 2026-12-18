@@ -157,6 +157,18 @@ def check_rule_3_dynamic_waits(repo_root: str) -> List[Dict[str, Any]]:
     return violations
 
 
+def _file_contains_raw_credential(file_path: str, secret_pattern: re.Pattern[str]) -> bool:
+    """Returns True if a single file contains a matched raw credential or private key."""
+    try:
+        with open(file_path, "r", encoding="utf-8", errors="replace") as fp:
+            content = fp.read()
+    except OSError:
+        return False
+    if "BEGIN " not in content and "ghp_" not in content and "xoxb-" not in content:
+        return False
+    return bool(secret_pattern.search(content))
+
+
 def check_rule_5_credentials(repo_root: str) -> List[Dict[str, Any]]:
     """Invariant 5: Strict Credential Security."""
     violations: List[Dict[str, Any]] = []
@@ -170,26 +182,22 @@ def check_rule_5_credentials(repo_root: str) -> List[Dict[str, Any]]:
         "tests/core/test_git_pre_commit_guard.py",
         "tools/core/author_integrity.py",
     }
+    valid_exts = (".py", ".ts", ".json", ".md", ".env", ".yaml", ".yml")
     for root, files in _walk_checkout(repo_root, ignored_dirs):
         for f in files:
-            if f.endswith((".py", ".ts", ".json", ".md", ".env", ".yaml", ".yml")):
-                p = os.path.join(root, f)
-                rel_p = os.path.relpath(p, repo_root)
-                norm_p = rel_p.replace("\\", "/")
-                if norm_p in scanner_exemptions or rel_p in scanner_exemptions:
-                    continue
-                try:
-                    with open(p, "r", encoding="utf-8", errors="replace") as fp:
-                        content = fp.read()
-                        if secret_pattern.search(content):
-                            violations.append({
-                                "rule": 5,
-                                "name": "Strict Credential Security",
-                                "file": rel_p,
-                                "message": f"Potential raw credential / private key in {rel_p}",
-                            })
-                except OSError:
-                    continue
+            if not f.endswith(valid_exts):
+                continue
+            p = os.path.join(root, f)
+            rel_p = os.path.relpath(p, repo_root)
+            if rel_p.replace("\\", "/") in scanner_exemptions or rel_p in scanner_exemptions:
+                continue
+            if _file_contains_raw_credential(p, secret_pattern):
+                violations.append({
+                    "rule": 5,
+                    "name": "Strict Credential Security",
+                    "file": rel_p,
+                    "message": f"Potential raw credential / private key in {rel_p}",
+                })
     return violations
 
 

@@ -54,10 +54,26 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Cache Synapse Static Analysis & Linter Artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .synapse/runtime/cache
+            .ruff_cache
+            .mypy_cache
+          key: synapse-verify-${{ runner.os }}-${{ hashFiles('requirements.lock', 'synapse.config.json') }}-${{ github.sha }}
+          restore-keys: |
+            synapse-verify-${{ runner.os }}-${{ hashFiles('requirements.lock', 'synapse.config.json') }}-
+            synapse-verify-${{ runner.os }}-
+
       - name: Install dependencies (Hermetic Lockfile with SHA-256 Verification)
         run: |
           python tools/lint/lockfile_hash_auditor.py --check --dockerfile Dockerfile --json
-          pip install --require-hashes -r requirements.lock
+          if command -v uv >/dev/null 2>&1; then
+            uv pip install --system --require-hashes -r requirements.lock
+          else
+            pip install --require-hashes -r requirements.lock
+          fi
 
       - name: Verify Author Attribution & Version Synchronization
         run: |
@@ -76,7 +92,7 @@ jobs:
           node --test tests/test_native_linter_units.mjs
 
       - name: Run 11 Quality Gates DoD Verification (Fast Static Gates)
-        run: python tools/core/verify_all.py --mode hub --fast
+        run: python tools/core/verify_all.py --mode hub --fast --parallel
 
       - name: Verify Fast/Slow Test Tier Partition Integrity
         run: python tools/hub/pytest_tier_classifier.py --check
@@ -126,9 +142,25 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Cache Synapse Static Analysis & Linter Artifacts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .synapse/runtime/cache
+            .ruff_cache
+            .mypy_cache
+          key: synapse-verify-${{ runner.os }}-${{ hashFiles('requirements.lock', 'synapse.config.json') }}-${{ github.sha }}
+          restore-keys: |
+            synapse-verify-${{ runner.os }}-${{ hashFiles('requirements.lock', 'synapse.config.json') }}-
+            synapse-verify-${{ runner.os }}-
+
       - name: Install dependencies (Hermetic Lockfile with SHA-256 Verification)
         run: |
-          pip install --require-hashes -r requirements.lock
+          if command -v uv >/dev/null 2>&1; then
+            uv pip install --system --require-hashes -r requirements.lock
+          else
+            pip install --require-hashes -r requirements.lock
+          fi
 
       - name: Run Sharded Slow Packaging & Subprocess Suite with Coverage
         run: |

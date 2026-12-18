@@ -31,6 +31,7 @@ from tools.core.gates.base import (
     ACTIVE_CONFIG,
     GateExecutionContext,
     NON_STRICT_PASS_STATUSES,
+    ScopedGitFilesCache,
     ThreadLocalStdoutProxy,
     clear_gate_findings,
     get_gate_findings_snapshot,
@@ -405,6 +406,44 @@ def _run_parallel_gates(
     return parallel_outputs
 
 
+def _execute_gates_with_cache(
+    gates: List[Tuple[str, str, Any]],
+    gate_toggles: Dict[str, Any],
+    repo_root: str,
+    effective_mode: str,
+    output_format: str,
+    effective_parallel: bool,
+    fast: bool,
+    static_gate8: bool,
+) -> Tuple[bool, List[Tuple[str, bool, str]]]:
+    """Executes all configured quality gates under a shared git-scope cache."""
+    all_passed = True
+    gate_results: List[Tuple[str, bool, str]] = []
+    with ScopedGitFilesCache():
+        parallel_outputs = (
+            _run_parallel_gates(
+                gates, gate_toggles, repo_root, effective_mode,
+                fast=fast, static_gate8=static_gate8,
+            )
+            if effective_parallel else {}
+        )
+        old_stdout = sys.stdout if output_format in ("json", "junit", "sarif") else None
+        if old_stdout:
+            sys.stdout = io.StringIO()
+        try:
+            for g_key, name, gate_fn in gates:
+                success, tri_status = _evaluate_single_gate(
+                    g_key, name, gate_fn, repo_root, effective_mode,
+                    gate_toggles, effective_parallel, parallel_outputs, bool(old_stdout),
+                )
+                gate_results.append((name, success, tri_status))
+                all_passed = all_passed and success
+        finally:
+            if old_stdout:
+                sys.stdout = old_stdout
+    return all_passed, gate_results
+
+
 def _apply_tier_override(tier: Optional[str], fast: bool) -> bool:
     """Applies CLI tier override to fast flag and SYNAPSE_VERIFY_TIER env var."""
     if not tier:
@@ -582,30 +621,17 @@ def run_all_gates_detailed(repo_root: str, mode: str = "AUTO", test_cmd: str = "
 
         gates = [(g.key, g.name, _make_gate_runner(g)) for g in ALL_GATES]
 
-        all_passed, gate_results = True, []
-        parallel_outputs = (
-            _run_parallel_gates(
-                gates, gate_toggles, repo_root, effective_mode,
-                fast=fast, static_gate8=(not test_cmd and not live_sample),
-            )
-            if parallel else {}
+        effective_parallel = parallel or fast
+        all_passed, gate_results = _execute_gates_with_cache(
+            gates,
+            gate_toggles,
+            repo_root,
+            effective_mode,
+            output_format,
+            effective_parallel,
+            fast,
+            static_gate8=(not test_cmd and not live_sample),
         )
-
-        old_stdout = sys.stdout if output_format in ("json", "junit", "sarif") else None
-        if old_stdout:
-            sys.stdout = io.StringIO()
-        try:
-            for g_key, name, gate_fn in gates:
-                success, tri_status = _evaluate_single_gate(
-                    g_key, name, gate_fn, repo_root, effective_mode,
-                    gate_toggles, parallel, parallel_outputs, bool(old_stdout),
-                )
-                gate_results.append((name, success, tri_status))
-                if not success:
-                    all_passed = False
-        finally:
-            if old_stdout:
-                sys.stdout = old_stdout
 
         strict_passed_cnt = sum(1 for _, p, s in gate_results if p and s == "PASS")
         heuristic_cnt = sum(1 for _, p, s in gate_results if p and s == "HEURISTIC_PASS")

@@ -54,16 +54,25 @@ if isinstance(sys.stderr, io.TextIOWrapper):
     except Exception:
         pass
 
-# Console colors
-GREEN = "\033[92m"
-RED = "\033[91m"
-YELLOW = "\033[93m"
-CYAN = "\033[96m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
-
-if platform.system() == "Windows" and not os.environ.get("WT_SESSION"):
-    GREEN = RED = YELLOW = CYAN = BOLD = RESET = ""
+# Console colors (NO_COLOR / FORCE_COLOR / TTY aware)
+_use_color = (
+    os.environ.get("NO_COLOR") is None
+    and os.environ.get("TERM") != "dumb"
+    and (
+        os.environ.get("FORCE_COLOR") in ("1", "true", "TRUE")
+        or (
+            hasattr(sys.stdout, "isatty")
+            and sys.stdout.isatty()
+            and not (platform.system() == "Windows" and not os.environ.get("WT_SESSION"))
+        )
+    )
+)
+GREEN = "\033[92m" if _use_color else ""
+RED = "\033[91m" if _use_color else ""
+YELLOW = "\033[93m" if _use_color else ""
+CYAN = "\033[96m" if _use_color else ""
+BOLD = "\033[1m" if _use_color else ""
+RESET = "\033[0m" if _use_color else ""
 
 HUB_ROOT = Path(__file__).resolve().parent.parent.parent
 

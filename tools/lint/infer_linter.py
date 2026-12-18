@@ -65,13 +65,21 @@ SCRIPTS_DIR = os.path.join(REPO_ROOT, "Scripts")
 REPORTS_DIR = os.path.join(REPO_ROOT, "reports")
 OUTPUT_JSON = os.path.join(REPORTS_DIR, "infer_linter_report.json")
 
-# ANSI Color codes
-GREEN = "\033[92m"
-RED = "\033[91m"
-YELLOW = "\033[93m"
-CYAN = "\033[96m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
+# ANSI Color codes (NO_COLOR / FORCE_COLOR / TTY aware)
+_use_color = (
+    os.environ.get("NO_COLOR") is None
+    and os.environ.get("TERM") != "dumb"
+    and (
+        os.environ.get("FORCE_COLOR") in ("1", "true", "TRUE")
+        or (hasattr(sys.stdout, "isatty") and sys.stdout.isatty())
+    )
+)
+GREEN = "\033[92m" if _use_color else ""
+RED = "\033[91m" if _use_color else ""
+YELLOW = "\033[93m" if _use_color else ""
+CYAN = "\033[96m" if _use_color else ""
+BOLD = "\033[1m" if _use_color else ""
+RESET = "\033[0m" if _use_color else ""
 
 apply_file_fix: Any
 colorize_diff: Any
@@ -833,6 +841,7 @@ def analyze_script(
     source_content: Any = None,
     repo_root: Any = None,
     *, policy: FilePolicy = FilePolicy(),
+    assertion_map_loader: Any = None,
 ) -> Dict[str, Any]:
     """Performs static rule scanning on a single test script or automation asset (on-disk or in-memory)."""
     try:
@@ -1035,7 +1044,7 @@ def analyze_script(
             else:
                 real = has_assertion(block, policy)
             if not real and resolved_map is None:
-                resolved_map = _discover_lazy_assertion_map(file_path)
+                resolved_map = assertion_map_loader() if callable(assertion_map_loader) else _discover_lazy_assertion_map(file_path)
             hits = _match_cross_file_assertions(block, resolved_map, file_clean_code=clean_code)
             cross_file_resolved += hits
             if real or hits:
@@ -1510,12 +1519,29 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
         mode_str = "Previewed (Dry-run)" if dry_run else "Successfully applied"
         print(f"{GREEN}✨ {mode_str} {total_fixes_count} fix(es) across {fixed_files_count} file(s).{RESET}\n")
 
-    # Build cross-file POM assertion map only when at least one scanned file is a test script (cached by tree SHA-256)
+    # Lazily build cross-file POM assertion map only if a test script lacks direct assertions or cache requires it
     cache_enabled = (not fix) and (not dry_run) and (not base_dir) and (not _il_cache_disabled(use_cache))
     has_test_scripts = any(classify_file_role(s) == "TEST_SCRIPT" for s in ordered_files)
-    assertion_map = _scan_assertion_map(scan_dir, cache_root=base_root, use_cache=cache_enabled) if (script_files and has_test_scripts) else None
-    if base_dir:
-        base_map = _scan_assertion_map(base_dir, use_cache=False) if has_test_scripts else None
+    _amap_state: Dict[str, Any] = {"loaded": False, "map": None, "sig": None}
+
+    def _get_assertion_map() -> Any:
+        if not _amap_state["loaded"]:
+            _amap_state["loaded"] = True
+            if script_files and has_test_scripts:
+                _amap_state["map"] = _scan_assertion_map(scan_dir, cache_root=base_root, use_cache=cache_enabled)
+        return _amap_state["map"]
+
+    def _get_amap_sig() -> str:
+        if _amap_state["sig"] is None:
+            amap = _get_assertion_map()
+            _amap_state["sig"] = (
+                "none"
+                if amap is None
+                else _il_sha(json.dumps(_amap_to_dict(amap), sort_keys=True, separators=(",", ":")).encode())
+            )
+        return str(_amap_state["sig"])
+
+    base_map = _scan_assertion_map(base_dir, use_cache=False) if (base_dir and has_test_scripts) else None
 
     infer_entries: Any = None
     infer_cpath: Any = None
@@ -1523,8 +1549,7 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
     infer_dirty = False
     if cache_enabled and ordered_files:
         abs_scan = os.path.abspath(scan_dir)
-        amap_sig = "none" if assertion_map is None else _il_sha(json.dumps(_amap_to_dict(assertion_map), sort_keys=True, separators=(",", ":")).encode())
-        infer_ctx = _il_sha(f"{_INFER_CACHE_SCHEMA}|{_il_file_sha(__file__)}|{os.path.abspath(base_root)}|{abs_scan}|{sorted(disabled_rules)}|{sorted(baseline_set)}|{amap_sig}".encode())
+        infer_ctx = _il_sha(f"{_INFER_CACHE_SCHEMA}|v2_lazy_amap|{_il_file_sha(__file__)}|{os.path.abspath(base_root)}|{abs_scan}|{sorted(disabled_rules)}|{sorted(baseline_set)}".encode())
         infer_cpath = Path(base_root) / ".synapse" / "runtime" / "cache" / f"infer_{_il_sha(abs_scan.encode())[:12]}.json"
         infer_entries = _il_load_cache(infer_cpath, infer_ctx)
 
@@ -1536,23 +1561,48 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
     all_defects = []
     seen_infer_keys = set()
 
+    def _cached_result_for(script_path: str) -> tuple[Any, str, str]:
+        if infer_entries is None:
+            return None, "", ""
+        c_key = os.path.abspath(script_path).replace("\\", "/")
+        seen_infer_keys.add(c_key)
+        raw_sha = _il_file_sha(script_path)
+        if not raw_sha:
+            return None, c_key, ""
+        f_sha = _il_sha(f"{raw_sha}|{policies[script_path]!r}".encode())
+        hit = infer_entries.get(c_key)
+        if not (isinstance(hit, dict) and hit.get("s") == f_sha and isinstance(hit.get("r"), dict)):
+            return None, c_key, f_sha
+        cached_amap_sig = hit.get("a")
+        if cached_amap_sig is not None and cached_amap_sig != _get_amap_sig():
+            return None, c_key, f_sha
+        return copy.deepcopy(hit["r"]), c_key, f_sha
+
     for s in ordered_files:
-        res: Any = None
-        cache_key = ""
-        file_sha = ""
-        if infer_entries is not None:
-            cache_key = os.path.abspath(s).replace("\\", "/")
-            seen_infer_keys.add(cache_key)
-            raw_sha = _il_file_sha(s)
-            if raw_sha:
-                file_sha = _il_sha(f"{raw_sha}|{policies[s]!r}".encode())
-                hit = infer_entries.get(cache_key)
-                if isinstance(hit, dict) and hit.get("s") == file_sha and isinstance(hit.get("r"), dict):
-                    res = copy.deepcopy(hit["r"])
+        res, cache_key, file_sha = _cached_result_for(s)
         if res is None:
-            res = analyze_script(s, baseline_set=baseline_set, disabled_rules=disabled_rules, assertion_map=assertion_map, repo_root=base_root, policy=policies[s])
+            res = analyze_script(
+                s,
+                baseline_set=baseline_set,
+                disabled_rules=disabled_rules,
+                assertion_map=None,
+                repo_root=base_root,
+                policy=policies[s],
+                assertion_map_loader=_get_assertion_map if (script_files and has_test_scripts) else None,
+            )
             if infer_entries is not None and file_sha:
-                infer_entries[cache_key] = {"s": file_sha, "r": res}
+                needs_amap = (
+                    int(res.get("cross_file_assertions_resolved", 0)) > 0
+                    or any(
+                        d.get("type") in ("NO_ASSERTION_IN_TEST", "FAKE_PASS_NO_ASSERTION")
+                        for d in res.get("defects", [])
+                    )
+                )
+                infer_entries[cache_key] = {
+                    "s": file_sha,
+                    "r": res,
+                    "a": _get_amap_sig() if needs_amap else None,
+                }
                 infer_dirty = True
         if base_dir:
             previous = Path(base_dir) / os.path.relpath(s, target_dir)

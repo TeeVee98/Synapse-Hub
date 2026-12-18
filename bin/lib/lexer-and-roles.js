@@ -55,9 +55,9 @@ const INTERACTION_KEYWORDS = [
 // 1. Lexical Comment & String Stripping (preserves line numbering)
 // ---------------------------------------------------------------------------
 
-const LEXER_JS_RE = /`(?:\\[\s\S]|[^`\\])*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g;
-const LEXER_HASH_RE = /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#[^\r\n]*/g;
-const LEXER_CSTYLE_RE = /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g;
+const LEXER_JS_RE = /`(?:\\[\s\S]|[^`\\])*`|"(?:\\[\s\S]|[^"\r\n\\])*"|'(?:\\[\s\S]|[^'\r\n\\])*'|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g;
+const LEXER_HASH_RE = /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\[\s\S]|[^"\r\n\\])*"|'(?:\\[\s\S]|[^'\r\n\\])*'|#[^\r\n]*/g;
+const LEXER_CSTYLE_RE = /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\[\s\S]|[^"\r\n\\])*"|'(?:\\[\s\S]|[^'\r\n\\])*'|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g;
 
 function stripCommentsAndStrings(sourceCode, fileExt = '.ts') {
   const ext = (fileExt || '.ts').toLowerCase();

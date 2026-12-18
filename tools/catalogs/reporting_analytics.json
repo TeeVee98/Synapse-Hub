@@ -37,7 +37,9 @@
         "--artifacts-dir",
         "--output",
         "--expected-shards",
-        "--release-pilot"
+        "--release-pilot",
+        "--platform-result",
+        "--docs-only"
       ],
       "outputs": [
         "CI quality gate summary"

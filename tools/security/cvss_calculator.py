@@ -310,6 +310,57 @@ def calculate_cvss(vector_str: str) -> Dict[str, Any]:
 # CLI HANDLER & BATCH PROCESSING
 # ==============================================================================
 
+def _score_finding_entry(finding: Dict[str, Any]) -> Tuple[bool, bool]:
+    """Enriches a single finding dict with CVSS scoring and returns (is_critical, is_high)."""
+    vec = finding.get("cvss_vector") or finding.get("vector")
+    if not vec:
+        return False, False
+    try:
+        res = calculate_cvss(vec)
+        finding["cvss"] = res
+        return res["base_score"] >= 9.0, res["base_score"] >= 7.0
+    except Exception as err:
+        finding["cvss_error"] = str(err)
+        return False, False
+
+
+def _run_findings_file_mode(args: argparse.Namespace) -> int:
+    """Scores a JSON findings batch file and enforces optional CVSS quality gates."""
+    if not os.path.exists(args.file):
+        print(f"❌ Error: Input file not found: {args.file}", file=sys.stderr)
+        return 2
+
+    with open(args.file, "r", encoding="utf-8") as f:
+        data = json.load(f)
+
+    findings = data if isinstance(data, list) else data.get("findings", [])
+    scored_findings = []
+    has_critical = False
+    has_high = False
+
+    for finding in findings:
+        is_crit, is_high = _score_finding_entry(finding)
+        has_critical = has_critical or is_crit
+        has_high = has_high or is_high
+        scored_findings.append(finding)
+
+    output_payload = {"findings": scored_findings, "total": len(scored_findings)}
+    if args.out_file:
+        with open(args.out_file, "w", encoding="utf-8") as f:
+            json.dump(output_payload, f, indent=2, ensure_ascii=False)
+        print(f"✅ Saved {len(scored_findings)} scored findings to {args.out_file}")
+    else:
+        print(json.dumps(output_payload, indent=2, ensure_ascii=False))
+
+    if args.gate_critical and has_critical:
+        print("🚨 Quality Gate Failed: One or more CRITICAL vulnerabilities (CVSS >= 9.0) detected!", file=sys.stderr)
+        return 1
+    if args.gate_high and has_high:
+        print("🚨 Quality Gate Failed: One or more HIGH/CRITICAL vulnerabilities (CVSS >= 7.0) detected!", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Synapse Hub CVSS v3.1 & v4.0 Vulnerability Scoring Engine",
@@ -325,47 +376,7 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.file:
-        if not os.path.exists(args.file):
-            print(f"❌ Error: Input file not found: {args.file}", file=sys.stderr)
-            return 2
-
-        with open(args.file, "r", encoding="utf-8") as f:
-            data = json.load(f)
-
-        findings = data if isinstance(data, list) else data.get("findings", [])
-        scored_findings = []
-        has_critical = False
-        has_high = False
-
-        for f in findings:
-            vec = f.get("cvss_vector") or f.get("vector")
-            if vec:
-                try:
-                    res = calculate_cvss(vec)
-                    f["cvss"] = res
-                    if res["base_score"] >= 9.0:
-                        has_critical = True
-                    if res["base_score"] >= 7.0:
-                        has_high = True
-                except Exception as err:
-                    f["cvss_error"] = str(err)
-            scored_findings.append(f)
-
-        output_payload = {"findings": scored_findings, "total": len(scored_findings)}
-        if args.out_file:
-            with open(args.out_file, "w", encoding="utf-8") as f:
-                json.dump(output_payload, f, indent=2, ensure_ascii=False)
-            print(f"✅ Saved {len(scored_findings)} scored findings to {args.out_file}")
-        else:
-            print(json.dumps(output_payload, indent=2, ensure_ascii=False))
-
-        if args.gate_critical and has_critical:
-            print("🚨 Quality Gate Failed: One or more CRITICAL vulnerabilities (CVSS >= 9.0) detected!", file=sys.stderr)
-            return 1
-        if args.gate_high and has_high:
-            print("🚨 Quality Gate Failed: One or more HIGH/CRITICAL vulnerabilities (CVSS >= 7.0) detected!", file=sys.stderr)
-            return 1
-        return 0
+        return _run_findings_file_mode(args)
 
     if not args.vector:
         parser.print_help()
@@ -380,14 +391,16 @@ def main() -> int:
     if args.json:
         print(json.dumps(result, indent=2, ensure_ascii=False))
     else:
+        from tools.core.ansi import palette as _ansi_palette
+        _c = _ansi_palette()
         sev_color = {
-            "CRITICAL": "\033[91m",
-            "HIGH": "\033[91m",
-            "MEDIUM": "\033[93m",
-            "LOW": "\033[92m",
-            "NONE": "\033[94m",
+            "CRITICAL": _c["RED"],
+            "HIGH": _c["RED"],
+            "MEDIUM": _c["YELLOW"],
+            "LOW": _c["GREEN"],
+            "NONE": _c["BLUE"],
         }.get(result["severity"], "")
-        reset = "\033[0m"
+        reset = _c["RESET"]
 
         print("=" * 68)
         print("  SYNAPSE HUB — CVSS VULNERABILITY SCORECARD")

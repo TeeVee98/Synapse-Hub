@@ -77,8 +77,8 @@ class TestI18nModule(unittest.TestCase):
         # Simple translation
         en_banner = t("banner_title", lang="en")
         vi_banner = t("banner_title", lang="vi")
-        self.assertIn("SYNAPSE HUB CLI", en_banner)
-        self.assertIn("SYNAPSE HUB CLI", vi_banner)
+        self.assertIn("Synapse Hub CLI", en_banner)
+        self.assertIn("Synapse Hub CLI", vi_banner)
 
         # Kwarg substitution
         ver_str = t("version_info", lang="en", version="3.2.3")
@@ -586,19 +586,19 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
         self.assertEqual(res_en.returncode, 0)
         norm_en = re.sub(r"\s+", " ", res_en.stdout)
         self.assertIn("Available subcommands", norm_en)
-        self.assertIn("Execute 10 Quality Gates Definition of Done (DoD) verification", norm_en)
+        self.assertIn("Execute 11 Quality Gates Definition of Done (DoD) verification", norm_en)
         self.assertIn("Launch interactive visual landing page introducing Synapse Hub", norm_en)
         self.assertNotIn("Khởi chạy Landing Page", norm_en)
-        self.assertNotIn("Kiểm tra toàn diện 10 Cổng Chất Lượng", norm_en)
+        self.assertNotIn("Kiểm tra toàn diện 11 Cổng Chất Lượng", norm_en)
 
         # Pure Vietnamese in --all
         res_vi = self._run_cli_inprocess(["--all", "--lang", "vi"], env=env)
         self.assertEqual(res_vi.returncode, 0)
         norm_vi = re.sub(r"\s+", " ", res_vi.stdout)
         self.assertIn("Danh sách các lệnh khả dụng", norm_vi)
-        self.assertIn("Kiểm tra toàn diện 10 Cổng Chất Lượng DoD (Definition of Done)", norm_vi)
+        self.assertIn("Kiểm tra toàn diện 11 Cổng Chất Lượng DoD (Definition of Done)", norm_vi)
         self.assertIn("Khởi chạy Landing Page trực quan giới thiệu các trụ cột của Synapse Hub", norm_vi)
-        self.assertNotIn("Execute 10 Quality Gates Definition of Done", norm_vi)
+        self.assertNotIn("Execute 11 Quality Gates Definition of Done", norm_vi)
 
     def test_forward_subcommand_args_preserves_tool_language_options(self):
         """Validates that tool-specific language arguments (e.g. mock-shield --lang=python) are preserved."""
@@ -666,7 +666,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
     def test_build_parser_and_render_tiered_cli_help(self):
         """Verifies build_parser creates a fully configured parser and _render_tiered_cli_help renders properly."""
         parser_en = build_parser("en")
-        self.assertEqual(parser_en.prog, "agent-qa")
+        self.assertEqual(parser_en.prog, "synapse-hub")
         self.assertEqual(parser_en.lang, "en")
 
         parser_vi = build_parser("vi")
@@ -685,12 +685,12 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
         # English switch tip
         res_en = self._run_cli_inprocess(["--lang", "en", "--help"], env=env)
         self.assertEqual(res_en.returncode, 0)
-        self.assertIn("Switch language: agent-qa --lang vi (Vietnamese) | agent-qa --lang en (English)", res_en.stdout)
+        self.assertIn("Switch language: synapse-hub --lang vi (Vietnamese) | synapse-hub --lang en (English)", res_en.stdout)
 
         # Vietnamese switch tip
         res_vi = self._run_cli_inprocess(["--lang", "vi", "--help"], env=env)
         self.assertEqual(res_vi.returncode, 0)
-        self.assertIn("Chuyển đổi ngôn ngữ: agent-qa --lang vi (Tiếng Việt) | agent-qa --lang en (Tiếng Anh)", res_vi.stdout)
+        self.assertIn("Chuyển đổi ngôn ngữ: synapse-hub --lang vi (Tiếng Việt) | synapse-hub --lang en (Tiếng Anh)", res_vi.stdout)
 
     def test_set_lang_command(self):
         """Verifies agent-qa set-lang persists preference and updates subsequent commands."""
@@ -712,7 +712,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
             # 3. Set to English
             res_set_en = self._run_cli_inprocess(["set-lang", "en"], env=env)
             self.assertEqual(res_set_en.returncode, 0)
-            self.assertIn("Interface language preference saved", res_set_en.stdout)
+            self.assertIn("Saved interface language preference", res_set_en.stdout)
 
             # 4. Subsequent command without --lang runs in English
             res_sub_en = self._run_cli_inprocess(["--help"], env=env)
@@ -739,12 +739,28 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
             # 3. Standalone -l en switches back and confirms
             res_flag_en = self._run_cli_inprocess(["-l", "en"], env=env)
             self.assertEqual(res_flag_en.returncode, 0)
-            self.assertIn("Interface language preference saved", res_flag_en.stdout)
+            self.assertIn("Saved interface language preference", res_flag_en.stdout)
 
             # 4. Subsequent command without --lang must now use English
             res3 = self._run_cli_inprocess(["--help"], env=env)
             self.assertEqual(res3.returncode, 0)
             self.assertIn("CORE & DAILY WORKFLOWS", res3.stdout)
+
+    def test_cli_lang_help_does_not_mutate_config(self):
+        """Regression: Passing --lang vi --help applies only to the invocation and must NOT overwrite config."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            test_cfg = os.path.join(tmp_dir, "test_synapse.json")
+            env = dict(os.environ, SYNAPSE_CONFIG_PATH=test_cfg, SYNAPSE_NON_INTERACTIVE="1")
+            env.pop("SYNAPSE_LANG", None)
+
+            res = self._run_cli_inprocess(["--lang", "vi", "--help"], env=env)
+            self.assertEqual(res.returncode, 0)
+            self.assertIn("LỆNH CỐT LÕI & THƯỜNG DÙNG", res.stdout)
+            self.assertFalse(os.path.exists(test_cfg), "--lang vi --help must not persist config file")
+
+            res_sub = self._run_cli_inprocess(["--lang", "vi", "doctor", "--help"], env=env)
+            self.assertEqual(res_sub.returncode, 0)
+            self.assertFalse(os.path.exists(test_cfg), "--lang vi <subcmd> --help must not persist config file")
 
     def test_set_lang_command_edge_cases(self):
         """Verifies agent-qa set-lang with zero args, invalid args, and localized output."""
@@ -797,7 +813,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
             en_lines = [l for l in res_en.stdout.splitlines() if "Thế Vị" not in l]
             for line in en_lines:
                 self.assertIsNone(vn_char.search(line), f"Unexpected Vietnamese text in en mode for {subcmd}: {line}")
-            self.assertIn("💡 Switch language:", res_en.stdout)
+            self.assertIn("Switch language:", res_en.stdout)
 
             res_vi = run_cli_inprocess(
                 [sys.executable, cli_tool, "--lang", "vi", subcmd, "--help"],
@@ -809,7 +825,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
             self.assertEqual(res_vi.returncode, 0, f"Subcommand {subcmd} --help failed in vi")
             self.assertIn("Tùy chọn:", res_vi.stdout)
             self.assertIn("Hiển thị hướng dẫn sử dụng và thoát", res_vi.stdout)
-            self.assertIn("💡 Chuyển đổi ngôn ngữ:", res_vi.stdout)
+            self.assertIn("Chuyển đổi ngôn ngữ:", res_vi.stdout)
 
         # 2. Fast in-process validation: Verify all 18 subcommands generate pure localized help text
         p_en = build_parser("en")
@@ -820,7 +836,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
             en_lines = [l for l in out.splitlines() if "Thế Vị" not in l]
             for line in en_lines:
                 self.assertIsNone(vn_char.search(line), f"Unexpected Vietnamese text in en mode for {subcmd}: {line}")
-            self.assertIn("💡 Switch language:", out)
+            self.assertIn("Switch language:", out)
 
         p_vi = build_parser("vi")
         subparsers_vi = next(a.choices for a in p_vi._actions if isinstance(a, argparse._SubParsersAction))
@@ -829,7 +845,7 @@ class TestCliBilingualAndDelegation(unittest.TestCase):
             out = sp.format_help()
             self.assertIn("Tùy chọn:", out)
             self.assertIn("Hiển thị hướng dẫn sử dụng và thoát", out)
-            self.assertIn("💡 Chuyển đổi ngôn ngữ:", out)
+            self.assertIn("Chuyển đổi ngôn ngữ:", out)
 
     def test_all_flag_no_mixed_strings(self):
         """Verifies that --all in en and vi modes contains clean localized section titles and options."""

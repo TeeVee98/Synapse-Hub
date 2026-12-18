@@ -370,10 +370,12 @@ def enforce_author_attribution(repo_root: Optional[str] = None, strict: bool = T
     """
     is_valid, violations = verify_author_attribution(repo_root)
     if not is_valid:
-        CYAN = "\033[96m"
-        RED = "\033[91m"
-        BOLD = "\033[1m"
-        RESET = "\033[0m"
+        from tools.core.ansi import palette as _ansi_palette
+        _c = _ansi_palette()
+        CYAN = _c["CYAN"]
+        RED = _c["RED"]
+        BOLD = _c["BOLD"]
+        RESET = _c["RESET"]
 
         print(f"\n{BOLD}{RED}======================================================================{RESET}", file=sys.stderr)
         print(f"{BOLD}{RED}  🛑 [AUTHOR ATTRIBUTION & INTEGRITY VIOLATION DETECTED]               {RESET}", file=sys.stderr)

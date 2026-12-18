@@ -58,12 +58,7 @@ from typing import Optional, Dict, Any, List, Tuple
 
 _MAX_ERROR_SIGNATURE_CHARS = 400
 
-GREEN = "\033[92m"
-RED = "\033[91m"
-YELLOW = "\033[93m"
-CYAN = "\033[96m"
-BOLD = "\033[1m"
-RESET = "\033[0m"
+from tools.core.ansi import GREEN, CYAN, BOLD, RESET
 
 
 def capture_live_aom_snapshot(url: str, timeout: float = 10.0) -> Optional[Dict[str, Any]]:

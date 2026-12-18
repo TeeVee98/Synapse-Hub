@@ -100,7 +100,7 @@ def test_canonical_all_and_legacy_alias_isolation_positive() -> None:
     assert "[ADMIN]" in res_all.stdout
     assert "[EVAL]" in res_all.stdout
     assert "[LAB]" in res_all.stdout
-    assert "agent-qa help --legacy" in res_all.stdout
+    assert "synapse-hub help --legacy" in res_all.stdout
 
     res_legacy = _run_py_cli(["help", "--legacy", "--json"])
     assert res_legacy.returncode == 0, res_legacy.stderr
@@ -166,6 +166,24 @@ def test_docs_parity_metadata_sentinel_and_node_fast_help_resilience() -> None:
         assert node_help.returncode == 0, node_help.stderr
         for token in ("init", "roi", "hub <cmd>", "admin <cmd>", "eval <cmd>", "lab <cmd>"):
             assert token in node_help.stdout
+
+        # Negative: Node launcher emits Did-You-Mean suggestion with transposition-aware ranking (lint first) and exits 2
+        node_typo = subprocess.run(
+            [node_bin, str(AGENT_QA_JS), "lnit"],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert node_typo.returncode == 2
+        assert "Did you mean: lint" in node_typo.stderr
+        assert "Try running: synapse-hub lint --help" in node_typo.stderr
+
+    # Verify subcommand --help uses canonical prog and never emits update banner to stdout
+    sub_help = _run_py_cli(["lint", "--help"])
+    assert sub_help.returncode == 0
+    assert "usage: synapse-hub lint" in sub_help.stdout
+    assert "Update Available" not in sub_help.stdout
 
 
 def test_p4_usability_20_task_discoverability_benchmark_ge_95pct() -> None:

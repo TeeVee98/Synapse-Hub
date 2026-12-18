@@ -6450,6 +6450,100 @@
           "help": "Write the replacements."
         }
       }
+    },
+    "cli_completion": {
+      "path": "tools/core/cli_completion.py",
+      "command": "python3 tools/core/cli_completion.py",
+      "summary": "Generate shell completion scripts (bash, zsh, fish, powershell)",
+      "args": {
+        "shell": {
+          "type": "string",
+          "choices": [
+            "bash",
+            "zsh",
+            "fish",
+            "powershell"
+          ],
+          "required": true,
+          "help": "Target shell (bash, zsh, fish, powershell)"
+        },
+        "--json": {
+          "type": "boolean",
+          "default": false,
+          "required": false,
+          "help": "Emit structured JSON payload containing the completion script"
+        }
+      },
+      "examples": [
+        "python3 tools/core/cli_completion.py bash",
+        "python3 tools/core/cli_completion.py powershell --json"
+      ]
+    },
+    "cli_daemon": {
+      "path": "tools/core/cli_daemon.py",
+      "command": "python3 tools/core/cli_daemon.py",
+      "summary": "Manage local persistent CLI daemon for low-latency command execution",
+      "args": {
+        "action": {
+          "type": "string",
+          "choices": [
+            "start",
+            "stop",
+            "status",
+            "restart",
+            "batch"
+          ],
+          "required": true,
+          "help": "Daemon lifecycle action: start, stop, status, restart, or batch (CI in-process runner)"
+        },
+        "batch_commands": {
+          "type": "array",
+          "required": false,
+          "default": null,
+          "help": "Commands to execute in-process when action is 'batch' (e.g. 'lint tests/' 'tokens --json')"
+        },
+        "--continue-on-error": {
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "help": "In batch mode, continue executing remaining commands even if one fails"
+        },
+        "--idle-timeout": {
+          "type": "number",
+          "required": false,
+          "default": 1800.0,
+          "help": "Auto-shutdown idle timeout in seconds (default: 1800)"
+        },
+        "--foreground": {
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "help": "Run daemon in foreground instead of detaching"
+        },
+        "--no-wait": {
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "help": "Return immediately after spawning the background daemon without waiting for readiness"
+        },
+        "--state-file": {
+          "type": "string",
+          "required": false,
+          "default": null,
+          "help": "Override daemon state file path (default: .synapse/runtime/daemon.json)"
+        },
+        "--json": {
+          "type": "boolean",
+          "required": false,
+          "default": false,
+          "help": "Output daemon status as structured JSON"
+        }
+      },
+      "examples": [
+        "python3 tools/core/cli_daemon.py start",
+        "python3 tools/core/cli_daemon.py status --json",
+        "python3 tools/core/cli_daemon.py stop"
+      ]
     }
   },
   "excluded_internal_tools": {

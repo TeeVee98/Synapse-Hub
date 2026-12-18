@@ -1400,12 +1400,14 @@ def scan_skills_catalog(repo_root: Path) -> ScanReport:
 
 def format_terminal(report: ScanReport) -> str:
     """Generates an enterprise ANSI colored terminal summary."""
-    CYAN = "\033[96m"
-    GREEN = "\033[92m"
-    YELLOW = "\033[93m"
-    RED = "\033[91m"
-    BOLD = "\033[1m"
-    RESET = "\033[0m"
+    from tools.core.ansi import palette as _ansi_palette
+    _c = _ansi_palette()
+    CYAN = _c["CYAN"]
+    GREEN = _c["GREEN"]
+    YELLOW = _c["YELLOW"]
+    RED = _c["RED"]
+    BOLD = _c["BOLD"]
+    RESET = _c["RESET"]
 
     out = []
     out.append(f"\n{BOLD}{CYAN}======================================================================{RESET}")

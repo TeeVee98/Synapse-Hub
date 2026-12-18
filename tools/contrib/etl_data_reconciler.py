@@ -402,7 +402,8 @@ def main() -> int:
             print("=" * 72)
             print(f"  Target File          : {args.quality_audit}")
             print(f"  Total Rows / Cols    : {res['total_rows']} rows / {res['total_columns']} cols")
-            print(f"  Overall Quality Score: \033[1m{res['overall_score']}%\033[0m ({res['verdict']})")
+            from tools.core.ansi import style as _ansi_style
+            print(f"  Overall Quality Score: {_ansi_style(str(res['overall_score']) + '%', 'BOLD')} ({res['verdict']})")
             print("-" * 72)
             print(f"  - Completeness       : {c['completeness']['score']}% ({c['completeness']['null_cells']} nulls)")
             print(f"  - Consistency        : {c['consistency']['score']}% ({c['consistency']['duplicate_rows']} duplicates)")
@@ -433,7 +434,8 @@ def main() -> int:
         if args.json:
             print(json.dumps(res, indent=2, ensure_ascii=False))
         else:
-            status = "\033[92m[RECONCILED]\033[0m" if res["is_reconciled"] else "\033[91m[DISCREPANCY DETECTED]\033[0m"
+            from tools.core.ansi import style as _ansi_style
+            status = _ansi_style("[RECONCILED]", "GREEN") if res["is_reconciled"] else _ansi_style("[DISCREPANCY DETECTED]", "RED")
             print("=" * 74)
             print("  SYNAPSE HUB — DAMA-DMBOK ETL & DATA MIGRATION RECONCILIATION")
             print("=" * 74)
@@ -446,7 +448,7 @@ def main() -> int:
                 print("-" * 74)
                 print("  Numeric Financial / Metric Balance:")
                 for col, bal in res["numeric_aggregation_parity"].items():
-                    b_str = "\033[92mBALANCED\033[0m" if bal["is_balanced"] else "\033[91mUNBALANCED\033[0m"
+                    b_str = _ansi_style("BALANCED", "GREEN") if bal["is_balanced"] else _ansi_style("UNBALANCED", "RED")
                     print(f"    - {col}: Src={bal['source_sum']} | Tgt={bal['target_sum']} | Diff={bal['difference']} -> {b_str}")
             print("=" * 74)
 

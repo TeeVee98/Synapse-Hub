@@ -181,11 +181,12 @@ def run_onboarding(role_key: Optional[str] = None, lang: str = "vi", as_json: bo
     print(f"   • Git          : {env_info['git'] or 'Chưa cài đặt'}")
     print(f"   • Trình duyệt  : {'Sẵn sàng (Chrome)' if env_info['chrome_installed'] else 'Chưa phát hiện Chrome'}\n")
 
+    from tools.core.ansi import style as _ansi_style
     print("🚀 3 BƯỚC BẮT ĐẦU NHANH NHẤT (Copy & Chạy ngay):")
     for i, cmd_info in enumerate(chosen["recommended_commands"], 1):
         cmd_desc = cmd_info["desc_vi"] if lang == "vi" else cmd_info["desc_en"]
         print(f"  {i}. {cmd_desc}:")
-        print(f"     \033[92m{cmd_info['cmd']}\033[0m")
+        print(f"     {_ansi_style(cmd_info['cmd'], 'GREEN')}")
 
     print("\n📚 Tài liệu & Hướng dẫn đầy đủ:")
     print("   • Hướng dẫn chi tiết : README.md / README.en.md")
