@@ -110,3 +110,21 @@ def test_ansi_helper_respects_no_color_and_force_color(monkeypatch: pytest.Monke
     assert ansi_mod.is_color_allowed() is True
     assert ansi_mod.ansi("GREEN") == "\033[92m"
     assert ansi_mod.style("ok", "GREEN") == "\033[92mok\033[0m"
+
+
+def test_conftest_restores_leaked_worker_path(capsys: pytest.CaptureFixture[str]) -> None:
+    """Guard: tests/conftest.py restores missing/empty PATH to prevent xdist worker cascades."""
+    import os
+    import tests.conftest as root_conftest
+
+    saved_path = os.environ.get("PATH")
+    assert saved_path
+    try:
+        os.environ.pop("PATH", None)
+        assert root_conftest._restore_session_path_if_missing("teardown", "tests/fake::test_leak") is True
+        assert os.environ.get("PATH") == root_conftest._SESSION_INITIAL_PATH
+        assert "Restored missing os.environ['PATH']" in capsys.readouterr().err
+        assert root_conftest._restore_session_path_if_missing("setup", "tests/fake::test_clean") is False
+    finally:
+        if saved_path is not None:
+            os.environ["PATH"] = saved_path

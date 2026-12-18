@@ -19,6 +19,7 @@ import pytest
 
 # Enforce deterministic English output during test execution across all environments
 os.environ.setdefault("SYNAPSE_LANG", "en")
+_SESSION_INITIAL_PATH: str | None = os.environ.get("PATH")
 
 # Canonical sys.path bootstrapping for modular domain architecture
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -144,14 +145,32 @@ def pytest_collection_modifyitems(config, items):
                 continue
 
 
+def _restore_session_path_if_missing(stage: str, nodeid: str) -> bool:
+    """Restore worker PATH if a prior test leaked or cleared os.environ['PATH']."""
+    if _SESSION_INITIAL_PATH and not os.environ.get("PATH"):
+        os.environ["PATH"] = _SESSION_INITIAL_PATH
+        sys.stderr.write(
+            f"[synapse-conftest] Restored missing os.environ['PATH'] during {stage} for {nodeid}\n"
+        )
+        return True
+    return False
+
+
 def pytest_runtest_setup(item):
-    """Restore native empty Windows variables lost when prior tests restore os.environ."""
+    """Restore native empty Windows variables and worker PATH lost by prior tests."""
+    _restore_session_path_if_missing("setup", getattr(item, "nodeid", "<unknown>"))
     if sys.platform == "win32":
         import ctypes
 
         for key, value in os.environ.items():
             if value == "" and not ctypes.windll.kernel32.SetEnvironmentVariableW(key, ""):
                 raise ctypes.WinError()
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_runtest_teardown(item):
+    """Prevent a leaked os.environ['PATH'] deletion from cascading across an xdist worker."""
+    _restore_session_path_if_missing("teardown", getattr(item, "nodeid", "<unknown>"))
 
 
 @pytest.fixture
