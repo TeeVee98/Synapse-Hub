@@ -1003,3 +1003,35 @@ def test_lint_slice_serializers(tmp_path, fmt, monkeypatch):
             assert ElementTree.fromstring(raw).tag in {"testsuites", "testsuite"}
         else:
             assert json.loads(raw)["clean_scripts"] == 1
+
+
+def test_lint_slice_positive_negative_boundary_cli_binding_scope(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    index = SimpleNamespace(assertion_methods={"readyState"}, qualified_class_methods={"ReadyPage": {"readyState"}},
+                            fixture_class_bindings={"fixture": "Alias"}, barrel_aliases={"Alias": "ReadyPage"})
+    extract = Mock(wraps=infer_linter._extract_receiver_class_bindings)
+    monkeypatch.setattr(infer_linter, "_extract_receiver_class_bindings", extract)
+    path = str(tmp_path / "sample.spec.ts")
+    body = "\n".join(f"test('case {i}', async () => {{ await view.readyState(); }});" for i in range(5))
+    source = "const view = new ReadyPage();\n" + body
+    good = infer_linter.analyze_script(path, source_content=source, assertion_map=index)
+    assert not any(d["type"] == "NO_ASSERTION_IN_TEST" for d in good["defects"])
+    assert good["cross_file_assertions_resolved"] == 5
+    assert extract.call_count == 1
+    assert extract.call_args.kwargs == {"fixture_bindings": index.fixture_class_bindings,
+                                        "barrel_aliases": index.barrel_aliases}
+    bad = infer_linter.analyze_script(path, source_content=source.replace("ReadyPage", "OtherPage"), assertion_map=index)
+    assert bad["cross_file_assertions_resolved"] == 0
+    assert sum(d["type"] == "NO_ASSERTION_IN_TEST" for d in bad["defects"]) == 5
+    assert extract.call_count == 2
+    extract.reset_mock()
+    assert infer_linter._match_cross_file_assertions("fixture.readyState()", index) == 1
+    assert infer_linter._match_cross_file_assertions("view.readyState()", index, "const view = new OtherPage();") == 0
+    assert extract.call_count == 2
+    extract.reset_mock()
+    assert infer_linter._match_cross_file_assertions("", index) == 0
+    assert infer_linter._match_cross_file_assertions("view.unrelated()", index) == 0
+    assert infer_linter._match_cross_file_assertions("this.readyState()", index) == 1
+    extract.assert_not_called()

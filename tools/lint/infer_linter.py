@@ -345,7 +345,26 @@ def extract_tree_sitter_test_spans(ts_tree: Any, source_bytes: Any) -> Any:
     return spans
 
 
-def _match_cross_file_assertions(clean_code: Any, assertion_map: Any, file_clean_code: Any=None) -> Any:
+@dataclass
+class _FileReceivers:
+    """Resolve receiver bindings lazily, scoped to one file and its assertion index."""
+
+    source: str
+    bindings: dict[str, str] | None = None
+
+    def lookup(self, receiver: str, assertion_map: Any) -> str | None:
+        if self.bindings is None:
+            self.bindings = _extract_receiver_class_bindings(
+                self.source,
+                fixture_bindings=getattr(assertion_map, "fixture_class_bindings", None),
+                barrel_aliases=getattr(assertion_map, "barrel_aliases", None),
+            )
+        return self.bindings.get(receiver)
+
+
+def _match_cross_file_assertions(
+    clean_code: Any, assertion_map: Any, file_clean_code: Any = None, *, receivers: _FileReceivers | None = None,
+) -> Any:
     """
     Counts invocations of verified cross-file Page Object assertion helpers in `clean_code`
     with receiver-class disambiguation to prevent unqualified method collisions.
@@ -357,13 +376,8 @@ def _match_cross_file_assertions(clean_code: Any, assertion_map: Any, file_clean
         return 0
     qualified_map = getattr(assertion_map, "qualified_class_methods", None) or {}
     unqualified_set = getattr(assertion_map, "unqualified_assertion_methods", None)
-    fixture_bindings = getattr(assertion_map, "fixture_class_bindings", None)
-    barrel_aliases = getattr(assertion_map, "barrel_aliases", None)
-    bindings = _extract_receiver_class_bindings(
-        file_clean_code if file_clean_code is not None else clean_code,
-        fixture_bindings=fixture_bindings,
-        barrel_aliases=barrel_aliases,
-    )
+    if receivers is None:
+        receivers = _FileReceivers(file_clean_code if file_clean_code is not None else clean_code)
 
     hits = 0
     call_re = re.compile(r'(?:(\b[A-Za-z_][A-Za-z0-9_]*)\s*\.\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*\(')
@@ -390,7 +404,7 @@ def _match_cross_file_assertions(clean_code: Any, assertion_map: Any, file_clean
             hits += 1
             continue
 
-        bound_cls = bindings.get(receiver)
+        bound_cls = receivers.lookup(receiver, assertion_map)
         if bound_cls:
             if callee in qualified_map.get(bound_cls, set()):
                 hits += 1
@@ -1043,6 +1057,7 @@ def _scan_test_rules(
         if not spans and ts_tree is not None:
             spans = [(line, strip_comments_and_strings(raw, file_ext=file_ext))
                      for line, raw in extract_tree_sitter_test_spans(ts_tree, content.encode("utf-8"))]
+        receivers = _FileReceivers(clean_code)
         resolved_map = assertion_map
         explicit = any(t in os.path.basename(file_path).lower() for t in ("test", "spec", "tc-", "tc_"))
         actions_only = python_action_names(content) if file_ext == ".py" else set()
@@ -1056,7 +1071,7 @@ def _scan_test_rules(
                 real = has_assertion(block, policy)
             if not real and resolved_map is None:
                 resolved_map = _discover_lazy_assertion_map(file_path)
-            hits = _match_cross_file_assertions(block, resolved_map, file_clean_code=clean_code)
+            hits = _match_cross_file_assertions(block, resolved_map, receivers=receivers)
             cross_file_resolved += hits
             if real or hits:
                 continue
@@ -1199,13 +1214,14 @@ def analyze_editor_document(
                             code=rule, severity=severity, message=message))
 
     if js and spec:
+        receivers = _FileReceivers(code)
         for declaration, start, end in _editor_blocks(code, pairs):
             body = code[start:end]
             checked = re.search(r"\bexpect(?:\.soft|\.poll)?\s*\([^;]*?\)\s*\.(?:not\.)?to\w+\s*\(|"
                                 r"\bassert(?:\.\w+)?\s*\(|\.should\s*\(", TAUTOLOGY_PATTERN.sub(" ", body), re.S)
             if checked or (policy.patterns and managed_tests.custom_call(body, policy.patterns)):
                 continue
-            if _match_cross_file_assertions(body, assertions, file_clean_code=code):
+            if _match_cross_file_assertions(body, assertions, receivers=receivers):
                 continue
             rule = "EMPTY_TEST_SCRIPT" if not body.strip() else "NO_ASSERTION_IN_TEST"
             if re.search(r"\.(?:click|fill|goto|select|post|get|save|open)\s*\(", body):
