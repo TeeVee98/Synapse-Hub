@@ -3958,6 +3958,7 @@
       "summary_en": "Export Markdown test cases to enterprise 12-column Excel (.xlsx)",
       "summary_vi": "Xuất test cases Markdown sang file Excel (.xlsx) chuẩn doanh nghiệp",
       "examples": [
+        "synapse-hub export-excel",
         "synapse-hub export-excel docs/TEST_CASES.md -o reports/test_cases.xlsx"
       ],
       "engine": "python"

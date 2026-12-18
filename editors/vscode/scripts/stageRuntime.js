@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const root = path.resolve(__dirname, '../../..');
 const out = path.resolve(process.argv[2] || path.join(__dirname, '../dist/runtime'));
 const files = ['LICENSE', 'NOTICE', 'package.json', 'skills_manifest.json', ...[
-  '__init__', 'core/__init__', 'core/init_config', 'core/safe_xml', 'core/policy_pack',
+  '__init__', 'core/__init__', 'core/ansi', 'core/init_config', 'core/safe_xml', 'core/policy_pack',
   'core/gates/base', 'core/gates/gate_06_credentials',
   'context/__init__', 'context/polyglot_ast_parser', 'context/pom_assertion_indexer',
   'contrib/__init__', 'contrib/openxml_guard', 'contrib/roi_history_analyzer',

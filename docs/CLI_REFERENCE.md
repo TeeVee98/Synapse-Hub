@@ -26,7 +26,7 @@ Tài liệu được sinh tự động 100% từ nguồn chân lý duy nhất `t
 | `mutate` | `python` | Kiểm thử đột biến (AST Mutation) — đo độ nhạy câu lệnh assert (Min Score >= 80%) | `synapse-hub mutate ./tests --min-score 80` |
 | `distill` | `python` | Cô đọng và tinh lọc log dài dòng giảm nhiễu | `synapse-hub distill --file build.log` |
 | `analyze` | `python` | Phân tích tổng thể sức khỏe dự án và xây dựng bản đồ tri thức AST | `synapse-hub analyze .` |
-| `export-excel` | `python` | Xuất test cases Markdown sang file Excel (.xlsx) chuẩn doanh nghiệp | `synapse-hub export-excel docs/TEST_CASES.md -o reports/test_cases.xlsx` |
+| `export-excel` | `python` | Xuất test cases Markdown sang file Excel (.xlsx) chuẩn doanh nghiệp | `synapse-hub export-excel` |
 | `scaffold-tc` | `python` | Chuyển đổi test case thủ công (Markdown) thành mã Clean POM Playwright tự động | `synapse-hub scaffold-tc docs/TEST_CASES.md --out tests/e2e/` |
 | `mcp-serve` | `python` | Khởi chạy máy chủ giao thức Model Context Protocol (MCP) chuẩn JSON-RPC 2.0 | `synapse-hub mcp-serve` |
 | `lsp` | `python` | Khởi động Universal QA Language Server (LSP 3.17 stdio cho JetBrains, Neovim, VS Code) | `synapse-hub lsp --check-health --json` |

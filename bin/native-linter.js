@@ -71,44 +71,6 @@ function readFastHubMeta() {
 // CLI Subcommands: lint, fix, version, help & unified dispatcher
 // ---------------------------------------------------------------------------
 
-const _NATIVE_CACHE_SCHEMA = 'native-lint-v1';
-
-function _sha256(buf) {
-  return require('crypto').createHash('sha256').update(buf).digest('hex');
-}
-
-function _fileSha256(filePath) {
-  try {
-    return _sha256(fs.readFileSync(filePath));
-  } catch {
-    return '';
-  }
-}
-
-function _loadNativeCache(cachePath, expectedCtx) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
-    if (parsed && parsed.ctx === expectedCtx && parsed.entries && typeof parsed.entries === 'object') {
-      return parsed.entries;
-    }
-  } catch {
-    return {};
-  }
-  return {};
-}
-
-function _saveNativeCache(cachePath, ctx, entries) {
-  try {
-    fs.mkdirSync(path.dirname(cachePath), { recursive: true });
-    const tmpPath = `${cachePath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify({ ctx, entries }), 'utf-8');
-    fs.renameSync(tmpPath, cachePath);
-  } catch {
-    // Non-fatal on read-only filesystems or concurrent cache writes.
-    return;
-  }
-}
-
 function parseLintFlags(argv, defaultFix = false) {
   const opts = {
     target: null,
@@ -251,30 +213,9 @@ function runLint(argv, defaultFix = false) {
     assertionMap = getPomMod().buildPomAssertionIndex(indexRoot, 3, 2000);
   }
 
+  const { analyzeScript, createNativeLintCache } = getScannerMod();
   const cacheEnabled = !opts.fix && !opts.dryRun && !opts.noCache && process.env.SYNAPSE_NO_CACHE !== '1' && files.length > 0;
-  let cacheEntries = null;
-  let cachePath = null;
-  let cacheCtx = '';
-  let cacheDirty = false;
-  if (cacheEnabled) {
-    const absScan = path.resolve(scanDir);
-    const scannerSha = _fileSha256(path.join(__dirname, 'lib', 'rule-scanner-fixer.js'));
-    const amapSig = assertionMap
-      ? _sha256(JSON.stringify({
-        a: [...(assertionMap.assertion_methods || [])].sort(),
-        q: Object.fromEntries(
-          Object.entries(assertionMap.qualified_class_methods || {}).sort().map(([k, v]) => [k, [...v].sort()])
-        ),
-        f: assertionMap.fixture_class_bindings || {},
-        p: assertionMap.class_parents || {}
-      }))
-      : 'none';
-    cacheCtx = _sha256(`${_NATIVE_CACHE_SCHEMA}|${scannerSha}|${path.resolve(root)}|${absScan}|${amapSig}`);
-    cachePath = path.join(root, '.synapse', 'runtime', 'cache', `native_lint_${_sha256(absScan).slice(0, 12)}.json`);
-    cacheEntries = _loadNativeCache(cachePath, cacheCtx);
-  }
-
-  const { analyzeScript } = getScannerMod();
+  const lintCache = createNativeLintCache(root, scanDir, assertionMap, cacheEnabled);
   const results = [];
   const allDefects = [];
   let criticalCount = 0;
@@ -283,31 +224,11 @@ function runLint(argv, defaultFix = false) {
   let totalCrossFileResolved = 0;
 
   for (const f of files) {
-    let res = null;
-    let cacheKey = '';
-    let fileSig = '';
-    if (cacheEntries !== null) {
-      cacheKey = path.resolve(f).replace(/\\/g, '/');
-      const rawSha = _fileSha256(f);
-      if (rawSha) {
-        const pol = policies.get(f);
-        const polSig = pol ? JSON.stringify({
-          i: [...(pol.ignored || [])].sort(),
-          p: [...(pol.patterns || [])].sort()
-        }) : '';
-        fileSig = _sha256(`${rawSha}|${polSig}`);
-        const hit = cacheEntries[cacheKey];
-        if (hit && hit.s === fileSig && hit.r && typeof hit.r === 'object') {
-          res = hit.r;
-        }
-      }
-    }
+    const policy = policies.get(f);
+    let res = lintCache.lookup(f, policy);
     if (!res) {
-      res = analyzeScript(f, { baseRoot: root, assertionMap, policy: policies.get(f) });
-      if (cacheEntries !== null && fileSig) {
-        cacheEntries[cacheKey] = { s: fileSig, r: res };
-        cacheDirty = true;
-      }
+      res = analyzeScript(f, { baseRoot: root, assertionMap, policy });
+      lintCache.store(f, res);
     }
     results.push(res);
     totalCrossFileResolved += res.cross_file_assertions_resolved;
@@ -330,9 +251,7 @@ function runLint(argv, defaultFix = false) {
     if (res.is_clean) cleanCount++;
   }
 
-  if (cacheEntries !== null && cachePath && (cacheDirty || !fs.existsSync(cachePath))) {
-    _saveNativeCache(cachePath, cacheCtx, cacheEntries);
-  }
+  lintCache.flush();
 
   const totalScripts = files.length;
   let healthScore = 0.0;

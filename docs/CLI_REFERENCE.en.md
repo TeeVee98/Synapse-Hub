@@ -26,7 +26,7 @@ Auto-generated 100% from `tools/core/cli_specs.json` (Single Source of Truth). I
 | `mutate` | `python` | Syntactic micro-mutation testing measuring assertion sensitivity (Kill Score >= 80%) | `synapse-hub mutate ./tests --min-score 80` |
 | `distill` | `python` | Distill and filter verbose CLI logs by 95 percent | `synapse-hub distill --file build.log` |
 | `analyze` | `python` | Execute comprehensive project health & AST knowledge graph analysis | `synapse-hub analyze .` |
-| `export-excel` | `python` | Export Markdown test cases to enterprise 12-column Excel (.xlsx) | `synapse-hub export-excel docs/TEST_CASES.md -o reports/test_cases.xlsx` |
+| `export-excel` | `python` | Export Markdown test cases to enterprise 12-column Excel (.xlsx) | `synapse-hub export-excel` |
 | `scaffold-tc` | `python` | Transpile manual Markdown test cases into Clean POM Page Classes and specs | `synapse-hub scaffold-tc docs/TEST_CASES.md --out tests/e2e/` |
 | `mcp-serve` | `python` | Start the JSON-RPC 2.0 stdio Model Context Protocol (MCP) server | `synapse-hub mcp-serve` |
 | `lsp` | `python` | Start Universal QA Language Server (LSP 3.17 stdio for major IDEs) | `synapse-hub lsp --check-health --json` |

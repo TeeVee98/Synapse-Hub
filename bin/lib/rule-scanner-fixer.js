@@ -568,11 +568,97 @@ function applyFileFix(filePath, dryRun = false, policy) {
 }
 
 
+// ---------------------------------------------------------------------------
+// 6. Content-Hashed Disk Cache (ADR-0071 runtime cache for native Node linter)
+// ---------------------------------------------------------------------------
+
+const _NATIVE_CACHE_SCHEMA = 'native-lint-v1';
+
+function _sha256(buf) {
+  return require('crypto').createHash('sha256').update(buf).digest('hex');
+}
+
+function _fileSha256(filePath) {
+  try {
+    return _sha256(fs.readFileSync(filePath));
+  } catch {
+    return '';
+  }
+}
+
+function createNativeLintCache(root, scanDir, assertionMap, enabled) {
+  if (!enabled) {
+    return { lookup: () => null, store: () => {}, flush: () => {} };
+  }
+  const absScan = path.resolve(scanDir);
+  const scannerSha = _fileSha256(__filename);
+  const amapSig = assertionMap
+    ? _sha256(JSON.stringify({
+      a: [...(assertionMap.assertion_methods || [])].sort(),
+      q: Object.fromEntries(
+        Object.entries(assertionMap.qualified_class_methods || {}).sort().map(([k, v]) => [k, [...v].sort()])
+      ),
+      f: assertionMap.fixture_class_bindings || {},
+      p: assertionMap.class_parents || {}
+    }))
+    : 'none';
+  const ctx = _sha256(`${_NATIVE_CACHE_SCHEMA}|${scannerSha}|${path.resolve(root)}|${absScan}|${amapSig}`);
+  const cachePath = path.join(root, '.synapse', 'runtime', 'cache', `native_lint_${_sha256(absScan).slice(0, 12)}.json`);
+  let entries = {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
+    if (parsed && parsed.ctx === ctx && parsed.entries && typeof parsed.entries === 'object') {
+      entries = parsed.entries;
+    }
+  } catch {
+    entries = {};
+  }
+  let dirty = false;
+  const sigs = new Map();
+
+  return {
+    lookup(filePath, pol) {
+      const key = path.resolve(filePath).replace(/\\/g, '/');
+      const rawSha = _fileSha256(filePath);
+      if (!rawSha) return null;
+      const polSig = pol ? JSON.stringify({
+        i: [...(pol.ignored || [])].sort(),
+        p: [...(pol.patterns || [])].sort()
+      }) : '';
+      const sig = _sha256(`${rawSha}|${polSig}`);
+      sigs.set(key, sig);
+      const hit = entries[key];
+      return (hit && hit.s === sig && hit.r && typeof hit.r === 'object') ? hit.r : null;
+    },
+    store(filePath, result) {
+      const key = path.resolve(filePath).replace(/\\/g, '/');
+      const sig = sigs.get(key);
+      if (sig) {
+        entries[key] = { s: sig, r: result };
+        dirty = true;
+      }
+    },
+    flush() {
+      if (!dirty && fs.existsSync(cachePath)) return;
+      try {
+        fs.mkdirSync(path.dirname(cachePath), { recursive: true });
+        const tmpPath = `${cachePath}.${process.pid}.tmp`;
+        fs.writeFileSync(tmpPath, JSON.stringify({ ctx, entries }), 'utf-8');
+        fs.renameSync(tmpPath, cachePath);
+      } catch {
+        // Non-fatal on read-only filesystems or concurrent cache writes.
+      }
+    }
+  };
+}
+
+
 module.exports = {
   isBenignEmptyCatch,
   findDanglingExpects,
   hasRealAssertInText,
   analyzeScript,
   fixCodeContent,
-  applyFileFix
+  applyFileFix,
+  createNativeLintCache
 };

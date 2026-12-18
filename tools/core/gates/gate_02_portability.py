@@ -21,6 +21,7 @@ from tools.core.gates.base import (
     record_gate_finding,
 )
 
+_DEFAULT_FORBIDDEN_PATH_PATTERNS = FORBIDDEN_PATH_PATTERNS
 _HTTP_URL_RE = re.compile(r"https?://[^\s\"'`\)\]\}>]+", re.IGNORECASE)
 _POSIX_HOME_CASE_SENSITIVE_RE = re.compile(r"(?:^|[\s\"'`\(\[\{</])/(?:Users|home)/[a-zA-Z0-9_.\-]+/")
 
@@ -36,11 +37,12 @@ def _is_binary_file(full_path: str) -> bool:
 
 def _path_violations(rel_path: str, lines: Iterable[str]) -> List[Tuple[str, int, str]]:
     found: List[Tuple[str, int, str]] = []
+    use_slash_prefilter = FORBIDDEN_PATH_PATTERNS is _DEFAULT_FORBIDDEN_PATH_PATTERNS
     for number, line in enumerate(lines, 1):
-        if "/" not in line and "\\" not in line:
+        if use_slash_prefilter and "/" not in line and "\\" not in line:
             continue
         sanitized = _HTTP_URL_RE.sub("", line) if "://" in line else line
-        if "/" not in sanitized and "\\" not in sanitized:
+        if use_slash_prefilter and "/" not in sanitized and "\\" not in sanitized:
             continue
         for pattern, description in FORBIDDEN_PATH_PATTERNS:
             if description == "User home directory path":
