@@ -266,3 +266,21 @@ def test_resilience_cli_json_and_release_workflow_integration(tmp_path: Path) ->
     assert "SHA256SUMS.txt" in rel_text
     assert "publish-homebrew:" in rel_text
     assert "HOMEBREW_TAP_TOKEN" in rel_text
+
+
+def test_macos_binaries_require_native_architecture_before_attestation():
+    import yaml
+
+    job = yaml.safe_load((REPO_ROOT / ".github/workflows/build_binaries.yml").read_text())["jobs"]["build-binaries"]
+    assert len(job["strategy"]["matrix"]["include"]) == 5
+    for clause in ("matrix.os == 'macos-latest'", "github.event_name == 'push'",
+                   "startsWith(github.ref, 'refs/tags/v')", "vars.MACOS_ARM_XLARGE == 'true'",
+                   "&& 'macos-latest-xlarge' || matrix.os"):
+        assert clause in job["runs-on"]
+    steps = job["steps"]
+    index = next(i for i, step in enumerate(steps) if step["name"] == "Check native macOS binary")
+    assert index < next(i for i, step in enumerate(steps) if "Attest Standalone" in step["name"])
+    check = steps[index]
+    assert check["if"] == "runner.os == 'macOS'"
+    for term in ("RUNNER_ARCH", "uname -m", "lipo -archs", "arm64", "x86_64"):
+        assert term in check["run"]

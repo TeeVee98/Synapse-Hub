@@ -308,3 +308,25 @@ def test_negative_every_rc_suite_nonzero_exit_fails_candidate_manifest() -> None
         assert ok is False, f"Failing RC suite '{failing_suite}' must fail candidate manifest validation"
         assert any(failing_suite in issue for issue in issues)
 
+
+
+def test_capacity_recovery_is_opt_in_and_limited_to_one_job():
+    path = REPO_ROOT / ".github/workflows/macos_capacity_recovery.yml"
+    assert path.is_file()
+    data = _load_workflow(path)
+    jobs = data["jobs"]
+    assert data["permissions"]["actions"] == "read"
+    assert jobs["inspect"].get("permissions", data["permissions"])["actions"] == "read"
+    assert jobs["recover"]["permissions"] == {"actions": "write", "contents": "read"}
+    assert "vars.MACOS_CAPACITY_RECOVERY == 'true'" in jobs["recover"]["if"]
+    assert "run_attempt == 1" in jobs["inspect"]["if"]
+    assert "head_repository.full_name == github.repository" in jobs["inspect"]["if"]
+    assert "github.run_attempt == 1" in jobs["recover"]["if"]
+    assert jobs["recover"]["needs"] == "inspect"
+    assert not any("uses" in step for step in jobs["recover"]["steps"])
+    commands = "\n".join(step.get("run", "") for step in jobs["recover"]["steps"])
+    assert "actions/jobs/$JOB_ID/rerun" in commands and "rerun-failed-jobs" not in commands
+    assert commands.count("POST") == 1
+    for token in ("commits/main", "workflow_id", "run_attempt", "run_id", "head_sha", "ci_quality_gates.yml"):
+        assert token in commands
+    assert not UNTRUSTED_SHELL_EXPR_RE.search(commands)

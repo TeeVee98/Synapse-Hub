@@ -219,3 +219,21 @@ def test_ci_archives_source_and_installed_command_evidence():
         assert f"SYNAPSE_WORKFLOW_EVIDENCE_DIR: reports/workflow-evidence/{lane}" in job
     assert "reports/workflow-evidence/" in job.split("path: |", 1)[1]
     assert "github.sha" in job
+
+
+def test_macos_acceptance_capacity_guard():
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci_quality_gates.yml").read_text())["jobs"]
+    lane = jobs["workflow-release-acceptance"]
+    selector = lane["runs-on"]
+    for clause in ("matrix.os == 'macos-latest'", "github.event_name == 'push'",
+                   "github.ref == 'refs/heads/main'", "vars.MACOS_ARM_XLARGE == 'true'",
+                   "&& 'macos-latest-xlarge' || matrix.os"):
+        assert clause in selector
+    guard = lane["steps"][0]
+    assert guard["if"] == "matrix.os == 'macos-latest'"
+    assert 'RUNNER_ARCH' in guard["run"] and 'uname -m' in guard["run"]
+    summary = jobs["dod-acceptance"]
+    assert "workflow-release-acceptance" in summary["needs"]
+    assert any("classify_job" in step.get("run", "") for step in summary["steps"])

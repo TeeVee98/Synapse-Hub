@@ -1,0 +1,96 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
+# SPDX-License-Identifier: MIT
+# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
+
+name: Inspect macOS runner capacity
+on:
+  workflow_run:
+    workflows: ["Enterprise Automated Quality Gates & Multi-Tier Test CI/CD"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+
+concurrency:
+  group: macos-recovery-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.run_attempt == 1 &&
+      github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      job_id: ${{ steps.classify.outputs.job_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: tools/report/macos_ci_health.py
+          sparse-checkout-cone-mode: false
+      - id: classify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PYTHON'
+          import json, os, subprocess
+          from tools.report.macos_ci_health import ARM_JOB, candidate
+          repo = os.environ["GITHUB_REPOSITORY"]
+          def read(path):
+              return json.loads(subprocess.check_output(["gh", "api", "--paginate", "--slurp", f"repos/{repo}/{path}"]))
+          with open(os.environ["GITHUB_EVENT_PATH"]) as event:
+              run_id = int(json.load(event)["workflow_run"]["id"])
+          jobs = [job for page in read(f"actions/runs/{run_id}/attempts/1/jobs") for job in page["jobs"]]
+          notes = [note for job in jobs if job["name"] == ARM_JOB and job["conclusion"] == "cancelled"
+                   for page in read(f"check-runs/{job['id']}/annotations") for note in page]
+          target = candidate(jobs, notes, run_id, read("commits/main")[0]["sha"])
+          if target:
+              print(f"Eligible capacity loss on job {target}. Recovery requires MACOS_CAPACITY_RECOVERY.")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                  print(f"job_id={target}", file=out)
+          else:
+              print("No isolated ARM capacity loss on the current main commit.")
+          PYTHON
+
+  recover:
+    needs: inspect
+    if: vars.MACOS_CAPACITY_RECOVERY == 'true' && github.run_attempt == 1 && needs.inspect.outputs.job_id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Revalidate the failed run and request one ARM job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          JOB_ID: ${{ needs.inspect.outputs.job_id }}
+        run: |
+          set -euo pipefail
+          [[ $RUN_ID =~ ^[1-9][0-9]*$ && $JOB_ID =~ ^[1-9][0-9]*$ ]]
+          api="repos/$REPO"
+          workflow_id=$(gh api "$api/actions/workflows/ci_quality_gates.yml" --jq .id)
+          sha=$(gh api "$api/commits/main" --jq .sha)
+          [[ $sha =~ ^[0-9a-f]{40}$ && $workflow_id =~ ^[1-9][0-9]*$ ]]
+          gh api "$api/actions/jobs/$JOB_ID" | jq -e --arg sha "$sha" '
+            .id == (env.JOB_ID|tonumber) and .run_id == (env.RUN_ID|tonumber) and .run_attempt == 1 and
+            .name == "Seven-workflow acceptance on macos-latest" and .head_sha == $sha and
+            .status == "completed" and .conclusion == "cancelled" and .runner_name == "" and .steps == []
+          '
+          gh api "$api/actions/runs/$RUN_ID" | jq -e --arg sha "$sha" --argjson wid "$workflow_id" '
+            .id == (env.RUN_ID|tonumber) and .workflow_id == $wid and .head_sha == $sha and
+            .repository.full_name == env.REPO and .head_repository.full_name == env.REPO and
+            .event == "push" and .head_branch == "main" and .run_attempt == 1 and
+            .status == "completed" and .conclusion == "failure"'
+          gh api --method POST "$api/actions/jobs/$JOB_ID/rerun"

@@ -462,6 +462,8 @@ def test_macos_runs_resource_sensitive_suites_once_before_xdist() -> None:
         "tests/core/test_core_type_safety_and_win32_guards.py",
         "tests/general/test_real_world_fpr_runner.py",
         "tests/lint/test_v5_ten_of_ten_hardening.py",
+        "tests/core/test_bilingual_cognitive_parity.py",
+        "tests/general/test_support_claims.py",
     ):
         assert (REPO_ROOT / path).is_file()
         assert macos.count(path) == 1
@@ -470,6 +472,12 @@ def test_macos_runs_resource_sensitive_suites_once_before_xdist() -> None:
     assert 'extra_args+=("--ignore=$suite")' in macos
     assert '"${extra_args[@]}"' in parallel
     assert '-n "$XDIST_WORKERS" --dist loadgroup' in parallel
+    assert "--junitxml=reports/mac-serial.xml" in macos
+    assert '--junitxml=reports/mac-parallel-$SHARD_INDEX.xml' in macos
+    assert "--durations=15" in macos
+    upload = next(step for step in steps if step.get("name") == "Archive macOS timings")
+    assert "always()" in upload["if"] and "macOS" in upload["if"]
+    assert "matrix.shard_index" in upload["with"]["name"]
 
 
 # ---------------------------------------------------------------------------

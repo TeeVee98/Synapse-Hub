@@ -55,7 +55,7 @@ jobs:
 
   workflow-release-acceptance:
     name: Seven-workflow acceptance on ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.MACOS_ARM_XLARGE == 'true' && 'macos-latest-xlarge' || matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -64,6 +64,9 @@ jobs:
     env:
       SYNAPSE_OFFLINE: "1"
     steps:
+      - name: Require native Apple Silicon
+        if: matrix.os == 'macos-latest'
+        run: '[[ "$RUNNER_ARCH" == ARM64 && "$(uname -m)" == arm64 ]]'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
@@ -600,6 +603,10 @@ jobs:
   # STAGE 6: Final DoD Acceptance & GitHub Step Summary
   # ==========================================================================
   dod-acceptance:
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     name: "Final DoD: Quality Gatekeeper Acceptance"
     needs: [workflow-release-acceptance, static-gates, api-suite, e2e-crm-suite, perf-sla-sentinel, mobile-som-suite, audit-ratchet-verification, rc-evidence-lane]
     runs-on: ubuntu-latest
@@ -616,6 +623,28 @@ jobs:
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+
+      - name: Report macOS assignment evidence
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PYTHON'
+          import json, os, subprocess
+          from tools.report.macos_ci_health import ARM_JOB, classify_job, unique_jobs
+          def pages(path):
+              return json.loads(subprocess.check_output(["gh", "api", "--paginate", "--slurp", f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}"]))
+          try:
+              endpoint = f"actions/runs/{os.environ['GITHUB_RUN_ID']}/attempts/{os.environ['GITHUB_RUN_ATTEMPT']}/jobs"
+              for job in unique_jobs(page["jobs"] for page in pages(endpoint)):
+                  if job["name"] == ARM_JOB:
+                      notes = pages(f"check-runs/{job['id']}/annotations") if job["conclusion"] == "cancelled" else []
+                      ev = classify_job(job, [a for page in notes for a in page])
+                      with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+                          print(f"macOS job {ev.job_id}: {ev.reason}, dispatch to step (s): {ev.dispatch_to_step_seconds}, execution (s): {ev.execution_seconds}", file=out)
+          except (subprocess.CalledProcessError, ValueError, KeyError) as exc:
+              print(f"::warning::macOS timing evidence unavailable ({type(exc).__name__})")
+          PYTHON
 
       - name: Download Test Artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

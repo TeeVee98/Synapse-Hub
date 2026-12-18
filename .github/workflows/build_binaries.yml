@@ -11,7 +11,7 @@ permissions:
 jobs:
   build-binaries:
     name: Build Binary (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-latest' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && vars.MACOS_ARM_XLARGE == 'true' && 'macos-latest-xlarge' || matrix.os }}
     permissions:
       contents: read
       id-token: write
@@ -58,6 +58,21 @@ jobs:
       - name: Compile Standalone Binary
         run: |
           python scripts/build_standalone_binary.py
+
+      - name: Check native macOS binary
+        if: runner.os == 'macOS'
+        env:
+          ASSET: ${{ matrix.artifact_name }}
+          BIN: ${{ matrix.binary_path }}
+        run: |
+          set -euo pipefail
+          case "$ASSET" in
+            synapse-macos-arm64) expected=arm64; runner=ARM64 ;;
+            synapse-macos-x64) expected=x86_64; runner=X64 ;;
+            *) exit 1 ;;
+          esac
+          [[ "$RUNNER_ARCH" == "$runner" && "$(uname -m)" == "$expected" ]]
+          [[ "$(lipo -archs "$BIN")" == "$expected" ]]
 
       - name: Verify Binary Execution
         shell: bash

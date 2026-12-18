@@ -223,13 +223,25 @@ jobs:
               tests/core/test_core_type_safety_and_win32_guards.py
               tests/general/test_real_world_fpr_runner.py
               tests/lint/test_v5_ten_of_ten_hardening.py
+              tests/core/test_bilingual_cognitive_parity.py
+              tests/general/test_support_claims.py
             )
-            [[ "$SHARD_INDEX" != "1" ]] || python -m pytest -n 0 -q "${serial_suites[@]}"
+            [[ "$SHARD_INDEX" != "1" ]] || python -m pytest -n 0 -q "${serial_suites[@]}" --durations=15 --junitxml=reports/mac-serial.xml
+            extra_args+=(--durations=15 "--junitxml=reports/mac-parallel-$SHARD_INDEX.xml")
             for suite in "${serial_suites[@]}"; do
               extra_args+=("--ignore=$suite")
             done
           fi
           python -m pytest tests --ignore=tests/aut_api "${extra_args[@]}" --shard-index "$SHARD_INDEX" --shard-total "$SHARD_TOTAL" -n "$XDIST_WORKERS" --dist loadgroup -q
+
+      - name: Archive macOS timings
+        if: always() && runner.os == 'macOS' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'full-matrix'))
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mac-timings-${{ matrix.shard_index }}-${{ github.run_attempt }}
+          path: reports/mac-*.xml
+          retention-days: 7
+          if-no-files-found: error
 
       - name: Run Fast Cross-Platform Portability & Packaging Suite (PR Secondary Runners)
         if: matrix.primary == false && github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-matrix')
