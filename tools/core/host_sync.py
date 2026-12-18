@@ -1009,22 +1009,36 @@ def auto_sync_global_hosts_if_stale(
     state_path = home / STATE_FILENAME
     current_digest = compute_global_sync_digest()
 
-    if not force and state_path.is_file():
+    excluded = {h.strip().lower() for h in exclude_hosts if h and h.strip()}
+
+    def eligible_hosts() -> List[str]:
+        return [h for h in detect_installed_hosts(home_dir=home) if h not in excluded]
+
+    def skip_reason(hosts: List[str]) -> Optional[str]:
+        if not hosts:
+            return "no_hosts_detected"
+        if force or not state_path.is_file():
+            return None
         try:
             state = json.loads(state_path.read_text(encoding="utf-8"))
-            if isinstance(state, dict) and state.get("hub_digest") == current_digest:
-                return {"synced": False, "reason": "up_to_date", "digest": current_digest}
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, ValueError) as exc:
             logger.debug("Ignoring unreadable host sync state %s: %s", state_path, exc)
-
-    excluded = {h.strip().lower() for h in exclude_hosts if h and h.strip()}
-    target_hosts = [h for h in detect_installed_hosts(home_dir=home) if h not in excluded]
-    if not target_hosts:
-        return {"synced": False, "reason": "no_hosts_detected", "digest": current_digest}
+            return None
+        if isinstance(state, dict) and state.get("hub_digest") == current_digest:
+            covered = state.get("hosts")
+            if isinstance(covered, list) and all(isinstance(h, str) for h in covered):
+                if set(hosts).issubset(covered):
+                    return "up_to_date"
+        return None
 
     lock_path = home / ".synapse-hub-host-sync.lock"
     try:
+        if reason := skip_reason(eligible_hosts()):
+            return {"synced": False, "reason": reason, "digest": current_digest}
         with FileLock(str(lock_path), timeout=2):
+            target_hosts = eligible_hosts()
+            if reason := skip_reason(target_hosts):
+                return {"synced": False, "reason": reason, "digest": current_digest}
             report = sync_global_hosts(home_dir=home, hosts=target_hosts, mcp_source="auto", dry_run=False)
         any_error = any(o.status == "error" for o in report.hosts)
         return {

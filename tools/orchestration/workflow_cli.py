@@ -403,69 +403,12 @@ def _export_manual_suites_to_xlsx(
         return False, {"passed": False, "error": f"Excel export failed: {exc}"}
 
 
-def run_manual_workflow(
-    repo_root: str = ".",
-    spec_path: Optional[str] = None,
-    target_path: Optional[Union[str, Sequence[str]]] = None,
-    fields_csv: str = "",
-    invariants_csv: str = "",
-    mode: str = "audit",
-    milestone_id: str = "M1",
-    threshold: float = 80.0,
-    linter_profile: Optional[str] = None,
-    strict_semantic: bool = False,
-    plan_path: Optional[str] = None,
-    strict_solo: bool = False,
-    enforce_brd_score: bool = False,
-    openapi_path: Optional[str] = None,
-    export_xlsx_path: Optional[str] = None,
-    template_path: Optional[str] = None,
-    sheet_name: Optional[str] = None,
-    run_review: bool = False,
-) -> Dict[str, Any]:
-    """Runs Manual QA BRD audit, 25-field/invariant checklist query, OpenAPI reconciliation, RTM audit, spec mutation, XLSX export & manual review."""
-    from tools.manual.manual_pipeline_adapter import (
-        audit_manual_delivery,
-        certify_manual_red_phase,
-        run_spec_mutation_audit,
-        verify_manual_green_phase,
-    )
+def _prepare_manual_inputs(
+    abs_root: str, norm_mode: str, spec_path: Optional[str], target_files: Sequence[str],
+    openapi_path: Optional[str], checklist_fields: Any, checklist_invariants: Any,
+    invalid_fields: Any, invalid_invariants: Any,
+) -> Union[Dict[str, Any], Tuple[str, List[str], Optional[Dict[str, Any]]]]:
     from tools.orchestration.goldfish_review import review_file
-
-    abs_root = os.path.abspath(repo_root or ".")
-    norm_mode = (mode or "audit").strip().lower()
-    if norm_mode not in _MANUAL_MODE_REQUIRED_INPUTS:
-        return {"workflow": "manual", "passed": False, "error": f"Unsupported manual mode: {mode}"}
-
-    target_files = _normalize_manual_targets(target_path)
-    (
-        checklist_fields,
-        invalid_fields,
-        checklist_invariants,
-        invalid_invariants,
-    ) = _query_checklist_surface(fields_csv, invariants_csv)
-    has_checklist_query = bool(
-        checklist_fields or invalid_fields or checklist_invariants or invalid_invariants
-    )
-    if norm_mode == "audit" and not spec_path and not target_files and has_checklist_query:
-        has_any_valid = bool(checklist_fields or checklist_invariants)
-        has_any_invalid = bool(invalid_fields or invalid_invariants)
-        status = "CHECKLIST_LOOKUP_ONLY"
-        if has_any_invalid:
-            status = "CHECKLIST_PARTIAL_MATCH" if has_any_valid else "CHECKLIST_NO_MATCH"
-        return {
-            "workflow": "manual",
-            "mode": norm_mode,
-            "status": status,
-            "repo_root": abs_root,
-            "checklist_fields": checklist_fields,
-            "invalid_fields": invalid_fields,
-            "checklist_invariants": checklist_invariants,
-            "invalid_invariants": invalid_invariants,
-            "goldfish_brd": None,
-            "passed": not has_any_invalid,
-        }
-
     req_inputs = _MANUAL_MODE_REQUIRED_INPUTS[norm_mode]
     missing_inputs: List[str] = []
     if "spec" in req_inputs and not (spec_path and str(spec_path).strip()):
@@ -538,31 +481,20 @@ def run_manual_workflow(
                 "goldfish_brd": goldfish_brd,
                 "error": f"OpenAPI schema file not found: {abs_openapi}",
             }
+    return abs_spec, abs_targets, goldfish_brd
 
-    payload: Dict[str, Any] = {
-        "workflow": "manual",
-        "mode": norm_mode,
-        "repo_root": abs_root,
-        "checklist_fields": checklist_fields,
-        "invalid_fields": invalid_fields,
-        "checklist_invariants": checklist_invariants,
-        "invalid_invariants": invalid_invariants,
-        "goldfish_brd": goldfish_brd,
-    }
+
+def _execute_manual_phases(
+    payload: Dict[str, Any], norm_mode: str, spec_path: Optional[str], target_files: Sequence[str],
+    abs_root: str, milestone_id: str, linter_profile: Optional[str], strict_semantic: bool,
+    threshold: float,
+) -> bool:
+    from tools.manual.manual_pipeline_adapter import (
+        certify_manual_red_phase,
+        run_spec_mutation_audit,
+        verify_manual_green_phase,
+    )
     overall_passed = True
-    if invalid_fields or invalid_invariants:
-        overall_passed = False
-    if enforce_brd_score and goldfish_brd is not None:
-        overall_passed = overall_passed and bool(goldfish_brd.get("passed", False))
-
-    if openapi_path and abs_spec:
-        abs_openapi = _resolve_repo_path(openapi_path, abs_root)
-        ok_api, api_res = _run_manual_openapi_reconcile(abs_openapi, abs_spec)
-        payload["openapi_reconciliation"] = api_res
-        if not ok_api:
-            payload["error"] = api_res.get("error", "OpenAPI reconciliation failed.")
-            overall_passed = False
-
     if norm_mode in ("red", "full") and spec_path:
         red_dto = certify_manual_red_phase(
             spec_path=spec_path,
@@ -598,50 +530,177 @@ def run_manual_workflow(
         payload["spec_mutation"] = mut_res
         overall_passed = overall_passed and bool(mut_dto.passed)
 
-    cached_audit_dto = None
-    if norm_mode == "audit" and spec_path and target_files:
-        cached_audit_dto = audit_manual_delivery(
-            repo_root=abs_root,
-            plan_path=plan_path,
-            changed_files=(spec_path, *target_files),
-            spec_path=spec_path,
-            milestone_id=milestone_id,
-            strict_solo=strict_solo,
-            linter_profile=linter_profile,
-            strict_semantic=strict_semantic,
-            threshold=threshold,
-        )
-        payload["delivery_audit"] = asdict(cached_audit_dto)
-        overall_passed = overall_passed and bool(cached_audit_dto.passed)
-
     if norm_mode == "full":
         missing_full = [k for k in ("manual_red", "manual_green", "spec_mutation") if k not in payload]
         if missing_full:
             payload["missing_phases"] = missing_full
             overall_passed = False
+    return overall_passed
 
-    if export_xlsx_path and abs_targets:
-        abs_out_xlsx = _resolve_repo_path(export_xlsx_path, abs_root)
-        abs_tpl = _resolve_repo_path(template_path, abs_root) if template_path else None
-        ok_xlsx, xlsx_res = _export_manual_suites_to_xlsx(
-            abs_targets=abs_targets,
-            output_path=abs_out_xlsx,
-            template_path=abs_tpl,
-            sheet_name=sheet_name,
-        )
-        payload["xlsx_export"] = xlsx_res
-        if not ok_xlsx:
-            payload["error"] = xlsx_res.get("error", "Excel export failed.")
-            overall_passed = False
 
-    if run_review and spec_path and target_files:
-        from tools.orchestration.plan_review_auditor import (
-            CallerCompatibilityDTO,
-            compute_review_verdict,
-            sign_and_write_review_receipt,
-        )
+def _record_manual_review(
+    review_audit: Any, abs_root: str, target_files: Sequence[str],
+) -> Dict[str, Any]:
+    from tools.orchestration.plan_review_auditor import (
+        CallerCompatibilityDTO,
+        compute_review_verdict,
+        sign_and_write_review_receipt,
+    )
 
-        review_audit = cached_audit_dto or audit_manual_delivery(
+    verdict, review_passed, _ = compute_review_verdict(list(review_audit.findings), strict=False)
+    must_cnt = sum(1 for f in review_audit.findings if f.get("severity") == "Must fix")
+    should_cnt = sum(1 for f in review_audit.findings if f.get("severity") == "Should fix")
+    nice_cnt = sum(1 for f in review_audit.findings if f.get("severity") == "Nice to have")
+    receipt_out = os.path.join(abs_root, "reports", "code_review_receipt.json")
+    signed = sign_and_write_review_receipt(
+        receipt_path=receipt_out,
+        repo_root=abs_root,
+        verdict=verdict,
+        passed=review_passed and bool(review_audit.passed),
+        target_scope="manual",
+        files_changed=len(target_files) + 1,
+        must_fix_count=must_cnt,
+        should_fix_count=should_cnt,
+        nice_to_have_count=nice_cnt,
+        plan_reconciliation=None,
+        solo_provenance=None,
+        caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
+    )
+    return {
+        "profile": "manual",
+        "verdict": verdict,
+        "passed": bool(review_passed and review_audit.passed),
+        "must_fix_count": must_cnt,
+        "should_fix_count": should_cnt,
+        "findings_count": len(review_audit.findings),
+        "receipt_path": receipt_out,
+        "receipt_hmac": getattr(signed, "receipt_hmac", ""),
+    }
+
+
+def _reconcile_manual_api(
+    payload: Dict[str, Any], abs_root: str, openapi_path: str, abs_spec: str,
+) -> bool:
+    abs_openapi = _resolve_repo_path(openapi_path, abs_root)
+    ok_api, api_res = _run_manual_openapi_reconcile(abs_openapi, abs_spec)
+    payload["openapi_reconciliation"] = api_res
+    if not ok_api:
+        payload["error"] = api_res.get("error", "OpenAPI reconciliation failed.")
+    return ok_api
+
+
+def _export_manual_result(
+    payload: Dict[str, Any], abs_root: str, abs_targets: List[str], export_xlsx_path: str,
+    template_path: Optional[str], sheet_name: Optional[str],
+) -> bool:
+    abs_out_xlsx = _resolve_repo_path(export_xlsx_path, abs_root)
+    abs_tpl = _resolve_repo_path(template_path, abs_root) if template_path else None
+    ok_xlsx, xlsx_res = _export_manual_suites_to_xlsx(
+        abs_targets=abs_targets,
+        output_path=abs_out_xlsx,
+        template_path=abs_tpl,
+        sheet_name=sheet_name,
+    )
+    payload["xlsx_export"] = xlsx_res
+    if not ok_xlsx:
+        payload["error"] = xlsx_res.get("error", "Excel export failed.")
+    return ok_xlsx
+
+
+def _manual_lookup(
+    abs_root: str, norm_mode: str, checklist_fields: Any, checklist_invariants: Any,
+    invalid_fields: Any, invalid_invariants: Any,
+) -> Dict[str, Any]:
+    has_any_valid = bool(checklist_fields or checklist_invariants)
+    has_any_invalid = bool(invalid_fields or invalid_invariants)
+    status = "CHECKLIST_LOOKUP_ONLY"
+    if has_any_invalid:
+        status = "CHECKLIST_PARTIAL_MATCH" if has_any_valid else "CHECKLIST_NO_MATCH"
+    return {
+        "workflow": "manual",
+        "mode": norm_mode,
+        "status": status,
+        "repo_root": abs_root,
+        "checklist_fields": checklist_fields,
+        "invalid_fields": invalid_fields,
+        "checklist_invariants": checklist_invariants,
+        "invalid_invariants": invalid_invariants,
+        "goldfish_brd": None,
+        "passed": not has_any_invalid,
+    }
+
+
+def run_manual_workflow(
+    repo_root: str = ".",
+    spec_path: Optional[str] = None,
+    target_path: Optional[Union[str, Sequence[str]]] = None,
+    fields_csv: str = "",
+    invariants_csv: str = "",
+    mode: str = "audit",
+    milestone_id: str = "M1",
+    threshold: float = 80.0,
+    linter_profile: Optional[str] = None,
+    strict_semantic: bool = False,
+    plan_path: Optional[str] = None,
+    strict_solo: bool = False,
+    enforce_brd_score: bool = False,
+    openapi_path: Optional[str] = None,
+    export_xlsx_path: Optional[str] = None,
+    template_path: Optional[str] = None,
+    sheet_name: Optional[str] = None,
+    run_review: bool = False,
+) -> Dict[str, Any]:
+    """Runs Manual QA BRD audit, 25-field/invariant checklist query, OpenAPI reconciliation, RTM audit, spec mutation, XLSX export & manual review."""
+    from tools.manual.manual_pipeline_adapter import audit_manual_delivery
+
+    abs_root = os.path.abspath(repo_root or ".")
+    norm_mode = (mode or "audit").strip().lower()
+    if norm_mode not in _MANUAL_MODE_REQUIRED_INPUTS:
+        return {"workflow": "manual", "passed": False, "error": f"Unsupported manual mode: {mode}"}
+
+    target_files = _normalize_manual_targets(target_path)
+    checklist_fields, invalid_fields, checklist_invariants, invalid_invariants = _query_checklist_surface(
+        fields_csv, invariants_csv,
+    )
+    has_checklist_query = bool(
+        checklist_fields or invalid_fields or checklist_invariants or invalid_invariants
+    )
+    if norm_mode == "audit" and not spec_path and not target_files and has_checklist_query:
+        return _manual_lookup(abs_root, norm_mode, checklist_fields, checklist_invariants, invalid_fields, invalid_invariants)
+
+    inputs = _prepare_manual_inputs(
+        abs_root, norm_mode, spec_path, target_files, openapi_path, checklist_fields,
+        checklist_invariants, invalid_fields, invalid_invariants,
+    )
+    if isinstance(inputs, dict):
+        return inputs
+    abs_spec, abs_targets, goldfish_brd = inputs
+    payload: Dict[str, Any] = {
+        "workflow": "manual",
+        "mode": norm_mode,
+        "repo_root": abs_root,
+        "checklist_fields": checklist_fields,
+        "invalid_fields": invalid_fields,
+        "checklist_invariants": checklist_invariants,
+        "invalid_invariants": invalid_invariants,
+        "goldfish_brd": goldfish_brd,
+    }
+    overall_passed = not (invalid_fields or invalid_invariants)
+    if enforce_brd_score and goldfish_brd is not None:
+        overall_passed = overall_passed and bool(goldfish_brd.get("passed", False))
+
+    if openapi_path and abs_spec:
+        api_passed = _reconcile_manual_api(payload, abs_root, openapi_path, abs_spec)
+        overall_passed = overall_passed and api_passed
+
+    phases_passed = _execute_manual_phases(
+        payload, norm_mode, spec_path, target_files, abs_root, milestone_id,
+        linter_profile, strict_semantic, threshold,
+    )
+    overall_passed = overall_passed and phases_passed
+
+    def audit_delivery() -> Any:
+        return audit_manual_delivery(
             repo_root=abs_root,
             plan_path=plan_path,
             changed_files=(spec_path, *target_files),
@@ -652,36 +711,20 @@ def run_manual_workflow(
             strict_semantic=strict_semantic,
             threshold=threshold,
         )
-        verdict, review_passed, _ = compute_review_verdict(list(review_audit.findings), strict=False)
-        must_cnt = sum(1 for f in review_audit.findings if f.get("severity") == "Must fix")
-        should_cnt = sum(1 for f in review_audit.findings if f.get("severity") == "Should fix")
-        nice_cnt = sum(1 for f in review_audit.findings if f.get("severity") == "Nice to have")
-        receipt_out = os.path.join(abs_root, "reports", "code_review_receipt.json")
-        signed = sign_and_write_review_receipt(
-            receipt_path=receipt_out,
-            repo_root=abs_root,
-            verdict=verdict,
-            passed=review_passed and bool(review_audit.passed),
-            target_scope="manual",
-            files_changed=len(target_files) + 1,
-            must_fix_count=must_cnt,
-            should_fix_count=should_cnt,
-            nice_to_have_count=nice_cnt,
-            plan_reconciliation=None,
-            solo_provenance=None,
-            caller_compatibility=CallerCompatibilityDTO((), (), (), (), True),
-        )
-        payload["manual_review"] = {
-            "profile": "manual",
-            "verdict": verdict,
-            "passed": bool(review_passed and review_audit.passed),
-            "must_fix_count": must_cnt,
-            "should_fix_count": should_cnt,
-            "findings_count": len(review_audit.findings),
-            "receipt_path": receipt_out,
-            "receipt_hmac": getattr(signed, "receipt_hmac", ""),
-        }
-        overall_passed = overall_passed and bool(review_passed and review_audit.passed)
+
+    cached_audit_dto = None
+    if norm_mode == "audit" and spec_path and target_files:
+        cached_audit_dto = audit_delivery()
+        payload["delivery_audit"] = asdict(cached_audit_dto)
+        overall_passed = overall_passed and bool(cached_audit_dto.passed)
+
+    if export_xlsx_path and abs_targets:
+        exported = _export_manual_result(payload, abs_root, abs_targets, export_xlsx_path, template_path, sheet_name)
+        overall_passed = overall_passed and exported
+
+    if run_review and spec_path and target_files:
+        payload["manual_review"] = _record_manual_review(cached_audit_dto or audit_delivery(), abs_root, target_files)
+        overall_passed = overall_passed and payload["manual_review"]["passed"]
 
     payload["passed"] = overall_passed
     return payload
@@ -795,29 +838,11 @@ def _read_ship_dod_evidence(
         return None
 
 
-def run_ship_workflow(
-    repo_root: str = ".",
-    plan_path: Optional[str] = None,
-    review_receipt_path: str = "reports/code_review_receipt.json",
-    verify_mode: str = "hub",
-    verify_tier: str = "impact",
-    cleanup_worktrees: Optional[List[str]] = None,
-    dry_run: bool = False,
-    skip_verify: bool = False,
-    dod_evidence: str = "",
-    dod_evidence_out: str = "",
-    require_approval: bool = False,
-    approver: str = "",
-    approval_reason: str = "",
-) -> Dict[str, Any]:
-    """Enforces APPROVED review receipt, DoD gates, SOP stage runtime, HITL approval, and cleanup."""
-    from tools.core.debt_harvester import run_debt_harvest
+def _build_ship_sop(
+    require_approval: bool,
+) -> Any:
     from tools.core.sop_schema import QASOPWorkflow, SOPStageDefinition
-    from tools.core.verify_all import run_all_gates_detailed
-    from tools.design.plan_harvester import harvest_plan
-    from tools.orchestration.sop_workflow_runtime import ApprovalGate, SOPWorkflowRuntime
-
-    ship_sop = QASOPWorkflow(
+    return QASOPWorkflow(
         sop_id="synapse_ship_closure_sop",
         version="2.0.0",
         title="Synapse /ship Closure SOP",
@@ -840,27 +865,14 @@ def run_ship_workflow(
             "shipped": SOPStageDefinition("shipped", "SHIP_AUTOMATION", "Closure completed", [], []),
         },
     )
-    sop_rt = SOPWorkflowRuntime(ship_sop)
-    approval_receipt_dict: Optional[Dict[str, Any]] = None
 
-    abs_root = os.path.abspath(repo_root or ".")
-    gate_ok, review_gate = _verify_ship_review_receipt(abs_root, review_receipt_path, plan_path)
-    if not gate_ok:
-        err_msg = review_gate.get("error", "Review gate blocked.")
-        return {
-            "workflow": "ship",
-            "passed": False,
-            "dry_run": bool(dry_run),
-            "review_gate": review_gate,
-            "sop_runtime": {"sop_id": ship_sop.sop_id, "current_stage": sop_rt.current_stage, "completed": False, "history": sop_rt.history},
-            "state_envelope": _build_ship_envelope(sop_rt.current_stage, blocked_reason=str(err_msg)),
-            "error": err_msg,
-        }
-    sop_rt.advance(
-        "dod_gate",
-        {"snapshot_digest": review_gate.get("snapshot_digest"), "review_approved": True},
-    )
 
+def _ship_verification(
+    abs_root: str, review_gate: Dict[str, Any], sop_rt: Any, plan_path: Optional[str],
+    review_receipt_path: str, verify_mode: str, verify_tier: str, skip_verify: bool,
+    dry_run: bool, dod_evidence: str, dod_evidence_out: str,
+) -> Dict[str, Any]:
+    from tools.core.verify_all import run_all_gates_detailed
     verify_summary: Dict[str, Any] = {"skipped": bool(skip_verify), "passed": None, "status": ShipDodStatus.SKIPPED.value}
     mode = (verify_mode or "hub").upper()
     tier = verify_tier or "impact"
@@ -941,36 +953,16 @@ def run_ship_workflow(
             locked_write(out, json.dumps(document, indent=2) + "\n")
         except OSError as exc:
             return {"workflow": "ship", "passed": False, "error": f"Could not persist verified DoD evidence: {exc}"}
+    return verify_summary
 
-    # Enforce SOP transition dod_gate -> release_approval (with optional HITL ApprovalGate)
-    approval_obj = None
-    if require_approval:
-        hitl_gate = ApprovalGate("ship_release_gate", "dod_gate")
-        if approver and approver.strip():
-            approval_obj = hitl_gate.resolve("approved", approver=approver.strip(), reason=approval_reason or "CLI ship approval")
-            approval_receipt_dict = approval_obj.to_dict()
-        else:
-            pending = hitl_gate.request_approval(reason=approval_reason or "Release ship requires explicit --approver sign-off")
-            approval_receipt_dict = pending.to_dict()
-            sop_block = sop_rt.advance("release_approval", {"dod_status": verify_summary["status"]}, approval_receipt=pending)
-            return {
-                "workflow": "ship",
-                "passed": False,
-                "dry_run": bool(dry_run),
-                "review_gate": review_gate,
-                "verify_summary": verify_summary,
-                "approval_receipt": approval_receipt_dict,
-                "sop_runtime": {
-                    "sop_id": ship_sop.sop_id,
-                    "current_stage": sop_rt.current_stage,
-                    "completed": False,
-                    "history": sop_rt.history,
-                    "blocked_transition": sop_block,
-                },
-                "error": sop_block.get("reason", "HITL approval required before shipping."),
-            }
-    sop_rt.advance("release_approval", {"dod_status": verify_summary["status"]}, approval_receipt=approval_obj)
 
+def _harvest_ship_plan(
+    abs_root: str, plan_path: Optional[str], dry_run: bool, cleanup_worktrees: Optional[List[str]],
+    approval_receipt_dict: Optional[Dict[str, Any]], review_gate: Dict[str, Any],
+    verify_summary: Dict[str, Any], ship_sop: Any, sop_rt: Any,
+) -> Dict[str, Any]:
+    from tools.core.debt_harvester import run_debt_harvest
+    from tools.design.plan_harvester import harvest_plan
     debt_res = run_debt_harvest(abs_root, as_json=True, return_payload=True)
 
     plan_harvest_info: Optional[Dict[str, Any]] = None
@@ -1042,6 +1034,87 @@ def run_ship_workflow(
         },
         "state_envelope": _build_ship_envelope(sop_rt.current_stage, blocked_reason=cleanup_error),
     }
+
+
+def run_ship_workflow(
+    repo_root: str = ".",
+    plan_path: Optional[str] = None,
+    review_receipt_path: str = "reports/code_review_receipt.json",
+    verify_mode: str = "hub",
+    verify_tier: str = "impact",
+    cleanup_worktrees: Optional[List[str]] = None,
+    dry_run: bool = False,
+    skip_verify: bool = False,
+    dod_evidence: str = "",
+    dod_evidence_out: str = "",
+    require_approval: bool = False,
+    approver: str = "",
+    approval_reason: str = "",
+) -> Dict[str, Any]:
+    """Enforces APPROVED review receipt, DoD gates, SOP stage runtime, HITL approval, and cleanup."""
+    from tools.orchestration.sop_workflow_runtime import ApprovalGate, SOPWorkflowRuntime
+
+    ship_sop = _build_ship_sop(require_approval)
+    sop_rt = SOPWorkflowRuntime(ship_sop)
+    approval_receipt_dict: Optional[Dict[str, Any]] = None
+
+    abs_root = os.path.abspath(repo_root or ".")
+    gate_ok, review_gate = _verify_ship_review_receipt(abs_root, review_receipt_path, plan_path)
+    if not gate_ok:
+        err_msg = review_gate.get("error", "Review gate blocked.")
+        return {
+            "workflow": "ship",
+            "passed": False,
+            "dry_run": bool(dry_run),
+            "review_gate": review_gate,
+            "sop_runtime": {"sop_id": ship_sop.sop_id, "current_stage": sop_rt.current_stage, "completed": False, "history": sop_rt.history},
+            "state_envelope": _build_ship_envelope(sop_rt.current_stage, blocked_reason=str(err_msg)),
+            "error": err_msg,
+        }
+    sop_rt.advance(
+        "dod_gate",
+        {"snapshot_digest": review_gate.get("snapshot_digest"), "review_approved": True},
+    )
+
+    verify_summary = _ship_verification(
+        abs_root, review_gate, sop_rt, plan_path, review_receipt_path, verify_mode,
+        verify_tier, skip_verify, dry_run, dod_evidence, dod_evidence_out,
+    )
+    if "workflow" in verify_summary:
+        return verify_summary
+    # Enforce SOP transition dod_gate -> release_approval (with optional HITL ApprovalGate)
+    approval_obj = None
+    if require_approval:
+        hitl_gate = ApprovalGate("ship_release_gate", "dod_gate")
+        if approver and approver.strip():
+            approval_obj = hitl_gate.resolve("approved", approver=approver.strip(), reason=approval_reason or "CLI ship approval")
+            approval_receipt_dict = approval_obj.to_dict()
+        else:
+            pending = hitl_gate.request_approval(reason=approval_reason or "Release ship requires explicit --approver sign-off")
+            approval_receipt_dict = pending.to_dict()
+            sop_block = sop_rt.advance("release_approval", {"dod_status": verify_summary["status"]}, approval_receipt=pending)
+            return {
+                "workflow": "ship",
+                "passed": False,
+                "dry_run": bool(dry_run),
+                "review_gate": review_gate,
+                "verify_summary": verify_summary,
+                "approval_receipt": approval_receipt_dict,
+                "sop_runtime": {
+                    "sop_id": ship_sop.sop_id,
+                    "current_stage": sop_rt.current_stage,
+                    "completed": False,
+                    "history": sop_rt.history,
+                    "blocked_transition": sop_block,
+                },
+                "error": sop_block.get("reason", "HITL approval required before shipping."),
+            }
+    sop_rt.advance("release_approval", {"dod_status": verify_summary["status"]}, approval_receipt=approval_obj)
+
+    return _harvest_ship_plan(
+        abs_root, plan_path, dry_run, cleanup_worktrees, approval_receipt_dict,
+        review_gate, verify_summary, ship_sop, sop_rt,
+    )
 
 
 def _canonicalize_write_set_path(raw_path: str, abs_root: str) -> Tuple[bool, str, str]:
@@ -1414,206 +1487,234 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _dispatch_debug(args: argparse.Namespace) -> int:
+    payload = run_debug_workflow(
+        target_dir=args.target_dir,
+        error_signature=args.error,
+        junit_xml=args.junit,
+        test_cmd=args.test_cmd,
+        flaky_runs=args.flaky_runs,
+        query_cache=not args.no_cache,
+    )
+    return _emit_output(payload, bool(args.json))
+
+
+def _dispatch_manual(args: argparse.Namespace) -> int:
+    payload = run_manual_workflow(
+        repo_root=args.repo_root,
+        spec_path=args.spec,
+        target_path=args.target,
+        fields_csv=args.fields,
+        invariants_csv=args.invariants,
+        mode=args.mode,
+        milestone_id=args.milestone,
+        threshold=args.threshold,
+        linter_profile=args.linter_profile,
+        strict_semantic=args.strict_semantic,
+        plan_path=args.plan,
+        strict_solo=args.strict_solo,
+        enforce_brd_score=args.enforce_brd_score,
+        openapi_path=args.openapi,
+        export_xlsx_path=args.export_xlsx,
+        template_path=args.template,
+        sheet_name=args.sheet_name,
+        run_review=args.run_review,
+    )
+    return _emit_output(payload, bool(args.json))
+
+
+def _dispatch_ship(args: argparse.Namespace) -> int:
+    payload = run_ship_workflow(
+        repo_root=args.repo_root,
+        plan_path=args.plan,
+        review_receipt_path=args.review_receipt,
+        verify_mode=args.mode,
+        verify_tier=args.tier,
+        cleanup_worktrees=args.cleanup_worktree,
+        dry_run=args.dry_run,
+        skip_verify=args.skip_verify,
+        dod_evidence=args.dod_evidence,
+        dod_evidence_out=args.dod_evidence_out,
+        require_approval=bool(getattr(args, "require_approval", False)),
+        approver=str(getattr(args, "approver", "") or ""),
+        approval_reason=str(getattr(args, "approval_reason", "") or ""),
+    )
+    return _emit_output(payload, bool(args.json))
+
+
+def _dispatch_teamwork(args: argparse.Namespace) -> int:
+    payload = run_teamwork_workflow(
+        repo_root=args.repo_root,
+        plan_path=args.plan,
+        task=args.task,
+        target_files=args.files,
+        manifest_path=args.manifest,
+        shard_count=args.shard_count,
+        check_health=args.check_health,
+        worktree_branch=args.worktree_branch,
+        run_status=args.run_status,
+    )
+    return _emit_output(payload, bool(args.json))
+
+
+def _dispatch_improve(args: argparse.Namespace) -> int:
+    from tools.orchestration.self_improve_harness import (
+        CriticRubricEvaluator,
+        EvalCaseDTO,
+        EvalRegressionSuite,
+        SelfImproveHarness,
+        run_demo_improve,
+    )
+
+    if getattr(args, "cases", ""):
+        with open(args.cases, "r", encoding="utf-8") as cfh:
+            cfg = json.load(cfh)
+        cases = [
+            EvalCaseDTO(str(c["case_id"]), str(c["input_text"]), str(c["expected_substring"]))
+            for c in cfg.get("cases", [])
+        ]
+        suite = EvalRegressionSuite(str(cfg.get("suite_name", "custom_ratchet")), cases)
+        critic = CriticRubricEvaluator(
+            dict(cfg.get("rubric_weights", {"correctness": 1.0})),
+            veto_threshold=float(cfg.get("veto_threshold", 0.75)),
+        )
+        harness = SelfImproveHarness(suite, critic)
+        base_map = dict(cfg.get("baseline_outputs", {}))
+        cand_map = dict(cfg.get("candidate_outputs", {}))
+        res_dto = harness.evaluate_candidate(
+            baseline_solver=lambda text: str(base_map.get(text, "")),
+            candidate_solver=lambda text: str(cand_map.get(text, "")),
+            critic_scores={k: float(v) for k, v in cfg.get("critic_scores", {"correctness": 1.0}).items()},
+        )
+        passed = res_dto.verdict in ("accepted", "no_improvement")
+        payload = {"workflow": "improve", "mode": "cases", "passed": passed, "result": res_dto.to_dict()}
+        return _emit_output(payload, bool(args.json))
+
+    if getattr(args, "eval_benchmark", False):
+        from benchmarks.qa_eval.eval_runner import BenchmarkEvaluator
+
+        evaluator = BenchmarkEvaluator(log_stream=None, mode="synapse")
+        summary = evaluator.run_all(write_reports=False)
+        cand_rate = float(summary.get("resolution_rate_pct", 0.0))
+        base_rate = float(getattr(args, "baseline_rate", 90.0))
+        passed = cand_rate >= base_rate
+        payload = {
+            "workflow": "improve",
+            "mode": "eval_benchmark",
+            "passed": passed,
+            "verdict": "accepted" if cand_rate > base_rate else ("no_improvement" if passed else "rejected_regression"),
+            "baseline_rate_pct": base_rate,
+            "candidate_rate_pct": cand_rate,
+            "total_challenges": summary.get("total_challenges", 0),
+        }
+        return _emit_output(payload, bool(args.json))
+
+    raw = run_demo_improve()
+    payload = {"workflow": "improve", "mode": "demo", "passed": True, "result": raw}
+    return _emit_output(payload, bool(args.json))
+
+
+def _dispatch_sop(args: argparse.Namespace) -> int:
+    from tools.core.sop_schema import QASOPWorkflow, SOPStageDefinition
+    from tools.orchestration.sop_workflow_runtime import ApprovalGate, SOPWorkflowRuntime, run_demo_sop
+
+    if getattr(args, "spec", ""):
+        with open(args.spec, "r", encoding="utf-8") as sfh:
+            spec_cfg = json.load(sfh)
+        stages = {
+            sid: SOPStageDefinition(
+                stage_id=sid,
+                actor_role=str(sdef["actor_role"]),
+                description=str(sdef.get("description", "")),
+                required_evidence_fields=list(sdef.get("required_evidence_fields", [])),
+                transitions=list(sdef.get("transitions", [])),
+                approval_required=bool(sdef.get("approval_required", False)),
+            )
+            for sid, sdef in spec_cfg.get("stages", {}).items()
+        }
+        wf = QASOPWorkflow(
+            sop_id=str(spec_cfg.get("sop_id", "custom_sop")),
+            version=str(spec_cfg.get("version", "1.0.0")),
+            title=str(spec_cfg.get("title", "Custom SOP")),
+            description=str(spec_cfg.get("description", "")),
+            initial_stage=str(spec_cfg["initial_stage"]),
+            final_stage=str(spec_cfg["final_stage"]),
+            stages=stages,
+        )
+        rt = SOPWorkflowRuntime(wf)
+        step_results = []
+        all_ok = True
+        for step in spec_cfg.get("steps", []):
+            approval_obj = None
+            if step.get("approver"):
+                gate = ApprovalGate(f"gate_{rt.current_stage}", rt.current_stage)
+                raw_dec = str(step.get("approval_decision", "approved"))
+                norm_dec: Literal["pending", "approved", "rejected"] = (
+                    "rejected" if raw_dec == "rejected" else ("pending" if raw_dec == "pending" else "approved")
+                )
+                approval_obj = gate.resolve(
+                    norm_dec,
+                    approver=str(step["approver"]),
+                    reason=str(step.get("approval_reason", "")),
+                )
+            adv = rt.advance(
+                str(step["next_stage"]),
+                dict(step.get("evidence", {})),
+                approval_receipt=approval_obj,
+            )
+            step_results.append(adv)
+            if not adv.get("allowed"):
+                all_ok = False
+                break
+        completed = all_ok and (rt.current_stage == wf.final_stage)
+        payload = {
+            "workflow": "sop",
+            "mode": "spec",
+            "sop_id": wf.sop_id,
+            "passed": completed,
+            "current_stage": rt.current_stage,
+            "completed": completed,
+            "steps": step_results,
+            "history": rt.history,
+        }
+        return _emit_output(payload, bool(args.json))
+
+    raw = run_demo_sop()
+    payload = {"workflow": "sop", "mode": "demo", "passed": True, "result": raw}
+    return _emit_output(payload, bool(args.json))
+
+
+def _dispatch_delivery_status(args: argparse.Namespace) -> int:
+    from tools.orchestration.delivery_state import resolve_delivery_state
+
+    projection = resolve_delivery_state(
+        repo_root=args.repo_root,
+        plan_path=args.plan,
+        milestone_id=args.milestone,
+        plan_slug=args.plan_slug,
+        receipt_path=args.receipt_path,
+        review_receipt_path=args.review_receipt,
+    )
+    payload = {"workflow": "delivery-status", "passed": True, **projection}
+    return _emit_output(payload, bool(args.json))
+
+
 def _dispatch_parsed(args: argparse.Namespace) -> int:
     cmd = getattr(args, "subcommand", None)
     if cmd == "debug":
-        payload = run_debug_workflow(
-            target_dir=args.target_dir,
-            error_signature=args.error,
-            junit_xml=args.junit,
-            test_cmd=args.test_cmd,
-            flaky_runs=args.flaky_runs,
-            query_cache=not args.no_cache,
-        )
-        return _emit_output(payload, bool(args.json))
+        return _dispatch_debug(args)
     if cmd == "manual":
-        payload = run_manual_workflow(
-            repo_root=args.repo_root,
-            spec_path=args.spec,
-            target_path=args.target,
-            fields_csv=args.fields,
-            invariants_csv=args.invariants,
-            mode=args.mode,
-            milestone_id=args.milestone,
-            threshold=args.threshold,
-            linter_profile=args.linter_profile,
-            strict_semantic=args.strict_semantic,
-            plan_path=args.plan,
-            strict_solo=args.strict_solo,
-            enforce_brd_score=args.enforce_brd_score,
-            openapi_path=args.openapi,
-            export_xlsx_path=args.export_xlsx,
-            template_path=args.template,
-            sheet_name=args.sheet_name,
-            run_review=args.run_review,
-        )
-        return _emit_output(payload, bool(args.json))
+        return _dispatch_manual(args)
     if cmd == "ship":
-        payload = run_ship_workflow(
-            repo_root=args.repo_root,
-            plan_path=args.plan,
-            review_receipt_path=args.review_receipt,
-            verify_mode=args.mode,
-            verify_tier=args.tier,
-            cleanup_worktrees=args.cleanup_worktree,
-            dry_run=args.dry_run,
-            skip_verify=args.skip_verify,
-            dod_evidence=args.dod_evidence,
-            dod_evidence_out=args.dod_evidence_out,
-            require_approval=bool(getattr(args, "require_approval", False)),
-            approver=str(getattr(args, "approver", "") or ""),
-            approval_reason=str(getattr(args, "approval_reason", "") or ""),
-        )
-        return _emit_output(payload, bool(args.json))
+        return _dispatch_ship(args)
     if cmd == "teamwork":
-        payload = run_teamwork_workflow(
-            repo_root=args.repo_root,
-            plan_path=args.plan,
-            task=args.task,
-            target_files=args.files,
-            manifest_path=args.manifest,
-            shard_count=args.shard_count,
-            check_health=args.check_health,
-            worktree_branch=args.worktree_branch,
-            run_status=args.run_status,
-        )
-        return _emit_output(payload, bool(args.json))
+        return _dispatch_teamwork(args)
     if cmd == "improve":
-        from tools.orchestration.self_improve_harness import (
-            CriticRubricEvaluator,
-            EvalCaseDTO,
-            EvalRegressionSuite,
-            SelfImproveHarness,
-            run_demo_improve,
-        )
-
-        if getattr(args, "cases", ""):
-            with open(args.cases, "r", encoding="utf-8") as cfh:
-                cfg = json.load(cfh)
-            cases = [
-                EvalCaseDTO(str(c["case_id"]), str(c["input_text"]), str(c["expected_substring"]))
-                for c in cfg.get("cases", [])
-            ]
-            suite = EvalRegressionSuite(str(cfg.get("suite_name", "custom_ratchet")), cases)
-            critic = CriticRubricEvaluator(
-                dict(cfg.get("rubric_weights", {"correctness": 1.0})),
-                veto_threshold=float(cfg.get("veto_threshold", 0.75)),
-            )
-            harness = SelfImproveHarness(suite, critic)
-            base_map = dict(cfg.get("baseline_outputs", {}))
-            cand_map = dict(cfg.get("candidate_outputs", {}))
-            res_dto = harness.evaluate_candidate(
-                baseline_solver=lambda text: str(base_map.get(text, "")),
-                candidate_solver=lambda text: str(cand_map.get(text, "")),
-                critic_scores={k: float(v) for k, v in cfg.get("critic_scores", {"correctness": 1.0}).items()},
-            )
-            passed = res_dto.verdict in ("accepted", "no_improvement")
-            payload = {"workflow": "improve", "mode": "cases", "passed": passed, "result": res_dto.to_dict()}
-            return _emit_output(payload, bool(args.json))
-
-        if getattr(args, "eval_benchmark", False):
-            from benchmarks.qa_eval.eval_runner import BenchmarkEvaluator
-
-            evaluator = BenchmarkEvaluator(log_stream=None, mode="synapse")
-            summary = evaluator.run_all(write_reports=False)
-            cand_rate = float(summary.get("resolution_rate_pct", 0.0))
-            base_rate = float(getattr(args, "baseline_rate", 90.0))
-            passed = cand_rate >= base_rate
-            payload = {
-                "workflow": "improve",
-                "mode": "eval_benchmark",
-                "passed": passed,
-                "verdict": "accepted" if cand_rate > base_rate else ("no_improvement" if passed else "rejected_regression"),
-                "baseline_rate_pct": base_rate,
-                "candidate_rate_pct": cand_rate,
-                "total_challenges": summary.get("total_challenges", 0),
-            }
-            return _emit_output(payload, bool(args.json))
-
-        raw = run_demo_improve()
-        payload = {"workflow": "improve", "mode": "demo", "passed": True, "result": raw}
-        return _emit_output(payload, bool(args.json))
+        return _dispatch_improve(args)
     if cmd == "sop":
-        from tools.core.sop_schema import QASOPWorkflow, SOPStageDefinition
-        from tools.orchestration.sop_workflow_runtime import ApprovalGate, SOPWorkflowRuntime, run_demo_sop
-
-        if getattr(args, "spec", ""):
-            with open(args.spec, "r", encoding="utf-8") as sfh:
-                spec_cfg = json.load(sfh)
-            stages = {
-                sid: SOPStageDefinition(
-                    stage_id=sid,
-                    actor_role=str(sdef["actor_role"]),
-                    description=str(sdef.get("description", "")),
-                    required_evidence_fields=list(sdef.get("required_evidence_fields", [])),
-                    transitions=list(sdef.get("transitions", [])),
-                    approval_required=bool(sdef.get("approval_required", False)),
-                )
-                for sid, sdef in spec_cfg.get("stages", {}).items()
-            }
-            wf = QASOPWorkflow(
-                sop_id=str(spec_cfg.get("sop_id", "custom_sop")),
-                version=str(spec_cfg.get("version", "1.0.0")),
-                title=str(spec_cfg.get("title", "Custom SOP")),
-                description=str(spec_cfg.get("description", "")),
-                initial_stage=str(spec_cfg["initial_stage"]),
-                final_stage=str(spec_cfg["final_stage"]),
-                stages=stages,
-            )
-            rt = SOPWorkflowRuntime(wf)
-            step_results = []
-            all_ok = True
-            for step in spec_cfg.get("steps", []):
-                approval_obj = None
-                if step.get("approver"):
-                    gate = ApprovalGate(f"gate_{rt.current_stage}", rt.current_stage)
-                    raw_dec = str(step.get("approval_decision", "approved"))
-                    norm_dec: Literal["pending", "approved", "rejected"] = (
-                        "rejected" if raw_dec == "rejected" else ("pending" if raw_dec == "pending" else "approved")
-                    )
-                    approval_obj = gate.resolve(
-                        norm_dec,
-                        approver=str(step["approver"]),
-                        reason=str(step.get("approval_reason", "")),
-                    )
-                adv = rt.advance(
-                    str(step["next_stage"]),
-                    dict(step.get("evidence", {})),
-                    approval_receipt=approval_obj,
-                )
-                step_results.append(adv)
-                if not adv.get("allowed"):
-                    all_ok = False
-                    break
-            completed = all_ok and (rt.current_stage == wf.final_stage)
-            payload = {
-                "workflow": "sop",
-                "mode": "spec",
-                "sop_id": wf.sop_id,
-                "passed": completed,
-                "current_stage": rt.current_stage,
-                "completed": completed,
-                "steps": step_results,
-                "history": rt.history,
-            }
-            return _emit_output(payload, bool(args.json))
-
-        raw = run_demo_sop()
-        payload = {"workflow": "sop", "mode": "demo", "passed": True, "result": raw}
-        return _emit_output(payload, bool(args.json))
+        return _dispatch_sop(args)
     if cmd == "delivery-status":
-        from tools.orchestration.delivery_state import resolve_delivery_state
-
-        projection = resolve_delivery_state(
-            repo_root=args.repo_root,
-            plan_path=args.plan,
-            milestone_id=args.milestone,
-            plan_slug=args.plan_slug,
-            receipt_path=args.receipt_path,
-            review_receipt_path=args.review_receipt,
-        )
-        payload = {"workflow": "delivery-status", "passed": True, **projection}
-        return _emit_output(payload, bool(args.json))
+        return _dispatch_delivery_status(args)
     return 1
 
 

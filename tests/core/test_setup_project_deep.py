@@ -951,3 +951,146 @@ def test_channel_update_plugin_registration(tmp_path, monkeypatch):
     license_file.write_text("team content")
     assert not sp.inject_antigravity_global_plugin()
     assert license_file.read_text() == "team content"
+
+
+def test_setup_slice_positive_scoped_operations(tmp_path, capsys):
+    import ast
+    for operation in (sp.run_setup, sp.uninstall_setup, sp._refresh_assets):
+        tree = ast.parse(Path(sp.__file__).read_text("utf8"))
+        node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == operation.__name__)
+        assert node.end_lineno - node.lineno + 1 <= 100
+    assert sp.run_setup(str(tmp_path), dry_run=True, ide="codex") == 0
+    assert "Would export Codex skills" in capsys.readouterr().out
+    assert not list(tmp_path.iterdir())
+
+
+def test_setup_slice_negative_interrupted_replace(tmp_path):
+    import pytest
+    path = tmp_path / "notes"
+    path.write_bytes(b"original")
+    before = path.stat().st_mode
+    with patch.object(sp.os, "replace", side_effect=OSError("interrupted")), pytest.raises(OSError, match="interrupted"):
+        sp._replace_bytes(path, b"replacement")
+    assert path.read_bytes() == b"original"
+    assert path.stat().st_mode == before
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_setup_slice_boundary_and_cli_preview(tmp_path, capsys):
+    notes = tmp_path / "AGENTS.md"
+    notes.write_bytes(b"personal\r\n")
+    for ide in ("windsurf", "claude"):
+        assert sp.run_setup(str(tmp_path), dry_run=True, ide=ide) == 0
+        assert "Would export Codex skills" not in capsys.readouterr().out
+    assert sp.uninstall_setup(str(tmp_path), dry_run=True) == 0
+    assert notes.read_bytes() == b"personal\r\n"
+    assert list(tmp_path.iterdir()) == [notes]
+
+
+def test_setup_slice_resilience_hook_and_notes(tmp_path):
+    hooks = tmp_path / ".git/hooks"
+    hooks.mkdir(parents=True)
+    hook = hooks / "pre-push"
+    hook.write_bytes(b"#!/bin/sh\n# original\n")
+    original = hook.read_bytes()
+    assert sp.install_git_pre_push_hook(str(tmp_path))
+    assert hook.read_bytes() != original
+    assert sp.uninstall_setup(str(tmp_path), dry_run=True) == 0
+    assert hook.read_bytes() != original
+    assert sp.uninstall_setup(str(tmp_path)) == 0
+    assert hook.read_bytes() == original
+
+
+def test_setup_slice_managed_cursor_refresh(tmp_path, monkeypatch):
+    target = tmp_path / "target"
+    target.mkdir()
+    monkeypatch.chdir(tmp_path)
+    key = ".cursor/rules/synapse-qa.mdc"
+    owned = sp._OwnedAssets(str(target), ".synapse-assets.json")
+    owned.apply(key, b"old rule")
+    owned.save()
+    with patch.object(sp, "HUB_ROOT", str(target)):
+        assert not sp._refresh_assets(str(target)).refreshed_bridges
+        assert (target / key).read_bytes() == b"old rule"
+    result = sp._refresh_assets(str(target))
+    assert result.target_dir == str(target)
+    assert result.refreshed_bridges == [f"Cursor (refreshed {key})"]
+    assert (target / key).read_bytes() == (Path(sp.TEMPLATES_DIR) / "ai_bridges/cursor_synapse_qa.mdc").read_bytes()
+    assert not sp._refresh_assets(str(target)).refreshed_bridges
+    assert not sp._refresh_assets(str(tmp_path)).refreshed_bridges
+
+
+def test_setup_slice_count_and_default_apply(tmp_path, capsys):
+    guide = tmp_path / "PROJECT_AI_GUIDE.md"
+    rule = tmp_path / ".cursor/rules/synapse-qa.mdc"
+    rule.parent.mkdir(parents=True)
+    for path in (rule, guide):
+        path.write_bytes(b"fixture")
+    assert sp.uninstall_setup(str(tmp_path)) == 0
+    assert "Cleaned 2 configuration files/hooks" in capsys.readouterr().out
+    assert not rule.exists() and not guide.exists()
+
+
+def test_setup_slice_project_asset_order(tmp_path, monkeypatch):
+    calls = []
+    for owner, name in [(sp, "ensure_project_ai_guide"), (sp.project_state, "init_state"),
+                        (sp, "ensure_synapse_config"), (sp, "install_universal_ai_bridges")]:
+        monkeypatch.setattr(owner, name, lambda *a, label=name, **kw: calls.append(label))
+    with patch.object(sp.analyze_project, "run_full_analysis", return_value=3):
+        with patch.object(sp, "install_codex_skills") as codex:
+            assert sp.run_setup(str(tmp_path), ide="claude", no_git_hook=True) == 3
+            codex.assert_not_called()
+    assert calls == ["ensure_project_ai_guide", "init_state", "ensure_synapse_config", "install_universal_ai_bridges"]
+
+
+def _setup_slice_plugin(tmp_path, monkeypatch, assets):
+    root = tmp_path / "hub"
+    tools = root / "tools"
+    tools.mkdir(parents=True)
+    (root / "plugin.json").write_text('{"version":"1.0.0"}', encoding="utf-8")
+    for relative in assets:
+        path = tools / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"fixture")
+    monkeypatch.setattr(sp, "HUB_ROOT", str(root))
+    home = tmp_path / "home"
+    ok = sp.inject_antigravity_global_plugin(home_dir=home)
+    return ok, home / ".gemini/config/plugins/synapse-hub"
+
+
+def test_setup_slice_plugin_positive_cli(tmp_path, monkeypatch):
+    ok, plugin = _setup_slice_plugin(tmp_path, monkeypatch, ["core/cli.py", "uv.lock"])
+    assert ok
+    for name in ("core/cli.py", "uv.lock"):
+        assert (plugin / "tools" / name).read_bytes() == b"fixture"
+
+
+def test_setup_slice_plugin_negative_runtime_assets(tmp_path, monkeypatch):
+    names = ["repo_map.txt", "repo_map.json", "repo_map.txt.lock", "repo_map.json.lock"]
+    ok, plugin = _setup_slice_plugin(tmp_path, monkeypatch, names)
+    assert ok
+    receipt = json.loads((plugin / ".synapse-owner.json").read_bytes())
+    for name in names:
+        assert not (plugin / "tools" / name).exists()
+        assert "tools/" + name not in receipt["baselines"]
+
+
+def test_setup_slice_plugin_boundary_similar_names(tmp_path, monkeypatch):
+    ok, plugin = _setup_slice_plugin(tmp_path, monkeypatch, ["repo_map.py", "repo_map.txt.example"])
+    assert ok
+    assert (plugin / "tools/repo_map.py").is_file()
+    assert (plugin / "tools/repo_map.txt.example").is_file()
+
+
+def test_setup_slice_plugin_resilience_disappearing_lock(tmp_path, monkeypatch):
+    read = Path.read_bytes
+
+    def during_release(path):
+        if path.name == "repo_map.txt.lock":
+            raise FileNotFoundError(path)
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", during_release)
+    ok, plugin = _setup_slice_plugin(tmp_path, monkeypatch, ["repo_map.txt.lock", "cli.py"])
+    assert ok
+    assert (plugin / "tools/cli.py").is_file()

@@ -12,13 +12,13 @@ ADR = ROOT / "docs/adr/ADR-0046-verification-scope.md"
 
 
 def test_positive_inventory_links_decision_once():
-    index = ADR.with_name("README.md").read_text()
+    index = ADR.with_name("README.md").read_text(encoding="utf-8")
     assert index.count(f"](./{ADR.name})") == 1
-    assert "Thế Vị (@TeeVee98)" in ADR.read_text()
+    assert "Thế Vị (@TeeVee98)" in ADR.read_text(encoding="utf-8")
 
 
 def test_cli_examples_and_negative_boundary_describe_observed_behavior(tmp_path):
-    doc = ADR.read_text()
+    doc = ADR.read_text(encoding="utf-8")
     for script in ("tools/reasoning/property_evidence.py", "benchmarks/qa_eval/blind_comparison.py"):
         assert script in doc
         proc = run_cli_inprocess([sys.executable, str(ROOT / script), "--help"], capture_output=True)

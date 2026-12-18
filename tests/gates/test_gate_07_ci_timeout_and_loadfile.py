@@ -133,7 +133,7 @@ def test_cli_hub_publisher_preflight_timeout_and_dry_run() -> None:
         cwd=str(REPO_ROOT),
         env=env,
         capture_output=True,
-        text=True,
+        encoding="utf-8", text=True,
         timeout=30,
         check=False,
     )

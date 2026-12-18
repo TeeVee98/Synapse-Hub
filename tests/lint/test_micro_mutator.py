@@ -1010,3 +1010,106 @@ def test_javascript_boundary_delimiters_inside_literal():
     invalid = {"mutated_code": "const flag = ;"}
     assert not _has_valid_mutant_syntax(invalid, "broken.js")
     assert invalid["status"] == "INVALID_SYNTAX"
+
+
+def test_positive_target_accounting_function_boundaries():
+    import ast
+
+    source = Path(__file__).resolve().parents[2] / "tools/lint/micro_mutator.py"
+    tree = ast.parse(source.read_text("utf8"))
+    spans = {n.name: n.end_lineno - n.lineno + 1 for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for name in ["evaluate_target"]:
+        assert spans[name] <= 100, (name, spans[name])
+
+
+def test_target_accounting_negative_and_boundary(tmp_path, monkeypatch):
+    import micro_mutator as mm
+    path = tmp_path / "unit.py"
+    path.write_text("value = None\n", encoding="utf8")
+    with pytest.raises(ValueError, match="Unsupported mutation_scope"):
+        mm.evaluate_target(str(path), mutation_scope="bad")
+    monkeypatch.setattr(mm, "get_git_diff_modified_lines", lambda *a, **k: set())
+    empty = mm.evaluate_target(str(path), mutation_scope="diff")
+    assert empty["status"] == "NO_DIFF_MUTANTS" and empty["passed"] is False
+    assert empty["total_generated"] == empty["score_denominator"] == 0
+    full = mm.evaluate_target(str(path), mutation_scope="full")
+    assert full["status"] == "NO_MUTANTS" and full["score"] == 0
+
+
+def test_target_accounting_cli_resilience(tmp_path, monkeypatch):
+    import json
+    import micro_mutator as mm
+    from xml.etree import ElementTree
+
+    target = tmp_path / "logic.py"
+    target.write_text("def sign(x):\n    return x > 0\n", encoding="utf8")
+    original = target.read_bytes()
+    statuses = ["KILLED", "SURVIVED", "TIMED_OUT", "EQUIVALENT", "INVALID_SYNTAX"]
+    sample = [{"status": status, "file": target.name, "id": f"M{i}", "line": 2}
+              for i, status in enumerate(statuses)]
+    monkeypatch.setattr(mm, "evaluate_mutants_dynamically", lambda *a, **kw: (sample, 0.0))
+    report = mm.evaluate_target(str(target), test_cmd="pytest")
+    assert report["score_denominator"] == 3
+    assert (report["killed"], report["survived"], report["timed_out"]) == (1, 1, 1)
+    assert report["passed"] is False and report["status"] == "FAILED"
+    assert [m["id"] for m in report["mutants"]] == [f"M{i}" for i in range(5)]
+    assert report["mode"] == "DYNAMIC"
+    assert json.loads(mm.format_sarif(report))["version"] == "2.1.0"
+    suite = ElementTree.fromstring(mm.format_junit(report))
+    assert suite.get("failures") == suite.get("errors") == "1"
+    assert target.read_bytes() == original
+
+
+def test_target_accounting_directory_cache_and_scope(tmp_path, monkeypatch):
+    import micro_mutator as mm
+    src = tmp_path / "unit.py"
+    src.write_text("def above(n):\n    return n > 1\n", encoding="utf8")
+    (tmp_path / "skills_manifest.json").write_text("{}", encoding="utf8")
+    for use_cache in (True, True, False):
+        report = mm.evaluate_target(str(tmp_path), use_cache=use_cache)
+        assert report["total_generated"] > 0
+        assert list(report["file_scores"]) == ["unit.py"]
+        assert report["mode"] == "STATIC"
+    monkeypatch.setattr(mm, "resolve_scoped_test_cmd", lambda *a, **kw: ("pytest", []))
+    from unittest.mock import Mock
+    unexpected_execution = Mock(return_value=([], 0.0))
+    monkeypatch.setattr(mm, "evaluate_mutants_dynamically", unexpected_execution)
+    scoped = mm.evaluate_target(str(src), scoped_test_cmd="pytest {tests}")
+    unexpected_execution.assert_not_called()
+    assert scoped["mode"] == "DYNAMIC_SCOPED"
+    assert scoped["survived"] == scoped["total_generated"] > 0
+    assert scoped["impacted_test_files"] == {"unit.py": []}
+
+
+@pytest.mark.parametrize("template", ["pytest {test_files}", "pytest {tests}", "pytest fixed.py"])
+def test_target_accounting_scoped_directory_selection(tmp_path, monkeypatch, template):
+    import micro_mutator as mm
+    (tmp_path / "unit.py").write_text("def sign(n):\n    return n > 0\n", encoding="utf8")
+    monkeypatch.setattr(mm, "resolve_scoped_test_cmd", lambda *a, **kw: ("pytest fixed.py", []))
+    calls = []
+
+    def evaluate(path, code, mutants, command, timeout):
+        calls.append(command)
+        for m in mutants:
+            m["status"] = "KILLED"
+        return mutants, 100.0
+
+    monkeypatch.setattr(mm, "evaluate_mutants_dynamically", evaluate)
+    result = mm.evaluate_target(str(tmp_path), scoped_test_cmd=template)
+    if "{" in template:
+        assert calls == []
+        assert result["file_scores"] == {"unit.py": 0.0}
+        assert result["survived"] == result["total_generated"] > 0
+    else:
+        assert calls == ["pytest fixed.py"]
+        assert result["file_scores"] == {"unit.py": 100.0}
+        assert result["killed"] == result["total_generated"] > 0
+
+
+def test_target_accounting_frozen_selection():
+    import micro_mutator as mm
+    from dataclasses import FrozenInstanceError
+    scan = mm._DirectoryScan("tools", ".", "pytest", "", 1.0, False)
+    with pytest.raises(FrozenInstanceError):
+        scan.test_cmd = "different"
+    assert scan.test_cmd == "pytest"

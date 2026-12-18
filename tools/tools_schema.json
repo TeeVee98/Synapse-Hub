@@ -6834,6 +6834,10 @@
       "category": "lint",
       "classification": "internal_helper"
     },
+    "tools/lint/maintainability_metrics.py": {
+      "category": "lint",
+      "classification": "internal_helper"
+    },
     "tools/lint/mipro_assertion_tuner.py": {
       "category": "lint",
       "classification": "internal_helper"
@@ -6855,6 +6859,10 @@
       "classification": "internal_helper"
     },
     "tools/lint/skill_collision_guard.py": {
+      "category": "lint",
+      "classification": "internal_helper"
+    },
+    "tools/lint/sync_catalog_fallback.py": {
       "category": "lint",
       "classification": "internal_helper"
     },

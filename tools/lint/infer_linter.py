@@ -42,6 +42,7 @@ from collections import Counter
 from difflib import SequenceMatcher
 import logging
 from datetime import datetime
+from dataclasses import dataclass
 from typing import Any, Dict, List, TypedDict
 
 # Enforce UTF-8 stdout encoding for Windows console compatibility
@@ -868,13 +869,13 @@ def analyze_script(
             "cross_file_assertions_resolved": 0,
         }
 
-    defects = []
+    defects: List[dict[str, Any]] = []
 
     clean_lines = [line.strip() for line in clean_code.splitlines()]
 
     raw_lines = content.splitlines()
 
-        # Optional Tree-Sitter AST pass for non-Python polyglot languages
+    # Optional Tree-Sitter AST pass for non-Python polyglot languages
     ast_backend = "python_ast" if file_ext == ".py" else "stdlib_state_machine"
     ts_tree = None
     if file_ext in (".ts", ".tsx", ".js", ".jsx", ".java", ".groovy", ".cs"):
@@ -882,8 +883,19 @@ def analyze_script(
         if ts_tree is not None:
             ast_backend = "tree_sitter"
 
-    cross_file_resolved = 0
+    _scan_common_rules(clean_code, raw_lines, role, defects)
+    cross_file_resolved = _scan_test_rules(
+        file_path, content, clean_code, clean_lines, raw_lines, file_ext, role,
+        managed, methods, ts_tree, policy, assertion_map, defects,
+    )
+    return _visible_findings(
+        defects, disabled_rules, policy, raw_lines, baseline_set, file_path, rel_path,
+        role, ast_backend, cross_file_resolved,
+    )
 
+
+def _scan_common_rules(clean_code: str, raw_lines: List[str], role: str, defects: List[dict[str, Any]]) -> None:
+    """Inspect delay and exception patterns for all non-configuration assets."""
     # Code quality checks across all automation assets (Test Scripts, Page Objects, Helpers)
     # Rule 2: Swallowed Exceptions (empty catch blocks)
     for match in EMPTY_CATCH_PATTERN.finditer(clean_code):
@@ -957,6 +969,14 @@ def analyze_script(
                         "message": f"Static sleep with variable/expression '{arg}' found ('{raw_line}'). Replace with dynamic Smart Wait."
                     })
 
+
+def _scan_test_rules(
+    file_path: str, content: str, clean_code: str, clean_lines: List[str], raw_lines: List[str],
+    file_ext: str, role: str, managed: bool, methods: Any, ts_tree: Any, policy: FilePolicy,
+    assertion_map: Any, defects: List[dict[str, Any]],
+) -> int:
+    """Append assertion diagnostics in rule order and count indirect checks."""
+    cross_file_resolved = 0
     # Test Script Specific Invariants (Do NOT apply to Page Objects or Helpers)
     if role == "TEST_SCRIPT":
         executable_lines = [
@@ -1026,7 +1046,7 @@ def analyze_script(
         resolved_map = assertion_map
         explicit = any(t in os.path.basename(file_path).lower() for t in ("test", "spec", "tc-", "tc_"))
         actions_only = python_action_names(content) if file_ext == ".py" else set()
-        for line, block in spans or [(1, clean_code)]:
+        for span_line, block in spans or [(1, clean_code)]:
             for name in actions_only:
                 block = re.sub(r"(?<![\w.])" + re.escape(name) + r"(?=\s*\()", "action", block)
             block = without_action_calls(block, clean_code)
@@ -1045,10 +1065,18 @@ def analyze_script(
             if interaction or (executable_lines and (explicit or spans)):
                 defects.append({
                     "type": "FAKE_PASS_NO_ASSERTION" if interaction else "NO_ASSERTION_IN_TEST",
-                    "severity": "WARNING", "line": line,
+                    "severity": "WARNING", "line": span_line,
                     "message": "Test contains no verification or assertion statements."
                 })
+    return cross_file_resolved
 
+
+def _visible_findings(
+    defects: List[dict[str, Any]], disabled_rules: Any, policy: FilePolicy,
+    raw_lines: List[str], baseline_set: Any, file_path: str, rel_path: str,
+    role: str, ast_backend: str, cross_file_resolved: int,
+) -> Dict[str, Any]:
+    """Deduplicate before filtering suppressions, disabled rules and the baseline."""
     seen_keys = set()
     deduped = []
     for d in defects:
@@ -1390,12 +1418,25 @@ def _filter_base_findings(result: Any, current: Any, previous: Any, base_map: An
     result.update(defects=new, is_clean=not new)
 
 
-def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool = False,
-                     output_format: str="text", baseline_path: Any=None, generate_baseline_path: Any=None, config_path: Any=None,
-                     fix: bool = False, dry_run: bool = False, changed_only: bool = False,
-                     html_report: Any=None, repo_root: Any=None, base_dir: Any=None,
-                     use_cache: bool = True) -> Any:
-    """Scans test scripts across Groovy, TypeScript, JavaScript, Python, and Java with baseline, auto-fix, and SARIF support."""
+@dataclass
+class _LintScope:
+    """Resolved policy and paths shared by the scan and report stages."""
+
+    base_root: str
+    scan_dir: str
+    baseline_set: Any
+    disabled_rules: set[str]
+    policies: dict[str, FilePolicy]
+    script_files: list[str]
+    ordered_files: list[str]
+    empty_scope: bool
+    strict: bool
+
+
+def _prepare_scan(target_dir: Any, repo_root: Any, base_dir: Any, config_path: Any,
+                  baseline_path: Any, generate_baseline_path: Any, fix: bool, dry_run: bool,
+                  changed_only: bool, strict: bool) -> _LintScope | int:
+    """Validate the target and compile file-specific policy before opening reports."""
     EXTENSIONS = ("*.groovy", "*.ts", "*.tsx", "*.js", "*.jsx", "*.py", "*.java", "*.cs")
     base_root = _scan_project_root(target_dir, repo_root)
 
@@ -1482,7 +1523,22 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
 
     # Sort by the portable report path while keeping native paths for file access.
     ordered_files = sorted(set(script_files), key=lambda path: os.fspath(path).replace("\\", "/"))
+    return _LintScope(base_root, scan_dir, baseline_set, disabled_rules, policies,
+                      script_files, ordered_files, empty_scope, strict)
 
+
+def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool = False,
+                     output_format: str="text", baseline_path: Any=None, generate_baseline_path: Any=None, config_path: Any=None,
+                     fix: bool = False, dry_run: bool = False, changed_only: bool = False,
+                     html_report: Any=None, repo_root: Any=None, base_dir: Any=None,
+                     use_cache: bool = True) -> Any:
+    """Scans test scripts across Groovy, TypeScript, JavaScript, Python, and Java with baseline, auto-fix, and SARIF support."""
+    scope = _prepare_scan(target_dir, repo_root, base_dir, config_path, baseline_path,
+                          generate_baseline_path, fix, dry_run, changed_only, strict)
+    if isinstance(scope, int):
+        return scope
+    base_root, scan_dir = scope.base_root, scope.scan_dir
+    ordered_files, policies, baseline_set = scope.ordered_files, scope.policies, scope.baseline_set
     # Auto-Fix execution if requested
     if (fix or dry_run) and apply_file_fix is not None:
         print(f"\n{BOLD}{CYAN}⚡ Synapse Autonomous Test Code Auto-Fixer {'(DRY RUN)' if dry_run else ''}{RESET}")
@@ -1510,6 +1566,20 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
         mode_str = "Previewed (Dry-run)" if dry_run else "Successfully applied"
         print(f"{GREEN}✨ {mode_str} {total_fixes_count} fix(es) across {fixed_files_count} file(s).{RESET}\n")
 
+    return _scan_files(scope, target_dir, base_dir, changed_only, fix, dry_run, use_cache,
+                       generate_baseline_path, output_format, output_path, html_report)
+
+
+def _scan_files(
+    scope: _LintScope, target_dir: Any, base_dir: Any, changed_only: bool, fix: bool,
+    dry_run: bool, use_cache: bool, generate_baseline_path: Any, output_format: str,
+    output_path: Any, html_report: Any,
+) -> int:
+    """Collect deterministic findings while maintaining the incremental cache."""
+    base_root, scan_dir = scope.base_root, scope.scan_dir
+    ordered_files, policies = scope.ordered_files, scope.policies
+    baseline_set, disabled_rules = scope.baseline_set, scope.disabled_rules
+    script_files = scope.script_files
     # Build cross-file POM assertion map only when at least one scanned file is a test script (cached by tree SHA-256)
     cache_enabled = (not fix) and (not dry_run) and (not base_dir) and (not _il_cache_disabled(use_cache))
     has_test_scripts = any(classify_file_role(s) == "TEST_SCRIPT" for s in ordered_files)
@@ -1593,6 +1663,20 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
         print(f"✅ Generated baseline file with {len(all_defects)} defects at: {generate_baseline_path}")
         return 0
 
+    return _summarize_scan(scope, results, all_defects, critical_count, warning_count,
+                           clean_count, total_cross_file_resolved, output_format, output_path,
+                           html_report, base_dir)
+
+
+def _summarize_scan(
+    scope: _LintScope, results: list[dict[str, Any]], all_defects: list[dict[str, Any]],
+    critical_count: int, warning_count: int, clean_count: int, total_cross_file_resolved: int,
+    output_format: str, output_path: Any, html_report: Any, base_dir: Any,
+) -> int:
+    """Apply score policy once and route the resulting report to the requested format."""
+    script_files, empty_scope = scope.script_files, scope.empty_scope
+    base_root, scan_dir, strict = scope.base_root, scope.scan_dir, scope.strict
+    baseline_set = scope.baseline_set
     total_scripts = len(script_files)
     if total_scripts == 0:
         health_score = 0.0
@@ -1625,52 +1709,9 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
         report_data["error"] = "NO_ELIGIBLE_FILES"
     exit_code = 2 if empty_scope else int(critical_count > 0)
 
-    # Handle specialized output formats
-    if output_format == "sarif":
-        sarif_out = format_sarif(report_data)
-        if output_path:
-            os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-            with open(output_path, "w", encoding="utf-8") as f:
-                f.write(sarif_out)
-            print(f"SARIF 2.1.0 report saved to: {output_path}")
-        else:
-            print(sarif_out)
-        return exit_code
-
-    if output_format == "junit":
-        junit_out = format_junit(report_data)
-        if output_path:
-            os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-            with open(output_path, "w", encoding="utf-8") as f:
-                f.write(junit_out)
-            print(f"JUnit XML report saved to: {output_path}")
-        else:
-            print(junit_out)
-        return exit_code
-
-    if output_format == "json":
-        json_out = json.dumps(report_data, indent=2, ensure_ascii=False)
-        if output_path:
-            os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
-            with open(output_path, "w", encoding="utf-8") as f:
-                f.write(json_out)
-            print(f"JSON report saved to: {output_path}")
-        else:
-            print(json_out)
-        return exit_code
-
-    if (html_report or output_format == "html") and generate_html_scorecard is not None:
-        if isinstance(html_report, str) and html_report not in ("True", "true", "1"):
-            target_html = os.path.abspath(html_report)
-        elif output_format == "html" and output_path:
-            target_html = os.path.abspath(output_path)
-        else:
-            target_html = os.path.join(base_root, "reports", "synapse_health_scorecard.html")
-        generate_html_scorecard(report_data, target_html)
-        print(f"✨ Executive Quality Scorecard saved to: {target_html}")
-        if output_format == "html":
-            return exit_code
-
+    rendered = _emit_report(report_data, output_format, output_path, html_report, base_root, exit_code)
+    if rendered is not None:
+        return rendered
     # Default: Text output with ANSI banner
     print(f"\n{BOLD}{CYAN}======================================================================{RESET}")
     print(f"{BOLD}{CYAN}    ENTERPRISE STATIC DEFECT & FAKE-PASS SENTINEL (Meta Infer-Style)        {RESET}")
@@ -1719,6 +1760,40 @@ def run_infer_linter(target_dir: Any=None, output_path: Any=None, strict: bool =
         ))
         return 0 if (critical_count == 0 and anti_pattern_count == 0) else 1
     return 0 if critical_count == 0 else 1
+
+
+
+def _emit_report(report_data: dict[str, Any], output_format: str, output_path: Any,
+                 html_report: Any, base_root: str, exit_code: int) -> int | None:
+    """Write structured formats, falling through for the default console report."""
+    if output_format in ("sarif", "junit", "json"):
+        if output_format == "sarif":
+            label, output = "SARIF 2.1.0", format_sarif(report_data)
+        elif output_format == "junit":
+            label, output = "JUnit XML", format_junit(report_data)
+        else:
+            label, output = "JSON", json.dumps(report_data, indent=2, ensure_ascii=False)
+        if output_path:
+            os.makedirs(os.path.dirname(os.path.abspath(output_path)), exist_ok=True)
+            with open(output_path, "w", encoding="utf-8") as f:
+                f.write(output)
+            print(f"{label} report saved to: {output_path}")
+        else:
+            print(output)
+        return exit_code
+
+    if (html_report or output_format == "html") and generate_html_scorecard is not None:
+        if isinstance(html_report, str) and html_report not in ("True", "true", "1"):
+            target_html = os.path.abspath(html_report)
+        elif output_format == "html" and output_path:
+            target_html = os.path.abspath(output_path)
+        else:
+            target_html = os.path.join(base_root, "reports", "synapse_health_scorecard.html")
+        generate_html_scorecard(report_data, target_html)
+        print(f"✨ Executive Quality Scorecard saved to: {target_html}")
+        if output_format == "html":
+            return exit_code
+    return None
 
 
 def main() -> Any:

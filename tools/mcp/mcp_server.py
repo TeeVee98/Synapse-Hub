@@ -1142,6 +1142,25 @@ def _handle_rpc_completion_complete(msg_id: Any, params: Dict[str, Any]) -> Dict
     return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32602, "message": f"Unsupported completion ref type: {ref_type!r}"}}
 
 
+def _request_error(msg: object) -> Optional[Dict[str, Any]]:
+    """Reject invalid envelopes before calling a transport-independent handler."""
+    if not isinstance(msg, dict):
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Expected an object."}}
+    method = msg.get("method")
+    msg_id = msg.get("id")
+    if not isinstance(method, str):
+        return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32600, "message": "Invalid method."}}
+    params = msg.get("params", {})
+    if not isinstance(params, dict):
+        return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32602, "message": "Expected object params."}}
+    if method == "tools/call" and (
+        not isinstance(params.get("name"), str) or not isinstance(params.get("arguments", {}), dict)
+    ):
+        return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32602, "message": "Invalid tool parameters."}}
+
+    return None
+
+
 def process_message(
     msg: Dict[str, Any],
     runtime_config: Optional[McpServerRuntimeConfigDTO] = None,
@@ -1149,12 +1168,19 @@ def process_message(
 ) -> Optional[Dict[str, Any]]:
     """Processes an incoming JSON-RPC 2.0 message."""
     global _STARTUP_SCHEDULED
-    method = msg.get("method")
+    error = _request_error(msg)
+    if error is not None:
+        if isinstance(msg, dict) and "id" not in msg and isinstance(msg.get("method"), str):
+            return None
+        return error
+    method = msg["method"]
     msg_id = msg.get("id")
+    if "id" not in msg and method not in ("notifications/initialized", "initialized"):
+        return None
+    params = msg.get("params", {})
 
     if method == "initialize":
-        params = msg.get("params")
-        client_ver = params.get("protocolVersion") if isinstance(params, dict) else None
+        client_ver = params.get("protocolVersion")
         negotiated_version = negotiate_protocol_version(client_ver)
         with _STARTUP_LOCK:
             _PENDING_WORKSPACES[:] = _extract_workspace_paths(params)
@@ -1192,25 +1218,25 @@ def process_message(
         return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": _select_mcp_tools(runtime_config)}}
 
     if method == "tools/call":
-        return _handle_rpc_tools_call(msg_id, msg.get("params", {}), runtime_config, spill_dir)
+        return _handle_rpc_tools_call(msg_id, params, runtime_config, spill_dir)
 
     if method == "resources/list":
-        return _handle_rpc_resources_list(msg_id, msg.get("params", {}))
+        return _handle_rpc_resources_list(msg_id, params)
 
     if method == "resources/templates/list":
         return _handle_rpc_resources_templates_list(msg_id)
 
     if method == "resources/read":
-        return _handle_rpc_resources_read(msg_id, msg.get("params", {}))
+        return _handle_rpc_resources_read(msg_id, params)
 
     if method == "prompts/list":
         return _handle_rpc_prompts_list(msg_id)
 
     if method == "prompts/get":
-        return _handle_rpc_prompts_get(msg_id, msg.get("params", {}))
+        return _handle_rpc_prompts_get(msg_id, params)
 
     if method == "completion/complete":
-        return _handle_rpc_completion_complete(msg_id, msg.get("params", {}))
+        return _handle_rpc_completion_complete(msg_id, params)
 
     if method == "ping":
         return {"jsonrpc": "2.0", "id": msg_id, "result": {}}
@@ -1224,7 +1250,7 @@ def process_message(
             "jsonrpc": msg.get("jsonrpc", "2.0"),
             "id": msg_id,
             "method": normalized_method,
-            "params": msg.get("params") if isinstance(msg.get("params"), dict) else {},
+            "params": params,
         }
         return a2a_srv.process_jsonrpc(normalized_msg)
 

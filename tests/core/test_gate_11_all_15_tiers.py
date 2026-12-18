@@ -287,3 +287,89 @@ class TestGate11All15Tiers(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_positive_tier_slice_function_boundaries():
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[2] / "tools/core/gates/gate_11_token_reduction.py"
+    tree = ast.parse(source.read_text("utf8"))
+    spans = {n.name: n.end_lineno - n.lineno + 1 for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for name in ["gate_11_token_reduction"]:
+        assert spans[name] <= 100, (name, spans[name])
+
+
+def test_tier_slice_positive_negative_boundary_cli_resilience(tmp_path):
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    samples = []
+    for fast in (True, False):
+        assert gate_11_token_reduction(str(root), mode="HUB", fast=fast) is True
+        metrics = LAST_GATE_METRICS["gate_11"]
+        assert metrics["score"] == "15/15"
+        assert metrics["core_production_passed"] == 6
+        assert metrics["production_active_passed"] == 9
+        assert metrics["research_tiers_inventoried"] == 6
+        assert metrics["provider_observed"] is False
+        assert metrics["estimator_info"]["provider_observed"] is False
+        assert metrics["schema_compression_pct"] > 0
+        samples.append(metrics["details"])
+    assert samples[0] == samples[1]
+    for name, mode in [(root, "TARGET"), (tmp_path, "AUTO")]:
+        assert gate_11_token_reduction(str(name), mode=mode) is True
+        metric = LAST_GATE_METRICS["gate_11_token_reduction"]
+        assert metric["status"] == "SKIPPED" and metric["passed"] is False
+        assert (metric["checks_passed"], metric["total_checks"]) == (0, 15)
+    (tmp_path / "tools").mkdir()
+    assert gate_11_token_reduction(str(tmp_path)) is False
+    failed = LAST_GATE_METRICS["gate_11"]
+    assert failed["status"] == "FAIL"
+    assert failed["schema_compression_pct"] == 0
+    assert set(failed["schema_compression_measured"].values()) == {0}
+
+
+def test_each_tier_failure_is_isolated():
+    import builtins
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    modules = (
+        "lint.lint_cache_prefix", "mcp.synapse_meta_mcp", "context.context_slicer",
+        "core.project_state", "lint.output_diff_sentinel", "runtime.action_bundler",
+        "runtime.codeact_engine", "context.ast_symbol_minifier", "reasoning.dynamic_budget_engine",
+        "hub.macro_cache", "runtime.suffix_speculative_decoder", "context.symbolic_micro_dsl",
+        "reasoning.logprob_branching_engine", "context.counterfactual_distiller", "reasoning.neuro_symbolic_solver",
+    )
+    real_import = builtins.__import__
+    for tier, module in enumerate(modules, start=1):
+        def reject(name, *args, **kwargs):
+            if name == "tools." + module:
+                raise ImportError("isolated tier failure")
+            return real_import(name, *args, **kwargs)
+
+        with patch("builtins.__import__", reject):
+            passed = gate_11_token_reduction(str(root))
+        metrics = LAST_GATE_METRICS["gate_11"]
+        assert passed is (tier in (8, 9, 11, 12, 13, 14)), tier
+        assert metrics["checks_passed"] == 14, metrics["details"]
+        assert "isolated tier failure" in metrics["details"][tier - 1]
+
+
+def test_tier_slice_prefix_diagnostics():
+    from tools.core.gates.gate_11_token_reduction import _TokenReductionChecks
+
+    checks = _TokenReductionChecks(".")
+    with patch("tools.lint.lint_cache_prefix.run_prefix_lint", return_value=(False, ["changed"])):
+        checks.check_prefix()
+    with patch("tools.lint.lint_cache_prefix.run_prefix_lint", side_effect=OSError("broken")):
+        checks.check_prefix()
+    with patch("tools.lint.lint_cache_prefix.run_prefix_lint", return_value=(True, [])):
+        checks.check_prefix()
+    assert checks.details == [
+        "Tier 1: Prefix violation: ['changed']",
+        "Tier 1: Check failed with exception: broken",
+        "Tier 1: KV-Cache Prefix Immutability VERIFIED",
+    ]
+    assert checks.checks_passed == checks.core_production_passed == checks.production_active_passed == 1

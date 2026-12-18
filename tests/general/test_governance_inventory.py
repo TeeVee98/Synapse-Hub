@@ -19,18 +19,18 @@ paths = [
 
 
 def test_positive_registration():
-    registered = json.loads(Path("tools/tools_schema.json").read_text())["excluded_internal_tools"]
+    registered = json.loads(Path("tools/tools_schema.json").read_text(encoding="utf-8"))["excluded_internal_tools"]
     assert set(paths) <= registered.keys()
     assert all(registered[p]["classification"] == "internal_helper" for p in paths)
 
 
 def test_negative_public_alias():
-    schema = json.loads(Path("tools/tools_schema.json").read_text())
+    schema = json.loads(Path("tools/tools_schema.json").read_text(encoding="utf-8"))
     assert not set(paths).intersection(item["path"] for item in schema["tools"].values())
 
 
 def test_boundary_package_files():
-    allow = json.loads(Path("package.json").read_text())["files"]
+    allow = json.loads(Path("package.json").read_text(encoding="utf-8"))["files"]
     assert all(path in allow or Path(path).parent.as_posix() in allow for path in paths)
 
 

@@ -247,6 +247,67 @@ class TestHostSyncNegativeAndBoundary(unittest.TestCase):
                 self.assertFalse(second["synced"])
                 self.assertEqual(second["reason"], "up_to_date")
 
+    @patch.dict(os.environ, {"SYNAPSE_AUTO_SYNC_HOSTS": "1"})
+    def test_sync_state_positive_new_host_and_negative_partial_retry(self):
+        hs = _load_host_sync()
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / ".cursor").mkdir()
+            sync = hs.auto_sync_global_hosts_if_stale
+            self.assertTrue(sync(home_dir=home)["synced"])
+            state = home / hs.STATE_FILENAME
+            before = state.read_bytes()
+            ws = home / ".codeium" / "windsurf"
+            ws.mkdir(parents=True)
+            self.assertEqual(sync(home_dir=home, exclude_hosts=["windsurf"])["reason"], "up_to_date")
+            cfg = ws / "mcp_config.json"
+            cfg.write_text("{", encoding="utf8")
+            self.assertEqual(sync(home_dir=home)["reason"], "partial_error")
+            self.assertEqual(state.read_bytes(), before)
+            cfg.write_text("{}", encoding="utf8")
+            self.assertEqual(set(sync(home_dir=home)["hosts"]), {"cursor", "windsurf"})
+            self.assertIn("synapse-hub", json.loads(cfg.read_text("utf8"))["mcpServers"])
+            skipped = sync(home_dir=home)
+            self.assertEqual(skipped["reason"], "up_to_date")
+            self.assertIs(skipped["synced"], False)
+            for invalid in (None, {}, ["cursor", {}], "cursor,windsurf"):
+                data = json.loads(state.read_text("utf8"))
+                data["hosts"] = invalid
+                state.write_text(json.dumps(data), encoding="utf8")
+                self.assertTrue(sync(home_dir=home)["synced"])
+
+    @patch.dict(os.environ, {"SYNAPSE_AUTO_SYNC_HOSTS": "1"})
+    def test_sync_state_resilience_recheck_after_lock_acquisition(self):
+        hs = _load_host_sync()
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            skipped = hs.auto_sync_global_hosts_if_stale(home_dir=home)
+            self.assertEqual(skipped["reason"], "no_hosts_detected")
+            self.assertIs(skipped["synced"], False)
+            (home / ".cursor").mkdir()
+            with patch.object(hs, "FileLock") as lock:
+                lock.return_value.__enter__.side_effect = lambda: hs.sync_global_hosts(home_dir=home)
+                skipped = hs.auto_sync_global_hosts_if_stale(home_dir=home)
+                self.assertEqual(skipped["reason"], "up_to_date")
+                self.assertIs(skipped["synced"], False)
+            self.assertTrue(hs.auto_sync_global_hosts_if_stale(home_dir=home, force=True)["synced"])
+
+    @patch.dict(os.environ, {"SYNAPSE_AUTO_SYNC_HOSTS": "1"})
+    def test_sync_state_boundary_digest_and_cli_exclusions(self):
+        hs = _load_host_sync()
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / ".cursor").mkdir()
+            state = home / hs.STATE_FILENAME
+            state.write_text(json.dumps({"hub_digest": "old", "hosts": ["cursor"]}), encoding="utf8")
+            result = hs.auto_sync_global_hosts_if_stale(home_dir=home, exclude_hosts=[None, "  "])
+            self.assertEqual(result["reason"], "synced")
+            self.assertEqual(json.loads(state.read_text("utf8"))["hub_digest"], hs.compute_global_sync_digest())
+            with patch.object(hs, "detect_installed_hosts", side_effect=[["windsurf"], []]):
+                skipped = hs.auto_sync_global_hosts_if_stale(home_dir=home)
+                self.assertEqual(skipped["reason"], "no_hosts_detected")
+                self.assertIs(skipped["synced"], False)
+
     def test_boundary_legacy_synapse_skill_missing_baseline_is_adopted(self):
         hs = _load_host_sync()
         self.assertIsNotNone(hs, "tools.core.host_sync module must exist")

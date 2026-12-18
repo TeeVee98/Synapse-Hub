@@ -627,7 +627,7 @@ def test_channel_update_positive(tmp_path: Path, monkeypatch) -> None:
     )
     env = dict(os.environ)
     env["NO_COLOR"] = "1"
-    res = subprocess.run([node_bin, "-e", js_script], cwd=str(REPO_ROOT), capture_output=True, text=True, env=env, timeout=15)
+    res = subprocess.run([node_bin, "-e", js_script], cwd=str(REPO_ROOT), capture_output=True, encoding="utf-8", text=True, env=env, timeout=15)
     assert res.returncode == 0, res.stderr
     parity_line = next(ln for ln in res.stdout.splitlines() if ln.startswith("PARITY:"))
     data = json.loads(parity_line[len("PARITY:"):])
@@ -672,7 +672,7 @@ def test_channel_update_negative(tmp_path: Path, monkeypatch) -> None:
         f"const code = nl.dispatchNative('update', ['--json'], {{ repoRoot: {json.dumps(str(local_pkg))}, execFileSync: (...a) => calls.push(a) }});"
         "console.log('RES:' + JSON.stringify({ code, calls }));"
     )
-    res_local = subprocess.run([node_bin, "-e", local_script], cwd=str(proj), capture_output=True, text=True, timeout=15)
+    res_local = subprocess.run([node_bin, "-e", local_script], cwd=str(proj), capture_output=True, encoding="utf-8", text=True, timeout=15)
     assert res_local.returncode == 0
     lines_local = [ln for ln in res_local.stdout.splitlines() if ln.startswith("RES:")]
     parsed_local = json.loads(lines_local[0][4:])
@@ -692,7 +692,7 @@ def test_channel_update_negative(tmp_path: Path, monkeypatch) -> None:
         f"const code = nl.dispatchNative('update', ['--json'], {{ repoRoot: {json.dumps(str(npx_pkg))}, execFileSync: (...a) => calls.push(a) }});"
         "console.log('RES:' + JSON.stringify({ code, calls }));"
     )
-    res_npx = subprocess.run([node_bin, "-e", npx_script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+    res_npx = subprocess.run([node_bin, "-e", npx_script], cwd=str(REPO_ROOT), capture_output=True, encoding="utf-8", text=True, timeout=15)
     parsed_npx = json.loads(next(ln[4:] for ln in res_npx.stdout.splitlines() if ln.startswith("RES:")))
     assert parsed_npx["code"] == 1
     assert parsed_npx["calls"] == []
@@ -706,7 +706,7 @@ def test_channel_update_negative(tmp_path: Path, monkeypatch) -> None:
         "});"
         "console.log('EXIT:' + code);"
     )
-    res_err = subprocess.run([node_bin, "-e", err_script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+    res_err = subprocess.run([node_bin, "-e", err_script], cwd=str(REPO_ROOT), capture_output=True, encoding="utf-8", text=True, timeout=15)
     assert res_err.returncode == 0
     assert "EXIT:2" in res_err.stdout or "EXIT:1" in res_err.stdout
     err_payload = json.loads("\n".join(ln for ln in res_err.stdout.splitlines() if not ln.startswith("EXIT:")))
@@ -744,7 +744,7 @@ def test_channel_update_boundary(tmp_path: Path, monkeypatch) -> None:
         "const corruptStatus = nl.readStatus();"
         "console.log(JSON.stringify({ legacyStatus, reclaimed, blocked, corruptStatus }));"
     )
-    res = subprocess.run([node_bin, "-e", script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+    res = subprocess.run([node_bin, "-e", script], cwd=str(REPO_ROOT), capture_output=True, encoding="utf-8", text=True, timeout=15)
     assert res.returncode == 0, res.stderr
     out = json.loads(res.stdout.strip())
     assert out["legacyStatus"]["observed_version"] == "9.0.1"
@@ -782,7 +782,7 @@ def test_channel_update_resilience(tmp_path: Path, monkeypatch) -> None:
             "const started = nl.scheduleRefresh(undefined, { spawn: () => { count++; return { unref() {} }; } });"
             "console.log(JSON.stringify({ started, count }));"
         )
-        res_blocked = subprocess.run([node_bin, "-e", js_blocked_script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+        res_blocked = subprocess.run([node_bin, "-e", js_blocked_script], cwd=str(REPO_ROOT), capture_output=True, encoding="utf-8", text=True, timeout=15)
         assert res_blocked.returncode == 0, res_blocked.stderr
         assert json.loads(res_blocked.stdout.strip()) == {"started": False, "count": 0}
     finally:
@@ -795,7 +795,7 @@ def test_channel_update_resilience(tmp_path: Path, monkeypatch) -> None:
         "const leaseDir = cachePath.replace(/\\.json$/, '.refresh');"
         "console.log(JSON.stringify({ claimed: nl.claimLease(leaseDir, 180) }));"
     )
-    res_hold = subprocess.run([node_bin, "-e", js_hold_script], cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=15)
+    res_hold = subprocess.run([node_bin, "-e", js_hold_script], cwd=str(REPO_ROOT), capture_output=True, encoding="utf-8", text=True, timeout=15)
     assert res_hold.returncode == 0, res_hold.stderr
     assert json.loads(res_hold.stdout.strip())["claimed"] is True
     try:

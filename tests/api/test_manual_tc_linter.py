@@ -1197,3 +1197,72 @@ def test_t6_semantic_cli_strict_flag_subprocess(tmp_path):
     res_cli = _run_subprocess_cli([linter_py, str(p), "--profile", "auth-payment", "--strict-semantic"])
     assert res_cli.returncode == 1
     assert "SEMANTIC_S1" in res_cli.stdout
+
+
+def test_positive_manual_slice_function_boundaries():
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[2] / "tools/lint/manual_tc_linter.py"
+    tree = ast.parse(source.read_text("utf8"))
+    spans = {n.name: n.end_lineno - n.lineno + 1 for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for name in ["lint_test_case_file"]:
+        assert spans[name] <= 100, (name, spans[name])
+
+
+def test_manual_slice_positive_negative_boundary_cli_resilience(tmp_path, monkeypatch, capsys):
+    import sys
+    from tools.lint import manual_tc_linter as lint
+
+    missing = tmp_path / "checkout_rbt_manual_testcases.md"
+    for name in (missing, tmp_path / "absent.md"):
+        issue = lint.lint_test_case_file(str(name), profile="crud")
+        assert issue["profile"] == "crud" and issue["passed"] is False
+        assert issue["defects"] == [{"line": 0, "type": "FILE_NOT_FOUND", "message": f"File not found: {name}"}]
+        assert issue["total_test_cases"] == 0 and issue["has_test_cases"] is False
+        assert issue["metrics"]["profile"] == "crud"
+        assert all(value == 0 for key, value in issue["metrics"].items() if key.endswith(("cases", "oracles", "preconditions")))
+    alt = tmp_path / "checkout_rbt_manual_suite.md"
+    alt.write_text("", encoding="utf8")
+    empty = lint.lint_test_case_file(str(missing))
+    assert empty["passed"] is True and empty["has_test_cases"] is False
+    assert empty["file"] == str(alt) and empty["metrics"]["profile"] == "default"
+    for name in (alt, tmp_path / "broken.xlsx"):
+        name.write_bytes(b"\xff")
+        unreadable = lint.lint_test_case_file(str(name))
+        assert unreadable["passed"] is False and unreadable["has_test_cases"] is False
+        assert unreadable["total_test_cases"] == 0 and unreadable["profile"] == "default"
+        assert unreadable["defects"][0]["type"] == "READ_ERROR" and unreadable["defects"][0]["line"] == 0
+
+    row = ["TC_VIEW", "REQ-01", "View", "Read caf\u00e9", "Account ready", "Open the view",
+           "id=123", "View displays caf\u00e9", "High", "12", "Yes / UI", "@Smoke"]
+    for size, expected in ((12, 0), (10, 1)):
+        content = _build_markdown_table(CANONICAL_12_HEADERS[:size], [row[:size]])
+        alt.write_text(content, encoding="utf8")
+        result = lint.lint_test_case_file(str(missing))
+        assert result["column_counts"] == [size]
+        assert result["total_test_cases"] == 1
+        assert result["metrics"]["rtm_linked_cases"] == 1
+        assert [d["type"] for d in result["defects"]] == (["COLUMN_COUNT_VIOLATION"] if expected else [])
+        monkeypatch.setattr(sys, "argv", ["manual_tc_linter", str(alt)])
+        assert lint.main() == expected
+        output = capsys.readouterr().out
+        if expected:
+            assert f"L{result['defects'][0]['line']}:" in output
+
+
+def test_manual_slice_locations_and_counts(tmp_path):
+    path = tmp_path / "cases.md"
+    row = ["VIEW", "REQ-02", "Card", "Read summary", "Signed in", "Open view", "id=1",
+           "Card visible", "Low", "1", "Yes", "@Smoke"]
+    for heading, line in ((False, 1), (True, 3)):
+        path.write_text(_build_markdown_table(
+            CANONICAL_12_HEADERS, [row], ambiguity_log=heading, log_text="## Ambiguity & Assumptions Log",
+        ), encoding="utf8")
+        result = lint_test_case_file(str(path))
+        assert [(d["type"], d["line"]) for d in result["defects"]] == [("MISSING_AMBIGUITY_LOG", line)]
+        stats = result["metrics"]
+        assert [stats[key] for key in ("happy_ratio", "negative_ratio", "security_resilience_ratio")] == [
+            "100.0%", "0.0%", "0.0%",
+        ]
+        assert [stats[key] for key in ("speculative_oracles", "vague_preconditions", "compound_cases")] == [0, 0, 0]

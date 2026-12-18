@@ -458,91 +458,14 @@ def collect_hub_telemetry(repo_root: Optional[str] = None) -> Dict[str, Any]:
     return telemetry
 
 
-def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
-    """Generate responsive, artifact-honest single-page HTML portal."""
-    telemetry_json = json.dumps(telemetry, ensure_ascii=False)
-    version = html_lib.escape(str(telemetry.get("version", "unknown")))
-    gates = telemetry.get("quality_gates", [])
-    gates_total = len(gates)
-    gates_passed = sum(1 for g in gates if g.get("status") == "PASS")
-    provenance_mode = str((telemetry.get("telemetry_provenance") or {}).get("mode", "UNVERIFIED"))
-
-    skills_total = int((telemetry.get("skills_summary") or {}).get("total", 0))
-    domains_total = len((telemetry.get("skills_summary") or {}).get("domains", {}))
-    tools_total = int((telemetry.get("tools_summary") or {}).get("total", 0))
-
-    suite = telemetry.get("test_suite_summary") or {}
-    passed_val = suite.get("total_passed")
-    skipped_val = suite.get("total_skipped")
-    failed_val = suite.get("total_failed")
-    passed_display = f"{passed_val:,}" if isinstance(passed_val, int) else "UNVERIFIED"
-    suite_desc = (
-        f"{failed_val or 0} Failures ({skipped_val or 0} Skipped)"
-        if isinstance(passed_val, int)
-        else "No fresh pytest artifact found (UNVERIFIED)"
-    )
-
-    mutation_val = telemetry.get("mutation_score")
-    mutation_display = f"{mutation_val:.2f}%" if isinstance(mutation_val, (int, float)) else "UNVERIFIED"
-    mutation_desc = (
-        "Measured Kill Rate (DoD threshold >= 80%)"
-        if isinstance(mutation_val, (int, float))
-        else "Run micro_mutator.py to generate live baseline"
-    )
-
-    tok_tax = telemetry.get("token_taxonomy") or {}
-    tok_buckets = tok_tax.get("buckets") or {}
-    tok_status = html_lib.escape(str(tok_tax.get("status", "UNVERIFIED")))
-    tok_paired_runs = int(tok_tax.get("paired_runs_count", 0))
-    tok_obs_runs = int(tok_tax.get("provider_observed_runs", 0))
-    tok_in_avoided = int(tok_buckets.get("input_tokens_avoided", 0))
-    tok_cached = int(tok_buckets.get("provider_cached_tokens", 0))
-    tok_cache_hit = float(tok_buckets.get("cache_hit_ratio_p50_pct", 0.0))
-    tok_out_avoided = int(tok_buckets.get("output_tokens_avoided", 0))
-    tok_disk_bytes = int(tok_buckets.get("avoided_disk_io_bytes", 0))
-    tok_offline_est = int(tok_buckets.get("offline_estimated_tokens_saved", 0))
-    tok_q_pass = round(float(tok_tax.get("quality_parity_pass_rate", 0.0)) * 100.0, 1)
-
-    if gates_passed == gates_total and gates_total > 0:
-        header_badge_cls = "badge-live"
-        header_badge_text = f'<span class="pulse-dot"></span> {gates_passed}/{gates_total} PASS'
-        gates_stat_value = f"{gates_passed} / {gates_total}"
-        gates_stat_desc = "Verified from live artifact"
-    else:
-        header_badge_cls = "badge-warning"
-        header_badge_text = f"UNVERIFIED ({gates_passed}/{gates_total} PASS)"
-        gates_stat_value = f"{gates_passed} / {gates_total}"
-        gates_stat_desc = f"Telemetry mode: {html_lib.escape(provenance_mode)}"
-
-    gates_html_list: List[str] = []
-    for g in gates:
-        g_status = html_lib.escape(str(g.get("status", "UNVERIFIED")))
-        g_tier = html_lib.escape(str(g.get("assurance_tier", "DETERMINISTIC")))
-        g_prov = (g.get("provenance") or {}).get("mode", "UNVERIFIED")
-        status_cls = "gate-status" if g_status == "PASS" else "gate-status gate-status-unverified"
-        gates_html_list.append(f"""
-            <div class="gate-card">
-                <div class="gate-header">
-                    <span class="gate-num">GATE {html_lib.escape(str(g.get('gate', '')))} · {g_tier}</span>
-                    <span class="{status_cls}">{g_status}</span>
-                </div>
-                <div class="gate-name">{html_lib.escape(str(g.get('name', '')))}</div>
-                <div class="gate-detail">{html_lib.escape(str(g.get('detail', '')))}</div>
-                <div class="gate-detail" style="font-size: 11px;">Provenance: <strong>{html_lib.escape(str(g_prov))}</strong></div>
-                <div class="gate-cmd-box">
-                    <code>{html_lib.escape(str(g.get('cmd', '')))}</code>
-                </div>
-            </div>""")
-    static_gates_html = "\n".join(gates_html_list)
-
-    html_content = f"""<!DOCTYPE html>
+_PAGE_HEAD = """<!DOCTYPE html>
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Synapse Hub - Enterprise QA Observability Dashboard (Unified Portal)</title>
     <style>
-        :root {{
+        :root {
             --bg-primary: #0a0e17;
             --bg-secondary: #111827;
             --bg-card: #1f2937;
@@ -559,93 +482,556 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
             --accent-danger: #ef4444;
             --border-color: #374151;
             --border-highlight: rgba(56, 189, 248, 0.4);
-        }}
-        * {{ margin: 0; padding: 0; box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
-        body {{ background-color: var(--bg-primary); color: var(--text-primary); line-height: 1.5; padding: 24px 32px; min-height: 100vh; }}
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background-color: var(--bg-primary); color: var(--text-primary); line-height: 1.5; padding: 24px 32px; min-height: 100vh; }
 
-        .header {{ display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 20px; margin-bottom: 24px; flex-wrap: wrap; gap: 16px; }}
-        .title-group {{ display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }}
-        .logo-box {{ font-size: 26px; background: rgba(56, 189, 248, 0.15); border: 1px solid var(--border-highlight); padding: 8px 12px; border-radius: 10px; }}
-        .title-group h1 {{ font-size: 22px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }}
-        .badge-live {{ background: rgba(16, 185, 129, 0.2); color: var(--accent-success); border: 1px solid var(--accent-success); padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; }}
-        .badge-warning {{ background: rgba(245, 158, 11, 0.2); color: var(--accent-warning); border: 1px solid var(--accent-warning); padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }}
-        .pulse-dot {{ width: 8px; height: 8px; border-radius: 50%; background: var(--accent-success); box-shadow: 0 0 8px var(--accent-success); animation: pulse 2s infinite; }}
-        @keyframes pulse {{ 0%, 100% {{ opacity: 1; }} 50% {{ opacity: 0.4; }} }}
-        .meta {{ color: var(--text-secondary); font-size: 13px; margin-top: 2px; }}
-        .header-actions {{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }}
-        .btn {{ background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); padding: 8px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s ease; display: inline-flex; align-items: center; gap: 6px; }}
-        .btn:hover {{ background: var(--bg-card-hover); border-color: var(--accent-blue); transform: translateY(-1px); }}
-        .btn:disabled {{ opacity: 0.5; cursor: not-allowed; transform: none; }}
-        .btn-primary {{ background: var(--accent-indigo); border-color: var(--accent-indigo); color: #fff; }}
-        .btn-primary:hover {{ background: #4f46e5; border-color: #4f46e5; }}
-        .btn-success {{ background: rgba(16, 185, 129, 0.2); border-color: var(--accent-success); color: var(--accent-success); }}
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 20px; margin-bottom: 24px; flex-wrap: wrap; gap: 16px; }
+        .title-group { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+        .logo-box { font-size: 26px; background: rgba(56, 189, 248, 0.15); border: 1px solid var(--border-highlight); padding: 8px 12px; border-radius: 10px; }
+        .title-group h1 { font-size: 22px; font-weight: 700; color: #fff; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .badge-live { background: rgba(16, 185, 129, 0.2); color: var(--accent-success); border: 1px solid var(--accent-success); padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+        .badge-warning { background: rgba(245, 158, 11, 0.2); color: var(--accent-warning); border: 1px solid var(--accent-warning); padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+        .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent-success); box-shadow: 0 0 8px var(--accent-success); animation: pulse 2s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+        .meta { color: var(--text-secondary); font-size: 13px; margin-top: 2px; }
+        .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .btn { background: var(--bg-card); color: var(--text-primary); border: 1px solid var(--border-color); padding: 8px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s ease; display: inline-flex; align-items: center; gap: 6px; }
+        .btn:hover { background: var(--bg-card-hover); border-color: var(--accent-blue); transform: translateY(-1px); }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+        .btn-primary { background: var(--accent-indigo); border-color: var(--accent-indigo); color: #fff; }
+        .btn-primary:hover { background: #4f46e5; border-color: #4f46e5; }
+        .btn-success { background: rgba(16, 185, 129, 0.2); border-color: var(--accent-success); color: var(--accent-success); }
 
-        .tabs-nav {{ display: flex; gap: 6px; border-bottom: 1px solid var(--border-color); margin-bottom: 24px; overflow-x: auto; padding-bottom: 4px; }}
-        .tab-btn {{ background: transparent; color: var(--text-secondary); border: none; padding: 10px 16px; border-radius: 8px 8px 0 0; font-size: 14px; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent; transition: all 0.2s; white-space: nowrap; display: flex; align-items: center; gap: 6px; }}
-        .tab-btn:hover {{ color: var(--text-primary); background: rgba(255, 255, 255, 0.04); }}
-        .tab-btn.active {{ color: var(--accent-blue); border-bottom-color: var(--accent-blue); background: rgba(56, 189, 248, 0.08); }}
-        .tab-content {{ display: none; }}
-        .tab-content.active {{ display: block; animation: fadeIn 0.25s ease-out; }}
-        @keyframes fadeIn {{ from {{ opacity: 0; transform: translateY(6px); }} to {{ opacity: 1; transform: translateY(0); }} }}
+        .tabs-nav { display: flex; gap: 6px; border-bottom: 1px solid var(--border-color); margin-bottom: 24px; overflow-x: auto; padding-bottom: 4px; }
+        .tab-btn { background: transparent; color: var(--text-secondary); border: none; padding: 10px 16px; border-radius: 8px 8px 0 0; font-size: 14px; font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent; transition: all 0.2s; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+        .tab-btn:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.04); }
+        .tab-btn.active { color: var(--accent-blue); border-bottom-color: var(--accent-blue); background: rgba(56, 189, 248, 0.08); }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; animation: fadeIn 0.25s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
-        .grid-stats {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 28px; }}
-        .stat-card {{ background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 18px; position: relative; overflow: hidden; }}
-        .stat-card::before {{ content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--accent-blue); }}
-        .stat-card.success::before {{ background: var(--accent-success); }}
-        .stat-card.purple::before {{ background: var(--accent-purple); }}
-        .stat-card.cyan::before {{ background: var(--accent-cyan); }}
-        .stat-title {{ font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-secondary); margin-bottom: 6px; }}
-        .stat-value {{ font-size: 30px; font-weight: 700; color: #fff; }}
-        .stat-desc {{ font-size: 13px; color: var(--text-secondary); margin-top: 4px; }}
+        .grid-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 28px; }
+        .stat-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 18px; position: relative; overflow: hidden; }
+        .stat-card::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--accent-blue); }
+        .stat-card.success::before { background: var(--accent-success); }
+        .stat-card.purple::before { background: var(--accent-purple); }
+        .stat-card.cyan::before { background: var(--accent-cyan); }
+        .stat-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-secondary); margin-bottom: 6px; }
+        .stat-value { font-size: 30px; font-weight: 700; color: #fff; }
+        .stat-desc { font-size: 13px; color: var(--text-secondary); margin-top: 4px; }
 
-        .section-title {{ font-size: 18px; font-weight: 600; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; }}
-        .panel {{ background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 22px; margin-bottom: 24px; }}
-        .feature-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-top: 16px; }}
-        .feature-card {{ background: var(--bg-card); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 18px; }}
-        .feature-card h4 {{ color: var(--accent-cyan); font-size: 15px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }}
-        .feature-card p {{ font-size: 13px; color: var(--text-secondary); line-height: 1.6; }}
+        .section-title { font-size: 18px; font-weight: 600; margin-bottom: 16px; display: flex; align-items: center; justify-content: space-between; }
+        .panel { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 22px; margin-bottom: 24px; }
+        .feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; margin-top: 16px; }
+        .feature-card { background: var(--bg-card); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 18px; }
+        .feature-card h4 { color: var(--accent-cyan); font-size: 15px; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+        .feature-card p { font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
 
-        .gates-container {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-bottom: 32px; }}
-        .gate-card {{ background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; transition: transform 0.15s ease, border-color 0.15s ease; }}
-        .gate-card:hover {{ transform: translateY(-2px); border-color: var(--accent-blue); }}
-        .gate-header {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }}
-        .gate-num {{ font-size: 11px; font-weight: 700; color: var(--accent-blue); letter-spacing: 0.5px; }}
-        .gate-status {{ font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.2); color: var(--accent-success); border: 1px solid var(--accent-success); }}
-        .gate-status-unverified {{ background: rgba(245, 158, 11, 0.2); color: var(--accent-warning); border-color: var(--accent-warning); }}
-        .gate-name {{ font-size: 15px; font-weight: 600; color: #fff; margin-bottom: 6px; }}
-        .gate-detail {{ font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }}
-        .gate-cmd-box {{ background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 6px 10px; font-family: monospace; font-size: 11px; color: var(--accent-cyan); overflow-x: auto; }}
+        .gates-container { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-bottom: 32px; }
+        .gate-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; transition: transform 0.15s ease, border-color 0.15s ease; }
+        .gate-card:hover { transform: translateY(-2px); border-color: var(--accent-blue); }
+        .gate-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }
+        .gate-num { font-size: 11px; font-weight: 700; color: var(--accent-blue); letter-spacing: 0.5px; }
+        .gate-status { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.2); color: var(--accent-success); border: 1px solid var(--accent-success); }
+        .gate-status-unverified { background: rgba(245, 158, 11, 0.2); color: var(--accent-warning); border-color: var(--accent-warning); }
+        .gate-name { font-size: 15px; font-weight: 600; color: #fff; margin-bottom: 6px; }
+        .gate-detail { font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
+        .gate-cmd-box { background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 6px 10px; font-family: monospace; font-size: 11px; color: var(--accent-cyan); overflow-x: auto; }
 
-        .filter-bar {{ display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }}
-        .search-input {{ background: var(--bg-secondary); border: 1px solid var(--border-color); color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; min-width: 280px; flex: 1; }}
-        .select-filter {{ background: var(--bg-secondary); border: 1px solid var(--border-color); color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; cursor: pointer; }}
-        .items-grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }}
-        .item-card {{ background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; }}
-        .item-card:hover {{ border-color: var(--accent-blue); }}
-        .item-header {{ display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; gap: 10px; }}
-        .item-title {{ font-size: 15px; font-weight: 600; color: #fff; }}
-        .item-badge {{ font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(56, 189, 248, 0.15); color: var(--accent-blue); border: 1px solid var(--accent-blue); white-space: nowrap; }}
-        .item-desc {{ font-size: 13px; color: var(--text-secondary); margin-bottom: 12px; flex: 1; }}
-        .item-cmd {{ background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 6px 10px; font-family: monospace; font-size: 11px; color: var(--accent-cyan); display: flex; justify-content: space-between; align-items: center; }}
-        .copy-btn {{ background: transparent; border: none; color: var(--text-secondary); cursor: pointer; font-size: 12px; }}
-        .copy-btn:hover {{ color: #fff; }}
+        .filter-bar { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
+        .search-input { background: var(--bg-secondary); border: 1px solid var(--border-color); color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; min-width: 280px; flex: 1; }
+        .select-filter { background: var(--bg-secondary); border: 1px solid var(--border-color); color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+        .items-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
+        .item-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; }
+        .item-card:hover { border-color: var(--accent-blue); }
+        .item-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; gap: 10px; }
+        .item-title { font-size: 15px; font-weight: 600; color: #fff; }
+        .item-badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(56, 189, 248, 0.15); color: var(--accent-blue); border: 1px solid var(--accent-blue); white-space: nowrap; }
+        .item-desc { font-size: 13px; color: var(--text-secondary); margin-bottom: 12px; flex: 1; }
+        .item-cmd { background: rgba(0, 0, 0, 0.4); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 6px; padding: 6px 10px; font-family: monospace; font-size: 11px; color: var(--accent-cyan); display: flex; justify-content: space-between; align-items: center; }
+        .copy-btn { background: transparent; border: none; color: var(--text-secondary); cursor: pointer; font-size: 12px; }
+        .copy-btn:hover { color: #fff; }
 
-        .console-box {{ background: #030712; border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; font-family: monospace; font-size: 12px; color: #10b981; min-height: 280px; max-height: 460px; overflow-y: auto; white-space: pre-wrap; }}
-        .sr-only {{ position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }}
-        button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {{ outline: 2px solid var(--accent-blue); outline-offset: 2px; }}
-        @media (prefers-reduced-motion: reduce) {{
-            *, *::before, *::after {{ animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }}
-        }}
-        footer {{ margin-top: 40px; text-align: center; color: var(--text-muted); font-size: 13px; border-top: 1px solid var(--border-color); padding-top: 20px; }}
+        .console-box { background: #030712; border: 1px solid var(--border-color); border-radius: 10px; padding: 16px; font-family: monospace; font-size: 12px; color: #10b981; min-height: 280px; max-height: 460px; overflow-y: auto; white-space: pre-wrap; }
+        .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+        button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+        }
+        footer { margin-top: 40px; text-align: center; color: var(--text-muted); font-size: 13px; border-top: 1px solid var(--border-color); padding-top: 20px; }
     </style>
 </head>
-<body>
+"""
+
+_PAGE_SCRIPT = """        const portalState = {
+            connection: 'connecting',
+            jobState: 'idle',
+            activeJobId: null,
+            pollTimer: null,
+            logOffset: 0,
+            pollRetries: 0,
+            maxPollRetries: 3
+        };
+
+        function syncJobControls() {
+            const busy = portalState.jobState === 'starting' || portalState.jobState === 'running' || portalState.jobState === 'reconnecting';
+            setActionButtonsDisabled(busy);
+            const cancelBtn = document.getElementById('cancel-job-btn');
+            if (cancelBtn) {
+                cancelBtn.style.display = (portalState.activeJobId && busy) ? 'inline-flex' : 'none';
+                cancelBtn.disabled = !portalState.activeJobId;
+            }
+        }
+
+        function switchTab(tabId, moveFocus) {
+            const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+            const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
+            tabs.forEach(btn => {
+                const isTarget = btn.getAttribute('aria-controls') === tabId;
+                btn.classList.toggle('active', isTarget);
+                btn.setAttribute('aria-selected', isTarget ? 'true' : 'false');
+                btn.setAttribute('tabindex', isTarget ? '0' : '-1');
+                if (isTarget && moveFocus) {
+                    btn.focus();
+                }
+            });
+            panels.forEach(panel => {
+                const isTarget = panel.id === tabId;
+                panel.classList.toggle('active', isTarget);
+                panel.hidden = !isTarget;
+            });
+            if (tabId === 'tab-terminal') {
+                rehydrateLatestJob();
+            }
+        }
+
+        const tablistEl = document.querySelector('[role="tablist"]');
+        if (tablistEl) {
+            tablistEl.addEventListener('keydown', event => {
+                const tabs = Array.from(tablistEl.querySelectorAll('[role="tab"]'));
+                const currentIdx = tabs.indexOf(document.activeElement);
+                if (currentIdx === -1) return;
+                let nextIdx = null;
+                if (event.key === 'ArrowRight') {
+                    nextIdx = (currentIdx + 1) % tabs.length;
+                } else if (event.key === 'ArrowLeft') {
+                    nextIdx = (currentIdx - 1 + tabs.length) % tabs.length;
+                } else if (event.key === 'Home') {
+                    nextIdx = 0;
+                } else if (event.key === 'End') {
+                    nextIdx = tabs.length - 1;
+                }
+                if (nextIdx !== null) {
+                    event.preventDefault();
+                    const nextControls = tabs[nextIdx].getAttribute('aria-controls');
+                    if (nextControls) switchTab(nextControls, true);
+                }
+            });
+        }
+
+        const skillsList = (data.skills_summary && data.skills_summary.list) || [];
+        const skillsGrid = document.getElementById('skills-grid');
+        const domainSelect = document.getElementById('skills-domain-select');
+        const uniqueDomains = new Set();
+        skillsList.forEach(s => uniqueDomains.add(s.domain || 'other'));
+        uniqueDomains.forEach(d => {
+            const opt = document.createElement('option');
+            opt.value = d;
+            opt.textContent = d;
+            domainSelect.appendChild(opt);
+        });
+
+        function renderSkills(filtered) {
+            skillsGrid.innerHTML = '';
+            document.getElementById('skills-filter-count').textContent = `Showing ${filtered.length} skills`;
+            filtered.forEach(s => {
+                const card = document.createElement('div');
+                card.className = 'item-card';
+                const title = document.createElement('span');
+                title.className = 'item-title';
+                title.textContent = s.id || '';
+                const badge = document.createElement('span');
+                badge.className = 'item-badge';
+                badge.textContent = s.domain || 'other';
+                const header = document.createElement('div');
+                header.className = 'item-header';
+                header.appendChild(title);
+                header.appendChild(badge);
+                const desc = document.createElement('div');
+                desc.className = 'item-desc';
+                desc.textContent = s.summary || 'Enterprise QA Skill';
+                const cmd = document.createElement('div');
+                cmd.className = 'item-cmd';
+                cmd.textContent = 'Trigger: ' + (s.stack_triggers ? s.stack_triggers.join(', ') : 'automation');
+                card.appendChild(header);
+                card.appendChild(desc);
+                card.appendChild(cmd);
+                skillsGrid.appendChild(card);
+            });
+        }
+
+        function filterSkills() {
+            const q = (document.getElementById('skills-search').value || '').toLowerCase();
+            const dom = domainSelect.value;
+            const res = skillsList.filter(s => {
+                const matchDomain = dom === 'ALL' || s.domain === dom;
+                const matchQuery = (s.id && s.id.toLowerCase().includes(q)) || (s.summary && s.summary.toLowerCase().includes(q));
+                return matchDomain && matchQuery;
+            });
+            renderSkills(res);
+        }
+
+        const toolsList = (data.tools_summary && data.tools_summary.list) || [];
+        const toolsGrid = document.getElementById('tools-grid');
+        const catSelect = document.getElementById('tools-category-select');
+        const uniqueCats = new Set();
+        toolsList.forEach(t => { if (t.category) uniqueCats.add(t.category); });
+        uniqueCats.forEach(c => {
+            const opt = document.createElement('option');
+            opt.value = c;
+            opt.textContent = c;
+            catSelect.appendChild(opt);
+        });
+
+        function renderTools(filtered) {
+            toolsGrid.innerHTML = '';
+            document.getElementById('tools-filter-count').textContent = `Showing ${filtered.length} tools`;
+            filtered.forEach(t => {
+                const card = document.createElement('div');
+                card.className = 'item-card';
+                const title = document.createElement('span');
+                title.className = 'item-title';
+                title.textContent = t.name || 'tool.py';
+                const badge = document.createElement('span');
+                badge.className = 'item-badge';
+                badge.textContent = t.category || 'core';
+                const header = document.createElement('div');
+                header.className = 'item-header';
+                header.appendChild(title);
+                header.appendChild(badge);
+                const desc = document.createElement('div');
+                desc.className = 'item-desc';
+                desc.textContent = t.description || 'Deterministic CLI Tool';
+                const cmd = document.createElement('div');
+                cmd.className = 'item-cmd';
+                const code = document.createElement('code');
+                code.textContent = t.command || '';
+                cmd.appendChild(code);
+                card.appendChild(header);
+                card.appendChild(desc);
+                card.appendChild(cmd);
+                toolsGrid.appendChild(card);
+            });
+        }
+
+        function filterTools() {
+            const q = (document.getElementById('tools-search').value || '').toLowerCase();
+            const cat = catSelect.value;
+            const res = toolsList.filter(t => {
+                const matchCat = cat === 'ALL' || t.category === cat;
+                const matchQuery = (t.name && t.name.toLowerCase().includes(q)) || (t.command && t.command.toLowerCase().includes(q)) || (t.description && t.description.toLowerCase().includes(q));
+                return matchCat && matchQuery;
+            });
+            renderTools(res);
+        }
+
+        renderSkills(skillsList);
+        renderTools(toolsList);
+
+        function simulateBugFiling() {
+            const out = document.getElementById('alm-sim-output');
+            out.style.display = 'block';
+            out.textContent = JSON.stringify({
+                "status": "SIMULATED",
+                "ticket_id": "AUTO-SIM-101",
+                "note": "Validated in dry-run mode."
+            }, null, 2);
+        }
+
+        function getApiUrl(endpoint) {
+            if (window.location.protocol === 'file:' || !window.location.origin || window.location.origin === 'null') {
+                return 'http://127.0.0.1:8088' + endpoint;
+            }
+            return endpoint;
+        }
+
+        function setActionButtonsDisabled(disabled) {
+            document.querySelectorAll('.action-btn').forEach(btn => { btn.disabled = disabled; });
+        }
+
+        function rehydrateLatestJob() {
+            const consoleBox = document.getElementById('console-output');
+            if (portalState.activeJobId) return;
+            fetch(getApiUrl('/api/jobs/latest'))
+                .then(r => r.json())
+                .then(res => {
+                    if (res && res.id && res.lines && res.lines.length > 0 && consoleBox) {
+                        consoleBox.textContent = res.lines.join('');
+                        portalState.logOffset = res.next_offset || 0;
+                    }
+                    if (res && res.id && (res.status === 'RUNNING' || res.status === 'CANCELLING')) {
+                        portalState.activeJobId = res.id;
+                        portalState.jobState = 'running';
+                        syncJobControls();
+                        pollJobUpdates(res.id);
+                    }
+                })
+                .catch(() => {});
+        }
+
+        function checkServerStatus() {
+            const pill = document.getElementById('server-status-pill');
+            if (!pill) return;
+            fetch(getApiUrl('/api/status'))
+                .then(r => r.json())
+                .then(() => {
+                    portalState.connection = 'online';
+                    pill.textContent = 'Live Server Connected';
+                })
+                .catch(() => {
+                    portalState.connection = 'offline';
+                    pill.textContent = 'Standalone Mode (Offline)';
+                });
+        }
+
+        function cancelActiveJob() {
+            if (!portalState.activeJobId) return;
+            fetch(getApiUrl(`/api/jobs/${portalState.activeJobId}/cancel`), { method: 'POST' })
+                .then(r => r.json())
+                .then(res => {
+                    if (res.status === 'CANCELLED') {
+                        if (portalState.pollTimer) clearTimeout(portalState.pollTimer);
+                        portalState.activeJobId = null;
+                        portalState.jobState = 'idle';
+                        syncJobControls();
+                    }
+                })
+                .catch(() => {});
+        }
+
+        function pollJobUpdates(jobId) {
+            const consoleBox = document.getElementById('console-output');
+            fetch(getApiUrl(`/api/jobs/${jobId}?offset=${portalState.logOffset}`))
+                .then(r => r.json())
+                .then(res => {
+                    portalState.pollRetries = 0;
+                    if (res && res.lines && res.lines.length > 0 && consoleBox) {
+                        consoleBox.textContent += res.lines.join('');
+                        portalState.logOffset = res.next_offset;
+                    }
+                    if (res.status === 'RUNNING' || res.status === 'CANCELLING') {
+                        portalState.pollTimer = setTimeout(() => pollJobUpdates(jobId), 400);
+                    } else {
+                        portalState.activeJobId = null;
+                        portalState.jobState = 'idle';
+                        syncJobControls();
+                    }
+                })
+                .catch(() => {
+                    portalState.activeJobId = null;
+                    portalState.jobState = 'idle';
+                    syncJobControls();
+                });
+        }
+
+        function runServerCommand(cmd) {
+            const consoleBox = document.getElementById('console-output');
+            if (portalState.activeJobId) return;
+            portalState.jobState = 'starting';
+            syncJobControls();
+            fetch(getApiUrl('/api/run/' + cmd), { method: 'POST', headers: { 'Content-Type': 'application/json' } })
+                .then(r => r.json())
+                .then(res => {
+                    if (res.status === 'STARTED' && res.job_id) {
+                        portalState.activeJobId = res.job_id;
+                        portalState.jobState = 'running';
+                        portalState.logOffset = 0;
+                        syncJobControls();
+                        pollJobUpdates(res.job_id);
+                    } else {
+                        if (consoleBox) consoleBox.textContent += (res.output || res.message || '\\n[OK] Done.\\n');
+                        portalState.jobState = 'idle';
+                        syncJobControls();
+                    }
+                })
+                .catch(err => {
+                    portalState.jobState = 'idle';
+                    syncJobControls();
+                    if (consoleBox) consoleBox.textContent += `\\n[ERROR] ${err.message}\\n`;
+                });
+        }
+
+        function clearConsole() {
+            document.getElementById('console-output').textContent = '$ ready.';
+        }
+
+        function sendChatMessage() {
+            const input = document.getElementById('chat-input');
+            const box = document.getElementById('chat-messages');
+            const text = (input.value || '').trim();
+            if (!text) return;
+            const userMsg = document.createElement('div');
+            userMsg.textContent = `[User] ${text}`;
+            box.appendChild(userMsg);
+            input.value = '';
+            const botMsg = document.createElement('div');
+            botMsg.textContent = '[Synapse-QA] Routing request...';
+            box.appendChild(botMsg);
+            fetch(getApiUrl('/api/chat'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: text })
+            })
+                .then(r => r.json())
+                .then(res => {
+                    botMsg.textContent = res.reply || '[Synapse-QA] Request accepted.';
+                    if (res.job && res.job.job_id && res.job.job_status === 'STARTED') {
+                        portalState.activeJobId = res.job.job_id;
+                        portalState.jobState = 'running';
+                        portalState.logOffset = 0;
+                        syncJobControls();
+                        pollJobUpdates(res.job.job_id);
+                    }
+                })
+                .catch(err => {
+                    botMsg.textContent = `[Error] ${err.message}`;
+                });
+        }
+
+        function exportStaticReport() { window.print(); }
+        function toggleLanguage() { checkServerStatus(); }
+        setTimeout(() => { checkServerStatus(); rehydrateLatestJob(); }, 300);
+    </script>
+</body>
+</html>"""
+
+
+def _dashboard_data(source: Dict[str, Any]) -> Dict[str, Any]:
+    """Keep invalid gate entries visible and prevent malformed containers from implying success."""
+    data = dict(source)
+    for key in ("telemetry_provenance", "skills_summary", "tools_summary", "test_suite_summary", "token_taxonomy"):
+        if key in data and not isinstance(data[key], dict):
+            data[key] = {}
+    if "quality_gates" in data:
+        raw = data["quality_gates"]
+        data["quality_gates"] = [
+            g if isinstance(g, dict) else {} for g in raw
+        ] if isinstance(raw, list) else []
+    taxonomy = data.get("token_taxonomy", {})
+    if "buckets" in taxonomy and not isinstance(taxonomy["buckets"], dict):
+        data["token_taxonomy"] = {**taxonomy, "buckets": {}}
+    for key in ("skills_summary", "tools_summary"):
+        if key not in data:
+            continue
+        summary = dict(data[key])
+        if "list" in summary:
+            entries = summary["list"]
+            summary["list"] = [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
+        if "domains" in summary and not isinstance(summary["domains"], (dict, list)):
+            summary["domains"] = {}
+        data[key] = summary
+    return data
+
+
+def _number(value: Any) -> float:
+    """Treat absent or invalid counters as unavailable in the dashboard."""
+    import math
+
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    return parsed if math.isfinite(parsed) else 0.0
+
+
+class _DashboardPage:
+    """Render all sections from a single telemetry snapshot."""
+
+    def __init__(self, telemetry: Dict[str, Any]) -> None:
+        self.telemetry_json = json.dumps(telemetry, ensure_ascii=False).replace("<", r"\u003c")
+        self.version = html_lib.escape(str(telemetry.get("version", "unknown")))
+        gates = telemetry.get("quality_gates", [])
+        self.gates_total = len(gates)
+        self.gates_passed = sum(1 for g in gates if g.get("status") == "PASS")
+        self.provenance_mode = str((telemetry.get("telemetry_provenance") or {}).get("mode", "UNVERIFIED"))
+
+        self.skills_total = int(_number((telemetry.get("skills_summary") or {}).get("total", 0)))
+        self.domains_total = len((telemetry.get("skills_summary") or {}).get("domains", {}))
+        self.tools_total = int(_number((telemetry.get("tools_summary") or {}).get("total", 0)))
+
+        suite = telemetry.get("test_suite_summary") or {}
+        passed_val = suite.get("total_passed")
+        skipped_val = suite.get("total_skipped")
+        failed_val = suite.get("total_failed")
+        self.passed_display = f"{passed_val:,}" if isinstance(passed_val, int) else "UNVERIFIED"
+        self.suite_desc = (
+            f"{failed_val or 0} Failures ({skipped_val or 0} Skipped)"
+            if isinstance(passed_val, int)
+            else "No fresh pytest artifact found (UNVERIFIED)"
+        )
+
+        mutation_val = telemetry.get("mutation_score")
+        self.mutation_display = f"{mutation_val:.2f}%" if isinstance(mutation_val, (int, float)) else "UNVERIFIED"
+        self.mutation_desc = (
+            "Measured Kill Rate (DoD threshold >= 80%)"
+            if isinstance(mutation_val, (int, float))
+            else "Run micro_mutator.py to generate live baseline"
+        )
+
+        tok_tax = telemetry.get("token_taxonomy") or {}
+        tok_buckets = tok_tax.get("buckets") or {}
+        self.tok_status = html_lib.escape(str(tok_tax.get("status", "UNVERIFIED")))
+        self.tok_paired_runs = int(_number(tok_tax.get("paired_runs_count", 0)))
+        self.tok_obs_runs = int(_number(tok_tax.get("provider_observed_runs", 0)))
+        self.tok_in_avoided = int(_number(tok_buckets.get("input_tokens_avoided", 0)))
+        self.tok_cached = int(_number(tok_buckets.get("provider_cached_tokens", 0)))
+        self.tok_cache_hit = _number(tok_buckets.get("cache_hit_ratio_p50_pct", 0.0))
+        self.tok_out_avoided = int(_number(tok_buckets.get("output_tokens_avoided", 0)))
+        self.tok_disk_bytes = int(_number(tok_buckets.get("avoided_disk_io_bytes", 0)))
+        self.tok_offline_est = int(_number(tok_buckets.get("offline_estimated_tokens_saved", 0)))
+        self.tok_q_pass = round(_number(tok_tax.get("quality_parity_pass_rate", 0.0)) * 100.0, 1)
+
+        if self.gates_passed == self.gates_total and self.gates_total > 0:
+            self.header_badge_cls = "badge-live"
+            self.header_badge_text = f'<span class="pulse-dot"></span> {self.gates_passed}/{self.gates_total} PASS'
+            self.gates_stat_value = f"{self.gates_passed} / {self.gates_total}"
+            self.gates_stat_desc = "Verified from live artifact"
+        else:
+            self.header_badge_cls = "badge-warning"
+            self.header_badge_text = f"UNVERIFIED ({self.gates_passed}/{self.gates_total} PASS)"
+            self.gates_stat_value = f"{self.gates_passed} / {self.gates_total}"
+            self.gates_stat_desc = f"Telemetry mode: {html_lib.escape(self.provenance_mode)}"
+
+        gates_html_list: List[str] = []
+        for g in gates:
+            g_status = html_lib.escape(str(g.get("status", "UNVERIFIED")))
+            g_tier = html_lib.escape(str(g.get("assurance_tier", "DETERMINISTIC")))
+            g_prov = (g["provenance"] if isinstance(g.get("provenance"), dict) else {}).get("mode", "UNVERIFIED")
+            status_cls = "gate-status" if g_status == "PASS" else "gate-status gate-status-unverified"
+            gates_html_list.append(f"""
+            <div class="gate-card">
+                <div class="gate-header">
+                    <span class="gate-num">GATE {html_lib.escape(str(g.get('gate', '')))} · {g_tier}</span>
+                    <span class="{status_cls}">{g_status}</span>
+                </div>
+                <div class="gate-name">{html_lib.escape(str(g.get('name', '')))}</div>
+                <div class="gate-detail">{html_lib.escape(str(g.get('detail', '')))}</div>
+                <div class="gate-detail" style="font-size: 11px;">Provenance: <strong>{html_lib.escape(str(g_prov))}</strong></div>
+                <div class="gate-cmd-box">
+                    <code>{html_lib.escape(str(g.get('cmd', '')))}</code>
+                </div>
+            </div>""")
+        self.static_gates_html = "\n".join(gates_html_list)
+
+    def overview(self) -> str:
+        return f"""<body>
     <header class="header">
         <div class="title-group">
             <div class="logo-box" aria-hidden="true">🛡️</div>
             <div>
-                <h1>Synapse Hub Observability &amp; Unified Portal <span class="{header_badge_cls}">{header_badge_text}</span></h1>
-                <div class="meta">Version: <strong>v{version}</strong> | Telemetry Mode: <strong>{html_lib.escape(provenance_mode)}</strong> | Author: <strong>Thế Vị (@TeeVee98)</strong> | MIT License</div>
+                <h1>Synapse Hub Observability &amp; Unified Portal <span class="{self.header_badge_cls}">{self.header_badge_text}</span></h1>
+                <div class="meta">Version: <strong>v{self.version}</strong> | Telemetry Mode: <strong>{html_lib.escape(self.provenance_mode)}</strong> | Author: <strong>Thế Vị (@TeeVee98)</strong> | MIT License</div>
             </div>
         </div>
         <div class="header-actions">
@@ -658,9 +1044,9 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
     <nav class="tabs-nav" role="tablist" aria-label="Synapse Hub sections">
         <button type="button" id="tab-btn-welcome" class="tab-btn active" role="tab" aria-selected="true" aria-controls="tab-welcome" tabindex="0" onclick="switchTab('tab-welcome')">🏠 Overview</button>
         <button type="button" id="tab-btn-kpi" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-kpi" tabindex="-1" onclick="switchTab('tab-kpi')">📊 Executive KPI</button>
-        <button type="button" id="tab-btn-gates" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-gates" tabindex="-1" onclick="switchTab('tab-gates')">🚦 {gates_total} DoD Gates</button>
-        <button type="button" id="tab-btn-skills" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-skills" tabindex="-1" onclick="switchTab('tab-skills')">📦 {skills_total} Skills</button>
-        <button type="button" id="tab-btn-tools" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-tools" tabindex="-1" onclick="switchTab('tab-tools')">🛠️ {tools_total} Tools</button>
+        <button type="button" id="tab-btn-gates" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-gates" tabindex="-1" onclick="switchTab('tab-gates')">🚦 {self.gates_total} DoD Gates</button>
+        <button type="button" id="tab-btn-skills" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-skills" tabindex="-1" onclick="switchTab('tab-skills')">📦 {self.skills_total} Skills</button>
+        <button type="button" id="tab-btn-tools" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-tools" tabindex="-1" onclick="switchTab('tab-tools')">🛠️ {self.tools_total} Tools</button>
         <button type="button" id="tab-btn-alm" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-alm" tabindex="-1" onclick="switchTab('tab-alm')">🌐 Enterprise ALM Sync</button>
         <button type="button" id="tab-btn-terminal" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-terminal" tabindex="-1" onclick="switchTab('tab-terminal')">⚡ Mission Control</button>
         <button type="button" id="tab-btn-chat" class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-chat" tabindex="-1" onclick="switchTab('tab-chat')">💬 QA Agent WebChat</button>
@@ -669,9 +1055,9 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
     <main>
         <section id="tab-welcome" class="tab-content active" role="tabpanel" aria-labelledby="tab-btn-welcome" tabindex="0">
             <div class="panel">
-                <h2 style="font-size: 20px; color: #fff; margin-bottom: 8px;">Synapse Hub Enterprise QA Platform (v{version})</h2>
+                <h2 style="font-size: 20px; color: #fff; margin-bottom: 8px;">Synapse Hub Enterprise QA Platform (v{self.version})</h2>
                 <p style="color: var(--text-secondary); font-size: 14px; max-width: 900px; line-height: 1.6;">
-                    Hub &amp; Spoke AI-Augmented QA Harness unifying {gates_total} DoD Quality Gates, {skills_total} Modular QA Skills, and {tools_total} deterministic CLI tools with explicit artifact provenance.
+                    Hub &amp; Spoke AI-Augmented QA Harness unifying {self.gates_total} DoD Quality Gates, {self.skills_total} Modular QA Skills, and {self.tools_total} deterministic CLI tools with explicit artifact provenance.
                 </p>
                 <div class="feature-grid">
                     <div class="feature-card">
@@ -679,105 +1065,111 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
                         <p>Encapsulates selectors inside Page Classes extending <code>BasePage</code> with smart waits.</p>
                     </div>
                     <div class="feature-card">
-                        <h4>🚦 {gates_total} DoD Quality Gates</h4>
+                        <h4>🚦 {self.gates_total} DoD Quality Gates</h4>
                         <p>Reports real gate status backed by verification artifacts or explicit <code>UNVERIFIED</code> provenance.</p>
                     </div>
                     <div class="feature-card">
-                        <h4>🧠 {skills_total} Modular Skills</h4>
-                        <p>Indexed from <code>skills_index.json</code> across {domains_total} QA engineering domains.</p>
+                        <h4>🧠 {self.skills_total} Modular Skills</h4>
+                        <p>Indexed from <code>skills_index.json</code> across {self.domains_total} QA engineering domains.</p>
                     </div>
                     <div class="feature-card">
-                        <h4>⚡ {tools_total} CLI Tools</h4>
+                        <h4>⚡ {self.tools_total} CLI Tools</h4>
                         <p>Deterministic zero-token tooling for log distillation, AST slicing, linting, and mutation testing.</p>
                     </div>
                 </div>
             </div>
         </section>
 
-        <section id="tab-kpi" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-kpi" tabindex="0" hidden>
+"""
+
+    def metrics(self) -> str:
+        return f"""        <section id="tab-kpi" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-kpi" tabindex="0" hidden>
             <div class="grid-stats">
                 <div class="stat-card success">
-                    <div class="stat-title">{gates_total} DoD Quality Gates</div>
-                    <div class="stat-value" id="gates-stat">{gates_stat_value}</div>
-                    <div class="stat-desc">{gates_stat_desc}</div>
+                    <div class="stat-title">{self.gates_total} DoD Quality Gates</div>
+                    <div class="stat-value" id="gates-stat">{self.gates_stat_value}</div>
+                    <div class="stat-desc">{self.gates_stat_desc}</div>
                 </div>
                 <div class="stat-card">
                     <div class="stat-title">Regression Tests Passed</div>
-                    <div class="stat-value" id="tests-passed">{html_lib.escape(passed_display)}</div>
-                    <div class="stat-desc">{html_lib.escape(suite_desc)}</div>
+                    <div class="stat-value" id="tests-passed">{html_lib.escape(self.passed_display)}</div>
+                    <div class="stat-desc">{html_lib.escape(self.suite_desc)}</div>
                 </div>
                 <div class="stat-card purple">
                     <div class="stat-title">Mutation Sensitivity</div>
-                    <div class="stat-value" id="mutation-score" style="color: var(--accent-purple);">{html_lib.escape(mutation_display)}</div>
-                    <div class="stat-desc">{html_lib.escape(mutation_desc)}</div>
+                    <div class="stat-value" id="mutation-score" style="color: var(--accent-purple);">{html_lib.escape(self.mutation_display)}</div>
+                    <div class="stat-desc">{html_lib.escape(self.mutation_desc)}</div>
                 </div>
                 <div class="stat-card cyan">
                     <div class="stat-title">Indexed Tools &amp; Skills</div>
-                    <div class="stat-value" id="scale-stat">{tools_total} / {skills_total}</div>
-                    <div class="stat-desc">{tools_total} CLI Tools | {skills_total} Skills ({domains_total} Domains)</div>
+                    <div class="stat-value" id="scale-stat">{self.tools_total} / {self.skills_total}</div>
+                    <div class="stat-desc">{self.tools_total} CLI Tools | {self.skills_total} Skills ({self.domains_total} Domains)</div>
                 </div>
             </div>
 
             <div class="panel">
-                <h3 style="font-size: 16px; color: #fff; margin-bottom: 12px;">Telemetry Provenance (v{version})</h3>
+                <h3 style="font-size: 16px; color: #fff; margin-bottom: 12px;">Telemetry Provenance (v{self.version})</h3>
                 <div style="font-size: 13px; color: var(--text-secondary); line-height: 1.8;">
-                    <p><strong>Mode:</strong> {html_lib.escape(provenance_mode)}</p>
-                    <p><strong>Quality Gates Verified:</strong> {gates_passed} / {gates_total}</p>
+                    <p><strong>Mode:</strong> {html_lib.escape(self.provenance_mode)}</p>
+                    <p><strong>Quality Gates Verified:</strong> {self.gates_passed} / {self.gates_total}</p>
                 </div>
             </div>
 
             <div class="panel" id="token-taxonomy-panel" aria-label="5-Bucket Token Efficiency Taxonomy">
                 <h3 style="font-size: 16px; color: #fff; margin-bottom: 8px;">5-Bucket Token Efficiency Taxonomy (Non-Summable)</h3>
                 <p style="font-size: 12px; color: var(--text-secondary); margin-bottom: 12px;">
-                    <strong>Status:</strong> <code>{tok_status}</code> |
-                    <strong>Paired Runs:</strong> {tok_paired_runs} (Provider-Observed: {tok_obs_runs}) |
-                    <strong>Quality Parity Pass Rate:</strong> {tok_q_pass}%
+                    <strong>Status:</strong> <code>{self.tok_status}</code> |
+                    <strong>Paired Runs:</strong> {self.tok_paired_runs} (Provider-Observed: {self.tok_obs_runs}) |
+                    <strong>Quality Parity Pass Rate:</strong> {self.tok_q_pass}%
                 </p>
                 <div class="grid-stats">
                     <div class="stat-card">
                         <div class="stat-title">1. Input Tokens Avoided</div>
-                        <div class="stat-value" id="tok-input-avoided">{tok_in_avoided:,}</div>
+                        <div class="stat-value" id="tok-input-avoided">{self.tok_in_avoided:,}</div>
                         <div class="stat-desc">Live provider input delta (not sent)</div>
                     </div>
                     <div class="stat-card cyan">
                         <div class="stat-title">2. Provider Cache Economics</div>
-                        <div class="stat-value" id="tok-cache-read">{tok_cached:,}</div>
-                        <div class="stat-desc">Cached read tokens (P50 Hit: {tok_cache_hit:.1f}% — never summed with input reduction)</div>
+                        <div class="stat-value" id="tok-cache-read">{self.tok_cached:,}</div>
+                        <div class="stat-desc">Cached read tokens (P50 Hit: {self.tok_cache_hit:.1f}% — never summed with input reduction)</div>
                     </div>
                     <div class="stat-card purple">
                         <div class="stat-title">3. Output / Thinking Avoided</div>
-                        <div class="stat-value" id="tok-output-avoided">{tok_out_avoided:,}</div>
+                        <div class="stat-value" id="tok-output-avoided">{self.tok_out_avoided:,}</div>
                         <div class="stat-desc">Live output/thinking tokens saved</div>
                     </div>
                     <div class="stat-card">
                         <div class="stat-title">4. Avoided Disk I/O &amp; 5. Offline Est.</div>
-                        <div class="stat-value" id="tok-disk-offline">{tok_disk_bytes:,} B</div>
-                        <div class="stat-desc">Offline estimated tokens: {tok_offline_est:,} (provider_observed=false)</div>
+                        <div class="stat-value" id="tok-disk-offline">{self.tok_disk_bytes:,} B</div>
+                        <div class="stat-desc">Offline estimated tokens: {self.tok_offline_est:,} (provider_observed=false)</div>
                     </div>
                 </div>
             </div>
         </section>
 
-        <section id="tab-gates" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-gates" tabindex="0" hidden>
+"""
+
+    def catalog(self) -> str:
+        return f"""        <section id="tab-gates" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-gates" tabindex="0" hidden>
             <div class="section-title">
-                <span>🚦 {gates_total} DoD Quality Gates</span>
+                <span>🚦 {self.gates_total} DoD Quality Gates</span>
             </div>
             <div class="gates-container">
-{static_gates_html}
+{self.static_gates_html}
             </div>
         </section>
 
         <section id="tab-skills" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-skills" tabindex="0" hidden>
             <div class="section-title">
-                <span>📦 {skills_total} Standardized Modular QA Skills</span>
-                <span class="meta" id="skills-filter-count" role="status" aria-live="polite">Showing {skills_total} skills</span>
+                <span>📦 {self.skills_total} Standardized Modular QA Skills</span>
+                <span class="meta" id="skills-filter-count" role="status" aria-live="polite">Showing {self.skills_total} skills</span>
             </div>
             <div class="filter-bar">
                 <label class="sr-only" for="skills-search">Search skills</label>
                 <input type="text" class="search-input" id="skills-search" aria-label="Search skills" placeholder="Search skills by name, domain, trigger..." oninput="filterSkills()">
                 <label class="sr-only" for="skills-domain-select">Filter skills by domain</label>
                 <select class="select-filter" id="skills-domain-select" aria-label="Filter skills by domain" onchange="filterSkills()">
-                    <option value="ALL">All {domains_total} Domains</option>
+                    <option value="ALL">All {self.domains_total} Domains</option>
                 </select>
             </div>
             <div class="items-grid" id="skills-grid"></div>
@@ -785,8 +1177,8 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
 
         <section id="tab-tools" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-tools" tabindex="0" hidden>
             <div class="section-title">
-                <span>🛠️ {tools_total} Zero-Token Deterministic CLI Tools</span>
-                <span class="meta" id="tools-filter-count" role="status" aria-live="polite">Showing {tools_total} tools</span>
+                <span>🛠️ {self.tools_total} Zero-Token Deterministic CLI Tools</span>
+                <span class="meta" id="tools-filter-count" role="status" aria-live="polite">Showing {self.tools_total} tools</span>
             </div>
             <div class="filter-bar">
                 <label class="sr-only" for="tools-search">Search tools</label>
@@ -799,7 +1191,10 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
             <div class="items-grid" id="tools-grid"></div>
         </section>
 
-        <section id="tab-alm" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-alm" tabindex="0" hidden>
+"""
+
+    def operations(self) -> str:
+        return f"""        <section id="tab-alm" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-alm" tabindex="0" hidden>
             <div class="section-title">
                 <span>🌐 Enterprise ALM &amp; TMS Synchronization (Jira / Xray / TestRail)</span>
             </div>
@@ -831,7 +1226,7 @@ def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
             <div style="background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 18px; margin-bottom: 20px;">
                 <h4 style="font-size: 14px; color: var(--accent-blue); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 12px;">🚦 Quality Gates &amp; Linters</h4>
                 <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px;">
-                    <button type="button" class="btn btn-primary action-btn" onclick="runServerCommand('verify')">▶ Run {gates_total} Quality Gates</button>
+                    <button type="button" class="btn btn-primary action-btn" onclick="runServerCommand('verify')">▶ Run {self.gates_total} Quality Gates</button>
                     <button type="button" class="btn action-btn" onclick="runServerCommand('lint')">🔍 Run Infer Linter</button>
                     <button type="button" class="btn action-btn" onclick="runServerCommand('mutate')">🧬 Run Mutation Sentinel</button>
                     <button type="button" class="btn action-btn" onclick="runServerCommand('clean-pom')">📐 Check Clean POM</button>
@@ -870,353 +1265,20 @@ $ ready.</div>
     </main>
 
     <footer>
-        <p>Synapse Hub v{version} is open-source software created by <strong>Thế Vị (@TeeVee98)</strong> under the MIT License.</p>
+        <p>Synapse Hub v{self.version} is open-source software created by <strong>Thế Vị (@TeeVee98)</strong> under the MIT License.</p>
     </footer>
 
     <script>
-        const data = {telemetry_json};
-        const portalState = {{
-            connection: 'connecting',
-            jobState: 'idle',
-            activeJobId: null,
-            pollTimer: null,
-            logOffset: 0,
-            pollRetries: 0,
-            maxPollRetries: 3
-        }};
+        const data = {self.telemetry_json};
+"""
 
-        function syncJobControls() {{
-            const busy = portalState.jobState === 'starting' || portalState.jobState === 'running' || portalState.jobState === 'reconnecting';
-            setActionButtonsDisabled(busy);
-            const cancelBtn = document.getElementById('cancel-job-btn');
-            if (cancelBtn) {{
-                cancelBtn.style.display = (portalState.activeJobId && busy) ? 'inline-flex' : 'none';
-                cancelBtn.disabled = !portalState.activeJobId;
-            }}
-        }}
 
-        function switchTab(tabId, moveFocus) {{
-            const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
-            const panels = Array.from(document.querySelectorAll('[role="tabpanel"]'));
-            tabs.forEach(btn => {{
-                const isTarget = btn.getAttribute('aria-controls') === tabId;
-                btn.classList.toggle('active', isTarget);
-                btn.setAttribute('aria-selected', isTarget ? 'true' : 'false');
-                btn.setAttribute('tabindex', isTarget ? '0' : '-1');
-                if (isTarget && moveFocus) {{
-                    btn.focus();
-                }}
-            }});
-            panels.forEach(panel => {{
-                const isTarget = panel.id === tabId;
-                panel.classList.toggle('active', isTarget);
-                panel.hidden = !isTarget;
-            }});
-            if (tabId === 'tab-terminal') {{
-                rehydrateLatestJob();
-            }}
-        }}
-
-        const tablistEl = document.querySelector('[role="tablist"]');
-        if (tablistEl) {{
-            tablistEl.addEventListener('keydown', event => {{
-                const tabs = Array.from(tablistEl.querySelectorAll('[role="tab"]'));
-                const currentIdx = tabs.indexOf(document.activeElement);
-                if (currentIdx === -1) return;
-                let nextIdx = null;
-                if (event.key === 'ArrowRight') {{
-                    nextIdx = (currentIdx + 1) % tabs.length;
-                }} else if (event.key === 'ArrowLeft') {{
-                    nextIdx = (currentIdx - 1 + tabs.length) % tabs.length;
-                }} else if (event.key === 'Home') {{
-                    nextIdx = 0;
-                }} else if (event.key === 'End') {{
-                    nextIdx = tabs.length - 1;
-                }}
-                if (nextIdx !== null) {{
-                    event.preventDefault();
-                    const nextControls = tabs[nextIdx].getAttribute('aria-controls');
-                    if (nextControls) switchTab(nextControls, true);
-                }}
-            }});
-        }}
-
-        const skillsList = (data.skills_summary && data.skills_summary.list) || [];
-        const skillsGrid = document.getElementById('skills-grid');
-        const domainSelect = document.getElementById('skills-domain-select');
-        const uniqueDomains = new Set();
-        skillsList.forEach(s => uniqueDomains.add(s.domain || 'other'));
-        uniqueDomains.forEach(d => {{
-            const opt = document.createElement('option');
-            opt.value = d;
-            opt.textContent = d;
-            domainSelect.appendChild(opt);
-        }});
-
-        function renderSkills(filtered) {{
-            skillsGrid.innerHTML = '';
-            document.getElementById('skills-filter-count').textContent = `Showing ${{filtered.length}} skills`;
-            filtered.forEach(s => {{
-                const card = document.createElement('div');
-                card.className = 'item-card';
-                const title = document.createElement('span');
-                title.className = 'item-title';
-                title.textContent = s.id || '';
-                const badge = document.createElement('span');
-                badge.className = 'item-badge';
-                badge.textContent = s.domain || 'other';
-                const header = document.createElement('div');
-                header.className = 'item-header';
-                header.appendChild(title);
-                header.appendChild(badge);
-                const desc = document.createElement('div');
-                desc.className = 'item-desc';
-                desc.textContent = s.summary || 'Enterprise QA Skill';
-                const cmd = document.createElement('div');
-                cmd.className = 'item-cmd';
-                cmd.textContent = 'Trigger: ' + (s.stack_triggers ? s.stack_triggers.join(', ') : 'automation');
-                card.appendChild(header);
-                card.appendChild(desc);
-                card.appendChild(cmd);
-                skillsGrid.appendChild(card);
-            }});
-        }}
-
-        function filterSkills() {{
-            const q = (document.getElementById('skills-search').value || '').toLowerCase();
-            const dom = domainSelect.value;
-            const res = skillsList.filter(s => {{
-                const matchDomain = dom === 'ALL' || s.domain === dom;
-                const matchQuery = (s.id && s.id.toLowerCase().includes(q)) || (s.summary && s.summary.toLowerCase().includes(q));
-                return matchDomain && matchQuery;
-            }});
-            renderSkills(res);
-        }}
-
-        const toolsList = (data.tools_summary && data.tools_summary.list) || [];
-        const toolsGrid = document.getElementById('tools-grid');
-        const catSelect = document.getElementById('tools-category-select');
-        const uniqueCats = new Set();
-        toolsList.forEach(t => {{ if (t.category) uniqueCats.add(t.category); }});
-        uniqueCats.forEach(c => {{
-            const opt = document.createElement('option');
-            opt.value = c;
-            opt.textContent = c;
-            catSelect.appendChild(opt);
-        }});
-
-        function renderTools(filtered) {{
-            toolsGrid.innerHTML = '';
-            document.getElementById('tools-filter-count').textContent = `Showing ${{filtered.length}} tools`;
-            filtered.forEach(t => {{
-                const card = document.createElement('div');
-                card.className = 'item-card';
-                const title = document.createElement('span');
-                title.className = 'item-title';
-                title.textContent = t.name || 'tool.py';
-                const badge = document.createElement('span');
-                badge.className = 'item-badge';
-                badge.textContent = t.category || 'core';
-                const header = document.createElement('div');
-                header.className = 'item-header';
-                header.appendChild(title);
-                header.appendChild(badge);
-                const desc = document.createElement('div');
-                desc.className = 'item-desc';
-                desc.textContent = t.description || 'Deterministic CLI Tool';
-                const cmd = document.createElement('div');
-                cmd.className = 'item-cmd';
-                const code = document.createElement('code');
-                code.textContent = t.command || '';
-                cmd.appendChild(code);
-                card.appendChild(header);
-                card.appendChild(desc);
-                card.appendChild(cmd);
-                toolsGrid.appendChild(card);
-            }});
-        }}
-
-        function filterTools() {{
-            const q = (document.getElementById('tools-search').value || '').toLowerCase();
-            const cat = catSelect.value;
-            const res = toolsList.filter(t => {{
-                const matchCat = cat === 'ALL' || t.category === cat;
-                const matchQuery = (t.name && t.name.toLowerCase().includes(q)) || (t.command && t.command.toLowerCase().includes(q)) || (t.description && t.description.toLowerCase().includes(q));
-                return matchCat && matchQuery;
-            }});
-            renderTools(res);
-        }}
-
-        renderSkills(skillsList);
-        renderTools(toolsList);
-
-        function simulateBugFiling() {{
-            const out = document.getElementById('alm-sim-output');
-            out.style.display = 'block';
-            out.textContent = JSON.stringify({{
-                "status": "SIMULATED",
-                "ticket_id": "AUTO-SIM-101",
-                "note": "Validated in dry-run mode."
-            }}, null, 2);
-        }}
-
-        function getApiUrl(endpoint) {{
-            if (window.location.protocol === 'file:' || !window.location.origin || window.location.origin === 'null') {{
-                return 'http://127.0.0.1:8088' + endpoint;
-            }}
-            return endpoint;
-        }}
-
-        function setActionButtonsDisabled(disabled) {{
-            document.querySelectorAll('.action-btn').forEach(btn => {{ btn.disabled = disabled; }});
-        }}
-
-        function rehydrateLatestJob() {{
-            const consoleBox = document.getElementById('console-output');
-            if (portalState.activeJobId) return;
-            fetch(getApiUrl('/api/jobs/latest'))
-                .then(r => r.json())
-                .then(res => {{
-                    if (res && res.id && res.lines && res.lines.length > 0 && consoleBox) {{
-                        consoleBox.textContent = res.lines.join('');
-                        portalState.logOffset = res.next_offset || 0;
-                    }}
-                    if (res && res.id && (res.status === 'RUNNING' || res.status === 'CANCELLING')) {{
-                        portalState.activeJobId = res.id;
-                        portalState.jobState = 'running';
-                        syncJobControls();
-                        pollJobUpdates(res.id);
-                    }}
-                }})
-                .catch(() => {{}});
-        }}
-
-        function checkServerStatus() {{
-            const pill = document.getElementById('server-status-pill');
-            if (!pill) return;
-            fetch(getApiUrl('/api/status'))
-                .then(r => r.json())
-                .then(() => {{
-                    portalState.connection = 'online';
-                    pill.textContent = 'Live Server Connected';
-                }})
-                .catch(() => {{
-                    portalState.connection = 'offline';
-                    pill.textContent = 'Standalone Mode (Offline)';
-                }});
-        }}
-
-        function cancelActiveJob() {{
-            if (!portalState.activeJobId) return;
-            fetch(getApiUrl(`/api/jobs/${{portalState.activeJobId}}/cancel`), {{ method: 'POST' }})
-                .then(r => r.json())
-                .then(res => {{
-                    if (res.status === 'CANCELLED') {{
-                        if (portalState.pollTimer) clearTimeout(portalState.pollTimer);
-                        portalState.activeJobId = null;
-                        portalState.jobState = 'idle';
-                        syncJobControls();
-                    }}
-                }})
-                .catch(() => {{}});
-        }}
-
-        function pollJobUpdates(jobId) {{
-            const consoleBox = document.getElementById('console-output');
-            fetch(getApiUrl(`/api/jobs/${{jobId}}?offset=${{portalState.logOffset}}`))
-                .then(r => r.json())
-                .then(res => {{
-                    portalState.pollRetries = 0;
-                    if (res && res.lines && res.lines.length > 0 && consoleBox) {{
-                        consoleBox.textContent += res.lines.join('');
-                        portalState.logOffset = res.next_offset;
-                    }}
-                    if (res.status === 'RUNNING' || res.status === 'CANCELLING') {{
-                        portalState.pollTimer = setTimeout(() => pollJobUpdates(jobId), 400);
-                    }} else {{
-                        portalState.activeJobId = null;
-                        portalState.jobState = 'idle';
-                        syncJobControls();
-                    }}
-                }})
-                .catch(() => {{
-                    portalState.activeJobId = null;
-                    portalState.jobState = 'idle';
-                    syncJobControls();
-                }});
-        }}
-
-        function runServerCommand(cmd) {{
-            const consoleBox = document.getElementById('console-output');
-            if (portalState.activeJobId) return;
-            portalState.jobState = 'starting';
-            syncJobControls();
-            fetch(getApiUrl('/api/run/' + cmd), {{ method: 'POST', headers: {{ 'Content-Type': 'application/json' }} }})
-                .then(r => r.json())
-                .then(res => {{
-                    if (res.status === 'STARTED' && res.job_id) {{
-                        portalState.activeJobId = res.job_id;
-                        portalState.jobState = 'running';
-                        portalState.logOffset = 0;
-                        syncJobControls();
-                        pollJobUpdates(res.job_id);
-                    }} else {{
-                        if (consoleBox) consoleBox.textContent += (res.output || res.message || '\\n[OK] Done.\\n');
-                        portalState.jobState = 'idle';
-                        syncJobControls();
-                    }}
-                }})
-                .catch(err => {{
-                    portalState.jobState = 'idle';
-                    syncJobControls();
-                    if (consoleBox) consoleBox.textContent += `\\n[ERROR] ${{err.message}}\\n`;
-                }});
-        }}
-
-        function clearConsole() {{
-            document.getElementById('console-output').textContent = '$ ready.';
-        }}
-
-        function sendChatMessage() {{
-            const input = document.getElementById('chat-input');
-            const box = document.getElementById('chat-messages');
-            const text = (input.value || '').trim();
-            if (!text) return;
-            const userMsg = document.createElement('div');
-            userMsg.textContent = `[User] ${{text}}`;
-            box.appendChild(userMsg);
-            input.value = '';
-            const botMsg = document.createElement('div');
-            botMsg.textContent = '[Synapse-QA] Routing request...';
-            box.appendChild(botMsg);
-            fetch(getApiUrl('/api/chat'), {{
-                method: 'POST',
-                headers: {{ 'Content-Type': 'application/json' }},
-                body: JSON.stringify({{ message: text }})
-            }})
-                .then(r => r.json())
-                .then(res => {{
-                    botMsg.textContent = res.reply || '[Synapse-QA] Request accepted.';
-                    if (res.job && res.job.job_id && res.job.job_status === 'STARTED') {{
-                        portalState.activeJobId = res.job.job_id;
-                        portalState.jobState = 'running';
-                        portalState.logOffset = 0;
-                        syncJobControls();
-                        pollJobUpdates(res.job.job_id);
-                    }}
-                }})
-                .catch(err => {{
-                    botMsg.textContent = `[Error] ${{err.message}}`;
-                }});
-        }}
-
-        function exportStaticReport() {{ window.print(); }}
-        function toggleLanguage() {{ checkServerStatus(); }}
-        setTimeout(() => {{ checkServerStatus(); rehydrateLatestJob(); }}, 300);
-    </script>
-</body>
-</html>"""
-    return html_content
+def generate_dashboard_html(telemetry: Dict[str, Any]) -> str:
+    """Generate the standalone portal without requiring an asset server."""
+    page = _DashboardPage(_dashboard_data(telemetry))
+    return "".join((
+        _PAGE_HEAD, page.overview(), page.metrics(), page.catalog(), page.operations(), _PAGE_SCRIPT,
+    ))
 
 
 def main() -> None:

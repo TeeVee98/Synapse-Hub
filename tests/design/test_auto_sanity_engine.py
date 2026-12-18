@@ -204,7 +204,7 @@ def test_auto_sanity_cli_execution(tmp_path):
         "--export-spec", str(out_spec)
     ]
 
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, encoding="utf-8", text=True)
     assert res.returncode == 0
     assert out_rep.exists()
     assert out_spec.exists()

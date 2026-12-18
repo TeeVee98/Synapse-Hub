@@ -769,7 +769,8 @@ def test_cli_explicit_nested_source_respects_project_boundary(tmp_path, monkeypa
     for cwd in (project, tmp_path):
         if cwd == tmp_path:
             (project / "synapse.config.json").write_text("{}")
-        result = run([sys.executable, str(script), str(case)], cwd=cwd, capture_output=True, text=True)
+        result = run([sys.executable, str(script), str(case)], cwd=cwd, capture_output=True, encoding="utf-8",
+                     env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         assert result.returncode == 1, result.stdout
         assert report.is_file()
         assert Path(json.loads(report.read_text())["all_defects"][0]["file"]) == case.relative_to(project)
@@ -912,3 +913,93 @@ def test_classify_test_and_helper_boundaries():
     unawaited = "[Test] public async Task A() {\n  Expect(Page).ToBeVisibleAsync();\n}"
     rows = scan("tests/OrderTests.cs", source_content=unawaited)["defects"]
     assert [row["line"] for row in rows if row["type"] == "UNAWAITED_ASYNC_ASSERTION"] == [2]
+
+
+def test_positive_lint_slice_function_boundaries():
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[2] / "tools/lint/infer_linter.py"
+    tree = ast.parse(source.read_text("utf8"))
+    spans = {n.name: n.end_lineno - n.lineno + 1 for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for name in ["analyze_script","run_infer_linter"]:
+        assert spans[name] <= 100, (name, spans[name])
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("def test_ok():\n    assert len([2]) == 1\n", []),
+    ("", [("EMPTY_TEST_SCRIPT", "CRITICAL", 1)]),
+    ("def test_(:\n", [("NO_ASSERTION_IN_TEST", "WARNING", 1)]),
+    ("def test_bad():\n    assert True\n",
+     [("TAUTOLOGICAL_ASSERTION", "CRITICAL", 2), ("NO_ASSERTION_IN_TEST", "WARNING", 1)]),
+])
+def test_lint_slice_negative_boundary_editor(text, expected, tmp_path):
+    path = str(tmp_path / "test_unit.py")
+    result = infer_linter.analyze_script(path, source_content=text, assertion_map={})
+    assert [(d["type"], d["severity"], d["line"]) for d in result["defects"]] == expected
+    editor = infer_linter.analyze_editor_document(path, text, {})
+    assert [(d["line"], d["code"]) for d in editor] == (
+        sorted((line - 1, rule) for rule, _, line in expected) if text else [])
+    if expected:
+        filtered = infer_linter.analyze_script(path, source_content=text, assertion_map={},
+                                               disabled_rules={expected[0][0]})
+        assert [d["type"] for d in filtered["defects"]] == [row[0] for row in expected[1:]]
+
+
+def test_lint_slice_cli_resilience(tmp_path):
+    directory = tmp_path / "tests"
+    directory.mkdir()
+    out = tmp_path / "out.json"
+
+    def scan():
+        status = infer_linter.run_infer_linter(str(directory), str(out), output_format="json",
+                                               repo_root=str(tmp_path), use_cache=False)
+        return status, json.loads(out.read_text("utf8"))
+
+    assert scan()[0] == 2
+    script = directory / "test_unit.py"
+    script.write_text("def test_bad():\n    assert True\n", encoding="utf8")
+    rc, data = scan()
+    assert rc == 1 and data["critical_defects"] == data["warnings"] == 1
+    assert data["health_score_pct"] == 0.0
+    script.write_text("def test_valid():\n    assert len([2]) == 1\n", encoding="utf8")
+    rc, data = scan()
+    assert rc == 0 and data["clean_scripts"] == 1 and data["health_score_pct"] == 100.0
+
+
+def test_lint_slice_stable_defaults_and_common_rules(tmp_path):
+    import inspect
+    args = inspect.signature(infer_linter.run_infer_linter).parameters
+    for key in ("strict", "fix", "dry_run", "changed_only"):
+        assert args[key].default is False
+    assert args["use_cache"].default is True
+    src = "try:\n    run()\nexcept Exception:\n    pass\n"
+    report = infer_linter.analyze_script(str(tmp_path / "test_item.py"), assertion_map={}, source_content=src)
+    assert report["defects"][0]["type"] == "SWALLOWED_EXCEPTION"
+    assert report["cross_file_assertions_resolved"] == 0
+
+
+@pytest.mark.parametrize("fmt", ["json", "junit", "sarif", "html", "text"])
+def test_lint_slice_serializers(tmp_path, fmt, monkeypatch):
+    from unittest.mock import Mock
+    from xml.etree import ElementTree
+    render = Mock()
+    monkeypatch.setattr(infer_linter, "generate_html_scorecard", render)
+    path = tmp_path / "test_example.py"
+    path.write_text("def test_ok():\n    assert len([2]) == 1\n", encoding="utf8")
+    dest = tmp_path / "reports" / fmt / "out"
+    for _ in range(2):
+        rc = infer_linter.run_infer_linter(str(path), str(dest), output_format=fmt,
+                                          repo_root=str(tmp_path), use_cache=False)
+        assert rc == 0
+        if fmt == "html":
+            assert render.call_args.args[1] == str(dest)
+            continue
+        render.assert_not_called()
+        raw = dest.read_text("utf8")
+        if fmt == "sarif":
+            assert json.loads(raw)["version"] == "2.1.0"
+        elif fmt == "junit":
+            assert ElementTree.fromstring(raw).tag in {"testsuites", "testsuite"}
+        else:
+            assert json.loads(raw)["clean_scripts"] == 1

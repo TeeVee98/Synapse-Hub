@@ -320,3 +320,29 @@ def test_maintainability_governance_resilience() -> None:
     adr_0055 = REPO_ROOT / "docs" / "adr" / "ADR-0055-zero-waiver-strict-mypy-80pct-coverage-nesting-ceiling.md"
     assert adr_0055.is_file()
     assert "ADR-0055-zero-waiver-strict-mypy-80pct-coverage-nesting-ceiling.md" in adr_index
+
+
+def test_maintainer_map_positive_negative_boundary_cli_resilience():
+    import re
+
+    guide = REPO_ROOT / "docs/guides/maintainer-map.md"
+    report = REPO_ROOT / "docs/reports/maintainability-reassessment.md"
+    assert guide.is_file() and report.is_file()
+    text = guide.read_text("utf8")
+    paths = re.findall(r"\]\((\.\./[^)]+)\)", text)
+    assert len(set(paths)) >= 12
+    for relative in paths:
+        target = (guide.parent / relative).resolve()
+        assert target.is_relative_to(REPO_ROOT) and target.is_file(), relative
+    for command in ("python tools/lint/sync_catalog_fallback.py --check",
+                    "python tools/lint/sync_catalog_fallback.py --write",
+                    "python -m pytest tests/core/test_host_sync.py",
+                    "python -m pytest tests/core/test_cli_contracts.py"):
+        assert command in text
+    content = report.read_text("utf8")
+    for label in ("Architecture", "Readability", "Reuse", "Testability", "Extensibility", "Dependencies",
+                  "Diagnostics", "Complexity", "Portability", "Onboarding"):
+        assert content.count("| " + label + " |") == 1
+    assert "836150d4" in content and "80%" in content
+    assert "Adversarial Code Audit Receipt" in content
+    assert "ADR-0074" in content

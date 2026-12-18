@@ -401,4 +401,80 @@ def test_dashboard_renders_five_bucket_paired_token_taxonomy_from_sqlite(tmp_pat
     assert "72.5%" in rendered
 
 
+def test_positive_dashboard_slice_function_boundaries():
+    import ast
+    from pathlib import Path
 
+    source = Path(__file__).resolve().parents[2] / "tools/dashboard/serve_dashboard.py"
+    tree = ast.parse(source.read_text("utf8"))
+    spans = {n.name: n.end_lineno - n.lineno + 1 for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for name in ["generate_dashboard_html"]:
+        assert spans[name] <= 100, (name, spans[name])
+
+
+def test_dashboard_slice_positive_negative_boundary_cli_resilience():
+    from tools.dashboard.serve_dashboard import generate_dashboard_html as render
+
+    for payload in ({}, {"quality_gates": None}, {"quality_gates": [None, {"status": "PASS"}]},
+                    {"skills_summary": "bad", "tools_summary": [], "token_taxonomy": {"buckets": 2}},
+                    {"quality_gates": "invalid", "test_suite_summary": 1, "telemetry_provenance": 1}):
+        page = render(payload)
+        assert "UNVERIFIED" in page
+        assert '<span class="pulse-dot"></span> 1/1 PASS' not in page
+    label = "caf\u00e9 </script><div>&"
+    data = {"version": label, "quality_gates": [{"name": label, "gate": 1, "status": "PASS"}],
+            "mutation_score": 80, "test_suite_summary": {"total_passed": 1234}}
+    page = render(data)
+    assert page.count("</script>") == 1
+    assert "caf\u00e9 &lt;/script&gt;&lt;div&gt;&amp;" in page
+    assert "1/1 PASS" in page and "1,234" in page and "80.00%" in page
+    assert json.loads(page.split("const data = ", 1)[1].split(";\n", 1)[0]) == data
+    for element in ("tab-welcome", "tab-tools", "tab-terminal", "tab-chat", "skills-search"):
+        assert page.count(f'id="{element}"') == 1
+
+
+def test_dashboard_slice_http_contract(monkeypatch):
+    from http.server import HTTPServer
+    from http.client import HTTPConnection
+    from threading import Thread
+    from tools.contrib.ui_server import DashboardHTTPHandler
+    from tools.dashboard import serve_dashboard as dashboard
+
+    data = {"version": "fixture", "quality_gates": []}
+    monkeypatch.setattr(dashboard, "collect_hub_telemetry", lambda: data)
+    with HTTPServer(("127.0.0.1", 0), DashboardHTTPHandler) as server:
+        server.timeout = 4
+        worker = Thread(target=server.handle_request)
+        worker.start()
+        conn = HTTPConnection(*server.server_address, timeout=4)
+        try:
+            conn.request("GET", "/index.html")
+            response = conn.getresponse()
+            assert response.status == 200
+            assert response.getheader("Content-Type") == "text/html; charset=utf-8"
+            assert response.read().decode("utf8") == dashboard.generate_dashboard_html(data)
+        finally:
+            conn.close()
+            worker.join(timeout=5)
+        assert not worker.is_alive()
+
+
+def test_dashboard_slice_nested_values():
+    from tools.dashboard import serve_dashboard as dashboard
+
+    for bad in ("NaN", "Infinity", None, "oops"):
+        assert dashboard._number(bad) == 0
+    assert dashboard._number("2.5") == 2.5
+    summary = {"total": 5, "list": [None, {"name": "real"}], "domains": None}
+    data = {"skills_summary": summary, "tools_summary": {"total": 3, "list": "invalid"},
+            "telemetry_provenance": {"mode": "fixture"}, "token_taxonomy": {"buckets": None}}
+    clean = dashboard._dashboard_data(data)
+    assert clean["skills_summary"] == {"total": 5, "list": [{"name": "real"}], "domains": {}}
+    assert clean["tools_summary"] == {"total": 3, "list": []}
+    assert summary["domains"] is None and summary["list"][0] is None
+    assert clean["token_taxonomy"]["buckets"] == {}
+    page = dashboard.generate_dashboard_html(data)
+    assert "3 CLI Tools | 5 Skills (0 Domains)" in page and "Telemetry mode: fixture" in page
+    assert "0 CLI Tools | 0 Skills (0 Domains)" in dashboard.generate_dashboard_html({
+        "skills_summary": {"domains": {}}, "tools_summary": {"list": []},
+    })

@@ -847,3 +847,49 @@ def test_cli_contract_mcp_2025_http_flags_env_and_main_help(capsys):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.mark.parametrize("message,code", [
+    ({"id": 1, "method": "ping"}, 0),
+    ({"id": 0, "method": "tools/list"}, 0),
+    ({"id": 7, "method": "initialize", "params": {}}, 0),
+    ({"id": None, "method": "unknown"}, -32601),
+    ({"id": 2, "method": "tools/call", "params": None}, -32602),
+    ({"id": "bad", "method": "resources/read", "params": []}, -32602),
+    ({"id": 3, "method": "tools/call", "params": {"name": []}}, -32602),
+    ({"id": 4, "method": "tools/call", "params": {"name": "example", "arguments": 0}}, -32602),
+    ({"method": "notifications/cancelled", "params": {}}, None),
+    ({"method": "notifications/unknown"}, None),
+    ({"method": "ping"}, None),
+    ({"id": 9, "method": []}, -32600),
+])
+def test_transport_envelope_positive_negative_boundary_cli_resilience(message, code, monkeypatch, capsys):
+    """Run identical requests through both dispatch adapters without opening a port."""
+    from io import StringIO
+    from tools.mcp import mcp_server as server, mcp_http_transport
+    from unittest.mock import Mock
+
+    monkeypatch.setenv("SYNAPSE_AUTO_SYNC_HOSTS", "0")
+    monkeypatch.setattr(server, "_format_update_instruction", lambda: "")
+    listen = Mock()
+    monkeypatch.setattr(mcp_http_transport, "run_http_server", listen)
+    assert server.main(["--transport", "http"]) == 0
+    dispatch = listen.call_args.args[1]
+    request = dict(message, jsonrpc="2.0")
+    stream = StringIO()
+    server._dispatch_stdio_line(json.dumps(request), stream, None)
+    http = dispatch(request)
+    assert capsys.readouterr().out == ""
+    if code is None:
+        assert stream.getvalue() == ""
+        assert http is None
+        return
+    assert len(stream.getvalue().splitlines()) == 1
+    response = json.loads(stream.getvalue())
+    assert response == json.loads(json.dumps(http))
+    assert response["jsonrpc"] == "2.0" and response["id"] == message["id"]
+    if code:
+        assert "result" not in response
+        assert response["error"]["code"] == code
+    else:
+        assert "error" not in response and isinstance(response["result"], dict)

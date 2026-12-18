@@ -1583,29 +1583,62 @@ def evaluate_target(
             else:
                 no_diff_mutants = True
                 scope_used = "diff_only"
-        if not mutants:
-            evaluated_mutants = []
-            score = 0.0
-        elif scoped_test_cmd:
-            resolved_cmd, impacted_files = resolve_scoped_test_cmd(scoped_test_cmd, target, repo_root=eff_root)
-            impacted_map[os.path.basename(target)] = impacted_files
-            if ("{test_files}" in scoped_test_cmd or "{tests}" in scoped_test_cmd) and not impacted_files:
-                for m in mutants:
-                    m["status"] = "SURVIVED"
-                    m["reason"] = "No impacted test cases identified by test_impact analysis to verify this target."
-                evaluated_mutants = mutants
-                score = 0.0
-            else:
-                evaluated_mutants, score = evaluate_mutants_dynamically(target, code, mutants, resolved_cmd, timeout=timeout)
-        elif test_cmd:
-            evaluated_mutants, score = evaluate_mutants_dynamically(target, code, mutants, test_cmd, timeout=timeout)
-        else:
-            masked_code = mask_non_executable_contexts(code)
-            evaluated_mutants, score = evaluate_mutants_statically(masked_code, mutants)
-            evaluated_mutants = _strip_static_mutated_code(evaluated_mutants)
+        evaluated_mutants, score = _evaluate_candidates(
+            target, os.path.basename(target), code, mutants, test_cmd, scoped_test_cmd,
+            eff_root, timeout, impacted_map,
+        )
         all_mutants.extend(evaluated_mutants)
         file_scores = {os.path.basename(target): score}
     else:
+        scan = _DirectoryScan(target, eff_root, test_cmd, scoped_test_cmd, timeout, use_cache)
+        file_scores, score = scan.evaluate(exec_mode, effective_diff_only, all_mutants, impacted_map)
+
+    return _target_report(
+        target=target, all_mutants=all_mutants, score=score, file_scores=file_scores,
+        min_score=min_score, min_file_score=min_file_score, exec_mode=exec_mode,
+        scope_requested=scope_requested, scope_used=scope_used, no_diff_mutants=no_diff_mutants,
+        scoped_test_cmd=scoped_test_cmd, impacted_map=impacted_map,
+    )
+
+
+def _evaluate_candidates(
+    target: str, key: str, code: str, mutants: List[Dict[str, Any]], test_cmd: str,
+    scoped_test_cmd: str, eff_root: str, timeout: float, impacted_map: Dict[str, List[str]],
+) -> Tuple[List[Dict[str, Any]], float]:
+    """Select the same evaluation policy for a file and a directory entry."""
+    if not mutants:
+        return [], 0.0
+    if scoped_test_cmd:
+        test_cmd, impacted_files = resolve_scoped_test_cmd(scoped_test_cmd, target, repo_root=eff_root)
+        impacted_map[key] = impacted_files
+        if ("{test_files}" in scoped_test_cmd or "{tests}" in scoped_test_cmd) and not impacted_files:
+            for m in mutants:
+                m["status"] = "SURVIVED"
+                m["reason"] = "No impacted test cases identified by test_impact analysis to verify this target."
+            return mutants, 0.0
+        return evaluate_mutants_dynamically(target, code, mutants, test_cmd, timeout=timeout)
+    if test_cmd:
+        return evaluate_mutants_dynamically(target, code, mutants, test_cmd, timeout=timeout)
+    evaluated, score = evaluate_mutants_statically(mask_non_executable_contexts(code), mutants)
+    return _strip_static_mutated_code(evaluated), score
+
+
+@dataclass(frozen=True)
+class _DirectoryScan:
+    """Collect directory results with a cache restricted to static runs."""
+
+    target: str
+    eff_root: str
+    test_cmd: str
+    scoped_test_cmd: str
+    timeout: float
+    use_cache: bool
+
+    def evaluate(
+        self, exec_mode: str, effective_diff_only: bool,
+        all_mutants: List[Dict[str, Any]], impacted_map: Dict[str, List[str]],
+    ) -> Tuple[Dict[str, float], float]:
+        target, eff_root, use_cache = self.target, self.eff_root, self.use_cache
         valid_exts = {".groovy", ".py", ".ts", ".js"}
         pruned_walk_dirs = {".git", "__pycache__", "node_modules", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".venv", "venv"}
         include_code_in_dir = exec_mode != "STATIC"
@@ -1667,23 +1700,10 @@ def evaluate_target(
                             code, file_path=rel_path, include_mutated_code=include_code_in_dir,
                         )
                         if f_mutants:
-                            if scoped_test_cmd:
-                                resolved_cmd, impacted_files = resolve_scoped_test_cmd(scoped_test_cmd, file_full, repo_root=eff_root)
-                                impacted_map[rel_path] = impacted_files
-                                if ("{test_files}" in scoped_test_cmd or "{tests}" in scoped_test_cmd) and not impacted_files:
-                                    for m in f_mutants:
-                                        m["status"] = "SURVIVED"
-                                        m["reason"] = "No impacted test cases identified by test_impact analysis to verify this target."
-                                    eval_m = f_mutants
-                                    f_score = 0.0
-                                else:
-                                    eval_m, f_score = evaluate_mutants_dynamically(file_full, code, f_mutants, resolved_cmd, timeout=timeout)
-                            elif test_cmd:
-                                eval_m, f_score = evaluate_mutants_dynamically(file_full, code, f_mutants, test_cmd, timeout=timeout)
-                            else:
-                                masked_code = mask_non_executable_contexts(code)
-                                eval_m, f_score = evaluate_mutants_statically(masked_code, f_mutants)
-                                eval_m = _strip_static_mutated_code(eval_m)
+                            eval_m, f_score = _evaluate_candidates(
+                                file_full, rel_path, code, f_mutants, self.test_cmd, self.scoped_test_cmd,
+                                eff_root, self.timeout, impacted_map,
+                            )
                             all_mutants.extend(eval_m)
                             file_scores[rel_path] = f_score
                             if cache_path is not None:
@@ -1710,7 +1730,15 @@ def evaluate_target(
             score = evaluate_mutation_score(killed_count, valid_m_count) if valid_m_count > 0 else 0.0
         else:
             score = evaluate_mutation_score(killed_count, len(all_mutants))
+        return file_scores, score
 
+
+def _target_report(
+    *, target: str, all_mutants: List[Dict[str, Any]], score: float, file_scores: Dict[str, float],
+    min_score: float, min_file_score: float, exec_mode: str, scope_requested: str, scope_used: str,
+    no_diff_mutants: bool, scoped_test_cmd: str, impacted_map: Dict[str, List[str]],
+) -> Dict[str, Any]:
+    """Keep score denominators, policy and serialized evidence consistent."""
     killed = sum(1 for m in all_mutants if m["status"] == "KILLED")
     survived = sum(1 for m in all_mutants if m["status"] == "SURVIVED")
     timed_out = sum(1 for m in all_mutants if m["status"] == "TIMED_OUT")
