@@ -135,9 +135,13 @@ jobs:
           python tools/lint/sync_catalog_fallback.py --check
           python -m pytest -q -W error::pytest.PytestUnhandledThreadExceptionWarning tests/core/test_cli_contracts.py tests/core/test_cli_encoding.py tests/core/test_host_sync.py tests/general/test_skills_schema.py tests/lint/test_maintainability_metrics.py tests/lint/test_maintainability_ratchet.py tests/lint/test_maintainability_governance.py tests/api/test_synapse_modular_architecture.py
       - name: Exercise workflow contracts and the source CLI
+        shell: bash
         env:
           SYNAPSE_WORKFLOW_EVIDENCE_DIR: reports/workflow-evidence/source
-        run: python -m pytest -n auto -q tests/design/test_workflow_release_acceptance.py tests/orchestration/test_autogen_qa_broker.py tests/orchestration/test_super_plan_solo_review_hardening.py tests/gates/test_gate_02_portability.py tests/gates/test_gate_10_perf_sla.py --junitxml=reports/workflow-release-source.xml
+        run: |
+          set -euo pipefail
+          python -m pytest -n auto -q tests/design/test_workflow_release_acceptance.py tests/orchestration/test_autogen_qa_broker.py tests/orchestration/test_super_plan_solo_review_hardening.py tests/gates/test_gate_02_portability.py --junitxml=reports/workflow-release-source.xml
+          python -m pytest -n 0 -q tests/gates/test_gate_10_perf_sla.py --junitxml=reports/workflow-release-perf.xml
       - name: Install the current candidate
         shell: bash
         run: |

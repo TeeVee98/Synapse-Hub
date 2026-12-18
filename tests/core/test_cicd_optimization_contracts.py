@@ -662,6 +662,12 @@ def test_positive_round3_playwright_storage_state_macos_2shard_and_parallel_bina
         if str(s.get("uses", "")).startswith("actions/checkout@")
     )
     assert wra_checkout.get("with", {}).get("fetch-depth") == 0
+    # Gate 10 latency test must run isolated (-n 0) from parallel xdist workers to avoid Windows CPU jitter
+    wra_source = next(
+        s for s in qg_wf["jobs"]["workflow-release-acceptance"]["steps"]
+        if s.get("name") == "Exercise workflow contracts and the source CLI"
+    )
+    assert "-n 0 -q tests/gates/test_gate_10_perf_sla.py" in str(wra_source.get("run", ""))
     cust_spec = (REPO_ROOT / "examples" / "playwright-crm-suite" / "tests" / "customers.spec.ts").read_text(encoding="utf-8")
     assert "storageState()" in cust_spec and "addCookies(" in cust_spec
 

@@ -58,9 +58,9 @@ class _LoopbackRedirectHandler(HTTPRedirectHandler):
 
 
 def _measure_http(url: str) -> tuple[float, int, int, int]:
+    opener = build_opener(ProxyHandler({}), _LoopbackRedirectHandler())
     started = time.perf_counter()
     timestamp = time.time_ns() // 1_000_000
-    opener = build_opener(ProxyHandler({}), _LoopbackRedirectHandler())
     try:
         with opener.open(url, timeout=2) as response:
             status, total_bytes = response.status, len(response.read(65536))
