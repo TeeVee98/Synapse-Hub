@@ -2,8 +2,8 @@
   "schema_version": "1.1.0",
   "harness_architecture": "Anthropic-Compliant Dual-State Anchor",
   "project": "Synapse Hub",
-  "last_sync": "2026-12-17 16:48:51",
-  "overall_status": "BLOCKED",
+  "last_sync": "2026-12-18 15:29:46",
+  "overall_status": "IN_PROGRESS",
   "active_goal": "Initial Autonomous Setup",
   "tasks": [
     {
@@ -32,13 +32,13 @@
     }
   ],
   "watchpoints": [
-    "Focus: test_positive_detects_and_syncs_all_five_hosts_idempotently -> tests\\core\\test_host_sync.py:174"
+    "Focus: test_negative_security_auth_origin_payload_cap_and_non_loopback_guard -> p://localhost:3000"
   ],
   "decisions": [
     "ADR-0051: Unified Typed StateMachine Kernel, Additive StateEnvelopeDTO, and 3-Wave Implicit FSM Convergence"
   ],
   "quality_verification": {
-    "ten_quality_gates": "9 PASS / 1 HEURISTIC / 1 SKIPPED",
+    "ten_quality_gates": "HEALING_IN_PROGRESS",
     "clean_pom_integrity": "UNVERIFIED"
   },
   "shift_change_metadata": {
@@ -49,10 +49,11 @@
   },
   "state_envelope": {
     "machine": "project_state",
-    "current_state": "BLOCKED",
+    "current_state": "IN_PROGRESS",
     "allowed_next": [
-      "IN_PROGRESS",
-      "READY"
+      "READY",
+      "BLOCKED",
+      "COMPLETED"
     ],
     "terminal": false,
     "blocked_reason": null,
