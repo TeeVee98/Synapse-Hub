@@ -48,10 +48,13 @@ def test_boundary_missing():
 
 def test_cli_attempts_and_durations():
     m = health()
-    job = dict(JOB, runner_name="mac", conclusion="success", completed_at="2026-12-17T12:02:00Z",
+    job = dict(JOB, runner_name="mac", conclusion="success", created_at=JOB["started_at"],
+               started_at="2026-12-17T12:01:30Z", completed_at="2026-12-17T12:02:00Z",
                steps=[{"started_at": "2026-12-17T12:01:30Z"}])
     ev = m.classify_job(job, [])
     assert ev.dispatch_to_step_seconds == 90 and ev.execution_seconds == 30
+    for missing in (None, "bad", "2026-12-17T12:01:31Z"):
+        assert m.classify_job(dict(job, created_at=missing), []).dispatch_to_step_seconds is None
     assert m.classify_job(dict(job, conclusion="failure"), [{"message":"AssertionError"}]).reason == "assertion"
     assert m.classify_job(dict(job, conclusion="failure"), [{"message":"subprocess.TimeoutExpired"}]).reason == "process_timeout"
     assert list(m.unique_jobs([[job], [dict(job, id=12, run_attempt=2)]])) == [job]
