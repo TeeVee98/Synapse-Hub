@@ -531,6 +531,23 @@ def register_session_hook(settings: Path, host: str) -> None:
             _save_manifest(settings, data)
 
 
+def _plugin_package_files(root: Path) -> dict[str, Path]:
+    """Collect distributed plugin files, excluding transient repository maps."""
+    files: dict[str, Path] = {}
+    for name in ("skills", "ai-agents", "commands", "tools"):
+        source = root / name
+        if name == "skills" and not source.is_dir():
+            source = root / ".agents/skills"
+        for path in _iter_skill_package_files(str(source)):
+            # The repository indexer creates and releases these files during host sync.
+            if name == "tools" and path.name in {
+                "repo_map.txt", "repo_map.json", "repo_map.txt.lock", "repo_map.json.lock",
+            }:
+                continue
+            files[(Path(name) / path.relative_to(source)).as_posix()] = path
+    return files
+
+
 def inject_antigravity_global_plugin(session_hook: bool = False, home_dir: Optional[Path] = None) -> Any:
     root = Path(HUB_ROOT).resolve()
     base_home = Path(home_dir).resolve() if home_dir is not None else Path(os.path.expanduser("~"))
@@ -545,17 +562,7 @@ def inject_antigravity_global_plugin(session_hook: bool = False, home_dir: Optio
             files = {key: root / key for key in ("plugin.json", "LICENSE", "NOTICE", "README.md", "agents_manifest.json")}
             if not files["plugin.json"].is_file():
                 raise ValueError("Installed distribution is missing plugin.json")
-            for name in ("skills", "ai-agents", "commands", "tools"):
-                source = root / name
-                if name == "skills" and not source.is_dir():
-                    source = root / ".agents/skills"
-                for path in _iter_skill_package_files(str(source)):
-                    # The repository indexer creates and releases these files during host sync.
-                    if name == "tools" and path.name in {
-                        "repo_map.txt", "repo_map.json", "repo_map.txt.lock", "repo_map.json.lock",
-                    }:
-                        continue
-                    files[(Path(name) / path.relative_to(source)).as_posix()] = path
+            files.update(_plugin_package_files(root))
             rules = root / "templates/ai_bridges/CLAUDE.md"
             files["rules/AGENTS.md"] = rules if rules.exists() else root / "AGENTS.md"
             desired = {name for name, path in files.items() if path.is_file()}
@@ -1623,6 +1630,17 @@ def _uninstall_bridges(target_repo: str, dry_run: bool) -> int:
     return reverted_items
 
 
+def _managed_skill_ids(manifest: Any) -> list[str]:
+    """Validate every managed name before starting the uninstall loop."""
+    ids = manifest.get("skills", []) if isinstance(manifest, dict) else None
+    if not isinstance(ids, list):
+        raise ValueError("Expected a list of managed skills")
+    for name in ids:
+        if not isinstance(name, str) or name in {"", ".", ".."} or any(c in name for c in "/\\:\x00"):
+            raise ValueError("Invalid managed skill name")
+    return ids
+
+
 def _uninstall_assets(target_repo: str, dry_run: bool) -> int:
     """Remove managed skills, state and generated configuration."""
     reverted_items = 0
@@ -1632,15 +1650,16 @@ def _uninstall_assets(target_repo: str, dry_run: bool) -> int:
     if os.path.isfile(managed_manifest):
         try:
             with open(managed_manifest, "r", encoding="utf-8") as mf:
-                managed_ids = json.load(mf).get("skills", [])
+                managed_ids = _managed_skill_ids(json.load(mf))
             skill_count = 0
             for sid in managed_ids:
                 skill_dir = os.path.join(codex_skills_dir, sid)
-                if os.path.isdir(skill_dir):
-                    if not dry_run:
-                        shutil.rmtree(skill_dir)
-                    skill_count += 1
-                    reverted_items += 1
+                if not os.path.isdir(skill_dir):
+                    continue
+                if not dry_run:
+                    shutil.rmtree(skill_dir)
+                skill_count += 1
+                reverted_items += 1
             if dry_run:
                 print(f"  {CYAN}[DRY-RUN]{RESET} Would clean {skill_count} Synapse-managed Codex skills in {codex_skills_dir}")
             else:
@@ -1651,7 +1670,7 @@ def _uninstall_assets(target_repo: str, dry_run: bool) -> int:
                 if os.path.isdir(agents_dir) and not os.listdir(agents_dir):
                     os.rmdir(agents_dir)
                 print(f"  {GREEN}[REMOVED]{RESET} Cleaned Synapse-managed Codex skills in {codex_skills_dir}")
-        except (OSError, json.JSONDecodeError, TypeError) as err:
+        except (OSError, ValueError, TypeError) as err:
             sys.stderr.write(f"Notice: Could not clean Synapse-managed Codex skills: {err}\n")
 
     for state_rel in ("PROJECT_STATE.md", "project_state.json"):

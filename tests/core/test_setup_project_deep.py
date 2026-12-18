@@ -1094,3 +1094,28 @@ def test_setup_slice_plugin_resilience_disappearing_lock(tmp_path, monkeypatch):
     ok, plugin = _setup_slice_plugin(tmp_path, monkeypatch, ["repo_map.txt.lock", "cli.py"])
     assert ok
     assert (plugin / "tools/cli.py").is_file()
+
+
+def test_setup_slice_positive_negative_boundary_cli_managed_paths(tmp_path, capsys):
+    skills = tmp_path / ".agents" / "skills"
+    folder = skills / "owned"
+    folder.mkdir(parents=True)
+    manifest = skills / ".synapse-managed.json"
+    for ids in (None, ["owned", "../other"], ["."], [".."], [""], ["a/b"], ["a\\b"]):
+        manifest.write_text(json.dumps({"skills": ids}), encoding="utf-8")
+        assert sp._uninstall_assets(str(tmp_path), True) == 0
+        assert "Could not clean" in capsys.readouterr().err
+        assert folder.is_dir() and manifest.is_file()
+    manifest.write_text(json.dumps({"skills": ["owned", "missing"]}), encoding="utf-8")
+    assert sp._uninstall_assets(str(tmp_path), True) == 1
+    assert "Would clean 1" in capsys.readouterr().out
+    assert folder.is_dir() and manifest.is_file()
+    assert sp._managed_skill_ids({"skills": []}) == []
+    assert sp._managed_skill_ids({"skills": ["owned"]}) == ["owned"]
+
+
+def test_setup_slice_plugin_inventory_boundary(tmp_path):
+    (tmp_path / ".agents/skills/sample").mkdir(parents=True)
+    skill = tmp_path / ".agents/skills/sample/SKILL.md"
+    skill.write_bytes(b"example")
+    assert sp._plugin_package_files(tmp_path) == {"skills/sample/SKILL.md": skill}

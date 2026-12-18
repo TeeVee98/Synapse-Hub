@@ -34,11 +34,11 @@ The baseline column is a lower bound of 25 points for demonstrated conditions un
 | Metric | Baseline | Candidate |
 |---|---:|---:|
 | Python files | 385 | 389 |
-| Physical lines | 198830 | 200128 |
-| Functions including nested definitions | 5110 | 5265 |
+| Physical lines | 198830 | 200159 |
+| Functions including nested definitions | 5110 | 5270 |
 | Functions over 100 lines | 220 | 199 |
 | Files over 1000 lines | 48 | 48 |
-| Branch decisions | 30428 | 30522 |
+| Branch decisions | 30428 | 30526 |
 | Duplicate groups | 4 | 4 |
 | Longest function (lines) | 827 | 400 |
 
@@ -52,23 +52,23 @@ The baseline column is a lower bound of 25 points for demonstrated conditions un
 | senior_code_review | 94 | 40 |
 | plan_dag_bridge | 87 | 28 |
 
-The biggest functions became simpler while total decisions rose by 94. Physical lines include embedded templates. The comparison includes new modules. All seven peak reductions exceed 25%.
+The biggest functions became simpler while total decisions rose by 98. Physical lines include embedded templates. The comparison includes new modules. All seven peak reductions exceed 25%.
 
 ## Adversarial Code Audit Receipt
 
 M1 through M21 include Red, Green, live mutation and Purple evidence, with the additional M8b HTTP and M2b stream checks. M22 covers documentation and governance tests. No production mutation score is assigned to documentation. The live threshold remained 80%. Review covered null input, exact boundaries, meaningful assertions and downstream callers. The first M21 integration run recorded WinError 10053 while reading a rejected POST. M8b now finishes the response before bounded socket cleanup. All 44 integration checks subsequently passed. M21 also corrected two signature discrepancies found in strict review.
 
-Outstanding review notes concern nesting in setup_project.inject_antigravity_global_plugin, setup_project._uninstall_assets, micro_mutator._DirectoryScan.evaluate and dashboard_html_renderer._target_assets. The fast plan passes standard validation. The full super-plan mutator rejects this shorter format before generating valid mutations. Full, manual and partitioned plan fixtures scored 100% in the plan content audit.
+The four nesting findings were resolved. The AST analyzer measured one level in _target_assets, three in inject_antigravity_global_plugin, four in _uninstall_assets and four in _DirectoryScan.evaluate. All extracted helpers have three levels or fewer. The caller analysis flags 23 dependents for setup_project and 36 for micro_mutator. The initial M10b mutation score of 41.2% exposed missing cache assertions. Tests now check the hash, invalidation, empty files and writes. Red was re-certified before retesting. The fast plan passes standard validation. The full super-plan mutator rejects this shorter format before generating valid mutations. Full, manual and partitioned plan fixtures scored 100% in the plan content audit.
 
 ## Verification
 
-Local logs are under `.synapse/runtime/maintainability/`. See `comparison.json`, `M21-initial-suite.log`, `M21-suite.log` and milestone review JSON files. No remote CI run or release was initiated.
+Local logs are under `.synapse/runtime/maintainability/`. See `comparison-final.json`, `M21-initial-suite.log`, `M21-suite.log` and milestone review JSON files. See the branch workflow runs for native CI results. Release and publishing are outside this assessment.
 
 The first strict Windows run had 5,412 passes, 25 failures and four teardown errors. The failures exposed locale-dependent reads, stale packaging and translation inventories, and five type errors. The fixes preserve strict decoding and assertions. The 25 failed cases passed together with UTF-8 mode off and thread warnings treated as errors (143.81 seconds, `failed-probes.log`). The earlier Windows sharing error during npm cleanup did not recur in this probe. Its cause remains unconfirmed.
 
 ## Milestone evidence
 
-The live tests killed 332 of 349 valid generated mutants across the selected diffs. Each slice passed separately. The aggregate includes repeat sampling of M9 in M9b and counts executions, not unique defects. Sampling is bounded by the mutator. A high score on a small diff does not prove project-wide fault detection. M6 excluded one invalid mutant. M2 used plain pytest assertions for the subprocess probe to avoid rewriting the shadow module. The complete CLI suite also ran under normal assertion rewriting.
+The live tests killed 381 of 403 valid generated mutants across the selected diffs. Each slice passed separately. The aggregate includes repeat sampling of M9 and M10 in follow-up slices and counts executions, not unique defects. Sampling is bounded by the mutator. A high score on a small diff does not prove project-wide fault detection. M6 excluded one invalid mutant. M2 used plain pytest assertions for the subprocess probe to avoid rewriting the shadow module. The complete CLI suite also ran under normal assertion rewriting.
 
 | Milestone | Change | Killed / valid | Score |
 |---|---|---:|---:|
@@ -96,9 +96,13 @@ The live tests killed 332 of 349 valid generated mutants across the selected dif
 | M8b | Windows HTTP error shutdown | 12/13 | 92.3% |
 | M2b | Strict Windows benchmark streams | 2/2 | 100% |
 | M9b | Exclude generated maps and transient host locks | 20/20 | 100% |
+| M20b | Normalize dashboard inventory | 6/6 | 100% |
+| M9c | Plugin enumeration and managed skill validation | 11/12 | 91.7% |
+| M10b | Directory selection and cache assertions | 16/17 | 94.1% |
+| M10c | Git selection and cache reuse | 16/19 | 84.2% |
 | M22 | Documentation, scorecard and path assertions | n/a | n/a |
 
-Use `M<n>-{red,green,mutation,purple,review}.json` under the local evidence directory. For M1 use `M1-reopened-*` and `M1-review.json`. For M5 and M16 the multi-target mutation payload is at the JSON root. For M2b and M9b the review verdict is embedded in the Purple receipt. M2b covers the separately authorized Windows benchmark change. Its first Green check correctly rejected an intervening test edit. Red was certified again before implementation. M8b is the separately authorized HTTP addition. These are local per-step results. The review baseline excluded already verified predecessor files. No single end-to-end signed plan execution is claimed.
+Use `M<n>-{red,green,mutation,purple,review}.json` under the local evidence directory. For M1 use `M1-reopened-*` and `M1-review.json`. For M5 and M16 the multi-target mutation payload is at the JSON root. For M2b, M9b, M9c, M10b, M10c and M20b the review verdict is embedded in the Purple receipt. M2b covers the separately authorized Windows benchmark change. Its first Green check correctly rejected an intervening test edit. Red was certified again before implementation. M8b is the separately authorized HTTP addition. These are local per-step results. The review baseline excluded already verified predecessor files. No single end-to-end signed plan execution is claimed.
 
 ## Churn and ownership
 
@@ -121,13 +125,13 @@ Commit `70aac95b` includes both kinds of changes. Preserve the public CLI facade
 - The next Windows run (`strict-final-pytest.log`) had 5,440 passes and one failure. Host sync attempted to read a disappearing tools/repo_map.txt.lock. M9b reproduces this race and excludes generated map files from the Antigravity inventory. Dependency locks and similarly named assets remain covered. All eleven setup scenarios passed.
 - The Windows host and setup regression suite passed 61 tests and two subtests after M9b. The packaging split preserves all 23 tests with the same 167 per-test assertions. The wheel tests share a fresh isolated build per module. Cross-format scenarios use a separate non-isolated wheel. All 23 passed together in 137.33 seconds on Windows with UTF-8 mode off. The secondary CI lane now names all three files.
 - Expanding the impact suite exposed a bottleneck in the original packaging file. Multiple attempts hit 300 seconds. A scheduling experiment completed in 164.27 seconds but the inherited pytest option `--nf` broke two nested mutation tests without the cache plugin. Both tests passed without that option. The temporary ordering settings were removed.
-- Full Windows suite (`strict-verified-pytest.log` and `strict-verified-results.xml`), Python 3.12.10, PYTHONUTF8=0. Command `python -m pytest -q -W error::pytest.PytestUnhandledThreadExceptionWarning -n 8 --dist loadfile`. Result: 5,445 passed, 130 subtests passed, 18 skipped, four expected failures, zero errors and one tar extraction deprecation warning in 333.09 seconds. The 300-second limit applies to the impact run.
+- Windows suite before nesting follow-ups (`strict-verified-pytest.log` and `strict-verified-results.xml`), Python 3.12.10, PYTHONUTF8=0. Command `python -m pytest -q -W error::pytest.PytestUnhandledThreadExceptionWarning -n 8 --dist loadfile`. Result: 5,445 passed, 130 subtests passed, 18 skipped, four expected failures, zero errors and one tar extraction deprecation warning in 333.09 seconds. The 300-second limit applies to the impact run.
 - Matching exact module names from the 41-file impact selection against the strict full-suite XML yields 950 passes, one skipped live CRM browser test and zero failures. The two nested mutation tests passed there as well. See `impact-crosscheck.json`. This cross-check cannot certify the elapsed time of the standalone impact run.
 
 - Full Hub verification used `python tools/core/verify_all.py --mode hub --parallel` with strict thread warnings. A first attempt forced cache invalidation inside a cache test and recorded a slow timeout probe. Both passed independently. With the override removed and the cache confirmed invalid, the regression suite passed 5,337 tests with 18 skips in 363.96 seconds. The Hub runner excludes tests/aut_api, which the separate native run includes.
-- The final Hub command returned zero with partial verification. Nine gates passed, Gate 8 estimated 93.01% through static analysis, and the load gate skipped because there was no real HTTP load artifact. See `full-gates-final.log`. The distinct per-milestone live mutation scores above control the 80% requirement.
+- The initial successful Hub command returned zero with partial verification. Nine gates passed, Gate 8 estimated 93.01% through static analysis, and the load gate skipped because there was no real HTTP load artifact. See `full-gates-final.log`. The distinct per-milestone live mutation scores above control the 80% requirement.
 
-## Acceptance still needed
+## Acceptance tracking
 
 1. The standalone impact run has passed with default ordering. Across 41 files, 950 tests passed, one was skipped and 13 subtests passed in 224.59 seconds against a 300-second limit. See `wave4-impact-final.log` and `wave4-default.xml`.
 2. Collect native CI results on the candidate, including Linux and macOS, and exercise the real HTTP load lane in an approved environment.

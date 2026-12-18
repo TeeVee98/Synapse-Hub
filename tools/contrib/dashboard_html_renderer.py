@@ -1299,22 +1299,29 @@ def _escape_asset(value: Any) -> Any:
     return value
 
 
+def _normalize_target_rows(name: str, value: Any) -> list[Any]:
+    """Fill defaults on the escaped inventory while preserving suite labels."""
+    if not isinstance(value, list):
+        return []
+    if name == "suites":
+        return value
+    rows = [row for row in value if isinstance(row, dict)]
+    for row in rows:
+        row.setdefault("name", "Unknown")
+        if name == "classes":
+            row.setdefault("file", "")
+            if not isinstance(row.get("methods"), list):
+                row["methods"] = []
+        else:
+            row.setdefault("type", "Unknown")
+            row.setdefault("rel_path", "")
+    return rows
+
+
 def _target_assets(source: Dict[str, Any]) -> Dict[str, Any]:
     assets = _escape_asset(source)
     for name, count in (("classes", "classes_count"), ("suites", "suites_count"), ("test_files", "test_count")):
-        if not isinstance(assets.get(name), list):
-            assets[name] = []
-        if name != "suites":
-            assets[name] = [row for row in assets[name] if isinstance(row, dict)]
-            for row in assets[name]:
-                row.setdefault("name", "Unknown")
-                if name == "classes":
-                    row.setdefault("file", "")
-                    if not isinstance(row.get("methods"), list):
-                        row["methods"] = []
-                else:
-                    row.setdefault("type", "Unknown")
-                    row.setdefault("rel_path", "")
+        assets[name] = _normalize_target_rows(name, assets.get(name))
         assets.setdefault(count, len(assets[name]))
     assets.setdefault("methods_count", sum(len(row.get("methods", [])) for row in assets["classes"]))
     return assets

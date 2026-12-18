@@ -1113,3 +1113,79 @@ def test_target_accounting_frozen_selection():
     with pytest.raises(FrozenInstanceError):
         scan.test_cmd = "different"
     assert scan.test_cmd == "pytest"
+
+
+def test_target_accounting_positive_negative_boundary_cli_file_selection(tmp_path):
+    import micro_mutator as mm
+
+    for name in ("z.py", "a.ts", "setup.py", "a.d.ts", "not.py.bak", "notes.md", "b.js", "c.groovy"):
+        (tmp_path / name).write_text("value = 1", encoding="utf8")
+    for name in ("node_modules", ".git", "__pycache__", ".venv"):
+        child = tmp_path / name
+        child.mkdir()
+        (child / "ignored.py").write_text("value = 2", encoding="utf8")
+    scan = mm._DirectoryScan(str(tmp_path), str(tmp_path), "", "", 5.0, False)
+    expected = [str(tmp_path / x) for x in ("a.ts", "b.js", "c.groovy", "z.py")]
+    assert list(scan.source_paths(None)) == expected
+    assert list(scan.source_paths(set())) == []
+    assert list(scan.source_paths({expected[-1], str(tmp_path / "setup.py")})) == [expected[-1]]
+
+
+def test_target_accounting_static_cache_content_and_freshness(tmp_path, monkeypatch):
+    import hashlib
+    from unittest.mock import Mock
+    import micro_mutator as mm
+
+    source = tmp_path / "unit.py"
+    source.write_bytes(b"def above(n):\n    return n > 1\n")
+    scan = mm._DirectoryScan(str(tmp_path), str(tmp_path), "", "", 5.0, True)
+    generate = Mock(wraps=mm.generate_mutants_for_code)
+    save = Mock(wraps=mm._mm_save_cache)
+    monkeypatch.setattr(mm, "generate_mutants_for_code", generate)
+    monkeypatch.setattr(mm, "_mm_save_cache", save)
+    monkeypatch.setattr(mm, "_mm_cache_disabled", lambda enabled: not enabled)
+
+    first = []
+    scores = scan.evaluate("STATIC", False, first, {})
+    assert first and generate.call_count == save.call_count == 1
+    path, ctx, _ = save.call_args.args
+    assert path.is_file()
+    entry = mm._mm_load_cache(path, ctx)["unit.py"]
+    assert entry["s"] == hashlib.sha256(source.read_bytes()).hexdigest()
+    assert entry["m"] == first and entry["sc"] == scores[0]["unit.py"]
+
+    second = []
+    assert scan.evaluate("STATIC", False, second, {}) == scores
+    assert second == first and generate.call_count == save.call_count == 1
+
+    source.write_bytes(b"def above(n):\n    return n < 8\n")
+    changed = []
+    scan.evaluate("STATIC", False, changed, {})
+    assert changed and changed != first and save.call_count == 2
+    assert mm._mm_load_cache(path, ctx)["unit.py"]["m"] == changed
+
+    source.write_bytes(b"# no executable statements\n")
+    assert scan.evaluate("STATIC", False, [], {}) == ({}, 0.0)
+    assert save.call_count == 3
+    assert mm._mm_load_cache(path, ctx)["unit.py"] == {
+        "s": hashlib.sha256(source.read_bytes()).hexdigest(), "m": [], "sc": 0.0,
+    }
+
+
+def test_target_accounting_positive_negative_boundary_cli_changed_paths(tmp_path, monkeypatch):
+    import micro_mutator as mm
+    from unittest.mock import Mock
+
+    scan = mm._DirectoryScan(str(tmp_path), str(tmp_path), "", "", 5.0, False)
+    run = Mock()
+    monkeypatch.setattr(mm.subprocess, "run", run)
+    run.return_value = mm.subprocess.CompletedProcess([], 0, " M a.py\nR  old -> new.py\n?? \n?? b c.ts\n")
+    assert scan._changed_paths() == {str(tmp_path / f) for f in ("a.py", "new.py", "b c.ts")}
+    run.assert_called_once_with(["git", "-C", str(tmp_path), "status", "--porcelain"],
+                                stdout=mm.subprocess.PIPE, stderr=mm.subprocess.PIPE, text=True, timeout=5.0)
+    run.return_value = mm.subprocess.CompletedProcess([], 0, "")
+    assert scan._changed_paths() == set()
+    run.return_value = mm.subprocess.CompletedProcess([], 1, " M unrelated.py")
+    assert scan._changed_paths() is None
+    run.side_effect = OSError("Git unavailable")
+    assert scan._changed_paths() is None

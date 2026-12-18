@@ -1552,3 +1552,23 @@ def test_timeline_slice_partial_inventory_and_localized_gates(tmp_path):
         assert labels["gate_0_desc"] == gates[0]["desc_" + lang]
         page = renderer.generate_target_project_html(str(tmp_path), stack, {}, partial, {}, default_lang=lang)
         assert "Example" in page and "Unknown" in page
+
+
+def test_timeline_slice_positive_negative_boundary_cli_asset_rows():
+    from tools.contrib import dashboard_html_renderer as renderer
+
+    rows = renderer._normalize_target_rows
+    assert rows("classes", None) == []
+    assert rows("test_files", {"name": "bad"}) == []
+    assert rows("suites", ["one", "two"]) == ["one", "two"]
+    assert rows("classes", [None, {"methods": "wrong"}, {"methods": ["run"], "name": "A"}]) == [
+        {"name": "Unknown", "file": "", "methods": []},
+        {"name": "A", "file": "", "methods": ["run"]},
+    ]
+    assert rows("test_files", [False, {}, {"name": "A", "type": "py", "rel_path": "a.py"}]) == [
+        {"name": "Unknown", "type": "Unknown", "rel_path": ""},
+        {"name": "A", "type": "py", "rel_path": "a.py"},
+    ]
+    payload = renderer._target_assets({"classes": [{"methods": ["<method>"]}], "classes_count": 0})
+    assert payload["classes_count"] == 0 and payload["methods_count"] == 1
+    assert payload["classes"][0]["methods"] == ["&lt;method&gt;"]

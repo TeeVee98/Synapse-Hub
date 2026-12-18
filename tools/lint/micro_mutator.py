@@ -51,7 +51,7 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Dict, Any, Tuple, Optional, Set
+from typing import List, Dict, Any, Tuple, Optional, Set, Iterator
 try:
     from tools.lint.infer_linter import (
         _il_cache_disabled as _mm_cache_disabled, _il_file_sha as _mm_file_sha256,
@@ -1634,32 +1634,44 @@ class _DirectoryScan:
     timeout: float
     use_cache: bool
 
+    def source_paths(self, scoped_abs_files: Optional[Set[str]]) -> Iterator[str]:
+        """Yield eligible files in sorted order per directory, respecting an empty scope."""
+        valid_exts = (".groovy", ".py", ".ts", ".js")
+        pruned_walk_dirs = {".git", "__pycache__", "node_modules", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".venv", "venv"}
+        for root, dirs, files in os.walk(self.target):
+            dirs[:] = [d for d in dirs if d not in pruned_walk_dirs]
+            for filename in sorted(files):
+                if not filename.endswith(valid_exts) or not is_targetable_source_file(filename):
+                    continue
+                file_full = os.path.join(root, filename)
+                if scoped_abs_files is None or os.path.abspath(file_full) in scoped_abs_files:
+                    yield file_full
+
+    def _changed_paths(self) -> Optional[Set[str]]:
+        """Distinguish a clean Git tree from a failed query requiring a full scan."""
+        try:
+            status = subprocess.run(
+                ["git", "-C", self.eff_root, "status", "--porcelain"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if status.returncode != 0:
+            return None
+        changed: Set[str] = set()
+        for line in status.stdout.splitlines():
+            path = line[3:].strip().split(" -> ", 1)[-1].strip()
+            if path:
+                changed.add(os.path.abspath(os.path.join(self.eff_root, path)))
+        return changed
+
     def evaluate(
         self, exec_mode: str, effective_diff_only: bool,
         all_mutants: List[Dict[str, Any]], impacted_map: Dict[str, List[str]],
     ) -> Tuple[Dict[str, float], float]:
         target, eff_root, use_cache = self.target, self.eff_root, self.use_cache
-        valid_exts = {".groovy", ".py", ".ts", ".js"}
-        pruned_walk_dirs = {".git", "__pycache__", "node_modules", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".venv", "venv"}
         include_code_in_dir = exec_mode != "STATIC"
-        scoped_abs_files: Optional[Set[str]] = None
-        if effective_diff_only and exec_mode == "STATIC":
-            try:
-                st = subprocess.run(
-                    ["git", "-C", eff_root, "status", "--porcelain"],
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
-                )
-                if st.returncode == 0:
-                    scoped_set: Set[str] = set()
-                    for ln in st.stdout.splitlines():
-                        if len(ln) > 3:
-                            p = ln[3:].strip()
-                            if " -> " in p:
-                                p = p.split(" -> ", 1)[1].strip()
-                            scoped_set.add(os.path.abspath(os.path.join(eff_root, p)))
-                    scoped_abs_files = scoped_set
-            except (OSError, subprocess.SubprocessError):
-                scoped_abs_files = None
+        scoped_abs_files = self._changed_paths() if effective_diff_only and exec_mode == "STATIC" else None
         file_scores = {}
         cache_path: Optional[Path] = None
         cache_ctx = ""
@@ -1673,47 +1685,40 @@ class _DirectoryScan:
             cache_entries = _mm_load_cache(cache_path, cache_ctx)
 
         seen_cache_keys: Set[str] = set()
-        for root, dirs, files in os.walk(target):
-            dirs[:] = [d for d in dirs if d not in pruned_walk_dirs]
-            for filename in sorted(files):
-                if any(filename.endswith(ext) for ext in valid_exts) and is_targetable_source_file(filename):
-                    file_full = os.path.join(root, filename)
-                    if scoped_abs_files is not None and os.path.abspath(file_full) not in scoped_abs_files:
-                        continue
-                    try:
-                        raw_bytes = Path(file_full).read_bytes()
-                        rel_path = os.path.relpath(file_full, target)
-                        rel_key = rel_path.replace("\\", "/")
-                        seen_cache_keys.add(rel_key)
-                        file_sha = _mm_sha256(raw_bytes) if cache_path is not None else ""
-                        if cache_path is not None:
-                            cached_entry = cache_entries.get(rel_key)
-                            if isinstance(cached_entry, dict) and cached_entry.get("s") == file_sha:
-                                cached_mutants = cached_entry.get("m", [])
-                                if cached_mutants:
-                                    all_mutants.extend(copy.deepcopy(cached_mutants))
-                                    file_scores[rel_path] = float(cached_entry.get("sc", 0.0))
-                                continue
+        for file_full in self.source_paths(scoped_abs_files):
+            try:
+                raw_bytes = Path(file_full).read_bytes()
+                rel_path = os.path.relpath(file_full, target)
+                rel_key = rel_path.replace("\\", "/")
+                seen_cache_keys.add(rel_key)
+                file_sha = _mm_sha256(raw_bytes) if cache_path is not None else ""
+                cached_entry = cache_entries.get(rel_key)
+                if isinstance(cached_entry, dict) and cached_entry.get("s") == file_sha:
+                    cached_mutants = cached_entry.get("m", [])
+                    if cached_mutants:
+                        all_mutants.extend(copy.deepcopy(cached_mutants))
+                        file_scores[rel_path] = float(cached_entry.get("sc", 0.0))
+                    continue
 
-                        code = raw_bytes.decode("utf-8", errors="ignore")
-                        f_mutants = generate_mutants_for_code(
-                            code, file_path=rel_path, include_mutated_code=include_code_in_dir,
-                        )
-                        if f_mutants:
-                            eval_m, f_score = _evaluate_candidates(
-                                file_full, rel_path, code, f_mutants, self.test_cmd, self.scoped_test_cmd,
-                                eff_root, self.timeout, impacted_map,
-                            )
-                            all_mutants.extend(eval_m)
-                            file_scores[rel_path] = f_score
-                            if cache_path is not None:
-                                cache_entries[rel_key] = {"s": file_sha, "m": eval_m, "sc": f_score}
-                                cache_dirty = True
-                        elif cache_path is not None:
-                            cache_entries[rel_key] = {"s": file_sha, "m": [], "sc": 0.0}
-                            cache_dirty = True
-                    except (OSError, UnicodeDecodeError):
-                        code = ""
+                code = raw_bytes.decode("utf-8", errors="ignore")
+                f_mutants = generate_mutants_for_code(
+                    code, file_path=rel_path, include_mutated_code=include_code_in_dir,
+                )
+                if f_mutants:
+                    eval_m, f_score = _evaluate_candidates(
+                        file_full, rel_path, code, f_mutants, self.test_cmd, self.scoped_test_cmd,
+                        eff_root, self.timeout, impacted_map,
+                    )
+                    all_mutants.extend(eval_m)
+                    file_scores[rel_path] = f_score
+                    if cache_path is not None:
+                        cache_entries[rel_key] = {"s": file_sha, "m": eval_m, "sc": f_score}
+                        cache_dirty = True
+                elif cache_path is not None:
+                    cache_entries[rel_key] = {"s": file_sha, "m": [], "sc": 0.0}
+                    cache_dirty = True
+            except (OSError, UnicodeDecodeError):
+                code = ""
 
         if cache_path is not None:
             stale = [k for k in list(cache_entries.keys()) if k not in seen_cache_keys]
