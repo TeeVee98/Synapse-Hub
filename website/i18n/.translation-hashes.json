@@ -62,6 +62,7 @@
   "adr:ADR-0070-tools-runtime-profiles": "5f43031794b3848fe4ac4e5df990908414268799d86e3af9354ed902f08d55c1",
   "adr:ADR-0071-three-phase-workspace-and-layout-consolidation": "d8d0e055dc84456dc366ff912a8336f391972d7c68df1796d2bf14578c9bd79d",
   "adr:ADR-0072-continuous-qa-knowledge-freshness-pipeline": "32ef6ad1f124af9b8f87012d5b9fdba508128b0de653fe740ab601186c313592",
+  "adr:ADR-0073-macos-ci-reliability": "0637999a79d129e2239aef558f0dbad6cc4e16906f7d0f029821e664e4c489a6",
   "adr:ADR-packaged-qa-evidence": "a3f083636b02f8dbe7541e87cecc07a861ed560fbd02b4d43f759b3032c0baf3",
   "skill:actor-qa-swarm": "19067b47882d797ca2c35918759425ea03f7e0a0df338a10676c9df15275e559",
   "skill:agent-orchestration-multi-agent-optimize": "d287c137746950696479d73d3370a154771a10ed42a81bf1ec199012e34e9c3f",
