@@ -105,6 +105,8 @@ jobs:
         if: matrix.os == 'macos-latest'
         run: '[[ "$RUNNER_ARCH" == ARM64 && "$(uname -m)" == arm64 ]]'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.12"
@@ -342,6 +344,7 @@ jobs:
       - name: Execute Playwright Test Shard
         working-directory: examples/playwright-crm-suite
         env:
+          HOME: /root
           SYNAPSE_WEB_MODE: offline
           CRM_USER: ${{ secrets.CRM_USER || 'admin@example.com' }}
           CRM_PASS: ${{ secrets.CRM_PASS || '123456' }}

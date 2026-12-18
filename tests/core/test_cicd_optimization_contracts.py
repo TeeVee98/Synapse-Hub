@@ -653,6 +653,15 @@ def test_positive_round3_playwright_storage_state_macos_2shard_and_parallel_bina
     e2e_inc = qg_wf["jobs"]["e2e-crm-suite"]["strategy"]["matrix"]["include"]
     assert len(e2e_inc) == 4
     assert {entry["browser"] for entry in e2e_inc} == {"chromium", "firefox", "webkit"}
+    # Containerized Playwright runs as root; Firefox requires HOME=/root so $HOME is owned by root
+    pw_step = next(s for s in qg_wf["jobs"]["e2e-crm-suite"]["steps"] if s.get("name") == "Execute Playwright Test Shard")
+    assert pw_step.get("env", {}).get("HOME") == "/root"
+    # workflow-release-acceptance computes `git merge-base`, so checkout must fetch full commit graph (fetch-depth: 0)
+    wra_checkout = next(
+        s for s in qg_wf["jobs"]["workflow-release-acceptance"]["steps"]
+        if str(s.get("uses", "")).startswith("actions/checkout@")
+    )
+    assert wra_checkout.get("with", {}).get("fetch-depth") == 0
     cust_spec = (REPO_ROOT / "examples" / "playwright-crm-suite" / "tests" / "customers.spec.ts").read_text(encoding="utf-8")
     assert "storageState()" in cust_spec and "addCookies(" in cust_spec
 
