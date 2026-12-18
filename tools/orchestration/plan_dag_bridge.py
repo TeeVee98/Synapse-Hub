@@ -1199,6 +1199,438 @@ def _certify_plan_node(root: Any, plan: Any, slug: Any, spec: Any, policy: Any, 
         receipts.append(str(destination))
 
 
+@dataclass
+class _PlanExecution:
+    """Own one plan run. Keep individual node results local until checkpointed."""
+
+    plan_path: str
+    repo_root: str
+    milestone_filter: Optional[str]
+    decision_log_path: str
+    sandbox_mode: str
+    enforce_scope_guard: bool
+    run_mutation: bool
+    run_purple: bool
+    recertify_red: bool
+    strict_red: bool
+    diff_only_mutation: bool
+    phase_callbacks: Optional[SoloPhaseCallbacks]
+    auto_review: bool
+    max_repair_rounds: Optional[int]
+    repair_callback: Optional[Any]
+    repair_cmd: Optional[str]
+    profile: str
+    workspace_baseline: Optional[WorkspaceBaseline]
+    session_owned_paths: Optional[Iterable[str]]
+    task_context: str
+    rag_inputs: tuple[str, ...]
+
+    def prepare(self) -> None:
+        from tools.manual.manual_pipeline_adapter import detect_plan_profile
+
+        self.resolved_plan_path = _resolve_plan_file_path(self.plan_path, self.repo_root)
+        self.plan_text = ""
+        if os.path.isfile(self.resolved_plan_path):
+            with open(self.resolved_plan_path, "r", encoding="utf-8", errors="replace") as pfh:
+                self.plan_text = pfh.read()
+        self.effective_profile = detect_plan_profile(self.plan_text, explicit_profile=self.profile)
+        self.manual_spec_path = _extract_manual_spec_from_plan(self.plan_text) if self.effective_profile == "manual" else ""
+
+        self.resolved_cb = _resolve_phase_callbacks(self.phase_callbacks)
+
+        self.all_specs = compile_plan_to_solo_specs(self.plan_path, repo_root=self.repo_root, profile=self.effective_profile)
+        self.spec_by_id = {s.node_id: s for s in self.all_specs}
+        self.specs = self.all_specs
+        self.resume_root = Path(self.repo_root).resolve()
+        self.resume_digest = hashlib.sha256(json.dumps([
+            self.plan_text, self.effective_profile, self.run_mutation, self.run_purple, self.diff_only_mutation,
+        ]).encode()).hexdigest()
+        self.derived_plan_slug = _derive_plan_slug(self.plan_path)
+        self.plan_digest = hashlib.sha256(Path(self.resolved_plan_path).read_bytes()).hexdigest()
+        self.policies = {}
+        if self.effective_profile != "manual":
+            for item in self.all_specs:
+                declaration = _strict_plan_policy(self.repo_root, item, self.plan_digest)
+                if declaration:
+                    self.policies[item.node_id] = declaration
+        if self.policies and len(self.policies) != len(self.all_specs):
+            raise ValueError("Incomplete set of certificate policies for this plan")
+        self.complete_profile = bool(self.strict_red and self.auto_review and self.run_mutation and self.run_purple)
+        if self.policies:
+            bindings = [(node, p["run_id"],p["attempt"]) for node,p in sorted(self.policies.items())]
+            self.resume_digest = hashlib.sha256(json.dumps([self.resume_digest,bindings,self.complete_profile]).encode()).hexdigest()
+        self.rag_contexts: dict[str, dict[str, Any]] = {}
+        self.digests = {spec.node_id: self.resume_digest for spec in self.all_specs}
+        if self.effective_profile != "manual":
+            self.rag_contexts, self.digests = _rag_bindings(self.repo_root, self.plan_text, self.all_specs, self.resume_digest, self.task_context, self.rag_inputs)
+
+    def select_nodes(self) -> None:
+        self.completed_write_set: Set[str] = set()
+        if self.milestone_filter and self.milestone_filter.strip():
+            filt = self.milestone_filter.strip()
+            self.specs = [s for s in self.all_specs if s.node_id == filt]
+            if not self.specs:
+                raise ValueError(f"Milestone '{filt}' not found in plan '{self.plan_path}'.")
+            for ancestor in _ancestor_specs(filt, self.spec_by_id):
+                if self.strict_red and _can_resume_certificate(self.resume_root, self.digests[ancestor.node_id], ancestor, self.policies, self.derived_plan_slug) is None:
+                    raise ValueError(f"Cannot resume {filt}: prerequisite {ancestor.node_id} lacks current verification.")
+                self.completed_write_set.update(ancestor.write_set)
+
+    def initialize_history(self) -> None:
+        self.resolved_log = (
+            self.decision_log_path
+            if os.path.isabs(self.decision_log_path)
+            else os.path.join(self.repo_root, self.decision_log_path)
+        )
+        self.offload_dir = os.path.join(self.repo_root, "scratch", "offload")
+
+        self.milestones_passed = 0
+        self.halted_at: Optional[str] = None
+        self.receipt_paths: List[str] = []
+        self.milestone_results: List[Dict[str, Any]] = []
+        self.owned_paths: Set[str] = {
+            _norm_rel_path(p)
+            for p in (self.session_owned_paths or [])
+            if isinstance(p, str) and p.strip()
+        }
+        self.observation_turns: List[HistoryTurn] = [
+            {"role": "system", "content": f"Plan DAG solo execution: {self.plan_path}"}
+        ]
+
+    def execute_nodes(self) -> None:
+        for spec in self.specs:
+            node_digest = self.digests[spec.node_id]
+            rag_options = self.rag_contexts.get(spec.node_id, {})
+            recovered = _can_resume_certificate(self.resume_root, node_digest, spec, self.policies, self.derived_plan_slug) if self.strict_red and not self.recertify_red else None
+            first_receipt = len(self.receipt_paths)
+            node_result: Dict[str, Any] = {
+                "node_id": spec.node_id,
+                "title": spec.title,
+                "write_set": list(spec.write_set),
+                "test_cmd": spec.test_cmd,
+                "phases": {},
+                "passed": True,
+            }
+
+
+            if not self.check_scope(spec, node_result):
+                break
+            if recovered is not None:
+                self.milestone_results.append({
+                    "node_id": spec.node_id, "title": spec.title, "write_set": list(spec.write_set),
+                    "test_cmd": spec.test_cmd, "passed": True,
+                    "phases": {"resume": {"status": "RESUMED_VERIFIED"}},
+                })
+                self.receipt_paths.extend(str(self.resume_root / file) for file in recovered.receipt_references)
+                self.completed_write_set.update(spec.write_set)
+                self.milestones_passed += 1
+                continue
+
+            if not self.check_rag(spec, node_result, rag_options):
+                break
+            self.run_phases(spec, node_result, rag_options)
+            self.record_node(spec, node_result)
+            if node_result["passed"]:
+                if self.strict_red and (not self.policies or self.complete_profile):
+                    _resume_evidence(self.resume_root, node_digest, spec, self.receipt_paths[first_receipt:])
+                self.milestones_passed += 1
+                self.completed_write_set.update(spec.write_set)
+                _record_newly_owned_paths(self.owned_paths, self.workspace_baseline, spec.write_set)
+            else:
+                self.halted_at = spec.node_id
+                break
+
+            # O(1) State-Flushing Memory Hygiene between milestones
+            _flush_offload_dir(self.offload_dir)
+            gc.collect()
+
+    def check_scope(
+        self, spec: MilestoneExecutionSpecDTO, node_result: Dict[str, Any],
+    ) -> bool:
+        dag_node = DAGNode(
+            node_id=spec.node_id,
+            title=spec.title,
+            depends_on=list(spec.depends_on),
+            write_set=list(spec.write_set),
+            rollback_hook=spec.rollback_hook or None,
+            pass_gate=spec.pass_gate or None,
+        )
+        dag_exec = SelfHealingDAGExecutor(
+            nodes={spec.node_id: dag_node},
+            repo_root=self.repo_root,
+            workspace_baseline=self.workspace_baseline,
+            session_owned_paths=self.owned_paths,
+        )
+
+        # 1. Scope Guard Pre-Check (cumulative across completed milestones so M2+ never destroy M1 edits)
+        if self.enforce_scope_guard and spec.write_set:
+            scope_ok, unauthorized = dag_exec.check_scope_guard_violation(
+                dag_node,
+                allowed_extra_files=self.completed_write_set,
+            )
+            node_result["phases"]["scope_guard"] = {
+                "passed": scope_ok,
+                "unauthorized": list(unauthorized),
+            }
+            if not scope_ok:
+                rollback_ws = dag_exec.safe_rollback(dag_node, run_compensating_tx=True)
+                rollback_unauth = _rollback_unauthorized_files(
+                    unauthorized,
+                    self.repo_root,
+                    workspace_baseline=self.workspace_baseline,
+                    session_owned_paths=self.owned_paths,
+                )
+                node_result["phases"]["rollback"] = {
+                    "write_set_rollback": rollback_ws,
+                    "unauthorized_rollback": rollback_unauth,
+                }
+                node_result["passed"] = False
+                self.halted_at = spec.node_id
+                self.milestone_results.append(node_result)
+                append_decision_row(
+                    self.resolved_log,
+                    DecisionRowDTO(
+                        ts=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        phase=spec.node_id,
+                        decision=f"Halted {spec.node_id} on Scope Guard violation",
+                        why=f"Unauthorized edits outside write_set: {unauthorized}",
+                        evidence=f"{self.plan_path}:{spec.node_id}",
+                        result="FAIL_SCOPE_GUARD",
+                    ),
+                )
+                return False
+        return True
+
+    def check_rag(
+        self, spec: MilestoneExecutionSpecDTO, node_result: Dict[str, Any], rag_options: Dict[str, Any],
+    ) -> bool:
+        # 2. Milestone-Scoped Red / Green / Mutation / Purple Verification
+        if rag_options and not self.run_purple:
+            from tools.ai.solo_rag_checks import select_rag
+
+            selection = select_rag(self.repo_root, rag_options["task_context"], spec.write_set, rag_options["rag_inputs"])
+            node_result["phases"]["rag"] = {"passed": False, "status": "purple_required",
+                                             "missing": list(selection[1].missing) if selection else []}
+            node_result["passed"] = False
+            self.milestone_results.append(node_result)
+            self.halted_at = spec.node_id
+            append_decision_row(self.resolved_log, DecisionRowDTO(
+                ts=datetime.now(timezone.utc).isoformat(), phase=spec.node_id,
+                decision="Blocked required RAG verification", why="Purple checks are disabled",
+                evidence=self.plan_path, result="FAIL",
+            ))
+            return False
+        return True
+
+    def run_phases(
+        self, spec: MilestoneExecutionSpecDTO, node_result: Dict[str, Any], rag_options: Dict[str, Any],
+    ) -> None:
+        if spec.node_id in self.policies:
+            if spec.write_set:
+                submit = _run_milestone_submit_review(spec, self.repo_root)
+                node_result["phases"]["submit_review"] = submit
+                node_result["passed"] = submit["approved"]
+            if node_result["passed"]:
+                _certify_plan_node(self.repo_root, self.resolved_plan_path, self.derived_plan_slug, spec, self.policies[spec.node_id],
+                    self.resolved_cb,self.sandbox_mode,self.diff_only_mutation,self.strict_red,self.run_mutation,self.run_purple,self.auto_review,
+                    self.resolved_log,node_result,self.receipt_paths,**rag_options)
+        elif self.effective_profile == "manual":
+            _execute_manual_milestone(
+                spec=spec,
+                spec_path=self.manual_spec_path,
+                repo_root=self.repo_root,
+                strict_red=self.strict_red,
+                run_mutation=self.run_mutation,
+                node_result=node_result,
+                receipt_paths=self.receipt_paths,
+            )
+        else:
+            # 1b. Pre-Submit ACI Syntax, UTF-8 No BOM & Clean-POM Gate on milestone write_set
+            if spec.write_set:
+                submit_res = _run_milestone_submit_review(spec, self.repo_root)
+                node_result["phases"]["submit_review"] = submit_res
+                node_result["passed"] = bool(submit_res["approved"])
+
+            if node_result["passed"] and spec.test_cmd:
+                _execute_milestone_test_phase(
+                    spec=spec,
+                    repo_root=self.repo_root,
+                    sandbox_mode=self.sandbox_mode,
+                    recertify_red=self.recertify_red,
+                    strict_red=self.strict_red,
+                    node_result=node_result,
+                    receipt_paths=self.receipt_paths,
+                    resolve_test_adapter=self.resolved_cb.resolve_test_adapter,
+                    certify_red_phase=self.resolved_cb.certify_red_phase,
+                    certify_green_phase=self.resolved_cb.certify_green_phase,
+                    plan_slug=self.derived_plan_slug,
+                )
+
+            # 3. Live Dynamic Mutation Sentinel (diff-scoped by default with full fallback & AST_CONTRACT_VERIFIED waiver)
+            if node_result["passed"] and self.run_mutation and spec.target_source_files and spec.test_cmd:
+                _execute_milestone_mutation_phase(
+                    spec=spec,
+                    repo_root=self.repo_root,
+                    sandbox_mode=self.sandbox_mode,
+                    diff_only_mutation=self.diff_only_mutation,
+                    certify_mutation_fn=self.resolved_cb.certify_mutation_phase,
+                    node_result=node_result,
+                    receipt_paths=self.receipt_paths,
+                )
+
+            # 4. Purple Phase Audit (Tech Lead + Neuro-Symbolic + Call-Graph across ALL milestone target source files)
+            if node_result["passed"] and self.run_purple:
+                purple_receipt = os.path.join(self.repo_root, "reports", "solo_receipts", f"{spec.node_id}_purple.json")
+                primary_target = spec.target_source_files[0] if spec.target_source_files else ""
+                p_res = self.resolved_cb.certify_purple_phase(
+                    target="uncommitted",
+                    target_file=primary_target,
+                    target_files=list(spec.target_source_files) or None,
+                    receipt_path=purple_receipt,
+                    repo_root=self.repo_root,
+                    **rag_options,
+                )
+                must_fix = [
+                    f for f in p_res.get("findings", [])
+                    if isinstance(f, dict) and f.get("severity") == "Must fix"
+                ]
+                purple_ok = bool(p_res.get("passed", False)) or len(must_fix) == 0
+                node_result["phases"]["purple"] = p_res
+                self.receipt_paths.extend(path for path in (purple_receipt,) if os.path.isfile(path))
+                node_result["passed"] = purple_ok
+
+        if rag_options:
+            purple = node_result["phases"].get("purple", {})
+            rag = purple.get("rag") or purple.get("domain_tool_evidence", {}).get("rag", {})
+            if not rag.get("passed"):
+                node_result["passed"] = False
+
+    def record_node(
+        self, spec: MilestoneExecutionSpecDTO, node_result: Dict[str, Any],
+    ) -> None:
+        # 5. Append Decision Log Audit Trail Row
+        status_label = "PASS" if node_result["passed"] else "FAIL"
+        append_decision_row(
+            self.resolved_log,
+            DecisionRowDTO(
+                ts=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                phase=spec.node_id,
+                decision=f"Executed {spec.title} via /solo plan bridge",
+                why=f"Sequential DAG milestone verification ({', '.join(spec.write_set) or 'no write_set'})",
+                evidence=f"{spec.test_cmd or self.plan_path}",
+                result=status_label,
+            ),
+        )
+
+        self.milestone_results.append(node_result)
+        obs_summary = (
+            f"Milestone {spec.node_id} ({status_label}): phases={sorted(node_result['phases'].keys())}"
+        )
+        green_err = node_result["phases"].get("green", {}).get("failure_excerpt") or ""
+        submit_errs = node_result["phases"].get("submit_review", {}).get("blocking_reasons") or []
+        if submit_errs:
+            obs_summary += "\n" + "\n".join(str(err) for err in submit_errs)
+        if green_err:
+            obs_summary += "\n" + str(green_err)
+        self.observation_turns.append({"role": "tool", "content": obs_summary})
+
+    def review(self) -> None:
+        _, comp_dto = SweQaAci(repo_root=self.repo_root).compress_history(self.observation_turns, keep_last=2)
+        self.history_compression = asdict(comp_dto)
+        self.history_compression["active_error_preserved"] = True
+
+        self.overall_passed = self.halted_at is None and self.milestones_passed == len(self.specs)
+        self.review_result: Optional[Dict[str, Any]] = None
+        self.repair_receipt: Optional[Dict[str, Any]] = None
+        if self.policies and self.overall_passed and self.complete_profile:
+            from tools.orchestration.plan_review_auditor import certificate_archive_dir
+
+            last = self.specs[-1].node_id
+            path = certificate_archive_dir(self.repo_root,last,self.policies[last]) / "review.json"
+            self.review_result = json.loads(path.read_bytes())
+            _write_json_atomic(os.path.join(self.repo_root,"reports","code_review_receipt.json"),self.review_result)
+        if not self.policies and self.overall_passed and self.auto_review:
+            from tools.orchestration.senior_code_review import evaluate_review
+
+            scoped_milestone = self.milestone_filter.strip() if self.milestone_filter and self.milestone_filter.strip() else None
+            rev_exit, rev_payload, _, _ = evaluate_review(
+                repo_dir=self.repo_root,
+                target="uncommitted",
+                plan_path=self.plan_path,
+                milestone_id=scoped_milestone,
+                strict=False,
+                strict_solo=self.strict_red,
+                decision_log_path=self.resolved_log,
+            )
+            rev_rcpt = rev_payload.get("receipt_path")
+            if isinstance(rev_rcpt, str) and os.path.isfile(rev_rcpt):
+                self.receipt_paths.append(rev_rcpt)
+
+            cfg_rounds, cfg_cmd = _resolve_plan_repair_defaults(self.repo_root)
+            eff_max_rounds = max(0, int(self.max_repair_rounds)) if self.max_repair_rounds is not None else cfg_rounds
+            eff_cmd = (self.repair_cmd or "").strip() or cfg_cmd
+            eff_cb = self.repair_callback or (_make_plan_repair_callback(eff_cmd, self.repo_root) if eff_cmd else None)
+            if eff_max_rounds > 0:
+                rev_exit, rev_payload, self.repair_receipt = _run_bounded_review_repair_loop(
+                    evaluate_review_fn=evaluate_review,
+                    repo_root=self.repo_root,
+                    plan_path=self.plan_path,
+                    milestone_id=scoped_milestone,
+                    strict_red=self.strict_red,
+                    resolved_log=self.resolved_log,
+                    max_repair_rounds=eff_max_rounds,
+                    repair_callback=eff_cb,
+                    initial_exit=rev_exit,
+                    initial_payload=rev_payload,
+                    receipt_paths=self.receipt_paths,
+                    specs=self.specs,
+                    resolve_test_adapter=self.resolved_cb.resolve_test_adapter,
+                )
+            self.review_result = rev_payload
+
+            if rev_exit != 0 or not rev_payload.get("passed", False):
+                self.overall_passed = False
+                self.halted_at = "REVIEW"
+                append_decision_row(
+                    self.resolved_log,
+                    DecisionRowDTO(
+                        ts=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                        phase="REVIEW",
+                        decision=f"Auto /review blocked {self.plan_path} ({rev_payload.get('verdict')})",
+                        why=f"Post-solo Plan-vs-Solo reconciliation found {rev_payload.get('findings_count', 0)} finding(s)",
+                        evidence=str(rev_payload.get("receipt_path") or rev_rcpt or self.plan_path),
+                        result="FAIL_AUTO_REVIEW",
+                    ),
+                )
+
+    def summarize(self) -> PlanExecutionSummaryDTO:
+        if self.overall_passed and self.rag_contexts:
+            _, latest = _rag_bindings(self.repo_root, self.plan_text, self.all_specs, self.resume_digest, self.task_context, self.rag_inputs)
+            if any(latest[s.node_id] != self.digests[s.node_id] for s in self.specs):
+                self.overall_passed = False
+                self.halted_at = "RAG_INPUTS_CHANGED"
+        if self.policies and not self.complete_profile:
+            partial = {"status":"PARTIAL","passed":self.overall_passed,"plan_digest":self.plan_digest,
+                       "milestones":self.milestone_results,"run_options":{"strict_red":self.strict_red,"auto_review":self.auto_review}}
+            name = hashlib.sha256(json.dumps([self.resume_digest,self.milestone_filter,self.strict_red,self.auto_review]).encode()).hexdigest()
+            _write_json_atomic(str(self.resume_root/"reports"/"solo_receipts"/"partial"/(name+".json")), partial)
+        return PlanExecutionSummaryDTO(
+            plan_path=self.plan_path,
+            passed=self.overall_passed,
+            milestones_total=len(self.specs),
+            milestones_passed=self.milestones_passed,
+            halted_at_node=self.halted_at,
+            decision_log_path=self.resolved_log,
+            receipt_paths=tuple(dict.fromkeys(self.receipt_paths)),
+            milestone_results=tuple(self.milestone_results),
+            review_result=self.review_result,
+            history_compression=self.history_compression,
+            repair_receipt=self.repair_receipt,
+            closure_status=("FAILED" if not self.overall_passed else "CERTIFIED" if self.policies and self.complete_profile
+                            else "LEGACY_VERIFIED" if self.complete_profile else "PARTIAL"),
+        )
+
+
 def execute_plan_via_solo(
     plan_path: str,
     repo_root: str = _REPO_ROOT,
@@ -1224,380 +1656,32 @@ def execute_plan_via_solo(
     rag_inputs: tuple[str, ...] = (),
 ) -> PlanExecutionSummaryDTO:
     """Executes compiled plan milestones sequentially through Red/Green/Mutation/Purple/ScopeGuard/DecisionLog and auto-/review."""
-    from tools.manual.manual_pipeline_adapter import detect_plan_profile
-
-    resolved_plan_path = _resolve_plan_file_path(plan_path, repo_root)
-    plan_text = ""
-    if os.path.isfile(resolved_plan_path):
-        with open(resolved_plan_path, "r", encoding="utf-8", errors="replace") as pfh:
-            plan_text = pfh.read()
-    effective_profile = detect_plan_profile(plan_text, explicit_profile=profile)
-    manual_spec_path = _extract_manual_spec_from_plan(plan_text) if effective_profile == "manual" else ""
-
-    resolved_cb = _resolve_phase_callbacks(phase_callbacks)
-    certify_red_phase = resolved_cb.certify_red_phase
-    certify_green_phase = resolved_cb.certify_green_phase
-    certify_mutation_phase = resolved_cb.certify_mutation_phase
-    certify_purple_phase = resolved_cb.certify_purple_phase
-    resolve_test_adapter = resolved_cb.resolve_test_adapter
-
-    all_specs = compile_plan_to_solo_specs(plan_path, repo_root=repo_root, profile=effective_profile)
-    spec_by_id = {s.node_id: s for s in all_specs}
-    specs = all_specs
-    resume_root = Path(repo_root).resolve()
-    resume_digest = hashlib.sha256(json.dumps([
-        plan_text, effective_profile, run_mutation, run_purple, diff_only_mutation,
-    ]).encode()).hexdigest()
-    derived_plan_slug = _derive_plan_slug(plan_path)
-    plan_digest = hashlib.sha256(Path(resolved_plan_path).read_bytes()).hexdigest()
-    policies = {}
-    if effective_profile != "manual":
-        for item in all_specs:
-            declaration = _strict_plan_policy(repo_root, item, plan_digest)
-            if declaration:
-                policies[item.node_id] = declaration
-    if policies and len(policies) != len(all_specs):
-        raise ValueError("Incomplete set of certificate policies for this plan")
-    complete_profile = bool(strict_red and auto_review and run_mutation and run_purple)
-    if policies:
-        bindings = [(node, p["run_id"],p["attempt"]) for node,p in sorted(policies.items())]
-        resume_digest = hashlib.sha256(json.dumps([resume_digest,bindings,complete_profile]).encode()).hexdigest()
-    rag_contexts: dict[str, dict[str, Any]] = {}
-    digests = {spec.node_id: resume_digest for spec in all_specs}
-    if effective_profile != "manual":
-        rag_contexts, digests = _rag_bindings(repo_root, plan_text, all_specs, resume_digest, task_context, rag_inputs)
-    completed_write_set: Set[str] = set()
-    if milestone_filter and milestone_filter.strip():
-        filt = milestone_filter.strip()
-        specs = [s for s in all_specs if s.node_id == filt]
-        if not specs:
-            raise ValueError(f"Milestone '{filt}' not found in plan '{plan_path}'.")
-        for ancestor in _ancestor_specs(filt, spec_by_id):
-            if strict_red and _can_resume_certificate(resume_root, digests[ancestor.node_id], ancestor, policies, derived_plan_slug) is None:
-                raise ValueError(f"Cannot resume {filt}: prerequisite {ancestor.node_id} lacks current verification.")
-            completed_write_set.update(ancestor.write_set)
-
-    resolved_log = (
-        decision_log_path
-        if os.path.isabs(decision_log_path)
-        else os.path.join(repo_root, decision_log_path)
-    )
-    offload_dir = os.path.join(repo_root, "scratch", "offload")
-
-    milestones_passed = 0
-    halted_at: Optional[str] = None
-    receipt_paths: List[str] = []
-    milestone_results: List[Dict[str, Any]] = []
-    owned_paths: Set[str] = {
-        _norm_rel_path(p)
-        for p in (session_owned_paths or [])
-        if isinstance(p, str) and p.strip()
-    }
-    observation_turns: List[HistoryTurn] = [
-        {"role": "system", "content": f"Plan DAG solo execution: {plan_path}"}
-    ]
-
-    for spec in specs:
-        node_digest = digests[spec.node_id]
-        rag_options = rag_contexts.get(spec.node_id, {})
-        recovered = _can_resume_certificate(resume_root, node_digest, spec, policies, derived_plan_slug) if strict_red and not recertify_red else None
-        first_receipt = len(receipt_paths)
-        node_result: Dict[str, Any] = {
-            "node_id": spec.node_id,
-            "title": spec.title,
-            "write_set": list(spec.write_set),
-            "test_cmd": spec.test_cmd,
-            "phases": {},
-            "passed": True,
-        }
-        dag_node = DAGNode(
-            node_id=spec.node_id,
-            title=spec.title,
-            depends_on=list(spec.depends_on),
-            write_set=list(spec.write_set),
-            rollback_hook=spec.rollback_hook or None,
-            pass_gate=spec.pass_gate or None,
-        )
-        dag_exec = SelfHealingDAGExecutor(
-            nodes={spec.node_id: dag_node},
-            repo_root=repo_root,
-            workspace_baseline=workspace_baseline,
-            session_owned_paths=owned_paths,
-        )
-
-        # 1. Scope Guard Pre-Check (cumulative across completed milestones so M2+ never destroy M1 edits)
-        if enforce_scope_guard and spec.write_set:
-            scope_ok, unauthorized = dag_exec.check_scope_guard_violation(
-                dag_node,
-                allowed_extra_files=completed_write_set,
-            )
-            node_result["phases"]["scope_guard"] = {
-                "passed": scope_ok,
-                "unauthorized": list(unauthorized),
-            }
-            if not scope_ok:
-                rollback_ws = dag_exec.safe_rollback(dag_node, run_compensating_tx=True)
-                rollback_unauth = _rollback_unauthorized_files(
-                    unauthorized,
-                    repo_root,
-                    workspace_baseline=workspace_baseline,
-                    session_owned_paths=owned_paths,
-                )
-                node_result["phases"]["rollback"] = {
-                    "write_set_rollback": rollback_ws,
-                    "unauthorized_rollback": rollback_unauth,
-                }
-                node_result["passed"] = False
-                halted_at = spec.node_id
-                milestone_results.append(node_result)
-                append_decision_row(
-                    resolved_log,
-                    DecisionRowDTO(
-                        ts=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                        phase=spec.node_id,
-                        decision=f"Halted {spec.node_id} on Scope Guard violation",
-                        why=f"Unauthorized edits outside write_set: {unauthorized}",
-                        evidence=f"{plan_path}:{spec.node_id}",
-                        result="FAIL_SCOPE_GUARD",
-                    ),
-                )
-                break
-
-        if recovered is not None:
-            milestone_results.append({
-                "node_id": spec.node_id, "title": spec.title, "write_set": list(spec.write_set),
-                "test_cmd": spec.test_cmd, "passed": True,
-                "phases": {"resume": {"status": "RESUMED_VERIFIED"}},
-            })
-            receipt_paths.extend(str(resume_root / file) for file in recovered.receipt_references)
-            completed_write_set.update(spec.write_set)
-            milestones_passed += 1
-            continue
-
-        # 2. Milestone-Scoped Red / Green / Mutation / Purple Verification
-        if rag_options and not run_purple:
-            from tools.ai.solo_rag_checks import select_rag
-
-            selection = select_rag(repo_root, rag_options["task_context"], spec.write_set, rag_options["rag_inputs"])
-            node_result["phases"]["rag"] = {"passed": False, "status": "purple_required",
-                                             "missing": list(selection[1].missing) if selection else []}
-            node_result["passed"] = False
-            milestone_results.append(node_result)
-            halted_at = spec.node_id
-            append_decision_row(resolved_log, DecisionRowDTO(
-                ts=datetime.now(timezone.utc).isoformat(), phase=spec.node_id,
-                decision="Blocked required RAG verification", why="Purple checks are disabled",
-                evidence=plan_path, result="FAIL",
-            ))
-            break
-        if spec.node_id in policies:
-            if spec.write_set:
-                submit = _run_milestone_submit_review(spec, repo_root)
-                node_result["phases"]["submit_review"] = submit
-                node_result["passed"] = submit["approved"]
-            if node_result["passed"]:
-                _certify_plan_node(repo_root, resolved_plan_path, derived_plan_slug, spec, policies[spec.node_id],
-                    resolved_cb,sandbox_mode,diff_only_mutation,strict_red,run_mutation,run_purple,auto_review,
-                    resolved_log,node_result,receipt_paths,**rag_options)
-        elif effective_profile == "manual":
-            _execute_manual_milestone(
-                spec=spec,
-                spec_path=manual_spec_path,
-                repo_root=repo_root,
-                strict_red=strict_red,
-                run_mutation=run_mutation,
-                node_result=node_result,
-                receipt_paths=receipt_paths,
-            )
-        else:
-            # 1b. Pre-Submit ACI Syntax, UTF-8 No BOM & Clean-POM Gate on milestone write_set
-            if spec.write_set:
-                submit_res = _run_milestone_submit_review(spec, repo_root)
-                node_result["phases"]["submit_review"] = submit_res
-                node_result["passed"] = bool(submit_res["approved"])
-
-            if node_result["passed"] and spec.test_cmd:
-                _execute_milestone_test_phase(
-                    spec=spec,
-                    repo_root=repo_root,
-                    sandbox_mode=sandbox_mode,
-                    recertify_red=recertify_red,
-                    strict_red=strict_red,
-                    node_result=node_result,
-                    receipt_paths=receipt_paths,
-                    resolve_test_adapter=resolve_test_adapter,
-                    certify_red_phase=certify_red_phase,
-                    certify_green_phase=certify_green_phase,
-                    plan_slug=derived_plan_slug,
-                )
-
-            # 3. Live Dynamic Mutation Sentinel (diff-scoped by default with full fallback & AST_CONTRACT_VERIFIED waiver)
-            if node_result["passed"] and run_mutation and spec.target_source_files and spec.test_cmd:
-                _execute_milestone_mutation_phase(
-                    spec=spec,
-                    repo_root=repo_root,
-                    sandbox_mode=sandbox_mode,
-                    diff_only_mutation=diff_only_mutation,
-                    certify_mutation_fn=certify_mutation_phase,
-                    node_result=node_result,
-                    receipt_paths=receipt_paths,
-                )
-
-            # 4. Purple Phase Audit (Tech Lead + Neuro-Symbolic + Call-Graph across ALL milestone target source files)
-            if node_result["passed"] and run_purple:
-                purple_receipt = os.path.join(repo_root, "reports", "solo_receipts", f"{spec.node_id}_purple.json")
-                primary_target = spec.target_source_files[0] if spec.target_source_files else ""
-                p_res = certify_purple_phase(
-                    target="uncommitted",
-                    target_file=primary_target,
-                    target_files=list(spec.target_source_files) or None,
-                    receipt_path=purple_receipt,
-                    repo_root=repo_root,
-                    **rag_options,
-                )
-                must_fix = [
-                    f for f in p_res.get("findings", [])
-                    if isinstance(f, dict) and f.get("severity") == "Must fix"
-                ]
-                purple_ok = bool(p_res.get("passed", False)) or len(must_fix) == 0
-                node_result["phases"]["purple"] = p_res
-                receipt_paths.extend(path for path in (purple_receipt,) if os.path.isfile(path))
-                node_result["passed"] = purple_ok
-
-        if rag_options:
-            purple = node_result["phases"].get("purple", {})
-            rag = purple.get("rag") or purple.get("domain_tool_evidence", {}).get("rag", {})
-            if not rag.get("passed"):
-                node_result["passed"] = False
-        # 5. Append Decision Log Audit Trail Row
-        status_label = "PASS" if node_result["passed"] else "FAIL"
-        append_decision_row(
-            resolved_log,
-            DecisionRowDTO(
-                ts=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                phase=spec.node_id,
-                decision=f"Executed {spec.title} via /solo plan bridge",
-                why=f"Sequential DAG milestone verification ({', '.join(spec.write_set) or 'no write_set'})",
-                evidence=f"{spec.test_cmd or plan_path}",
-                result=status_label,
-            ),
-        )
-
-        milestone_results.append(node_result)
-        obs_summary = (
-            f"Milestone {spec.node_id} ({status_label}): phases={sorted(node_result['phases'].keys())}"
-        )
-        green_err = node_result["phases"].get("green", {}).get("failure_excerpt") or ""
-        submit_errs = node_result["phases"].get("submit_review", {}).get("blocking_reasons") or []
-        if submit_errs:
-            obs_summary += "\n" + "\n".join(str(err) for err in submit_errs)
-        if green_err:
-            obs_summary += "\n" + str(green_err)
-        observation_turns.append({"role": "tool", "content": obs_summary})
-        if node_result["passed"]:
-            if strict_red and (not policies or complete_profile):
-                _resume_evidence(resume_root, node_digest, spec, receipt_paths[first_receipt:])
-            milestones_passed += 1
-            completed_write_set.update(spec.write_set)
-            _record_newly_owned_paths(owned_paths, workspace_baseline, spec.write_set)
-        else:
-            halted_at = spec.node_id
-            break
-
-        # O(1) State-Flushing Memory Hygiene between milestones
-        _flush_offload_dir(offload_dir)
-        gc.collect()
-
-    _, comp_dto = SweQaAci(repo_root=repo_root).compress_history(observation_turns, keep_last=2)
-    history_compression = asdict(comp_dto)
-    history_compression["active_error_preserved"] = True
-
-    overall_passed = halted_at is None and milestones_passed == len(specs)
-    review_result: Optional[Dict[str, Any]] = None
-    repair_receipt: Optional[Dict[str, Any]] = None
-    if policies and overall_passed and complete_profile:
-        from tools.orchestration.plan_review_auditor import certificate_archive_dir
-
-        last = specs[-1].node_id
-        path = certificate_archive_dir(repo_root,last,policies[last]) / "review.json"
-        review_result = json.loads(path.read_bytes())
-        _write_json_atomic(os.path.join(repo_root,"reports","code_review_receipt.json"),review_result)
-    if not policies and overall_passed and auto_review:
-        from tools.orchestration.senior_code_review import evaluate_review
-
-        scoped_milestone = milestone_filter.strip() if milestone_filter and milestone_filter.strip() else None
-        rev_exit, rev_payload, _, _ = evaluate_review(
-            repo_dir=repo_root,
-            target="uncommitted",
-            plan_path=plan_path,
-            milestone_id=scoped_milestone,
-            strict=False,
-            strict_solo=strict_red,
-            decision_log_path=resolved_log,
-        )
-        rev_rcpt = rev_payload.get("receipt_path")
-        if isinstance(rev_rcpt, str) and os.path.isfile(rev_rcpt):
-            receipt_paths.append(rev_rcpt)
-
-        cfg_rounds, cfg_cmd = _resolve_plan_repair_defaults(repo_root)
-        eff_max_rounds = max(0, int(max_repair_rounds)) if max_repair_rounds is not None else cfg_rounds
-        eff_cmd = (repair_cmd or "").strip() or cfg_cmd
-        eff_cb = repair_callback or (_make_plan_repair_callback(eff_cmd, repo_root) if eff_cmd else None)
-        if eff_max_rounds > 0:
-            rev_exit, rev_payload, repair_receipt = _run_bounded_review_repair_loop(
-                evaluate_review_fn=evaluate_review,
-                repo_root=repo_root,
-                plan_path=plan_path,
-                milestone_id=scoped_milestone,
-                strict_red=strict_red,
-                resolved_log=resolved_log,
-                max_repair_rounds=eff_max_rounds,
-                repair_callback=eff_cb,
-                initial_exit=rev_exit,
-                initial_payload=rev_payload,
-                receipt_paths=receipt_paths,
-                specs=specs,
-                resolve_test_adapter=resolve_test_adapter,
-            )
-        review_result = rev_payload
-
-        if rev_exit != 0 or not rev_payload.get("passed", False):
-            overall_passed = False
-            halted_at = "REVIEW"
-            append_decision_row(
-                resolved_log,
-                DecisionRowDTO(
-                    ts=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    phase="REVIEW",
-                    decision=f"Auto /review blocked {plan_path} ({rev_payload.get('verdict')})",
-                    why=f"Post-solo Plan-vs-Solo reconciliation found {rev_payload.get('findings_count', 0)} finding(s)",
-                    evidence=str(rev_payload.get("receipt_path") or rev_rcpt or plan_path),
-                    result="FAIL_AUTO_REVIEW",
-                ),
-            )
-
-    if overall_passed and rag_contexts:
-        _, latest = _rag_bindings(repo_root, plan_text, all_specs, resume_digest, task_context, rag_inputs)
-        if any(latest[s.node_id] != digests[s.node_id] for s in specs):
-            overall_passed = False
-            halted_at = "RAG_INPUTS_CHANGED"
-    if policies and not complete_profile:
-        partial = {"status":"PARTIAL","passed":overall_passed,"plan_digest":plan_digest,
-                   "milestones":milestone_results,"run_options":{"strict_red":strict_red,"auto_review":auto_review}}
-        name = hashlib.sha256(json.dumps([resume_digest,milestone_filter,strict_red,auto_review]).encode()).hexdigest()
-        _write_json_atomic(str(resume_root/"reports"/"solo_receipts"/"partial"/(name+".json")), partial)
-    return PlanExecutionSummaryDTO(
+    session = _PlanExecution(
         plan_path=plan_path,
-        passed=overall_passed,
-        milestones_total=len(specs),
-        milestones_passed=milestones_passed,
-        halted_at_node=halted_at,
-        decision_log_path=resolved_log,
-        receipt_paths=tuple(dict.fromkeys(receipt_paths)),
-        milestone_results=tuple(milestone_results),
-        review_result=review_result,
-        history_compression=history_compression,
-        repair_receipt=repair_receipt,
-        closure_status=("FAILED" if not overall_passed else "CERTIFIED" if policies and complete_profile
-                        else "LEGACY_VERIFIED" if complete_profile else "PARTIAL"),
+        repo_root=repo_root,
+        milestone_filter=milestone_filter,
+        decision_log_path=decision_log_path,
+        sandbox_mode=sandbox_mode,
+        enforce_scope_guard=enforce_scope_guard,
+        run_mutation=run_mutation,
+        run_purple=run_purple,
+        recertify_red=recertify_red,
+        strict_red=strict_red,
+        diff_only_mutation=diff_only_mutation,
+        phase_callbacks=phase_callbacks,
+        auto_review=auto_review,
+        max_repair_rounds=max_repair_rounds,
+        repair_callback=repair_callback,
+        repair_cmd=repair_cmd,
+        profile=profile,
+        workspace_baseline=workspace_baseline,
+        session_owned_paths=session_owned_paths,
+        task_context=task_context,
+        rag_inputs=rag_inputs,
     )
+    session.prepare()
+    session.select_nodes()
+    session.initialize_history()
+    session.execute_nodes()
+    session.review()
+    return session.summarize()

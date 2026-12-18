@@ -1063,6 +1063,514 @@ def _merge_cross_llm_findings(
     }
 
 
+class _ReviewSession:
+    """Collect evidence for one snapshot, then sign and render the decision."""
+
+    effective_profile: str
+    initial_snapshot: Tuple[str, str, str]
+    untracked_coverage: List[_UntrackedDiffCoverage]
+    dispositions: List[DiffCoverageEntry]
+    diff_text: str
+    files: List[Dict[str, Any]]
+    findings: List[Finding]
+    diff_audit: Dict[str, Any]
+    bloat_violations: List[Dict[str, Any]]
+    diff_findings: List[Finding]
+    lines_cuttable: int
+    plan_dto: Optional[PlanReconciliationDTO]
+    solo_dto: Optional[SoloProvenanceAuditDTO]
+    caller_dto: CallerCompatibilityDTO
+    caller_lens_findings: List[Finding]
+    plan_solo_lens_findings: List[Finding]
+    changed_paths: List[str]
+    crit_reasons: List[str]
+    auto_triggered_by_policy: bool
+    cross_llm_lens_findings: List[Finding]
+    context_routing: Dict[str, Any]
+    cross_llm_summary: Optional[Dict[str, Any]]
+    calibrated_review: Dict[str, Any]
+    must_count: int
+    should_count: int
+    nice_count: int
+    repo_identity: str
+    snapshot_digest: str
+    base_sha: str
+    head_sha: str
+    verdict: str
+    passed: bool
+    exit_code: int
+    signed_receipt: Optional[UnifiedReviewReceiptDTO]
+    resolved_receipt_path: Optional[str]
+    report_text: str
+    cove_result: Optional[Dict[str, Any]]
+    cross_llm_status: str
+    critical_path_cross_review: Dict[str, Any]
+    executed_tools: List[str]
+    tool_execution_summary: Dict[str, Any]
+    provenance_depth: Dict[str, Any]
+    payload: Dict[str, Any]
+
+    def __init__(
+        self,
+        *,
+        repo_dir: str,
+        target: str,
+        output_md: Optional[str],
+        verify_report: bool,
+        plan_path: Optional[str],
+        milestone_id: Optional[str],
+        strict: bool,
+        strict_solo: bool,
+        receipt_out: Optional[str],
+        require_mutation_receipt: bool,
+        decision_log_path: Optional[str],
+        baseline_files: Optional[Sequence[str]],
+        write_receipt: bool,
+        profile: str,
+        cross_llm: bool,
+        peer_reviews: Optional[Sequence[PeerReviewRubricDTO]],
+        offline: bool,
+    ) -> None:
+        self.repo_dir = repo_dir
+        self.target = target
+        self.output_md = output_md
+        self.verify_report = verify_report
+        self.plan_path = plan_path
+        self.milestone_id = milestone_id
+        self.strict = strict
+        self.strict_solo = strict_solo
+        self.receipt_out = receipt_out
+        self.require_mutation_receipt = require_mutation_receipt
+        self.decision_log_path = decision_log_path
+        self.baseline_files = baseline_files
+        self.write_receipt = write_receipt
+        self.profile = profile
+        self.cross_llm = cross_llm
+        self.peer_reviews = peer_reviews
+        self.offline = offline
+
+    def load_profile(self) -> None:
+        from tools.manual.manual_pipeline_adapter import detect_plan_profile
+
+        self.repo_dir = os.path.abspath(self.repo_dir)
+        plan_text = ""
+        if self.plan_path and str(self.plan_path).strip():
+            rp = str(self.plan_path).strip()
+            rp_abs = rp if os.path.isabs(rp) else os.path.join(self.repo_dir, rp)
+            if os.path.isfile(rp_abs):
+                plan_text = Path(rp_abs).read_text(encoding="utf-8", errors="replace")
+        self.effective_profile = detect_plan_profile(plan_text, explicit_profile=self.profile)
+
+        self.initial_snapshot = compute_review_snapshot_digest(self.repo_dir, target_scope=self.target)
+
+    def inspect_diff(self) -> None:
+        import inspect
+
+        self.untracked_coverage = []
+        self.dispositions = []
+        diff_params = inspect.signature(get_git_diff).parameters
+        accepts_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in diff_params.values())
+        diff_kwargs: Dict[str, Any] = {}
+        if accepts_varkw or "untracked_coverage" in diff_params:
+            diff_kwargs["untracked_coverage"] = self.untracked_coverage
+        if accepts_varkw or "dispositions" in diff_params:
+            diff_kwargs["dispositions"] = self.dispositions
+        self.diff_text = get_git_diff(self.repo_dir, self.target, **diff_kwargs)
+
+        self.files = parse_diff(self.diff_text)
+        self.diff_findings, self.lines_cuttable = analyze_diff(self.files, self.repo_dir)
+        self.findings = list(self.diff_findings)
+        for item in self.untracked_coverage:
+            if item.truncated:
+                self.findings.append(Finding(
+                    severity="Must fix", title="Untracked diff truncated",
+                    file_path=item.rel_path, line_no=1,
+                    what_is=f"Reviewed {item.reviewed_bytes} of {item.total_bytes} bytes.",
+                    problem="The remaining text was outside the review scope.",
+                    fix="Stage the file and rerun review on a scope that covers its full diff.",
+                    if_skipped="Approval would cover text that the reviewer did not inspect.",
+                ))
+        for disp in self.dispositions:
+            if disp.status in {"BINARY", "VANISHED", "UNREADABLE"}:
+                self.findings.append(Finding(
+                    severity="Must fix", title=f"Review coverage incomplete: {disp.status}",
+                    file_path=disp.path, line_no=1,
+                    what_is=(
+                        f"Git lists blob {disp.blob_oid} in the review scope."
+                        if disp.blob_oid else "Git lists the path in the review scope."
+                    ),
+                    problem="Its content could not be verified by the text review.",
+                    fix="Restore readable review evidence or submit the binary in a dedicated reviewed change.",
+                    if_skipped="Approval would cover content without review evidence.",
+                ))
+        self.diff_audit = audit_diff_bloat(self.repo_dir, target=self.target)
+        self.bloat_violations = self.diff_audit["diff_bloat_violations"]
+
+    def audit_provenance(self) -> None:
+        self.plan_dto = None
+        self.solo_dto = None
+        self.caller_dto = CallerCompatibilityDTO(
+            modified_symbols=(),
+            broken_call_sites=(),
+            import_cycles=(),
+            high_fan_in_targets=(),
+            passed=True,
+        )
+        self.caller_lens_findings = []
+        self.plan_solo_lens_findings = []
+        self.changed_paths = [f["path"] for f in self.files]
+        if self.plan_path or self.milestone_id or self.strict_solo or self.effective_profile == "manual":
+            self.plan_dto, self.solo_dto, self.caller_dto, audit_findings = audit_plan_and_solo_execution(
+                repo_root=self.repo_dir,
+                changed_files=self.changed_paths,
+                diff_text=self.diff_text,
+                plan_path=self.plan_path,
+                milestone_id=self.milestone_id,
+                strict_solo=self.strict_solo,
+                require_mutation_receipt=self.require_mutation_receipt,
+                decision_log_path=self.decision_log_path,
+                baseline_files=self.baseline_files,
+                profile=self.effective_profile,
+            )
+            for af_item in audit_findings:
+                converted = _dict_to_finding(af_item)
+                self.findings.append(converted)
+                if af_item.get("code") in _CALLER_AUDIT_CODES:
+                    self.caller_lens_findings.append(converted)
+                else:
+                    self.plan_solo_lens_findings.append(converted)
+        elif self.files:
+            caller_findings: List[Dict[str, str]] = []
+            self.caller_dto = _audit_callers_and_cycles(
+                repo_root=self.repo_dir,
+                changed_files=self.changed_paths,
+                diff_text=self.diff_text,
+                findings=caller_findings,
+            )
+            for cf_item in caller_findings:
+                converted = _dict_to_finding(cf_item)
+                self.findings.append(converted)
+                self.caller_lens_findings.append(converted)
+
+    def apply_review_policy(self) -> None:
+        self.crit_reasons = _collect_critical_path_reasons(self.files, self.caller_dto, repo_dir=self.repo_dir)
+        review_policy = _get_review_automation_policy(self.repo_dir)
+        policy_cross_llm = bool(self.crit_reasons) and bool(review_policy.get("auto_cross_llm_on_critical_path", False))
+        effective_offline = bool(self.offline) or bool(review_policy.get("offline", False)) or is_offline_mode()
+        self.auto_triggered_by_policy = False
+        pre_cross_count = len(self.findings)
+        if _is_cross_llm_enabled(self.cross_llm):
+            self.cross_llm_summary = _merge_cross_llm_findings(
+                self.diff_text, self.repo_dir, True, self.findings, offline=effective_offline
+            )
+        elif policy_cross_llm:
+            self.auto_triggered_by_policy = True
+            self.cross_llm_summary = _merge_cross_llm_findings(
+                self.diff_text, self.repo_dir, True, self.findings, offline=effective_offline
+            )
+        else:
+            self.cross_llm_summary = None
+        self.cross_llm_lens_findings = self.findings[pre_cross_count:]
+
+        from tools.core.skill_router import resolve_context_skills_and_tools
+
+        catalog_root = self.repo_dir if os.path.isfile(os.path.join(self.repo_dir, "skills_index.json")) else _REPO_ROOT
+        self.context_routing = resolve_context_skills_and_tools(
+            target_files=self.changed_paths,
+            diff_text=self.diff_text,
+            repo_root=catalog_root,
+        )
+
+    def calibrate(self) -> None:
+        # Unified 10-dimension ICLR peer-review calibration & dissent localization across active lenses
+        lens_rubrics: List[PeerReviewRubricDTO] = [
+            score_review_lens_to_rubric(
+                "diff_static_reviewer",
+                self.diff_findings,
+                confidence=4 if self.files else 3,
+                extra_penalties=len(self.bloat_violations),
+                strengths=("6-pillar AST & 4-angle simplify diff passed",) if not self.diff_findings and not self.bloat_violations else (),
+            ),
+            score_review_lens_to_rubric(
+                "caller_architecture_reviewer",
+                self.caller_lens_findings,
+                confidence=4 if self.files else 3,
+                strengths=("Downstream callers & import graph verified acyclic",) if self.caller_dto.passed and not self.caller_lens_findings else (),
+            ),
+        ]
+        if self.plan_dto is not None or self.solo_dto is not None:
+            lens_rubrics.append(
+                score_review_lens_to_rubric(
+                    "plan_provenance_reviewer",
+                    self.plan_solo_lens_findings,
+                    confidence=5,
+                    strengths=("Plan contract alignment and /solo HMAC provenance verified",) if not self.plan_solo_lens_findings else (),
+                )
+            )
+        if self.cross_llm_summary is not None and self.cross_llm_summary.get("verified"):
+            lens_rubrics.append(
+                score_review_lens_to_rubric(
+                    "cross_llm_reviewer",
+                    self.cross_llm_lens_findings,
+                    confidence=4,
+                    strengths=("Orthogonal cross-family audit raised zero blockers",) if not self.cross_llm_lens_findings else (),
+                )
+            )
+        if self.peer_reviews:
+            lens_rubrics.extend(self.peer_reviews)
+        self.calibrated_review = synthesize_calibrated_peer_review(lens_rubrics)
+
+    def decide(self) -> None:
+        self.snapshot_digest, self.base_sha, self.head_sha = compute_review_snapshot_digest(
+            self.repo_dir, target_scope=self.target
+        )
+        if self.initial_snapshot != (self.snapshot_digest, self.base_sha, self.head_sha):
+            self.findings.append(Finding(
+                severity="Must fix", title="Review scope changed during inspection",
+                file_path=".", line_no=1,
+                what_is="The review snapshot changed after the initial inventory.",
+                problem="The findings describe a moving workspace.",
+                fix="Rerun review after the scoped files settle.",
+                if_skipped="The signature would attest changes not covered by the review.",
+            ))
+
+        self.verdict, self.passed, self.exit_code = compute_review_verdict(self.findings, strict=self.strict)
+        self.must_count = sum(1 for f in self.findings if f.severity == "Must fix")
+        self.should_count = sum(1 for f in self.findings if f.severity == "Should fix")
+        self.nice_count = sum(1 for f in self.findings if f.severity == "Nice to have")
+
+        self.repo_identity = compute_repo_identity_hash(self.repo_dir)
+
+    def sign_receipt(self) -> None:
+        self.signed_receipt = None
+        self.resolved_receipt_path = None
+        if self.write_receipt:
+            if self.receipt_out and str(self.receipt_out).strip():
+                self.resolved_receipt_path = str(self.receipt_out).strip()
+            elif self.plan_path or self.strict_solo:
+                self.resolved_receipt_path = os.path.join(self.repo_dir, "reports", "code_review_receipt.json")
+
+        if self.resolved_receipt_path:
+            self.signed_receipt = sign_and_write_review_receipt(
+                receipt_path=self.resolved_receipt_path,
+                repo_root=self.repo_dir,
+                verdict=self.verdict,
+                passed=self.passed,
+                target_scope=self.target,
+                files_changed=len(self.files),
+                must_fix_count=self.must_count,
+                should_fix_count=self.should_count,
+                nice_to_have_count=self.nice_count,
+                plan_reconciliation=self.plan_dto,
+                solo_provenance=self.solo_dto,
+                caller_compatibility=self.caller_dto,
+                repo_identity=self.repo_identity,
+                base_sha=self.base_sha,
+                head_sha=self.head_sha,
+                snapshot_digest=self.snapshot_digest,
+            )
+
+    def render_report(self) -> None:
+        self.report_text = format_report(
+            self.findings,
+            self.files,
+            self.lines_cuttable,
+            diff_bloat_violations=self.bloat_violations,
+            plan_reconciliation=self.plan_dto,
+            solo_provenance=self.solo_dto,
+            caller_compatibility=self.caller_dto,
+            verdict=self.verdict,
+            calibrated_review=self.calibrated_review,
+        )
+        if self.untracked_coverage:
+            coverage_lines = [
+                f"- {item.rel_path!r}: {item.reviewed_bytes}/{item.total_bytes} bytes reviewed"
+                for item in self.untracked_coverage
+            ]
+            self.report_text += "\n\n## Untracked diff coverage\n\n" + "\n".join(coverage_lines)
+
+        exported_md_path: Optional[str] = None
+        if self.output_md and str(self.output_md).strip():
+            out_path = Path(self.output_md)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(self.report_text, encoding="utf-8")
+            exported_md_path = str(out_path)
+
+        self.cove_result = None
+        if self.verify_report:
+            self.cove_result = verify_markdown_report(
+                exported_md_path,
+                repo_dir=self.repo_dir,
+                expected_payload={"verdict": self.verdict, "findings_count": len(self.findings)},
+            )
+
+    def summarize_evidence(self) -> None:
+        self.cross_llm_status = (
+            str(self.cross_llm_summary.get("status", "UNKNOWN"))
+            if self.cross_llm_summary is not None
+            else "NOT_RUN"
+        )
+        self.critical_path_cross_review = {
+            "recommended": bool(self.crit_reasons),
+            "cross_llm_executed": bool(
+                self.cross_llm_summary and self.cross_llm_summary.get("executed", self.cross_llm_summary.get("success"))
+            ),
+            "cross_llm_verified": bool(self.cross_llm_summary and self.cross_llm_summary.get("verified")),
+            "cross_llm_status": self.cross_llm_status,
+            "auto_triggered_by_policy": self.auto_triggered_by_policy,
+            "reasons": self.crit_reasons,
+        }
+
+        self.executed_tools = ["diff_static_analyzer", "diff_bloat_audit"]
+        if self.files:
+            self.executed_tools.append("caller_compatibility_audit")
+        if self.plan_dto is not None:
+            self.executed_tools.append("plan_reconciliation_audit")
+        if self.solo_dto is not None:
+            self.executed_tools.append("solo_provenance_audit")
+        if self.cross_llm_summary and self.cross_llm_summary.get("executed", self.cross_llm_summary.get("success")):
+            self.executed_tools.append("cross_llm_semantic_audit")
+        if self.verify_report and self.cove_result is not None:
+            self.executed_tools.append("cove_markdown_verifier")
+
+        verified_outputs: List[str] = ["diff_static_analyzer"]
+        if self.caller_dto.passed:
+            verified_outputs.append("caller_compatibility_audit")
+        if self.plan_dto is not None and self.plan_dto.passed:
+            verified_outputs.append("plan_reconciliation_audit")
+        if self.solo_dto is not None and self.solo_dto.passed:
+            verified_outputs.append("solo_provenance_audit")
+        if self.cross_llm_summary and self.cross_llm_summary.get("verified"):
+            verified_outputs.append("cross_llm_semantic_audit")
+        if self.verify_report and self.cove_result is not None and self.cove_result.get("status") == "PASS":
+            verified_outputs.append("cove_markdown_verifier")
+
+        self.tool_execution_summary = {
+            "recommended_skills": list(self.context_routing.get("recommended_skills") or []),
+            "recommended_tools": list(self.context_routing.get("recommended_tools") or []),
+            "executed_tools": self.executed_tools,
+            "verified_outputs": verified_outputs,
+        }
+        self.provenance_depth = {
+            "mode": "strict_solo" if self.strict_solo else ("strict" if self.strict else "standard"),
+            "strict_should_fix_enforced": bool(self.strict),
+            "strict_solo_enforced": bool(self.strict_solo),
+            "plan_reconciliation_checked": self.plan_dto is not None,
+            "solo_provenance_checked": self.solo_dto is not None,
+            "mutation_receipt_required": bool(self.strict_solo and self.require_mutation_receipt),
+            "hmac_provenance_verified": bool(self.solo_dto is not None and getattr(self.solo_dto, "passed", False)),
+            "caller_graph_checked": bool(self.files),
+        }
+
+    def build_payload(self) -> None:
+        self.payload = {
+            "target": self.target,
+            "diff_coverage": [asdict(item) for item in self.dispositions],
+            "untracked_diff_coverage": [
+                {
+                    "path": item.rel_path,
+                    "reviewed_bytes": item.reviewed_bytes,
+                    "total_bytes": item.total_bytes,
+                    "truncated": item.truncated,
+                }
+                for item in self.untracked_coverage
+            ],
+            "profile": self.effective_profile,
+            "verdict": self.verdict,
+            "passed": self.passed,
+            "repo_identity": self.repo_identity,
+            "base_sha": self.base_sha,
+            "head_sha": self.head_sha,
+            "snapshot_digest": self.snapshot_digest,
+            "files_count": len(self.files),
+            "findings_count": len(self.findings),
+            "lines_cuttable": self.lines_cuttable,
+            "diff_bloat_passed": self.diff_audit["diff_bloat_passed"],
+            "diff_bloat_warnings": self.diff_audit["diff_bloat_warnings"],
+            "diff_bloat_violations": self.bloat_violations,
+            "plan_reconciliation": asdict(self.plan_dto) if self.plan_dto else None,
+            "solo_provenance": asdict(self.solo_dto) if self.solo_dto else None,
+            "caller_compatibility": asdict(self.caller_dto),
+            "calibrated_review": self.calibrated_review,
+            "critical_path_cross_review": self.critical_path_cross_review,
+            "context_routing": self.context_routing,
+            "tool_execution_summary": self.tool_execution_summary,
+            "provenance_depth": self.provenance_depth,
+            "repair_handoff_recommended": (self.verdict == "CHANGES_REQUESTED"),
+            "findings": [f.to_dict() for f in self.findings],
+        }
+        if self.solo_dto is not None and getattr(self.solo_dto, "certificate_chain", None):
+            self.payload["certificate_chain"] = self.solo_dto.certificate_chain
+
+    def attach_council(self) -> None:
+        if self.cross_llm_summary is not None:
+            if self.cross_llm_summary.get("executed", self.cross_llm_summary.get("success")):
+                from tools.orchestration.llm_council_engine import CouncilCandidateDTO, LLMCouncilEngine
+
+                primary_findings = [f for f in self.findings if f not in self.cross_llm_lens_findings]
+                primary_must = sum(1 for f in primary_findings if getattr(f, "severity", "") == "Must fix")
+                primary_should = sum(1 for f in primary_findings if getattr(f, "severity", "") == "Should fix")
+                cross_must = sum(1 for f in self.cross_llm_lens_findings if getattr(f, "severity", "") == "Must fix")
+                cross_should = sum(1 for f in self.cross_llm_lens_findings if getattr(f, "severity", "") == "Should fix")
+                cross_verified = bool(self.cross_llm_summary.get("verified"))
+
+                primary_summary = f"verdict={self.verdict} primary_must={primary_must} primary_should={primary_should}"
+                cross_provider = str(self.cross_llm_summary.get("provider") or self.cross_llm_summary.get("family") or "cross_llm_external")
+                cross_model = str(self.cross_llm_summary.get("model") or "cross_llm_auditor")
+                cross_summary_txt = f"status={self.cross_llm_status} verified={cross_verified} cross_must={cross_must} cross_should={cross_should}"
+
+                disagreement = (cross_must > 0 and primary_must == 0) or (not cross_verified and primary_must == 0)
+                if cross_must > primary_must:
+                    peer_ranks = ["FINAL RANKING: [Response B, Response A]", "FINAL RANKING: [Response B, Response A]"]
+                elif disagreement or cross_should > 0:
+                    peer_ranks = ["FINAL RANKING: [Response A, Response B]", "FINAL RANKING: [Response B, Response A]"]
+                else:
+                    peer_ranks = ["FINAL RANKING: [Response A, Response B]", "FINAL RANKING: [Response A, Response B]"]
+
+                council_verdict = LLMCouncilEngine().adjudicate_offline(
+                    query=f"code_review:{self.target}",
+                    candidates=[
+                        CouncilCandidateDTO("synapse_static_ast", "synapse_deterministic", primary_summary),
+                        CouncilCandidateDTO(cross_model, cross_provider, cross_summary_txt),
+                    ],
+                    peer_reviews=peer_ranks,
+                )
+                council_dict = {
+                    **asdict(council_verdict),
+                    "primary_must_fix": primary_must,
+                    "cross_must_fix": cross_must,
+                    "disagreement_escalated": bool(disagreement or cross_should > 0),
+                }
+                self.cross_llm_summary = {**self.cross_llm_summary, "council_consensus": council_dict}
+                self.executed_tools.append("llm_council_consensus")
+
+                if council_dict["disagreement_escalated"]:
+                    esc_finding = Finding(
+                        severity="Should fix",
+                        title="Cross-Family LLM Council Disagreement",
+                        file_path=str(self.files[0]) if self.files else ".",
+                        line_no=1,
+                        what_is=f"Primary static review ({primary_summary}) diverged from orthogonal cross-LLM audit ({cross_summary_txt}).",
+                        problem="Orthogonal reviewer flagged issues or failed verification where deterministic static checks reported no blockers.",
+                        fix="Inspect cross-LLM findings and resolve or document rationale before shipping.",
+                        if_skipped="Semantic defects missed by static rules may reach production unreviewed.",
+                    )
+                    self.findings.append(esc_finding)
+                    self.payload["findings"] = [f.to_dict() for f in self.findings]
+                    self.payload["findings_count"] = len(self.findings)
+            self.payload["cross_llm_audit"] = self.cross_llm_summary
+
+    def attach_verification(self) -> None:
+        if self.signed_receipt is not None:
+            self.payload["receipt_path"] = self.resolved_receipt_path
+            self.payload["receipt_hmac"] = self.signed_receipt.receipt_hmac
+        if self.diff_audit.get("diff_audit_error") is not None:
+            self.payload["diff_audit_error"] = self.diff_audit["diff_audit_error"]
+        if self.verify_report and self.cove_result is not None:
+            self.payload["cove_verification"] = self.cove_result
+            self.payload["cove_confidence_pct"] = self.cove_result.get("factual_confidence_pct")
+
+
 def evaluate_review(
     repo_dir: str,
     target: str = "uncommitted",
@@ -1083,414 +1591,38 @@ def evaluate_review(
     offline: bool = False,
 ) -> Tuple[int, Dict[str, Any], str, Optional[Dict[str, Any]]]:
     """Executes diff extraction, AST review, Plan-vs-Solo reconciliation, calibrated peer review, and receipt signing without stdout output."""
-    from tools.manual.manual_pipeline_adapter import detect_plan_profile
-
-    repo_dir = os.path.abspath(repo_dir)
-    plan_text = ""
-    if plan_path and str(plan_path).strip():
-        rp = str(plan_path).strip()
-        rp_abs = rp if os.path.isabs(rp) else os.path.join(repo_dir, rp)
-        if os.path.isfile(rp_abs):
-            plan_text = open(rp_abs, "r", encoding="utf-8", errors="replace").read()
-    effective_profile = detect_plan_profile(plan_text, explicit_profile=profile)
-
-    initial_snapshot = compute_review_snapshot_digest(repo_dir, target_scope=target)
-
-    import inspect
-
-    untracked_coverage: List[_UntrackedDiffCoverage] = []
-    dispositions: List[DiffCoverageEntry] = []
-    diff_params = inspect.signature(get_git_diff).parameters
-    accepts_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in diff_params.values())
-    diff_kwargs: Dict[str, Any] = {}
-    if accepts_varkw or "untracked_coverage" in diff_params:
-        diff_kwargs["untracked_coverage"] = untracked_coverage
-    if accepts_varkw or "dispositions" in diff_params:
-        diff_kwargs["dispositions"] = dispositions
-    diff_text = get_git_diff(repo_dir, target, **diff_kwargs)
-
-    files = parse_diff(diff_text)
-    diff_findings, lines_cuttable = analyze_diff(files, repo_dir)
-    findings: List[Finding] = list(diff_findings)
-    for item in untracked_coverage:
-        if item.truncated:
-            findings.append(Finding(
-                severity="Must fix", title="Untracked diff truncated",
-                file_path=item.rel_path, line_no=1,
-                what_is=f"Reviewed {item.reviewed_bytes} of {item.total_bytes} bytes.",
-                problem="The remaining text was outside the review scope.",
-                fix="Stage the file and rerun review on a scope that covers its full diff.",
-                if_skipped="Approval would cover text that the reviewer did not inspect.",
-            ))
-    for disp in dispositions:
-        if disp.status in {"BINARY", "VANISHED", "UNREADABLE"}:
-            findings.append(Finding(
-                severity="Must fix", title=f"Review coverage incomplete: {disp.status}",
-                file_path=disp.path, line_no=1,
-                what_is=(
-                    f"Git lists blob {disp.blob_oid} in the review scope."
-                    if disp.blob_oid else "Git lists the path in the review scope."
-                ),
-                problem="Its content could not be verified by the text review.",
-                fix="Restore readable review evidence or submit the binary in a dedicated reviewed change.",
-                if_skipped="Approval would cover content without review evidence.",
-            ))
-    diff_audit = audit_diff_bloat(repo_dir, target=target)
-    bloat_violations = diff_audit["diff_bloat_violations"]
-
-    plan_dto: Optional[PlanReconciliationDTO] = None
-    solo_dto: Optional[SoloProvenanceAuditDTO] = None
-    caller_dto = CallerCompatibilityDTO(
-        modified_symbols=(),
-        broken_call_sites=(),
-        import_cycles=(),
-        high_fan_in_targets=(),
-        passed=True,
+    session = _ReviewSession(
+        repo_dir=repo_dir,
+        target=target,
+        output_md=output_md,
+        verify_report=verify_report,
+        plan_path=plan_path,
+        milestone_id=milestone_id,
+        strict=strict,
+        strict_solo=strict_solo,
+        receipt_out=receipt_out,
+        require_mutation_receipt=require_mutation_receipt,
+        decision_log_path=decision_log_path,
+        baseline_files=baseline_files,
+        write_receipt=write_receipt,
+        profile=profile,
+        cross_llm=cross_llm,
+        peer_reviews=peer_reviews,
+        offline=offline,
     )
-    caller_lens_findings: List[Finding] = []
-    plan_solo_lens_findings: List[Finding] = []
-    changed_paths = [f["path"] for f in files]
-    if plan_path or milestone_id or strict_solo or effective_profile == "manual":
-        plan_dto, solo_dto, caller_dto, audit_findings = audit_plan_and_solo_execution(
-            repo_root=repo_dir,
-            changed_files=changed_paths,
-            diff_text=diff_text,
-            plan_path=plan_path,
-            milestone_id=milestone_id,
-            strict_solo=strict_solo,
-            require_mutation_receipt=require_mutation_receipt,
-            decision_log_path=decision_log_path,
-            baseline_files=baseline_files,
-            profile=effective_profile,
-        )
-        for af_item in audit_findings:
-            converted = _dict_to_finding(af_item)
-            findings.append(converted)
-            if af_item.get("code") in _CALLER_AUDIT_CODES:
-                caller_lens_findings.append(converted)
-            else:
-                plan_solo_lens_findings.append(converted)
-    elif files:
-        caller_findings: List[Dict[str, str]] = []
-        caller_dto = _audit_callers_and_cycles(
-            repo_root=repo_dir,
-            changed_files=changed_paths,
-            diff_text=diff_text,
-            findings=caller_findings,
-        )
-        for cf_item in caller_findings:
-            converted = _dict_to_finding(cf_item)
-            findings.append(converted)
-            caller_lens_findings.append(converted)
-
-    crit_reasons = _collect_critical_path_reasons(files, caller_dto, repo_dir=repo_dir)
-    review_policy = _get_review_automation_policy(repo_dir)
-    policy_cross_llm = bool(crit_reasons) and bool(review_policy.get("auto_cross_llm_on_critical_path", False))
-    effective_offline = bool(offline) or bool(review_policy.get("offline", False)) or is_offline_mode()
-    auto_triggered_by_policy = False
-    pre_cross_count = len(findings)
-    if _is_cross_llm_enabled(cross_llm):
-        cross_llm_summary = _merge_cross_llm_findings(
-            diff_text, repo_dir, True, findings, offline=effective_offline
-        )
-    elif policy_cross_llm:
-        auto_triggered_by_policy = True
-        cross_llm_summary = _merge_cross_llm_findings(
-            diff_text, repo_dir, True, findings, offline=effective_offline
-        )
-    else:
-        cross_llm_summary = None
-    cross_llm_lens_findings = findings[pre_cross_count:]
-
-    from tools.core.skill_router import resolve_context_skills_and_tools
-
-    catalog_root = repo_dir if os.path.isfile(os.path.join(repo_dir, "skills_index.json")) else _REPO_ROOT
-    context_routing = resolve_context_skills_and_tools(
-        target_files=changed_paths,
-        diff_text=diff_text,
-        repo_root=catalog_root,
-    )
-
-    # Unified 10-dimension ICLR peer-review calibration & dissent localization across active lenses
-    lens_rubrics: List[PeerReviewRubricDTO] = [
-        score_review_lens_to_rubric(
-            "diff_static_reviewer",
-            diff_findings,
-            confidence=4 if files else 3,
-            extra_penalties=len(bloat_violations),
-            strengths=("6-pillar AST & 4-angle simplify diff passed",) if not diff_findings and not bloat_violations else (),
-        ),
-        score_review_lens_to_rubric(
-            "caller_architecture_reviewer",
-            caller_lens_findings,
-            confidence=4 if files else 3,
-            strengths=("Downstream callers & import graph verified acyclic",) if caller_dto.passed and not caller_lens_findings else (),
-        ),
-    ]
-    if plan_dto is not None or solo_dto is not None:
-        lens_rubrics.append(
-            score_review_lens_to_rubric(
-                "plan_provenance_reviewer",
-                plan_solo_lens_findings,
-                confidence=5,
-                strengths=("Plan contract alignment and /solo HMAC provenance verified",) if not plan_solo_lens_findings else (),
-            )
-        )
-    if cross_llm_summary is not None and cross_llm_summary.get("verified"):
-        lens_rubrics.append(
-            score_review_lens_to_rubric(
-                "cross_llm_reviewer",
-                cross_llm_lens_findings,
-                confidence=4,
-                strengths=("Orthogonal cross-family audit raised zero blockers",) if not cross_llm_lens_findings else (),
-            )
-        )
-    if peer_reviews:
-        lens_rubrics.extend(peer_reviews)
-    calibrated_review = synthesize_calibrated_peer_review(lens_rubrics)
-
-    snapshot_digest, base_sha, head_sha = compute_review_snapshot_digest(
-        repo_dir, target_scope=target
-    )
-    if initial_snapshot != (snapshot_digest, base_sha, head_sha):
-        findings.append(Finding(
-            severity="Must fix", title="Review scope changed during inspection",
-            file_path=".", line_no=1,
-            what_is="The review snapshot changed after the initial inventory.",
-            problem="The findings describe a moving workspace.",
-            fix="Rerun review after the scoped files settle.",
-            if_skipped="The signature would attest changes not covered by the review.",
-        ))
-
-    verdict, passed, exit_code = compute_review_verdict(findings, strict=strict)
-    must_count = sum(1 for f in findings if f.severity == "Must fix")
-    should_count = sum(1 for f in findings if f.severity == "Should fix")
-    nice_count = sum(1 for f in findings if f.severity == "Nice to have")
-
-    repo_identity = compute_repo_identity_hash(repo_dir)
-
-    signed_receipt: Optional[UnifiedReviewReceiptDTO] = None
-    resolved_receipt_path: Optional[str] = None
-    if write_receipt:
-        if receipt_out and str(receipt_out).strip():
-            resolved_receipt_path = str(receipt_out).strip()
-        elif plan_path or strict_solo:
-            resolved_receipt_path = os.path.join(repo_dir, "reports", "code_review_receipt.json")
-
-    if resolved_receipt_path:
-        signed_receipt = sign_and_write_review_receipt(
-            receipt_path=resolved_receipt_path,
-            repo_root=repo_dir,
-            verdict=verdict,
-            passed=passed,
-            target_scope=target,
-            files_changed=len(files),
-            must_fix_count=must_count,
-            should_fix_count=should_count,
-            nice_to_have_count=nice_count,
-            plan_reconciliation=plan_dto,
-            solo_provenance=solo_dto,
-            caller_compatibility=caller_dto,
-            repo_identity=repo_identity,
-            base_sha=base_sha,
-            head_sha=head_sha,
-            snapshot_digest=snapshot_digest,
-        )
-
-    report_text = format_report(
-        findings,
-        files,
-        lines_cuttable,
-        diff_bloat_violations=bloat_violations,
-        plan_reconciliation=plan_dto,
-        solo_provenance=solo_dto,
-        caller_compatibility=caller_dto,
-        verdict=verdict,
-        calibrated_review=calibrated_review,
-    )
-    if untracked_coverage:
-        coverage_lines = [
-            f"- {item.rel_path!r}: {item.reviewed_bytes}/{item.total_bytes} bytes reviewed"
-            for item in untracked_coverage
-        ]
-        report_text += "\n\n## Untracked diff coverage\n\n" + "\n".join(coverage_lines)
-
-    exported_md_path: Optional[str] = None
-    if output_md and str(output_md).strip():
-        out_path = Path(output_md)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(report_text, encoding="utf-8")
-        exported_md_path = str(out_path)
-
-    cove_result: Optional[Dict[str, Any]] = None
-    if verify_report:
-        cove_result = verify_markdown_report(
-            exported_md_path,
-            repo_dir=repo_dir,
-            expected_payload={"verdict": verdict, "findings_count": len(findings)},
-        )
-
-    cross_llm_status = (
-        str(cross_llm_summary.get("status", "UNKNOWN"))
-        if cross_llm_summary is not None
-        else "NOT_RUN"
-    )
-    critical_path_cross_review: Dict[str, Any] = {
-        "recommended": bool(crit_reasons),
-        "cross_llm_executed": bool(
-            cross_llm_summary and cross_llm_summary.get("executed", cross_llm_summary.get("success"))
-        ),
-        "cross_llm_verified": bool(cross_llm_summary and cross_llm_summary.get("verified")),
-        "cross_llm_status": cross_llm_status,
-        "auto_triggered_by_policy": auto_triggered_by_policy,
-        "reasons": crit_reasons,
-    }
-
-    executed_tools: List[str] = ["diff_static_analyzer", "diff_bloat_audit"]
-    if files:
-        executed_tools.append("caller_compatibility_audit")
-    if plan_dto is not None:
-        executed_tools.append("plan_reconciliation_audit")
-    if solo_dto is not None:
-        executed_tools.append("solo_provenance_audit")
-    if cross_llm_summary and cross_llm_summary.get("executed", cross_llm_summary.get("success")):
-        executed_tools.append("cross_llm_semantic_audit")
-    if verify_report and cove_result is not None:
-        executed_tools.append("cove_markdown_verifier")
-
-    verified_outputs: List[str] = ["diff_static_analyzer"]
-    if caller_dto.passed:
-        verified_outputs.append("caller_compatibility_audit")
-    if plan_dto is not None and plan_dto.passed:
-        verified_outputs.append("plan_reconciliation_audit")
-    if solo_dto is not None and solo_dto.passed:
-        verified_outputs.append("solo_provenance_audit")
-    if cross_llm_summary and cross_llm_summary.get("verified"):
-        verified_outputs.append("cross_llm_semantic_audit")
-    if verify_report and cove_result is not None and cove_result.get("status") == "PASS":
-        verified_outputs.append("cove_markdown_verifier")
-
-    tool_execution_summary: Dict[str, Any] = {
-        "recommended_skills": list(context_routing.get("recommended_skills") or []),
-        "recommended_tools": list(context_routing.get("recommended_tools") or []),
-        "executed_tools": executed_tools,
-        "verified_outputs": verified_outputs,
-    }
-    provenance_depth: Dict[str, Any] = {
-        "mode": "strict_solo" if strict_solo else ("strict" if strict else "standard"),
-        "strict_should_fix_enforced": bool(strict),
-        "strict_solo_enforced": bool(strict_solo),
-        "plan_reconciliation_checked": plan_dto is not None,
-        "solo_provenance_checked": solo_dto is not None,
-        "mutation_receipt_required": bool(strict_solo and require_mutation_receipt),
-        "hmac_provenance_verified": bool(solo_dto is not None and getattr(solo_dto, "passed", False)),
-        "caller_graph_checked": bool(files),
-    }
-
-    payload: Dict[str, Any] = {
-        "target": target,
-        "diff_coverage": [asdict(item) for item in dispositions],
-        "untracked_diff_coverage": [
-            {
-                "path": item.rel_path,
-                "reviewed_bytes": item.reviewed_bytes,
-                "total_bytes": item.total_bytes,
-                "truncated": item.truncated,
-            }
-            for item in untracked_coverage
-        ],
-        "profile": effective_profile,
-        "verdict": verdict,
-        "passed": passed,
-        "repo_identity": repo_identity,
-        "base_sha": base_sha,
-        "head_sha": head_sha,
-        "snapshot_digest": snapshot_digest,
-        "files_count": len(files),
-        "findings_count": len(findings),
-        "lines_cuttable": lines_cuttable,
-        "diff_bloat_passed": diff_audit["diff_bloat_passed"],
-        "diff_bloat_warnings": diff_audit["diff_bloat_warnings"],
-        "diff_bloat_violations": bloat_violations,
-        "plan_reconciliation": asdict(plan_dto) if plan_dto else None,
-        "solo_provenance": asdict(solo_dto) if solo_dto else None,
-        "caller_compatibility": asdict(caller_dto),
-        "calibrated_review": calibrated_review,
-        "critical_path_cross_review": critical_path_cross_review,
-        "context_routing": context_routing,
-        "tool_execution_summary": tool_execution_summary,
-        "provenance_depth": provenance_depth,
-        "repair_handoff_recommended": (verdict == "CHANGES_REQUESTED"),
-        "findings": [f.to_dict() for f in findings],
-    }
-    if solo_dto is not None and getattr(solo_dto, "certificate_chain", None):
-        payload["certificate_chain"] = solo_dto.certificate_chain
-    if cross_llm_summary is not None:
-        if cross_llm_summary.get("executed", cross_llm_summary.get("success")):
-            from tools.orchestration.llm_council_engine import CouncilCandidateDTO, LLMCouncilEngine
-
-            primary_findings = [f for f in findings if f not in cross_llm_lens_findings]
-            primary_must = sum(1 for f in primary_findings if getattr(f, "severity", "") == "Must fix")
-            primary_should = sum(1 for f in primary_findings if getattr(f, "severity", "") == "Should fix")
-            cross_must = sum(1 for f in cross_llm_lens_findings if getattr(f, "severity", "") == "Must fix")
-            cross_should = sum(1 for f in cross_llm_lens_findings if getattr(f, "severity", "") == "Should fix")
-            cross_verified = bool(cross_llm_summary.get("verified"))
-
-            primary_summary = f"verdict={verdict} primary_must={primary_must} primary_should={primary_should}"
-            cross_provider = str(cross_llm_summary.get("provider") or cross_llm_summary.get("family") or "cross_llm_external")
-            cross_model = str(cross_llm_summary.get("model") or "cross_llm_auditor")
-            cross_summary_txt = f"status={cross_llm_status} verified={cross_verified} cross_must={cross_must} cross_should={cross_should}"
-
-            disagreement = (cross_must > 0 and primary_must == 0) or (not cross_verified and primary_must == 0)
-            if cross_must > primary_must:
-                peer_ranks = ["FINAL RANKING: [Response B, Response A]", "FINAL RANKING: [Response B, Response A]"]
-            elif disagreement or cross_should > 0:
-                peer_ranks = ["FINAL RANKING: [Response A, Response B]", "FINAL RANKING: [Response B, Response A]"]
-            else:
-                peer_ranks = ["FINAL RANKING: [Response A, Response B]", "FINAL RANKING: [Response A, Response B]"]
-
-            council_verdict = LLMCouncilEngine().adjudicate_offline(
-                query=f"code_review:{target}",
-                candidates=[
-                    CouncilCandidateDTO("synapse_static_ast", "synapse_deterministic", primary_summary),
-                    CouncilCandidateDTO(cross_model, cross_provider, cross_summary_txt),
-                ],
-                peer_reviews=peer_ranks,
-            )
-            council_dict = {
-                **asdict(council_verdict),
-                "primary_must_fix": primary_must,
-                "cross_must_fix": cross_must,
-                "disagreement_escalated": bool(disagreement or cross_should > 0),
-            }
-            cross_llm_summary = {**cross_llm_summary, "council_consensus": council_dict}
-            executed_tools.append("llm_council_consensus")
-
-            if council_dict["disagreement_escalated"]:
-                esc_finding = Finding(
-                    severity="Should fix",
-                    title="Cross-Family LLM Council Disagreement",
-                    file_path=str(files[0]) if files else ".",
-                    line_no=1,
-                    what_is=f"Primary static review ({primary_summary}) diverged from orthogonal cross-LLM audit ({cross_summary_txt}).",
-                    problem="Orthogonal reviewer flagged issues or failed verification where deterministic static checks reported no blockers.",
-                    fix="Inspect cross-LLM findings and resolve or document rationale before shipping.",
-                    if_skipped="Semantic defects missed by static rules may reach production unreviewed.",
-                )
-                findings.append(esc_finding)
-                payload["findings"] = [f.to_dict() for f in findings]
-                payload["findings_count"] = len(findings)
-        payload["cross_llm_audit"] = cross_llm_summary
-    if signed_receipt is not None:
-        payload["receipt_path"] = resolved_receipt_path
-        payload["receipt_hmac"] = signed_receipt.receipt_hmac
-    if diff_audit.get("diff_audit_error") is not None:
-        payload["diff_audit_error"] = diff_audit["diff_audit_error"]
-    if verify_report and cove_result is not None:
-        payload["cove_verification"] = cove_result
-        payload["cove_confidence_pct"] = cove_result.get("factual_confidence_pct")
-
-    return exit_code, payload, report_text, cove_result
+    session.load_profile()
+    session.inspect_diff()
+    session.audit_provenance()
+    session.apply_review_policy()
+    session.calibrate()
+    session.decide()
+    session.sign_receipt()
+    session.render_report()
+    session.summarize_evidence()
+    session.build_payload()
+    session.attach_council()
+    session.attach_verification()
+    return session.exit_code, session.payload, session.report_text, session.cove_result
 
 
 def run_review(

@@ -92,11 +92,11 @@ def test_negative_release_claims_reject_stale_alias_and_distill_examples(tmp_pat
         path.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / name, path)
     english = tmp_path / "README.en.md"
-    english.write_text(english.read_text(encoding="utf-8").replace(f"{total_names} names", f"{total_names - 1} names"))
+    english.write_text(english.read_text(encoding="utf-8").replace(f"{total_names} names", f"{total_names - 1} names"), encoding="utf-8")
     vietnamese = tmp_path / "README.md"
-    vietnamese.write_text(vietnamese.read_text(encoding="utf-8").replace(f"{canonical} Lệnh CLI", f"{canonical - 1} Lệnh CLI"))
+    vietnamese.write_text(vietnamese.read_text(encoding="utf-8").replace(f"{canonical} Lệnh CLI", f"{canonical - 1} Lệnh CLI"), encoding="utf-8")
     reference = tmp_path / "docs/CLI_REFERENCE.en.md"
-    reference.write_text(reference.read_text(encoding="utf-8").replace("distill --file", "distill"))
+    reference.write_text(reference.read_text(encoding="utf-8").replace("distill --file", "distill"), encoding="utf-8")
     passed, errors = check_docs_as_code(str(tmp_path))
     assert not passed
     assert any("README.en.md" in issue and str(total_names) in issue for issue in errors)
@@ -119,7 +119,7 @@ def test_cli_reference_examples_keep_failure_and_reject_missing_input(tmp_path):
 
     def run(*args):
         return subprocess.run(["node", str(root / "bin/agent-qa.js"), *args], cwd=tmp_path,
-                              capture_output=True, text=True, timeout=25)
+                              capture_output=True, encoding="utf-8", text=True, timeout=25)
 
     for doc in ("README.md", "README.en.md", "docs/CLI_REFERENCE.md", "docs/CLI_REFERENCE.en.md"):
         args = command(doc, "distill")
@@ -152,21 +152,21 @@ def test_cli_quickstart_consumer_rejects_invalid_inputs(tmp_path):
 
     def run(*args):
         return subprocess.run(["node", str(root / "bin/agent-qa.js"), *args], cwd=tmp_path,
-                              capture_output=True, text=True, timeout=30)
+                              capture_output=True, encoding="utf-8", text=True, timeout=30)
 
     created = run("new", "my-tests", "--template", "playwright", "--profile", "starter")
     assert created.returncode == 0 and (tmp_path / "my-tests/tests").is_dir(), created.stderr
     assert run("new", "my-tests", "--template", "playwright", "--profile", "starter").returncode != 0
     tests = tmp_path / "my-tests/tests"
-    (tests / "test_local_example.py").write_text("def test_payment():\n    assert True\n")
+    (tests / "test_local_example.py").write_text("def test_payment():\n    assert True\n", encoding="utf-8")
     assert run("lint", str(tests), "--format", "json").returncode != 0
     assert run("fix", str(tests), "--dry-run").returncode != 0
     workflow = tmp_path / "case.md"
-    workflow.write_text('# Payment\n## Steps\n1. Click "Pay"\n')
+    workflow.write_text('# Payment\n## Steps\n1. Click "Pay"\n', encoding="utf-8")
     assert run("scaffold-tc", workflow.name, "--out", "generated").returncode != 0
     assert not (tmp_path / "generated").exists()
     assert run("verify", "absent").returncode != 0
-    (tmp_path / "README.md").write_text("[Guide](absent.md)")
+    (tmp_path / "README.md").write_text("[Guide](absent.md)", encoding="utf-8")
     assert run("lint-docs", ".").returncode != 0
 
 

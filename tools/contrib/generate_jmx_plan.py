@@ -215,44 +215,9 @@ def compute_workload_stages(workload_profile: str, vus: int, ramp_up: int, durat
     return [{"threads": vus, "ramp": ramp_up, "hold": duration, "delay": 0}]
 
 
-def build_jmx_xml(
-    plan_name: str,
-    base_host: str,
-    protocol: str,
-    port: str,
-    vus: int,
-    ramp_up: int,
-    duration: int,
-    loop_count: int,
-    sla_p95: int,
-    samplers: List[Dict[str, Any]],
-    enable_cookies: bool = True,
-    enable_cache: bool = True,
-    csv_file: Optional[str] = None,
-    csv_variables: str = "username,password",
-    group_transactions: bool = False,
-    weighted_mix: Optional[str] = None,
-    deep_correlation: bool = True,
-    workload_profile: str = "linear",
-    jsr223_hmac: bool = False,
-    influxdb_url: Optional[str] = None,
-    perfmon_server: Optional[str] = None,
-    think_time_min: int = 0,
-    think_time_max: int = 0,
-    abort_on_fail: bool = True,
-    abort_error_threshold: float = 0.10,
-    target_rps: Optional[float] = None,
-    jdbc_config: Optional[Dict[str, Any]] = None,
-    ws_config: Optional[Dict[str, Any]] = None,
-    grpc_config: Optional[Dict[str, Any]] = None,
-    kafka_config: Optional[Dict[str, Any]] = None,
-    jms_config: Optional[Dict[str, Any]] = None,
-) -> str:
-    """Builds valid, production-grade Apache JMeter 5.x XML Test Plan."""
-
-    loops_str = "-1" if loop_count < 0 else str(loop_count)
-    continue_forever = "true" if loop_count < 0 else "false"
-
+def _jmx_header(
+    plan_name: str, base_host: str, protocol: str, port: str, sla_p95: int,
+) -> List[str]:
     xml_lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         '<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">',
@@ -321,6 +286,12 @@ def build_jmx_xml(
         '    <hashTree>'
     ]
 
+    return xml_lines
+
+
+def _append_http_defaults(
+    xml_lines: List[str], enable_cookies: bool, enable_cache: bool,
+) -> None:
     # Global HTTP Cookie Manager
     if enable_cookies:
         xml_lines.extend([
@@ -389,6 +360,10 @@ def build_jmx_xml(
         '      <hashTree/>'
     ])
 
+
+def _append_influx_listener(
+    xml_lines: List[str], influxdb_url: Optional[str], plan_name: str,
+) -> None:
     # InfluxDB Backend Listener for live Grafana streaming
     if influxdb_url:
         xml_lines.extend([
@@ -443,6 +418,10 @@ def build_jmx_xml(
             '      <hashTree/>'
         ])
 
+
+def _append_monitoring_and_jdbc(
+    xml_lines: List[str], perfmon_server: Optional[str], jdbc_config: Optional[Dict[str, Any]],
+) -> None:
     # PerfMon Server Agent Collector (requires jpgc-perfmon plugin in lib/ext or search_paths)
     if perfmon_server:
         server_host = perfmon_server.split(":")[0]
@@ -512,53 +491,51 @@ def build_jmx_xml(
             '      <hashTree/>'
         ])
 
-    # Workload Profile Thread Group Setup
-    tg_name = f"Workload Engine [{workload_profile.upper()}] ({vus} VUs)"
-    actual_duration = duration
-    if workload_profile == "soak" and duration < 3600:
-        actual_duration = 3600  # Default 1h for soak
 
-    stages = compute_workload_stages(workload_profile, vus, ramp_up, actual_duration)
+def _append_stage_group(
+    xml_lines: List[str], stages: List[Dict[str, int]], stage_index: int, tg_name: str,
+    workload_profile: str, loop_count: int,
+) -> None:
+    loops_str = "-1" if loop_count < 0 else str(loop_count)
+    continue_forever = "true" if loop_count < 0 else "false"
     is_staged = len(stages) > 1
+    stage = stages[stage_index]
+    name = tg_name if not is_staged else f"{tg_name} - Stage {stage_index + 1}"
+    if is_staged:
+        threads_prop = str(stage["threads"])
+        ramp_prop = f'${{__P(stage_{stage_index + 1}_ramp,{stage["ramp"]})}}'
+        duration_prop = f'${{__P(stage_{stage_index + 1}_duration,{stage["hold"]})}}'
+        delay_prop = str(stage["delay"])
+        header = f'      <!-- Workload Stage {stage_index + 1}/{len(stages)}: {stage["threads"]} VUs, ramp {stage["ramp"]}s, hold {stage["hold"]}s, delay {stage["delay"]}s -->'
+    else:
+        threads_prop = f'${{__P(vus,{stage["threads"]})}}'
+        ramp_prop = f'${{__P(ramp_up,{stage["ramp"]})}}'
+        duration_prop = f'${{__P(duration,{stage["hold"]})}}'
+        delay_prop = "0"
+        header = f'      <!-- Main Thread Group: {workload_profile.upper()} Profile -->'
+    xml_lines.extend([
+        header,
+        f'      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="{_xml_attr(name)}" enabled="true">',
+        '        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>',
+        '        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">',
+        f'          <boolProp name="LoopController.continue_forever">{continue_forever}</boolProp>',
+        f'          <stringProp name="LoopController.loops">${{__P(loops,{loops_str})}}</stringProp>',
+        '        </elementProp>',
+        f'        <stringProp name="ThreadGroup.num_threads">{threads_prop}</stringProp>',
+        f'        <stringProp name="ThreadGroup.ramp_time">{ramp_prop}</stringProp>',
+        '        <boolProp name="ThreadGroup.scheduler">true</boolProp>',
+        f'        <stringProp name="ThreadGroup.duration">{duration_prop}</stringProp>',
+        f'        <stringProp name="ThreadGroup.delay">{delay_prop}</stringProp>',
+        '        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>',
+        '      </ThreadGroup>',
+        '      <hashTree>'
+    ])
 
-    def _emit_stage_group(stage: Dict[str, int], stage_index: int) -> None:
-        """Emits one stage ThreadGroup header. Single-stage plans keep the
-        legacy property-overridable form (${__P(vus,...)}); staged plans use
-        concrete per-stage windows."""
-        name = tg_name if not is_staged else f"{tg_name} - Stage {stage_index + 1}"
-        if is_staged:
-            threads_prop = str(stage["threads"])
-            ramp_prop = f'${{__P(stage_{stage_index + 1}_ramp,{stage["ramp"]})}}'
-            duration_prop = f'${{__P(stage_{stage_index + 1}_duration,{stage["hold"]})}}'
-            delay_prop = str(stage["delay"])
-            header = f'      <!-- Workload Stage {stage_index + 1}/{len(stages)}: {stage["threads"]} VUs, ramp {stage["ramp"]}s, hold {stage["hold"]}s, delay {stage["delay"]}s -->'
-        else:
-            threads_prop = f'${{__P(vus,{stage["threads"]})}}'
-            ramp_prop = f'${{__P(ramp_up,{stage["ramp"]})}}'
-            duration_prop = f'${{__P(duration,{stage["hold"]})}}'
-            delay_prop = "0"
-            header = f'      <!-- Main Thread Group: {workload_profile.upper()} Profile -->'
-        xml_lines.extend([
-            header,
-            f'      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="{_xml_attr(name)}" enabled="true">',
-            '        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>',
-            '        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="Loop Controller" enabled="true">',
-            f'          <boolProp name="LoopController.continue_forever">{continue_forever}</boolProp>',
-            f'          <stringProp name="LoopController.loops">${{__P(loops,{loops_str})}}</stringProp>',
-            '        </elementProp>',
-            f'        <stringProp name="ThreadGroup.num_threads">{threads_prop}</stringProp>',
-            f'        <stringProp name="ThreadGroup.ramp_time">{ramp_prop}</stringProp>',
-            '        <boolProp name="ThreadGroup.scheduler">true</boolProp>',
-            f'        <stringProp name="ThreadGroup.duration">{duration_prop}</stringProp>',
-            f'        <stringProp name="ThreadGroup.delay">{delay_prop}</stringProp>',
-            '        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>',
-            '      </ThreadGroup>',
-            '      <hashTree>'
-        ])
 
-    _emit_stage_group(stages[0], 0)
-    stage_body_start = len(xml_lines)
-
+def _append_failure_and_csv_controls(
+    xml_lines: List[str], abort_on_fail: bool, abort_error_threshold: float,
+    csv_file: Optional[str], csv_variables: str,
+) -> None:
     # JSR223 Assertion Circuit Breaker (Thread-safe Global AutoStop on SLA Breach)
     if abort_on_fail:
         xml_lines.extend([
@@ -615,6 +592,11 @@ def build_jmx_xml(
             '        <hashTree/>'
         ])
 
+
+def _append_request_controls(
+    xml_lines: List[str], jsr223_hmac: bool, target_rps: Optional[float], think_time_max: int,
+    think_time_min: int,
+) -> None:
     # JSR223 Groovy PreProcessor for HMAC-SHA256 Payload Signature
     if jsr223_hmac:
         xml_lines.extend([
@@ -686,118 +668,129 @@ def build_jmx_xml(
             '        <hashTree/>'
         ])
 
-    def render_sampler(idx: int, s: Dict[str, Any], indent: str = "        ") -> List[str]:
-        lines = []
-        s_name = _xml_attr(s.get("name", f"HTTP Request {idx}"))
-        s_path = xml_escape(s.get("path", "/"))
-        s_method = xml_escape(s.get("method", "GET").upper())
-        s_body = s.get("body", "")
-        has_body = bool(s_body and s_method in ("POST", "PUT", "PATCH"))
-        escaped_body = xml_escape(s_body) if has_body else ""
-        expected_status = s.get("expected_status", 200)
 
+def _append_extractors(
+    lines: List[str], indent: str, deep_correlation: bool, s_method: str, s_path: str,
+) -> None:
+    # Deep Correlation Engine: CSRF Regex Extractor on HTML/Auth/Form responses
+    if deep_correlation:
         lines.extend([
-            f'{indent}<!-- Sampler {idx}: [{s_method}] {s_name} -->',
-            f'{indent}<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[{s_method}] {s_name}" enabled="true">',
-            f'{indent}  <boolProp name="HTTPSampler.postBodyRaw">{str(has_body).lower()}</boolProp>',
-            f'{indent}  <elementProp name="HTTPsampler.Arguments" elementType="Arguments">',
-            f'{indent}    <collectionProp name="Arguments.arguments">'
-        ])
-
-        if has_body:
-            lines.extend([
-                f'{indent}      <elementProp name="" elementType="HTTPArgument">',
-                f'{indent}        <boolProp name="HTTPArgument.always_encode">false</boolProp>',
-                f'{indent}        <stringProp name="Argument.value">{escaped_body}</stringProp>',
-                f'{indent}        <stringProp name="Argument.metadata">=</stringProp>',
-                f'{indent}      </elementProp>'
-            ])
-
-        accepted_codes = (
-            list(dict.fromkeys([expected_status, 200, 201]))
-            if int(expected_status) in (200, 201, 204)
-            else [int(expected_status)]
-        )
-        code_props = [f'{indent}      <stringProp name="{c}">{c}</stringProp>' for c in accepted_codes]
-
-        lines.extend([
-            f'{indent}    </collectionProp>',
-            f'{indent}  </elementProp>',
-            f'{indent}  <stringProp name="HTTPSampler.path">{s_path}</stringProp>',
-            f'{indent}  <stringProp name="HTTPSampler.method">{s_method}</stringProp>',
-            f'{indent}  <boolProp name="HTTPSampler.follow_redirects">true</boolProp>',
-            f'{indent}  <boolProp name="HTTPSampler.auto_redirects">false</boolProp>',
-            f'{indent}  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>',
-            f'{indent}  <boolProp name="HTTPSampler.DO_MULTIPART_POST">false</boolProp>',
-            f'{indent}</HTTPSamplerProxy>',
-            f'{indent}<hashTree>',
-            f'{indent}  <!-- Response Status Assertion -->',
-            f'{indent}  <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert Status ({expected_status})" enabled="true">',
-            f'{indent}    <collectionProp name="Asserion.test_strings">',
-            *code_props,
-            f'{indent}    </collectionProp>',
-            f'{indent}    <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>',
-            f'{indent}    <boolProp name="Assertion.assume_success">false</boolProp>',
-            f'{indent}    <intProp name="Assertion.test_type">40</intProp>',
-            f'{indent}  </ResponseAssertion>',
+            f'{indent}  <!-- Deep Correlation: Regex Extract Hidden CSRF Token -->',
+            f'{indent}  <RegexExtractor guiclass="RegexExtractorGui" testclass="RegexExtractor" testname="Regex - Extract CSRF Token" enabled="true">',
+            f'{indent}    <stringProp name="RegexExtractor.useHeaders">false</stringProp>',
+            f'{indent}    <stringProp name="RegexExtractor.refname">CSRF_TOKEN</stringProp>',
+            f'{indent}    <stringProp name="RegexExtractor.regex"><![CDATA[(?:name=["\'](?:csrf[-_]?token|_token|authenticity_token)["\']\\s+value=["\']([^"\']+)["\'])|(?:content=["\']([^"\']+)["\']\\s+name=["\']csrf[-_]?token["\'])]]></stringProp>',
+            f'{indent}    <stringProp name="RegexExtractor.template">$1$$2$</stringProp>',
+            f'{indent}    <stringProp name="RegexExtractor.default">${{CSRF_TOKEN}}</stringProp>',
+            f'{indent}    <stringProp name="RegexExtractor.match_number">1</stringProp>',
+            f'{indent}  </RegexExtractor>',
             f'{indent}  <hashTree/>',
-            f'{indent}  <!-- SLA Ceiling Assertion (Percentile P95 is validated post-run by jtl_analyzer.py) -->',
-            f'{indent}  <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="Assert Max Latency Ceiling (&lt; ${{MAX_LATENCY}}ms)" enabled="true">',
-            f'{indent}    <stringProp name="DurationAssertion.duration">${{MAX_LATENCY}}</stringProp>',
-            f'{indent}  </DurationAssertion>',
+            f'{indent}  <!-- Deep Correlation: Random Array Item Selection (Match No: 0) -->',
+            f'{indent}  <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="JSON Extractor - Random Item Selector" enabled="true">',
+            f'{indent}    <stringProp name="JSONPostProcessor.referenceNames">RANDOM_ITEM_ID</stringProp>',
+            f'{indent}    <stringProp name="JSONPostProcessor.jsonPathExprs">$..id</stringProp>',
+            f'{indent}    <stringProp name="JSONPostProcessor.match_numbers">0</stringProp>',
+            f'{indent}    <stringProp name="JSONPostProcessor.defaultValues">${{RANDOM_ITEM_ID}}</stringProp>',
+            f'{indent}  </JSONPostProcessor>',
             f'{indent}  <hashTree/>'
         ])
 
-        # Deep Correlation Engine: CSRF Regex Extractor on HTML/Auth/Form responses
-        if deep_correlation:
-            lines.extend([
-                f'{indent}  <!-- Deep Correlation: Regex Extract Hidden CSRF Token -->',
-                f'{indent}  <RegexExtractor guiclass="RegexExtractorGui" testclass="RegexExtractor" testname="Regex - Extract CSRF Token" enabled="true">',
-                f'{indent}    <stringProp name="RegexExtractor.useHeaders">false</stringProp>',
-                f'{indent}    <stringProp name="RegexExtractor.refname">CSRF_TOKEN</stringProp>',
-                f'{indent}    <stringProp name="RegexExtractor.regex"><![CDATA[(?:name=["\'](?:csrf[-_]?token|_token|authenticity_token)["\']\\s+value=["\']([^"\']+)["\'])|(?:content=["\']([^"\']+)["\']\\s+name=["\']csrf[-_]?token["\'])]]></stringProp>',
-                f'{indent}    <stringProp name="RegexExtractor.template">$1$$2$</stringProp>',
-                f'{indent}    <stringProp name="RegexExtractor.default">${{CSRF_TOKEN}}</stringProp>',
-                f'{indent}    <stringProp name="RegexExtractor.match_number">1</stringProp>',
-                f'{indent}  </RegexExtractor>',
-                f'{indent}  <hashTree/>',
-                f'{indent}  <!-- Deep Correlation: Random Array Item Selection (Match No: 0) -->',
-                f'{indent}  <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="JSON Extractor - Random Item Selector" enabled="true">',
-                f'{indent}    <stringProp name="JSONPostProcessor.referenceNames">RANDOM_ITEM_ID</stringProp>',
-                f'{indent}    <stringProp name="JSONPostProcessor.jsonPathExprs">$..id</stringProp>',
-                f'{indent}    <stringProp name="JSONPostProcessor.match_numbers">0</stringProp>',
-                f'{indent}    <stringProp name="JSONPostProcessor.defaultValues">${{RANDOM_ITEM_ID}}</stringProp>',
-                f'{indent}  </JSONPostProcessor>',
-                f'{indent}  <hashTree/>'
-            ])
+    # Dynamic Token Extractor
+    if "auth" in s_path.lower() or "login" in s_path.lower():
+        lines.extend([
+            f'{indent}  <!-- Auto-Extract Dynamic Bearer Token -->',
+            f'{indent}  <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="JSON Extractor - Bearer Token" enabled="true">',
+            f'{indent}    <stringProp name="JSONPostProcessor.referenceNames">BEARER_TOKEN</stringProp>',
+            f'{indent}    <stringProp name="JSONPostProcessor.jsonPathExprs">$..[\'token\',\'access_token\']</stringProp>',
+            f'{indent}    <stringProp name="JSONPostProcessor.match_numbers">1</stringProp>',
+            f'{indent}    <stringProp name="JSONPostProcessor.defaultValues">${{BEARER_TOKEN}}</stringProp>',
+            f'{indent}  </JSONPostProcessor>',
+            f'{indent}  <hashTree/>'
+        ])
+    elif s_method == "POST":
+        lines.extend([
+            f'{indent}  <!-- Auto-Extract Created Entity ID -->',
+            f'{indent}  <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="JSON Extractor - Entity ID" enabled="true">',
+            f'{indent}    <stringProp name="JSONPostProcessor.referenceNames">LAST_CREATED_ID</stringProp>',
+            f'{indent}    <stringProp name="JSONPostProcessor.jsonPathExprs">$..[\'id\',\'code\']</stringProp>',
+            f'{indent}    <stringProp name="JSONPostProcessor.match_numbers">1</stringProp>',
+            f'{indent}    <stringProp name="JSONPostProcessor.defaultValues">${{LAST_CREATED_ID}}</stringProp>',
+            f'{indent}  </JSONPostProcessor>',
+            f'{indent}  <hashTree/>'
+        ])
 
-        # Dynamic Token Extractor
-        if "auth" in s_path.lower() or "login" in s_path.lower():
-            lines.extend([
-                f'{indent}  <!-- Auto-Extract Dynamic Bearer Token -->',
-                f'{indent}  <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="JSON Extractor - Bearer Token" enabled="true">',
-                f'{indent}    <stringProp name="JSONPostProcessor.referenceNames">BEARER_TOKEN</stringProp>',
-                f'{indent}    <stringProp name="JSONPostProcessor.jsonPathExprs">$..[\'token\',\'access_token\']</stringProp>',
-                f'{indent}    <stringProp name="JSONPostProcessor.match_numbers">1</stringProp>',
-                f'{indent}    <stringProp name="JSONPostProcessor.defaultValues">${{BEARER_TOKEN}}</stringProp>',
-                f'{indent}  </JSONPostProcessor>',
-                f'{indent}  <hashTree/>'
-            ])
-        elif s_method == "POST":
-            lines.extend([
-                f'{indent}  <!-- Auto-Extract Created Entity ID -->',
-                f'{indent}  <JSONPostProcessor guiclass="JSONPostProcessorGui" testclass="JSONPostProcessor" testname="JSON Extractor - Entity ID" enabled="true">',
-                f'{indent}    <stringProp name="JSONPostProcessor.referenceNames">LAST_CREATED_ID</stringProp>',
-                f'{indent}    <stringProp name="JSONPostProcessor.jsonPathExprs">$..[\'id\',\'code\']</stringProp>',
-                f'{indent}    <stringProp name="JSONPostProcessor.match_numbers">1</stringProp>',
-                f'{indent}    <stringProp name="JSONPostProcessor.defaultValues">${{LAST_CREATED_ID}}</stringProp>',
-                f'{indent}  </JSONPostProcessor>',
-                f'{indent}  <hashTree/>'
-            ])
 
-        lines.append(f'{indent}</hashTree>')
-        return lines
+def _render_sampler(deep_correlation: bool, idx: int, s: Dict[str, Any], indent: str = "        ") -> List[str]:
+    lines = []
+    s_name = _xml_attr(s.get("name", f"HTTP Request {idx}"))
+    s_path = xml_escape(s.get("path", "/"))
+    s_method = xml_escape(s.get("method", "GET").upper())
+    s_body = s.get("body", "")
+    has_body = bool(s_body and s_method in ("POST", "PUT", "PATCH"))
+    escaped_body = xml_escape(s_body) if has_body else ""
+    expected_status = s.get("expected_status", 200)
 
+    lines.extend([
+        f'{indent}<!-- Sampler {idx}: [{s_method}] {s_name} -->',
+        f'{indent}<HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="[{s_method}] {s_name}" enabled="true">',
+        f'{indent}  <boolProp name="HTTPSampler.postBodyRaw">{str(has_body).lower()}</boolProp>',
+        f'{indent}  <elementProp name="HTTPsampler.Arguments" elementType="Arguments">',
+        f'{indent}    <collectionProp name="Arguments.arguments">'
+    ])
+
+    if has_body:
+        lines.extend([
+            f'{indent}      <elementProp name="" elementType="HTTPArgument">',
+            f'{indent}        <boolProp name="HTTPArgument.always_encode">false</boolProp>',
+            f'{indent}        <stringProp name="Argument.value">{escaped_body}</stringProp>',
+            f'{indent}        <stringProp name="Argument.metadata">=</stringProp>',
+            f'{indent}      </elementProp>'
+        ])
+
+    accepted_codes = (
+        list(dict.fromkeys([expected_status, 200, 201]))
+        if int(expected_status) in (200, 201, 204)
+        else [int(expected_status)]
+    )
+    code_props = [f'{indent}      <stringProp name="{c}">{c}</stringProp>' for c in accepted_codes]
+
+    lines.extend([
+        f'{indent}    </collectionProp>',
+        f'{indent}  </elementProp>',
+        f'{indent}  <stringProp name="HTTPSampler.path">{s_path}</stringProp>',
+        f'{indent}  <stringProp name="HTTPSampler.method">{s_method}</stringProp>',
+        f'{indent}  <boolProp name="HTTPSampler.follow_redirects">true</boolProp>',
+        f'{indent}  <boolProp name="HTTPSampler.auto_redirects">false</boolProp>',
+        f'{indent}  <boolProp name="HTTPSampler.use_keepalive">true</boolProp>',
+        f'{indent}  <boolProp name="HTTPSampler.DO_MULTIPART_POST">false</boolProp>',
+        f'{indent}</HTTPSamplerProxy>',
+        f'{indent}<hashTree>',
+        f'{indent}  <!-- Response Status Assertion -->',
+        f'{indent}  <ResponseAssertion guiclass="AssertionGui" testclass="ResponseAssertion" testname="Assert Status ({expected_status})" enabled="true">',
+        f'{indent}    <collectionProp name="Asserion.test_strings">',
+        *code_props,
+        f'{indent}    </collectionProp>',
+        f'{indent}    <stringProp name="Assertion.test_field">Assertion.response_code</stringProp>',
+        f'{indent}    <boolProp name="Assertion.assume_success">false</boolProp>',
+        f'{indent}    <intProp name="Assertion.test_type">40</intProp>',
+        f'{indent}  </ResponseAssertion>',
+        f'{indent}  <hashTree/>',
+        f'{indent}  <!-- SLA Ceiling Assertion (Percentile P95 is validated post-run by jtl_analyzer.py) -->',
+        f'{indent}  <DurationAssertion guiclass="DurationAssertionGui" testclass="DurationAssertion" testname="Assert Max Latency Ceiling (&lt; ${{MAX_LATENCY}}ms)" enabled="true">',
+        f'{indent}    <stringProp name="DurationAssertion.duration">${{MAX_LATENCY}}</stringProp>',
+        f'{indent}  </DurationAssertion>',
+        f'{indent}  <hashTree/>'
+    ])
+
+    _append_extractors(lines, indent, deep_correlation, s_method, s_path)
+    lines.append(f'{indent}</hashTree>')
+    return lines
+
+
+def _append_http_samplers(
+    xml_lines: List[str], samplers: List[Dict[str, Any]], weighted_mix: Optional[str],
+    group_transactions: bool, deep_correlation: bool,
+) -> None:
     # Render Samplers with optional Traffic Shaping (Weighted Throughput Controller)
     if weighted_mix:
         # Parse weights: e.g. "70,20,10" or "70:Browse,20:Cart,10:Checkout"
@@ -830,7 +823,7 @@ def build_jmx_xml(
                 '        <hashTree>'
             ])
             for idx, s in enumerate(group_samplers, 1):
-                xml_lines.extend(render_sampler(idx, s, indent="          "))
+                xml_lines.extend(_render_sampler(deep_correlation, idx, s, indent="          "))
             xml_lines.append('        </hashTree>')
 
     elif group_transactions:
@@ -844,12 +837,17 @@ def build_jmx_xml(
             '        <hashTree>'
         ])
         for idx, s in enumerate(samplers, 1):
-            xml_lines.extend(render_sampler(idx, s, indent="          "))
+            xml_lines.extend(_render_sampler(deep_correlation, idx, s, indent="          "))
         xml_lines.append('        </hashTree>')
     else:
         for idx, s in enumerate(samplers, 1):
-            xml_lines.extend(render_sampler(idx, s, indent="        "))
+            xml_lines.extend(_render_sampler(deep_correlation, idx, s, indent="        "))
 
+
+def _append_database_and_socket_samplers(
+    xml_lines: List[str], jdbc_config: Optional[Dict[str, Any]],
+    ws_config: Optional[Dict[str, Any]],
+) -> None:
     # Render JDBC Samplers if present
     if jdbc_config and "queries" in jdbc_config:
         pool_name = xml_escape(jdbc_config.get("pool_name", "EnterpriseDBPool"))
@@ -902,6 +900,11 @@ def build_jmx_xml(
             '        <hashTree/>'
         ])
 
+
+def _append_rpc_and_messaging(
+    xml_lines: List[str], grpc_config: Optional[Dict[str, Any]],
+    kafka_config: Optional[Dict[str, Any]], jms_config: Optional[Dict[str, Any]],
+) -> None:
     # Render gRPC Samplers if present (requires jmeter-grpc-request plugin)
     if grpc_config:
         grpc_host = xml_escape(grpc_config.get("host", "localhost"))
@@ -983,19 +986,10 @@ def build_jmx_xml(
             '        <hashTree/>'
         ])
 
-    # Capture the first stage's hashTree body, close it, then replicate it for
-    # the remaining staged profiles (step/spike) so every stage executes the
-    # full sampler set inside its own scheduler window (vanilla JMeter, no
-    # plugins). The Result Collector moves to Test-Plan level so all stages
-    # stream into one JTL file.
-    stage_body = xml_lines[stage_body_start:]
-    xml_lines.append('      </hashTree>')
 
-    for stage_idx in range(1, len(stages)):
-        _emit_stage_group(stages[stage_idx], stage_idx)
-        xml_lines.extend(stage_body)
-        xml_lines.append('      </hashTree>')
-
+def _finish_jmx(
+    xml_lines: List[str],
+) -> str:
     # Result Collectors for GUI inspection (disabled in headless CLI so -l results.jtl avoids duplicate writes)
     xml_lines.extend([
         '      <!-- GUI Summary Report (disabled by default; CLI -l results.jtl captures all stages) -->',
@@ -1042,6 +1036,76 @@ def build_jmx_xml(
     ])
 
     return "\n".join(xml_lines)
+
+
+def build_jmx_xml(
+    plan_name: str,
+    base_host: str,
+    protocol: str,
+    port: str,
+    vus: int,
+    ramp_up: int,
+    duration: int,
+    loop_count: int,
+    sla_p95: int,
+    samplers: List[Dict[str, Any]],
+    enable_cookies: bool = True,
+    enable_cache: bool = True,
+    csv_file: Optional[str] = None,
+    csv_variables: str = "username,password",
+    group_transactions: bool = False,
+    weighted_mix: Optional[str] = None,
+    deep_correlation: bool = True,
+    workload_profile: str = "linear",
+    jsr223_hmac: bool = False,
+    influxdb_url: Optional[str] = None,
+    perfmon_server: Optional[str] = None,
+    think_time_min: int = 0,
+    think_time_max: int = 0,
+    abort_on_fail: bool = True,
+    abort_error_threshold: float = 0.10,
+    target_rps: Optional[float] = None,
+    jdbc_config: Optional[Dict[str, Any]] = None,
+    ws_config: Optional[Dict[str, Any]] = None,
+    grpc_config: Optional[Dict[str, Any]] = None,
+    kafka_config: Optional[Dict[str, Any]] = None,
+    jms_config: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Builds valid, production-grade Apache JMeter 5.x XML Test Plan."""
+
+    xml_lines = _jmx_header(plan_name, base_host, protocol, port, sla_p95)
+    _append_http_defaults(xml_lines, enable_cookies, enable_cache)
+    _append_influx_listener(xml_lines, influxdb_url, plan_name)
+    _append_monitoring_and_jdbc(xml_lines, perfmon_server, jdbc_config)
+    # Workload Profile Thread Group Setup
+    tg_name = f"Workload Engine [{workload_profile.upper()}] ({vus} VUs)"
+    actual_duration = duration
+    if workload_profile == "soak" and duration < 3600:
+        actual_duration = 3600  # Default 1h for soak
+
+    stages = compute_workload_stages(workload_profile, vus, ramp_up, actual_duration)
+    _append_stage_group(xml_lines, stages, 0, tg_name, workload_profile, loop_count)
+    stage_body_start = len(xml_lines)
+
+    _append_failure_and_csv_controls(xml_lines, abort_on_fail, abort_error_threshold, csv_file, csv_variables)
+    _append_request_controls(xml_lines, jsr223_hmac, target_rps, think_time_max, think_time_min)
+    _append_http_samplers(xml_lines, samplers, weighted_mix, group_transactions, deep_correlation)
+    _append_database_and_socket_samplers(xml_lines, jdbc_config, ws_config)
+    _append_rpc_and_messaging(xml_lines, grpc_config, kafka_config, jms_config)
+    # Capture the first stage's hashTree body, close it, then replicate it for
+    # the remaining staged profiles (step/spike) so every stage executes the
+    # full sampler set inside its own scheduler window (vanilla JMeter, no
+    # plugins). The Result Collector moves to Test-Plan level so all stages
+    # stream into one JTL file.
+    stage_body = xml_lines[stage_body_start:]
+    xml_lines.append('      </hashTree>')
+
+    for stage_idx in range(1, len(stages)):
+        _append_stage_group(xml_lines, stages, stage_idx, tg_name, workload_profile, loop_count)
+        xml_lines.extend(stage_body)
+        xml_lines.append('      </hashTree>')
+
+    return _finish_jmx(xml_lines)
 
 
 def generate_locustfile(

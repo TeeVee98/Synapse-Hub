@@ -441,3 +441,83 @@ class TestSuperPlan10Blueprint(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_positive_blueprint_slice_function_boundaries():
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[2] / "tools/design/super_plan_scaffold.py"
+    tree = ast.parse(source.read_text("utf8"))
+    spans = {n.name: n.end_lineno - n.lineno + 1 for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for name in ["scaffold_super_plan"]:
+        assert spans[name] <= 100, (name, spans[name])
+
+
+def test_blueprint_slice_positive_negative_boundary_cli_resilience(tmp_path, monkeypatch):
+    from pathlib import Path
+    import pytest
+    from tools.design import super_plan_scaffold as sc
+    from tools.orchestration.solo_contracts import resolve_slugged_plan_path
+
+    monkeypatch.setattr(sc, "_collect_direct_callers_summary", lambda *a: ([], True))
+    monkeypatch.setattr(sc, "_resolve_plan_context_routing", lambda **kw: {})
+    task = "Improve validation"
+    first = Path(resolve_slugged_plan_path(task, str(tmp_path)))
+    first.parent.mkdir(parents=True, exist_ok=True)
+    first.write_text("reserved", encoding="utf8")
+    second = Path(resolve_slugged_plan_path(task, str(tmp_path)))
+    assert second.name == first.stem + "-2.md"
+    for options in ({"execution_mode": "invalid"}, {"profile": "bad"}):
+        with pytest.raises(ValueError, match="Unsupported"):
+            sc.scaffold_super_plan(task, **options)
+    for files, tier, profile, expected in [
+        ([], sc.PlanningTier.TIER_0_FAST, "code", "src/target_module.py"),
+        (["missing.py", "tests/test_missing.py"], sc.PlanningTier.TIER_1_STANDARD, "code", "tests/test_missing.py"),
+        (["src/a.py", "tests/test_a.py", "src/b.py", "tests/test_b.py"],
+         sc.PlanningTier.TIER_2_DEEP, "code", "src/a.py"),
+        ([], sc.PlanningTier.TIER_1_STANDARD, "manual", "docs/manual_testcases.md"),
+    ]:
+        result = sc.scaffold_super_plan(task, files, tier=tier, profile=profile, repo_root=".",
+                                        plan_output_path=second.name, research_brief={"sources": []})
+        assert expected in next(line for line in result.splitlines() if "Write Set:" in line)
+        assert second.name in result and "/solo" in result
+        assert "Rollback Hook:" in result
+        assert "[PARALLEL_OK]" not in result
+        if tier == sc.PlanningTier.TIER_0_FAST:
+            assert "Fast-Track Micro-Plan" in result
+            assert validate_plan_content(result, mode="standard")[0]
+        else:
+            assert validate_plan_content(result, mode="super")[0]
+            mutation = run_plan_mutation_audit(result, threshold=80.0)
+            assert mutation.passed and mutation.kill_score == 100
+    assert first.read_text("utf8") == "reserved"
+
+
+def test_blueprint_slice_dependency_order(monkeypatch):
+    from dataclasses import FrozenInstanceError
+    import pytest
+    from tools.design import super_plan_scaffold as sc
+
+    monkeypatch.setattr(sc, "_collect_direct_callers_summary", lambda *a: ([], True))
+    monkeypatch.setattr(sc, "_resolve_plan_context_routing", lambda **kw: {})
+    original = sc._render_milestones
+
+    def inspect_view(view, is_teamwork):
+        with pytest.raises(FrozenInstanceError):
+            view.task = "overwrite"
+        return original(view, is_teamwork)
+
+    monkeypatch.setattr(sc, "_render_milestones", inspect_view)
+    for files in (["src/a.py"], ["src/a.py", "tests/test_a.py", "src/b.py", "tests/test_b.py"]):
+        result = sc.scaffold_super_plan("Improve validation", files, tier=sc.PlanningTier.TIER_1_STANDARD,
+                                        repo_root=".", research_brief={"sources": []})
+        assert "**Node ID:** `M1` | **depends_on:** `[]`" in result
+        assert "**Node ID:** `M2` | **depends_on:** `[M1]`" in result
+        assert "ImproveValidationIntegrationResult" in result
+        assert "[PARALLEL_OK]" not in result
+        models = [line for line in result.splitlines() if "Compute Tier:" in line]
+        if len(files) > 1:
+            assert "Pro / Reasoning" in models[0] and "Flash" in models[1]
+        else:
+            assert "tests/test_improve_validation.py" in result

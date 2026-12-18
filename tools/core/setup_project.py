@@ -526,6 +526,23 @@ def register_session_hook(settings: Path, host: str) -> None:
             _save_manifest(settings, data)
 
 
+def _plugin_package_files(root: Path) -> dict[str, Path]:
+    """Collect distributed plugin files, excluding transient repository maps."""
+    files: dict[str, Path] = {}
+    for name in ("skills", "ai-agents", "commands", "tools"):
+        source = root / name
+        if name == "skills" and not source.is_dir():
+            source = root / ".agents/skills"
+        for path in _iter_skill_package_files(str(source)):
+            # The repository indexer creates and releases these files during host sync.
+            if name == "tools" and path.name in {
+                "repo_map.txt", "repo_map.json", "repo_map.txt.lock", "repo_map.json.lock",
+            }:
+                continue
+            files[(Path(name) / path.relative_to(source)).as_posix()] = path
+    return files
+
+
 def inject_antigravity_global_plugin(session_hook: bool = False, home_dir: Optional[Path] = None) -> Any:
     root = Path(HUB_ROOT).resolve()
     base_home = Path(home_dir).resolve() if home_dir is not None else Path(os.path.expanduser("~"))
@@ -540,12 +557,7 @@ def inject_antigravity_global_plugin(session_hook: bool = False, home_dir: Optio
             files = {key: root / key for key in ("plugin.json", "LICENSE", "NOTICE", "README.md", "agents_manifest.json")}
             if not files["plugin.json"].is_file():
                 raise ValueError("Installed distribution is missing plugin.json")
-            for name in ("skills", "ai-agents", "commands", "tools"):
-                source = root / name
-                if name == "skills" and not source.is_dir():
-                    source = root / ".agents/skills"
-                for path in _iter_skill_package_files(str(source)):
-                    files[(Path(name) / path.relative_to(source)).as_posix()] = path
+            files.update(_plugin_package_files(root))
             rules = root / "templates/ai_bridges/CLAUDE.md"
             files["rules/AGENTS.md"] = rules if rules.exists() else root / "AGENTS.md"
             desired = {name for name, path in files.items() if path.is_file()}
@@ -1344,29 +1356,9 @@ def _refresh_git_hooks_for_target(resolved_target: str, hub_version: str = "") -
     return hooks_updated
 
 
-def _refresh_assets(target_dir: str, hub_version: str = "") -> ClientAssetRefreshResultDTO:
-    """Upgrades Synapse-managed bridge blocks, workflows, git hooks, and Codex skills in target_dir
-    while strictly preserving user-authored content outside Synapse-Hub delimiters.
-    """
-    resolved_target = os.path.realpath(target_dir or os.getcwd())
-    if not os.path.isdir(resolved_target) or resolved_target.lower() == HUB_ROOT.lower():
-        return ClientAssetRefreshResultDTO(target_dir=resolved_target, hub_version=hub_version)
-
-    bridges_dir = os.path.join(TEMPLATES_DIR, "ai_bridges")
-    refreshed_bridges: List[str] = []
-    updated_workflows: List[str] = []
-
-    owned = _OwnedAssets(resolved_target, ".synapse-assets.json")
-    cursor_rule = os.path.join(resolved_target, ".cursor", "rules", "synapse-qa.mdc")
-    src_cursor = os.path.join(bridges_dir, "cursor_synapse_qa.mdc")
-    if os.path.isfile(cursor_rule) and os.path.isfile(src_cursor):
-        with open(cursor_rule, "rb") as cur_fh, open(src_cursor, "rb") as src_fh:
-            if cur_fh.read() != src_fh.read():
-                owned.apply(".cursor/rules/synapse-qa.mdc", Path(src_cursor).read_bytes())
-            if ".cursor/rules/synapse-qa.mdc" in owned.changed:
-                refreshed_bridges.append("Cursor (refreshed .cursor/rules/synapse-qa.mdc)")
-
-    bridge_targets = (
+def _bridge_refresh_targets(bridges_dir: str, resolved_target: str) -> tuple[tuple[str, ...], ...]:
+    """Map template files to managed destinations without touching the filesystem."""
+    return (
         (
             os.path.join(bridges_dir, "CLAUDE.md"),
             os.path.join(resolved_target, "CLAUDE.md"),
@@ -1418,6 +1410,32 @@ def _refresh_assets(target_dir: str, hub_version: str = "") -> ClientAssetRefres
             _HASH_BRIDGE_END,
         ),
     )
+
+
+def _refresh_assets(target_dir: str, hub_version: str = "") -> ClientAssetRefreshResultDTO:
+    """Upgrades Synapse-managed bridge blocks, workflows, git hooks, and Codex skills in target_dir
+    while strictly preserving user-authored content outside Synapse-Hub delimiters.
+    """
+    resolved_target = os.path.realpath(target_dir or os.getcwd())
+    if not os.path.isdir(resolved_target) or resolved_target.lower() == HUB_ROOT.lower():
+        return ClientAssetRefreshResultDTO(target_dir=resolved_target, hub_version=hub_version)
+
+    bridges_dir = os.path.join(TEMPLATES_DIR, "ai_bridges")
+    refreshed_bridges: List[str] = []
+    updated_workflows: List[str] = []
+
+    owned = _OwnedAssets(resolved_target, ".synapse-assets.json")
+    cursor_rule = os.path.join(resolved_target, ".cursor", "rules", "synapse-qa.mdc")
+    src_cursor = os.path.join(bridges_dir, "cursor_synapse_qa.mdc")
+    if os.path.isfile(cursor_rule) and os.path.isfile(src_cursor):
+        # Close both handles before atomic replacement on Windows.
+        desired = Path(src_cursor).read_bytes()
+        if Path(cursor_rule).read_bytes() != desired:
+            owned.apply(".cursor/rules/synapse-qa.mdc", desired)
+        if ".cursor/rules/synapse-qa.mdc" in owned.changed:
+            refreshed_bridges.append("Cursor (refreshed .cursor/rules/synapse-qa.mdc)")
+
+    bridge_targets = _bridge_refresh_targets(bridges_dir, resolved_target)
     for src_p, dst_p, marker, lbl_created, lbl_refreshed, sep, b_start, b_end in bridge_targets:
         if os.path.isfile(dst_p):
             _deploy_or_append_bridge(
@@ -1503,27 +1521,9 @@ def reconcile_assets(workspace: Path, owner: str, version: str) -> AssetSyncResu
         return AssetSyncResult(failures=(str(exc),))
 
 
-def uninstall_setup(target_repo: str, dry_run: bool = False) -> int:
-    """Safely reverts and removes files installed by setup_project in the target repo."""
-    print(f"\n{BOLD}{YELLOW}======================================================================{RESET}")
-    print(f"{BOLD}{YELLOW}          SYNAPSE HUB — REVERT & UNINSTALL SETUP                      {RESET}")
-    print(f"{BOLD}{YELLOW}======================================================================{RESET}")
-    print(f"Target Repository: {target_repo}")
-    if dry_run:
-        print(f"{CYAN}[DRY-RUN] Preview mode active — no files will be modified or deleted.{RESET}")
-
+def _uninstall_hooks(target_repo: str, dry_run: bool) -> int:
+    """Restore saved hooks and remove only managed hooks."""
     reverted_items = 0
-
-    # 1. Remove PROJECT_AI_GUIDE.md
-    guide_file = os.path.join(target_repo, "PROJECT_AI_GUIDE.md")
-    if os.path.exists(guide_file):
-        if dry_run:
-            print(f"  {CYAN}[DRY-RUN]{RESET} Would remove {guide_file}")
-        else:
-            os.remove(guide_file)
-            print(f"  {GREEN}[REMOVED]{RESET} {guide_file}")
-        reverted_items += 1
-
     # 2. Restore/Remove Git Pre-Push & Post-Merge Hooks
     hook_file = os.path.join(target_repo, ".git", "hooks", "pre-push")
     backup_candidates = [
@@ -1565,17 +1565,12 @@ def uninstall_setup(target_repo: str, dry_run: bool = False) -> int:
                 os.remove(post_merge_file)
                 print(f"  {GREEN}[REMOVED]{RESET} Cleaned Synapse-Hub post-merge hook")
             reverted_items += 1
+    return reverted_items
 
-    # 3. Remove Cursor rule
-    cursor_rule = os.path.join(target_repo, ".cursor", "rules", "synapse-qa.mdc")
-    if os.path.exists(cursor_rule):
-        if dry_run:
-            print(f"  {CYAN}[DRY-RUN]{RESET} Would remove {cursor_rule}")
-        else:
-            os.remove(cursor_rule)
-            print(f"  {GREEN}[REMOVED]{RESET} {cursor_rule}")
-        reverted_items += 1
 
+def _uninstall_bridges(target_repo: str, dry_run: bool) -> int:
+    """Restore bridge contents and remove owned workflows."""
+    reverted_items = 0
     # 4-6b. Safely clean Copilot, Windsurf, Claude, and Codex bridge files (preserving pre-existing user instructions)
     bridges_dir = os.path.join(TEMPLATES_DIR, "ai_bridges")
     bridge_specs = (
@@ -1627,21 +1622,39 @@ def uninstall_setup(target_repo: str, dry_run: bool = False) -> int:
 
     reverted_items += _cleanup_managed_workflow_dir(target_repo, os.path.join(".claude", "commands"), "Claude Code workflows", dry_run=dry_run)
     reverted_items += _cleanup_managed_workflow_dir(target_repo, os.path.join(".windsurf", "workflows"), "Windsurf workflows", dry_run=dry_run)
+    return reverted_items
+
+
+def _managed_skill_ids(manifest: Any) -> list[str]:
+    """Validate every managed name before starting the uninstall loop."""
+    ids = manifest.get("skills", []) if isinstance(manifest, dict) else None
+    if not isinstance(ids, list):
+        raise ValueError("Expected a list of managed skills")
+    for name in ids:
+        if not isinstance(name, str) or name in {"", ".", ".."} or any(c in name for c in "/\\:\x00"):
+            raise ValueError("Invalid managed skill name")
+    return ids
+
+
+def _uninstall_assets(target_repo: str, dry_run: bool) -> int:
+    """Remove managed skills, state and generated configuration."""
+    reverted_items = 0
 
     codex_skills_dir = os.path.join(target_repo, ".agents", "skills")
     managed_manifest = os.path.join(codex_skills_dir, ".synapse-managed.json")
     if os.path.isfile(managed_manifest):
         try:
             with open(managed_manifest, "r", encoding="utf-8") as mf:
-                managed_ids = json.load(mf).get("skills", [])
+                managed_ids = _managed_skill_ids(json.load(mf))
             skill_count = 0
             for sid in managed_ids:
                 skill_dir = os.path.join(codex_skills_dir, sid)
-                if os.path.isdir(skill_dir):
-                    if not dry_run:
-                        shutil.rmtree(skill_dir)
-                    skill_count += 1
-                    reverted_items += 1
+                if not os.path.isdir(skill_dir):
+                    continue
+                if not dry_run:
+                    shutil.rmtree(skill_dir)
+                skill_count += 1
+                reverted_items += 1
             if dry_run:
                 print(f"  {CYAN}[DRY-RUN]{RESET} Would clean {skill_count} Synapse-managed Codex skills in {codex_skills_dir}")
             else:
@@ -1652,7 +1665,7 @@ def uninstall_setup(target_repo: str, dry_run: bool = False) -> int:
                 if os.path.isdir(agents_dir) and not os.listdir(agents_dir):
                     os.rmdir(agents_dir)
                 print(f"  {GREEN}[REMOVED]{RESET} Cleaned Synapse-managed Codex skills in {codex_skills_dir}")
-        except (OSError, json.JSONDecodeError, TypeError) as err:
+        except (OSError, ValueError, TypeError) as err:
             sys.stderr.write(f"Notice: Could not clean Synapse-managed Codex skills: {err}\n")
 
     for state_rel in ("PROJECT_STATE.md", "project_state.json"):
@@ -1679,6 +1692,44 @@ def uninstall_setup(target_repo: str, dry_run: bool = False) -> int:
                 os.remove(cfg_path)
                 print(f"  {GREEN}[REMOVED]{RESET} {cfg_path}")
             reverted_items += 1
+    return reverted_items
+
+
+def uninstall_setup(target_repo: str, dry_run: bool = False) -> int:
+    """Safely reverts and removes files installed by setup_project in the target repo."""
+    print(f"\n{BOLD}{YELLOW}======================================================================{RESET}")
+    print(f"{BOLD}{YELLOW}          SYNAPSE HUB — REVERT & UNINSTALL SETUP                      {RESET}")
+    print(f"{BOLD}{YELLOW}======================================================================{RESET}")
+    print(f"Target Repository: {target_repo}")
+    if dry_run:
+        print(f"{CYAN}[DRY-RUN] Preview mode active — no files will be modified or deleted.{RESET}")
+
+    reverted_items = 0
+
+    # 1. Remove PROJECT_AI_GUIDE.md
+    guide_file = os.path.join(target_repo, "PROJECT_AI_GUIDE.md")
+    if os.path.exists(guide_file):
+        if dry_run:
+            print(f"  {CYAN}[DRY-RUN]{RESET} Would remove {guide_file}")
+        else:
+            os.remove(guide_file)
+            print(f"  {GREEN}[REMOVED]{RESET} {guide_file}")
+        reverted_items += 1
+
+    reverted_items += _uninstall_hooks(target_repo, dry_run)
+
+    # 3. Remove Cursor rule
+    cursor_rule = os.path.join(target_repo, ".cursor", "rules", "synapse-qa.mdc")
+    if os.path.exists(cursor_rule):
+        if dry_run:
+            print(f"  {CYAN}[DRY-RUN]{RESET} Would remove {cursor_rule}")
+        else:
+            os.remove(cursor_rule)
+            print(f"  {GREEN}[REMOVED]{RESET} {cursor_rule}")
+        reverted_items += 1
+
+    reverted_items += _uninstall_bridges(target_repo, dry_run)
+    reverted_items += _uninstall_assets(target_repo, dry_run)
 
     if dry_run:
         print(f"\n{CYAN}[DRY-RUN] Preview complete! {reverted_items} configuration item(s) would be reverted/cleaned.{RESET}\n")
@@ -1703,6 +1754,41 @@ def _resolve_active_profile(profile: str, stack_info: dict[str, Any]) -> str:
     resolved = [detected_auto if tok == "auto" and detected_auto else tok for tok in tokens]
     deduped = list(dict.fromkeys(resolved))
     return "full" if "full" in deduped else ",".join(deduped)
+
+
+def _preview_setup(target_repo: str, profile: str, ide: str) -> int:
+    """Describe the selected setup without creating project or host assets."""
+    print(f"{YELLOW}[DRY-RUN PREVIEW]{RESET}")
+    print(f"  • Profile: {profile.upper()}")
+    print(f"  • Would generate: {os.path.join(target_repo, 'PROJECT_AI_GUIDE.md')}")
+    print("  • Would deploy AI bridges: AGENTS.md, .codex/config.toml, .cursor/rules/synapse-qa.mdc, .github/copilot-instructions.md, .windsurfrules")
+    if (ide or "all").lower().strip() in ("all", "auto", "codex"):
+        print(f"  • Would export Codex skills: {os.path.join(target_repo, '.agents', 'skills')}")
+    print(f"  • Would install pre-push hook: {os.path.join(target_repo, '.git', 'hooks', 'pre-push')}")
+    print(f"  • Would auto-generate: {os.path.join(target_repo, 'synapse.config.json')} (if missing)")
+    print("  • Would initialize: Central Agent Memory (~/.agent_memory/global_cache.db)")
+    print(f"\n{GREEN}✅ Dry-run completed successfully. Zero changes written to disk.{RESET}\n")
+    return 0
+
+
+def _install_project_assets(target_repo: str, stack_info: dict[str, Any], profile: str,
+                            ide: str, session_hooks: bool) -> None:
+    """Apply project-local assets only after the dry-run decision."""
+    # 2. Ensure PROJECT_AI_GUIDE.md, PROJECT_STATE.md & .synapse.json
+    print(f"{BOLD}[1/5] Checking Project AI Guide, State Anchor & Default Config...{RESET}")
+    ensure_project_ai_guide(target_repo, stack_info, profile=profile)
+    project_state.init_state(target_repo)
+    ensure_synapse_config(target_repo, profile=profile)
+
+    # 3. Deploy Universal AI Bridges (Codex, Cursor, Claude Code, GitHub Copilot, Windsurf)
+    print(f"\n{BOLD}[2/5] Deploying Universal AI Bridges (ide={ide})...{RESET}")
+    install_universal_ai_bridges(target_repo, ide=ide)
+    if (ide or "all").lower().strip() in ("all", "auto", "codex"):
+        codex_res = install_codex_skills(target_repo, profile=profile)
+        print(f"  {GREEN}[OK] Exported {len(codex_res.installed_skills)} Codex skills to:{RESET} {codex_res.target_dir}")
+
+    if session_hooks and ide in ("auto", "all", "claude"):
+        register_session_hook(Path(target_repo) / ".claude/settings.local.json", "claude")
 
 
 def run_setup(
@@ -1732,37 +1818,10 @@ def run_setup(
     print(f"🎯 Selected Profile: {BOLD}{profile.upper()}{RESET}")
     if dry_run:
         print(f"Operational Mode   : {YELLOW}DRY-RUN (Simulating without modifying files on disk){RESET}\n")
-    else:
-        print("Operational Mode   : APPLY CHANGES\n")
+        return _preview_setup(target_repo, profile, ide)
 
-    if dry_run:
-        print(f"{YELLOW}[DRY-RUN PREVIEW]{RESET}")
-        print(f"  • Profile: {profile.upper()}")
-        print(f"  • Would generate: {os.path.join(target_repo, 'PROJECT_AI_GUIDE.md')}")
-        print("  • Would deploy AI bridges: AGENTS.md, .codex/config.toml, .cursor/rules/synapse-qa.mdc, .github/copilot-instructions.md, .windsurfrules")
-        if (ide or "all").lower().strip() in ("all", "auto", "codex"):
-            print(f"  • Would export Codex skills: {os.path.join(target_repo, '.agents', 'skills')}")
-        print(f"  • Would install pre-push hook: {os.path.join(target_repo, '.git', 'hooks', 'pre-push')}")
-        print(f"  • Would auto-generate: {os.path.join(target_repo, 'synapse.config.json')} (if missing)")
-        print("  • Would initialize: Central Agent Memory (~/.agent_memory/global_cache.db)")
-        print(f"\n{GREEN}✅ Dry-run completed successfully. Zero changes written to disk.{RESET}\n")
-        return 0
-
-    # 2. Ensure PROJECT_AI_GUIDE.md, PROJECT_STATE.md & .synapse.json
-    print(f"{BOLD}[1/5] Checking Project AI Guide, State Anchor & Default Config...{RESET}")
-    ensure_project_ai_guide(target_repo, stack_info, profile=profile)
-    project_state.init_state(target_repo)
-    ensure_synapse_config(target_repo, profile=profile)
-
-    # 3. Deploy Universal AI Bridges (Codex, Cursor, Claude Code, GitHub Copilot, Windsurf)
-    print(f"\n{BOLD}[2/5] Deploying Universal AI Bridges (ide={ide})...{RESET}")
-    install_universal_ai_bridges(target_repo, ide=ide)
-    if (ide or "all").lower().strip() in ("all", "auto", "codex"):
-        codex_res = install_codex_skills(target_repo, profile=profile)
-        print(f"  {GREEN}[OK] Exported {len(codex_res.installed_skills)} Codex skills to:{RESET} {codex_res.target_dir}")
-
-    if session_hooks and ide in ("auto", "all", "claude"):
-        register_session_hook(Path(target_repo) / ".claude/settings.local.json", "claude")
+    print("Operational Mode   : APPLY CHANGES\n")
+    _install_project_assets(target_repo, stack_info, profile, ide, session_hooks)
 
     # 4. Inject Antigravity Global Plugin
     plugin_injected = False

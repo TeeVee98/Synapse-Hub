@@ -196,6 +196,17 @@ def render_cli_reference_markdown(specs: Dict[str, Any], lang: str = "en") -> st
             lines.append(f"| `{c.name}` | `{c.domain_group}` | `{c.engine}` | {_desc(c)} | {_ex(c)} |")
         lines.append("")
 
+    _append_cli_reference_appendix(lines, loc, alias_rows)
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _append_cli_reference_appendix(
+    lines: List[str],
+    loc: Dict[str, Any],
+    alias_rows: List[Tuple[str, str, str, str]],
+) -> None:
+    """Append cookbook recipes, alias index, exit codes, and environment variable tables."""
     lines.extend(["---", "", str(loc.get("cookbook_heading", "## 4. Quick Cookbook Recipes")), ""])
     for recipe_title, recipe_cmd in loc.get("recipes") or []:
         lines.append(f"- **{recipe_title}**: `{recipe_cmd}`")
@@ -245,9 +256,6 @@ def render_cli_reference_markdown(specs: Dict[str, Any], lang: str = "en") -> st
         ])
         for row in env_rows:
             lines.append(f"| {row[0]} | {row[1]} | {row[2]} |")
-
-    lines.append("")
-    return "\n".join(lines)
 
 
 def validate_cli_metadata_and_docs(

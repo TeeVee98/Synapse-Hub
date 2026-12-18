@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: © 2026 Thế Vị (@TeeVee98) <https://github.com/TeeVee98/Synapse-Hub>
+# SPDX-License-Identifier: MIT
+
+"""Offline npm installations, upgrade safety and package budget."""
+
+import json
+import os
+import sys
+import tarfile
+import zipfile
+import tempfile
+import subprocess
+import shutil
+from pathlib import Path
+
+from packaging_support import (
+    REPO_ROOT, WORKFLOW_DIR, CATALOG_SKILLS, _resolve_local_cli_bin, _pack_npm_tarball, _install_npm_tarball_locked,
+)
+
+
+def test_npm_tarball_installs_catalog_default_empty_client():
+    """The CLI's own dependencies must not select a framework for the client."""
+    with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
+        _install_npm_tarball_locked(_pack_npm_tarball(pack_dir), client_dir)
+        cli_bin = _resolve_local_cli_bin(client_dir)
+        result = subprocess.run(
+            [cli_bin, "setup", client_dir, "--ide", "codex", "--no-git-hook"],
+            cwd=client_dir, capture_output=True, encoding="utf-8", text=True, timeout=60,
+        )
+        assert result.returncode == 0, f"{result.stdout}\n{result.stderr}"
+        manifest = json.loads((Path(REPO_ROOT) / "skills_manifest.json").read_text(encoding="utf-8"))
+        core = set(manifest["profiles"]["core"]["skills"])
+        assert len(core) == 12
+        workflows = {"solo", "review", "super-plan", "debug", "manual", "ship", "teamwork"}
+        installed = Path(client_dir) / ".agents" / "skills"
+        assert {f.parent.name for f in installed.glob("*/SKILL.md")} == core | workflows
+
+
+def test_npm_tarball_installs_catalog_and_workflow_skills_clean_client():
+    """Positive: Packed npm .tgz ships .agent/skills & .claude/commands and installs all domain and workflow skills."""
+    with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
+        tarball = _pack_npm_tarball(pack_dir)
+        with tarfile.open(tarball, "r:gz") as tf:
+            names = set(tf.getnames())
+            assert "package/commands/synapse-gain.toml" in names
+        for wf in ("solo", "review", "super-plan", "debug", "manual", "ship", "teamwork"):
+            assert f"package/.agent/skills/{wf}/SKILL.md" in names, f"Missing workflow skill {wf} in tarball"
+            assert f"package/.claude/commands/{wf}.md" in names, f"Missing Claude command {wf} in tarball"
+
+        _install_npm_tarball_locked(tarball, client_dir)
+
+        cli_bin = _resolve_local_cli_bin(client_dir)
+        setup_res = subprocess.run(
+            [cli_bin, "setup", client_dir, "--profile", "full", "--ide", "codex", "--no-git-hook"],
+            cwd=client_dir,
+            capture_output=True,
+            encoding="utf-8", text=True,
+            timeout=60,
+        )
+        assert setup_res.returncode == 0, f"agent-qa setup failed:\n{setup_res.stderr}\n{setup_res.stdout}"
+
+        skills_dir = os.path.join(client_dir, ".agents", "skills")
+        for wf in ("solo", "review", "super-plan", "debug", "manual", "ship", "teamwork"):
+            assert os.path.isfile(os.path.join(skills_dir, wf, "SKILL.md")), f"Workflow {wf} not installed in client"
+        with open(os.path.join(REPO_ROOT, "skills_index.json"), "r", encoding="utf-8") as idx_fp:
+            catalog_ids = [item["id"] for item in json.load(idx_fp)["skills"]]
+        for sid in catalog_ids:
+            assert os.path.isfile(os.path.join(skills_dir, sid, "SKILL.md")), f"Catalog skill {sid} missing in client"
+
+
+def test_npm_tarball_upgrade_preserves_user_owned_skill_bytes():
+    """Boundary & Resilience: Repeat setup and upgrade from tarball preserve user-owned skill bytes."""
+    with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir:
+        tarball = _pack_npm_tarball(pack_dir)
+        _install_npm_tarball_locked(tarball, client_dir)
+        cli_bin = _resolve_local_cli_bin(client_dir)
+
+        first = subprocess.run(
+            [cli_bin, "setup", client_dir, "--ide", "codex", "--no-git-hook"],
+            cwd=client_dir,
+            capture_output=True,
+            encoding="utf-8", text=True,
+            timeout=60,
+        )
+        assert first.returncode == 0
+
+        user_skill_dir = os.path.join(client_dir, ".agents", "skills", "user-owned-smoke")
+        os.makedirs(user_skill_dir, exist_ok=True)
+        user_skill_file = os.path.join(user_skill_dir, "SKILL.md")
+        expected_bytes = b"---\nname: user-owned-smoke\n---\n# Custom team workflow bytes v1\n"
+        with open(user_skill_file, "wb") as ufp:
+            ufp.write(expected_bytes)
+
+        upgrade = subprocess.run(
+            [cli_bin, "setup", client_dir, "--ide", "codex", "--no-git-hook"],
+            cwd=client_dir,
+            capture_output=True,
+            encoding="utf-8", text=True,
+            timeout=60,
+        )
+        assert upgrade.returncode == 0
+        with open(user_skill_file, "rb") as ufp:
+            assert ufp.read() == expected_bytes
+        for wf in ("solo", "review", "super-plan", "debug", "manual", "ship", "teamwork"):
+            assert os.path.isfile(os.path.join(client_dir, ".agents", "skills", wf, "SKILL.md"))
+
+
+def test_npm_manifest_and_publish_workflow_tarball_contract():
+    """Negative & CLI Contract: package.json ships workflow dirs and publish_npm.yml publishes tested tarball."""
+    with open(os.path.join(REPO_ROOT, "package.json"), "r", encoding="utf-8") as pkg_fp:
+        pkg = json.load(pkg_fp)
+    files_list = pkg.get("files", [])
+    assert "commands" in files_list
+    assert any(p in files_list for p in (".agent", ".agent/skills")), "package.json missing .agent/skills"
+    assert any(p in files_list for p in (".claude", ".claude/commands")), "package.json missing .claude/commands"
+
+    with open(os.path.join(WORKFLOW_DIR, "publish_npm.yml"), "r", encoding="utf-8") as wf_fp:
+        wf_text = wf_fp.read()
+    assert "npm pack" in wf_text, "publish_npm.yml must pack a .tgz tarball before publishing"
+    assert ".tgz" in wf_text or "TARBALL_PATH" in wf_text, "publish_npm.yml must verify and publish packed tarball"
+    assert "sha256" in wf_text.lower(), "publish_npm.yml must record tested tarball digest"
+
+    # Negative check: stripping one workflow from an unpacked package leaves < 3 workflows installed
+    with tempfile.TemporaryDirectory() as pkg_copy, tempfile.TemporaryDirectory() as client_dir:
+        shutil.copytree(os.path.join(REPO_ROOT, "skills"), os.path.join(pkg_copy, "skills"))
+        shutil.copytree(os.path.join(REPO_ROOT, ".agent"), os.path.join(pkg_copy, ".agent"))
+        shutil.rmtree(os.path.join(pkg_copy, ".agent", "skills", "review"))
+        sys.path.insert(0, os.path.join(REPO_ROOT, "tools", "core"))
+        import setup_project
+        orig_hub_root = setup_project.HUB_ROOT
+        try:
+            setup_project.HUB_ROOT = pkg_copy
+            setup_project.install_codex_skills(client_dir)
+        finally:
+            setup_project.HUB_ROOT = orig_hub_root
+        assert not os.path.exists(os.path.join(client_dir, ".agents", "skills", "review", "SKILL.md"))
+
+
+def test_npm_tarball_footprint_budget_zero_vendored_leaks_and_clean_scaffold():
+    """Positive & Resilience: Packed npm tarball enforces P2 10/10 size/hygiene budget, clean `new`, and graceful extras fallback."""
+    with open(os.path.join(WORKFLOW_DIR, "publish_npm.yml"), "r", encoding="utf-8") as wf_fp:
+        wf_text = wf_fp.read()
+    assert "npm_package_budget_sentinel.py --check --profile p2" in wf_text
+    assert "agent-qa new SmokeApp --template playwright" in wf_text
+
+    bench_wf = os.path.join(WORKFLOW_DIR, "npm_footprint_benchmark.yml")
+    assert os.path.isfile(bench_wf), "Missing CI latency benchmark workflow npm_footprint_benchmark.yml"
+    bench_text = Path(bench_wf).read_text(encoding="utf-8")
+    assert "npm_package_budget_sentinel.py --check --profile p2" in bench_text
+    assert "scripts/benchmark_npx_latency.py" in bench_text
+
+    with tempfile.TemporaryDirectory() as pack_dir, tempfile.TemporaryDirectory() as client_dir, tempfile.TemporaryDirectory() as scaffold_dir:
+        tarball = _pack_npm_tarball(pack_dir)
+        tarball_size = os.path.getsize(tarball)
+        assert tarball_size <= 3_500_000, f"Packed npm tarball exceeded 3.5 MB P2 ceiling: {tarball_size}"
+
+        with tarfile.open(tarball, "r:gz") as tf:
+            members = [m for m in tf.getmembers() if m.isfile()]
+            names = [m.name for m in members]
+            unpacked_size = sum(m.size for m in members)
+        assert unpacked_size <= 12_000_000, f"Unpacked npm tarball exceeded 12.0 MB P2 ceiling: {unpacked_size}"
+        assert len(names) <= 800, f"Packed npm tarball exceeded 800-file P2 ceiling: {len(names)}"
+        profile = json.loads((Path(REPO_ROOT) / "tools/TOOL_CORE_PROFILE.json").read_text(encoding="utf-8"))
+        required = {"package/" + cmd.removeprefix("python ") for cmd in profile["categories"]["cli"]}
+        required.add("package/tools/contrib/md_to_xlsx.py")
+        assert required <= set(names), sorted(required - set(names))
+        for skill in CATALOG_SKILLS:
+            prefix = f"package/{Path(skill['path']).parent.as_posix()}/examples/"
+            assert any(name.startswith(prefix) for name in names), f"No packaged examples for {skill['id']}"
+        for forbidden in ("node_modules/", "playwright-report/", "test-results/", "/docs/", "/examples/practices/", "TOOLS_RUNBOOK.md", ".DS_Store", "tools/catalogs/", "tools/hub/"):
+            leaks = [n for n in names if forbidden in n]
+            assert not leaks, f"Forbidden artifact '{forbidden}' leaked into npm tarball: {leaks[:5]}"
+
+        _install_npm_tarball_locked(tarball, client_dir)
+        agent_qa_bin = _resolve_local_cli_bin(client_dir)
+        res = subprocess.run(
+            [agent_qa_bin, "new", "SmokeApp", "--template", "playwright", "--dir", scaffold_dir],
+            cwd=scaffold_dir,
+            capture_output=True,
+            encoding="utf-8", text=True,
+            timeout=60,
+        )
+        assert res.returncode == 0, f"Offline installed agent-qa new failed:\n{res.stdout}\n{res.stderr}"
+        smoke_proj = Path(scaffold_dir) / "SmokeApp"
+        assert (smoke_proj / "synapse.config.json").is_file()
+        assert (smoke_proj / "playwright.config.ts").is_file()
+        assert not (smoke_proj / "node_modules").exists()
+        assert not (smoke_proj / "playwright-report").exists()
+
+        help_result = subprocess.run(
+            [agent_qa_bin, "--help"], cwd=scaffold_dir, capture_output=True, encoding="utf-8", text=True, timeout=30,
+        )
+        assert help_result.returncode == 0, help_result.stderr
+        for example in profile["categories"]["cli"].values():
+            assert example in help_result.stdout
+        for name in profile["categories"]["integrations"]:
+            assert name in help_result.stdout
+
+        distilled = subprocess.run(
+            [agent_qa_bin, "distill"], input="ERROR: checkout failed\n",
+            cwd=scaffold_dir, capture_output=True, encoding="utf-8", text=True, timeout=30,
+        )
+        assert distilled.returncode == 0, distilled.stderr
+        assert "checkout failed" in distilled.stdout
+
+        workbook = Path(scaffold_dir) / "cases.xlsx"
+        exported = subprocess.run(
+            [agent_qa_bin, "export-excel", "-o", str(workbook), "--json"],
+            cwd=scaffold_dir, capture_output=True, encoding="utf-8", text=True, timeout=30,
+        )
+        if exported.returncode == 1:
+            assert "requires openpyxl" in exported.stderr
+            assert not workbook.exists()
+        else:
+            assert exported.returncode == 0, exported.stderr
+            assert json.loads(exported.stdout)["columns"] == 12
+            assert zipfile.is_zipfile(workbook)
+
+        # Full-feature user tool (`export-postman`) works directly from npm tarball
+        postman_help = subprocess.run(
+            [agent_qa_bin, "export-postman", "--help"],
+            cwd=scaffold_dir,
+            capture_output=True,
+            encoding="utf-8", text=True,
+            timeout=30,
+        )
+        assert postman_help.returncode == 0, postman_help.stderr
+
+        # Hub-only subcommand exits gracefully with code 2 and actionable hint (no traceback),
+        # running without site-packages (-S) so a developer editable install cannot mask tarball isolation.
+        installed_cli = Path(client_dir) / "node_modules" / "@teevee98" / "synapse-hub" / "tools" / "core" / "cli.py"
+        extras_res = subprocess.run(
+            [sys.executable, "-S", str(installed_cli), "flow"],
+            cwd=scaffold_dir,
+            env={**os.environ, "PYTHONPATH": ""},
+            capture_output=True,
+            encoding="utf-8", text=True,
+            timeout=30,
+        )
+        assert extras_res.returncode == 2
+        assert "OPTIONAL EXTRAS" in extras_res.stderr
+        assert "Traceback" not in extras_res.stderr

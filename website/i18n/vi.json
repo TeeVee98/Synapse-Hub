@@ -289,7 +289,8 @@
     "ADR-packaged-qa-evidence": "Quyết định về đóng gói và bằng chứng kiểm thử",
     "ADR-0071-three-phase-workspace-and-layout-consolidation": "ADR-0071: Chuẩn hóa vệ sinh workspace 3 giai đoạn, cô lập .synapse/runtime và hợp nhất bố cục",
     "ADR-0072-continuous-qa-knowledge-freshness-pipeline": "ADR-0072: Đường ống cập nhật độ tươi tri thức QA toàn cầu liên tục",
-    "ADR-0073-macos-ci-reliability": "ADR-0073 | Phân biệt lỗi cấp máy macOS và độ trễ kiểm thử"
+    "ADR-0073-macos-ci-reliability": "ADR-0073 | Phân biệt lỗi cấp máy macOS và độ trễ kiểm thử",
+    "ADR-0074-maintainability-evidence": "ADR-0074 | Đo độ dễ bảo trì theo cách có thể lặp lại"
   },
   "playground": {
     "tab_skills": "Khám phá kỹ năng",

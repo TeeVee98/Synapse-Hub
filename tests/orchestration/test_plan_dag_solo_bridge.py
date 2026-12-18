@@ -1728,3 +1728,112 @@ def test_solo_rag_negative_replay_never_reuses_strict_pass(tmp_path, monkeypatch
                                           run_mutation=False, strict_red=False, auto_review=False,
                                           enforce_scope_guard=False)
     assert not result.passed
+
+
+def test_positive_lifecycle_slice_function_boundaries():
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[2] / "tools/orchestration/plan_dag_bridge.py"
+    tree = ast.parse(source.read_text("utf8"))
+    spans = {n.name: n.end_lineno - n.lineno + 1 for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for name in ["execute_plan_via_solo"]:
+        assert spans[name] <= 100, (name, spans[name])
+
+
+def test_lifecycle_slice_positive_negative_boundary_cli_resilience(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import pytest
+    from tools.orchestration import plan_dag_bridge as bridge
+
+    plan = tmp_path / "plan.md"
+    plan.write_text("# Example", encoding="utf8")
+    specs = [
+        bridge.MilestoneExecutionSpecDTO(name, name, deps, (), (), "pytest", "", "")
+        for name, deps in [("M1", ()), ("M2", ("M1",)), ("M3", ("M2",))]
+    ]
+    monkeypatch.setattr(bridge, "compile_plan_to_solo_specs", lambda *args, **kwargs: specs)
+    done = set()
+    trace = []
+
+    def resume(root, digest, spec, policies, slug):
+        return SimpleNamespace(receipt_references=()) if spec.node_id in done else None
+
+    def execute(spec, node_result, **kwargs):
+        trace.append(spec.node_id)
+        node_result["passed"] = trace != ["M1", "M2"]
+
+    monkeypatch.setattr(bridge, "_can_resume_certificate", resume)
+    monkeypatch.setattr(bridge, "_resume_evidence", lambda root, digest, spec, paths: done.add(spec.node_id))
+    monkeypatch.setattr(bridge, "_execute_milestone_test_phase", execute)
+    monkeypatch.setattr(bridge, "_rag_bindings", lambda root, text, nodes, digest, *a: (
+        {}, {n.node_id: digest for n in nodes},
+    ))
+
+    def run(**kwargs):
+        return bridge.execute_plan_via_solo(
+            str(plan), repo_root=str(tmp_path), strict_red=True, auto_review=False,
+            run_purple=False, run_mutation=False, **kwargs,
+        )
+
+    with pytest.raises(ValueError, match="not found"):
+        run(milestone_filter="M4")
+    with pytest.raises(ValueError, match="prerequisite M1"):
+        run(milestone_filter="M2")
+    first = run()
+    assert first.halted_at_node == "M2" and not first.passed
+    assert first.milestones_passed == 1 and done == {"M1"}
+    assert trace == ["M1", "M2"]
+    latest = run()
+    assert latest.passed and latest.milestones_passed == 3
+    assert latest.milestone_results[0]["phases"]["resume"]["status"] == "RESUMED_VERIFIED"
+    assert trace == ["M1", "M2", "M2", "M3"]
+    assert latest.closure_status == "PARTIAL"
+    assert latest.decision_log_path == str(tmp_path / "decisions.tsv")
+    assert run(milestone_filter=" M2 ").milestones_total == 1
+    assert trace == ["M1", "M2", "M2", "M3"]
+
+
+def test_lifecycle_slice_resume_contract(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    import pytest
+    from tools.orchestration import plan_dag_bridge as bridge
+
+    plan = tmp_path / "scope.md"
+    plan.write_text("# Scope", encoding="utf8")
+    specs = [bridge.MilestoneExecutionSpecDTO(name, name, deps, (name + ".py",), (), "", "", "")
+             for name, deps in [("M1", ()), ("M2", ("M1",))]]
+    monkeypatch.setattr(bridge, "compile_plan_to_solo_specs", lambda *a, **kw: specs)
+    policies = {"M1": {"run_id": "sample", "attempt": 1}}
+    monkeypatch.setattr(bridge, "_strict_plan_policy", lambda root, node, digest: policies.get(node.node_id))
+    manual = Mock(return_value="spec.md")
+    monkeypatch.setattr(bridge, "_extract_manual_spec_from_plan", manual)
+    rag = Mock(return_value=({}, {"M1": "first", "M2": "second"}))
+    monkeypatch.setattr(bridge, "_rag_bindings", rag)
+    resume = Mock(return_value=SimpleNamespace(receipt_references=("proof.json",)))
+    monkeypatch.setattr(bridge, "_can_resume_certificate", resume)
+
+    def scope(self, spec, node_result):
+        assert self.owned_paths == {"owned.py"}
+        assert self.completed_write_set == {"M1.py"}
+        assert self.complete_profile is False
+        assert node_result["passed"] is True
+        return True
+
+    monkeypatch.setattr(bridge._PlanExecution, "check_scope", scope)
+
+    def run():
+        return bridge.execute_plan_via_solo(str(plan), repo_root=str(tmp_path), strict_red=True,
+                                           session_owned_paths=["owned.py", ""], auto_review=False,
+                                           milestone_filter="M2")
+
+    with pytest.raises(ValueError, match="Incomplete set"):
+        run()
+    policies["M2"] = dict(policies["M1"])
+    result = run()
+    assert result.passed and result.milestones_passed == 1
+    assert result.receipt_paths == (str(tmp_path / "proof.json"),)
+    assert result.milestone_results[0]["passed"] is True
+    assert [call.args[1] for call in resume.call_args_list] == ["first", "second"]
+    assert rag.call_count == 1 and manual.call_count == 0

@@ -14,10 +14,12 @@ delegating all execution hooks through the live solo_runner module object.
 from __future__ import annotations
 
 import json
+from argparse import Namespace
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
 from tools.orchestration.solo_contracts import DEFAULT_RECEIPT_PATH
+from tools.orchestration.solo_handlers import SoloInvocation
 
 
 def _rag_options(args: Any) -> dict[str, Any]:
@@ -132,12 +134,9 @@ def run_from_plan_cli(
     return rc, plan_summary.to_dict()
 
 
-def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
-    """Runs the Solo 4-Pillar CLI against the supplied runner module."""
-    parser = runner.build_parser()
-    args = parser.parse_args(argv)
-
-    has_action = bool(
+def _has_action(args: Namespace) -> bool:
+    """Recognize standalone and combined actions before resolving any paths."""
+    return bool(
         args.proposal
         or args.red
         or args.green
@@ -156,14 +155,11 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
         or args.unlock_tests is not None
         or getattr(args, "property_evidence", "")
     )
-    options = _rag_options(args)
-    if not has_action and not options:
-        parser.print_help()
-        return 0
 
-    results: Dict[str, Any] = {}
-    exit_code = 0
 
+def _property_evidence(inv: SoloInvocation) -> Optional[int]:
+    """Record or inspect property evidence before verification phases."""
+    runner, args, results = inv.runner, inv.args, inv.results
     if getattr(args, "property_evidence", ""):
         import argparse
         from pathlib import Path
@@ -207,7 +203,7 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
             ev_ok = ev_report.get("state") == "passed"
             results["property_evidence"] = ev_report
             if not ev_ok:
-                exit_code = 1
+                inv.exit_code = 1
             if not (args.green or args.neuro_symbolic or args.purple):
                 if args.json:
                     print(json.dumps(ev_report, indent=2))
@@ -228,7 +224,12 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
                 else:
                     print(f"[PROPERTY EVIDENCE] db={args.property_evidence} state={ev_report.get('state')}")
                 return 0
+    return None
 
+
+def _control(inv: SoloInvocation) -> Optional[int]:
+    """Honor lock, unlock and status precedence, including early text exits."""
+    runner, args, results = inv.runner, inv.args, inv.results
     if args.lock_tests is not None:
         target_files = args.lock_tests if args.lock_tests else ["tests"]
         locked = runner.lock_test_files(target_files, repo_root=runner._REPO_ROOT)
@@ -246,7 +247,7 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
         return 0
 
     if args.status:
-        results = runner.get_status(args.receipt_path)
+        inv.results = results = runner.get_status(args.receipt_path)
         if not args.json:
             print("\n======================================================================")
             print("   SOLO-SWARM VERIFICATION STATUS")
@@ -259,7 +260,12 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
                 print(f"  Test Command       : {results['red_details'].get('test_cmd', 'N/A')}")
             print("======================================================================\n")
             return 0
+    return None
 
+
+def _proposal(inv: SoloInvocation) -> None:
+    """Collect debate results before the verification phases."""
+    runner, args, results = inv.runner, inv.args, inv.results
     if args.proposal:
         debate_res = runner.run_debate(
             proposal=args.proposal,
@@ -280,29 +286,12 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
                 print(f"    • [{sc['id']}]: {sc['description']}")
             print("======================================================================\n")
 
-    manual_profile = getattr(args, "profile", "code") == "manual"
-    if runner._REPO_ROOT != runner._MODULE_REPO_ROOT:
-        client_root, client_root_err = runner._REPO_ROOT, None
-    else:
-        client_root, client_root_err = runner.resolve_client_git_root(
-            cwd=os.getcwd(),
-            plan_path=getattr(args, "from_plan", None),
-        )
-    cwd_abs = os.path.abspath(os.getcwd())
-    active_repo_root = client_root or (cwd_abs if os.path.exists(os.path.join(cwd_abs, ".git")) else runner._REPO_ROOT)
-    if options:
-        active_repo_root = client_root or cwd_abs
-    manual_root = active_repo_root
-    if options and (args.red or not has_action):
-        summary = _check_context(active_repo_root, args)
-        results["rag"] = summary
-        if not args.json:
-            _show_context(summary)
-        if not has_action or not summary["passed"]:
-            if args.json:
-                print(json.dumps(results, indent=2))
-            return 0 if summary["passed"] else 1
 
+def _red(inv: SoloInvocation) -> None:
+    """Record failing specifications against the resolved repository."""
+    runner, args, results = inv.runner, inv.args, inv.results
+    manual_profile = inv.manual_profile
+    active_repo_root = manual_root = inv.root
     if args.red:
         if manual_profile:
             from tools.manual.manual_pipeline_adapter import certify_manual_red_phase
@@ -353,7 +342,7 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
             )
         results["red_phase"] = red_res
         if not red_res.get("passed", False):
-            exit_code = 1
+            inv.exit_code = 1
         if not args.json:
             print("\n======================================================================")
             print("   WEAPON 1: RED PHASE CERTIFICATION (RED-FIRST INVARIANT)")
@@ -368,6 +357,12 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
                 print(f"  Error        : {red_res.get('error')}")
             print("======================================================================\n")
 
+
+def _green(inv: SoloInvocation) -> None:
+    """Verify the implementation against the certified tests."""
+    runner, args, results = inv.runner, inv.args, inv.results
+    manual_profile = inv.manual_profile
+    active_repo_root = manual_root = inv.root
     if args.green:
         if manual_profile:
             from tools.manual.manual_pipeline_adapter import verify_manual_green_phase
@@ -418,7 +413,7 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
             )
         results["green_phase"] = green_res
         if not green_res.get("passed", False):
-            exit_code = 1
+            inv.exit_code = 1
         if not args.json:
             print("\n======================================================================")
             print("   WEAPON 2: GREEN PHASE CERTIFICATION (BLUE IMPLEMENTER)")
@@ -431,6 +426,12 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
                 print(f"  Error        : {green_res.get('error')}")
             print("======================================================================\n")
 
+
+def _mutation(inv: SoloInvocation) -> None:
+    """Measure live assertion sensitivity or manual specification coverage."""
+    runner, args, results = inv.runner, inv.args, inv.results
+    manual_profile = inv.manual_profile
+    active_repo_root = manual_root = inv.root
     if args.mutation:
         if manual_profile:
             from tools.manual.manual_pipeline_adapter import run_spec_mutation_audit
@@ -486,7 +487,7 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
             )
         results["mutation_phase"] = mut_res
         if not mut_res.get("passed", False):
-            exit_code = 1
+            inv.exit_code = 1
         if not args.json:
             print("\n======================================================================")
             print("   WEAPON 3: LIVE DYNAMIC MUTATION SENTINEL")
@@ -499,6 +500,12 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
             print(f"  Message      : {mut_res.get('message')}")
             print("======================================================================\n")
 
+
+def _purple(inv: SoloInvocation) -> None:
+    """Audit the submitted changes and delegate standalone review."""
+    runner, args, results = inv.runner, inv.args, inv.results
+    manual_profile = inv.manual_profile
+    active_repo_root = manual_root = inv.root
     if args.purple:
         purple_res: Dict[str, Any]
         if manual_profile:
@@ -537,11 +544,11 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
                 event_stream_path=args.event_stream or None,
                 oracle_cmd=args.oracle_cmd,
                 cross_llm=bool(getattr(args, "cross_llm", False)),
-                **options,
+                **inv.options,
             )
         results["purple_phase"] = purple_res
         if not purple_res.get("passed", False):
-            exit_code = 1
+            inv.exit_code = 1
         if not args.json:
             print("\n======================================================================")
             print("   WEAPON 2: PURPLE PHASE CERTIFICATION (TECH LEAD & SECURITY AUDITOR)")
@@ -553,63 +560,75 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
             print(f"  Receipt File  : {purple_res.get('receipt_file')}")
             print(f"  Message       : {purple_res.get('message')}")
             print("======================================================================\n")
+        _review(inv)
 
-        rag = purple_res.get("rag") or purple_res.get("domain_tool_evidence", {}).get("rag")
-        if rag and not args.json:
-            _show_context(dict(rag, executed_count=purple_res.get("domain_tool_evidence", {}).get("executed_count", 0)))
-        if not args.from_plan and not getattr(args, "no_review", False) and (not rag or rag["passed"]):
-            from tools.orchestration.senior_code_review import evaluate_review
 
-            ms_raw = getattr(args, "milestone", "")
-            ms_arg = ms_raw.strip() if isinstance(ms_raw, str) and ms_raw.strip() else None
-            review_root = manual_root if manual_profile else active_repo_root
-            auto_plan = runner.resolve_active_plan_path(review_root)
-            try:
-                rev_exit, rev_payload, _, _ = evaluate_review(
-                    repo_dir=review_root,
-                    target="uncommitted",
-                    plan_path=auto_plan,
-                    milestone_id=ms_arg,
-                    strict=False,
-                    strict_solo=True,
-                    require_mutation_receipt=False,
-                    profile="manual" if manual_profile else "auto",
-                )
-                auto_review: Dict[str, Any] = {
-                    "profile": rev_payload.get("profile"),
-                    "verdict": rev_payload.get("verdict"),
-                    "passed": bool(rev_payload.get("passed", False)),
-                    "findings_count": rev_payload.get("findings_count", 0),
-                    "receipt_path": rev_payload.get("receipt_path"),
-                    "receipt_hmac": rev_payload.get("receipt_hmac"),
-                }
-                if rev_exit != 0 or not auto_review["passed"]:
-                    exit_code = 1
-            except Exception as exc:
-                auto_review = {
-                    "verdict": "ERROR",
-                    "passed": False,
-                    "findings_count": 0,
-                    "receipt_path": None,
-                    "receipt_hmac": None,
-                    "error": str(exc),
-                }
-                exit_code = 1
+def _review(inv: SoloInvocation) -> None:
+    """Run strict review after Purple unless delegated to a plan."""
+    runner, args, results = inv.runner, inv.args, inv.results
+    manual_profile = inv.manual_profile
+    active_repo_root = manual_root = inv.root
+    purple_res = results["purple_phase"]
+    rag = purple_res.get("rag") or purple_res.get("domain_tool_evidence", {}).get("rag")
+    if rag and not args.json:
+        _show_context(dict(rag, executed_count=purple_res.get("domain_tool_evidence", {}).get("executed_count", 0)))
+    if not args.from_plan and not getattr(args, "no_review", False) and (not rag or rag["passed"]):
+        from tools.orchestration.senior_code_review import evaluate_review
 
-            results["auto_review"] = auto_review
-            if not args.json:
-                print("======================================================================")
-                print("   AUTO /review GATE (--strict-solo)")
-                print("======================================================================")
-                print(f"  Verdict       : {auto_review.get('verdict')}")
-                print(f"  Passed        : {auto_review.get('passed')}")
-                print(f"  Findings      : {auto_review.get('findings_count', 0)}")
-                print(f"  Receipt Path  : {auto_review.get('receipt_path') or 'N/A'}")
-                print(f"  Receipt HMAC  : {auto_review.get('receipt_hmac') or 'N/A'}")
-                if auto_review.get("error"):
-                    print(f"  Error         : {auto_review['error']}")
-                print("======================================================================\n")
+        ms_raw = getattr(args, "milestone", "")
+        ms_arg = ms_raw.strip() if isinstance(ms_raw, str) and ms_raw.strip() else None
+        review_root = manual_root if manual_profile else active_repo_root
+        auto_plan = runner.resolve_active_plan_path(review_root)
+        try:
+            rev_exit, rev_payload, _, _ = evaluate_review(
+                repo_dir=review_root,
+                target="uncommitted",
+                plan_path=auto_plan,
+                milestone_id=ms_arg,
+                strict=False,
+                strict_solo=True,
+                require_mutation_receipt=False,
+                profile="manual" if manual_profile else "auto",
+            )
+            auto_review: Dict[str, Any] = {
+                "profile": rev_payload.get("profile"),
+                "verdict": rev_payload.get("verdict"),
+                "passed": bool(rev_payload.get("passed", False)),
+                "findings_count": rev_payload.get("findings_count", 0),
+                "receipt_path": rev_payload.get("receipt_path"),
+                "receipt_hmac": rev_payload.get("receipt_hmac"),
+            }
+            if rev_exit != 0 or not auto_review["passed"]:
+                inv.exit_code = 1
+        except Exception as exc:
+            auto_review = {
+                "verdict": "ERROR",
+                "passed": False,
+                "findings_count": 0,
+                "receipt_path": None,
+                "receipt_hmac": None,
+                "error": str(exc),
+            }
+            inv.exit_code = 1
 
+        results["auto_review"] = auto_review
+        if not args.json:
+            print("======================================================================")
+            print("   AUTO /review GATE (--strict-solo)")
+            print("======================================================================")
+            print(f"  Verdict       : {auto_review.get('verdict')}")
+            print(f"  Passed        : {auto_review.get('passed')}")
+            print(f"  Findings      : {auto_review.get('findings_count', 0)}")
+            print(f"  Receipt Path  : {auto_review.get('receipt_path') or 'N/A'}")
+            print(f"  Receipt HMAC  : {auto_review.get('receipt_hmac') or 'N/A'}")
+            if auto_review.get("error"):
+                print(f"  Error         : {auto_review['error']}")
+            print("======================================================================\n")
+
+
+def _sharding(inv: SoloInvocation) -> None:
+    """Partition a standalone test command without duplicating Green work."""
+    runner, args, results = inv.runner, inv.args, inv.results
     if args.shard > 1 and not args.green:
         raw_words = args.test_cmd.split() if args.test_cmd else []
         test_files = [w for w in raw_words if w.startswith("tests/") or w.endswith(".py") or w.endswith(".ts") or w.endswith(".groovy")]
@@ -625,6 +644,10 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
                 print(f"  Shard {s['shard_index']} (Est {s['total_duration']}s): {len(s['tests'])} tests -> {', '.join(s['tests']) if s['tests'] else 'None'}")
             print("======================================================================\n")
 
+
+def _tournament(inv: SoloInvocation) -> None:
+    """Compare candidate implementations under the configured threshold."""
+    runner, args, results = inv.runner, inv.args, inv.results
     if args.tournament is not None:
         tourn_res = runner.run_tournament(
             candidate_paths=args.tournament if args.tournament else None,
@@ -635,7 +658,7 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
         )
         results["tournament"] = tourn_res
         if not tourn_res.get("passed", False):
-            exit_code = 1
+            inv.exit_code = 1
         if not args.json:
             print("\n======================================================================")
             print("   SWARM ESSENCE: HEAD-TO-HEAD TOURNAMENT ARBITER")
@@ -650,9 +673,13 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
                 print(f"  🏆 Winner     : {w['candidate_id']} ({w['worktree_path']})")
             print("======================================================================\n")
 
+
+def _speculation(inv: SoloInvocation) -> None:
+    """Prepare speculative prompts for the invocation target."""
+    runner, args, results = inv.runner, inv.args, inv.results
     if args.speculate is not None:
         speculator = runner.AsyncCandidateSpeculator()
-        target = args.target or (runner.resolve_auto_targets()[0] if runner.resolve_auto_targets() else "solution.py")
+        target = inv.selected_target or "solution.py"
         payload, prompts = speculator.prepare_speculative_prompts(
             target_file=target,
             failure_trace="Failure traceback excerpt for candidate synthesis",
@@ -689,6 +716,10 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
             print("  Token Savings    : 85-90% token reduction via AST skeleton injection")
             print("======================================================================\n")
 
+
+def _oracle(inv: SoloInvocation) -> None:
+    """Evaluate external evidence and preserve failure state."""
+    runner, args, results = inv.runner, inv.args, inv.results
     if args.oracle_cmd:
         oracle_res = runner.execute_external_oracle(
             oracle_cmd=args.oracle_cmd,
@@ -700,7 +731,7 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
         )
         results["oracle"] = oracle_res
         if not oracle_res.get("passed", False):
-            exit_code = 1
+            inv.exit_code = 1
         if not args.json:
             print("\n======================================================================")
             print("   STATELESS EXTERNAL ADVERSARIAL ORACLE")
@@ -710,8 +741,12 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
             print(f"  Message  : {oracle_res.get('message')}")
             print("======================================================================\n")
 
+
+def _constraints(inv: SoloInvocation) -> None:
+    """Verify formal constraints against the same selected target."""
+    runner, args, results = inv.runner, inv.args, inv.results
     if args.neuro_symbolic:
-        target_f = args.target or (runner.resolve_auto_targets()[0] if runner.resolve_auto_targets() else "tools/orchestration/solo_runner.py")
+        target_f = inv.selected_target or "tools/orchestration/solo_runner.py"
         ns_res = runner.verify_neuro_symbolic_constraints(
             target_file=target_f,
             repo_root=runner._REPO_ROOT,
@@ -719,7 +754,7 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
         )
         results["neuro_symbolic"] = ns_res
         if not ns_res.get("passed", False):
-            exit_code = 1
+            inv.exit_code = 1
         if not args.json:
             print("\n======================================================================")
             print("   TIER 15 NEURO-SYMBOLIC FORMAL CONSTRAINT SENTINEL")
@@ -730,12 +765,16 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
             print(f"  Message  : {ns_res.get('message')}")
             print("======================================================================\n")
 
+
+def _batch(inv: SoloInvocation) -> None:
+    """Parse and execute batch requests, reporting malformed input."""
+    runner, args, results = inv.runner, inv.args, inv.results
     if args.batch_queue or args.batch_json:
         specs, parse_err = runner._load_cli_batch_specs(args.batch_queue, args.batch_json)
         if parse_err or not isinstance(specs, list):
             err_msg = parse_err or "Batch specification must be a JSON array of target objects."
             results["batch"] = {"status": "ERROR", "passed": False, "error": err_msg}
-            exit_code = 1
+            inv.exit_code = 1
             if not args.json:
                 print(f"\n❌ Batch Queue Error: {err_msg}\n")
         else:
@@ -748,7 +787,7 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
             )
             results["batch"] = batch_res
             if not batch_res.get("passed", False):
-                exit_code = 1
+                inv.exit_code = 1
             if not args.json:
                 print("\n======================================================================")
                 print("   STATE-FLUSHING DAG / BATCH ITERATOR PIPELINE")
@@ -760,6 +799,53 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
                 print(f"  Receipt File    : {batch_res.get('receipt_file')}")
                 print("======================================================================\n")
 
+
+def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
+    """Runs the Solo 4-Pillar CLI against the supplied runner module."""
+    parser = runner.build_parser()
+    args = parser.parse_args(argv)
+    has_action = _has_action(args)
+    options = _rag_options(args)
+    if not has_action and not options:
+        parser.print_help()
+        return 0
+
+    inv = SoloInvocation(runner, args, options)
+    for control in (_property_evidence, _control):
+        early_exit = control(inv)
+        if early_exit is not None:
+            return early_exit
+    _proposal(inv)
+    results = inv.results
+    manual_profile = inv.manual_profile
+    if runner._REPO_ROOT != runner._MODULE_REPO_ROOT:
+        client_root, client_root_err = runner._REPO_ROOT, None
+    else:
+        client_root, client_root_err = runner.resolve_client_git_root(
+            cwd=os.getcwd(),
+            plan_path=getattr(args, "from_plan", None),
+        )
+    cwd_abs = os.path.abspath(os.getcwd())
+    active_repo_root = client_root or (cwd_abs if os.path.exists(os.path.join(cwd_abs, ".git")) else runner._REPO_ROOT)
+    if options:
+        active_repo_root = client_root or cwd_abs
+    inv.root = active_repo_root
+    if options and (args.red or not has_action):
+        summary = _check_context(active_repo_root, args)
+        results["rag"] = summary
+        if not args.json:
+            _show_context(summary)
+        if not has_action or not summary["passed"]:
+            if args.json:
+                print(json.dumps(results, indent=2))
+            return 0 if summary["passed"] else 1
+
+    for handler in (
+        _red, _green, _mutation, _purple, _sharding, _tournament,
+        _speculation, _oracle, _constraints, _batch,
+    ):
+        handler(inv)
+
     if args.from_plan:
         plan_rc, plan_payload = run_from_plan_cli(
             runner=runner,
@@ -770,9 +856,9 @@ def run_cli_main(runner: Any, argv: Optional[List[str]] = None) -> int:
         )
         results["plan_execution"] = plan_payload
         if plan_rc != 0:
-            exit_code = 1
+            inv.exit_code = 1
 
     if args.json:
         print(json.dumps(results, indent=2))
 
-    return exit_code
+    return inv.exit_code

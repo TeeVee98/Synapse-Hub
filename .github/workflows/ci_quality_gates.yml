@@ -118,6 +118,20 @@ jobs:
           else
             python -m pip install -r requirements.lock
           fi
+      - name: Check maintainability and CLI contracts
+        shell: bash
+        env:
+          COMPARISON_REF: ${{ github.event.pull_request.base.sha || github.event.before || 'HEAD^' }}
+        run: |
+          set -euo pipefail
+          original=836150d4c768bd73f4c3cbf44f00d751540fc131
+          if [[ "$COMPARISON_REF" =~ ^0+$ ]]; then COMPARISON_REF=HEAD^; fi
+          git cat-file -e "$original^{commit}" || git fetch --no-tags origin "$original"
+          git cat-file -e "$COMPARISON_REF^{commit}" || git fetch --no-tags origin "$COMPARISON_REF"
+          mkdir -p reports/workflow-evidence/maintainability
+          python tools/lint/maintainability_metrics.py --baseline-ref "$original" --merge-base "$COMPARISON_REF" --check --json > reports/workflow-evidence/maintainability/comparison.json
+          python tools/lint/sync_catalog_fallback.py --check
+          python -m pytest -q -W error::pytest.PytestUnhandledThreadExceptionWarning tests/core/test_cli_contracts.py tests/core/test_cli_encoding.py tests/core/test_host_sync.py tests/general/test_skills_schema.py tests/lint/test_maintainability_metrics.py tests/lint/test_maintainability_ratchet.py tests/lint/test_maintainability_governance.py tests/api/test_synapse_modular_architecture.py
       - name: Exercise workflow contracts and the source CLI
         env:
           SYNAPSE_WORKFLOW_EVIDENCE_DIR: reports/workflow-evidence/source

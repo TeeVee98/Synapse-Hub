@@ -51,7 +51,7 @@ import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Dict, Any, Tuple, Optional, Set
+from typing import List, Dict, Any, Tuple, Optional, Set, Iterator
 try:
     from tools.lint.infer_linter import (
         _il_cache_disabled as _mm_cache_disabled, _il_file_sha as _mm_file_sha256,
@@ -1583,50 +1583,95 @@ def evaluate_target(
             else:
                 no_diff_mutants = True
                 scope_used = "diff_only"
-        if not mutants:
-            evaluated_mutants = []
-            score = 0.0
-        elif scoped_test_cmd:
-            resolved_cmd, impacted_files = resolve_scoped_test_cmd(scoped_test_cmd, target, repo_root=eff_root)
-            impacted_map[os.path.basename(target)] = impacted_files
-            if ("{test_files}" in scoped_test_cmd or "{tests}" in scoped_test_cmd) and not impacted_files:
-                for m in mutants:
-                    m["status"] = "SURVIVED"
-                    m["reason"] = "No impacted test cases identified by test_impact analysis to verify this target."
-                evaluated_mutants = mutants
-                score = 0.0
-            else:
-                evaluated_mutants, score = evaluate_mutants_dynamically(target, code, mutants, resolved_cmd, timeout=timeout)
-        elif test_cmd:
-            evaluated_mutants, score = evaluate_mutants_dynamically(target, code, mutants, test_cmd, timeout=timeout)
-        else:
-            masked_code = mask_non_executable_contexts(code)
-            evaluated_mutants, score = evaluate_mutants_statically(masked_code, mutants)
-            evaluated_mutants = _strip_static_mutated_code(evaluated_mutants)
+        evaluated_mutants, score = _evaluate_candidates(
+            target, os.path.basename(target), code, mutants, test_cmd, scoped_test_cmd,
+            eff_root, timeout, impacted_map,
+        )
         all_mutants.extend(evaluated_mutants)
         file_scores = {os.path.basename(target): score}
     else:
-        valid_exts = {".groovy", ".py", ".ts", ".js"}
+        scan = _DirectoryScan(target, eff_root, test_cmd, scoped_test_cmd, timeout, use_cache)
+        file_scores, score = scan.evaluate(exec_mode, effective_diff_only, all_mutants, impacted_map)
+
+    return _target_report(
+        target=target, all_mutants=all_mutants, score=score, file_scores=file_scores,
+        min_score=min_score, min_file_score=min_file_score, exec_mode=exec_mode,
+        scope_requested=scope_requested, scope_used=scope_used, no_diff_mutants=no_diff_mutants,
+        scoped_test_cmd=scoped_test_cmd, impacted_map=impacted_map,
+    )
+
+
+def _evaluate_candidates(
+    target: str, key: str, code: str, mutants: List[Dict[str, Any]], test_cmd: str,
+    scoped_test_cmd: str, eff_root: str, timeout: float, impacted_map: Dict[str, List[str]],
+) -> Tuple[List[Dict[str, Any]], float]:
+    """Select the same evaluation policy for a file and a directory entry."""
+    if not mutants:
+        return [], 0.0
+    if scoped_test_cmd:
+        test_cmd, impacted_files = resolve_scoped_test_cmd(scoped_test_cmd, target, repo_root=eff_root)
+        impacted_map[key] = impacted_files
+        if ("{test_files}" in scoped_test_cmd or "{tests}" in scoped_test_cmd) and not impacted_files:
+            for m in mutants:
+                m["status"] = "SURVIVED"
+                m["reason"] = "No impacted test cases identified by test_impact analysis to verify this target."
+            return mutants, 0.0
+        return evaluate_mutants_dynamically(target, code, mutants, test_cmd, timeout=timeout)
+    if test_cmd:
+        return evaluate_mutants_dynamically(target, code, mutants, test_cmd, timeout=timeout)
+    evaluated, score = evaluate_mutants_statically(mask_non_executable_contexts(code), mutants)
+    return _strip_static_mutated_code(evaluated), score
+
+
+@dataclass(frozen=True)
+class _DirectoryScan:
+    """Collect directory results with a cache restricted to static runs."""
+
+    target: str
+    eff_root: str
+    test_cmd: str
+    scoped_test_cmd: str
+    timeout: float
+    use_cache: bool
+
+    def source_paths(self, scoped_abs_files: Optional[Set[str]]) -> Iterator[str]:
+        """Yield eligible files in sorted order per directory, respecting an empty scope."""
+        valid_exts = (".groovy", ".py", ".ts", ".js")
         pruned_walk_dirs = {".git", "__pycache__", "node_modules", ".pytest_cache", ".ruff_cache", ".mypy_cache", ".venv", "venv"}
+        for root, dirs, files in os.walk(self.target):
+            dirs[:] = [d for d in dirs if d not in pruned_walk_dirs]
+            for filename in sorted(files):
+                if not filename.endswith(valid_exts) or not is_targetable_source_file(filename):
+                    continue
+                file_full = os.path.join(root, filename)
+                if scoped_abs_files is None or os.path.abspath(file_full) in scoped_abs_files:
+                    yield file_full
+
+    def _changed_paths(self) -> Optional[Set[str]]:
+        """Distinguish a clean Git tree from a failed query requiring a full scan."""
+        try:
+            status = subprocess.run(
+                ["git", "-C", self.eff_root, "status", "--porcelain"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if status.returncode != 0:
+            return None
+        changed: Set[str] = set()
+        for line in status.stdout.splitlines():
+            path = line[3:].strip().split(" -> ", 1)[-1].strip()
+            if path:
+                changed.add(os.path.abspath(os.path.join(self.eff_root, path)))
+        return changed
+
+    def evaluate(
+        self, exec_mode: str, effective_diff_only: bool,
+        all_mutants: List[Dict[str, Any]], impacted_map: Dict[str, List[str]],
+    ) -> Tuple[Dict[str, float], float]:
+        target, eff_root, use_cache = self.target, self.eff_root, self.use_cache
         include_code_in_dir = exec_mode != "STATIC"
-        scoped_abs_files: Optional[Set[str]] = None
-        if effective_diff_only and exec_mode == "STATIC":
-            try:
-                st = subprocess.run(
-                    ["git", "-C", eff_root, "status", "--porcelain"],
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=5.0,
-                )
-                if st.returncode == 0:
-                    scoped_set: Set[str] = set()
-                    for ln in st.stdout.splitlines():
-                        if len(ln) > 3:
-                            p = ln[3:].strip()
-                            if " -> " in p:
-                                p = p.split(" -> ", 1)[1].strip()
-                            scoped_set.add(os.path.abspath(os.path.join(eff_root, p)))
-                    scoped_abs_files = scoped_set
-            except (OSError, subprocess.SubprocessError):
-                scoped_abs_files = None
+        scoped_abs_files = self._changed_paths() if effective_diff_only and exec_mode == "STATIC" else None
         file_scores = {}
         cache_path: Optional[Path] = None
         cache_ctx = ""
@@ -1640,60 +1685,40 @@ def evaluate_target(
             cache_entries = _mm_load_cache(cache_path, cache_ctx)
 
         seen_cache_keys: Set[str] = set()
-        for root, dirs, files in os.walk(target):
-            dirs[:] = [d for d in dirs if d not in pruned_walk_dirs]
-            for filename in sorted(files):
-                if any(filename.endswith(ext) for ext in valid_exts) and is_targetable_source_file(filename):
-                    file_full = os.path.join(root, filename)
-                    if scoped_abs_files is not None and os.path.abspath(file_full) not in scoped_abs_files:
-                        continue
-                    try:
-                        raw_bytes = Path(file_full).read_bytes()
-                        rel_path = os.path.relpath(file_full, target)
-                        rel_key = rel_path.replace("\\", "/")
-                        seen_cache_keys.add(rel_key)
-                        file_sha = _mm_sha256(raw_bytes) if cache_path is not None else ""
-                        if cache_path is not None:
-                            cached_entry = cache_entries.get(rel_key)
-                            if isinstance(cached_entry, dict) and cached_entry.get("s") == file_sha:
-                                cached_mutants = cached_entry.get("m", [])
-                                if cached_mutants:
-                                    all_mutants.extend(copy.deepcopy(cached_mutants))
-                                    file_scores[rel_path] = float(cached_entry.get("sc", 0.0))
-                                continue
+        for file_full in self.source_paths(scoped_abs_files):
+            try:
+                raw_bytes = Path(file_full).read_bytes()
+                rel_path = os.path.relpath(file_full, target)
+                rel_key = rel_path.replace("\\", "/")
+                seen_cache_keys.add(rel_key)
+                file_sha = _mm_sha256(raw_bytes) if cache_path is not None else ""
+                cached_entry = cache_entries.get(rel_key)
+                if isinstance(cached_entry, dict) and cached_entry.get("s") == file_sha:
+                    cached_mutants = cached_entry.get("m", [])
+                    if cached_mutants:
+                        all_mutants.extend(copy.deepcopy(cached_mutants))
+                        file_scores[rel_path] = float(cached_entry.get("sc", 0.0))
+                    continue
 
-                        code = raw_bytes.decode("utf-8", errors="ignore")
-                        f_mutants = generate_mutants_for_code(
-                            code, file_path=rel_path, include_mutated_code=include_code_in_dir,
-                        )
-                        if f_mutants:
-                            if scoped_test_cmd:
-                                resolved_cmd, impacted_files = resolve_scoped_test_cmd(scoped_test_cmd, file_full, repo_root=eff_root)
-                                impacted_map[rel_path] = impacted_files
-                                if ("{test_files}" in scoped_test_cmd or "{tests}" in scoped_test_cmd) and not impacted_files:
-                                    for m in f_mutants:
-                                        m["status"] = "SURVIVED"
-                                        m["reason"] = "No impacted test cases identified by test_impact analysis to verify this target."
-                                    eval_m = f_mutants
-                                    f_score = 0.0
-                                else:
-                                    eval_m, f_score = evaluate_mutants_dynamically(file_full, code, f_mutants, resolved_cmd, timeout=timeout)
-                            elif test_cmd:
-                                eval_m, f_score = evaluate_mutants_dynamically(file_full, code, f_mutants, test_cmd, timeout=timeout)
-                            else:
-                                masked_code = mask_non_executable_contexts(code)
-                                eval_m, f_score = evaluate_mutants_statically(masked_code, f_mutants)
-                                eval_m = _strip_static_mutated_code(eval_m)
-                            all_mutants.extend(eval_m)
-                            file_scores[rel_path] = f_score
-                            if cache_path is not None:
-                                cache_entries[rel_key] = {"s": file_sha, "m": eval_m, "sc": f_score}
-                                cache_dirty = True
-                        elif cache_path is not None:
-                            cache_entries[rel_key] = {"s": file_sha, "m": [], "sc": 0.0}
-                            cache_dirty = True
-                    except (OSError, UnicodeDecodeError):
-                        code = ""
+                code = raw_bytes.decode("utf-8", errors="ignore")
+                f_mutants = generate_mutants_for_code(
+                    code, file_path=rel_path, include_mutated_code=include_code_in_dir,
+                )
+                if f_mutants:
+                    eval_m, f_score = _evaluate_candidates(
+                        file_full, rel_path, code, f_mutants, self.test_cmd, self.scoped_test_cmd,
+                        eff_root, self.timeout, impacted_map,
+                    )
+                    all_mutants.extend(eval_m)
+                    file_scores[rel_path] = f_score
+                    if cache_path is not None:
+                        cache_entries[rel_key] = {"s": file_sha, "m": eval_m, "sc": f_score}
+                        cache_dirty = True
+                elif cache_path is not None:
+                    cache_entries[rel_key] = {"s": file_sha, "m": [], "sc": 0.0}
+                    cache_dirty = True
+            except (OSError, UnicodeDecodeError):
+                code = ""
 
         if cache_path is not None:
             stale = [k for k in list(cache_entries.keys()) if k not in seen_cache_keys]
@@ -1710,7 +1735,15 @@ def evaluate_target(
             score = evaluate_mutation_score(killed_count, valid_m_count) if valid_m_count > 0 else 0.0
         else:
             score = evaluate_mutation_score(killed_count, len(all_mutants))
+        return file_scores, score
 
+
+def _target_report(
+    *, target: str, all_mutants: List[Dict[str, Any]], score: float, file_scores: Dict[str, float],
+    min_score: float, min_file_score: float, exec_mode: str, scope_requested: str, scope_used: str,
+    no_diff_mutants: bool, scoped_test_cmd: str, impacted_map: Dict[str, List[str]],
+) -> Dict[str, Any]:
+    """Keep score denominators, policy and serialized evidence consistent."""
     killed = sum(1 for m in all_mutants if m["status"] == "KILLED")
     survived = sum(1 for m in all_mutants if m["status"] == "SURVIVED")
     timed_out = sum(1 for m in all_mutants if m["status"] == "TIMED_OUT")

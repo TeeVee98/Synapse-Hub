@@ -447,3 +447,66 @@ class TestJMeterCompatibilityAndUpgrades(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_positive_sampler_slice_function_boundaries():
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[2] / "tools/contrib/generate_jmx_plan.py"
+    tree = ast.parse(source.read_text("utf8"))
+    spans = {n.name: n.end_lineno - n.lineno + 1 for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for name in ["build_jmx_xml"]:
+        assert spans[name] <= 100, (name, spans[name])
+
+
+def test_sampler_slice_positive_negative_boundary_cli_resilience():
+    from xml.etree import ElementTree as ET
+    import pytest
+
+    def build(profile, items, **options):
+        raw = generate_jmx_plan.build_jmx_xml(
+            "Scope & test", "example.test", "https", "443", 6, 5, 90, -1, 1750, items,
+            workload_profile=profile, **options,
+        )
+        return raw, ET.fromstring(raw)
+
+    with pytest.raises(ValueError):
+        build("linear", [{}], weighted_mix="oops")
+    login = {"name": 'Alpha & "B"', "path": "/login?a=1&b=2", "method": "POST", "body": "<x>"}
+    for profile, items, count in (("linear", [], 1), ("soak", [{}], 1), ("spike", [login], 3), ("step", [{}, {}], 4)):
+        raw, root = build(profile, items)
+        assert root.find("./hashTree/TestPlan").get("testname") == "Scope & test"
+        groups = root.findall(".//ThreadGroup")
+        assert len(groups) == count
+        assert len(root.findall(".//HTTPSamplerProxy")) == count * len(items)
+        assert "${__P(max_latency,3500)}" in raw
+        assert all(g.find(".//*[@name='LoopController.continue_forever']").text == "true" for g in groups)
+        assert all(g.find(".//*[@name='LoopController.loops']").text == "${__P(loops,-1)}" for g in groups)
+        for i, group in enumerate(groups, 1):
+            if count > 1:
+                assert group.get("testname").endswith(f"Stage {i}")
+                assert f"stage_{i}_ramp" in raw and f"stage_{i}_duration" in raw
+                assert f"Stage {i}/{count}:" in raw
+        if profile == "spike":
+            assert len(root.findall(".//JSONPostProcessor")) == 6
+            assert "&lt;x&gt;" in raw and "a=1&amp;b=2" in raw
+            assert [e.get("testname") for e in root.findall(".//HTTPSamplerProxy")] == ['[POST] Alpha & "B"'] * 3
+        elif profile == "soak":
+            assert "${__P(duration,3600)}" in raw
+            assert root.find(".//HTTPSamplerProxy").get("testname") == "[GET] HTTP Request 1"
+
+
+def test_sampler_slice_zero_loop_and_empty_request():
+    from xml.etree import ElementTree as ET
+    xml = generate_jmx_plan.build_jmx_xml(
+        "Zero", "example.test", "https", "443", 1, 1, 15, 0, 250,
+        [{"method": "POST", "path": "/auth"}, {"method": "GET", "body": "ignored"}],
+    )
+    root = ET.fromstring(xml)
+    assert root.find(".//*[@name='LoopController.loops']").text == "${__P(loops,0)}"
+    assert root.find(".//*[@name='LoopController.continue_forever']").text == "false"
+    assert [v.text for v in root.findall(".//*[@name='HTTPSampler.postBodyRaw']")] == ["false", "false"]
+    assert [v.text for v in root.findall(".//*[@name='JSONPostProcessor.referenceNames']")] == [
+        "RANDOM_ITEM_ID", "BEARER_TOKEN", "RANDOM_ITEM_ID",
+    ]

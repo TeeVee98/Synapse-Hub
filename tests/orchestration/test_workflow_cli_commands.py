@@ -1397,3 +1397,78 @@ def test_delivery_projection_cli_delivery_status_subcommand(tmp_path: Path, caps
     assert payload["milestone_id"] == "M5"
     assert payload["state_envelope"]["machine"] == "solo_delivery"
 
+
+def test_positive_workflow_slice_function_boundaries():
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[2] / "tools/orchestration/workflow_cli.py"
+    tree = ast.parse(source.read_text("utf8"))
+    spans = {n.name: n.end_lineno - n.lineno + 1 for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for name in ["run_ship_workflow","run_manual_workflow","_dispatch_parsed"]:
+        assert spans[name] <= 100, (name, spans[name])
+
+
+def test_workflow_slice_positive_negative_boundary_cli_resilience(monkeypatch, capsys):
+    from argparse import Namespace
+    from unittest.mock import Mock
+    from tools.orchestration import workflow_cli as cli
+
+    assert cli.main([]) == 1
+    assert "usage:" in capsys.readouterr().out
+    assert cli._dispatch_parsed(Namespace(subcommand="unknown")) == 1
+    for command, options, expected in [
+        ("debug", ["--no-cache"], {"query_cache": False}),
+        ("manual", ["--mode", "full"], {"mode": "full"}),
+        ("ship", ["--dry-run", "--require-approval", "--approver", "qa", "--approval-reason", "ok"],
+         {"dry_run": True, "require_approval": True, "approver": "qa", "approval_reason": "ok"}),
+        ("teamwork", ["--shard-count", "3"], {"shard_count": 3}),
+    ]:
+        result = {"workflow": command, "passed": command != "ship"}
+        run = Mock(return_value=result)
+        monkeypatch.setattr(cli, f"run_{command}_workflow", run)
+        assert cli.main([command, "--json", *options]) == int(command == "ship")
+        assert json.loads(capsys.readouterr().out) == result
+        assert run.call_count == 1
+        assert expected.items() <= run.call_args.kwargs.items()
+
+
+def test_workflow_slice_manual_validation(tmp_path):
+    from tools.orchestration.workflow_cli import run_manual_workflow
+
+    for mode in ("green", "full", "mutation", "audit", "red"):
+        failure = run_manual_workflow(str(tmp_path), mode=mode)
+        assert failure["passed"] is False
+        assert failure["mode"] == mode
+        assert failure["error"]
+    for options in ({"spec_path": "missing"}, {"target_path": "missing"}, {"openapi_path": "missing", "spec_path": "missing"}):
+        failure = run_manual_workflow(str(tmp_path), **options)
+        assert failure["passed"] is False
+        assert "missing" in failure["error"]
+
+
+def test_workflow_slice_review_counts_and_defaults(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from tools.orchestration import workflow_cli as cli, plan_review_auditor as auditor
+
+    verdict = Mock(return_value=("APPROVED_WITH_NOTES", True, []))
+    sign = Mock(return_value=SimpleNamespace(receipt_hmac="signed"))
+    monkeypatch.setattr(auditor, "compute_review_verdict", verdict)
+    monkeypatch.setattr(auditor, "sign_and_write_review_receipt", sign)
+    audit = SimpleNamespace(passed=False, findings=[{"severity": s} for s in ("Must fix", "Should fix", "Nice to have")])
+    result = cli._record_manual_review(audit, str(tmp_path), ["one", "two"])
+    assert result["passed"] is False
+    assert verdict.call_args.kwargs["strict"] is False
+    args = sign.call_args.kwargs
+    assert args["files_changed"] == 3
+    assert args["passed"] is False
+    assert args["caller_compatibility"].passed is True
+    assert (args["must_fix_count"], args["should_fix_count"], args["nice_to_have_count"]) == (1, 1, 1)
+    partial = cli._manual_lookup(str(tmp_path), "audit", ["one"], [], ["invalid"], [])
+    assert partial["status"] == "CHECKLIST_PARTIAL_MATCH"
+    assert cli._execute_manual_phases({}, "audit", None, [], str(tmp_path), "M1", None, False, 80) is True
+    from inspect import signature
+    for key in ("strict_semantic", "strict_solo", "enforce_brd_score", "run_review"):
+        assert signature(cli.run_manual_workflow).parameters[key].default is False
+    assert cli.run_manual_workflow(str(tmp_path))["repo_root"] == str(tmp_path)

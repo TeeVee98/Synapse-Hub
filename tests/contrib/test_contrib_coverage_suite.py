@@ -1495,3 +1495,80 @@ class TestExportPostmanCoverage(unittest.TestCase):
         ddt = generate_ddt_dataset("ecommerce")
         self.assertIsInstance(ddt, list)
         self.assertTrue(len(ddt) > 0)
+
+
+def test_positive_timeline_slice_function_boundaries():
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[2] / "tools/contrib/dashboard_html_renderer.py"
+    tree = ast.parse(source.read_text("utf8"))
+    spans = {n.name: n.end_lineno - n.lineno + 1 for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for name in ["build_swarm_timeline_html","_build_target_translations","_render_target_content"]:
+        assert spans[name] <= 100, (name, spans[name])
+
+
+def test_timeline_slice_positive_negative_boundary_cli_resilience(tmp_path):
+    from tools.contrib import dashboard_html_renderer as renderer
+
+    for lang, title in (("vi", "1. Kh\u1ea3o S\u00e1t"), ("en", "1. Discovery & Design")):
+        timeline = renderer.build_swarm_timeline_html(lang)
+        assert timeline.count('class="fsm-step"') == 5
+        assert title in timeline
+        assert timeline.count('class="item-row step-row"') == 10
+        assert 'id="stepSearch"' in timeline and 'id="stepTableBody"' in timeline
+        assert ("Duration & Tokens" in timeline) == (lang == "en")
+        empty = renderer.generate_target_project_html(str(tmp_path), {}, {}, {}, {}, default_lang=lang)
+        assert f'<html lang="{lang}">' in empty
+        assert 'id="pomTableBody"' in empty and 'id="testTableBody"' in empty
+        marker = "<marker>&"
+        stack = {"name": marker, "language": marker, "framework": marker, "run_cmd": marker}
+        assets = {"classes": [{"name": marker, "file": marker, "methods": [marker]}],
+                  "test_files": [{"name": marker, "rel_path": marker, "type": marker}],
+                  "suites": [{"category": marker, "name": marker}]}
+        manifest = {"profiles": {"core": {"skills": [marker], "name": marker}}}
+        html = renderer.generate_target_project_html(str(tmp_path), stack, {}, assets, manifest, default_lang=lang)
+        assert "<marker>" not in html and "&lt;marker&gt;&amp;" in html
+        assert title in html and html.count('id="stepSearch"') == 1
+        assert stack["framework"] == marker and assets["classes"][0]["name"] == marker
+
+
+def test_timeline_slice_partial_inventory_and_localized_gates(tmp_path):
+    from tools.contrib import dashboard_html_renderer as renderer
+
+    partial = {"classes": [None, {"methods": None}], "test_files": [{}], "suites": ["api"]}
+    assets = renderer._target_assets(partial)
+    assert assets["classes"] == [{"name": "Unknown", "file": "", "methods": []}]
+    assert assets["test_files"] == [{"name": "Unknown", "type": "Unknown", "rel_path": ""}]
+    assert assets["suites"] == ["api"] and assets["suites_count"] == 1
+    assert assets["classes_count"] == assets["test_count"] == 1
+    assert assets["methods_count"] == 0
+    assert partial["classes"] == [None, {"methods": None}]
+    stack = {"framework": "Example", "language": "Python"}
+    gates = renderer._get_target_gates()
+    localized = renderer._build_target_translations("Demo", stack, assets, {}, "now", "core", gates)
+    for lang, labels in zip(("vi", "en"), localized):
+        assert labels["gate_0_name"] == gates[0]["name_" + lang]
+        assert labels["gate_0_desc"] == gates[0]["desc_" + lang]
+        page = renderer.generate_target_project_html(str(tmp_path), stack, {}, partial, {}, default_lang=lang)
+        assert "Example" in page and "Unknown" in page
+
+
+def test_timeline_slice_positive_negative_boundary_cli_asset_rows():
+    from tools.contrib import dashboard_html_renderer as renderer
+
+    rows = renderer._normalize_target_rows
+    assert rows("classes", None) == []
+    assert rows("test_files", {"name": "bad"}) == []
+    assert rows("suites", ["one", "two"]) == ["one", "two"]
+    assert rows("classes", [None, {"methods": "wrong"}, {"methods": ["run"], "name": "A"}]) == [
+        {"name": "Unknown", "file": "", "methods": []},
+        {"name": "A", "file": "", "methods": ["run"]},
+    ]
+    assert rows("test_files", [False, {}, {"name": "A", "type": "py", "rel_path": "a.py"}]) == [
+        {"name": "Unknown", "type": "Unknown", "rel_path": ""},
+        {"name": "A", "type": "py", "rel_path": "a.py"},
+    ]
+    payload = renderer._target_assets({"classes": [{"methods": ["<method>"]}], "classes_count": 0})
+    assert payload["classes_count"] == 0 and payload["methods_count"] == 1
+    assert payload["classes"][0]["methods"] == ["&lt;method&gt;"]

@@ -672,6 +672,85 @@ def _evaluate_benchmark_row(row: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     return enriched, policy_failed
 
 
+def _run_benchmark_mode(args: argparse.Namespace) -> int:
+    if not os.path.exists(args.benchmark):
+        print(f"❌ Error: Benchmark file not found: {args.benchmark}", file=sys.stderr)
+        return 2
+
+    try:
+        with open(args.benchmark, "r", encoding="utf-8") as f:
+            test_cases = _validate_benchmark(json.load(f))
+    except (ValueError, OSError) as exc:
+        print(f"Invalid benchmark: {exc}", file=sys.stderr)
+        return 2
+
+    evaluations = []
+    has_failure = False
+    for tc in test_cases:
+        tc_enriched, policy_failed = _evaluate_benchmark_row(tc)
+        evaluations.append(tc_enriched)
+        res = tc_enriched["evaluation"]
+        if policy_failed:
+            has_failure = True
+        if args.gate_faithfulness > 0 and res["faithfulness"]["score"] < args.gate_faithfulness:
+            has_failure = True
+        if args.gate_safety and res["security"]["adversarial_detected"]:
+            has_failure = True
+
+    out_data = {
+        "standard": "NIST AI RMF 1.0 Benchmark",
+        "total_test_cases": len(evaluations),
+        "evaluations": evaluations,
+    }
+
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump(out_data, f, indent=2, ensure_ascii=False)
+        print(f"✅ Saved AI evaluation benchmark report to {args.out}")
+    else:
+        print(json.dumps(out_data, indent=2, ensure_ascii=False))
+
+    if has_failure:
+        print("🚨 Quality Gate Failed: One or more test cases failed faithfulness, safety, citation or embedding checks!", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _run_transcript_mode(args: argparse.Namespace) -> int:
+    try:
+        res = audit_agent_transcript(args.audit_transcript)
+    except Exception as e:
+        print(f"❌ Error auditing transcript: {e}", file=sys.stderr)
+        return 2
+
+    if args.json:
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    else:
+        from tools.core.ansi import style as _ansi_style
+        status = _ansi_style("[TRUSTWORTHY]", "GREEN") if res["is_trustworthy"] else _ansi_style("[HALLUCINATION_DETECTED]", "RED")
+        print("=" * 74)
+        print("  SYNAPSE HUB — AGENT TRANSCRIPT HALLUCINATION & FAITHFULNESS AUDIT")
+        print("=" * 74)
+        print(f"  Transcript Target       : {res['transcript_path']}")
+        print(f"  Conversation Turns Audited: {res['total_conversation_turns']} turns")
+        print(f"  Overall Faithfulness Rate : {_ansi_style(str(res['overall_faithfulness_rate']) + '%', 'BOLD')} ({status})")
+        print("-" * 74)
+        for t in res["turns_evaluation"]:
+            t_st = _ansi_style("PASS", "GREEN") if t["is_faithful"] else _ansi_style("FLAGGED", "RED")
+            print(f"  Step {t['step_index']:<4} | Faithfulness: {t['faithfulness_score']*100}% [{t_st}] -> User: '{t['query_summary']}'")
+            for h in t["hallucinated_claims"]:
+                print(f"     ⚠️ Unverified Claim: '{h['claim']}' (Overlap: {h['overlap_ratio']})")
+        print("=" * 74)
+
+    if args.gate_faithfulness > 0 and (res["overall_faithfulness_rate"] / 100.0) < args.gate_faithfulness:
+        print(f"🚨 Quality Gate Failed: Agent transcript faithfulness {res['overall_faithfulness_rate']}% below threshold!", file=sys.stderr)
+        return 1
+    if args.gate_safety and res.get("security_blocked_turns", 0) > 0:
+        print(f"🚨 Quality Gate Failed: {res['security_blocked_turns']} adversarial injection turn(s) detected in transcript!", file=sys.stderr)
+        return 1
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Synapse Hub NIST AI RMF & ISO 42001 RAG/LLM Evaluation Sentinel",
@@ -690,81 +769,9 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.benchmark:
-        if not os.path.exists(args.benchmark):
-            print(f"❌ Error: Benchmark file not found: {args.benchmark}", file=sys.stderr)
-            return 2
-
-        try:
-            with open(args.benchmark, "r", encoding="utf-8") as f:
-                test_cases = _validate_benchmark(json.load(f))
-        except (ValueError, OSError) as exc:
-            print(f"Invalid benchmark: {exc}", file=sys.stderr)
-            return 2
-
-        evaluations = []
-        has_failure = False
-        for tc in test_cases:
-            tc_enriched, policy_failed = _evaluate_benchmark_row(tc)
-            evaluations.append(tc_enriched)
-            res = tc_enriched["evaluation"]
-            if policy_failed:
-                has_failure = True
-            if args.gate_faithfulness > 0 and res["faithfulness"]["score"] < args.gate_faithfulness:
-                has_failure = True
-            if args.gate_safety and res["security"]["adversarial_detected"]:
-                has_failure = True
-
-        out_data = {
-            "standard": "NIST AI RMF 1.0 Benchmark",
-            "total_test_cases": len(evaluations),
-            "evaluations": evaluations,
-        }
-
-        if args.out:
-            with open(args.out, "w", encoding="utf-8") as f:
-                json.dump(out_data, f, indent=2, ensure_ascii=False)
-            print(f"✅ Saved AI evaluation benchmark report to {args.out}")
-        else:
-            print(json.dumps(out_data, indent=2, ensure_ascii=False))
-
-        if has_failure:
-            print("🚨 Quality Gate Failed: One or more test cases failed faithfulness, safety, citation or embedding checks!", file=sys.stderr)
-            return 1
-        return 0
-
+        return _run_benchmark_mode(args)
     if args.audit_transcript:
-        try:
-            res = audit_agent_transcript(args.audit_transcript)
-        except Exception as e:
-            print(f"❌ Error auditing transcript: {e}", file=sys.stderr)
-            return 2
-
-        if args.json:
-            print(json.dumps(res, indent=2, ensure_ascii=False))
-        else:
-            from tools.core.ansi import style as _ansi_style
-            status = _ansi_style("[TRUSTWORTHY]", "GREEN") if res["is_trustworthy"] else _ansi_style("[HALLUCINATION_DETECTED]", "RED")
-            print("=" * 74)
-            print("  SYNAPSE HUB — AGENT TRANSCRIPT HALLUCINATION & FAITHFULNESS AUDIT")
-            print("=" * 74)
-            print(f"  Transcript Target       : {res['transcript_path']}")
-            print(f"  Conversation Turns Audited: {res['total_conversation_turns']} turns")
-            print(f"  Overall Faithfulness Rate : {_ansi_style(str(res['overall_faithfulness_rate']) + '%', 'BOLD')} ({status})")
-            print("-" * 74)
-            for t in res["turns_evaluation"]:
-                t_st = _ansi_style("PASS", "GREEN") if t["is_faithful"] else _ansi_style("FLAGGED", "RED")
-                print(f"  Step {t['step_index']:<4} | Faithfulness: {t['faithfulness_score']*100}% [{t_st}] -> User: '{t['query_summary']}'")
-                for h in t["hallucinated_claims"]:
-                    print(f"     ⚠️ Unverified Claim: '{h['claim']}' (Overlap: {h['overlap_ratio']})")
-            print("=" * 74)
-
-        if args.gate_faithfulness > 0 and (res["overall_faithfulness_rate"] / 100.0) < args.gate_faithfulness:
-            print(f"🚨 Quality Gate Failed: Agent transcript faithfulness {res['overall_faithfulness_rate']}% below threshold!", file=sys.stderr)
-            return 1
-        if args.gate_safety and res.get("security_blocked_turns", 0) > 0:
-            print(f"🚨 Quality Gate Failed: {res['security_blocked_turns']} adversarial injection turn(s) detected in transcript!", file=sys.stderr)
-            return 1
-        return 0
+        return _run_transcript_mode(args)
 
     if not args.query or not args.context or not args.answer:
         parser.print_help()

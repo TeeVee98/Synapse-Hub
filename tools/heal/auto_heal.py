@@ -61,20 +61,44 @@ _MAX_ERROR_SIGNATURE_CHARS = 400
 from tools.core.ansi import GREEN, CYAN, BOLD, RESET
 
 
+def _aom_tree(nodes: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Convert Chromium accessibility nodes to the role/name tree consumed by the healer."""
+    if not nodes:
+        return None
+    index = {node["nodeId"]: node for node in nodes}
+    root: Dict[str, Any] = {}
+    pending = [(nodes[0]["nodeId"], root)]
+    while pending:
+        key, item = pending.pop()
+        # Removing visited IDs also rejects cycles and duplicate child references.
+        node = index.pop(key)
+        item["role"] = node["role"]["value"]
+        item["name"] = node.get("name", {}).get("value", "")
+        for prop in node.get("properties", []):
+            if prop["name"] in {"disabled", "expanded", "selected", "checked"}:
+                item[prop["name"]] = prop["value"]["value"]
+        for child in node.get("childIds", []):
+            branch: Dict[str, Any] = {}
+            item.setdefault("children", []).append(branch)
+            pending.append((child, branch))
+    return root
+
+
 def capture_live_aom_snapshot(url: str, timeout: float = 10.0) -> Optional[Dict[str, Any]]:
     """
     Connects headless Playwright to live URL and extracts the Accessibility Object Model (AOM)
     snapshot for semantic locator healing.
     """
     try:
+        from contextlib import closing
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
-            page = browser.new_page()
-            page.goto(url, timeout=int(timeout * 1000), wait_until="domcontentloaded")
-            snapshot = page.accessibility.snapshot()
-            browser.close()
-            return dict(snapshot)
+            with closing(browser):
+                page = browser.new_page()
+                page.goto(url, timeout=int(timeout * 1000), wait_until="domcontentloaded")
+                session = page.context.new_cdp_session(page)
+                return _aom_tree(session.send("Accessibility.getFullAXTree")["nodes"])
     except Exception as _err:
         import logging
         logging.getLogger("auto_heal").debug("Playwright snapshot capture failed: %s", _err)

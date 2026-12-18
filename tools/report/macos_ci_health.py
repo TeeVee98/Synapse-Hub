@@ -81,7 +81,7 @@ def classify_job(job: dict[str, object], annotations: list[dict[str, object]]) -
     return MacJobEvidence(
         _positive(job.get("run_id")), _positive(job.get("run_attempt")), _positive(job.get("id")),
         sha if re.fullmatch("[0-9a-f]{40}", sha) else "", str(job.get("name", ""))[:128], reason,
-        _seconds(job.get("started_at"), first), _seconds(first, job.get("completed_at")),
+        _seconds(job.get("created_at"), first), _seconds(first, job.get("completed_at")),
     )
 
 

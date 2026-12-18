@@ -361,6 +361,7 @@ try:
     from tools.core.frontmatter_parser import parse_yaml_frontmatter as parse_yaml_frontmatter  # noqa: E402, F401
 except ImportError:
 
+    # BEGIN generated catalog helpers (sync_catalog_fallback.py)
     def _scalar(value: str) -> str:
         """Read a single catalog scalar, retaining URL fragments and quoted comments."""
         if value.startswith('"'):
@@ -378,7 +379,6 @@ except ImportError:
         if not plain or plain.startswith("#") or re.search(r":(?:\s|$)", plain):
             raise ValueError("expected a scalar, quote text containing ': '")
         return plain
-
 
     def _catalog_value(key: str, value: str) -> object:
         if value.startswith("["):
@@ -398,7 +398,6 @@ except ImportError:
         if key == "freshness_ttl_days" and value.isdecimal():
             return int(scalar)
         return scalar
-
 
     def _parse_catalog(text: str) -> Dict[str, Any]:
         """Support top-level scalars, flat maps and ordered scalar lists only."""
@@ -457,6 +456,7 @@ except ImportError:
         if not data:
             raise ValueError("Expected a frontmatter mapping")
         return data
+    # END generated catalog helpers
 
     def parse_yaml_frontmatter(content: str) -> Tuple[Optional[Dict[str, Any]], str, List[str]]:
         """Standalone fallback when validate_skills_schema.py is copied outside the repo tree."""

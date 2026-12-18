@@ -153,3 +153,89 @@ def test_analyze_aom_semantic_discrepancy_avoids_generic_tag_collision():
     assert res["target_node"]["name"] == "Submit"
     assert "Submit" in res["recommended_patch"]
 
+
+def _live_aom_browser(monkeypatch):
+    from types import ModuleType
+    from unittest.mock import MagicMock
+
+    api = ModuleType("playwright.sync_api")
+    api.sync_playwright = MagicMock()
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", api)
+    chromium = api.sync_playwright.return_value.__enter__.return_value.chromium
+    browser = chromium.launch.return_value
+    page = browser.new_page.return_value
+    return browser, page, page.context.new_cdp_session.return_value
+
+
+def test_live_aom_positive_cli_contract(monkeypatch):
+    from tools.heal import auto_heal
+
+    browser, page, session = _live_aom_browser(monkeypatch)
+    session.send.return_value = {"nodes": [
+        {"nodeId": "1", "role": {"value": "RootWebArea"}, "childIds": ["3", "2"]},
+        {"nodeId": "2", "role": {"value": "button"}, "name": {"value": "Save"}, "properties": [
+            {"name": "disabled", "value": {"value": True}},
+            {"name": "expanded", "value": {"value": False}},
+            {"name": "focusable", "value": {"value": True}},
+        ]},
+        {"nodeId": "3", "role": {"value": "checkbox"}, "name": {"value": "Agree"},
+         "properties": [{"name": "checked", "value": {"value": "mixed"}},
+                        {"name": "selected", "value": {"value": False}}]},
+    ]}
+    url = "http://127.0.0.1/example"
+    assert auto_heal.capture_live_aom_snapshot(url, timeout=1.25) == {
+        "role": "RootWebArea", "name": "", "children": [
+            {"role": "checkbox", "name": "Agree", "checked": "mixed", "selected": False},
+            {"role": "button", "name": "Save", "disabled": True, "expanded": False},
+        ]}
+    page.goto.assert_called_once_with(url, timeout=1250, wait_until="domcontentloaded")
+    page.context.new_cdp_session.assert_called_once_with(page)
+    session.send.assert_called_once_with("Accessibility.getFullAXTree")
+    browser.close.assert_called_once_with()
+
+
+def test_live_aom_negative_browser_cleanup(monkeypatch):
+    from tools.heal import auto_heal
+
+    browser, page, session = _live_aom_browser(monkeypatch)
+    page.goto.side_effect = TimeoutError("navigation timed out")
+    assert auto_heal.capture_live_aom_snapshot("about:blank") is None
+    session.send.assert_not_called()
+    browser.close.assert_called_once_with()
+
+
+def test_live_aom_boundary_empty_snapshot(monkeypatch):
+    from tools.heal import auto_heal
+
+    browser, _, session = _live_aom_browser(monkeypatch)
+    session.send.return_value = {"nodes": []}
+    assert auto_heal.capture_live_aom_snapshot("about:blank") is None
+    browser.close.assert_called_once_with()
+
+
+def test_live_aom_resilience_invalid_node_links(monkeypatch):
+    from tools.heal import auto_heal
+
+    for child in ("missing", "root"):
+        browser, _, session = _live_aom_browser(monkeypatch)
+        session.send.return_value = {"nodes": [
+            {"nodeId": "root", "role": {"value": "RootWebArea"}, "childIds": [child]},
+        ]}
+        assert auto_heal.capture_live_aom_snapshot("about:blank") is None
+        browser.close.assert_called_once_with()
+
+
+def test_live_aom_repeated_child_and_cdp_error(monkeypatch):
+    from tools.heal import auto_heal
+
+    browser, _, session = _live_aom_browser(monkeypatch)
+    session.send.return_value = {"nodes": [
+        {"nodeId": "1", "role": {"value": "RootWebArea"}, "childIds": ["2", "2"]},
+        {"nodeId": "2", "role": {"value": "button"}},
+    ]}
+    assert auto_heal.capture_live_aom_snapshot("about:blank") is None
+    browser.close.assert_called_once_with()
+    browser, _, session = _live_aom_browser(monkeypatch)
+    session.send.side_effect = RuntimeError("CDP target lost")
+    assert auto_heal.capture_live_aom_snapshot("about:blank") is None
+    browser.close.assert_called_once_with()

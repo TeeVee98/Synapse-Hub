@@ -190,22 +190,22 @@ def test_m2_cli_fast_dispatch_resilience_help_json_md_and_version_parity() -> No
     env["NO_COLOR"] = "1"
     env["PYTHONIOENCODING"] = "utf-8"
 
-    ver_flag = subprocess.run([sys.executable, str(CLI_PY), "--version"], cwd=str(REPO_ROOT), capture_output=True, text=True, env=env, timeout=15)
+    ver_flag = subprocess.run([sys.executable, str(CLI_PY), "--version"], cwd=str(REPO_ROOT), capture_output=True, encoding="utf-8", text=True, env=env, timeout=15)
     assert ver_flag.returncode == 0, ver_flag.stderr
     assert ver_flag.stdout.strip().startswith("Synapse Hub CLI v")
     assert len(ver_flag.stdout.strip().splitlines()) == 1
 
-    ver_cmd = subprocess.run([sys.executable, str(CLI_PY), "version"], cwd=str(REPO_ROOT), capture_output=True, text=True, env=env, timeout=15)
+    ver_cmd = subprocess.run([sys.executable, str(CLI_PY), "version"], cwd=str(REPO_ROOT), capture_output=True, encoding="utf-8", text=True, env=env, timeout=15)
     assert ver_cmd.returncode == 0, ver_cmd.stderr
     assert "Catalog:" in ver_cmd.stdout and "Profiles" in ver_cmd.stdout
     assert "Thế Vị (@TeeVee98)" in ver_cmd.stdout
 
-    help_json = subprocess.run([sys.executable, str(CLI_PY), "help", "--json"], cwd=str(REPO_ROOT), capture_output=True, text=True, env=env, timeout=15)
+    help_json = subprocess.run([sys.executable, str(CLI_PY), "help", "--json"], cwd=str(REPO_ROOT), capture_output=True, encoding="utf-8", text=True, env=env, timeout=15)
     assert help_json.returncode == 0, help_json.stderr
     cmds = json.loads(help_json.stdout)
     assert isinstance(cmds, list) and len(cmds) >= 50
 
-    help_md = subprocess.run([sys.executable, str(CLI_PY), "help", "--md"], cwd=str(REPO_ROOT), capture_output=True, text=True, env=env, timeout=15)
+    help_md = subprocess.run([sys.executable, str(CLI_PY), "help", "--md"], cwd=str(REPO_ROOT), capture_output=True, encoding="utf-8", text=True, env=env, timeout=15)
     assert help_md.returncode == 0, help_md.stderr
     assert "| Command | Aliases | Description |" in help_md.stdout
 
@@ -548,3 +548,29 @@ def test_m4_startup_slo_resilience_workflow_wiring_and_live_json_schema() -> Non
     assert payload["startup_lanes"]["local_version"]["output_verified"] is True
     assert payload["startup_lanes"]["python_version"]["output_verified"] is True
     assert "runtime_versions" in payload and "python" in payload["runtime_versions"]
+
+
+def _benchmark_stream(tmp_path, body, markers):
+    from scripts.benchmark_npx_latency import _timed_run_verified
+
+    return _timed_run_verified(
+        [sys.executable, "-c", body], tmp_path, dict(os.environ, PYTHONIOENCODING="cp1252"), markers,
+    )[1]
+
+
+def test_benchmark_stream_positive_cli(tmp_path):
+    assert _benchmark_stream(tmp_path, "print(chr(0x410))", ("\u0410",)) is True
+
+
+def test_benchmark_stream_negative_invalid(tmp_path):
+    with pytest.raises(UnicodeDecodeError):
+        _benchmark_stream(tmp_path, "import sys; sys.stdout.buffer.write(bytes([255]))", ("x",))
+
+
+def test_benchmark_stream_boundary_empty(tmp_path):
+    assert _benchmark_stream(tmp_path, "print(end='')", ("x",)) is False
+
+
+def test_benchmark_stream_resilience_error(tmp_path):
+    with pytest.raises(RuntimeError, match="\u0410"):
+        _benchmark_stream(tmp_path, "import sys; sys.exit(chr(0x410))", ())

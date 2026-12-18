@@ -20,6 +20,23 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ROOT = os.path.abspath(os.path.join(SCRIPT_DIR, "..", ".."))
 
 
+def _probe_utf8(command, *, env=None, **kwargs):
+    """Decode only on the calling thread so failures propagate with the stream name."""
+    child_env = dict(os.environ if env is None else env)
+    child_env["PYTHONIOENCODING"] = "utf-8"
+    if isinstance(kwargs.get("input"), str):
+        kwargs["input"] = kwargs["input"].encode("utf-8")
+    result = subprocess.run(command, env=child_env, capture_output=True, **kwargs)
+    tool = command[1] if len(command) > 1 else ""
+    streams = {}
+    for name in ("stdout", "stderr"):
+        try:
+            streams[name] = getattr(result, name).decode("utf-8").replace("\r\n", "\n")
+        except UnicodeDecodeError as exc:
+            raise ValueError(f"{command[0]} {tool} {name} invalid UTF-8 at byte {exc.start}") from exc
+    return subprocess.CompletedProcess(result.args, result.returncode, **streams)
+
+
 class TestCLIContracts(unittest.TestCase):
     """Test suite ensuring zero CLI breakage or missing module imports across core tools."""
 
@@ -50,11 +67,9 @@ class TestCLIContracts(unittest.TestCase):
             abs_path = os.path.join(PROJECT_ROOT, rel_path)
             if not os.path.isfile(abs_path):
                 return tool_name, "missing_file", abs_path
-            res = subprocess.run(
+            res = _probe_utf8(
                 [sys.executable, abs_path, "--help"],
                 cwd=PROJECT_ROOT,
-                capture_output=True,
-                text=True,
                 timeout=15.0
             )
             return tool_name, "ok", res
@@ -95,15 +110,13 @@ class TestCLIContracts(unittest.TestCase):
         for c in cmds:
             cli_names.update(c.get("aliases", []))
 
-        res = subprocess.run(
+        res = _probe_utf8(
             [
                 "node",
                 "-e",
                 "const m = require('./bin/agent-qa.js'); console.log(JSON.stringify(Array.from(m.ALLOWLIST_SUBCOMMANDS)));",
             ],
             cwd=PROJECT_ROOT,
-            capture_output=True,
-            text=True,
             timeout=15.0,
         )
         self.assertEqual(res.returncode, 0, f"Failed to load ALLOWLIST_SUBCOMMANDS from bin/agent-qa.js: {res.stderr}")
@@ -122,11 +135,9 @@ class TestCLIContracts(unittest.TestCase):
         self.assertTrue("workflow_cli" in self.schema["tools"], "workflow_cli missing from tools_schema.json")
         cli_script = os.path.join(PROJECT_ROOT, "tools", "core", "cli.py")
         for subcmd in ("debug", "manual", "ship", "teamwork"):
-            res = subprocess.run(
+            res = _probe_utf8(
                 [sys.executable, cli_script, subcmd, "--help"],
                 cwd=PROJECT_ROOT,
-                capture_output=True,
-                text=True,
                 timeout=15.0,
             )
             self.assertEqual(res.returncode, 0, f"agent-qa {subcmd} --help failed:\n{res.stderr}\n{res.stdout}")
@@ -158,11 +169,9 @@ class TestCLIContracts(unittest.TestCase):
         if not node_bin:
             self.skipTest("node runtime unavailable")
         js_path = os.path.join(PROJECT_ROOT, "bin", "agent-qa.js")
-        proc = subprocess.run(
+        proc = _probe_utf8(
             [node_bin, "-e", f"const m = require({json.dumps(js_path)}); console.log(JSON.stringify([...m.NATIVE_JS_SUBCOMMANDS]));"],
             cwd=PROJECT_ROOT,
-            capture_output=True,
-            text=True,
             timeout=10.0,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -177,11 +186,9 @@ class TestCLIContracts(unittest.TestCase):
         if not node_bin:
             self.skipTest("node runtime unavailable")
         js_path = os.path.join(PROJECT_ROOT, "bin", "agent-qa.js")
-        bad = subprocess.run(
+        bad = _probe_utf8(
             [node_bin, js_path, "--engine", "native-js", "mutate"],
             cwd=PROJECT_ROOT,
-            capture_output=True,
-            text=True,
             timeout=10.0,
         )
         self.assertNotEqual(bad.returncode, 0)
@@ -194,11 +201,9 @@ class TestCLIContracts(unittest.TestCase):
         if not node_bin:
             self.skipTest("node runtime unavailable")
         js_path = os.path.join(PROJECT_ROOT, "bin", "agent-qa.js")
-        res = subprocess.run(
+        res = _probe_utf8(
             [node_bin, js_path, "--engine", "native-js", "--help"],
             cwd=PROJECT_ROOT,
-            capture_output=True,
-            text=True,
             timeout=10.0,
         )
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -218,12 +223,10 @@ class TestCLIContracts(unittest.TestCase):
             except OSError:
                 shutil.copy2(node_bin, link_path)
             env = dict(os.environ, PATH=td)
-            res = subprocess.run(
+            res = _probe_utf8(
                 [link_path, js_path, "update", "--check"],
                 cwd=PROJECT_ROOT,
                 env=env,
-                capture_output=True,
-                text=True,
                 timeout=10.0,
             )
             self.assertNotIn("Python 3.10+ is required", res.stderr)
@@ -254,7 +257,7 @@ def test_channel_update_cli_positive(tmp_path, monkeypatch, capsys):
 def test_channel_update_cli_boundary(tmp_path):
     env = {**os.environ, "HOME": str(tmp_path), "AGENT_QA_OFFLINE": "1"}
     cmd = [sys.executable, os.path.join(PROJECT_ROOT, "tools/core/cli.py"), "update", "--check", "--json"]
-    res = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=10)
+    res = _probe_utf8(cmd, env=env, timeout=10)
     assert res.returncode == 2
     assert json.loads(res.stdout)["state"] == "offline"
 
@@ -269,8 +272,8 @@ def test_channel_update_cli_resilience(tmp_path):
     env = {key: val for key, val in os.environ.items() if key not in ("AGENT_QA_OFFLINE", "SYNAPSE_OFFLINE", "CI", "GITHUB_ACTIONS")}
     env["HOME"] = str(tmp_path)
     for args in (["mcp"], ["mcp-serve"], ["--offline", "mcp"]):
-        proc = subprocess.run([sys.executable, os.path.join(PROJECT_ROOT, "tools/core/cli.py"), *args],
-                              cwd=tmp_path, env=env, capture_output=True, text=True,
+        proc = _probe_utf8([sys.executable, os.path.join(PROJECT_ROOT, "tools/core/cli.py"), *args],
+                              cwd=tmp_path, env=env,
                               input='{"jsonrpc":"2.0","id":9,"method":"initialize"}\n', timeout=15)
         assert proc.returncode == 0
         assert json.loads(proc.stdout)["id"] == 9
@@ -278,8 +281,8 @@ def test_channel_update_cli_resilience(tmp_path):
 
 def test_channel_update_negative(tmp_path):
     env = {**os.environ, "HOME": str(tmp_path), "SYNAPSE_OFFLINE": "1"}
-    res = subprocess.run([sys.executable, os.path.join(PROJECT_ROOT, "tools/core/cli.py"), "update"],
-                         env=env, cwd=tmp_path, capture_output=True, text=True, timeout=10)
+    res = _probe_utf8([sys.executable, os.path.join(PROJECT_ROOT, "tools/core/cli.py"), "update"],
+                         env=env, cwd=tmp_path, timeout=10)
     assert res.returncode != 0
     assert "offline" in res.stderr.lower()
 
@@ -350,11 +353,9 @@ def test_positive_node_python_cli_allowlist_single_source_parity():
     js_source = open(os.path.join(PROJECT_ROOT, "bin", "agent-qa.js"), "r", encoding="utf-8").read()
     assert "cli_specs.json" in js_source, "bin/agent-qa.js must load ALLOWLIST_SUBCOMMANDS from cli_specs.json"
 
-    node_proc = subprocess.run(
+    node_proc = _probe_utf8(
         ["node", "-e", "const m = require('./bin/agent-qa.js'); console.log(JSON.stringify(Array.from(m.ALLOWLIST_SUBCOMMANDS).sort()));"],
         cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
         timeout=10,
         check=False,
     )
@@ -365,11 +366,9 @@ def test_positive_node_python_cli_allowlist_single_source_parity():
 
 def test_negative_node_launcher_rejects_unauthorized_subcommand_and_corrupt_manifest(tmp_path):
     """Verify unauthorized commands and corrupted manifest files fail closed in bin/agent-qa.js."""
-    proc = subprocess.run(
+    proc = _probe_utf8(
         ["node", os.path.join(PROJECT_ROOT, "bin", "agent-qa.js"), "totally-bogus-cmd-xyz"],
         cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
         timeout=10,
         check=False,
     )
@@ -378,7 +377,7 @@ def test_negative_node_launcher_rejects_unauthorized_subcommand_and_corrupt_mani
 
     bad_manifest = tmp_path / "bad_specs.json"
     bad_manifest.write_text("{invalid", encoding="utf-8")
-    load_proc = subprocess.run(
+    load_proc = _probe_utf8(
         [
             "node",
             "-e",
@@ -386,8 +385,6 @@ def test_negative_node_launcher_rejects_unauthorized_subcommand_and_corrupt_mani
             str(bad_manifest),
         ],
         cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
         timeout=10,
         check=False,
     )
@@ -406,14 +403,73 @@ def test_boundary_node_allowlist_sorted_unique_non_empty():
 
 def test_cli_node_launcher_help_contract():
     """Verify node bin/agent-qa.js --help exits 0 cleanly."""
-    proc = subprocess.run(
+    proc = _probe_utf8(
         ["node", os.path.join(PROJECT_ROOT, "bin", "agent-qa.js"), "--help"],
         cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
         timeout=15,
         check=False,
     )
     assert proc.returncode == 0, f"node bin/agent-qa.js --help failed: {proc.stderr}"
     assert "agent-qa" in proc.stdout.lower()
 
+
+class TestEntrypointPair(unittest.TestCase):
+    """Shared contracts, allowing the Node launcher's own authentication errors."""
+
+    def setUp(self):
+        from importlib.util import find_spec
+        self.assertIsNotNone(find_spec("cli_entrypoints"))
+        import cli_entrypoints
+        self.pair = lambda *args: cli_entrypoints.probe(_probe_utf8, *args)
+
+    def test_entrypoint_pair_positive_version_and_help(self):
+        with open(os.path.join(PROJECT_ROOT, "package.json"), encoding="utf8") as package:
+            manifest = json.load(package)
+        version = "v" + manifest["version"]
+        for command in ("--help", "--version"):
+            pair = self.pair(command)
+            self.assertEqual(list(pair), ["python", "node"])
+            for response in pair.values():
+                self.assertEqual(response.returncode, 0, response.stderr)
+                self.assertIn(version, response.stdout)
+                self.assertIn("synapse hub", response.stdout.lower())
+                if command == "--help":
+                    self.assertIn("usage", response.stdout.lower())
+        self.assertEqual(pair["python"].stdout, pair["node"].stdout)
+
+    def test_entrypoint_pair_negative_unknown(self):
+        unknown = "invalid-subcommand-qa"
+        for result in self.pair(unknown).values():
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(unknown, result.stdout + result.stderr)
+            self.assertNotIn("Traceback", result.stdout + result.stderr)
+
+    def test_entrypoint_pair_boundary_missing_task(self):
+        for result in self.pair("super-plan", "route").values():
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--task", result.stderr)
+
+    def test_entrypoint_pair_cli_json_and_lazy_imports(self):
+        pair = self.pair("super-plan", "ambiguity-check", "--task", "Validate CLI help", "--json")
+        for result in pair.values():
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout), {"task": "Validate CLI help",
+                                                        "has_ambiguity": False, "questions": []})
+        child = _probe_utf8([sys.executable, "-c",
+                             "import json,sys,tools.core.cli; print(json.dumps(list(sys.modules)))"],
+                            cwd=PROJECT_ROOT, timeout=15)
+        self.assertEqual(child.returncode, 0, child.stderr)
+        self.assertTrue({"tools.mcp.mcp_server", "tools.orchestration.solo_runner",
+                         "tools.core.verify_all"}.isdisjoint(json.loads(child.stdout)))
+
+    def test_entrypoint_pair_resilience_launch_isolation(self):
+        from unittest.mock import Mock
+        import cli_entrypoints
+        run = Mock()
+        cli_entrypoints.probe(run, "info", "--json")
+        self.assertEqual(run.call_count, 2)
+        for call in run.call_args_list:
+            self.assertEqual(call.args[0][-2:], ["info", "--json"])
+            self.assertEqual(call.kwargs["env"]["SYNAPSE_AUTO_SYNC_HOSTS"], "0")
+            self.assertEqual(call.kwargs["env"]["SYNAPSE_OFFLINE"], "1")
+            self.assertEqual(call.kwargs["timeout"], 30)

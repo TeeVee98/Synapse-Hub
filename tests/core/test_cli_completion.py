@@ -13,8 +13,6 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -24,7 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from tools.core import cli_completion
+from tools.core import cli, cli_completion
 
 
 def test_completion_positive_all_four_shells() -> None:
@@ -48,20 +46,15 @@ def test_completion_positive_all_four_shells() -> None:
     assert "CompletionResult" in ps_script
 
 
-def test_completion_negative_unsupported_shell() -> None:
+def test_completion_negative_unsupported_shell(capsys: pytest.CaptureFixture[str]) -> None:
     """Negative: Unsupported shell raises ValueError and CLI exits with POSIX code 2."""
     with pytest.raises(ValueError, match="Unsupported shell"):
         cli_completion.generate_completion_script("cmd.exe", {})
 
-    proc = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "tools" / "core" / "cli_completion.py"), "tcsh"],
-        cwd=str(REPO_ROOT),
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert proc.returncode == 2
-    assert "invalid choice" in proc.stderr
+    with pytest.raises(SystemExit) as exc_info:
+        cli_completion.main(["tcsh"])
+    assert exc_info.value.code == 2
+    assert "invalid choice" in capsys.readouterr().err
 
 
 def test_completion_boundary_empty_specs() -> None:
@@ -72,7 +65,9 @@ def test_completion_boundary_empty_specs() -> None:
         assert len(rendered.strip()) > 50
 
 
-def test_completion_cli_flags_json_and_cli_dispatch(capsys: pytest.CaptureFixture[str]) -> None:
+def test_completion_cli_flags_json_and_cli_dispatch(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     """CLI Flags: --json returns structured metadata and `cli.py completion` dispatches cleanly."""
     rc = cli_completion.main(["powershell", "--json"])
     assert rc == 0
@@ -82,19 +77,16 @@ def test_completion_cli_flags_json_and_cli_dispatch(capsys: pytest.CaptureFixtur
     assert payload["namespaces"] == ["hub", "admin", "eval", "lab"]
     assert "Register-ArgumentCompleter" in payload["script"]
 
-    env = dict(os.environ, SYNAPSE_NON_INTERACTIVE="1", NO_COLOR="1")
-    env.pop("SYNAPSE_QUIET", None)
-    proc = subprocess.run(
-        [sys.executable, str(REPO_ROOT / "tools" / "core" / "cli.py"), "completion", "bash"],
-        cwd=str(REPO_ROOT),
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    assert proc.returncode == 0, proc.stderr
-    assert "complete -F _synapse_hub_completions" in proc.stdout
-    assert proc.stderr == "", f"completion must not emit stderr noise: {proc.stderr!r}"
+    monkeypatch.setenv("SYNAPSE_NON_INTERACTIVE", "1")
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.delenv("SYNAPSE_QUIET", raising=False)
+    monkeypatch.setattr(sys, "argv", ["synapse-hub", "completion", "bash"])
+    with pytest.raises(SystemExit) as exc_info:
+        cli.main()
+    assert exc_info.value.code == 0
+    captured = capsys.readouterr()
+    assert "complete -F _synapse_hub_completions" in captured.out
+    assert captured.err == "", f"completion must not emit stderr noise: {captured.err!r}"
 
 
 def test_ansi_helper_respects_no_color_and_force_color(monkeypatch: pytest.MonkeyPatch) -> None:

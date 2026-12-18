@@ -446,3 +446,85 @@ def test_resilience_dto_immutability_concurrent_requests_and_zero_cycle() -> Non
                 assert "mcp_server" not in alias.name
         elif isinstance(node, ast.ImportFrom):
             assert "mcp_server" not in (node.module or "")
+
+
+def test_rejection_close_positive_negative_boundary_cli_resilience():
+    import secrets
+    from tools.mcp.mcp_http_transport import McpHttpTransportConfigDTO
+
+    token = secrets.token_hex(20)
+    cfg = McpHttpTransportConfigDTO(port=0, auth_token=token, max_body_bytes=128)
+    server, store, thread = _start_ephemeral_server(cfg)
+    base = {"Content-Type": "application/json", "Authorization": f"Bearer {token}"}
+    try:
+        ping = json.dumps({"id": 1, "method": "ping", "jsonrpc": "2.0"}).encode()
+        for headers, body, expected in [
+            (base, ping, 200),
+            ({**base, "Authorization": "Bearer " + secrets.token_hex(20)}, ping, 401),
+            ({}, b"", 401),
+            ({**base, "Origin": "https://invalid.example"}, ping, 403),
+            (base, b"x" * 129, 413),
+            ({**base, "Content-Type": "text/plain"}, ping, 415),
+        ]:
+            status, response_headers, raw = _http_request(server.server_address[1], "POST", "/mcp", body, headers)
+            assert status == expected
+            assert len(raw) == int(response_headers["content-length"])
+            if expected == 401:
+                assert response_headers["www-authenticate"] == "Bearer"
+            if expected != 200:
+                assert response_headers["connection"] == "close"
+                assert "error" in json.loads(raw)
+        assert store.active_count() == 0
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+    assert not thread.is_alive()
+
+
+def test_rejection_close_bounded_drain():
+    import socket
+    from unittest.mock import Mock
+    from tools.mcp.mcp_http_transport import _McpStreamableHttpHandler
+
+    handler = object.__new__(_McpStreamableHttpHandler)
+    handler.connection = Mock()
+    handler.connection.recv.side_effect = [b"body", b""]
+    handler._finish_rejected_post()
+    handler.connection.shutdown.assert_called_once_with(socket.SHUT_WR)
+    assert handler.connection.recv.call_count == 2
+    assert 0 < handler.connection.settimeout.call_args.args[0] <= 0.25
+    handler.connection = Mock()
+    handler.connection.recv.return_value = b"a" * 8192
+    handler._finish_rejected_post()
+    assert handler.connection.recv.call_count == 8
+    handler.connection.recv.assert_called_with(8192)
+    handler.connection = Mock()
+    handler.connection.recv.side_effect = TimeoutError("client withheld body")
+    handler._finish_rejected_post()
+    handler.connection.recv.assert_called_once()
+
+
+def test_rejection_close_only_for_failed_posts():
+    from unittest.mock import Mock
+    from tools.mcp.mcp_http_transport import _McpStreamableHttpHandler
+
+    for method, code in (("POST", 400), ("GET", 400), ("POST", 200)):
+        handler = object.__new__(_McpStreamableHttpHandler)
+        handler.command = method
+        handler.headers = {}
+        handler.close_connection = False
+        handler.server = Mock()
+        handler.send_header = Mock()
+        handler.send_response = Mock()
+        handler.end_headers = Mock()
+        handler.wfile = Mock()
+        handler._finish_rejected_post = Mock()
+        handler._send_bytes(code, b"response")
+        handler.wfile.write.assert_called_once_with(b"response")
+        if method == "POST" and code == 400:
+            assert handler.close_connection is True
+            handler._finish_rejected_post.assert_called_once()
+        else:
+            assert handler.close_connection is False
+            handler._finish_rejected_post.assert_not_called()

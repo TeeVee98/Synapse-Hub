@@ -272,7 +272,7 @@ class TestK6Analyzer(unittest.TestCase):
         node_proc = subprocess.run(
             ["node", "-e", node_harness],
             capture_output=True,
-            text=True,
+            encoding="utf-8", text=True,
             env={**os.environ, "K6_JS": k6_js},
             timeout=15,
         )
@@ -300,7 +300,7 @@ class TestK6Analyzer(unittest.TestCase):
             proc = subprocess.run(
                 [sys.executable, os.path.join(PROJECT_ROOT, "tools", "perf", "k6_analyzer.py"), tmp_path],
                 capture_output=True,
-                text=True,
+                encoding="utf-8", text=True,
                 timeout=30,
             )
             self.assertEqual(proc.returncode, 1)
@@ -336,7 +336,7 @@ class TestK6Analyzer(unittest.TestCase):
             proc = subprocess.run(
                 [sys.executable, os.path.join(PROJECT_ROOT, "tools", "perf", "k6_analyzer.py"), tmp_path],
                 capture_output=True,
-                text=True,
+                encoding="utf-8", text=True,
                 timeout=30,
             )
             self.assertEqual(proc.returncode, 1)

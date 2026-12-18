@@ -1060,6 +1060,47 @@ def _merge_parents(target: Dict[str, List[str]], edges: Dict[str, Tuple[str, ...
         bucket.extend(parent for parent in parents if parent not in bucket)
 
 
+def _index_candidate_files(
+    files: List[str], prefer_tree_sitter: bool
+) -> Tuple[List[MethodAssertionNode], Dict[str, List[str]], Dict[str, str], Dict[str, str], bool, int]:
+    """Extract method assertion nodes, class parents, fixture bindings, and barrel aliases."""
+    all_nodes: List[MethodAssertionNode] = []
+    raw_class_parents: Dict[str, List[str]] = {}
+    raw_fixture_bindings: Dict[str, str] = {}
+    barrel_aliases: Dict[str, str] = {}
+    any_tree_sitter = False
+    indexed_count = 0
+
+    for fpath in files:
+        try:
+            with open(fpath, "r", encoding="utf-8", errors="replace") as handle:
+                content = handle.read()
+        except OSError:
+            continue
+        indexed_count += 1
+        if not content.strip():
+            continue
+        lang = detect_language(fpath)
+        if lang == "python":
+            py_nodes, py_parents = _extract_python_nodes_and_parents(fpath, content)
+            all_nodes.extend(py_nodes)
+            _merge_parents(raw_class_parents, py_parents)
+        elif lang in ("typescript", "javascript", "java", "groovy", "c_sharp"):
+            clean = strip_comments_and_strings(content, lang)
+            file_nodes, used_ts = _extract_brace_lang_nodes(
+                fpath, content, lang, prefer_tree_sitter=prefer_tree_sitter
+            )
+            all_nodes.extend(file_nodes)
+            if used_ts:
+                any_tree_sitter = True
+            _merge_parents(raw_class_parents, _extract_brace_class_parents(clean))
+            if lang in ("typescript", "javascript"):
+                barrel_aliases.update(_extract_barrel_export_aliases(clean))
+                raw_fixture_bindings.update(extract_playwright_fixture_bindings(clean, content))
+
+    return all_nodes, raw_class_parents, raw_fixture_bindings, barrel_aliases, any_tree_sitter, indexed_count
+
+
 def build_pom_assertion_index(
     repo_root: str,
     max_depth: int = 3,
@@ -1098,39 +1139,14 @@ def build_pom_assertion_index(
         if cached is not None and cached[0] == fingerprint:
             return cached[1]
 
-    all_nodes: List[MethodAssertionNode] = []
-    raw_class_parents: Dict[str, List[str]] = {}
-    raw_fixture_bindings: Dict[str, str] = {}
-    barrel_aliases: Dict[str, str] = {}
-    any_tree_sitter = False
-    indexed_count = 0
-
-    for fpath in files:
-        try:
-            with open(fpath, "r", encoding="utf-8", errors="replace") as handle:
-                content = handle.read()
-        except OSError:
-            continue
-        indexed_count += 1
-        if not content.strip():
-            continue
-        lang = detect_language(fpath)
-        if lang == "python":
-            py_nodes, py_parents = _extract_python_nodes_and_parents(fpath, content)
-            all_nodes.extend(py_nodes)
-            _merge_parents(raw_class_parents, py_parents)
-        elif lang in ("typescript", "javascript", "java", "groovy", "c_sharp"):
-            clean = strip_comments_and_strings(content, lang)
-            file_nodes, used_ts = _extract_brace_lang_nodes(
-                fpath, content, lang, prefer_tree_sitter=prefer_tree_sitter
-            )
-            all_nodes.extend(file_nodes)
-            if used_ts:
-                any_tree_sitter = True
-            _merge_parents(raw_class_parents, _extract_brace_class_parents(clean))
-            if lang in ("typescript", "javascript"):
-                barrel_aliases.update(_extract_barrel_export_aliases(clean))
-                raw_fixture_bindings.update(extract_playwright_fixture_bindings(clean, content))
+    (
+        all_nodes,
+        raw_class_parents,
+        raw_fixture_bindings,
+        barrel_aliases,
+        any_tree_sitter,
+        indexed_count,
+    ) = _index_candidate_files(files, prefer_tree_sitter=prefer_tree_sitter)
 
     resolved_class_parents: Dict[str, Tuple[str, ...]] = {
         child: tuple(_resolve_alias_chain(p, barrel_aliases) for p in parents)
