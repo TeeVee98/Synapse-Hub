@@ -1342,3 +1342,100 @@ def test_cli_contract_review_ast_analyzer_finding_to_dict():
     assert d["file"] == "a.py"
     assert d["line"] == 10
 
+
+def test_positive_verdict_slice_function_boundaries():
+    import ast
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[2] / "tools/orchestration/senior_code_review.py"
+    tree = ast.parse(source.read_text("utf8"))
+    spans = {n.name: n.end_lineno - n.lineno + 1 for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for name in ["evaluate_review"]:
+        assert spans[name] <= 100, (name, spans[name])
+
+
+def test_verdict_slice_positive_negative_boundary_cli_resilience(tmp_path, monkeypatch):
+    from tools.orchestration import senior_code_review as review
+
+    def diff(root, target, *, untracked_coverage, dispositions):
+        if target == "binary":
+            dispositions.append(review.DiffCoverageEntry("archive", "BINARY", blob_oid="ab"))
+            untracked_coverage.append(review._UntrackedDiffCoverage("large", True, 9, 10))
+        return ""
+
+    monkeypatch.setattr(review, "get_git_diff", diff)
+    monkeypatch.setattr(review, "compute_review_snapshot_digest", lambda *a, **kw: ("digest", "head", "base"))
+    monkeypatch.setattr(review, "audit_diff_bloat", lambda *a, **kw: {
+        "diff_bloat_passed": True, "diff_bloat_warnings": [], "diff_bloat_violations": [],
+    })
+    monkeypatch.setattr(review, "_is_cross_llm_enabled", lambda enabled: False)
+    for target, status, verdict in (("empty", 0, "APPROVED"), ("binary", 1, "CHANGES_REQUESTED")):
+        code, payload, report, cove = review.evaluate_review(str(tmp_path), target=target, offline=True)
+        assert (code, payload["verdict"], payload["passed"]) == (status, verdict, status == 0)
+        assert payload["findings_count"] == status * 2
+        assert payload["critical_path_cross_review"]["cross_llm_status"] == "NOT_RUN"
+        assert cove is None
+        if status:
+            assert [f["severity"] for f in payload["findings"]] == ["Must fix", "Must fix"]
+            assert "9/10 bytes" in report
+            assert all(f["line"] == 1 for f in payload["findings"])
+            assert "ab" in payload["findings"][1]["what_is"]
+
+
+def test_verdict_slice_receipt_threshold(tmp_path):
+    from tools.orchestration.plan_review_provenance import _audit_solo_provenance
+
+    def issues():
+        findings = []
+        _audit_solo_provenance(str(tmp_path), None, True, findings)
+        return {f["code"]: f["severity"] for f in findings}
+
+    assert issues()["MISSING_SOLO_RECEIPTS"] == "Must fix"
+    path = tmp_path / "reports" / "tdd_mutation_receipt.json"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("{", encoding="utf8")
+    assert issues()["CORRUPT_SOLO_RECEIPT"] == "Must fix"
+    for score in (79, 80):
+        path.write_text(json.dumps({"mutation_score": score, "required_threshold": 80, "passed": True,
+                                    "total_generated": 100}), encoding="utf8")
+        assert issues().get("MUTATION_THRESHOLD_FAILED") == ("Must fix" if score == 79 else None)
+
+
+def test_verdict_slice_provenance_routing(tmp_path, monkeypatch):
+    from tools.orchestration import senior_code_review as review
+
+    caller = review.CallerCompatibilityDTO((), (), (), (), False)
+    broken = {"code": sorted(review._CALLER_AUDIT_CODES)[0], "title": "broken", "severity": "Must fix"}
+    missing = {"code": "MISSING_SOLO_RECEIPTS", "title": "missing", "severity": "Must fix"}
+
+    def diff(root, target):
+        return ""
+
+    def callers(**kwargs):
+        kwargs["findings"].append(broken)
+        return caller
+
+    monkeypatch.setattr(review, "get_git_diff", diff)
+    monkeypatch.setattr(review, "parse_diff", lambda text: [{"path": "a.py"}])
+    monkeypatch.setattr(review, "analyze_diff", lambda *a: ([], 0))
+    monkeypatch.setattr(review, "_audit_callers_and_cycles", callers)
+    monkeypatch.setattr(review, "audit_plan_and_solo_execution", lambda **kw: (None, None, caller, [broken, missing]))
+    monkeypatch.setattr(review, "compute_review_snapshot_digest", lambda *a, **kw: ("snapshot", "a", "b"))
+    monkeypatch.setattr(review, "audit_diff_bloat", lambda *a, **kw: {
+        "diff_bloat_passed": True, "diff_bloat_warnings": [], "diff_bloat_violations": [],
+    })
+    for milestone in (None, "M13"):
+        session = review._ReviewSession(
+            repo_dir=str(tmp_path), target="uncommitted", output_md=None, verify_report=False,
+            plan_path=None, milestone_id=milestone, strict=True, strict_solo=False, receipt_out=None,
+            require_mutation_receipt=True, decision_log_path=None, baseline_files=None,
+            write_receipt=False, profile="auto", cross_llm=False, peer_reviews=None, offline=True,
+        )
+        session.load_profile()
+        session.inspect_diff()
+        session.audit_provenance()
+        session.decide()
+        assert [f.title for f in session.caller_lens_findings] == ["broken"]
+        assert [f.title for f in session.plan_solo_lens_findings] == (["missing"] if milestone else [])
+        assert session.must_count == (2 if milestone else 1)
+        assert session.verdict == "CHANGES_REQUESTED"

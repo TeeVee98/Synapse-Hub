@@ -3231,3 +3231,37 @@ def test_solo_launcher_cli_preserves_direct_scripts_and_explicit_targets(tmp_pat
     nested = explicit.parent / "test_nested.py"
     nested.write_text("assert max(1, 2) == 2\n", encoding="utf-8")
     assert extract_test_files_from_cmd("pytest tests", str(tmp_path)) == [str(nested)]
+
+
+@pytest.mark.parametrize("explicit,found,spec_target,neuro_target,calls", [
+    pytest.param([], ["a.py", "b.py"], "a.py", "a.py", 1, id="positive-first"),
+    pytest.param(["--target", "manual.py"], ["a.py"], "manual.py", "manual.py", 0, id="negative-no-discovery"),
+    pytest.param([], [], "solution.py", "tools/orchestration/solo_runner.py", 1, id="boundary-empty"),
+    pytest.param([], ["space name.py"], "space name.py", "space name.py", 1, id="resilience-path"),
+])
+def test_target_selection_cli_positive_negative_boundary_resilience(
+    explicit, found, spec_target, neuro_target, calls, monkeypatch, capsys
+):
+    """Both modes must use one consistent Git snapshot per invocation."""
+    from unittest.mock import Mock
+    from types import SimpleNamespace
+    from tools.orchestration import solo_cli, solo_runner
+
+    discover = Mock(side_effect=[found, ["changed.py"], ["again.py"], ["later.py"]])
+    engine = Mock()
+    engine.prepare_speculative_prompts.side_effect = lambda **kw: (
+        SimpleNamespace(target_file=kw["target_file"], estimated_tokens=1, ast_skeleton="x"), [])
+    verify = Mock(return_value={"passed": True})
+    monkeypatch.setattr(solo_runner, "resolve_auto_targets", discover)
+    monkeypatch.setattr(solo_runner, "AsyncCandidateSpeculator", lambda: engine)
+    monkeypatch.setattr(solo_runner, "verify_neuro_symbolic_constraints", verify)
+    argv = ["--speculate", "1", "--neuro-symbolic", "--json", *explicit]
+    assert solo_cli.run_cli_main(solo_runner, argv) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["speculation"]["micro_payload"]["target_file"] == spec_target
+    assert verify.call_args.kwargs["target_file"] == neuro_target
+    assert discover.call_count == calls
+    if calls:
+        assert solo_cli.run_cli_main(solo_runner, ["--neuro-symbolic", "--json"]) == 0
+        assert verify.call_args.kwargs["target_file"] == "changed.py"
+        assert discover.call_count == 2

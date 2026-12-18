@@ -83,7 +83,7 @@ def test_docs_paths_and_evidence_backed_support_matrix_pass(tmp_path):
         [node_bin, str(REPO_ROOT / "bin" / "agent-qa.js"), "--help"],
         cwd=str(tmp_path),
         capture_output=True,
-        text=True,
+        encoding="utf-8", text=True,
         timeout=20,
     )
     assert help_res.returncode == 0, help_res.stderr
@@ -92,7 +92,7 @@ def test_docs_paths_and_evidence_backed_support_matrix_pass(tmp_path):
         [node_bin, str(REPO_ROOT / "bin" / "agent-qa.js"), "setup", "--ide", "codex", "--target", str(tmp_path)],
         cwd=str(REPO_ROOT),
         capture_output=True,
-        text=True,
+        encoding="utf-8", text=True,
         timeout=30,
     )
     assert setup_res.returncode == 0, setup_res.stderr
@@ -103,7 +103,7 @@ def test_docs_paths_and_evidence_backed_support_matrix_pass(tmp_path):
         [sys.executable, str(REPO_ROOT / "tools" / "core" / "cli.py"), "--help"],
         cwd=str(REPO_ROOT),
         capture_output=True,
-        text=True,
+        encoding="utf-8", text=True,
         timeout=20,
     )
     assert py_help.returncode == 0, py_help.stderr
@@ -127,7 +127,7 @@ def test_negative_dead_path_config_only_verified_and_missing_command():
         assert fh.read()  # sanity anchor alongside failed lookup
     proc_exc = None
     try:
-        subprocess.run(["nonexistent-synapse-cmd-xyz"], capture_output=True, text=True, timeout=5)
+        subprocess.run(["nonexistent-synapse-cmd-xyz"], capture_output=True, encoding="utf-8", text=True, timeout=5)
     except FileNotFoundError as exc:
         proc_exc = exc
     assert proc_exc is not None

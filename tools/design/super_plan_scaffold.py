@@ -28,6 +28,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
 
 from tools.context.call_graph_indexer import get_or_build_call_graph
 from tools.core.skill_router import resolve_context_skills_and_tools
+from tools.design.super_plan_markdown import _PlanView, _render_plan_contract, _render_plan_overview
 from tools.design.super_plan_routing import (
     PlanningTier,
     RiskMetricDTO,
@@ -533,88 +534,15 @@ def _scaffold_manual_super_plan(
 """
 
 
-def scaffold_super_plan(
-    task: str,
-    target_files: Optional[List[str]] = None,
-    tournament: bool = False,
-    tier: Optional[PlanningTier] = None,
-    execution_mode: str = "solo",
-    plan_output_path: Optional[str] = None,
-    decisions: Optional[Dict[str, str]] = None,
-    repo_root: Optional[str] = None,
-    profile: str = "code",
-    host: Optional[str] = None,
-    research_brief: Optional[Dict[str, Any]] = None,
-) -> str:
-    """Generates a task-grounded, TDD-aligned Spec-Driven Super-Plan markdown draft."""
-    if execution_mode not in ("solo", "teamwork"):
-        raise ValueError(
-            f"Unsupported execution_mode '{execution_mode}'; expected 'solo' or 'teamwork'."
-        )
-    if profile not in ("code", "manual"):
-        raise ValueError(
-            f"Unsupported profile '{profile}'; expected 'code' or 'manual'."
-        )
-    is_teamwork = execution_mode == "teamwork"
-    parallel_tag = " [PARALLEL_OK]" if is_teamwork else ""
-    effective_root = repo_root or _REPO_ROOT
-
-    if not target_files:
-        target_files = (
-            ["docs/spec_brd.md", "docs/manual_testcases.md"]
-            if profile == "manual"
-            else ["src/target_module.py", "tests/test_target_module.py"]
-        )
-
-    if tier is None:
-        tier, metric = calculate_risk_routing(task, target_files, repo_root=effective_root, profile=profile, host=host)
-    else:
-        _, metric = calculate_risk_routing(task, target_files, repo_root=effective_root, profile=profile, host=host)
-
-    handoff_target = (plan_output_path or "implementation_plan.md").replace("\\", "/")
-    mode_banner = (
-        "/teamwork (Multi-Worker Parallel on disjoint `[PARALLEL_OK]` milestones)"
-        if is_teamwork
-        else "Single-Agent Sequential (`/solo`) — One session, one recommended model/thinking level; execute milestones sequentially. Do NOT spawn `swarm` workers or parallel subagents."
-    )
+def _select_plan_targets(target_files: Optional[List[str]], profile: str) -> List[str]:
+    if target_files:
+        return target_files
     if profile == "manual":
-        return _scaffold_manual_super_plan(
-            task=task,
-            target_files=list(target_files),
-            tier=tier,
-            metric=metric,
-            mode_banner=mode_banner,
-            handoff_target=handoff_target,
-            decisions=decisions,
-            effective_root=effective_root,
-            host=host,
-        )
+        return ["docs/spec_brd.md", "docs/manual_testcases.md"]
+    return ["src/target_module.py", "tests/test_target_module.py"]
 
-    rec_model, rec_rationale = _recommend_execution_profile(tier, host=host, repo_root=effective_root)
-    handoff_cmd = (
-        f'"Read {handoff_target} and execute via /teamwork"'
-        if is_teamwork
-        else f'"Read {handoff_target} and execute sequentially via /solo (single-agent mode, no swarm workers)"'
-    )
 
-    cognitive_brief = synthesize_cognitive_planning_brief(task, tier)
-    cognitive_block = _format_cognitive_grounding_block(cognitive_brief)
-    active_research = (
-        research_brief
-        if research_brief is not None
-        else run_pre_plan_research(task, target_files=list(target_files), repo_root=effective_root)
-    )
-    research_block = _format_pre_plan_research_block(active_research)
-    context_routing = _resolve_plan_context_routing(
-        task=task,
-        target_files=list(target_files),
-        repo_root=effective_root,
-        profile=profile,
-    )
-    context_routing_block = _format_context_routing_block(context_routing)
-    input_dto, result_dto, integration_dto, entry_fn, task_snake = _derive_task_contract_names(task)
-
-    # Real Ambiguity Gate telemetry (never hardcodes Resolved when forks remain open)
+def _describe_ambiguities(task: str, decisions: Optional[Dict[str, str]]) -> Tuple[str, str]:
     amb_questions = check_ambiguities(task, decisions=decisions)
     unresolved_forks = [q for q in amb_questions if not q.get("resolved_by_invariant", False)]
     if decisions:
@@ -634,8 +562,12 @@ def scaffold_super_plan(
         ambiguity_status = f"Resolved (Invariant-grounded: {resolved_cats})"
     else:
         ambiguity_status = "Clear (No open architectural forks detected)"
+    return ambiguity_status, dec_summary
 
-    # Real Regression Risk & Direct Callers from CallGraphIndexer
+
+def _describe_plan_scope(
+    task: str, target_files: List[str], tier: PlanningTier, metric: RiskMetricDTO, effective_root: str,
+) -> Tuple[str, str, str]:
     direct_callers, graph_ok = _collect_direct_callers_summary(target_files, effective_root)
     if tier == PlanningTier.TIER_2_DEEP or metric.fan_in >= 15 or metric.blast_radius >= 10:
         regression_risk_label = (
@@ -672,43 +604,35 @@ def scaffold_super_plan(
         file_rows.append(f"| `{action}` | `{rel}` {anchor_str} | {role_desc} |")
 
     files_table = "\n".join(file_rows)
+    return callers_summary, regression_risk_label, files_table
 
-    existing_test_targets = [f for f in target_files if _is_test_target(f)]
-    primary_test_target = (
-        existing_test_targets[0]
-        if existing_test_targets
-        else f"tests/test_{task_snake}.py"
-    )
 
-    # Fast track can use one gate when all inputs share a verification strategy.
-    t0_files = list(target_files[:3])
-    can_use_single_gate = len(t0_files) == 1 or all(path.lower().endswith(".py") for path in t0_files)
-    if tier == PlanningTier.TIER_0_FAST and not tournament and can_use_single_gate:
-        t0_files_csv = ", ".join(f"`{fp}`" for fp in t0_files)
-        t0_ws_repr = repr(t0_files)
-        t0_rollback = " ".join(shlex.quote(path) for path in t0_files)
-        t0_gate = _scaffold_pass_gate(t0_files, effective_root)
-        return f"""<!--
+def _render_fast_plan(view: _PlanView, metric: RiskMetricDTO, t0_files: List[str]) -> str:
+    t0_files_csv = ", ".join(f"`{fp}`" for fp in t0_files)
+    t0_ws_repr = repr(t0_files)
+    t0_rollback = " ".join(shlex.quote(path) for path in t0_files)
+    t0_gate = _scaffold_pass_gate(t0_files, view.effective_root)
+    return f"""<!--
 # SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
 # SPDX-License-Identifier: MIT
 # Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
 # Author: Thế Vị (@TeeVee98) | MIT License
 -->
 
-# Fast-Track Micro-Plan: {task}
+# Fast-Track Micro-Plan: {view.task}
 
 > **Reference Protocol:** [AGENTS.md §5](AGENTS.md) (Tier 0 Fast-Track: RiskScore {metric.risk_score} < 0.35)
-> **Execution Mode:** {mode_banner}
+> **Execution Mode:** {view.mode_banner}
 > **Ambiguity Gate Status:** Exempt (Low complexity, blast radius <= 2 files)
 > 📝 **Plan Changelog (v1.0):** Initial fast-track plan.
 
 ---
 
-{cognitive_block}
+{view.cognitive_block}
 
 ---
 
-{research_block}
+{view.research_block}
 
 ---
 
@@ -717,15 +641,15 @@ def scaffold_super_plan(
 ### Target Files & Structural Anchors
 | Action | File Path & Structural Anchor | Scope & Responsibility |
 |---|---|---|
-{files_table}
-{context_routing_block}
+{view.files_table}
+{view.context_routing_block}
 ---
 
 ## 2. Data Flow & Interface Signatures
 
 ```python
-# Minimal complete interface for {task}
-def {entry_fn}() -> bool:
+# Minimal complete interface for {view.task}
+def {view.entry_fn}() -> bool:
     ...
 ```
 
@@ -733,7 +657,7 @@ def {entry_fn}() -> bool:
 
 ## 3. Atomic Milestones (Execution DAG)
 
-### Milestone 1: Implementation & Verification{parallel_tag}
+### Milestone 1: Implementation & Verification{view.parallel_tag}
 - **Node ID:** `M1` | **depends_on:** `[]`
 - **Compute Tier:** `[Model: Flash | Thinking: Off | Temp: 0.1]`
 - **Files Modified (Max 3):** {t0_files_csv}
@@ -748,58 +672,49 @@ def {entry_fn}() -> bool:
 
 | ID | Test Scenario | Input / Precondition | Expected Output / Assertion | Verification Command |
 |---|---|---|---|---|
-| **TC-01** | Positive (Happy Path) | Valid input for `{entry_fn}` | Success, exit code 0 | `python3 -m pytest {primary_test_target} -k "test_{task_snake}_positive"` |
-| **TC-02** | Boundary / Negative | Empty or invalid input | Handled gracefully, zero unhandled exceptions | `python3 -m pytest {primary_test_target} -k "test_{task_snake}_negative"` |
+| **TC-01** | Positive (Happy Path) | Valid input for `{view.entry_fn}` | Success, exit code 0 | `python3 -m pytest {view.primary_test_target} -k "test_{view.task_snake}_positive"` |
+| **TC-02** | Boundary / Negative | Empty or invalid input | Handled gracefully, zero unhandled exceptions | `python3 -m pytest {view.primary_test_target} -k "test_{view.task_snake}_negative"` |
 
 ---
 
 ## 5. Execution Handoff
-- **Recommended Execution Model & Thinking Level:** `{rec_model}` — {rec_rationale}
-- **Clean Context Handoff:** {handoff_cmd}
-- **Closed-Loop CLI Handoff:** `agent-qa solo --from-plan {handoff_target} --json`
+- **Recommended Execution Model & Thinking Level:** `{view.rec_model}` — {view.rec_rationale}
+- **Clean Context Handoff:** {view.handoff_cmd}
+- **Closed-Loop CLI Handoff:** `agent-qa solo --from-plan {view.handoff_target} --json`
 """
 
-    include_tournament = tournament or tier == PlanningTier.TIER_2_DEEP
-    tournament_block = ""
-    if include_tournament:
-        tournament_eval = evaluate_orthogonal_tournament(task, metric, tier)
-        tournament_block = tournament_eval["markdown_block"]
 
-    decisions_block = ""
-    if dec_summary:
-        decisions_block = f"\n> **Confirmed Architectural Decisions:** `{dec_summary}`"
-
-    # Partition target_files into TDD-aligned milestones (<= 3 files per milestone)
+def _render_milestones(view: _PlanView, is_teamwork: bool) -> str:
     milestone_sections: List[str] = []
-    if len(target_files) <= 2:
-        f1 = target_files[0]
-        f2 = target_files[1] if len(target_files) > 1 else f"tests/test_{task_snake}.py"
-        if not is_teamwork and len(target_files) == 2 and f1.lower().endswith(".py") and f2.lower().endswith(".py") and _is_test_target(f2) and not _is_test_target(f1):
+    if len(view.target_files) <= 2:
+        f1 = view.target_files[0]
+        f2 = view.target_files[1] if len(view.target_files) > 1 else f"tests/test_{view.task_snake}.py"
+        if not is_teamwork and len(view.target_files) == 2 and f1.lower().endswith(".py") and f2.lower().endswith(".py") and _is_test_target(f2) and not _is_test_target(f1):
             # TDD order: Test Harness & Contract first (M1), Core Implementation & Regression second (M2)
             m1_file, m2_file = f2, f1
             m1_title = "Test Harness & Interface Contract (Red-First)"
-            m1_gate = _scaffold_pass_gate([m1_file], effective_root)
+            m1_gate = _scaffold_pass_gate([m1_file], view.effective_root)
             m2_title = "Core Business Logic & Regression Verification"
-            m2_gate = _scaffold_pass_gate([m1_file], effective_root)
+            m2_gate = _scaffold_pass_gate([m1_file], view.effective_root)
         else:
             m1_file, m2_file = f1, f2
             m1_title = "Interfaces, Types & Test Harness"
-            m1_gate = _scaffold_pass_gate([m1_file], effective_root)
+            m1_gate = _scaffold_pass_gate([m1_file], view.effective_root)
             m2_title = "Core Business Logic & Unit Tests"
-            m2_gate = _scaffold_pass_gate([m2_file], effective_root)
+            m2_gate = _scaffold_pass_gate([m2_file], view.effective_root)
 
         m2_deps = "[]" if is_teamwork else "[M1]"
-        m2_consumes = "[]" if is_teamwork else f'[{{"contract": "{result_dto}"}}]'
-        m2_tag = parallel_tag if is_teamwork else ""
+        m2_consumes = "[]" if is_teamwork else f'[{{"contract": "{view.result_dto}"}}]'
+        m2_tag = view.parallel_tag if is_teamwork else ""
         milestone_sections.append(
-            f"""### Milestone 1: {m1_title}{parallel_tag}
+            f"""### Milestone 1: {m1_title}{view.parallel_tag}
 - **Node ID:** `M1` | **depends_on:** `[]`
 - **Compute Tier:** `[Model: Flash | Thinking: Off | Temp: 0.1]`
 - **Files Modified (Max 3):** `{m1_file}`
 - **Write Set:** `['{m1_file}']`
 - **Typed Interface Manifest:**
   - **consumes:** `[]`
-  - **produces:** `[{{"contract": "{result_dto}", "fields": {{"success": "bool"}}}}]`
+  - **produces:** `[{{"contract": "{view.result_dto}", "fields": {{"success": "bool"}}}}]`
   - **invariants:** `["idempotent(task_id)", "timeout_ms <= 5000"]`
 - **Goal:** Define typed contracts and Red-First verification harness for `{m1_file}`.
 - **Circuit Breaker:** Max Fix Attempts: 2 | Scope Guard: Halt if out-of-scope files touched | Rollback: `git checkout -- {m1_file}`
@@ -814,7 +729,7 @@ def {entry_fn}() -> bool:
 - **Write Set:** `['{m2_file}']`
 - **Typed Interface Manifest:**
   - **consumes:** `{m2_consumes}`
-  - **produces:** `[{{"contract": "{integration_dto}", "fields": {{"verified": "bool"}}}}]`
+  - **produces:** `[{{"contract": "{view.integration_dto}", "fields": {{"verified": "bool"}}}}]`
   - **invariants:** `["zero_unhandled_exceptions"]`
 - **Goal:** Implement core logic in `{m2_file}` satisfying deterministic verification scenarios.
 - **Circuit Breaker:** Max Fix Attempts: 2 | Scope Guard: Halt if new dependency introduced | Rollback: `git checkout -- {m2_file}`
@@ -822,41 +737,47 @@ def {entry_fn}() -> bool:
 - **Pass Gate:** `{m2_gate}`"""
         )
     else:
-        chunks = _partition_tdd_milestones(target_files)
-        prev_contract = ""
-        for idx, chunk in enumerate(chunks, 1):
-            node_id = f"M{idx}"
-            is_first = idx == 1
-            is_last = idx == len(chunks)
-            depends_str = "[]" if (is_first or is_teamwork) else f"[M{idx - 1}]"
-            tag = parallel_tag if (is_teamwork and not is_last) else ""
-            tier_annot = (
-                "[Model: Pro / Reasoning | Thinking: High | Best-of-3]"
-                if idx <= max(1, len(chunks) - 1)
-                else "[Model: Flash | Thinking: Off | Temp: 0.1]"
-            )
-            files_csv = ", ".join(f"`{fp}`" for fp in chunk)
-            write_set_repr = "[" + ", ".join(f"'{fp}'" for fp in chunk) + "]"
-            rollback_targets = " ".join(chunk)
-            pass_gate = _scaffold_pass_gate(chunk, effective_root)
-            produces_contract = (
-                result_dto
-                if is_first
-                else (integration_dto if is_last else f"{result_dto}Stage{idx}")
-            )
-            if is_first or is_teamwork:
-                consumes_str = "[]"
-            else:
-                consumes_str = f'[{{"contract": "{prev_contract}"}}]'
-            prev_contract = produces_contract
+        return _render_partitioned_milestones(view, is_teamwork)
+    return "\n\n".join(milestone_sections)
 
-            title_label = (
-                "Interfaces, Contracts & TDD Harness"
-                if is_first
-                else ("Verification, Integration & Quality Gates" if is_last else f"Core Implementation Slice {idx}")
-            )
-            milestone_sections.append(
-                f"""### Milestone {idx}: {title_label}{tag}
+
+def _render_partitioned_milestones(view: _PlanView, is_teamwork: bool) -> str:
+    milestone_sections: List[str] = []
+    chunks = _partition_tdd_milestones(view.target_files)
+    prev_contract = ""
+    for idx, chunk in enumerate(chunks, 1):
+        node_id = f"M{idx}"
+        is_first = idx == 1
+        is_last = idx == len(chunks)
+        depends_str = "[]" if (is_first or is_teamwork) else f"[M{idx - 1}]"
+        tag = view.parallel_tag if (is_teamwork and not is_last) else ""
+        tier_annot = (
+            "[Model: Pro / Reasoning | Thinking: High | Best-of-3]"
+            if idx <= max(1, len(chunks) - 1)
+            else "[Model: Flash | Thinking: Off | Temp: 0.1]"
+        )
+        files_csv = ", ".join(f"`{fp}`" for fp in chunk)
+        write_set_repr = "[" + ", ".join(f"'{fp}'" for fp in chunk) + "]"
+        rollback_targets = " ".join(chunk)
+        pass_gate = _scaffold_pass_gate(chunk, view.effective_root)
+        produces_contract = (
+            view.result_dto
+            if is_first
+            else (view.integration_dto if is_last else f"{view.result_dto}Stage{idx}")
+        )
+        if is_first or is_teamwork:
+            consumes_str = "[]"
+        else:
+            consumes_str = f'[{{"contract": "{prev_contract}"}}]'
+        prev_contract = produces_contract
+
+        title_label = (
+            "Interfaces, Contracts & TDD Harness"
+            if is_first
+            else ("Verification, Integration & Quality Gates" if is_last else f"Core Implementation Slice {idx}")
+        )
+        milestone_sections.append(
+            f"""### Milestone {idx}: {title_label}{tag}
 - **Node ID:** `{node_id}` | **depends_on:** `{depends_str}`
 - **Compute Tier:** `{tier_annot}`
 - **Files Modified (Max 3):** {files_csv}
@@ -869,128 +790,146 @@ def {entry_fn}() -> bool:
 - **Circuit Breaker:** Max Fix Attempts: 2 | Scope Guard: Halt if out-of-scope files touched | Rollback: `git checkout -- {rollback_targets}`
 - **Rollback Hook:** `git checkout -- {rollback_targets}`
 - **Pass Gate:** `{pass_gate}`"""
-            )
+        )
+    return "\n\n".join(milestone_sections)
 
-    milestones_block = "\n\n".join(milestone_sections)
 
-    return f"""<!--
-# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.
-# SPDX-License-Identifier: MIT
-# Project: Synapse-Hub (https://github.com/TeeVee98/Synapse-Hub)
-# Author: Thế Vị (@TeeVee98) | MIT License
--->
+def _prepare_plan_view(
+    task: str, target_files: List[str], tier: PlanningTier, metric: RiskMetricDTO,
+    host: Optional[str], effective_root: str, is_teamwork: bool, parallel_tag: str,
+    handoff_target: str, mode_banner: str, research_brief: Optional[Dict[str, Any]],
+    decisions: Optional[Dict[str, str]], profile: str,
+) -> Tuple[_PlanView, str, str, str]:
+    rec_model, rec_rationale = _recommend_execution_profile(tier, host=host, repo_root=effective_root)
+    handoff_cmd = (
+        f'"Read {handoff_target} and execute via /teamwork"'
+        if is_teamwork
+        else f'"Read {handoff_target} and execute sequentially via /solo (single-agent mode, no swarm workers)"'
+    )
 
-# Spec-Driven Implementation Plan: {task}
+    cognitive_brief = synthesize_cognitive_planning_brief(task, tier)
+    cognitive_block = _format_cognitive_grounding_block(cognitive_brief)
+    active_research = (
+        research_brief
+        if research_brief is not None
+        else run_pre_plan_research(task, target_files=list(target_files), repo_root=effective_root)
+    )
+    research_block = _format_pre_plan_research_block(active_research)
+    context_routing = _resolve_plan_context_routing(
+        task=task,
+        target_files=list(target_files),
+        repo_root=effective_root,
+        profile=profile,
+    )
+    context_routing_block = _format_context_routing_block(context_routing)
+    input_dto, result_dto, integration_dto, entry_fn, task_snake = _derive_task_contract_names(task)
 
-> **Reference Protocol:** [AGENTS.md §5](AGENTS.md), [standards/qa-process/plan-protocol.md](standards/qa-process/plan-protocol.md)
-> **Pre-Plan Model Fit Gate:** Recommended `{rec_model}` — {rec_rationale}
-> **Execution Mode:** {mode_banner}
-> **Ambiguity Gate Status:** {ambiguity_status}{decisions_block}
-> 📝 **Plan Changelog (v1.0):**
-> - Initial super-plan drafted with verified AST grounding, real call-graph risk telemetry, and TDD DAG constraints.
-{tournament_block}
----
+    ambiguity_status, dec_summary = _describe_ambiguities(task, decisions)
+    callers_summary, regression_risk_label, files_table = _describe_plan_scope(
+        task, target_files, tier, metric, effective_root,
+    )
+    existing_test_targets = [f for f in target_files if _is_test_target(f)]
+    primary_test_target = (
+        existing_test_targets[0]
+        if existing_test_targets
+        else f"tests/test_{task_snake}.py"
+    )
+    view = _PlanView(
+        task=task,
+        target_files=target_files,
+        effective_root=effective_root,
+        task_snake=task_snake,
+        entry_fn=entry_fn,
+        input_dto=input_dto,
+        result_dto=result_dto,
+        integration_dto=integration_dto,
+        handoff_target=handoff_target,
+        handoff_cmd=handoff_cmd,
+        mode_banner=mode_banner,
+        parallel_tag=parallel_tag,
+        rec_model=rec_model,
+        rec_rationale=rec_rationale,
+        primary_test_target=primary_test_target,
+        files_table=files_table,
+        cognitive_block=cognitive_block,
+        context_routing_block=context_routing_block,
+        research_block=research_block,
+        callers_summary=callers_summary,
+    )
+    return view, ambiguity_status, dec_summary, regression_risk_label
 
-{cognitive_block}
 
----
+def scaffold_super_plan(
+    task: str,
+    target_files: Optional[List[str]] = None,
+    tournament: bool = False,
+    tier: Optional[PlanningTier] = None,
+    execution_mode: str = "solo",
+    plan_output_path: Optional[str] = None,
+    decisions: Optional[Dict[str, str]] = None,
+    repo_root: Optional[str] = None,
+    profile: str = "code",
+    host: Optional[str] = None,
+    research_brief: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Generates a task-grounded, TDD-aligned Spec-Driven Super-Plan markdown draft."""
+    if execution_mode not in ("solo", "teamwork"):
+        raise ValueError(
+            f"Unsupported execution_mode '{execution_mode}'; expected 'solo' or 'teamwork'."
+        )
+    if profile not in ("code", "manual"):
+        raise ValueError(
+            f"Unsupported profile '{profile}'; expected 'code' or 'manual'."
+        )
+    is_teamwork = execution_mode == "teamwork"
+    parallel_tag = " [PARALLEL_OK]" if is_teamwork else ""
+    effective_root = repo_root or _REPO_ROOT
 
-{research_block}
+    target_files = _select_plan_targets(target_files, profile)
+    recommended, metric = calculate_risk_routing(task, target_files, repo_root=effective_root, profile=profile, host=host)
+    if tier is None:
+        tier = recommended
 
----
+    handoff_target = (plan_output_path or "implementation_plan.md").replace("\\", "/")
+    mode_banner = (
+        "/teamwork (Multi-Worker Parallel on disjoint `[PARALLEL_OK]` milestones)"
+        if is_teamwork
+        else "Single-Agent Sequential (`/solo`) — One session, one recommended model/thinking level; execute milestones sequentially. Do NOT spawn `swarm` workers or parallel subagents."
+    )
+    if profile == "manual":
+        return _scaffold_manual_super_plan(
+            task=task,
+            target_files=list(target_files),
+            tier=tier,
+            metric=metric,
+            mode_banner=mode_banner,
+            handoff_target=handoff_target,
+            decisions=decisions,
+            effective_root=effective_root,
+            host=host,
+        )
 
-## 1. Affected Files & Blast Radius
+    view, ambiguity_status, dec_summary, regression_risk_label = _prepare_plan_view(
+        task, target_files, tier, metric, host, effective_root, is_teamwork, parallel_tag,
+        handoff_target, mode_banner, research_brief, decisions, profile,
+    )
+    # Fast track can use one gate when all inputs share a verification strategy.
+    t0_files = list(target_files[:3])
+    can_use_single_gate = len(t0_files) == 1 or all(path.lower().endswith(".py") for path in t0_files)
+    if tier == PlanningTier.TIER_0_FAST and not tournament and can_use_single_gate:
+        return _render_fast_plan(view, metric, t0_files)
 
-### Target Files & Structural Anchors
-| Action | File Path & Structural Anchor | Scope & Responsibility |
-|---|---|---|
-{files_table}
-{context_routing_block}
-### Blast Radius & Downstream Dependencies
-- **Direct Callers:** {callers_summary}
-- **Downstream Tests:** `{primary_test_target}` (targeted 4-scenario regression suite).
-- **Regression Risk:** {regression_risk_label}
+    include_tournament = tournament or tier == PlanningTier.TIER_2_DEEP
+    tournament_block = ""
+    if include_tournament:
+        tournament_eval = evaluate_orthogonal_tournament(task, metric, tier)
+        tournament_block = tournament_eval["markdown_block"]
 
----
+    decisions_block = ""
+    if dec_summary:
+        decisions_block = f"\n> **Confirmed Architectural Decisions:** `{dec_summary}`"
 
-## 2. Data Flow & Interface Signatures
-
-> **Anti-Full-Code Invariant:** Define ONLY DTOs, schemas, and function signatures with type contracts. Full implementation body is strictly deferred to the execution phase.
-
-```python
-from dataclasses import dataclass
-from typing import Dict, Optional
-
-@dataclass(frozen=True)
-class {input_dto}:
-    task_id: str
-    payload: Dict[str, str]
-    dry_run: bool = False
-
-@dataclass(frozen=True)
-class {result_dto}:
-    success: bool
-    message: str
-    error_code: Optional[str] = None
-
-def {entry_fn}(input_data: {input_dto}) -> {result_dto}:
-    \"\"\"Executes {task} idempotently.
-    Guarantees:
-      - Validates schema before mutation.
-      - Zero unhandled exceptions.
-    Raises:
-      - ValueError: on malformed task_id.
-    \"\"\"
-    ...
-```
-
----
-
-## 3. Atomic Milestones (Execution DAG)
-
-{milestones_block}
-
----
-
-## 4. Verification Matrix ("Define the Exam in the Plan")
-
-| ID | Test Scenario | Input / Precondition | Expected Output / Assertion | Verification Command |
-|---|---|---|---|---|
-| **TC-01** | Positive (Happy Path) | `{input_dto}(task_id="T1", payload={{"valid": "true"}})` | `{result_dto}.success == True` | `python3 -m pytest {primary_test_target} -k "test_{task_snake}_positive"` |
-| **TC-02** | Negative (Error Handling) | Malformed payload or downstream failure | Controlled error code returned, zero unhandled crash | `python3 -m pytest {primary_test_target} -k "test_{task_snake}_negative"` |
-| **TC-03** | Boundary (Empty Input) | `{input_dto}(task_id="", payload={{}})` | Raises `ValueError` handled gracefully | `python3 -m pytest {primary_test_target} -k "test_{task_snake}_boundary"` |
-| **TC-04** | Resilience / CLI Contract | Repeated idempotent invocation & `--json` output | Stable deterministic output, exit code 0 | `python3 -m pytest {primary_test_target} -k "test_{task_snake}_resilience"` |
-
----
-
-## 5. Tri-Vulnerability Self-Critique & Mitigations
-
-1. **Vulnerability 1 (Concurrency / Race Condition):**
-   - *Risk:* Concurrent duplicate requests causing state drift.
-   - *Mitigation:* Enforce check-and-set idempotency token validation.
-2. **Vulnerability 2 (Resource Extremes / Timeout):**
-   - *Risk:* Unbounded execution or network stall.
-   - *Mitigation:* Apply strict 5s timeout guard with graceful fallback.
-3. **Vulnerability 3 (Blast Radius / Backward Compatibility):**
-   - *Risk:* Breaking changes affecting legacy callers ({callers_summary}).
-   - *Mitigation:* Maintain parameter defaults and adapter wrapper.
-
----
-
-## 6. Rollback & State-Migration Matrix (Zero-Downtime Guard)
-
-| Phase | Trigger Scenario | Mitigation / Dual-mode | Rollback Command |
-|---|---|---|---|
-| State Migration | Schema/state corruption | Atomic transaction with checkpoint | `git checkout -- {' '.join(target_files[:3])}` |
-| Service Cutover | High error rate (> 1%) | Instant flag toggle fallback | Revert commit or toggle feature flag |
-
----
-
-## 7. Execution Transition & Plan Harvesting
-- **Execution Mode:** {mode_banner}
-- **Recommended Execution Model & Thinking Level:** `{rec_model}` — {rec_rationale}
-- **Clean Context Handoff:** {handoff_cmd} (pass only this plan + AST slices).
-- **Closed-Loop CLI Handoff:** `agent-qa solo --from-plan {handoff_target} --json`
-- **Surgical Patch Protocol:** Edit only targeted blocks upon feedback with Changelog update; forbid whole-file regenerations.
-- **Plan Harvesting Hook:** Upon passing all 11 DoD Quality Gates, harvest decisions into `docs/adr/` and clean up ephemeral `.synapse/plans/` drafts.
-"""
+    milestones_block = _render_milestones(view, is_teamwork)
+    return _render_plan_overview(
+        view, ambiguity_status, decisions_block, tournament_block, regression_risk_label,
+    ) + _render_plan_contract(view, milestones_block)

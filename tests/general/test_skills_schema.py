@@ -500,3 +500,51 @@ class TestSkillsExamplesCompleteness(unittest.TestCase):
             len(missing_examples), 0,
             f"All skills must have examples: {missing_examples}",
         )
+
+
+class TestCatalogFallbackGenerator(unittest.TestCase):
+    def setUp(self):
+        self.assertIsNotNone(importlib.util.find_spec("tools.lint.sync_catalog_fallback"))
+        from tools.lint import sync_catalog_fallback
+        self.gen = sync_catalog_fallback
+        self.validator = TOOLS_DIR / "lint/validate_skills_schema.py"
+        self.source = (TOOLS_DIR / "core/frontmatter_parser.py").read_text("utf8")
+        self.current = self.validator.read_text("utf8")
+
+    def test_positive_fallback_generator_is_reproducible(self):
+        self.assertEqual(self.gen.render(self.source, self.current), self.current)
+        self.assertEqual(self.gen.main(["--check"]), 0)
+        self.assertEqual(self.current.count(self.gen.BEGIN), 1)
+        self.assertEqual(self.current.count(self.gen.END), 1)
+
+    def test_negative_fallback_generator_bad_region(self):
+        for malformed in ("", self.gen.END + self.gen.BEGIN,
+                          self.current + self.gen.BEGIN, self.current + self.gen.END,
+                          self.current.replace(self.gen.END, "")):
+            with self.subTest(malformed=malformed[:25]), self.assertRaises(ValueError):
+                self.gen.render(self.source, malformed)
+        for invalid in ("", self.source + "\ndef _scalar(value): return value\n"):
+            with self.assertRaises(ValueError):
+                self.gen.render(invalid, self.current)
+
+    def test_boundary_fallback_generator_drift_and_write(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "copy.py"
+            damaged = self.current.replace("expected a scalar,", "wrong scalar,", 1)
+            self.assertNotEqual(self.current, damaged)
+            path.write_text(damaged, encoding="utf8", newline="\n")
+            with patch.object(self.gen, "VALIDATOR", path):
+                self.assertEqual(self.gen.main(["--check"]), 1)
+                self.assertEqual(path.read_text("utf8"), damaged)
+                self.assertEqual(self.gen.main(["--write"]), 0)
+                self.assertEqual(path.read_bytes(), self.current.encode("utf8"))
+                with patch.object(Path, "write_text", side_effect=AssertionError("redundant write")):
+                    self.assertEqual(self.gen.main(["--write"]), 0)
+
+    def test_cli_fallback_generator_requires_mode(self):
+        for args in ([], ["--write", "--check"]):
+            with self.assertRaises(SystemExit) as err:
+                self.gen.main(args)
+            self.assertEqual(err.exception.code, 2)
+        with patch.object(self.gen, "VALIDATOR", REPO_ROOT / "missing-validator.py"):
+            self.assertEqual(self.gen.main(["--check"]), 2)

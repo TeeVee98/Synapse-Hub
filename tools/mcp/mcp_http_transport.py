@@ -26,6 +26,7 @@ import json
 import logging
 import os
 import secrets
+import socket
 import threading
 import time
 from dataclasses import dataclass
@@ -248,7 +249,11 @@ class _McpStreamableHttpHandler(BaseHTTPRequestHandler):
         content_type: Optional[str] = None,
         extra_headers: Optional[Dict[str, str]] = None,
     ) -> None:
+        rejected_post = self.command == "POST" and status >= HTTPStatus.BAD_REQUEST
         self.send_response(status)
+        if rejected_post:
+            self.close_connection = True
+            self.send_header("Connection", "close")
         if content_type is not None:
             self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -265,6 +270,27 @@ class _McpStreamableHttpHandler(BaseHTTPRequestHandler):
         self.end_headers()
         if body:
             self.wfile.write(body)
+        if rejected_post:
+            self._finish_rejected_post()
+
+    def _finish_rejected_post(self) -> None:
+        """Send FIN before discarding unread POST bytes to avoid a Windows reset.
+
+        The response is complete. Limit both time and bytes spent waiting for
+        the peer to close, without parsing or dispatching the rejected data.
+        """
+        try:
+            self.connection.shutdown(socket.SHUT_WR)
+            deadline = time.monotonic() + 0.1
+            for _ in range(8):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                self.connection.settimeout(remaining)
+                if not self.connection.recv(8192):
+                    break
+        except OSError as exc:
+            logger.debug("Rejected POST connection ended during close: %s", exc)
 
     def _send_json(
         self,

@@ -434,6 +434,375 @@ SEMANTIC_S3_KEYWORDS = [
 ]
 
 
+def _missing_suite(file_path: str, profile: Optional[str], empty_metrics: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "file": file_path,
+        "profile": profile or "default",
+        "has_test_cases": False,
+        "column_counts": [],
+        "total_test_cases": 0,
+        "passed": False,
+        "defects": [{"line": 0, "type": "FILE_NOT_FOUND", "message": f"File not found: {file_path}"}],
+        "warnings": [],
+        "metrics": empty_metrics,
+        "error": "File not found"
+    }
+
+
+class _ManualRules:
+    """Evaluate one parsed suite without sharing counters across input files."""
+
+    def __init__(
+        self, file_path: str, chosen_profile: str, strict_semantic: bool,
+        test_tables: List[Dict[str, Any]], content: str, has_qa_sheet: bool,
+    ) -> None:
+        self.file_path = file_path
+        self.chosen_profile = chosen_profile
+        self.strict_semantic = strict_semantic
+        self.test_tables = test_tables
+        self.content = content
+        self.has_qa_sheet = has_qa_sheet
+        self.is_xlsx = file_path.lower().endswith(".xlsx")
+        self.prof_cfg = LINTER_PROFILES[chosen_profile]
+
+        self.defects: List[Dict[str, Any]] = []
+        self.warnings: List[Dict[str, Any]] = []
+        self.total_test_cases = 0
+        self.column_counts: List[int] = []
+        self.speculative_oracle_count = 0
+        self.missing_precondition_count = 0
+        self.rtm_linked_count = 0
+        self.compound_case_count = 0
+
+        self.category_counts = {
+            "happy": 0,
+            "negative": 0,
+            "security_resilience": 0
+        }
+
+    def check_log(self) -> None:
+        # Ambiguity & Assumptions Log Check (Markdown sections or Q&A sheet for Excel)
+        if not self.is_xlsx:
+            has_h2_sections = bool(re.search(r"^##\s+", self.content, re.MULTILINE))
+            m_ambig = AMBIGUITY_LOG_PATTERN.search(self.content)
+            if has_h2_sections or m_ambig:
+                if not m_ambig:
+                    self.defects.append({
+                        "line": 1,
+                        "type": "MISSING_AMBIGUITY_LOG",
+                        "message": "Missing mandatory '## Ambiguity & Assumptions Log' section per RBT Manual Testing standards."
+                    })
+                else:
+                    after_header = self.content[m_ambig.end():]
+                    next_heading = re.search(r"^#{1,6}\s+", after_header, re.MULTILINE)
+                    section_body = after_header[:next_heading.start()] if next_heading else after_header
+                    cleaned_body = re.sub(r"[\s\-_*`#]+", "", section_body)
+                    if not cleaned_body:
+                        header_line = self.content[:m_ambig.start()].count("\n") + 1
+                        self.defects.append({
+                            "line": header_line,
+                            "type": "MISSING_AMBIGUITY_LOG",
+                            "message": "Mandatory '## Ambiguity & Assumptions Log' section is present but empty. Please document assumptions or confirmed ambiguities."
+                        })
+        elif not self.has_qa_sheet:
+            self.warnings.append({
+                "line": 0,
+                "type": "MISSING_QA_SHEET",
+                "message": "Excel workbook has no Q&A / Ambiguity worksheet for Dev/BA clarifications."
+            })
+
+    def check_tables(self) -> None:
+        for t_idx, t in enumerate(self.test_tables):
+            headers = t["headers"]
+            col_count = len(headers)
+            self.column_counts.append(col_count)
+
+            # Check ISO 29119-3 12-column standard (relaxed to warning for corporate .xlsx templates)
+            if not self.is_xlsx and col_count < 12:
+                self.defects.append({
+                    "line": t["header_line"],
+                    "type": "COLUMN_COUNT_VIOLATION",
+                    "message": f"Table has {col_count} columns (Expected 12 columns per ISO 29119-3 standard). Missing: {12 - col_count} columns."
+                })
+            elif self.is_xlsx and col_count < 12:
+                self.warnings.append({
+                    "line": t["header_line"],
+                    "type": "CORPORATE_COLUMN_LAYOUT",
+                    "message": f"Excel sheet '{t.get('sheet_name', '')}' uses {col_count}-column corporate template (< 12 ISO columns)."
+                })
+
+            for row in t["rows"]:
+                self.check_case(row)
+
+    def check_case(self, row: Dict[str, Any]) -> None:
+        self.total_test_cases += 1
+        line_no = row.get("__line_number__", 0)
+
+        # Resolve canonical attributes
+        tc_id = _extract_canonical_field(row, "case_id") or f"ROW_{line_no}"
+        test_title = _extract_canonical_field(row, "title")
+        expected = _extract_canonical_field(row, "expected")
+        precond = _extract_canonical_field(row, "precondition")
+        priority = _extract_canonical_field(row, "priority")
+        risk_level = _extract_canonical_field(row, "risk_score")
+        tags = _extract_canonical_field(row, "tags")
+        steps = _extract_canonical_field(row, "steps")
+        req_id_val = _extract_canonical_field(row, "req_id")
+        if req_id_val or re.search(r"@?req[-_]\w+", tags, re.IGNORECASE):
+            self.rtm_linked_count += 1
+
+        # Check 1: Blacklist Terms Scanning across table cells (title, precondition, steps, data, expected)
+        spec_cells = [
+            ("Test Title", test_title),
+            ("Pre-Condition", precond),
+            ("Test Steps", steps),
+            ("Test Data", _extract_canonical_field(row, "data")),
+            ("Expected Result", expected),
+        ]
+        for col_name, cell_val in row.items():
+            if col_name.startswith("__") or not isinstance(cell_val, str):
+                continue
+            col_lower = col_name.lower()
+            if any(ex in col_lower for ex in ["actual", "status", "tested by", "execution date", "bug id", "người test", "ngày test", "lần 1", "lần 2", "notes", "môi trường"]):
+                continue
+            if not any(sc[0] == col_name for sc in spec_cells):
+                spec_cells.append((col_name, cell_val))
+
+        cell_defects = _scan_blacklist_defects(spec_cells, line_no, tc_id)
+        self.speculative_oracle_count += len(cell_defects)
+        self.defects.extend(cell_defects)
+
+        # Check 1b: Atomicity Guard (1 condition = 1 TC; warn on compound bundling, block under strict_semantic)
+        compound_reason = _detect_compound_test_case(test_title, steps)
+        if compound_reason:
+            self.compound_case_count += 1
+            compound_item = {
+                "line": line_no,
+                "tc_id": tc_id,
+                "type": "COMPOUND_TEST_CASE",
+                "message": f"Compound test case detected ({compound_reason}) in '{test_title}'. Split into atomic single-condition TCs.",
+            }
+            if self.strict_semantic:
+                self.defects.append(compound_item)
+            else:
+                self.warnings.append(compound_item)
+
+        # Check 2: Vague Preconditions for Privileged/Mutation Actions
+        if re.search(r"\b(?:tạo|xóa|sửa|chỉnh\s+sửa|phê\s+duyệt|delete|update|create|edit)\b", test_title, re.IGNORECASE):
+            if precond.strip().lower() in ["không", "n/a", "none", "-", ""]:
+                self.missing_precondition_count += 1
+                self.warnings.append({
+                    "line": line_no,
+                    "tc_id": tc_id,
+                    "type": "VAGUE_PRECONDITION",
+                    "message": f"Data mutation / privileged test title '{test_title}' has vague/empty Pre-condition: '{precond}'."
+                })
+
+        # Golden Ratio Categorization
+        tags_lower = tags.lower()
+        title_lower = test_title.lower()
+        expected_lower = expected.lower()
+        combined_all = f"{test_title} {expected} {risk_level} {priority} {tags} {steps} {precond}".lower()
+
+        sec_tags = ["@security", "@resilience", "@edge", "@sec", "@owasp", "@concurrency", "@race", "@boundary", "@bva"]
+        sec_keywords = [
+            "security", "resilience", "edge", "sqli", "xss", "csrf", "injection",
+            "boundary", "bva", "concurrency", "race", "timeout", "limit",
+            "cực đại", "vượt giới hạn", "double submit", "double-click", "brute",
+            "500", "502", "504", "idor", "multi-tab", "atomicity", "unicode"
+        ]
+
+        neg_tags = ["@negative", "@neg"]
+        neg_keywords = [
+            "từ chối", "chặn", "báo lỗi", "thất bại", "không hợp lệ", "sai quy cách",
+            "mã lỗi", "400", "401", "403", "404", "409", "422", "sai định dạng",
+            "để trống", "vượt quá", "thiếu", "negative", "invalid", "unauthorized",
+            "forbidden", "bad request"
+        ]
+
+        # 1. Security & Resilience (takes precedence)
+        if any(t in tags_lower for t in sec_tags) or any(k in combined_all for k in sec_keywords):
+            self.category_counts["security_resilience"] += 1
+        # 2. Negative
+        elif any(t in tags_lower for t in neg_tags) or any(k in expected_lower for k in neg_keywords) or any(k in title_lower for k in ["sai định dạng", "để trống", "vượt quá", "thiếu", "không hợp lệ", "negative", "invalid"]):
+            self.category_counts["negative"] += 1
+        # 3. Happy
+        else:
+            self.category_counts["happy"] += 1
+
+    def check_duplicates(self) -> None:
+        # Filter 2: Deduplication & Semantic Pruning (> 85% similarity threshold)
+        self.all_rows = []
+        for t in self.test_tables:
+            self.all_rows.extend(t["rows"])
+
+        self.duplicate_pairs = []
+        for idx_a in range(len(self.all_rows)):
+            for idx_b in range(idx_a + 1, len(self.all_rows)):
+                row_a = self.all_rows[idx_a]
+                row_b = self.all_rows[idx_b]
+                id_a = _extract_canonical_field(row_a, "case_id") or f"ROW_{idx_a}"
+                id_b = _extract_canonical_field(row_b, "case_id") or f"ROW_{idx_b}"
+
+                title_a = _extract_canonical_field(row_a, "title")
+                steps_a = _extract_canonical_field(row_a, "steps")
+                title_b = _extract_canonical_field(row_b, "title")
+                steps_b = _extract_canonical_field(row_b, "steps")
+
+                text_a = f"{title_a} {steps_a}".strip()
+                text_b = f"{title_b} {steps_b}".strip()
+
+                sim = calculate_similarity(text_a, text_b)
+                if sim >= 0.85:
+                    pct = round(sim * 100, 1)
+                    self.duplicate_pairs.append((id_a, id_b, pct))
+                    self.warnings.append({
+                        "line": row_b.get("__line_number__", 0),
+                        "tc_id": id_b,
+                        "type": "SEMANTIC_DUPLICATION_BLOAT",
+                        "similarity": f"{pct}%",
+                        "duplicate_with": id_a,
+                        "message": f"Phát hiện trùng lặp ngữ nghĩa ({pct}% >= 85%) giữa '{id_b}' và '{id_a}'. Đề xuất gộp hoặc loại bỏ để tránh phình bộ test (Test Bloat)."
+                    })
+
+    def check_ratios(self) -> None:
+        # Ratio Calculation
+        if self.total_test_cases == 0:
+            self.happy_pct = 0.0
+            self.neg_pct = 0.0
+            self.sec_pct = 0.0
+        else:
+            self.happy_pct = round((self.category_counts["happy"] / self.total_test_cases) * 100, 1)
+            self.neg_pct = round((self.category_counts["negative"] / self.total_test_cases) * 100, 1)
+            self.sec_pct = round((self.category_counts["security_resilience"] / self.total_test_cases) * 100, 1)
+
+        # Golden Ratio Warning conditioned on active profile
+        sec_min_threshold = self.prof_cfg["sec_min"]
+        if self.total_test_cases >= 10 and self.sec_pct < sec_min_threshold:
+            self.warnings.append({
+                "line": 0,
+                "type": "GOLDEN_RATIO_DEFICIT",
+                "profile": self.chosen_profile,
+                "message": (
+                    f"Security & Resilience coverage ({self.sec_pct}%) is below the {self.chosen_profile} "
+                    f"profile minimum ({sec_min_threshold}%). Found {self.category_counts['security_resilience']}/{self.total_test_cases} TCs."
+                )
+            })
+
+        if self.total_test_cases >= 10 and self.chosen_profile != "default":
+            if self.happy_pct < self.prof_cfg["happy_min"] or self.happy_pct > self.prof_cfg["happy_max"]:
+                self.warnings.append({
+                    "line": 0,
+                    "type": "GOLDEN_RATIO_IMBALANCE",
+                    "profile": self.chosen_profile,
+                    "message": (
+                        f"Happy path coverage ({self.happy_pct}%) outside {self.chosen_profile} "
+                        f"target range ({self.prof_cfg['happy_min']}% - {self.prof_cfg['happy_max']}%)."
+                    )
+                })
+            if self.neg_pct < self.prof_cfg["neg_min"] or self.neg_pct > self.prof_cfg["neg_max"]:
+                self.warnings.append({
+                    "line": 0,
+                    "type": "GOLDEN_RATIO_IMBALANCE",
+                    "profile": self.chosen_profile,
+                    "message": (
+                        f"Negative/Boundary coverage ({self.neg_pct}%) outside {self.chosen_profile} "
+                        f"target range ({self.prof_cfg['neg_min']}% - {self.prof_cfg['neg_max']}%)."
+                    )
+                })
+
+    def check_semantics(self) -> None:
+        # Filter 4: Mandatory Semantic Rules (S1 - S3)
+        if self.total_test_cases > 0:
+            all_row_texts = [
+                " ".join(str(v) for k, v in r.items() if not k.startswith("__")).lower()
+                for r in self.all_rows
+            ]
+            has_input_fields = any(
+                len(_extract_canonical_field(r, "data")) > 0 or
+                any(k in txt for k in ["nhập", "fill", "type", "enter", "input", "form", "data", "text", "email", "address", "coupon", "card", "ghi chú"])
+                for r, txt in zip(self.all_rows, all_row_texts)
+            )
+
+            has_s1 = any(any(k in txt for k in SEMANTIC_S1_KEYWORDS) for txt in all_row_texts)
+            has_s2 = any(any(k in txt for k in SEMANTIC_S2_KEYWORDS) for txt in all_row_texts)
+            has_s3 = any(any(k in txt for k in SEMANTIC_S3_KEYWORDS) for txt in all_row_texts)
+
+            # Rule S1 — Mandatory Double-Click / Double-Submit / Idempotency (auth-payment)
+            if self.chosen_profile == "auth-payment" and not has_s1:
+                s1_finding = {
+                    "line": 0,
+                    "type": "SEMANTIC_S1",
+                    "rule": "S1",
+                    "message": (
+                        "[SEMANTIC_S1] Missing mandatory Double-Click / Double-Submit / Idempotency scenario for 'auth-payment'. "
+                        "Add at least one test case verifying rapid button disable, Idempotency-Key, or duplicate transaction blocking."
+                    )
+                }
+                if self.strict_semantic:
+                    self.defects.append(s1_finding)
+                else:
+                    self.warnings.append(s1_finding)
+
+            # Rule S2 — Mandatory UI Latency / Timeout / Browser Interrupt (auth-payment)
+            if self.chosen_profile == "auth-payment" and not has_s2:
+                s2_finding = {
+                    "line": 0,
+                    "type": "SEMANTIC_S2",
+                    "rule": "S2",
+                    "message": (
+                        "[SEMANTIC_S2] Missing mandatory UI Latency / Timeout / Browser Interrupt scenario for 'auth-payment'. "
+                        "Add at least one test case verifying Slow 3G network latency, payment timeout, or browser Back/F5/Close Tab redirect interrupt."
+                    )
+                }
+                if self.strict_semantic:
+                    self.defects.append(s2_finding)
+                else:
+                    self.warnings.append(s2_finding)
+
+            # Rule S3 — Mandatory Whitespace / Trim Validation (crud & auth-payment)
+            if self.chosen_profile in ["crud", "auth-payment"] and has_input_fields and not has_s3:
+                s3_finding = {
+                    "line": 0,
+                    "type": "SEMANTIC_S3",
+                    "rule": "S3",
+                    "message": (
+                        f"[SEMANTIC_S3] Missing mandatory Whitespace / Trim Validation scenario for '{self.chosen_profile}'. "
+                        "Add at least one test case verifying whitespace-only string ('   ') rejection and leading/trailing whitespace trim() handling."
+                    )
+                }
+                if self.strict_semantic:
+                    self.defects.append(s3_finding)
+                else:
+                    self.warnings.append(s3_finding)
+
+    def report(self) -> Dict[str, Any]:
+        passed = len(self.defects) == 0
+
+        return {
+            "file": self.file_path,
+            "profile": self.chosen_profile,
+            "strict_semantic": self.strict_semantic,
+            "has_test_cases": True,
+            "total_test_cases": self.total_test_cases,
+            "column_counts": self.column_counts,
+            "passed": passed,
+            "defects": self.defects,
+            "warnings": self.warnings,
+            "metrics": {
+                "profile": self.chosen_profile,
+                "happy_ratio": f"{self.happy_pct}%",
+                "negative_ratio": f"{self.neg_pct}%",
+                "security_resilience_ratio": f"{self.sec_pct}%",
+                "duplicate_cases": len(self.duplicate_pairs),
+                "speculative_oracles": self.speculative_oracle_count,
+                "vague_preconditions": self.missing_precondition_count,
+                "rtm_linked_cases": self.rtm_linked_count,
+                "compound_cases": self.compound_case_count,
+            }
+        }
+
+
 def lint_test_case_file(file_path: str, profile: Optional[str] = None, strict_semantic: bool = False) -> Dict[str, Any]:
     """Lints a markdown test case file against ISO 29119-3 and Synapse-Hub invariants."""
     empty_metrics = {
@@ -455,31 +824,9 @@ def lint_test_case_file(file_path: str, profile: Optional[str] = None, strict_se
             if os.path.isfile(alt_path):
                 file_path = alt_path
             else:
-                return {
-                    "file": file_path,
-                    "profile": profile or "default",
-                    "has_test_cases": False,
-                    "column_counts": [],
-                    "total_test_cases": 0,
-                    "passed": False,
-                    "defects": [{"line": 0, "type": "FILE_NOT_FOUND", "message": f"File not found: {file_path}"}],
-                    "warnings": [],
-                    "metrics": empty_metrics,
-                    "error": "File not found"
-                }
+                return _missing_suite(file_path, profile, empty_metrics)
         else:
-            return {
-                "file": file_path,
-                "profile": profile or "default",
-                "has_test_cases": False,
-                "column_counts": [],
-                "total_test_cases": 0,
-                "passed": False,
-                "defects": [{"line": 0, "type": "FILE_NOT_FOUND", "message": f"File not found: {file_path}"}],
-                "warnings": [],
-                "metrics": empty_metrics,
-                "error": "File not found"
-            }
+            return _missing_suite(file_path, profile, empty_metrics)
 
     is_xlsx = file_path.lower().endswith(".xlsx")
     content = ""
@@ -528,7 +875,6 @@ def lint_test_case_file(file_path: str, profile: Optional[str] = None, strict_se
 
     if chosen_profile not in LINTER_PROFILES:
         chosen_profile = "default"
-    prof_cfg = LINTER_PROFILES[chosen_profile]
 
     if not test_tables:
         return {
@@ -543,333 +889,13 @@ def lint_test_case_file(file_path: str, profile: Optional[str] = None, strict_se
             "message": "No test case tables found."
         }
 
-    defects = []
-    warnings = []
-    total_test_cases = 0
-    column_counts = []
-    speculative_oracle_count = 0
-    missing_precondition_count = 0
-    rtm_linked_count = 0
-    compound_case_count = 0
-
-    category_counts = {
-        "happy": 0,
-        "negative": 0,
-        "security_resilience": 0
-    }
-
-    # Ambiguity & Assumptions Log Check (Markdown sections or Q&A sheet for Excel)
-    if not is_xlsx:
-        has_h2_sections = bool(re.search(r"^##\s+", content, re.MULTILINE))
-        m_ambig = AMBIGUITY_LOG_PATTERN.search(content)
-        if has_h2_sections or m_ambig:
-            if not m_ambig:
-                defects.append({
-                    "line": 1,
-                    "type": "MISSING_AMBIGUITY_LOG",
-                    "message": "Missing mandatory '## Ambiguity & Assumptions Log' section per RBT Manual Testing standards."
-                })
-            else:
-                after_header = content[m_ambig.end():]
-                next_heading = re.search(r"^#{1,6}\s+", after_header, re.MULTILINE)
-                section_body = after_header[:next_heading.start()] if next_heading else after_header
-                cleaned_body = re.sub(r"[\s\-_*`#]+", "", section_body)
-                if not cleaned_body:
-                    header_line = content[:m_ambig.start()].count("\n") + 1
-                    defects.append({
-                        "line": header_line,
-                        "type": "MISSING_AMBIGUITY_LOG",
-                        "message": "Mandatory '## Ambiguity & Assumptions Log' section is present but empty. Please document assumptions or confirmed ambiguities."
-                    })
-    elif not has_qa_sheet:
-        warnings.append({
-            "line": 0,
-            "type": "MISSING_QA_SHEET",
-            "message": "Excel workbook has no Q&A / Ambiguity worksheet for Dev/BA clarifications."
-        })
-
-    for t_idx, t in enumerate(test_tables):
-        headers = t["headers"]
-        col_count = len(headers)
-        column_counts.append(col_count)
-
-        # Check ISO 29119-3 12-column standard (relaxed to warning for corporate .xlsx templates)
-        if not is_xlsx and col_count < 12:
-            defects.append({
-                "line": t["header_line"],
-                "type": "COLUMN_COUNT_VIOLATION",
-                "message": f"Table has {col_count} columns (Expected 12 columns per ISO 29119-3 standard). Missing: {12 - col_count} columns."
-            })
-        elif is_xlsx and col_count < 12:
-            warnings.append({
-                "line": t["header_line"],
-                "type": "CORPORATE_COLUMN_LAYOUT",
-                "message": f"Excel sheet '{t.get('sheet_name', '')}' uses {col_count}-column corporate template (< 12 ISO columns)."
-            })
-
-        for row in t["rows"]:
-            total_test_cases += 1
-            line_no = row.get("__line_number__", 0)
-
-            # Resolve canonical attributes
-            tc_id = _extract_canonical_field(row, "case_id") or f"ROW_{line_no}"
-            test_title = _extract_canonical_field(row, "title")
-            expected = _extract_canonical_field(row, "expected")
-            precond = _extract_canonical_field(row, "precondition")
-            priority = _extract_canonical_field(row, "priority")
-            risk_level = _extract_canonical_field(row, "risk_score")
-            tags = _extract_canonical_field(row, "tags")
-            steps = _extract_canonical_field(row, "steps")
-            req_id_val = _extract_canonical_field(row, "req_id")
-            if req_id_val or re.search(r"@?req[-_]\w+", tags, re.IGNORECASE):
-                rtm_linked_count += 1
-
-            # Check 1: Blacklist Terms Scanning across table cells (title, precondition, steps, data, expected)
-            spec_cells = [
-                ("Test Title", test_title),
-                ("Pre-Condition", precond),
-                ("Test Steps", steps),
-                ("Test Data", _extract_canonical_field(row, "data")),
-                ("Expected Result", expected),
-            ]
-            for col_name, cell_val in row.items():
-                if col_name.startswith("__") or not isinstance(cell_val, str):
-                    continue
-                col_lower = col_name.lower()
-                if any(ex in col_lower for ex in ["actual", "status", "tested by", "execution date", "bug id", "người test", "ngày test", "lần 1", "lần 2", "notes", "môi trường"]):
-                    continue
-                if not any(sc[0] == col_name for sc in spec_cells):
-                    spec_cells.append((col_name, cell_val))
-
-            cell_defects = _scan_blacklist_defects(spec_cells, line_no, tc_id)
-            speculative_oracle_count += len(cell_defects)
-            defects.extend(cell_defects)
-
-            # Check 1b: Atomicity Guard (1 condition = 1 TC; warn on compound bundling, block under strict_semantic)
-            compound_reason = _detect_compound_test_case(test_title, steps)
-            if compound_reason:
-                compound_case_count += 1
-                compound_item = {
-                    "line": line_no,
-                    "tc_id": tc_id,
-                    "type": "COMPOUND_TEST_CASE",
-                    "message": f"Compound test case detected ({compound_reason}) in '{test_title}'. Split into atomic single-condition TCs.",
-                }
-                if strict_semantic:
-                    defects.append(compound_item)
-                else:
-                    warnings.append(compound_item)
-
-            # Check 2: Vague Preconditions for Privileged/Mutation Actions
-            if re.search(r"\b(?:tạo|xóa|sửa|chỉnh\s+sửa|phê\s+duyệt|delete|update|create|edit)\b", test_title, re.IGNORECASE):
-                if precond.strip().lower() in ["không", "n/a", "none", "-", ""]:
-                    missing_precondition_count += 1
-                    warnings.append({
-                        "line": line_no,
-                        "tc_id": tc_id,
-                        "type": "VAGUE_PRECONDITION",
-                        "message": f"Data mutation / privileged test title '{test_title}' has vague/empty Pre-condition: '{precond}'."
-                    })
-
-            # Golden Ratio Categorization
-            tags_lower = tags.lower()
-            title_lower = test_title.lower()
-            expected_lower = expected.lower()
-            combined_all = f"{test_title} {expected} {risk_level} {priority} {tags} {steps} {precond}".lower()
-
-            sec_tags = ["@security", "@resilience", "@edge", "@sec", "@owasp", "@concurrency", "@race", "@boundary", "@bva"]
-            sec_keywords = [
-                "security", "resilience", "edge", "sqli", "xss", "csrf", "injection",
-                "boundary", "bva", "concurrency", "race", "timeout", "limit",
-                "cực đại", "vượt giới hạn", "double submit", "double-click", "brute",
-                "500", "502", "504", "idor", "multi-tab", "atomicity", "unicode"
-            ]
-
-            neg_tags = ["@negative", "@neg"]
-            neg_keywords = [
-                "từ chối", "chặn", "báo lỗi", "thất bại", "không hợp lệ", "sai quy cách",
-                "mã lỗi", "400", "401", "403", "404", "409", "422", "sai định dạng",
-                "để trống", "vượt quá", "thiếu", "negative", "invalid", "unauthorized",
-                "forbidden", "bad request"
-            ]
-
-            # 1. Security & Resilience (takes precedence)
-            if any(t in tags_lower for t in sec_tags) or any(k in combined_all for k in sec_keywords):
-                category_counts["security_resilience"] += 1
-            # 2. Negative
-            elif any(t in tags_lower for t in neg_tags) or any(k in expected_lower for k in neg_keywords) or any(k in title_lower for k in ["sai định dạng", "để trống", "vượt quá", "thiếu", "không hợp lệ", "negative", "invalid"]):
-                category_counts["negative"] += 1
-            # 3. Happy
-            else:
-                category_counts["happy"] += 1
-
-    # Filter 2: Deduplication & Semantic Pruning (> 85% similarity threshold)
-    all_rows = []
-    for t in test_tables:
-        all_rows.extend(t["rows"])
-
-    duplicate_pairs = []
-    for idx_a in range(len(all_rows)):
-        for idx_b in range(idx_a + 1, len(all_rows)):
-            row_a = all_rows[idx_a]
-            row_b = all_rows[idx_b]
-            id_a = _extract_canonical_field(row_a, "case_id") or f"ROW_{idx_a}"
-            id_b = _extract_canonical_field(row_b, "case_id") or f"ROW_{idx_b}"
-
-            title_a = _extract_canonical_field(row_a, "title")
-            steps_a = _extract_canonical_field(row_a, "steps")
-            title_b = _extract_canonical_field(row_b, "title")
-            steps_b = _extract_canonical_field(row_b, "steps")
-
-            text_a = f"{title_a} {steps_a}".strip()
-            text_b = f"{title_b} {steps_b}".strip()
-
-            sim = calculate_similarity(text_a, text_b)
-            if sim >= 0.85:
-                pct = round(sim * 100, 1)
-                duplicate_pairs.append((id_a, id_b, pct))
-                warnings.append({
-                    "line": row_b.get("__line_number__", 0),
-                    "tc_id": id_b,
-                    "type": "SEMANTIC_DUPLICATION_BLOAT",
-                    "similarity": f"{pct}%",
-                    "duplicate_with": id_a,
-                    "message": f"Phát hiện trùng lặp ngữ nghĩa ({pct}% >= 85%) giữa '{id_b}' và '{id_a}'. Đề xuất gộp hoặc loại bỏ để tránh phình bộ test (Test Bloat)."
-                })
-
-    # Ratio Calculation
-    if total_test_cases == 0:
-        happy_pct = 0.0
-        neg_pct = 0.0
-        sec_pct = 0.0
-    else:
-        happy_pct = round((category_counts["happy"] / total_test_cases) * 100, 1)
-        neg_pct = round((category_counts["negative"] / total_test_cases) * 100, 1)
-        sec_pct = round((category_counts["security_resilience"] / total_test_cases) * 100, 1)
-
-    # Golden Ratio Warning conditioned on active profile
-    sec_min_threshold = prof_cfg["sec_min"]
-    if total_test_cases >= 10 and sec_pct < sec_min_threshold:
-        warnings.append({
-            "line": 0,
-            "type": "GOLDEN_RATIO_DEFICIT",
-            "profile": chosen_profile,
-            "message": (
-                f"Security & Resilience coverage ({sec_pct}%) is below the {chosen_profile} "
-                f"profile minimum ({sec_min_threshold}%). Found {category_counts['security_resilience']}/{total_test_cases} TCs."
-            )
-        })
-
-    if total_test_cases >= 10 and chosen_profile != "default":
-        if happy_pct < prof_cfg["happy_min"] or happy_pct > prof_cfg["happy_max"]:
-            warnings.append({
-                "line": 0,
-                "type": "GOLDEN_RATIO_IMBALANCE",
-                "profile": chosen_profile,
-                "message": (
-                    f"Happy path coverage ({happy_pct}%) outside {chosen_profile} "
-                    f"target range ({prof_cfg['happy_min']}% - {prof_cfg['happy_max']}%)."
-                )
-            })
-        if neg_pct < prof_cfg["neg_min"] or neg_pct > prof_cfg["neg_max"]:
-            warnings.append({
-                "line": 0,
-                "type": "GOLDEN_RATIO_IMBALANCE",
-                "profile": chosen_profile,
-                "message": (
-                    f"Negative/Boundary coverage ({neg_pct}%) outside {chosen_profile} "
-                    f"target range ({prof_cfg['neg_min']}% - {prof_cfg['neg_max']}%)."
-                )
-            })
-
-    # Filter 4: Mandatory Semantic Rules (S1 - S3)
-    if total_test_cases > 0:
-        all_row_texts = [
-            " ".join(str(v) for k, v in r.items() if not k.startswith("__")).lower()
-            for r in all_rows
-        ]
-        has_input_fields = any(
-            len(_extract_canonical_field(r, "data")) > 0 or
-            any(k in txt for k in ["nhập", "fill", "type", "enter", "input", "form", "data", "text", "email", "address", "coupon", "card", "ghi chú"])
-            for r, txt in zip(all_rows, all_row_texts)
-        )
-
-        has_s1 = any(any(k in txt for k in SEMANTIC_S1_KEYWORDS) for txt in all_row_texts)
-        has_s2 = any(any(k in txt for k in SEMANTIC_S2_KEYWORDS) for txt in all_row_texts)
-        has_s3 = any(any(k in txt for k in SEMANTIC_S3_KEYWORDS) for txt in all_row_texts)
-
-        # Rule S1 — Mandatory Double-Click / Double-Submit / Idempotency (auth-payment)
-        if chosen_profile == "auth-payment" and not has_s1:
-            s1_finding = {
-                "line": 0,
-                "type": "SEMANTIC_S1",
-                "rule": "S1",
-                "message": (
-                    "[SEMANTIC_S1] Missing mandatory Double-Click / Double-Submit / Idempotency scenario for 'auth-payment'. "
-                    "Add at least one test case verifying rapid button disable, Idempotency-Key, or duplicate transaction blocking."
-                )
-            }
-            if strict_semantic:
-                defects.append(s1_finding)
-            else:
-                warnings.append(s1_finding)
-
-        # Rule S2 — Mandatory UI Latency / Timeout / Browser Interrupt (auth-payment)
-        if chosen_profile == "auth-payment" and not has_s2:
-            s2_finding = {
-                "line": 0,
-                "type": "SEMANTIC_S2",
-                "rule": "S2",
-                "message": (
-                    "[SEMANTIC_S2] Missing mandatory UI Latency / Timeout / Browser Interrupt scenario for 'auth-payment'. "
-                    "Add at least one test case verifying Slow 3G network latency, payment timeout, or browser Back/F5/Close Tab redirect interrupt."
-                )
-            }
-            if strict_semantic:
-                defects.append(s2_finding)
-            else:
-                warnings.append(s2_finding)
-
-        # Rule S3 — Mandatory Whitespace / Trim Validation (crud & auth-payment)
-        if chosen_profile in ["crud", "auth-payment"] and has_input_fields and not has_s3:
-            s3_finding = {
-                "line": 0,
-                "type": "SEMANTIC_S3",
-                "rule": "S3",
-                "message": (
-                    f"[SEMANTIC_S3] Missing mandatory Whitespace / Trim Validation scenario for '{chosen_profile}'. "
-                    "Add at least one test case verifying whitespace-only string ('   ') rejection and leading/trailing whitespace trim() handling."
-                )
-            }
-            if strict_semantic:
-                defects.append(s3_finding)
-            else:
-                warnings.append(s3_finding)
-
-    passed = len(defects) == 0
-
-    return {
-        "file": file_path,
-        "profile": chosen_profile,
-        "strict_semantic": strict_semantic,
-        "has_test_cases": True,
-        "total_test_cases": total_test_cases,
-        "column_counts": column_counts,
-        "passed": passed,
-        "defects": defects,
-        "warnings": warnings,
-        "metrics": {
-            "profile": chosen_profile,
-            "happy_ratio": f"{happy_pct}%",
-            "negative_ratio": f"{neg_pct}%",
-            "security_resilience_ratio": f"{sec_pct}%",
-            "duplicate_cases": len(duplicate_pairs),
-            "speculative_oracles": speculative_oracle_count,
-            "vague_preconditions": missing_precondition_count,
-            "rtm_linked_cases": rtm_linked_count,
-            "compound_cases": compound_case_count,
-        }
-    }
+    rules = _ManualRules(file_path, chosen_profile, strict_semantic, test_tables, content, has_qa_sheet)
+    rules.check_log()
+    rules.check_tables()
+    rules.check_duplicates()
+    rules.check_ratios()
+    rules.check_semantics()
+    return rules.report()
 
 
 def main() -> Any:

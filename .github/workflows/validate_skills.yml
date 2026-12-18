@@ -246,7 +246,7 @@ jobs:
       - name: Run Fast Cross-Platform Portability & Packaging Suite (PR Secondary Runners)
         if: matrix.primary == false && github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'full-matrix')
         run: |
-          python -m pytest -n auto --dist loadgroup -q tests/gates/test_gate_02_portability.py tests/design/test_workflow_release_acceptance.py tests/core/test_release_engineering_and_packaging.py tests/core/test_packaging_parity.py tests/contrib/test_tools.py
+          python -m pytest -n auto --dist loadgroup -q tests/gates/test_gate_02_portability.py tests/design/test_workflow_release_acceptance.py tests/core/test_release_engineering_and_packaging.py tests/core/test_packaging_parity.py tests/core/test_packaging_npm.py tests/core/test_packaging_wheel.py tests/contrib/test_tools.py
 
   validate-skills:
     if: ${{ always() }}

@@ -270,17 +270,18 @@ def _timed_run_verified(
     proc = subprocess.run(
         list(cmd),
         cwd=str(cwd),
-        env=env,
+        env=dict(env, PYTHONIOENCODING="utf-8"),
         capture_output=True,
-        text=True,
         timeout=timeout,
         check=False,
     )
     elapsed = time.perf_counter() - start
+    stdout = proc.stdout.decode("utf-8")
+    stderr = proc.stderr.decode("utf-8")
     if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout).strip()
+        detail = (stderr or stdout).strip()
         raise RuntimeError(f"Benchmark command failed ({proc.returncode}): {' '.join(cmd)} -> {detail}")
-    combined = (proc.stdout or "") + (proc.stderr or "")
+    combined = stdout + stderr
     verified = all(marker in combined for marker in expected_substrings)
     return elapsed, verified
 

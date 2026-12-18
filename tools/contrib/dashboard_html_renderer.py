@@ -164,8 +164,7 @@ applyLang(curLang);
 """
 
 
-def build_swarm_timeline_html(default_lang: str = "vi") -> str:
-    """Builds the 5-Stage Gatekeeper FSM stepper and interactive Step Inspector table."""
+def _timeline_stages(default_lang: str) -> str:
     stages = [
         {
             "num": "1",
@@ -235,8 +234,10 @@ def build_swarm_timeline_html(default_lang: str = "vi") -> str:
             <div style="margin-top: 8px;"><span class="badge {status_cls}">{s['badge']}</span></div>
         </div>
         """)
-    stepper_html = "\n".join(stepper_cards)
+    return "\n".join(stepper_cards)
 
+
+def _timeline_steps() -> str:
     steps_data = [
         ("LLM Chat", "badge-llm", "orchestrator", "ingest_requirements &amp; task_decompose", "145ms", "1,420 tok", "✓ SUCCESS", "badge-pass", "gen_ai.system: google | model: gemini-flash | op: chat"),
         ("Test Design", "badge-cat", "test-designer", "rbt-manual-testing &amp; template_excel_exporter.py", "190ms", "0 tok", "📋 15 TCs EXCEL EXPORT", "badge-pass", "tool.name: template_excel_exporter.py | format: xlsx_12_col | p1_count: 4"),
@@ -263,7 +264,13 @@ def build_swarm_timeline_html(default_lang: str = "vi") -> str:
             <td><span class="step-detail-box">{otel}</span></td>
         </tr>
         """)
-    step_rows_html = "\n".join(step_rows)
+    return "\n".join(step_rows)
+
+
+def build_swarm_timeline_html(default_lang: str = "vi") -> str:
+    """Builds the 5-Stage Gatekeeper FSM stepper and interactive Step Inspector table."""
+    stepper_html = _timeline_stages(default_lang)
+    step_rows_html = _timeline_steps()
 
     th_idx = "#"
     th_span = "Loại Tác Vụ (Span)" if default_lang == "vi" else "Span Type"
@@ -852,17 +859,15 @@ def _build_target_tables(assets: Dict[str, Any], stack_info: Dict[str, str], def
     return classes_table_body, test_table_body
 
 
-def _build_target_translations(
+def _target_labels_vi(
     project_name: str,
     stack_info: Dict[str, str],
     assets: Dict[str, Any],
     execution: Optional[Dict[str, Any]],
     now_str: str,
-    profile_name: str,
-    gates: List[Dict[str, str]],
-) -> Tuple[Dict[str, str], Dict[str, str]]:
+) -> Dict[str, str]:
     """Builds comprehensive bilingual dictionaries for Target Project Dashboard."""
-    translations_vi = {
+    return {
         "header_title": f"{project_name} &bull; Báo Cáo Điều Hành Chất Lượng QA",
         "header_subtitle": f"Bộ Kiểm Thử Tự Động Hóa &bull; {stack_info['framework']}",
         "nav_welcome": "Giới Thiệu",
@@ -940,7 +945,15 @@ def _build_target_translations(
         "footer_text": "Báo cáo được khởi tạo tự động bởi Synapse-Hub v5.4.2 &bull; Bản quyền &copy; Thế Vị (@TeeVee98) &bull; Chuẩn Clean POM & Kiểm Thử Tự Chủ",
     }
 
-    translations_en = {
+
+def _target_labels_en(
+    project_name: str,
+    stack_info: Dict[str, str],
+    assets: Dict[str, Any],
+    execution: Optional[Dict[str, Any]],
+    now_str: str,
+) -> Dict[str, str]:
+    return {
         "header_title": f"{project_name} &bull; Executive QA Quality Dashboard",
         "header_subtitle": f"Automated Test Suite &bull; {stack_info['framework']}",
         "nav_welcome": "Welcome",
@@ -1018,26 +1031,26 @@ def _build_target_translations(
         "footer_text": "Generated automatically by Synapse-Hub v5.4.2 &bull; Copyright &copy; Thế Vị (@TeeVee98) &bull; Clean POM & Autonomous Testing",
     }
 
+
+def _build_target_translations(
+    project_name: str,
+    stack_info: Dict[str, str],
+    assets: Dict[str, Any],
+    execution: Optional[Dict[str, Any]],
+    now_str: str,
+    profile_name: str,
+    gates: List[Dict[str, str]],
+) -> Tuple[Dict[str, str], Dict[str, str]]:
+    translations_vi = _target_labels_vi(project_name, stack_info, assets, execution, now_str)
+    translations_en = _target_labels_en(project_name, stack_info, assets, execution, now_str)
     _inject_gate_translations(translations_vi, translations_en, gates)
     return translations_vi, translations_en
 
 
-def _render_target_content(
-    t: Dict[str, str],
-    default_lang: str,
-    execution_banner_html: str,
-    gates_grid_body: str,
-    stack_info: Dict[str, str],
-    assets: Dict[str, Any],
-    execution: Optional[Dict[str, Any]],
-    profile_name: str,
-    profile_chips_html: str,
-    suites_grid_body: str,
-    classes_table_body: str,
-    test_table_body: str,
-    timeline_section_html: str,
+def _target_overview(
+    t: Dict[str, str], default_lang: str, execution_banner_html: str, gates_grid_body: str,
+    assets: Dict[str, Any], execution: Optional[Dict[str, Any]],
 ) -> str:
-    """Assembles body HTML for Target Project Dashboard."""
     exec_pass_color = 'var(--accent-emerald)' if (execution and execution.get('failures', 0) == 0 and execution.get('errors', 0) == 0) else 'var(--accent-rose)'
     exec_rate = f"{execution.get('pass_rate', 100.0) if execution else 100.0}%"
 
@@ -1105,7 +1118,13 @@ def _render_target_content(
             {gates_grid_body}
         </div>
 
-        <!-- Split Grid: Architecture & Synchronized Intelligence -->
+"""
+
+
+def _target_architecture(
+    t: Dict[str, str], stack_info: Dict[str, str], profile_name: str, profile_chips_html: str,
+) -> str:
+    return f"""        <!-- Split Grid: Architecture & Synchronized Intelligence -->
         <div class="split-grid">
             <!-- Architecture Panel -->
             <div class="panel">
@@ -1164,7 +1183,14 @@ def _render_target_content(
             </div>
         </div>
 
-        <!-- Test Suites Catalog -->
+"""
+
+
+def _target_inventory(
+    t: Dict[str, str], suites_grid_body: str, classes_table_body: str, test_table_body: str,
+    timeline_section_html: str,
+) -> str:
+    return f"""        <!-- Test Suites Catalog -->
         <div class="section-header">
             <h2 data-i18n="sec_suites_title">{t['sec_suites_title']}</h2>
             <span class="section-badge" data-i18n="sec_suites_badge">{t['sec_suites_badge']}</span>
@@ -1239,6 +1265,68 @@ def _render_target_content(
     """
 
 
+def _render_target_content(
+    t: Dict[str, str],
+    default_lang: str,
+    execution_banner_html: str,
+    gates_grid_body: str,
+    stack_info: Dict[str, str],
+    assets: Dict[str, Any],
+    execution: Optional[Dict[str, Any]],
+    profile_name: str,
+    profile_chips_html: str,
+    suites_grid_body: str,
+    classes_table_body: str,
+    test_table_body: str,
+    timeline_section_html: str,
+) -> str:
+    """Assembles body HTML for Target Project Dashboard."""
+    return "".join((
+        _target_overview(t, default_lang, execution_banner_html, gates_grid_body, assets, execution),
+        _target_architecture(t, stack_info, profile_name, profile_chips_html),
+        _target_inventory(t, suites_grid_body, classes_table_body, test_table_body, timeline_section_html),
+    ))
+
+
+def _escape_asset(value: Any) -> Any:
+    """Escape display fields without changing the caller's inventory."""
+    if isinstance(value, str):
+        return html_lib.escape(value)
+    if isinstance(value, dict):
+        return {key: _escape_asset(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_escape_asset(item) for item in value]
+    return value
+
+
+def _normalize_target_rows(name: str, value: Any) -> list[Any]:
+    """Fill defaults on the escaped inventory while preserving suite labels."""
+    if not isinstance(value, list):
+        return []
+    if name == "suites":
+        return value
+    rows = [row for row in value if isinstance(row, dict)]
+    for row in rows:
+        row.setdefault("name", "Unknown")
+        if name == "classes":
+            row.setdefault("file", "")
+            if not isinstance(row.get("methods"), list):
+                row["methods"] = []
+        else:
+            row.setdefault("type", "Unknown")
+            row.setdefault("rel_path", "")
+    return rows
+
+
+def _target_assets(source: Dict[str, Any]) -> Dict[str, Any]:
+    assets = _escape_asset(source)
+    for name, count in (("classes", "classes_count"), ("suites", "suites_count"), ("test_files", "test_count")):
+        assets[name] = _normalize_target_rows(name, assets.get(name))
+        assets.setdefault(count, len(assets[name]))
+    assets.setdefault("methods_count", sum(len(row.get("methods", [])) for row in assets["classes"]))
+    return assets
+
+
 def generate_target_project_html(
     target_dir: str,
     stack_info: Dict[str, str],
@@ -1257,6 +1345,11 @@ def generate_target_project_html(
     if execution is None:
         execution = load_latest_execution_results_fn(target_dir) if load_latest_execution_results_fn else {}
 
+    default_lang = "vi" if default_lang == "vi" else "en"
+    stack_info = dict(stack_info)
+    for key in ("framework", "language", "page_dir", "test_dir", "run_cmd"):
+        stack_info[key] = html_lib.escape(str(stack_info.get(key) or "Unknown"))
+    assets = _target_assets(assets)
     gates = _get_target_gates()
     gates_grid_body = _render_gates_cards(gates, default_lang)
     execution_banner_html = _build_target_exec_banner(execution, stack_info, default_lang)
@@ -1265,11 +1358,11 @@ def generate_target_project_html(
 
     profile_key = stack_info.get("profile", "core")
     profile_data = manifest.get("profiles", {}).get(profile_key, {})
-    profile_name = profile_data.get("name", f"{stack_info['framework']} Profile")
+    profile_name = html_lib.escape(str(profile_data["name"])) if profile_data.get("name") else f"{stack_info['framework']} Profile"
     profile_skills = profile_data.get("skills", [])
     if profile_skills == "all":
         profile_skills = [s["id"] for s in manifest.get("skills", [])]
-    profile_chips_html = "".join([f'<span class="badge badge-cat" style="margin: 3px;">{sk}</span>' for sk in profile_skills])
+    profile_chips_html = "".join([f'<span class="badge badge-cat" style="margin: 3px;">{html_lib.escape(str(sk))}</span>' for sk in profile_skills])
 
     translations_vi, translations_en = _build_target_translations(
         project_name, stack_info, assets, execution, now_str, profile_name, gates
