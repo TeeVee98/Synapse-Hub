@@ -370,6 +370,33 @@ def git_commit_and_tag(version: str, push: bool = False) -> None:
             subprocess.run(["git", "push", "origin", "HEAD", "--tags"], cwd=REPO_ROOT, check=True, timeout=60.0)
         print("✅ Remote origin synchronized.")
 
+def _update_context_benchmark_version(new_ver: str, dry_run: bool) -> None:
+    """Synchronizes version fields inside benchmarks/context_benchmark.json."""
+    ctx_bm = os.path.join(REPO_ROOT, "benchmarks", "context_benchmark.json")
+    if not os.path.exists(ctx_bm):
+        return
+    try:
+        with open(ctx_bm, "r", encoding="utf-8") as f:
+            raw_bm = f.read()
+        bm_data = json.loads(raw_bm)
+        bm_data["version"] = new_ver
+        if "synthetic_track" in bm_data and isinstance(bm_data["synthetic_track"], dict):
+            bm_data["synthetic_track"]["version"] = new_ver
+        if "empirical_track" in bm_data and isinstance(bm_data["empirical_track"], dict):
+            bm_data["empirical_track"]["version"] = new_ver
+        if not dry_run and ctx_bm not in ORIGINAL_SNAPSHOTS:
+            ORIGINAL_SNAPSHOTS[ctx_bm] = raw_bm
+        if not dry_run:
+            with open(ctx_bm, "w", encoding="utf-8", newline="\n") as f:
+                json.dump(bm_data, f, indent=2, ensure_ascii=False)
+                f.write("\n")
+            print(f"  [UPDATED] benchmarks/context_benchmark.json ({new_ver})")
+        else:
+            print(f"  [DRY-RUN] Would update benchmarks/context_benchmark.json ({new_ver})")
+    except Exception as e:
+        print(f"  [WARN] benchmarks/context_benchmark.json update notice: {e}")
+
+
 def main() -> None:
     """CLI entrypoint for bumping Synapse Hub version synchronously across manifests."""
     parser = argparse.ArgumentParser(description="Atomic Universal Version Bumper for Synapse Hub")
@@ -449,28 +476,7 @@ def main() -> None:
     update_file("synapse/__init__.py", r'(__version__\s*=\s*")[^"]+(")', rf"\g<1>{new_ver}\g<2>", args.dry_run)
 
     # 3g. benchmarks/context_benchmark.json
-    ctx_bm = os.path.join(REPO_ROOT, "benchmarks", "context_benchmark.json")
-    if os.path.exists(ctx_bm):
-        try:
-            with open(ctx_bm, "r", encoding="utf-8") as f:
-                raw_bm = f.read()
-            bm_data = json.loads(raw_bm)
-            bm_data["version"] = new_ver
-            if "synthetic_track" in bm_data and isinstance(bm_data["synthetic_track"], dict):
-                bm_data["synthetic_track"]["version"] = new_ver
-            if "empirical_track" in bm_data and isinstance(bm_data["empirical_track"], dict):
-                bm_data["empirical_track"]["version"] = new_ver
-            if not args.dry_run and ctx_bm not in ORIGINAL_SNAPSHOTS:
-                ORIGINAL_SNAPSHOTS[ctx_bm] = raw_bm
-            if not args.dry_run:
-                with open(ctx_bm, "w", encoding="utf-8", newline="\n") as f:
-                    json.dump(bm_data, f, indent=2, ensure_ascii=False)
-                    f.write("\n")
-                print(f"  [UPDATED] benchmarks/context_benchmark.json ({new_ver})")
-            else:
-                print(f"  [DRY-RUN] Would update benchmarks/context_benchmark.json ({new_ver})")
-        except Exception as e:
-            print(f"  [WARN] benchmarks/context_benchmark.json update notice: {e}")
+    _update_context_benchmark_version(new_ver, args.dry_run)
 
     # 3h. benchmarks/qa_eval/eval_runner.py
     update_file("benchmarks/qa_eval/eval_runner.py", r'("benchmark_metadata":\s*\{[^}]*"version":\s*")[^"]+(")', rf"\g<1>{new_ver}\g<2>", args.dry_run)

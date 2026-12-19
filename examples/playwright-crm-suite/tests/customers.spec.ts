@@ -502,3 +502,28 @@ test('Contact form opens when the button precedes its script', async ({ page }) 
   await expect(customer.txtContactFirstName).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('Summary banner and first-row company name handle Tailwind CRM layout', async ({ page }) => {
+  const customer = new CustomerPage(page);
+  const url = 'https://crm.test/admin/clients';
+  await page.route(url, route => route.fulfill({
+    contentType: 'text/html',
+    body: `<div class="customers-summary tw-grid tw-grid-cols-2">
+        <div><span>1</span><span>Total Customers</span></div>
+      </div>
+      <table id="clients"><tbody>
+        <tr>
+          <td><input type="checkbox" value="1"></td>
+          <td>1</td>
+          <td>
+            <a href="https://crm.test/admin/clients/client/1" class="tw-font-medium">Anh Tester Sharing</a>
+            <div class="row-options"><a href="#">View</a> | <a href="#">Contacts</a> | <a href="#">Delete</a></div>
+          </td>
+        </tr>
+      </tbody></table>`
+  }));
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await expect(customer.summaryWrapper).toBeVisible();
+  await expect(customer.summaryWrapper).toContainText(/Total Customers/i);
+  expect(await customer.getFirstRowCompany()).toBe('Anh Tester Sharing');
+});

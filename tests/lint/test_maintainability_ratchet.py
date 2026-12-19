@@ -52,13 +52,13 @@ def test_boundary_exact_quarter_and_limits():
     assert len(metrics.HOTSPOTS) == 7
     original = fixture(4)
     at_limit = fixture(3)
-    at_limit.update(large_functions=205, large_files=48)
+    at_limit.update(large_functions=200, large_files=47)
     assert metrics.goal_violations(original, at_limit) == []
     above = fixture(4)
-    above.update(large_functions=206, large_files=49)
+    above.update(large_functions=201, large_files=48)
     failures = metrics.goal_violations(original, above)
     assert len(failures) == 9
-    assert "large functions: 206 > 205" in failures and "large files: 49 > 48" in failures
+    assert "large functions: 201 > 200" in failures and "large files: 48 > 47" in failures
     assert len(metrics.goal_violations(original, metrics.snapshot({}))) == 7
     at_limit["modules"]["tools/orchestration/solo_handlers.py"] = original["modules"]["tools/orchestration/solo_cli.py"]
     assert metrics.goal_violations(original, at_limit) == ["branch budget: tools/orchestration/solo_cli.py (4 to 4)"]

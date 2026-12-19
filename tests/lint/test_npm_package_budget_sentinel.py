@@ -413,6 +413,21 @@ for cmd in json.loads(pathlib.Path('tools/TOOL_CORE_PROFILE.json').read_text(enc
     result = subprocess.run([sys.executable, "-I", "-c", probe], cwd=root, text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
 
+    # M2: core-only extraction prints experimental.zip guidance and exits 2 cleanly (no raw traceback)
+    exp_run = subprocess.run(
+        [sys.executable, "-I", "tools/core/cli.py", "gym-eval"],
+        cwd=root,
+        text=True,
+        capture_output=True,
+    )
+    assert exp_run.returncode == 2, exp_run.stdout + exp_run.stderr
+    assert "experimental.zip" in exp_run.stderr
+    assert "Traceback" not in exp_run.stderr
+
+    launcher_src = (REPO_ROOT / "bin" / "agent-qa.js").read_text(encoding="utf-8")
+    assert "pkg.version || '5.5.3'" not in launcher_src
+    assert "pkg.version || '0.0.0'" in launcher_src
+
 
 def test_profile_negative_missing_entry_and_boundary_empty_graph(tmp_path):
     from tools.lint.npm_package_budget_sentinel import audit_runtime_boundary

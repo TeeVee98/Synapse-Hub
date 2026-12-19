@@ -19,7 +19,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 _TOOLS_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _REPO_ROOT = os.path.dirname(_TOOLS_ROOT)
@@ -603,6 +603,50 @@ def _collect_referenced_names(tree: ast.AST) -> Set[str]:
     return refs
 
 
+def _check_unused_added_imports(
+    tree: ast.AST,
+    path: str,
+    path_lower: str,
+    source_lines: List[str],
+    is_added: Callable[[int], bool],
+    map_line: Callable[[int], int],
+) -> List[Finding]:
+    """Reports unused top-level imports introduced in added lines (skips __init__.py and ignore pragmas)."""
+    findings: List[Finding] = []
+    if os.path.basename(path_lower) == "__init__.py":
+        return findings
+    ref_names = _collect_referenced_names(tree)
+    for node in getattr(tree, "body", []):
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        lineno = getattr(node, "lineno", 0)
+        if not lineno or not is_added(lineno):
+            continue
+        if isinstance(node, ast.ImportFrom) and node.module == "__future__":
+            continue
+        raw_line = source_lines[lineno - 1] if 1 <= lineno <= len(source_lines) else ""
+        if "# noqa" in raw_line or "# synapse-ignore" in raw_line:
+            continue
+        for alias in node.names:
+            if alias.name == "*":
+                continue
+            bound = alias.asname or alias.name.split(".")[0]
+            if bound not in ref_names:
+                findings.append(
+                    Finding(
+                        severity="Nice to have",
+                        title=f"Unused import '{bound}' (simplify)",
+                        file_path=path,
+                        line_no=map_line(lineno),
+                        what_is=f"Added import '{bound}' is never referenced in '{path}'.",
+                        problem="Unused imports add dead symbols and slow down module loading.",
+                        fix=f"Remove unused import '{bound}'.",
+                        if_skipped="Dead imports accumulate clutter across diffs.",
+                    )
+                )
+    return findings
+
+
 def _analyze_python_ast_added(
     path: str,
     added_lines: List[Tuple[int, str]],
@@ -698,36 +742,9 @@ def _analyze_python_ast_added(
                 ast_findings.append(finding)
 
     # 4-Angle simplify: unused top-level imports in added code (skip __init__.py & noqa/synapse-ignore)
-    if os.path.basename(path_lower) != "__init__.py":
-        ref_names = _collect_referenced_names(tree)
-        for node in getattr(tree, "body", []):
-            if not isinstance(node, (ast.Import, ast.ImportFrom)):
-                continue
-            lineno = getattr(node, "lineno", 0)
-            if not lineno or not _is_added(lineno):
-                continue
-            if isinstance(node, ast.ImportFrom) and node.module == "__future__":
-                continue
-            raw_line = source_lines[lineno - 1] if 1 <= lineno <= len(source_lines) else ""
-            if "# noqa" in raw_line or "# synapse-ignore" in raw_line:
-                continue
-            for alias in node.names:
-                if alias.name == "*":
-                    continue
-                bound = alias.asname or alias.name.split(".")[0]
-                if bound not in ref_names:
-                    ast_findings.append(
-                        Finding(
-                            severity="Nice to have",
-                            title=f"Unused import '{bound}' (simplify)",
-                            file_path=path,
-                            line_no=_map_line(lineno),
-                            what_is=f"Added import '{bound}' is never referenced in '{path}'.",
-                            problem="Unused imports add dead symbols and slow down module loading.",
-                            fix=f"Remove unused import '{bound}'.",
-                            if_skipped="Dead imports accumulate clutter across diffs.",
-                        )
-                    )
+    ast_findings.extend(
+        _check_unused_added_imports(tree, path, path_lower, source_lines, _is_added, _map_line)
+    )
 
     if is_test_file:
         src_for_taut = "\n".join(source_lines)

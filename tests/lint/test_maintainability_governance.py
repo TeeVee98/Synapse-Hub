@@ -62,10 +62,31 @@ def test_maintainability_governance_positive() -> None:
         ("tools.orchestration.plan_review_auditor", "tools.orchestration.plan_review_provenance", ("_audit_solo_provenance", "_audit_callers_and_cycles", "SoloProvenanceAuditDTO")),
         ("tools.contrib.dashboard_generator", "tools.contrib.dashboard_html_renderer", ("generate_target_project_html", "generate_hub_html", "SKILL_DESCRIPTIONS_VI")),
         ("tools.core.cli", "tools.core.cli_help_parser", ("SynapseArgumentParser", "_render_tiered_cli_help", "_register_commands_from_specs")),
+        ("tools.lint.micro_mutator", "tools.lint.mutator_generator", ("generate_ast_mutants_python", "generate_mutants_for_code", "mask_non_executable_contexts", "scan_directory_for_mutants")),
+        ("tools.lint.micro_mutator", "tools.lint.mutator_reporting", ("format_sarif", "format_junit", "classify_test_failure", "evaluate_mutation_score")),
     ]
     for fac, ext, syms in checks:
         res = verify_facade_export_parity(fac, ext, syms)
         assert res.is_parity_valid is True, f"Facade parity broken for {fac} -> {ext}: {res.missing_symbols}"
+
+    # Ratcheted live structural ceilings (v5.12.0: micro_mutator.py decomposed below 1,000 LOC)
+    from tools.lint import maintainability_metrics
+
+    current_metrics = maintainability_metrics.measure_tree(REPO_ROOT)
+    assert current_metrics["large_files"] <= 47, f"large_files regressed: {current_metrics['large_files']} > 47"
+    assert current_metrics["large_functions"] <= 200, (
+        f"large_functions regressed: {current_metrics['large_functions']} > 200"
+    )
+    baseline_probe = subprocess.run(
+        ["git", "rev-parse", "--verify", "836150d4^{commit}"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if baseline_probe.returncode == 0:
+        baseline_metrics = maintainability_metrics.measure_tree(REPO_ROOT, "836150d4")
+        assert maintainability_metrics.goal_violations(baseline_metrics, current_metrics) == []
 
 
 def test_maintainability_governance_negative() -> None:

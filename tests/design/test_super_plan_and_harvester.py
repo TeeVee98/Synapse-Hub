@@ -21,6 +21,7 @@ from tools.lint.plan_mutator import run_plan_mutation_audit
 from tools.design.plan_harvester import (
     harvest_plan,
     slugify,
+    _extract_planned_symbols,
     calibrate_plan_against_git,
     update_project_state_calibration,
 )
@@ -264,6 +265,22 @@ class TestSuperPlanAndHarvester(unittest.TestCase):
         calib = calibrate_plan_against_git("No files here")
         self.assertEqual(calib["planned_files"], [])
         self.assertIsInstance(calib["drift_ratio"], float)
+
+    def test_extract_planned_symbols_filters_tests_duplicates_and_receivers(self):
+        code = "\n".join([
+            "def test_should_skip(x):",
+            "def compute(self, alpha: int, ):",
+            "def compute(self, alpha: int, ):",
+            "class TestShouldSkip:",
+            "class RealContract:",
+            "class RealContract:",
+        ])
+        symbols, arities, signatures, hashes = _extract_planned_symbols(code)
+        self.assertEqual(symbols, ["compute", "RealContract"])
+        self.assertEqual(arities["compute"], 1)
+        self.assertIn("def compute", signatures["compute"])
+        self.assertEqual(len(hashes["compute"]), 8)
+        self.assertEqual(len(hashes["RealContract"]), 8)
 
     def test_boundary_ambiguity_short_prompt(self):
         questions = check_ambiguities("fix auth")

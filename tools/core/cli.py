@@ -1352,6 +1352,13 @@ def _execute_direct_dispatch_plan(plan: PythonFastDispatchPlan) -> int:
             mod = importlib.import_module(plan.module_path)
             fn = getattr(mod, plan.entrypoint)
         except (ModuleNotFoundError, ImportError, AttributeError) as err:
+            if isinstance(err, ModuleNotFoundError):
+                from tools.core.cli_runtime import format_missing_profile_layer_error
+
+                guidance = format_missing_profile_layer_error(str(plan.subcommand or ""), err.name or plan.module_path)
+                if guidance is not None:
+                    print(guidance, file=sys.stderr)
+                    return 2
             print(
                 f"[OPTIONAL EXTRAS] Subcommand '{plan.subcommand}' ({plan.module_path}) is not bundled in the lean npm core package: {err}",
                 file=sys.stderr,
@@ -1503,7 +1510,16 @@ def main() -> Any:
         except (ImportError, OSError, TimeoutError) as err:
             import logging
             logging.getLogger("cli").debug("Update check skipped: %s", err)
-    args.func(args)
+    try:
+        args.func(args)
+    except ModuleNotFoundError as exc:
+        from tools.core.cli_runtime import format_missing_profile_layer_error
+
+        guidance = format_missing_profile_layer_error(str(args.subcommand), exc.name)
+        if guidance is None:
+            raise
+        print(guidance, file=sys.stderr)
+        sys.exit(2)
 
 if __name__ == "__main__":
     main()

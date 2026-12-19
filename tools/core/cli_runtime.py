@@ -209,3 +209,28 @@ def get_logger(name: str = "synapse", verbose: bool = False, quiet: bool = False
 
 # Global default instance
 console = OutputFormatter()
+
+
+def _resolve_profile_layer(mod_path: str) -> str:
+    """Return 'experimental.zip' for ADR-0070 experimental modules, else 'optional.zip'."""
+    try:
+        from tools.lint.npm_package_budget_sentinel import EXPERIMENTAL_TOOL_MODULES
+    except ImportError:
+        return "optional.zip"
+    return "experimental.zip" if mod_path in EXPERIMENTAL_TOOL_MODULES else "optional.zip"
+
+
+def format_missing_profile_layer_error(
+    subcommand: str,
+    missing_module: Optional[str],
+) -> Optional[str]:
+    """Return ADR-0070 guidance for missing tools.* profile modules, else None."""
+    mod_name = (missing_module or "").strip()
+    if not mod_name or not mod_name.startswith("tools."):
+        return None
+    mod_path = mod_name.replace(".", "/") + ".py"
+    layer = _resolve_profile_layer(mod_path)
+    return (
+        f"The '{subcommand}' command requires {layer} over core.zip "
+        f"or the full Synapse Hub installation (missing module: {mod_name})."
+    )

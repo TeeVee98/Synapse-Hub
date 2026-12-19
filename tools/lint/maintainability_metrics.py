@@ -118,7 +118,7 @@ def measure_tree(root: Path, baseline_ref: str | None = None) -> dict[str, Any]:
 HOTSPOTS = {
     "tools/orchestration/solo_cli.py": ("tools/orchestration/solo_handlers.py",),
     "tools/core/setup_project.py": (),
-    "tools/lint/micro_mutator.py": (),
+    "tools/lint/micro_mutator.py": ("tools/lint/mutator_generator.py", "tools/lint/mutator_reporting.py"),
     "tools/lint/infer_linter.py": (),
     "tools/orchestration/workflow_cli.py": (),
     "tools/orchestration/senior_code_review.py": (),
@@ -157,7 +157,7 @@ def _peak(data: dict[str, Any], paths: tuple[str, ...]) -> int:
 def goal_violations(original: dict[str, Any], current: dict[str, Any]) -> list[str]:
     """Apply the frozen cumulative goals separately from merge-base drift."""
     problems = []
-    for metric, limit in (("large_functions", 205), ("large_files", 48)):
+    for metric, limit in (("large_functions", 200), ("large_files", 47)):
         if current[metric] > limit:
             problems.append(f"{metric.replace('_', ' ')}: {current[metric]} > {limit}")
     for path, helpers in HOTSPOTS.items():

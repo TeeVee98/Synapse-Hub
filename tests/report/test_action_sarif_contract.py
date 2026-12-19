@@ -140,3 +140,18 @@ def test_resilience_step_ordering_runs_annotate_and_sarif_before_final_fail() ->
     idx_sarif = text.index("Upload SARIF to GitHub Code Scanning")
     idx_enforce = text.index("Enforce Quality Gate Verdict")
     assert idx_verify < idx_annotate < idx_sarif < idx_enforce
+
+
+def test_action_yml_supports_native_js_fast_path_and_fails_closed_on_invalid_engine() -> None:
+    """M3: action.yml supports engine='native-js' zero-Python SARIF fast-path while defaulting to 'python'."""
+    text = ACTION_YML.read_text(encoding="utf-8")
+    assert "engine:" in text
+    assert "target:" in text
+    assert 'default: "python"' in text
+    assert 'default: "."' in text
+    assert "if: inputs.engine != 'native-js'" in text
+    assert 'INPUT_ENGINE: ${{ inputs.engine }}' in text
+    assert 'INPUT_TARGET: ${{ inputs.target }}' in text
+    assert "--engine native-js --format sarif --out" in text
+    assert 'exit 2' in text
+    assert "Unsupported engine" in text

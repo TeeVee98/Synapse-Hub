@@ -473,3 +473,71 @@ class TestEntrypointPair(unittest.TestCase):
             self.assertEqual(call.kwargs["env"]["SYNAPSE_AUTO_SYNC_HOSTS"], "0")
             self.assertEqual(call.kwargs["env"]["SYNAPSE_OFFLINE"], "1")
             self.assertEqual(call.kwargs["timeout"], 30)
+
+
+def test_missing_profile_layer_guard(monkeypatch, capsys):
+    """M1: Unified ADR-0070 missing-layer classifier handles optional, experimental, third-party, and empty names."""
+    from tools.core import cli, cli_runtime
+
+    opt_msg = cli_runtime.format_missing_profile_layer_error("ui", "tools.contrib.ui_server")
+    assert opt_msg is not None and "optional.zip" in opt_msg and "tools.contrib.ui_server" in opt_msg
+
+    alm_msg = cli_runtime.format_missing_profile_layer_error("sync-jira", "tools.alm.alm_bridge")
+    assert alm_msg is not None and "optional.zip" in alm_msg
+
+    exp_msg = cli_runtime.format_missing_profile_layer_error("gym-eval", "tools.orchestration.browsergym_eval")
+    assert exp_msg is not None and "experimental.zip" in exp_msg and "tools.orchestration.browsergym_eval" in exp_msg
+
+    # Negative: unrelated third-party packages must NOT be misclassified as profile layers
+    assert cli_runtime.format_missing_profile_layer_error("export-excel", "nonexistent_third_party_pkg") is None
+    # Boundary: None, blank, and whitespace return None
+    assert cli_runtime.format_missing_profile_layer_error("ui", None) is None
+    assert cli_runtime.format_missing_profile_layer_error("ui", "") is None
+    assert cli_runtime.format_missing_profile_layer_error("ui", "   ") is None
+
+    # CLI integration: main() prints layer guidance to stderr and exits 2
+    def _boom(_args):
+        raise ModuleNotFoundError(
+            "No module named 'tools.orchestration.browsergym_eval'",
+            name="tools.orchestration.browsergym_eval",
+        )
+
+    import argparse
+
+    fake_parser = argparse.ArgumentParser()
+    fake_parser.lang = "en"
+    sub = fake_parser.add_subparsers(dest="subcommand")
+    p_gym = sub.add_parser("gym-eval")
+    p_gym.set_defaults(func=_boom)
+
+    monkeypatch.setattr(cli, "resolve_python_fast_dispatch", lambda _argv: cli.PythonFastDispatchPlan(mode="full_parser"))
+    monkeypatch.setattr(cli, "build_parser", lambda _lang="en": fake_parser)
+    monkeypatch.setattr(sys, "argv", ["synapse-hub", "gym-eval"])
+    try:
+        cli.main()
+        raise AssertionError("Expected SystemExit(2)")
+    except SystemExit as exc:
+        assert exc.code == 2
+    err = capsys.readouterr().err
+    assert "experimental.zip" in err
+    assert "gym-eval" in err
+
+    # Direct-dispatch path also prints ADR-0070 experimental.zip guidance and returns 2
+    import importlib
+
+    def _missing_import(mod_name: str):
+        raise ModuleNotFoundError(f"No module named '{mod_name}'", name=mod_name)
+
+    monkeypatch.setattr(importlib, "import_module", _missing_import)
+    plan = cli.PythonFastDispatchPlan(
+        mode="direct_subcommand",
+        subcommand="gym-eval",
+        module_path="tools.orchestration.browsergym_eval",
+        entrypoint="main",
+        forwarded_args=(),
+    )
+    rc = cli._execute_direct_dispatch_plan(plan)
+    assert rc == 2
+    direct_err = capsys.readouterr().err
+    assert "experimental.zip" in direct_err
+    assert "gym-eval" in direct_err

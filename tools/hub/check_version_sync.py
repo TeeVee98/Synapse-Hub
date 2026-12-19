@@ -107,6 +107,17 @@ def _find_repo_root() -> str:
 REPO_ROOT = _find_repo_root()
 
 
+def _collect_json_root_versions(repo_root: str, rel_paths: Tuple[str, ...]) -> Dict[str, str]:
+    """Reads top-level 'version' strings from existing JSON manifests."""
+    found: Dict[str, str] = {}
+    for rel_path in rel_paths:
+        abs_path = os.path.join(repo_root, *rel_path.split("/"))
+        if os.path.exists(abs_path):
+            with open(abs_path, "r", encoding="utf-8") as f:
+                found[rel_path] = json.load(f).get("version", "")
+    return found
+
+
 def extract_versions(repo_root: str) -> Dict[str, str]:
     """Extracts declared versions across all source and manifest targets."""
     versions: Dict[str, str] = {}
@@ -167,24 +178,20 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
         if ag_ver:
             versions[".agents/plugins/marketplace.json"] = ag_ver
 
-    # 3e. .codex-plugin/plugin.json & .cursor-plugin/plugin.json
-    for rel_manifest in (".codex-plugin/plugin.json", ".cursor-plugin/plugin.json"):
-        manifest_abs = os.path.join(repo_root, *rel_manifest.split("/"))
-        if os.path.exists(manifest_abs):
-            with open(manifest_abs, "r", encoding="utf-8") as f:
-                versions[rel_manifest] = json.load(f).get("version", "")
-
-    # 4. skills_manifest.json
-    manifest_path = os.path.join(repo_root, "skills_manifest.json")
-    if os.path.exists(manifest_path):
-        with open(manifest_path, "r", encoding="utf-8") as f:
-            versions["skills_manifest.json"] = json.load(f).get("version", "")
-
-    # 5. synapse.config.json
-    config_path = os.path.join(repo_root, "synapse.config.json")
-    if os.path.exists(config_path):
-        with open(config_path, "r", encoding="utf-8") as f:
-            versions["synapse.config.json"] = json.load(f).get("version", "")
+    # 3e, 4, 5, 5c, 5d. JSON manifests declaring root "version"
+    versions.update(
+        _collect_json_root_versions(
+            repo_root,
+            (
+                ".codex-plugin/plugin.json",
+                ".cursor-plugin/plugin.json",
+                "skills_manifest.json",
+                "synapse.config.json",
+                "agents_manifest.json",
+                "tools/TOOL_CORE_PROFILE.json",
+            ),
+        )
+    )
 
     # 5b. agentskills.json
     for candidate in (
@@ -195,18 +202,6 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
             with open(candidate, "r", encoding="utf-8") as f:
                 versions["agentskills.json"] = json.load(f).get("version", "")
             break
-
-    # 5c. agents_manifest.json
-    agents_manifest = os.path.join(repo_root, "agents_manifest.json")
-    if os.path.exists(agents_manifest):
-        with open(agents_manifest, "r", encoding="utf-8") as f:
-            versions["agents_manifest.json"] = json.load(f).get("version", "")
-
-    # 5d. tools/TOOL_CORE_PROFILE.json
-    core_profile = os.path.join(repo_root, "tools", "TOOL_CORE_PROFILE.json")
-    if os.path.exists(core_profile):
-        with open(core_profile, "r", encoding="utf-8") as f:
-            versions["tools/TOOL_CORE_PROFILE.json"] = json.load(f).get("version", "")
 
     # 6. tools/mcp/mcp_server.py
     for candidate in (

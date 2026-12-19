@@ -3,6 +3,14 @@ description: "Zero-dependency enterprise AI QA gatekeeper: verifies 11 DoD Quali
 author: "Thế Vị (@TeeVee98)"
 
 inputs:
+  engine:
+    description: "Execution engine: 'python' (full 11 Quality Gates) or 'native-js' (fast zero-Python Node lint + SARIF)"
+    required: false
+    default: "python"
+  target:
+    description: "Target path for native-js lint fast-path"
+    required: false
+    default: "."
   mode:
     description: "Verification mode: 'target' (for testing projects) or 'hub' (for skills hub)"
     required: false
@@ -78,6 +86,7 @@ runs:
   using: "composite"
   steps:
     - name: Set up Python
+      if: inputs.engine != 'native-js'
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: "3.12"
@@ -86,6 +95,8 @@ runs:
       id: verify
       shell: bash
       env:
+        INPUT_ENGINE: ${{ inputs.engine }}
+        INPUT_TARGET: ${{ inputs.target }}
         INPUT_MODE: ${{ inputs.mode }}
         INPUT_FORMAT: ${{ inputs.format }}
         INPUT_TIER: ${{ inputs.tier }}
@@ -96,30 +107,43 @@ runs:
         ACTION_PATH: ${{ github.action_path }}
       run: |
         set -uo pipefail
-        ARGS=("--mode" "$INPUT_MODE" "--format" "$INPUT_FORMAT" "--sarif-out" "$INPUT_SARIF_FILE")
-        if [ -n "$INPUT_TIER" ]; then
-          ARGS+=("--tier" "$INPUT_TIER")
-        fi
-        if [ "$INPUT_CHANGED_ONLY" = "true" ]; then
-          ARGS+=("--changed-only")
-        fi
-        if [ -n "$INPUT_TEST_CMD" ]; then
-          ARGS+=("--test-cmd" "$INPUT_TEST_CMD")
-        fi
-        if [ -n "$INPUT_CONFIG" ]; then
-          ARGS+=("--config" "$INPUT_CONFIG")
-        fi
-        VERIFY_SCRIPT="$ACTION_PATH/tools/core/verify_all.py"
-        if [ ! -f "$VERIFY_SCRIPT" ]; then
-          VERIFY_SCRIPT="$ACTION_PATH/tools/verify_all.py"
-        fi
-        set +e
-        python3 "$VERIFY_SCRIPT" "${ARGS[@]}"
-        GATE_EXIT=$?
-        set -e
+        if [ "$INPUT_ENGINE" = "native-js" ]; then
+          mkdir -p "$(dirname "$INPUT_SARIF_FILE")"
+          set +e
+          node "$ACTION_PATH/bin/agent-qa.js" lint "$INPUT_TARGET" --engine native-js --format sarif --out "$INPUT_SARIF_FILE"
+          GATE_EXIT=$?
+          set -e
+          REPORT_FILE=""
+          FINDINGS_COUNT=$(node -e "const fs=require('fs'),p=process.argv[1];if(!fs.existsSync(p)){console.log(0);process.exit(0);}const d=JSON.parse(fs.readFileSync(p,'utf8'));console.log((d.runs&&d.runs[0]&&Array.isArray(d.runs[0].results))?d.runs[0].results.length:0);" "$INPUT_SARIF_FILE")
+        elif [ "$INPUT_ENGINE" = "python" ]; then
+          ARGS=("--mode" "$INPUT_MODE" "--format" "$INPUT_FORMAT" "--sarif-out" "$INPUT_SARIF_FILE")
+          if [ -n "$INPUT_TIER" ]; then
+            ARGS+=("--tier" "$INPUT_TIER")
+          fi
+          if [ "$INPUT_CHANGED_ONLY" = "true" ]; then
+            ARGS+=("--changed-only")
+          fi
+          if [ -n "$INPUT_TEST_CMD" ]; then
+            ARGS+=("--test-cmd" "$INPUT_TEST_CMD")
+          fi
+          if [ -n "$INPUT_CONFIG" ]; then
+            ARGS+=("--config" "$INPUT_CONFIG")
+          fi
+          VERIFY_SCRIPT="$ACTION_PATH/tools/core/verify_all.py"
+          if [ ! -f "$VERIFY_SCRIPT" ]; then
+            VERIFY_SCRIPT="$ACTION_PATH/tools/verify_all.py"
+          fi
+          set +e
+          python3 "$VERIFY_SCRIPT" "${ARGS[@]}"
+          GATE_EXIT=$?
+          set -e
 
-        REPORT_FILE="reports/verify_all_report.json"
-        FINDINGS_COUNT=$(python3 -c 'import json, os, sys; p=sys.argv[1]; d=json.load(open(p, encoding="utf-8")) if os.path.isfile(p) else {}; print(len(d.get("findings", [])))' "$REPORT_FILE")
+          REPORT_FILE="reports/verify_all_report.json"
+          FINDINGS_COUNT=$(python3 -c 'import json, os, sys; p=sys.argv[1]; d=json.load(open(p, encoding="utf-8")) if os.path.isfile(p) else {}; print(len(d.get("findings", [])))' "$REPORT_FILE")
+        else
+          echo "::error title=Synapse Hub Quality Sentinel::Unsupported engine '$INPUT_ENGINE' (expected 'python' or 'native-js')."
+          exit 2
+        fi
         ALL_PASSED="false"
         if [ "$GATE_EXIT" -eq 0 ]; then
           ALL_PASSED="true"
@@ -134,7 +158,7 @@ runs:
         } >> "$GITHUB_OUTPUT"
 
     - name: Publish PR Inline Annotations & Step Summary
-      if: always() && inputs.pr-annotations != 'off'
+      if: always() && inputs.pr-annotations != 'off' && inputs.engine != 'native-js'
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}

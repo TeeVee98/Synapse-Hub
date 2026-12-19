@@ -217,7 +217,7 @@ function readJsonSafe(filePath) {
 function readHubMetadataFast() {
   const manifest = readJsonSafe(path.join(REPO_ROOT, 'skills_manifest.json'));
   const pkg = readJsonSafe(path.join(REPO_ROOT, 'package.json'));
-  const version = manifest.version || pkg.version || '5.5.3';
+  const version = manifest.version || pkg.version || '0.0.0';
   let totalSkills = manifest.totalSkills;
   if (Array.isArray(manifest.skills)) {
     totalSkills = manifest.skills.length;

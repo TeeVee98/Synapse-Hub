@@ -308,6 +308,49 @@ def _extract_plan_code_segments(plan_content: str) -> str:
     return "\n".join(segments)
 
 
+def _extract_planned_symbols(
+    code_text: str,
+) -> Tuple[List[str], Dict[str, int], Dict[str, str], Dict[str, str]]:
+    """Extracts declared function/class symbols, arities, signatures, and short hashes from plan code segments."""
+    planned_symbols: List[str] = []
+    planned_arities: Dict[str, int] = {}
+    planned_signatures: Dict[str, str] = {}
+    planned_hashes: Dict[str, str] = {}
+
+    fn_pat = re.compile(
+        r"^[ \t]*(?:(?:export|default|public|private|protected|abstract|static|async|final)\s+)*"
+        r"(?:def|function)\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)(?:\s*->\s*([a-zA-Z0-9_\[\], \.]+))?",
+        re.MULTILINE,
+    )
+    for m_fn in fn_pat.finditer(code_text):
+        s_name = m_fn.group(1)
+        if not s_name.startswith("test_") and s_name not in planned_symbols:
+            planned_symbols.append(s_name)
+            args = [
+                a.strip().split(":")[0].strip()
+                for a in m_fn.group(2).split(",")
+                if a.strip() and a.strip() not in ("self", "cls", "this")
+            ]
+            planned_arities[s_name] = len(args)
+            norm_sig = re.sub(r"\s+", " ", m_fn.group(0).strip())
+            planned_signatures[s_name] = norm_sig
+            planned_hashes[s_name] = hashlib.sha256(norm_sig.encode("utf-8")).hexdigest()[:8]
+
+    cls_pat = re.compile(
+        r"^[ \t]*(?:(?:export|default|public|private|protected|abstract|final|sealed)\s+)*"
+        r"(?:class|interface)\s+([a-zA-Z0-9_]+)\b",
+        re.MULTILINE,
+    )
+    for m_cls in cls_pat.finditer(code_text):
+        c_name = m_cls.group(1)
+        if not c_name.startswith("Test") and c_name not in planned_symbols:
+            planned_symbols.append(c_name)
+            planned_signatures[c_name] = f"class {c_name}"
+            planned_hashes[c_name] = hashlib.sha256(f"class {c_name}".encode("utf-8")).hexdigest()[:8]
+
+    return planned_symbols, planned_arities, planned_signatures, planned_hashes
+
+
 def calibrate_plan_against_git(plan_content: str, repo_root: str = _REPO_ROOT) -> Dict[str, Any]:
     """Compares planned target files against git status/diff to measure Plan Drift."""
     planned_files: List[str] = []
@@ -345,43 +388,9 @@ def calibrate_plan_against_git(plan_content: str, repo_root: str = _REPO_ROOT) -
         }
 
     # Measure Deep Semantic Contract Drift (Polyglot AST interface hashing & arity comparison)
-    planned_symbols: List[str] = []
-    planned_arities: Dict[str, int] = {}
-    planned_signatures: Dict[str, str] = {}
-    planned_hashes: Dict[str, str] = {}
-
-    code_text = _extract_plan_code_segments(plan_content)
-
-    fn_pat = re.compile(
-        r"^[ \t]*(?:(?:export|default|public|private|protected|abstract|static|async|final)\s+)*"
-        r"(?:def|function)\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)(?:\s*->\s*([a-zA-Z0-9_\[\], \.]+))?",
-        re.MULTILINE,
+    planned_symbols, planned_arities, _planned_signatures, planned_hashes = _extract_planned_symbols(
+        _extract_plan_code_segments(plan_content)
     )
-    for m_fn in fn_pat.finditer(code_text):
-        s_name = m_fn.group(1)
-        if not s_name.startswith("test_") and s_name not in planned_symbols:
-            planned_symbols.append(s_name)
-            args = [
-                a.strip().split(":")[0].strip()
-                for a in m_fn.group(2).split(",")
-                if a.strip() and a.strip() not in ("self", "cls", "this")
-            ]
-            planned_arities[s_name] = len(args)
-            norm_sig = re.sub(r"\s+", " ", m_fn.group(0).strip())
-            planned_signatures[s_name] = norm_sig
-            planned_hashes[s_name] = hashlib.sha256(norm_sig.encode("utf-8")).hexdigest()[:8]
-
-    cls_pat = re.compile(
-        r"^[ \t]*(?:(?:export|default|public|private|protected|abstract|final|sealed)\s+)*"
-        r"(?:class|interface)\s+([a-zA-Z0-9_]+)\b",
-        re.MULTILINE,
-    )
-    for m_cls in cls_pat.finditer(code_text):
-        c_name = m_cls.group(1)
-        if not c_name.startswith("Test") and c_name not in planned_symbols:
-            planned_symbols.append(c_name)
-            planned_signatures[c_name] = f"class {c_name}"
-            planned_hashes[c_name] = hashlib.sha256(f"class {c_name}".encode("utf-8")).hexdigest()[:8]
 
     drifted_symbols = _check_planned_symbol_drift(
         planned_files=planned_files,

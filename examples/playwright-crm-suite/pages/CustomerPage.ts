@@ -134,7 +134,10 @@ export class CustomerPage extends BasePage {
     this.tableRows = page.locator('table#clients tbody tr');
     this.paginationDropdown = page.locator('select[name="clients_length"]');
     this.paginationNext = page.locator('#clients_next a');
-    this.summaryWrapper = page.locator('.panel-body').filter({ hasText: /Customers Summary|Tổng quan khách hàng/i }).first();
+    this.summaryWrapper = page
+      .locator('.customers-summary')
+      .or(page.locator('.panel-body').filter({ hasText: /Customers Summary|Tổng quan khách hàng/i }))
+      .first();
 
     // Customer Form: Details tab
     this.tabCustomerDetails = page.locator('.customer-tabs a[data-group="profile"], a[data-group="profile"], a[href="#contact_info"]').first();
@@ -482,9 +485,17 @@ export class CustomerPage extends BasePage {
    * Gets the company name from the first row of DataTable.
    */
   async getFirstRowCompany(): Promise<string> {
+    await this.tableRows.first().waitFor({ state: 'visible', timeout: 10000 });
+    const companyLink = this.tableRows
+      .first()
+      .locator('td:nth-child(3) a[href*="/clients/client/"], td:nth-child(3) > a')
+      .first();
+    if (await companyLink.count() > 0) {
+      return (await companyLink.innerText()).trim();
+    }
     const firstRowCell = this.tableRows.first().locator('td:nth-child(3)');
     if (await firstRowCell.count() > 0) {
-      return (await firstRowCell.innerText()).trim();
+      return ((await firstRowCell.innerText()).split('\n')[0] || '').trim();
     }
     return '';
   }
