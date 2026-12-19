@@ -1,8 +1,11 @@
 # Synapse Hub Subsystems Comprehensive Audit & Architecture Report
 
+> [!NOTE] Historical Snapshot
+> This document is a pre-`v5.11.0` historical audit archive preserved for traceability. It does **not** reflect live counts, gate verdicts, or current architecture metrics.
+
 > **Author Attribution & Copyright:** Synapse Hub is open-source software created by **Thế Vị (@TeeVee98)** (<https://github.com/TeeVee98/Synapse-Hub>) under the MIT License.  
-> **Audit Status:** Authoritative Synthesis & Forensic Review  
-> **Working Directory:** `d:\Synapse Hub` (Analysis strictly read-only on repository source)  
+> **Audit Status:** Historical Archive (Read-Only Snapshot)  
+> **Working Directory:** `<repo-root>` (Analysis strictly read-only on repository source)  
 > **Report Artifact:** `docs/audits/AUDIT_REPORT.md`  
 > **Specification Standard:** 100% UTF-8 No BOM, Clean POM / Flat Architecture, Lean Telemetry  
 

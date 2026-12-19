@@ -8,6 +8,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--error-log",
@@ -32,7 +33,8 @@
       "command": "python tools/heal/assertion_optimizer.py",
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
-      "status": "stable",
+      "status": "experimental",
+      "install_profile": "experimental",
       "risk_level": "read_only",
       "inputs": [
         "--trials",
@@ -56,6 +58,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--code",
@@ -77,6 +80,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "failure-analyst",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--report",
@@ -98,6 +102,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--test",
@@ -121,6 +126,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--file",
@@ -144,6 +150,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--page",
@@ -173,6 +180,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -191,6 +199,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--file"
@@ -209,6 +218,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "failure-analyst",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "path_to_junit_xml",
@@ -229,6 +239,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--image",

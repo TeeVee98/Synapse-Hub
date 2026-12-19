@@ -8,6 +8,7 @@
       "category": "Context & AST Intelligence",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--clear",
@@ -27,6 +28,7 @@
       "category": "Context & AST Intelligence",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--db-path",
@@ -54,6 +56,7 @@
       "category": "Context & AST Intelligence",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--diff",
@@ -73,6 +76,7 @@
       "category": "Context & AST Intelligence",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--file"
@@ -91,6 +95,7 @@
       "category": "Context & AST Intelligence",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -109,6 +114,7 @@
       "category": "Context & AST Intelligence",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--db-path",
@@ -140,6 +146,7 @@
       "category": "Context & AST Intelligence",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--repo",

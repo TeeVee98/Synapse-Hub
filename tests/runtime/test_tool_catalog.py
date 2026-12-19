@@ -135,6 +135,36 @@ class TestToolCatalog(unittest.TestCase):
         # skills_index.json now embeds direct physical path + 100-char summaries to eliminate the 58.6 KB skills_manifest.json hop
         self.assertLess(combined_sz, 32 * 1024, f"TOOL_INDEX + skills_index combined must be < 32 KB, got {combined_sz} bytes")
 
+    def test_catalog_install_profiles_and_counts_match_adr_0070(self):
+        """Verifies core/optional/experimental profile classification replaces the size heuristic."""
+        catalog = generate_tool_catalog.build_catalog()
+        counts = catalog.get("profile_counts")
+        self.assertIsInstance(counts, dict)
+        self.assertEqual(set(counts.keys()), {"core", "optional", "experimental"})
+        self.assertEqual(sum(counts.values()), catalog["total_tools"])
+        self.assertGreater(catalog["experimental_count"], 0)
+        self.assertEqual(catalog["experimental_count"], counts["experimental"])
+
+        by_file = {t["file"]: t for t in catalog["tools"]}
+        for tool in catalog["tools"]:
+            self.assertIn(tool.get("install_profile"), ("core", "optional", "experimental"))
+
+        self.assertEqual(by_file["tools/core/verify_all.py"]["install_profile"], "core")
+        self.assertEqual(by_file["tools/core/verify_all.py"]["status"], "stable")
+        self.assertEqual(by_file["tools/orchestration/browsergym_eval.py"]["install_profile"], "experimental")
+        self.assertEqual(by_file["tools/orchestration/browsergym_eval.py"]["status"], "experimental")
+        self.assertEqual(by_file["tools/context/benchmark_swarm_context.py"]["install_profile"], "experimental")
+        self.assertEqual(by_file["tools/context/benchmark_swarm_context.py"]["status"], "experimental")
+
+        disk_catalog = json.loads((Path(TOOLS_DIR) / "TOOL_CATALOG.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(disk_catalog.get("profile_counts", {}).keys()), {"core", "optional", "experimental"})
+        for tool in disk_catalog["tools"]:
+            self.assertIn(tool.get("install_profile"), ("core", "optional", "experimental"))
+
+        md_text = (Path(REPO_ROOT) / "docs" / "TOOL_CATALOG.md").read_text(encoding="utf-8")
+        self.assertIn("Profiles:", md_text)
+        self.assertIn("| Profile |", md_text)
+
 
 if __name__ == "__main__":
     unittest.main()

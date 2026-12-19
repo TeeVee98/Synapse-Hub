@@ -1,6 +1,9 @@
 # COMPREHENSIVE ENTERPRISE QUALITY & ARCHITECTURAL AUDIT REPORT
 # SYNAPSE HUB ENTERPRISE QA PLATFORM
 
+> [!NOTE] Historical Snapshot
+> This document is a pre-`v5.11.0` historical audit archive (`2026-11-14`) preserved for traceability. It does **not** reflect live counts, gate verdicts, or current architecture metrics.
+
 > 🛡️ **Synapse Hub Active:** Clean POM / Flat Architecture
 
 **Target Repository:** Synapse Hub (`https://github.com/TeeVee98/Synapse-Hub`)  

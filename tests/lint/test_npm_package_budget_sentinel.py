@@ -483,3 +483,68 @@ def test_m4_audit_package_negations_positive_negative_boundary(tmp_path):
     with pytest.raises(FileNotFoundError, match="package.json"):
         sentinel.audit_package_negations(tmp_path / "no_pkg")
 
+
+def test_classify_tool_install_profiles_positive_boundary_and_precedence(tmp_path):
+    """Verify single-source ADR-0070 profile classifier matches package_dist and obeys core precedence."""
+    from scripts import package_dist
+    from tools.lint import npm_package_budget_sentinel as sentinel
+
+    assert package_dist._EXPERIMENTAL is sentinel.EXPERIMENTAL_TOOL_MODULES
+
+    live = sentinel.classify_tool_install_profiles(REPO_ROOT)
+    assert live["tools/core/verify_all.py"] == "core"
+    assert live["tools/lint/auto_fixer.py"] == "core"
+    assert live["tools/alm/alm_bridge.py"] == "optional"
+    assert live["tools/orchestration/browsergym_eval.py"] == "experimental"
+
+    # Boundary: empty root without tools/ returns empty mapping without raising
+    assert sentinel.classify_tool_install_profiles(tmp_path) == {}
+
+    # Precedence (Negative): a core dependency imported by a core entry promotes out of experimental
+    synth = tmp_path / "synth"
+    (synth / "tools" / "core").mkdir(parents=True)
+    (synth / "tools" / "orchestration").mkdir(parents=True)
+    (synth / "tools" / "core" / "cli.py").write_text(
+        "from tools.orchestration import browsergym_eval\n",
+        encoding="utf-8",
+    )
+    (synth / "tools" / "orchestration" / "browsergym_eval.py").write_text("# shared\n", encoding="utf-8")
+    (synth / "tools" / "orchestration" / "synapse_qa_bench.py").write_text("# research\n", encoding="utf-8")
+    (synth / "tools" / "extra.py").write_text("# optional\n", encoding="utf-8")
+    result = sentinel.classify_tool_install_profiles(synth, entrypoints=["tools/core/cli.py"])
+    assert result == {
+        "tools/core/cli.py": "core",
+        "tools/extra.py": "optional",
+        "tools/orchestration/browsergym_eval.py": "core",
+        "tools/orchestration/synapse_qa_bench.py": "experimental",
+    }
+
+    # Boundary: external repo_root seeds from its own TOOL_CORE_PROFILE.json + __init__.py without host _MERGED_IMPORTS
+    ext = tmp_path / "ext_repo"
+    (ext / "tools" / "lint").mkdir(parents=True)
+    (ext / "tools" / "pkg").mkdir(parents=True)
+    (ext / "tools" / "lint" / "auto_fixer.py").write_text("# external non-entrypoint module\n", encoding="utf-8")
+    (ext / "tools" / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (ext / "tools" / "custom_cli.py").write_text("# cli entry\n", encoding="utf-8")
+    (ext / "tools" / "TOOL_CORE_PROFILE.json").write_text(
+        json.dumps(
+            {
+                "categories": {
+                    "cli": {
+                        "python tools/custom_cli.py": "custom",
+                        "single_token": "ignored",
+                        "node tools/custom.js": "ignored",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    ext_result = sentinel.classify_tool_install_profiles(ext)
+    assert ext_result == {
+        "tools/custom_cli.py": "core",
+        "tools/lint/auto_fixer.py": "optional",
+        "tools/pkg/__init__.py": "core",
+    }
+
+

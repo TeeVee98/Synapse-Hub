@@ -529,10 +529,10 @@ function tryDaemonExec(subcommand, restArgs, cwd, env, onFallback) {
   }) + '\n';
 
   let settled = false;
-  const fallbackOnce = () => {
+  const fallbackOnce = (hint) => {
     if (settled) return;
     settled = true;
-    onFallback();
+    onFallback(hint);
   };
 
   const sock = net.createConnection({ host: state.host, port: state.port });
@@ -571,7 +571,7 @@ function tryDaemonExec(subcommand, restArgs, cwd, env, onFallback) {
     try {
       const resp = JSON.parse(raw);
       if (!resp || resp.ok !== true) {
-        fallbackOnce();
+        fallbackOnce(resp && resp.error === 'stale_modules' ? { shouldAutoStart: true } : undefined);
         return;
       }
       settled = true;

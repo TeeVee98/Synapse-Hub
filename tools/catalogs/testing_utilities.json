@@ -8,6 +8,7 @@
       "category": "Testing & Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"

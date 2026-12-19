@@ -8,6 +8,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--pseudo",
@@ -32,6 +33,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--output",
@@ -58,6 +60,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--type",
@@ -77,6 +80,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--quality-audit",
@@ -102,6 +106,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--story",
@@ -124,6 +129,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--url",
@@ -155,6 +161,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--output",
@@ -174,6 +181,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -192,6 +200,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--sample"
@@ -210,6 +219,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--input",
@@ -231,6 +241,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--root",
@@ -251,6 +262,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "testrail | xray",
@@ -274,6 +286,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--provider",
@@ -310,6 +323,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--target",
@@ -332,6 +346,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--url",
@@ -358,6 +373,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--url",
@@ -377,6 +393,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--output",

@@ -298,6 +298,16 @@ def _collect_git_changed_files(repo_root: str) -> List[str]:
     return actual_files
 
 
+def _extract_plan_code_segments(plan_content: str) -> str:
+    """Extracts fenced code blocks and inline backticked declarations, excluding surrounding prose."""
+    fenced_pattern = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
+    fenced_blocks = fenced_pattern.findall(plan_content)
+    without_fenced = fenced_pattern.sub("\n", plan_content)
+    inline_snippets = re.findall(r"`([^`\n]*\b(?:def|function|class|interface)\b[^`\n]*)`", without_fenced)
+    segments = [seg for seg in (*fenced_blocks, *inline_snippets) if seg and seg.strip()]
+    return "\n".join(segments)
+
+
 def calibrate_plan_against_git(plan_content: str, repo_root: str = _REPO_ROOT) -> Dict[str, Any]:
     """Compares planned target files against git status/diff to measure Plan Drift."""
     planned_files: List[str] = []
@@ -340,8 +350,14 @@ def calibrate_plan_against_git(plan_content: str, repo_root: str = _REPO_ROOT) -
     planned_signatures: Dict[str, str] = {}
     planned_hashes: Dict[str, str] = {}
 
-    fn_pat = re.compile(r"\b(?:def|function)\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)(?:\s*->\s*([a-zA-Z0-9_\[\], \.]+))?")
-    for m_fn in fn_pat.finditer(plan_content):
+    code_text = _extract_plan_code_segments(plan_content)
+
+    fn_pat = re.compile(
+        r"^[ \t]*(?:(?:export|default|public|private|protected|abstract|static|async|final)\s+)*"
+        r"(?:def|function)\s+([a-zA-Z0-9_]+)\s*\(([^)]*)\)(?:\s*->\s*([a-zA-Z0-9_\[\], \.]+))?",
+        re.MULTILINE,
+    )
+    for m_fn in fn_pat.finditer(code_text):
         s_name = m_fn.group(1)
         if not s_name.startswith("test_") and s_name not in planned_symbols:
             planned_symbols.append(s_name)
@@ -355,8 +371,12 @@ def calibrate_plan_against_git(plan_content: str, repo_root: str = _REPO_ROOT) -
             planned_signatures[s_name] = norm_sig
             planned_hashes[s_name] = hashlib.sha256(norm_sig.encode("utf-8")).hexdigest()[:8]
 
-    cls_pat = re.compile(r"\b(?:class|interface)\s+([a-zA-Z0-9_]+)")
-    for m_cls in cls_pat.finditer(plan_content):
+    cls_pat = re.compile(
+        r"^[ \t]*(?:(?:export|default|public|private|protected|abstract|final|sealed)\s+)*"
+        r"(?:class|interface)\s+([a-zA-Z0-9_]+)\b",
+        re.MULTILINE,
+    )
+    for m_cls in cls_pat.finditer(code_text):
         c_name = m_cls.group(1)
         if not c_name.startswith("Test") and c_name not in planned_symbols:
             planned_symbols.append(c_name)

@@ -8,6 +8,7 @@
       "category": "Manual Testing & Design",
       "owner_role": "test-designer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--features",
@@ -28,6 +29,7 @@
       "category": "Manual Testing & Design",
       "owner_role": "test-designer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--story",
@@ -49,6 +51,7 @@
       "category": "Manual Testing & Design",
       "owner_role": "test-designer",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "input_file",
@@ -73,6 +76,7 @@
       "category": "Manual Testing & Design",
       "owner_role": "test-designer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--story",

@@ -26,7 +26,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
         sys.path.insert(0, _p)
 try:
     import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
+except ImportError:
     pass
 
 
@@ -473,6 +473,16 @@ BENIGN_TRY_CALL_PATTERN = re.compile(
     r'^[\w\.]*\.(?:reconfigure|chmod|flush|set_blocking)\s*\('
 )
 
+OPTIONAL_IMPORT_STMT_PATTERN = re.compile(
+    r'^(?:import\s+[^;\n]+|from\s+[^;\s]+\s+import\s+[^;\n]+)$'
+)
+
+IMPORT_ERROR_EXCEPT_PATTERN = re.compile(
+    r'^except\s+(?:ImportError|ModuleNotFoundError'
+    r'|\(\s*(?:ImportError|ModuleNotFoundError)(?:\s*,\s*(?:ImportError|ModuleNotFoundError))*\s*\))'
+    r'(?:\s+as\s+[A-Za-z_]\w*)?\s*:'
+)
+
 def find_dangling_expects(clean_code: Any, raw_lines: Any) -> Any:
     """
     Detects dangling expect(...) calls lacking chained matchers (e.g. expect(page) without .toBeVisible()).
@@ -587,23 +597,40 @@ def strip_comments_and_strings(source_code: Any, preserve_newlines: bool=True, f
     return pattern.sub(replacer, source_code)
 
 
-def _is_benign_empty_catch(clean_code: Any, match_start: Any) -> Any:
+def _is_benign_empty_catch(clean_code: Any, match_start: Any, match_text: str = "") -> bool:
     """
     True when an empty catch block exclusively guards whitelisted best-effort
-    calls (e.g. sys.stdout.reconfigure(), os.chmod()) - an intentional
-    no-op-on-failure compatibility idiom rather than a swallowed test failure.
-    Conservative by design: only Python-style 'try:' blocks are whitelisted;
-    C-style brace bodies still get flagged.
+    calls (e.g. sys.stdout.reconfigure(), os.chmod()) or Python optional-import
+    guards (`try: import ... except ImportError: pass`).
     """
+    except_header = (match_text or clean_code[match_start:]).lstrip()
+    is_import_error_except = bool(IMPORT_ERROR_EXCEPT_PATTERN.match(except_header))
     body_lines: List[Any] = []
     for line in reversed(clean_code[:match_start].splitlines()):
         stripped = line.strip()
         if not stripped:
             continue
         if re.match(r'try\s*(?:[:{]|$)', stripped):
-            return bool(body_lines) and all(BENIGN_TRY_CALL_PATTERN.match(bl) for bl in body_lines)
+            if not body_lines:
+                return False
+            if all(BENIGN_TRY_CALL_PATTERN.match(bl) for bl in body_lines):
+                return True
+            return is_import_error_except and all(OPTIONAL_IMPORT_STMT_PATTERN.match(bl) for bl in body_lines)
         body_lines.append(stripped)
     return False
+
+
+def _format_display_relpath(file_path: str, base_root: str) -> str:
+    """Compute forward-slash display path without emitting parent-escape '../' prefixes."""
+    try:
+        real_file = os.path.realpath(file_path)
+        real_root = os.path.realpath(base_root)
+        rel = os.path.relpath(real_file, real_root)
+    except ValueError:
+        return os.path.abspath(file_path).replace("\\", "/")
+    if rel == ".." or rel.startswith(".." + os.sep):
+        return os.path.abspath(file_path).replace("\\", "/")
+    return rel.replace("\\", "/")
 
 
 def load_config(repo_root: Any=None, config_path: Any=None) -> Any:
@@ -859,11 +886,7 @@ def analyze_script(
     assertion_map_loader: Any = None,
 ) -> Dict[str, Any]:
     """Performs static rule scanning on a single test script or automation asset (on-disk or in-memory)."""
-    try:
-        rel_path = os.path.relpath(file_path, repo_root or REPO_ROOT)
-    except ValueError:
-        rel_path = os.path.abspath(file_path)
-    rel_path = rel_path.replace("\\", "/")
+    rel_path = _format_display_relpath(file_path, repo_root or REPO_ROOT)
 
     if source_content is not None:
         content = source_content
@@ -923,7 +946,7 @@ def _scan_common_rules(clean_code: str, raw_lines: List[str], role: str, defects
     # Code quality checks across all automation assets (Test Scripts, Page Objects, Helpers)
     # Rule 2: Swallowed Exceptions (empty catch blocks)
     for match in EMPTY_CATCH_PATTERN.finditer(clean_code):
-        if _is_benign_empty_catch(clean_code, match.start()):
+        if _is_benign_empty_catch(clean_code, match.start(), match.group(0)):
             continue
         line_no = clean_code[:match.start()].count("\n") + 1
         defects.append({

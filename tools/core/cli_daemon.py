@@ -390,6 +390,38 @@ def _run_cli_in_process(
     return exit_code, out_buf.getvalue(), err_buf.getvalue()
 
 
+def _snapshot_repo_module_fingerprints(repo_root: str) -> Dict[str, Tuple[int, int]]:
+    """Records (mtime_ns, size) for loaded Python modules residing under repo_root."""
+    norm_root = os.path.normcase(os.path.realpath(repo_root))
+    prefix = norm_root + os.sep
+    fingerprints: Dict[str, Tuple[int, int]] = {}
+    for mod in list(sys.modules.values()):
+        mod_file = getattr(mod, "__file__", None)
+        if not isinstance(mod_file, str) or not mod_file.endswith(".py"):
+            continue
+        real_path = os.path.realpath(mod_file)
+        if not os.path.normcase(real_path).startswith(prefix):
+            continue
+        try:
+            st = os.stat(real_path)
+        except OSError:
+            continue
+        fingerprints[real_path] = (st.st_mtime_ns, st.st_size)
+    return fingerprints
+
+
+def _detect_stale_fingerprints(recorded: Dict[str, Tuple[int, int]]) -> bool:
+    """Returns True if any recorded module file changed size/mtime or vanished."""
+    for path, prev_fp in recorded.items():
+        try:
+            st = os.stat(path)
+        except OSError:
+            return True
+        if (st.st_mtime_ns, st.st_size) != prev_fp:
+            return True
+    return False
+
+
 class CliDaemonServer:
     """Loopback-only persistent Python CLI daemon with HMAC token authentication and idle shutdown."""
 
@@ -415,6 +447,7 @@ class CliDaemonServer:
         self._sock: Optional[socket.socket] = None
         self._requests_served: int = 0
         self._total_exec_ms: float = 0.0
+        self._module_fingerprints: Dict[str, Tuple[int, int]] = {}
 
     def bind_and_write_state(self) -> Dict[str, Any]:
         """Binds an ephemeral 127.0.0.1 TCP port and writes atomic connection metadata."""
@@ -443,7 +476,17 @@ class CliDaemonServer:
         _write_state_file_atomic(self.state_file, state)
         if self.prewarm:
             self._prewarm_modules()
+        self._refresh_module_fingerprints()
         return state
+
+    def _refresh_module_fingerprints(self) -> None:
+        """Tracks newly loaded repo modules without overwriting existing baselines."""
+        for path, fp in _snapshot_repo_module_fingerprints(self.repo_root).items():
+            if path not in self._module_fingerprints:
+                self._module_fingerprints[path] = fp
+
+    def _has_stale_loaded_modules(self) -> bool:
+        return _detect_stale_fingerprints(self._module_fingerprints)
 
     def _prewarm_modules(self) -> None:
         """Pre-imports core CLI and linter modules so the first client call executes hot."""
@@ -487,9 +530,14 @@ class CliDaemonServer:
             str(k): str(v) for k, v in raw_env.items() if isinstance(k, str) and k in SAFE_ENV_KEYS
         } if isinstance(raw_env, dict) else {}
 
+        if self._has_stale_loaded_modules():
+            self._stop_event.set()
+            return {"ok": False, "error": "stale_modules", "exit_code": 0}
+
         t0 = time.perf_counter()
         with self._exec_lock:
             exit_code, stdout_text, stderr_text = _run_cli_in_process(subcommand, raw_args, cwd, env_overrides)
+            self._refresh_module_fingerprints()
         elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         self._requests_served += 1
         self._total_exec_ms += elapsed_ms

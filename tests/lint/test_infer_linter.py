@@ -1035,3 +1035,67 @@ def test_lint_slice_positive_negative_boundary_cli_binding_scope(tmp_path, monke
     assert infer_linter._match_cross_file_assertions("view.unrelated()", index) == 0
     assert infer_linter._match_cross_file_assertions("this.readyState()", index) == 1
     extract.assert_not_called()
+
+
+def test_pytest_exception_and_warning_assertions_not_flagged(tmp_path):
+    """Positive: pytest.raises/warns/deprecated_call count as real assertions."""
+    src = (
+        "import pytest\n\n"
+        "def test_invalid_input_raises():\n"
+        "    with pytest.raises(ValueError, match='bad'):\n"
+        "        int('bad')\n\n"
+        "def test_emits_warning():\n"
+        "    with pytest.warns(UserWarning):\n"
+        "        pass\n"
+    )
+    res = infer_linter.analyze_script(str(tmp_path / "test_exc.py"), source_content=src, repo_root=str(tmp_path))
+    assert [d for d in res["defects"] if d["type"] in ("NO_ASSERTION_IN_TEST", "FAKE_PASS_NO_ASSERTION")] == []
+
+
+def test_optional_import_guard_benign_vs_real_swallowed_exception(tmp_path):
+    """Positive optional-import guards pass; negative bare/Exception/mixed bodies still fail."""
+    benign = (
+        "try:\n"
+        "    import optional_pkg\n"
+        "except ImportError:\n"
+        "    pass\n\n"
+        "try:\n"
+        "    from optional_pkg import helper\n"
+        "except (ImportError, ModuleNotFoundError) as exc:\n"
+        "    pass\n\n"
+        "def test_ok():\n"
+        "    assert 1 == 1\n"
+    )
+    res_ok = infer_linter.analyze_script(str(tmp_path / "test_opt.py"), source_content=benign, repo_root=str(tmp_path))
+    assert [d for d in res_ok["defects"] if d["type"] == "SWALLOWED_EXCEPTION"] == []
+
+    bad_cases = [
+        "try:\n    import optional_pkg\nexcept Exception:\n    pass\n",
+        "try:\n    import optional_pkg\nexcept:\n    pass\n",
+        "try:\n    import optional_pkg\n    run_side_effect()\nexcept ImportError:\n    pass\n",
+        "try:\n    import optional_pkg; run_side_effect()\nexcept ImportError:\n    pass\n",
+        "try:\n    from optional_pkg import helper; run_side_effect()\nexcept ImportError:\n    pass\n",
+    ]
+    for idx, src in enumerate(bad_cases):
+        res_bad = infer_linter.analyze_script(str(tmp_path / f"test_bad_{idx}.py"), source_content=src, repo_root=str(tmp_path))
+        swallowed = [d for d in res_bad["defects"] if d["type"] == "SWALLOWED_EXCEPTION"]
+        assert len(swallowed) == 1 and swallowed[0]["severity"] == "CRITICAL", f"Case {idx} must fail: {src}"
+
+
+def test_display_path_avoids_parent_escape_and_resolves_symlinks(tmp_path):
+    """Boundary: out-of-root target never emits '../' escape prefix; symlinked root stays relative."""
+    target_dir = tmp_path / "target"
+    other_dir = tmp_path / "other"
+    target_dir.mkdir()
+    other_dir.mkdir()
+    test_file = target_dir / "test_sample.py"
+    test_file.write_text("def test_ok():\n    assert 1 == 1\n", encoding="utf-8")
+
+    res_out = infer_linter.analyze_script(str(test_file), repo_root=str(other_dir))
+    assert not res_out["file"].startswith("../"), f"Unexpected parent escape path: {res_out['file']}"
+    assert res_out["file"].endswith("target/test_sample.py")
+
+    link_dir = tmp_path / "link_target"
+    link_dir.symlink_to(target_dir)
+    res_sym = infer_linter.analyze_script(str(test_file), repo_root=str(link_dir))
+    assert res_sym["file"] == "test_sample.py"

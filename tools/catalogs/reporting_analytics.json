@@ -8,6 +8,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--test-id",
@@ -32,6 +33,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--artifacts-dir",
@@ -55,6 +57,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--json-report",
@@ -80,6 +83,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--results-dir",
@@ -101,6 +105,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--project-name"
@@ -119,6 +124,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -137,6 +143,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "network",
       "inputs": [
         "--input",
@@ -166,6 +173,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--input",
@@ -187,6 +195,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--record",

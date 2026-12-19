@@ -127,3 +127,15 @@ class TestScaffoldAndTemplate:
             assert not (proj_dir / "node_modules").exists()
             assert not (proj_dir / "playwright-report").exists()
             assert not (proj_dir / "test-results").exists()
+
+    def test_scaffold_next_steps_uses_npx_lint_not_global_synapse_ui(self, tmp_path, capsys):
+        rc = scaffold_project(
+            project_name="DxDemo",
+            template="playwright",
+            profile="starter",
+            target_dir=str(tmp_path),
+        )
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert "npx @teevee98/synapse-hub lint ./tests" in out
+        assert "4. synapse ui" not in out

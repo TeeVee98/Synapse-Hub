@@ -428,14 +428,43 @@ def _max_control_nesting(node: ast.AST, depth: int = 0) -> Tuple[int, int]:
     return best_depth, best_line
 
 
+def _is_optional_import_handler(try_node: ast.Try, handler: ast.ExceptHandler) -> bool:
+    """True when handler catches only ImportError/ModuleNotFoundError for import-only try body."""
+    if not try_node.body or not all(isinstance(stmt, (ast.Import, ast.ImportFrom)) for stmt in try_node.body):
+        return False
+    exc_type = handler.type
+    if isinstance(exc_type, ast.Name):
+        return exc_type.id in ("ImportError", "ModuleNotFoundError")
+    if isinstance(exc_type, ast.Tuple) and exc_type.elts:
+        return all(
+            isinstance(el, ast.Name) and el.id in ("ImportError", "ModuleNotFoundError")
+            for el in exc_type.elts
+        )
+    return False
+
+
+def _collect_benign_optional_import_handlers(tree: ast.AST) -> Set[int]:
+    """Returns ids of ExceptHandler nodes that are pure optional-import guards."""
+    benign: Set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Try):
+            for handler in node.handlers:
+                if _is_optional_import_handler(node, handler):
+                    benign.add(id(handler))
+    return benign
+
+
 def _check_ast_except_handler(
     node: ast.ExceptHandler,
     path: str,
     mapped_line: int,
     raw_line: str,
     existing_swallowed_lines: Set[Tuple[str, int]],
+    benign_handler_ids: Optional[Set[int]] = None,
 ) -> Optional[Finding]:
     if "synapse-ignore: SWALLOWED_EXCEPTION" in raw_line:
+        return None
+    if benign_handler_ids and id(node) in benign_handler_ids:
         return None
     if not _is_swallowed_handler_body(node.body) or (path, mapped_line) in existing_swallowed_lines:
         return None
@@ -628,6 +657,7 @@ def _analyze_python_ast_added(
         or "/tests/" in path_lower
     )
 
+    benign_import_handlers = _collect_benign_optional_import_handlers(tree)
     for node in ast.walk(tree):
         lineno = getattr(node, "lineno", 0)
         if not lineno:
@@ -652,7 +682,14 @@ def _analyze_python_ast_added(
             continue
 
         if isinstance(node, ast.ExceptHandler):
-            finding = _check_ast_except_handler(node, path, mapped_line, raw_line, existing_swallowed_lines)
+            finding = _check_ast_except_handler(
+                node,
+                path,
+                mapped_line,
+                raw_line,
+                existing_swallowed_lines,
+                benign_handler_ids=benign_import_handlers,
+            )
             if finding is not None:
                 ast_findings.append(finding)
         else:

@@ -34,6 +34,12 @@ if hasattr(sys.stdout, 'reconfigure'):
         pass
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+from tools.lint.npm_package_budget_sentinel import (  # noqa: E402
+    CORE_RUNTIME_SUBPROCESS_ENTRIES,
+    EXPERIMENTAL_TOOL_MODULES as _EXPERIMENTAL,
+)
 
 EXCLUDE_DIRS = {
     ".git",
@@ -352,28 +358,11 @@ def create_package(output_zip: str = "agent-skills.zip") -> Path:
     return out_path
 
 
-# Research harnesses and prompt optimizers are opt-in. Shared dependencies
-# always take precedence over this list when a core workflow imports them.
-_EXPERIMENTAL = {
-    "tools/ai/agent_aut_harness.py", "tools/ai/textgrad_optimizer.py",
-    "tools/context/benchmark_swarm_context.py", "tools/context/distill_corpus_benchmark.py",
-    "tools/context/paired_provider_benchmark.py", "tools/heal/assertion_optimizer.py",
-    "tools/lint/benchmark_decontaminator.py", "tools/lint/mipro_assertion_tuner.py",
-    "tools/orchestration/browsergym_eval.py", "tools/orchestration/synapse_qa_bench.py",
-    "tools/orchestration/typed_prompt_signatures.py",
-}
-
-
 def _runtime_entries() -> set[str]:
     """Cover subprocess calls and the extension's actual staging list in addition to imports."""
     profile = json.loads((REPO_ROOT / "tools/TOOL_CORE_PROFILE.json").read_text(encoding="utf-8"))
     paths = {cmd.split()[1] for cmd in profile["categories"]["cli"]}
-    paths.update({
-        "tools/core/cli.py", "tools/core/debug_crumbs.py", "tools/core/session_snapshot.py",
-        "tools/hub/sync_schemas.py", "tools/design/mechanical_ui_gate.py", "tools/lint/lint_ai_docs.py",
-        "tools/lint/skill_collision_guard.py", "tools/lint/validate_skills_schema.py",
-        "tools/report/github_pr_annotator.py", "tools/report/sarif_exporter.py", "tools/security/cvss_calculator.py",
-    })
+    paths.update(CORE_RUNTIME_SUBPROCESS_ENTRIES)
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp) / "runtime"
         subprocess.run(["node", "editors/vscode/scripts/stageRuntime.js", str(stage)],

@@ -8,6 +8,7 @@
       "category": "Setup & Onboarding",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "target_dir",

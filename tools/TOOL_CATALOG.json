@@ -1,9 +1,14 @@
 {
   "schema_version": "1.0.0",
-  "updated_at": "2026-12-18T07:26:26.745740+00:00",
+  "updated_at": "2026-12-19T12:34:26.932182+00:00",
   "total_tools": 166,
-  "stable_count": 166,
-  "experimental_count": 0,
+  "stable_count": 160,
+  "experimental_count": 6,
+  "profile_counts": {
+    "core": 81,
+    "optional": 79,
+    "experimental": 6
+  },
   "tools": [
     {
       "file": "tools/api/_openapi_parser.py",
@@ -11,6 +16,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -29,6 +35,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -47,6 +54,7 @@
       "category": "Quality Gates & Linters",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--run",
@@ -66,6 +74,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--error-log",
@@ -91,6 +100,7 @@
       "category": "Quality Gates & Linters",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--query",
@@ -117,6 +127,7 @@
       "category": "Quality Gates",
       "owner_role": "quality-gatekeeper",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "target_dir",
@@ -127,7 +138,7 @@
         "reports/PROJECT_HEALTH_REPORT.md",
         "AST repo map"
       ],
-      "description": "Comprehensive health audit analyzing environment, POM structure, and Quality Gates.",
+      "description": "Full health audit analyzing environment, POM structure, and Quality Gates.",
       "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates",
       "superseded_by": null
@@ -138,6 +149,7 @@
       "category": "API & Contract Testing",
       "owner_role": "api-engineer",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--spec",
@@ -158,6 +170,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--base-url",
@@ -184,7 +197,8 @@
       "command": "python tools/heal/assertion_optimizer.py",
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
-      "status": "stable",
+      "status": "experimental",
+      "install_profile": "experimental",
       "risk_level": "read_only",
       "inputs": [
         "--trials",
@@ -208,6 +222,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--code",
@@ -229,6 +244,7 @@
       "category": "Context & AST Intelligence",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--clear",
@@ -248,6 +264,7 @@
       "category": "Security",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--probe",
@@ -271,6 +288,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -289,6 +307,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "failure-analyst",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--report",
@@ -310,6 +329,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--test",
@@ -333,6 +353,7 @@
       "category": "Orchestration",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--redis-url",
@@ -364,6 +385,7 @@
       "category": "Performance Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--iterations",
@@ -387,7 +409,8 @@
       "command": "python tools/context/benchmark_swarm_context.py",
       "category": "Benchmarking",
       "owner_role": "orchestrator",
-      "status": "stable",
+      "status": "experimental",
+      "install_profile": "experimental",
       "risk_level": "read_only",
       "inputs": [
         "--verify-min-savings",
@@ -408,6 +431,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--query",
@@ -430,6 +454,7 @@
       "category": "Spec-Driven Design & UI",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--category",
@@ -449,7 +474,8 @@
       "command": "python tools/orchestration/browsergym_eval.py",
       "category": "Orchestration",
       "owner_role": "orchestrator",
-      "status": "stable",
+      "status": "experimental",
+      "install_profile": "experimental",
       "risk_level": "read_only",
       "inputs": [
         "--tasks",
@@ -476,6 +502,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--test-id",
@@ -500,6 +527,7 @@
       "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--dry-run",
@@ -522,6 +550,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--local",
@@ -565,6 +594,7 @@
       "category": "Performance Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--scenario",
@@ -592,6 +622,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--repo",
@@ -616,6 +647,7 @@
       "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--expected-version",
@@ -636,6 +668,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--file",
@@ -659,6 +692,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--artifacts-dir",
@@ -682,6 +716,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--status",
@@ -706,6 +741,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--pseudo",
@@ -730,6 +766,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--version",
@@ -754,6 +791,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -772,6 +810,7 @@
       "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--fix",
@@ -792,6 +831,7 @@
       "category": "Context & AST Intelligence",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--db-path",
@@ -819,6 +859,7 @@
       "category": "Context & AST Intelligence",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--diff",
@@ -838,6 +879,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--schema"
@@ -856,6 +898,7 @@
       "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--platform",
@@ -897,6 +940,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--json-report",
@@ -922,6 +966,7 @@
       "category": "Security",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--json",
@@ -944,6 +989,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--output",
@@ -970,6 +1016,7 @@
       "category": "Sandboxing & Isolation",
       "owner_role": "failure-analyst",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--mode audit|purge|restore",
@@ -991,6 +1038,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--keyword",
@@ -1013,6 +1061,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--type",
@@ -1032,6 +1081,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--file",
@@ -1055,6 +1105,7 @@
       "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--out-dir"
@@ -1073,6 +1124,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--mode",
@@ -1093,6 +1145,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--quality-audit",
@@ -1118,6 +1171,7 @@
       "category": "API & Contract Testing",
       "owner_role": "api-engineer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--matrix",
@@ -1137,6 +1191,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -1155,6 +1210,7 @@
       "category": "Quality Gates & Linters",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--cmd",
@@ -1182,6 +1238,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "check-precondition",
@@ -1204,6 +1261,7 @@
       "category": "Orchestration",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "start --session-id",
@@ -1226,6 +1284,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--category",
@@ -1247,6 +1306,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--results-dir",
@@ -1268,6 +1328,7 @@
       "category": "API & Contract Testing",
       "owner_role": "api-engineer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--spec",
@@ -1288,6 +1349,7 @@
       "category": "Performance Testing",
       "owner_role": "perf-engineer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--spec",
@@ -1314,6 +1376,7 @@
       "category": "Security",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--output",
@@ -1333,6 +1396,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--story",
@@ -1355,6 +1419,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--project-name"
@@ -1373,6 +1438,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -1391,6 +1457,7 @@
       "category": "Manual Testing & Design",
       "owner_role": "test-designer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--features",
@@ -1411,6 +1478,7 @@
       "category": "Quality Gates & Linters",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -1429,6 +1497,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "network",
       "inputs": [
         "--input",
@@ -1458,6 +1527,7 @@
       "category": "Orchestration",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--mode",
@@ -1479,6 +1549,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--page",
@@ -1508,6 +1579,7 @@
       "category": "Performance Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--t0",
@@ -1531,6 +1603,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -1549,6 +1622,7 @@
       "category": "CI/CD & Packaging",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--message",
@@ -1574,6 +1648,7 @@
       "category": "Quality Gates & Linters",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--text",
@@ -1595,6 +1670,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -1613,6 +1689,7 @@
       "category": "Quality Gates & Linters",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--dir",
@@ -1647,6 +1724,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--template",
@@ -1680,6 +1758,7 @@
       "category": "Manual Testing & Design",
       "owner_role": "test-designer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--story",
@@ -1701,6 +1780,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--url",
@@ -1732,6 +1812,7 @@
       "category": "Performance Testing",
       "owner_role": "perf-engineer",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "jtl_file",
@@ -1756,6 +1837,7 @@
       "category": "Quality Gates & Linters",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--repo"
@@ -1774,6 +1856,7 @@
       "category": "Context & AST Intelligence",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--file"
@@ -1792,6 +1875,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--file"
@@ -1810,6 +1894,7 @@
       "category": "Orchestration",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--shards",
@@ -1829,6 +1914,7 @@
       "category": "MCP Servers",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--heading",
@@ -1851,6 +1937,7 @@
       "category": "MCP Servers",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -1869,6 +1956,7 @@
       "category": "MCP Servers",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -1887,6 +1975,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--output",
@@ -1906,6 +1995,7 @@
       "category": "Spec-Driven Design & UI",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--json"
@@ -1924,6 +2014,7 @@
       "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -1942,6 +2033,7 @@
       "category": "Quality Gates",
       "owner_role": "quality-gatekeeper",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "target",
@@ -1966,7 +2058,8 @@
       "command": "python tools/lint/mipro_assertion_tuner.py",
       "category": "Quality Gates & Linters",
       "owner_role": "orchestrator",
-      "status": "stable",
+      "status": "experimental",
+      "install_profile": "experimental",
       "risk_level": "read_only",
       "inputs": [
         "--signature",
@@ -1993,6 +2086,7 @@
       "category": "Performance Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--sample",
@@ -2018,6 +2112,7 @@
       "category": "API & Contract Testing",
       "owner_role": "api-engineer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--route",
@@ -2039,6 +2134,7 @@
       "category": "API & Contract Testing",
       "owner_role": "api-engineer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "newman_report.json",
@@ -2059,6 +2155,7 @@
       "category": "Performance Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--sample"
@@ -2077,6 +2174,7 @@
       "category": "Code Generation & AST",
       "owner_role": "pom-crafter",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "ProjectIR instance",
@@ -2096,6 +2194,7 @@
       "category": "Code Generation & AST",
       "owner_role": "pom-crafter",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "source_file_path"
@@ -2114,6 +2213,7 @@
       "category": "Code Generation & AST",
       "owner_role": "pom-crafter",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--source",
@@ -2134,6 +2234,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -2152,6 +2253,7 @@
       "category": "Context & AST Intelligence",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -2170,6 +2272,7 @@
       "category": "CI/CD & Packaging",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--output-dir",
@@ -2191,6 +2294,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--params",
@@ -2210,6 +2314,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--sample"
@@ -2228,6 +2333,7 @@
       "category": "Security",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--validate-url",
@@ -2251,6 +2357,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "failure-analyst",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "path_to_junit_xml",
@@ -2271,6 +2378,7 @@
       "category": "Quality Gates & Linters",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--cwd",
@@ -2290,6 +2398,7 @@
       "category": "Quality Gates & Linters",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--sessions",
@@ -2311,6 +2420,7 @@
       "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "CLI options"
@@ -2329,6 +2439,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -2347,6 +2458,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -2365,6 +2477,7 @@
       "category": "Orchestration",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--session-id",
@@ -2390,6 +2503,7 @@
       "category": "Security",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--scan-text",
@@ -2413,6 +2527,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--target",
@@ -2434,6 +2549,7 @@
       "category": "Sandboxing & Isolation",
       "owner_role": "failure-analyst",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--execute-stateful",
@@ -2455,6 +2571,7 @@
       "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--json",
@@ -2476,6 +2593,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--json",
@@ -2500,6 +2618,7 @@
       "category": "Security",
       "owner_role": "quality-gatekeeper",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--check-command <cmd>",
@@ -2519,6 +2638,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--input",
@@ -2540,6 +2660,7 @@
       "category": "Security",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--file",
@@ -2573,6 +2694,7 @@
       "category": "Security",
       "owner_role": "quality-gatekeeper",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--json",
@@ -2582,7 +2704,7 @@
         "Security audit report",
         "Dependency vulnerability alerts"
       ],
-      "description": "Comprehensive enterprise security sentinel auditing Python & NPM dependencies and threat-model defense.",
+      "description": "Full enterprise security sentinel auditing Python & NPM dependencies and threat-model defense.",
       "surface_tier": "internal_specialist",
       "canonical_group": "security",
       "superseded_by": null
@@ -2593,6 +2715,7 @@
       "category": "Orchestration",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--staged",
@@ -2626,6 +2749,7 @@
       "category": "Setup & Onboarding",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "target_dir",
@@ -2649,6 +2773,7 @@
       "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -2667,6 +2792,7 @@
       "category": "Quality Gates & Linters",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--dir",
@@ -2690,6 +2816,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--profile",
@@ -2713,6 +2840,7 @@
       "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--query",
@@ -2735,6 +2863,7 @@
       "category": "Security",
       "owner_role": "quality-gatekeeper",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "target_dir_or_skill",
@@ -2755,6 +2884,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--input",
@@ -2776,6 +2906,7 @@
       "category": "Performance Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--report",
@@ -2798,6 +2929,7 @@
       "category": "Spec-Driven Design & UI",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--css",
@@ -2819,6 +2951,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--spec",
@@ -2840,6 +2973,7 @@
       "category": "Orchestration",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--file",
@@ -2869,6 +3003,7 @@
       "category": "Orchestration",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--diff",
@@ -2899,7 +3034,8 @@
       "command": "python tools/orchestration/synapse_qa_bench.py",
       "category": "Orchestration",
       "owner_role": "orchestrator",
-      "status": "stable",
+      "status": "experimental",
+      "install_profile": "experimental",
       "risk_level": "read_only",
       "inputs": [
         "--json"
@@ -2918,6 +3054,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--check",
@@ -2940,6 +3077,7 @@
       "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--skills-dir",
@@ -2962,6 +3100,7 @@
       "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--dir",
@@ -2983,6 +3122,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--skill-id",
@@ -3019,6 +3159,7 @@
       "category": "Performance Testing",
       "owner_role": "perf-engineer",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--jtl",
@@ -3043,6 +3184,7 @@
       "category": "Manual Testing & Design",
       "owner_role": "test-designer",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "input_file",
@@ -3067,6 +3209,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--repo",
@@ -3090,6 +3233,7 @@
       "category": "Testing & Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -3108,6 +3252,7 @@
       "category": "Spec-Driven Design & UI",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "test_cases",
@@ -3133,6 +3278,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--root",
@@ -3153,6 +3299,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "testrail | xray",
@@ -3176,6 +3323,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--provider",
@@ -3212,6 +3360,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -3230,6 +3379,7 @@
       "category": "Context & AST Intelligence",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--db-path",
@@ -3261,6 +3411,7 @@
       "category": "Manual Testing & Design",
       "owner_role": "test-designer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--story",
@@ -3282,6 +3433,7 @@
       "category": "Context & AST Intelligence",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--repo",
@@ -3301,6 +3453,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "save",
@@ -3322,6 +3475,7 @@
       "category": "API & Contract Testing",
       "owner_role": "api-engineer",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--har",
@@ -3341,6 +3495,7 @@
       "category": "Reporting & Analytics",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--record",
@@ -3361,7 +3516,8 @@
       "command": "python tools/orchestration/typed_prompt_signatures.py",
       "category": "Orchestration",
       "owner_role": "orchestrator",
-      "status": "stable",
+      "status": "experimental",
+      "install_profile": "experimental",
       "risk_level": "read_only",
       "inputs": [
         "--demo",
@@ -3387,6 +3543,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--target",
@@ -3409,6 +3566,7 @@
       "category": "Code Generation & AST",
       "owner_role": "pom-crafter",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "Python dataclasses / JSON schema v1.0.0"
@@ -3428,6 +3586,7 @@
       "category": "Quality Gates & Linters",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--check",
@@ -3457,6 +3616,7 @@
       "category": "Quality Gates & Linters",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--repo",
@@ -3477,6 +3637,7 @@
       "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--repo-root",
@@ -3499,6 +3660,7 @@
       "category": "Quality Gates & Linters",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--skills-dir",
@@ -3527,6 +3689,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--lint-orphans",
@@ -3548,6 +3711,7 @@
       "category": "Quality Gates",
       "owner_role": "quality-gatekeeper",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--mode auto|hub|target",
@@ -3571,6 +3735,7 @@
       "category": "Spec-Driven Design & UI",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--diff",
@@ -3590,6 +3755,7 @@
       "category": "Failure Autopsy & Healing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--image",
@@ -3618,6 +3784,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--url",
@@ -3644,6 +3811,7 @@
       "category": "Auxiliary Utilities",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--debounce",
@@ -3664,6 +3832,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--url",
@@ -3683,6 +3852,7 @@
       "category": "Enterprise Extensions",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--output",
@@ -3708,6 +3878,7 @@
       "category": "Orchestration",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--json",

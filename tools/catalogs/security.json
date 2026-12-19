@@ -8,6 +8,7 @@
       "category": "Security",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--probe",
@@ -31,6 +32,7 @@
       "category": "Security",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--json",
@@ -53,6 +55,7 @@
       "category": "Security",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--output",
@@ -72,6 +75,7 @@
       "category": "Security",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--validate-url",
@@ -95,6 +99,7 @@
       "category": "Security",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--scan-text",
@@ -118,6 +123,7 @@
       "category": "Security",
       "owner_role": "quality-gatekeeper",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--check-command <cmd>",
@@ -137,6 +143,7 @@
       "category": "Security",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--file",
@@ -170,6 +177,7 @@
       "category": "Security",
       "owner_role": "quality-gatekeeper",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--json",
@@ -179,7 +187,7 @@
         "Security audit report",
         "Dependency vulnerability alerts"
       ],
-      "description": "Comprehensive enterprise security sentinel auditing Python & NPM dependencies and threat-model defense.",
+      "description": "Full enterprise security sentinel auditing Python & NPM dependencies and threat-model defense.",
       "surface_tier": "internal_specialist",
       "canonical_group": "security",
       "superseded_by": null
@@ -190,6 +198,7 @@
       "category": "Security",
       "owner_role": "quality-gatekeeper",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "target_dir_or_skill",

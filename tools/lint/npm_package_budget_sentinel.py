@@ -24,7 +24,7 @@ import sys
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import Dict, FrozenSet, List, Optional, Sequence, Set, Tuple
 
 def _ensure_utf8_streams() -> None:
     for stream in (sys.stdout, sys.stderr):
@@ -167,6 +167,36 @@ CORE_ENTRYPOINT_FILES: Tuple[str, ...] = (
     "tools/orchestration/plan_review_auditor.py",
     "tools/design/super_plan_engine.py",
 )
+
+CORE_RUNTIME_SUBPROCESS_ENTRIES: Tuple[str, ...] = (
+    "tools/core/cli.py",
+    "tools/core/debug_crumbs.py",
+    "tools/core/session_snapshot.py",
+    "tools/hub/sync_schemas.py",
+    "tools/design/mechanical_ui_gate.py",
+    "tools/lint/lint_ai_docs.py",
+    "tools/lint/skill_collision_guard.py",
+    "tools/lint/validate_skills_schema.py",
+    "tools/report/github_pr_annotator.py",
+    "tools/report/sarif_exporter.py",
+    "tools/security/cvss_calculator.py",
+)
+
+# Research harnesses and prompt optimizers are opt-in (ADR-0070). Shared
+# dependencies imported by core entrypoints always promote to "core".
+EXPERIMENTAL_TOOL_MODULES: FrozenSet[str] = frozenset({
+    "tools/ai/agent_aut_harness.py",
+    "tools/ai/textgrad_optimizer.py",
+    "tools/context/benchmark_swarm_context.py",
+    "tools/context/distill_corpus_benchmark.py",
+    "tools/context/paired_provider_benchmark.py",
+    "tools/heal/assertion_optimizer.py",
+    "tools/lint/benchmark_decontaminator.py",
+    "tools/lint/mipro_assertion_tuner.py",
+    "tools/orchestration/browsergym_eval.py",
+    "tools/orchestration/synapse_qa_bench.py",
+    "tools/orchestration/typed_prompt_signatures.py",
+})
 
 
 def inspect_npm_pack_payload(
@@ -383,6 +413,67 @@ def audit_runtime_boundary(
         non_core_bytes=non_core_bytes,
         estimated_p2_unpacked_bytes=estimated_p2_unpacked_bytes,
     )
+
+
+def _read_core_profile_cli_scripts(profile_path: Path) -> Set[str]:
+    """Extracts Python script paths from tools/TOOL_CORE_PROFILE.json if readable."""
+    if not profile_path.is_file():
+        return set()
+    try:
+        profile_data = json.loads(profile_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return set()
+    cli_entries = profile_data.get("categories", {}).get("cli", {}) if isinstance(profile_data, dict) else {}
+    if not isinstance(cli_entries, dict):
+        return set()
+    scripts: Set[str] = set()
+    for cmd in cli_entries:
+        parts = str(cmd).split()
+        if len(parts) >= 2 and parts[1].endswith(".py"):
+            scripts.add(parts[1].replace("\\", "/"))
+    return scripts
+
+
+def _default_core_profile_seeds(tools_dir: Path, modules: Set[str]) -> List[str]:
+    """Collects default ADR-0070 core seed modules restricted to files present in modules."""
+    seeds: Set[str] = set(CORE_ENTRYPOINT_FILES) | set(CORE_RUNTIME_SUBPROCESS_ENTRIES)
+    seeds.update(p for p in modules if p.endswith("/__init__.py"))
+    seeds.update(_read_core_profile_cli_scripts(tools_dir / "TOOL_CORE_PROFILE.json"))
+    if tools_dir.resolve() == Path(__file__).resolve().parent.parent:
+        try:
+            import tools as tools_pkg
+
+            merged = getattr(tools_pkg, "_MERGED_IMPORTS", {})
+            if isinstance(merged, dict):
+                seeds.update(str(name).replace(".", "/") + ".py" for name in merged.values())
+        except ImportError:
+            return sorted(seeds & modules)
+    return sorted(seeds & modules)
+
+
+def classify_tool_install_profiles(
+    repo_root: Path,
+    entrypoints: Optional[Sequence[str]] = None,
+) -> Dict[str, str]:
+    """Classifies every Python file under tools/ into ADR-0070 core/optional/experimental profiles."""
+    tools_dir = repo_root / "tools"
+    if not tools_dir.is_dir():
+        return {}
+    modules: Set[str] = {
+        py_file.relative_to(repo_root).as_posix()
+        for py_file in tools_dir.rglob("*.py")
+        if "__pycache__" not in py_file.parts
+    }
+    if not modules:
+        return {}
+
+    seed_list = _default_core_profile_seeds(tools_dir, modules) if entrypoints is None else sorted(set(entrypoints))
+    audit = audit_runtime_boundary(repo_root, entrypoints=seed_list)
+    core_set = set(audit.core_tool_modules)
+    return {
+        mod: "core" if mod in core_set else ("experimental" if mod in EXPERIMENTAL_TOOL_MODULES else "optional")
+        for mod in sorted(modules)
+    }
 
 
 def audit_package_negations(repo_root: Path) -> PackageNegationAuditReport:

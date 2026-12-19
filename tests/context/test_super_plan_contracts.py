@@ -668,3 +668,62 @@ class TestSuperPlan10Perfection(unittest.TestCase):
         self.assertEqual(data["target"], "tools/core/verify_all.py")
         self.assertGreater(data["fan_in"], 0)
         self.assertIn("dependents", data)
+
+    def test_positive_symbol_extraction_ignores_prose_words(self):
+        """Prose containing 'interface and' or 'class is' must not pollute planned_symbols or drifted_symbols."""
+        py_file = os.path.join(self.temp_dir, "order.py")
+        with open(py_file, "w", encoding="utf-8") as f:
+            f.write("class OrderService:\n    pass\n\ndef process(x: int) -> bool:\n    return True\n")
+
+        plan = f"""
+        ## 1. Affected Files
+        | `[MODIFY]` | `{py_file}` | Order service |
+
+        Keep the interface and implementation aligned so the class is verified.
+        A function should remain clean and a def note in prose must be ignored.
+
+        ## 2. Interface Signatures
+        ```python
+        class OrderService:
+            pass
+
+        def process(x: int) -> bool:
+            pass
+        ```
+        """
+        calib = calibrate_plan_against_git(plan, repo_root=self.temp_dir)
+        self.assertEqual(calib["planned_symbols"], ["process", "OrderService"])
+        self.assertEqual(calib["drifted_symbols"], [])
+        self.assertEqual(calib["semantic_drift_ratio"], 0.0)
+
+    def test_negative_symbol_extraction_ignores_comments_in_code_blocks(self):
+        """Comments inside fenced code blocks must not be extracted as planned symbols."""
+        plan = """
+        ## 2. Interface Signatures
+        ```python
+        # class FakeComment
+        # def fake_fn(a):
+        ```
+        ```ts
+        // interface FakeInterface
+        // function fakeTsFn() {}
+        ```
+        """
+        calib = calibrate_plan_against_git(plan, repo_root=self.temp_dir)
+        self.assertEqual(calib["planned_symbols"], [])
+        self.assertEqual(calib["drifted_symbols"], [])
+        self.assertEqual(calib["semantic_drift_ratio"], 0.0)
+
+    def test_boundary_empty_and_prose_only_plan_no_symbols(self):
+        """Empty or prose-only plans yield empty planned_symbols, drifted_symbols, and 0.0 drift."""
+        for plan in ("", "Refine the interface and verify every class is documented."):
+            calib = calibrate_plan_against_git(plan, repo_root=self.temp_dir)
+            self.assertEqual(calib["planned_symbols"], [])
+            self.assertEqual(calib["drifted_symbols"], [])
+            self.assertEqual(calib["semantic_drift_ratio"], 0.0)
+
+    def test_inline_code_span_declarations_extracted(self):
+        """Inline backticked declarations like `def helper(a, b)` and `class InlineConfig` are extracted."""
+        plan = "Update `def helper(a, b)` and `class InlineConfig` while keeping the interface and contract stable."
+        calib = calibrate_plan_against_git(plan, repo_root=self.temp_dir)
+        self.assertEqual(calib["planned_symbols"], ["helper", "InlineConfig"])

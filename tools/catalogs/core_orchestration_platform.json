@@ -8,6 +8,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -26,6 +27,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -44,6 +46,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--query",
@@ -66,6 +69,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--local",
@@ -109,6 +113,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--repo",
@@ -133,6 +138,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--status",
@@ -157,6 +163,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--version",
@@ -181,6 +188,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -199,6 +207,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--keyword",
@@ -221,6 +230,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--file",
@@ -244,6 +254,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -262,6 +273,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "check-precondition",
@@ -284,6 +296,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -302,6 +315,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--template",
@@ -335,6 +349,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -353,6 +368,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -371,6 +387,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--target",
@@ -392,6 +409,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--json",
@@ -416,6 +434,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--profile",
@@ -439,6 +458,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "--check",
@@ -461,6 +481,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--skill-id",
@@ -497,6 +518,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--repo",
@@ -520,6 +542,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -538,6 +561,7 @@
       "category": "Core Orchestration & Platform",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "save",

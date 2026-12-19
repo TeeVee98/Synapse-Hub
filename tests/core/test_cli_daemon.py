@@ -22,6 +22,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -580,6 +582,114 @@ def test_ci_batch_in_process_runner_and_init_ci_cache(tmp_path: Path) -> None:
 
     _, gl_yaml = build_ci_workflow_content(stack, "standard", ci_provider="gitlab")
     assert ".synapse/runtime/cache" in gl_yaml
+
+
+def test_stale_module_invalidation_positive_negative_boundary_and_node_fallback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Daemon keeps fresh modules warm, invalidates on edit/delete, ignores external files, and Node falls back."""
+    import importlib
+    import sys
+
+    from tools.core import cli_daemon
+
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    outside_file = tmp_path / "outside_mod.py"
+    outside_file.write_text("VALUE = 1\n", encoding="utf-8")
+
+    mod_name = f"_synapse_daemon_stale_probe_{os.getpid()}"
+    mod_file = repo_dir / f"{mod_name}.py"
+    mod_file.write_text("VALUE = 1\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(repo_dir))
+    importlib.import_module(mod_name)
+    try:
+        server = cli_daemon.CliDaemonServer(
+            state_file=str(tmp_path / "stale_probe.json"),
+            repo_root=str(repo_dir),
+            idle_timeout=30.0,
+            prewarm=False,
+        )
+        # Boundary: empty fingerprint map is never stale
+        assert server._has_stale_loaded_modules() is False
+
+        server._refresh_module_fingerprints()
+        real_mod = os.path.realpath(str(mod_file))
+        assert real_mod in server._module_fingerprints
+        assert os.path.realpath(str(outside_file)) not in server._module_fingerprints
+
+        # Positive: unchanged repo module stays warm
+        assert server._has_stale_loaded_modules() is False
+
+        # Boundary: editing unrelated file outside repo_root does not trigger stale
+        outside_file.write_text("VALUE = 9999\n", encoding="utf-8")
+        assert server._has_stale_loaded_modules() is False
+
+        # Negative: editing loaded repo module triggers stale_modules and sets stop event
+        prev_fp = server._module_fingerprints[real_mod]
+        mod_file.write_text("VALUE = 2000\n# changed\n", encoding="utf-8")
+        # Ensure mtime/size clearly differs even on coarse filesystems
+        server._refresh_module_fingerprints()
+        assert server._module_fingerprints[real_mod] == prev_fp, "refresh must not overwrite existing fingerprint"
+        assert server._has_stale_loaded_modules() is True
+        stale_reply = server._handle_exec({"subcommand": "version", "args": [], "cwd": str(repo_dir)})
+        assert stale_reply["ok"] is False
+        assert stale_reply["error"] == "stale_modules"
+        assert stale_reply["exit_code"] == 0
+        assert server._stop_event.is_set() is True
+
+        # Boundary: deleting tracked repo module also invalidates
+        server2 = cli_daemon.CliDaemonServer(
+            state_file=str(tmp_path / "stale_del.json"),
+            repo_root=str(repo_dir),
+            idle_timeout=30.0,
+            prewarm=False,
+        )
+        server2._refresh_module_fingerprints()
+        mod_file.unlink()
+        assert server2._has_stale_loaded_modules() is True
+
+        # Check live helper directly on empty dict
+        assert cli_daemon._detect_stale_fingerprints({}) is False
+    finally:
+        sys.modules.pop(mod_name, None)
+
+
+def test_stale_module_node_wrapper_transparent_fallback(tmp_path: Path) -> None:
+    """Node wrapper transparently falls back when daemon replies error='stale_modules'."""
+    sample_test = tmp_path / "test_clean.py"
+    sample_test.write_text("def test_ok():\n    assert 1 + 1 == 2\n", encoding="utf-8")
+
+    state_file = tmp_path / "node_stale.json"
+    server, thread = _start_threaded_daemon(state_file, idle_timeout=30.0)
+    try:
+        ghost_mod = tmp_path / "vanished_module.py"
+        server._module_fingerprints[str(ghost_mod)] = (1, 1)
+
+        env = dict(os.environ)
+        env["NO_COLOR"] = "1"
+        env["SYNAPSE_DAEMON_STATE"] = str(state_file)
+        env.pop("SYNAPSE_NO_DAEMON", None)
+
+        res = subprocess.run(
+            ["node", str(REPO_ROOT / "bin" / "agent-qa.js"), "lint", str(sample_test), "--format", "json"],
+            cwd=str(tmp_path),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+            timeout=20,
+        )
+        assert res.returncode == 0, res.stderr
+        parsed = json.loads(res.stdout)
+        assert parsed["total_scripts"] == 1
+        assert parsed["critical_defects"] == 0
+        assert server._stop_event.is_set() is True
+    finally:
+        server.request_stop()
+        thread.join(timeout=5.0)
+
 
 
 

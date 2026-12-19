@@ -49,6 +49,7 @@ from tools.design.dag_self_healer import (
 from tools.lint.plan_schema_sentinel import rollback_path_scoped_detailed
 from tools.orchestration.solo_contracts import (
     _get_receipt_hmac_key,
+    _resolve_workflow_repair_defaults as _resolve_plan_repair_defaults,
     _write_json_atomic,
     get_receipt_hmac_key_readonly,
     compute_mutation_receipt_hmac,
@@ -825,24 +826,6 @@ def _execute_manual_milestone(
             receipt_paths.append(mut_path)
         if not mut.passed:
             node_result["passed"] = False
-
-
-def _resolve_plan_repair_defaults(repo_root: str) -> Tuple[int, str]:
-    """Reads workflow_automation repair defaults from synapse.config.json safely."""
-    cfg_path = os.path.join(repo_root, "synapse.config.json")
-    if os.path.isfile(cfg_path):
-        try:
-            with open(cfg_path, "r", encoding="utf-8") as fh:
-                wf = json.load(fh).get("workflow_automation", {})
-            if isinstance(wf, dict):
-                rounds = max(0, min(2, int(wf.get("default_max_repair_rounds", 0) or 0)))
-                cmd = str(wf.get("repair_runner_cmd", "") or "").strip()
-                return rounds, cmd
-        except (OSError, json.JSONDecodeError, ValueError, TypeError) as exc:
-            import logging
-
-            logging.getLogger(__name__).debug("Invalid synapse.config.json workflow_automation: %s", exc)
-    return 0, ""
 
 
 def _make_plan_repair_callback(repair_cmd: str, repo_root: str) -> Optional[Callable[[int, Dict[str, Any]], bool]]:

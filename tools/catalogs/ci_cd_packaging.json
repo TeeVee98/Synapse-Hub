@@ -8,6 +8,7 @@
       "category": "CI/CD & Packaging",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--message",
@@ -33,6 +34,7 @@
       "category": "CI/CD & Packaging",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--output-dir",

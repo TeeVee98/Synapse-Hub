@@ -8,6 +8,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "CLI options"
@@ -26,6 +27,7 @@
       "category": "API & Contract Testing",
       "owner_role": "api-engineer",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--spec",
@@ -46,6 +48,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--base-url",
@@ -73,6 +76,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--schema"
@@ -91,6 +95,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--mode",
@@ -111,6 +116,7 @@
       "category": "API & Contract Testing",
       "owner_role": "api-engineer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--matrix",
@@ -130,6 +136,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--category",
@@ -151,6 +158,7 @@
       "category": "API & Contract Testing",
       "owner_role": "api-engineer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--spec",
@@ -171,6 +179,7 @@
       "category": "API & Contract Testing",
       "owner_role": "api-engineer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--route",
@@ -192,6 +201,7 @@
       "category": "API & Contract Testing",
       "owner_role": "api-engineer",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "newman_report.json",
@@ -212,6 +222,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--params",
@@ -231,6 +242,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--spec",
@@ -252,6 +264,7 @@
       "category": "API & Contract Testing",
       "owner_role": "api-engineer",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--har",
@@ -271,6 +284,7 @@
       "category": "API & Contract Testing",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--lint-orphans",

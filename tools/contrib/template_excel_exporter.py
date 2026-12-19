@@ -26,7 +26,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
         sys.path.append(_p)
 try:
     import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
+except ImportError:
     pass
 
 

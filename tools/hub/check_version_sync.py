@@ -33,7 +33,7 @@ for _p in (_REPO_ROOT, _TOOLS_ROOT):
         sys.path.insert(0, _p)
 try:
     import tools  # noqa: F401
-except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
+except ImportError:
     pass
 
 
@@ -201,6 +201,12 @@ def extract_versions(repo_root: str) -> Dict[str, str]:
     if os.path.exists(agents_manifest):
         with open(agents_manifest, "r", encoding="utf-8") as f:
             versions["agents_manifest.json"] = json.load(f).get("version", "")
+
+    # 5d. tools/TOOL_CORE_PROFILE.json
+    core_profile = os.path.join(repo_root, "tools", "TOOL_CORE_PROFILE.json")
+    if os.path.exists(core_profile):
+        with open(core_profile, "r", encoding="utf-8") as f:
+            versions["tools/TOOL_CORE_PROFILE.json"] = json.load(f).get("version", "")
 
     # 6. tools/mcp/mcp_server.py
     for candidate in (

@@ -32,6 +32,7 @@ const {
 
 const ASSERTION_RE = new RegExp(
   '\\b(verify[A-Za-z0-9_]*|assert[A-Za-z0-9_]*|waitForToast|checkStatus|assertEquals|assertTrue|assertFalse|assertThat|expect|ensure[A-Z][A-Za-z0-9_]*Exists|check)\\b' +
+  '|\\bpytest\\.(?:raises|warns|deprecated_call)\\s*\\(' +
   '|\\.should\\s*\\(' +
   '|\\.and\\s*\\(' +
   '|\\.(?:failure|success)\\s*\\(',
@@ -46,6 +47,8 @@ const EMPTY_CATCH_RE = new RegExp(
 );
 
 const BENIGN_TRY_CALL_RE = /^[\w.]*\.(?:reconfigure|chmod|flush|set_blocking)\s*\(/;
+const OPTIONAL_IMPORT_STMT_RE = /^(?:import\s+[^;\n]+|from\s+[^;\s]+\s+import\s+[^;\n]+)$/;
+const IMPORT_ERROR_EXCEPT_RE = /^except\s+(?:ImportError|ModuleNotFoundError|\(\s*(?:ImportError|ModuleNotFoundError)(?:\s*,\s*(?:ImportError|ModuleNotFoundError))*\s*\))(?:\s+as\s+[A-Za-z_]\w*)?\s*:/;
 
 const UNAWAITED_EXPECT_RE = new RegExp(
   '\\bexpect(?:\\.soft|\\.poll)?\\s*\\([^;]{1,300}?\\)\\s*(?:\\.\\s*not)?\\s*\\.\\s*' + PLAYWRIGHT_ASYNC_MATCHERS + '\\s*\\(',
@@ -56,18 +59,42 @@ const MS_DELAY_RE = /\b(?:Thread\.sleep|(?:page\.)?waitForTimeout|(?:page\.)?wai
 const SEC_DELAY_RE = /\b(?:WebUI\.delay|time\.sleep|asyncio\.sleep)\s*\(\s*([^)]+)\s*\)/;
 const RAW_XPATH_RE = /(?:page\.locator\s*\(\s*(?:'(?:\/\/|\/\*|xpath=)[^']*'|"\/\/[^"]*"|"xpath=[^"]*")\s*\)|findTestObject\s*\(\s*['"][^'"]+['"]\s*\))/;
 
-function isBenignEmptyCatch(cleanCode, matchStart) {
+function isBenignEmptyCatch(cleanCode, matchStart, matchText = '') {
+  const exceptHeader = (matchText || cleanCode.slice(matchStart)).trimStart();
+  const isImportErrorExcept = IMPORT_ERROR_EXCEPT_RE.test(exceptHeader);
   const beforeLines = cleanCode.slice(0, matchStart).split(/\r?\n/).reverse();
   const bodyLines = [];
   for (const line of beforeLines) {
     const stripped = line.trim();
     if (!stripped) continue;
     if (/^try\s*(?:[:{]|$)/.test(stripped)) {
-      return bodyLines.length > 0 && bodyLines.every((bl) => BENIGN_TRY_CALL_RE.test(bl));
+      if (bodyLines.length === 0) return false;
+      if (bodyLines.every((bl) => BENIGN_TRY_CALL_RE.test(bl))) return true;
+      return isImportErrorExcept && bodyLines.every((bl) => OPTIONAL_IMPORT_STMT_RE.test(bl));
     }
     bodyLines.push(stripped);
   }
   return false;
+}
+
+function formatDisplayRelPath(filePath, baseRoot) {
+  let realFile;
+  let realRoot;
+  try {
+    realFile = fs.realpathSync(filePath);
+  } catch {
+    realFile = path.resolve(filePath);
+  }
+  try {
+    realRoot = fs.realpathSync(baseRoot);
+  } catch {
+    realRoot = path.resolve(baseRoot);
+  }
+  const rel = path.relative(realRoot, realFile) || path.basename(realFile);
+  if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+    return path.resolve(filePath).replace(/\\/g, '/');
+  }
+  return rel.replace(/\\/g, '/');
 }
 
 function findDanglingExpects(cleanCode, rawLines) {
@@ -121,7 +148,7 @@ function callEnd(code, start) {
 
 function analyzeScript(filePath, opts = {}) {
   const baseRoot = opts.baseRoot || REPO_ROOT;
-  const relPath = path.relative(baseRoot, filePath) || path.basename(filePath);
+  const relPath = formatDisplayRelPath(filePath, baseRoot);
   const content = opts.sourceContent !== undefined
     ? opts.sourceContent
     : fs.readFileSync(filePath, 'utf-8');
@@ -149,7 +176,7 @@ function analyzeScript(filePath, opts = {}) {
   EMPTY_CATCH_RE.lastIndex = 0;
   let ecMatch;
   while ((ecMatch = EMPTY_CATCH_RE.exec(cleanCode)) !== null) {
-    if (isBenignEmptyCatch(cleanCode, ecMatch.index)) continue;
+    if (isBenignEmptyCatch(cleanCode, ecMatch.index, ecMatch[0])) continue;
     defects.push({
       type: 'SWALLOWED_EXCEPTION',
       severity: 'CRITICAL',

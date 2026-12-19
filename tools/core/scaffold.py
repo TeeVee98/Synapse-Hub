@@ -129,7 +129,7 @@ def scaffold_project(
     elif template_key in ("pytest", "selenium"):
         print("   2. pip install -r requirements.txt")
     print("   3. npx @teevee98/synapse-hub verify --tier fast")
-    print("   4. synapse ui\n")
+    print("   4. npx @teevee98/synapse-hub lint ./tests\n")
     return 0
 
 

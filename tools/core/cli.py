@@ -51,7 +51,7 @@ def _ensure_tools_imported() -> None:
     if "tools" not in sys.modules:
         try:
             import tools  # noqa: F401
-        except ImportError:  # synapse-ignore: SWALLOWED_EXCEPTION
+        except ImportError:
             pass
 
 

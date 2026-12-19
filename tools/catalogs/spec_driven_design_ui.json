@@ -8,6 +8,7 @@
       "category": "Spec-Driven Design & UI",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--category",
@@ -28,6 +29,7 @@
       "category": "Spec-Driven Design & UI",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--json"
@@ -46,6 +48,7 @@
       "category": "Spec-Driven Design & UI",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--css",
@@ -67,6 +70,7 @@
       "category": "Spec-Driven Design & UI",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "modifying",
       "inputs": [
         "test_cases",
@@ -92,6 +96,7 @@
       "category": "Spec-Driven Design & UI",
       "owner_role": "orchestrator",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "read_only",
       "inputs": [
         "--diff",

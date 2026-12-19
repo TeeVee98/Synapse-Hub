@@ -19,6 +19,7 @@ class TestSpan:
 
 ASSERTION_PATTERN = re.compile(
     r'\b(verify[A-Za-z0-9_]*|assert[A-Za-z0-9_]*|waitForToast|checkStatus|assertEquals|assertTrue|assertFalse|assertThat|expect|ensure[A-Z][A-Za-z0-9_]*Exists|check)\b'
+    r'|\bpytest\.(?:raises|warns|deprecated_call)\s*\('
     r'|\.should\s*\('
     r'|\.and\s*\('
     r'|\.(?:failure|success)\s*\(',

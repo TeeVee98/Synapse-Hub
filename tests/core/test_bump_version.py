@@ -467,6 +467,26 @@ class TestBumpVersion(unittest.TestCase):
         self.assertIn(".codex-plugin/plugin.json", res.stdout)
         self.assertIn(".cursor-plugin/plugin.json", res.stdout)
 
+    def test_check_version_sync_tracks_tool_core_profile(self):
+        """Version sync must track tools/TOOL_CORE_PROFILE.json and catch drift from package.json."""
+        from tools.hub import check_version_sync
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            (root / "package.json").write_text(json.dumps({"name": "demo", "version": "5.11.0"}), encoding="utf-8")
+            profile_dir = root / "tools"
+            profile_dir.mkdir(parents=True)
+            profile_path = profile_dir / "TOOL_CORE_PROFILE.json"
+            profile_path.write_text(json.dumps({"version": "5.10.0"}), encoding="utf-8")
+
+            versions = check_version_sync.extract_versions(tmpdir)
+            self.assertEqual(versions.get("tools/TOOL_CORE_PROFILE.json"), "5.10.0")
+            self.assertNotEqual(versions["package.json"], versions["tools/TOOL_CORE_PROFILE.json"])
+
+            profile_path.write_text(json.dumps({"version": "5.11.0"}), encoding="utf-8")
+            versions_synced = check_version_sync.extract_versions(tmpdir)
+            self.assertEqual(versions_synced["tools/TOOL_CORE_PROFILE.json"], "5.11.0")
+
 
 if __name__ == "__main__":
     unittest.main()

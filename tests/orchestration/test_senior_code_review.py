@@ -1439,3 +1439,49 @@ def test_verdict_slice_provenance_routing(tmp_path, monkeypatch):
         assert [f.title for f in session.plan_solo_lens_findings] == (["missing"] if milestone else [])
         assert session.must_count == (2 if milestone else 1)
         assert session.verdict == "CHANGES_REQUESTED"
+
+
+def test_review_ast_analyzer_optional_import_guard_positive_negative_and_boundary(tmp_path):
+    """Verify AST optional-import guard allows pure import guards and flags real swallowed exceptions."""
+    from tools.orchestration.review_ast_analyzer import _analyze_python_ast_added
+
+    benign_lines = [
+        "try:",
+        "    import optional_pkg",
+        "except ImportError:",
+        "    pass",
+        "",
+        "try:",
+        "    from optional_pkg import helper",
+        "except (ImportError, ModuleNotFoundError) as exc:",
+        "    pass",
+    ]
+    benign_file = tmp_path / "benign.py"
+    benign_file.write_text("\n".join(benign_lines) + "\n", encoding="utf-8")
+    benign_findings = _analyze_python_ast_added(
+        "benign.py",
+        [(i + 1, ln) for i, ln in enumerate(benign_lines)],
+        str(tmp_path),
+        set(),
+    )
+    assert [f for f in benign_findings if "swallow" in f.title.lower() or "exception" in f.title.lower()] == []
+
+    bad_samples = [
+        ["try:", "    import optional_pkg", "except Exception:", "    pass"],
+        ["try:", "    import optional_pkg", "except:", "    pass"],
+        ["try:", "    import optional_pkg", "    do_work()", "except ImportError:", "    pass"],
+        ["try:", "    import optional_pkg; do_work()", "except ImportError:", "    pass"],
+        ["try:", "    import optional_pkg", "except (ImportError, ValueError):", "    pass"],
+    ]
+    for idx, lines in enumerate(bad_samples):
+        sample = tmp_path / f"bad_{idx}.py"
+        sample.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        findings = _analyze_python_ast_added(
+            f"bad_{idx}.py",
+            [(i + 1, ln) for i, ln in enumerate(lines)],
+            str(tmp_path),
+            set(),
+        )
+        swallowed = [f for f in findings if f.severity == "Must fix" and ("swallow" in f.title.lower() or "exception" in f.title.lower())]
+        assert len(swallowed) == 1, f"Case {idx} must flag swallowed exception: {lines}"
+

@@ -8,6 +8,7 @@
       "category": "Sandboxing & Isolation",
       "owner_role": "failure-analyst",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--mode audit|purge|restore",
@@ -29,6 +30,7 @@
       "category": "Sandboxing & Isolation",
       "owner_role": "failure-analyst",
       "status": "stable",
+      "install_profile": "optional",
       "risk_level": "modifying",
       "inputs": [
         "--execute-stateful",

@@ -26,12 +26,18 @@ import re
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, List
 
 TOOLS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REPO_ROOT = os.path.dirname(TOOLS_DIR)
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
+
+from tools.lint.npm_package_budget_sentinel import (
+    EXPERIMENTAL_TOOL_MODULES,
+    classify_tool_install_profiles,
+)
 
 with open(os.path.join(TOOLS_DIR, "TOOL_CORE_PROFILE.json"), encoding="utf-8") as profile_file:
     CORE_PROFILE = json.load(profile_file)["categories"]
@@ -264,7 +270,7 @@ TOOL_REGISTRY_METADATA: Dict[str, Dict[str, Any]] = {
     "tools/context/benchmark_swarm_context.py": {
         "category": "Benchmarking",
         "owner_role": "orchestrator",
-        "status": "stable",
+        "status": "experimental",
         "risk_level": "read_only",
         "inputs": ["--verify-min-savings", "--json"],
         "outputs": ["benchmarks/CONTEXT_TOKEN_BENCHMARK.md", "reports/context_benchmark.json"],
@@ -340,7 +346,7 @@ TOOL_REGISTRY_METADATA: Dict[str, Dict[str, Any]] = {
         "risk_level": "read_only",
         "inputs": ["target_dir", "--json", "--mode"],
         "outputs": ["reports/PROJECT_HEALTH_REPORT.md", "AST repo map"],
-        "description": "Comprehensive health audit analyzing environment, POM structure, and Quality Gates."
+        "description": "Full health audit analyzing environment, POM structure, and Quality Gates."
     },
     "tools/security/safety_firewall.py": {
         "category": "Security",
@@ -367,7 +373,7 @@ TOOL_REGISTRY_METADATA: Dict[str, Dict[str, Any]] = {
         "risk_level": "read_only",
         "inputs": ["--json", "--strict"],
         "outputs": ["Security audit report", "Dependency vulnerability alerts"],
-        "description": "Comprehensive enterprise security sentinel auditing Python & NPM dependencies and threat-model defense."
+        "description": "Full enterprise security sentinel auditing Python & NPM dependencies and threat-model defense."
     },
     "tools/report/generate_sbom.py": {
         "category": "Security",
@@ -636,8 +642,10 @@ def build_catalog() -> Dict[str, Any]:
         "total_tools": 0,
         "stable_count": 0,
         "experimental_count": 0,
+        "profile_counts": {"core": 0, "optional": 0, "experimental": 0},
         "tools": []
     }
+    profile_map = classify_tool_install_profiles(Path(REPO_ROOT))
 
     commands = [(path, f"python {path}", TOOL_REGISTRY_METADATA.get(path, {})) for path in CANONICAL_TOOL_FILES]
     # A shared file may expose several independently callable module commands.
@@ -652,12 +660,18 @@ def build_catalog() -> Dict[str, Any]:
             continue
         inferred = infer_tool_risk_and_cli_metadata(full_path, os.path.basename(rel_file))
         category = str(meta.get("category", inferred["category"]))
+        install_profile = profile_map.get(
+            rel_file,
+            "experimental" if rel_file in EXPERIMENTAL_TOOL_MODULES else "optional",
+        )
+        default_status = "experimental" if install_profile == "experimental" else "stable"
         entry = {
             "file": rel_file,
             "command": command,
             "category": category,
             "owner_role": meta.get("owner_role", "orchestrator"),
-            "status": meta.get("status", "stable" if os.path.getsize(full_path) > 1000 else "experimental"),
+            "status": meta.get("status", default_status),
+            "install_profile": install_profile,
             "risk_level": meta.get("risk_level", inferred["risk_level"]),
             "inputs": meta.get("inputs", inferred["inputs"]),
             "outputs": meta.get("outputs", ["Artifacts / Telemetry"]),
@@ -671,17 +685,23 @@ def build_catalog() -> Dict[str, Any]:
     catalog["total_tools"] = len(catalog["tools"])
     catalog["stable_count"] = sum(1 for t in catalog["tools"] if t["status"] == "stable")
     catalog["experimental_count"] = sum(1 for t in catalog["tools"] if t["status"] == "experimental")
+    catalog["profile_counts"] = {
+        tier: sum(1 for t in catalog["tools"] if t["install_profile"] == tier)
+        for tier in ("core", "optional", "experimental")
+    }
 
     return catalog
 
 
 def format_markdown_catalog(catalog: Dict[str, Any]) -> str:
     """Renders catalog into an enterprise markdown runbook."""
+    profile_counts = catalog.get("profile_counts", {})
     md = [
         "# Synapse Hub — Tooling Ecosystem Catalog & Runbook",
         "",
         "> **Audience:** QA Engineers, Autonomous AI Agents (Lead Orchestrator, POM-Crafter, Test-Runner, Failure-Analyst, Quality-Gatekeeper).",
         f"> **Total Tools Cataloged:** `{catalog['total_tools']}` | **Stable:** `{catalog['stable_count']}` | **Experimental:** `{catalog['experimental_count']}`",
+        f"> **Profiles:** Core: `{profile_counts.get('core', 0)}` | Optional: `{profile_counts.get('optional', 0)}` | Experimental: `{profile_counts.get('experimental', 0)}`",
         "",
         "## 1. Priority workflows",
         "",
@@ -693,16 +713,17 @@ def format_markdown_catalog(catalog: Dict[str, Any]) -> str:
         "Use `synapse-hub help --search <term>` to find specialist commands. "
         "Deprecated entry points remain available for existing scripts.",
         "",
-        "| Command | Category | Owner Role | Status | Risk Level | Description |",
-        "|---|---|:---:|:---:|:---:|---|"
+        "| Command | Category | Owner Role | Profile | Status | Risk Level | Description |",
+        "|---|---|:---:|:---:|:---:|:---:|---|"
     ]
 
     for t in catalog["tools"]:
         status_badge = "🟢 Stable" if t["status"] == "stable" else "🟡 Exp"
         if t.get("superseded_by"):
             status_badge = f"Deprecated. Use `{t['superseded_by']}`"
+        profile_badge = f"`{t.get('install_profile', 'optional')}`"
         risk_badge = f"`{t['risk_level']}`"
-        md.append(f"| `{t['command']}` | **{t['category']}** | `{t['owner_role']}` | {status_badge} | {risk_badge} | {t['description']} |")
+        md.append(f"| `{t['command']}` | **{t['category']}** | `{t['owner_role']}` | {profile_badge} | {status_badge} | {risk_badge} | {t['description']} |")
 
     md.extend([
         "",

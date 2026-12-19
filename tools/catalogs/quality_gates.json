@@ -8,6 +8,7 @@
       "category": "Quality Gates",
       "owner_role": "quality-gatekeeper",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "target_dir",
@@ -18,7 +19,7 @@
         "reports/PROJECT_HEALTH_REPORT.md",
         "AST repo map"
       ],
-      "description": "Comprehensive health audit analyzing environment, POM structure, and Quality Gates.",
+      "description": "Full health audit analyzing environment, POM structure, and Quality Gates.",
       "surface_tier": "internal_specialist",
       "canonical_group": "quality_gates",
       "superseded_by": null
@@ -29,6 +30,7 @@
       "category": "Quality Gates",
       "owner_role": "quality-gatekeeper",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "target",
@@ -54,6 +56,7 @@
       "category": "Quality Gates",
       "owner_role": "quality-gatekeeper",
       "status": "stable",
+      "install_profile": "core",
       "risk_level": "read_only",
       "inputs": [
         "--mode auto|hub|target",

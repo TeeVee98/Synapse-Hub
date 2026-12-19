@@ -7,7 +7,8 @@
       "command": "python tools/context/benchmark_swarm_context.py",
       "category": "Benchmarking",
       "owner_role": "orchestrator",
-      "status": "stable",
+      "status": "experimental",
+      "install_profile": "experimental",
       "risk_level": "read_only",
       "inputs": [
         "--verify-min-savings",

@@ -223,3 +223,52 @@ test('automatic routing checks managed extensions in a mixed directory', t => {
   fs.writeFileSync(path.join(root, 'CartTests.CS'), 'class CartTests {}');
   assert.equal(isPureJsTsLintTarget(root), false);
 });
+
+test('native parity: pytest.raises, optional import guards, and symlink-safe display paths', (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'synapse-parity-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const targetDir = path.join(tmpDir, 'target');
+  const otherDir = path.join(tmpDir, 'other');
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.mkdirSync(otherDir, { recursive: true });
+
+  const pytestRaises = "import pytest\n\ndef test_bad():\n    with pytest.raises(ValueError):\n        int('x')\n";
+  const resRaises = scannerFixer.analyzeScript(path.join(targetDir, 'test_raises.py'), {
+    baseRoot: targetDir,
+    sourceContent: pytestRaises
+  });
+  assert.deepEqual(resRaises.defects, []);
+
+  const optImport = "try:\n    import optional_pkg\nexcept ImportError:\n    pass\n\ndef test_ok():\n    assert actual == expected\n";
+  const resOpt = scannerFixer.analyzeScript(path.join(targetDir, 'test_opt.py'), {
+    baseRoot: targetDir,
+    sourceContent: optImport
+  });
+  assert.deepEqual(resOpt.defects, []);
+
+  for (const bad of [
+    "try:\n    import optional_pkg\nexcept Exception:\n    pass\n",
+    "try:\n    import optional_pkg\nexcept:\n    pass\n",
+    "try:\n    import optional_pkg\n    do_work()\nexcept ImportError:\n    pass\n",
+    "try:\n    import optional_pkg; do_work()\nexcept ImportError:\n    pass\n",
+    "try:\n    from optional_pkg import helper; do_work()\nexcept ImportError:\n    pass\n"
+  ]) {
+    const resBad = scannerFixer.analyzeScript(path.join(targetDir, 'test_bad.py'), {
+      baseRoot: targetDir,
+      sourceContent: bad
+    });
+    assert.ok(resBad.defects.some((d) => d.type === 'SWALLOWED_EXCEPTION' && d.severity === 'CRITICAL'));
+  }
+
+  const realFile = path.join(targetDir, 'test_sample.py');
+  fs.writeFileSync(realFile, 'def test_ok():\n    assert 1 == 1\n', 'utf8');
+  const outRootRes = scannerFixer.analyzeScript(realFile, { baseRoot: otherDir });
+  assert.ok(!outRootRes.file.startsWith('../'), `Unexpected escape path: ${outRootRes.file}`);
+  assert.ok(outRootRes.file.endsWith('target/test_sample.py'));
+
+  const linkDir = path.join(tmpDir, 'link_target');
+  fs.symlinkSync(targetDir, linkDir);
+  const symRes = scannerFixer.analyzeScript(realFile, { baseRoot: linkDir });
+  assert.equal(symRes.file, 'test_sample.py');
+});
