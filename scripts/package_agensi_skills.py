@@ -294,6 +294,8 @@ def get_package_specs() -> List[AgensiPackageSpec]:
             entry_scripts=["tools/lint/micro_mutator.py"],
             vendored_modules=[
                 "tools/lint/equivalent_mutant_filter.py",
+                "tools/lint/mutator_generator.py",
+                "tools/lint/mutator_reporting.py",
                 "tools/core/test_impact.py",
             ],
             extra_references={
@@ -370,6 +372,9 @@ def rewrite_python_for_standalone(
     import_replacements = [
         ("from tools.lint.equivalent_mutant_filter import EquivalentMutantDetector", "from equivalent_mutant_filter import EquivalentMutantDetector"),
         ("from lint.equivalent_mutant_filter import EquivalentMutantDetector", "from equivalent_mutant_filter import EquivalentMutantDetector"),
+        ("from tools.lint.mutator_generator import", "from mutator_generator import"),
+        ("from tools.lint.mutator_reporting import", "from mutator_reporting import"),
+        ("from tools.core import test_impact as _test_impact", "import test_impact as _test_impact"),
         ("from tools.contrib import md_to_xlsx", "import md_to_xlsx"),
         ("from tools import test_impact", "import test_impact"),
     ]
