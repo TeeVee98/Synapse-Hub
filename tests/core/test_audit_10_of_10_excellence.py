@@ -89,18 +89,22 @@ def test_positive_tristate_gates_and_fast_tier_honesty(tmp_path: Path):
     assert gate_8_micro_mutator(str(sample_repo), mode="TARGET") is True
     assert LAST_GATE_METRICS.get("gate_8", {}).get("status") == "HEURISTIC_PASS"
 
-    # 4. Gate 11 separates 6 research simulation tiers as INFO/SIMULATION instead of VERIFIED
+    # 4. Gate 11 separates 2 research simulation tiers as INFO/SIMULATION and promotes wired Tiers 8/9/13/14 to VERIFIED
     assert gate_11_token_reduction(str(ROOT_DIR), mode="HUB", fast=True) is True
     g11 = LAST_GATE_METRICS.get("gate_11", {})
-    assert g11.get("simulation_tiers_count") == 6
+    assert g11.get("simulation_tiers_count") == 2
     sim_lines = [
         d for d in g11.get("details", [])
-        if any(d.startswith(f"Tier {t}:") for t in (8, 9, 11, 12, 13, 14))
+        if any(d.startswith(f"Tier {t}:") for t in (11, 12))
     ]
-    assert len(sim_lines) == 6
+    assert len(sim_lines) == 2
     for line in sim_lines:
         assert "SIMULATION" in line
         assert not line.endswith("VERIFIED")
+    for verified_tier in (8, 9, 13, 14):
+        tier_lines = [d for d in g11.get("details", []) if d.startswith(f"Tier {verified_tier}:")]
+        assert len(tier_lines) == 1
+        assert tier_lines[0].endswith("VERIFIED")
 
 
 # ==============================================================================

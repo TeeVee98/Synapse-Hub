@@ -1540,6 +1540,112 @@ class TestTier5OutputDiffAndTelegraphic:
         assert "- Status: PASS" in purified
         assert saved > 0
 
+    def test_telegraphic_positive_bpe_accounting_and_lead_ins(self):
+        from tools.core.token_estimator import count_tokens
+
+        samples = [
+            "Okay, I will check the logs carefully.",
+            "Certainly! Let me go ahead and inspect the logs:\n- FAIL line 42",
+            "Sure, let me verify the test suite.\n- PASS 10/10",
+            "Chắc chắn rồi, dưới đây là kết quả: OK",
+        ]
+        for text in samples:
+            purified, saved = TelegraphicEnforcer.purify_to_telegraphic(text)
+            assert saved > 0, f"Expected positive BPE savings for: {text!r}, got purified={purified!r}"
+            assert saved == max(0, count_tokens(text) - count_tokens(purified))
+
+    def test_telegraphic_negative_preserves_fenced_code_blocks(self):
+        fenced = (
+            "Hello there!\n"
+            "```text\n"
+            "Hello there! Hope this helps!\n"
+            "Certainly! Okay, I will stay intact.\n"
+            "```\n"
+            "Hope this helps!"
+        )
+        purified, saved = TelegraphicEnforcer.purify_to_telegraphic(fenced)
+        assert "Hello there! Hope this helps!" in purified
+        assert "Certainly! Okay, I will stay intact." in purified
+        assert saved > 0
+
+        code_only = "```python\n# Hello there! Hope this helps!\nmsg = \"Sure, let me run\"\n```"
+        is_clean, violations = TelegraphicEnforcer.audit_text(code_only)
+        assert is_clean is True
+        assert violations == []
+        code_purified, code_saved = TelegraphicEnforcer.purify_to_telegraphic(code_only)
+        assert code_purified == code_only
+        assert code_saved == 0
+
+    def test_telegraphic_boundary_empty_and_conversation_history(self):
+        from tools.core.token_estimator import count_tokens
+
+        assert TelegraphicEnforcer.purify_to_telegraphic("") == ("", 0)
+        assert TelegraphicEnforcer.purify_to_telegraphic("   \n\t  ") == ("", 0)
+        assert TelegraphicEnforcer.purify_conversation_history([], keep_recent_turns=1) == ([], 0)
+
+        messages = [
+            {"role": "system", "content": "Hello there! System prompt must stay intact."},
+            {"role": "user", "content": "Okay, I will ask about the logs."},
+            {"role": "assistant", "content": "Certainly! Here is the result: Step 1 FAILED.\nHope this helps!"},
+            {"role": "user", "content": "Any more details?"},
+            {"role": "assistant", "content": "Hello there! Recent assistant turn must stay intact."},
+        ]
+        cleaned, total_saved = TelegraphicEnforcer.purify_conversation_history(messages)
+        assert cleaned[0]["content"] == messages[0]["content"]
+        assert cleaned[1]["content"] == messages[1]["content"]
+        assert cleaned[3]["content"] == messages[3]["content"]
+        assert cleaned[4]["content"] == messages[4]["content"]
+        assert "Step 1 FAILED." in cleaned[2]["content"]
+        assert "Certainly!" not in cleaned[2]["content"]
+        assert "Hope this helps!" not in cleaned[2]["content"]
+        assert total_saved == max(0, count_tokens(messages[2]["content"]) - count_tokens(cleaned[2]["content"]))
+        assert total_saved > 0
+
+        # Whitespace and non-string assistant content must not crash
+        mixed = [
+            {"role": "assistant", "content": "   "},
+            {"role": "assistant", "content": None},  # type: ignore[dict-item]
+            {"role": "assistant", "content": "Final turn"},
+        ]
+        cleaned_mixed, saved_mixed = TelegraphicEnforcer.purify_conversation_history(mixed, keep_recent_turns=1)
+        assert cleaned_mixed[0]["content"] == "   "
+        assert cleaned_mixed[1]["content"] is None
+        assert saved_mixed == 0
+
+        # Non-positive keep_recent_turns purifies all assistant messages safely
+        cleaned_all, saved_all = TelegraphicEnforcer.purify_conversation_history(messages, keep_recent_turns=0)
+        assert saved_all > total_saved
+        assert "Hello there!" not in cleaned_all[4]["content"]
+
+    def test_telegraphic_cli_and_idempotent_resilience(self):
+        import subprocess
+
+        clean_proc = subprocess.run(
+            [sys.executable, "tools/reasoning/telegraphic_enforcer.py", "--text", "Fix applied: guarded None path."],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert clean_proc.returncode == 0
+        assert "PASS:" in clean_proc.stdout
+
+        fluff_proc = subprocess.run(
+            [sys.executable, "tools/reasoning/telegraphic_enforcer.py", "--text", "Okay, I will check the logs carefully."],
+            cwd=_REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert fluff_proc.returncode == 1
+        assert "FAIL:" in fluff_proc.stderr
+
+        once, saved_once = TelegraphicEnforcer.purify_to_telegraphic("Certainly! Step 1 -> FAIL. Hope this helps!")
+        twice, saved_twice = TelegraphicEnforcer.purify_to_telegraphic(once)
+        assert saved_once > 0
+        assert twice == once
+        assert saved_twice == 0
+
 
 # -----------------------------------------------------------------------------
 # Tier 6 Tests: Multi-Action Bundler
@@ -1658,11 +1764,59 @@ class TestTier8ASTSymbolAliasing:
         code_300_loc = "\n".join([f"# comment line {i}" for i in range(300)])
         assert ASTSymbolMinifier.should_activate(code_300_loc) is False
 
-        # Files > 300 LOC must automatically activate
-        code_301_loc = "\n".join([f"var_{i} = {i}" for i in range(301)])
+        # Files > 300 LOC with comments/repeated symbols must automatically activate
+        repeated_lines = [
+            "# verbose explanatory comment line for auto activation",
+            "short_once = 1",
+            "low_gain_twice = 2",
+            "low_gain_twice = low_gain_twice",
+        ]
+        for i in range(148):
+            repeated_lines.append("long_repeated_accumulator_identifier = long_repeated_accumulator_identifier + 1")
+            repeated_lines.append(f"# helper comment {i}")
+        repeated_lines.append("extra_comment_line = 0")
+        code_301_loc = "\n".join(repeated_lines)
+        assert len(code_301_loc.splitlines()) == 301
         assert ASTSymbolMinifier.should_activate(code_301_loc) is True
         res_301 = ASTSymbolMinifier.minify(code_301_loc)
         assert res_301["activated"] is True
+        assert res_301["net_saved_tokens"] > 0
+        assert "long_repeated_accumulator_identifier" in res_301["alias_map"]
+        assert "short_once" not in res_301["alias_map"]
+        assert "low_gain_twice" not in res_301["alias_map"]
+        assert "extra_comment_line" not in res_301["alias_map"]
+
+        # Direct net-BPE profit filter verification (kills occ & gain-cost mutants)
+        kept, kept_rev = ASTSymbolMinifier._filter_profitable_aliases(
+            {
+                "very_long_repeated_identifier_name": "v1",
+                "rare_long_identifier_name": "v2",
+                "abcd": "v3",
+            },
+            {
+                "v1": "very_long_repeated_identifier_name",
+                "v2": "rare_long_identifier_name",
+                "v3": "abcd",
+            },
+            {
+                "very_long_repeated_identifier_name": 10,
+                "rare_long_identifier_name": 2,
+                "abcd": 3,
+            },
+            min_occ=3,
+        )
+        assert kept == {"very_long_repeated_identifier_name": "v1"}
+        assert kept_rev == {"v1": "very_long_repeated_identifier_name"}
+
+        # Files > 300 LOC with single-use variables and 0 comments must trigger no-op guard
+        code_single_use = "\n".join([f"var_{i} = {i}" for i in range(301)])
+        assert ASTSymbolMinifier.should_activate(code_single_use) is True
+        res_single = ASTSymbolMinifier.minify(code_single_use)
+        assert res_single["activated"] is False
+        assert res_single["saved_tokens"] == 0
+        assert res_single["net_saved_tokens"] == 0
+        assert res_single["alias_map_tokens"] == 0
+        assert res_single["minified_code"] == code_single_use
 
         # Force flag overrides threshold
         res_forced = ASTSymbolMinifier.minify("target_var = 42\n", force=True)
@@ -1755,8 +1909,77 @@ def execute_benchmark_suite(test_suite_collection):
         assert "Temporary developer note" not in min_code
         assert "Internal explanation of scoring" not in min_code
 
-        # Indentation compaction (4 spaces -> 1 tab)
-        assert "\t" in min_code
+        # Default compress_indentation=False preserves 4-space indentation (tabs inflate cl100k_base)
+        assert "\t" not in min_code
+        assert res["indentation_compressed"] is False
+
+        # Explicit opt-in compress_indentation=True converts 4 spaces -> 1 tab
+        res_tab = ASTSymbolMinifier.minify(source_with_headers, force=True, compress_indentation=True)
+        assert "\t" in res_tab["minified_code"]
+        assert res_tab["indentation_compressed"] is True
+
+    def test_non_forced_minify_real_file_never_inflates_bpe_tokens(self):
+        real_path = os.path.join(_REPO_ROOT, "tools", "core", "gates", "gate_11_token_reduction.py")
+        with open(real_path, "r", encoding="utf-8") as fh:
+            real_source = fh.read()
+        res = ASTSymbolMinifier.minify(real_source, file_path=real_path)
+        for key in (
+            "original_tokens",
+            "minified_code_tokens",
+            "alias_map_tokens",
+            "total_payload_tokens",
+            "net_saved_tokens",
+            "indentation_compressed",
+        ):
+            assert key in res
+        assert res["indentation_compressed"] is False
+        assert res["total_payload_tokens"] <= res["original_tokens"]
+        assert res["net_saved_tokens"] >= 0
+        assert res["total_payload_tokens"] == res["minified_code_tokens"] + res["alias_map_tokens"]
+        assert res["net_saved_tokens"] == res["original_tokens"] - res["total_payload_tokens"]
+
+    def test_minify_cli_and_empty_syntax_boundaries(self):
+        empty_res = ASTSymbolMinifier.minify("")
+        assert empty_res["activated"] is False
+        assert empty_res["net_saved_tokens"] == 0
+        assert empty_res["original_tokens"] == 0
+        assert empty_res["alias_map_tokens"] == 0
+        assert empty_res["indentation_compressed"] is False
+
+        ws_res = ASTSymbolMinifier.minify("   \n\t  ", force=True)
+        assert ws_res["activated"] is False
+        assert ws_res["net_saved_tokens"] == 0
+        assert ws_res["indentation_compressed"] is False
+
+        bad_res = ASTSymbolMinifier.minify("def broken(:\n", force=True)
+        assert bad_res["activated"] is False
+        assert bad_res["net_saved_tokens"] == 0
+        assert bad_res["alias_map_tokens"] == 0
+        assert bad_res["indentation_compressed"] is False
+
+    def test_should_alias_token_guard_branches(self):
+        import tokenize
+
+        def _tok(ttype, string):
+            return tokenize.TokenInfo(ttype, string, (1, 0), (1, len(string)), string)
+
+        amap = {"target_symbol": "v1"}
+        dot = _tok(tokenize.OP, ".")
+        self_tok = _tok(tokenize.NAME, "self")
+        cls_tok = _tok(tokenize.NAME, "cls")
+        other_tok = _tok(tokenize.NAME, "other")
+        mapped = _tok(tokenize.NAME, "target_symbol")
+        unmapped = _tok(tokenize.NAME, "keep_name")
+        num_tok = _tok(tokenize.NUMBER, "42")
+
+        assert ASTSymbolMinifier._should_alias_token(num_tok, None, None, amap) is False
+        assert ASTSymbolMinifier._should_alias_token(unmapped, None, None, amap) is False
+        assert ASTSymbolMinifier._should_alias_token(mapped, None, None, amap) is True
+        assert ASTSymbolMinifier._should_alias_token(mapped, other_tok, None, amap) is True
+        assert ASTSymbolMinifier._should_alias_token(mapped, dot, other_tok, amap) is False
+        assert ASTSymbolMinifier._should_alias_token(mapped, dot, self_tok, amap) is True
+        assert ASTSymbolMinifier._should_alias_token(mapped, dot, cls_tok, amap) is True
+        assert ASTSymbolMinifier._should_alias_token(mapped, dot, None, amap) is False
 
 
 # -----------------------------------------------------------------------------
@@ -2041,3 +2264,163 @@ class VelocityCalculator:
         assert res["output"]["data_path"] == "data/legacy.csv"
         assert "legacy_data_path" not in res["output"]
         assert res["output"]["limit"] == 100
+
+
+class TestTier8CompactCommentsAndSlicer:
+    """Wave 2 M3: 4-scenario tests for compact_comments_only and read_compact_slice."""
+
+    @staticmethod
+    def _build_large_py(body_lines: int = 320, with_comments: bool = True) -> str:
+        lines = [
+            "#!/usr/bin/env python3",
+            "# SPDX-FileCopyrightText: Copyright (c) 2026 Thế Vị (@TeeVee98). All rights reserved.",
+            "# SPDX-License-Identifier: MIT",
+        ]
+        for i in range(body_lines):
+            if with_comments and i % 4 == 0:
+                lines.append(f"# Explanatory commentary line number {i} describing computation step")
+            if i == 10:
+                lines.extend(["", "", "", ""])  # 4 blank lines -> should collapse
+            lines.append(f"value_item_{i} = {i}  # noqa: F841" if i == 5 else f"value_item_{i} = {i}")
+        return "\n".join(lines) + "\n"
+
+    def test_compact_comments_minifier_positive_and_real_file(self):
+        from tools.context.ast_symbol_minifier import ASTSymbolMinifier
+
+        # Positive: >300 LOC synthetic Python file preserves 100% identifiers, SPDX, shebang, noqa
+        src = self._build_large_py(body_lines=320, with_comments=True)
+        res = ASTSymbolMinifier.compact_comments_only(src)
+        assert res["activated"] is True
+        assert res["identifiers_preserved"] is True
+        assert res["net_saved_tokens"] > 0
+        assert res["saved_tokens"] == res["net_saved_tokens"]
+        assert res["compacted_tokens"] < res["original_tokens"]
+        assert res["original_tokens"] - res["compacted_tokens"] == res["net_saved_tokens"]
+        comp = res["compacted_code"]
+        assert "#!/usr/bin/env python3" in comp
+        assert "SPDX-License-Identifier: MIT" in comp
+        assert "# noqa: F841" in comp
+        assert "Explanatory commentary line number 0" not in comp
+        assert "value_item_0" in comp
+        assert "value_item_319" in comp
+        assert "\n\n\n\n" not in comp
+
+        # Positive on real repository file
+        with open("tools/core/gates/gate_11_token_reduction.py", "r", encoding="utf-8") as fh:
+            real_src = fh.read()
+        real_res = ASTSymbolMinifier.compact_comments_only(real_src)
+        assert real_res["activated"] is True
+        assert real_res["identifiers_preserved"] is True
+        assert real_res["net_saved_tokens"] > 0
+        assert "Gate11TokenReduction" in real_res["compacted_code"]
+        assert "PRODUCTION_ACTIVE_TIERS" in real_res["compacted_code"]
+
+    def test_compact_comments_minifier_negative_and_boundaries(self):
+        from tools.context.ast_symbol_minifier import ASTSymbolMinifier
+
+        # Empty / whitespace input
+        for empty in ("", "   \n\t  "):
+            empty_res = ASTSymbolMinifier.compact_comments_only(empty, force=True)
+            assert empty_res["activated"] is False
+            assert empty_res["net_saved_tokens"] == 0
+            assert empty_res["compacted_code"] == empty
+            assert empty_res["identifiers_preserved"] is True
+
+        # Below LOC threshold without force=True -> no-op
+        small_src = self._build_large_py(body_lines=40, with_comments=True)
+        small_res = ASTSymbolMinifier.compact_comments_only(small_src)
+        assert small_res["activated"] is False
+        assert small_res["net_saved_tokens"] == 0
+        assert small_res["compacted_code"] == small_src
+
+        # Exact threshold boundary (300 lines does NOT activate; 301 activates)
+        exact_300 = "\n".join(f"# comment {i}" for i in range(299)) + "\nx_val = 1\n"
+        assert len(exact_300.splitlines()) == 300
+        assert ASTSymbolMinifier.compact_comments_only(exact_300)["activated"] is False
+
+        # No comments & no extra blank lines -> net_saved_tokens == 0 -> no-op even with force=True
+        clean_src = self._build_large_py(body_lines=20, with_comments=False).replace("\n\n\n\n", "\n")
+        clean_res = ASTSymbolMinifier.compact_comments_only(clean_src, force=True)
+        assert clean_res["activated"] is False
+        assert clean_res["net_saved_tokens"] == 0
+        assert clean_res["saved_tokens"] == 0
+        assert clean_res["compacted_code"] == clean_src
+
+        # Syntax error -> safe no-op returning unmodified source
+        bad_src = "def broken(:\n" + ("\n".join(f"# c {i}" for i in range(310)))
+        bad_res = ASTSymbolMinifier.compact_comments_only(bad_src)
+        assert bad_res["activated"] is False
+        assert bad_res["net_saved_tokens"] == 0
+        assert bad_res["compacted_code"] == bad_src
+
+        # force=True bypasses LOC threshold when real savings exist
+        forced_res = ASTSymbolMinifier.compact_comments_only(small_src, force=True)
+        assert forced_res["activated"] is True
+        assert forced_res["net_saved_tokens"] > 0
+
+    def test_read_compact_slice_4_scenarios(self, tmp_path):
+        from tools.context.context_slicer import ContextSlicer
+        from tools.core.token_estimator import count_tokens
+
+        # Positive: large .py file gets compacted
+        py_file = tmp_path / "large_mod.py"
+        py_file.write_text(self._build_large_py(body_lines=320, with_comments=True), encoding="utf-8")
+        res = ContextSlicer.read_compact_slice(str(py_file))
+        assert res["status"] == "OK"
+        assert res["compacted"] is True
+        assert res["saved_tokens"] > 0
+        assert res["final_tokens"] < res["original_tokens"]
+        assert res["start_line"] == 1
+        assert res["total_lines"] == len(py_file.read_text(encoding="utf-8").splitlines())
+        assert res["end_line"] == res["total_lines"]
+        assert "Explanatory commentary line number 0" not in res["content"]
+        assert "value_item_319" in res["content"]
+
+        # Positive: compact_comments=False preserves comments verbatim
+        raw_res = ContextSlicer.read_compact_slice(str(py_file), compact_comments=False)
+        assert raw_res["status"] == "OK"
+        assert raw_res["compacted"] is False
+        assert raw_res["saved_tokens"] == 0
+        assert "Explanatory commentary line number 0" in raw_res["content"]
+
+        # Boundary: line slicing & max_tokens ceiling
+        capped = ContextSlicer.read_compact_slice(str(py_file), start_line=1, end_line=120, max_tokens=40)
+        assert capped["status"] == "OK"
+        assert capped["start_line"] == 1
+        assert capped["end_line"] == 120
+        assert count_tokens(capped["content"]) <= 40
+
+        # Boundary: start_line clamped to 1
+        clamped = ContextSlicer.read_compact_slice(str(py_file), start_line=0, end_line=5, compact_comments=False)
+        assert clamped["start_line"] == 1
+        assert clamped["end_line"] == 5
+
+        # Negative: non-.py file untouched even if >300 lines
+        txt_file = tmp_path / "notes.txt"
+        txt_file.write_text("\n".join(f"# comment {i}" for i in range(340)) + "\n", encoding="utf-8")
+        txt_res = ContextSlicer.read_compact_slice(str(txt_file))
+        assert txt_res["status"] == "OK"
+        assert txt_res["compacted"] is False
+        assert txt_res["saved_tokens"] == 0
+        assert "# comment 0" in txt_res["content"]
+
+        # Negative: missing file returns ERROR dict
+        missing = ContextSlicer.read_compact_slice(str(tmp_path / "missing.py"))
+        assert missing["status"] == "ERROR"
+        assert missing["compacted"] is False
+        assert missing["content"] == ""
+        assert missing["saved_tokens"] == 0
+        assert missing["original_tokens"] == 0
+        assert missing["final_tokens"] == 0
+        assert "File not found" in missing["error"]
+
+        # Boundary: empty .py file returns zeroed OK result
+        empty_py = tmp_path / "empty.py"
+        empty_py.write_text("", encoding="utf-8")
+        empty_res = ContextSlicer.read_compact_slice(str(empty_py))
+        assert empty_res["status"] == "OK"
+        assert empty_res["compacted"] is False
+        assert empty_res["content"] == ""
+        assert empty_res["original_tokens"] == 0
+        assert empty_res["final_tokens"] == 0
+        assert empty_res["saved_tokens"] == 0

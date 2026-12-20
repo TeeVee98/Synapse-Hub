@@ -27,11 +27,18 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import io
 import sys
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional, Tuple
+
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from tools.core.token_estimator import count_tokens, get_estimator_info
 
 if isinstance(sys.stdout, io.TextIOWrapper):
     try:
@@ -59,7 +66,7 @@ class MicroDSLStatement:
     errors: List[str]
 
 
-@dataclass
+@dataclass(frozen=True)
 class CompressionMetrics:
     """Measures Kolmogorov information density and token savings."""
 
@@ -71,6 +78,9 @@ class CompressionMetrics:
     token_reduction_pct: float
     natural_entropy: float
     dsl_entropy: float
+    estimator_engine: str = "cl100k_base"
+    is_exact: bool = True
+    measurement_kind: str = "offline_estimate"
 
 
 class MicroDSLCompiler:
@@ -129,6 +139,7 @@ class MicroDSLCompiler:
         max_tokens: int = 1024,
         thinking_budget: int = 0,
         include_goal: bool = False,
+        include_budget: bool = False,
     ) -> str:
         """Compresses natural language prompt into standard Micro-DSL."""
         text_lower = natural_intent.lower()
@@ -174,8 +185,9 @@ class MicroDSLCompiler:
             act_entries.append("VERIFY")
         blocks.append(f"ACT[{','.join(act_entries)}]")
 
-        # 5. BUDGET Block
-        blocks.append(f"BUDGET[max={max_tokens},think={thinking_budget}]")
+        # 5. BUDGET Block (emitted only when non-default or explicitly requested)
+        if include_budget or max_tokens != 1024 or thinking_budget != 0:
+            blocks.append(f"BUDGET[max={max_tokens},think={thinking_budget}]")
 
         return " | ".join(blocks)
 
@@ -296,17 +308,24 @@ class MicroDSLCompiler:
         return stmt.valid, stmt.errors
 
     @classmethod
+    def should_compress_to_dsl(cls, natural_intent: str, dsl_statement: str) -> bool:
+        """Returns True strictly when BPE tokens(dsl_statement) < BPE tokens(natural_intent)."""
+        if not (natural_intent or "").strip() or not (dsl_statement or "").strip():
+            return False
+        return count_tokens(dsl_statement) < count_tokens(natural_intent)
+
+    @classmethod
     def calculate_compression(cls, natural_text: str, dsl_statement: str) -> CompressionMetrics:
-        """Calculates Kolmogorov character and token savings ratio."""
+        """Calculates Kolmogorov character and unified BPE token savings ratio."""
         nat_len = len(natural_text)
         dsl_len = len(dsl_statement)
 
         char_cut = round(((nat_len - dsl_len) / max(1, nat_len)) * 100, 1)
 
-        # Approximate token count (roughly 4 chars per token)
-        nat_tokens = max(1, math.ceil(nat_len / 4))
-        dsl_tokens = max(1, math.ceil(dsl_len / 4))
-        token_cut = round(((nat_tokens - dsl_tokens) / max(1, nat_tokens)) * 100, 1)
+        nat_tokens = count_tokens(natural_text)
+        dsl_tokens = count_tokens(dsl_statement)
+        token_cut = round(((nat_tokens - dsl_tokens) / nat_tokens) * 100, 1) if nat_tokens > 0 else 0.0
+        est_info = get_estimator_info()
 
         nat_entropy = cls._compute_entropy(natural_text)
         dsl_entropy = cls._compute_entropy(dsl_statement)
@@ -320,6 +339,9 @@ class MicroDSLCompiler:
             token_reduction_pct=token_cut,
             natural_entropy=nat_entropy,
             dsl_entropy=dsl_entropy,
+            estimator_engine=str(est_info.get("engine", "heuristic_fallback")),
+            is_exact=bool(est_info.get("is_exact", False)),
+            measurement_kind="offline_estimate",
         )
 
 
@@ -335,8 +357,6 @@ def run_benchmark() -> Dict[str, Any]:
     encoded = MicroDSLCompiler.encode(
         verbose_instruction,
         target_files=["tests/auth/login.spec.ts:L15-45"],
-        max_tokens=512,
-        thinking_budget=0,
     )
     is_valid, errors = MicroDSLCompiler.validate(encoded)
     decoded = MicroDSLCompiler.decode(encoded)

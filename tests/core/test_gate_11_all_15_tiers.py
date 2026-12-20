@@ -73,18 +73,39 @@ class TestGate11All15Tiers(unittest.TestCase):
             [1, 2, 3, 4, 10, 15],
         )
 
-        # Production-active vs Research-simulation separation metadata (M8/M10)
+        # Production-active vs Research-simulation separation metadata (ADR-0075 Tier 9 + ADR-0076 Tiers 8/13/14)
         self.assertEqual(metrics.get("gate_count"), 11)
-        self.assertEqual(metrics.get("production_active_passed"), 9)
-        self.assertEqual(metrics.get("production_active_total"), 9)
+        self.assertEqual(metrics.get("production_active_passed"), 13)
+        self.assertEqual(metrics.get("production_active_total"), 13)
         self.assertEqual(
             metrics.get("tier_classification", {}).get("production_active"),
-            [1, 2, 3, 4, 5, 6, 7, 10, 15],
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14, 15],
         )
-        self.assertEqual(metrics.get("research_tiers_inventoried"), 6)
-        self.assertEqual(metrics.get("research_simulation_inventoried"), 6)
-        self.assertEqual(metrics.get("research_simulation_tiers"), [8, 9, 11, 12, 13, 14])
+        self.assertEqual(
+            metrics.get("tier_classification", {}).get("supporting_production"),
+            [5, 6, 7, 8, 9, 13, 14],
+        )
+        self.assertEqual(metrics.get("research_tiers_inventoried"), 2)
+        self.assertEqual(metrics.get("research_simulation_inventoried"), 2)
+        self.assertEqual(metrics.get("research_simulation_tiers"), [11, 12])
         self.assertEqual(LAST_GATE_METRICS.get("gate_11"), metrics)
+
+        # Additive per-tier empirical telemetry (ADR-0075 / ADR-0076)
+        telemetry = metrics.get("tier_telemetry", {})
+        self.assertEqual(set(telemetry.keys()), {str(i) for i in range(1, 16)})
+        for tid in ("8", "9", "13", "14"):
+            self.assertIs(telemetry[tid]["wired_in_production"], True)
+            self.assertEqual(telemetry[tid]["classification"], "supporting_production")
+            self.assertIs(telemetry[tid]["probe_passed"], True)
+        self.assertGreater(telemetry["8"]["net_savings_pct"], 0.0)
+        self.assertGreater(telemetry["13"]["net_savings_pct"], 0.0)
+        self.assertGreater(telemetry["14"]["before_tokens"], 0)
+        self.assertEqual(telemetry["11"]["savings_bucket"], "latency_only_zero_token_savings")
+        self.assertIs(telemetry["11"]["wired_in_production"], False)
+        self.assertIs(telemetry["12"]["wired_in_production"], False)
+        self.assertGreater(telemetry["3"]["net_savings_pct"], 50.0)
+        self.assertGreater(telemetry["5"]["net_savings_pct"], 0.0)
+        self.assertGreater(telemetry["7"]["net_savings_pct"], 50.0)
 
         # Unified estimator telemetry & direct disk schema compression measurement
         est_info = get_estimator_info()
@@ -279,10 +300,126 @@ class TestGate11All15Tiers(unittest.TestCase):
 
         import importlib
         g11_mod = importlib.import_module("tools.core.gates.gate_11_token_reduction")
-        with patch.object(g11_mod, "count_tokens", side_effect=[247, 0, 0]):
+        orig_count_tokens = g11_mod.count_tokens
+        call_idx = 0
+
+        def _zero_schema_count(text: str, *args, **kwargs) -> int:
+            nonlocal call_idx
+            call_idx += 1
+            if call_idx == 1:
+                return 247
+            if call_idx in (2, 3):
+                return 0
+            return orig_count_tokens(text, *args, **kwargs)
+
+        with patch.object(g11_mod, "count_tokens", side_effect=_zero_schema_count):
             passed_zero = gate_11_token_reduction(self.repo_root)
         self.assertTrue(passed_zero)
         self.assertEqual(LAST_GATE_METRICS["gate_11_token_reduction"].get("schema_compression_pct"), 0.0)
+
+    def test_gate_11_fails_when_tier_5_6_7_or_9_probe_degrades(self) -> None:
+        # Tier 5 zero telegraphic savings must FAIL
+        with patch(
+            "tools.reasoning.telegraphic_enforcer.TelegraphicEnforcer.purify_to_telegraphic",
+            side_effect=lambda txt: (txt, 0),
+        ):
+            self.assertFalse(gate_11_token_reduction(self.repo_root))
+        self.assertEqual(LAST_GATE_METRICS["gate_11_token_reduction"].get("status"), "FAIL")
+
+        # Tier 6 zero round-trips saved must FAIL
+        with patch(
+            "tools.runtime.action_bundler.ActionBundler.execute_batch",
+            return_value={"batch_size": 0, "completed": 0, "round_trips_saved": 0, "results": {}},
+        ):
+            self.assertFalse(gate_11_token_reduction(self.repo_root))
+        self.assertEqual(LAST_GATE_METRICS["gate_11_token_reduction"].get("status"), "FAIL")
+
+        # Tier 7 failed sandbox exit_code must FAIL
+        with patch(
+            "tools.runtime.codeact_engine.CodeActEngine.filter_in_memory",
+            return_value={"stdout": "", "stderr": "boom", "exit_code": 1, "timed_out": False, "duration_ms": 1.0, "security_violation": False},
+        ):
+            self.assertFalse(gate_11_token_reduction(self.repo_root))
+        self.assertEqual(LAST_GATE_METRICS["gate_11_token_reduction"].get("status"), "FAIL")
+
+        # Tier 7 disabled firewall must FAIL
+        with patch(
+            "tools.runtime.codeact_engine.CodeActEngine.validate_code_safety",
+            return_value=[],
+        ):
+            self.assertFalse(gate_11_token_reduction(self.repo_root))
+        self.assertEqual(LAST_GATE_METRICS["gate_11_token_reduction"].get("status"), "FAIL")
+
+        # Tier 9 broken mechanical thinking budget must FAIL
+        with patch(
+            "tools.reasoning.dynamic_budget_engine.DynamicBudgetEngine.resolve_budget",
+            return_value={"task_type": "mechanical", "thinking_budget": 1024, "max_tokens": 256},
+        ):
+            self.assertFalse(gate_11_token_reduction(self.repo_root))
+        self.assertEqual(LAST_GATE_METRICS["gate_11_token_reduction"].get("status"), "FAIL")
+
+        # Tier 9 broken stream truncation must FAIL
+        with patch(
+            "tools.reasoning.dynamic_budget_engine.DynamicBudgetEngine.truncate_stream",
+            return_value=("unchanged", False, 0),
+        ):
+            self.assertFalse(gate_11_token_reduction(self.repo_root))
+        self.assertEqual(LAST_GATE_METRICS["gate_11_token_reduction"].get("status"), "FAIL")
+
+    def test_gate_11_fails_when_tier_8_13_or_14_probe_degrades(self) -> None:
+        # Tier 8 inactive / zero-savings comment compaction must FAIL
+        with patch(
+            "tools.context.ast_symbol_minifier.ASTSymbolMinifier.compact_comments_only",
+            return_value={
+                "activated": False,
+                "compacted_code": "",
+                "original_tokens": 100,
+                "compacted_tokens": 100,
+                "net_saved_tokens": 0,
+                "saved_tokens": 0,
+                "identifiers_preserved": False,
+            },
+        ):
+            self.assertFalse(gate_11_token_reduction(self.repo_root))
+        self.assertEqual(LAST_GATE_METRICS["gate_11_token_reduction"].get("status"), "FAIL")
+
+        # Tier 13 failed escalation policy must FAIL
+        from tools.reasoning.logprob_branching_engine import EscalationDecisionDTO
+
+        bad_dec = EscalationDecisionDTO(
+            resolved_model_id="fast-m",
+            escalated=False,
+            attempts=1,
+            verifier_passed=False,
+            total_tokens=100,
+            estimated_cost_usd=0.01,
+            baseline_flagship_cost_usd=0.01,
+            cost_savings_pct=0.0,
+            reason="broken",
+        )
+        with patch(
+            "tools.reasoning.logprob_branching_engine.TestDrivenEscalationPolicy.execute_with_escalation",
+            return_value=bad_dec,
+        ):
+            self.assertFalse(gate_11_token_reduction(self.repo_root))
+        self.assertEqual(LAST_GATE_METRICS["gate_11_token_reduction"].get("status"), "FAIL")
+
+        # Tier 14 returning empty on relevant failure or non-empty on unrelated error must FAIL
+        with patch(
+            "tools.context.counterfactual_distiller.CounterfactualDistiller.distill_for_failure",
+            return_value=[],
+        ):
+            self.assertFalse(gate_11_token_reduction(self.repo_root))
+        self.assertEqual(LAST_GATE_METRICS["gate_11_token_reduction"].get("status"), "FAIL")
+
+        from tools.context.counterfactual_distiller import CURATED_PAIRS
+
+        with patch(
+            "tools.context.counterfactual_distiller.CounterfactualDistiller.distill_for_failure",
+            return_value=[CURATED_PAIRS[0]],
+        ):
+            self.assertFalse(gate_11_token_reduction(self.repo_root))
+        self.assertEqual(LAST_GATE_METRICS["gate_11_token_reduction"].get("status"), "FAIL")
 
 
 if __name__ == "__main__":
@@ -310,8 +447,8 @@ def test_tier_slice_positive_negative_boundary_cli_resilience(tmp_path):
         metrics = LAST_GATE_METRICS["gate_11"]
         assert metrics["score"] == "15/15"
         assert metrics["core_production_passed"] == 6
-        assert metrics["production_active_passed"] == 9
-        assert metrics["research_tiers_inventoried"] == 6
+        assert metrics["production_active_passed"] == 13
+        assert metrics["research_tiers_inventoried"] == 2
         assert metrics["provider_observed"] is False
         assert metrics["estimator_info"]["provider_observed"] is False
         assert metrics["schema_compression_pct"] > 0
@@ -352,7 +489,7 @@ def test_each_tier_failure_is_isolated():
         with patch("builtins.__import__", reject):
             passed = gate_11_token_reduction(str(root))
         metrics = LAST_GATE_METRICS["gate_11"]
-        assert passed is (tier in (8, 9, 11, 12, 13, 14)), tier
+        assert passed is (tier in (11, 12)), tier
         assert metrics["checks_passed"] == 14, metrics["details"]
         assert "isolated tier failure" in metrics["details"][tier - 1]
 

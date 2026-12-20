@@ -25,13 +25,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import re
 import io
 import sys
+import tempfile
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional, Set, Tuple
+
+_REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+sys.path.append(_REPO_ROOT)
+
+from tools.core.token_estimator import count_tokens, get_estimator_info
 
 if isinstance(sys.stdout, io.TextIOWrapper):
     try:
@@ -228,6 +233,89 @@ class CounterfactualDistiller:
 
         return selected
 
+    @classmethod
+    def load_learned_pairs(cls, store_path: str) -> List[CounterfactualPair]:
+        """Loads persisted CounterfactualPair entries from JSON; returns [] when missing or invalid."""
+        if not os.path.exists(store_path):
+            return []
+        try:
+            with open(store_path, "r", encoding="utf-8") as fh:
+                raw = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            return []
+        if not isinstance(raw, list):
+            return []
+        loaded: List[CounterfactualPair] = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            try:
+                loaded.append(CounterfactualPair(**item))
+            except TypeError:
+                continue
+        return loaded
+
+    @classmethod
+    def record_learned_pair(cls, store_path: str, pair: CounterfactualPair) -> bool:
+        """Appends a new deduplicated CounterfactualPair atomically to JSON store."""
+        existing = cls.load_learned_pairs(store_path)
+        if any(p.pair_id == pair.pair_id for p in existing):
+            return False
+        existing.append(pair)
+        parent = os.path.dirname(os.path.abspath(store_path))
+        os.makedirs(parent, exist_ok=True)
+        payload = [asdict(p) for p in existing]
+        tmp_path = ""
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=parent,
+                suffix=".tmp",
+                delete=False,
+            ) as fh:
+                tmp_path = fh.name
+                json.dump(payload, fh, indent=2)
+            os.replace(tmp_path, store_path)
+        except OSError:
+            if tmp_path and os.path.exists(tmp_path):
+                os.unlink(tmp_path)
+            raise
+        return True
+
+    def distill_for_failure(
+        self,
+        error_signature: str,
+        snippet: str = "",
+        store_path: Optional[str] = None,
+        exact_k: int = 2,
+        min_score: float = 2.0,
+    ) -> List[CounterfactualPair]:
+        """Returns up to exact_k pairs meeting min_score across curated + learned stores; [] if none match."""
+        if exact_k <= 0:
+            return []
+        query = f"{error_signature} {snippet}".strip()
+        if not query:
+            return []
+
+        candidates: List[CounterfactualPair] = list(self.db)
+        seen_ids: Set[str] = {p.pair_id for p in candidates}
+        if store_path:
+            for learned in self.load_learned_pairs(store_path):
+                if learned.pair_id not in seen_ids:
+                    candidates.append(learned)
+                    seen_ids.add(learned.pair_id)
+
+        tokens = set(re.findall(r"\w+", query.lower()))
+        qualified: List[Tuple[float, CounterfactualPair]] = []
+        for pair in candidates:
+            score = self._score_pair(pair, tokens, domain_hint=None)
+            if score >= min_score:
+                qualified.append((score, pair))
+
+        qualified.sort(key=lambda x: x[0], reverse=True)
+        return [p for _, p in qualified[:exact_k]]
+
     @staticmethod
     def format_distilled_prompt(pairs: List[CounterfactualPair]) -> str:
         """Formats the distilled pairs into an ultra-dense prompt block."""
@@ -244,20 +332,36 @@ class CounterfactualDistiller:
     def calculate_token_savings(
         distilled_pairs: List[CounterfactualPair],
         standard_fewshot_count: int = 12,
+        baseline_prompt: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Calculates token reduction vs standard 10-15 few-shot examples."""
+        """Calculates BPE token reduction vs measured baseline prompt or disclosed synthetic fallback."""
         distilled_text = CounterfactualDistiller.format_distilled_prompt(distilled_pairs)
-        distilled_tokens = max(1, math.ceil(len(distilled_text) / 4))
+        distilled_tokens = count_tokens(distilled_text)
+        est_info = get_estimator_info()
 
-        # Standard few-shot: approx 150 tokens per example * count
-        standard_tokens = standard_fewshot_count * 150
-        savings_pct = round(((standard_tokens - distilled_tokens) / standard_tokens) * 100, 1)
+        if baseline_prompt is not None:
+            standard_tokens = count_tokens(baseline_prompt)
+            baseline_kind = "measured_prompt"
+        else:
+            # Standard few-shot synthetic assumption: 150 tokens per example * count
+            standard_tokens = standard_fewshot_count * 150
+            baseline_kind = "synthetic_150tok_per_example"
+
+        savings_pct = (
+            round(((standard_tokens - distilled_tokens) / standard_tokens) * 100, 1)
+            if standard_tokens > 0
+            else 0.0
+        )
 
         return {
             "distilled_tokens": distilled_tokens,
             "standard_tokens": standard_tokens,
             "token_reduction_pct": savings_pct,
             "pairs_selected": len(distilled_pairs),
+            "baseline_kind": baseline_kind,
+            "measurement_kind": "offline_estimate",
+            "estimator_engine": str(est_info.get("engine", "heuristic_fallback")),
+            "is_exact": bool(est_info.get("is_exact", False)),
         }
 
 

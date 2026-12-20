@@ -791,3 +791,216 @@ def test_wave2_gemini_cached_content_and_fence_safe_stop_in_gateway(monkeypatch)
     assert "After fence" in combined
     assert "trailing noise" not in combined
     assert any(c.pruned_by_stop_seq for c in chunks)
+
+
+def test_execute_escalated_gateway_call_4_scenarios(monkeypatch):
+    """Wave 2 M5: opt-in Tier 13 gateway escalation (fast-pass, escalate, guards, transport fail, boundaries)."""
+    from tools.core.token_estimator import count_tokens
+    from tools.core.provider_usage_adapter import ProviderUsageRecord
+    from tools.orchestration import multi_model_gateway as gw
+    from tools.reasoning.logprob_branching_engine import EscalationDecisionDTO
+
+    def _mk_usage(model_id: str, in_tok: int, out_tok: int) -> ProviderUsageRecord:
+        return ProviderUsageRecord(
+            provider="gemini",
+            model=model_id,
+            measurement_kind="provider_observed",
+            provider_reported_input_tokens=in_tok,
+            provider_reported_output_tokens=out_tok,
+            provider_cached_tokens=0,
+            total_provider_tokens=in_tok + out_tok,
+            timestamp="2026-12-20T00:00:00+00:00",
+            version="test",
+            commit="test",
+            raw_usage={},
+            cost_usd=0.0,
+            latency_ms=10.0,
+        )
+
+    def _mk_resp(
+        model_id: str,
+        *,
+        success: bool = True,
+        content: str = "ok",
+        error_code=None,
+        usage=None,
+        applied=(),
+        http_status: int = 200,
+    ) -> gw.StdlibGatewayResponseDTO:
+        return gw.StdlibGatewayResponseDTO(
+            success=success,
+            provider="gemini",
+            model_id=model_id,
+            content=content,
+            http_status=http_status,
+            failover_attempts=0,
+            error_code=error_code,
+            usage_record=usage,
+            applied_optimizations=applied,
+        )
+
+    base_req = gw.StdlibGatewayRequestDTO(
+        model_id="gemini-3.8-flash",
+        system_prefix="Rules",
+        user_prompt="Fix locator",
+        network_opt_in=True,
+    )
+
+    # 1. Positive: fast tier passes verifier -> 1 call, no escalation, optimization tag added
+    calls_pass = []
+
+    def _fake_pass(req, available_providers=None):
+        calls_pass.append(req.model_id)
+        return _mk_resp(
+            req.model_id,
+            content="PASS_PATCH",
+            usage=_mk_usage(req.model_id, 1000, 300),
+            applied=("cache_prefix", "dynamic_budget"),
+        )
+
+    monkeypatch.setattr(gw, "execute_stdlib_gateway_call", _fake_pass)
+    resp_p, dec_p = gw.execute_escalated_gateway_call(
+        base_req,
+        verifier=lambda text: text == "PASS_PATCH",
+        escalation_model_id="gemini-4-neon",
+    )
+    assert calls_pass == ["gemini-3.8-flash"]
+    assert resp_p.success is True
+    assert "test_driven_escalation" in resp_p.applied_optimizations
+    assert "cache_prefix" in resp_p.applied_optimizations
+    assert isinstance(dec_p, EscalationDecisionDTO)
+    assert dec_p.escalated is False
+    assert dec_p.attempts == 1
+    assert dec_p.verifier_passed is True
+    assert dec_p.resolved_model_id == "gemini-3.8-flash"
+
+    # 2. Positive: fast tier fails verifier -> escalates once to escalation_model_id
+    calls_esc = []
+
+    def _fake_esc(req, available_providers=None):
+        calls_esc.append(req.model_id)
+        if req.model_id == "gemini-3.8-flash":
+            return _mk_resp(
+                req.model_id,
+                content="BAD_PATCH",
+                usage=_mk_usage(req.model_id, 1000, 300),
+                applied=("cache_prefix",),
+            )
+        return _mk_resp(
+            req.model_id,
+            content="GOOD_PATCH",
+            usage=_mk_usage(req.model_id, 1000, 400),
+            applied=("cache_prefix", "test_driven_escalation"),
+        )
+
+    monkeypatch.setattr(gw, "execute_stdlib_gateway_call", _fake_esc)
+    resp_e, dec_e = gw.execute_escalated_gateway_call(
+        base_req,
+        verifier=lambda text: text == "GOOD_PATCH",
+        escalation_model_id="gemini-4-neon",
+    )
+    assert calls_esc == ["gemini-3.8-flash", "gemini-4-neon"]
+    assert resp_e.success is True
+    assert resp_e.model_id == "gemini-4-neon"
+    assert resp_e.applied_optimizations.count("test_driven_escalation") == 1
+    assert dec_e.escalated is True
+    assert dec_e.attempts == 2
+    assert dec_e.verifier_passed is True
+    assert dec_e.resolved_model_id == "gemini-4-neon"
+
+    # 3. Negative: non-retryable guard rejections stop immediately after 1 call
+    for guard_code in (
+        "EMPTY_USER_PROMPT",
+        "OFFLINE_MODE_ACTIVE",
+        "GATEWAY_OPT_IN_REQUIRED",
+        "MISSING_PROVIDER_CREDENTIALS",
+    ):
+        guard_calls = []
+
+        def _fake_guard(req, available_providers=None, _code=guard_code):
+            guard_calls.append(req.model_id)
+            return _mk_resp(req.model_id, success=False, content="", error_code=_code, http_status=0)
+
+        monkeypatch.setattr(gw, "execute_stdlib_gateway_call", _fake_guard)
+        resp_g, dec_g = gw.execute_escalated_gateway_call(
+            base_req,
+            verifier=lambda text: bool(text),
+            escalation_model_id="gemini-4-neon",
+        )
+        assert guard_calls == ["gemini-3.8-flash"]
+        assert resp_g.success is False
+        assert resp_g.error_code == guard_code
+        assert "test_driven_escalation" not in resp_g.applied_optimizations
+        assert dec_g.escalated is False
+        assert dec_g.attempts == 1
+        assert dec_g.verifier_passed is False
+        assert dec_g.total_tokens == 0
+        assert dec_g.reason == guard_code
+
+    # 4. Negative: transient transport failure escalates cleanly to flagship
+    calls_net = []
+
+    def _fake_net(req, available_providers=None):
+        calls_net.append(req.model_id)
+        if len(calls_net) == 1:
+            return _mk_resp(
+                req.model_id,
+                success=False,
+                content="",
+                error_code="NETWORK_TRANSPORT_ERROR",
+                http_status=503,
+            )
+        return _mk_resp(req.model_id, content="RECOVERED", usage=None)
+
+    monkeypatch.setattr(gw, "execute_stdlib_gateway_call", _fake_net)
+    resp_n, dec_n = gw.execute_escalated_gateway_call(
+        base_req,
+        verifier=lambda text: text == "RECOVERED",
+        escalation_model_id="gemini-4-neon",
+    )
+    assert calls_net == ["gemini-3.8-flash", "gemini-4-neon"]
+    assert resp_n.success is True
+    assert "test_driven_escalation" in resp_n.applied_optimizations
+    assert dec_n.escalated is True
+    assert dec_n.attempts == 2
+    assert dec_n.verifier_passed is True
+    # Fallback token estimate used when usage_record is None
+    assert dec_n.total_tokens >= count_tokens("RECOVERED")
+
+    # 5. Boundary: explicit escalation_model_id == request.model_id -> single-tier chain, 1 call
+    calls_same = []
+
+    def _fake_same(req, available_providers=None):
+        calls_same.append(req.model_id)
+        return _mk_resp(req.model_id, content="NO_MATCH", usage=None)
+
+    monkeypatch.setattr(gw, "execute_stdlib_gateway_call", _fake_same)
+    resp_s, dec_s = gw.execute_escalated_gateway_call(
+        base_req,
+        verifier=lambda text: text == "YES",
+        escalation_model_id="gemini-3.8-flash",
+    )
+    assert calls_same == ["gemini-3.8-flash"]
+    assert dec_s.escalated is False
+    assert dec_s.attempts == 1
+    assert dec_s.verifier_passed is False
+
+    # 6. Boundary: default escalation resolution (escalation_model_id=None) uses registry flagship
+    calls_auto = []
+
+    def _fake_auto(req, available_providers=None):
+        calls_auto.append(req.model_id)
+        return _mk_resp(req.model_id, content="OK" if len(calls_auto) == 2 else "BAD", usage=None)
+
+    monkeypatch.setattr(gw, "execute_stdlib_gateway_call", _fake_auto)
+    resp_a, dec_a = gw.execute_escalated_gateway_call(
+        base_req,
+        verifier=lambda text: text == "OK",
+        escalation_model_id=None,
+    )
+    assert len(calls_auto) == 2
+    assert calls_auto[0] == "gemini-3.8-flash"
+    assert calls_auto[1] != "gemini-3.8-flash"
+    assert resp_a.success is True
+    assert dec_a.escalated is True
+    assert dec_a.verifier_passed is True

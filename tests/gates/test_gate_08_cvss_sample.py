@@ -108,12 +108,12 @@ def test_gate_11_honest_summary_when_simulation_tier_missing_and_sarif_on_failur
     # but output must NOT claim "All 15 Tiers operational"
     real_root = str(Path(__file__).resolve().parents[2])
     real_exists = g11.os.path.exists
-    def hide_tier8(p):
-        if str(p).endswith("ast_symbol_minifier.py"):
+    def hide_tier12(p):
+        if str(p).endswith("symbolic_micro_dsl.py"):
             return False
         return real_exists(p)
     capsys.readouterr()
-    with patch.object(g11.os.path, "exists", side_effect=hide_tier8):
+    with patch.object(g11.os.path, "exists", side_effect=hide_tier12):
         assert g11.gate_11_token_reduction(real_root, mode="HUB") is True
     out = capsys.readouterr().out
     assert "All 15 Tiers operational" not in out

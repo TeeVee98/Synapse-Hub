@@ -51,12 +51,49 @@ import cache_resolver
 import project_state
 import heuristic_locator_matcher
 import auto_heal_reflexion
+from tools.context.counterfactual_distiller import CounterfactualDistiller
 from tools.hub.macro_cache import MacroCacheEngine
 from tools.reasoning.entropy_pruning import EntropyPruner
 from tools.reasoning.associative_memory import AssociativeMemory
 from typing import Optional, Dict, Any, List, Tuple
 
 _MAX_ERROR_SIGNATURE_CHARS = 400
+
+
+def _empty_counterfactual_guidance() -> Dict[str, Any]:
+    """Returns zero-token default counterfactual fields for cache hits or misses."""
+    return {
+        "counterfactual_pairs": [],
+        "counterfactual_prompt": None,
+        "counterfactual_tokens": 0,
+        "counterfactual_savings": None,
+    }
+
+
+def _attach_counterfactual_guidance(target_dir: str, err_sig: str) -> Dict[str, Any]:
+    """Queries Tier 14 CounterfactualDistiller on cache/macro miss with safe degradation."""
+    store_path = os.path.join(target_dir, ".synapse", "runtime", "counterfactual_pairs.json")
+    try:
+        pairs = CounterfactualDistiller().distill_for_failure(
+            err_sig,
+            store_path=store_path,
+            exact_k=2,
+            min_score=2.0,
+        )
+        if not pairs:
+            return _empty_counterfactual_guidance()
+        prompt = CounterfactualDistiller.format_distilled_prompt(pairs)
+        savings = CounterfactualDistiller.calculate_token_savings(pairs)
+        return {
+            "counterfactual_pairs": [p.pair_id for p in pairs],
+            "counterfactual_prompt": prompt,
+            "counterfactual_tokens": savings["distilled_tokens"],
+            "counterfactual_savings": savings,
+        }
+    except Exception as exc:
+        import logging
+        logging.getLogger("auto_heal").debug("Tier 14 counterfactual distill skipped: %s", exc)
+        return _empty_counterfactual_guidance()
 
 from tools.core.ansi import GREEN, CYAN, BOLD, RESET
 
@@ -364,7 +401,8 @@ def diagnose_and_plan_heal(
         "verbal_reflection": None,
         "episodic_lessons": [les["lesson_summary"] for les in lessons],
         "associative_matches": associative_matches,
-        "aom_snapshot_captured": bool(aom_data)
+        "aom_snapshot_captured": bool(aom_data),
+        **_empty_counterfactual_guidance(),
     }
 
     if aom_data:
@@ -398,6 +436,7 @@ def diagnose_and_plan_heal(
             print(f"  💡 Prescribed Fix : {fix_val}")
             plan["recommended_patch"] = fix_val
         else:
+            plan.update(_attach_counterfactual_guidance(target_dir, err_sig))
             # Check if error message contains broken locator pattern
             loc_candidate_m = re.search(r"locator\(['\"]([^'\"]+)['\"]\)|By\.[a-zA-Z]+\(['\"]([^'\"]+)['\"]\)", err_sig)
             if loc_candidate_m:

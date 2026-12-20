@@ -127,6 +127,11 @@ def test_ast_symbol_minifier_minify_restore_and_cli(tmp_path: Path, capsys: pyte
     res = ast_symbol_minifier.ASTSymbolMinifier.minify(sample_py, force=True)
     assert res["minified_code"] != sample_py
     assert len(res["alias_map"]) >= 1
+    assert res["indentation_compressed"] is False
+    assert res["original_tokens"] > 0
+    assert res["alias_map_tokens"] > 0
+    assert res["total_payload_tokens"] == res["minified_code_tokens"] + res["alias_map_tokens"]
+    assert res["net_saved_tokens"] == res["original_tokens"] - res["total_payload_tokens"]
     rev_map = res.get("reverse_map") or {v: k for k, v in res["alias_map"].items()}
     restored = ast_symbol_minifier.ASTSymbolMinifier.restore(res["minified_code"], rev_map)
     assert "calculate_order_total" in restored and "PaymentGatewayService" in restored

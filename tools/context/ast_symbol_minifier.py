@@ -360,115 +360,97 @@ class ASTSymbolMinifier:
         return alias_map, reverse_map
 
     @classmethod
-    def minify(
+    def _build_minify_result(
         cls,
+        *,
+        activated: bool,
         source_code: str,
-        file_path: Optional[str] = None,
-        force: bool = False,
-        threshold: Optional[int] = None,
+        output_code: str,
+        alias_map: Dict[str, str],
+        reverse_map: Dict[str, str],
+        include_map_cost: bool,
+        compress_indentation: bool,
     ) -> Dict[str, Any]:
-        """
-        Executes full Tier 8 minification pipeline.
-        Returns:
-            {
-                "activated": bool,
-                "original_chars": int,
-                "minified_chars": int,
-                "saved_tokens": int,
-                "alias_map": Dict[str, str],
-                "reverse_map": Dict[str, str],
-                "minified_code": str
-            }
-        """
-        orig_chars = len(source_code)
-        if not source_code or not source_code.strip():
-            return {
-                "activated": False,
-                "original_chars": orig_chars,
-                "minified_chars": orig_chars,
-                "saved_tokens": 0,
-                "alias_map": {},
-                "reverse_map": {},
-                "minified_code": source_code,
-            }
-
-        if not cls.should_activate(source_code, force=force, threshold=threshold):
-            return {
-                "activated": False,
-                "original_chars": orig_chars,
-                "minified_chars": orig_chars,
-                "saved_tokens": 0,
-                "alias_map": {},
-                "reverse_map": {},
-                "minified_code": source_code,
-            }
-
-        try:
-            ast.parse(source_code)
-        except SyntaxError:
-            return {
-                "activated": False,
-                "original_chars": orig_chars,
-                "minified_chars": orig_chars,
-                "saved_tokens": 0,
-                "alias_map": {},
-                "reverse_map": {},
-                "minified_code": source_code,
-            }
-
-        cleaned = cls.strip_non_essential_comments(source_code)
-        funcs, classes, params, variables = cls.extract_symbols(cleaned)
-
-        existing_tokens: Set[str] = set()
-        try:
-            tokens_for_scan = list(tokenize.generate_tokens(io.StringIO(cleaned).readline))
-            existing_tokens = {tok.string for tok in tokens_for_scan if tok.type == tokenize.NAME}
-        except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
-            existing_tokens = set()
-
-        alias_map, reverse_map = cls.build_alias_map(
-            funcs, classes, params, variables, existing_identifiers=existing_tokens
+        orig_tokens = count_tokens(source_code) if source_code else 0
+        mini_tokens = count_tokens(output_code) if output_code else 0
+        alias_tokens = (
+            count_tokens(json.dumps(alias_map, separators=(",", ":"))) if alias_map else 0
         )
+        total_payload = mini_tokens + (alias_tokens if include_map_cost else 0)
+        net_saved = orig_tokens - total_payload
+        return {
+            "activated": activated,
+            "original_chars": len(source_code),
+            "minified_chars": len(output_code),
+            "saved_tokens": max(0, net_saved),
+            "alias_map": alias_map,
+            "reverse_map": reverse_map,
+            "minified_code": output_code,
+            "original_tokens": orig_tokens,
+            "minified_code_tokens": mini_tokens,
+            "alias_map_tokens": alias_tokens,
+            "total_payload_tokens": total_payload,
+            "net_saved_tokens": net_saved,
+            "indentation_compressed": compress_indentation and activated,
+        }
 
-        if not alias_map:
-            tabbed = cls.spaces_to_tabs(cleaned)
-            minified_chars = len(tabbed)
-            orig_toks = count_tokens(source_code)
-            mini_toks = count_tokens(tabbed)
-            saved = max(0, orig_toks - mini_toks)
-            return {
-                "activated": True,
-                "original_chars": orig_chars,
-                "minified_chars": minified_chars,
-                "saved_tokens": saved,
-                "alias_map": {},
-                "reverse_map": {},
-                "minified_code": tabbed,
-            }
+    @classmethod
+    def _filter_profitable_aliases(
+        cls,
+        alias_map: Dict[str, str],
+        reverse_map: Dict[str, str],
+        name_counts: Dict[str, int],
+        min_occ: int,
+    ) -> Tuple[Dict[str, str], Dict[str, str]]:
+        """Keeps only aliases occurring >= min_occ times with positive estimated net BPE gain."""
+        kept_alias: Dict[str, str] = {}
+        kept_reverse: Dict[str, str] = {}
+        for sym, alias in alias_map.items():
+            occ = name_counts.get(sym, 0)
+            if occ < min_occ:
+                continue
+            sym_tok = count_tokens(sym)
+            alias_tok = count_tokens(alias)
+            entry_cost = count_tokens(f'"{sym}":"{alias}",')
+            if occ * (sym_tok - alias_tok) > entry_cost:
+                kept_alias[sym] = alias
+                kept_reverse[alias] = sym
+        return kept_alias, kept_reverse
 
+    @staticmethod
+    def _should_alias_token(
+        tok: tokenize.TokenInfo,
+        prev_tok: Optional[tokenize.TokenInfo],
+        prev_prev_tok: Optional[tokenize.TokenInfo],
+        alias_map: Dict[str, str],
+    ) -> bool:
+        """Returns True when a token should be replaced by its alias."""
+        if tok.type != tokenize.NAME or tok.string not in alias_map:
+            return False
+        if prev_tok is not None and prev_tok.string == ".":
+            return prev_prev_tok is not None and prev_prev_tok.string in ("self", "cls")
+        return True
+
+    @classmethod
+    def _apply_alias_map(
+        cls,
+        cleaned: str,
+        alias_map: Dict[str, str],
+        tokens: List[tokenize.TokenInfo],
+    ) -> str:
+        """Applies symbol aliases to tokens while leaving external attribute accesses intact."""
         try:
-            tokens = list(tokenize.generate_tokens(io.StringIO(cleaned).readline))
             new_tokens = []
             prev_tok: Optional[tokenize.TokenInfo] = None
             prev_prev_tok: Optional[tokenize.TokenInfo] = None
 
             for tok in tokens:
-                if tok.type == tokenize.NAME and tok.string in alias_map:
-                    if prev_tok and prev_tok.string == ".":
-                        if prev_prev_tok and prev_prev_tok.string in ("self", "cls"):
-                            new_tokens.append(
-                                tokenize.TokenInfo(
-                                    tok.type, alias_map[tok.string], tok.start, tok.end, tok.line
-                                )
-                            )
-                        else:
-                            new_tokens.append(tok)
-                    else:
-                        new_tokens.append(
-                            tokenize.TokenInfo(
-                                tok.type, alias_map[tok.string], tok.start, tok.end, tok.line
-                            )
+                if cls._should_alias_token(tok, prev_tok, prev_prev_tok, alias_map):
+                    new_tokens.append(
+                        tokenize.TokenInfo(
+                            tok.type, alias_map[tok.string], tok.start, tok.end, tok.line
                         )
+                    )
                 else:
                     new_tokens.append(tok)
 
@@ -476,27 +458,176 @@ class ASTSymbolMinifier:
                     prev_prev_tok = prev_tok
                     prev_tok = tok
 
-            untokenized = tokenize.untokenize(new_tokens)
+            return tokenize.untokenize(new_tokens)
         except Exception:
             sorted_keys = sorted(alias_map.keys(), key=len, reverse=True)
             pattern = re.compile(r"\b(" + "|".join(re.escape(k) for k in sorted_keys) + r")\b")
-            untokenized = pattern.sub(lambda m: alias_map[m.group(1)], cleaned)
+            return pattern.sub(lambda m: alias_map[m.group(1)], cleaned)
 
-        minified_code = cls.spaces_to_tabs(untokenized)
-        minified_chars = len(minified_code)
+    @classmethod
+    def minify(
+        cls,
+        source_code: str,
+        file_path: Optional[str] = None,
+        force: bool = False,
+        threshold: Optional[int] = None,
+        compress_indentation: bool = False,
+        min_occurrences: Optional[int] = None,
+        include_map_cost: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Executes Tier 8 minification pipeline with net-BPE accounting and no-op guard.
+        Preserves legacy keys and adds original_tokens, minified_code_tokens,
+        alias_map_tokens, total_payload_tokens, net_saved_tokens, indentation_compressed.
+        """
+        if not source_code or not source_code.strip():
+            return cls._build_minify_result(
+                activated=False,
+                source_code=source_code,
+                output_code=source_code,
+                alias_map={},
+                reverse_map={},
+                include_map_cost=include_map_cost,
+                compress_indentation=False,
+            )
 
-        orig_toks = count_tokens(source_code)
-        mini_toks = count_tokens(minified_code)
-        saved_tokens = max(0, orig_toks - mini_toks)
+        if not cls.should_activate(source_code, force=force, threshold=threshold):
+            return cls._build_minify_result(
+                activated=False,
+                source_code=source_code,
+                output_code=source_code,
+                alias_map={},
+                reverse_map={},
+                include_map_cost=include_map_cost,
+                compress_indentation=False,
+            )
+
+        try:
+            ast.parse(source_code)
+        except SyntaxError:
+            return cls._build_minify_result(
+                activated=False,
+                source_code=source_code,
+                output_code=source_code,
+                alias_map={},
+                reverse_map={},
+                include_map_cost=include_map_cost,
+                compress_indentation=False,
+            )
+
+        cleaned = cls.strip_non_essential_comments(source_code)
+        funcs, classes, params, variables = cls.extract_symbols(cleaned)
+
+        tokens: List[tokenize.TokenInfo] = []
+        existing_tokens: Set[str] = set()
+        name_counts: Dict[str, int] = {}
+        try:
+            tokens = list(tokenize.generate_tokens(io.StringIO(cleaned).readline))
+            for tok in tokens:
+                if tok.type == tokenize.NAME:
+                    existing_tokens.add(tok.string)
+                    name_counts[tok.string] = name_counts.get(tok.string, 0) + 1
+        except Exception:  # synapse-ignore: SWALLOWED_EXCEPTION
+            existing_tokens = set()
+
+        alias_map, reverse_map = cls.build_alias_map(
+            funcs, classes, params, variables, existing_identifiers=existing_tokens
+        )
+
+        if not force:
+            eff_min_occ = min_occurrences if min_occurrences is not None else 3
+            alias_map, reverse_map = cls._filter_profitable_aliases(
+                alias_map, reverse_map, name_counts, eff_min_occ
+            )
+        elif min_occurrences is not None and min_occurrences > 1:
+            alias_map, reverse_map = cls._filter_profitable_aliases(
+                alias_map, reverse_map, name_counts, min_occurrences
+            )
+
+        untokenized = (
+            cls._apply_alias_map(cleaned, alias_map, tokens) if alias_map else cleaned
+        )
+        candidate_code = cls.spaces_to_tabs(untokenized) if compress_indentation else untokenized
+        result = cls._build_minify_result(
+            activated=True,
+            source_code=source_code,
+            output_code=candidate_code,
+            alias_map=alias_map,
+            reverse_map=reverse_map,
+            include_map_cost=include_map_cost,
+            compress_indentation=compress_indentation,
+        )
+
+        if not force and result["net_saved_tokens"] <= 0:
+            comment_only = cls.spaces_to_tabs(cleaned) if compress_indentation else cleaned
+            fallback = cls._build_minify_result(
+                activated=True,
+                source_code=source_code,
+                output_code=comment_only,
+                alias_map={},
+                reverse_map={},
+                include_map_cost=include_map_cost,
+                compress_indentation=compress_indentation,
+            )
+            if fallback["net_saved_tokens"] > 0:
+                return fallback
+            return cls._build_minify_result(
+                activated=False,
+                source_code=source_code,
+                output_code=source_code,
+                alias_map={},
+                reverse_map={},
+                include_map_cost=include_map_cost,
+                compress_indentation=False,
+            )
+
+        return result
+
+    @classmethod
+    def compact_comments_only(
+        cls,
+        source_code: str,
+        threshold: int = 300,
+        force: bool = False,
+    ) -> Dict[str, Any]:
+        """Strips non-essential comments and collapses blank lines while preserving 100% of identifiers."""
+        orig_tokens = count_tokens(source_code) if source_code else 0
+
+        def _noop() -> Dict[str, Any]:
+            return {
+                "activated": False,
+                "compacted_code": source_code,
+                "original_tokens": orig_tokens,
+                "compacted_tokens": orig_tokens,
+                "net_saved_tokens": 0,
+                "saved_tokens": 0,
+                "identifiers_preserved": True,
+            }
+
+        if not source_code or not source_code.strip():
+            return _noop()
+        if not cls.should_activate(source_code, force=force, threshold=threshold):
+            return _noop()
+        try:
+            ast.parse(source_code)
+        except SyntaxError:
+            return _noop()
+
+        stripped = cls.strip_non_essential_comments(source_code)
+        candidate = re.sub(r"\n{4,}", "\n\n\n", stripped)
+        comp_tokens = count_tokens(candidate)
+        net_saved = orig_tokens - comp_tokens
+        if net_saved <= 0:
+            return _noop()
 
         return {
             "activated": True,
-            "original_chars": orig_chars,
-            "minified_chars": minified_chars,
-            "saved_tokens": saved_tokens,
-            "alias_map": alias_map,
-            "reverse_map": reverse_map,
-            "minified_code": minified_code,
+            "compacted_code": candidate,
+            "original_tokens": orig_tokens,
+            "compacted_tokens": comp_tokens,
+            "net_saved_tokens": net_saved,
+            "saved_tokens": net_saved,
+            "identifiers_preserved": True,
         }
 
     @classmethod

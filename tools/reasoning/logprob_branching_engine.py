@@ -30,7 +30,7 @@ import os
 import io
 import sys
 from dataclasses import asdict, dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 if isinstance(sys.stdout, io.TextIOWrapper):
     try:
@@ -257,6 +257,173 @@ class PrefixBranchingEngine:
             token_savings_pct=savings,
             selected_branch_id=selected.branch_id,
             winning_text=selected.branch_text,
+        )
+
+
+@dataclass(frozen=True)
+class EscalationTierDTO:
+    """Pricing metadata for one model tier inside a test-driven escalation chain."""
+
+    tier_name: str
+    model_id: str
+    input_per_m: float
+    output_per_m: float
+
+
+@dataclass(frozen=True)
+class EscalationDecisionDTO:
+    """Deterministic outcome and cost accounting for test-driven model escalation."""
+
+    resolved_model_id: str
+    escalated: bool
+    attempts: int
+    verifier_passed: bool
+    total_tokens: int
+    estimated_cost_usd: float
+    baseline_flagship_cost_usd: float
+    cost_savings_pct: float
+    reason: str
+
+
+class TestDrivenEscalationPolicy:
+    """Cloud-compatible Tier 13 policy: invoke cheapest tier first, escalate only on verifier failure."""
+
+    @staticmethod
+    def _estimate_cost(tier: EscalationTierDTO, input_tokens: int, output_tokens: int) -> float:
+        clean_in = max(0, int(input_tokens))
+        clean_out = max(0, int(output_tokens))
+        return (
+            (clean_in / 1_000_000.0) * float(tier.input_per_m)
+            + (clean_out / 1_000_000.0) * float(tier.output_per_m)
+        )
+
+    @classmethod
+    def resolve_escalation_chain(
+        cls,
+        preferred_provider: Optional[str] = None,
+    ) -> List[EscalationTierDTO]:
+        """Resolves ordered [workhorse/fast, flagship] escalation chain from ModelRegistry."""
+        from tools.core.model_registry import (
+            CapabilityTier,
+            ModelRegistry,
+            normalize_provider_family,
+        )
+
+        registry = ModelRegistry()
+        provider = normalize_provider_family(preferred_provider) if preferred_provider else None
+
+        fast_candidates = (
+            registry.list_models(provider=provider, tier=CapabilityTier.FAST_EXPLORER)
+            + registry.list_models(provider=provider, tier=CapabilityTier.CODE_WORKHORSE)
+        )
+        if not fast_candidates:
+            fast_candidates = (
+                registry.list_models(tier=CapabilityTier.FAST_EXPLORER)
+                + registry.list_models(tier=CapabilityTier.CODE_WORKHORSE)
+            )
+
+        flagship_candidates = registry.list_models(provider=provider, tier=CapabilityTier.DEEP_ARCHITECT)
+        if not flagship_candidates:
+            flagship_candidates = registry.list_models(tier=CapabilityTier.DEEP_ARCHITECT)
+
+        chain: List[EscalationTierDTO] = []
+        seen_ids: set[str] = set()
+
+        if fast_candidates:
+            cheapest = min(
+                fast_candidates,
+                key=lambda spec: (spec.input_per_m + spec.output_per_m, spec.rank),
+            )
+            chain.append(
+                EscalationTierDTO(
+                    tier_name=cheapest.capability_tier.value,
+                    model_id=cheapest.model_id,
+                    input_per_m=float(cheapest.input_per_m),
+                    output_per_m=float(cheapest.output_per_m),
+                )
+            )
+            seen_ids.add(cheapest.model_id)
+
+        if flagship_candidates:
+            flagship = max(
+                flagship_candidates,
+                key=lambda spec: (spec.input_per_m + spec.output_per_m, -spec.rank),
+            )
+            if flagship.model_id not in seen_ids:
+                chain.append(
+                    EscalationTierDTO(
+                        tier_name=flagship.capability_tier.value,
+                        model_id=flagship.model_id,
+                        input_per_m=float(flagship.input_per_m),
+                        output_per_m=float(flagship.output_per_m),
+                    )
+                )
+
+        return chain
+
+    @classmethod
+    def execute_with_escalation(
+        cls,
+        invoker: Callable[[str], Tuple[str, int, int]],
+        verifier: Callable[[str], bool],
+        chain: List[EscalationTierDTO],
+        max_escalations: int = 1,
+    ) -> EscalationDecisionDTO:
+        """Invokes cheapest tier first; escalates only when verifier returns False."""
+        if not chain:
+            raise ValueError("escalation chain must not be empty")
+
+        flagship = chain[-1]
+        max_idx = min(len(chain) - 1, max(0, max_escalations))
+        total_in = 0
+        total_out = 0
+        actual_cost = 0.0
+        attempts = 0
+        last_in = 0
+        last_out = 0
+        last_tier = chain[0]
+        passed = False
+
+        for idx in range(max_idx + 1):
+            tier = chain[idx]
+            output_text, in_tok, out_tok = invoker(tier.model_id)
+            clean_in = max(0, int(in_tok))
+            clean_out = max(0, int(out_tok))
+            attempts += 1
+            total_in += clean_in
+            total_out += clean_out
+            actual_cost += cls._estimate_cost(tier, clean_in, clean_out)
+            last_in, last_out, last_tier = clean_in, clean_out, tier
+            if verifier(output_text):
+                passed = True
+                break
+
+        baseline_cost = cls._estimate_cost(flagship, last_in, last_out)
+        cost_savings_pct = (
+            round(((baseline_cost - actual_cost) / baseline_cost) * 100.0, 2)
+            if baseline_cost > 0
+            else 0.0
+        )
+        escalated = attempts > 1
+        if passed and not escalated:
+            reason = "resolved_on_initial_tier"
+        elif passed and escalated:
+            reason = "escalated_after_verifier_failure"
+        elif escalated:
+            reason = "exhausted_escalation_chain"
+        else:
+            reason = "verifier_failed_no_escalation"
+
+        return EscalationDecisionDTO(
+            resolved_model_id=last_tier.model_id,
+            escalated=escalated,
+            attempts=attempts,
+            verifier_passed=passed,
+            total_tokens=total_in + total_out,
+            estimated_cost_usd=round(actual_cost, 6),
+            baseline_flagship_cost_usd=round(baseline_cost, 6),
+            cost_savings_pct=cost_savings_pct,
+            reason=reason,
         )
 
 

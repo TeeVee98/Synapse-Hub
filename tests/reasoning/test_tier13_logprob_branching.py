@@ -114,6 +114,205 @@ class TestTier13LogprobBranching(unittest.TestCase):
         )
         self.assertIn("[PASS]", gate_proc.stdout)
 
+    # 5. Wave 2 M4: TestDrivenEscalationPolicy (4-Scenario Battery)
+    def test_escalation_policy_fast_pass_and_escalate_on_fail(self) -> None:
+        from tools.reasoning import logprob_branching_engine as lbe
+
+        self.assertTrue(hasattr(lbe, "EscalationTierDTO"))
+        self.assertTrue(hasattr(lbe, "EscalationDecisionDTO"))
+        self.assertTrue(hasattr(lbe, "TestDrivenEscalationPolicy"))
+        EscalationTierDTO = lbe.EscalationTierDTO
+        EscalationDecisionDTO = lbe.EscalationDecisionDTO
+        TestDrivenEscalationPolicy = lbe.TestDrivenEscalationPolicy
+
+        chain = [
+            EscalationTierDTO("fast_explorer", "fast-m", input_per_m=0.10, output_per_m=0.40),
+            EscalationTierDTO("deep_architect", "flagship-m", input_per_m=3.00, output_per_m=15.00),
+        ]
+
+        # Positive: fast tier passes verifier -> 1 attempt, no escalation, > 50% cost savings
+        calls = []
+
+        def invoker_pass(model_id: str):
+            calls.append(model_id)
+            return ("ok-patch", 1000, 500)
+
+        d_pass = TestDrivenEscalationPolicy.execute_with_escalation(
+            invoker=invoker_pass,
+            verifier=lambda text: text == "ok-patch",
+            chain=chain,
+        )
+        self.assertIsInstance(d_pass, EscalationDecisionDTO)
+        self.assertEqual(calls, ["fast-m"])
+        self.assertEqual(d_pass.resolved_model_id, "fast-m")
+        self.assertFalse(d_pass.escalated)
+        self.assertEqual(d_pass.attempts, 1)
+        self.assertTrue(d_pass.verifier_passed)
+        self.assertEqual(d_pass.total_tokens, 1500)
+        self.assertAlmostEqual(d_pass.estimated_cost_usd, 0.0003, places=6)
+        self.assertAlmostEqual(d_pass.baseline_flagship_cost_usd, 0.0105, places=6)
+        self.assertAlmostEqual(d_pass.cost_savings_pct, 97.14, places=2)
+        self.assertGreater(d_pass.cost_savings_pct, 50.0)
+        self.assertLess(d_pass.estimated_cost_usd, d_pass.baseline_flagship_cost_usd)
+        self.assertEqual(d_pass.reason, "resolved_on_initial_tier")
+
+        # DTO immutability (frozen=True)
+        from dataclasses import FrozenInstanceError
+
+        with self.assertRaises(FrozenInstanceError):
+            chain[0].model_id = "mutated"  # type: ignore[misc]
+        with self.assertRaises(FrozenInstanceError):
+            d_pass.attempts = 99  # type: ignore[misc]
+
+        # Positive: fast tier fails -> escalates once to flagship, honest negative savings reported
+        calls2 = []
+
+        def invoker_escalate(model_id: str):
+            calls2.append(model_id)
+            return ("good-patch" if model_id == "flagship-m" else "bad-patch", 1000, 500)
+
+        d_esc = TestDrivenEscalationPolicy.execute_with_escalation(
+            invoker=invoker_escalate,
+            verifier=lambda text: text == "good-patch",
+            chain=chain,
+        )
+        self.assertEqual(calls2, ["fast-m", "flagship-m"])
+        self.assertEqual(d_esc.resolved_model_id, "flagship-m")
+        self.assertTrue(d_esc.escalated)
+        self.assertEqual(d_esc.attempts, 2)
+        self.assertTrue(d_esc.verifier_passed)
+        self.assertEqual(d_esc.total_tokens, 3000)
+        self.assertLess(d_esc.cost_savings_pct, 0.0)
+        self.assertEqual(d_esc.reason, "escalated_after_verifier_failure")
+
+        # Registry resolution returns ordered [fast/workhorse, flagship] for gemini
+        gem_chain = TestDrivenEscalationPolicy.resolve_escalation_chain(preferred_provider="gemini")
+        self.assertGreaterEqual(len(gem_chain), 2)
+        self.assertLessEqual(
+            gem_chain[0].input_per_m + gem_chain[0].output_per_m,
+            gem_chain[-1].input_per_m + gem_chain[-1].output_per_m,
+        )
+        self.assertNotEqual(gem_chain[0].model_id, gem_chain[-1].model_id)
+
+        # Default resolution without preferred_provider also works
+        default_chain = TestDrivenEscalationPolicy.resolve_escalation_chain()
+        self.assertGreaterEqual(len(default_chain), 2)
+
+        # Fallback, price ranking, and dedup via controlled ModelRegistry stub
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        class _StubRegistry:
+            def list_models(self, provider=None, tier=None):
+                from tools.core.model_registry import CapabilityTier
+
+                if provider is not None:
+                    return []
+                if tier == CapabilityTier.FAST_EXPLORER:
+                    return [
+                        SimpleNamespace(model_id="cheap", capability_tier=tier, input_per_m=0.5, output_per_m=0.5, rank=2),
+                        SimpleNamespace(model_id="pricey_out", capability_tier=tier, input_per_m=0.1, output_per_m=5.0, rank=1),
+                    ]
+                if tier == CapabilityTier.DEEP_ARCHITECT:
+                    return [
+                        SimpleNamespace(model_id="cheap", capability_tier=tier, input_per_m=0.5, output_per_m=0.5, rank=2),
+                        SimpleNamespace(model_id="flagship_hi", capability_tier=tier, input_per_m=1.0, output_per_m=10.0, rank=1),
+                    ]
+                return []
+
+        with patch("tools.core.model_registry.ModelRegistry", _StubRegistry):
+            stub_chain = TestDrivenEscalationPolicy.resolve_escalation_chain(preferred_provider="gemini")
+        self.assertEqual([t.model_id for t in stub_chain], ["cheap", "flagship_hi"])
+
+        # Same-id dedup when flagship list contains only the cheapest model
+        class _DupRegistry:
+            def list_models(self, provider=None, tier=None):
+                from tools.core.model_registry import CapabilityTier
+
+                spec = SimpleNamespace(model_id="only", capability_tier=tier, input_per_m=1.0, output_per_m=2.0, rank=1)
+                if tier in (CapabilityTier.FAST_EXPLORER, CapabilityTier.DEEP_ARCHITECT):
+                    return [spec]
+                return []
+
+        with patch("tools.core.model_registry.ModelRegistry", _DupRegistry):
+            dedup_chain = TestDrivenEscalationPolicy.resolve_escalation_chain()
+        self.assertEqual([t.model_id for t in dedup_chain], ["only"])
+
+    def test_escalation_policy_negative_and_boundaries(self) -> None:
+        from tools.reasoning import logprob_branching_engine as lbe
+
+        self.assertTrue(hasattr(lbe, "EscalationTierDTO"))
+        self.assertTrue(hasattr(lbe, "TestDrivenEscalationPolicy"))
+        EscalationTierDTO = lbe.EscalationTierDTO
+        TestDrivenEscalationPolicy = lbe.TestDrivenEscalationPolicy
+
+        chain = [
+            EscalationTierDTO("fast_explorer", "fast-m", input_per_m=0.10, output_per_m=0.40),
+            EscalationTierDTO("deep_architect", "flagship-m", input_per_m=3.00, output_per_m=15.00),
+        ]
+
+        # Negative: both fail -> verifier_passed=False, attempts=2
+        d_both_fail = TestDrivenEscalationPolicy.execute_with_escalation(
+            invoker=lambda _m: ("broken", 200, 100),
+            verifier=lambda _t: False,
+            chain=chain,
+            max_escalations=1,
+        )
+        self.assertFalse(d_both_fail.verifier_passed)
+        self.assertTrue(d_both_fail.escalated)
+        self.assertEqual(d_both_fail.attempts, 2)
+        self.assertEqual(d_both_fail.resolved_model_id, "flagship-m")
+        self.assertEqual(d_both_fail.reason, "exhausted_escalation_chain")
+
+        # Negative: max_escalations=0 stops after 1 attempt
+        d_no_esc = TestDrivenEscalationPolicy.execute_with_escalation(
+            invoker=lambda _m: ("broken", 200, 100),
+            verifier=lambda _t: False,
+            chain=chain,
+            max_escalations=0,
+        )
+        self.assertFalse(d_no_esc.verifier_passed)
+        self.assertFalse(d_no_esc.escalated)
+        self.assertEqual(d_no_esc.attempts, 1)
+        self.assertEqual(d_no_esc.resolved_model_id, "fast-m")
+        self.assertEqual(d_no_esc.reason, "verifier_failed_no_escalation")
+
+        # Boundary: empty chain raises ValueError
+        with self.assertRaises(ValueError):
+            TestDrivenEscalationPolicy.execute_with_escalation(
+                invoker=lambda _m: ("x", 10, 10),
+                verifier=lambda _t: True,
+                chain=[],
+            )
+
+        # Boundary: max_escalations exceeding chain length clamps cleanly to len(chain) - 1
+        d_clamped = TestDrivenEscalationPolicy.execute_with_escalation(
+            invoker=lambda _m: ("broken", 200, 100),
+            verifier=lambda _t: False,
+            chain=chain,
+            max_escalations=5,
+        )
+        self.assertEqual(d_clamped.attempts, 2)
+        self.assertTrue(d_clamped.escalated)
+        self.assertFalse(d_clamped.verifier_passed)
+
+        # Boundary: single-element chain and zero tokens -> cost_savings_pct == 0.0
+        single = [EscalationTierDTO("deep_architect", "only-m", input_per_m=2.0, output_per_m=8.0)]
+        d_zero = TestDrivenEscalationPolicy.execute_with_escalation(
+            invoker=lambda _m: ("ok", 0, 0),
+            verifier=lambda _t: True,
+            chain=single,
+            max_escalations=3,
+        )
+        self.assertEqual(d_zero.attempts, 1)
+        self.assertEqual(d_zero.total_tokens, 0)
+        self.assertEqual(d_zero.cost_savings_pct, 0.0)
+        self.assertEqual(d_zero.estimated_cost_usd, 0.0)
+        self.assertEqual(d_zero.baseline_flagship_cost_usd, 0.0)
+
+        # Boundary: negative tokens clamped to 0
+        self.assertEqual(TestDrivenEscalationPolicy._estimate_cost(single[0], -50, -10), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

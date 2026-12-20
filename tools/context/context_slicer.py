@@ -375,6 +375,65 @@ class ContextSlicer:
         return payload
 
     @classmethod
+    def read_compact_slice(
+        cls,
+        file_path: str,
+        start_line: int = 1,
+        end_line: Optional[int] = None,
+        max_tokens: Optional[int] = None,
+        compact_comments: bool = True,
+    ) -> Dict[str, Any]:
+        """Reads a targeted line slice and applies Tier 8 comment-only compaction when net BPE savings > 0."""
+        if not os.path.isfile(file_path):
+            return {
+                "status": "ERROR",
+                "error": f"File not found: {file_path}",
+                "file_path": file_path,
+                "content": "",
+                "compacted": False,
+                "saved_tokens": 0,
+                "original_tokens": 0,
+                "final_tokens": 0,
+            }
+
+        with open(file_path, "r", encoding="utf-8") as fh:
+            lines = fh.read().splitlines(keepends=True)
+
+        start = max(1, start_line)
+        end = min(end_line, len(lines)) if end_line is not None else len(lines)
+        raw_slice = "".join(lines[start - 1 : end])
+        orig_tokens = count_tokens(raw_slice) if raw_slice else 0
+        content = raw_slice
+        compacted = False
+        saved_tokens = 0
+
+        if compact_comments and file_path.lower().endswith(".py"):
+            from tools.context.ast_symbol_minifier import ASTSymbolMinifier
+
+            comp_res = ASTSymbolMinifier.compact_comments_only(raw_slice)
+            if comp_res["activated"]:
+                content = comp_res["compacted_code"]
+                compacted = True
+                saved_tokens = comp_res["saved_tokens"]
+
+        if max_tokens is not None:
+            content = cls._enforce_token_ceiling(content, max_tokens)
+
+        final_tokens = count_tokens(content) if content else 0
+        return {
+            "status": "OK",
+            "file_path": file_path,
+            "start_line": start,
+            "end_line": end,
+            "total_lines": len(lines),
+            "compacted": compacted,
+            "saved_tokens": saved_tokens,
+            "original_tokens": orig_tokens,
+            "final_tokens": final_tokens,
+            "content": content,
+        }
+
+    @classmethod
     def slice_git_diff(cls, repo_root: str = REPO_ROOT) -> Dict[str, str]:
         """Slices micro-contexts for all currently modified files in git."""
         try:

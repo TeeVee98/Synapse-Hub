@@ -71,7 +71,7 @@ All automated test code authored, modified, or refactored by AI agents must pass
 | **Gate 8** | **Assertion Sensitivity Sentinel** | `micro_mutator.py` | Syntactic micro-mutations linked via variable dataflow; requires Sensitivity Score ≥ 80%. |
 | **Gate 9** | **Tier-2 Skill Routing & Collision Guard** | `skill_collision_guard.py` | Audits skill trigger descriptions and vectors; blocks ambiguous activation with semantic overlap ≥ 0.75. |
 | **Gate 10** | **Performance & SLA Sentinel** | `verify_all.py` / `jtl_analyzer.py` | Enforces SLA limits (P95 ≤ 500ms, Error Rate ≤ 1.0%); automatically SKIPPED/PASS when no load tests exist. |
-| **Gate 11** | **15-Tier Token Reduction Sentinel** | `gate_11_token_reduction.py` | Verifies all 15 token-reduction subsystems (KV-Cache Prefix, MCP, AST Slicer/TOON, CodeAct, Macro Cache, Neuro-Symbolic); auto-SKIPPED in `TARGET` mode. |
+| **Gate 11** | **15-Tier Token Reduction Sentinel** | `gate_11_token_reduction.py` | Verifies 13 Production-Active tiers (KV-Cache Prefix, MCP, AST Slicer/TOON, Trajectory Masking, Output Diff/Telegraphic, Action Bundler, CodeAct, Comment Compaction, Dynamic Budget, Macro Cache, Test-Driven Escalation, Counterfactual Distillation, Neuro-Symbolic) with empirical BPE/cost probes and inventories 2 Research-Simulation tiers (`11, 12`) via additive `tier_telemetry` (ADR-0075, ADR-0076); auto-SKIPPED in `TARGET` mode. |
 
 ---
 

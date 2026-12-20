@@ -43,9 +43,45 @@ class TestTier12SymbolicMicroDSL(unittest.TestCase):
         self.assertIn("CleanPOM", decoded.invariants)
         self.assertIn("!sleep", decoded.invariants)
 
-        # Compression Metrics
+        # Compression Metrics (unified BPE estimator provenance)
+        from tools.core.token_estimator import count_tokens, get_estimator_info
+
+        est = get_estimator_info()
         metrics = MicroDSLCompiler.calculate_compression(natural, encoded)
+        self.assertEqual(metrics.est_natural_tokens, count_tokens(natural))
+        self.assertEqual(metrics.est_dsl_tokens, count_tokens(encoded))
+        self.assertEqual(metrics.estimator_engine, est["engine"])
+        self.assertEqual(metrics.is_exact, est["is_exact"])
+        self.assertEqual(metrics.measurement_kind, "offline_estimate")
+        self.assertNotIn("BUDGET[", encoded)
+        expected_pct = round(((metrics.est_natural_tokens - metrics.est_dsl_tokens) / metrics.est_natural_tokens) * 100, 1)
+        self.assertEqual(metrics.token_reduction_pct, expected_pct)
         self.assertGreaterEqual(metrics.token_reduction_pct, 40.0)
+        self.assertTrue(MicroDSLCompiler.should_compress_to_dsl(natural, encoded))
+
+        # Direct dataclass default provenance check
+        from tools.context.symbolic_micro_dsl import CompressionMetrics
+        default_metrics = CompressionMetrics(10, 5, 50.0, 3, 2, 33.3, 1.0, 1.0)
+        self.assertIs(default_metrics.is_exact, True)
+        self.assertEqual(default_metrics.estimator_engine, "cl100k_base")
+        self.assertEqual(default_metrics.measurement_kind, "offline_estimate")
+
+        # Non-default budget or explicit include_budget=True emits BUDGET[...]
+        with_budget = MicroDSLCompiler.encode(natural, max_tokens=512)
+        self.assertIn("BUDGET[max=512,think=0]", with_budget)
+        forced_budget = MicroDSLCompiler.encode(natural, include_budget=True)
+        self.assertIn("BUDGET[max=1024,think=0]", forced_budget)
+
+    def test_negative_short_prompt_blocked_by_breakeven_guard(self) -> None:
+        short_prompt = "Lint tools/core/cli.py"
+        dsl = MicroDSLCompiler.encode(short_prompt)
+        self.assertFalse(MicroDSLCompiler.should_compress_to_dsl(short_prompt, dsl))
+        self.assertFalse(MicroDSLCompiler.should_compress_to_dsl("", dsl))
+        self.assertFalse(MicroDSLCompiler.should_compress_to_dsl("   ", dsl))
+        self.assertFalse(MicroDSLCompiler.should_compress_to_dsl(short_prompt, ""))
+        self.assertFalse(MicroDSLCompiler.should_compress_to_dsl(short_prompt, "   "))
+        empty_metrics = MicroDSLCompiler.calculate_compression("", "")
+        self.assertEqual(empty_metrics.token_reduction_pct, 0.0)
 
     def test_balanced_brackets_and_bare_directives(self) -> None:
         # Exact syntax from specification: nested types, pipe in actions, bare assignments

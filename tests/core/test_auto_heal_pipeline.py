@@ -514,5 +514,96 @@ def test_project_state_export_stateless_working_block_boundary_under_950_chars(t
     assert len(repo_block) < 950
 
 
+def test_auto_heal_tier14_counterfactual_injection_4_scenarios(tmp_path, caplog):
+    """Wave 2 M2: Tier 14 counterfactual pairs inject on cache miss only and degrade safely."""
+    from tools.heal import auto_heal
+
+    def _run_diagnose(err_sig, macro_ret=None, cache_ret=None):
+        with (
+            patch.object(auto_heal, "_attempt_zero_token_macro_repair", return_value=macro_ret),
+            patch.object(auto_heal.cache_resolver, "query_solution", return_value=cache_ret),
+            patch.object(auto_heal.cache_resolver, "query_lessons", return_value=[]),
+            patch.object(auto_heal, "_query_associative_matches", return_value=[]),
+            patch.object(auto_heal.project_state, "update_state", return_value=None),
+        ):
+            return auto_heal.diagnose_and_plan_heal(
+                target_dir=str(tmp_path),
+                failure_info={
+                    "tc": "TC_TIER14",
+                    "file": "tests/sample.py",
+                    "line": 12,
+                    "error_signature": err_sig,
+                },
+            )
+
+    # 1. Positive: cache/macro miss + relevant failure attaches <= 2 counterfactual pairs
+    miss_plan = _run_diagnose("waitForTimeout flaky locator timeout")
+    assert miss_plan["status"] == "HEALING_PLAN_READY"
+    assert 1 <= len(miss_plan["counterfactual_pairs"]) <= 2
+    assert "FLAKY_001" in miss_plan["counterfactual_pairs"]
+    assert isinstance(miss_plan["counterfactual_prompt"], str)
+    assert "FLAKY_001" in miss_plan["counterfactual_prompt"]
+    assert miss_plan["counterfactual_tokens"] > 0
+    assert isinstance(miss_plan["counterfactual_savings"], dict)
+    assert miss_plan["counterfactual_savings"]["distilled_tokens"] == miss_plan["counterfactual_tokens"]
+
+    # 2. Negative: cache hit skips Tier 14 completely (0 wasted tokens)
+    with patch.object(auto_heal.CounterfactualDistiller, "distill_for_failure") as spy_distill:
+        cache_hit_plan = _run_diagnose(
+            "waitForTimeout flaky locator timeout",
+            cache_ret={"score": 0.91, "solution": "use web-first assertion"},
+        )
+        spy_distill.assert_not_called()
+    assert cache_hit_plan["counterfactual_pairs"] == []
+    assert cache_hit_plan["counterfactual_prompt"] is None
+    assert cache_hit_plan["counterfactual_tokens"] == 0
+    assert cache_hit_plan["counterfactual_savings"] is None
+
+    # 3. Negative: MacroCache hit skips Tier 14 completely (0 wasted tokens)
+    with patch.object(auto_heal.CounterfactualDistiller, "distill_for_failure") as spy_distill:
+        macro_hit_plan = _run_diagnose(
+            "waitForTimeout flaky locator timeout",
+            macro_ret={"repaired": True, "macro_id": "MACRO_1", "signature": "syntax"},
+        )
+        spy_distill.assert_not_called()
+    assert macro_hit_plan["counterfactual_pairs"] == []
+    assert macro_hit_plan["counterfactual_prompt"] is None
+    assert macro_hit_plan["counterfactual_tokens"] == 0
+    assert macro_hit_plan["counterfactual_savings"] is None
+
+    # 4. Boundary: unrelated cache miss attaches empty defaults
+    unrelated_plan = _run_diagnose("totally unrelated xyzzy qqq error")
+    assert unrelated_plan["counterfactual_pairs"] == []
+    assert unrelated_plan["counterfactual_prompt"] is None
+    assert unrelated_plan["counterfactual_tokens"] == 0
+    assert unrelated_plan["counterfactual_savings"] is None
+
+    # 5. Resilience: distiller exception degrades safely without breaking heal plan
+    with (
+        caplog.at_level(logging.DEBUG, logger="auto_heal"),
+        patch.object(
+            auto_heal.CounterfactualDistiller,
+            "distill_for_failure",
+            side_effect=RuntimeError("store corrupted"),
+        ),
+    ):
+        err_plan = _run_diagnose("waitForTimeout flaky locator timeout")
+    assert err_plan["status"] == "HEALING_PLAN_READY"
+    assert err_plan["counterfactual_pairs"] == []
+    assert err_plan["counterfactual_prompt"] is None
+    assert err_plan["counterfactual_tokens"] == 0
+    assert err_plan["counterfactual_savings"] is None
+    assert any("Tier 14 counterfactual distill skipped" in rec.message for rec in caplog.records)
+
+    # Verify expected runtime store path wiring
+    with patch.object(auto_heal.CounterfactualDistiller, "distill_for_failure", return_value=[]) as spy_path:
+        _run_diagnose("waitForTimeout flaky locator timeout")
+        expected_store = os.path.join(str(tmp_path), ".synapse", "runtime", "counterfactual_pairs.json")
+        spy_path.assert_called_once()
+        assert spy_path.call_args.kwargs.get("store_path") == expected_store
+        assert spy_path.call_args.kwargs.get("exact_k") == 2
+        assert spy_path.call_args.kwargs.get("min_score") == 2.0
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,7 @@
 4-Scenario Verification Suite for M4-M9 & M11:
   - Permanent 145+ module strict `mypy` lock across core packages (`arg-type`, `attr-defined`, `return`)
   - Global coverage floor ratchet (`fail_under >= 70`) in `pyproject.toml`
-  - Transparent Gate 11 `tier_classification` (`production_active: 9`, `offline_heuristic_simulation: 6`)
+  - Transparent Gate 11 `tier_classification` (`production_active: 13`, `offline_heuristic_simulation: 2`)
   - Runtime type-safety guards: `mcp_excel_server.normalize_template_rows`, Windows-safe `codeact_engine`
     subprocess timeout kill, and `benchmark_perf_runner` numeric latency aggregation.
 """
@@ -56,10 +56,10 @@ def test_positive_pyproject_ratchet_and_gate11_simulation_classification() -> No
     assert gate_11_token_reduction(str(REPO_ROOT), mode="HUB", fast=True) is True
     metrics = LAST_GATE_METRICS.get("gate_11", {})
     tc = metrics.get("tier_classification", {})
-    assert len(tc.get("production_active", [])) == 9
-    assert len(tc.get("offline_heuristic_simulation", [])) == 6
-    assert tc.get("counts", {}).get("production_active") == 9
-    assert tc.get("counts", {}).get("offline_heuristic_simulation") == 6
+    assert len(tc.get("production_active", [])) == 13
+    assert len(tc.get("offline_heuristic_simulation", [])) == 2
+    assert tc.get("counts", {}).get("production_active") == 13
+    assert tc.get("counts", {}).get("offline_heuristic_simulation") == 2
 
 
 # ---------------------------------------------------------------------------
